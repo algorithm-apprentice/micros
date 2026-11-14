@@ -4513,7 +4513,7 @@
     },
     "MEM03": {
       "channels": ["aggregate","active-frame","inactive-frame","active-geometry","inactive-geometry"],
-      "native_sources": ["kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_close.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/ipc/ipc.c","kernel/ipc/ipc_close.c","kernel/ipc/ipc_common.c","kernel/ipc/ipc_completion.c","kernel/ipc/ipc_deadlock.c","kernel/ipc/ipc_notifications.c","kernel/ipc/ipc_queue.c","kernel/ipc/ipc_rendezvous.c","kernel/ipc/ipc_reply.c","kernel/ipc/ipc_tokens.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/pm/pm_control_core.c","kernel/pm/pm_control_runtime_core.c","kernel/pm/pm_control_validation.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/vm/vm_handoff_core.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
+      "native_sources": ["lib/runtime/memory.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_close.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/ipc/ipc.c","kernel/ipc/ipc_close.c","kernel/ipc/ipc_common.c","kernel/ipc/ipc_completion.c","kernel/ipc/ipc_deadlock.c","kernel/ipc/ipc_notifications.c","kernel/ipc/ipc_queue.c","kernel/ipc/ipc_rendezvous.c","kernel/ipc/ipc_reply.c","kernel/ipc/ipc_tokens.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/pm/pm_control_core.c","kernel/pm/pm_control_runtime_core.c","kernel/pm/pm_control_validation.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/vm/vm_handoff_core.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
       "sites": {
         "kernel/endpoint/endpoint.c": {
           "micros_endpoint_authorize_kernel_operation": [],
@@ -5669,6 +5669,10 @@
           "scratch_binding_load_is_valid": [],
           "scratch_binding_record_is_valid": []
         },
+        "lib/runtime/memory.c": {
+          "micros_runtime_memcpy": [],
+          "micros_runtime_memset": []
+        },
         "lib/vm/vm_keys.c": {
           "begin_keys": [],
           "micros_vm_keys_append32": [
@@ -5719,7 +5723,7 @@
     },
     "MEM04": {
       "channels": ["aggregate","path","context"],
-      "native_sources": ["kernel/boot/bootstrap_control_core.c","kernel/boot/bootstrap_transitions.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/ipc/ipc_runtime.c","kernel/memory/address_space.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/memory/sv39.c","kernel/memory/user_address_space.c","kernel/memory/user_address_space_activation.c","kernel/memory/user_address_space_core.c","kernel/memory/user_address_space_mapping.c","kernel/memory/user_address_space_mutation.c","kernel/memory/user_address_space_runtime.c","kernel/memory/user_address_space_table.c","kernel/memory/user_address_space_tty.c","kernel/memory/user_address_space_validation.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_runtime.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_context.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/tty/tty_handoff_core.c","kernel/tty/tty_handoff_runtime_state.c","kernel/tty/tty_handoff_runtime_validate.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_runtime.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
+      "native_sources": ["lib/runtime/memory.c","kernel/boot/bootstrap_control_core.c","kernel/boot/bootstrap_transitions.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/ipc/ipc_runtime.c","kernel/memory/address_space.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/memory/sv39.c","kernel/memory/user_address_space.c","kernel/memory/user_address_space_activation.c","kernel/memory/user_address_space_core.c","kernel/memory/user_address_space_mapping.c","kernel/memory/user_address_space_mutation.c","kernel/memory/user_address_space_runtime.c","kernel/memory/user_address_space_table.c","kernel/memory/user_address_space_tty.c","kernel/memory/user_address_space_validation.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_runtime.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_context.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/tty/tty_handoff_core.c","kernel/tty/tty_handoff_runtime_state.c","kernel/tty/tty_handoff_runtime_validate.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_runtime.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
       "sites": {
         "kernel/boot/bootstrap_control_core.c": {
           "binding_matches_manifest": [
@@ -7249,12 +7253,8 @@
           "micros_vm_handoff_bytes_are_zero": [
             [["aggregate","context"],["mem04-2497bfbf4f841a8c57ae","insert","KERNEL_VM","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
           ],
-          "micros_vm_handoff_clear_bytes": [
-            [["aggregate","context"],["mem04-32c16bf91265f6277e1d","insert","KERNEL_VM","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
-          "micros_vm_handoff_copy_bytes": [
-            [["aggregate","context"],["mem04-1cb9762b0ae91ee15785","insert","KERNEL_VM","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "micros_vm_handoff_clear_bytes": [],
+          "micros_vm_handoff_copy_bytes": [],
           "micros_vm_handoff_endpoint_matches_process": [],
           "micros_vm_handoff_frame_membership_prevalidated": [
             [["aggregate","context"],["mem04/shared/vm01/kernel/vm/vm_handoff_core.c/micros_vm_handoff_frame_membership_prevalidated/index-139","wrap","KERNEL_VM","INDEX_PROBE",1,"value","slot",[],2,4]]
@@ -7347,6 +7347,10 @@
           "process_handles_equal": [],
           "thread_handles_equal": []
         },
+        "lib/runtime/memory.c": {
+          "micros_runtime_memcpy": [],
+          "micros_runtime_memset": []
+        },
         "lib/vm/vm_keys.c": {
           "begin_keys": [],
           "micros_vm_keys_append32": [
@@ -7404,7 +7408,7 @@
     },
     "MEM05": {
       "channels": ["aggregate","frames","plans","context"],
-      "native_sources": ["kernel/boot/bootstrap_control_core.c","kernel/boot/bootstrap_transitions.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/execution/user_execution_validation.c","kernel/ipc/ipc_runtime.c","kernel/memory/address_space.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/memory/sv39.c","kernel/memory/user_address_space.c","kernel/memory/user_address_space_activation.c","kernel/memory/user_address_space_core.c","kernel/memory/user_address_space_handoff.c","kernel/memory/user_address_space_mapping.c","kernel/memory/user_address_space_mutation.c","kernel/memory/user_address_space_runtime.c","kernel/memory/user_address_space_table.c","kernel/memory/user_address_space_validation.c","kernel/memory/user_address_space_vm_plan.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_runtime.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_context.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/tty/tty_handoff_core.c","kernel/tty/tty_handoff_runtime_state.c","kernel/tty/tty_handoff_runtime_validate.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_runtime.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
+      "native_sources": ["lib/runtime/memory.c","kernel/boot/bootstrap_control_core.c","kernel/boot/bootstrap_transitions.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/execution/user_execution_validation.c","kernel/ipc/ipc_runtime.c","kernel/memory/address_space.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/memory/sv39.c","kernel/memory/user_address_space.c","kernel/memory/user_address_space_activation.c","kernel/memory/user_address_space_core.c","kernel/memory/user_address_space_handoff.c","kernel/memory/user_address_space_mapping.c","kernel/memory/user_address_space_mutation.c","kernel/memory/user_address_space_runtime.c","kernel/memory/user_address_space_table.c","kernel/memory/user_address_space_validation.c","kernel/memory/user_address_space_vm_plan.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_runtime.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_context.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/tty/tty_handoff_core.c","kernel/tty/tty_handoff_runtime_state.c","kernel/tty/tty_handoff_runtime_validate.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_runtime.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
       "sites": {
         "kernel/boot/bootstrap_control_core.c": {
           "binding_matches_manifest": [
@@ -9174,12 +9178,8 @@
           "micros_vm_handoff_bytes_are_zero": [
             [["aggregate","context"],["mem05-current-f97fa4d42ae7f6fe77e7","insert","KERNEL_VM","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
           ],
-          "micros_vm_handoff_clear_bytes": [
-            [["aggregate","context"],["mem05-current-97d21b68267b6e9b8ec7","insert","KERNEL_VM","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
-          "micros_vm_handoff_copy_bytes": [
-            [["aggregate","context"],["mem05-current-f8acebe502665a4557e8","insert","KERNEL_VM","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "micros_vm_handoff_clear_bytes": [],
+          "micros_vm_handoff_copy_bytes": [],
           "micros_vm_handoff_endpoint_matches_process": [],
           "micros_vm_handoff_frame_membership_prevalidated": [
             [["aggregate","context"],["mem05/shared/vm01/kernel/vm/vm_handoff_core.c/micros_vm_handoff_frame_membership_prevalidated/index-139","wrap","KERNEL_VM","INDEX_PROBE",1,"value","slot",[],2,4]]
@@ -9269,6 +9269,10 @@
           "micros_vm_handoff_runtime_state": [],
           "process_handles_equal": [],
           "thread_handles_equal": []
+        },
+        "lib/runtime/memory.c": {
+          "micros_runtime_memcpy": [],
+          "micros_runtime_memset": []
         },
         "lib/vm/vm_keys.c": {
           "begin_keys": [],
@@ -10407,7 +10411,7 @@
     },
     "VM01": {
       "channels": ["work"],
-      "native_sources": ["kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/vm/vm_bootstrap.c","kernel/vm/vm_handoff_abi.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_commit.c","kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_freeze.c","kernel/vm/vm_handoff_load.c","kernel/vm/vm_handoff_release.c","kernel/vm/vm_handoff_scratch.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","lib/vm/vm_boot_validate.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c","servers/vm/vm_core.c","servers/vm/vm_elf.c","servers/vm/vm_exit.c","servers/vm/vm_frames.c","servers/vm/vm_image.c","servers/vm/vm_load.c","servers/vm/vm_service_core.c","servers/vm/vm_service_load.c","servers/vm/vm_service_protocol.c","servers/vm/vm_service_release.c","servers/vm/vm_stack.c","servers/vm/vm_validation.c"],
+      "native_sources": ["kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_abi.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_load.c","kernel/vm/vm_handoff_scratch.c","kernel/vm/vm_handoff_freeze.c","kernel/vm/vm_handoff_commit.c","kernel/vm/vm_handoff_release.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/vm/vm_bootstrap.c","kernel/vm/vm_handoff_syscall_runtime.c","kernel/vm/vm_handoff_runtime.c","kernel/vm/vm_snapshot.c","lib/runtime/memory.c","lib/vm/vm_boot_validate.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","servers/vm/vm_image.c","servers/vm/vm_stack.c","servers/vm/vm_elf.c","servers/vm/vm_core.c","servers/vm/vm_validation.c","servers/vm/vm_frames.c","servers/vm/vm_load.c","servers/vm/vm_exit.c","servers/vm/vm_service_core.c","servers/vm/vm_service_protocol.c","servers/vm/vm_service_load.c","servers/vm/vm_service_release.c"],
       "sites": {
         "kernel/memory/frame_allocator.c": {
           "add_u64": [],
@@ -10795,6 +10799,8 @@
           ]
         },
         "kernel/vm/vm_bootstrap.c": {
+          "clear_bytes": [],
+          "copy_bytes": [],
           "micros_vm_boot_finalize": []
         },
         "kernel/vm/vm_handoff_abi.c": {
@@ -10875,12 +10881,8 @@
           "micros_vm_handoff_bytes_are_zero": [
             [["work"],["vm01/kernel/vm/vm_handoff_core.c/micros_vm_handoff_bytes_are_zero/loop-24","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
           ],
-          "micros_vm_handoff_clear_bytes": [
-            [["work"],["vm01/kernel/vm/vm_handoff_core.c/micros_vm_handoff_clear_bytes/loop-23","insert","KERNEL_VM","CLEARED_BYTE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
-          "micros_vm_handoff_copy_bytes": [
-            [["work"],["vm01/kernel/vm/vm_handoff_core.c/micros_vm_handoff_copy_bytes/loop-31","insert","KERNEL_VM","COPIED_BYTE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "micros_vm_handoff_clear_bytes": [],
+          "micros_vm_handoff_copy_bytes": [],
           "micros_vm_handoff_endpoint_matches_process": [],
           "micros_vm_handoff_frame_membership_prevalidated": [
             [["work"],["vm01/kernel/vm/vm_handoff_core.c/micros_vm_handoff_frame_membership_prevalidated/index-139","wrap","KERNEL_VM","INDEX_PROBE",1,"value","slot",[],2,4]]
@@ -11010,6 +11012,9 @@
             [["work"],["vm01/kernel/vm/vm_handoff_release.c/micros_vm_load_mark_exit_detached/index-54","wrap","KERNEL_VM","INDEX_PROBE",1,"value","process . slot",[],0,2]]
           ]
         },
+        "kernel/vm/vm_handoff_runtime.c": {
+          "clear_bytes": []
+        },
         "kernel/vm/vm_handoff_scratch.c": {
           "micros_vm_scratch_commit_commit_prevalidated": [
             [["work"],["vm01/kernel/vm/vm_handoff_scratch.c/micros_vm_scratch_commit_commit_prevalidated/index-9","wrap","KERNEL_VM","INDEX_PROBE",1,"value","state -> load . process . slot",[],0,1]],
@@ -11022,6 +11027,18 @@
           "micros_vm_scratch_map_preflight": [
             [["work"],["vm01/kernel/vm/vm_handoff_scratch.c/micros_vm_scratch_map_preflight/index-158","wrap","KERNEL_VM","INDEX_PROBE",1,"value","state -> load . process . slot",[],0,1]]
           ]
+        },
+        "kernel/vm/vm_handoff_syscall_runtime.c": {
+          "micros_vm_handoff_syscall_clear_bytes": [],
+          "micros_vm_handoff_syscall_copy_bytes": []
+        },
+        "kernel/vm/vm_snapshot.c": {
+          "clear_bytes": [],
+          "copy_bytes": []
+        },
+        "lib/runtime/memory.c": {
+          "micros_runtime_memcpy": [],
+          "micros_runtime_memset": []
         },
         "lib/spawn/spawn_request.c": {
           "micros_spawn_request_decode": [],
@@ -11073,10 +11090,7 @@
             [["work"],["vm01/lib/vm/vm_boot_validate.c/vm_boot_bytes_are_zero/loop-13","insert","LIB_VM","COMPARISON",1,"entry","",[["while ( size >= 8 ) {",0]],0,0]],
             [["work"],["vm01/lib/vm/vm_boot_validate.c/vm_boot_bytes_are_zero/loop-80","insert","LIB_VM","COMPARISON",1,"entry","",[["while ( size != 0 ) {",0]],0,0]]
           ],
-          "vm_boot_copy_bytes": [
-            [["work"],["vm01/lib/vm/vm_boot_validate.c/vm_boot_copy_bytes/loop-19","insert","LIB_VM","COPIED_BYTE",1,"entry","",[["while ( size >= 8 ) {",0]],0,0]],
-            [["work"],["vm01/lib/vm/vm_boot_validate.c/vm_boot_copy_bytes/loop-119","insert","LIB_VM","COPIED_BYTE",1,"entry","",[["while ( size != 0 ) {",0]],0,0]]
-          ],
+          "vm_boot_copy_bytes": [],
           "vm_boot_digest_bytes": [
             [["work"],["vm01/lib/vm/vm_boot_validate.c/vm_boot_digest_bytes/loop-6","insert","LIB_VM","RECORD_VISIT",1,"entry","",[["while ( size >= 8 ) {",0]],0,0]],
             [["work"],["vm01/lib/vm/vm_boot_validate.c/vm_boot_digest_bytes/loop-126","insert","LIB_VM","RECORD_VISIT",1,"entry","",[["while ( size != 0 ) {",0]],0,0]]
@@ -11191,10 +11205,7 @@
           "vm_core_bytes_equal": [
             [["work"],["vm01/servers/vm/vm_core.c/vm_core_bytes_equal/loop-30","insert","VM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
           ],
-          "vm_core_copy_bytes": [
-            [["work"],["vm01/servers/vm/vm_core.c/vm_core_copy_bytes/loop-19","insert","VM_SERVICE","COPIED_BYTE",1,"entry","",[["while ( size >= 8 ) {",0]],0,0]],
-            [["work"],["vm01/servers/vm/vm_core.c/vm_core_copy_bytes/loop-119","insert","VM_SERVICE","COPIED_BYTE",1,"entry","",[["while ( size != 0 ) {",0]],0,0]]
-          ],
+          "vm_core_copy_bytes": [],
           "vm_core_endpoint_is_canonical": [],
           "vm_core_frame_availability_is_valid": [
             [["work"],["vm03/servers/vm/vm_core.c/vm_core_frame_availability_is_valid/index-28","wrap","VM_SERVICE","INDEX_PROBE",1,"value","frame_index",[],1,4]],
@@ -11229,10 +11240,7 @@
           ],
           "vm_core_stack_plan_equal": [],
           "vm_core_user_permissions_are_canonical": [],
-          "vm_core_zero_bytes": [
-            [["work"],["vm01/servers/vm/vm_core.c/vm_core_zero_bytes/loop-12","insert","VM_SERVICE","CLEARED_BYTE",1,"entry","",[["while ( size >= 8 ) {",0]],0,0]],
-            [["work"],["vm01/servers/vm/vm_core.c/vm_core_zero_bytes/loop-84","insert","VM_SERVICE","CLEARED_BYTE",1,"entry","",[["while ( size != 0 ) {",0]],0,0]]
-          ]
+          "vm_core_zero_bytes": []
         },
         "servers/vm/vm_elf.c": {
           "build_page_plan": [
@@ -11338,9 +11346,7 @@
           "vm_image_bytes_are_zero": [
             [["work"],["vm01/servers/vm/vm_image.c/vm_image_bytes_are_zero/loop-16","insert","VM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
           ],
-          "vm_image_copy_bytes": [
-            [["work"],["vm01/servers/vm/vm_image.c/vm_image_copy_bytes/loop-16","insert","VM_SERVICE","COPIED_BYTE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "vm_image_copy_bytes": [],
           "vm_image_ranges_overlap": [],
           "vm_image_read_u16_le": [],
           "vm_image_read_u32_le": [],
@@ -11350,9 +11356,7 @@
           "vm_image_write_u64_le": [
             [["work"],["vm01/servers/vm/vm_image.c/vm_image_write_u64_le/loop-16","insert","VM_SERVICE","RECORD_VISIT",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]]
           ],
-          "vm_image_zero_bytes": [
-            [["work"],["vm01/servers/vm/vm_image.c/vm_image_zero_bytes/loop-16","insert","VM_SERVICE","CLEARED_BYTE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ]
+          "vm_image_zero_bytes": []
         },
         "servers/vm/vm_load.c": {
           "build_load_data_entries": [
@@ -11487,9 +11491,7 @@
           "vm_service_build_reply": [
             [["work"],["vm01/servers/vm/vm_service_protocol.c/vm_service_build_reply/loop-86","insert","VM_SERVICE","RECORD_VISIT",1,"entry","",[["if ( result == MICROS_VM_CONTROL_RESULT_OK ) {",0],["for ( index = 0 ; index < 4 ; ++ index ) {",0]],0,0]]
           ],
-          "vm_service_clear_bytes": [
-            [["work"],["vm01/servers/vm/vm_service_protocol.c/vm_service_clear_bytes/loop-22","insert","VM_SERVICE","CLEARED_BYTE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "vm_service_clear_bytes": [],
           "vm_service_decode_request": [
             [["work"],["vm01/servers/vm/vm_service_protocol.c/vm_service_decode_request/loop-80","insert","VM_SERVICE","RECORD_VISIT",1,"entry","",[["for ( index = 0 ; index < 5 ; ++ index ) {",0]],0,0]],
             [["work"],["vm01/servers/vm/vm_service_protocol.c/vm_service_decode_request/index-84","wrap","VM_SERVICE","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < 5 ; ++ index ) {",0]],0,2]]
@@ -11667,7 +11669,10 @@
         }
       },
       "subsets": {
-        "kernel/vm/vm_bootstrap.c": ["micros_vm_boot_finalize"]
+        "kernel/vm/vm_bootstrap.c": ["copy_bytes","clear_bytes","micros_vm_boot_finalize"],
+        "kernel/vm/vm_handoff_runtime.c": ["clear_bytes"],
+        "kernel/vm/vm_handoff_syscall_runtime.c": ["micros_vm_handoff_syscall_copy_bytes","micros_vm_handoff_syscall_clear_bytes"],
+        "kernel/vm/vm_snapshot.c": ["copy_bytes","clear_bytes"]
       }
     }
   },
@@ -24991,16 +24996,12 @@
           "storage": []
         },
         "clear_bytes": {
-          "accesses": [
-            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memset"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "static void clear_bytes ( void * storage , size_t size )",
           "storage": []
         },
@@ -25035,17 +25036,12 @@
           "storage": []
         },
         "copy_bytes": {
-          "accesses": [
-            ["output [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
-            ["input [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memcpy"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "static void copy_bytes ( void * destination , const void * source , size_t size )",
           "storage": []
         },
@@ -25605,31 +25601,22 @@
           "storage": []
         },
         "micros_vm_handoff_clear_bytes": {
-          "accesses": [
-            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memset"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void micros_vm_handoff_clear_bytes ( void * storage , size_t size )",
           "storage": []
         },
         "micros_vm_handoff_copy_bytes": {
-          "accesses": [
-            ["output [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
-            ["input [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memcpy"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void micros_vm_handoff_copy_bytes ( void * destination , const void * source , size_t size )",
           "storage": []
         },
@@ -26276,8 +26263,18 @@
       "storage": []
     },
     "kernel/vm/vm_handoff_runtime.c": {
-      "complete": 0,
+      "complete": 1,
       "functions": {
+        "clear_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memset"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
         "micros_vm_handoff_runtime_authoritative_state": {
           "accesses": [],
           "aliases": [],
@@ -26296,6 +26293,26 @@
           "guards": [],
           "loops": [],
           "signature": "enum micros_vm_scratch_authority_status micros_vm_handoff_runtime_inspect_scratch_binding ( struct micros_user_address_space_vm_scratch_authority * binding )",
+          "storage": []
+        },
+        "micros_vm_handoff_runtime_prepare": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_vm_handoff_state_prepare"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_vm_handoff_error micros_vm_handoff_runtime_prepare ( const struct micros_bootstrap_binding * binding , const struct micros_bootstrap_manifest_entry * entry , const struct micros_bootstrap_image * image , const struct micros_vm_snapshot_result * snapshot )",
+          "storage": []
+        },
+        "micros_vm_handoff_runtime_reset": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_vm_handoff_error micros_vm_handoff_runtime_reset ( void )",
           "storage": []
         },
         "micros_vm_handoff_runtime_role_ready": {
@@ -26326,6 +26343,30 @@
           "guards": [],
           "loops": [],
           "signature": "const struct micros_vm_handoff_state * micros_vm_handoff_runtime_state ( void )",
+          "storage": []
+        },
+        "micros_vm_handoff_runtime_validate": {
+          "accesses": [
+            ["entries [ binding -> manifest_index ]",[]]
+          ],
+          "aliases": [
+            ["entries",["["]]
+          ],
+          "calls": ["MICROS_TEST_WORK_HIT","MICROS_VM01_WORK_HIT","micros_bootstrap_control_find_binding","micros_endpoint_resolve_active","micros_frame_ownership_runtime_ledger","micros_frame_ownership_runtime_validate_metadata","micros_privilege_profile_allows_kernel_operation","micros_process_resolve","micros_thread_resolve","micros_vm_handoff_state_validate","process_handles_equal","thread_handles_equal"],
+          "directives": ["# ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS","# endif"],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_vm_handoff_error micros_vm_handoff_runtime_validate ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects )",
+          "storage": []
+        },
+        "micros_vm_handoff_runtime_validate_command": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["MICROS_VM01_WORK_HIT","micros_bootstrap_control_select_sealed_service","micros_frame_ownership_lookup","micros_frame_ownership_runtime_ledger","micros_privilege_profile_allows_kernel_operation","micros_vm_handoff_validate_selected","process_handles_equal","thread_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_vm_handoff_error micros_vm_handoff_runtime_validate_command ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects )",
           "storage": []
         },
         "process_handles_equal": {
@@ -26426,6 +26467,249 @@
         }
       },
       "storage": []
+    },
+    "kernel/vm/vm_handoff_syscall_runtime.c": {
+      "complete": 1,
+      "functions": {
+        "micros_vm_handoff_syscall_check_reservation": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_control_state_validate","micros_process_resolve","micros_vm_handoff_syscall_process_handles_equal","micros_vm_handoff_syscall_process_is_empty"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum reservation_check_result micros_vm_handoff_syscall_check_reservation ( const struct micros_pm_control_state * pm , const struct micros_kernel_objects * objects , uint64_t token , const struct micros_process_handle * expected_process , bool require_empty , struct micros_process_handle * process_handle )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_clear_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memset"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_vm_handoff_syscall_clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_copy_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memcpy"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_vm_handoff_syscall_copy_bytes ( void * destination , const void * source , size_t size )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_fail": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_bootstrap_runtime_fail","micros_bootstrap_runtime_state","micros_vm_handoff_syscall_panic"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "_Noreturn void micros_vm_handoff_syscall_fail ( struct micros_hart * hart , struct micros_trap_frame * frame , enum micros_bootstrap_diagnostic_reason reason , const struct micros_vm_handoff_state * state )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_map_error": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_vm_handoff_syscall_map_error ( enum micros_vm_handoff_error error , enum micros_syscall_abi_result * result )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_panic": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["MICROS_TRAP_PANIC"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "_Noreturn void micros_vm_handoff_syscall_panic ( struct micros_hart * hart , struct micros_trap_frame * frame , const char * reason )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_post_handoff_phase_is_ready": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_vm_handoff_syscall_post_handoff_phase_is_ready ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_vm_handoff_state * state , const struct micros_frame_ownership * ownership )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_process_handles_equal": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_vm_handoff_syscall_process_handles_equal ( struct micros_process_handle left , struct micros_process_handle right )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_process_is_empty": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_vm_handoff_syscall_process_is_empty ( const struct micros_process * process )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_return_result": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_syscall_return micros_vm_handoff_syscall_return_result ( struct micros_trap_frame * frame , enum micros_syscall_abi_result result )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_vm_is_authorized": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_endpoint_resolve_active","micros_privilege_profile_allows_kernel_operation","micros_process_resolve"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_vm_handoff_syscall_vm_is_authorized ( const struct micros_vm_handoff_state * state , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects , const struct micros_syscall_context * context )",
+          "storage": []
+        },
+        "micros_vm_handoff_syscall_vm_phase_is_ready": {
+          "accesses": [
+            ["entries [ index ]",[["for ( index = 0 ; index < bootstrap -> transitions . entry_count ; ++ index ) {",0]]]
+          ],
+          "aliases": [
+            ["transitions",["."]],
+            ["transitions",["."]],
+            ["transitions",["."]],
+            ["entries",["["]]
+          ],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < bootstrap -> transitions . entry_count ; ++ index ) {",[]]
+          ],
+          "signature": "bool micros_vm_handoff_syscall_vm_phase_is_ready ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_vm_handoff_state * state , const struct micros_frame_ownership * ownership )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "kernel/vm/vm_snapshot.c": {
+      "complete": 1,
+      "functions": {
+        "build_snapshot": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_bootstrap_frame_allocator","micros_frame_ownership_runtime_ledger","micros_vm_boot_build"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_bootstrap_error build_snapshot ( size_t binding_count , size_t mapping_count , const struct vm_snapshot_identity * identity , struct micros_vm_boot_summary * summary )",
+          "storage": []
+        },
+        "clear_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memset"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
+        "collect_mapping": {
+          "accesses": [
+            ["mappings [ context -> next_mapping ]",[]]
+          ],
+          "aliases": [
+            ["mappings",["["]]
+          ],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool collect_mapping ( void * opaque , uint64_t virtual_address , uint64_t physical_address , uint32_t permissions )",
+          "storage": []
+        },
+        "collect_snapshot_address_spaces": {
+          "accesses": [
+            ["bindings [ index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]],
+            ["address_spaces [ index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["micros_user_address_space_inventory"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < binding_count ; ++ index ) {",[]]
+          ],
+          "signature": "static enum micros_bootstrap_error collect_snapshot_address_spaces ( const struct micros_bootstrap_binding * bindings , size_t binding_count , size_t * mapping_count )",
+          "storage": []
+        },
+        "copy_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memcpy"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void copy_bytes ( void * destination , const void * source , size_t size )",
+          "storage": []
+        },
+        "discover_vm_binding": {
+          "accesses": [
+            ["bindings [ index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]],
+            ["entries [ binding -> manifest_index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]]
+          ],
+          "aliases": [
+            ["entries",["["]]
+          ],
+          "calls": ["clear_bytes","micros_vm_snapshot_binding_matches_manifest"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < binding_count ; ++ index ) {",[]]
+          ],
+          "signature": "static enum micros_bootstrap_error discover_vm_binding ( const struct micros_bootstrap_manifest * manifest , const struct micros_bootstrap_binding * bindings , size_t binding_count , struct vm_snapshot_identity * identity )",
+          "storage": []
+        },
+        "micros_vm_snapshot_binding_matches_manifest": {
+          "accesses": [
+            ["entries [ binding -> manifest_index ]",[]],
+            ["entries [ binding -> manifest_index ]",[]]
+          ],
+          "aliases": [
+            ["entries",["["]],
+            ["entries",["["]]
+          ],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_vm_snapshot_binding_matches_manifest ( const struct micros_bootstrap_manifest * manifest , const struct micros_bootstrap_binding * binding )",
+          "storage": []
+        },
+        "micros_vm_snapshot_prepare": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["build_snapshot","clear_bytes","collect_snapshot_address_spaces","copy_bytes","discover_vm_binding","micros_user_address_space_prepare_wired_handoff"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_bootstrap_error micros_vm_snapshot_prepare ( const struct micros_bootstrap_manifest * manifest , const struct micros_bootstrap_binding * bindings , size_t binding_count , struct micros_vm_snapshot_result * result )",
+          "storage": []
+        }
+      },
+      "storage": ["_Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)\nstatic struct micros_vm_boot_info snapshot;"]
     },
     "lib/runtime/memory.c": {
       "complete": 1,
@@ -26710,32 +26994,12 @@
           "storage": []
         },
         "vm_boot_copy_bytes": {
-          "accesses": [
-            ["output [ 0 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 0 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 1 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 1 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 2 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 2 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 3 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 3 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 4 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 4 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 5 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 5 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 6 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 6 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 7 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 7 ]",[["while ( size >= 8 ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memcpy"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["while ( size >= 8 ) {",[]],
-            ["while ( size != 0 ) {",[]]
-          ],
+          "loops": [],
           "signature": "static void vm_boot_copy_bytes ( void * destination , const void * source , size_t size )",
           "storage": []
         },
@@ -27270,32 +27534,12 @@
           "storage": []
         },
         "vm_core_copy_bytes": {
-          "accesses": [
-            ["output [ 0 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 0 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 1 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 1 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 2 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 2 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 3 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 3 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 4 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 4 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 5 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 5 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 6 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 6 ]",[["while ( size >= 8 ) {",0]]],
-            ["output [ 7 ]",[["while ( size >= 8 ) {",0]]],
-            ["input [ 7 ]",[["while ( size >= 8 ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memcpy"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["while ( size >= 8 ) {",[]],
-            ["while ( size != 0 ) {",[]]
-          ],
+          "loops": [],
           "signature": "void vm_core_copy_bytes ( void * destination , const void * source , size_t size )",
           "storage": []
         },
@@ -27465,24 +27709,12 @@
           "storage": []
         },
         "vm_core_zero_bytes": {
-          "accesses": [
-            ["bytes [ 0 ]",[["while ( size >= 8 ) {",0]]],
-            ["bytes [ 1 ]",[["while ( size >= 8 ) {",0]]],
-            ["bytes [ 2 ]",[["while ( size >= 8 ) {",0]]],
-            ["bytes [ 3 ]",[["while ( size >= 8 ) {",0]]],
-            ["bytes [ 4 ]",[["while ( size >= 8 ) {",0]]],
-            ["bytes [ 5 ]",[["while ( size >= 8 ) {",0]]],
-            ["bytes [ 6 ]",[["while ( size >= 8 ) {",0]]],
-            ["bytes [ 7 ]",[["while ( size >= 8 ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memset"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["while ( size >= 8 ) {",[]],
-            ["while ( size != 0 ) {",[]]
-          ],
+          "loops": [],
           "signature": "void vm_core_zero_bytes ( void * storage , size_t size )",
           "storage": []
         }
@@ -27927,17 +28159,12 @@
           "storage": []
         },
         "vm_image_copy_bytes": {
-          "accesses": [
-            ["destination [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
-            ["source [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memcpy"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void vm_image_copy_bytes ( uint8_t * destination , const uint8_t * source , size_t size )",
           "storage": []
         },
@@ -28008,16 +28235,12 @@
           "storage": []
         },
         "vm_image_zero_bytes": {
-          "accesses": [
-            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memset"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void vm_image_zero_bytes ( uint8_t * bytes , size_t size )",
           "storage": []
         }
@@ -28555,16 +28778,12 @@
           "storage": []
         },
         "vm_service_clear_bytes": {
-          "accesses": [
-            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memset"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void vm_service_clear_bytes ( void * storage , size_t size )",
           "storage": []
         },

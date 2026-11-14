@@ -1,5 +1,6 @@
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "kernel/vm/vm_handoff_internal.h"
+#include "lib/runtime/memory.h"
 #include "micros/work_observation.h"
 #include "tests/qemu/vm_validation_work.h"
 
@@ -13,12 +14,7 @@ static struct micros_vm_handoff_state handoff_state;
 
 static void clear_bytes(void *storage, size_t size)
 {
-    unsigned char *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static bool process_handles_equal(

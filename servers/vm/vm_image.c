@@ -1,4 +1,5 @@
 #include "servers/vm/vm_image_internal.h"
+#include "lib/runtime/memory.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -43,11 +44,7 @@ void vm_image_write_u64_le(uint8_t *bytes, uint64_t value)
 
 void vm_image_zero_bytes(uint8_t *bytes, size_t size)
 {
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(bytes, 0, size);
 }
 
 void vm_image_copy_bytes(
@@ -56,11 +53,7 @@ void vm_image_copy_bytes(
     size_t size
 )
 {
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        destination[index] = source[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 bool vm_image_bytes_are_zero(const uint8_t *bytes, size_t size)

@@ -11,6 +11,7 @@ RECIPE_ADMISSION = {
     "base_cmake_sha256": "45c4a122c949f59564ba7b552257fcd805981d1097016707701a4d7e04fbe59c",
     "legacy_cmake_sha256": "f657d8b24c20ec1a2447939feff5660fe3f7f10fe4ffdea25acd08a3ec5ee085",
     "native_source_members": (
+        "lib/runtime/memory.c",
         "lib/vm/vm_keys.c",
         "lib/vm/vm_load_token.c",
         "kernel/memory/user_address_space_vm_plan.c",
@@ -102,7 +103,7 @@ RECIPE_ADMISSION = {
 STATE_WORK_CONTRACT = {
     "version": 1,
     "dimensions": (27, 14),
-    "owner_mask": 11900,
+    "owner_mask": 28284,
     "channels": ("aggregate", "frames", "plans", "context"),
     "producer_base": 0x4d454d3035000000,
     "current_producer_offset": 256,

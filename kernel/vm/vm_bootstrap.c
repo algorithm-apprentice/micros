@@ -1,4 +1,5 @@
 #include "micros/vm_bootstrap.h"
+#include "lib/runtime/memory.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -6,23 +7,12 @@
 
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
-    uint8_t *output = destination;
-    const uint8_t *input = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static bool physical_to_frame_index(

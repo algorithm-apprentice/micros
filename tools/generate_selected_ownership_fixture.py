@@ -77,7 +77,7 @@ def source_bundle(root, stage, channel):
             text = native_observations.observe_source(root, "MEM03", name, text, channel)
         if name == "kernel/memory/bootstrap_memory.c":
             text = _bootstrap_unit(root, text)
-        if name.endswith(".c") and channel != "ordinary":
+        if name.endswith(".c") and channel != "ordinary" and name != "lib/runtime/memory.c":
             text = native_observations.PREFIX + text
         outputs[name] = (text.encode(), mode)
     return inputs, outputs

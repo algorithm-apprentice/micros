@@ -134,7 +134,7 @@ def declarations(root=ROOT):
 def native_inputs(root, family):
     root = Path(root)
     members = declarations(root)["families"][family]["native_sources"]
-    libraries = {"lib/runtime/memory.c"} if family == "GRANT01" else set()
+    libraries = {"lib/runtime/memory.c"} if family in ("GRANT01", "MEM03", "MEM04", "MEM05") else set()
     if family in ("MEM01", "MEM02", "MEM03", "MEM04", "MEM05"):
         libraries.add("lib/vm/vm_keys.c")
     if family in ("MEM03", "MEM04", "MEM05"):
@@ -300,6 +300,14 @@ def observe_source(root, family, path, text, channel):
     for name, sites in owner["sites"].get(path, {}).items():
         span = spans[name]
         bind_sites(text[span.body_start:span.body_end], tuple(site for _, site in sites))
+    if path == "lib/runtime/memory.c" and family in ("MEM03", "MEM04", "MEM05"):
+        from tests.host.runtime_memory_evidence import validate_green_source
+
+        if any(owner["sites"][path].values()):
+            raise ValueError("native memory provider must not receive duplicate observations")
+        validate_green_source(text)
+        channels = ("aggregate",) if family == "MEM03" else ("aggregate", "context")
+        return text if channel in channels else "#undef MICROS_TEST_WORK_COUNTS\n" + text
     if channel == "ordinary":
         return text
     for name, sites in sorted(owner["sites"].get(path, {}).items(), key=lambda item: spans[item[0]].body_start, reverse=True):

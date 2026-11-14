@@ -9,6 +9,7 @@ from tests.host.evidence_records import record_fields
 from tests.host.object_hart_validation_evidence import observation_symbols
 from tests.host.runtime_memory_evidence import json_pairs
 from tests.host.selected_address_space_evidence import native_symbols_tool
+from tests.host.selected_vm_source import MOVEMENT_HELPERS
 from tests.host.work_count_snapshots import compose_snapshots
 from tests.host.work_count_types import Capture, Kind, Owner, Snapshot, Status
 from tools.stack_artifact_files import read_regular
@@ -21,14 +22,22 @@ NATIVE_SOURCES = tuple("kernel/vm/vm_handoff_" + part + ".c" for part in (
     "frame_ownership_bootstrap", "frame_ownership_handoff", "frame_ownership_vm_claim",
     "frame_ownership_vm_freeze", "frame_ownership_vm_release",
 )) + (
-    "kernel/vm/vm_bootstrap.c", "lib/vm/vm_boot_validate.c", "lib/vm/vm_keys.c",
+    "kernel/vm/vm_bootstrap.c", "kernel/vm/vm_handoff_syscall_runtime.c",
+    "kernel/vm/vm_handoff_runtime.c", "kernel/vm/vm_snapshot.c",
+    "lib/runtime/memory.c", "lib/vm/vm_boot_validate.c", "lib/vm/vm_keys.c",
     "lib/vm/vm_load_token.c",
     "lib/spawn/spawn_request.c", "lib/spawn/spawn_stack_layout.c",
 ) + tuple("servers/vm/vm_" + part + ".c" for part in (
     "image", "stack", "elf", "core", "validation", "frames", "load", "exit",
     "service_core", "service_protocol", "service_load", "service_release",
 ))
-NATIVE_SUBSETS = {"kernel/vm/vm_bootstrap.c": ("micros_vm_boot_finalize",)}
+PURE_HELPER_SOURCES = (
+    "kernel/vm/vm_handoff_syscall_runtime.c", "kernel/vm/vm_handoff_runtime.c", "kernel/vm/vm_snapshot.c",
+)
+NATIVE_SUBSETS = {
+    "kernel/vm/vm_bootstrap.c": ("copy_bytes", "clear_bytes", "micros_vm_boot_finalize"),
+    **{path: tuple(MOVEMENT_HELPERS[path]) for path in PURE_HELPER_SOURCES},
+}
 NATIVE_HEADERS = (
     "include/micros/bootstrap.h", "include/micros/endpoint.h", "include/micros/frame_allocator.h",
     "include/micros/frame_ownership.h", "include/micros/grant.h", "include/micros/ipc.h",
@@ -39,7 +48,7 @@ NATIVE_HEADERS = (
     "include/micros/vm_service.h", "include/micros/work_observation.h",
     "kernel/vm/vm_handoff_core.h", "kernel/vm/vm_handoff_internal.h",
     "kernel/memory/frame_ownership_internal.h",
-    "lib/spawn/spawn_request.h", "lib/vm/vm_boot_internal.h", "lib/vm/vm_keys.h",
+    "lib/runtime/memory.h", "lib/spawn/spawn_request.h", "lib/vm/vm_boot_internal.h", "lib/vm/vm_keys.h",
     "lib/vm/vm_load_token.h",
     "servers/vm/vm_core.h", "servers/vm/vm_image.h",
     "servers/vm/vm_image_internal.h", "servers/vm/vm_internal.h", "servers/vm/vm_admission.h",
@@ -49,7 +58,18 @@ NATIVE_HEADERS = (
 TARGETS = ("selected_vm_ordinary", "selected_vm_test")
 PRODUCER = 0x564d30314e000001
 OWNER_MASK = sum(1 << owner for owner in (
-    Owner.KERNEL_MEMORY, Owner.KERNEL_VM, Owner.LIB_VM, Owner.LIB_SPAWN, Owner.VM_SERVICE))
+    Owner.KERNEL_MEMORY, Owner.KERNEL_VM, Owner.LIB_VM, Owner.LIB_SPAWN, Owner.VM_SERVICE, Owner.RUNTIME))
+TRANSFER_SIZES = (0, 1, 7, 8, 11, 12, 13, 56, 64, 128, 4096, 131072, 364704)
+MOVEMENT_KINDS = (Kind.COPIED_BYTE, Kind.CLEARED_BYTE, Kind.COPY_UNIT, Kind.CLEAR_UNIT)
+MOVEMENT_COUNTS = {
+    "transfer-helpers": (7 * 128, 8 * 128, 7 * 16, 8 * 32),
+    "transfer-bulk-copy": (sum(TRANSFER_SIZES), 0, sum(n // 8 + n % 8 for n in TRANSFER_SIZES), 0),
+    "transfer-bulk-clear": (
+        0, sum(TRANSFER_SIZES), 0, sum(n if n < 12 else n // 4 + n % 4 for n in TRANSFER_SIZES),
+    ),
+    "transfer-unaligned": (130, 24, 81, 18),
+    "service-fill": (4096, 4096, 512, 1024),
+}
 CASE_FIELDS = ("version", "case", "name", "result", "extent", "phase", "preserved", "before_state", "after_state")
 WORK_FIELDS = ("version", "reserved0", "producer", "case", "owner_mask", "reserved1", "counts")
 # name, result, phase, byte-preserving state, positive complete-diagnostic control
@@ -112,6 +132,8 @@ CASES = (
     ("service-cache-tag", 8, 1, 1, 0), ("service-cache-stale", 0, 2, 0, 0),
     ("service-bitmap-boundary", 0, 2, 0, 0), ("service-bitmap-max", 0, 2, 0, 0),
     ("message-cache-count", 2, 1, 1, 0), ("message-cache-origin", 2, 1, 1, 0),
+    ("transfer-helpers", 0, 1, 1, 0), ("transfer-bulk-copy", 0, 1, 1, 0),
+    ("transfer-bulk-clear", 0, 1, 1, 0), ("transfer-unaligned", 0, 1, 1, 0),
 )
 IMAGE_PAGE_GROUPS = (
     ("service-next-page", "service-large-next", "service-long-next"),
@@ -138,6 +160,8 @@ ALLOCATOR_EXTENTS = {"service-bitmap-boundary": 130, "service-bitmap-max": 26214
 CASE_EXTENTS = {
     **BOOT_MAPPING_EXTENTS, **GEOMETRY_EXTENTS, **GLOBAL_RECORD_EXTENTS, **MEMBERSHIP_EXTENTS,
     **{name: shape[0] for name, shape in STACK_EXTENTS.items()}, **ALLOCATOR_EXTENTS,
+    "transfer-helpers": 15 * 128, "transfer-bulk-copy": sum(TRANSFER_SIZES),
+    "transfer-bulk-clear": sum(TRANSFER_SIZES), "transfer-unaligned": 154,
 }
 POINT_CASES = frozenset((
     "service-next-page", "service-map", "service-page-commit", "service-freeze-plan",
@@ -209,6 +233,13 @@ def work_failures(records, work):
         if row["name"] != spec[0] or row["case"] != capture["case"]:
             raise ValueError("VM01 native work borrowed another case")
         totals = work_totals(capture)
+        if row["name"] in MOVEMENT_COUNTS:
+            for kind, expected in zip(MOVEMENT_KINDS, MOVEMENT_COUNTS[row["name"]], strict=True):
+                if totals.per_kind[kind] != expected:
+                    failures.append((row["name"], kind.name.lower(), totals.per_kind[kind], expected))
+                if totals.per_owner[Owner.RUNTIME][kind] != expected:
+                    failures.append((row["name"], "runtime-" + kind.name.lower(),
+                                     totals.per_owner[Owner.RUNTIME][kind], expected))
         audits = totals.per_kind[Kind.COMPLETE_VALIDATOR_CALL]
         if audits != spec[4]:
             failures.append((row["name"], "complete-audits", audits, spec[4]))

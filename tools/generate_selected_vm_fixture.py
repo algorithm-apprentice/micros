@@ -11,8 +11,8 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tests.host.c_source_records import file_scope_objects, function_records
-from tests.host.selected_vm_evidence import NATIVE_HEADERS, NATIVE_SOURCES, NATIVE_SUBSETS
-from tests.host.selected_vm_source import validate_native_sites
+from tests.host.selected_vm_evidence import NATIVE_HEADERS, NATIVE_SOURCES, NATIVE_SUBSETS, PURE_HELPER_SOURCES
+from tests.host.selected_vm_source import MOVEMENT_HELPERS, validate_native_sites
 from tests.host import native_observations
 from tests.host.source_snapshot import checked_source_view, source_bytes
 from tools.python_host_runtime import require_current_runtime
@@ -38,10 +38,22 @@ def source_bundle(root, channel):
         if path in NATIVE_SOURCES:
             validate_native_sites(root, path, raw.decode())
             text = native_observations.observe_source(root, "VM01", path, raw.decode(), channel)
-            if path in NATIVE_SUBSETS:
+            if path in PURE_HELPER_SOURCES:
+                records = function_records(text)
+                text = '#include <stddef.h>\n#include <stdint.h>\n#include "lib/runtime/memory.h"\n'
+                for name in NATIVE_SUBSETS[path]:
+                    record = records[name]
+                    text += record.signature + ";\n" + record.signature + "{" + record.body + "}\n"
+            elif path in NATIVE_SUBSETS:
                 for name, record in function_records(text).items():
                     if name not in NATIVE_SUBSETS[path]:
                         text = text.replace(record.signature + "{" + record.body + "}", "", 1)
+            for name, (unit, _, facade) in MOVEMENT_HELPERS.get(path, {}).items():
+                signature = ("void vm05_test_" + facade
+                             + "(void *destination, const void *source, size_t size)")
+                arguments = "destination, source, size" if unit == "COPY_UNIT" else "destination, size"
+                text += "\n" + signature + ";\n" + signature + "\n{\n"
+                text += "    (void)source;\n    " + name + "(" + arguments + ");\n}\n"
             raw = (native_observations.PREFIX + text).encode() if channel == "work" else text.encode()
         elif function_records(raw.decode()) or file_scope_objects(raw.decode()):
             raise ValueError("VM01 native header introduced unobserved code or state: " + path)

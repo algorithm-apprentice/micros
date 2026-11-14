@@ -6,8 +6,9 @@ This is the Accepted VM05 contract under
 [ADR-0139](../adr/0139-shared-vm-memory-transfers.md). COPY01 #191,
 GRANT03 #264, BOOT03 #270 and VM03 #276 are its actual predecessors.
 VM04 #278 is the preceding merged outcome in the preferred order.
-Independent design review is clean; implementation remains pending the
-separate design merge.
+Independent design review is clean and design #279 is separately merged.
+Implementation is active; B07-F005 remains open until complete author
+acceptance, independent implementation review and merge.
 
 Close B07-F005 only: use the existing shared memory provider for VM-owned
 copy/clear helpers, preserving every caller's data extent and authority.
@@ -252,6 +253,32 @@ ADR-0123. One sufficient final author plan supplies affected-unit evidence;
 no metadata prerequisite PR, historical source replay or second
 recertification execution is added.
 
-This phase authors documentation only. VM06 snapshot lifetime, LIFE01
+The separate design phase authored documentation only. VM06 snapshot lifetime, LIFE01
 cross-owner plans, other service movement, paging/COW, recovery,
 concurrency, hosted CI and node-Q/POSIX completion remain out of scope.
+
+## Current implementation and evidence owners
+
+The nine production owners above retain all fifteen helper interfaces and
+delegate directly to the unchanged provider. No caller, input length,
+clear order, data layout or production storage was added.
+
+The existing `selected_vm_test.c` / `selected_vm_evidence.py` pair retains
+all 104 earlier cases and adds four movement cases: all-helper/zero-length
+coverage, aligned bulk copy, aligned bulk clear and mixed-residue/short
+transfers. Its test-only facades use current helper bodies; the three
+privileged source owners contribute only their pure movement helpers.
+Native compiler-visible memory forwarders remain absent.
+
+`vm_command_evidence.py` checks the actual kernel/VM images from the same
+ELF-spawn guest. It proves all fifteen helper boundaries, including the
+boot-summary helper in both images, unique provider ownership, exact
+delegation and real wide transfers while retaining scoped command evidence.
+
+MEM03/MEM04/MEM05 keep their original cases and disjoint channels. Their
+provider is explicitly compiled without observations in non-owning channels;
+a focused compiler regression checks that observer calls are truly absent.
+
+The [build guide](../development/building.md#validation-planning) owns
+commands. Exact Red/Green, tree identities and independent implementation
+review belong in the implementation PR.
