@@ -288,6 +288,9 @@ def native_transcript(channel):
                 counts[owner][Kind.RANGE_VISIT] = native.GEOMETRY_EXTENTS[row["name"]].bit_length()
             if row["name"] in native.ALLOCATOR_EXTENTS:
                 counts[owner][Kind.BITMAP_WORD_LOAD] = (native.ALLOCATOR_EXTENTS[row["name"]] + 63) // 64 + 7
+            if row["name"] in native.MOVEMENT_COUNTS:
+                for kind, value in zip(native.MOVEMENT_KINDS, native.MOVEMENT_COUNTS[row["name"]], strict=True):
+                    counts[Owner.RUNTIME][kind] = value
             lines.append("MICROS_VM01_WORK " + json.dumps({
                 "version": 1, "reserved0": 0, "producer": native.PRODUCER, "case": row["case"],
                 "owner_mask": native.OWNER_MASK, "reserved1": 0, "counts": counts,
@@ -296,6 +299,64 @@ def native_transcript(channel):
 
 
 class SelectedVmNativeTest(unittest.TestCase):
+    def test_shared_provider_is_compiled_only_in_its_owning_channels(self):
+        from tempfile import TemporaryDirectory
+
+        from tests.host.test_stack_bound_evidence import compile_fixture
+        from tests.host.work_count_types import Stage
+        from tools.generate_selected_ownership_fixture import source_bundle as ownership
+        from tools.generate_selected_address_space_fixture import source_bundle as address_space
+        from tools.generate_selected_release_handoff_fixture import source_bundle as release
+        from tools.stack_bound_objects import load_object
+
+        root = Path(__file__).resolve().parents[2]
+        with TemporaryDirectory(prefix="micros-vm-transfer-channels-") as temporary:
+            for bundle, channel, enabled in (
+                (ownership, "aggregate", True), (ownership, "active-frame", False),
+                (address_space, "context", True), (address_space, "path", False),
+                (release, "plans", False),
+            ):
+                _, outputs = bundle(root, Stage.GREEN, channel)
+                body = "#define MICROS_TEST_WORK_COUNTS 1\n" + outputs["lib/runtime/memory.c"][0].decode()
+                _, path = compile_fixture(Path(temporary), body, metadata=False)
+                symbols = {symbol.name for symbol in load_object(path).symbols}
+                with self.subTest(family=bundle.__module__, channel=channel):
+                    self.assertEqual(enabled, "micros_test_work_record" in symbols)
+
+    def test_movement_bounds_require_real_provider_units_and_complete_bytes(self):
+        records, work = native.parse_native_output(native_transcript("work"), "work")
+        index = next(index for index, row in enumerate(records) if row["name"] == "transfer-bulk-copy")
+        changed = copy.deepcopy(work)
+        changed[index]["counts"][Owner.RUNTIME][Kind.COPY_UNIT] = sum(native.TRANSFER_SIZES)
+        self.assertTrue(native.work_failures(records, changed))
+        changed = copy.deepcopy(work)
+        changed[index]["counts"][Owner.RUNTIME][Kind.COPIED_BYTE] -= 1
+        self.assertTrue(native.work_failures(records, changed))
+        changed = copy.deepcopy(work)
+        changed[index]["counts"][Owner.VM_SERVICE] = changed[index]["counts"][Owner.RUNTIME]
+        changed[index]["counts"][Owner.RUNTIME] = [0] * len(Kind)
+        self.assertTrue(native.work_failures(records, changed))
+
+    def test_movement_helpers_reject_changed_extents_values_and_duplicate_calls(self):
+        from tests.host.c_source_records import function_records
+        from tests.host.selected_vm_source import MOVEMENT_HELPERS, validate_movement_helper
+
+        root = Path(__file__).resolve().parents[2]
+        for path, helpers in MOVEMENT_HELPERS.items():
+            source = (root / path).read_text()
+            for name, (unit, _, _) in helpers.items():
+                record = function_records(source)[name]
+                validate_movement_helper(record, unit)
+                for body in (
+                    record.body.replace("size)", "size + 1)", 1),
+                    record.body + record.body,
+                    record.body.replace("source,", "destination,", 1) if unit == "COPY_UNIT"
+                    else record.body.replace(", 0,", ", 1,", 1),
+                ):
+                    changed = function_records(record.signature + "{" + body + "}")[name]
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        validate_movement_helper(changed, unit)
+
     def test_native_agreement_bounds_and_positive_diagnostics(self):
         ordinary, absent = native.parse_native_output(native_transcript("ordinary"), "ordinary")
         observed, work = native.parse_native_output(native_transcript("work"), "work")

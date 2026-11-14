@@ -1,13 +1,9 @@
 #include "servers/vm/vm_service_internal.h"
+#include "lib/runtime/memory.h"
 
 void vm_service_clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static uint64_t service_read_word(const uint8_t *bytes)

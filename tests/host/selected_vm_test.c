@@ -25,6 +25,25 @@ static struct vm_handoff_test_memory before_memory;
 static struct vm_service_test_fixture service;
 static size_t case_count;
 static size_t case_extent;
+static _Alignas(8) unsigned char transfer_input[MICROS_VM_BOOT_INFO_SIZE + 32];
+static _Alignas(8) unsigned char transfer_output[MICROS_VM_BOOT_INFO_SIZE + 32];
+static _Alignas(8) unsigned char transfer_expected[MICROS_VM_BOOT_INFO_SIZE + 32];
+
+void vm05_test_copy_core(void *, const void *, size_t);
+void vm05_test_clear_core(void *, const void *, size_t);
+void vm05_test_copy_image(void *, const void *, size_t);
+void vm05_test_clear_image(void *, const void *, size_t);
+void vm05_test_clear_protocol(void *, const void *, size_t);
+void vm05_test_copy_handoff(void *, const void *, size_t);
+void vm05_test_clear_handoff(void *, const void *, size_t);
+void vm05_test_copy_syscall(void *, const void *, size_t);
+void vm05_test_clear_syscall(void *, const void *, size_t);
+void vm05_test_clear_runtime(void *, const void *, size_t);
+void vm05_test_copy_snapshot(void *, const void *, size_t);
+void vm05_test_clear_snapshot(void *, const void *, size_t);
+void vm05_test_copy_bootstrap(void *, const void *, size_t);
+void vm05_test_clear_bootstrap(void *, const void *, size_t);
+void vm05_test_copy_summary(void *, const void *, size_t);
 #if defined(MICROS_TEST_WORK_COUNTS)
 static struct micros_test_work_snapshot snapshot;
 static bool capture_active;
@@ -91,6 +110,7 @@ static bool begin(bool kernel)
             | (UINT32_C(1) << MICROS_WORK_OWNER_LIB_VM)
             | (UINT32_C(1) << MICROS_WORK_OWNER_LIB_SPAWN)
             | (UINT32_C(1) << MICROS_WORK_OWNER_VM_SERVICE)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_RUNTIME)
     ) == MICROS_TEST_WORK_OK);
     capture_active = true;
 #endif
@@ -1972,6 +1992,75 @@ static bool allocator_backend_guard_cases(void)
     return true;
 }
 
+static bool transfer_case(
+    void (*move)(void *, const void *, size_t), bool copy,
+    size_t target, size_t source, size_t size
+)
+{
+    memset(transfer_output, 0xa5, sizeof(transfer_output));
+    memset(transfer_expected, 0xa5, sizeof(transfer_expected));
+    if (copy) {
+        memcpy(transfer_expected + target, transfer_input + source, size);
+    } else {
+        memset(transfer_expected + target, 0, size);
+    }
+    move(transfer_output + target, transfer_input + source, size);
+    REQUIRE(memcmp(transfer_output, transfer_expected, sizeof(transfer_output)) == 0);
+    return true;
+}
+
+static bool transfer_cases(void)
+{
+    static const struct {
+        void (*move)(void *, const void *, size_t);
+        bool copy;
+    } helpers[] = {
+        {vm05_test_copy_core, true}, {vm05_test_clear_core, false},
+        {vm05_test_copy_image, true}, {vm05_test_clear_image, false},
+        {vm05_test_clear_protocol, false},
+        {vm05_test_copy_handoff, true}, {vm05_test_clear_handoff, false},
+        {vm05_test_copy_syscall, true}, {vm05_test_clear_syscall, false},
+        {vm05_test_clear_runtime, false},
+        {vm05_test_copy_snapshot, true}, {vm05_test_clear_snapshot, false},
+        {vm05_test_copy_bootstrap, true}, {vm05_test_clear_bootstrap, false},
+        {vm05_test_copy_summary, true},
+    };
+    static const size_t sizes[] = {0, 1, 7, 8, 11, 12, 13, 56, 64, 128, 4096, 131072, 364704};
+
+    REQUIRE(initialize_service_state());
+    for (size_t index = 0; index < sizeof(transfer_input); ++index) {
+        transfer_input[index] = (unsigned char)(index * 29 + 7);
+    }
+    REQUIRE(begin(false));
+    for (size_t index = 0; index < sizeof(helpers) / sizeof(helpers[0]); ++index) {
+        helpers[index].move(NULL, NULL, 0);
+        helpers[index].move(transfer_output, transfer_output, 0);
+        REQUIRE(transfer_case(helpers[index].move, helpers[index].copy, 16, 16, 128));
+        case_extent += 128;
+    }
+    REQUIRE(report("transfer-helpers", 0, 0, false));
+    for (unsigned clear = 0; clear < 2; ++clear) {
+        REQUIRE(begin(false));
+        for (size_t index = 0; index < sizeof(sizes) / sizeof(sizes[0]); ++index) {
+            REQUIRE(transfer_case(clear ? vm05_test_clear_core : vm05_test_copy_core,
+                                  !clear, 16, 16, sizes[index]));
+            case_extent += sizes[index];
+        }
+        REQUIRE(report(clear ? "transfer-bulk-clear" : "transfer-bulk-copy", 0, 0, false));
+    }
+    REQUIRE(begin(false));
+    REQUIRE(transfer_case(vm05_test_copy_core, true, 17, 17, 65));
+    REQUIRE(transfer_case(vm05_test_copy_core, true, 18, 17, 65));
+    REQUIRE(transfer_case(vm05_test_clear_core, false, 17, 0, 13));
+    REQUIRE(transfer_case(vm05_test_clear_core, false, 17, 0, 11));
+    case_extent = 154;
+    REQUIRE(report("transfer-unaligned", 0, 0, false));
+    for (size_t index = 0; index < sizeof(transfer_input); ++index) {
+        REQUIRE(transfer_input[index] == (unsigned char)(index * 29 + 7));
+    }
+    return true;
+}
+
 int main(int argc, char **argv)
 {
 #if defined(MICROS_SELECTED_VM_LAUNCHER)
@@ -2012,7 +2101,7 @@ int main(int argc, char **argv)
         || !service_retained_page_cases() || !kernel_retained_prefix_cases()
         || !service_retained_scope_cases() || !kernel_retained_scope_cases() || !retained_stack_cases()
         || !allocator_reference_cases() || !allocator_guard_cases() || !allocator_word_cases()
-        || !allocator_backend_guard_cases()) {
+        || !allocator_backend_guard_cases() || !transfer_cases()) {
         return 1;
     }
     printf("MICROS_VM01_NATIVE_PASS cases=%zu\n", case_count);

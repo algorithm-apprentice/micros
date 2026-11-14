@@ -1,4 +1,5 @@
 #include "kernel/vm/vm_handoff_internal.h"
+#include "lib/runtime/memory.h"
 #include "lib/vm/vm_keys.h"
 #include "lib/vm/vm_load_token.h"
 #include "micros/work_observation.h"
@@ -35,23 +36,12 @@ bool micros_vm_handoff_bytes_are_zero(const void *storage, size_t size)
 
 void micros_vm_handoff_clear_bytes(void *storage, size_t size)
 {
-    unsigned char *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 void micros_vm_handoff_copy_bytes(void *destination, const void *source, size_t size)
 {
-    unsigned char *output = destination;
-    const unsigned char *input = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 bool micros_vm_handoff_pointer_is_aligned(const void *pointer, size_t alignment)

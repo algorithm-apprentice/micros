@@ -1,4 +1,5 @@
 #include "micros/vm_bootstrap.h"
+#include "lib/runtime/memory.h"
 #include "lib/vm/vm_keys.h"
 #include "lib/vm/vm_boot_internal.h"
 
@@ -19,26 +20,7 @@ static void vm_boot_copy_bytes(
     size_t size
 )
 {
-    uint8_t *output = destination;
-    const uint8_t *input = source;
-
-    while (size >= 8) {
-        output[0] = input[0];
-        output[1] = input[1];
-        output[2] = input[2];
-        output[3] = input[3];
-        output[4] = input[4];
-        output[5] = input[5];
-        output[6] = input[6];
-        output[7] = input[7];
-        output += 8;
-        input += 8;
-        size -= 8;
-    }
-    while (size != 0) {
-        *output++ = *input++;
-        --size;
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 static bool vm_boot_bytes_are_zero(const void *storage, size_t size)

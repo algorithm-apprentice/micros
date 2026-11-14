@@ -35,7 +35,11 @@ def main(argv=None):
         print(f"MICROS_VM01_WORK_SUMMARY case={row['name']}"
               f" audits={totals.per_kind[Kind.COMPLETE_VALIDATOR_CALL]}"
               f" rows={totals.per_kind[Kind.RECORD_VISIT]}"
-              f" index={totals.per_kind[Kind.INDEX_PROBE]}")
+              f" index={totals.per_kind[Kind.INDEX_PROBE]}"
+              f" copy_units={totals.per_kind[Kind.COPY_UNIT]}"
+              f" copied_bytes={totals.per_kind[Kind.COPIED_BYTE]}"
+              f" clear_units={totals.per_kind[Kind.CLEAR_UNIT]}"
+              f" cleared_bytes={totals.per_kind[Kind.CLEARED_BYTE]}")
     print("MICROS_VM01_CURRENT_PASS products=2")
     return 0
 

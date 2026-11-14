@@ -1,4 +1,5 @@
 #include "kernel/vm/vm_snapshot_internal.h"
+#include "lib/runtime/memory.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -19,23 +20,12 @@ static struct micros_vm_boot_info snapshot;
 
 static void clear_bytes(void *storage, size_t size)
 {
-    unsigned char *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
-    unsigned char *output = destination;
-    const unsigned char *input = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 static bool collect_mapping(

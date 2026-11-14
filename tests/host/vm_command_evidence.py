@@ -312,7 +312,8 @@ def require_observation_mode(source, arguments, symbols):
 
 
 def validate_target_products(root):
-    from tests.host.runtime_memory_evidence import runtime_compile_commands
+    from tests.host.runtime_memory_evidence import runtime_compile_commands, validate_green_source, wide_data_transfers
+    from tests.host.selected_vm_source import MOVEMENT_HELPERS, validate_movement_helper
     from tools.stack_bound_collect import image_map_text
     from tools.stack_bound_flow import function_flow, reachable_instructions
     from tools.stack_bound_link import text_owners
@@ -333,13 +334,17 @@ def validate_target_products(root):
     compiler_version(version, target=True)
     commands = runtime_compile_commands(directory)
     subjects = {
-        "kernel/micros.elf": tuple(sorted({path for path, *_ in ALL_SITES if path.startswith("kernel/")})) + (
+        "kernel/micros.elf": tuple(sorted(
+            {path for path, *_ in ALL_SITES if path.startswith("kernel/")}
+            | {path for path in MOVEMENT_HELPERS if path.startswith("kernel/")}
+        )) + (
             "tests/qemu/vm_command_work.c", "kernel/tests/spawn/elf_spawn_test_services.c",
-            "tests/work/work_counts.c", *UNSCOPED_SOURCES, *KEY_SOURCES,
+            "tests/work/work_counts.c", "lib/vm/vm_boot_validate.c", *UNSCOPED_SOURCES, *KEY_SOURCES,
         ),
         "bootstrap/micros-vm-server.elf": (
             "servers/vm/vm_validation.c", "servers/vm/vm_elf.c", "servers/vm/vm_frames.c",
-            "lib/spawn/spawn_request.c",
+            "lib/spawn/spawn_request.c", "lib/vm/vm_boot_validate.c",
+            *(path for path in MOVEMENT_HELPERS if path.startswith("servers/")),
             "tests/qemu/vm_server_control.c",
             "tests/qemu/selected_vm_work.c",
             "tests/qemu/vm_server_fixture.c", "tests/work/work_counts.c", "lib/runtime/memory.c",
@@ -352,11 +357,12 @@ def validate_target_products(root):
             *(name for paths in subjects.values() for name in paths), "CMakeLists.txt",
             "tests/qemu/vm_validation_work.h", "tests/qemu/vm_command_work.h",
             "tests/qemu/vm_server_internal.h", "tests/work/work_counts.h", "include/micros/work_observation.h",
-            "include/micros/spawn.h", "lib/spawn/spawn_request.h",
+            "include/micros/spawn.h", "lib/spawn/spawn_request.h", "lib/runtime/memory.h",
             "servers/vm/vm_image.h", "servers/vm/vm_image_internal.h",
         }
     }
     artifacts, maps, results = {}, {}, {}
+    validate_green_source(source_bytes(root, root / "lib/runtime/memory.c").decode())
     for image_name, paths in subjects.items():
         image_path = owned_artifact(directory, image_name)
         raw, artifacts[str(image_path)] = read_regular(image_path)
@@ -370,6 +376,9 @@ def validate_target_products(root):
         for name in ("micros_test_work_begin", "micros_test_work_finish", "micros_test_work_record", "micros_vm01_work_active"):
             if defined.count(name) != 1:
                 raise ValueError("VM01 image lacks one exact scoped collector")
+        for name in ("micros_runtime_memcpy", "micros_runtime_memset"):
+            if defined.count(name) != 1:
+                raise ValueError("VM05 image lacks its unique shared memory provider")
         objects = {}
         for source, (output, arguments) in selected.items():
             raw, artifacts[str(output)] = read_regular(output)
@@ -379,9 +388,23 @@ def validate_target_products(root):
             retained = verify_linked_object(obj, str(output.relative_to(directory)), image, maps[image_name])
             objects[source] = obj
             require_observation_mode(source, arguments, tuple(symbol.name for symbol in obj.symbols))
+            symbols = function_symbols(obj)
+            if source == "lib/runtime/memory.c":
+                for operation, name in (("copy", "micros_runtime_memcpy"), ("fill", "micros_runtime_memset")):
+                    if name not in symbols or symbols[name].section_index not in retained:
+                        raise ValueError("VM05 wide primitive is absent from its linked provider")
+                    wide_data_transfers(obj, symbols[name], operation)
+            for name, (unit, _, _) in MOVEMENT_HELPERS.get(source, {}).items():
+                if name not in symbols or symbols[name].section_index not in retained:
+                    raise ValueError("VM05 transfer helper is absent from its actual linked owner")
+                provider = "micros_runtime_memcpy" if unit == "COPY_UNIT" else "micros_runtime_memset"
+                flow = function_flow(obj, symbols[name])
+                if (len(flow.calls) != 1 or flow.calls[0].target_symbol != provider
+                    or flow.calls[0].offset not in reachable_instructions(flow)):
+                    raise ValueError("VM05 helper lacks its unique reachable shared-provider call: " + source + "/" + name)
+                validate_movement_helper(function_records(source_bytes(root, root / source).decode())[name], unit)
             if source in UNSCOPED_SOURCES:
                 continue
-            symbols = function_symbols(obj)
             for path, name, *_ in ALL_SITES:
                 if path != source:
                     continue
@@ -408,6 +431,8 @@ def validate_target_products(root):
                        if section.flags & SECTION_ALLOC and not section.flags & SECTION_EXECUTE)
 
         if image_name.startswith("kernel/"):
+            if any(name in ("memcpy", "memset") for name in defined):
+                raise ValueError("VM05 kernel added a compiler-visible memory forwarder")
             size = storage("tests/qemu/vm_command_work.c") + storage("tests/work/work_counts.c")
             if size > 4 * 4096:
                 raise ValueError("VM01 kernel test storage exceeded four pages")

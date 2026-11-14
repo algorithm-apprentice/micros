@@ -7,6 +7,7 @@ from tests.host.work_count_types import Stage
 
 RECIPE_ADMISSION = {
     "native_source_members": (
+    "lib/runtime/memory.c",
     "lib/vm/vm_keys.c",
     "lib/vm/vm_load_token.c",
     "kernel/memory/frame_allocator.c",
@@ -96,7 +97,7 @@ OBSERVED_HEADERS = ("kernel/boot/bootstrap_control_internal.h",)
 STATE_WORK_CONTRACT = {
     "version": 1,
     "dimensions": (27, 14),
-    "owner_mask": 44156,
+    "owner_mask": 60540,
     "channels": ("aggregate", "path", "context"),
     "producer_base": 5567941383739670528,
     "current_producer_offset": 256,
@@ -159,7 +160,7 @@ VM_RUNTIME_FUNCTIONS = (
 
 NATIVE_PREFIX = '#include "tests/host/selected_address_space_test.h"\n'
 CHANNELS = ("aggregate", "path", "context", "ordinary")
-OWNER_MASK = 44156
+OWNER_MASK = 60540
 
 
 def definitions(text, names):

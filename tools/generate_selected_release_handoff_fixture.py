@@ -113,7 +113,7 @@ def source_bundle(root, stage, channel):
         if path in measured:
             text = native_observations.observe_source(root, "MEM05", path, text, channel)
         text = bind_native(path, text, stage)
-        if path in measured and channel != "ordinary":
+        if path in measured and channel != "ordinary" and path != "lib/runtime/memory.c":
             text = native_observations.PREFIX + text
         outputs[path] = (text.encode(), mode)
     return inputs, outputs

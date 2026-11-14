@@ -1,4 +1,5 @@
 #include "servers/vm/vm_internal.h"
+#include "lib/runtime/memory.h"
 #include "lib/vm/vm_load_token.h"
 
 #include <stdbool.h>
@@ -10,24 +11,7 @@
 
 void vm_core_zero_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-
-    while (size >= 8) {
-        bytes[0] = 0;
-        bytes[1] = 0;
-        bytes[2] = 0;
-        bytes[3] = 0;
-        bytes[4] = 0;
-        bytes[5] = 0;
-        bytes[6] = 0;
-        bytes[7] = 0;
-        bytes += 8;
-        size -= 8;
-    }
-    while (size != 0) {
-        *bytes++ = 0;
-        --size;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 void vm_core_copy_bytes(
@@ -36,26 +20,7 @@ void vm_core_copy_bytes(
     size_t size
 )
 {
-    uint8_t *output = destination;
-    const uint8_t *input = source;
-
-    while (size >= 8) {
-        output[0] = input[0];
-        output[1] = input[1];
-        output[2] = input[2];
-        output[3] = input[3];
-        output[4] = input[4];
-        output[5] = input[5];
-        output[6] = input[6];
-        output[7] = input[7];
-        output += 8;
-        input += 8;
-        size -= 8;
-    }
-    while (size != 0) {
-        *output++ = *input++;
-        --size;
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 bool vm_core_bytes_are_zero(const void *storage, size_t size)

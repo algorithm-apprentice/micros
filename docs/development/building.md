@@ -274,6 +274,12 @@ cmake --build build/host-debug --target selected_vm_ordinary selected_vm_test
 ctest --test-dir build/host-debug --output-on-failure -R '^selected-vm$'
 ```
 
+That same pair includes [VM05 movement](../architecture/vm-memory-transfers.md):
+all fifteen helper boundaries, full-page/128-KiB/boot-object spans, exact
+RUNTIME-owned units/bytes, zero lengths, canaries and incompatible-residue
+fallback. Add `--verbose` to the CTest command for the actual copy/clear
+unit and byte fields in `MICROS_VM01_WORK_SUMMARY`.
+
 The existing `test-qemu-elf-spawn` workflow also owns VM01's dynamic
 operation-12 and VM-service work capture. Its two complete producer
 snapshots come from that same guest, after the original rollback,
@@ -285,6 +291,10 @@ constant stack decode/plan passes per load. Actual linked planner/decoder
 entries supply the latter counts. Cold handoff/TTY validation is
 outside that capture. Source/producer ownership and the original stack,
 image and serial boundaries remain required.
+Its same-guest artifact check also proves VM05's actual helper/provider
+edges and eight-/four-byte transfers in both kernel and VM images.
+The shared provider stays uninstrumented in that target; no second guest
+or global runtime work collector is introduced.
 
 VM04 reuses these same producers for current-bitmap/cache allocation.
 The original three minimal loads require 24 cache entries and no fallback

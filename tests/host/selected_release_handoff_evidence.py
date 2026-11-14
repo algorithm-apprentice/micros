@@ -524,7 +524,7 @@ def parse_native_output(output, stage, channel):
             producer = 0x4d454d3035000000 + (256 if stage is Stage.GREEN else 0) + channels.index(channel) + 1
             compose_snapshots(
                 (Capture(Status.OK, snapshot),), capture_label=expected["case"],
-                expected_producers={producer: 11900},
+                expected_producers={producer: 28284},
             )
             observations.append(value)
     guarded = []
@@ -556,7 +556,7 @@ def _parsed_failures(validated, stage):
         ):
             raise ValueError("MEM05 observations are not passive complete same-phase executions")
     producer_base = 0x4d454d3035000000 + (256 if stage is Stage.GREEN else 0)
-    declared_producers = {producer_base + channels.index(channel) + 1: 11900 for channel in WORK_CHANNELS}
+    declared_producers = {producer_base + channels.index(channel) + 1: 28284 for channel in WORK_CHANNELS}
     failures = {"owner-index": [], "selected-release": [], "wired-handoff": []}
     for index, row in enumerate(validated["ordinary"]["rows"]):
         snapshots = [Snapshot(**validated[channel]["observations"][index]) for channel in WORK_CHANNELS]
