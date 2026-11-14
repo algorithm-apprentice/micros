@@ -155,3 +155,4 @@ to make the project appear more consistent than it was.
 | [0137](0137-retained-vm-load-plan.md) | Retained VM load plan | Accepted |
 | [0138](0138-minix-vm-frame-allocation.md) | MINIX VM frame allocation | Accepted |
 | [0139](0139-shared-vm-memory-transfers.md) | Shared VM memory transfers | Accepted |
+| [0140](0140-page-bounded-vm-snapshot-transport.md) | Page-bounded VM snapshot transport | Accepted |

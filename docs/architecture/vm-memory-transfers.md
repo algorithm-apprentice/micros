@@ -7,8 +7,8 @@ This is the Accepted VM05 contract under
 GRANT03 #264, BOOT03 #270 and VM03 #276 are its actual predecessors.
 VM04 #278 is the preceding merged outcome in the preferred order.
 Independent design review is clean and design #279 is separately merged.
-Implementation is active; B07-F005 remains open until complete author
-acceptance, independent implementation review and merge.
+Implementation #280 completed its full author gate and clean independent
+review before merge, closing B07-F005.
 
 Close B07-F005 only: use the existing shared memory provider for VM-owned
 copy/clear helpers, preserving every caller's data extent and authority.
