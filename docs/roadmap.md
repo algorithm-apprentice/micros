@@ -20,7 +20,7 @@ interactive shell or a complete MINIX/POSIX certification.
 | --- | --- | --- |
 | Platform, memory, objects and protected communication | Implemented and exercised by native/target gates; remaining structural/algorithmic findings are not waived by behavioral success | [System overview](architecture/system-overview.md) |
 | Static services and executable lifecycle | Implemented through the dynamic test PID-1 integration | [ELF-spawn evidence](architecture/elf-spawn-integration.md) |
-| MINIX baseline corrections | Outcomes through PM04 close B07 and B08 findings, including PM request/state movement; TTY corrections are next | [Current correction progress](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
+| MINIX baseline corrections | Outcomes through TTY01 close the raw-input/IRQ-validation findings after B07/B08; TTY output, admission and request identity are next | [Current correction progress](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
 | Validation simplification | Current-contract implementation is merged; historical catalogs/journals and duplicate recertification execution are retired | [Current validation and acceptance](architecture/current-contract-validation.md) |
 | Production init, shell and commands | Accepted scope, not implemented on main; blocked through `BASE01`, with B13 stack admission later at `STACK13` | [Node-Q contract](architecture/init-shell.md) |
 | Hosted GitHub Actions | Designs accepted; implementation remains unaccepted after hosted observed-guest timeouts. No operational workflow on main | [Hosted-CI record](research/evidence-foundations-recertification.md) |
@@ -246,7 +246,8 @@ every current deferral exactly once.
 - one guest-owned manifest deadline covers the complete console begin through
   readiness sequence without a pre-release timeout gap;
 - PLIC source 10 remains in service from kernel claim through exact TTY
-  acknowledgment after UART draining;
+  acknowledgment after its low-level callback and before foreground
+  input/completion work;
 - deterministic QEMU input and output prove canonical CR/LF and erase
   processing, empty-to-nonempty transmit start, interrupt-driven
   receive/transmit, and no routine kernel UART output after begin;

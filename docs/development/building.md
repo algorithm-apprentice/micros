@@ -262,6 +262,23 @@ accepted guest and existing artifact proof engines. The provider remains
 uninstrumented in that kernel; BOOT02's separate command collector stays
 within its existing scope.
 
+TTY01 adds one slow current-source ordinary/observed pair to complete
+`test-unit`:
+
+```bash
+cmake --preset host-debug
+cmake --build build/host-debug --target selected_tty_ordinary selected_tty_test
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^selected-tty$'
+```
+
+Add `--verbose` for its per-case audit, canonical probe, loop, IIR and
+pre-acknowledgment summaries. The pair covers the actual IRQ orchestration,
+raw-ring work and selected failure boundaries; it does not replay the
+original TTY model or replace hardware evidence. `test-qemu-tty` additionally
+checks the same accepted guest's linked IRQ/completion and acknowledgment
+closure after the original bootstrap witness, without another guest or
+deadline. See the [selected TTY contract](../architecture/selected-tty-input.md).
+
 ## Validation planning
 
 The [PM01 selected-admission contract](../architecture/selected-pm-validation.md)
@@ -763,9 +780,10 @@ PY
 Stage the complete candidate first. This uses the ordinary build seals,
 passivity checks and real linked proof; it does not publish the complete
 certificate, run the ten observed scopes, or satisfy the full author gate.
-Select `riscv64-panic-trace-test` or `riscv64-elf-spawn-test` instead of
-`riscv64-debug` in this same development command to check the closed trace
-fixture or the composed VM lifecycle images, respectively.
+Select `riscv64-panic-trace-test`, `riscv64-tty-service-test` or
+`riscv64-elf-spawn-test` instead of `riscv64-debug` in this same development
+command to check the closed trace fixture, TTY images or composed VM
+lifecycle images, respectively.
 
 For an observed VM image/stack check while an unrelated guest work gate is
 still Red, use the same builder and actual image certifier without launching

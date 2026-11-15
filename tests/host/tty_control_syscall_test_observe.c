@@ -41,6 +41,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
+    ++fixture->complete_checks;
     return fixture->runtime_valid
         ? MICROS_BOOTSTRAP_OK
         : MICROS_BOOTSTRAP_ERROR_INVARIANT;
@@ -115,6 +116,7 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
+    ++fixture->complete_checks;
     return (
         fixture->runtime_valid
         && control == &fixture->bootstrap
@@ -124,6 +126,24 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
             == MICROS_TTY_HANDOFF_OK
     ) ? MICROS_TTY_HANDOFF_OK
       : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_selected(
+    const struct micros_bootstrap_control_state *control,
+    const struct micros_endpoint_registry *endpoint_registry,
+    const struct micros_kernel_objects *kernel_objects
+)
+{
+    struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
+
+    ++fixture->selected_checks;
+    return (
+        fixture->runtime_valid
+        && control == &fixture->bootstrap
+        && endpoint_registry == &fixture->registry
+        && kernel_objects == &fixture->objects
+        && micros_tty_handoff_validate(&fixture->tty_state.handoff) == MICROS_TTY_HANDOFF_OK
+    ) ? MICROS_TTY_HANDOFF_OK : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
 }
 
 bool micros_plic_validate(enum micros_plic_phase expected_phase)
@@ -156,4 +176,22 @@ micros_user_address_space_validate_tty_uart_mapping(
             == fixture->tty_state.root_physical_address
     ) ? MICROS_USER_ADDRESS_SPACE_OK
       : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+}
+
+enum micros_user_address_space_error
+micros_user_address_space_inspect_bootstrap_tty_uart(
+    struct micros_process_handle process,
+    uint64_t expected_root_physical_address,
+    bool mapped
+)
+{
+    struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
+
+    ++fixture->point_checks;
+    return (
+        mapped && fixture->mapping_valid
+        && process.slot == fixture->tty_state.process.slot
+        && process.generation == fixture->tty_state.process.generation
+        && expected_root_physical_address == fixture->tty_state.root_physical_address
+    ) ? MICROS_USER_ADDRESS_SPACE_OK : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
 }

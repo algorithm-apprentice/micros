@@ -274,13 +274,13 @@ class DiagnosticSourceTest(unittest.TestCase):
         from unittest.mock import patch
         from tests.host.test_stack_bound_evidence import compile_fixture
         from tools.stack_bound_artifacts import object_frames
-        from tools.stack_bound_bindings import bind_current_callbacks, reference_source
+        from tools.stack_bound_bindings import bind_current_callbacks, callback_header_contract
         from tools.stack_bound_callback_contracts import GROUPS
         from tools.stack_bound_objects import function_symbols, load_object
         from tools.stack_bound_types import Frame, FunctionKey, StackEvidenceError
 
         headers = {
-            group.header: reference_source(str(ROOT), group.header)
+            group.header: callback_header_contract(ROOT, group)
             for group in GROUPS if group.source_prefix == "servers/tty/"
         }
         with tempfile.TemporaryDirectory(prefix="micros-plat01-callback-machine-") as directory:
@@ -317,12 +317,12 @@ class DiagnosticSourceTest(unittest.TestCase):
 
     def test_callback_free_source_names_are_not_frozen_but_callback_use_is_qualified(self):
         from unittest.mock import patch
-        from tools.stack_bound_bindings import reference_source, require_callback_type_scope
+        from tools.stack_bound_bindings import callback_header_contract, require_callback_type_scope
         from tools.stack_bound_callback_contracts import GROUPS
         from tools.stack_bound_types import StackEvidenceError
 
         group = next(group for group in GROUPS if group.identifier == "tty-uart")
-        original_header = reference_source(str(ROOT), group.header)
+        original_header = callback_header_contract(ROOT, group)
         with tempfile.TemporaryDirectory(prefix="micros-plat01-callback-scope-") as directory:
             root = Path(directory)
             unit = "servers/tty/tty_diagnostic.c"

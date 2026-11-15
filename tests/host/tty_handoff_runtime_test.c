@@ -52,6 +52,7 @@ static void tty_handoff_test_seed_runtime_records(
         .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
     };
     work->bootstrap.entry_count = 1;
+    work->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_RUNNING;
     work->bootstrap.binding_slots[MICROS_TTY_SERVICE_ID] = 1;
     work->bootstrap.plan.console_service_id = MICROS_TTY_SERVICE_ID;
     work->bootstrap.transitions.entry_count = 1;
@@ -297,6 +298,22 @@ static bool tty_handoff_test_claim_and_ready_runtime(
     );
     micros_tty_handoff_runtime_commit_claim_prevalidated(&work->claimed);
     EXPECT_TRUE(
+        micros_tty_handoff_runtime_validate_selected(&work->bootstrap, &work->registry, &work->objects)
+            == MICROS_TTY_HANDOFF_OK
+    );
+    ++work->transition->ready_deadline;
+    EXPECT_TRUE(
+        micros_tty_handoff_runtime_validate_selected(&work->bootstrap, &work->registry, &work->objects)
+            == MICROS_TTY_HANDOFF_ERROR_INVARIANT
+    );
+    --work->transition->ready_deadline;
+    work->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_SEALED;
+    EXPECT_TRUE(
+        micros_tty_handoff_runtime_validate_selected(&work->bootstrap, &work->registry, &work->objects)
+            == MICROS_TTY_HANDOFF_ERROR_INVARIANT
+    );
+    work->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_RUNNING;
+    EXPECT_TRUE(
         work->runtime->handoff.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
         && micros_tty_handoff_runtime_prepare_claim(
             MICROS_TTY_UART_IRQ_SOURCE,
@@ -325,6 +342,21 @@ static bool tty_handoff_test_claim_and_ready_runtime(
     work->transition->state = MICROS_BOOTSTRAP_SERVICE_READY;
     work->transition->ready_deadline = 0;
     micros_tty_handoff_runtime_commit_ready_prevalidated(&work->ready);
+    EXPECT_TRUE(
+        micros_tty_handoff_runtime_validate_selected(&work->bootstrap, &work->registry, &work->objects)
+            == MICROS_TTY_HANDOFF_OK
+    );
+    work->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_SEALED;
+    EXPECT_TRUE(
+        micros_tty_handoff_runtime_validate_selected(&work->bootstrap, &work->registry, &work->objects)
+            == MICROS_TTY_HANDOFF_OK
+    );
+    work->binding->endpoint ^= UINT32_C(0x1000);
+    EXPECT_TRUE(
+        micros_tty_handoff_runtime_validate_selected(&work->bootstrap, &work->registry, &work->objects)
+            == MICROS_TTY_HANDOFF_ERROR_INVARIANT
+    );
+    work->binding->endpoint ^= UINT32_C(0x1000);
     return true;
 }
 

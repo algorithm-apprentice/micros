@@ -12,6 +12,7 @@ from tests.host.stack_source_projection import project_stack_source
 from tests.host.diagnostic_history_source import project_diagnostic_callback_source
 from tools.stack_bound_callback_contracts import (
     CURRENT_CALLBACK_FUNCTIONS, CURRENT_CALLBACK_HEADERS, CURRENT_PM_CALLBACK_FUNCTIONS, GROUPS,
+    CURRENT_TTY_CALLBACK_FUNCTIONS,
 )
 from tools.stack_bound_callbacks import require_callback_argument
 from tools.stack_bound_objects import call_instructions, function_symbols, load_object
@@ -48,6 +49,11 @@ def anchored_function(root, key, source_unit=None):
     if current_pm is not None:
         if actual is None or current_function_digest(actual) != current_pm:
             raise StackEvidenceError("current PM callback carrier source contract changed: " + unit + "/" + key.symbol)
+        return actual
+    current_tty = CURRENT_TTY_CALLBACK_FUNCTIONS.get((unit, key.symbol))
+    if current_tty is not None:
+        if actual is None or current_function_digest(actual) != current_tty:
+            raise StackEvidenceError("current TTY callback carrier source contract changed: " + unit + "/" + key.symbol)
         return actual
     expected = function_records(reference_source(str(root), unit)).get(key.symbol)
     body = () if actual is None else tokens(actual.body)
@@ -202,7 +208,7 @@ def callback_header_contract(root, group):
         return reference_source(str(root), group.header)
     source = regular_source(root, group.header).read_text()
     if hashlib.sha256(repr(proof_header_tokens(source, group.types)).encode()).hexdigest() != current:
-        raise StackEvidenceError("current VM snapshot callback header contract changed")
+        raise StackEvidenceError("current callback header contract changed")
     return source
 
 

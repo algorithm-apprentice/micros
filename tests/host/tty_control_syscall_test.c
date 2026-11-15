@@ -22,6 +22,9 @@ static bool tty_control_syscall_test_commit_orders_state_before_delivery(void)
         && fixture->operation_stage == 6
         && !fixture->order_violation
         && fixture->authority_calls == 1
+        && fixture->complete_checks == 3
+        && fixture->selected_checks == 0
+        && fixture->point_checks == 0
         && fixture->owner_fault_count == 0
     );
     return true;
@@ -48,6 +51,9 @@ static bool tty_control_syscall_test_completion_orders_hardware_before_idle(void
         && fixture->operation_stage == 3
         && !fixture->order_violation
         && fixture->authority_calls == 1
+        && fixture->complete_checks == 0
+        && fixture->selected_checks == 1
+        && fixture->point_checks == 1
         && fixture->owner_fault_count == 0
     );
     return true;
@@ -208,6 +214,42 @@ static bool tty_control_syscall_test_hardware_corruption_precedes_tuple_failure(
     );
 }
 
+static bool tty_control_syscall_test_selected_completion_preflight(void)
+{
+    struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
+    struct micros_syscall_arguments arguments;
+    struct micros_trap_frame frame = {0};
+    struct micros_tty_handoff snapshot;
+
+    for (size_t fault = 0; fault < 3; ++fault) {
+        tty_control_syscall_test_reset_fixture(fixture, true);
+        arguments = tty_control_syscall_test_complete_arguments();
+        arguments.a2 = 9;
+        snapshot = fixture->tty_state.handoff;
+        if (fault == 0) {
+            fixture->runtime_valid = false;
+        } else if (fault == 1) {
+            fixture->mapping_valid = false;
+        } else {
+            fixture->external_enabled = false;
+        }
+        fixture->panic_armed = true;
+        if (setjmp(fixture->panic_target) == 0) {
+            (void)tty_control_syscall_test_invoke(fixture, &arguments, &frame);
+            fixture->panic_armed = false;
+            return false;
+        }
+        fixture->panic_armed = false;
+        EXPECT_TRUE(
+            fixture->owner_fault_count == 1
+            && fixture->complete_checks == 0 && fixture->selected_checks == 1
+            && fixture->operation_stage == 0 && !fixture->order_violation
+            && memcmp(&fixture->tty_state.handoff, &snapshot, sizeof(snapshot)) == 0
+        );
+    }
+    return true;
+}
+
 int main(void)
 {
     return (
@@ -216,5 +258,6 @@ int main(void)
         && tty_control_syscall_test_returned_failures_preserve_state()
         && tty_control_syscall_test_invariant_failure_is_fatal_before_mutation()
         && tty_control_syscall_test_hardware_corruption_precedes_tuple_failure()
+        && tty_control_syscall_test_selected_completion_preflight()
     ) ? 0 : 1;
 }

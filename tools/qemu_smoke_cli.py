@@ -94,6 +94,10 @@ def _validate_current_evidence(scope, result, kernel):
             from tests.host.indexed_bootstrap_evidence import check_target_product
 
             check_target_product(root)
+        if scope == "tty-bootstrap-command" and not failures:
+            from tests.host.tty_target_evidence import check_target_products
+
+            check_target_products(root)
     elif scope in ("user-address-space", "address-space-handoff"):
         from tests.host.selected_release_handoff_evidence import parse_target_output, target_failures
         from tests.host.work_count_types import Stage

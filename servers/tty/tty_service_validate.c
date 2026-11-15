@@ -73,7 +73,7 @@ static bool tty_service_completion_is_valid(
     );
 }
 
-enum micros_tty_service_error micros_tty_service_validate(
+enum micros_tty_service_error micros_tty_service_validate_metadata(
     const struct micros_tty_service_state *state
 )
 {
@@ -85,7 +85,7 @@ enum micros_tty_service_error micros_tty_service_validate(
             != MICROS_TTY_SERVICE_INITIALIZATION_MAGIC
         || !tty_service_endpoint_is_valid(state->self_endpoint)
         || state->vfs_endpoint == MICROS_ENDPOINT_ANY
-        || micros_tty_state_validate(&state->terminal)
+        || micros_tty_state_validate_metadata(&state->terminal)
             != MICROS_TTY_CORE_OK
         || (
             state->pending_read.active
@@ -155,4 +155,19 @@ enum micros_tty_service_error micros_tty_service_validate(
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;
     }
     return MICROS_TTY_SERVICE_OK;
+}
+
+enum micros_tty_service_error micros_tty_service_validate(
+    const struct micros_tty_service_state *state
+)
+{
+    enum micros_tty_service_error error =
+        micros_tty_service_validate_metadata(state);
+
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    return micros_tty_state_validate(&state->terminal) == MICROS_TTY_CORE_OK
+        ? MICROS_TTY_SERVICE_OK
+        : MICROS_TTY_SERVICE_ERROR_INVARIANT;
 }

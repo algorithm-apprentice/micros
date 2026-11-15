@@ -4,8 +4,9 @@
 
 This is the Accepted TTY01 contract under
 [ADR-0145](../adr/0145-selected-tty-validation-and-raw-input.md).
-Independent design review is clean; implementation remains pending
-separate design merge. Design alone closes no finding.
+The current implementation follows separately reviewed and merged design
+#291. The implementation and evidence owners are recorded below; design
+alone closes no finding.
 
 Own B09-F001/F002/F003: remove ordinary terminal/IRQ population audits,
 restore the raw receive ring and acknowledge the handled device callback
@@ -376,3 +377,54 @@ TTY01 does not change TTY02/TTY03 policy, PLAT02 fatal behavior, diagnostic
 protocol/storage, public wire commands, VM policy, recovery, concurrency,
 hosted-CI acceptance, node Q or complete POSIX admission. Current metadata
 and source/proof upkeep belongs in this outcome under ADR-0123.
+
+## Current implementation and evidence
+
+The existing terminal, UART and service owners implement the metadata,
+consumed-prefix and per-callback rules above. The raw-span interfaces are:
+
+```c
+enum micros_tty_uart_error micros_tty_uart_input_span(
+    const struct micros_tty_uart_state *uart,
+    const uint8_t **bytes,
+    size_t *count
+);
+
+enum micros_tty_uart_error micros_tty_uart_consume_input(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    size_t count
+);
+```
+
+Their admission uses the UART owner's scalar state; borrowing a span does
+not validate or mutate terminal state. `handle_irq` owns the protected
+span/foreground/consumption sequence. The kernel handoff validator reuses
+the running/sealed bootstrap selectors, scheduler/endpoint metadata and
+existing live-binding predicates. IRQ dispatch and completion use the
+existing mapped-device inspector; cold COMMIT and diagnostic owners keep
+their complete checks.
+
+| Evidence owner | Current responsibility |
+| --- | --- |
+| `tests/host/selected_tty_test.c` and `selected_tty_evidence.py` | One 31-case ordinary/observed pair covering actual selected core/service/IRQ work, failed acknowledgment, immediate reassertion, error-byte retention, raw-span/watermark/drop work and reply-release preservation |
+| `selected_tty_source.py`, `native_observations.json` and `tools/generate_selected_tty_fixture.py` | Nine actual C inputs, the explicit real `notify_vfs`/`handle_irq` subset, complete unit-weight primitive placement, passive generation and closing input/product identity |
+| Existing core/UART/service and kernel IRQ/control tests | Consumed-prefix preflight, ring wrap/full/no-overwrite, exact high/low transitions, raced observations, selected owner/deadline/generation checks and original protocol/error ordering |
+| Existing `tty_model_*` owners | Original random/scripted workload and independent reference, with explicit raw capture, acknowledgment and foreground phases; grant callbacks reject pre-acknowledgment access |
+| `tty_target_evidence.py` and the existing `tty-bootstrap-command` scope | Same successful guest's actual linked IRQ/completion closure, qualified cold dispatch exclusion, successful acknowledgment guard and machine domination |
+| Existing stack owners | Complete ordinary/metadata/observed image and stack closure, including the new static UART object and unchanged budgets |
+
+The model retains the original seed, 8,192-step workload and final drain.
+Its observed report remains `steps=8194 trace=0xd962296c803b3115`, matching
+the preceding implementation rather than defining a new expected result.
+The native pair's work oracle comes from the contract, not that trace.
+Explicit complete terminal diagnosis remains a positive measured control.
+Shared address-space, release and grant native fixtures retain their
+original cases and use the actual running/sealed bootstrap selector
+definitions needed by the new TTY owner; no authority-success stub is added.
+
+The [build guide](../development/building.md) owns commands. Exact Red,
+current Green, complete author evidence and independent implementation
+review belong to the implementation PR; one final planner result supplies
+the affected-unit evidence. TTY02/TTY03 and complete TTY/POSIX admission
+remain separate outcomes.

@@ -49,11 +49,39 @@ class CurrentTargetEvidenceTest(unittest.TestCase):
             ("test-qemu-panic", "diagnostic-history"),
             ("test-qemu-ipc-syscall", "selected-ipc"),
             ("test-qemu-pm-service", "pm-control"),
+            ("test-qemu-tty", "tty-bootstrap-command"),
         ):
             command = cmake_command(source, "add_custom_target", target).split()
             with self.subTest(target=target):
                 self.assertEqual(1, command.count("--require-current-evidence"))
                 self.assertEqual(scope, command[command.index("--require-current-evidence") + 1])
+
+    def test_tty_irq_evidence_follows_the_original_owned_bootstrap_guest(self):
+        root = Path(__file__).resolve().parents[2]
+        kernel = root / "build/riscv64-tty-service-test/kernel/micros.elf"
+        for failures in ((), ("incomplete bootstrap witness",)):
+            with patch("tests.host.bootstrap_command_evidence.parse_target_output", return_value=()), patch(
+                "tests.host.bootstrap_command_evidence.target_failures", return_value=failures
+            ), patch("tests.host.bootstrap_command_source.validate_target_observations"), patch(
+                "tests.host.tty_target_evidence.check_target_products"
+            ) as check:
+                if failures:
+                    with self.assertRaisesRegex(ValueError, "incomplete bootstrap witness"):
+                        qemu_smoke_cli._validate_current_evidence("tty-bootstrap-command", QemuResult("", 0, False), kernel)
+                    check.assert_not_called()
+                else:
+                    qemu_smoke_cli._validate_current_evidence("tty-bootstrap-command", QemuResult("", 0, False), kernel)
+                    check.assert_called_once_with(root)
+        for result, image in (
+            (QemuResult("", 1, False), kernel),
+            (QemuResult("", 0, True), kernel),
+            (QemuResult("", 0, False), root / "build/riscv64-bootstrap-launcher-test/kernel/micros.elf"),
+        ):
+            with self.subTest(result=result, image=image), patch(
+                "tests.host.tty_target_evidence.check_target_products"
+            ) as check, self.assertRaises(ValueError):
+                qemu_smoke_cli._validate_current_evidence("tty-bootstrap-command", result, image)
+            check.assert_not_called()
 
     def test_pm_scope_uses_the_same_owned_successful_guest(self):
         root = Path(__file__).resolve().parents[2]

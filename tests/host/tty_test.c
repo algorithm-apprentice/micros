@@ -564,6 +564,156 @@ static bool test_failure_preservation_and_invariants(void)
     return true;
 }
 
+static bool test_selected_read_prefix(void)
+{
+    struct micros_tty_state state;
+    struct micros_tty_state snapshot;
+    struct micros_tty_effects effects;
+    uint64_t staged = UINT64_MAX;
+    size_t index;
+
+    EXPECT_TRUE(micros_tty_state_initialize(&state) == MICROS_TTY_CORE_OK);
+    state.input_head = MICROS_TTY_INPUT_CAPACITY - 2;
+    for (index = 0; index < 5; ++index) {
+        EXPECT_TRUE(micros_tty_receive_byte(&state, 'a', &effects) == MICROS_TTY_CORE_OK);
+    }
+    EXPECT_TRUE(micros_tty_receive_byte(&state, '\n', &effects) == MICROS_TTY_CORE_OK);
+    state.input[2].flags = UINT8_C(0x80);
+    EXPECT_TRUE(micros_tty_state_validate(&state) == MICROS_TTY_CORE_ERROR_INVARIANT);
+    snapshot = state;
+    EXPECT_TRUE(
+        micros_tty_read_stage(&state, 6, &staged) == MICROS_TTY_CORE_ERROR_INVARIANT
+        && staged == UINT64_MAX
+        && memcmp(&state, &snapshot, sizeof(state)) == 0
+    );
+    EXPECT_TRUE(
+        micros_tty_read_stage(&state, 2, &staged) == MICROS_TTY_CORE_OK
+        && staged == 2
+        && memcmp(state.read_staging, "aa", 2) == 0
+        && micros_tty_read_discard(&state) == MICROS_TTY_CORE_OK
+        && state.input_count == 6
+        && memcmp(state.read_staging, "aa", 2) == 0
+        && micros_tty_read_stage(&state, 2, &staged) == MICROS_TTY_CORE_OK
+        && micros_tty_read_commit(&state) == MICROS_TTY_CORE_OK
+        && state.input_head == 0
+        && state.input_count == 4
+        && state.completed_line_count == 1
+        && state.input[2].flags == UINT8_C(0x80)
+        && micros_tty_state_validate(&state) == MICROS_TTY_CORE_ERROR_INVARIANT
+    );
+    return true;
+}
+
+static bool test_staged_prefix_preflight(void)
+{
+    struct micros_tty_state valid;
+    struct micros_tty_state state;
+    struct micros_tty_state snapshot;
+    struct micros_tty_effects effects;
+    uint64_t staged = 0;
+    size_t fault;
+
+    EXPECT_TRUE(
+        micros_tty_state_initialize(&valid) == MICROS_TTY_CORE_OK
+        && micros_tty_receive_byte(&valid, 'a', &effects) == MICROS_TTY_CORE_OK
+        && micros_tty_receive_byte(&valid, 'b', &effects) == MICROS_TTY_CORE_OK
+        && micros_tty_receive_byte(&valid, '\n', &effects) == MICROS_TTY_CORE_OK
+        && micros_tty_read_stage(&valid, 3, &staged) == MICROS_TTY_CORE_OK
+        && staged == 3
+    );
+    for (fault = 0; fault < 5; ++fault) {
+        state = valid;
+        switch (fault) {
+        case 0:
+            state.read_staging[2] ^= 1;
+            break;
+        case 1:
+            state.input[2].flags = UINT8_C(0x80);
+            break;
+        case 2:
+            state.input[0].flags = MICROS_TTY_INPUT_END_OF_LINE;
+            break;
+        case 3:
+            state.completed_line_count = 2;
+            break;
+        default:
+            state.current_line_length = 1;
+            break;
+        }
+        snapshot = state;
+        EXPECT_TRUE(
+            micros_tty_read_commit(&state) == MICROS_TTY_CORE_ERROR_INVARIANT
+            && memcmp(&state, &snapshot, sizeof(state)) == 0
+            && micros_tty_read_discard(&state) == MICROS_TTY_CORE_ERROR_INVARIANT
+            && memcmp(&state, &snapshot, sizeof(state)) == 0
+        );
+    }
+    state = valid;
+    state.read_staging_length = 0;
+    state.input[2].flags = 0;
+    snapshot = state;
+    staged = UINT64_MAX;
+    EXPECT_TRUE(
+        micros_tty_read_stage(&state, 3, &staged) == MICROS_TTY_CORE_ERROR_INVARIANT
+        && staged == UINT64_MAX
+        && memcmp(&state, &snapshot, sizeof(state)) == 0
+    );
+    return true;
+}
+
+static bool test_erase_consumed_tail_preflight(void)
+{
+    struct micros_tty_state state;
+    struct micros_tty_state snapshot;
+    struct micros_tty_effects effects;
+    struct micros_tty_effects unchanged = {true, true, true};
+    size_t fault;
+
+    EXPECT_TRUE(
+        micros_tty_state_initialize(&state) == MICROS_TTY_CORE_OK
+        && micros_tty_receive_byte(&state, '\n', &effects) == MICROS_TTY_CORE_OK
+        && micros_tty_receive_byte(&state, 'x', &effects) == MICROS_TTY_CORE_OK
+    );
+    for (fault = 0; fault < 3; ++fault) {
+        state.input[1].flags = fault == 0 ? MICROS_TTY_INPUT_END_OF_LINE : UINT8_C(0x80);
+        if (fault == 2) {
+            state.current_line_length = state.input_count + 1;
+        }
+        snapshot = state;
+        effects = unchanged;
+        EXPECT_TRUE(
+            micros_tty_receive_byte(&state, '\b', &effects) == MICROS_TTY_CORE_ERROR_INVARIANT
+            && memcmp(&state, &snapshot, sizeof(state)) == 0
+            && memcmp(&effects, &unchanged, sizeof(effects)) == 0
+        );
+    }
+    return true;
+}
+
+static bool test_receive_status_saturates_independently(void)
+{
+    struct micros_tty_state state;
+    struct micros_tty_state snapshot;
+
+    EXPECT_TRUE(micros_tty_state_initialize(&state) == MICROS_TTY_CORE_OK);
+    state.receive_error_count = UINT64_MAX - 2;
+    state.input_drop_count = UINT64_MAX - 1;
+    EXPECT_TRUE(
+        micros_tty_record_receive_status(&state, 1, 0) == MICROS_TTY_CORE_OK
+        && state.receive_error_count == UINT64_MAX - 1
+        && state.input_drop_count == UINT64_MAX - 1
+        && micros_tty_record_receive_status(&state, 9, 2) == MICROS_TTY_CORE_OK
+        && state.receive_error_count == UINT64_MAX && state.input_drop_count == UINT64_MAX
+    );
+    state.current_line_length = 1;
+    snapshot = state;
+    EXPECT_TRUE(
+        micros_tty_record_receive_status(&state, 1, 1) == MICROS_TTY_CORE_ERROR_INVARIANT
+        && memcmp(&state, &snapshot, sizeof(state)) == 0
+    );
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -578,6 +728,10 @@ int main(void)
         || !test_output_priority_and_crlf()
         || !test_writable_retry_transition()
         || !test_failure_preservation_and_invariants()
+        || !test_selected_read_prefix()
+        || !test_staged_prefix_preflight()
+        || !test_erase_consumed_tail_preflight()
+        || !test_receive_status_saturates_independently()
     ) {
         return 1;
     }

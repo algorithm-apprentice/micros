@@ -237,7 +237,9 @@ The new selected path omits only that audit and uses BOOT01 navigation.
 The existing bootstrap-only `*_role_ready` consumes this relation plus
 its OWNED and IDLE/IN_SERVICE requirements.
 
-Other TTY/VM/IRQ commands continue using their existing complete APIs.
+Other commands are outside BOOT02's correction scope and follow their owning
+contracts. [TTY01](selected-tty-input.md) now supplies selected ordinary
+TTY/IRQ admission while preserving cold console commit and diagnostic checks.
 Do not expand the MEM04/GRANT01 exclusion inspector into a command gate.
 The authoritative relation above is checked independently of any
 description used by the memory path.
@@ -321,9 +323,11 @@ whole runtime, manifest or registry is added to a command plan.
 ## Diagnostic and scan ownership
 
 Replace the nine B06 caller rows / ten complete bootstrap calls listed
-in the fixed study. Keep the ten other rows and both complete APIs.
-Initialization, prepared-state publication, explicit diagnostics and
-later VM/PM/TTY owners retain their complete coverage.
+in the fixed study. The ten other rows were retained at that boundary;
+subsequent replacements belong to their VM/PM/TTY contracts, not BOOT02.
+TTY01 removes the IRQ dispatch's complete runtime audit from the current
+retained-call ledger. Both complete APIs, initialization, prepared-state
+publication, cold console commit and explicit diagnostics remain.
 
 Replace the additional B06 console VM/TTY/frame-owner and UART full-root
 preflights only with the owner-specific relations above.

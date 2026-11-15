@@ -20,6 +20,7 @@ enum micros_tty_service_copy_result tty_model_copy_grant(
     if (
         endpoint != tty_model_vfs_endpoint
         || (length != 0 && local == NULL)
+        || model->bus.irq_in_service
     ) {
         model->copy.failed = true;
         return MICROS_TTY_SERVICE_COPY_INVARIANT;
@@ -109,6 +110,7 @@ uint8_t tty_model_bus_read(void *context, uint8_t offset)
     case MICROS_TTY_UART_REGISTER_IIR_FCR: {
         uint8_t interrupt = bus->pending_interrupt;
 
+        ++bus->iir_reads;
         bus->pending_interrupt = MODEL_IIR_NO_PENDING;
         return interrupt;
     }

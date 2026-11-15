@@ -97,6 +97,10 @@ enum micros_tty_core_error micros_tty_state_validate(
     const struct micros_tty_state *state
 );
 
+enum micros_tty_core_error micros_tty_state_validate_metadata(
+    const struct micros_tty_state *state
+);
+
 bool micros_tty_input_has_line(const struct micros_tty_state *state);
 
 bool micros_tty_output_pending(const struct micros_tty_state *state);
@@ -109,6 +113,12 @@ enum micros_tty_core_error micros_tty_receive_byte(
 
 enum micros_tty_core_error micros_tty_record_receive_error(
     struct micros_tty_state *state
+);
+
+enum micros_tty_core_error micros_tty_record_receive_status(
+    struct micros_tty_state *state,
+    uint64_t errors,
+    uint64_t drops
 );
 
 enum micros_tty_core_error micros_tty_read_stage(

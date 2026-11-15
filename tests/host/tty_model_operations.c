@@ -394,6 +394,9 @@ bool tty_model_input_irq(
         .context = model,
     };
     struct micros_tty_uart_drain_effects drain_effects;
+    struct micros_tty_effects effects;
+    const uint8_t *input;
+    size_t input_count;
     uint64_t notification;
     uint64_t staged_count = 0;
     bool will_complete;
@@ -405,6 +408,34 @@ bool tty_model_input_irq(
         !model->bus.receive_pending
         && model->bus.pending_interrupt == MODEL_IIR_NO_PENDING
     );
+    model->bus.receive_byte = byte;
+    model->bus.receive_pending = true;
+    model->bus.pending_interrupt = MODEL_IIR_RECEIVED_DATA;
+    model->bus.expected_writable = false;
+    model->bus.irq_in_service = true;
+    model->bus.iir_reads = 0;
+    MODEL_EXPECT(
+        model,
+        micros_tty_uart_drain(
+            &model->uart,
+            &bus,
+            &model->service.terminal,
+            &drain_effects
+        ) == MICROS_TTY_UART_OK
+    );
+    MODEL_EXPECT(
+        model,
+        !drain_effects.writable && drain_effects.receive_errors == 0 && drain_effects.raw_drops == 0
+        && model->bus.iir_reads == 1 && !model->bus.receive_pending
+        && model->uart.raw_count == 1
+        && model->uart.raw_tail == reference->raw_position
+        && model->uart.raw_head == (reference->raw_position + 1) % 40960
+        && model->service.terminal.input_count == reference->input_count
+        && model->service.terminal.current_line_length == reference->current_line_length
+        && model->service.terminal.completed_line_count == reference->completed_line_count
+        && model->service.terminal.echo_count == reference->echo_count
+    );
+    model->bus.irq_in_service = false;
     tty_model_reference_receive_byte(reference, byte);
     will_complete = (
         reference->pending_read
@@ -421,20 +452,16 @@ bool tty_model_input_irq(
             staged_count = reference->pending_read_count;
         }
     }
-    model->bus.receive_byte = byte;
-    model->bus.receive_pending = true;
-    model->bus.pending_interrupt = MODEL_IIR_RECEIVED_DATA;
-    model->bus.expected_writable = false;
     MODEL_EXPECT(
         model,
-        micros_tty_uart_drain(
-            &model->uart,
-            &bus,
-            &model->service.terminal,
-            &drain_effects
-        ) == MICROS_TTY_UART_OK
+        micros_tty_uart_input_span(&model->uart, &input, &input_count) == MICROS_TTY_UART_OK
+        && input_count == 1 && input[0] == byte
+        && micros_tty_record_receive_status(&model->service.terminal, 0, 0) == MICROS_TTY_CORE_OK
+        && micros_tty_receive_byte(&model->service.terminal, input[0], &effects) == MICROS_TTY_CORE_OK
+        && micros_tty_uart_apply_effects(&model->uart, &bus, &model->service.terminal, &effects) == MICROS_TTY_UART_OK
+        && micros_tty_uart_consume_input(&model->uart, &bus, input_count) == MICROS_TTY_UART_OK
     );
-    MODEL_EXPECT(model, !drain_effects.writable);
+    reference->raw_position = (uint16_t)((reference->raw_position + 1) % 40960);
     MODEL_EXPECT(
         model,
         micros_tty_service_complete_read(
@@ -493,6 +520,8 @@ bool tty_model_transmit_irq(struct tty_model *model)
     model->bus.pending_interrupt = MODEL_IIR_TRANSMIT_EMPTY;
     model->bus.transmit_ready = true;
     model->bus.expected_writable = false;
+    model->bus.irq_in_service = true;
+    model->bus.iir_reads = 0;
     MODEL_EXPECT(
         model,
         micros_tty_uart_drain(
@@ -505,7 +534,10 @@ bool tty_model_transmit_irq(struct tty_model *model)
     MODEL_EXPECT(
         model,
         drain_effects.writable == model->bus.expected_writable
+        && drain_effects.receive_errors == 0 && drain_effects.raw_drops == 0
+        && model->bus.iir_reads == 1
     );
+    model->bus.irq_in_service = false;
     ++model->transmit_irq_count;
     return true;
 }

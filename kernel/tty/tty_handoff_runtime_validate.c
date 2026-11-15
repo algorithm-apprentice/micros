@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "kernel/endpoint/endpoint_internal.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/sv39.h"
 
 static bool tty_handoff_process_handles_equal(
@@ -468,4 +469,47 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
     }
     return micros_endpoint_registry_validate_objects(registry, objects) == MICROS_ENDPOINT_OK
         ? MICROS_TTY_HANDOFF_OK : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_selected(
+    const struct micros_bootstrap_control_state *bootstrap,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects
+)
+{
+    struct tty_handoff_context *context = tty_handoff_context();
+    struct micros_bootstrap_service_selection selected;
+    enum micros_bootstrap_error error;
+
+    if (
+        bootstrap == NULL || bootstrap != context->tty_bootstrap_state
+        || registry == NULL || objects == NULL
+        || scheduler_core_preflight_registry(objects) != MICROS_KERNEL_OBJECT_OK
+        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || !tty_handoff_identity_is_valid(&context->tty_handoff_state)
+    ) {
+        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+    }
+    if (bootstrap->phase == MICROS_BOOTSTRAP_PHASE_RUNNING) {
+        error = micros_bootstrap_control_select_service(
+            bootstrap, registry, objects, context->tty_handoff_state.service_id, &selected
+        );
+    } else if (bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED) {
+        error = micros_bootstrap_control_select_sealed_service(
+            bootstrap, registry, objects, context->tty_handoff_state.service_id, &selected
+        );
+    } else {
+        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+    }
+    if (
+        error != MICROS_BOOTSTRAP_OK
+        || !tty_handoff_binding_identity_matches(context, bootstrap)
+        || !tty_handoff_live_binding_matches(context, registry, objects, selected.binding, selected.runtime)
+        || micros_privilege_profile_allows_kernel_operation(
+            registry, (uint8_t)context->tty_handoff_state.profile_id, 3
+        ) != MICROS_ENDPOINT_OK
+    ) {
+        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+    }
+    return MICROS_TTY_HANDOFF_OK;
 }

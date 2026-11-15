@@ -146,6 +146,9 @@ static enum micros_syscall_return handle_commit(
     bool timer_was_enabled;
     bool irq_was_enabled;
 
+    if (!common_invariants_hold(state, bootstrap, registry, context->objects)) {
+        fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
+    }
     error = micros_tty_handoff_runtime_prepare_commit(&handoff);
     if (error == MICROS_TTY_HANDOFF_ERROR_STATE) {
         return return_result(frame, MICROS_SYSCALL_ABI_STATE);
@@ -221,7 +224,21 @@ static enum micros_syscall_return handle_complete(
 {
     struct micros_tty_handoff handoff;
     enum micros_tty_handoff_error error;
+    bool timer_was_enabled;
+    bool irq_was_enabled;
 
+    if (
+        state == NULL || bootstrap == NULL || registry == NULL
+        || micros_tty_handoff_runtime_validate_selected(bootstrap, registry, context->objects)
+            != MICROS_TTY_HANDOFF_OK
+        || micros_user_address_space_inspect_bootstrap_tty_uart(
+            state->process, state->root_physical_address, true
+        ) != MICROS_USER_ADDRESS_SPACE_OK
+        || !uart_console_handoff_is_active()
+        || !delivery_invariants_hold(state)
+    ) {
+        fail_tty_control(hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT, state);
+    }
     error = micros_tty_handoff_runtime_prepare_complete(
         MICROS_TTY_UART_IRQ_SOURCE,
         &handoff
@@ -240,6 +257,8 @@ static enum micros_syscall_return handle_complete(
     if (!micros_tty_control_complete_tuple_matches(request)) {
         return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
+    timer_was_enabled = riscv_timer_interrupt_is_enabled();
+    irq_was_enabled = riscv_irq_is_enabled();
     if (
         !riscv_external_interrupt_is_enabled()
         || !micros_plic_validate(MICROS_PLIC_ENABLED)
@@ -259,11 +278,15 @@ static enum micros_syscall_return handle_complete(
     micros_tty_service_test_record_completion();
 #endif
     if (
-        micros_tty_handoff_runtime_validate(
-            bootstrap,
-            registry,
-            context->objects
-        ) != MICROS_TTY_HANDOFF_OK
+        state->handoff.initialization_magic != handoff.initialization_magic
+        || state->handoff.console_phase != handoff.console_phase
+        || state->handoff.route_phase != handoff.route_phase
+        || state->handoff.claimed_source != handoff.claimed_source
+        || state->handoff.deadline != handoff.deadline
+        || state->handoff.deadline_armed != handoff.deadline_armed
+        || !delivery_invariants_hold(state)
+        || riscv_timer_interrupt_is_enabled() != timer_was_enabled
+        || riscv_irq_is_enabled() != irq_was_enabled
     ) {
         fail_tty_control(
             hart,
@@ -338,15 +361,7 @@ micros_tty_control_handle_captured_user_ecall(
         );
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
-    if (
-        authority != MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED
-        || !common_invariants_hold(
-            state,
-            bootstrap,
-            registry,
-            context->objects
-        )
-    ) {
+    if (authority != MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED) {
         fail_tty_control(
             hart,
             frame,

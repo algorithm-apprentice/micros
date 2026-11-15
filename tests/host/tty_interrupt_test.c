@@ -211,7 +211,7 @@ micros_bootstrap_runtime_state(void)
 
 enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
 {
-    return MICROS_BOOTSTRAP_OK;
+    abort();
 }
 
 _Noreturn void micros_bootstrap_runtime_fail(
@@ -250,6 +250,18 @@ micros_tty_handoff_runtime_authoritative_state(void)
 }
 
 enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
+    const struct micros_bootstrap_control_state *state,
+    const struct micros_endpoint_registry *endpoint_registry,
+    const struct micros_kernel_objects *kernel_objects
+)
+{
+    (void)state;
+    (void)endpoint_registry;
+    (void)kernel_objects;
+    abort();
+}
+
+enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_selected(
     const struct micros_bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -382,13 +394,15 @@ void micros_tty_owner_fault_record(void)
 }
 
 enum micros_user_address_space_error
-micros_user_address_space_validate_tty_uart_mapping(
+micros_user_address_space_inspect_bootstrap_tty_uart(
     struct micros_process_handle process,
-    uint64_t expected_root_physical_address
+    uint64_t expected_root_physical_address,
+    bool mapped
 )
 {
     return (
-        process.slot == tty_process.slot
+        mapped
+        && process.slot == tty_process.slot
         && process.generation == tty_process.generation
         && expected_root_physical_address
             == tty_state.root_physical_address

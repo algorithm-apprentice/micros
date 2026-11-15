@@ -37,7 +37,7 @@ enum micros_tty_service_error micros_tty_service_complete_read(
         return MICROS_TTY_SERVICE_ERROR_ARGUMENT;
     }
     *notification = 0;
-    service_error = micros_tty_service_validate(state);
+    service_error = micros_tty_service_validate_metadata(state);
     if (service_error != MICROS_TTY_SERVICE_OK) {
         return service_error;
     }
@@ -94,7 +94,7 @@ enum micros_tty_service_error micros_tty_service_complete_read(
         );
     }
     *notification = MICROS_TTY_EVENT_COMPLETION;
-    return micros_tty_service_validate(state);
+    return micros_tty_service_validate_metadata(state);
 }
 
 enum micros_tty_service_error tty_service_handle_submit_read(
@@ -147,7 +147,7 @@ enum micros_tty_service_error tty_service_handle_submit_read(
             action
         );
     }
-    error = micros_tty_service_validate(state);
+    error = micros_tty_service_validate_metadata(state);
     if (error != MICROS_TTY_SERVICE_OK) {
         return error;
     }

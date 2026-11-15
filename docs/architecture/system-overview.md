@@ -397,9 +397,13 @@ operation 14, and only then reports ready.
 The kernel maps no PLIC page into user space. For each supervisor-external
 interrupt it claims source 10, records the source in service, injects or
 coalesces one source-`NONE` event to exact TTY, and does not complete the
-source. TTY drains `IIR` to no-pending and invokes exact `IRQ_COMPLETE(10)`.
-The kernel validates ownership and in-service state before writing the PLIC
-completion register. A fatal kernel panic disables external delivery and may
+source. TTY handles one IIR snapshot, retains received bytes in its raw ring,
+and invokes exact `IRQ_COMPLETE(10)` before foreground line processing,
+grant-backed reads and notifications. The kernel checks the selected owner,
+device path and in-service state before PLIC completion. A newer condition
+may already be claimed while that foreground work proceeds; the ordering
+guarantee is per handled claim. The [selected TTY contract](selected-tty-input.md)
+defines the raw ring and diagnostic boundaries. A fatal kernel panic disables external delivery and may
 seize UART permanently in polled mode.
 The claimed report emits a [bounded current-kernel stack trace](panic-stack-trace.md)
 before replaying diagnostic history; it never follows user or older trap epochs.
@@ -532,8 +536,8 @@ before replaying diagnostic history; it never follows user or older trap epochs.
 - One absolute manifest-bounded TTY deadline covers that complete sequence and
   is not restarted at release.
 - PLIC source 10 has one exact TTY endpoint-generation owner, and a claim is
-  completed exactly once only after that owner drains UART state and
-  acknowledges it.
+  completed exactly once after that owner's low-level device callback and
+  before its foreground input/completion work.
 - Direct application access to TTY, UART, PLIC, or IRQ completion is
   impossible under the immutable profiles.
 - Bootstrap-only privileges become unavailable after their transition point.

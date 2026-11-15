@@ -20,6 +20,7 @@ enum {
     UART_FCR_ENABLE_CLEAR = 0x07,
     UART_LCR_8N1 = 0x03,
     UART_LCR_DLAB = 0x80,
+    UART_MCR_DTR = 0x01,
     UART_MCR_DTR_RTS = 0x03,
     UART_LSR_DATA_READY = 0x01,
     UART_LSR_ERROR_MASK = 0x1e,
@@ -129,7 +130,26 @@ static enum micros_tty_uart_error discard_stale_interrupts(
     return MICROS_TTY_UART_ERROR_INVARIANT;
 }
 
-enum micros_tty_uart_error micros_tty_uart_validate(
+static bool uart_metadata_is_valid(const struct micros_tty_uart_state *uart)
+{
+    return (
+        uart->initialization_magic == MICROS_TTY_UART_INITIALIZATION_MAGIC
+        && (uart->interrupt_enable & (UART_IER_RECEIVED_DATA | UART_IER_LINE_STATUS))
+            == (UART_IER_RECEIVED_DATA | UART_IER_LINE_STATUS)
+        && (uart->interrupt_enable
+            & ~(UART_IER_RECEIVED_DATA | UART_IER_LINE_STATUS | UART_IER_TRANSMIT_EMPTY)) == 0
+        && (uart->modem_control == UART_MCR_DTR_RTS || uart->modem_control == UART_MCR_DTR)
+        && uart->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY
+        && uart->raw_tail < MICROS_TTY_UART_RAW_INPUT_CAPACITY
+        && uart->raw_count <= MICROS_TTY_UART_RAW_INPUT_CAPACITY
+        && uart->raw_head
+            == (uart->raw_tail + uart->raw_count) % MICROS_TTY_UART_RAW_INPUT_CAPACITY
+        && (uart->raw_count < MICROS_TTY_UART_INPUT_HIGH_WATER || uart->modem_control == UART_MCR_DTR)
+        && (uart->raw_count >= MICROS_TTY_UART_INPUT_LOW_WATER || uart->modem_control == UART_MCR_DTR_RTS)
+    );
+}
+
+enum micros_tty_uart_error micros_tty_uart_validate_metadata(
     const struct micros_tty_uart_state *uart,
     const struct micros_tty_state *terminal
 )
@@ -140,9 +160,8 @@ enum micros_tty_uart_error micros_tty_uart_validate(
         return MICROS_TTY_UART_ERROR_ARGUMENT;
     }
     if (
-        uart->initialization_magic
-            != MICROS_TTY_UART_INITIALIZATION_MAGIC
-        || micros_tty_state_validate(terminal)
+        !uart_metadata_is_valid(uart)
+        || micros_tty_state_validate_metadata(terminal)
             != MICROS_TTY_CORE_OK
     ) {
         return MICROS_TTY_UART_ERROR_INVARIANT;
@@ -154,6 +173,70 @@ enum micros_tty_uart_error micros_tty_uart_validate(
     return uart->interrupt_enable == expected
         ? MICROS_TTY_UART_OK
         : MICROS_TTY_UART_ERROR_INVARIANT;
+}
+
+enum micros_tty_uart_error micros_tty_uart_validate(
+    const struct micros_tty_uart_state *uart,
+    const struct micros_tty_state *terminal
+)
+{
+    enum micros_tty_uart_error error = micros_tty_uart_validate_metadata(uart, terminal);
+
+    if (error != MICROS_TTY_UART_OK) {
+        return error;
+    }
+    return micros_tty_state_validate(terminal) == MICROS_TTY_CORE_OK
+        ? MICROS_TTY_UART_OK : MICROS_TTY_UART_ERROR_INVARIANT;
+}
+
+enum micros_tty_uart_error micros_tty_uart_input_span(
+    const struct micros_tty_uart_state *uart,
+    const uint8_t **bytes,
+    size_t *count
+)
+{
+    size_t selected;
+
+    if (uart == NULL || bytes == NULL || count == NULL) {
+        return MICROS_TTY_UART_ERROR_ARGUMENT;
+    }
+    if (!uart_metadata_is_valid(uart)) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    selected = MICROS_TTY_UART_RAW_INPUT_CAPACITY - uart->raw_tail;
+    if (selected > uart->raw_count) {
+        selected = uart->raw_count;
+    }
+    *bytes = selected == 0 ? NULL : &uart->raw_input[uart->raw_tail];
+    *count = selected;
+    return MICROS_TTY_UART_OK;
+}
+
+enum micros_tty_uart_error micros_tty_uart_consume_input(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    size_t count
+)
+{
+    if (uart == NULL || !bus_is_valid(bus)) {
+        return MICROS_TTY_UART_ERROR_ARGUMENT;
+    }
+    if (!uart_metadata_is_valid(uart)) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    if (count > uart->raw_count || count > MICROS_TTY_UART_RAW_INPUT_CAPACITY - uart->raw_tail) {
+        return MICROS_TTY_UART_ERROR_ARGUMENT;
+    }
+    if (count == 0) {
+        return MICROS_TTY_UART_OK;
+    }
+    uart->raw_tail = (uint16_t)((uart->raw_tail + count) % MICROS_TTY_UART_RAW_INPUT_CAPACITY);
+    uart->raw_count = (uint16_t)(uart->raw_count - count);
+    if (uart->modem_control == UART_MCR_DTR && uart->raw_count < MICROS_TTY_UART_INPUT_LOW_WATER) {
+        uart->modem_control = UART_MCR_DTR_RTS;
+        bus_write(bus, MICROS_TTY_UART_REGISTER_MCR, uart->modem_control);
+    }
+    return MICROS_TTY_UART_OK;
 }
 
 enum micros_tty_uart_error micros_tty_uart_initialize(
@@ -175,6 +258,10 @@ enum micros_tty_uart_error micros_tty_uart_initialize(
     }
     uart->initialization_magic = 0;
     uart->interrupt_enable = 0;
+    uart->modem_control = UART_MCR_DTR_RTS;
+    uart->raw_head = 0;
+    uart->raw_tail = 0;
+    uart->raw_count = 0;
     bus_write(bus, MICROS_TTY_UART_REGISTER_IER_DLM, 0);
     bus_write(
         bus,
@@ -234,28 +321,9 @@ enum micros_tty_uart_error micros_tty_uart_apply_effects(
         return MICROS_TTY_UART_ERROR_ARGUMENT;
     }
     if (
-        uart->initialization_magic
-            != MICROS_TTY_UART_INITIALIZATION_MAGIC
-        || micros_tty_state_validate(terminal)
+        !uart_metadata_is_valid(uart)
+        || micros_tty_state_validate_metadata(terminal)
             != MICROS_TTY_CORE_OK
-        || (
-            uart->interrupt_enable
-            & (
-                UART_IER_RECEIVED_DATA
-                | UART_IER_LINE_STATUS
-            )
-        ) != (
-            UART_IER_RECEIVED_DATA
-            | UART_IER_LINE_STATUS
-        )
-        || (
-            uart->interrupt_enable
-            & ~(
-                UART_IER_RECEIVED_DATA
-                | UART_IER_TRANSMIT_EMPTY
-                | UART_IER_LINE_STATUS
-            )
-        ) != 0
     ) {
         return MICROS_TTY_UART_ERROR_INVARIANT;
     }
@@ -293,88 +361,45 @@ enum micros_tty_uart_error micros_tty_uart_apply_effects(
             uart->interrupt_enable
         );
     }
-    return micros_tty_uart_validate(uart, terminal);
+    return micros_tty_uart_validate_metadata(uart, terminal);
 }
 
-static enum micros_tty_uart_error receive_available(
+static void record_line_status(
+    struct micros_tty_uart_drain_effects *effects,
+    uint8_t line_status
+)
+{
+    if ((line_status & UART_LSR_ERROR_MASK) != 0 && effects->receive_errors != UINT64_MAX) {
+        ++effects->receive_errors;
+    }
+}
+
+static void receive_available(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
-    struct micros_tty_state *terminal
+    uint8_t line_status,
+    struct micros_tty_uart_drain_effects *effects
 )
 {
-    bool observed = false;
+    while ((line_status & UART_LSR_DATA_READY) != 0) {
+        uint8_t byte = bus_read(bus, MICROS_TTY_UART_REGISTER_RBR_THR_DLL);
 
-    for (;;) {
-        struct micros_tty_effects effects;
-        uint8_t line_status = bus_read(
-            bus,
-            MICROS_TTY_UART_REGISTER_LSR
-        );
-        uint8_t byte;
-
-        if ((line_status & UART_LSR_DATA_READY) == 0) {
-            return observed
-                ? MICROS_TTY_UART_OK
-                : MICROS_TTY_UART_ERROR_INVARIANT;
-        }
-        observed = true;
-        byte = bus_read(
-            bus,
-            MICROS_TTY_UART_REGISTER_RBR_THR_DLL
-        );
-        if ((line_status & UART_LSR_ERROR_MASK) != 0) {
-            if (
-                micros_tty_record_receive_error(terminal)
-                    != MICROS_TTY_CORE_OK
-            ) {
-                return MICROS_TTY_UART_ERROR_INVARIANT;
+        if (uart->raw_count == MICROS_TTY_UART_RAW_INPUT_CAPACITY) {
+            if (effects->raw_drops != UINT64_MAX) {
+                ++effects->raw_drops;
             }
         } else {
-            if (
-                micros_tty_receive_byte(
-                    terminal,
-                    byte,
-                    &effects
-                ) != MICROS_TTY_CORE_OK
-                || micros_tty_uart_apply_effects(
-                    uart,
-                    bus,
-                    terminal,
-                    &effects
-                ) != MICROS_TTY_UART_OK
-            ) {
-                return MICROS_TTY_UART_ERROR_INVARIANT;
+            uart->raw_input[uart->raw_head] = byte;
+            uart->raw_head = (uint16_t)((uart->raw_head + 1) % MICROS_TTY_UART_RAW_INPUT_CAPACITY);
+            ++uart->raw_count;
+            if (uart->raw_count == MICROS_TTY_UART_INPUT_HIGH_WATER) {
+                uart->modem_control = UART_MCR_DTR;
+                bus_write(bus, MICROS_TTY_UART_REGISTER_MCR, uart->modem_control);
             }
         }
+        line_status = bus_read(bus, MICROS_TTY_UART_REGISTER_LSR);
+        record_line_status(effects, line_status);
     }
-}
-
-static enum micros_tty_uart_error handle_line_status(
-    const struct micros_tty_uart_bus *bus,
-    struct micros_tty_state *terminal
-)
-{
-    uint8_t line_status = bus_read(
-        bus,
-        MICROS_TTY_UART_REGISTER_LSR
-    );
-
-    if ((line_status & UART_LSR_ERROR_MASK) == 0) {
-        return MICROS_TTY_UART_ERROR_INVARIANT;
-    }
-    if (
-        micros_tty_record_receive_error(terminal)
-            != MICROS_TTY_CORE_OK
-    ) {
-        return MICROS_TTY_UART_ERROR_INVARIANT;
-    }
-    if ((line_status & UART_LSR_DATA_READY) != 0) {
-        (void)bus_read(
-            bus,
-            MICROS_TTY_UART_REGISTER_RBR_THR_DLL
-        );
-    }
-    return MICROS_TTY_UART_OK;
 }
 
 static enum micros_tty_uart_error transmit_available(
@@ -384,18 +409,8 @@ static enum micros_tty_uart_error transmit_available(
     struct micros_tty_uart_drain_effects *drain_effects
 )
 {
-    uint8_t line_status = bus_read(
-        bus,
-        MICROS_TTY_UART_REGISTER_LSR
-    );
     size_t count;
 
-    if (
-        (line_status & UART_LSR_TRANSMIT_EMPTY) == 0
-        || !micros_tty_output_pending(terminal)
-    ) {
-        return MICROS_TTY_UART_ERROR_INVARIANT;
-    }
     for (
         count = 0;
         count < MICROS_TTY_UART_FIFO_CAPACITY
@@ -445,7 +460,9 @@ enum micros_tty_uart_error micros_tty_uart_drain(
 )
 {
     struct micros_tty_uart_drain_effects committed = {0};
-    size_t iteration;
+    uint8_t interrupt;
+    uint8_t cause;
+    uint8_t line_status;
 
     if (
         uart == NULL
@@ -456,51 +473,41 @@ enum micros_tty_uart_error micros_tty_uart_drain(
         return MICROS_TTY_UART_ERROR_ARGUMENT;
     }
     if (
-        micros_tty_uart_validate(uart, terminal)
+        micros_tty_uart_validate_metadata(uart, terminal)
             != MICROS_TTY_UART_OK
     ) {
         return MICROS_TTY_UART_ERROR_INVARIANT;
     }
-    for (iteration = 0; iteration < UART_DRAIN_LIMIT; ++iteration) {
-        uint8_t interrupt = bus_read(
-            bus,
-            MICROS_TTY_UART_REGISTER_IIR_FCR
-        );
-        enum micros_tty_uart_error error;
-
-        if ((interrupt & UART_IIR_NO_PENDING) != 0) {
-            *effects = committed;
-            return micros_tty_uart_validate(uart, terminal);
-        }
-        switch (interrupt & UART_IIR_CAUSE_MASK) {
-        case UART_IIR_LINE_STATUS:
-            error = handle_line_status(bus, terminal);
-            break;
-        case UART_IIR_RECEIVED_DATA:
-        case UART_IIR_RECEIVE_TIMEOUT:
-            error = receive_available(uart, bus, terminal);
-            break;
-        case UART_IIR_TRANSMIT_EMPTY:
-            error = transmit_available(
-                uart,
-                bus,
-                terminal,
-                &committed
-            );
-            break;
-        case UART_IIR_MODEM_STATUS:
-            (void)bus_read(
-                bus,
-                MICROS_TTY_UART_REGISTER_MSR
-            );
-            error = MICROS_TTY_UART_OK;
-            break;
-        default:
-            return MICROS_TTY_UART_ERROR_INVARIANT;
-        }
-        if (error != MICROS_TTY_UART_OK) {
-            return error;
-        }
+    interrupt = bus_read(bus, MICROS_TTY_UART_REGISTER_IIR_FCR);
+    if ((interrupt & UART_IIR_NO_PENDING) != 0) {
+        *effects = committed;
+        return MICROS_TTY_UART_OK;
     }
-    return MICROS_TTY_UART_ERROR_INVARIANT;
+    cause = interrupt & UART_IIR_CAUSE_MASK;
+    if (
+        cause != UART_IIR_MODEM_STATUS && cause != UART_IIR_TRANSMIT_EMPTY
+        && cause != UART_IIR_RECEIVED_DATA && cause != UART_IIR_LINE_STATUS
+        && cause != UART_IIR_RECEIVE_TIMEOUT
+    ) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    line_status = bus_read(bus, MICROS_TTY_UART_REGISTER_LSR);
+    record_line_status(&committed, line_status);
+    if ((cause & UART_IIR_RECEIVED_DATA) != 0) {
+        receive_available(uart, bus, line_status, &committed);
+    }
+    (void)bus_read(bus, MICROS_TTY_UART_REGISTER_MSR);
+    if (
+        (cause & UART_IIR_TRANSMIT_EMPTY) != 0
+        && (line_status & UART_LSR_TRANSMIT_EMPTY) != 0
+        && micros_tty_output_pending(terminal)
+        && transmit_available(uart, bus, terminal, &committed) != MICROS_TTY_UART_OK
+    ) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    if (micros_tty_uart_validate_metadata(uart, terminal) != MICROS_TTY_UART_OK) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    *effects = committed;
+    return MICROS_TTY_UART_OK;
 }

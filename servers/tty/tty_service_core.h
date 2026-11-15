@@ -94,6 +94,10 @@ enum micros_tty_service_error micros_tty_service_validate(
     const struct micros_tty_service_state *state
 );
 
+enum micros_tty_service_error micros_tty_service_validate_metadata(
+    const struct micros_tty_service_state *state
+);
+
 enum micros_tty_service_error micros_tty_service_commit_ownership(
     struct micros_tty_service_state *state
 );

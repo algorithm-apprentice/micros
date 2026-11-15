@@ -92,16 +92,15 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
         || bootstrap == NULL
         || registry == NULL
         || objects == NULL
-        || micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
-        || micros_tty_handoff_runtime_validate(
+        || micros_tty_handoff_runtime_validate_selected(
             bootstrap,
             registry,
             objects
         ) != MICROS_TTY_HANDOFF_OK
-        || micros_user_address_space_validate_tty_uart_mapping(
+        || micros_user_address_space_inspect_bootstrap_tty_uart(
             state->process,
-            state->root_physical_address
+            state->root_physical_address,
+            true
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || !uart_console_handoff_is_active()
         || !micros_plic_validate(MICROS_PLIC_ENABLED)
@@ -137,11 +136,12 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
     );
     if (
         !micros_plic_validate(MICROS_PLIC_ENABLED)
-        || micros_tty_handoff_runtime_validate(
-            bootstrap,
-            registry,
-            objects
-        ) != MICROS_TTY_HANDOFF_OK
+        || state->handoff.initialization_magic != claimed_handoff.initialization_magic
+        || state->handoff.console_phase != claimed_handoff.console_phase
+        || state->handoff.route_phase != claimed_handoff.route_phase
+        || state->handoff.claimed_source != claimed_handoff.claimed_source
+        || state->handoff.deadline != claimed_handoff.deadline
+        || state->handoff.deadline_armed != claimed_handoff.deadline_armed
     ) {
         fail_tty_interrupt(hart, frame, state);
     }
