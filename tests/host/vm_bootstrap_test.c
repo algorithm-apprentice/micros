@@ -15,6 +15,7 @@ int main(void)
         && vm_bootstrap_test_test_misaligned_storage(context)
         && vm_bootstrap_test_test_builds_from_authoritative_state(context)
         && vm_bootstrap_test_test_build_failure_clears_candidate(context)
+        && vm_bootstrap_test_test_streaming_snapshot(context)
         && micros_vm_handoff_test_run()
     )
         ? 0

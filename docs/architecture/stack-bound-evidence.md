@@ -274,6 +274,7 @@ The current callback groups are:
 | Group | Source authority to close |
 | --- | --- |
 | Kernel user-mapping visitor | `include/micros/user_address_space.h` and all compiled visitor providers in `kernel/memory/user_address_space_mapping.c` consumers |
+| VM snapshot sinks | Current protected phase/effect family, `kernel/vm/vm_snapshot_transport.h`, the stream's exact sink member and the write/backpatch argument |
 | PM output translation | `kernel/pm/pm_control_syscall_core.h` and exact runtime/native-target providers |
 | PM coordinator backend | All thirteen members in `servers/pm/pm_coordinator.h`; production table in `servers/pm/pm_service_backend.c` |
 | VM service backend | All nine members in `servers/vm/vm_service_core.h`; production table in `servers/vm/vm_service_backend.c` |
@@ -289,12 +290,14 @@ New callback fields, assignments, escaping callback values, casts,
 provider mutations, and unbound sites fail. Conditional target-test
 providers remain separate from production providers.
 
-The production provider declaration is fixed at the EV02 research base:
+The production provider declaration retains the EV02 groups and incorporates
+the VM06 snapshot refinement:
 
 | Source | Member or argument to exact provider mapping |
 | --- | --- |
-| `kernel/vm/vm_snapshot.c` | Mapping visitor: `collect_mapping` |
-| `kernel/vm/vm_snapshot_validation.c` | Mapping visitor: `validate_mapping` |
+| `kernel/vm/vm_snapshot_validation.c` | Full-preflight mapping visitor: `count_mapping` |
+| `kernel/vm/vm_snapshot_emit.c` | Prevalidated mapping visitor: `vm_snapshot_stream_mapping` in `vm_snapshot_transport.c` |
+| `kernel/vm/vm_snapshot.c`, `kernel/vm/vm_snapshot_validation.c` | Snapshot sinks: `write_chunk` and `vm_snapshot_compare_chunk` |
 | `kernel/tests/memory/address_space_handoff_test_tty.c` | Target-only mapping visitor: `handoff_test_record_managed_mapping` |
 | `kernel/pm/pm_control_syscall_runtime.c` | Output translator: `translate_output` |
 | `servers/pm/pm_service_backend.c` | `reserve -> service_backend_reserve`; `abort_reserved -> service_backend_abort_reserved`; `prepare_execution -> service_backend_prepare`; `abort_prepared -> service_backend_abort_prepared`; `activate -> service_backend_activate`; `exit_begin -> service_backend_exit_begin`; `exit_detach -> service_backend_exit_detach`; `release_exited_process -> service_backend_release`; `grant_create -> service_backend_grant_create`; `grant_revoke -> service_backend_grant_revoke`; `grant_copy_from -> service_backend_grant_copy`; `call -> service_backend_call`; `reply -> service_backend_reply` |
@@ -308,6 +311,21 @@ that actually compiles them. Native-only backend doubles are not silently
 added to an RV64 target set. Observation support's additional call sites
 bind only the two exact compiler hooks and their declared zero-frame
 assembly; they cannot authorize another callback target.
+
+VM06's current function/type qualifications cover source preflight,
+already-disabled interrupts, idle-scratch traversal, payload-only sinks,
+complete readback and automatic workspace lifetime. They are current
+proof-critical bindings, updated with the owning change under ADR-0123,
+not a historical source-reconstruction chain. Native backend doubles remain
+outside the RV64 provider set. The real member/argument load, every indirect
+occurrence, complete linked targets and stack graph still require machine
+proof.
+
+A kernel configuration retaining only prepared-state comparison need not
+retain the snapshot writer. VM06 admits that garbage collection only when
+the writer and preparation constructor disappear together and the comparison
+provider matches the remaining preparation/comparison constructors. Missing
+one half, an orphan provider or an incomplete live target set still fails.
 
 All possible admitted targets contribute their maximum bound. A
 null-check does not supply a target or waive a missing edge.

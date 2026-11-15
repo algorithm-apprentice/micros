@@ -51,7 +51,7 @@ enum micros_vm_handoff_error micros_vm_handoff_runtime_prepare(
         || entry == NULL
         || image == NULL
         || snapshot == NULL
-        || snapshot->info == NULL
+        || snapshot->reserved != 0
         || binding->service_id != entry->service_id
         || binding->process.slot != entry->process_slot
         || (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) == 0

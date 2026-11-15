@@ -69,6 +69,10 @@ KEY_SOURCES = ("lib/vm/vm_keys.c", "lib/vm/vm_load_token.c")
 UNSCOPED_SOURCES = (
     "arch/riscv64/uart.c", "kernel/diagnostic/diagnostic_history_core.c", "lib/runtime/memory.c",
 )
+NATIVE_ONLY_MOVERS = {
+    ("kernel/vm/vm_bootstrap.c", "copy_bytes"),
+    ("kernel/vm/vm_bootstrap.c", "clear_bytes"),
+}
 
 
 def parse_target_output(output, exit_code):
@@ -320,7 +324,7 @@ def validate_target_products(root):
     from tools.stack_bound_manifest import owned_artifact
     from tools.stack_bound_objects import function_symbols, load_object
     from tools.stack_bound_relocations import verify_linked_object
-    from tools.user_elf_format import SECTION_ALLOC, SECTION_EXECUTE, SYMBOL_UNDEFINED
+    from tools.user_elf_format import SECTION_ALLOC, SECTION_EXECUTE, SECTION_WRITE, SYMBOL_UNDEFINED
     from tools.user_elf_parse import load_elf
     from tools.validation_context import compiler_version, target_compiler, validate_environment
     from tools.validation_inputs import _file_identity, _run
@@ -339,6 +343,8 @@ def validate_target_products(root):
             | {path for path in MOVEMENT_HELPERS if path.startswith("kernel/")}
         )) + (
             "tests/qemu/vm_command_work.c", "kernel/tests/spawn/elf_spawn_test_services.c",
+            "kernel/vm/vm_snapshot_validation.c",
+            "kernel/vm/vm_snapshot_emit.c", "kernel/vm/vm_snapshot_transport.c",
             "tests/work/work_counts.c", "lib/vm/vm_boot_validate.c", *UNSCOPED_SOURCES, *KEY_SOURCES,
         ),
         "bootstrap/micros-vm-server.elf": (
@@ -359,6 +365,9 @@ def validate_target_products(root):
             "tests/qemu/vm_server_internal.h", "tests/work/work_counts.h", "include/micros/work_observation.h",
             "include/micros/spawn.h", "lib/spawn/spawn_request.h", "lib/runtime/memory.h",
             "servers/vm/vm_image.h", "servers/vm/vm_image_internal.h",
+            "kernel/vm/vm_bootstrap_internal.h", "kernel/vm/vm_snapshot_internal.h",
+            "kernel/vm/vm_snapshot_transport.h", "kernel/memory/user_address_space_snapshot.h",
+            "lib/vm/vm_boot_internal.h",
         }
     }
     artifacts, maps, results = {}, {}, {}
@@ -395,8 +404,10 @@ def validate_target_products(root):
                         raise ValueError("VM05 wide primitive is absent from its linked provider")
                     wide_data_transfers(obj, symbols[name], operation)
             for name, (unit, _, _) in MOVEMENT_HELPERS.get(source, {}).items():
-                if name not in symbols or symbols[name].section_index not in retained:
-                    raise ValueError("VM05 transfer helper is absent from its actual linked owner")
+                if name not in symbols or (
+                    symbols[name].section_index not in retained and (source, name) not in NATIVE_ONLY_MOVERS
+                ):
+                    raise ValueError("VM05 transfer helper is absent from its actual linked owner: " + source + "/" + name)
                 provider = "micros_runtime_memcpy" if unit == "COPY_UNIT" else "micros_runtime_memset"
                 flow = function_flow(obj, symbols[name])
                 if (len(flow.calls) != 1 or flow.calls[0].target_symbol != provider
@@ -431,6 +442,13 @@ def validate_target_products(root):
                        if section.flags & SECTION_ALLOC and not section.flags & SECTION_EXECUTE)
 
         if image_name.startswith("kernel/"):
+            snapshot_storage = sum(
+                section.size for source, obj in objects.items()
+                if source.startswith("kernel/vm/vm_snapshot")
+                for section in obj.sections if section.flags & SECTION_ALLOC and section.flags & SECTION_WRITE
+            )
+            if snapshot_storage:
+                raise ValueError("VM06 kernel snapshot retains permanent writable storage: " + str(snapshot_storage))
             if any(name in ("memcpy", "memset") for name in defined):
                 raise ValueError("VM05 kernel added a compiler-visible memory forwarder")
             size = storage("tests/qemu/vm_command_work.c") + storage("tests/work/work_counts.c")

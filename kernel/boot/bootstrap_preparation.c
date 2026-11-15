@@ -497,41 +497,39 @@ static enum micros_bootstrap_error prepare_vm_snapshot(
     const struct micros_bootstrap_binding *vm_binding;
     const struct micros_bootstrap_image *vm_image;
     enum micros_bootstrap_error error;
+    size_t vm_index;
 
     if (runtime->validation_plan.vm_service_id == 0) {
         return MICROS_BOOTSTRAP_OK;
     }
     bootstrap_runtime_clear_bytes(&candidate, sizeof(candidate));
-    error = micros_vm_snapshot_prepare(
-        config->manifest,
-        runtime->prepared_bindings,
-        config->manifest->header.entry_count,
-        &candidate
-    );
-    if (error != MICROS_BOOTSTRAP_OK) {
-        return error;
+    for (vm_index = 0; vm_index < config->manifest->header.entry_count; ++vm_index) {
+        if (runtime->prepared_bindings[vm_index].service_id == runtime->validation_plan.vm_service_id) {
+            break;
+        }
     }
-    vm_binding = &runtime->prepared_bindings[candidate.vm_binding_index];
-    vm_image = runtime->preparation_records[
-        candidate.vm_binding_index
-    ].image;
+    if (vm_index == config->manifest->header.entry_count) {
+        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+    }
+    vm_binding = &runtime->prepared_bindings[vm_index];
+    vm_image = runtime->preparation_records[vm_index].image;
     if (
         vm_image == NULL
         || vm_binding->service_id != runtime->validation_plan.vm_service_id
         || vm_image->vm_boot_info_address == 0
         || vm_image->vm_boot_info_size != MICROS_VM_BOOT_INFO_SIZE
-        || !bootstrap_preparation_write_user_range(
-            vm_binding->process,
-            vm_image->vm_boot_info_address,
-            candidate.info,
-            sizeof(*candidate.info)
-        )
-        || !bootstrap_preparation_user_range_matches(
-            vm_binding->process,
-            vm_image->vm_boot_info_address,
-            candidate.info,
-            sizeof(*candidate.info)
-        )
+    ) {
+        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+    }
+    error = micros_vm_snapshot_prepare(
+        config->manifest, runtime->prepared_bindings, config->manifest->header.entry_count,
+        vm_image, &candidate
+    );
+    if (error != MICROS_BOOTSTRAP_OK) {
+        return error;
+    }
+    if (
+        candidate.vm_binding_index != vm_index
         || micros_vm_handoff_runtime_prepare(
             vm_binding,
             &config->manifest->entries[
@@ -543,7 +541,6 @@ static enum micros_bootstrap_error prepare_vm_snapshot(
     ) {
         return MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
-    runtime->prepared_vm_snapshot = candidate;
     return MICROS_BOOTSTRAP_OK;
 }
 

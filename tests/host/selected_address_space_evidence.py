@@ -220,7 +220,7 @@ def _json_pairs(pairs):
 def parse_bindings(lines, stage):
     expected_cases = (
         tuple((0, index) for index in range(16)) + tuple((1, index) for index in range(12))
-        + ((2, 0), (3, 0))
+        + ((2, 0), (3, 0), (4, 0))
     )
     if stage is Stage.RED:
         expected_cases = ()
@@ -277,7 +277,7 @@ def parse_native_output(text, stage, channel):
     step = 1 if channel == "ordinary" else 2
     cases = expected_queries(stage)
     query_end = 3 + step * len(cases)
-    if len(lines) != query_end + (30 if stage is Stage.GREEN else 0):
+    if len(lines) != query_end + (31 if stage is Stage.GREEN else 0):
         raise ValueError("MEM04 native case/work coverage is incomplete")
     queries, observations = [], []
     for offset, expected in enumerate(cases):

@@ -257,7 +257,7 @@ static bool verify_tty_stage_1107(
             &fixture->inventory_count
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || fixture->inventory_root != fixture->tty_root
-        || fixture->inventory_count != HANDOFF_GRANTEE_MAPPING_COUNT
+        || fixture->inventory_count != HANDOFF_GRANTEE_MAPPING_COUNT + HANDOFF_SNAPSHOT_MAPPING_COUNT
         || fixture->inventory.count != fixture->inventory_count
         || fixture->inventory.saw_uart
     ) {

@@ -7,7 +7,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FNV_OFFSET UINT64_C(14695981039346656037)
 #define FNV_PRIME UINT64_C(1099511628211)
 
 enum {
@@ -48,7 +47,7 @@ static bool vm_boot_bytes_are_zero(const void *storage, size_t size)
     return true;
 }
 
-static uint64_t vm_boot_digest_bytes(
+uint64_t vm_boot_digest_bytes(
     uint64_t digest,
     const uint8_t *bytes,
     size_t size
@@ -320,7 +319,7 @@ enum micros_vm_boot_error micros_vm_boot_digest(
     const uint8_t *bytes = (const uint8_t *)info;
     size_t digest_offset =
         offsetof(struct micros_vm_boot_info, header.digest);
-    uint64_t value = FNV_OFFSET;
+    uint64_t value = VM_BOOT_DIGEST_INITIAL;
     size_t index;
 
     if (
@@ -684,25 +683,25 @@ static enum micros_vm_boot_error vm_boot_validate_frame_counts(
     return MICROS_VM_BOOT_OK;
 }
 
-static void vm_boot_publish_summary(
-    const struct micros_vm_boot_info *info,
+void vm_boot_publish_summary(
+    const struct micros_vm_boot_header *header,
     uint64_t digest,
     struct micros_vm_boot_summary *summary
 )
 {
     struct micros_vm_boot_summary candidate;
 
-    candidate.version = info->header.version;
+    candidate.version = header->version;
     candidate.managed_range_count =
-        info->header.managed_range_count;
+        header->managed_range_count;
     candidate.address_space_count =
-        info->header.address_space_count;
-    candidate.mapping_count = info->header.mapping_count;
+        header->address_space_count;
+    candidate.mapping_count = header->mapping_count;
     candidate.managed_frame_count =
-        info->header.managed_frame_count;
-    candidate.free_frame_count = info->header.free_frame_count;
+        header->managed_frame_count;
+    candidate.free_frame_count = header->free_frame_count;
     candidate.vm_self_wired_frame_count =
-        info->header.vm_self_wired_frame_count;
+        header->vm_self_wired_frame_count;
     candidate.digest = digest;
     vm_boot_copy_bytes(summary, &candidate, sizeof(*summary));
 }
@@ -747,6 +746,6 @@ enum micros_vm_boot_error micros_vm_boot_validate(
     ) {
         return MICROS_VM_BOOT_ERROR_DIGEST;
     }
-    vm_boot_publish_summary(info, digest, summary);
+    vm_boot_publish_summary(&info->header, digest, summary);
     return MICROS_VM_BOOT_OK;
 }

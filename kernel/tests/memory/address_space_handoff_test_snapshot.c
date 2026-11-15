@@ -483,6 +483,146 @@ bool handoff_test_syscall_state_matches(
     );
 }
 
+static bool capture_vm_snapshot(struct micros_address_space_handoff_test_context *fixture)
+{
+    size_t offset = 0;
+
+    while (offset < MICROS_VM_BOOT_INFO_SIZE) {
+        uint64_t physical = 0;
+        uint32_t permissions = 0;
+        size_t contiguous = 0;
+        size_t size;
+
+        if (micros_user_address_space_translate(
+            fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + offset,
+            &physical, &permissions, &contiguous
+        ) != MICROS_USER_ADDRESS_SPACE_OK || contiguous == 0
+            || (permissions & MICROS_SV39_PERMISSION_READ) == 0) {
+            return false;
+        }
+        size = contiguous < MICROS_VM_BOOT_INFO_SIZE - offset
+            ? contiguous : MICROS_VM_BOOT_INFO_SIZE - offset;
+        handoff_test_copy_bytes(fixture, (uint8_t *)&fixture->snapshot_capture + offset,
+                               (const void *)(uintptr_t)physical, size);
+        offset += size;
+    }
+    {
+        uint64_t physical;
+        uint32_t permissions;
+        size_t remaining;
+
+        if (micros_user_address_space_translate(
+            fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + offset,
+            &physical, &permissions, &remaining
+        ) != MICROS_USER_ADDRESS_SPACE_OK) {
+            return false;
+        }
+        for (size_t index = 0; index < remaining; ++index) {
+            if (((const uint8_t *)(uintptr_t)physical)[index] != 0xa5) {
+                return false;
+            }
+        }
+    }
+    fixture->handoff_snapshot_info = &fixture->snapshot_capture;
+    return true;
+}
+
+static bool reject_partial_snapshot_destination(
+    struct micros_address_space_handoff_test_context *fixture,
+    const struct micros_bootstrap_manifest *manifest,
+    struct micros_bootstrap_binding *bindings,
+    struct micros_bootstrap_image *image
+)
+{
+    struct micros_vm_snapshot_result result, sentinel;
+    uint64_t physical;
+    uint32_t permissions;
+    size_t contiguous;
+    bool rejected;
+    micros_endpoint_t saved_endpoint = bindings[HANDOFF_GRANTOR].endpoint;
+
+    handoff_test_fill_bytes(fixture, &result, 0xa5, sizeof(result));
+    handoff_test_fill_bytes(fixture, &sentinel, 0xa5, sizeof(sentinel));
+    bindings[HANDOFF_GRANTOR].endpoint ^= UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
+    rejected = micros_vm_snapshot_prepare(
+        manifest, bindings, HANDOFF_PROCESS_COUNT, image, &result
+    ) == MICROS_BOOTSTRAP_ERROR_INVARIANT
+        && handoff_test_bytes_equal(fixture, &result, &sentinel, sizeof(result));
+    bindings[HANDOFF_GRANTOR].endpoint = saved_endpoint;
+    if (!rejected) {
+        return false;
+    }
+    if (micros_user_address_space_translate(
+        fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + MICROS_VM_BOOT_INFO_SIZE,
+        &physical, &permissions, &contiguous
+    ) != MICROS_USER_ADDRESS_SPACE_OK) {
+        return false;
+    }
+    handoff_test_fill_bytes(fixture, (void *)(uintptr_t)physical, 0xa5, contiguous);
+    image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS + (HANDOFF_SNAPSHOT_MAPPING_COUNT - 1) * MICROS_FRAME_SIZE;
+    if (micros_user_address_space_translate(
+        fixture->processes[HANDOFF_GRANTEE], image->vm_boot_info_address,
+        &physical, &permissions, &contiguous
+    ) != MICROS_USER_ADDRESS_SPACE_OK) {
+        return false;
+    }
+    *(uint8_t *)(uintptr_t)physical = 0x5a;
+    handoff_test_fill_bytes(fixture, &result, 0xa5, sizeof(result));
+    handoff_test_fill_bytes(fixture, &sentinel, 0xa5, sizeof(sentinel));
+    rejected = micros_vm_snapshot_prepare(
+        manifest, bindings, HANDOFF_PROCESS_COUNT, image, &result
+    ) == MICROS_BOOTSTRAP_ERROR_INVARIANT
+        && handoff_test_bytes_equal(fixture, &result, &sentinel, sizeof(result))
+        && *(const uint8_t *)(uintptr_t)physical == 0x5a;
+    *(uint8_t *)(uintptr_t)physical = 0;
+    image->vm_boot_info_address = TEST_SNAPSHOT_ADDRESS;
+    /* Reset this isolated fixture's staged targets before its successful case. */
+    for (size_t range = 0; range < fixture->ledger->allocator->managed_range_count; ++range) {
+        const struct micros_managed_frame_range *managed = &fixture->ledger->allocator->managed_ranges[range];
+
+        for (uint64_t index = 0; index < managed->frame_count; ++index) {
+            struct micros_frame_owner owner = fixture->ledger->owners[managed->bitmap_offset + index];
+
+            if (owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
+                && micros_frame_ownership_runtime_prepare_handoff(
+                    managed->base + index * MICROS_FRAME_SIZE, owner, MICROS_FRAME_HANDOFF_NONE
+                ) != MICROS_FRAME_OWNERSHIP_OK) {
+                return false;
+            }
+        }
+    }
+    return rejected;
+}
+
+static bool reject_snapshot_byte_corruption(struct micros_address_space_handoff_test_context *fixture)
+{
+    const size_t offsets[] = {0, offsetof(struct micros_vm_boot_info, header.digest),
+                              3 * MICROS_FRAME_SIZE + 7, MICROS_VM_BOOT_INFO_SIZE - 1};
+
+    for (size_t index = 0; index < sizeof(offsets) / sizeof(offsets[0]); ++index) {
+        uint64_t physical;
+        uint32_t permissions;
+        size_t contiguous;
+        bool rejected;
+        uint8_t saved;
+
+        if (micros_user_address_space_translate(
+            fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + offsets[index],
+            &physical, &permissions, &contiguous
+        ) != MICROS_USER_ADDRESS_SPACE_OK) {
+            return false;
+        }
+        saved = *(const uint8_t *)(uintptr_t)physical;
+        *(uint8_t *)(uintptr_t)physical ^= 1;
+        rejected = !handoff_test_validate_wired_snapshot(fixture);
+        *(uint8_t *)(uintptr_t)physical = saved;
+        if (!rejected || !handoff_test_validate_wired_snapshot(fixture)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool handoff_test_stage_wired_pages(
     struct micros_address_space_handoff_test_context *fixture
 )
@@ -493,6 +633,8 @@ bool handoff_test_stage_wired_pages(
     struct micros_bootstrap_binding
         bindings[HANDOFF_PROCESS_COUNT];
     struct micros_vm_snapshot_result result;
+    struct micros_vm_boot_summary observed;
+    struct micros_bootstrap_image image;
     size_t index;
 
     if (objects == NULL) {
@@ -501,10 +643,25 @@ bool handoff_test_stage_wired_pages(
     handoff_test_fill_bytes(fixture, &manifest, 0, sizeof(manifest));
     handoff_test_fill_bytes(fixture, bindings, 0, sizeof(bindings));
     handoff_test_fill_bytes(fixture, &result, 0, sizeof(result));
+    handoff_test_fill_bytes(fixture, &image, 0, sizeof(image));
+    for (index = 0; index < HANDOFF_SNAPSHOT_MAPPING_COUNT; ++index) {
+        uint64_t physical;
+
+        if (micros_user_address_space_allocate_page(
+            fixture->processes[HANDOFF_GRANTEE], TEST_SNAPSHOT_ADDRESS + index * MICROS_FRAME_SIZE,
+            MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, &physical
+        ) != MICROS_USER_ADDRESS_SPACE_OK) {
+            return false;
+        }
+    }
+    image.image_id = HANDOFF_GRANTEE + 1;
+    image.vm_boot_info_address = TEST_SNAPSHOT_ADDRESS;
+    image.vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
     manifest.header.entry_count = HANDOFF_PROCESS_COUNT;
     for (index = 0; index < HANDOFF_PROCESS_COUNT; ++index) {
         manifest.entries[index].service_id = (uint32_t)index + 1;
         manifest.entries[index].process_slot = fixture->processes[index].slot;
+        manifest.entries[index].image_id = (uint32_t)index + 1;
         manifest.entries[index].role_flags = (
             index == HANDOFF_GRANTEE
         )
@@ -521,35 +678,48 @@ bool handoff_test_stage_wired_pages(
             .endpoint = fixture->endpoints[index],
         };
     }
+    if (!reject_partial_snapshot_destination(fixture, &manifest, bindings, &image)) {
+        fixture->failure_stage = 0x501;
+        return false;
+    }
+    if (micros_vm_snapshot_prepare(
+        &manifest, bindings, HANDOFF_PROCESS_COUNT, &image, &result
+    ) != MICROS_BOOTSTRAP_OK) {
+        fixture->failure_stage = 0x502;
+        return false;
+    }
+    if (!capture_vm_snapshot(fixture)) {
+        fixture->failure_stage = 0x503;
+        return false;
+    }
     if (
-        micros_vm_snapshot_prepare(
-            &manifest,
-            bindings,
-            HANDOFF_PROCESS_COUNT,
-            &result
-        ) == MICROS_BOOTSTRAP_OK
-        && result.info != NULL
-        && result.vm_binding_index == HANDOFF_GRANTEE
+        result.vm_binding_index == HANDOFF_GRANTEE
         && result.summary.address_space_count
             == HANDOFF_PROCESS_COUNT
         && result.summary.mapping_count
-            == HANDOFF_TOTAL_MAPPING_COUNT
+            == HANDOFF_TOTAL_MAPPING_COUNT + HANDOFF_SNAPSHOT_MAPPING_COUNT
         && result.summary.vm_self_wired_frame_count
-            == HANDOFF_GRANTEE_MAPPING_COUNT
-        && result.info->mappings[0].role
+            == HANDOFF_GRANTEE_MAPPING_COUNT + HANDOFF_SNAPSHOT_MAPPING_COUNT
+        && fixture->handoff_snapshot_info->mappings[0].role
             == MICROS_VM_MAPPING_SERVICE_WIRED
-        && result.info->mappings[
+        && fixture->handoff_snapshot_info->mappings[
             HANDOFF_GRANTOR_MAPPING_COUNT
         ].role
             == MICROS_VM_MAPPING_SELF_WIRED
         && micros_vm_boot_validate(
-            result.info,
-            &result.summary
+            fixture->handoff_snapshot_info,
+            &observed
         ) == MICROS_VM_BOOT_OK
+        && handoff_test_bytes_equal(fixture, &result.summary, &observed, sizeof(observed))
     ) {
-        fixture->handoff_snapshot_info = result.info;
+        fixture->snapshot_summary = result.summary;
+        if (!reject_snapshot_byte_corruption(fixture)) {
+            fixture->failure_stage = 0x505;
+            return false;
+        }
         return true;
     }
+    fixture->failure_stage = 0x504;
     return false;
 }
 
@@ -593,6 +763,7 @@ bool handoff_test_validate_wired_snapshot(
         &manifest,
         bindings,
         HANDOFF_PROCESS_COUNT,
-        fixture->handoff_snapshot_info
+        TEST_SNAPSHOT_ADDRESS,
+        &fixture->snapshot_summary
     ) == MICROS_BOOTSTRAP_OK;
 }

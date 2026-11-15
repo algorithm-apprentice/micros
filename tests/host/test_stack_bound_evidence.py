@@ -635,10 +635,10 @@ class StackBoundEvidenceTest(unittest.TestCase):
 
         group = next(group for group in GROUPS if group.identifier == "kernel-visitor")
         caller = function("visit_leaf_table", "kernel/memory/user_address_space_mapping.c")
-        validator = replace(caller, translation_unit="kernel/vm/vm_snapshot_validation.c", symbol="validate_mapping")
-        validate_constructor = replace(validator, symbol="micros_vm_snapshot_validate_current")
-        collector = replace(caller, translation_unit="kernel/vm/vm_snapshot.c", symbol="collect_mapping")
-        collect_constructor = replace(collector, symbol="collect_snapshot_address_spaces")
+        validator = replace(caller, translation_unit="kernel/vm/vm_snapshot_transport.c", symbol="vm_snapshot_stream_mapping")
+        validate_constructor = replace(validator, translation_unit="kernel/vm/vm_snapshot_emit.c", symbol="vm_snapshot_emit_plan")
+        collector = replace(caller, translation_unit="kernel/vm/vm_snapshot_validation.c", symbol="count_mapping")
+        collect_constructor = replace(collector, symbol="vm_snapshot_capture_plan")
         active = {validator, validate_constructor}
         targets = group_provider_targets(ROOT, group, caller, active, frozenset())
         self.assertEqual((validator,), targets["visitor"])
@@ -696,8 +696,68 @@ class StackBoundEvidenceTest(unittest.TestCase):
                 with self.assertRaisesRegex(StackEvidenceError, "header"):
                     require_callback_type_scope(root, group, ())
 
+    def test_snapshot_callback_scope_keeps_the_protected_epoch_and_payload_only_effects(self):
+        from tools.stack_bound_bindings import require_callback_type_scope
+        from tools.stack_bound_callback_contracts import GROUPS
+
+        group = next(group for group in GROUPS if group.identifier == "vm-snapshot-sink")
+        units = {"kernel/vm/vm_snapshot_emit.c"}
+        self.assertEqual(frozenset(), require_callback_type_scope(ROOT, group, units))
+        mutations = (
+            ("kernel/memory/user_address_space_mapping.c",
+             "runtime.ownership_phase != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP",
+             "runtime.ownership_phase == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP"),
+            ("kernel/vm/vm_snapshot.c",
+             "!vm_snapshot_destination_is_valid(&destination)", "false"),
+            ("kernel/vm/vm_snapshot_emit.c",
+             "&& vm_snapshot_emit_plan(plan, compare, context, &digest)", "&& true"),
+            ("kernel/vm/vm_snapshot_transport.c", "stream->used = 0;", "stream->used = 1;"),
+            ("kernel/vm/vm_snapshot_validation.c",
+             "bootstrap_preparation_user_range_matches(", "bootstrap_preparation_write_user_range("),
+            ("kernel/vm/vm_snapshot_validation.c", "++*count;",
+             "*((uint64_t *)(uintptr_t)physical_address) = 0; ++*count;"),
+        )
+        read = Path.read_text
+        for unit, old, new in mutations:
+            path = ROOT / unit
+            original = path.read_text()
+            self.assertIn(old, original)
+            changed = original.replace(old, new, 1)
+
+            def content(requested, *args, **kwargs):
+                return changed if requested == path else read(requested, *args, **kwargs)
+
+            with self.subTest(unit=unit, effect=old), patch.object(Path, "read_text", content):
+                with self.assertRaisesRegex(StackEvidenceError, "callback|lifetime"):
+                    require_callback_type_scope(ROOT, group, units)
+
+    def test_snapshot_sink_gc_requires_its_exact_remaining_constructors(self):
+        from tools.stack_bound_bindings import group_provider_targets
+        from tools.stack_bound_callback_contracts import GROUPS
+
+        group = next(group for group in GROUPS if group.identifier == "vm-snapshot-sink")
+        caller = function("flush_page", "kernel/vm/vm_snapshot_transport.c")
+        writer = replace(caller, translation_unit="kernel/vm/vm_snapshot.c", symbol="write_chunk")
+        prepare = replace(writer, symbol="micros_vm_snapshot_prepare")
+        reader = replace(caller, translation_unit="kernel/vm/vm_snapshot_validation.c", symbol="vm_snapshot_compare_chunk")
+        compare = replace(reader, symbol="vm_snapshot_compare_plan")
+        for definitions, expected in (
+            ({reader, compare}, (reader,)),
+            ({writer, reader, prepare}, (writer, reader)),
+            ({writer, reader, prepare, compare}, (writer, reader)),
+        ):
+            self.assertEqual(expected, group_provider_targets(
+                ROOT, group, caller, definitions, frozenset(),
+            )["sink"])
+        for definitions in (
+            {reader, compare, writer}, {reader, compare, prepare},
+            {compare}, {prepare, writer}, {reader},
+        ):
+            with self.subTest(definitions=definitions), self.assertRaisesRegex(StackEvidenceError, "provider"):
+                group_provider_targets(ROOT, group, caller, definitions, frozenset())
+
     def test_callback_headers_admit_unrelated_ordinary_prototypes(self):
-        from tools.stack_bound_bindings import reference_source, require_callback_type_scope
+        from tools.stack_bound_bindings import callback_header_contract, require_callback_type_scope
         from tools.stack_bound_callback_contracts import GROUPS
 
         for group in GROUPS:
@@ -705,7 +765,7 @@ class StackBoundEvidenceTest(unittest.TestCase):
                 root = Path(directory)
                 header = root / group.header
                 header.parent.mkdir(parents=True)
-                original = reference_source(str(ROOT), group.header)
+                original = callback_header_contract(ROOT, group)
                 prefix, suffix = original.rsplit("\n#endif", 1)
                 header.write_text(prefix + "\nvoid current_debug_probe(void);\n#endif" + suffix)
                 with patch("tools.stack_bound_bindings.reference_source", return_value=original):
@@ -763,12 +823,12 @@ class StackBoundEvidenceTest(unittest.TestCase):
                         bind_current_callbacks(root, root, current)
 
     def test_every_callback_header_retains_its_qualified_type_declaration(self):
-        from tools.stack_bound_bindings import reference_source, require_callback_type_scope
+        from tools.stack_bound_bindings import callback_header_contract, require_callback_type_scope
         from tools.stack_bound_callback_contracts import GROUPS
 
         for group in GROUPS:
             with self.subTest(group=group.identifier):
-                original = reference_source(str(ROOT), group.header)
+                original = callback_header_contract(ROOT, group)
                 name = next(name for name in group.types if name in original)
                 with tempfile.TemporaryDirectory(prefix="micros-stack-other-header-") as directory:
                     root = Path(directory)

@@ -6439,6 +6439,7 @@
             [["aggregate","context"],["mem04-current-e37b1355947481d5f12e","insert","KERNEL_MEMORY","INDEX_PROBE",1,"entry","",[["for ( depth = 0 ; depth < MICROS_SV39_LEVEL_COUNT ; ++ depth ) {",0]],0,0]],
             [["aggregate","path"],["mem04-current-c7b8be7ce2c39ec3eb5b","wrap","KERNEL_MEMORY","PTE_VISIT",1,"value","table -> entries [ index ]",[["for ( depth = 0 ; depth < MICROS_SV39_LEVEL_COUNT ; ++ depth ) {",0]],0,1]]
           ],
+          "micros_user_address_space_snapshot_visit_prevalidated": [],
           "micros_user_address_space_translate": [],
           "micros_user_address_space_visit_mappings_locked": [
             [["aggregate","path"],["mem04-69e530603401be176107","wrap","KERNEL_MEMORY","PTE_VISIT",1,"value","root -> entries [ MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX ]",[],0,1]]
@@ -8258,6 +8259,7 @@
             [["aggregate","context"],["mem05-current-4d57f8dec3cb468baba2","insert","KERNEL_MEMORY","INDEX_PROBE",1,"entry","",[["for ( depth = 0 ; depth < MICROS_SV39_LEVEL_COUNT ; ++ depth ) {",0]],0,0]],
             [["aggregate","plans"],["mem05-current-13cb4ddb1fb4a6f8a341","wrap","KERNEL_MEMORY","PTE_VISIT",1,"value","index",[["for ( depth = 0 ; depth < MICROS_SV39_LEVEL_COUNT ; ++ depth ) {",0]],1,2]]
           ],
+          "micros_user_address_space_snapshot_visit_prevalidated": [],
           "micros_user_address_space_translate": [],
           "micros_user_address_space_visit_mappings_locked": [
             [["aggregate","plans"],["mem05-current-064a74b00f80b3282fde","wrap","KERNEL_MEMORY","PTE_VISIT",1,"value","MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX",[],0,1]]
@@ -19470,6 +19472,16 @@
           "signature": "enum micros_user_address_space_error micros_user_address_space_select_path ( struct micros_user_address_space_runtime_view * runtime , struct micros_process_handle process , uint64_t virtual_address , const struct micros_user_address_space_bindings * bindings , struct micros_user_address_space_path * path )",
           "storage": []
         },
+        "micros_user_address_space_snapshot_visit_prevalidated": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_user_address_space_check_selected_table","micros_user_address_space_require_idle","micros_user_address_space_visit_mappings_locked","require_read_authority","resolve_process_with_root","riscv_irq_is_enabled"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_user_address_space_error micros_user_address_space_snapshot_visit_prevalidated ( struct micros_process_handle process , uint64_t expected_root , size_t expected_mapping_count , micros_user_mapping_visitor visitor , void * context )",
+          "storage": []
+        },
         "micros_user_address_space_translate": {
           "accesses": [],
           "aliases": [],
@@ -24907,22 +24919,6 @@
           "signature": "static bool allocator_bit_is_set ( const struct micros_frame_allocator * allocator , uint64_t frame_index )",
           "storage": []
         },
-        "authoritative_frame_state": {
-          "accesses": [
-            ["owners [ frame_index ]",[]],
-            ["handoff_targets [ frame_index ]",[]]
-          ],
-          "aliases": [
-            ["owners",["["]],
-            ["handoff_targets",["["]]
-          ],
-          "calls": ["allocator_bit_is_set"],
-          "directives": [],
-          "guards": [],
-          "loops": [],
-          "signature": "static enum micros_vm_boot_error authoritative_frame_state ( const struct micros_frame_allocator * allocator , const struct micros_frame_ownership * ownership , struct micros_process_handle vm_process , uint64_t frame_index , uint8_t * state )",
-          "storage": []
-        },
         "authority_ranges_match": {
           "accesses": [
             ["memory_ranges [ index ]",[["for ( index = 0 ; index < allocator -> memory_range_count ; ++ index ) {",0]]],
@@ -25050,7 +25046,7 @@
             ["frame_states [ frame_index ]",[["for ( frame_index = 0 ; frame_index < ownership -> managed_frame_count ; ++ frame_index ) {",0]]]
           ],
           "aliases": [],
-          "calls": ["authoritative_frame_state"],
+          "calls": ["vm_boot_authoritative_frame_state","vm_boot_count_frame_state"],
           "directives": [],
           "guards": [],
           "loops": [
@@ -25059,23 +25055,13 @@
           "signature": "static enum micros_vm_boot_error derive_build_frame_states ( struct micros_vm_boot_info * info , const struct micros_frame_allocator * allocator , const struct micros_frame_ownership * ownership , struct micros_process_handle vm_process )",
           "storage": []
         },
-        "initialize_build_header": {
-          "accesses": [],
-          "aliases": [],
-          "calls": [],
-          "directives": [],
-          "guards": [],
-          "loops": [],
-          "signature": "static void initialize_build_header ( struct micros_vm_boot_info * info , const struct micros_frame_allocator * allocator , uint32_t vm_service_id , uint32_t vm_endpoint , size_t address_space_count , size_t mapping_count )",
-          "storage": []
-        },
         "micros_vm_boot_build": {
           "accesses": [],
           "aliases": [
             ["managed_ranges",[","]],
             ["managed_ranges",[")"]]
           ],
-          "calls": ["bind_build_inventory","clear_build_failure","clear_bytes","copy_build_ranges","copy_bytes","derive_build_frame_states","initialize_build_header","micros_frame_ownership_validate_active","micros_vm_boot_finalize"],
+          "calls": ["bind_build_inventory","clear_build_failure","clear_bytes","copy_build_ranges","copy_bytes","derive_build_frame_states","micros_frame_ownership_validate_active","micros_vm_boot_finalize","vm_boot_initialize_header"],
           "directives": [],
           "guards": [],
           "loops": [],
@@ -25097,7 +25083,7 @@
             ["frame_states [ frame_index ]",[["for ( frame_index = 0 ; frame_index < ownership -> managed_frame_count ; ++ frame_index ) {",0]]]
           ],
           "aliases": [],
-          "calls": ["authoritative_frame_state","authority_ranges_match","micros_frame_ownership_validate_active","micros_vm_boot_validate","validate_authoritative_inventory"],
+          "calls": ["authority_ranges_match","micros_frame_ownership_validate_active","micros_vm_boot_validate","validate_authoritative_inventory","vm_boot_authoritative_frame_state"],
           "directives": [],
           "guards": [],
           "loops": [
@@ -25166,6 +25152,42 @@
             ["for ( mapping_index = space -> mapping_index ; mapping_index < mapping_end ; ++ mapping_index ) {",[["for ( space_index = 0 ; space_index < info -> header . address_space_count ; ++ space_index ) {",0]]]
           ],
           "signature": "static enum micros_vm_boot_error validate_authoritative_inventory ( const struct micros_vm_boot_info * info , const struct micros_frame_allocator * allocator , const struct micros_frame_ownership * ownership , struct micros_process_handle vm_process )",
+          "storage": []
+        },
+        "vm_boot_authoritative_frame_state": {
+          "accesses": [
+            ["owners [ frame_index ]",[]],
+            ["handoff_targets [ frame_index ]",[]]
+          ],
+          "aliases": [
+            ["owners",["["]],
+            ["handoff_targets",["["]]
+          ],
+          "calls": ["allocator_bit_is_set"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_vm_boot_error vm_boot_authoritative_frame_state ( const struct micros_frame_allocator * allocator , const struct micros_frame_ownership * ownership , struct micros_process_handle vm_process , uint64_t frame_index , uint8_t * state )",
+          "storage": []
+        },
+        "vm_boot_count_frame_state": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool vm_boot_count_frame_state ( struct micros_vm_boot_header * header , uint8_t state )",
+          "storage": []
+        },
+        "vm_boot_initialize_header": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void vm_boot_initialize_header ( struct micros_vm_boot_header * header , const struct micros_frame_allocator * allocator , uint32_t vm_service_id , uint32_t vm_endpoint , size_t address_space_count , size_t mapping_count )",
           "storage": []
         }
       },
@@ -26606,16 +26628,6 @@
     "kernel/vm/vm_snapshot.c": {
       "complete": 1,
       "functions": {
-        "build_snapshot": {
-          "accesses": [],
-          "aliases": [],
-          "calls": ["micros_bootstrap_frame_allocator","micros_frame_ownership_runtime_ledger","micros_vm_boot_build"],
-          "directives": [],
-          "guards": [],
-          "loops": [],
-          "signature": "static enum micros_bootstrap_error build_snapshot ( size_t binding_count , size_t mapping_count , const struct vm_snapshot_identity * identity , struct micros_vm_boot_summary * summary )",
-          "storage": []
-        },
         "clear_bytes": {
           "accesses": [],
           "aliases": [],
@@ -26624,35 +26636,6 @@
           "guards": [],
           "loops": [],
           "signature": "static void clear_bytes ( void * storage , size_t size )",
-          "storage": []
-        },
-        "collect_mapping": {
-          "accesses": [
-            ["mappings [ context -> next_mapping ]",[]]
-          ],
-          "aliases": [
-            ["mappings",["["]]
-          ],
-          "calls": [],
-          "directives": [],
-          "guards": [],
-          "loops": [],
-          "signature": "static bool collect_mapping ( void * opaque , uint64_t virtual_address , uint64_t physical_address , uint32_t permissions )",
-          "storage": []
-        },
-        "collect_snapshot_address_spaces": {
-          "accesses": [
-            ["bindings [ index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]],
-            ["address_spaces [ index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]]
-          ],
-          "aliases": [],
-          "calls": ["micros_user_address_space_inventory"],
-          "directives": [],
-          "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < binding_count ; ++ index ) {",[]]
-          ],
-          "signature": "static enum micros_bootstrap_error collect_snapshot_address_spaces ( const struct micros_bootstrap_binding * bindings , size_t binding_count , size_t * mapping_count )",
           "storage": []
         },
         "copy_bytes": {
@@ -26665,51 +26648,44 @@
           "signature": "static void copy_bytes ( void * destination , const void * source , size_t size )",
           "storage": []
         },
-        "discover_vm_binding": {
+        "micros_vm_snapshot_prepare": {
           "accesses": [
-            ["bindings [ index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]],
-            ["entries [ binding -> manifest_index ]",[["for ( index = 0 ; index < binding_count ; ++ index ) {",0]]]
+            ["entries [ bindings [ plan . vm_index ] . manifest_index ]",[]],
+            ["bindings [ plan . vm_index ]",[]],
+            ["bindings [ plan . vm_index ]",[["{",6]]]
           ],
           "aliases": [
             ["entries",["["]]
           ],
-          "calls": ["clear_bytes","micros_vm_snapshot_binding_matches_manifest"],
-          "directives": [],
-          "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < binding_count ; ++ index ) {",[]]
-          ],
-          "signature": "static enum micros_bootstrap_error discover_vm_binding ( const struct micros_bootstrap_manifest * manifest , const struct micros_bootstrap_binding * bindings , size_t binding_count , struct vm_snapshot_identity * identity )",
-          "storage": []
-        },
-        "micros_vm_snapshot_binding_matches_manifest": {
-          "accesses": [
-            ["entries [ binding -> manifest_index ]",[]],
-            ["entries [ binding -> manifest_index ]",[]]
-          ],
-          "aliases": [
-            ["entries",["["]],
-            ["entries",["["]]
-          ],
-          "calls": [],
+          "calls": ["micros_frame_ownership_runtime_ledger","micros_user_address_space_prepare_wired_handoff","publish_result","riscv_irq_is_enabled","vm_snapshot_capture_plan","vm_snapshot_destination_is_valid","vm_snapshot_find_vm","vm_snapshot_write_and_compare"],
           "directives": [],
           "guards": [],
           "loops": [],
-          "signature": "bool micros_vm_snapshot_binding_matches_manifest ( const struct micros_bootstrap_manifest * manifest , const struct micros_bootstrap_binding * binding )",
+          "signature": "enum micros_bootstrap_error micros_vm_snapshot_prepare ( const struct micros_bootstrap_manifest * manifest , const struct micros_bootstrap_binding * bindings , size_t binding_count , const struct micros_bootstrap_image * image , struct micros_vm_snapshot_result * result )",
           "storage": []
         },
-        "micros_vm_snapshot_prepare": {
+        "publish_result": {
           "accesses": [],
           "aliases": [],
-          "calls": ["build_snapshot","clear_bytes","collect_snapshot_address_spaces","copy_bytes","discover_vm_binding","micros_user_address_space_prepare_wired_handoff"],
+          "calls": ["clear_bytes","copy_bytes","vm_boot_publish_summary"],
           "directives": [],
           "guards": [],
           "loops": [],
-          "signature": "enum micros_bootstrap_error micros_vm_snapshot_prepare ( const struct micros_bootstrap_manifest * manifest , const struct micros_bootstrap_binding * bindings , size_t binding_count , struct micros_vm_snapshot_result * result )",
+          "signature": "static void publish_result ( const struct vm_snapshot_plan * plan , struct micros_vm_snapshot_result * result )",
+          "storage": []
+        },
+        "write_chunk": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bootstrap_preparation_write_user_range"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool write_chunk ( void * context , uint64_t offset , const uint8_t * bytes , size_t size )",
           "storage": []
         }
       },
-      "storage": ["_Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)\nstatic struct micros_vm_boot_info snapshot;"]
+      "storage": []
     },
     "lib/runtime/memory.c": {
       "complete": 1,
@@ -27022,7 +26998,7 @@
             ["while ( size >= 8 ) {",[]],
             ["while ( size != 0 ) {",[]]
           ],
-          "signature": "static uint64_t vm_boot_digest_bytes ( uint64_t digest , const uint8_t * bytes , size_t size )",
+          "signature": "uint64_t vm_boot_digest_bytes ( uint64_t digest , const uint8_t * bytes , size_t size )",
           "storage": []
         },
         "vm_boot_endpoint_is_valid": {
@@ -27152,7 +27128,7 @@
           "directives": [],
           "guards": [],
           "loops": [],
-          "signature": "static void vm_boot_publish_summary ( const struct micros_vm_boot_info * info , uint64_t digest , struct micros_vm_boot_summary * summary )",
+          "signature": "void vm_boot_publish_summary ( const struct micros_vm_boot_header * header , uint64_t digest , struct micros_vm_boot_summary * summary )",
           "storage": []
         },
         "vm_boot_range_is_valid": {

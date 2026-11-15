@@ -281,5 +281,6 @@ bool handoff_test_prepare_and_commit_handoff(
         && wired_snapshot_tracks_authority(fixture)
         && completion_without_execution_is_rejected(fixture)
         && transferable_leaf_is_rejected_before_commit(fixture)
+        && !handoff_test_validate_wired_snapshot(fixture)
     );
 }

@@ -304,6 +304,24 @@ its full mixed transition count. Allocator hints may change on release;
 the resource oracle still compares exact frame availability, mappings,
 inputs and boot state and rejects malformed consumed hints.
 
+For VM06's canonical page transport and failure boundaries:
+
+```bash
+cmake --preset host-debug
+cmake --build build/host-debug --target vm_bootstrap_test
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^vm-bootstrap$'
+```
+
+This existing suite checks minimum/maximal geometry, exact bytes/digest,
+write/backpatch/readback failures and final-page canaries.
+The existing selected-address-space suite owns the real native scratch
+composition and binding guards. `test-qemu-address-space-handoff` supplies
+real multi-block destination/ownership, corruption and phase evidence;
+`test-qemu-vm-handoff` and `test-qemu-elf-spawn` retain their original guests.
+ELF-spawn's same-guest artifact check additionally rejects any persistent
+writable storage in the snapshot source family. No new guest or CTest is
+introduced.
+
 Generate a changed-path plan with:
 
 ```bash

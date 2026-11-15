@@ -1,4 +1,5 @@
 #include "micros/vm_bootstrap.h"
+#include "kernel/vm/vm_bootstrap_internal.h"
 #include "lib/runtime/memory.h"
 
 #include <stdbool.h>
@@ -126,8 +127,8 @@ static bool process_handles_equal(
     );
 }
 
-static void initialize_build_header(
-    struct micros_vm_boot_info *info,
+void vm_boot_initialize_header(
+    struct micros_vm_boot_header *header,
     const struct micros_frame_allocator *allocator,
     uint32_t vm_service_id,
     uint32_t vm_endpoint,
@@ -135,40 +136,40 @@ static void initialize_build_header(
     size_t mapping_count
 )
 {
-    info->header.version = MICROS_VM_BOOT_INFO_VERSION;
-    info->header.header_size = MICROS_VM_BOOT_HEADER_SIZE;
-    info->header.total_size = MICROS_VM_BOOT_INFO_SIZE;
-    info->header.physical_range_size = MICROS_VM_PHYSICAL_RANGE_SIZE;
-    info->header.managed_range_size = MICROS_VM_MANAGED_RANGE_SIZE;
-    info->header.memory_range_capacity =
+    header->version = MICROS_VM_BOOT_INFO_VERSION;
+    header->header_size = MICROS_VM_BOOT_HEADER_SIZE;
+    header->total_size = MICROS_VM_BOOT_INFO_SIZE;
+    header->physical_range_size = MICROS_VM_PHYSICAL_RANGE_SIZE;
+    header->managed_range_size = MICROS_VM_MANAGED_RANGE_SIZE;
+    header->memory_range_capacity =
         MICROS_VM_MAX_MEMORY_RANGES;
-    info->header.memory_range_count =
+    header->memory_range_count =
         (uint32_t)allocator->memory_range_count;
-    info->header.reserved_range_capacity =
+    header->reserved_range_capacity =
         MICROS_VM_MAX_RESERVED_RANGES;
-    info->header.reserved_range_count =
+    header->reserved_range_count =
         (uint32_t)allocator->reserved_range_count;
-    info->header.managed_range_capacity =
+    header->managed_range_capacity =
         MICROS_VM_MAX_MANAGED_RANGES;
-    info->header.managed_range_count =
+    header->managed_range_count =
         (uint32_t)allocator->managed_range_count;
-    info->header.frame_state_capacity =
+    header->frame_state_capacity =
         MICROS_VM_MAX_MANAGED_FRAMES;
-    info->header.frame_state_size = 1;
-    info->header.service_id = vm_service_id;
-    info->header.self_endpoint = vm_endpoint;
-    info->header.managed_frame_count =
+    header->frame_state_size = 1;
+    header->service_id = vm_service_id;
+    header->self_endpoint = vm_endpoint;
+    header->managed_frame_count =
         allocator->managed_frame_count;
-    info->header.ownership_phase =
+    header->ownership_phase =
         MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
-    info->header.address_space_entry_size =
+    header->address_space_entry_size =
         MICROS_VM_ADDRESS_SPACE_SIZE;
-    info->header.address_space_capacity =
+    header->address_space_capacity =
         MICROS_VM_MAX_STATIC_ADDRESS_SPACES;
-    info->header.address_space_count = (uint32_t)address_space_count;
-    info->header.mapping_entry_size = MICROS_VM_MAPPING_SIZE;
-    info->header.mapping_capacity = MICROS_VM_MAX_STATIC_MAPPINGS;
-    info->header.mapping_count = (uint32_t)mapping_count;
+    header->address_space_count = (uint32_t)address_space_count;
+    header->mapping_entry_size = MICROS_VM_MAPPING_SIZE;
+    header->mapping_capacity = MICROS_VM_MAX_STATIC_MAPPINGS;
+    header->mapping_count = (uint32_t)mapping_count;
 }
 
 static bool copy_build_ranges(
@@ -226,7 +227,7 @@ static bool copy_build_ranges(
     return true;
 }
 
-static enum micros_vm_boot_error authoritative_frame_state(
+enum micros_vm_boot_error vm_boot_authoritative_frame_state(
     const struct micros_frame_allocator *allocator,
     const struct micros_frame_ownership *ownership,
     struct micros_process_handle vm_process,
@@ -276,6 +277,26 @@ static enum micros_vm_boot_error authoritative_frame_state(
     }
 }
 
+bool vm_boot_count_frame_state(struct micros_vm_boot_header *header, uint8_t state)
+{
+    switch (state) {
+    case MICROS_VM_FRAME_FREE:
+        ++header->free_frame_count;
+        return true;
+    case MICROS_VM_FRAME_KERNEL:
+        ++header->kernel_frame_count;
+        return true;
+    case MICROS_VM_FRAME_SELF_WIRED:
+        ++header->vm_self_wired_frame_count;
+        return true;
+    case MICROS_VM_FRAME_SERVICE_WIRED:
+        ++header->service_wired_frame_count;
+        return true;
+    default:
+        return false;
+    }
+}
+
 static enum micros_vm_boot_error derive_build_frame_states(
     struct micros_vm_boot_info *info,
     const struct micros_frame_allocator *allocator,
@@ -292,7 +313,7 @@ static enum micros_vm_boot_error derive_build_frame_states(
     ) {
         uint8_t state;
         enum micros_vm_boot_error error =
-            authoritative_frame_state(
+            vm_boot_authoritative_frame_state(
                 allocator,
                 ownership,
                 vm_process,
@@ -304,20 +325,7 @@ static enum micros_vm_boot_error derive_build_frame_states(
             return error;
         }
         info->frame_states[frame_index] = state;
-        switch (state) {
-        case MICROS_VM_FRAME_FREE:
-            ++info->header.free_frame_count;
-            break;
-        case MICROS_VM_FRAME_KERNEL:
-            ++info->header.kernel_frame_count;
-            break;
-        case MICROS_VM_FRAME_SELF_WIRED:
-            ++info->header.vm_self_wired_frame_count;
-            break;
-        case MICROS_VM_FRAME_SERVICE_WIRED:
-            ++info->header.service_wired_frame_count;
-            break;
-        default:
+        if (!vm_boot_count_frame_state(&info->header, state)) {
             return MICROS_VM_BOOT_ERROR_STATE;
         }
     }
@@ -476,8 +484,8 @@ enum micros_vm_boot_error micros_vm_boot_build(
     clear_bytes(info->reserved_ranges, sizeof(info->reserved_ranges));
     clear_bytes(info->managed_ranges, sizeof(info->managed_ranges));
     clear_bytes(info->frame_states, sizeof(info->frame_states));
-    initialize_build_header(
-        info,
+    vm_boot_initialize_header(
+        &info->header,
         allocator,
         vm_service_id,
         vm_endpoint,
@@ -726,7 +734,7 @@ enum micros_vm_boot_error micros_vm_boot_validate_authority(
     ) {
         uint8_t state;
 
-        error = authoritative_frame_state(
+        error = vm_boot_authoritative_frame_state(
             allocator,
             ownership,
             vm_process,

@@ -920,6 +920,8 @@ set(
 set(
     MICROS_VM_SNAPSHOT_SOURCES
     kernel/vm/vm_snapshot.c
+    kernel/vm/vm_snapshot_emit.c
+    kernel/vm/vm_snapshot_transport.c
     kernel/vm/vm_snapshot_validation.c
 )
 
@@ -938,6 +940,7 @@ set(
     tests/host/vm_bootstrap_test_fixture.c
     tests/host/vm_bootstrap_abi_test.c
     tests/host/vm_bootstrap_build_test.c
+    tests/host/vm_snapshot_transport_test.c
 )
 
 set(
@@ -1499,6 +1502,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         vm_bootstrap_test
         lib/runtime/memory.c
+        kernel/vm/vm_snapshot_transport.c
+        kernel/vm/vm_snapshot_emit.c
         kernel/memory/frame_allocator.c
         ${MICROS_FRAME_OWNERSHIP_SOURCES}
         kernel/vm/vm_bootstrap.c
@@ -4560,6 +4565,7 @@ if(MICROS_BUILD_HOST_TESTS)
         include/micros/user_context.h include/micros/vm.h include/micros/vm_bootstrap.h
         include/micros/vm_service.h include/micros/work_observation.h
         kernel/vm/vm_handoff_core.h kernel/vm/vm_handoff_internal.h
+        kernel/vm/vm_bootstrap_internal.h
         kernel/memory/frame_ownership_internal.h
         lib/runtime/memory.h lib/spawn/spawn_request.h lib/vm/vm_boot_internal.h lib/vm/vm_keys.h lib/vm/vm_load_token.h
         servers/vm/vm_core.h servers/vm/vm_image.h

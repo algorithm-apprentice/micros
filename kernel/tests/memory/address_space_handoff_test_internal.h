@@ -32,6 +32,7 @@ enum {
     HANDOFF_TOTAL_MAPPING_COUNT =
         HANDOFF_GRANTOR_MAPPING_COUNT
         + HANDOFF_GRANTEE_MAPPING_COUNT,
+    HANDOFF_SNAPSHOT_MAPPING_COUNT = 257,
 };
 
 enum handoff_test_state {
@@ -95,6 +96,8 @@ struct managed_inventory_context {
     (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x5000))
 #define TEST_UNMAPPED_ADDRESS \
     (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x6000))
+#define TEST_SNAPSHOT_ADDRESS \
+    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x80000))
 #define TEST_TTY_STACK_ADDRESS \
     (MICROS_TTY_UART_VIRTUAL_BASE + MICROS_SV39_PAGE_SIZE)
 #define TEST_SYSCALL_CONTROL_MAGIC UINT64_C(0x48414e444f464653)
@@ -131,6 +134,9 @@ struct micros_address_space_handoff_test_context {
     struct micros_thread_handle threads[HANDOFF_PROCESS_COUNT];
     micros_endpoint_t endpoints[HANDOFF_PROCESS_COUNT];
     const struct micros_vm_boot_info *handoff_snapshot_info;
+    _Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
+    struct micros_vm_boot_info snapshot_capture;
+    struct micros_vm_boot_summary snapshot_summary;
     struct handoff_syscall_script
         syscall_scripts[HANDOFF_PROCESS_COUNT];
     micros_grant_t syscall_read_grant;

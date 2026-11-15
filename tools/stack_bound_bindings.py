@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from functools import lru_cache
+import hashlib
 from pathlib import Path
 import re
 
@@ -9,7 +10,7 @@ from tests.host.c_source_records import c_declaration_text, c_lexical_text, comp
 from tests.host.evidence_records import regular_source
 from tests.host.stack_source_projection import project_stack_source
 from tests.host.diagnostic_history_source import project_diagnostic_callback_source
-from tools.stack_bound_callback_contracts import GROUPS
+from tools.stack_bound_callback_contracts import CURRENT_CALLBACK_FUNCTIONS, CURRENT_CALLBACK_HEADERS, GROUPS
 from tools.stack_bound_callbacks import require_callback_argument
 from tools.stack_bound_objects import call_instructions, function_symbols, load_object
 from tools.stack_bound_switch import switch_jumps
@@ -22,6 +23,11 @@ AUTHORITY_COMMIT = "fc98edd26505ac522d3752ad85f09366e8085f32"
 def reference_source(root, unit):
     return _run(("git", "show", AUTHORITY_COMMIT + ":" + unit), cwd=root).decode()
 
+def current_function_digest(record):
+    return hashlib.sha256(repr((
+        tokens(record.signature), record.guards, tokens(record.body),
+    )).encode()).hexdigest()
+
 
 def anchored_function(root, key, source_unit=None):
     unit = key.translation_unit if source_unit is None else source_unit
@@ -31,6 +37,11 @@ def anchored_function(root, key, source_unit=None):
     except AssertionError as error:
         raise StackEvidenceError(f"diagnostic callback constructor: {error}") from error
     actual = function_records(source).get(key.symbol)
+    current = CURRENT_CALLBACK_FUNCTIONS.get((unit, key.symbol))
+    if current is not None:
+        if actual is None or current_function_digest(actual) != current:
+            raise StackEvidenceError("current VM snapshot callback/lifetime source contract changed")
+        return actual
     expected = function_records(reference_source(str(root), unit)).get(key.symbol)
     body = () if actual is None else tokens(actual.body)
     if unit == "servers/vm/vm_service_load.c" and key.symbol == "vm_service_load":
@@ -117,6 +128,19 @@ def group_provider_targets(root, group, key, definitions, flags):
             if provider in definitions:
                 active.append((unit, name))
         providers["visitor"] = active
+    if group.identifier == "vm-snapshot-sink":
+        prepare, compare = (
+            FunctionKey(key.variant, key.image, unit, name) for unit, name in constructors
+        )
+        write = FunctionKey(key.variant, key.image, "kernel/vm/vm_snapshot.c", "write_chunk")
+        read = FunctionKey(key.variant, key.image, "kernel/vm/vm_snapshot_validation.c", "vm_snapshot_compare_chunk")
+        if ((write in definitions) != (prepare in definitions)
+            or (read in definitions) != (prepare in definitions or compare in definitions)):
+            raise StackEvidenceError("VM snapshot retained only part of its constructor/provider closure")
+        providers = {
+            member: [entry for entry in entries if FunctionKey(key.variant, key.image, *entry) in definitions]
+            for member, entries in providers.items()
+        }
     result = {}
     for member, entries in providers.items():
         targets = tuple(FunctionKey(key.variant, key.image, unit, name) for unit, name in entries)
@@ -165,17 +189,34 @@ def proof_header_tokens(source, protected):
         source = source[:start] + source[end:]
     return tokens(source)
 
+def callback_header_contract(root, group):
+    current = CURRENT_CALLBACK_HEADERS.get(group.header)
+    if current is None:
+        return reference_source(str(root), group.header)
+    source = regular_source(root, group.header).read_text()
+    if hashlib.sha256(repr(proof_header_tokens(source, group.types)).encode()).hexdigest() != current:
+        raise StackEvidenceError("current VM snapshot callback header contract changed")
+    return source
+
 
 def require_callback_type_scope(root, group, units):
     if group not in GROUPS:
         raise StackEvidenceError("unknown callback header contract")
     try:
         header = regular_source(root, group.header)
-        reference = reference_source(str(root), group.header)
+        reference = callback_header_contract(root, group)
         if proof_header_tokens(header.read_text(), group.types) != proof_header_tokens(reference, group.types):
             raise StackEvidenceError(f"{group.identifier} callback header contract changed")
     except (ValueError, AssertionError, OSError) as error:
         raise StackEvidenceError(f"{group.identifier} callback header contract: {error}") from error
+    if group.identifier == "vm-snapshot-sink" and any(unit.startswith("kernel/vm/vm_snapshot") for unit in units):
+        sources = {}
+        for (unit, name), expected in CURRENT_CALLBACK_FUNCTIONS.items():
+            if unit not in sources:
+                sources[unit] = function_records(regular_source(root, unit).read_text())
+            record = sources[unit].get(name)
+            if record is None or current_function_digest(record) != expected:
+                raise StackEvidenceError("VM snapshot protected callback effect/lifetime changed: " + unit + "/" + name)
     expression = r"\b(?:" + "|".join(map(re.escape, group.types)) + r")\b"
     callback_free = set()
     for unit in units:
