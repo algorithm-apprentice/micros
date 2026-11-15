@@ -23,8 +23,8 @@ clauses retained by this PM01 outcome; the selected-admission and protected
 staging requirements below remain. PM03's
 [kernel command contract](selected-kernel-pm-control.md) now supersedes the
 kernel complete-validation cadence deliberately retained by this PM01 outcome.
-PM04 still owns byte movement, and LIFE01 owns broader cross-service plan
-composition. This task does not preempt them.
+PM04's [shared movement contract](pm-memory-transfers.md) separately owns
+byte movement; LIFE01 still owns broader cross-service plan composition.
 
 ## Responsibility owners
 
@@ -430,6 +430,8 @@ callers, full capacity, an unrelated corrupt record, a ready-wait point lookup, 
 reparenting, wrap/quarantine and both asymmetric reservation histories.
 PM03 extends the same pair to selected kernel preflight, keeping scalar
 metadata, complete diagnostics and selector visits distinct.
+PM04 adds [actual shared-movement evidence](pm-memory-transfers.md#current-implementation-and-evidence)
+without replacing those captures or models.
 `selected-pm` is slow-tier evidence in complete `test-unit`, not
 another fast-loop or historical recertification command.
 
@@ -448,4 +450,5 @@ The [build guide](../development/building.md#validation-planning) owns
 invocations. The implementation PR owns exact Red/Green, complete author,
 stack and independent-review results; those gates still precede merge.
 PM02 extends that same pair for ordering, and PM03 supplies the separate
-kernel command correction. PM04 movement, node Q and B13 remain later outcomes.
+kernel command correction. PM04 supplies movement; node Q and B13 remain
+later outcomes.

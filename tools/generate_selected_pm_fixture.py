@@ -12,8 +12,10 @@ if __package__ in (None, ""):
 
 from tests.host import native_observations
 from tests.host.c_source_records import file_scope_objects, function_records
-from tests.host.selected_pm_evidence import EXTRA_HEADERS, HEADER_DIRECTORIES, NATIVE_SOURCES, OBSERVED_HEADERS
-from tests.host.selected_pm_source import validate_native_sites
+from tests.host.selected_pm_evidence import (
+    EXTRA_HEADERS, HEADER_DIRECTORIES, NATIVE_SOURCES, NATIVE_SUBSETS, OBSERVED_HEADERS, PURE_HELPER_SOURCES,
+)
+from tests.host.selected_pm_source import MOVEMENT_HELPERS, validate_native_sites
 from tests.host.source_snapshot import checked_source_view, source_bytes
 from tools.python_host_runtime import require_current_runtime
 from tools.stack_artifact_files import read_regular
@@ -28,7 +30,7 @@ def source_bundle(root, channel):
     if channel not in ("ordinary", "work"):
         raise ValueError("PM01 materialization has an unknown channel")
     family = native_observations.declarations(root)["families"]["PM01"]
-    if tuple(family["native_sources"]) != NATIVE_SOURCES:
+    if tuple(family["native_sources"]) != NATIVE_SOURCES or family["subsets"] != NATIVE_SUBSETS:
         raise ValueError("PM01 native source membership changed")
     if set(family["sites"]) != set((*NATIVE_SOURCES, *OBSERVED_HEADERS)):
         raise ValueError("PM03 measured source/header closure changed")
@@ -44,6 +46,19 @@ def source_bundle(root, channel):
         if path in NATIVE_SOURCES or path in OBSERVED_HEADERS:
             validate_native_sites(root, path, raw.decode())
             text = native_observations.observe_source(root, "PM01", path, raw.decode(), channel)
+            if path in PURE_HELPER_SOURCES:
+                records = function_records(text)
+                text = '#include <stddef.h>\n#include <stdint.h>\n#include "lib/runtime/memory.h"\n'
+                for name in NATIVE_SUBSETS[path]:
+                    record = records[name]
+                    text += record.signature + ";\n" + record.signature + "{" + record.body + "}\n"
+            for name, (unit, _, facade) in MOVEMENT_HELPERS.get(path, {}).items():
+                signature = ("void pm04_test_" + facade
+                             + "(void *destination, const void *source, size_t size, uint8_t value)")
+                arguments = ("destination, source, size" if unit == "COPY_UNIT" else
+                             "destination, size, value" if name == "pm_service_fill_bytes" else "destination, size")
+                text += "\n" + signature + ";\n" + signature + "\n{\n"
+                text += "    (void)source;\n    (void)value;\n    " + name + "(" + arguments + ");\n}\n"
             raw = (native_observations.PREFIX + text).encode() if channel == "work" else text.encode()
         outputs[path] = raw
     ready, visited = list(NATIVE_SOURCES), set()

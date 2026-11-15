@@ -702,6 +702,7 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
                     expected = 2 if source == "tests/host/spawn_abi_test_fixture.c" else 1
                     expected += {
                         "servers/pm/pm_service_requests.c": 1,
+                        "servers/pm/pm_service_fixture.c": 1,
                         "tests/host/pm_test_fixture.c": 2,
                         "tests/host/pm_coordinator_spawn_fixture.c": 2,
                         "tests/host/pm_coordinator_exit_fixture.c": 2,

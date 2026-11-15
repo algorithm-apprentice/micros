@@ -67,6 +67,7 @@ def _validate_current_evidence(scope, result, kernel):
         if Path(kernel).absolute() != owned_artifact(root, "build/" + variant + "/kernel/micros.elf"):
             raise ValueError("PM03 evidence borrowed another configured kernel")
         check_target_product(root, kernel_variant=variant)
+        check_target_product(root, service_variant=variant)
         return
     reported = "".join("# " + line for line in result.output.splitlines(keepends=True))
     if scope == "scheduler-return":

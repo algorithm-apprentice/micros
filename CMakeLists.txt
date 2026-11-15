@@ -1532,6 +1532,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         pm_coordinator_test
+        lib/runtime/memory.c
         ${MICROS_PM_CORE_SOURCES}
         ${MICROS_PM_COORDINATOR_SOURCES}
         ${MICROS_SPAWN_REQUEST_SOURCES}
@@ -4640,7 +4641,8 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/pm/pm_service_requests.c ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_PM_CONTROL_CORE_SOURCES}
         kernel/objects/kernel_objects.c kernel/scheduler/scheduler_core_validate.c
-        kernel/endpoint/endpoint_object_validation.c kernel/vm/vm_handoff_core.c kernel/grant/grant.c)
+        kernel/endpoint/endpoint_object_validation.c kernel/vm/vm_handoff_core.c kernel/grant/grant.c
+        kernel/pm/pm_control_runtime.c servers/pm/pm_service_fixture.c lib/runtime/memory.c)
     file(GLOB_RECURSE PM01_NATIVE_HEADERS
         "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/servers/pm/*.h"

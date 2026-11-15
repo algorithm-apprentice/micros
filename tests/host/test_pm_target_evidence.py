@@ -5,6 +5,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.host.pm_target_evidence import check_target_product, forbidden_path, qualified_fatal_entry, require_rooted_path
+from tests.host.c_source_records import function_records
+from tests.host.selected_pm_source import validate_movement_helper, validate_snapshot_movement
 from tools.stack_bound_collect import compiler_dependencies
 from tools.stack_bound_types import FunctionKey, StackEvidenceError
 
@@ -13,6 +15,50 @@ class PmTargetEvidenceTest(unittest.TestCase):
     def test_kernel_scope_rejects_unowned_configurations(self):
         with self.assertRaisesRegex(ValueError, "unowned configuration"):
             check_target_product(Path("."), kernel_variant="foreign")
+        for arguments in ({"service_variant": "foreign"}, {
+            "kernel_variant": "riscv64-pm-service-test", "service_variant": "riscv64-pm-service-test",
+        }):
+            with self.subTest(arguments=arguments), self.assertRaisesRegex(ValueError, "unowned configuration"):
+                check_target_product(Path("."), **arguments)
+
+    def test_movement_helper_keeps_extent_and_nonzero_fill_value(self):
+        cases = (
+            ("void copy(void *destination, const void *source, size_t size)",
+             "COPY_UNIT", "(void)micros_runtime_memcpy(destination, source, size);"),
+            ("void clear(void *storage, size_t size)",
+             "CLEAR_UNIT", "(void)micros_runtime_memset(storage, 0, size);"),
+            ("void pm_service_fill_bytes(void *storage, size_t size, uint8_t value)",
+             "CLEAR_UNIT", "(void)micros_runtime_memset(storage, value, size);"),
+        )
+        for signature, unit, body in cases:
+            record, = function_records(signature + "{" + body + "}").values()
+            validate_movement_helper(record, unit)
+            for changed in (body.replace("size)", "0)"), body + body, "if (size) {" + body + "}",
+                            body.replace("micros_runtime_mem", "mem")):
+                record, = function_records(signature + "{" + changed + "}").values()
+                with self.subTest(body=changed), self.assertRaisesRegex(ValueError, "exact arguments"):
+                    validate_movement_helper(record, unit)
+        record, = function_records(cases[2][0] + "{" + cases[2][2].replace("value,", "0,") + "}").values()
+        with self.assertRaisesRegex(ValueError, "exact arguments"):
+            validate_movement_helper(record, "CLEAR_UNIT")
+
+    def test_snapshot_copy_requires_its_original_guard_and_validation_order(self):
+        body = (
+            "if (micros_spawn_request_decode(bytes, size, &request)) { return; }"
+            "error = micros_spawn_stack_layout_plan(&request, layout);"
+            "if (bytes != coordinator->request_bytes) {"
+            "(void)micros_runtime_memcpy(coordinator->request_bytes, bytes, size); }"
+            "pm_common_zero_bytes(&coordinator->request_bytes[size], sizeof(coordinator->request_bytes) - size);"
+        )
+        record, = function_records("void snapshot(void) {" + body + "}").values()
+        validate_snapshot_movement(record)
+        for changed in (
+            body.replace("bytes !=", "bytes =="), body.replace("bytes, size);", "bytes, size - 1);"),
+            body.replace(" - size);", ");"), body.replace("if (bytes != coordinator->request_bytes)", ""),
+        ):
+            record, = function_records("void snapshot(void) {" + changed + "}").values()
+            with self.subTest(body=changed), self.assertRaisesRegex(ValueError, "movement order"):
+                validate_snapshot_movement(record)
 
     def test_fatal_work_cut_requires_current_source_and_no_machine_return(self):
         root = Path(__file__).resolve().parents[2]

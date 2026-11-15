@@ -39,7 +39,7 @@ entry point. All committed project content is English.
 | PM and executable lifecycle | [PM model](adr/0046-pm-process-lifecycle-and-spawn-metadata.md), [post-handoff spawn](adr/0050-post-handoff-elf-spawn.md), [coordinator](architecture/pm-spawn-coordinator.md), [application runtime](architecture/application-runtime.md), [ELF-spawn integration](architecture/elf-spawn-integration.md) |
 | TTY, RAMFS and VFS | [TTY protocol](adr/0047-tty-console-handoff-and-serial-protocol.md), [RAMFS protocol](adr/0048-ramfs-service-and-vfs-filesystem-protocol.md), [VFS protocol](adr/0049-vfs-service-and-application-io-protocol.md) |
 | Future production user environment | [Init and shell](architecture/init-shell.md), gated by the correction register rather than the presence of its Accepted design |
-| Runtime compiler primitives | [Memory primitives](architecture/runtime-memory-primitives.md), [bootstrap transfers](architecture/bootstrap-memory-transfers.md), [VM transfers](architecture/vm-memory-transfers.md), [PM transfer design](architecture/pm-memory-transfers.md) |
+| Runtime compiler primitives | [Memory primitives](architecture/runtime-memory-primitives.md), [bootstrap transfers](architecture/bootstrap-memory-transfers.md), [VM transfers](architecture/vm-memory-transfers.md), [PM transfers](architecture/pm-memory-transfers.md) |
 
 ### Source ownership
 

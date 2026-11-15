@@ -61,7 +61,9 @@ class CurrentTargetEvidenceTest(unittest.TestCase):
         kernel = root / "build" / variant / "kernel/micros.elf"
         with patch("tests.host.pm_target_evidence.check_target_product") as check:
             qemu_smoke_cli._validate_current_evidence("pm-control", QemuResult("accepted\n", 0, False), kernel)
-            check.assert_called_once_with(root, kernel_variant=variant)
+            self.assertEqual(check.call_args_list, [
+                unittest.mock.call(root, kernel_variant=variant), unittest.mock.call(root, service_variant=variant),
+            ])
         for result, image in (
             (QemuResult("incomplete\n", 1, False), kernel),
             (QemuResult("timeout\n", 0, True), kernel),

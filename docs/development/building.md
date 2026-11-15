@@ -281,12 +281,15 @@ PM02 extends this same pair with first-slot and direct original-parent
 ordering. `MICROS_PM01_WORK_SUMMARY` adds `wait_selector_visits`, distinct
 from selected record/endpoint probes and the retained affected-scope
 preflight. No new native executable or target telemetry is introduced.
-PM03 retains those cases within 51 captures over 34 C translation units and
-one observed inline header. It verifies zero ordinary world audits, exact
-allocation prefixes and direct sole-thread selection while retaining
-positive complete-diagnostic controls.
+PM03 retains those cases while verifying zero ordinary world audits, exact
+allocation prefixes and direct sole-thread selection, with positive complete-
+diagnostic controls. [PM04](../architecture/pm-memory-transfers.md#current-implementation-and-evidence)
+adds actual shared copy/fill cases to the same pair; its contract owns the
+current source/capture inventory.
 The summary keeps `kernel_metadata_probes`, `kernel_selection` and
 `kernel_world_audits` separate rather than relabeling metadata as search work.
+`copied_bytes`, `cleared_bytes`, `copy_units` and `clear_units` report actual
+primitive movement; wrapper estimates and extra-owner movement are rejected.
 
 The original `test-qemu-elf-spawn` guest also checks real kernel allocation
 history and the actual linked PM/backend ordinary call closure. It retains
@@ -296,6 +299,9 @@ check their actual linked kernel operation-13 closure after the original
 guest evidence passes. The existing memory fixture covers the new
 read-only complete child certificate; none of these checks launches a
 second guest.
+Those same PM/kernel images also prove PM04's actual delegated helper edges
+and wide provider. The PM component additionally checks its conditional
+service copy/fill helpers without adding them to ordinary ELF-spawn.
 
 The VM corrections' focused full-tier native pair uses the existing complete
 VM fixtures and actual service/kernel C, with ordinary/observed agreement

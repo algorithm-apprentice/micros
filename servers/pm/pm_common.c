@@ -1,13 +1,9 @@
 #include "servers/pm/pm_internal.h"
+#include "lib/runtime/memory.h"
 
 void pm_common_zero_bytes(void *value, size_t size)
 {
-    uint8_t *bytes = value;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(value, 0, size);
 }
 
 bool pm_common_bytes_are_zero(const uint8_t *bytes, size_t size)

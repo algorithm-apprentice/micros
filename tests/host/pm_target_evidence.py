@@ -1,4 +1,4 @@
-"""Actual PM image call closure from the existing successful ELF-spawn guest."""
+"""Actual PM call closure and shared movement from the existing successful guests."""
 
 import hashlib
 import os
@@ -6,7 +6,10 @@ from pathlib import Path
 import shlex
 
 from tests.host.c_source_records import function_records, tokens
-from tests.host.runtime_memory_evidence import runtime_compile_commands
+from tests.host.runtime_memory_evidence import runtime_compile_commands, validate_green_source, wide_data_transfers
+from tests.host.selected_pm_source import (
+    MOVEMENT_HELPERS, SNAPSHOT_FUNCTION, SNAPSHOT_SOURCE, validate_movement_helper, validate_snapshot_movement,
+)
 from tools.stack_artifact_files import read_regular
 from tools.stack_bound_bindings import (
     anchored_function, group_provider_targets, parameter_names,
@@ -35,6 +38,7 @@ ROOTS = (
 )
 AUDIT = ("servers/pm/pm_validation.c", "micros_pm_table_validate")
 KERNEL_VARIANTS = ("riscv64-pm-service-test", "riscv64-elf-spawn-test")
+SERVICE_MOVEMENT_VARIANT = "riscv64-pm-service-test"
 KERNEL_ROOT = ("kernel/pm/pm_control_syscall.c", "micros_pm_control_handle_captured_user_ecall")
 KERNEL_AUDITS = frozenset((
     "micros_bootstrap_runtime_validate", "micros_bootstrap_control_validate",
@@ -131,12 +135,67 @@ def qualified_fatal_entry(root, key, flow):
     return True
 
 
-def check_target_product(root, *, kernel_variant=None):
+def require_target_movement(root, variant, image_name, objects, functions, image):
+    memory = "lib/runtime/memory.c"
+    kernel = image_name == "kernel/micros.elf"
+    conditional = ("pm_service_copy_bytes", "pm_service_fill_bytes")
+    for name in ("micros_runtime_memcpy", "micros_runtime_memset"):
+        if sum(symbol.name == name and symbol.section_index != 0 for symbol in image.symbols) != 1:
+            raise ValueError("PM04 image lacks its unique shared memory provider")
+    if (memory not in objects or any(symbol.name.startswith("micros_test_work_") for symbol in objects[memory].symbols)
+        or kernel and any(symbol.name in ("memcpy", "memset") for symbol in image.symbols)):
+        raise ValueError("PM04 image has a foreign or observed memory provider")
+    validate_green_source(read_regular(root / memory)[0].decode())
+    helpers = 0
+    for source, names in MOVEMENT_HELPERS.items():
+        if source.startswith("kernel/") != kernel:
+            continue
+        records = function_records(read_regular(root / source)[0].decode())
+        for name, (unit, _, _) in names.items():
+            key = FunctionKey(variant, image_name, source, name)
+            if name in conditional and variant != SERVICE_MOVEMENT_VARIANT:
+                if key in functions:
+                    raise ValueError("PM04 ordinary PM image gained a conditional test mover")
+                continue
+            if key not in functions:
+                raise ValueError("PM04 mover is absent from its actual linked owner: " + source + "/" + name)
+            obj, symbol = functions[key]
+            flow = function_flow(obj, symbol)
+            provider = "micros_runtime_memcpy" if unit == "COPY_UNIT" else "micros_runtime_memset"
+            if (len(flow.calls) != 1 or flow.calls[0].target_symbol != provider
+                or flow.calls[0].offset not in reachable_instructions(flow)):
+                raise ValueError("PM04 actual byte mover lacks its delegated-word edge: " + source + "/" + name)
+            validate_movement_helper(records[name], unit)
+            helpers += 1
+    if not kernel:
+        key = FunctionKey(variant, image_name, SNAPSHOT_SOURCE, SNAPSHOT_FUNCTION)
+        if key not in functions:
+            raise ValueError("PM04 snapshot lost its actual linked owner")
+        obj, symbol = functions[key]
+        flow = function_flow(obj, symbol)
+        copies = [call for call in flow.calls if call.target_symbol == "micros_runtime_memcpy"]
+        if len(copies) != 1 or copies[0].offset not in reachable_instructions(flow):
+            raise ValueError("PM04 actual snapshot lacks its unique delegated-word edge")
+        validate_snapshot_movement(function_records(read_regular(root / SNAPSHOT_SOURCE)[0].decode())[SNAPSHOT_FUNCTION])
+        helpers += 1
+    transfers = {}
+    for operation, name in (("copy", "micros_runtime_memcpy"), ("fill", "micros_runtime_memset")):
+        key = FunctionKey(variant, image_name, memory, name)
+        if key not in functions:
+            raise ValueError("PM04 wide primitive left its actual linked provider")
+        transfers[operation] = wide_data_transfers(*functions[key], operation)
+    return {"helpers": helpers, "wide_transfers": transfers}
+
+
+def check_target_product(root, *, kernel_variant=None, service_variant=None):
     if kernel_variant is not None and kernel_variant not in KERNEL_VARIANTS:
         raise ValueError("PM03 kernel evidence has an unowned configuration")
-    variant = VARIANT if kernel_variant is None else kernel_variant
+    if service_variant is not None and (service_variant != SERVICE_MOVEMENT_VARIANT or kernel_variant is not None):
+        raise ValueError("PM04 service movement has an unowned configuration")
+    movement_only = service_variant is not None
+    variant = service_variant if movement_only else VARIANT if kernel_variant is None else kernel_variant
     image_name = IMAGE if kernel_variant is None else "kernel/micros.elf"
-    root_specs = ROOTS if kernel_variant is None else (KERNEL_ROOT,)
+    root_specs = () if movement_only else ROOTS if kernel_variant is None else (KERNEL_ROOT,)
     root = Path(root).resolve()
     directory = owned_artifact(root, "build/" + variant)
     validate_environment(dict(os.environ), target=True)
@@ -187,7 +246,7 @@ def check_target_product(root, *, kernel_variant=None):
     roots = tuple(FunctionKey(variant, image_name, *row) for row in root_specs)
     audit = (FunctionKey(variant, image_name, *AUDIT) if kernel_variant is None else
              FunctionKey(variant, image_name, "kernel/pm/pm_control_runtime.c", "micros_pm_control_runtime_validate"))
-    if any(key not in functions for key in (*roots, audit)):
+    if not movement_only and any(key not in functions for key in (*roots, audit)):
         raise ValueError("PM01 image lost an ordinary entry or complete diagnostic")
     forbidden = frozenset((audit,)) if kernel_variant is None else frozenset(
         key for key in functions if key.symbol in KERNEL_AUDITS
@@ -195,7 +254,8 @@ def check_target_product(root, *, kernel_variant=None):
     group_id = "pm-backend" if kernel_variant is None else "pm-translation"
     group, = (value for value in GROUPS if value.identifier == group_id)
     units = {source for source in objects if source.startswith(group.source_prefix)}
-    require_callback_type_scope(root, group, units)
+    if not movement_only:
+        require_callback_type_scope(root, group, units)
     graph, ready, rejected = {}, [(key, (key,)) for key in roots], ()
     while ready:
         key, path = ready.pop()
@@ -240,6 +300,11 @@ def check_target_product(root, *, kernel_variant=None):
                 edges.append(target)
         graph[key] = tuple(edges)
         ready.extend((target, (*path, target)) for target in edges if target not in graph)
+    movement, movement_error = None, None
+    try:
+        movement = require_target_movement(root, variant, image_name, objects, functions, image)
+    except ValueError as error:
+        movement_error = error
     if ({name: read_regular(owned_artifact(root, name))[1] for name in inputs} != inputs
         or {name: read_regular(output)[1] for name, (_, output) in selected.items()} != object_identities
         or read_regular(image_path)[1] != image_identity
@@ -255,5 +320,8 @@ def check_target_product(root, *, kernel_variant=None):
         raise ValueError(("PM01 ordinary target reaches complete table audit: " if kernel_variant is None else
                           "PM03 ordinary operation-13 target reaches complete audit: ")
                          + " -> ".join(key.symbol for key in rejected))
+    if movement_error is not None:
+        raise movement_error
     return {"image": image_identity, "objects": object_identities,
-            "map_sha256": hashlib.sha256(map_text.encode()).hexdigest(), "functions": len(graph)}
+            "map_sha256": hashlib.sha256(map_text.encode()).hexdigest(), "functions": len(graph),
+            "movement": movement}

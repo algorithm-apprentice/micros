@@ -10474,7 +10474,7 @@
     },
     "PM01": {
       "channels": ["work"],
-      "native_sources": ["servers/pm/pm_common.c","servers/pm/pm_core.c","servers/pm/pm_protocol.c","servers/pm/pm_validation.c","servers/pm/pm_spawn.c","servers/pm/pm_rollback.c","servers/pm/pm_exit.c","servers/pm/pm_wait.c","servers/pm/pm_coordinator.c","servers/pm/pm_coordinator_protocol.c","servers/pm/pm_coordinator_peers.c","servers/pm/pm_coordinator_spawn.c","servers/pm/pm_coordinator_rollback.c","servers/pm/pm_coordinator_requests.c","servers/pm/pm_coordinator_frontend.c","servers/pm/pm_coordinator_exit.c","servers/pm/pm_coordinator_wait.c","servers/pm/pm_service_requests.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","kernel/pm/pm_control_core.c","kernel/pm/pm_control_abi.c","kernel/pm/pm_control_validation.c","kernel/pm/pm_control_reservation.c","kernel/pm/pm_control_execution.c","kernel/pm/pm_control_activation.c","kernel/pm/pm_control_exit.c","kernel/pm/pm_control_runtime_core.c","kernel/pm/pm_control_syscall_core.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_core_validate.c","kernel/endpoint/endpoint_object_validation.c","kernel/vm/vm_handoff_core.c","kernel/grant/grant.c"],
+      "native_sources": ["servers/pm/pm_common.c","servers/pm/pm_core.c","servers/pm/pm_protocol.c","servers/pm/pm_validation.c","servers/pm/pm_spawn.c","servers/pm/pm_rollback.c","servers/pm/pm_exit.c","servers/pm/pm_wait.c","servers/pm/pm_coordinator.c","servers/pm/pm_coordinator_protocol.c","servers/pm/pm_coordinator_peers.c","servers/pm/pm_coordinator_spawn.c","servers/pm/pm_coordinator_rollback.c","servers/pm/pm_coordinator_requests.c","servers/pm/pm_coordinator_frontend.c","servers/pm/pm_coordinator_exit.c","servers/pm/pm_coordinator_wait.c","servers/pm/pm_service_requests.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","kernel/pm/pm_control_core.c","kernel/pm/pm_control_abi.c","kernel/pm/pm_control_validation.c","kernel/pm/pm_control_reservation.c","kernel/pm/pm_control_execution.c","kernel/pm/pm_control_activation.c","kernel/pm/pm_control_exit.c","kernel/pm/pm_control_runtime_core.c","kernel/pm/pm_control_syscall_core.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_core_validate.c","kernel/endpoint/endpoint_object_validation.c","kernel/vm/vm_handoff_core.c","kernel/grant/grant.c","kernel/pm/pm_control_runtime.c","servers/pm/pm_service_fixture.c","lib/runtime/memory.c"],
       "sites": {
         "kernel/boot/bootstrap_control_internal.h": {
           "micros_bootstrap_control_find_binding_bounded": [
@@ -10647,12 +10647,8 @@
           "micros_pm_control_bytes_are_zero": [
             [["work"],["pm01-micros_pm_control_bytes_are_zero-loop-24","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
           ],
-          "micros_pm_control_clear_bytes": [
-            [["work"],["pm01-micros_pm_control_clear_bytes-loop-23","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
-          "micros_pm_control_copy_bytes": [
-            [["work"],["pm01-micros_pm_control_copy_bytes-loop-31","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "micros_pm_control_clear_bytes": [],
+          "micros_pm_control_copy_bytes": [],
           "micros_pm_control_endpoint_matches_process": [],
           "micros_pm_control_hart_handle_is_valid": [],
           "micros_pm_control_hart_handles_equal": [],
@@ -10742,6 +10738,9 @@
             [["work"],["pm01-micros_pm_control_reserve_preflight-probe-144","wrap","KERNEL_PM","RECORD_VISIT",1,"value","index",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]],0,3]]
           ]
         },
+        "kernel/pm/pm_control_runtime.c": {
+          "clear_bytes": []
+        },
         "kernel/pm/pm_control_runtime_core.c": {
           "activated_pending_vm_load_is_valid": [],
           "activated_pending_vm_load_relation_is_valid": [
@@ -10816,9 +10815,7 @@
           "authority_profile": [
             [["work"],["pm01-authority_profile-probe-23","wrap","KERNEL_PM","RECORD_VISIT",1,"value","profile_id",[],2,3]]
           ],
-          "copy_bytes": [
-            [["work"],["pm01-copy_bytes-loop-31","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "copy_bytes": [],
           "endpoint_matches_process": [],
           "endpoint_owner_decode": [],
           "micros_pm_control_output_commit_prevalidated": [
@@ -11014,6 +11011,10 @@
             [["work"],["pm01-scratch_binding_record_is_valid-probe-9","wrap","KERNEL_VM","RECORD_VISIT",1,"value","state -> load . process . slot",[],0,1]]
           ]
         },
+        "lib/runtime/memory.c": {
+          "micros_runtime_memcpy": [],
+          "micros_runtime_memset": []
+        },
         "lib/spawn/spawn_request.c": {
           "micros_spawn_request_decode": [],
           "spawn_request_bytes_are_zero": [
@@ -11071,18 +11072,14 @@
           "pm_common_write_u64_le": [
             [["work"],["pm01-pm_common_write_u64_le-loop-16","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]]
           ],
-          "pm_common_zero_bytes": [
-            [["work"],["pm01-pm_common_zero_bytes-loop-22","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ]
+          "pm_common_zero_bytes": []
         },
         "servers/pm/pm_coordinator.c": {
           "coordinator_bindings_are_valid": [],
           "micros_pm_coordinator_initialize": [],
           "micros_pm_coordinator_parent_lost": [],
           "micros_pm_coordinator_spawn_init": [],
-          "pm_coordinator_prepare_snapshot": [
-            [["work"],["pm01-pm_coordinator_prepare_snapshot-loop-129","insert","PM_SERVICE","COMPARISON",1,"entry","",[["if ( bytes != coordinator -> request_bytes ) {",0],["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
-          ],
+          "pm_coordinator_prepare_snapshot": [],
           "pm_coordinator_spawn_backend_is_complete": [],
           "pm_coordinator_validate_instance": []
         },
@@ -11214,6 +11211,11 @@
           "populate_rollback_action": [],
           "rollback_resource_for_stage": []
         },
+        "servers/pm/pm_service_fixture.c": {
+          "pm_service_clear_bytes": [],
+          "pm_service_copy_bytes": [],
+          "pm_service_fill_bytes": []
+        },
         "servers/pm/pm_service_requests.c": {
           "pm_service_serve_request": [],
           "protocol_result": [],
@@ -11320,6 +11322,10 @@
           ],
           "stage_wait_outcome": []
         }
+      },
+      "subsets": {
+        "kernel/pm/pm_control_runtime.c": ["clear_bytes"],
+        "servers/pm/pm_service_fixture.c": ["pm_service_clear_bytes","pm_service_copy_bytes","pm_service_fill_bytes"]
       }
     },
     "VM01": {
@@ -23556,31 +23562,22 @@
           "storage": []
         },
         "micros_pm_control_clear_bytes": {
-          "accesses": [
-            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memset"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void micros_pm_control_clear_bytes ( void * storage , size_t size )",
           "storage": []
         },
         "micros_pm_control_copy_bytes": {
-          "accesses": [
-            ["output [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
-            ["input [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memcpy"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void micros_pm_control_copy_bytes ( void * destination , const void * source , size_t size )",
           "storage": []
         },
@@ -24049,6 +24046,134 @@
       },
       "storage": []
     },
+    "kernel/pm/pm_control_runtime.c": {
+      "complete": 1,
+      "functions": {
+        "clear_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memset"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_authoritative_state": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "struct micros_pm_control_state * micros_pm_control_runtime_authoritative_state ( void )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_prepare": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_control_state_prepare"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_runtime_prepare ( const struct micros_bootstrap_binding * binding , const struct micros_bootstrap_manifest_entry * entry )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_reset": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["clear_bytes","micros_pm_control_state_validate"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_runtime_reset ( void )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_state": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "const struct micros_pm_control_state * micros_pm_control_runtime_state ( void )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_validate": {
+          "accesses": [
+            ["entries [ binding -> manifest_index ]",[]]
+          ],
+          "aliases": [
+            ["entries",["["]]
+          ],
+          "calls": ["MICROS_VM01_WORK_HIT","micros_bootstrap_control_find_binding","micros_endpoint_resolve_active","micros_frame_ownership_runtime_ledger","micros_pm_control_runtime_validate_reservation","micros_privilege_profile_allows_kernel_operation","micros_privilege_profile_resolve","micros_process_resolve","micros_thread_resolve","micros_vm_handoff_runtime_state","process_frame_owners_are_live","process_handles_equal","thread_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_runtime_validate ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_validate_vm_command": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["MICROS_VM01_WORK_HIT","micros_bootstrap_control_select_sealed_service","micros_frame_ownership_lookup","micros_frame_ownership_runtime_ledger","micros_pm_control_application_profile_is_exact","micros_pm_control_runtime_validate_vm_reservation","micros_pm_control_vm_prepared_binding_is_valid","micros_privilege_profile_allows_kernel_operation","micros_privilege_profile_resolve","micros_vm_handoff_runtime_state","process_handles_equal","thread_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_runtime_validate_vm_command ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects )",
+          "storage": []
+        },
+        "owner_is_process_bound": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool owner_is_process_bound ( struct micros_frame_owner owner )",
+          "storage": []
+        },
+        "process_frame_owners_are_live": {
+          "accesses": [
+            ["owners [ frame_index ]",[["for ( frame_index = 0 ; frame_index < ownership -> managed_frame_count ; ++ frame_index ) {",0]]],
+            ["processes [ owner . slot ]",[["for ( frame_index = 0 ; frame_index < ownership -> managed_frame_count ; ++ frame_index ) {",0]]]
+          ],
+          "aliases": [
+            ["owners",["["]],
+            ["processes",["["]]
+          ],
+          "calls": ["owner_is_process_bound"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( frame_index = 0 ; frame_index < ownership -> managed_frame_count ; ++ frame_index ) {",[]]
+          ],
+          "signature": "static bool process_frame_owners_are_live ( const struct micros_frame_ownership * ownership , const struct micros_kernel_objects * objects )",
+          "storage": []
+        },
+        "process_handles_equal": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool process_handles_equal ( struct micros_process_handle left , struct micros_process_handle right )",
+          "storage": []
+        },
+        "thread_handles_equal": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool thread_handles_equal ( struct micros_thread_handle left , struct micros_thread_handle right )",
+          "storage": []
+        }
+      },
+      "storage": ["static struct micros_pm_control_state control_state;"]
+    },
     "kernel/pm/pm_control_runtime_core.c": {
       "complete": 1,
       "functions": {
@@ -24393,17 +24518,12 @@
           "storage": []
         },
         "copy_bytes": {
-          "accesses": [
-            ["destination_bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
-            ["source_bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memcpy"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "static void copy_bytes ( void * destination , const void * source , size_t size )",
           "storage": []
         },
@@ -29356,16 +29476,12 @@
           "storage": []
         },
         "pm_common_zero_bytes": {
-          "accesses": [
-            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
-          ],
+          "accesses": [],
           "aliases": [],
-          "calls": [],
+          "calls": ["micros_runtime_memset"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
-          ],
+          "loops": [],
           "signature": "void pm_common_zero_bytes ( void * value , size_t size )",
           "storage": []
         }
@@ -29418,17 +29534,13 @@
         "pm_coordinator_prepare_snapshot": {
           "accesses": [
             ["bytes [ request . path . offset ]",[]],
-            ["request_bytes [ index ]",[["if ( bytes != coordinator -> request_bytes ) {",0],["for ( index = 0 ; index < size ; ++ index ) {",0]]],
-            ["bytes [ index ]",[["if ( bytes != coordinator -> request_bytes ) {",0],["for ( index = 0 ; index < size ; ++ index ) {",0]]],
             ["request_bytes [ size ]",[]]
           ],
           "aliases": [],
-          "calls": ["micros_spawn_request_decode","micros_spawn_stack_layout_plan","pm_common_zero_bytes"],
+          "calls": ["micros_runtime_memcpy","micros_spawn_request_decode","micros_spawn_stack_layout_plan","pm_common_zero_bytes"],
           "directives": [],
           "guards": [],
-          "loops": [
-            ["for ( index = 0 ; index < size ; ++ index ) {",[["if ( bytes != coordinator -> request_bytes ) {",0]]]
-          ],
+          "loops": [],
           "signature": "enum pm_coordinator_step pm_coordinator_prepare_snapshot ( struct micros_pm_coordinator * coordinator , const uint8_t * bytes , size_t size , bool init , struct micros_spawn_stack_layout * layout , enum micros_pm_result * rejection )",
           "storage": []
         },
@@ -30452,6 +30564,188 @@
         }
       },
       "storage": []
+    },
+    "servers/pm/pm_service_fixture.c": {
+      "complete": 1,
+      "functions": {
+        "pm_service_bytes_are_zero": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "bool pm_service_bytes_are_zero ( const uint8_t * bytes , size_t size )",
+          "storage": []
+        },
+        "pm_service_bytes_equal": {
+          "accesses": [
+            ["left_bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
+            ["right_bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": ["ifdef MICROS_PM_SERVICE_TEST"],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "bool pm_service_bytes_equal ( const void * left , const void * right , size_t size )",
+          "storage": []
+        },
+        "pm_service_bytes_have_value": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": ["ifdef MICROS_PM_SERVICE_TEST"],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "bool pm_service_bytes_have_value ( const void * storage , size_t size , uint8_t value )",
+          "storage": []
+        },
+        "pm_service_clear_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memset"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_service_clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
+        "pm_service_configure_coordinator": {
+          "accesses": [
+            ["services [ 1 ]",[]],
+            ["services [ 5 ]",[]],
+            ["services [ 1 ]",[]],
+            ["services [ 5 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["__builtin_trap","micros_pm_coordinator_initialize"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_service_configure_coordinator ( struct pm_service_context * context )",
+          "storage": []
+        },
+        "pm_service_context_get": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "struct pm_service_context * pm_service_context_get ( void )",
+          "storage": []
+        },
+        "pm_service_copy_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memcpy"],
+          "directives": [],
+          "guards": ["ifdef MICROS_PM_SERVICE_TEST"],
+          "loops": [],
+          "signature": "void pm_service_copy_bytes ( void * destination , const void * source , size_t size )",
+          "storage": []
+        },
+        "pm_service_fill_bytes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_memset"],
+          "directives": [],
+          "guards": ["ifdef MICROS_PM_SERVICE_TEST"],
+          "loops": [],
+          "signature": "void pm_service_fill_bytes ( void * storage , size_t size , uint8_t value )",
+          "storage": []
+        },
+        "pm_service_read_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "uint32_t pm_service_read_u32_le ( const uint8_t * bytes )",
+          "storage": []
+        },
+        "pm_service_read_u64_le": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": ["ifdef MICROS_PM_SERVICE_TEST"],
+          "loops": [
+            ["for ( index = 0 ; index < 8 ; ++ index ) {",[]]
+          ],
+          "signature": "uint64_t pm_service_read_u64_le ( const uint8_t * bytes )",
+          "storage": []
+        },
+        "pm_service_validate_configuration": {
+          "accesses": [
+            ["services [ 2 ]",[]],
+            ["services [ 0 ]",[]],
+            ["services [ index ]",[["for ( index = 0 ; index < micros_bootstrap_service_config . service_count ; ++ index ) {",0]]],
+            ["services [ index ]",[["for ( index = 0 ; index < micros_bootstrap_service_config . service_count ; ++ index ) {",0]]],
+            ["reserved [ 0 ]",[]],
+            ["reserved [ index ]",[["for ( index = 0 ; index < sizeof ( micros_bootstrap_service_config . reserved ) / sizeof ( micros_bootstrap_service_config . reserved [ 0 ] ) ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": ["# ifdef MICROS_PM_SERVICE_TEST","# endif","# ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST","# endif"],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < micros_bootstrap_service_config . service_count ; ++ index ) {",[]],
+            ["for ( index = 0 ; index < sizeof ( micros_bootstrap_service_config . reserved ) / sizeof ( micros_bootstrap_service_config . reserved [ 0 ] ) ; ++ index ) {",[]]
+          ],
+          "signature": "bool pm_service_validate_configuration ( void )",
+          "storage": []
+        },
+        "pm_service_write_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_service_write_u32_le ( uint8_t * bytes , uint32_t value )",
+          "storage": []
+        },
+        "pm_service_write_u64_le": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": ["if defined ( MICROS_VM_SCRATCH_PREEMPTION_TEST ) || defined ( MICROS_PM_SERVICE_TEST )"],
+          "loops": [
+            ["for ( index = 0 ; index < 8 ; ++ index ) {",[]]
+          ],
+          "signature": "void pm_service_write_u64_le ( uint8_t * bytes , uint64_t value )",
+          "storage": []
+        }
+      },
+      "storage": ["volatile struct micros_bootstrap_service_config\n    micros_bootstrap_service_config;","static struct pm_service_context service_context = {\n    .pm_service_data = UINT64_C(0x504d534552564943),\n};"]
     },
     "servers/pm/pm_service_requests.c": {
       "complete": 1,

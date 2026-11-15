@@ -1,5 +1,6 @@
 #include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_internal.h"
+#include "lib/runtime/memory.h"
 
 static bool coordinator_bindings_are_valid(
     const struct micros_pm_coordinator_bindings *bindings
@@ -78,7 +79,6 @@ enum pm_coordinator_step pm_coordinator_prepare_snapshot(
 {
     struct micros_spawn_request request;
     enum micros_spawn_stack_layout_error error;
-    size_t index;
 
     if (
         bytes == NULL || size < MICROS_SPAWN_REQUEST_SIZE_MIN
@@ -98,9 +98,7 @@ enum pm_coordinator_step pm_coordinator_prepare_snapshot(
         return PM_COORDINATOR_CORRUPT;
     }
     if (bytes != coordinator->request_bytes) {
-        for (index = 0; index < size; ++index) {
-            coordinator->request_bytes[index] = bytes[index];
-        }
+        (void)micros_runtime_memcpy(coordinator->request_bytes, bytes, size);
     }
     pm_common_zero_bytes(&coordinator->request_bytes[size], sizeof(coordinator->request_bytes) - size);
     return PM_COORDINATOR_ADVANCED;
