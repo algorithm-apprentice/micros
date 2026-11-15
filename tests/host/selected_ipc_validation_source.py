@@ -36,10 +36,6 @@ RETAINED_AUDITS = (
     ("kernel/grant/grant_runtime.c", "micros_grant_runtime_initialize", "micros_ipc_runtime_validate", 1),
     ("kernel/ipc/ipc_runtime.c", "micros_ipc_runtime_initialize", "micros_endpoint_registry_validate_objects", 1),
     ("kernel/ipc/ipc_runtime.c", "micros_ipc_runtime_validate", "micros_endpoint_registry_validate_objects", 1),
-    ("kernel/pm/pm_control_execution.c", "prepare_environment_is_valid", "micros_endpoint_registry_validate_objects", 1),
-    ("kernel/pm/pm_control_exit.c", "micros_pm_control_exit_begin_preflight", "micros_endpoint_registry_validate_objects", 1),
-    ("kernel/pm/pm_control_exit.c", "validate_stopped_exit", "micros_endpoint_registry_validate_objects", 1),
-    ("kernel/pm/pm_control_validation.c", "micros_pm_control_validate_prepared_shape", "micros_endpoint_registry_validate_objects", 1),
     ("kernel/tty/tty_handoff_runtime_validate.c", "micros_tty_handoff_runtime_validate", "micros_endpoint_registry_validate_objects", 1),
 )
 

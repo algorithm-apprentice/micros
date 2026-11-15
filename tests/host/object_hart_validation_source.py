@@ -18,7 +18,7 @@ AUDIT_SOURCES = (
     "kernel/scheduler/scheduler_core_ipc.c", "kernel/scheduler/scheduler_core_ipc_transition.c",
     "kernel/scheduler/scheduler_core_policy.c", "kernel/scheduler/scheduler_core_return_plan.c",
 )
-# Retained complete-audit edges in reviewed #246; guards are part of each boundary.
+# Current complete-audit edges; guards remain part of each boundary.
 CURRENT_AUDIT_BOUNDARIES = (
     ("kernel/boot/bootstrap_control_core.c", "micros_bootstrap_control_validate", "micros_kernel_objects_validate", ()),
     ("kernel/boot/bootstrap_preparation_rollback.c", "bootstrap_preparation_rollback_preparation", "micros_kernel_objects_validate", ()),
@@ -26,7 +26,6 @@ CURRENT_AUDIT_BOUNDARIES = (
     ("kernel/execution/user_execution.c", "commit_execution_context", "micros_kernel_objects_validate", ()),
     ("kernel/execution/user_execution.c", "micros_user_execution_detach", "micros_kernel_objects_validate", ()),
     ("kernel/execution/user_execution.c", "prepare_kernel_stack", "micros_kernel_objects_validate", ()),
-    ("kernel/execution/user_execution.c", "prepare_post_handoff_binding", "micros_kernel_objects_validate", ()),
     ("kernel/grant/grant_runtime.c", "micros_grant_runtime_initialize", "micros_kernel_object_runtime_validate", ()),
     ("kernel/ipc/ipc_runtime.c", "micros_ipc_runtime_initialize", "micros_kernel_object_runtime_validate", ()),
     ("kernel/memory/bootstrap_memory.c", "validate_process_owners", "micros_kernel_objects_validate", ()),
@@ -39,13 +38,8 @@ CURRENT_AUDIT_BOUNDARIES = (
     ("kernel/objects/kernel_object_runtime.c", "micros_kernel_object_runtime_set_test_emergency_stack", "micros_kernel_objects_validate", ("ifdef MICROS_BUILD_NESTED_TRAP_TEST",)),
     ("kernel/objects/kernel_object_runtime.c", "micros_kernel_object_runtime_validate", "micros_kernel_objects_validate", ()),
     ("kernel/objects/kernel_objects.c", "micros_kernel_objects_validate", "micros_scheduler_core_validate", ()),
-    ("kernel/pm/pm_control_execution.c", "prepare_environment_is_valid", "micros_kernel_objects_validate", ()),
-    ("kernel/pm/pm_control_execution.c", "prepare_environment_is_valid", "micros_scheduler_core_validate", ()),
-    ("kernel/pm/pm_control_exit.c", "micros_pm_control_exit_begin_preflight", "micros_scheduler_core_validate", ()),
-    ("kernel/pm/pm_control_exit.c", "validate_stopped_exit", "micros_scheduler_core_validate", ()),
     ("kernel/pm/pm_control_runtime_core.c", "micros_pm_control_runtime_validate_reservation", "micros_kernel_objects_validate", ()),
     ("kernel/pm/pm_control_validation.c", "micros_pm_control_state_validate_objects", "micros_kernel_objects_validate", ()),
-    ("kernel/pm/pm_control_validation.c", "micros_pm_control_validate_prepared_shape", "micros_scheduler_core_validate", ()),
 )
 
 

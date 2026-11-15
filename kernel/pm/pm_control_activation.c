@@ -1,6 +1,7 @@
 #include "kernel/pm/pm_control_internal.h"
 
 #include "kernel/vm/vm_handoff_core.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
 
@@ -40,6 +41,11 @@ enum micros_pm_control_error micros_pm_control_activate_preflight(
     );
     if (shape_error != MICROS_PM_CONTROL_OK) {
         return shape_error;
+    }
+    if (scheduler_core_preflight_queue_endpoints(
+        objects, &objects->harts[state->prepared.hart.slot], MICROS_APPLICATION_SCHEDULER_PRIORITY
+    ) != MICROS_KERNEL_OBJECT_OK) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
     candidate.process = state->prepared.process;

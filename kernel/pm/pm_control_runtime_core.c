@@ -1,6 +1,7 @@
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/pm/pm_control_internal.h"
 #include "kernel/vm/vm_handoff_internal.h"
+#include "micros/grant.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -63,6 +64,87 @@ static bool frame_has_process_owner(
         && owner.generation == process.generation
         && owner.reserved == 0
     );
+}
+
+bool micros_pm_control_runtime_endpoint_slot_is_empty(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_grant_registry *grants,
+    uint16_t slot
+)
+{
+    const struct micros_endpoint_record *endpoint;
+
+    if (registry == NULL || grants == NULL || slot >= MICROS_PROCESS_CAPACITY) {
+        return false;
+    }
+    endpoint = &registry->endpoints[slot];
+    return endpoint->state == MICROS_ENDPOINT_STATE_FREE
+        && bytes_are_zero((const unsigned char *)endpoint + sizeof(endpoint->state),
+                          sizeof(*endpoint) - sizeof(endpoint->state))
+        && grants->participants[slot].endpoint == MICROS_ENDPOINT_NONE
+        && grants->participants[slot].head == MICROS_GRANT_NONE;
+}
+
+bool micros_pm_control_runtime_slot_is_empty(
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_frame_ownership *ownership,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_grant_registry *grants,
+    uint16_t slot
+)
+{
+    return vm != NULL && ownership != NULL
+        && micros_pm_control_runtime_endpoint_slot_is_empty(registry, grants, slot)
+        && bytes_are_zero(&vm->mappings[slot], sizeof(vm->mappings[slot]))
+        && ownership->process_frames[slot].head == 0 && ownership->process_frames[slot].count == 0;
+}
+
+enum micros_pm_control_error micros_pm_control_runtime_validate_active_mapping(
+    const struct micros_kernel_objects *objects,
+    const struct micros_frame_ownership *ownership,
+    const struct micros_vm_handoff_state *vm,
+    struct micros_process_handle handle
+)
+{
+    const struct micros_process *process;
+    const struct micros_vm_kernel_mapping_record *record;
+    uint64_t count;
+
+    if (objects == NULL || ownership == NULL || vm == NULL
+        || !micros_pm_control_process_handle_is_valid(handle)) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (micros_frame_ownership_validate_metadata(ownership) != MICROS_FRAME_OWNERSHIP_OK
+        || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || !micros_vm_handoff_selected_record_is_valid(vm, handle.slot)
+        || micros_process_resolve(objects, handle, &process) != MICROS_KERNEL_OBJECT_OK) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    record = &vm->mappings[handle.slot];
+    if (record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || !process_handles_equal(record->process, handle)
+        || record->root_physical_address != process->address_space_root
+        || ownership->process_frames[handle.slot].count
+            != record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        || micros_frame_ownership_count_process(ownership, handle, &count) != MICROS_FRAME_OWNERSHIP_OK
+        || count != record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    for (size_t index = 0; index < record->entry_count; ++index) {
+        if (!frame_has_process_owner(ownership, record->entries[index].physical_address,
+                                     MICROS_FRAME_OWNER_VM_WIRED, handle)) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
+    }
+    for (size_t index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        if (!frame_has_process_owner(ownership, record->table_frames[index],
+                                     MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE, handle)) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
+    }
+    return MICROS_PM_CONTROL_OK;
 }
 
 static bool frozen_vm_reservation_relation_is_valid(
@@ -449,10 +531,11 @@ static bool exit_vm_state_is_shallow_valid(
     if (
         state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE
         || vm == NULL
-        || micros_vm_handoff_state_validate(vm)
+        || micros_vm_handoff_validate_selected(vm)
             != MICROS_VM_HANDOFF_OK
         || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
         || vm->load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || !micros_vm_handoff_selected_record_is_valid(vm, state->exit.process.slot)
     ) {
         return false;
     }
@@ -698,7 +781,7 @@ micros_pm_control_runtime_abort_preflight(
     if (
         micros_pm_control_state_validate(state)
             != MICROS_PM_CONTROL_OK
-        || micros_vm_handoff_state_validate(vm)
+        || micros_vm_handoff_validate_selected(vm)
             != MICROS_VM_HANDOFF_OK
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
@@ -712,7 +795,7 @@ micros_pm_control_runtime_abort_preflight(
         return MICROS_PM_CONTROL_OK;
     }
     if (state->active_transaction == 0) {
-        return activated_pending_vm_load_is_valid(state, vm)
+        return activated_pending_vm_load_relation_is_valid(state, vm)
             ? MICROS_PM_CONTROL_ERROR_STATE
             : MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
@@ -733,7 +816,7 @@ micros_pm_control_runtime_reserve_preflight(
     if (
         micros_pm_control_state_validate(state)
             != MICROS_PM_CONTROL_OK
-        || micros_vm_handoff_state_validate(vm)
+        || micros_vm_handoff_validate_selected(vm)
             != MICROS_VM_HANDOFF_OK
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
@@ -754,7 +837,7 @@ micros_pm_control_runtime_reserve_preflight(
     if (vm->load.phase == MICROS_VM_LOAD_PHASE_IDLE) {
         return MICROS_PM_CONTROL_OK;
     }
-    return activated_pending_vm_load_is_valid(state, vm)
+    return activated_pending_vm_load_relation_is_valid(state, vm)
         ? MICROS_PM_CONTROL_ERROR_STATE
         : MICROS_PM_CONTROL_ERROR_INVARIANT;
 }

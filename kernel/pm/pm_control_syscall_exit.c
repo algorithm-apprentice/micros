@@ -2,6 +2,7 @@
 
 #include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
+#include "kernel/pm/pm_control_runtime_core.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
 
@@ -46,6 +47,11 @@ static enum micros_syscall_return handle_exit_begin(
     if (control_error != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    if (micros_pm_control_runtime_validate_active_mapping(
+        runtime->objects, runtime->ownership, runtime->handoff, begin.process
+    ) != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
     micros_pm_control_exit_begin_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -69,8 +75,7 @@ static enum micros_syscall_return handle_exit_detach(
 {
     struct micros_pm_control_exit_detach_plan detach;
     struct micros_grant_cancel_plan grants;
-    struct micros_grant_registry *grant_registry =
-        micros_grant_runtime_authoritative_registry();
+    struct micros_grant_registry *grant_registry = runtime->grants;
     enum micros_pm_control_error control_error;
 
     control_error = micros_pm_control_exit_detach_preflight(
@@ -148,6 +153,11 @@ static enum micros_syscall_return handle_release_exited_process(
         );
     }
     if (control_error != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (!micros_pm_control_runtime_slot_is_empty(
+        runtime->handoff, runtime->ownership, runtime->registry, runtime->grants, release.process.slot
+    )) {
         micros_pm_control_syscall_fail(runtime);
     }
     micros_pm_control_release_exited_commit_prevalidated(

@@ -103,7 +103,7 @@ RECIPE_ADMISSION = {
 STATE_WORK_CONTRACT = {
     "version": 1,
     "dimensions": (27, 14),
-    "owner_mask": 28284,
+    "owner_mask": 61052,
     "channels": ("aggregate", "frames", "plans", "context"),
     "producer_base": 0x4d454d3035000000,
     "current_producer_offset": 256,
@@ -161,6 +161,7 @@ CURRENT_AUDIT_BOUNDARIES = (
     ("kernel/execution/user_execution_validation.c", "validate_address_space_context", "micros_user_address_space_validate", 1),
     ("kernel/memory/user_address_space.c", "micros_user_address_space_create", "micros_user_address_space_validate_locked", 1),
     ("kernel/memory/user_address_space_mapping.c", "micros_user_address_space_inventory", "micros_user_address_space_validate_locked", 1),
+    ("kernel/memory/user_address_space_mapping.c", "micros_user_address_space_validate_pm_execution_mapping", "micros_user_address_space_validate_vm_table_plan_locked", 1),
     ("kernel/memory/user_address_space_tty.c", "micros_user_address_space_prepare_tty_uart_mapping", "micros_user_address_space_validate_locked", 1),
     ("kernel/memory/user_address_space_tty.c", "micros_user_address_space_validate_tty_uart_mapping", "micros_user_address_space_validate_locked", 1),
     ("kernel/memory/user_address_space_validation.c", "micros_user_address_space_validate", "micros_user_address_space_validate_locked", 1),

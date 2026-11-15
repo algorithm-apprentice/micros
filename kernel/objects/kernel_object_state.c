@@ -30,7 +30,7 @@ bool kernel_object_storage_is_zero(
     return bytes_are_zero(objects, sizeof(*objects));
 }
 
-bool kernel_object_thread_scheduler_metadata_is_zero(
+static bool kernel_object_thread_scheduler_metadata_is_zero(
     const struct micros_thread *thread
 )
 {
@@ -94,6 +94,15 @@ bool micros_thread_ipc_state_is_clear(
         && thread->ipc_request_receiver.slot == 0
         && thread->ipc_request_receiver.generation == 0
     );
+}
+
+bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread)
+{
+    return thread != NULL && thread->owner.generation == 0 && !thread->context_attached
+        && thread->kernel_stack_bottom == 0 && thread->kernel_stack_top == 0
+        && kernel_object_user_context_is_zero(&thread->user_context)
+        && kernel_object_thread_scheduler_metadata_is_zero(thread)
+        && micros_thread_ipc_state_is_clear(thread);
 }
 
 void kernel_object_clear_thread_ipc_state(struct micros_thread *thread)

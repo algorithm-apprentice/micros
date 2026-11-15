@@ -52,6 +52,12 @@ static bool begin_child_exit(
     scenario->child = context->child;
     memset(&sentinel, 0xa5, sizeof(sentinel));
     begin = sentinel;
+    context->objects.threads[scenario->thread.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_STAGED;
+    EXPECT_TRUE(micros_pm_control_exit_begin_preflight(
+        &context->control, &context->objects, &context->endpoints, &context->vm,
+        pm_control_execution_test_process_endpoint(scenario->child), &begin
+    ) == MICROS_PM_CONTROL_ERROR_INVARIANT && memcmp(&begin, &sentinel, sizeof(begin)) == 0);
+    context->objects.threads[scenario->thread.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
     EXPECT_TRUE(
         micros_pm_control_exit_begin_preflight(
             &context->control,
@@ -287,6 +293,42 @@ static bool release_child_vm(
     );
 }
 
+static bool release_count_corruption_preserves_state(
+    struct pm_control_exit_scenario *scenario
+)
+{
+    struct pm_control_execution_test_context *context = scenario->context;
+    struct micros_pm_control_release_exited_plan release;
+    struct micros_pm_control_release_exited_plan sentinel;
+    struct micros_pm_control_state state_snapshot = context->control;
+    struct micros_vm_handoff_state vm_snapshot = context->vm;
+    struct micros_kernel_objects objects_snapshot;
+    const size_t process_count = context->objects.live_process_count;
+
+    EXPECT_TRUE(context->objects.max_threads_per_process == 1 && context->objects.live_thread_count == 1);
+    context->objects.live_process_count = 1;
+    objects_snapshot = context->objects;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    release = sentinel;
+    EXPECT_TRUE(
+        micros_pm_control_release_exited_preflight(
+            &context->control, &context->objects, &context->vm,
+            scenario->exit_token + 1, &release
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && memcmp(&release, &sentinel, sizeof(release)) == 0
+        && micros_pm_control_release_exited_preflight(
+            &context->control, &context->objects, &context->vm,
+            scenario->exit_token, &release
+        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        && memcmp(&release, &sentinel, sizeof(release)) == 0
+        && memcmp(&context->control, &state_snapshot, sizeof(state_snapshot)) == 0
+        && memcmp(&context->objects, &objects_snapshot, sizeof(objects_snapshot)) == 0
+        && memcmp(&context->vm, &vm_snapshot, sizeof(vm_snapshot)) == 0
+    );
+    context->objects.live_process_count = process_count;
+    return true;
+}
+
 static bool release_child_process(
     struct pm_control_exit_scenario *scenario
 )
@@ -362,6 +404,7 @@ bool test_exit_begin_detach_release(
         && detach_child_execution(&scenario)
         && detached_ownership_corruption_is_rejected(&scenario)
         && release_child_vm(&scenario)
+        && release_count_corruption_preserves_state(&scenario)
         && release_child_process(&scenario)
     );
 }

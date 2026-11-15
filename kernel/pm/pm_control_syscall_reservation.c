@@ -59,6 +59,11 @@ static enum micros_syscall_return handle_reserve(
     if (control_error != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    if (!micros_pm_control_runtime_slot_is_empty(
+        runtime->handoff, runtime->ownership, runtime->registry, runtime->grants, reserve.process.slot
+    )) {
+        micros_pm_control_syscall_fail(runtime);
+    }
     micros_pm_control_reserve_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -108,6 +113,11 @@ static enum micros_syscall_return handle_abort_reserved(
         );
     }
     if (control_error != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (!micros_pm_control_runtime_slot_is_empty(
+        runtime->handoff, runtime->ownership, runtime->registry, runtime->grants, abort.process.slot
+    )) {
         micros_pm_control_syscall_fail(runtime);
     }
     micros_pm_control_abort_commit_prevalidated(

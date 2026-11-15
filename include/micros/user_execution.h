@@ -8,6 +8,7 @@
 
 struct micros_hart;
 struct micros_trap_frame;
+struct micros_vm_kernel_mapping_record;
 
 enum micros_user_execution_error {
     MICROS_USER_EXECUTION_OK = 0,
@@ -42,6 +43,7 @@ micros_user_execution_preflight_post_handoff(
     struct micros_process_handle process,
     struct micros_thread_handle thread,
     const struct micros_user_context *initial_context,
+    const struct micros_vm_kernel_mapping_record *mapping,
     struct micros_user_execution_binding *binding
 );
 

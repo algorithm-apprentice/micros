@@ -30,7 +30,6 @@ RETAINED_AUDITS = (
     ("kernel/grant/grant.c", "micros_grant_registry_validate", "validate_registry_storage", 1),
     ("kernel/grant/grant_runtime.c", "micros_grant_runtime_initialize", "micros_grant_registry_validate", 1),
     ("kernel/grant/grant_runtime.c", "micros_grant_runtime_validate", "micros_grant_registry_validate", 1),
-    ("kernel/pm/pm_control_syscall.c", "runtime_state_is_valid", "micros_grant_runtime_validate", 1),
 )
 DEVICE_READS = (
     ("kernel/grant/grant_copy.c", "grant_copy_execute"),

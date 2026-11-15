@@ -12,7 +12,7 @@ if __package__ in (None, ""):
 
 from tests.host import native_observations
 from tests.host.c_source_records import file_scope_objects, function_records
-from tests.host.selected_pm_evidence import EXTRA_HEADERS, HEADER_DIRECTORIES, NATIVE_SOURCES
+from tests.host.selected_pm_evidence import EXTRA_HEADERS, HEADER_DIRECTORIES, NATIVE_SOURCES, OBSERVED_HEADERS
 from tests.host.selected_pm_source import validate_native_sites
 from tests.host.source_snapshot import checked_source_view, source_bytes
 from tools.python_host_runtime import require_current_runtime
@@ -30,6 +30,8 @@ def source_bundle(root, channel):
     family = native_observations.declarations(root)["families"]["PM01"]
     if tuple(family["native_sources"]) != NATIVE_SOURCES:
         raise ValueError("PM01 native source membership changed")
+    if set(family["sites"]) != set((*NATIVE_SOURCES, *OBSERVED_HEADERS)):
+        raise ValueError("PM03 measured source/header closure changed")
     headers = tuple(sorted({
         *(str(path.relative_to(root)) for folder in HEADER_DIRECTORIES for path in (root / folder).rglob("*.h")),
         *EXTRA_HEADERS,
@@ -39,7 +41,7 @@ def source_bundle(root, channel):
         raw = source_bytes(root, root / path)
         if read_regular(root / path)[1]["mode"] != 0o644:
             raise ValueError("PM01 native input changed mode: " + path)
-        if path in NATIVE_SOURCES:
+        if path in NATIVE_SOURCES or path in OBSERVED_HEADERS:
             validate_native_sites(root, path, raw.decode())
             text = native_observations.observe_source(root, "PM01", path, raw.decode(), channel)
             raw = (native_observations.PREFIX + text).encode() if channel == "work" else text.encode()
@@ -51,7 +53,7 @@ def source_bundle(root, channel):
             continue
         visited.add(path)
         text = outputs[path].decode()
-        if path in headers and (function_records(text) or file_scope_objects(text)):
+        if path in headers and path not in OBSERVED_HEADERS and (function_records(text) or file_scope_objects(text)):
             raise ValueError("PM01 included header introduced unobserved code or state: " + path)
         for delimiter, name in re.findall(r'(?m)^\s*#\s*include\s*(["<])([^">]+)[">]', text):
             if delimiter == "<" and name in ("limits.h", "stdatomic.h", "stdbool.h", "stddef.h", "stdint.h"):

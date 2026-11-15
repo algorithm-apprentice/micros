@@ -39,7 +39,7 @@ class ObjectHartCurrentContractTest(unittest.TestCase):
 
         with patch.object(source, "fixed_audit_source", side_effect=AssertionError("historical audit source"), create=True):
             measured = source.measure_audit_boundaries(ROOT, "current")
-        self.assertEqual(26, len(measured["retained"]))
+        self.assertEqual(20, len(measured["retained"]))
         self.assertEqual((), measured["migrated"])
         self.assertEqual(1, measured["base_edge"])
 

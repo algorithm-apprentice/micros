@@ -71,6 +71,10 @@ enum micros_pm_control_error micros_pm_control_validate_vm_objects(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects
 );
+enum micros_pm_control_error micros_pm_control_validate_selected_objects(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects
+);
 bool micros_pm_control_vm_prepared_binding_is_valid(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects,

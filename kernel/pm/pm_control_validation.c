@@ -5,7 +5,10 @@
 
 #include "arch/riscv64/trap_context.h"
 #include "kernel/endpoint/endpoint_internal.h"
+#include "kernel/objects/kernel_object_private.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "kernel/vm/vm_handoff_core.h"
+#include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
@@ -425,6 +428,58 @@ enum micros_pm_control_error micros_pm_control_state_validate_objects(
     return micros_pm_control_validate_vm_objects(state, objects);
 }
 
+enum micros_pm_control_error micros_pm_control_validate_selected_objects(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects
+)
+{
+    const struct micros_thread *thread;
+    const struct micros_hart *hart;
+    struct micros_thread_handle handle;
+
+    if (state == NULL || objects == NULL
+        || !micros_pm_control_pointer_is_aligned(objects, _Alignof(struct micros_kernel_objects))) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (micros_pm_control_state_validate(state) != MICROS_PM_CONTROL_OK
+        || (unsigned)state->exit.phase > MICROS_PM_CONTROL_EXIT_DETACHED
+        || scheduler_core_preflight_registry(objects) != MICROS_KERNEL_OBJECT_OK
+        || micros_pm_control_validate_vm_objects(state, objects) != MICROS_PM_CONTROL_OK) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (state->active_transaction == 0 && state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE) {
+        return MICROS_PM_CONTROL_OK;
+    }
+    if (objects->live_process_count == 0) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (state->exit.phase == MICROS_PM_CONTROL_EXIT_DETACHED) {
+        uint32_t next;
+        enum micros_kernel_object_error generation_error;
+
+        thread = &objects->threads[state->exit.thread.slot];
+        generation_error = micros_thread_next_generation(thread->generation, &next);
+        return kernel_object_thread_resources_are_clear(thread)
+            && ((thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE && generation_error == MICROS_KERNEL_OBJECT_OK)
+                || (thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
+                    && generation_error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED))
+            ? MICROS_PM_CONTROL_OK : MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (state->prepared.token == 0 && state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE) {
+        return MICROS_PM_CONTROL_OK;
+    }
+    handle = state->prepared.token != 0 ? state->prepared.thread : state->exit.thread;
+    if (scheduler_core_preflight_thread(objects, handle, &thread) != MICROS_KERNEL_OBJECT_OK
+        || scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
+        || objects->registered_hart_count != 1
+        || thread->scheduler_hart.slot != MICROS_APPLICATION_SCHEDULER_HART
+        || hart->hardware_id != MICROS_APPLICATION_SCHEDULER_HART
+        || (hart->current_thread.slot == handle.slot && hart->current_thread.generation == handle.generation)) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    return MICROS_PM_CONTROL_OK;
+}
+
 bool micros_pm_control_application_profile_is_exact(
     const struct micros_endpoint_registry *registry
 )
@@ -519,10 +574,9 @@ enum micros_pm_control_error micros_pm_control_validate_prepared_shape(
     uint64_t prepared_token
 )
 {
-    if (micros_pm_control_state_validate_objects(state, objects) != MICROS_PM_CONTROL_OK
-        || micros_endpoint_registry_validate_objects(registry, objects) != MICROS_ENDPOINT_OK
-        || micros_vm_handoff_state_validate(vm) != MICROS_VM_HANDOFF_OK
-        || micros_scheduler_core_validate(objects) != MICROS_KERNEL_OBJECT_OK
+    if (micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
         || !micros_pm_control_application_profile_is_exact(registry)) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }

@@ -162,6 +162,38 @@ static bool duplicate_reserve_preserves_state(
     return true;
 }
 
+static bool abort_count_corruption_preserves_state(
+    struct micros_kernel_objects *objects,
+    struct micros_pm_control_state *state
+)
+{
+    struct micros_pm_control_abort_plan abort;
+    struct micros_pm_control_abort_plan sentinel;
+    struct micros_pm_control_state state_snapshot = *state;
+    struct micros_kernel_objects objects_snapshot;
+    const size_t process_count = objects->live_process_count;
+
+    EXPECT_TRUE(objects->max_threads_per_process == 1 && objects->live_thread_count == 1);
+    objects->live_process_count = 1;
+    objects_snapshot = *objects;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    abort = sentinel;
+    EXPECT_TRUE(
+        micros_pm_control_abort_preflight(
+            state, objects, state->active_transaction + 1, &abort
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && memcmp(&abort, &sentinel, sizeof(abort)) == 0
+        && micros_pm_control_abort_preflight(
+            state, objects, state->active_transaction, &abort
+        ) == MICROS_PM_CONTROL_ERROR_INVARIANT
+        && memcmp(&abort, &sentinel, sizeof(abort)) == 0
+        && memcmp(state, &state_snapshot, sizeof(*state)) == 0
+        && memcmp(objects, &objects_snapshot, sizeof(*objects)) == 0
+    );
+    objects->live_process_count = process_count;
+    return true;
+}
+
 static bool abort_and_reuse_process(
     struct micros_kernel_objects *objects,
     struct micros_pm_control_state *state
@@ -247,6 +279,7 @@ bool test_reserve_abort_lifecycle(void)
     return (
         reserve_initial_process(&objects, &state, &reserve)
         && duplicate_reserve_preserves_state(&objects, &state)
+        && abort_count_corruption_preserves_state(&objects, &state)
         && abort_and_reuse_process(&objects, &state)
     );
 }
@@ -444,8 +477,11 @@ bool test_capacity_and_quarantine(void)
 bool test_invariant_rejection(void)
 {
     struct micros_kernel_objects objects;
+    struct micros_kernel_objects before_objects;
     struct micros_pm_control_state state;
+    struct micros_pm_control_state before_state;
     struct micros_pm_control_reserve_plan reserve;
+    struct micros_pm_control_reserve_plan sentinel;
     struct micros_pm_control_abort_plan abort;
 
     EXPECT_TRUE(
@@ -480,5 +516,24 @@ bool test_invariant_rejection(void)
         micros_pm_control_state_validate(&state)
             == MICROS_PM_CONTROL_ERROR_INVARIANT
     );
+
+    EXPECT_TRUE(pm_control_test_initialize_fixture(&objects, &state));
+    objects.processes[55].address_space_root = 0x1000;
+    before_objects = objects;
+    before_state = state;
+    EXPECT_TRUE(micros_pm_control_state_validate_objects(&state, &objects) == MICROS_PM_CONTROL_ERROR_INVARIANT
+                && micros_pm_control_reserve_preflight(&state, &objects, &reserve) == MICROS_PM_CONTROL_OK
+                && reserve.process.slot == 3 && reserve.process.generation == 1
+                && memcmp(&objects, &before_objects, sizeof(objects)) == 0
+                && memcmp(&state, &before_state, sizeof(state)) == 0);
+    objects.processes[55].address_space_root = 0;
+    objects.processes[3].address_space_root = 0x1000;
+    before_objects = objects;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    reserve = sentinel;
+    EXPECT_TRUE(micros_pm_control_reserve_preflight(&state, &objects, &reserve) == MICROS_PM_CONTROL_ERROR_INVARIANT
+                && memcmp(&reserve, &sentinel, sizeof(reserve)) == 0
+                && memcmp(&objects, &before_objects, sizeof(objects)) == 0
+                && memcmp(&state, &before_state, sizeof(state)) == 0);
     return true;
 }

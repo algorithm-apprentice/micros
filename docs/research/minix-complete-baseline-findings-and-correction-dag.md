@@ -31,7 +31,7 @@ expands the active pull request.
 ## Current correction progress
 
 The counts in the fixed audit block above describe the original audit, not
-the remaining work. This table is the current closure record through PM02
+the remaining work. This table is the current closure record through PM03
 and validation simplification #248. Each listed runtime outcome completes
 its required evidence and independent review before merge.
 
@@ -67,10 +67,11 @@ its required evidence and independent review before merge.
 | VM06 | [Implementation and evidence owners](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence), following design #281 | B07-F006 | [Bounded snapshot transport](../architecture/vm-snapshot-lifetime.md) |
 | PM01 | #284, following design #283 | B08-F001/F002/F003 | [Selected PM validation and indexes](../architecture/selected-pm-validation.md) |
 | PM02 | [Implementation and evidence](../architecture/pm-wait-ordering.md#current-implementation-and-evidence), following design #285 | B08-F004 | [Wait and exit-completion order](../architecture/pm-wait-ordering.md) |
+| PM03 | [Implementation and evidence](../architecture/selected-kernel-pm-control.md#current-implementation-and-evidence), following design #287 | B08-F005 | [Selected kernel PM control](../architecture/selected-kernel-pm-control.md) |
 
-Of the original 79 pre-node finding records, these outcomes close 49:
-three evidence-foundation records and forty-six runtime records.
-**30 remain: 23 foundation/runtime records before node Q and seven B13
+Of the original 79 pre-node finding records, these outcomes close 50:
+three evidence-foundation records and forty-seven runtime records.
+**29 remain: 22 foundation/runtime records before node Q and seven B13
 records.** The separately staged B04-F005 is not included in that remaining
 pre-node count. Closing foundation tooling does not certify every still-open
 operation's work bound or the future B13 stack.
@@ -83,9 +84,11 @@ PM01 removes repeated ordinary PM audits and linear caller lookup, and rotates
 both independent reservation allocators without changing wait policy.
 PM02 restores first-slot wait scans and the direct original-parent exit
 offer before init, including shared-parent priority and independent reply
-restoration. The next preferred runtime outcome is **PM03**, which owns
-B08-F005's repeated kernel operation-13 validation. Its actual prerequisites
-are merged; PM04's byte movement remains a separate, unclosed finding.
+restoration. PM03 removes repeated whole-system operation-13 admission while
+retaining selected slot resources, the complete child certificate and
+publication/teardown order. The next preferred runtime outcome is **PM04**,
+which owns B08-F006's PM request/state movement. Its actual prerequisites
+are merged; this is not another kernel validation or cross-service-plan task.
 
 Validation simplification #248 follows separate design #247 / ADR-0123.
 It changes no runtime finding, node or edge. Current contracts replace the
@@ -270,7 +273,7 @@ blocking queue.
 | `VM06` | Runtime correction | `B07-F006` | `BOOT02`, `VM03`, `VM05` | [Bounded transport implementation](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence) follows merged design #281: one automatic page buffer, complete readback/ready authority and no full permanent kernel copy. | Existing native/target owners cover canonical bytes, scratch composition, sink failures, identity/phase rejection and original lifecycle cases; the complete author and independent-review gates own final acceptance. |
 | `PM01` | Runtime correction | `B08-F001`, `B08-F002`, `B08-F003` | `BOOT02`, `OBJ01`, `IPC01`, `GRANT01`, `VM01` | [Selected PM implementation](../architecture/selected-pm-validation.md#current-implementation-and-evidence) follows design #283: local admission, maintained endpoint/singleton indexes and independent cyclic PM/kernel reservation. | Actual native work, independent seeded models, original-guest linked/allocation proof and failure/resource controls; complete author and independent-review gates own final acceptance. |
 | `PM02` | Runtime correction | `B08-F004` | `PM01` | [Ordering implementation](../architecture/pm-wait-ordering.md#current-implementation-and-evidence) follows design #285: first-slot scans and direct original-parent exit offer before init, with retained post-cleanup authority. | Actual native selection/work Red, distinct/shared-parent and reply-failure controls, complete independent models and original target lifecycle evidence; complete author and independent-review gates own final acceptance. |
-| `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01`, `GRANT02`, `VM02` | [Accepted selected command contract](../architecture/selected-kernel-pm-control.md): exact command/slot preflight, complete selected child certificate and unchanged publication. GRANT02/VM02 are already merged providers, not new prerequisite PRs. | Actual portable work and linked operation-13 Red/Green, full corruption/output/resource controls and original target/stack evidence; design does not close the finding. |
+| `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01`, `GRANT02`, `VM02` | [Selected command implementation](../architecture/selected-kernel-pm-control.md#current-implementation-and-evidence) follows design #287: exact slot/command admission, complete selected child certificate and unchanged publication/teardown. | Actual 51-case native and same-guest linked Red/Green, complete failure/resource/model evidence; current full author and independent-review gates own final acceptance. |
 | `PM04` | Runtime correction | `B08-F006` | `COPY01`, `BOOT03`, `VM05`, `PM01` | Use the shared copy/fill family for requests, snapshots, contexts, and table state. | Short/page/table transfer counts and lifecycle zeroing cases. |
 | `TTY01` | Runtime correction | `B09-F001`, `B09-F002`, `B09-F003` | `PLAT02`, `MEM04`, `OBJ01`, `IPC01`, `BOOT02`, `VM01` | Add raw receive buffering, keep PLIC claims around low-level work only, and remove complete validation from byte/IRQ paths. | Raw-ring topology, retained-claim duration, line errors, IRQ round-trip and per-byte counts. |
 | `TTY02` | Runtime correction | `B09-F004`, `B09-F005`, `B09-F006` | `TTY01`, `GRANT03` | Reproduce shared FIFO ordering, refillable pending writes, full canonical admission, and opaque/reusable request IDs. | Echo/VFS ordering, low-water refill, cancel/drain, 255/256-byte, reuse, and batching traces. |

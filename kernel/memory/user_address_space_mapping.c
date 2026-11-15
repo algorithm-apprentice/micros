@@ -529,6 +529,76 @@ micros_user_address_space_locate_leaf_slot_locked(
     return MICROS_USER_ADDRESS_SPACE_OK;
 }
 
+enum micros_user_address_space_error micros_user_address_space_validate_pm_execution_mapping(
+    struct micros_process_handle process,
+    const struct micros_vm_kernel_mapping_record *mapping
+)
+{
+    struct micros_user_address_space_runtime_view runtime;
+    struct micros_user_address_space_scratch_lease scratch;
+    struct micros_user_address_space_vm_mapping mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    struct micros_user_address_space_vm_table_plan plan;
+    const struct micros_process *resolved;
+    enum micros_user_address_space_error error;
+    uintptr_t saved_status;
+
+    if (mapping == NULL || mapping->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+        || mapping->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+    }
+    if (mapping->phase != MICROS_VM_KERNEL_MAPPING_FROZEN
+        || !micros_user_address_space_process_handles_equal(mapping->process, process)
+        || mapping->load_token == 0 || mapping->mapping_generation == 0 || mapping->exit_token != 0
+        || mapping->root_physical_address != mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_ROOT]) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+    }
+    saved_status = micros_user_address_space_runtime_lock();
+    error = micros_user_address_space_runtime_require_read(&runtime);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    if (runtime.ownership_phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+        goto done;
+    }
+    error = micros_user_address_space_map_ownership_error(micros_frame_ownership_validate_metadata(runtime.ledger));
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    error = micros_user_address_space_runtime_resolve_process(&runtime, process, true, &resolved);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    if (resolved->address_space_root != mapping->root_physical_address
+        || resolved->live_thread_count != 0 || resolved->sole_thread.slot != 0 || resolved->sole_thread.generation != 0
+        || resolved->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE || resolved->privilege_profile != 0
+        || resolved->endpoint_lifecycle_consumed
+        || micros_user_address_space_active_root() == mapping->root_physical_address) {
+        error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        goto done;
+    }
+    for (size_t index = 0; index < mapping->entry_count; ++index) {
+        mappings[index] = (struct micros_user_address_space_vm_mapping){
+            mapping->entries[index].virtual_address, mapping->entries[index].physical_address,
+            mapping->entries[index].permissions, mapping->entries[index].reserved,
+        };
+    }
+    error = micros_user_address_space_prepare_vm_table_plan(
+        process, mapping->table_frames, mappings, mapping->entry_count, &plan);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    error = micros_user_address_space_acquire_selected_scratch(&runtime, &scratch);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    error = micros_user_address_space_validate_vm_table_plan_locked(&runtime, &scratch, &plan);
+    release_scratch(&scratch);
+done:
+    micros_user_address_space_runtime_unlock(saved_status);
+    return error;
+}
+
 enum micros_user_address_space_error
 micros_user_address_space_lookup(
     struct micros_process_handle process,

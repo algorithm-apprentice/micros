@@ -93,10 +93,4 @@ enum micros_kernel_object_error scheduler_core_preflight_queue_record(
     const struct micros_thread **result
 );
 
-enum micros_kernel_object_error scheduler_core_preflight_queue_endpoints(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    uint8_t priority
-);
-
 #endif

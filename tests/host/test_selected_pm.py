@@ -1,8 +1,11 @@
 import copy
+from contextlib import nullcontext, redirect_stdout
+import io
 import json
 from pathlib import Path
 import re
 import unittest
+from unittest.mock import patch
 
 from tests.host import selected_pm_evidence as native
 from tests.host.selected_pm_source import validate_native_sites
@@ -18,9 +21,12 @@ def work_records():
         counts[Owner.PM_SERVICE][Kind.RANGE_VISIT] = native.SELECTOR_VISITS.get(row["name"], 0)
         if spec[3] == "diagnostic":
             counts[Owner.PM_SERVICE][Kind.COMPLETE_VALIDATOR_CALL] = 1
-        if spec[3] in ("kernel", "mixed"):
-            counts[Owner.KERNEL_PM][Kind.COMPLETE_VALIDATOR_CALL] = 3
-            counts[Owner.KERNEL_PM][Kind.INDEX_PROBE] = 4
+        counts[Owner.KERNEL_PM][Kind.RANGE_VISIT] = native.KERNEL_SELECTOR_VISITS.get(row["name"], 0)
+        if spec[3] in ("kernel", "mixed", "control"):
+            counts[Owner.KERNEL_PM][Kind.INDEX_PROBE] = 1
+        if spec[3] == "kernel-diagnostic":
+            for owner in native.KERNEL_AUDIT_OWNERS:
+                counts[owner][Kind.COMPLETE_VALIDATOR_CALL] = 1
         snapshots.append({
             "version": 1, "reserved0": 0, "producer": native.PRODUCER, "case": row["case"],
             "owner_mask": native.OWNER_MASK, "reserved1": 0, "counts": counts,
@@ -29,9 +35,27 @@ def work_records():
 
 
 class SelectedPmTest(unittest.TestCase):
+    def test_report_does_not_label_metadata_probes_as_selector_visits(self):
+        from tools import check_selected_pm
+
+        records, snapshots = work_records()
+        index = next(i for i, row in enumerate(records) if row["name"] == "kernel-reserve")
+        snapshots[index]["counts"][Owner.KERNEL_PM][Kind.INDEX_PROBE] = 17
+        output = io.StringIO()
+        with patch.object(check_selected_pm, "require_current_runtime"), patch.object(
+            check_selected_pm, "checked_source_view", return_value=nullcontext()
+        ), patch.object(check_selected_pm, "check_native_products", return_value={"work": (records, snapshots)}), \
+             redirect_stdout(output):
+            self.assertEqual(check_selected_pm.main(["--executable", "/ordinary", "--executable", "/work"]), 0)
+        line, = (line for line in output.getvalue().splitlines() if "case=kernel-reserve " in line)
+        self.assertIn("kernel_metadata_probes=17", line)
+        self.assertIn("kernel_selection=4", line)
+        self.assertIn("kernel_world_audits=0", line)
+
     def test_pair_compiles_the_complete_current_pm_owners(self):
         from tests.host.test_frame_ownership_source_layout import cmake_command
         from tests.host.test_pm_service_source_layout import SOURCE_SETS
+        from tests.host.test_kernel_pm_control_source_layout import SOURCE_SETS as KERNEL_SOURCE_SETS
 
         root = Path(__file__).resolve().parents[2]
         cmake = (root / "CMakeLists.txt").read_text()
@@ -39,6 +63,9 @@ class SelectedPmTest(unittest.TestCase):
         for name in ("MICROS_PM_CORE_SOURCES", "MICROS_PM_COORDINATOR_SOURCES", "MICROS_SPAWN_REQUEST_SOURCES"):
             self.assertEqual(inputs.count("${" + name + "}"), 1)
             inputs = inputs.replace("${" + name + "}", " ".join(SOURCE_SETS[name]))
+        self.assertEqual(inputs.count("${MICROS_PM_CONTROL_CORE_SOURCES}"), 1)
+        inputs = inputs.replace("${MICROS_PM_CONTROL_CORE_SOURCES}",
+                                " ".join(KERNEL_SOURCE_SETS["MICROS_PM_CONTROL_CORE_SOURCES"]))
         self.assertEqual(tuple(re.findall(r"(?:servers|lib|kernel)/[a-z_/]+\.c", inputs)), native.NATIVE_SOURCES)
         for target, sources in (("selected_pm_ordinary", "PM01_SOURCES_ordinary"),
                                 ("selected_pm_test", "PM01_SOURCES_work")):
@@ -68,14 +95,30 @@ class SelectedPmTest(unittest.TestCase):
             with self.subTest(name=name, kind=kind):
                 self.assertTrue(native.work_failures(records, changed))
 
-    def test_kernel_selection_does_not_hide_its_retained_audits(self):
+    def test_kernel_selection_keeps_metadata_without_world_audits(self):
         records, snapshots = work_records()
         index = next(i for i, row in enumerate(records) if row["name"] == "kernel-reserve")
-        for kind, value in ((Kind.COMPLETE_VALIDATOR_CALL, 0), (Kind.INDEX_PROBE, 0), (Kind.INDEX_PROBE, 65)):
+        for kind, value in ((Kind.COMPLETE_VALIDATOR_CALL, 1), (Kind.INDEX_PROBE, 0),
+                            (Kind.RANGE_VISIT, 0), (Kind.RANGE_VISIT, 65)):
             changed = copy.deepcopy(snapshots)
             changed[index]["counts"][Owner.KERNEL_PM][kind] = value
             with self.subTest(kind=kind, value=value):
                 self.assertTrue(native.work_failures(records, changed))
+
+    def test_nested_audits_and_sole_thread_search_cannot_be_hidden(self):
+        records, snapshots = work_records()
+        prepare = next(i for i, row in enumerate(records) if row["name"] == "kernel-prepare-plan")
+        diagnostic = next(i for i, row in enumerate(records) if row["name"] == "kernel-diagnostic")
+        for owner in native.KERNEL_AUDIT_OWNERS:
+            for index, value in ((prepare, 1), (diagnostic, 0)):
+                changed = copy.deepcopy(snapshots)
+                changed[index]["counts"][owner][Kind.COMPLETE_VALIDATOR_CALL] = value
+                with self.subTest(owner=owner, index=index):
+                    self.assertTrue(native.work_failures(records, changed))
+        changed = copy.deepcopy(snapshots)
+        index = next(i for i, row in enumerate(records) if row["name"] == "kernel-exit-begin-plan")
+        changed[index]["counts"][Owner.KERNEL_PM][Kind.RANGE_VISIT] = 128
+        self.assertTrue(native.work_failures(records, changed))
 
     def test_case_and_snapshot_pairing_is_complete(self):
         records, snapshots = work_records()

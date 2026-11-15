@@ -40,7 +40,7 @@
     } while (false)
 
 #define TEST_PRODUCER UINT64_C(0x4d454d3035000000)
-#define TEST_OWNER_MASK UINT32_C(28284)
+#define TEST_OWNER_MASK UINT32_C(61052)
 #define ARENA_BYTES \
     (((size_t)MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES + 16) * MICROS_FRAME_SIZE)
 #define SNAPSHOT_PAGES (MICROS_SV39_TABLE_ENTRY_COUNT + 6)
@@ -2354,6 +2354,7 @@ static bool scratch_lifetime_guards(void)
 
 struct vm_certificate_fixture {
     struct micros_user_address_space_vm_table_plan plan;
+    struct micros_vm_kernel_mapping_record mapping;
     struct micros_process_handle foreign;
     size_t pages;
 };
@@ -2416,6 +2417,21 @@ static bool initialize_vm_certificate(
     }
     micros_frame_ownership_vm_freeze_commit_prevalidated(ownership, &freeze);
     REQUIRE(micros_frame_ownership_validate(ownership) == MICROS_FRAME_OWNERSHIP_OK);
+    fixture->mapping = (struct micros_vm_kernel_mapping_record){
+        .process = process, .phase = MICROS_VM_KERNEL_MAPPING_FROZEN,
+        .load_token = 63, .mapping_generation = 1, .entry_count = (uint32_t)pages,
+        .root_physical_address = tables[0], .entry = MICROS_APPLICATION_ENTRY,
+        .stack_pointer = MICROS_APPLICATION_STACK_TOP - 16,
+    };
+    for (size_t index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        fixture->mapping.table_frames[index] = tables[index];
+    }
+    for (size_t index = 0; index < pages; ++index) {
+        fixture->mapping.entries[index] = (struct micros_vm_kernel_mapping_entry){
+            mappings[index].virtual_address, mappings[index].physical_address,
+            mappings[index].permissions, mappings[index].reserved,
+        };
+    }
     return true;
 }
 
@@ -2546,12 +2562,74 @@ static bool vm_certificate_guards(void)
     return true;
 }
 
+static bool check_pm_certificate(
+    struct vm_certificate_fixture *fixture, const char *name, enum micros_user_address_space_error expected
+)
+{
+    enum micros_user_address_space_error error;
+
+    REQUIRE(snapshot_expected(true) && begin_capture());
+    error = micros_user_address_space_validate_pm_execution_mapping(fixture->plan.process, &fixture->mapping);
+    REQUIRE(end_capture() && error == expected && snapshot_state_matches());
+#if defined(MICROS_TEST_WORK_COUNTS)
+    if (expected == MICROS_USER_ADDRESS_SPACE_OK
+        && (MICROS_MEM05_NATIVE_CHANNEL == 0 || MICROS_MEM05_NATIVE_CHANNEL == 2)) {
+        const uint64_t *counts = context.observation.counts[MICROS_WORK_OWNER_KERNEL_MEMORY];
+
+        REQUIRE(counts[MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL] == 1
+                && counts[MICROS_WORK_KIND_PTE_VISIT] >= 4 * MICROS_SV39_TABLE_ENTRY_COUNT
+                && counts[MICROS_WORK_KIND_PTE_VISIT] <= 5 * MICROS_SV39_TABLE_ENTRY_COUNT + fixture->pages + 4);
+    }
+#endif
+    report_guard("pm-certificate", name, error);
+    return true;
+}
+
+static bool pm_certificate_guards(void)
+{
+    const char *const names[] = {"minimum", "maximum", "non-pc-sp-leaf", "late-owner", "identity", "busy"};
+    const enum micros_user_address_space_error errors[] = {
+        MICROS_USER_ADDRESS_SPACE_OK, MICROS_USER_ADDRESS_SPACE_OK, MICROS_USER_ADDRESS_SPACE_ERROR_PTE,
+        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP, MICROS_USER_ADDRESS_SPACE_ERROR_STATE,
+        MICROS_USER_ADDRESS_SPACE_ERROR_BUSY,
+    };
+    struct vm_certificate_fixture fixture;
+    struct micros_user_address_space_runtime_view runtime;
+    struct micros_user_address_space_scratch_lease lease;
+
+    for (unsigned test = 0; test < sizeof(names) / sizeof(names[0]); ++test) {
+        REQUIRE(initialize_vm_certificate(&fixture, 96, test == 0 ? 4 : 16)
+                && micros_kernel_object_runtime_attach_address_space(fixture.plan.process, fixture.plan.table_frames[0])
+                    == MICROS_KERNEL_OBJECT_OK
+                && micros_user_address_space_activate(fixture.foreign) == MICROS_USER_ADDRESS_SPACE_OK);
+        if (test == 2) {
+            const struct micros_user_address_space_vm_leaf_plan *leaf = &fixture.plan.leaves[2];
+            micros_user_address_space_table_at(fixture.plan.table_frames[leaf->table_role])->entries[leaf->leaf_index] = 0;
+        } else if (test == 3) {
+            ++micros_as_native_ownership()->owners[95].generation;
+        } else if (test == 4) {
+            ++fixture.mapping.process.generation;
+        } else if (test == 5) {
+            REQUIRE(micros_user_address_space_runtime_require_read(&runtime) == MICROS_USER_ADDRESS_SPACE_OK
+                    && micros_user_address_space_acquire_selected_scratch(&runtime, &lease)
+                        == MICROS_USER_ADDRESS_SPACE_OK);
+        }
+        REQUIRE(check_pm_certificate(&fixture, names[test], errors[test]));
+        if (test == 5) {
+            REQUIRE(lease.active);
+            micros_user_address_space_release_scratch(&lease);
+        }
+    }
+    return true;
+}
+
 static bool current_guards(void)
 {
     return selection_publication_guards() && selection_shape_guards()
         && index_mutation_guards() && index_rejection_guards() && complete_index_guards()
         && lifecycle_guards() && root_atomicity_guards() && handoff_atomicity_guards()
-        && precedence_guards() && scratch_lifetime_guards() && vm_certificate_guards();
+        && precedence_guards() && scratch_lifetime_guards() && vm_certificate_guards()
+        && pm_certificate_guards();
 }
 #endif
 

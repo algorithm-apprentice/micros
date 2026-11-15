@@ -799,6 +799,7 @@
             [["work"],["boot01-shared/ipc01/kernel/objects/kernel_object_state.c/kernel_object_copy_user_context/loop-46","insert","KERNEL_OBJECTS","COPIED_BYTE",1,"entry","",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,0]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -1759,6 +1760,7 @@
             [["work"],["grant01-shared/ipc01/kernel/objects/kernel_object_state.c/kernel_object_copy_user_context/loop-46","insert","KERNEL_OBJECTS","COPIED_BYTE",1,"entry","",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,0]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -2774,6 +2776,7 @@
             [["work"],["ipc01/kernel/objects/kernel_object_state.c/kernel_object_copy_user_context/loop-46","insert","KERNEL_OBJECTS","COPIED_BYTE",1,"entry","",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,0]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -3493,6 +3496,7 @@
           "kernel_object_clear_user_context": [],
           "kernel_object_copy_user_context": [],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -4151,6 +4155,7 @@
           "kernel_object_clear_user_context": [],
           "kernel_object_copy_user_context": [],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -5191,6 +5196,7 @@
             [["aggregate"],["site-0161","insert","KERNEL_OBJECTS","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,0]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -5723,7 +5729,7 @@
     },
     "MEM04": {
       "channels": ["aggregate","path","context"],
-      "native_sources": ["lib/runtime/memory.c","kernel/boot/bootstrap_control_core.c","kernel/boot/bootstrap_transitions.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/ipc/ipc_runtime.c","kernel/memory/address_space.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/memory/sv39.c","kernel/memory/user_address_space.c","kernel/memory/user_address_space_activation.c","kernel/memory/user_address_space_core.c","kernel/memory/user_address_space_mapping.c","kernel/memory/user_address_space_mutation.c","kernel/memory/user_address_space_runtime.c","kernel/memory/user_address_space_table.c","kernel/memory/user_address_space_tty.c","kernel/memory/user_address_space_validation.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_runtime.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_context.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/tty/tty_handoff_core.c","kernel/tty/tty_handoff_runtime_state.c","kernel/tty/tty_handoff_runtime_validate.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_runtime.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
+      "native_sources": ["lib/runtime/memory.c","kernel/boot/bootstrap_control_core.c","kernel/boot/bootstrap_transitions.c","kernel/memory/user_address_space_vm_plan.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/ipc/ipc_runtime.c","kernel/memory/address_space.c","kernel/memory/bootstrap_memory.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/memory/sv39.c","kernel/memory/user_address_space.c","kernel/memory/user_address_space_activation.c","kernel/memory/user_address_space_core.c","kernel/memory/user_address_space_mapping.c","kernel/memory/user_address_space_mutation.c","kernel/memory/user_address_space_runtime.c","kernel/memory/user_address_space_table.c","kernel/memory/user_address_space_tty.c","kernel/memory/user_address_space_validation.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_runtime.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_context.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/tty/tty_handoff_core.c","kernel/tty/tty_handoff_runtime_state.c","kernel/tty/tty_handoff_runtime_validate.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_runtime.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c"],
       "sites": {
         "kernel/boot/bootstrap_control_core.c": {
           "binding_matches_manifest": [
@@ -6441,6 +6447,7 @@
           ],
           "micros_user_address_space_snapshot_visit_prevalidated": [],
           "micros_user_address_space_translate": [],
+          "micros_user_address_space_validate_pm_execution_mapping": [],
           "micros_user_address_space_visit_mappings_locked": [
             [["aggregate","path"],["mem04-69e530603401be176107","wrap","KERNEL_MEMORY","PTE_VISIT",1,"value","root -> entries [ MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX ]",[],0,1]]
           ],
@@ -6708,6 +6715,42 @@
             [["aggregate","context"],["mem04/vm02/kernel/memory/user_address_space_validation.c/vm_table_plan_matches_memory/index-456","wrap","KERNEL_MEMORY","PTE_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_SV39_TABLE_ENTRY_COUNT ; ++ index ) {",0]],9,10]]
           ]
         },
+        "kernel/memory/user_address_space_vm_plan.c": {
+          "clear_bytes": [
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/clear_bytes/loop-22","insert","KERNEL_MEMORY","CLEARED_BYTE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "copy_bytes": [
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/copy_bytes/loop-29","insert","KERNEL_MEMORY","COPIED_BYTE",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "first_duplicate_frame": [
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/first_duplicate_frame/loop-39","insert","KERNEL_MEMORY","INDEX_PROBE",1,"entry","",[["for ( size_t index = 0 ; index < total ; ++ index ) {",0]],0,0]],
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/first_duplicate_frame/index-48","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","index",[["for ( size_t index = 0 ; index < total ; ++ index ) {",0]],1,4]]
+          ],
+          "frame_address_is_valid": [],
+          "mapping_address_is_valid": [],
+          "micros_user_address_space_prepare_vm_table_plan": [
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/micros_user_address_space_prepare_vm_table_plan/loop-150","insert","KERNEL_MEMORY","INDEX_PROBE",1,"entry","",[["for ( mapping_index = 0 ; mapping_index < mapping_count ; ++ mapping_index ) {",0]],0,0]]
+          ],
+          "permission_group": [],
+          "prepare_image_leaf": [],
+          "prepare_mapping_leaf": [
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_mapping_leaf/index-23","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","mapping_index",[],1,4]]
+          ],
+          "prepare_stack_leaf": [],
+          "prepare_table_frames": [
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_table_frames/loop-16","insert","KERNEL_MEMORY","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],0,0]],
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_table_frames/index-23","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],0,4]],
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_table_frames/index-47","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],2,4]],
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_table_frames/index-52","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],3,4]]
+          ],
+          "prepare_table_links": [
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_table_links/index-5","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE",[],0,1]],
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_table_links/index-20","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","MICROS_USER_ADDRESS_SPACE_VM_TABLE_IMAGE",[],0,1]],
+            [["aggregate","context"],["mem05/vm02/kernel/memory/user_address_space_vm_plan.c/prepare_table_links/index-35","wrap","KERNEL_MEMORY","INDEX_PROBE",1,"value","MICROS_USER_ADDRESS_SPACE_VM_TABLE_STACK",[],0,1]]
+          ],
+          "process_is_valid": [],
+          "read_mapping_indices": []
+        },
         "kernel/objects/kernel_object_context.c": {
           "kernel_object_context_stack_avoids_harts": [
             [["aggregate","context"],["mem04-46ea4ca34d6a9f21def3","insert","KERNEL_OBJECTS","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < MICROS_HART_CAPACITY ; ++ index ) {",0]],0,0]]
@@ -6802,6 +6845,7 @@
             [["aggregate","context"],["mem04-a4e2c8ae53c19016e065","insert","KERNEL_OBJECTS","INDEX_PROBE",1,"entry","",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,0]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -7679,11 +7723,22 @@
           "publish_profile_table": []
         },
         "kernel/execution/user_execution_validation.c": {
+          "bytes_equal": [],
+          "clear_bytes": [],
+          "copy_context": [],
           "derive_user_status": [],
+          "finish_prepared_context": [],
           "micros_user_execution_map_object_error": [],
+          "micros_user_execution_prepare_bootstrap_context": [],
+          "micros_user_execution_prepare_post_handoff_context": [],
           "micros_user_execution_resolve_thread_and_process": [],
           "micros_user_execution_validate_context": [],
+          "micros_user_execution_validate_return": [],
+          "micros_user_execution_validate_trap_capture": [],
+          "read_satp": [],
+          "read_sstatus": [],
           "status_is_valid_user_return": [],
+          "validate_address_space_context": [],
           "validate_user_mappings": []
         },
         "kernel/ipc/ipc_runtime.c": {
@@ -8261,6 +8316,9 @@
           ],
           "micros_user_address_space_snapshot_visit_prevalidated": [],
           "micros_user_address_space_translate": [],
+          "micros_user_address_space_validate_pm_execution_mapping": [
+            [["aggregate","plans"],["pm03-execution-mapping-entry","insert","KERNEL_MEMORY","RECORD_VISIT",1,"entry","",[["for ( size_t index = 0 ; index < mapping -> entry_count ; ++ index ) {",0]],0,0]]
+          ],
           "micros_user_address_space_visit_mappings_locked": [
             [["aggregate","plans"],["mem05-current-064a74b00f80b3282fde","wrap","KERNEL_MEMORY","PTE_VISIT",1,"value","MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX",[],0,1]]
           ],
@@ -8689,6 +8747,7 @@
             [["aggregate","plans"],["mem05-current-26c668bcf778b1594744","insert","KERNEL_OBJECTS","COPIED_BYTE",1,"after","destination_bytes [ index ] = source_bytes [ index ] ;",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,1]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -9443,6 +9502,7 @@
             [["aggregate"],["obj01-1ec2c20a4a8ee4f125e3","insert","KERNEL_OBJECTS","COPIED_BYTE",1,"after","destination_bytes [ index ] = source_bytes [ index ] ;",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,1]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -9987,6 +10047,7 @@
             [["work"],["obj02-obj01-1ec2c20a4a8ee4f125e3","insert","KERNEL_OBJECTS","COPIED_BYTE",1,"after","destination_bytes [ index ] = source_bytes [ index ] ;",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]],0,1]]
           ],
           "kernel_object_storage_is_zero": [],
+          "kernel_object_thread_resources_are_clear": [],
           "kernel_object_thread_scheduler_metadata_is_zero": [],
           "kernel_object_timer_state_is_initial": [],
           "kernel_object_trap_anchor_is_zero": [],
@@ -10413,8 +10474,175 @@
     },
     "PM01": {
       "channels": ["work"],
-      "native_sources": ["servers/pm/pm_common.c","servers/pm/pm_core.c","servers/pm/pm_protocol.c","servers/pm/pm_validation.c","servers/pm/pm_spawn.c","servers/pm/pm_rollback.c","servers/pm/pm_exit.c","servers/pm/pm_wait.c","servers/pm/pm_coordinator.c","servers/pm/pm_coordinator_protocol.c","servers/pm/pm_coordinator_peers.c","servers/pm/pm_coordinator_spawn.c","servers/pm/pm_coordinator_rollback.c","servers/pm/pm_coordinator_requests.c","servers/pm/pm_coordinator_frontend.c","servers/pm/pm_coordinator_exit.c","servers/pm/pm_coordinator_wait.c","servers/pm/pm_service_requests.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","kernel/pm/pm_control_core.c","kernel/pm/pm_control_validation.c","kernel/pm/pm_control_reservation.c"],
+      "native_sources": ["servers/pm/pm_common.c","servers/pm/pm_core.c","servers/pm/pm_protocol.c","servers/pm/pm_validation.c","servers/pm/pm_spawn.c","servers/pm/pm_rollback.c","servers/pm/pm_exit.c","servers/pm/pm_wait.c","servers/pm/pm_coordinator.c","servers/pm/pm_coordinator_protocol.c","servers/pm/pm_coordinator_peers.c","servers/pm/pm_coordinator_spawn.c","servers/pm/pm_coordinator_rollback.c","servers/pm/pm_coordinator_requests.c","servers/pm/pm_coordinator_frontend.c","servers/pm/pm_coordinator_exit.c","servers/pm/pm_coordinator_wait.c","servers/pm/pm_service_requests.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","kernel/pm/pm_control_core.c","kernel/pm/pm_control_abi.c","kernel/pm/pm_control_validation.c","kernel/pm/pm_control_reservation.c","kernel/pm/pm_control_execution.c","kernel/pm/pm_control_activation.c","kernel/pm/pm_control_exit.c","kernel/pm/pm_control_runtime_core.c","kernel/pm/pm_control_syscall_core.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_core_validate.c","kernel/endpoint/endpoint_object_validation.c","kernel/vm/vm_handoff_core.c","kernel/grant/grant.c"],
       "sites": {
+        "kernel/boot/bootstrap_control_internal.h": {
+          "micros_bootstrap_control_find_binding_bounded": [
+            [["work"],["pm01-micros_bootstrap_control_find_binding_bounded-probe-44","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","service_id",[],2,5]],
+            [["work"],["pm01-micros_bootstrap_control_find_binding_bounded-probe-71","wrap","KERNEL_BOOT","RECORD_VISIT",1,"value","slot - 1",[],0,1]]
+          ]
+        },
+        "kernel/endpoint/endpoint_object_validation.c": {
+          "endpoint_preflight_owned_threads": [
+            [["work"],["pm01-endpoint_preflight_owned_threads-loop-19","insert","KERNEL_ENDPOINT","COMPARISON",1,"entry","",[["for ( size_t index = 0 ; index < MICROS_HART_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-endpoint_preflight_owned_threads-probe-29","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","index",[["for ( size_t index = 0 ; index < MICROS_HART_CAPACITY ; ++ index ) {",0]],0,2]],
+            [["work"],["pm01-endpoint_preflight_owned_threads-loop-141","insert","KERNEL_ENDPOINT","COMPARISON",1,"entry","",[["for ( size_t index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-endpoint_preflight_owned_threads-probe-151","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","index",[["for ( size_t index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,2]],
+            [["work"],["pm01-endpoint_preflight_owned_threads-probe-262","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","process . slot",[],0,1]]
+          ],
+          "micros_endpoint_registry_validate_objects": [
+            [["work"],["pm01-micros_endpoint_registry_validate_objects-admission","insert","KERNEL_ENDPOINT","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]],
+            [["work"],["pm01-micros_endpoint_registry_validate_objects-loop-97","insert","KERNEL_ENDPOINT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_endpoint_thread_ipc_state_is_valid": [
+            [["work"],["pm01-micros_endpoint_thread_ipc_state_is_valid-probe-47","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","thread -> owner . slot",[],0,1]]
+          ],
+          "process_relationships_are_canonical": [
+            [["work"],["pm01-process_relationships_are_canonical-loop-16","insert","KERNEL_ENDPOINT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-process_relationships_are_canonical-probe-26","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,2]],
+            [["work"],["pm01-process_relationships_are_canonical-probe-40","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],1,2]]
+          ],
+          "thread_has_no_ipc_flags": [],
+          "thread_relationships_are_canonical": [
+            [["work"],["pm01-thread_relationships_are_canonical-loop-16","insert","KERNEL_ENDPOINT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-thread_relationships_are_canonical-probe-26","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,3]],
+            [["work"],["pm01-thread_relationships_are_canonical-probe-249","wrap","KERNEL_ENDPOINT","RECORD_VISIT",1,"value","thread -> owner . slot",[["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,1]]
+          ]
+        },
+        "kernel/grant/grant.c": {
+          "advance_incident_walk": [],
+          "authority_is_zero": [],
+          "bytes_are_zero": [
+            [["work"],["pm01-bytes_are_zero-loop-24","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "clear_bytes": [
+            [["work"],["pm01-clear_bytes-loop-23","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "clear_record_authority": [],
+          "clear_record_links": [],
+          "copy_bytes": [
+            [["work"],["pm01-copy_bytes-loop-31","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "grant_slot": [],
+          "insert_member_prevalidated": [],
+          "link_token_has_shape": [],
+          "links_are_null": [],
+          "links_have_shape": [],
+          "lowest_selected_slot": [],
+          "map_endpoint_error": [],
+          "member_link_prevalidated": [
+            [["work"],["pm01-member_link_prevalidated-probe-8","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","grant_slot ( token )",[],0,1]]
+          ],
+          "micros_grant_commit_create_prevalidated": [
+            [["work"],["pm01-micros_grant_commit_create_prevalidated-probe-13","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","plan -> slot",[],0,1]]
+          ],
+          "micros_grant_commit_endpoint_cancel": [
+            [["work"],["pm01-micros_grant_commit_endpoint_cancel-loop-104","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["while ( walk . current != MICROS_GRANT_NONE ) {",0]],0,0]],
+            [["work"],["pm01-micros_grant_commit_endpoint_cancel-loop-237","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["while ( remaining != 0 ) {",0]],0,0]]
+          ],
+          "micros_grant_create": [],
+          "micros_grant_inspect": [],
+          "micros_grant_pack": [],
+          "micros_grant_preflight_context": [],
+          "micros_grant_prepare_copy_authority": [],
+          "micros_grant_prepare_create": [],
+          "micros_grant_prepare_endpoint_cancel": [
+            [["work"],["pm01-micros_grant_prepare_endpoint_cancel-loop-176","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["while ( walk . current != MICROS_GRANT_NONE ) {",0]],0,0]]
+          ],
+          "micros_grant_registry_initialize": [
+            [["work"],["pm01-micros_grant_registry_initialize-loop-76","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_grant_registry_initialize-probe-79","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],0,6]],
+            [["work"],["pm01-micros_grant_registry_initialize-probe-90","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],1,6]],
+            [["work"],["pm01-micros_grant_registry_initialize-probe-104","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],2,6]],
+            [["work"],["pm01-micros_grant_registry_initialize-probe-112","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],3,6]],
+            [["work"],["pm01-micros_grant_registry_initialize-loop-159","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_grant_registry_initialize-probe-162","wrap","KERNEL_GRANT","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,2]],
+            [["work"],["pm01-micros_grant_registry_initialize-probe-173","wrap","KERNEL_GRANT","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],1,2]]
+          ],
+          "micros_grant_registry_validate": [
+            [["work"],["pm01-micros_grant_registry_validate-admission","insert","KERNEL_GRANT","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]],
+            [["work"],["pm01-micros_grant_registry_validate-loop-85","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_grant_registry_validate-probe-95","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],0,1]]
+          ],
+          "micros_grant_revoke": [],
+          "micros_grant_unpack": [],
+          "participant_root_prevalidated": [
+            [["work"],["pm01-participant_root_prevalidated-probe-4","wrap","KERNEL_GRANT","INDEX_PROBE",1,"value","endpoint & ( ( UINT32_C ( 1 ) << MICROS_ENDPOINT_SLOT_BITS ) - 1 )",[],0,1]]
+          ],
+          "permissions_are_valid": [],
+          "preflight_free_head": [],
+          "preflight_grant_metadata": [],
+          "preflight_insertion": [],
+          "preflight_record_unlink": [],
+          "preflight_selected_record": [
+            [["work"],["pm01-preflight_selected_record-probe-11","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","slot",[["{",0]],0,1]]
+          ],
+          "preflight_unlink": [],
+          "process_handles_equal": [],
+          "publish_cancel_plan": [
+            [["work"],["pm01-publish_cancel_plan-loop-37","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["while ( remaining != 0 ) {",0]],0,0]]
+          ],
+          "range_is_valid": [],
+          "resolve_active_process_endpoint": [],
+          "resolve_live_process_endpoint": [],
+          "resolve_owned_record": [],
+          "resolve_selected_active_participant": [],
+          "retire_record_prevalidated": [
+            [["work"],["pm01-retire_record_prevalidated-probe-8","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","slot",[],0,2]]
+          ],
+          "select_indexed_record": [
+            [["work"],["pm01-select_indexed_record-probe-37","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","slot",[],2,4]]
+          ],
+          "select_member": [],
+          "select_participant_root": [
+            [["work"],["pm01-select_participant_root-probe-38","wrap","KERNEL_GRANT","INDEX_PROBE",1,"value","owner . slot",[],1,2]]
+          ],
+          "select_stored_participant": [],
+          "unlink_member_prevalidated": [],
+          "validate_record_storage": [],
+          "validate_registry_indexes": [
+            [["work"],["pm01-validate_registry_indexes-loop-26","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["while ( cursor != MICROS_GRANT_NONE ) {",0]],0,0]],
+            [["work"],["pm01-validate_registry_indexes-loop-108","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( size_t slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,0]],
+            [["work"],["pm01-validate_registry_indexes-probe-118","wrap","KERNEL_GRANT","INDEX_PROBE",1,"value","slot",[["for ( size_t slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,3]],
+            [["work"],["pm01-validate_registry_indexes-loop-194","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( size_t slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0],["while ( cursor != MICROS_GRANT_NONE ) {",0]],0,0]],
+            [["work"],["pm01-validate_registry_indexes-loop-309","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( size_t slot = 0 ; slot < MICROS_GRANT_CAPACITY ; ++ slot ) {",0]],0,0]],
+            [["work"],["pm01-validate_registry_indexes-probe-319","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","slot",[["for ( size_t slot = 0 ; slot < MICROS_GRANT_CAPACITY ; ++ slot ) {",0]],0,2]]
+          ],
+          "validate_registry_storage": [
+            [["work"],["pm01-validate_registry_storage-loop-41","insert","KERNEL_GRANT","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-validate_registry_storage-probe-51","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],0,3]],
+            [["work"],["pm01-validate_registry_storage-probe-74","wrap","KERNEL_GRANT","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_GRANT_CAPACITY ; ++ index ) {",0]],2,3]]
+          ]
+        },
+        "kernel/objects/kernel_objects.c": {
+          "micros_kernel_objects_initialize": [
+            [["work"],["pm01-micros_kernel_objects_initialize-loop-94","insert","KERNEL_OBJECTS","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_kernel_objects_initialize-probe-97","wrap","KERNEL_OBJECTS","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,1]]
+          ],
+          "micros_kernel_objects_validate": [
+            [["work"],["pm01-micros_kernel_objects_validate-admission","insert","KERNEL_OBJECTS","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ]
+        },
+        "kernel/pm/pm_control_abi.c": {
+          "decode_execution_command": [],
+          "decode_exit_command": [],
+          "decode_reservation_command": [],
+          "micros_pm_control_decode": []
+        },
+        "kernel/pm/pm_control_activation.c": {
+          "micros_pm_control_activate_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_activate_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> thread . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_control_activate_commit_prevalidated-probe-25","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> hart . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_control_activate_commit_prevalidated-probe-42","wrap","KERNEL_PM","RECORD_VISIT",1,"value","MICROS_APPLICATION_SCHEDULER_PRIORITY",[],0,2]],
+            [["work"],["pm01-micros_pm_control_activate_commit_prevalidated-probe-55","wrap","KERNEL_PM","RECORD_VISIT",1,"value","MICROS_APPLICATION_SCHEDULER_PRIORITY",[],1,2]],
+            [["work"],["pm01-micros_pm_control_activate_commit_prevalidated-probe-62","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],0,2]],
+            [["work"],["pm01-micros_pm_control_activate_commit_prevalidated-probe-77","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],1,2]],
+            [["work"],["pm01-micros_pm_control_activate_commit_prevalidated-probe-123","wrap","KERNEL_PM","RECORD_VISIT",1,"value","tail -> slot",[["else {",0]],0,1]]
+          ],
+          "micros_pm_control_activate_preflight": [
+            [["work"],["pm01-micros_pm_control_activate_preflight-probe-72","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> prepared . hart . slot",[],0,1]]
+          ]
+        },
         "kernel/pm/pm_control_core.c": {
           "micros_pm_control_bytes_are_zero": [
             [["work"],["pm01-micros_pm_control_bytes_are_zero-loop-24","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
@@ -10437,32 +10665,354 @@
           "micros_pm_control_thread_handle_is_valid": [],
           "micros_pm_control_thread_handle_is_zero": []
         },
-        "kernel/pm/pm_control_reservation.c": {
-          "micros_pm_control_abort_commit_prevalidated": [],
-          "micros_pm_control_abort_preflight": [],
-          "micros_pm_control_reserve_commit_prevalidated": [],
-          "micros_pm_control_reserve_preflight": [
-            [["work"],["pm01-micros_pm_control_reserve_preflight-loop-132","insert","KERNEL_PM","INDEX_PROBE",1,"entry","",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]],0,0]]
+        "kernel/pm/pm_control_execution.c": {
+          "build_prepare_candidate": [
+            [["work"],["pm01-build_prepare_candidate-probe-64","wrap","KERNEL_PM","RECORD_VISIT",1,"value","candidate -> process . slot",[],1,3]],
+            [["work"],["pm01-build_prepare_candidate-probe-83","wrap","KERNEL_PM","RECORD_VISIT",1,"value","candidate -> process . slot",[],2,3]]
+          ],
+          "micros_pm_control_abort_prepared_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_abort_prepared_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],0,4]],
+            [["work"],["pm01-micros_pm_control_abort_prepared_commit_prevalidated-probe-25","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> thread . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_control_abort_prepared_commit_prevalidated-probe-108","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],1,4]],
+            [["work"],["pm01-micros_pm_control_abort_prepared_commit_prevalidated-probe-121","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],2,4]],
+            [["work"],["pm01-micros_pm_control_abort_prepared_commit_prevalidated-probe-152","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],3,4]]
+          ],
+          "micros_pm_control_abort_prepared_preflight": [],
+          "micros_pm_control_prepare_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_prepare_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],0,3]],
+            [["work"],["pm01-micros_pm_control_prepare_commit_prevalidated-probe-25","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> thread . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_control_prepare_commit_prevalidated-probe-42","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],1,3]],
+            [["work"],["pm01-micros_pm_control_prepare_commit_prevalidated-probe-245","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],2,3]]
+          ],
+          "micros_pm_control_prepare_preflight": [],
+          "prepare_environment_is_valid": [],
+          "prepare_runtime_resources_are_valid": [
+            [["work"],["pm01-prepare_runtime_resources_are_valid-probe-28","wrap","KERNEL_PM","RECORD_VISIT",1,"value","MICROS_APPLICATION_SCHEDULER_HART",[],0,3]],
+            [["work"],["pm01-prepare_runtime_resources_are_valid-probe-39","wrap","KERNEL_PM","RECORD_VISIT",1,"value","MICROS_APPLICATION_SCHEDULER_HART",[],1,3]],
+            [["work"],["pm01-prepare_runtime_resources_are_valid-probe-61","wrap","KERNEL_PM","RECORD_VISIT",1,"value","MICROS_APPLICATION_SCHEDULER_HART",[["{",0]],1,2]],
+            [["work"],["pm01-prepare_runtime_resources_are_valid-probe-85","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> reserved_process . slot",[],0,1]]
+          ],
+          "select_prepare_thread": [
+            [["work"],["pm01-select_prepare_thread-loop-16","insert","KERNEL_PM","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-select_prepare_thread-probe-26","wrap","KERNEL_PM","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]],0,2]]
+          ],
+          "validate_frozen_mapping": [
+            [["work"],["pm01-validate_frozen_mapping-probe-109","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> reserved_process . slot",[],0,1]]
           ]
+        },
+        "kernel/pm/pm_control_exit.c": {
+          "blocked_exit_thread_is_valid": [
+            [["work"],["pm01-blocked_exit_thread_is_valid-probe-40","wrap","KERNEL_PM","RECORD_VISIT",1,"value","MICROS_APPLICATION_SCHEDULER_HART",[],1,2]]
+          ],
+          "micros_pm_control_exit_begin_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_exit_begin_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> thread . slot",[],0,1]]
+          ],
+          "micros_pm_control_exit_begin_preflight": [],
+          "micros_pm_control_exit_detach_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_exit_detach_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> thread . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_control_exit_detach_commit_prevalidated-probe-25","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],0,1]]
+          ],
+          "micros_pm_control_exit_detach_preflight": [],
+          "micros_pm_control_release_exited_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_release_exited_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],0,1]]
+          ],
+          "micros_pm_control_release_exited_preflight": [
+            [["work"],["pm01-micros_pm_control_release_exited_preflight-probe-155","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> exit . process . slot",[],0,3]],
+            [["work"],["pm01-micros_pm_control_release_exited_preflight-probe-170","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> exit . process . slot",[],1,3]]
+          ],
+          "resolve_running_process": [
+            [["work"],["pm01-resolve_running_process-probe-208","wrap","KERNEL_PM","RECORD_VISIT",1,"value","( * endpoint ) -> owner . slot",[],1,2]]
+          ],
+          "running_application_resolve": [],
+          "validate_stopped_exit": [
+            [["work"],["pm01-validate_stopped_exit-probe-151","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> exit . process . slot",[],1,2]]
+          ]
+        },
+        "kernel/pm/pm_control_reservation.c": {
+          "inspect_process_slot": [],
+          "micros_pm_control_abort_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_abort_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],0,1]]
+          ],
+          "micros_pm_control_abort_preflight": [],
+          "micros_pm_control_reserve_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_reserve_commit_prevalidated-probe-8","wrap","KERNEL_PM","RECORD_VISIT",1,"value","plan -> process . slot",[],0,2]]
+          ],
+          "micros_pm_control_reserve_preflight": [
+            [["work"],["pm01-micros_pm_control_reserve_preflight-loop-132","insert","KERNEL_PM","RANGE_VISIT",1,"entry","",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]],0,0]],
+            [["work"],["pm01-micros_pm_control_reserve_preflight-probe-144","wrap","KERNEL_PM","RECORD_VISIT",1,"value","index",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]],0,3]]
+          ]
+        },
+        "kernel/pm/pm_control_runtime_core.c": {
+          "activated_pending_vm_load_is_valid": [],
+          "activated_pending_vm_load_relation_is_valid": [
+            [["work"],["pm01-activated_pending_vm_load_relation_is_valid-probe-62","wrap","KERNEL_PM","RECORD_VISIT",1,"value","vm -> load . process . slot",[],1,2]]
+          ],
+          "active_vm_load_matches_reservation": [
+            [["work"],["pm01-active_vm_load_matches_reservation-probe-118","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> reserved_process . slot",[],1,2]]
+          ],
+          "bytes_are_zero": [
+            [["work"],["pm01-bytes_are_zero-loop-24","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "exit_vm_state_is_shallow_valid": [
+            [["work"],["pm01-exit_vm_state_is_shallow_valid-probe-65","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> exit . process . slot",[],1,2]]
+          ],
+          "exit_vm_state_is_valid": [],
+          "exit_vm_state_relation_is_valid": [
+            [["work"],["pm01-exit_vm_state_relation_is_valid-probe-52","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> exit . process . slot",[],0,1]],
+            [["work"],["pm01-exit_vm_state_relation_is_valid-loop-247","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-exit_vm_state_relation_is_valid-probe-257","wrap","KERNEL_PM","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,1]],
+            [["work"],["pm01-exit_vm_state_relation_is_valid-loop-292","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],0,0]]
+          ],
+          "frame_has_process_owner": [],
+          "frozen_vm_reservation_is_valid": [],
+          "frozen_vm_reservation_relation_is_valid": [
+            [["work"],["pm01-frozen_vm_reservation_relation_is_valid-probe-76","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> reserved_process . slot",[],1,2]],
+            [["work"],["pm01-frozen_vm_reservation_relation_is_valid-loop-199","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-frozen_vm_reservation_relation_is_valid-probe-209","wrap","KERNEL_PM","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,1]],
+            [["work"],["pm01-frozen_vm_reservation_relation_is_valid-loop-242","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],0,0]]
+          ],
+          "loading_vm_reservation_is_valid": [],
+          "loading_vm_reservation_relation_is_valid": [
+            [["work"],["pm01-loading_vm_reservation_relation_is_valid-probe-68","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> reserved_process . slot",[],1,2]]
+          ],
+          "micros_pm_control_runtime_abort_preflight": [],
+          "micros_pm_control_runtime_endpoint_slot_is_empty": [
+            [["work"],["pm01-micros_pm_control_runtime_endpoint_slot_is_empty-probe-30","wrap","KERNEL_PM","RECORD_VISIT",1,"value","slot",[],1,4]],
+            [["work"],["pm01-micros_pm_control_runtime_endpoint_slot_is_empty-probe-75","wrap","KERNEL_PM","INDEX_PROBE",1,"value","slot",[],2,4]],
+            [["work"],["pm01-micros_pm_control_runtime_endpoint_slot_is_empty-probe-86","wrap","KERNEL_PM","INDEX_PROBE",1,"value","slot",[],3,4]]
+          ],
+          "micros_pm_control_runtime_reserve_preflight": [],
+          "micros_pm_control_runtime_slot_is_empty": [
+            [["work"],["pm01-micros_pm_control_runtime_slot_is_empty-probe-23","wrap","KERNEL_PM","RECORD_VISIT",1,"value","slot",[],1,5]],
+            [["work"],["pm01-micros_pm_control_runtime_slot_is_empty-probe-32","wrap","KERNEL_PM","RECORD_VISIT",1,"value","slot",[],2,5]],
+            [["work"],["pm01-micros_pm_control_runtime_slot_is_empty-probe-41","wrap","KERNEL_PM","INDEX_PROBE",1,"value","slot",[],3,5]],
+            [["work"],["pm01-micros_pm_control_runtime_slot_is_empty-probe-52","wrap","KERNEL_PM","INDEX_PROBE",1,"value","slot",[],4,5]]
+          ],
+          "micros_pm_control_runtime_validate_active_mapping": [
+            [["work"],["pm01-micros_pm_control_runtime_validate_active_mapping-probe-100","wrap","KERNEL_PM","RECORD_VISIT",1,"value","handle . slot",[],1,3]],
+            [["work"],["pm01-micros_pm_control_runtime_validate_active_mapping-probe-135","wrap","KERNEL_PM","INDEX_PROBE",1,"value","handle . slot",[],2,3]],
+            [["work"],["pm01-micros_pm_control_runtime_validate_active_mapping-loop-191","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( size_t index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_pm_control_runtime_validate_active_mapping-probe-201","wrap","KERNEL_PM","RECORD_VISIT",1,"value","index",[["for ( size_t index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,1]],
+            [["work"],["pm01-micros_pm_control_runtime_validate_active_mapping-loop-233","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( size_t index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_pm_control_runtime_validate_reservation": [
+            [["work"],["pm01-micros_pm_control_runtime_validate_reservation-admission","insert","KERNEL_PM","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ],
+          "micros_pm_control_runtime_validate_vm_reservation": [],
+          "prepared_vm_reservation_is_valid": [],
+          "prepared_vm_reservation_relation_is_valid": [
+            [["work"],["pm01-prepared_vm_reservation_relation_is_valid-probe-92","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> prepared . process . slot",[],0,1]],
+            [["work"],["pm01-prepared_vm_reservation_relation_is_valid-loop-203","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-prepared_vm_reservation_relation_is_valid-probe-213","wrap","KERNEL_PM","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,1]],
+            [["work"],["pm01-prepared_vm_reservation_relation_is_valid-loop-248","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],0,0]]
+          ],
+          "process_handles_equal": [],
+          "process_is_empty": []
+        },
+        "kernel/pm/pm_control_syscall_core.c": {
+          "authority_endpoint": [
+            [["work"],["pm01-authority_endpoint-probe-34","wrap","KERNEL_PM","RECORD_VISIT",1,"value","owner . slot",[],1,2]]
+          ],
+          "authority_profile": [
+            [["work"],["pm01-authority_profile-probe-23","wrap","KERNEL_PM","RECORD_VISIT",1,"value","profile_id",[],2,3]]
+          ],
+          "copy_bytes": [
+            [["work"],["pm01-copy_bytes-loop-31","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "endpoint_matches_process": [],
+          "endpoint_owner_decode": [],
+          "micros_pm_control_output_commit_prevalidated": [
+            [["work"],["pm01-micros_pm_control_output_commit_prevalidated-loop-31","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( chunk_index = 0 ; chunk_index < plan -> chunk_count ; ++ chunk_index ) {",0]],0,0]]
+          ],
+          "micros_pm_control_output_prepare": [
+            [["work"],["pm01-micros_pm_control_output_prepare-loop-43","insert","KERNEL_PM","COMPARISON",1,"entry","",[["while ( remaining != 0 ) {",0]],0,0]]
+          ],
+          "micros_pm_control_syscall_authority_classify": [],
+          "micros_pm_control_syscall_authority_resolve": [
+            [["work"],["pm01-micros_pm_control_syscall_authority_resolve-probe-195","wrap","KERNEL_PM","RECORD_VISIT",1,"value","binding -> manifest_index",[],1,2]]
+          ],
+          "micros_pm_control_syscall_caller_classify": [],
+          "micros_pm_control_syscall_phase_is_ready": [],
+          "process_handles_equal": [],
+          "thread_handles_equal": []
         },
         "kernel/pm/pm_control_validation.c": {
           "exit_state_is_zero": [],
           "micros_pm_control_application_profile_is_exact": [],
           "micros_pm_control_state_validate": [
-            [["work"],["pm01-micros_pm_control_state_validate-audit","insert","KERNEL_PM","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+            [["work"],["pm01-micros_pm_control_state_validate-admission","insert","KERNEL_PM","INDEX_PROBE",1,"entry","",[],0,0]]
           ],
           "micros_pm_control_state_validate_objects": [
-            [["work"],["pm01-micros_pm_control_state_validate_objects-audit","insert","KERNEL_PM","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+            [["work"],["pm01-micros_pm_control_state_validate_objects-admission","insert","KERNEL_PM","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
           ],
           "micros_pm_control_validate_prepared_shape": [],
+          "micros_pm_control_validate_selected_objects": [
+            [["work"],["pm01-micros_pm_control_validate_selected_objects-probe-141","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> exit . thread . slot",[["if ( state -> exit . phase == MICROS_PM_CONTROL_EXIT_DETACHED ) {",0]],0,1]]
+          ],
           "micros_pm_control_validate_vm_objects": [],
-          "micros_pm_control_vm_prepared_binding_is_valid": [],
+          "micros_pm_control_vm_prepared_binding_is_valid": [
+            [["work"],["pm01-micros_pm_control_vm_prepared_binding_is_valid-probe-116","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> prepared . process . slot",[],0,1]]
+          ],
           "prepared_context_matches": [],
           "prepared_state_is_zero": [],
           "prepared_status_is_canonical": [],
-          "validate_detached_objects": [],
+          "validate_detached_objects": [
+            [["work"],["pm01-validate_detached_objects-probe-9","wrap","KERNEL_PM","RECORD_VISIT",1,"value","state -> exit . thread . slot",[],0,1]]
+          ],
           "validate_prepared_objects": [],
           "validate_stopped_objects": []
+        },
+        "kernel/scheduler/scheduler_core_validate.c": {
+          "initialize_validation_witnesses": [
+            [["work"],["pm01-initialize_validation_witnesses-loop-16","insert","KERNEL_SCHEDULER","COMPARISON",1,"entry","",[["for ( thread_index = 0 ; thread_index < MICROS_THREAD_CAPACITY ; ++ thread_index ) {",0]],0,0]]
+          ],
+          "micros_scheduler_core_validate": [
+            [["work"],["pm01-micros_scheduler_core_validate-admission","insert","KERNEL_SCHEDULER","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ],
+          "validate_current_binding": [
+            [["work"],["pm01-validate_current_binding-probe-82","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","thread -> scheduler_priority",[],0,1]]
+          ],
+          "validate_hart_accounting": [
+            [["work"],["pm01-validate_hart_accounting-probe-86","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","hart -> current_thread . slot",[["if ( hart -> accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD ) {",0]],1,2]]
+          ],
+          "validate_hart_queues": [
+            [["work"],["pm01-validate_hart_queues-loop-16","insert","KERNEL_SCHEDULER","COMPARISON",1,"entry","",[["for ( priority = 0 ; priority < MICROS_SCHEDULER_PRIORITY_COUNT ; ++ priority ) {",0]],0,0]],
+            [["work"],["pm01-validate_hart_queues-probe-23","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","priority",[["for ( priority = 0 ; priority < MICROS_SCHEDULER_PRIORITY_COUNT ; ++ priority ) {",0]],0,3]],
+            [["work"],["pm01-validate_hart_queues-probe-52","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","priority",[["for ( priority = 0 ; priority < MICROS_SCHEDULER_PRIORITY_COUNT ; ++ priority ) {",0]],1,3]],
+            [["work"],["pm01-validate_hart_queues-loop-71","insert","KERNEL_SCHEDULER","COMPARISON",1,"entry","",[["for ( priority = 0 ; priority < MICROS_SCHEDULER_PRIORITY_COUNT ; ++ priority ) {",0],["while ( ! scheduler_core_thread_handle_is_null ( cursor ) ) {",0]],0,0]],
+            [["work"],["pm01-validate_hart_queues-probe-108","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","cursor . slot",[["for ( priority = 0 ; priority < MICROS_SCHEDULER_PRIORITY_COUNT ; ++ priority ) {",0],["while ( ! scheduler_core_thread_handle_is_null ( cursor ) ) {",0]],2,4]],
+            [["work"],["pm01-validate_hart_queues-probe-197","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","priority",[["for ( priority = 0 ; priority < MICROS_SCHEDULER_PRIORITY_COUNT ; ++ priority ) {",0]],2,3]]
+          ],
+          "validate_harts": [
+            [["work"],["pm01-validate_harts-loop-20","insert","KERNEL_SCHEDULER","COMPARISON",1,"entry","",[["for ( hart_index = 0 ; hart_index < MICROS_HART_CAPACITY ; ++ hart_index ) {",0]],0,0]],
+            [["work"],["pm01-validate_harts-probe-30","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","hart_index",[["for ( hart_index = 0 ; hart_index < MICROS_HART_CAPACITY ; ++ hart_index ) {",0]],0,1]],
+            [["work"],["pm01-validate_harts-probe-161","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","hart -> current_thread . slot",[["for ( hart_index = 0 ; hart_index < MICROS_HART_CAPACITY ; ++ hart_index ) {",0],["if ( ! scheduler_core_thread_handle_is_null ( hart -> current_thread ) ) {",0]],2,4]]
+          ],
+          "validate_threads": [
+            [["work"],["pm01-validate_threads-loop-16","insert","KERNEL_SCHEDULER","COMPARISON",1,"entry","",[["for ( thread_index = 0 ; thread_index < MICROS_THREAD_CAPACITY ; ++ thread_index ) {",0]],0,0]],
+            [["work"],["pm01-validate_threads-probe-26","wrap","KERNEL_SCHEDULER","RECORD_VISIT",1,"value","thread_index",[["for ( thread_index = 0 ; thread_index < MICROS_THREAD_CAPACITY ; ++ thread_index ) {",0]],0,5]]
+          ]
+        },
+        "kernel/vm/vm_handoff_core.c": {
+          "active_load_identity_is_valid": [],
+          "finish_mapping_key_check": [
+            [["work"],["pm01-finish_mapping_key_check-loop-29","insert","KERNEL_VM","COMPARISON",1,"entry","",[["if ( unique ) {",0],["for ( size_t index = 1 ; index < keys -> count ; ++ index ) {",0]],0,0]]
+          ],
+          "frozen_record_has_valid_shape": [
+            [["work"],["pm01-frozen_record_has_valid_shape-loop-68","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( table_index = 0 ; table_index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ table_index ) {",0]],0,0]]
+          ],
+          "frozen_transaction_is_valid": [
+            [["work"],["pm01-frozen_transaction_is_valid-probe-47","wrap","KERNEL_VM","RECORD_VISIT",1,"value","frozen_slot",[],1,3]],
+            [["work"],["pm01-frozen_transaction_is_valid-probe-63","wrap","KERNEL_VM","RECORD_VISIT",1,"value","frozen_slot",[],2,3]]
+          ],
+          "loading_record_has_valid_selected_prefix": [
+            [["work"],["pm01-loading_record_has_valid_selected_prefix-probe-51","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[],2,6]]
+          ],
+          "loading_transaction_is_valid": [
+            [["work"],["pm01-loading_transaction_is_valid-probe-35","wrap","KERNEL_VM","RECORD_VISIT",1,"value","loading_slot",[],1,2]],
+            [["work"],["pm01-loading_transaction_is_valid-loop-136","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,0]],
+            [["work"],["pm01-loading_transaction_is_valid-probe-144","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[["for ( slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,1]]
+          ],
+          "mapping_keys_are_unique": [
+            [["work"],["pm01-mapping_keys_are_unique-loop-18","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( unsigned domain = 0 ; domain < 3 ; ++ domain ) {",0]],0,0]],
+            [["work"],["pm01-mapping_keys_are_unique-loop-47","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( unsigned domain = 0 ; domain < 3 ; ++ domain ) {",0],["for ( size_t slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,0]],
+            [["work"],["pm01-mapping_keys_are_unique-probe-57","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[["for ( unsigned domain = 0 ; domain < 3 ; ++ domain ) {",0],["for ( size_t slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,1]],
+            [["work"],["pm01-mapping_keys_are_unique-loop-114","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( unsigned domain = 0 ; domain < 3 ; ++ domain ) {",0],["for ( size_t slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0],["if ( domain == 0 ) {",0],["for ( size_t index = 0 ; index < count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-mapping_keys_are_unique-probe-126","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[["for ( unsigned domain = 0 ; domain < 3 ; ++ domain ) {",0],["for ( size_t slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0],["if ( domain == 0 ) {",0],["for ( size_t index = 0 ; index < count ; ++ index ) {",0]],1,3]]
+          ],
+          "mapping_slot_has_valid_shape": [
+            [["work"],["pm01-mapping_slot_has_valid_shape-probe-22","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[],1,3]]
+          ],
+          "mapping_slots_are_valid": [
+            [["work"],["pm01-mapping_slots_are_valid-loop-26","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,0]],
+            [["work"],["pm01-mapping_slots_are_valid-probe-36","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[["for ( slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,2]]
+          ],
+          "micros_vm_handoff_address_is_page_aligned": [],
+          "micros_vm_handoff_bytes_are_zero": [
+            [["work"],["pm01-micros_vm_handoff_bytes_are_zero-loop-24","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_vm_handoff_clear_bytes": [],
+          "micros_vm_handoff_copy_bytes": [],
+          "micros_vm_handoff_endpoint_matches_process": [],
+          "micros_vm_handoff_frame_membership_prevalidated": [
+            [["work"],["pm01-micros_vm_handoff_frame_membership_prevalidated-probe-138","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[],2,4]]
+          ],
+          "micros_vm_handoff_frozen_record_is_valid": [],
+          "micros_vm_handoff_identity_is_valid": [],
+          "micros_vm_handoff_inspect_scratch_binding": [],
+          "micros_vm_handoff_loading_record_can_append": [
+            [["work"],["pm01-micros_vm_handoff_loading_record_can_append-probe-43","wrap","KERNEL_VM","RECORD_VISIT",1,"value","record -> entry_count - 1",[],0,2]],
+            [["work"],["pm01-micros_vm_handoff_loading_record_can_append-probe-101","wrap","KERNEL_VM","RECORD_VISIT",1,"value","record -> entry_count - 1",[["if ( entry -> virtual_address == MICROS_APPLICATION_STACK_BASE ) {",0]],0,1]],
+            [["work"],["pm01-micros_vm_handoff_loading_record_can_append-probe-167","wrap","KERNEL_VM","RECORD_VISIT",1,"value","record -> entry_count - 1",[],1,2]]
+          ],
+          "micros_vm_handoff_mapping_entry_is_valid": [],
+          "micros_vm_handoff_mapping_record_is_zero": [],
+          "micros_vm_handoff_next_nonzero_token": [],
+          "micros_vm_handoff_pointer_is_aligned": [],
+          "micros_vm_handoff_process_handles_equal": [],
+          "micros_vm_handoff_process_is_valid": [],
+          "micros_vm_handoff_record_contains_physical_address": [
+            [["work"],["pm01-micros_vm_handoff_record_contains_physical_address-loop-18","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_vm_handoff_record_contains_physical_address-probe-23","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,1]],
+            [["work"],["pm01-micros_vm_handoff_record_contains_physical_address-loop-64","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_vm_handoff_record_entries_are_frozen_shape": [],
+          "micros_vm_handoff_record_header_is_valid": [
+            [["work"],["pm01-micros_vm_handoff_record_header_is_valid-probe-22","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[],1,5]]
+          ],
+          "micros_vm_handoff_selected_record_is_valid": [
+            [["work"],["pm01-micros_vm_handoff_selected_record_is_valid-probe-26","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[],1,2]]
+          ],
+          "micros_vm_handoff_stack_pointer_is_valid": [],
+          "micros_vm_handoff_state_validate": [
+            [["work"],["pm01-micros_vm_handoff_state_validate-admission","insert","KERNEL_VM","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ],
+          "micros_vm_handoff_summary_is_valid": [],
+          "micros_vm_handoff_thread_is_valid": [],
+          "micros_vm_handoff_user_page_is_valid": [],
+          "micros_vm_handoff_user_permissions_are_valid": [],
+          "micros_vm_handoff_validate_load_plan": [
+            [["work"],["pm01-micros_vm_handoff_validate_load_plan-probe-39","wrap","KERNEL_VM","RECORD_VISIT",1,"value","state -> load . process . slot",[],0,2]]
+          ],
+          "micros_vm_handoff_validate_selected": [
+            [["work"],["pm01-micros_vm_handoff_validate_selected-probe-159","wrap","KERNEL_VM","RECORD_VISIT",1,"value","state -> load . process . slot",[],1,3]]
+          ],
+          "micros_vm_load_page_plan_digest": [
+            [["work"],["pm01-micros_vm_load_page_plan_digest-loop-80","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < data_page_count ; ++ index ) {",0]],0,0]]
+          ],
+          "page_digest_byte": [],
+          "page_digest_u32": [
+            [["work"],["pm01-page_digest_u32-loop-16","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < 4 ; ++ index ) {",0]],0,0]]
+          ],
+          "page_digest_u64": [
+            [["work"],["pm01-page_digest_u64-loop-16","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]]
+          ],
+          "permission_group": [],
+          "prepared_vm_handoff_state_is_valid": [
+            [["work"],["pm01-prepared_vm_handoff_state_is_valid-loop-51","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,0]],
+            [["work"],["pm01-prepared_vm_handoff_state_is_valid-probe-60","wrap","KERNEL_VM","RECORD_VISIT",1,"value","slot",[["for ( slot = 0 ; slot < MICROS_PROCESS_CAPACITY ; ++ slot ) {",0]],0,1]]
+          ],
+          "record_entries_have_frozen_layout": [
+            [["work"],["pm01-record_entries_have_frozen_layout-probe-63","wrap","KERNEL_VM","RECORD_VISIT",1,"value","image_page_count",[],4,7]],
+            [["work"],["pm01-record_entries_have_frozen_layout-probe-76","wrap","KERNEL_VM","RECORD_VISIT",1,"value","image_page_count - 1",[],0,1]],
+            [["work"],["pm01-record_entries_have_frozen_layout-loop-106","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < image_page_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-record_entries_have_frozen_layout-probe-114","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < image_page_count ; ++ index ) {",0]],0,1]]
+          ],
+          "record_entries_have_loading_layout": [
+            [["work"],["pm01-record_entries_have_loading_layout-loop-36","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-record_entries_have_loading_layout-probe-46","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < record -> entry_count ; ++ index ) {",0]],0,5]],
+            [["work"],["pm01-record_entries_have_loading_layout-loop-204","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( index = record -> entry_count ; index < MICROS_APPLICATION_RESIDENT_PAGE_MAX ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-record_entries_have_loading_layout-probe-213","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[["for ( index = record -> entry_count ; index < MICROS_APPLICATION_RESIDENT_PAGE_MAX ; ++ index ) {",0]],0,2]],
+            [["work"],["pm01-record_entries_have_loading_layout-probe-222","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[["for ( index = record -> entry_count ; index < MICROS_APPLICATION_RESIDENT_PAGE_MAX ; ++ index ) {",0]],1,2]]
+          ],
+          "record_frames_are_unique": [
+            [["work"],["pm01-record_frames_are_unique-loop-46","insert","KERNEL_VM","COMPARISON",1,"entry","",[["for ( size_t index = 0 ; index < record -> entry_count + table_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-record_frames_are_unique-probe-58","wrap","KERNEL_VM","RECORD_VISIT",1,"value","index",[["for ( size_t index = 0 ; index < record -> entry_count + table_count ; ++ index ) {",0]],1,3]]
+          ],
+          "scratch_binding_load_is_valid": [],
+          "scratch_binding_record_is_valid": [
+            [["work"],["pm01-scratch_binding_record_is_valid-probe-9","wrap","KERNEL_VM","RECORD_VISIT",1,"value","state -> load . process . slot",[],0,1]]
+          ]
         },
         "lib/spawn/spawn_request.c": {
           "micros_spawn_request_decode": [],
@@ -10696,7 +11246,7 @@
         "servers/pm/pm_validation.c": {
           "exit_is_clear": [],
           "micros_pm_table_validate": [
-            [["work"],["pm01-micros_pm_table_validate-audit","insert","PM_SERVICE","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]],
+            [["work"],["pm01-micros_pm_table_validate-admission","insert","PM_SERVICE","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]],
             [["work"],["pm01-micros_pm_table_validate-loop-38","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
             [["work"],["pm01-micros_pm_table_validate-probe-48","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,5]],
             [["work"],["pm01-micros_pm_table_validate-loop-190","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
@@ -14477,8 +15027,52 @@
       "storage": []
     },
     "kernel/execution/user_execution_validation.c": {
-      "complete": 0,
+      "complete": 1,
       "functions": {
+        "bytes_equal": {
+          "accesses": [
+            ["left [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
+            ["right [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "static bool bytes_equal ( const void * left_storage , const void * right_storage , size_t size )",
+          "storage": []
+        },
+        "clear_bytes": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "static void clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
+        "copy_context": {
+          "accesses": [
+            ["destination_bytes [ index ]",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]]],
+            ["source_bytes [ index ]",[["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < sizeof ( * destination ) ; ++ index ) {",[]]
+          ],
+          "signature": "static void copy_context ( struct micros_user_context * destination , const struct micros_user_context * source )",
+          "storage": []
+        },
         "derive_user_status": {
           "accesses": [],
           "aliases": [],
@@ -14489,6 +15083,16 @@
           "signature": "static uint64_t derive_user_status ( uint64_t live_status )",
           "storage": []
         },
+        "finish_prepared_context": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["copy_context","derive_user_status"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_user_execution_error finish_prepared_context ( uint64_t live_status , const struct micros_user_context * source , struct micros_user_context * prepared )",
+          "storage": []
+        },
         "micros_user_execution_map_object_error": {
           "accesses": [],
           "aliases": [],
@@ -14497,6 +15101,26 @@
           "guards": [],
           "loops": [],
           "signature": "enum micros_user_execution_error micros_user_execution_map_object_error ( enum micros_kernel_object_error error )",
+          "storage": []
+        },
+        "micros_user_execution_prepare_bootstrap_context": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["finish_prepared_context","read_sstatus","validate_address_space_context"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_user_execution_error micros_user_execution_prepare_bootstrap_context ( struct micros_process_handle process , const struct micros_user_context * initial_context , struct micros_user_context * prepared )",
+          "storage": []
+        },
+        "micros_user_execution_prepare_post_handoff_context": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bytes_equal","clear_bytes","finish_prepared_context","micros_user_address_space_validate_pm_execution_mapping","read_sstatus","validate_user_mappings"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_user_execution_error micros_user_execution_prepare_post_handoff_context ( struct micros_process_handle process , const struct micros_user_context * initial_context , const struct micros_vm_kernel_mapping_record * mapping , struct micros_user_context * prepared )",
           "storage": []
         },
         "micros_user_execution_resolve_thread_and_process": {
@@ -14519,6 +15143,54 @@
           "signature": "enum micros_user_execution_error micros_user_execution_validate_context ( struct micros_thread_handle thread_handle , const struct micros_user_context * context )",
           "storage": []
         },
+        "micros_user_execution_validate_return": {
+          "accesses": [
+            ["harts [ hart_handle . slot ]",[]]
+          ],
+          "aliases": [
+            ["harts",["["]]
+          ],
+          "calls": ["copy_context","micros_hart_current_thread","micros_kernel_object_runtime_authoritative_registry","micros_kernel_object_runtime_boot_hart_handle","micros_process_resolve","micros_thread_resolve","read_satp","status_is_valid_user_return","validate_user_mappings"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_user_execution_error micros_user_execution_validate_return ( struct micros_hart * hart , const struct micros_trap_frame * frame )",
+          "storage": []
+        },
+        "micros_user_execution_validate_trap_capture": {
+          "accesses": [
+            ["harts [ hart_handle . slot ]",[]]
+          ],
+          "aliases": [
+            ["harts",["["]]
+          ],
+          "calls": ["micros_hart_current_thread","micros_kernel_object_runtime_authoritative_registry","micros_kernel_object_runtime_boot_hart_handle","micros_process_resolve","micros_thread_resolve","read_satp"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_user_execution_error micros_user_execution_validate_trap_capture ( struct micros_hart * hart , const struct micros_trap_frame * frame , struct micros_kernel_objects * * objects , struct micros_thread_handle * thread_handle )",
+          "storage": []
+        },
+        "read_satp": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["volatile"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint64_t read_satp ( void )",
+          "storage": []
+        },
+        "read_sstatus": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["volatile"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint64_t read_sstatus ( void )",
+          "storage": []
+        },
         "status_is_valid_user_return": {
           "accesses": [],
           "aliases": [],
@@ -14527,6 +15199,16 @@
           "guards": [],
           "loops": [],
           "signature": "static bool status_is_valid_user_return ( uint64_t status , uint64_t preserved_status )",
+          "storage": []
+        },
+        "validate_address_space_context": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_user_address_space_validate","validate_user_mappings"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_user_execution_error validate_address_space_context ( struct micros_process_handle process , const struct micros_user_context * context )",
           "storage": []
         },
         "validate_user_mappings": {
@@ -19853,6 +20535,31 @@
           "signature": "enum micros_user_address_space_error micros_user_address_space_translate ( struct micros_process_handle process , uint64_t user_address , uint64_t * physical_address , uint32_t * permissions , size_t * contiguous_bytes )",
           "storage": []
         },
+        "micros_user_address_space_validate_pm_execution_mapping": {
+          "accesses": [
+            ["mappings [ MICROS_APPLICATION_RESIDENT_PAGE_MAX ]",[]],
+            ["table_frames [ MICROS_USER_ADDRESS_SPACE_VM_TABLE_ROOT ]",[]],
+            ["mappings [ index ]",[["for ( size_t index = 0 ; index < mapping -> entry_count ; ++ index ) {",0]]],
+            ["entries [ index ]",[["for ( size_t index = 0 ; index < mapping -> entry_count ; ++ index ) {",0],["{",0]]],
+            ["entries [ index ]",[["for ( size_t index = 0 ; index < mapping -> entry_count ; ++ index ) {",0],["{",0]]],
+            ["entries [ index ]",[["for ( size_t index = 0 ; index < mapping -> entry_count ; ++ index ) {",0],["{",0]]],
+            ["entries [ index ]",[["for ( size_t index = 0 ; index < mapping -> entry_count ; ++ index ) {",0],["{",0]]]
+          ],
+          "aliases": [
+            ["entries",["["]],
+            ["entries",["["]],
+            ["entries",["["]],
+            ["entries",["["]]
+          ],
+          "calls": ["micros_frame_ownership_validate_metadata","micros_user_address_space_acquire_selected_scratch","micros_user_address_space_active_root","micros_user_address_space_map_ownership_error","micros_user_address_space_prepare_vm_table_plan","micros_user_address_space_process_handles_equal","micros_user_address_space_runtime_lock","micros_user_address_space_runtime_require_read","micros_user_address_space_runtime_resolve_process","micros_user_address_space_runtime_unlock","micros_user_address_space_validate_vm_table_plan_locked","release_scratch"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( size_t index = 0 ; index < mapping -> entry_count ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_user_address_space_error micros_user_address_space_validate_pm_execution_mapping ( struct micros_process_handle process , const struct micros_vm_kernel_mapping_record * mapping )",
+          "storage": []
+        },
         "micros_user_address_space_visit_mappings_locked": {
           "accesses": [
             ["entries [ MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX ]",[]]
@@ -22303,6 +23010,16 @@
           "signature": "bool kernel_object_storage_is_zero ( const struct micros_kernel_objects * objects )",
           "storage": []
         },
+        "kernel_object_thread_resources_are_clear": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["kernel_object_thread_scheduler_metadata_is_zero","kernel_object_user_context_is_zero","micros_thread_ipc_state_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool kernel_object_thread_resources_are_clear ( const struct micros_thread * thread )",
+          "storage": []
+        },
         "kernel_object_thread_scheduler_metadata_is_zero": {
           "accesses": [],
           "aliases": [],
@@ -22310,7 +23027,7 @@
           "directives": [],
           "guards": [],
           "loops": [],
-          "signature": "bool kernel_object_thread_scheduler_metadata_is_zero ( const struct micros_thread * thread )",
+          "signature": "static bool kernel_object_thread_scheduler_metadata_is_zero ( const struct micros_thread * thread )",
           "storage": []
         },
         "kernel_object_timer_state_is_initial": {
@@ -22665,7 +23382,7 @@
             ["processes",["["]],
             ["processes",["["]]
           ],
-          "calls": ["kernel_object_hart_handle_is_null","kernel_object_process_handle_is_valid","kernel_object_thread_handle_is_null","kernel_object_thread_scheduler_metadata_is_zero","kernel_object_user_context_is_zero","kernel_object_validation_thread_context_matches","micros_thread_ipc_state_is_clear","micros_thread_next_generation"],
+          "calls": ["kernel_object_hart_handle_is_null","kernel_object_process_handle_is_valid","kernel_object_thread_handle_is_null","kernel_object_thread_resources_are_clear","kernel_object_validation_thread_context_matches","micros_thread_next_generation"],
           "directives": [],
           "guards": [],
           "loops": [
@@ -22724,6 +23441,98 @@
           "guards": [],
           "loops": [],
           "signature": "enum micros_kernel_object_error micros_kernel_objects_validate ( const struct micros_kernel_objects * objects )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "kernel/pm/pm_control_abi.c": {
+      "complete": 1,
+      "functions": {
+        "decode_execution_command": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_syscall_abi_result decode_execution_command ( const struct micros_syscall_arguments * arguments , struct micros_pm_control_request * candidate )",
+          "storage": []
+        },
+        "decode_exit_command": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_syscall_abi_result decode_exit_command ( const struct micros_syscall_arguments * arguments , struct micros_pm_control_request * candidate )",
+          "storage": []
+        },
+        "decode_reservation_command": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_syscall_abi_result decode_reservation_command ( const struct micros_syscall_arguments * arguments , struct micros_pm_control_request * candidate )",
+          "storage": []
+        },
+        "micros_pm_control_decode": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["decode_execution_command","decode_exit_command","decode_reservation_command","micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_syscall_abi_result micros_pm_control_decode ( const struct micros_syscall_arguments * arguments , struct micros_pm_control_request * request )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "kernel/pm/pm_control_activation.c": {
+      "complete": 1,
+      "functions": {
+        "micros_pm_control_activate_commit_prevalidated": {
+          "accesses": [
+            ["threads [ plan -> thread . slot ]",[]],
+            ["harts [ plan -> hart . slot ]",[]],
+            ["ready_head [ MICROS_APPLICATION_SCHEDULER_PRIORITY ]",[]],
+            ["ready_tail [ MICROS_APPLICATION_SCHEDULER_PRIORITY ]",[]],
+            ["endpoints [ plan -> process . slot ]",[]],
+            ["mappings [ plan -> process . slot ]",[]],
+            ["threads [ tail -> slot ]",[["else {",0]]]
+          ],
+          "aliases": [
+            ["threads",["["]],
+            ["harts",["["]],
+            ["ready_head",["["]],
+            ["ready_tail",["["]],
+            ["endpoints",["["]],
+            ["mappings",["["]],
+            ["threads",["["]]
+          ],
+          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_thread_handle_is_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_activate_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , struct micros_endpoint_registry * registry , struct micros_vm_handoff_state * vm , const struct micros_pm_control_activate_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_activate_preflight": {
+          "accesses": [
+            ["harts [ state -> prepared . hart . slot ]",[]]
+          ],
+          "aliases": [
+            ["harts",["["]]
+          ],
+          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_validate_prepared_shape","scheduler_core_preflight_queue_endpoints"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_activate_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint64_t reservation_token , uint64_t load_token , uint64_t mapping_generation , uint64_t prepared_token , struct micros_pm_control_activate_plan * plan )",
           "storage": []
         }
       },
@@ -22888,9 +23697,301 @@
       },
       "storage": []
     },
+    "kernel/pm/pm_control_execution.c": {
+      "complete": 1,
+      "functions": {
+        "build_prepare_candidate": {
+          "accesses": [
+            ["mappings [ candidate -> process . slot ]",[]],
+            ["mappings [ candidate -> process . slot ]",[]]
+          ],
+          "aliases": [
+            ["mappings",["["]],
+            ["mappings",["["]]
+          ],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void build_prepare_candidate ( const struct micros_pm_control_state * state , const struct micros_vm_handoff_state * vm , uint64_t reservation_token , uint64_t load_token , uint64_t mapping_generation , struct micros_pm_control_prepare_plan * candidate )",
+          "storage": []
+        },
+        "micros_pm_control_abort_prepared_commit_prevalidated": {
+          "accesses": [
+            ["processes [ plan -> process . slot ]",[]],
+            ["threads [ plan -> thread . slot ]",[]],
+            ["endpoints [ plan -> process . slot ]",[]],
+            ["endpoints [ plan -> process . slot ]",[]],
+            ["mappings [ plan -> process . slot ]",[]]
+          ],
+          "aliases": [
+            ["processes",["["]],
+            ["threads",["["]],
+            ["endpoints",["["]],
+            ["endpoints",["["]],
+            ["mappings",["["]]
+          ],
+          "calls": ["MICROS_TEST_STACK_DETACHING","micros_pm_control_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_abort_prepared_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , struct micros_endpoint_registry * registry , struct micros_vm_handoff_state * vm , const struct micros_pm_control_abort_prepared_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_abort_prepared_preflight": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_validate_prepared_shape","micros_thread_next_generation"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_abort_prepared_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint64_t reservation_token , uint64_t load_token , uint64_t mapping_generation , uint64_t prepared_token , struct micros_pm_control_abort_prepared_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_prepare_commit_prevalidated": {
+          "accesses": [
+            ["processes [ plan -> process . slot ]",[]],
+            ["threads [ plan -> thread . slot ]",[]],
+            ["endpoints [ plan -> process . slot ]",[]],
+            ["mappings [ plan -> process . slot ]",[]]
+          ],
+          "aliases": [
+            ["processes",["["]],
+            ["threads",["["]],
+            ["endpoints",["["]],
+            ["mappings",["["]]
+          ],
+          "calls": ["MICROS_TEST_STACK_ATTACHED","micros_pm_control_clear_bytes","micros_pm_control_copy_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_prepare_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , struct micros_endpoint_registry * registry , struct micros_vm_handoff_state * vm , const struct micros_pm_control_prepare_plan * plan , const struct micros_pm_control_execution_binding * binding )",
+          "storage": []
+        },
+        "micros_pm_control_prepare_preflight": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["build_prepare_candidate","micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","prepare_environment_is_valid","prepare_runtime_resources_are_valid","select_prepare_thread","validate_frozen_mapping"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_prepare_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint64_t reservation_token , uint64_t load_token , uint64_t mapping_generation , struct micros_pm_control_prepare_plan * plan )",
+          "storage": []
+        },
+        "prepare_environment_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["endpoint_preflight_registry","micros_pm_control_application_profile_is_exact","micros_pm_control_state_validate","micros_vm_handoff_validate_selected","scheduler_core_preflight_registry"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool prepare_environment_is_valid ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm )",
+          "storage": []
+        },
+        "prepare_runtime_resources_are_valid": {
+          "accesses": [
+            ["harts [ MICROS_APPLICATION_SCHEDULER_HART ]",[]],
+            ["harts [ MICROS_APPLICATION_SCHEDULER_HART ]",[]],
+            ["harts [ MICROS_APPLICATION_SCHEDULER_HART ]",[["{",0]]],
+            ["endpoints [ state -> reserved_process . slot ]",[]]
+          ],
+          "aliases": [
+            ["harts",["["]],
+            ["harts",["["]],
+            ["harts",["["]],
+            ["endpoints",["["]]
+          ],
+          "calls": ["micros_pm_control_bytes_are_zero","scheduler_core_preflight_hart"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool prepare_runtime_resources_are_valid ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry )",
+          "storage": []
+        },
+        "select_prepare_thread": {
+          "accesses": [
+            ["threads [ index ]",[["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",0]]]
+          ],
+          "aliases": [
+            ["threads",["["]]
+          ],
+          "calls": ["kernel_object_thread_resources_are_clear","micros_thread_next_generation"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < MICROS_THREAD_CAPACITY ; ++ index ) {",[]]
+          ],
+          "signature": "static enum micros_pm_control_error select_prepare_thread ( const struct micros_kernel_objects * objects , struct micros_thread_handle * thread )",
+          "storage": []
+        },
+        "validate_frozen_mapping": {
+          "accesses": [
+            ["mappings [ state -> reserved_process . slot ]",[]]
+          ],
+          "aliases": [
+            ["mappings",["["]]
+          ],
+          "calls": ["micros_pm_control_process_handles_equal","micros_pm_control_thread_handle_is_zero","micros_process_resolve"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_control_error validate_frozen_mapping ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_vm_handoff_state * vm , uint64_t reservation_token , uint64_t load_token , uint64_t mapping_generation )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "kernel/pm/pm_control_exit.c": {
+      "complete": 1,
+      "functions": {
+        "blocked_exit_thread_is_valid": {
+          "accesses": [
+            ["harts [ MICROS_APPLICATION_SCHEDULER_HART ]",[]]
+          ],
+          "aliases": [
+            ["harts",["["]]
+          ],
+          "calls": ["micros_pm_control_bytes_are_zero","micros_pm_control_thread_handle_is_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool blocked_exit_thread_is_valid ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_thread * thread )",
+          "storage": []
+        },
+        "micros_pm_control_exit_begin_commit_prevalidated": {
+          "accesses": [
+            ["threads [ plan -> thread . slot ]",[]]
+          ],
+          "aliases": [
+            ["threads",["["]]
+          ],
+          "calls": ["micros_endpoint_commit_source_only_prevalidated"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_exit_begin_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , struct micros_endpoint_registry * registry , const struct micros_pm_control_exit_begin_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_exit_begin_preflight": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["endpoint_preflight_registry","micros_endpoint_preflight_source_only_for_teardown","micros_pm_control_application_profile_is_exact","micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_validate_selected_objects","micros_vm_handoff_validate_selected","running_application_resolve"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_exit_begin_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint32_t endpoint , struct micros_pm_control_exit_begin_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_exit_detach_commit_prevalidated": {
+          "accesses": [
+            ["threads [ plan -> thread . slot ]",[]],
+            ["processes [ plan -> process . slot ]",[]]
+          ],
+          "aliases": [
+            ["threads",["["]],
+            ["processes",["["]]
+          ],
+          "calls": ["MICROS_TEST_STACK_DETACHING","micros_pm_control_clear_bytes","micros_vm_load_mark_exit_detached"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_exit_detach_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , struct micros_vm_handoff_state * vm , const struct micros_pm_control_exit_detach_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_exit_detach_preflight": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_thread_next_generation","validate_stopped_exit"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_exit_detach_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint64_t exit_token , uint32_t endpoint , struct micros_pm_control_exit_detach_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_release_exited_commit_prevalidated": {
+          "accesses": [
+            ["processes [ plan -> process . slot ]",[]]
+          ],
+          "aliases": [
+            ["processes",["["]]
+          ],
+          "calls": ["micros_pm_control_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_release_exited_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , const struct micros_pm_control_release_exited_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_release_exited_preflight": {
+          "accesses": [
+            ["mappings [ state -> exit . process . slot ]",[]],
+            ["mappings [ state -> exit . process . slot ]",[]]
+          ],
+          "aliases": [
+            ["mappings",["["]],
+            ["mappings",["["]]
+          ],
+          "calls": ["micros_pm_control_bytes_are_zero","micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_validate_selected_objects","micros_process_next_generation","micros_process_resolve","micros_vm_handoff_validate_selected"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_release_exited_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_vm_handoff_state * vm , uint64_t exit_token , struct micros_pm_control_release_exited_plan * plan )",
+          "storage": []
+        },
+        "resolve_running_process": {
+          "accesses": [
+            ["mappings [ ( * endpoint ) -> owner . slot ]",[]]
+          ],
+          "aliases": [
+            ["mappings",["["]]
+          ],
+          "calls": ["micros_endpoint_resolve_active","micros_pm_control_process_handles_equal","micros_process_resolve","micros_vm_handoff_selected_record_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_control_error resolve_running_process ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint32_t endpoint_value , const struct micros_endpoint_record * * endpoint , const struct micros_process * * process , const struct micros_vm_kernel_mapping_record * * record )",
+          "storage": []
+        },
+        "running_application_resolve": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["blocked_exit_thread_is_valid","micros_endpoint_thread_ipc_state_is_valid","micros_pm_control_process_handles_equal","resolve_running_process","scheduler_core_preflight_hart","scheduler_core_preflight_thread"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_control_error running_application_resolve ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint32_t endpoint_value , struct micros_process_handle * process_handle , struct micros_thread_handle * thread_handle , uint64_t * load_token , uint64_t * mapping_generation )",
+          "storage": []
+        },
+        "validate_stopped_exit": {
+          "accesses": [
+            ["mappings [ state -> exit . process . slot ]",[]]
+          ],
+          "aliases": [
+            ["mappings",["["]]
+          ],
+          "calls": ["endpoint_preflight_registry","micros_endpoint_resolve_internal","micros_endpoint_thread_ipc_state_is_valid","micros_pm_control_process_handles_equal","micros_pm_control_validate_selected_objects","micros_vm_handoff_selected_record_is_valid","micros_vm_handoff_validate_selected"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_control_error validate_stopped_exit ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint64_t exit_token , uint32_t endpoint_value )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
     "kernel/pm/pm_control_reservation.c": {
       "complete": 1,
       "functions": {
+        "inspect_process_slot": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_control_process_handle_is_valid","micros_pm_control_process_is_empty","micros_process_next_generation"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool inspect_process_slot ( const struct micros_process * process , uint16_t slot , uint32_t * generation )",
+          "storage": []
+        },
         "micros_pm_control_abort_commit_prevalidated": {
           "accesses": [
             ["processes [ plan -> process . slot ]",[]]
@@ -22908,7 +24009,7 @@
         "micros_pm_control_abort_preflight": {
           "accesses": [],
           "aliases": [],
-          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_state_validate_objects","micros_process_next_generation"],
+          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_validate_selected_objects","micros_process_next_generation"],
           "directives": [],
           "guards": [],
           "loops": [],
@@ -22931,16 +24032,12 @@
         },
         "micros_pm_control_reserve_preflight": {
           "accesses": [
-            ["processes [ index ]",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]]],
-            ["processes [ index ]",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]]],
             ["processes [ index ]",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]]]
           ],
           "aliases": [
-            ["processes",["["]],
-            ["processes",["["]],
             ["processes",["["]]
           ],
-          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_state_validate_objects","micros_pm_control_thread_handle_is_zero","micros_process_next_generation"],
+          "calls": ["inspect_process_slot","micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_validate_selected_objects"],
           "directives": [],
           "guards": [],
           "loops": [
@@ -23014,7 +24111,7 @@
           "aliases": [
             ["mappings",["["]]
           ],
-          "calls": ["bytes_are_zero","micros_vm_handoff_state_validate","process_handles_equal"],
+          "calls": ["bytes_are_zero","micros_vm_handoff_selected_record_is_valid","micros_vm_handoff_validate_selected","process_handles_equal"],
           "directives": [],
           "guards": [],
           "loops": [],
@@ -23118,21 +24215,79 @@
         "micros_pm_control_runtime_abort_preflight": {
           "accesses": [],
           "aliases": [],
-          "calls": ["activated_pending_vm_load_is_valid","active_vm_load_matches_reservation","exit_vm_state_is_shallow_valid","micros_pm_control_state_validate","micros_vm_handoff_state_validate"],
+          "calls": ["activated_pending_vm_load_relation_is_valid","active_vm_load_matches_reservation","exit_vm_state_is_shallow_valid","micros_pm_control_state_validate","micros_vm_handoff_validate_selected"],
           "directives": [],
           "guards": [],
           "loops": [],
           "signature": "enum micros_pm_control_error micros_pm_control_runtime_abort_preflight ( const struct micros_pm_control_state * state , const struct micros_vm_handoff_state * vm )",
           "storage": []
         },
+        "micros_pm_control_runtime_endpoint_slot_is_empty": {
+          "accesses": [
+            ["endpoints [ slot ]",[]],
+            ["participants [ slot ]",[]],
+            ["participants [ slot ]",[]]
+          ],
+          "aliases": [
+            ["endpoints",["["]]
+          ],
+          "calls": ["bytes_are_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_pm_control_runtime_endpoint_slot_is_empty ( const struct micros_endpoint_registry * registry , const struct micros_grant_registry * grants , uint16_t slot )",
+          "storage": []
+        },
         "micros_pm_control_runtime_reserve_preflight": {
           "accesses": [],
           "aliases": [],
-          "calls": ["activated_pending_vm_load_is_valid","active_vm_load_matches_reservation","exit_vm_state_is_shallow_valid","micros_pm_control_state_validate","micros_vm_handoff_state_validate"],
+          "calls": ["activated_pending_vm_load_relation_is_valid","active_vm_load_matches_reservation","exit_vm_state_is_shallow_valid","micros_pm_control_state_validate","micros_vm_handoff_validate_selected"],
           "directives": [],
           "guards": [],
           "loops": [],
           "signature": "enum micros_pm_control_error micros_pm_control_runtime_reserve_preflight ( const struct micros_pm_control_state * state , const struct micros_vm_handoff_state * vm )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_slot_is_empty": {
+          "accesses": [
+            ["mappings [ slot ]",[]],
+            ["mappings [ slot ]",[]],
+            ["process_frames [ slot ]",[]],
+            ["process_frames [ slot ]",[]]
+          ],
+          "aliases": [
+            ["mappings",["["]],
+            ["mappings",["["]],
+            ["process_frames",["["]],
+            ["process_frames",["["]]
+          ],
+          "calls": ["bytes_are_zero","micros_pm_control_runtime_endpoint_slot_is_empty"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_pm_control_runtime_slot_is_empty ( const struct micros_vm_handoff_state * vm , const struct micros_frame_ownership * ownership , const struct micros_endpoint_registry * registry , const struct micros_grant_registry * grants , uint16_t slot )",
+          "storage": []
+        },
+        "micros_pm_control_runtime_validate_active_mapping": {
+          "accesses": [
+            ["mappings [ handle . slot ]",[]],
+            ["process_frames [ handle . slot ]",[]],
+            ["entries [ index ]",[["for ( size_t index = 0 ; index < record -> entry_count ; ++ index ) {",0]]],
+            ["table_frames [ index ]",[["for ( size_t index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",0]]]
+          ],
+          "aliases": [
+            ["mappings",["["]],
+            ["process_frames",["["]],
+            ["entries",["["]]
+          ],
+          "calls": ["frame_has_process_owner","micros_frame_ownership_count_process","micros_frame_ownership_validate_metadata","micros_pm_control_process_handle_is_valid","micros_process_resolve","micros_vm_handoff_selected_record_is_valid","micros_vm_handoff_validate_selected","process_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( size_t index = 0 ; index < record -> entry_count ; ++ index ) {",[]],
+            ["for ( size_t index = 0 ; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_pm_control_error micros_pm_control_runtime_validate_active_mapping ( const struct micros_kernel_objects * objects , const struct micros_frame_ownership * ownership , const struct micros_vm_handoff_state * vm , struct micros_process_handle handle )",
           "storage": []
         },
         "micros_pm_control_runtime_validate_reservation": {
@@ -23208,6 +24363,169 @@
       },
       "storage": []
     },
+    "kernel/pm/pm_control_syscall_core.c": {
+      "complete": 1,
+      "functions": {
+        "authority_endpoint": {
+          "accesses": [
+            ["endpoints [ owner . slot ]",[]]
+          ],
+          "aliases": [
+            ["endpoints",["["]]
+          ],
+          "calls": ["endpoint_owner_decode"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static const struct micros_endpoint_record * authority_endpoint ( const struct micros_endpoint_registry * registry , micros_endpoint_t endpoint )",
+          "storage": []
+        },
+        "authority_profile": {
+          "accesses": [
+            ["profiles [ profile_id ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static const struct micros_privilege_profile * authority_profile ( const struct micros_endpoint_registry * registry , uint8_t profile_id )",
+          "storage": []
+        },
+        "copy_bytes": {
+          "accesses": [
+            ["destination_bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]],
+            ["source_bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "static void copy_bytes ( void * destination , const void * source , size_t size )",
+          "storage": []
+        },
+        "endpoint_matches_process": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["endpoint_owner_decode","process_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool endpoint_matches_process ( micros_endpoint_t endpoint , struct micros_process_handle process )",
+          "storage": []
+        },
+        "endpoint_owner_decode": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool endpoint_owner_decode ( micros_endpoint_t endpoint , struct micros_process_handle * process )",
+          "storage": []
+        },
+        "micros_pm_control_output_commit_prevalidated": {
+          "accesses": [
+            ["chunks [ chunk_index ]",[["for ( chunk_index = 0 ; chunk_index < plan -> chunk_count ; ++ chunk_index ) {",0]]],
+            ["input [ input_offset ]",[["for ( chunk_index = 0 ; chunk_index < plan -> chunk_count ; ++ chunk_index ) {",0]]],
+            ["chunks [ chunk_index ]",[["for ( chunk_index = 0 ; chunk_index < plan -> chunk_count ; ++ chunk_index ) {",0]]],
+            ["chunks [ chunk_index ]",[["for ( chunk_index = 0 ; chunk_index < plan -> chunk_count ; ++ chunk_index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["copy_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( chunk_index = 0 ; chunk_index < plan -> chunk_count ; ++ chunk_index ) {",[]]
+          ],
+          "signature": "void micros_pm_control_output_commit_prevalidated ( const struct micros_pm_control_output_plan * plan , const void * result )",
+          "storage": []
+        },
+        "micros_pm_control_output_prepare": {
+          "accesses": [
+            ["chunks [ candidate . chunk_count ]",[["while ( remaining != 0 ) {",0]]],
+            ["chunks [ candidate . chunk_count ]",[["while ( remaining != 0 ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["translate"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["while ( remaining != 0 ) {",[]]
+          ],
+          "signature": "enum micros_pm_control_output_error micros_pm_control_output_prepare ( uint64_t user_address , micros_pm_control_output_translate translate , void * translate_context , struct micros_pm_control_output_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_syscall_authority_classify": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["endpoint_matches_process","micros_pm_control_syscall_caller_classify","process_handles_equal","thread_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_authority_result micros_pm_control_syscall_authority_classify ( const struct micros_pm_control_state * state , size_t bootstrap_entry_count , uint32_t planned_pm_service_id , const struct micros_bootstrap_binding * binding , const struct micros_bootstrap_manifest_entry * entry , const struct micros_syscall_context * context , const struct micros_process * caller_process , const struct micros_thread * caller_thread , const struct micros_endpoint_record * endpoint , const struct micros_privilege_profile * profile )",
+          "storage": []
+        },
+        "micros_pm_control_syscall_authority_resolve": {
+          "accesses": [
+            ["entries [ binding -> manifest_index ]",[]]
+          ],
+          "aliases": [
+            ["entries",["["]]
+          ],
+          "calls": ["authority_endpoint","authority_profile","micros_bootstrap_control_find_binding_bounded","micros_pm_control_syscall_authority_classify","micros_pm_control_syscall_caller_classify","micros_process_resolve","micros_thread_resolve"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_authority_result micros_pm_control_syscall_authority_resolve ( const struct micros_pm_control_state * state , const struct micros_bootstrap_control_state * bootstrap , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects , const struct micros_syscall_context * context )",
+          "storage": []
+        },
+        "micros_pm_control_syscall_caller_classify": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["process_handles_equal","thread_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_authority_result micros_pm_control_syscall_caller_classify ( const struct micros_pm_control_state * state , const struct micros_syscall_context * context , const struct micros_process * caller_process , const struct micros_thread * caller_thread )",
+          "storage": []
+        },
+        "micros_pm_control_syscall_phase_is_ready": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_pm_control_syscall_phase_is_ready ( enum micros_bootstrap_phase bootstrap_phase , enum micros_vm_handoff_phase vm_handoff_phase , enum micros_frame_ownership_phase ownership_phase )",
+          "storage": []
+        },
+        "process_handles_equal": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool process_handles_equal ( struct micros_process_handle left , struct micros_process_handle right )",
+          "storage": []
+        },
+        "thread_handles_equal": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool thread_handles_equal ( struct micros_thread_handle left , struct micros_thread_handle right )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
     "kernel/pm/pm_control_validation.c": {
       "complete": 1,
       "functions": {
@@ -23254,11 +24572,25 @@
         "micros_pm_control_validate_prepared_shape": {
           "accesses": [],
           "aliases": [],
-          "calls": ["micros_endpoint_registry_validate_objects","micros_pm_control_application_profile_is_exact","micros_pm_control_state_validate_objects","micros_pm_control_vm_prepared_binding_is_valid","micros_scheduler_core_validate","micros_vm_handoff_state_validate"],
+          "calls": ["endpoint_preflight_registry","micros_pm_control_application_profile_is_exact","micros_pm_control_validate_selected_objects","micros_pm_control_vm_prepared_binding_is_valid","micros_vm_handoff_validate_selected"],
           "directives": [],
           "guards": [],
           "loops": [],
           "signature": "enum micros_pm_control_error micros_pm_control_validate_prepared_shape ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , const struct micros_endpoint_registry * registry , const struct micros_vm_handoff_state * vm , uint64_t reservation_token , uint64_t load_token , uint64_t mapping_generation , uint64_t prepared_token )",
+          "storage": []
+        },
+        "micros_pm_control_validate_selected_objects": {
+          "accesses": [
+            ["threads [ state -> exit . thread . slot ]",[["if ( state -> exit . phase == MICROS_PM_CONTROL_EXIT_DETACHED ) {",0]]]
+          ],
+          "aliases": [
+            ["threads",["["]]
+          ],
+          "calls": ["kernel_object_thread_resources_are_clear","micros_pm_control_pointer_is_aligned","micros_pm_control_state_validate","micros_pm_control_validate_vm_objects","micros_thread_next_generation","scheduler_core_preflight_hart","scheduler_core_preflight_registry","scheduler_core_preflight_thread"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_validate_selected_objects ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects )",
           "storage": []
         },
         "micros_pm_control_validate_vm_objects": {

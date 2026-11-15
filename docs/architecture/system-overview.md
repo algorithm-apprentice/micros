@@ -140,13 +140,14 @@ blob. A bitmap allocator and typed ledger own every managed frame.
 leaf while preserving exact supervisor RX, R and RW/NX domains.
 Only the required UART and PLIC pages are mapped.
 
-Selected memory/object/scheduler operations retain operation-local checks;
+Selected memory/object/scheduler/PM-control operations retain operation-local checks;
 complete diagnostics remain at their explicit owning boundaries. The exact
 contracts are [frame ownership](selected-frame-ownership.md),
 [address spaces](selected-user-address-space.md),
 [release/handoff](selected-release-and-wired-handoff.md),
 [objects/harts](selected-object-and-hart-validation.md) and
-[common return](common-scheduler-return.md).
+[common return](common-scheduler-return.md), and
+[kernel PM control](selected-kernel-pm-control.md).
 
 Every trap frame carries its registered hart. Outside dispatch `sscratch`
 names that hart's stack anchor; during dispatch it is the nested-trap sentinel

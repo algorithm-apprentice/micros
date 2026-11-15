@@ -2,10 +2,10 @@
 
 ## Status, outcome and dependencies
 
-This is the PM03 design under
+This is the PM03 contract under
 [Accepted ADR-0143](../adr/0143-selected-kernel-pm-control-validation.md).
-Independent design review is clean; implementation remains pending the
-separate design merge. The [fixed study](../research/minix-selected-kernel-pm-control.md)
+Implementation follows separately merged design #287.
+The [fixed study](../research/minix-selected-kernel-pm-control.md)
 owns reference evidence and the old call ledger.
 
 Own B08-F005 only: prepare one exact operation-13 command without repeating
@@ -371,6 +371,61 @@ residual-call ownership updates belong in this same implementation under
 ADR-0123. Do not reopen historical reconstruction, create a metadata-only
 predecessor or run a duplicate recertification ceremony.
 
-Independent design review is clean; fresh independent implementation review
-still precedes publication. This Accepted contract claims neither runtime
-Green nor B08-F005 closure.
+Independent design review is clean; the complete current author and fresh
+independent implementation review gates still precede publication.
+
+## Current implementation and evidence
+
+The existing kernel PM owners now distinguish bounded scalar/selected
+admission from complete diagnostics. Process reservation and first-thread
+selection retain their original policies and validate consumed free or
+quarantined storage. The object owner supplies one shared empty-thread
+resource predicate to both complete diagnosis and selected preparation/
+retirement. No persistent layout or capacity changes.
+
+The captured facade admits actual metadata and the exact sealed PM relation
+before command dispatch. Its borrowed runtime view is 88 bytes. The
+`runtime_endpoint_slot_is_empty` and `runtime_slot_is_empty` predicates
+consume that admitted metadata; their Boolean results are local data checks,
+not user authority or a cached validation flag. Exit-begin additionally
+checks the newly selected active child's exact mapping/owner set before
+source-only stop.
+
+Prepared rollback keeps local thread/hart checks without reading an
+unconsumed destination queue. Activation uses the scheduler-owned queue-end
+preflight. Exit follows the maintained sole-thread handle and validates the
+returned PM reply relation. A regression also makes the independently
+callable reserved-abort preflight reject prepared execution with unchanged
+output/state; the existing syscall phase gate already rejected that command.
+Reserved abort and final process release also check that the post-decrement
+process count can accommodate the retained thread count under the admitted
+policy. Both reject a consumed inconsistent count before publishing a plan,
+preserve all input/output bytes and keep stale-token `STATE` precedence.
+
+The PM-only execution interfaces carry the actual selected VM record.
+`micros_user_address_space_validate_pm_execution_mapping` reuses the
+existing table-plan builder and complete selected certificate, with an
+inactive child root and selected scratch. PC/SP/status, disjoint consumed
+supervisor-stack ranges, complete stack clearing and instruction
+synchronization remain separately checked. Generic bootstrap preparation
+and complete root validators are unchanged.
+
+| Evidence | Current owner and boundary |
+| --- | --- |
+| Actual portable command work and passive agreement | `selected-pm`: 34 current C translation units, one observed inline header and 51 captures, retaining all 38 earlier PM cases. Full-auditor providers are measured explicitly rather than borrowed from uninstrumented support. |
+| Metadata, tokens, slot resources and late failures | Existing PM-control suites and the expanded pair retain byte-preserving rejection, direct/selected/full distinctions, prepared-abort, queue/current, reply-phase, frame/grant-root and orphan controls. |
+| Complete selected child certificate | The existing five-product memory fixture retains its 128 original cases and adds six PM-entry guards for size limits, non-PC/SP leaves, late ownership, identity and busy scratch. Its declared mask includes the newly reached real VM-key owner. |
+| Real privileged and composed behavior | Original PM-component and ELF-spawn guests retain application execution, rollback, fences, exit/wait, resource equality and clean termination. |
+| Actual kernel work closure | The same guest's linked kernel is checked from the operation-13 entry, with exact PM translation bindings, qualified terminal fatal cuts and a complete rooted counterexample check. This is linked reachability evidence, not a fabricated dynamic counter. |
+| Full lifecycle and stack acceptance | Existing independent models and complete current native, target, image and stack gates remain required, with B13 blocked. |
+
+Native Red exposed complete object/scheduler/endpoint/VM/PM calls in the
+existing preflights and a 128-slot sole-thread search. Both original guests
+also completed successfully before their old linked command path failed
+the no-world-audit rule. Current proof traverses bounded frame-runtime
+metadata normally; it does not incorrectly classify that guard as a world
+audit or cut it from the graph.
+
+The implementation PR records exact current commands, trees, results and
+independent review. One sufficient author plan owns final acceptance;
+there is no additional historical recertification or metadata-only PR.

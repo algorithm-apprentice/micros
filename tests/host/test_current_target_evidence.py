@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from tools import qemu_smoke_cli
 from tools.qemu_smoke_records import QemuResult
@@ -48,11 +48,48 @@ class CurrentTargetEvidenceTest(unittest.TestCase):
             ("test-qemu-user-runtime", "runtime-memory"),
             ("test-qemu-panic", "diagnostic-history"),
             ("test-qemu-ipc-syscall", "selected-ipc"),
+            ("test-qemu-pm-service", "pm-control"),
         ):
             command = cmake_command(source, "add_custom_target", target).split()
             with self.subTest(target=target):
                 self.assertEqual(1, command.count("--require-current-evidence"))
                 self.assertEqual(scope, command[command.index("--require-current-evidence") + 1])
+
+    def test_pm_scope_uses_the_same_owned_successful_guest(self):
+        root = Path(__file__).resolve().parents[2]
+        variant = "riscv64-pm-service-test"
+        kernel = root / "build" / variant / "kernel/micros.elf"
+        with patch("tests.host.pm_target_evidence.check_target_product") as check:
+            qemu_smoke_cli._validate_current_evidence("pm-control", QemuResult("accepted\n", 0, False), kernel)
+            check.assert_called_once_with(root, kernel_variant=variant)
+        for result, image in (
+            (QemuResult("incomplete\n", 1, False), kernel),
+            (QemuResult("timeout\n", 0, True), kernel),
+            (QemuResult("foreign\n", 0, False), root / "build/foreign/kernel/micros.elf"),
+        ):
+            with self.subTest(result=result, image=image), patch(
+                "tests.host.pm_target_evidence.check_target_product"
+            ) as check, self.assertRaises(ValueError):
+                qemu_smoke_cli._validate_current_evidence("pm-control", result, image)
+            check.assert_not_called()
+
+    def test_elf_spawn_pm_images_follow_the_original_vm_witness(self):
+        root = Path(__file__).resolve().parents[2]
+        kernel = root / "build/riscv64-elf-spawn-test/kernel/micros.elf"
+        for failures in ((), ("incomplete VM witness",)):
+            with patch("tests.host.vm_command_evidence.parse_target_output", return_value=()), patch(
+                "tests.host.vm_command_evidence.target_failures", return_value=failures
+            ), patch("tests.host.vm_command_evidence.validate_target_observations"), patch(
+                "tests.host.vm_command_evidence.validate_target_products"
+            ), patch("tests.host.pm_target_evidence.check_target_product") as check:
+                if failures:
+                    with self.assertRaisesRegex(ValueError, "incomplete VM witness"):
+                        qemu_smoke_cli._validate_current_evidence("selected-vm", QemuResult("", 0, False), kernel)
+                    check.assert_not_called()
+                else:
+                    qemu_smoke_cli._validate_current_evidence("selected-vm", QemuResult("", 0, False), kernel)
+                    self.assertEqual(check.call_args_list,
+                                     [call(root), call(root, kernel_variant="riscv64-elf-spawn-test")])
 
     def test_runtime_scope_checks_the_linked_image_from_the_owned_build(self):
         root = Path(__file__).resolve().parents[2]

@@ -58,6 +58,16 @@ def _validate_current_evidence(scope, result, kernel):
         if not _has_diagnostic_history(result.output, "seeded"):
             raise ValueError("diagnostic history lacks its complete seeded panic witness")
         return
+    if scope == "pm-control":
+        from tests.host.pm_target_evidence import check_target_product
+        from tools.stack_bound_manifest import owned_artifact
+
+        root = Path(__file__).resolve().parents[1]
+        variant = "riscv64-pm-service-test"
+        if Path(kernel).absolute() != owned_artifact(root, "build/" + variant + "/kernel/micros.elf"):
+            raise ValueError("PM03 evidence borrowed another configured kernel")
+        check_target_product(root, kernel_variant=variant)
+        return
     reported = "".join("# " + line for line in result.output.splitlines(keepends=True))
     if scope == "scheduler-return":
         from tests.host.common_scheduler_return_evidence import parse_target_output, target_failures
@@ -106,6 +116,7 @@ def _validate_current_evidence(scope, result, kernel):
             from tests.host.pm_target_evidence import check_target_product
 
             check_target_product(root)
+            check_target_product(root, kernel_variant="riscv64-elf-spawn-test")
     else:
         raise ValueError("unknown current target evidence scope")
     if failures:
