@@ -53,7 +53,10 @@ bool test_replayable_transition_model(void)
     context->reference.wait.pending_slot = PM_MODEL_NO_SLOT;
     context->step = 0;
     PM_MODEL_EXPECT(context, pm_test_initialize_running_init(&context->table, &context->init));
+    PM_MODEL_EXPECT(context, context->init.slot == 0 && context->init.generation == 1
+                    && context->init.reserved == 0);
     context->reference.last_pid = 1;
+    context->reference.allocation_origin = 1;
     context->reference.generations[context->init.slot] = context->init.generation;
     context->reference.records[context->init.slot].present = true;
     context->reference.records[context->init.slot].reaper = true;

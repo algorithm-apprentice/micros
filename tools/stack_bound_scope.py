@@ -163,11 +163,11 @@ def declared_producers(root, directory, proofs):
             base + (slot + 1) * 16384, supervisor,
         ) for slot, generation in enumerate(scenario.thread_generations))
         for image_id, relative in USER_IMAGE_SCOPES.get(configure, ()):
-            # The PM abort/reprepare consumes a thread generation; the ELF
-            # descriptor rollback consumes only the child process generation.
+            # PM abort/reprepare consumes a thread generation. ELF descriptor
+            # rollback consumes process 7; process 8 then uses the still-free thread 7.
             slot, generation = (
                 (image_id - 101, 1) if image_id < 200
-                else {201: (4, 1), 202: (6, 1), 203: (7, 2)}[image_id]
+                else {201: (4, 1), 202: (6, 1), 203: (8, 1)}[image_id]
             )
             result.append(Producer(
                 relative, "user", slot, generation, 0x7ffff000, 0x80000000,

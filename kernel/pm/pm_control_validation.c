@@ -116,6 +116,7 @@ enum micros_pm_control_error micros_pm_control_state_validate(
         || state->process.slot != 2
         || state->profile_id != MICROS_PRIVILEGE_PROFILE_PM
         || state->reserved != 0
+        || state->reservation_origin >= MICROS_PROCESS_CAPACITY
         || !micros_pm_control_endpoint_matches_process(
             state->endpoint,
             state->process

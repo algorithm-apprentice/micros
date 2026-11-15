@@ -103,6 +103,9 @@ def _validate_current_evidence(scope, result, kernel):
         failures = target_failures(parse_target_output(reported, result.return_code))
         if not failures:
             validate_target_products(root)
+            from tests.host.pm_target_evidence import check_target_product
+
+            check_target_product(root)
     else:
         raise ValueError("unknown current target evidence scope")
     if failures:

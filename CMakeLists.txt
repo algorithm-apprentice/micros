@@ -4633,6 +4633,94 @@ if(MICROS_BUILD_HOST_TESTS)
     set_tests_properties(selected-vm PROPERTIES LABELS slow)
     add_dependencies(test-unit selected_vm_ordinary selected_vm_test)
 
+    set(PM01_NATIVE_ROOT "${CMAKE_BINARY_DIR}/selected-pm")
+    set(PM01_NATIVE_INPUTS
+        ${MICROS_PM_CORE_SOURCES} ${MICROS_PM_COORDINATOR_SOURCES}
+        servers/pm/pm_service_requests.c ${MICROS_SPAWN_REQUEST_SOURCES}
+        kernel/pm/pm_control_core.c kernel/pm/pm_control_validation.c kernel/pm/pm_control_reservation.c)
+    file(GLOB_RECURSE PM01_NATIVE_HEADERS
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/servers/pm/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/lib/spawn/spawn_request.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/memory.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_keys.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_load_token.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/vm_validation_work.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/pm_service_protocol.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/vm_scratch_preemption_protocol.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/work/work_counts.h")
+    set(PM01_NATIVE_DEPENDENCIES ${PM01_NATIVE_INPUTS})
+    list(TRANSFORM PM01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    set(PM01_NATIVE_OUTPUTS)
+    foreach(pm01_channel IN ITEMS ordinary work)
+        set(PM01_SOURCES_${pm01_channel})
+        foreach(pm01_source IN LISTS PM01_NATIVE_INPUTS)
+            list(APPEND PM01_SOURCES_${pm01_channel}
+                "${PM01_NATIVE_ROOT}/${pm01_channel}/${pm01_source}")
+        endforeach()
+        list(APPEND PM01_NATIVE_OUTPUTS ${PM01_SOURCES_${pm01_channel}})
+        foreach(pm01_header IN LISTS PM01_NATIVE_HEADERS)
+            file(RELATIVE_PATH pm01_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${pm01_header}")
+            list(APPEND PM01_NATIVE_OUTPUTS "${PM01_NATIVE_ROOT}/${pm01_channel}/${pm01_relative_header}")
+        endforeach()
+    endforeach()
+    add_custom_command(
+        OUTPUT ${PM01_NATIVE_OUTPUTS}
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_pm_fixture.py"
+        DEPENDS ${PM01_NATIVE_DEPENDENCIES} ${PM01_NATIVE_HEADERS}
+            tests/host/selected_pm_test.c tests/host/selected_pm_evidence.py tests/host/selected_pm_source.py
+            tests/host/pm_test_fixture.c tests/host/pm_test_internal.h
+            tests/host/pm_control_test_fixture.c tests/host/pm_control_test_internal.h
+            tests/host/pm_coordinator_spawn_fixture.c tests/host/pm_coordinator_spawn_fixture.h
+            tests/host/pm_coordinator_exit_fixture.c tests/host/pm_coordinator_test_internal.h
+            tests/host/native_observations.py tests/host/native_observations.json
+            tests/host/source_snapshot.py tests/host/c_source_records.py
+            tests/host/work_count_lexical.py tests/host/work_count_projection.py
+            tests/host/work_count_types.py tools/generate_selected_pm_fixture.py
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        VERBATIM
+    )
+    add_library(selected_pm_support STATIC
+        lib/runtime/memory.c lib/vm/vm_keys.c lib/vm/vm_load_token.c
+        kernel/memory/frame_allocator.c ${MICROS_FRAME_OWNERSHIP_SOURCES}
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES} ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_IPC_CORE_SOURCES} ${MICROS_SCHEDULER_CORE_SOURCES} ${MICROS_VM_HANDOFF_CORE_SOURCES})
+    set(PM01_FIXTURES tests/host/selected_pm_test.c tests/host/pm_test_fixture.c
+        tests/host/pm_control_test_fixture.c tests/host/pm_coordinator_spawn_fixture.c
+        tests/host/pm_coordinator_exit_fixture.c)
+    add_executable(selected_pm_ordinary ${PM01_SOURCES_ordinary} ${PM01_FIXTURES})
+    add_executable(selected_pm_test ${PM01_SOURCES_work} ${PM01_FIXTURES} tests/work/work_counts.c)
+    foreach(pm01_channel IN ITEMS ordinary work)
+        if(pm01_channel STREQUAL ordinary)
+            set(pm01_target selected_pm_ordinary)
+        else()
+            set(pm01_target selected_pm_test)
+        endif()
+        target_include_directories(${pm01_target} PRIVATE
+            "${PM01_NATIVE_ROOT}/${pm01_channel}" "${PM01_NATIVE_ROOT}/${pm01_channel}/include")
+        target_link_libraries(${pm01_target} PRIVATE selected_pm_support)
+    endforeach()
+    foreach(pm01_target IN ITEMS selected_pm_support selected_pm_ordinary selected_pm_test)
+        target_include_directories(${pm01_target} PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_compile_features(${pm01_target} PRIVATE c_std_17)
+        target_compile_options(${pm01_target} PRIVATE
+            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
+        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(${pm01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
+            target_link_options(${pm01_target} PRIVATE -fsanitize=address,undefined)
+        endif()
+    endforeach()
+    target_compile_definitions(selected_pm_test PRIVATE
+        MICROS_TEST_WORK_COUNTS=1 MICROS_SELECTED_PM_LAUNCHER=1
+        "MICROS_SELECTED_PM_PYTHON=\"${MICROS_PYTHON}\""
+        "MICROS_SELECTED_PM_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_pm.py\""
+        "MICROS_SELECTED_PM_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+    add_test(NAME selected-pm COMMAND selected_pm_test "$<TARGET_FILE:selected_pm_ordinary>")
+    set_tests_properties(selected-pm PROPERTIES LABELS slow)
+    add_dependencies(test-unit selected_pm_ordinary selected_pm_test)
+
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/stack/StackEvidence.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
     return()

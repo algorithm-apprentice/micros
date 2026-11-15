@@ -99,11 +99,11 @@ enum micros_pm_model_error micros_pm_spawn_rollback_begin(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_spawning_record(
+    error = pm_validation_resolve_spawning_record(
         table,
         child,
         expected_stage,
@@ -126,6 +126,7 @@ enum micros_pm_model_error micros_pm_spawn_rollback_begin(
             &committed
         );
         pm_common_release_record(record);
+        pm_common_zero_bytes(&table->spawning, sizeof(table->spawning));
     } else {
         record->spawn.rollback_active = true;
         record->spawn.rollback_parent_lost = parent_lost;
@@ -163,11 +164,11 @@ enum micros_pm_model_error micros_pm_spawn_rollback_ack(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_spawning_record(
+    error = pm_validation_resolve_spawning_record(
         table,
         child,
         expected_stage,
@@ -236,6 +237,7 @@ enum micros_pm_model_error micros_pm_spawn_rollback_ack(
             &committed
         );
         pm_common_release_record(record);
+        pm_common_zero_bytes(&table->spawning, sizeof(table->spawning));
     } else {
         populate_rollback_action(record, &committed);
     }

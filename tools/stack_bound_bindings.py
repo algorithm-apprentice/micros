@@ -10,7 +10,9 @@ from tests.host.c_source_records import c_declaration_text, c_lexical_text, comp
 from tests.host.evidence_records import regular_source
 from tests.host.stack_source_projection import project_stack_source
 from tests.host.diagnostic_history_source import project_diagnostic_callback_source
-from tools.stack_bound_callback_contracts import CURRENT_CALLBACK_FUNCTIONS, CURRENT_CALLBACK_HEADERS, GROUPS
+from tools.stack_bound_callback_contracts import (
+    CURRENT_CALLBACK_FUNCTIONS, CURRENT_CALLBACK_HEADERS, CURRENT_PM_CALLBACK_FUNCTIONS, GROUPS,
+)
 from tools.stack_bound_callbacks import require_callback_argument
 from tools.stack_bound_objects import call_instructions, function_symbols, load_object
 from tools.stack_bound_switch import switch_jumps
@@ -41,6 +43,11 @@ def anchored_function(root, key, source_unit=None):
     if current is not None:
         if actual is None or current_function_digest(actual) != current:
             raise StackEvidenceError("current VM snapshot callback/lifetime source contract changed")
+        return actual
+    current_pm = CURRENT_PM_CALLBACK_FUNCTIONS.get((unit, key.symbol))
+    if current_pm is not None:
+        if actual is None or current_function_digest(actual) != current_pm:
+            raise StackEvidenceError("current PM callback carrier source contract changed: " + unit + "/" + key.symbol)
         return actual
     expected = function_records(reference_source(str(root), unit)).get(key.symbol)
     body = () if actual is None else tokens(actual.body)

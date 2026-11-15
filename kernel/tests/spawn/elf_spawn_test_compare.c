@@ -284,6 +284,8 @@ static bool same_kernel_pm(
         && b->last_transaction >= a->last_transaction
         && b->last_prepared_token >= a->last_prepared_token
         && b->last_exit_token >= a->last_exit_token
+        && a->reservation_origin < MICROS_PROCESS_CAPACITY
+        && b->reservation_origin < MICROS_PROCESS_CAPACITY
         && a->active_transaction == b->active_transaction
         && SAME(a, b, reserved_process)
         && SAME(a, b, prepared)

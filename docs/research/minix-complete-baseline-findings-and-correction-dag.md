@@ -31,7 +31,7 @@ expands the active pull request.
 ## Current correction progress
 
 The counts in the fixed audit block above describe the original audit, not
-the remaining work. This table is the current closure record through VM06
+the remaining work. This table is the current closure record through PM01
 and validation simplification #248. Each listed runtime outcome completes
 its required evidence and independent review before merge.
 
@@ -65,10 +65,11 @@ its required evidence and independent review before merge.
 | VM04 | #278 | B07-F003 | [Frame allocation](../architecture/vm-frame-allocation.md) |
 | VM05 | #280 | B07-F005 | [Shared VM transfers](../architecture/vm-memory-transfers.md) |
 | VM06 | [Implementation and evidence owners](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence), following design #281 | B07-F006 | [Bounded snapshot transport](../architecture/vm-snapshot-lifetime.md) |
+| PM01 | [Implementation and evidence owners](../architecture/selected-pm-validation.md#current-implementation-and-evidence), following design #283 | B08-F001/F002/F003 | [Selected PM validation and indexes](../architecture/selected-pm-validation.md) |
 
-Of the original 79 pre-node finding records, these outcomes close 45:
-three evidence-foundation records and forty-two runtime records.
-**34 remain: 27 foundation/runtime records before node Q and seven B13
+Of the original 79 pre-node finding records, these outcomes close 48:
+three evidence-foundation records and forty-five runtime records.
+**31 remain: 24 foundation/runtime records before node Q and seven B13
 records.** The separately staged B04-F005 is not included in that remaining
 pre-node count. Closing foundation tooling does not certify every still-open
 operation's work bound or the future B13 stack.
@@ -77,11 +78,11 @@ All nine B02 findings, the pre-node B04 findings, six B05, four B06
 and six B07 runtime findings are closed; B04-F005 retains its post-node
 staged replacement point. VM06 removes the permanent kernel transport
 duplicate without changing the VM wire, memory policy or handoff authority.
-The next preferred runtime outcome is **PM01**, whose BOOT02, OBJ01, IPC01,
-GRANT01 and VM01 prerequisites are merged. Its
-[selected-validation/index design](../architecture/selected-pm-validation.md)
-is Accepted with clean independent review; implementation follows its separate
-design merge. VM06 acceptance is complete.
+PM01 removes repeated ordinary PM audits and linear caller lookup, and rotates
+both independent reservation allocators without changing wait policy.
+The next preferred runtime outcome is **PM02**, which owns B08-F004's
+first-slot and original-parent-before-init wait ordering. PM03's kernel
+validation and PM04's byte movement remain separate, unclosed findings.
 
 Validation simplification #248 follows separate design #247 / ADR-0123.
 It changes no runtime finding, node or edge. Current contracts replace the
@@ -264,7 +265,7 @@ blocking queue.
 | `VM04` | Runtime correction | `B07-F003` | `MEM01`, `VM03` | Independently reviewed implementation #278 follows the [allocation contract](../architecture/vm-frame-allocation.md): current bitmap, LIFO cache, descending search, retained origin and failure-atomic reservation. | Native allocator/reference, original mixed model, same-guest cache/search/resource and full target/stack acceptance passed. |
 | `VM05` | Runtime correction | `B07-F005` | `COPY01`, `GRANT03`, `BOOT03`, `VM03` | Independently reviewed implementation #280 follows the [shared-transfer contract](../architecture/vm-memory-transfers.md), delegating fifteen helpers while preserving all original caller boundaries. | Actual native byte/unit Red-Green, all 108 VM cases, original model/guest/resource evidence, linked helper/provider proof and full stack acceptance passed. |
 | `VM06` | Runtime correction | `B07-F006` | `BOOT02`, `VM03`, `VM05` | [Bounded transport implementation](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence) follows merged design #281: one automatic page buffer, complete readback/ready authority and no full permanent kernel copy. | Existing native/target owners cover canonical bytes, scratch composition, sink failures, identity/phase rejection and original lifecycle cases; the complete author and independent-review gates own final acceptance. |
-| `PM01` | Runtime correction | `B08-F001`, `B08-F002`, `B08-F003` | `BOOT02`, `OBJ01`, `IPC01`, `GRANT01`, `VM01` | [Accepted selected PM contract](../architecture/selected-pm-validation.md): bounded admission, endpoint/singleton indexes and independent PM-record/kernel-reservation cursors; retain distinct identities, current lifecycle ordering and PM03's separate validation scope. | Independent native work/index and both-allocator Red, complete seeded models, original-guest linked/allocation evidence, failure/resource controls and unchanged image/stack acceptance. |
+| `PM01` | Runtime correction | `B08-F001`, `B08-F002`, `B08-F003` | `BOOT02`, `OBJ01`, `IPC01`, `GRANT01`, `VM01` | [Selected PM implementation](../architecture/selected-pm-validation.md#current-implementation-and-evidence) follows design #283: local admission, maintained endpoint/singleton indexes and independent cyclic PM/kernel reservation. | Actual native work, independent seeded models, original-guest linked/allocation proof and failure/resource controls; complete author and independent-review gates own final acceptance. |
 | `PM02` | Runtime correction | `B08-F004` | `PM01` | Reproduce first-slot and original-parent-before-init completion ordering with explicit ADR supersession. | Multi-zombie/two-parent deterministic ordering model and target lifecycle trace. |
 | `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01` | Build one command-specific operation-13 plan without whole-system preflight repetition. | Reserve/prepare/activate/abort/exit validator composition and target publication ordering. |
 | `PM04` | Runtime correction | `B08-F006` | `COPY01`, `BOOT03`, `VM05`, `PM01` | Use the shared copy/fill family for requests, snapshots, contexts, and table state. | Short/page/table transfer counts and lifecycle zeroing cases. |

@@ -131,8 +131,8 @@ bool test_reverse_rollback_and_identity(void)
             )
                 == MICROS_PM_MODEL_OK
             && pid == 3
-            && next.slot == child.slot
-            && next.generation == child.generation + 1
+            && child.slot == 1 && next.slot == 2
+            && child.generation == 1 && next.generation == 1
             && micros_pm_table_validate(&table)
                 == MICROS_PM_MODEL_OK
         );
@@ -199,6 +199,35 @@ bool test_generation_and_pid_exhaustion(void)
     return true;
 }
 
+bool test_pm_cursor_wrap_and_consumed_corruption(void)
+{
+    struct micros_pm_table table, before;
+    struct micros_pm_process_handle init, child, sentinel;
+    uint64_t pid;
+    uint32_t released;
+
+    EXPECT_TRUE(pm_test_initialize_running_init(&table, &init));
+    table.allocation_origin = 63;
+    table.records[63].generation = UINT32_MAX;
+    before = table;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    child = sentinel;
+    pid = UINT64_MAX;
+    EXPECT_TRUE(micros_pm_begin_spawn(&table, init, 101, &child, &pid) == MICROS_PM_MODEL_ERROR_INVARIANT
+                && memcmp(&table, &before, sizeof(table)) == 0
+                && memcmp(&child, &sentinel, sizeof(child)) == 0 && pid == UINT64_MAX);
+    table.records[63].state = MICROS_PM_PROCESS_QUARANTINED;
+    table.records[1].state = MICROS_PM_PROCESS_QUARANTINED;
+    table.records[1].generation = UINT32_MAX;
+    EXPECT_TRUE(micros_pm_begin_spawn(&table, init, 102, &child, &pid) == MICROS_PM_MODEL_OK
+                && child.slot == 2 && child.generation == 1 && pid == 2 && table.allocation_origin == 3
+                && pm_test_rollback_spawn(&table, child, MICROS_PM_SPAWN_PM_RECORD_RESERVED, 102, false, &released)
+                && released == 0 && table.allocation_origin == 3 && table.last_pid == 2
+                && pm_test_handle_is_none(table.spawning)
+                && micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK);
+    return true;
+}
+
 bool test_failed_init_is_terminal(void)
 {
     struct micros_pm_table table;
@@ -231,6 +260,37 @@ bool test_failed_init_is_terminal(void)
             == MICROS_PM_MODEL_ERROR_STATE
         && micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK
     );
+    return true;
+}
+
+bool test_rotating_pm_record_slots(void)
+{
+    struct micros_pm_table table;
+    struct micros_pm_process_handle init;
+    struct micros_pm_process_handle child;
+    uint64_t pid;
+
+    EXPECT_TRUE(pm_test_initialize_running_init(&table, &init) && init.slot == 0);
+    for (uint32_t step = 0; step < 2 * (MICROS_PM_PROCESS_CAPACITY - 1); ++step) {
+        const uint16_t expected_slot = (uint16_t)(1 + step % (MICROS_PM_PROCESS_CAPACITY - 1));
+        const uint32_t expected_generation = 1 + step / (MICROS_PM_PROCESS_CAPACITY - 1);
+        const uint64_t reply = UINT64_C(0x710000) + step;
+        uint32_t released = UINT32_MAX;
+
+        EXPECT_TRUE(micros_pm_begin_spawn(&table, init, reply, &child, &pid) == MICROS_PM_MODEL_OK);
+        if (child.slot != expected_slot || child.generation != expected_generation) {
+            fprintf(stderr, "PM01_PM_ROTATION step=%u slot=%u expected-slot=%u generation=%u expected-generation=%u\n",
+                    step, child.slot, expected_slot, child.generation, expected_generation);
+            return false;
+        }
+        EXPECT_TRUE(pid == (uint64_t)step + 2
+            && pm_test_rollback_spawn(&table, child, MICROS_PM_SPAWN_PM_RECORD_RESERVED,
+                                      reply, false, &released)
+            && released == 0
+            && table.records[expected_slot].state == MICROS_PM_PROCESS_FREE
+            && table.records[expected_slot].generation == expected_generation
+            && micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK);
+    }
     return true;
 }
 

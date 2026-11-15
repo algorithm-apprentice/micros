@@ -71,6 +71,40 @@ class StackReportsTest(unittest.TestCase):
             run_observed_scope(Path("/fixture"), Path("/fixture/observed"))
         launch.assert_not_called()
 
+    def test_elf_spawn_child_keeps_independent_process_and_thread_identities(self):
+        from tools.stack_bound_reports import validate_observation_records
+        from tools.stack_bound_scope import declared_producers
+        from tools.stack_bound_user_images import USER_IMAGE_SCOPES
+
+        symbols = {
+            "__boot_stack_bottom": 0x10000, "__boot_stack_top": 0x14000,
+            "__trap_stack_bottom": 0x20000, "__trap_stack_top": 0x24000,
+            "__thread_kernel_stacks_start": 0x40000,
+            "__thread_kernel_stacks_end": 0x40000 + 128 * 16384,
+        }
+        image = SimpleNamespace(symbols=tuple(
+            SimpleNamespace(name=name, binding=1, section_index=1, value=value)
+            for name, value in symbols.items()
+        ))
+        roots = [("kernel/micros.elf", name) for name in ("boot", "supervisor", "primary-idle")]
+        roots.extend((path, "user-startup") for _, path in USER_IMAGE_SCOPES["riscv64-elf-spawn-test"])
+        proofs = tuple(SimpleNamespace(
+            root=SimpleNamespace(function=SimpleNamespace(image=path), identifier=name), bytes_used=1024,
+        ) for path, name in roots)
+        root = Path("/fixture")
+        with patch("tools.stack_bound_scope.load_elf", return_value=image):
+            producers = declared_producers(root, root / "build/stack-evidence/riscv64-elf-spawn-test/observed", proofs)
+        child = next(item for item in producers if item.image == "applications/micros-elf-spawn-child.elf")
+        self.assertEqual(("applications/micros-elf-spawn-child.elf", "user", 8, 1), child.identity)
+        self.assertIn(("kernel", "thread", 7, 1), tuple(item.identity for item in producers))
+        output = "".join(record(item.image, item.owner, item.slot, item.generation,
+                                bottom=item.bottom, top=item.top) for item in producers)
+        validate_observation_records(output, producers)
+        original_child = record(child.image, child.owner, 8, 1, bottom=child.bottom, top=child.top)
+        retired_child = record(child.image, child.owner, 7, 2, bottom=child.bottom, top=child.top)
+        with self.assertRaisesRegex(StackEvidenceError, "foreign-generation"):
+            validate_observation_records(output.replace(original_child, retired_child), producers)
+
     def test_records_cannot_split_or_precede_the_complete_legacy_transcript(self):
         from tools.stack_bound_reports import legacy_transcript
 

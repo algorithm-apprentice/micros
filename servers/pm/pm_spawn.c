@@ -9,7 +9,7 @@ static enum micros_pm_model_error resolve_forward_spawning_record(
 {
     enum micros_pm_model_error error;
 
-    error = pm_common_resolve_spawning_record(
+    error = pm_validation_resolve_spawning_record(
         table,
         handle,
         expected_stage,
@@ -24,48 +24,44 @@ static enum micros_pm_model_error resolve_forward_spawning_record(
     return MICROS_PM_MODEL_OK;
 }
 
-static bool table_has_spawning_record(
-    const struct micros_pm_table *table
-)
-{
-    size_t index;
-
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        if (
-            table->records[index].state
-                == MICROS_PM_PROCESS_SPAWNING
-        ) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool find_free_slot(
+static enum micros_pm_model_error find_free_slot(
     const struct micros_pm_table *table,
     uint16_t *slot
 )
 {
-    uint16_t index;
+    uint16_t index = (uint16_t)table->allocation_origin;
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        if (
-            table->records[index].state == MICROS_PM_PROCESS_FREE
-            && table->records[index].generation < UINT32_MAX
-        ) {
-            *slot = index;
-            return true;
-        }
+    if (table->allocation_origin >= MICROS_PM_PROCESS_CAPACITY) {
+        return MICROS_PM_MODEL_ERROR_INVARIANT;
     }
-    return false;
+    for (uint16_t inspected = 0; inspected < MICROS_PM_PROCESS_CAPACITY; ++inspected) {
+        const struct micros_pm_process_record *record = &table->records[index];
+
+        if (record->state < MICROS_PM_PROCESS_FREE || record->state > MICROS_PM_PROCESS_QUARANTINED) {
+            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        }
+        if (record->state == MICROS_PM_PROCESS_FREE || record->state == MICROS_PM_PROCESS_QUARANTINED) {
+            if (!pm_validation_record_is_valid(table, index, record)) {
+                return MICROS_PM_MODEL_ERROR_INVARIANT;
+            }
+            if (record->state == MICROS_PM_PROCESS_FREE) {
+                *slot = index;
+                return MICROS_PM_MODEL_OK;
+            }
+        }
+        index = (uint16_t)((index + 1) % MICROS_PM_PROCESS_CAPACITY);
+    }
+    return MICROS_PM_MODEL_ERROR_CAPACITY;
 }
 
-bool pm_spawn_capacity_is_available(const struct micros_pm_table *table)
+enum micros_pm_model_error pm_spawn_check_capacity(const struct micros_pm_table *table)
 {
     uint16_t slot;
 
-    return !table->pid_exhausted && table->last_pid != UINT64_MAX
-        && find_free_slot(table, &slot);
+    if (table->pid_exhausted || table->last_pid == UINT64_MAX) {
+        return MICROS_PM_MODEL_ERROR_CAPACITY;
+    }
+    return find_free_slot(table, &slot);
 }
 
 static enum micros_pm_model_error allocate_record(
@@ -81,12 +77,14 @@ static enum micros_pm_model_error allocate_record(
     struct micros_pm_process_handle new_handle;
     uint64_t new_pid;
     uint16_t slot;
+    enum micros_pm_model_error error;
 
     if (table->pid_exhausted || table->last_pid == UINT64_MAX) {
         return MICROS_PM_MODEL_ERROR_CAPACITY;
     }
-    if (!find_free_slot(table, &slot)) {
-        return MICROS_PM_MODEL_ERROR_CAPACITY;
+    error = find_free_slot(table, &slot);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
     }
 
     new_pid = table->last_pid + 1;
@@ -104,6 +102,8 @@ static enum micros_pm_model_error allocate_record(
         table->pid_exhausted = true;
     }
     new_handle = pm_common_record_handle(slot, record);
+    table->spawning = new_handle;
+    table->allocation_origin = (slot + 1) % MICROS_PM_PROCESS_CAPACITY;
     *child = new_handle;
     *pid = new_pid;
     return MICROS_PM_MODEL_OK;
@@ -121,14 +121,14 @@ enum micros_pm_model_error micros_pm_begin_init(
     if (table == NULL || child == NULL || pid == NULL) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
     if (
         !table->runtime_enabled
         || table->init_attempted
-        || table_has_spawning_record(table)
+        || !pm_common_handle_is_none(table->spawning)
         || !pm_common_handle_is_none(table->reaper)
         || table->last_pid != 0
     ) {
@@ -162,18 +162,18 @@ enum micros_pm_model_error micros_pm_begin_spawn(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
     if (
         !table->runtime_enabled
         || pm_common_handle_is_none(table->reaper)
-        || table_has_spawning_record(table)
+        || !pm_common_handle_is_none(table->spawning)
     ) {
         return MICROS_PM_MODEL_ERROR_STATE;
     }
-    error = pm_common_resolve_record(table, parent, &parent_record);
+    error = pm_validation_resolve_record(table, parent, &parent_record);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -202,7 +202,7 @@ enum micros_pm_model_error micros_pm_spawn_reserve_kernel(
     if (table == NULL || transaction == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -233,7 +233,7 @@ enum micros_pm_model_error micros_pm_spawn_prepare_image(
     if (table == NULL || image_token == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -269,7 +269,7 @@ enum micros_pm_model_error micros_pm_spawn_freeze_mappings(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -301,7 +301,7 @@ enum micros_pm_model_error micros_pm_spawn_prepare_descriptors(
     if (table == NULL || descriptor_token == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -338,7 +338,7 @@ enum micros_pm_model_error micros_pm_spawn_prepare_execution(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -351,8 +351,9 @@ enum micros_pm_model_error micros_pm_spawn_prepare_execution(
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    if (pm_common_endpoint_is_published_elsewhere(table, endpoint, child.slot)) {
-        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    error = pm_validation_check_endpoint(table, endpoint, child.slot);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error == MICROS_PM_MODEL_ERROR_STATE ? MICROS_PM_MODEL_ERROR_ARGUMENT : error;
     }
 
     record->spawn.kernel_prepared_token = prepared_token;
@@ -374,7 +375,7 @@ enum micros_pm_model_error micros_pm_spawn_commit_hidden(
     if (table == NULL || commit_token == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -411,7 +412,7 @@ enum micros_pm_model_error pm_spawn_prepare_activation(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -427,8 +428,9 @@ enum micros_pm_model_error pm_spawn_prepare_activation(
     if (record->spawn.prepared_endpoint != endpoint) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    if (pm_common_endpoint_is_published_elsewhere(table, endpoint, child.slot)) {
-        return MICROS_PM_MODEL_ERROR_STATE;
+    error = pm_validation_check_endpoint(table, endpoint, child.slot);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
     }
 
     pm_common_zero_bytes(&candidate, sizeof(candidate));
@@ -459,6 +461,8 @@ void pm_spawn_commit_activation(
     record->spawn_stage = MICROS_PM_SPAWN_NONE;
     pm_common_zero_bytes(&record->spawn, sizeof(record->spawn));
     record->spawn.prepared_endpoint = MICROS_ENDPOINT_NONE;
+    plan->table->endpoint_owners[plan->endpoint & MICROS_PM_ENDPOINT_SLOT_MASK] = plan->child.slot + 1;
+    pm_common_zero_bytes(&plan->table->spawning, sizeof(plan->table->spawning));
     if (plan->init_candidate) {
         record->reaper = true;
         plan->table->reaper = plan->child;

@@ -142,6 +142,10 @@ TEST_FINAL_OWNERS = {
         "tests/host/pm_control_reservation_test.c",
     "test_reserve_abort_lifecycle":
         "tests/host/pm_control_reservation_test.c",
+    "test_rotating_kernel_process_slots":
+        "tests/host/pm_control_reservation_test.c",
+    "test_kernel_cursor_preflight_and_wrap":
+        "tests/host/pm_control_reservation_test.c",
     "test_capacity_and_quarantine":
         "tests/host/pm_control_reservation_test.c",
     "test_invariant_rejection":

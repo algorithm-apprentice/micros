@@ -27,8 +27,14 @@ class LinkedCatalog:
     origins: tuple[SourceOrigin, ...] = ()
 
 
-def compiler_dependencies(directory):
-    content = _run((ninja_path(directory), "-C", directory, "-t", "deps")).decode()
+def compiler_dependencies(directory, targets=()):
+    if type(targets) is not tuple or len(set(targets)) != len(targets):
+        raise StackEvidenceError("compiler dependency targets must be unique owned paths")
+    for target in targets:
+        require_path(target)
+        if target.startswith("-"):
+            raise StackEvidenceError("compiler dependency target is an option")
+    content = _run((ninja_path(directory), "-C", directory, "-t", "deps", *targets)).decode()
     result = {}
     selected = None
     for line in content.splitlines():

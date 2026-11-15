@@ -38,7 +38,9 @@ enum micros_pm_control_error micros_pm_control_reserve_preflight(
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    index = (size_t)state->reservation_origin;
+    for (size_t inspected = 0; inspected < MICROS_PROCESS_CAPACITY;
+         ++inspected, index = (index + 1) % MICROS_PROCESS_CAPACITY) {
         uint32_t generation;
 
         if (
@@ -99,6 +101,7 @@ void micros_pm_control_reserve_commit_prevalidated(
     state->last_transaction = plan->transaction;
     state->active_transaction = plan->transaction;
     state->reserved_process = plan->process;
+    state->reservation_origin = (plan->process.slot + 1) % MICROS_PROCESS_CAPACITY;
 }
 
 enum micros_pm_control_error micros_pm_control_abort_preflight(

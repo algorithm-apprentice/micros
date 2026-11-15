@@ -14,8 +14,9 @@ table audit, caller lookup must use the kernel endpoint slot directly, and
 record allocation must retain its cyclic search origin.
 Kernel process reservation must retain its own independent cyclic origin;
 rotating user PM slots alone does not close B08-F003.
-Independent design review is clean. Implementation may begin only after
-the separate design merge.
+Independent design review is clean; implementation follows separately
+merged design #283. The [current evidence owners](#current-implementation-and-evidence)
+below identify its runtime and validation boundaries.
 
 PM02 still owns lowest-PID versus first-slot wait choice and init-first versus
 original-parent-first completion. PM03 still owns operation-13 validation.
@@ -95,7 +96,8 @@ Check the existing magic, scalar/reserved/PID history rules and the new cursor
 bound. Resolve non-NONE reaper and spawning roots with checked PM slot,
 generation and reserved fields. Check their local state/identity shape and
 reciprocal root identity. A known non-init spawning root requires a live
-reaper; known active roots require runtime enable.
+reaper; an init-candidate root cannot coexist with a published reaper.
+Known active roots require runtime enable.
 Root checks do not recursively admit parents or scan child sets.
 
 No endpoint-array or record-table enumeration is performed here.
@@ -401,3 +403,45 @@ then full current native/target/model/stack evidence and fresh independent
 review before the first permanent implementation commit.
 The authoritative planner remains the final gate. No separate historical
 recertification or metadata-prerequisite PR is added.
+
+## Current implementation and evidence
+
+PM01 implements this contract in the existing PM and kernel PM-control
+owners after design #283. Compile-time storage checks retain the 200-byte
+record, 12,976-byte user table and 216-byte kernel control state. The ordinary
+paths use metadata/local admission; the four cold/diagnostic complete-audit
+sites remain.
+
+| Evidence | Current owner |
+| --- | --- |
+| Actual ordinary/observed PM, coordinator, service admission and kernel reservation work | `tests/host/selected_pm_test.c`, `selected_pm_evidence.py`, `selected_pm_source.py` and the existing current observation declarations |
+| Index omission/corruption, distinct slots, conflicts, cursor wrap, released-generation policy and failure preservation | Existing PM lifecycle and kernel-control suites |
+| Pending-child authority and complete affected-scope preflight before reparenting/zombie publication | `tests/host/pm_exit_wait_test.c`, including both independently affected parents |
+| Independent allocation prediction and complete lifecycle agreement | Existing 4,096-step PM and 8,192-step composed models |
+| Actual kernel generation distribution and original rollback/exit/wait resource checks | Existing ELF-spawn guest and `kernel/tests/spawn/elf_spawn_test_report.c` |
+| Complete ordinary PM machine-call closure, including real backend providers | Same-guest `tests/host/pm_target_evidence.py`; no second guest or target telemetry |
+| Exact endpoint/spawning metadata and bounded independent cursor variation | Existing ELF-spawn resource comparators and native negative controls |
+
+The native pair checks 36 captures, including dense/sparse callers, full
+capacity, an unrelated corrupt record, a ready-wait point lookup, dense
+reparenting, wrap/quarantine and both asymmetric reservation histories.
+It keeps kernel complete-preflight calls separate from kernel selector
+visits. `selected-pm` is slow-tier evidence in complete `test-unit`, not
+another fast-loop or historical recertification command.
+
+In the existing ELF-spawn stack scope, the failed reservation consumes
+process 7 without creating a thread. The successful child's user stack is
+therefore bound to process 8/generation 1, while its supervisor stack remains
+thread 7/generation 1. Old process 7/generation 2 observations are rejected.
+
+The target checker queries compiler dependencies only for objects actually
+linked into the PM image. Unrelated retired Ninja rows cannot invalidate
+that proof; a stale owned row, missing object, unresolved edge, changed
+callback carrier or changed source/product still fails. Default complete
+stack dependency collection retains its original scope.
+
+The [build guide](../development/building.md#validation-planning) owns
+invocations. The implementation PR owns exact Red/Green, complete author,
+stack and independent-review results; those gates still precede merge.
+PM02 ordering, PM03 kernel validation, PM04 movement, node Q and B13 remain
+separate outcomes.

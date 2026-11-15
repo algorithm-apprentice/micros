@@ -112,7 +112,7 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
     default:
         __builtin_trap();
     }
-    if (micros_pm_table_validate(&context->process_table) != MICROS_PM_MODEL_OK) {
+    if (micros_pm_table_validate_metadata(&context->process_table) != MICROS_PM_MODEL_OK) {
         __builtin_trap();
     }
 #ifdef MICROS_PM_SERVICE_TEST

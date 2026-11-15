@@ -67,7 +67,7 @@ enum micros_pm_coordinator_error pm_coordinator_validate_instance(
         && pm_common_bytes_are_zero(coordinator->reserved, sizeof(coordinator->reserved))
         && coordinator->spawn_pending == (coordinator->pending_parent_reply != 0)
         && (!coordinator->parent_lost || coordinator->spawn_pending)
-        && micros_pm_table_validate(coordinator->table) == MICROS_PM_MODEL_OK
+        && micros_pm_table_validate_metadata(coordinator->table) == MICROS_PM_MODEL_OK
     ) ? MICROS_PM_COORDINATOR_OK : MICROS_PM_COORDINATOR_ERROR_INVARIANT;
 }
 

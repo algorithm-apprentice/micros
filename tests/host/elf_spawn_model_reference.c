@@ -22,7 +22,8 @@ struct elf_model_spawn_plan elf_reference_plan_spawn(
         plan.result = MICROS_PM_RESULT_GRANT;
         return plan;
     }
-    for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+    for (size_t offset = 0; offset < MICROS_PM_PROCESS_CAPACITY; ++offset) {
+        slot = (context->reference.allocation_origin + offset) % MICROS_PM_PROCESS_CAPACITY;
         if (context->reference.processes[slot].state == ELF_REFERENCE_FREE) {
             plan.child_slot = slot;
             break;
@@ -238,6 +239,7 @@ bool elf_reference_apply_spawn(struct elf_spawn_model_context *context)
     process = &reference->processes[plan->child_slot];
     ++process->generation;
     ++reference->last_pid;
+    reference->allocation_origin = (plan->child_slot + 1) % MICROS_PM_PROCESS_CAPACITY;
     ++reference->spawn_tokens;
     reference->image_tokens += plan->image;
     reference->descriptor_tokens += plan->descriptors;

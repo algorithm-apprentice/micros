@@ -17,5 +17,7 @@ bool micros_pm_control_test_run(void)
         && test_runtime_accepts_exact_frozen_vm_reservation(
             context
         )
+        && test_rotating_kernel_process_slots()
+        && test_kernel_cursor_preflight_and_wrap()
     );
 }

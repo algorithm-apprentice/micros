@@ -161,3 +161,7 @@ CURRENT_CALLBACK_FUNCTIONS = {
 CURRENT_CALLBACK_HEADERS = {
     'kernel/vm/vm_snapshot_transport.h': '51775fa701f9e582580f636078e4b92e808d604aef26611a172563b731205841',
 }
+
+CURRENT_PM_CALLBACK_FUNCTIONS = {
+    ('servers/pm/pm_coordinator_requests.c', 'reserve_public_child'): 'f0a955cef30565dadbf3ab1c449acd4c91339dbe71be11786d79beb98fb871ec',
+}

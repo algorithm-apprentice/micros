@@ -30,6 +30,10 @@ static bool same_pm(
         || a->pid_exhausted != b->pid_exhausted
         || b->last_pid < a->last_pid
         || !SAME(a, b, reaper)
+        || a->allocation_origin >= MICROS_PM_PROCESS_CAPACITY
+        || b->allocation_origin >= MICROS_PM_PROCESS_CAPACITY
+        || !SAME(a, b, spawning)
+        || !SAME(a, b, endpoint_owners)
     ) {
         return false;
     }

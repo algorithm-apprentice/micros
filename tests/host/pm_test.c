@@ -21,6 +21,13 @@ int main(void)
         || !test_parent_exit_reparents_and_aborts()
         || !test_nested_parent_exit_stages_independent_waits()
         || !test_replayable_transition_model()
+        || !test_rotating_pm_record_slots()
+        || !test_pm_cursor_wrap_and_consumed_corruption()
+        || !test_selected_metadata_and_index_guards()
+        || !test_spawning_index_and_endpoint_conflicts()
+        || !test_selected_wait_backlinks_preserve_failure()
+        || !test_selected_exit_child_preflight()
+        || !test_selected_two_parent_publication_preflight()
     ) {
         return 1;
     }

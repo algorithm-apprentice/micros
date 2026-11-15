@@ -129,6 +129,7 @@ struct elf_reference_process {
 struct elf_reference_state {
     struct elf_reference_process processes[MICROS_PM_PROCESS_CAPACITY];
     uint64_t last_pid;
+    size_t allocation_origin;
     uint64_t spawn_tokens;
     uint64_t image_tokens;
     uint64_t descriptor_tokens;

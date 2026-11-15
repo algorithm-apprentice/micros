@@ -10411,6 +10411,363 @@
 
       }
     },
+    "PM01": {
+      "channels": ["work"],
+      "native_sources": ["servers/pm/pm_common.c","servers/pm/pm_core.c","servers/pm/pm_protocol.c","servers/pm/pm_validation.c","servers/pm/pm_spawn.c","servers/pm/pm_rollback.c","servers/pm/pm_exit.c","servers/pm/pm_wait.c","servers/pm/pm_coordinator.c","servers/pm/pm_coordinator_protocol.c","servers/pm/pm_coordinator_peers.c","servers/pm/pm_coordinator_spawn.c","servers/pm/pm_coordinator_rollback.c","servers/pm/pm_coordinator_requests.c","servers/pm/pm_coordinator_frontend.c","servers/pm/pm_coordinator_exit.c","servers/pm/pm_coordinator_wait.c","servers/pm/pm_service_requests.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","kernel/pm/pm_control_core.c","kernel/pm/pm_control_validation.c","kernel/pm/pm_control_reservation.c"],
+      "sites": {
+        "kernel/pm/pm_control_core.c": {
+          "micros_pm_control_bytes_are_zero": [
+            [["work"],["pm01-micros_pm_control_bytes_are_zero-loop-24","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_pm_control_clear_bytes": [
+            [["work"],["pm01-micros_pm_control_clear_bytes-loop-23","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_pm_control_copy_bytes": [
+            [["work"],["pm01-micros_pm_control_copy_bytes-loop-31","insert","KERNEL_PM","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_pm_control_endpoint_matches_process": [],
+          "micros_pm_control_hart_handle_is_valid": [],
+          "micros_pm_control_hart_handles_equal": [],
+          "micros_pm_control_pointer_is_aligned": [],
+          "micros_pm_control_process_handle_is_valid": [],
+          "micros_pm_control_process_handle_is_zero": [],
+          "micros_pm_control_process_handles_equal": [],
+          "micros_pm_control_process_is_empty": [],
+          "micros_pm_control_state_prepare": [],
+          "micros_pm_control_thread_handle_is_valid": [],
+          "micros_pm_control_thread_handle_is_zero": []
+        },
+        "kernel/pm/pm_control_reservation.c": {
+          "micros_pm_control_abort_commit_prevalidated": [],
+          "micros_pm_control_abort_preflight": [],
+          "micros_pm_control_reserve_commit_prevalidated": [],
+          "micros_pm_control_reserve_preflight": [
+            [["work"],["pm01-micros_pm_control_reserve_preflight-loop-132","insert","KERNEL_PM","INDEX_PROBE",1,"entry","",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]],0,0]]
+          ]
+        },
+        "kernel/pm/pm_control_validation.c": {
+          "exit_state_is_zero": [],
+          "micros_pm_control_application_profile_is_exact": [],
+          "micros_pm_control_state_validate": [
+            [["work"],["pm01-micros_pm_control_state_validate-audit","insert","KERNEL_PM","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ],
+          "micros_pm_control_state_validate_objects": [
+            [["work"],["pm01-micros_pm_control_state_validate_objects-audit","insert","KERNEL_PM","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ],
+          "micros_pm_control_validate_prepared_shape": [],
+          "micros_pm_control_validate_vm_objects": [],
+          "micros_pm_control_vm_prepared_binding_is_valid": [],
+          "prepared_context_matches": [],
+          "prepared_state_is_zero": [],
+          "prepared_status_is_canonical": [],
+          "validate_detached_objects": [],
+          "validate_prepared_objects": [],
+          "validate_stopped_objects": []
+        },
+        "lib/spawn/spawn_request.c": {
+          "micros_spawn_request_decode": [],
+          "spawn_request_bytes_are_zero": [
+            [["work"],["pm01-spawn_request_bytes_are_zero-loop-16","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "spawn_request_decode_descriptors": [
+            [["work"],["pm01-spawn_request_decode_descriptors-loop-28","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = 0 ; index < decoded -> descriptor_action_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-spawn_request_decode_descriptors-loop-151","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = decoded -> descriptor_action_count ; index < MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY ; ++ index ) {",0]],0,0]]
+          ],
+          "spawn_request_decode_header": [],
+          "spawn_request_decode_string_reference": [],
+          "spawn_request_decode_strings": [
+            [["work"],["pm01-spawn_request_decode_strings-loop-54","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = 0 ; index < decoded -> argument_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-spawn_request_decode_strings-loop-111","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = decoded -> argument_count ; index < MICROS_SPAWN_ARGUMENT_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-spawn_request_decode_strings-loop-151","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = 0 ; index < decoded -> environment_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-spawn_request_decode_strings-loop-206","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = decoded -> environment_count ; index < MICROS_SPAWN_ENVIRONMENT_CAPACITY ; ++ index ) {",0]],0,0]]
+          ],
+          "spawn_request_read_u16_le": [],
+          "spawn_request_read_u32_le": [],
+          "spawn_request_string_bytes_are_canonical": [
+            [["work"],["pm01-spawn_request_string_bytes_are_canonical-loop-55","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = 0 ; index + 1 < size ; ++ index ) {",0]],0,0]]
+          ]
+        },
+        "lib/spawn/spawn_stack_layout.c": {
+          "micros_spawn_stack_layout_plan": [
+            [["work"],["pm01-micros_spawn_stack_layout_plan-loop-208","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = 0 ; index < request -> argument_count ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_spawn_stack_layout_plan-loop-272","insert","LIB_SPAWN","COMPARISON",1,"entry","",[["for ( index = 0 ; index < request -> environment_count ; ++ index ) {",0]],0,0]]
+          ],
+          "spawn_request_add_size": [],
+          "spawn_request_align_size_16": []
+        },
+        "servers/pm/pm_common.c": {
+          "pm_common_bytes_are_zero": [
+            [["work"],["pm01-pm_common_bytes_are_zero-loop-16","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "pm_common_clear_record": [],
+          "pm_common_clear_wait": [],
+          "pm_common_endpoint_is_concrete": [],
+          "pm_common_handle_is_none": [],
+          "pm_common_handles_equal": [],
+          "pm_common_has_matching_child": [
+            [["work"],["pm01-pm_common_has_matching_child-loop-16","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-pm_common_has_matching_child-probe-26","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,1]]
+          ],
+          "pm_common_read_u64_le": [
+            [["work"],["pm01-pm_common_read_u64_le-loop-21","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]]
+          ],
+          "pm_common_record_handle": [],
+          "pm_common_record_is_child_of": [],
+          "pm_common_release_record": [],
+          "pm_common_resolve_record": [
+            [["work"],["pm01-pm_common_resolve_record-probe-44","wrap","PM_SERVICE","RECORD_VISIT",1,"value","handle . slot",[],1,2]]
+          ],
+          "pm_common_wait_matches_pid": [],
+          "pm_common_write_u64_le": [
+            [["work"],["pm01-pm_common_write_u64_le-loop-16","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]]
+          ],
+          "pm_common_zero_bytes": [
+            [["work"],["pm01-pm_common_zero_bytes-loop-22","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ]
+        },
+        "servers/pm/pm_coordinator.c": {
+          "coordinator_bindings_are_valid": [],
+          "micros_pm_coordinator_initialize": [],
+          "micros_pm_coordinator_parent_lost": [],
+          "micros_pm_coordinator_spawn_init": [],
+          "pm_coordinator_prepare_snapshot": [
+            [["work"],["pm01-pm_coordinator_prepare_snapshot-loop-129","insert","PM_SERVICE","COMPARISON",1,"entry","",[["if ( bytes != coordinator -> request_bytes ) {",0],["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "pm_coordinator_spawn_backend_is_complete": [],
+          "pm_coordinator_validate_instance": []
+        },
+        "servers/pm/pm_coordinator_exit.c": {
+          "detach_execution": [],
+          "exit_backend_is_complete": [],
+          "micros_pm_coordinator_exit_request": [],
+          "release_process_and_complete_waits": [],
+          "release_vfs_process": [],
+          "release_vm_mappings": [],
+          "run_stopped_exit": [],
+          "stop_and_commit_exit": []
+        },
+        "servers/pm/pm_coordinator_frontend.c": {
+          "pm_coordinator_no_reply_response": [],
+          "pm_coordinator_preflight_call": [],
+          "pm_coordinator_reply_response": []
+        },
+        "servers/pm/pm_coordinator_peers.c": {
+          "pm_coordinator_classify_vfs_result": [],
+          "pm_coordinator_vfs_call": [],
+          "pm_coordinator_vfs_exchange": [],
+          "pm_coordinator_vm_call": [],
+          "pm_coordinator_vm_exchange": []
+        },
+        "servers/pm/pm_coordinator_protocol.c": {
+          "build_control_message": [
+            [["work"],["pm01-build_control_message-loop-63","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < 5 ; ++ index ) {",0]],0,0]]
+          ],
+          "decode_control_envelope": [
+            [["work"],["pm01-decode_control_envelope-loop-143","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < 4 ; ++ index ) {",0]],0,0]]
+          ],
+          "endpoint_word_is_valid": [],
+          "grant_pair_is_valid": [],
+          "micros_pm_coordinator_build_vfs_control": [],
+          "micros_pm_coordinator_build_vm_control": [],
+          "micros_pm_coordinator_decode_vfs_result": [],
+          "micros_pm_coordinator_decode_vm_result": [],
+          "outputs_are_zero": [
+            [["work"],["pm01-outputs_are_zero-loop-16","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = first ; index < 4 ; ++ index ) {",0]],0,0]]
+          ],
+          "vfs_arguments_are_valid": [],
+          "vfs_command_is_defined": [],
+          "vfs_success_output_is_valid": [],
+          "vm_arguments_are_valid": [],
+          "vm_command_is_defined": [],
+          "vm_success_output_is_valid": []
+        },
+        "servers/pm/pm_coordinator_requests.c": {
+          "build_spawn_response": [],
+          "copy_parent_request": [],
+          "finish_public_spawn": [],
+          "micros_pm_coordinator_spawn_request": [],
+          "parent_grant_failure_is_expected": [],
+          "reserve_public_child": []
+        },
+        "servers/pm/pm_coordinator_rollback.c": {
+          "pm_coordinator_rollback_spawn": [
+            [["work"],["pm01-pm_coordinator_rollback_spawn-loop-57","insert","PM_SERVICE","COMPARISON",1,"entry","",[["while ( ! action . complete ) {",0]],0,0]]
+          ],
+          "release_spawn_resource": []
+        },
+        "servers/pm/pm_coordinator_spawn.c": {
+          "activate_and_commit_peers": [],
+          "commit_hidden_records": [],
+          "freeze_vm_mappings": [],
+          "pm_coordinator_complete_phase": [],
+          "pm_coordinator_run_spawn": [],
+          "prepare_kernel_execution": [],
+          "prepare_vfs_descriptors": [],
+          "prepare_vfs_image": [],
+          "reserve_kernel_process": []
+        },
+        "servers/pm/pm_coordinator_wait.c": {
+          "micros_pm_coordinator_wait_request": [],
+          "pm_coordinator_complete_wait_outcomes": [
+            [["work"],["pm01-pm_coordinator_complete_wait_outcomes-loop-41","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < outcomes -> count ; ++ index ) {",0]],0,0]]
+          ],
+          "wait_reply_failure_is_expected": []
+        },
+        "servers/pm/pm_core.c": {
+          "micros_pm_enable_runtime": [],
+          "micros_pm_find_running_by_endpoint": [
+            [["work"],["pm01-micros_pm_find_running_by_endpoint-probe-64","wrap","PM_SERVICE","INDEX_PROBE",1,"value","endpoint & MICROS_PM_ENDPOINT_SLOT_MASK",[],0,3]],
+            [["work"],["pm01-micros_pm_find_running_by_endpoint-probe-98","wrap","PM_SERVICE","RECORD_VISIT",1,"value","owner - 1",[],0,2]]
+          ],
+          "micros_pm_process_resolve": [],
+          "micros_pm_table_initialize": [
+            [["work"],["pm01-micros_pm_table_initialize-loop-44","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_pm_table_initialize-probe-47","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,2]],
+            [["work"],["pm01-micros_pm_table_initialize-probe-58","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],1,2]]
+          ]
+        },
+        "servers/pm/pm_exit.c": {
+          "clear_wait_outcomes": [],
+          "micros_pm_exit_begin": [],
+          "micros_pm_exit_detach": [
+            [["work"],["pm01-micros_pm_exit_detach-probe-108","wrap","PM_SERVICE","RECORD_VISIT",1,"value","process . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_exit_detach-probe-117","wrap","PM_SERVICE","INDEX_PROBE",1,"value","record -> endpoint & MICROS_PM_ENDPOINT_SLOT_MASK",[],0,1]]
+          ],
+          "micros_pm_exit_release_process": [
+            [["work"],["pm01-micros_pm_exit_release_process-probe-186","wrap","PM_SERVICE","RECORD_VISIT",1,"value","process . slot",[],0,1]]
+          ],
+          "micros_pm_exit_release_vm": [
+            [["work"],["pm01-micros_pm_exit_release_vm-probe-108","wrap","PM_SERVICE","RECORD_VISIT",1,"value","process . slot",[],0,1]]
+          ],
+          "pm_exit_commit_begin": [
+            [["work"],["pm01-pm_exit_commit_begin-probe-47","wrap","PM_SERVICE","RECORD_VISIT",1,"value","record -> wait . pending_child . slot",[["if ( record -> wait . result_ready ) {",0]],0,1]],
+            [["work"],["pm01-pm_exit_commit_begin-loop-84","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-pm_exit_commit_begin-probe-93","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,1]]
+          ],
+          "pm_exit_prepare_begin": [
+            [["work"],["pm01-pm_exit_prepare_begin-probe-138","wrap","PM_SERVICE","RECORD_VISIT",1,"value","table -> spawning . slot",[],0,1]],
+            [["work"],["pm01-pm_exit_prepare_begin-probe-181","wrap","PM_SERVICE","RECORD_VISIT",1,"value","process . slot",[],0,1]]
+          ]
+        },
+        "servers/pm/pm_protocol.c": {
+          "exit_kind_is_defined": [],
+          "micros_pm_build_result": [],
+          "micros_pm_decode_request": [],
+          "read_u32_le": [],
+          "result_is_defined": [],
+          "write_u32_le": []
+        },
+        "servers/pm/pm_rollback.c": {
+          "micros_pm_spawn_rollback_ack": [],
+          "micros_pm_spawn_rollback_begin": [],
+          "populate_completed_rollback": [],
+          "populate_rollback_action": [],
+          "rollback_resource_for_stage": []
+        },
+        "servers/pm/pm_service_requests.c": {
+          "pm_service_serve_request": [],
+          "protocol_result": [],
+          "serve_coordinator_request": []
+        },
+        "servers/pm/pm_spawn.c": {
+          "allocate_record": [
+            [["work"],["pm01-allocate_record-probe-70","wrap","PM_SERVICE","RECORD_VISIT",1,"value","slot",[],2,5]]
+          ],
+          "find_free_slot": [
+            [["work"],["pm01-find_free_slot-loop-37","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( uint16_t inspected = 0 ; inspected < MICROS_PM_PROCESS_CAPACITY ; ++ inspected ) {",0]],0,0]],
+            [["work"],["pm01-find_free_slot-probe-47","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( uint16_t inspected = 0 ; inspected < MICROS_PM_PROCESS_CAPACITY ; ++ inspected ) {",0]],0,3]]
+          ],
+          "micros_pm_begin_init": [],
+          "micros_pm_begin_spawn": [],
+          "micros_pm_spawn_activate": [],
+          "micros_pm_spawn_commit_hidden": [],
+          "micros_pm_spawn_freeze_mappings": [],
+          "micros_pm_spawn_prepare_descriptors": [],
+          "micros_pm_spawn_prepare_execution": [],
+          "micros_pm_spawn_prepare_image": [],
+          "micros_pm_spawn_reserve_kernel": [],
+          "pm_spawn_check_capacity": [],
+          "pm_spawn_commit_activation": [
+            [["work"],["pm01-pm_spawn_commit_activation-probe-78","wrap","PM_SERVICE","INDEX_PROBE",1,"value","plan -> endpoint & MICROS_PM_ENDPOINT_SLOT_MASK",[],0,1]]
+          ],
+          "pm_spawn_prepare_activation": [],
+          "resolve_forward_spawning_record": []
+        },
+        "servers/pm/pm_validation.c": {
+          "exit_is_clear": [],
+          "micros_pm_table_validate": [
+            [["work"],["pm01-micros_pm_table_validate-audit","insert","PM_SERVICE","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]],
+            [["work"],["pm01-micros_pm_table_validate-loop-38","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_pm_table_validate-probe-48","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,5]],
+            [["work"],["pm01-micros_pm_table_validate-loop-190","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-micros_pm_table_validate-probe-196","wrap","PM_SERVICE","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,2]],
+            [["work"],["pm01-micros_pm_table_validate-probe-233","wrap","PM_SERVICE","RECORD_VISIT",1,"value","owner - 1",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]],0,1]]
+          ],
+          "micros_pm_table_validate_metadata": [],
+          "pm_validation_check_endpoint": [
+            [["work"],["pm01-pm_validation_check_endpoint-probe-5","wrap","PM_SERVICE","INDEX_PROBE",1,"value","endpoint & MICROS_PM_ENDPOINT_SLOT_MASK",[],0,3]],
+            [["work"],["pm01-pm_validation_check_endpoint-probe-45","wrap","PM_SERVICE","RECORD_VISIT",1,"value","owner - 1",[],0,2]]
+          ],
+          "pm_validation_child_scope": [
+            [["work"],["pm01-pm_validation_child_scope-loop-50","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( uint16_t index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-pm_validation_child_scope-probe-60","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( uint16_t index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,3]]
+          ],
+          "pm_validation_record_is_valid": [
+            [["work"],["pm01-pm_validation_record_is_valid-probe-223","wrap","PM_SERVICE","INDEX_PROBE",1,"value","record -> endpoint & MICROS_PM_ENDPOINT_SLOT_MASK",[],0,1]]
+          ],
+          "pm_validation_resolve_record": [
+            [["work"],["pm01-pm_validation_resolve_record-probe-44","wrap","PM_SERVICE","RECORD_VISIT",1,"value","handle . slot",[],1,3]]
+          ],
+          "pm_validation_resolve_spawning_record": [
+            [["work"],["pm01-pm_validation_resolve_spawning_record-probe-56","wrap","PM_SERVICE","RECORD_VISIT",1,"value","handle . slot",[],0,1]]
+          ],
+          "spawn_is_clear": [],
+          "spawn_resources_are_valid": [],
+          "validation_exiting_record_is_valid": [],
+          "validation_global_counts_are_valid": [],
+          "validation_header_is_valid": [],
+          "validation_identity_is_unique": [
+            [["work"],["pm01-validation_identity_is_unique-loop-18","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( other = index + 1 ; other < MICROS_PM_PROCESS_CAPACITY ; ++ other ) {",0]],0,0]],
+            [["work"],["pm01-validation_identity_is_unique-probe-28","wrap","PM_SERVICE","RECORD_VISIT",1,"value","other",[["for ( other = index + 1 ; other < MICROS_PM_PROCESS_CAPACITY ; ++ other ) {",0]],0,1]]
+          ],
+          "validation_live_state_is_valid": [],
+          "validation_mapping_identity_is_valid": [],
+          "validation_relationships_are_valid": [],
+          "validation_released_record_is_valid": [],
+          "validation_reserved_fields_are_clear": [],
+          "validation_running_record_is_valid": [],
+          "validation_selected_relations_are_valid": [],
+          "validation_spawning_record_is_valid": [],
+          "validation_wait_is_valid": [],
+          "validation_wait_shape_is_valid": [],
+          "validation_zombie_record_is_valid": [],
+          "wait_is_clear": []
+        },
+        "servers/pm/pm_wait.c": {
+          "clear_wait_outcome": [],
+          "find_lowest_matching_zombie": [
+            [["work"],["pm01-find_lowest_matching_zombie-loop-31","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-find_lowest_matching_zombie-probe-41","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,1]]
+          ],
+          "micros_pm_wait_begin": [
+            [["work"],["pm01-micros_pm_wait_begin-probe-186","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_wait_begin-probe-213","wrap","PM_SERVICE","RECORD_VISIT",1,"value","child_slot",[["if ( find_lowest_matching_zombie ( table , parent , selector , & child_slot ) ) {",0]],0,2]]
+          ],
+          "micros_pm_wait_reply_complete": [
+            [["work"],["pm01-micros_pm_wait_reply_complete-probe-123","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent . slot",[],0,1]],
+            [["work"],["pm01-micros_pm_wait_reply_complete-probe-135","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent_record -> wait . pending_child . slot",[],0,1]]
+          ],
+          "micros_pm_wait_resume": [
+            [["work"],["pm01-micros_pm_wait_resume-probe-138","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent . slot",[],0,1]]
+          ],
+          "pm_wait_stage_result": [
+            [["work"],["pm01-pm_wait_stage_result-probe-22","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent_handle . slot",[],0,1]],
+            [["work"],["pm01-pm_wait_stage_result-probe-71","wrap","PM_SERVICE","RECORD_VISIT",1,"value","child_slot",[],2,4]]
+          ],
+          "populate_wait_outcome": []
+        }
+      }
+    },
     "VM01": {
       "channels": ["work"],
       "native_sources": ["kernel/vm/vm_handoff_core.c","kernel/vm/vm_handoff_abi.c","kernel/vm/vm_handoff_boot.c","kernel/vm/vm_handoff_load.c","kernel/vm/vm_handoff_scratch.c","kernel/vm/vm_handoff_freeze.c","kernel/vm/vm_handoff_commit.c","kernel/vm/vm_handoff_release.c","kernel/memory/frame_allocator.c","kernel/memory/frame_ownership.c","kernel/memory/frame_ownership_validation.c","kernel/memory/frame_ownership_bootstrap.c","kernel/memory/frame_ownership_handoff.c","kernel/memory/frame_ownership_vm_claim.c","kernel/memory/frame_ownership_vm_freeze.c","kernel/memory/frame_ownership_vm_release.c","kernel/vm/vm_bootstrap.c","kernel/vm/vm_handoff_syscall_runtime.c","kernel/vm/vm_handoff_runtime.c","kernel/vm/vm_snapshot.c","lib/runtime/memory.c","lib/vm/vm_boot_validate.c","lib/vm/vm_keys.c","lib/vm/vm_load_token.c","lib/spawn/spawn_request.c","lib/spawn/spawn_stack_layout.c","servers/vm/vm_image.c","servers/vm/vm_stack.c","servers/vm/vm_elf.c","servers/vm/vm_core.c","servers/vm/vm_validation.c","servers/vm/vm_frames.c","servers/vm/vm_load.c","servers/vm/vm_exit.c","servers/vm/vm_service_core.c","servers/vm/vm_service_protocol.c","servers/vm/vm_service_load.c","servers/vm/vm_service_release.c"],
@@ -22527,6 +22884,70 @@
       },
       "storage": []
     },
+    "kernel/pm/pm_control_reservation.c": {
+      "complete": 1,
+      "functions": {
+        "micros_pm_control_abort_commit_prevalidated": {
+          "accesses": [
+            ["processes [ plan -> process . slot ]",[]]
+          ],
+          "aliases": [
+            ["processes",["["]]
+          ],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_abort_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , const struct micros_pm_control_abort_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_abort_preflight": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_state_validate_objects","micros_process_next_generation"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_control_error micros_pm_control_abort_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , uint64_t transaction , struct micros_pm_control_abort_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_reserve_commit_prevalidated": {
+          "accesses": [
+            ["processes [ plan -> process . slot ]",[]]
+          ],
+          "aliases": [
+            ["processes",["["]]
+          ],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void micros_pm_control_reserve_commit_prevalidated ( struct micros_pm_control_state * state , struct micros_kernel_objects * objects , const struct micros_pm_control_reserve_plan * plan )",
+          "storage": []
+        },
+        "micros_pm_control_reserve_preflight": {
+          "accesses": [
+            ["processes [ index ]",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]]],
+            ["processes [ index ]",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]]],
+            ["processes [ index ]",[["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",0]]]
+          ],
+          "aliases": [
+            ["processes",["["]],
+            ["processes",["["]],
+            ["processes",["["]]
+          ],
+          "calls": ["micros_pm_control_clear_bytes","micros_pm_control_copy_bytes","micros_pm_control_pointer_is_aligned","micros_pm_control_state_validate_objects","micros_pm_control_thread_handle_is_zero","micros_process_next_generation"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( size_t inspected = 0 ; inspected < MICROS_PROCESS_CAPACITY ; ++ inspected , index = ( index + 1 ) % MICROS_PROCESS_CAPACITY ) {",[]]
+          ],
+          "signature": "enum micros_pm_control_error micros_pm_control_reserve_preflight ( const struct micros_pm_control_state * state , const struct micros_kernel_objects * objects , struct micros_pm_control_reserve_plan * plan )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
     "kernel/pm/pm_control_runtime_core.c": {
       "complete": 1,
       "functions": {
@@ -27432,6 +27853,1846 @@
           "guards": [],
           "loops": [],
           "signature": "uint16_t micros_vm_load_token_slot ( uint64_t token )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_common.c": {
+      "complete": 1,
+      "functions": {
+        "pm_common_bytes_are_zero": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "bool pm_common_bytes_are_zero ( const uint8_t * bytes , size_t size )",
+          "storage": []
+        },
+        "pm_common_clear_record": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_common_clear_record ( struct micros_pm_process_record * record , enum micros_pm_process_state state )",
+          "storage": []
+        },
+        "pm_common_clear_wait": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_common_clear_wait ( struct micros_pm_wait_state * wait )",
+          "storage": []
+        },
+        "pm_common_endpoint_is_concrete": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_common_endpoint_is_concrete ( micros_endpoint_t endpoint )",
+          "storage": []
+        },
+        "pm_common_handle_is_none": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_common_handle_is_none ( struct micros_pm_process_handle handle )",
+          "storage": []
+        },
+        "pm_common_handles_equal": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_common_handles_equal ( struct micros_pm_process_handle left , struct micros_pm_process_handle right )",
+          "storage": []
+        },
+        "pm_common_has_matching_child": {
+          "accesses": [
+            ["records [ index ]",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_record_is_child_of"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",[]]
+          ],
+          "signature": "bool pm_common_has_matching_child ( const struct micros_pm_table * table , struct micros_pm_process_handle parent , uint64_t selector )",
+          "storage": []
+        },
+        "pm_common_read_u64_le": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < 8 ; ++ index ) {",[]]
+          ],
+          "signature": "uint64_t pm_common_read_u64_le ( const uint8_t * bytes )",
+          "storage": []
+        },
+        "pm_common_record_handle": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "struct micros_pm_process_handle pm_common_record_handle ( uint16_t slot , const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "pm_common_record_is_child_of": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handles_equal"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_common_record_is_child_of ( const struct micros_pm_process_record * record , struct micros_pm_process_handle parent )",
+          "storage": []
+        },
+        "pm_common_release_record": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_clear_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_common_release_record ( struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "pm_common_resolve_record": {
+          "accesses": [
+            ["records [ handle . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error pm_common_resolve_record ( const struct micros_pm_table * table , struct micros_pm_process_handle handle , const struct micros_pm_process_record * * record )",
+          "storage": []
+        },
+        "pm_common_wait_matches_pid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_common_wait_matches_pid ( const struct micros_pm_wait_state * wait , uint64_t pid )",
+          "storage": []
+        },
+        "pm_common_write_u64_le": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < 8 ; ++ index ) {",[]]
+          ],
+          "signature": "void pm_common_write_u64_le ( uint8_t * bytes , uint64_t value )",
+          "storage": []
+        },
+        "pm_common_zero_bytes": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "void pm_common_zero_bytes ( void * value , size_t size )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator.c": {
+      "complete": 1,
+      "functions": {
+        "coordinator_bindings_are_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_endpoint_is_concrete"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool coordinator_bindings_are_valid ( const struct micros_pm_coordinator_bindings * bindings )",
+          "storage": []
+        },
+        "micros_pm_coordinator_initialize": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["coordinator_bindings_are_valid","micros_pm_table_validate","pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error micros_pm_coordinator_initialize ( struct micros_pm_coordinator * coordinator , struct micros_pm_table * table , const struct micros_pm_coordinator_bindings * bindings )",
+          "storage": []
+        },
+        "micros_pm_coordinator_parent_lost": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_coordinator_validate_instance"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error micros_pm_coordinator_parent_lost ( struct micros_pm_coordinator * coordinator , uint64_t reply_token )",
+          "storage": []
+        },
+        "micros_pm_coordinator_spawn_init": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_begin_init","micros_pm_process_resolve","pm_common_zero_bytes","pm_coordinator_prepare_snapshot","pm_coordinator_rollback_spawn","pm_coordinator_run_spawn","pm_coordinator_spawn_backend_is_complete","pm_coordinator_validate_instance"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error micros_pm_coordinator_spawn_init ( struct micros_pm_coordinator * coordinator , const struct micros_pm_coordinator_backend * backend , void * backend_context , const uint8_t * request_bytes , size_t request_size , struct micros_pm_coordinator_child * child )",
+          "storage": []
+        },
+        "pm_coordinator_prepare_snapshot": {
+          "accesses": [
+            ["bytes [ request . path . offset ]",[]],
+            ["request_bytes [ index ]",[["if ( bytes != coordinator -> request_bytes ) {",0],["for ( index = 0 ; index < size ; ++ index ) {",0]]],
+            ["bytes [ index ]",[["if ( bytes != coordinator -> request_bytes ) {",0],["for ( index = 0 ; index < size ; ++ index ) {",0]]],
+            ["request_bytes [ size ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_spawn_request_decode","micros_spawn_stack_layout_plan","pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[["if ( bytes != coordinator -> request_bytes ) {",0]]]
+          ],
+          "signature": "enum pm_coordinator_step pm_coordinator_prepare_snapshot ( struct micros_pm_coordinator * coordinator , const uint8_t * bytes , size_t size , bool init , struct micros_spawn_stack_layout * layout , enum micros_pm_result * rejection )",
+          "storage": []
+        },
+        "pm_coordinator_spawn_backend_is_complete": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_coordinator_spawn_backend_is_complete ( const struct micros_pm_coordinator_backend * backend )",
+          "storage": []
+        },
+        "pm_coordinator_validate_instance": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["coordinator_bindings_are_valid","micros_pm_table_validate_metadata","pm_common_bytes_are_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error pm_coordinator_validate_instance ( const struct micros_pm_coordinator * coordinator )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_exit.c": {
+      "complete": 1,
+      "functions": {
+        "detach_execution": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["exit_detach","micros_pm_exit_detach"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error detach_execution ( struct coordinator_exit_transaction * exit )",
+          "storage": []
+        },
+        "exit_backend_is_complete": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool exit_backend_is_complete ( const struct micros_pm_coordinator_backend * backend )",
+          "storage": []
+        },
+        "micros_pm_coordinator_exit_request": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["exit_backend_is_complete","pm_common_zero_bytes","pm_coordinator_no_reply_response","pm_coordinator_preflight_call","pm_coordinator_reply_response","pm_exit_prepare_begin","run_stopped_exit","stop_and_commit_exit"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error micros_pm_coordinator_exit_request ( struct micros_pm_coordinator * coordinator , const struct micros_pm_coordinator_backend * backend , void * backend_context , const struct micros_ipc_message * message , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        },
+        "release_process_and_complete_waits": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_exit_release_process","pm_coordinator_complete_wait_outcomes","release_exited_process"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error release_process_and_complete_waits ( struct coordinator_exit_transaction * exit )",
+          "storage": []
+        },
+        "release_vfs_process": {
+          "accesses": [
+            ["arguments [ 5 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["pm_coordinator_vfs_exchange"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error release_vfs_process ( struct coordinator_exit_transaction * exit )",
+          "storage": []
+        },
+        "release_vm_mappings": {
+          "accesses": [
+            ["arguments [ 5 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_exit_release_vm","pm_coordinator_vm_exchange"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error release_vm_mappings ( struct coordinator_exit_transaction * exit )",
+          "storage": []
+        },
+        "run_stopped_exit": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["detach_execution","release_process_and_complete_waits","release_vfs_process","release_vm_mappings"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error run_stopped_exit ( struct coordinator_exit_transaction * exit )",
+          "storage": []
+        },
+        "stop_and_commit_exit": {
+          "accesses": [
+            ["reserved [ 0 ]",[]],
+            ["reserved [ 1 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["exit_begin","pm_common_zero_bytes","pm_exit_commit_begin"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error stop_and_commit_exit ( struct coordinator_exit_transaction * exit , const struct pm_exit_begin_plan * plan , bool * rejected )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_frontend.c": {
+      "complete": 1,
+      "functions": {
+        "pm_coordinator_no_reply_response": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_coordinator_no_reply_response ( enum micros_pm_coordinator_response_kind kind , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        },
+        "pm_coordinator_preflight_call": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_decode_request","micros_pm_find_running_by_endpoint","pm_coordinator_validate_instance"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum pm_coordinator_step pm_coordinator_preflight_call ( const struct micros_pm_coordinator * coordinator , uint32_t expected_type , const struct micros_ipc_message * message , struct micros_pm_request * request , struct micros_pm_process_handle * caller , enum micros_pm_result * rejection )",
+          "storage": []
+        },
+        "pm_coordinator_reply_response": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_build_result","pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error pm_coordinator_reply_response ( uint32_t request_type , uint64_t token , enum micros_pm_result result , uint64_t pid , enum micros_pm_exit_kind exit_kind , int32_t exit_code , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_peers.c": {
+      "complete": 1,
+      "functions": {
+        "pm_coordinator_classify_vfs_result": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum pm_coordinator_step pm_coordinator_classify_vfs_result ( struct pm_coordinator_spawn * spawn , uint32_t command , int32_t result )",
+          "storage": []
+        },
+        "pm_coordinator_vfs_call": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_coordinator_classify_vfs_result","pm_coordinator_vfs_exchange"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum pm_coordinator_step pm_coordinator_vfs_call ( struct pm_coordinator_spawn * spawn , uint32_t command , const uint64_t arguments [ 5 ] , struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        },
+        "pm_coordinator_vfs_exchange": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["call","micros_pm_coordinator_build_vfs_control","micros_pm_coordinator_decode_vfs_result"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error pm_coordinator_vfs_exchange ( const struct micros_pm_coordinator * coordinator , const struct micros_pm_coordinator_backend * backend , void * context , uint32_t command , const uint64_t arguments [ 5 ] , struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        },
+        "pm_coordinator_vm_call": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_coordinator_vm_exchange"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum pm_coordinator_step pm_coordinator_vm_call ( struct pm_coordinator_spawn * spawn , uint32_t command , const uint64_t arguments [ 5 ] , struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        },
+        "pm_coordinator_vm_exchange": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["call","micros_pm_coordinator_build_vm_control","micros_pm_coordinator_decode_vm_result"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error pm_coordinator_vm_exchange ( const struct micros_pm_coordinator * coordinator , const struct micros_pm_coordinator_backend * backend , void * context , uint32_t command , const uint64_t arguments [ 5 ] , struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_protocol.c": {
+      "complete": 1,
+      "functions": {
+        "build_control_message": {
+          "accesses": [
+            ["payload [ 0 ]",[]],
+            ["payload [ ( index + 1 ) * 8 ]",[["for ( index = 0 ; index < 5 ; ++ index ) {",0]]],
+            ["arguments [ index ]",[["for ( index = 0 ; index < 5 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_write_u64_le","pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < 5 ; ++ index ) {",[]]
+          ],
+          "signature": "static void build_control_message ( uint32_t type , uint32_t version , uint32_t command , const uint64_t arguments [ 5 ] , struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "decode_control_envelope": {
+          "accesses": [
+            ["payload [ 8 ]",[]],
+            ["payload [ 0 ]",[]],
+            ["output [ index ]",[["for ( index = 0 ; index < 4 ; ++ index ) {",0]]],
+            ["payload [ ( index + 2 ) * 8 ]",[["for ( index = 0 ; index < 4 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["INT64_C","outputs_are_zero","pm_common_read_u64_le","pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < 4 ; ++ index ) {",[]]
+          ],
+          "signature": "static bool decode_control_envelope ( micros_endpoint_t peer , uint32_t type , uint32_t version , uint32_t command , int32_t minimum , const struct micros_ipc_message * message , struct micros_pm_coordinator_control_result * decoded )",
+          "storage": []
+        },
+        "endpoint_word_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_endpoint_is_concrete"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool endpoint_word_is_valid ( uint64_t word )",
+          "storage": []
+        },
+        "grant_pair_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool grant_pair_is_valid ( uint64_t word , uint32_t minimum , uint32_t maximum )",
+          "storage": []
+        },
+        "micros_pm_coordinator_build_vfs_control": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["build_control_message","vfs_arguments_are_valid","vfs_command_is_defined"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_protocol_status micros_pm_coordinator_build_vfs_control ( uint32_t command , const uint64_t arguments [ 5 ] , struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "micros_pm_coordinator_build_vm_control": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["build_control_message","vm_arguments_are_valid","vm_command_is_defined"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_protocol_status micros_pm_coordinator_build_vm_control ( uint32_t command , const uint64_t arguments [ 5 ] , struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "micros_pm_coordinator_decode_vfs_result": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["decode_control_envelope","pm_common_endpoint_is_concrete","vfs_command_is_defined","vfs_success_output_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_protocol_status micros_pm_coordinator_decode_vfs_result ( micros_endpoint_t peer , uint32_t command , const struct micros_ipc_message * message , struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        },
+        "micros_pm_coordinator_decode_vm_result": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["decode_control_envelope","pm_common_endpoint_is_concrete","vm_command_is_defined","vm_success_output_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_protocol_status micros_pm_coordinator_decode_vm_result ( micros_endpoint_t peer , uint32_t command , const struct micros_ipc_message * message , struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        },
+        "outputs_are_zero": {
+          "accesses": [
+            ["output [ index ]",[["for ( index = first ; index < 4 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = first ; index < 4 ; ++ index ) {",[]]
+          ],
+          "signature": "static bool outputs_are_zero ( const uint64_t output [ 4 ] , size_t first )",
+          "storage": []
+        },
+        "vfs_arguments_are_valid": {
+          "accesses": [
+            ["arguments [ 0 ]",[]],
+            ["arguments [ 1 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["endpoint_word_is_valid","grant_pair_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool vfs_arguments_are_valid ( uint32_t command , const uint64_t arguments [ 5 ] )",
+          "storage": []
+        },
+        "vfs_command_is_defined": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool vfs_command_is_defined ( uint32_t command )",
+          "storage": []
+        },
+        "vfs_success_output_is_valid": {
+          "accesses": [
+            ["output [ 0 ]",[["if ( command == MICROS_VFS_CONTROL_PREPARE_IMAGE ) {",0]]],
+            ["output [ 1 ]",[["if ( command == MICROS_VFS_CONTROL_PREPARE_IMAGE ) {",0]]],
+            ["output [ 2 ]",[["if ( command == MICROS_VFS_CONTROL_PREPARE_IMAGE ) {",0]]],
+            ["output [ 0 ]",[["if ( command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["grant_pair_is_valid","outputs_are_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool vfs_success_output_is_valid ( uint32_t command , const struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        },
+        "vm_arguments_are_valid": {
+          "accesses": [
+            ["arguments [ 0 ]",[]],
+            ["arguments [ 1 ]",[]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( command ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( command ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["grant_pair_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool vm_arguments_are_valid ( uint32_t command , const uint64_t arguments [ 5 ] )",
+          "storage": []
+        },
+        "vm_command_is_defined": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool vm_command_is_defined ( uint32_t command )",
+          "storage": []
+        },
+        "vm_success_output_is_valid": {
+          "accesses": [
+            ["output [ 0 ]",[["if ( command == MICROS_VM_CONTROL_LOAD ) {",0]]],
+            ["output [ 1 ]",[["if ( command == MICROS_VM_CONTROL_LOAD ) {",0]]],
+            ["output [ 2 ]",[["if ( command == MICROS_VM_CONTROL_LOAD ) {",0]]],
+            ["output [ 3 ]",[["if ( command == MICROS_VM_CONTROL_LOAD ) {",0]]],
+            ["output [ 3 ]",[["if ( command == MICROS_VM_CONTROL_LOAD ) {",0]]],
+            ["output [ 3 ]",[["if ( command == MICROS_VM_CONTROL_LOAD ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["outputs_are_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool vm_success_output_is_valid ( uint32_t command , const struct micros_pm_coordinator_control_result * result )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_requests.c": {
+      "complete": 1,
+      "functions": {
+        "build_spawn_response": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_coordinator_reply_response"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error build_spawn_response ( uint32_t request_type , uint64_t reply_token , enum micros_pm_result result , uint64_t pid , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        },
+        "copy_parent_request": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["grant_copy_from","parent_grant_failure_is_expected","pm_common_zero_bytes","pm_coordinator_prepare_snapshot"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step copy_parent_request ( struct pm_coordinator_spawn * spawn , const struct micros_pm_request * request , struct micros_spawn_stack_layout * layout )",
+          "storage": []
+        },
+        "finish_public_spawn": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["build_spawn_response","pm_common_zero_bytes","pm_coordinator_rollback_spawn"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error finish_public_spawn ( struct pm_coordinator_spawn * spawn , enum pm_coordinator_step step , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        },
+        "micros_pm_coordinator_spawn_request": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["build_spawn_response","copy_parent_request","pm_common_zero_bytes","pm_coordinator_preflight_call","pm_coordinator_spawn_backend_is_complete","reserve_public_child"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error micros_pm_coordinator_spawn_request ( struct micros_pm_coordinator * coordinator , const struct micros_pm_coordinator_backend * backend , void * backend_context , const struct micros_ipc_message * message , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        },
+        "parent_grant_failure_is_expected": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool parent_grant_failure_is_expected ( micros_runtime_result_t status )",
+          "storage": []
+        },
+        "reserve_public_child": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["build_spawn_response","finish_public_spawn","micros_pm_begin_spawn","micros_pm_process_resolve","pm_coordinator_run_spawn","pm_spawn_check_capacity"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_error reserve_public_child ( struct pm_coordinator_spawn * spawn , const struct micros_pm_request * request , struct micros_pm_process_handle parent , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_rollback.c": {
+      "complete": 1,
+      "functions": {
+        "pm_coordinator_rollback_spawn": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_spawn_rollback_ack","micros_pm_spawn_rollback_begin","release_spawn_resource"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["while ( ! action . complete ) {",[]]
+          ],
+          "signature": "enum micros_pm_coordinator_error pm_coordinator_rollback_spawn ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "release_spawn_resource": {
+          "accesses": [
+            ["arguments [ 5 ]",[]],
+            ["arguments [ 0 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 0 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 0 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 0 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 1 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 2 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 3 ]",[["switch ( action -> resource ) {",0]]],
+            ["arguments [ 4 ]",[["switch ( action -> resource ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["abort_prepared","abort_reserved","pm_coordinator_vfs_call","pm_coordinator_vm_call"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool release_spawn_resource ( struct pm_coordinator_spawn * spawn , const struct micros_pm_spawn_rollback_action * action )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_spawn.c": {
+      "complete": 1,
+      "functions": {
+        "activate_and_commit_peers": {
+          "accesses": [
+            ["vm_arguments [ 5 ]",[]],
+            ["vfs_arguments [ 5 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["activate","pm_coordinator_complete_phase","pm_coordinator_vfs_call","pm_coordinator_vm_call","pm_spawn_commit_activation","pm_spawn_prepare_activation"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step activate_and_commit_peers ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "commit_hidden_records": {
+          "accesses": [
+            ["arguments [ 5 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_spawn_commit_hidden","pm_coordinator_complete_phase","pm_coordinator_vfs_call"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step commit_hidden_records ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "freeze_vm_mappings": {
+          "accesses": [
+            ["arguments [ 5 ]",[]],
+            ["output [ 3 ]",[]],
+            ["output [ 0 ]",[]],
+            ["output [ 1 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_spawn_freeze_mappings","pm_coordinator_complete_phase","pm_coordinator_vm_call"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step freeze_vm_mappings ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "pm_coordinator_complete_phase": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum pm_coordinator_step pm_coordinator_complete_phase ( const struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "pm_coordinator_run_spawn": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["activate_and_commit_peers","commit_hidden_records","freeze_vm_mappings","prepare_kernel_execution","prepare_vfs_descriptors","prepare_vfs_image","reserve_kernel_process"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum pm_coordinator_step pm_coordinator_run_spawn ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "prepare_kernel_execution": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_spawn_prepare_execution","pm_common_zero_bytes","pm_coordinator_complete_phase","prepare_execution"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step prepare_kernel_execution ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "prepare_vfs_descriptors": {
+          "accesses": [
+            ["arguments [ 5 ]",[]],
+            ["output [ 0 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_spawn_prepare_descriptors","pm_coordinator_complete_phase","pm_coordinator_vfs_call"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step prepare_vfs_descriptors ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "prepare_vfs_image": {
+          "accesses": [
+            ["arguments [ 5 ]",[]],
+            ["arguments [ 0 ]",[]],
+            ["arguments [ 1 ]",[]],
+            ["arguments [ 2 ]",[]],
+            ["arguments [ 3 ]",[]],
+            ["arguments [ 4 ]",[]],
+            ["output [ 2 ]",[]],
+            ["output [ 0 ]",[]],
+            ["output [ 1 ]",[]],
+            ["output [ 2 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["call","grant_create","grant_revoke","micros_pm_coordinator_build_vfs_control","micros_pm_coordinator_decode_vfs_result","micros_pm_spawn_prepare_image","pm_coordinator_classify_vfs_result","pm_coordinator_complete_phase"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step prepare_vfs_image ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        },
+        "reserve_kernel_process": {
+          "accesses": [
+            ["reserved [ 0 ]",[]],
+            ["reserved [ 1 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_spawn_reserve_kernel","pm_common_zero_bytes","pm_coordinator_complete_phase","reserve"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum pm_coordinator_step reserve_kernel_process ( struct pm_coordinator_spawn * spawn )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_coordinator_wait.c": {
+      "complete": 1,
+      "functions": {
+        "micros_pm_coordinator_wait_request": {
+          "accesses": [
+            ["entries [ 0 ]",[]]
+          ],
+          "aliases": [
+            ["entries",["["]]
+          ],
+          "calls": ["micros_pm_wait_begin","pm_common_zero_bytes","pm_coordinator_complete_wait_outcomes","pm_coordinator_no_reply_response","pm_coordinator_preflight_call","pm_coordinator_reply_response"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_error micros_pm_coordinator_wait_request ( struct micros_pm_coordinator * coordinator , const struct micros_pm_coordinator_backend * backend , void * backend_context , const struct micros_ipc_message * message , struct micros_pm_coordinator_response * response )",
+          "storage": []
+        },
+        "pm_coordinator_complete_wait_outcomes": {
+          "accesses": [
+            ["entries [ index ]",[["for ( index = 0 ; index < outcomes -> count ; ++ index ) {",0]]]
+          ],
+          "aliases": [
+            ["entries",["["]]
+          ],
+          "calls": ["micros_pm_build_result","micros_pm_wait_reply_complete","reply","wait_reply_failure_is_expected"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < outcomes -> count ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes ( struct micros_pm_coordinator * coordinator , const struct micros_pm_coordinator_backend * backend , void * context , const struct micros_pm_wait_outcomes * outcomes )",
+          "storage": []
+        },
+        "wait_reply_failure_is_expected": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool wait_reply_failure_is_expected ( micros_runtime_result_t result )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_core.c": {
+      "complete": 1,
+      "functions": {
+        "micros_pm_enable_runtime": {
+          "accesses": [
+            ["payload [ 0 ]",[]],
+            ["payload [ 8 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate","pm_common_bytes_are_zero","pm_common_read_u64_le"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_enable_runtime ( struct micros_pm_table * table , const struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "micros_pm_find_running_by_endpoint": {
+          "accesses": [
+            ["endpoint_owners [ endpoint & MICROS_PM_ENDPOINT_SLOT_MASK ]",[]],
+            ["records [ owner - 1 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_endpoint_is_concrete","pm_common_record_handle","pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_find_running_by_endpoint ( const struct micros_pm_table * table , micros_endpoint_t endpoint , struct micros_pm_process_handle * process , uint64_t * pid )",
+          "storage": []
+        },
+        "micros_pm_process_resolve": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_process_resolve ( const struct micros_pm_table * table , struct micros_pm_process_handle handle , const struct micros_pm_process_record * * record )",
+          "storage": []
+        },
+        "micros_pm_table_initialize": {
+          "accesses": [
+            ["records [ index ]",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]],
+            ["records [ index ]",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_pm_model_error micros_pm_table_initialize ( struct micros_pm_table * table )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_exit.c": {
+      "complete": 1,
+      "functions": {
+        "clear_wait_outcomes": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void clear_wait_outcomes ( struct micros_pm_wait_outcomes * outcomes )",
+          "storage": []
+        },
+        "micros_pm_exit_begin": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_exit_commit_begin","pm_exit_prepare_begin"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_exit_begin ( struct micros_pm_table * table , struct micros_pm_process_handle process , uint64_t transaction , enum micros_pm_exit_kind exit_kind , int32_t exit_code , struct micros_pm_exit_effects * effects )",
+          "storage": []
+        },
+        "micros_pm_exit_detach": {
+          "accesses": [
+            ["records [ process . slot ]",[]],
+            ["endpoint_owners [ record -> endpoint & MICROS_PM_ENDPOINT_SLOT_MASK ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_exit_detach ( struct micros_pm_table * table , struct micros_pm_process_handle process , uint64_t transaction )",
+          "storage": []
+        },
+        "micros_pm_exit_release_process": {
+          "accesses": [
+            ["records [ process . slot ]",[]],
+            ["entries [ committed . count ]",[]],
+            ["entries [ committed . count ]",[]]
+          ],
+          "aliases": [
+            ["entries",["["]],
+            ["entries",["["]]
+          ],
+          "calls": ["clear_wait_outcomes","micros_pm_table_validate_metadata","pm_common_handles_equal","pm_validation_child_scope","pm_validation_resolve_record","pm_wait_stage_result"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_exit_release_process ( struct micros_pm_table * table , struct micros_pm_process_handle process , uint64_t transaction , struct micros_pm_wait_outcomes * outcomes )",
+          "storage": []
+        },
+        "micros_pm_exit_release_vm": {
+          "accesses": [
+            ["records [ process . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_exit_release_vm ( struct micros_pm_table * table , struct micros_pm_process_handle process , uint64_t transaction )",
+          "storage": []
+        },
+        "pm_exit_commit_begin": {
+          "accesses": [
+            ["records [ record -> wait . pending_child . slot ]",[["if ( record -> wait . result_ready ) {",0]]],
+            ["records [ index ]",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_clear_wait","pm_common_handles_equal","pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",[]]
+          ],
+          "signature": "void pm_exit_commit_begin ( const struct pm_exit_begin_plan * plan , uint64_t transaction , struct micros_pm_exit_effects * effects )",
+          "storage": []
+        },
+        "pm_exit_prepare_begin": {
+          "accesses": [
+            ["records [ table -> spawning . slot ]",[]],
+            ["records [ process . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_handle_is_none","pm_common_handles_equal","pm_common_zero_bytes","pm_validation_child_scope","pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error pm_exit_prepare_begin ( struct micros_pm_table * table , struct micros_pm_process_handle process , enum micros_pm_exit_kind exit_kind , int32_t exit_code , struct pm_exit_begin_plan * plan )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_protocol.c": {
+      "complete": 1,
+      "functions": {
+        "exit_kind_is_defined": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool exit_kind_is_defined ( enum micros_pm_exit_kind kind )",
+          "storage": []
+        },
+        "micros_pm_build_result": {
+          "accesses": [
+            ["payload [ 0 ]",[]],
+            ["payload [ 4 ]",[]],
+            ["payload [ 8 ]",[]],
+            ["payload [ 16 ]",[]],
+            ["payload [ 24 ]",[]],
+            ["payload [ 28 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["exit_kind_is_defined","pm_common_write_u64_le","pm_common_zero_bytes","result_is_defined","write_u32_le"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_build_result ( uint32_t request_type , enum micros_pm_result result , uint64_t child_pid , enum micros_pm_exit_kind exit_kind , int32_t exit_code , struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "micros_pm_decode_request": {
+          "accesses": [
+            ["payload [ 0 ]",[]],
+            ["payload [ 4 ]",[]],
+            ["payload [ 12 ]",[["if ( message -> type == MICROS_PM_MESSAGE_EXIT ) {",0]]],
+            ["payload [ 16 ]",[["if ( message -> type == MICROS_PM_MESSAGE_WAIT ) {",0]]],
+            ["payload [ 12 ]",[["else {",0]]],
+            ["payload [ 16 ]",[["else {",0]]],
+            ["payload [ 8 ]",[["if ( message -> type == MICROS_PM_MESSAGE_EXIT ) {",1]]],
+            ["payload [ 8 ]",[["if ( message -> type == MICROS_PM_MESSAGE_WAIT ) {",1]]],
+            ["payload [ 8 ]",[["else {",1]]],
+            ["payload [ 12 ]",[["else {",1]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_bytes_are_zero","pm_common_read_u64_le","pm_common_zero_bytes","read_u32_le"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_protocol_status micros_pm_decode_request ( const struct micros_ipc_message * message , struct micros_pm_request * request )",
+          "storage": []
+        },
+        "read_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint32_t read_u32_le ( const uint8_t * bytes )",
+          "storage": []
+        },
+        "result_is_defined": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool result_is_defined ( enum micros_pm_result result )",
+          "storage": []
+        },
+        "write_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void write_u32_le ( uint8_t * bytes , uint32_t value )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_rollback.c": {
+      "complete": 1,
+      "functions": {
+        "micros_pm_spawn_rollback_ack": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_release_record","pm_common_zero_bytes","pm_validation_resolve_spawning_record","populate_completed_rollback","populate_rollback_action"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_rollback_ack ( struct micros_pm_table * table , struct micros_pm_process_handle child , enum micros_pm_spawn_stage expected_stage , enum micros_pm_spawn_rollback_resource resource , uint64_t token , uint64_t secondary_token , micros_endpoint_t endpoint , struct micros_pm_spawn_rollback_action * action )",
+          "storage": []
+        },
+        "micros_pm_spawn_rollback_begin": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_release_record","pm_common_zero_bytes","pm_validation_resolve_spawning_record","populate_completed_rollback","populate_rollback_action"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_rollback_begin ( struct micros_pm_table * table , struct micros_pm_process_handle child , enum micros_pm_spawn_stage expected_stage , uint64_t parent_reply_token , bool parent_lost , struct micros_pm_spawn_rollback_action * action )",
+          "storage": []
+        },
+        "populate_completed_rollback": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void populate_completed_rollback ( uint64_t parent_reply_token , bool parent_lost , struct micros_pm_spawn_rollback_action * action )",
+          "storage": []
+        },
+        "populate_rollback_action": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes","rollback_resource_for_stage"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void populate_rollback_action ( const struct micros_pm_process_record * record , struct micros_pm_spawn_rollback_action * action )",
+          "storage": []
+        },
+        "rollback_resource_for_stage": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_spawn_rollback_resource rollback_resource_for_stage ( enum micros_pm_spawn_stage stage )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_service_requests.c": {
+      "complete": 1,
+      "functions": {
+        "pm_service_serve_request": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["__builtin_trap","micros_pm_build_result","micros_pm_table_validate_metadata","pm_service_bytes_equal","protocol_result","serve_coordinator_request"],
+          "directives": ["# ifdef MICROS_PM_SERVICE_TEST","# endif","# ifdef MICROS_PM_SERVICE_TEST","# endif"],
+          "guards": ["ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST"],
+          "loops": [],
+          "signature": "enum micros_pm_coordinator_response_kind pm_service_serve_request ( struct pm_service_context * context , const struct micros_ipc_message * request , struct micros_ipc_message * reply )",
+          "storage": []
+        },
+        "protocol_result": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["__builtin_trap","micros_pm_decode_request","micros_pm_find_running_by_endpoint"],
+          "directives": [],
+          "guards": ["ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST"],
+          "loops": [],
+          "signature": "static enum micros_pm_result protocol_result ( const struct pm_service_context * context , const struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "serve_coordinator_request": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["__builtin_trap","micros_pm_coordinator_exit_request","micros_pm_coordinator_spawn_request","micros_pm_coordinator_wait_request","pm_service_backend_get"],
+          "directives": [],
+          "guards": ["ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST"],
+          "loops": [],
+          "signature": "static enum micros_pm_coordinator_response_kind serve_coordinator_request ( struct pm_service_context * context , const struct micros_ipc_message * request , struct micros_ipc_message * reply )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_spawn.c": {
+      "complete": 1,
+      "functions": {
+        "allocate_record": {
+          "accesses": [
+            ["records [ slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["find_free_slot","pm_common_clear_record","pm_common_record_handle"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_model_error allocate_record ( struct micros_pm_table * table , struct micros_pm_process_handle parent , bool init_candidate , uint64_t parent_reply_token , struct micros_pm_process_handle * child , uint64_t * pid )",
+          "storage": []
+        },
+        "find_free_slot": {
+          "accesses": [
+            ["records [ index ]",[["for ( uint16_t inspected = 0 ; inspected < MICROS_PM_PROCESS_CAPACITY ; ++ inspected ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_validation_record_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( uint16_t inspected = 0 ; inspected < MICROS_PM_PROCESS_CAPACITY ; ++ inspected ) {",[]]
+          ],
+          "signature": "static enum micros_pm_model_error find_free_slot ( const struct micros_pm_table * table , uint16_t * slot )",
+          "storage": []
+        },
+        "micros_pm_begin_init": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["allocate_record","micros_pm_table_validate_metadata","pm_common_handle_is_none","pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_begin_init ( struct micros_pm_table * table , struct micros_pm_process_handle * child , uint64_t * pid )",
+          "storage": []
+        },
+        "micros_pm_begin_spawn": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["allocate_record","micros_pm_table_validate_metadata","pm_common_handle_is_none","pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_begin_spawn ( struct micros_pm_table * table , struct micros_pm_process_handle parent , uint64_t reply_token , struct micros_pm_process_handle * child , uint64_t * pid )",
+          "storage": []
+        },
+        "micros_pm_spawn_activate": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_spawn_commit_activation","pm_spawn_prepare_activation"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_activate ( struct micros_pm_table * table , struct micros_pm_process_handle child , micros_endpoint_t endpoint , uint64_t * reply_token )",
+          "storage": []
+        },
+        "micros_pm_spawn_commit_hidden": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","resolve_forward_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_commit_hidden ( struct micros_pm_table * table , struct micros_pm_process_handle child , uint64_t commit_token )",
+          "storage": []
+        },
+        "micros_pm_spawn_freeze_mappings": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","resolve_forward_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_freeze_mappings ( struct micros_pm_table * table , struct micros_pm_process_handle child , uint64_t load_token , uint64_t mapping_generation )",
+          "storage": []
+        },
+        "micros_pm_spawn_prepare_descriptors": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","resolve_forward_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_prepare_descriptors ( struct micros_pm_table * table , struct micros_pm_process_handle child , uint64_t descriptor_token )",
+          "storage": []
+        },
+        "micros_pm_spawn_prepare_execution": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_endpoint_is_concrete","pm_validation_check_endpoint","resolve_forward_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_prepare_execution ( struct micros_pm_table * table , struct micros_pm_process_handle child , uint64_t prepared_token , micros_endpoint_t endpoint )",
+          "storage": []
+        },
+        "micros_pm_spawn_prepare_image": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","resolve_forward_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_prepare_image ( struct micros_pm_table * table , struct micros_pm_process_handle child , uint64_t image_token )",
+          "storage": []
+        },
+        "micros_pm_spawn_reserve_kernel": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","resolve_forward_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_spawn_reserve_kernel ( struct micros_pm_table * table , struct micros_pm_process_handle child , uint64_t transaction )",
+          "storage": []
+        },
+        "pm_spawn_check_capacity": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["find_free_slot"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error pm_spawn_check_capacity ( const struct micros_pm_table * table )",
+          "storage": []
+        },
+        "pm_spawn_commit_activation": {
+          "accesses": [
+            ["endpoint_owners [ plan -> endpoint & MICROS_PM_ENDPOINT_SLOT_MASK ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "void pm_spawn_commit_activation ( const struct pm_spawn_activation_plan * plan , uint64_t * reply_token )",
+          "storage": []
+        },
+        "pm_spawn_prepare_activation": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_endpoint_is_concrete","pm_common_zero_bytes","pm_validation_check_endpoint","resolve_forward_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error pm_spawn_prepare_activation ( struct micros_pm_table * table , struct micros_pm_process_handle child , micros_endpoint_t endpoint , struct pm_spawn_activation_plan * plan )",
+          "storage": []
+        },
+        "resolve_forward_spawning_record": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_validation_resolve_spawning_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_pm_model_error resolve_forward_spawning_record ( struct micros_pm_table * table , struct micros_pm_process_handle handle , enum micros_pm_spawn_stage expected_stage , struct micros_pm_process_record * * record )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_validation.c": {
+      "complete": 1,
+      "functions": {
+        "exit_is_clear": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool exit_is_clear ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "micros_pm_table_validate": {
+          "accesses": [
+            ["records [ index ]",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]],
+            ["endpoint_owners [ index ]",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]]],
+            ["records [ owner - 1 ]",[["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_endpoint_is_concrete","pm_validation_record_is_valid","validation_global_counts_are_valid","validation_identity_is_unique","validation_live_state_is_valid","validation_relationships_are_valid","validation_released_record_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",[]],
+            ["for ( index = 0 ; index < MICROS_PROCESS_CAPACITY ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_pm_model_error micros_pm_table_validate ( const struct micros_pm_table * table )",
+          "storage": []
+        },
+        "micros_pm_table_validate_metadata": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","pm_common_resolve_record","pm_validation_record_is_valid","validation_header_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_table_validate_metadata ( const struct micros_pm_table * table )",
+          "storage": []
+        },
+        "pm_validation_check_endpoint": {
+          "accesses": [
+            ["endpoint_owners [ endpoint & MICROS_PM_ENDPOINT_SLOT_MASK ]",[]],
+            ["records [ owner - 1 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["pm_validation_record_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error pm_validation_check_endpoint ( const struct micros_pm_table * table , micros_endpoint_t endpoint , uint16_t excluded_slot )",
+          "storage": []
+        },
+        "pm_validation_child_scope": {
+          "accesses": [
+            ["records [ index ]",[["for ( uint16_t index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","pm_common_handles_equal","pm_common_record_handle","pm_common_wait_matches_pid","pm_validation_record_is_valid","pm_validation_resolve_record","validation_selected_relations_are_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( uint16_t index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_pm_model_error pm_validation_child_scope ( const struct micros_pm_table * table , struct micros_pm_process_handle parent_handle )",
+          "storage": []
+        },
+        "pm_validation_record_is_valid": {
+          "accesses": [
+            ["endpoint_owners [ record -> endpoint & MICROS_PM_ENDPOINT_SLOT_MASK ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","pm_common_handles_equal","pm_common_record_handle","validation_exiting_record_is_valid","validation_mapping_identity_is_valid","validation_released_record_is_valid","validation_reserved_fields_are_clear","validation_running_record_is_valid","validation_spawning_record_is_valid","validation_wait_shape_is_valid","validation_zombie_record_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_validation_record_is_valid ( const struct micros_pm_table * table , uint16_t slot , const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "pm_validation_resolve_record": {
+          "accesses": [
+            ["records [ handle . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["pm_validation_record_is_valid","validation_selected_relations_are_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error pm_validation_resolve_record ( const struct micros_pm_table * table , struct micros_pm_process_handle handle , const struct micros_pm_process_record * * record )",
+          "storage": []
+        },
+        "pm_validation_resolve_spawning_record": {
+          "accesses": [
+            ["records [ handle . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error pm_validation_resolve_spawning_record ( struct micros_pm_table * table , struct micros_pm_process_handle handle , enum micros_pm_spawn_stage expected_stage , struct micros_pm_process_record * * record )",
+          "storage": []
+        },
+        "spawn_is_clear": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool spawn_is_clear ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "spawn_resources_are_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_endpoint_is_concrete"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool spawn_resources_are_valid ( enum micros_pm_spawn_stage stage , const struct micros_pm_spawn_resources * resources )",
+          "storage": []
+        },
+        "validation_exiting_record_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_endpoint_is_concrete","pm_common_handle_is_none","spawn_is_clear","wait_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_exiting_record_is_valid ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "validation_global_counts_are_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_global_counts_are_valid ( const struct micros_pm_table * table , const struct pm_validation_counts * counts )",
+          "storage": []
+        },
+        "validation_header_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_bytes_are_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_header_is_valid ( const struct micros_pm_table * table )",
+          "storage": []
+        },
+        "validation_identity_is_unique": {
+          "accesses": [
+            ["records [ other ]",[["for ( other = index + 1 ; other < MICROS_PM_PROCESS_CAPACITY ; ++ other ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_endpoint_is_concrete"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( other = index + 1 ; other < MICROS_PM_PROCESS_CAPACITY ; ++ other ) {",[]]
+          ],
+          "signature": "static bool validation_identity_is_unique ( const struct micros_pm_table * table , const struct micros_pm_process_record * record , size_t index )",
+          "storage": []
+        },
+        "validation_live_state_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handles_equal","pm_common_record_handle","pm_validation_check_endpoint","validation_exiting_record_is_valid","validation_running_record_is_valid","validation_spawning_record_is_valid","validation_wait_is_valid","validation_zombie_record_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_live_state_is_valid ( const struct micros_pm_table * table , const struct micros_pm_process_record * record , size_t index , struct pm_validation_counts * counts )",
+          "storage": []
+        },
+        "validation_mapping_identity_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_mapping_identity_is_valid ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "validation_relationships_are_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","pm_common_handles_equal","pm_common_record_handle","pm_common_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_relationships_are_valid ( const struct micros_pm_table * table , const struct micros_pm_process_record * record , size_t index )",
+          "storage": []
+        },
+        "validation_released_record_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["exit_is_clear","pm_common_handle_is_none","spawn_is_clear","wait_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_released_record_is_valid ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "validation_reserved_fields_are_clear": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_bytes_are_zero"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_reserved_fields_are_clear ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "validation_running_record_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["exit_is_clear","pm_common_endpoint_is_concrete","pm_common_handle_is_none","spawn_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_running_record_is_valid ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "validation_selected_relations_are_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","pm_common_handles_equal","pm_common_resolve_record","pm_common_wait_matches_pid","pm_validation_record_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_selected_relations_are_valid ( const struct micros_pm_table * table , struct micros_pm_process_handle handle , const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "validation_spawning_record_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["exit_is_clear","pm_common_handle_is_none","spawn_resources_are_valid","wait_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_spawning_record_is_valid ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "validation_wait_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","pm_common_handles_equal","pm_common_has_matching_child","pm_common_record_handle","pm_common_resolve_record","pm_common_wait_matches_pid","wait_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_wait_is_valid ( const struct micros_pm_table * table , const struct micros_pm_process_record * record , size_t index )",
+          "storage": []
+        },
+        "validation_wait_shape_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","wait_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_wait_shape_is_valid ( const struct micros_pm_wait_state * wait )",
+          "storage": []
+        },
+        "validation_zombie_record_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none","spawn_is_clear","wait_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool validation_zombie_record_is_valid ( const struct micros_pm_process_record * record )",
+          "storage": []
+        },
+        "wait_is_clear": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_handle_is_none"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool wait_is_clear ( const struct micros_pm_wait_state * wait )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/pm/pm_wait.c": {
+      "complete": 1,
+      "functions": {
+        "clear_wait_outcome": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["pm_common_zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void clear_wait_outcome ( struct micros_pm_wait_outcome * outcome )",
+          "storage": []
+        },
+        "find_lowest_matching_zombie": {
+          "accesses": [
+            ["records [ index ]",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_record_is_child_of"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",[]]
+          ],
+          "signature": "static bool find_lowest_matching_zombie ( const struct micros_pm_table * table , struct micros_pm_process_handle parent , uint64_t selector , uint16_t * slot )",
+          "storage": []
+        },
+        "micros_pm_wait_begin": {
+          "accesses": [
+            ["records [ parent . slot ]",[]],
+            ["records [ child_slot ]",[["if ( find_lowest_matching_zombie ( table , parent , selector , & child_slot ) ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["clear_wait_outcome","find_lowest_matching_zombie","micros_pm_table_validate_metadata","pm_common_has_matching_child","pm_common_record_handle","pm_validation_child_scope","pm_validation_resolve_record","populate_wait_outcome"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_wait_begin ( struct micros_pm_table * table , struct micros_pm_process_handle parent , uint64_t selector , uint32_t flags , uint64_t reply_token , struct micros_pm_wait_outcome * outcome )",
+          "storage": []
+        },
+        "micros_pm_wait_reply_complete": {
+          "accesses": [
+            ["records [ parent . slot ]",[]],
+            ["records [ parent_record -> wait . pending_child . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_pm_table_validate_metadata","pm_common_clear_wait","pm_common_release_record","pm_common_zero_bytes","pm_validation_resolve_record"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_wait_reply_complete ( struct micros_pm_table * table , struct micros_pm_process_handle parent , uint64_t reply_token , bool accepted )",
+          "storage": []
+        },
+        "micros_pm_wait_resume": {
+          "accesses": [
+            ["records [ parent . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["clear_wait_outcome","micros_pm_table_validate_metadata","pm_validation_child_scope","pm_validation_resolve_record","pm_wait_stage_result"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_pm_model_error micros_pm_wait_resume ( struct micros_pm_table * table , struct micros_pm_process_handle parent , struct micros_pm_wait_outcome * outcome )",
+          "storage": []
+        },
+        "pm_wait_stage_result": {
+          "accesses": [
+            ["records [ parent_handle . slot ]",[]],
+            ["records [ child_slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["find_lowest_matching_zombie","pm_common_record_handle","populate_wait_outcome"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_wait_stage_result ( struct micros_pm_table * table , struct micros_pm_process_handle parent_handle , struct micros_pm_wait_outcome * outcome )",
+          "storage": []
+        },
+        "populate_wait_outcome": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["clear_wait_outcome"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void populate_wait_outcome ( struct micros_pm_process_handle parent_handle , const struct micros_pm_process_record * parent , const struct micros_pm_process_record * child , struct micros_pm_process_handle child_handle , struct micros_pm_wait_outcome * outcome )",
           "storage": []
         }
       },

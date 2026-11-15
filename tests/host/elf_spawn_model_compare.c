@@ -51,6 +51,7 @@ static bool compare_pm(const struct elf_spawn_model_context *context)
     if (micros_pm_table_validate(&context->pm) != MICROS_PM_MODEL_OK
         || !context->pm.runtime_enabled || !context->pm.init_attempted || context->pm.pid_exhausted
         || context->pm.last_pid != context->reference.last_pid
+        || context->pm.allocation_origin != context->reference.allocation_origin
         || context->pm.reaper.slot != 0 || context->pm.reaper.reserved != 0
         || context->pm.reaper.generation != context->reference.processes[0].generation
         || context->coordinator.last_spawn_token != context->reference.spawn_tokens

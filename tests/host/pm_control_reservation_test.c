@@ -230,8 +230,8 @@ static bool abort_and_reuse_process(
             objects,
             &reserve
         ) == MICROS_PM_CONTROL_OK
-        && reserve.process.slot == 3
-        && reserve.process.generation == 2
+        && reserve.process.slot == 4
+        && reserve.process.generation == 1
         && reserve.transaction == 2
     );
     return true;
@@ -249,6 +249,98 @@ bool test_reserve_abort_lifecycle(void)
         && duplicate_reserve_preserves_state(&objects, &state)
         && abort_and_reuse_process(&objects, &state)
     );
+}
+
+bool test_rotating_kernel_process_slots(void)
+{
+    struct micros_kernel_objects objects;
+    struct micros_pm_control_state state;
+    struct micros_pm_control_reserve_plan reserve;
+    struct micros_pm_control_abort_plan abort;
+
+    EXPECT_TRUE(pm_control_test_initialize_fixture(&objects, &state));
+    for (uint32_t step = 0; step < 2 * (MICROS_PROCESS_CAPACITY - 3); ++step) {
+        const uint16_t expected_slot = (uint16_t)(3 + step % (MICROS_PROCESS_CAPACITY - 3));
+        const uint32_t expected_generation = 1 + step / (MICROS_PROCESS_CAPACITY - 3);
+
+        EXPECT_TRUE(micros_pm_control_reserve_preflight(&state, &objects, &reserve) == MICROS_PM_CONTROL_OK);
+        if (reserve.process.slot != expected_slot || reserve.process.generation != expected_generation) {
+            fprintf(stderr, "PM01_KERNEL_ROTATION step=%u slot=%u expected-slot=%u generation=%u expected-generation=%u\n",
+                    step, reserve.process.slot, expected_slot, reserve.process.generation, expected_generation);
+            return false;
+        }
+        EXPECT_TRUE(reserve.transaction == (uint64_t)step + 1);
+        micros_pm_control_reserve_commit_prevalidated(&state, &objects, &reserve);
+        EXPECT_TRUE(state.reservation_origin == (uint64_t)(expected_slot + 1) % MICROS_PROCESS_CAPACITY);
+        EXPECT_TRUE(micros_pm_control_abort_preflight(
+            &state, &objects, reserve.transaction, &abort
+        ) == MICROS_PM_CONTROL_OK
+            && abort.process.slot == expected_slot
+            && abort.process.generation == expected_generation && !abort.quarantine);
+        micros_pm_control_abort_commit_prevalidated(&state, &objects, &abort);
+        EXPECT_TRUE(objects.processes[expected_slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
+            && objects.processes[expected_slot].generation == expected_generation
+            && state.reservation_origin == (uint64_t)(expected_slot + 1) % MICROS_PROCESS_CAPACITY
+            && state.active_transaction == 0
+            && micros_pm_control_state_validate_objects(&state, &objects) == MICROS_PM_CONTROL_OK);
+    }
+    return true;
+}
+
+bool test_kernel_cursor_preflight_and_wrap(void)
+{
+    struct micros_kernel_objects objects, before_objects;
+    struct micros_pm_control_state state, before_state;
+    struct micros_pm_control_reserve_plan plan, first, sentinel;
+    struct micros_pm_control_abort_plan abort;
+
+    EXPECT_TRUE(pm_control_test_initialize_fixture(&objects, &state));
+    state.reservation_origin = 63;
+    objects.processes[63].slot_state = MICROS_KERNEL_OBJECT_SLOT_QUARANTINED;
+    objects.processes[63].generation = MICROS_PROCESS_GENERATION_MAX;
+    objects.processes[3].generation = MICROS_PROCESS_GENERATION_MAX - 1;
+    before_state = state;
+    before_objects = objects;
+    EXPECT_TRUE(micros_pm_control_reserve_preflight(&state, &objects, &plan) == MICROS_PM_CONTROL_OK
+                && plan.process.slot == 3 && plan.process.generation == MICROS_PROCESS_GENERATION_MAX
+                && memcmp(&state, &before_state, sizeof(state)) == 0
+                && memcmp(&objects, &before_objects, sizeof(objects)) == 0);
+    first = plan;
+    EXPECT_TRUE(micros_pm_control_reserve_preflight(&state, &objects, &plan) == MICROS_PM_CONTROL_OK
+                && memcmp(&plan, &first, sizeof(plan)) == 0
+                && memcmp(&state, &before_state, sizeof(state)) == 0);
+    micros_pm_control_reserve_commit_prevalidated(&state, &objects, &plan);
+    EXPECT_TRUE(state.reservation_origin == 4
+                && micros_pm_control_abort_preflight(&state, &objects, plan.transaction, &abort) == MICROS_PM_CONTROL_OK
+                && abort.quarantine);
+    micros_pm_control_abort_commit_prevalidated(&state, &objects, &abort);
+    EXPECT_TRUE(state.reservation_origin == 4
+                && objects.processes[3].slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED);
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    for (unsigned mutation = 0; mutation < 4; ++mutation) {
+        enum micros_pm_control_error expected = MICROS_PM_CONTROL_ERROR_INVARIANT;
+
+        state.reservation_origin = 4;
+        if (mutation < 2) {
+            state.reservation_origin = mutation == 0 ? 64 : UINT64_MAX;
+        } else if (mutation == 2) {
+            objects.processes[4].generation = MICROS_PROCESS_GENERATION_MAX;
+        } else {
+            for (size_t index = 4; index < MICROS_PROCESS_CAPACITY; ++index) {
+                objects.processes[index].slot_state = MICROS_KERNEL_OBJECT_SLOT_QUARANTINED;
+                objects.processes[index].generation = MICROS_PROCESS_GENERATION_MAX;
+            }
+            expected = MICROS_PM_CONTROL_ERROR_CAPACITY;
+        }
+        before_state = state;
+        before_objects = objects;
+        plan = sentinel;
+        EXPECT_TRUE(micros_pm_control_reserve_preflight(&state, &objects, &plan) == expected
+                    && memcmp(&plan, &sentinel, sizeof(plan)) == 0
+                    && memcmp(&state, &before_state, sizeof(state)) == 0
+                    && memcmp(&objects, &before_objects, sizeof(objects)) == 0);
+    }
+    return true;
 }
 
 bool test_capacity_and_quarantine(void)
