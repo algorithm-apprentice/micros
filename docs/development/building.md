@@ -266,9 +266,10 @@ within its existing scope.
 
 The [PM01 selected-admission contract](../architecture/selected-pm-validation.md)
 has one slow native ordinary/observed pair. It measures actual PM lifecycle,
-coordinator and service-admission code, plus kernel reservation selection.
-The inherited complete kernel validators remain a separate, intentionally
-retained cost:
+coordinator and service-admission code, plus kernel command preparation.
+[PM03](../architecture/selected-kernel-pm-control.md) extends its actual
+measured closure to all portable PM-control owners and complete-auditor
+providers; scalar metadata and selected work remain separate from diagnosis:
 
 ```bash
 cmake --preset host-debug
@@ -280,11 +281,21 @@ PM02 extends this same pair with first-slot and direct original-parent
 ordering. `MICROS_PM01_WORK_SUMMARY` adds `wait_selector_visits`, distinct
 from selected record/endpoint probes and the retained affected-scope
 preflight. No new native executable or target telemetry is introduced.
+PM03 retains those cases within 51 captures over 34 C translation units and
+one observed inline header. It verifies zero ordinary world audits, exact
+allocation prefixes and direct sole-thread selection while retaining
+positive complete-diagnostic controls.
+The summary keeps `kernel_metadata_probes`, `kernel_selection` and
+`kernel_world_audits` separate rather than relabeling metadata as search work.
 
 The original `test-qemu-elf-spawn` guest also checks real kernel allocation
 history and the actual linked PM/backend ordinary call closure. It retains
 the existing VM report and resource scenarios, with no additional guest or
-target telemetry.
+target telemetry. Both `test-qemu-pm-service` and `test-qemu-elf-spawn` also
+check their actual linked kernel operation-13 closure after the original
+guest evidence passes. The existing memory fixture covers the new
+read-only complete child certificate; none of these checks launches a
+second guest.
 
 The VM corrections' focused full-tier native pair uses the existing complete
 VM fixtures and actual service/kernel C, with ordinary/observed agreement

@@ -8,6 +8,7 @@
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/memory/user_address_space_internal.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -278,13 +279,14 @@ enum micros_user_execution_error
 micros_user_execution_prepare_post_handoff_context(
     struct micros_process_handle process,
     const struct micros_user_context *initial_context,
+    const struct micros_vm_kernel_mapping_record *mapping,
     struct micros_user_context *prepared
 )
 {
     struct micros_user_context canonical;
     enum micros_user_execution_error error;
 
-    if (initial_context == NULL || prepared == NULL) {
+    if (initial_context == NULL || mapping == NULL || prepared == NULL) {
         return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
     }
     clear_bytes(&canonical, sizeof(canonical));
@@ -292,6 +294,8 @@ micros_user_execution_prepare_post_handoff_context(
     canonical.sepc = initial_context->sepc;
     if (
         initial_context->sstatus != 0
+        || initial_context->sp != mapping->stack_pointer
+        || initial_context->sepc != mapping->entry
         || !bytes_equal(
             initial_context,
             &canonical,
@@ -300,7 +304,10 @@ micros_user_execution_prepare_post_handoff_context(
     ) {
         return MICROS_USER_EXECUTION_ERROR_CONTEXT;
     }
-    error = validate_address_space_context(process, initial_context);
+    if (micros_user_address_space_validate_pm_execution_mapping(process, mapping) != MICROS_USER_ADDRESS_SPACE_OK) {
+        return MICROS_USER_EXECUTION_ERROR_MAPPING;
+    }
+    error = validate_user_mappings(process, initial_context);
     if (error != MICROS_USER_EXECUTION_OK) {
         return error;
     }

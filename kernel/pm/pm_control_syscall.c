@@ -2,9 +2,12 @@
 
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
+#include "kernel/grant/grant_internal.h"
+#include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/pm/pm_control_syscall_internal.h"
 #include "kernel/vm/vm_handoff_runtime.h"
+#include "kernel/vm/vm_handoff_internal.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
 
@@ -15,19 +18,14 @@ static bool runtime_state_is_valid(
     return (
         runtime->handoff != NULL
         && runtime->ownership != NULL
-        && micros_bootstrap_runtime_validate()
-            == MICROS_BOOTSTRAP_OK
-        && micros_vm_handoff_runtime_validate(
-            runtime->bootstrap,
-            runtime->registry,
-            runtime->objects
-        ) == MICROS_VM_HANDOFF_OK
-        && micros_pm_control_runtime_validate(
-            runtime->bootstrap,
-            runtime->registry,
-            runtime->objects
-        ) == MICROS_PM_CONTROL_OK
-        && micros_grant_runtime_validate() == MICROS_GRANT_OK
+        && runtime->grants != NULL
+        && micros_pm_control_state_validate(runtime->state) == MICROS_PM_CONTROL_OK
+        && micros_grant_preflight_context(runtime->grants, runtime->registry, runtime->objects) == MICROS_GRANT_OK
+        && micros_frame_ownership_validate_metadata(runtime->ownership) == MICROS_FRAME_OWNERSHIP_OK
+        && micros_vm_handoff_validate_selected(runtime->handoff) == MICROS_VM_HANDOFF_OK
+        && (runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_PREPARING
+            || runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+            || runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED)
     );
 }
 
@@ -127,6 +125,7 @@ micros_pm_control_handle_captured_user_ecall(
     runtime.handoff =
         micros_vm_handoff_runtime_authoritative_state();
     runtime.ownership = micros_frame_ownership_runtime_ledger();
+    runtime.grants = micros_grant_runtime_authoritative_registry();
     if (!runtime_state_is_valid(&runtime)) {
         micros_pm_control_syscall_fail(&runtime);
     }
@@ -139,6 +138,11 @@ micros_pm_control_handle_captured_user_ecall(
             &runtime,
             MICROS_SYSCALL_ABI_STATE
         );
+    }
+    if (micros_pm_control_runtime_validate_vm_command(
+        runtime.bootstrap, runtime.registry, runtime.objects
+    ) != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(&runtime);
     }
     return dispatch_command(&runtime, &request);
 }

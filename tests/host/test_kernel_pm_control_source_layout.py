@@ -273,12 +273,14 @@ EXPECTED_PM_INCLUDES = {
     'kernel/pm/pm_control_syscall_execution.c': (
         'kernel/pm/pm_control_syscall_internal.h',
         'kernel/pm/pm_control_internal.h',
+        'kernel/pm/pm_control_runtime_core.h',
     ),
     'kernel/pm/pm_control_syscall_activation.c': (
         'kernel/pm/pm_control_syscall_internal.h',
     ),
     'kernel/pm/pm_control_syscall_exit.c': (
         'kernel/pm/pm_control_syscall_internal.h',
+        'kernel/pm/pm_control_runtime_core.h',
     ),
 }
 

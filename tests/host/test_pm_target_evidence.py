@@ -1,13 +1,40 @@
 from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from tests.host.pm_target_evidence import forbidden_path
+from tests.host.pm_target_evidence import check_target_product, forbidden_path, qualified_fatal_entry, require_rooted_path
 from tools.stack_bound_collect import compiler_dependencies
 from tools.stack_bound_types import FunctionKey, StackEvidenceError
 
 
 class PmTargetEvidenceTest(unittest.TestCase):
+    def test_kernel_scope_rejects_unowned_configurations(self):
+        with self.assertRaisesRegex(ValueError, "unowned configuration"):
+            check_target_product(Path("."), kernel_variant="foreign")
+
+    def test_fatal_work_cut_requires_current_source_and_no_machine_return(self):
+        root = Path(__file__).resolve().parents[2]
+        unit = "kernel/pm/pm_control_syscall_runtime.c"
+        key = FunctionKey("source", "kernel/micros.elf", unit, "micros_pm_control_syscall_fail")
+        flow = SimpleNamespace(instructions={0: (4, 0x13)}, successors={0: ()})
+        self.assertTrue(qualified_fatal_entry(root, key, flow))
+        for width, word in ((4, 0x8067), (2, 0x8082), (4, 0x10200073)):
+            flow.instructions[0] = (width, word)
+            with self.subTest(word=word), self.assertRaisesRegex(ValueError, "returning machine"):
+                qualified_fatal_entry(root, key, flow)
+        flow.instructions[0] = (4, 0x13)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / unit
+            source.parent.mkdir(parents=True)
+            text = (root / unit).read_text()
+            changed = text.replace("runtime->state != NULL", "runtime->state == NULL", 1)
+            self.assertNotEqual(text, changed)
+            source.write_text(changed)
+            with self.assertRaisesRegex(ValueError, "source qualification"):
+                qualified_fatal_entry(Path(directory), key, flow)
+
     def test_owned_dependency_query_does_not_borrow_retired_targets(self):
         directory = Path("/build/pm")
         target = "CMakeFiles/pm.dir/pm_core.c.obj"
@@ -44,6 +71,13 @@ class PmTargetEvidenceTest(unittest.TestCase):
         self.assertEqual((), forbidden_path(graph, ("request",), "audit"))
         with self.assertRaisesRegex(ValueError, "unresolved"):
             forbidden_path({"request": ("missing",)}, ("request",), "audit")
+
+    def test_callback_member_path_cannot_replace_the_counterexample_root(self):
+        graph = {"request": ("output",), "output": ("translate",), "translate": ("audit",)}
+        require_rooted_path(graph, ("request",), ("audit",), ("request", "output", "translate", "audit"))
+        for path in ((), ("translate", "audit"), ("request", "audit"), ("request", "output")):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "complete rooted"):
+                require_rooted_path(graph, ("request",), ("audit",), path)
 
     def test_current_pm_carrier_keeps_its_capacity_admission_and_arguments(self):
         from tools.stack_bound_bindings import anchored_function

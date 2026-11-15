@@ -6,6 +6,8 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/objects/kernel_object_private.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "kernel/execution/user_execution_internal.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_object_runtime.h"
@@ -109,6 +111,10 @@ validate_post_handoff_thread(
     enum micros_kernel_object_error object_error;
     enum micros_user_execution_error error;
 
+    object_error = scheduler_core_preflight_registry(objects);
+    if (object_error != MICROS_KERNEL_OBJECT_OK) {
+        return micros_user_execution_map_object_error(object_error);
+    }
     object_error = micros_process_resolve(
         objects,
         process_handle,
@@ -124,6 +130,9 @@ validate_post_handoff_thread(
             != MICROS_KERNEL_OBJECT_SLOT_FREE
     ) {
         return MICROS_USER_EXECUTION_ERROR_STATE;
+    }
+    if (!kernel_object_thread_resources_are_clear(&objects->threads[thread_handle.slot])) {
+        return MICROS_USER_EXECUTION_ERROR_INVARIANT;
     }
     object_error = micros_thread_next_generation(
         objects->threads[thread_handle.slot].generation,
@@ -158,8 +167,9 @@ prepare_post_handoff_binding(
     candidate->thread = thread_handle;
     hart_handle = micros_kernel_object_runtime_boot_hart_handle();
     if (
-        micros_hart_resolve(objects, hart_handle, &hart)
+        scheduler_core_preflight_hart(objects, hart_handle, &hart)
             != MICROS_KERNEL_OBJECT_OK
+        || objects->registered_hart_count != 1
         || hart_handle.slot != 0
         || hart->hardware_id != 0
         || !derive_stack_bounds(
@@ -170,16 +180,21 @@ prepare_post_handoff_binding(
     ) {
         return MICROS_USER_EXECUTION_ERROR_STACK;
     }
+    if (kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
+                                      hart->trap.primary_stack_bottom, hart->trap.primary_stack_top)
+        || kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
+                                         hart->idle_primary_stack_bottom, hart->idle_primary_stack_top)
+        || kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
+                                         hart->trap.emergency_stack_bottom, hart->trap.emergency_stack_top)) {
+        return MICROS_USER_EXECUTION_ERROR_STACK;
+    }
     candidate->hart = hart_handle;
     copy_bytes(
         &candidate->context,
         context,
         sizeof(candidate->context)
     );
-    return micros_kernel_objects_validate(objects)
-            == MICROS_KERNEL_OBJECT_OK
-        ? MICROS_USER_EXECUTION_OK
-        : MICROS_USER_EXECUTION_ERROR_INVARIANT;
+    return MICROS_USER_EXECUTION_OK;
 }
 
 enum micros_user_execution_error
@@ -187,6 +202,7 @@ micros_user_execution_preflight_post_handoff(
     struct micros_process_handle process_handle,
     struct micros_thread_handle thread_handle,
     const struct micros_user_context *initial_context,
+    const struct micros_vm_kernel_mapping_record *mapping,
     struct micros_user_execution_binding *binding
 )
 {
@@ -200,6 +216,7 @@ micros_user_execution_preflight_post_handoff(
 
     if (
         initial_context == NULL
+        || mapping == NULL
         || binding == NULL
         || (uintptr_t)binding
             % _Alignof(struct micros_user_execution_binding)
@@ -233,6 +250,7 @@ micros_user_execution_preflight_post_handoff(
     error = micros_user_execution_prepare_post_handoff_context(
         process_handle,
         initial_context,
+        mapping,
         &prepared
     );
     if (error != MICROS_USER_EXECUTION_OK) {

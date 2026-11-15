@@ -10,6 +10,7 @@ RECIPE_ADMISSION = {
     "lib/runtime/memory.c",
     "lib/vm/vm_keys.c",
     "lib/vm/vm_load_token.c",
+    "kernel/memory/user_address_space_vm_plan.c",
     "kernel/memory/frame_allocator.c",
     "kernel/memory/bootstrap_memory.c",
     "kernel/memory/frame_ownership.c",

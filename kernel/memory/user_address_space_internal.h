@@ -301,6 +301,11 @@ enum micros_user_address_space_error micros_user_address_space_validate_vm_kerne
     const struct micros_user_address_space_runtime_view *runtime
 );
 
+enum micros_user_address_space_error micros_user_address_space_validate_pm_execution_mapping(
+    struct micros_process_handle process,
+    const struct micros_vm_kernel_mapping_record *mapping
+);
+
 enum micros_user_address_space_error
 micros_user_address_space_visit_mappings_locked(
     struct micros_process_handle process_handle,

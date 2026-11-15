@@ -3491,6 +3491,7 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/runtime/memory.c
         lib/vm/vm_keys.c
         lib/vm/vm_load_token.c
+        kernel/memory/user_address_space_vm_plan.c
         kernel/memory/frame_allocator.c
         kernel/memory/bootstrap_memory.c
         kernel/memory/frame_ownership.c
@@ -4637,7 +4638,9 @@ if(MICROS_BUILD_HOST_TESTS)
     set(PM01_NATIVE_INPUTS
         ${MICROS_PM_CORE_SOURCES} ${MICROS_PM_COORDINATOR_SOURCES}
         servers/pm/pm_service_requests.c ${MICROS_SPAWN_REQUEST_SOURCES}
-        kernel/pm/pm_control_core.c kernel/pm/pm_control_validation.c kernel/pm/pm_control_reservation.c)
+        ${MICROS_PM_CONTROL_CORE_SOURCES}
+        kernel/objects/kernel_objects.c kernel/scheduler/scheduler_core_validate.c
+        kernel/endpoint/endpoint_object_validation.c kernel/vm/vm_handoff_core.c kernel/grant/grant.c)
     file(GLOB_RECURSE PM01_NATIVE_HEADERS
         "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/servers/pm/*.h"
@@ -4672,23 +4675,27 @@ if(MICROS_BUILD_HOST_TESTS)
             tests/host/selected_pm_test.c tests/host/selected_pm_evidence.py tests/host/selected_pm_source.py
             tests/host/pm_test_fixture.c tests/host/pm_test_internal.h
             tests/host/pm_control_test_fixture.c tests/host/pm_control_test_internal.h
+            tests/host/pm_control_execution_test_fixture.c tests/host/pm_control_execution_test_internal.h
             tests/host/pm_coordinator_spawn_fixture.c tests/host/pm_coordinator_spawn_fixture.h
             tests/host/pm_coordinator_exit_fixture.c tests/host/pm_coordinator_test_internal.h
             tests/host/native_observations.py tests/host/native_observations.json
             tests/host/source_snapshot.py tests/host/c_source_records.py
             tests/host/work_count_lexical.py tests/host/work_count_projection.py
             tests/host/work_count_types.py tools/generate_selected_pm_fixture.py
+        COMMENT "Materializing current PM native inputs"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         VERBATIM
     )
-    add_library(selected_pm_support STATIC
+    set(PM01_SUPPORT_SOURCES
         lib/runtime/memory.c lib/vm/vm_keys.c lib/vm/vm_load_token.c
         kernel/memory/frame_allocator.c ${MICROS_FRAME_OWNERSHIP_SOURCES}
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES} ${MICROS_ENDPOINT_CORE_SOURCES}
         ${MICROS_IPC_CORE_SOURCES} ${MICROS_SCHEDULER_CORE_SOURCES} ${MICROS_VM_HANDOFF_CORE_SOURCES})
+    list(REMOVE_ITEM PM01_SUPPORT_SOURCES ${PM01_NATIVE_INPUTS})
+    add_library(selected_pm_support STATIC ${PM01_SUPPORT_SOURCES})
     set(PM01_FIXTURES tests/host/selected_pm_test.c tests/host/pm_test_fixture.c
         tests/host/pm_control_test_fixture.c tests/host/pm_coordinator_spawn_fixture.c
-        tests/host/pm_coordinator_exit_fixture.c)
+        tests/host/pm_coordinator_exit_fixture.c tests/host/pm_control_execution_test_fixture.c)
     add_executable(selected_pm_ordinary ${PM01_SOURCES_ordinary} ${PM01_FIXTURES})
     add_executable(selected_pm_test ${PM01_SOURCES_work} ${PM01_FIXTURES} tests/work/work_counts.c)
     foreach(pm01_channel IN ITEMS ordinary work)
@@ -6671,6 +6678,7 @@ if(MICROS_BUILD_PM_SERVICE_TEST)
             "MICROS_PM_SERVICE_TEST_PASS handoff=complete readiness=acknowledged protocol=stable sealed=received prepare=aborted-reprepared activate=committed exit=detached-released resources=clean process-generation=advanced thread-generation=advanced tokens=advanced"
             --marker
             "MICROS_APPLICATION_RUNTIME_TEST_PASS image=checked argc=2 env=1 auxv=validated gp-tp=zero return=pm-exit code=37 cleanup=complete"
+            --require-current-evidence pm-control
             --require-fdt-events
             --require-fdt-reservations
             --require-trap-ready

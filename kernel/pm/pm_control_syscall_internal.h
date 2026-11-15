@@ -20,7 +20,11 @@ struct micros_pm_control_syscall_runtime {
     struct micros_kernel_objects *objects;
     struct micros_vm_handoff_state *handoff;
     const struct micros_frame_ownership *ownership;
+    struct micros_grant_registry *grants;
 };
+
+_Static_assert(sizeof(struct micros_pm_control_syscall_runtime) <= 96,
+               "PM command owners must remain a bounded borrowed view");
 
 _Noreturn void micros_pm_control_syscall_panic(
     const struct micros_pm_control_syscall_runtime *runtime,

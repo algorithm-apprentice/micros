@@ -36,9 +36,7 @@ bool kernel_object_process_thread_index_is_valid(
 
 bool kernel_object_hart_handle_is_null(struct micros_hart_handle handle);
 
-bool kernel_object_thread_scheduler_metadata_is_zero(
-    const struct micros_thread *thread
-);
+bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread);
 
 void kernel_object_clear_thread_scheduler_metadata(
     struct micros_thread *thread

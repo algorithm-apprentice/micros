@@ -3,6 +3,35 @@
 #include <stddef.h>
 #include <stdint.h>
 
+static bool inspect_process_slot(
+    const struct micros_process *process, uint16_t slot, uint32_t *generation
+)
+{
+    uint32_t next;
+    enum micros_kernel_object_error error;
+
+    *generation = 0;
+    if (process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        return micros_pm_control_process_handle_is_valid(
+            (struct micros_process_handle){slot, process->generation}
+        );
+    }
+    if ((process->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE
+         && process->slot_state != MICROS_KERNEL_OBJECT_SLOT_QUARANTINED)
+        || !micros_pm_control_process_is_empty(process)) {
+        return false;
+    }
+    error = micros_process_next_generation(slot, process->generation, &next);
+    if (process->slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE) {
+        if (error != MICROS_KERNEL_OBJECT_OK) {
+            return false;
+        }
+        *generation = next;
+        return true;
+    }
+    return process->generation != 0 && error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+}
+
 enum micros_pm_control_error micros_pm_control_reserve_preflight(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects,
@@ -22,7 +51,7 @@ enum micros_pm_control_error micros_pm_control_reserve_preflight(
         return MICROS_PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_state_validate_objects(state, objects)
+        micros_pm_control_validate_selected_objects(state, objects)
             != MICROS_PM_CONTROL_OK
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
@@ -43,23 +72,14 @@ enum micros_pm_control_error micros_pm_control_reserve_preflight(
          ++inspected, index = (index + 1) % MICROS_PROCESS_CAPACITY) {
         uint32_t generation;
 
-        if (
-            objects->processes[index].slot_state
-                != MICROS_KERNEL_OBJECT_SLOT_FREE
-        ) {
-            continue;
+        if (!inspect_process_slot(&objects->processes[index], (uint16_t)index, &generation)) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
         }
-        if (
-            micros_process_next_generation(
-                (uint16_t)index,
-                objects->processes[index].generation,
-                &generation
-            ) != MICROS_KERNEL_OBJECT_OK
-        ) {
+        if (generation == 0) {
             continue;
         }
         candidate.process.slot = (uint16_t)index;
-        if (!micros_pm_control_thread_handle_is_zero(objects->processes[index].sole_thread)) {
+        if (objects->live_process_count >= MICROS_PROCESS_CAPACITY) {
             return MICROS_PM_CONTROL_ERROR_INVARIANT;
         }
         candidate.process.generation = generation;
@@ -126,13 +146,18 @@ enum micros_pm_control_error micros_pm_control_abort_preflight(
         return MICROS_PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        micros_pm_control_state_validate_objects(state, objects)
+        micros_pm_control_validate_selected_objects(state, objects)
             != MICROS_PM_CONTROL_OK
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
-    if (state->active_transaction != transaction) {
+    if (state->active_transaction != transaction || state->prepared.token != 0
+        || state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE) {
         return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    if (objects->live_thread_count
+        > (objects->live_process_count - 1) * objects->max_threads_per_process) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     generation_error = micros_process_next_generation(
         state->reserved_process.slot,

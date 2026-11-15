@@ -21,9 +21,15 @@ NATIVE_SOURCES = tuple("servers/pm/pm_" + part + ".c" for part in (
     "coordinator_exit", "coordinator_wait", "service_requests",
 )) + (
     "lib/spawn/spawn_request.c", "lib/spawn/spawn_stack_layout.c",
-    "kernel/pm/pm_control_core.c", "kernel/pm/pm_control_validation.c",
-    "kernel/pm/pm_control_reservation.c",
+) + tuple("kernel/pm/pm_control_" + part + ".c" for part in (
+    "core", "abi", "validation", "reservation", "execution", "activation", "exit",
+    "runtime_core", "syscall_core",
+)) + (
+    "kernel/objects/kernel_objects.c", "kernel/scheduler/scheduler_core_validate.c",
+    "kernel/endpoint/endpoint_object_validation.c", "kernel/vm/vm_handoff_core.c",
+    "kernel/grant/grant.c",
 )
+OBSERVED_HEADERS = ("kernel/boot/bootstrap_control_internal.h",)
 HEADER_DIRECTORIES = ("arch", "include", "kernel", "servers/pm")
 EXTRA_HEADERS = (
     "lib/spawn/spawn_request.h", "lib/runtime/memory.h", "lib/vm/vm_keys.h", "lib/vm/vm_load_token.h",
@@ -32,7 +38,13 @@ EXTRA_HEADERS = (
 )
 TARGETS = ("selected_pm_ordinary", "selected_pm_test")
 PRODUCER = 0x504d30314e000001
-OWNER_MASK = sum(1 << owner for owner in (Owner.PM_SERVICE, Owner.KERNEL_PM, Owner.LIB_SPAWN))
+KERNEL_AUDIT_OWNERS = (
+    Owner.KERNEL_OBJECTS, Owner.KERNEL_SCHEDULER, Owner.KERNEL_ENDPOINT,
+    Owner.KERNEL_GRANT, Owner.KERNEL_VM, Owner.KERNEL_PM,
+)
+OWNER_MASK = sum(1 << owner for owner in (
+    *KERNEL_AUDIT_OWNERS, Owner.KERNEL_BOOT, Owner.PM_SERVICE, Owner.LIB_SPAWN,
+))
 CASE_FIELDS = ("version", "case", "name", "result", "preserved", "before_state", "after_state")
 WORK_FIELDS = ("version", "reserved0", "producer", "case", "owner_mask", "reserved1", "counts")
 # Name, result, preserved, admission class. Bounds come from ADR-0141, not a captured run.
@@ -57,8 +69,25 @@ CASES = (
     ("kernel-failure-history", 4, 0, "mixed"), ("rollback-both-histories", 0, 0, "mixed"),
     ("cursor-wrap", 0, 0, "search"), ("exit-dense-reparent", 0, 0, "linear"),
     ("wait-early", 0, 0, "linear"), ("wait-last", 0, 0, "linear"),
+    ("kernel-runtime-reserve-busy", 3, 1, "control"),
+    ("kernel-runtime-abort-busy", 3, 1, "control"),
+    ("kernel-prepare-plan", 0, 1, "control"),
+    ("kernel-diagnostic", 0, 1, "kernel-diagnostic"),
+    ("kernel-abort-prepared-plan", 0, 1, "control"),
+    ("kernel-activate-plan", 0, 1, "control"),
+    ("kernel-exit-begin-plan", 0, 1, "control"),
+    ("kernel-exit-detach-plan", 0, 1, "control"),
+    ("kernel-release-plan", 0, 1, "control"),
+    ("kernel-abort-reserved-plan", 0, 1, "control"),
+    ("kernel-authority", 0, 1, "authority"),
+    ("kernel-output-plan", 0, 1, "output"),
+    ("kernel-empty-slot", 0, 1, "control"),
 )
 SELECTOR_VISITS = {"wait-begin": 64, "wait-early": 2, "wait-last": 64}
+KERNEL_SELECTOR_VISITS = {
+    "kernel-reserve": 4, "kernel-repeated-preflight": 4, "kernel-next-slot": 1,
+    "kernel-failure-history": 64, "rollback-both-histories": 1, "kernel-prepare-plan": 2,
+}
 
 
 def expected_cases():
@@ -139,12 +168,21 @@ def work_failures(records, work):
             if pm[kind] > maximum:
                 failures.append((row["name"], kind.name.lower(), pm[kind], maximum))
         kernel = totals.per_owner[Owner.KERNEL_PM]
-        if spec[3] in ("kernel", "mixed"):
-            if not kernel[Kind.COMPLETE_VALIDATOR_CALL] or not 1 <= kernel[Kind.INDEX_PROBE] <= 64:
-                failures.append((row["name"], "kernel-preflight-and-selection",
-                                 (kernel[Kind.COMPLETE_VALIDATOR_CALL], kernel[Kind.INDEX_PROBE]), (1, 64)))
-        elif any(kernel):
-            failures.append((row["name"], "foreign-kernel-work", tuple(kernel), ()))
+        for owner in KERNEL_AUDIT_OWNERS:
+            count = totals.per_owner[owner][Kind.COMPLETE_VALIDATOR_CALL]
+            if (count == 0) == (spec[3] == "kernel-diagnostic"):
+                failures.append((row["name"], owner.name.lower() + "-audits", count,
+                                 "positive" if spec[3] == "kernel-diagnostic" else 0))
+        expected_visits = KERNEL_SELECTOR_VISITS.get(row["name"], 0)
+        if kernel[Kind.RANGE_VISIT] != expected_visits:
+            failures.append((row["name"], "kernel-selector-visits", kernel[Kind.RANGE_VISIT], expected_visits))
+        if spec[3] in ("kernel", "mixed", "control") and not kernel[Kind.INDEX_PROBE]:
+            failures.append((row["name"], "kernel-metadata", 0, "positive"))
+        if spec[3] not in ("kernel", "mixed", "control", "kernel-diagnostic", "authority", "output"):
+            for owner in (*KERNEL_AUDIT_OWNERS, Owner.KERNEL_BOOT):
+                if any(totals.per_owner[owner]):
+                    failures.append((row["name"], "foreign-kernel-work", owner.name,
+                                     tuple(totals.per_owner[owner])))
     return tuple(failures)
 
 

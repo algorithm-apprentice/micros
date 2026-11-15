@@ -4,7 +4,10 @@
 #include <stdint.h>
 
 #include "kernel/endpoint/endpoint_internal.h"
+#include "kernel/objects/kernel_object_private.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "kernel/vm/vm_handoff_core.h"
+#include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
@@ -83,16 +86,11 @@ static bool prepare_environment_is_valid(
     return (
         micros_pm_control_state_validate(state)
             == MICROS_PM_CONTROL_OK
-        && micros_kernel_objects_validate(objects)
+        && scheduler_core_preflight_registry(objects)
             == MICROS_KERNEL_OBJECT_OK
-        && micros_endpoint_registry_validate_objects(
-            registry,
-            objects
-        ) == MICROS_ENDPOINT_OK
-        && micros_vm_handoff_state_validate(vm)
+        && endpoint_preflight_registry(registry) == MICROS_ENDPOINT_OK
+        && micros_vm_handoff_validate_selected(vm)
             == MICROS_VM_HANDOFF_OK
-        && micros_scheduler_core_validate(objects)
-            == MICROS_KERNEL_OBJECT_OK
         && micros_pm_control_application_profile_is_exact(
             registry
         )
@@ -106,6 +104,7 @@ static bool prepare_runtime_resources_are_valid(
 )
 {
     const struct micros_endpoint_record *endpoint;
+    const struct micros_hart *hart;
 
     if (
         state->last_prepared_token == UINT64_MAX
@@ -116,6 +115,12 @@ static bool prepare_runtime_resources_are_valid(
         || objects->harts[
             MICROS_APPLICATION_SCHEDULER_HART
         ].hardware_id != MICROS_APPLICATION_SCHEDULER_HART
+        || scheduler_core_preflight_hart(
+            objects, (struct micros_hart_handle){
+                MICROS_APPLICATION_SCHEDULER_HART,
+                objects->harts[MICROS_APPLICATION_SCHEDULER_HART].generation
+            }, &hart
+        ) != MICROS_KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -138,23 +143,29 @@ static enum micros_pm_control_error select_prepare_thread(
     size_t index;
 
     for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+        const struct micros_thread *slot = &objects->threads[index];
         enum micros_kernel_object_error generation_error;
         uint32_t generation;
 
-        if (
-            objects->threads[index].slot_state
-                != MICROS_KERNEL_OBJECT_SLOT_FREE
-        ) {
+        if (slot->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+            if (slot->generation == 0) {
+                return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            }
             continue;
         }
+        if ((slot->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE
+             && slot->slot_state != MICROS_KERNEL_OBJECT_SLOT_QUARANTINED)
+            || !kernel_object_thread_resources_are_clear(slot)) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
         generation_error = micros_thread_next_generation(
-            objects->threads[index].generation,
+            slot->generation,
             &generation
         );
-        if (
-            generation_error
-                == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
-        ) {
+        if (slot->slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED) {
+            if (generation_error != MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED) {
+                return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            }
             continue;
         }
         if (generation_error != MICROS_KERNEL_OBJECT_OK) {
@@ -255,6 +266,10 @@ enum micros_pm_control_error micros_pm_control_prepare_preflight(
     );
     if (mapping_error != MICROS_PM_CONTROL_OK) {
         return mapping_error;
+    }
+    if (objects->live_thread_count >= MICROS_THREAD_CAPACITY
+        || objects->live_thread_count >= objects->live_process_count * objects->max_threads_per_process) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     build_prepare_candidate(
         state,

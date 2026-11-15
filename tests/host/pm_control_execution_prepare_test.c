@@ -42,6 +42,12 @@ static bool prepare_initial_execution(
     );
     memset(&sentinel, 0xa5, sizeof(sentinel));
     *prepare = sentinel;
+    context->objects.threads[1].ipc_reply_token = 17;
+    EXPECT_TRUE(micros_pm_control_prepare_preflight(
+        &context->control, &context->objects, &context->endpoints, &context->vm,
+        context->reservation_token, context->load_token, context->mapping_generation, prepare
+    ) == MICROS_PM_CONTROL_ERROR_INVARIANT && memcmp(prepare, &sentinel, sizeof(*prepare)) == 0);
+    context->objects.threads[1].ipc_reply_token = 0;
     EXPECT_TRUE(
         micros_pm_control_prepare_preflight(
             &context->control,
@@ -142,6 +148,20 @@ static bool abort_initial_execution(
 )
 {
     struct micros_pm_control_abort_prepared_plan abort;
+    struct micros_pm_control_abort_plan reserved, sentinel;
+    struct micros_pm_control_state before_state = context->control;
+    struct micros_kernel_objects before_objects = context->objects;
+
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    reserved = sentinel;
+    EXPECT_TRUE(
+        micros_pm_control_abort_preflight(
+            &context->control, &context->objects, context->reservation_token, &reserved
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && memcmp(&reserved, &sentinel, sizeof(reserved)) == 0
+        && memcmp(&context->control, &before_state, sizeof(before_state)) == 0
+        && memcmp(&context->objects, &before_objects, sizeof(before_objects)) == 0
+    );
 
     EXPECT_TRUE(
         micros_pm_control_abort_prepared_preflight(
@@ -312,6 +332,10 @@ static bool activation_rejects_invariant(
 {
     struct micros_pm_control_activate_plan activate;
     struct micros_pm_control_activate_plan sentinel;
+    struct micros_kernel_objects before_objects = context->objects;
+    struct micros_pm_control_state before_state = context->control;
+    struct micros_endpoint_registry before_endpoints = context->endpoints;
+    struct micros_vm_handoff_state before_vm = context->vm;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     activate = sentinel;
@@ -328,6 +352,10 @@ static bool activation_rejects_invariant(
             &activate
         ) == MICROS_PM_CONTROL_ERROR_INVARIANT
         && memcmp(&activate, &sentinel, sizeof(activate)) == 0
+        && memcmp(&context->objects, &before_objects, sizeof(before_objects)) == 0
+        && memcmp(&context->control, &before_state, sizeof(before_state)) == 0
+        && memcmp(&context->endpoints, &before_endpoints, sizeof(before_endpoints)) == 0
+        && memcmp(&context->vm, &before_vm, sizeof(before_vm)) == 0
     );
 }
 
@@ -341,6 +369,8 @@ bool test_prepared_corruption_is_invariant(
     struct micros_process *process;
     struct micros_endpoint_record *endpoint;
     struct micros_frame_owner owner;
+    struct micros_pm_control_abort_prepared_plan abort;
+    struct micros_hart *hart;
 
     EXPECT_TRUE(
         pm_control_execution_test_initialize_fixture(context)
@@ -367,12 +397,30 @@ bool test_prepared_corruption_is_invariant(
     thread = &context->objects.threads[prepare.thread.slot];
     process = &context->objects.processes[prepare.process.slot];
     endpoint = &context->endpoints.endpoints[prepare.process.slot];
+    hart = &context->objects.harts[context->hart.slot];
 
     process->sole_thread = (struct micros_thread_handle){0, 0};
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
     process->sole_thread = context->pm_thread;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
     process->sole_thread = prepare.thread;
+
+    ++thread->kernel_stack_bottom;
+    EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
+    --thread->kernel_stack_bottom;
+    hart->current_thread = prepare.thread;
+    EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
+    hart->current_thread = (struct micros_thread_handle){0, 0};
+    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct micros_thread_handle){127, 1};
+    EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token)
+                && micros_kernel_objects_validate(&context->objects) == MICROS_KERNEL_OBJECT_ERROR_INVARIANT
+                && micros_pm_control_abort_prepared_preflight(
+                    &context->control, &context->objects, &context->endpoints, &context->vm,
+                    context->reservation_token, context->load_token, context->mapping_generation,
+                    prepare.prepared_token, &abort
+                ) == MICROS_PM_CONTROL_OK
+                && abort.thread.slot == prepare.thread.slot && abort.thread.generation == prepare.thread.generation);
+    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct micros_thread_handle){0, 0};
 
     ++thread->scheduler_priority;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));

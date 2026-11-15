@@ -20,7 +20,9 @@ below identify its runtime and validation boundaries.
 
 PM02's [ordering contract](pm-wait-ordering.md) supersedes the wait-order
 clauses retained by this PM01 outcome; the selected-admission and protected
-staging requirements below remain. PM03 still owns operation-13 validation.
+staging requirements below remain. PM03's
+[kernel command contract](selected-kernel-pm-control.md) now supersedes the
+kernel complete-validation cadence deliberately retained by this PM01 outcome.
 PM04 still owns byte movement, and LIFE01 owns broader cross-service plan
 composition. This task does not preempt them.
 
@@ -426,8 +428,9 @@ sites remain.
 PM01 contributed 36 captures to the shared native pair, including dense/sparse
 callers, full capacity, an unrelated corrupt record, a ready-wait point lookup, dense
 reparenting, wrap/quarantine and both asymmetric reservation histories.
-It keeps kernel complete-preflight calls separate from kernel selector
-visits. `selected-pm` is slow-tier evidence in complete `test-unit`, not
+PM03 extends the same pair to selected kernel preflight, keeping scalar
+metadata, complete diagnostics and selector visits distinct.
+`selected-pm` is slow-tier evidence in complete `test-unit`, not
 another fast-loop or historical recertification command.
 
 In the existing ELF-spawn stack scope, the failed reservation consumes
@@ -444,5 +447,5 @@ stack dependency collection retains its original scope.
 The [build guide](../development/building.md#validation-planning) owns
 invocations. The implementation PR owns exact Red/Green, complete author,
 stack and independent-review results; those gates still precede merge.
-PM02 extends that same pair for ordering. PM03 kernel validation, PM04
-movement, node Q and B13 remain separate outcomes.
+PM02 extends that same pair for ordering, and PM03 supplies the separate
+kernel command correction. PM04 movement, node Q and B13 remain later outcomes.

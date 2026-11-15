@@ -5,10 +5,10 @@ kernel PM-control state, operation-13 syscall adaptation, and the two native
 PM-control evidence families. It applies ADR-0051 to the fifth correction
 identified by the repository source-module audit.
 
-The current PM03 [selected command design](selected-kernel-pm-control.md)
+The current PM03 [selected command contract](selected-kernel-pm-control.md)
 under [Accepted ADR-0143](../adr/0143-selected-kernel-pm-control-validation.md)
-refines the ordinary complete-validation boundary after its separate
-design merge. It preserves the responsibility/dependency direction
+refines the ordinary complete-validation boundary through implementation
+following design #287. It preserves the responsibility/dependency direction
 below while adding selected slot-resource agreement and a memory-owned
 execution certificate. It does not revive the historical source/header
 transport requirements retired by ADR-0123.

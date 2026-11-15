@@ -1,6 +1,10 @@
 #include "tests/host/pm_test_internal.h"
 #include "tests/host/pm_control_test_internal.h"
+#include "tests/host/pm_control_execution_test_internal.h"
 #include "tests/host/pm_coordinator_spawn_fixture.h"
+#include "kernel/pm/pm_control_runtime_core.h"
+#include "kernel/grant/grant_internal.h"
+#include "kernel/vm/vm_handoff_internal.h"
 #include "servers/pm/pm_service_internal.h"
 #include "micros/work_observation.h"
 
@@ -30,6 +34,9 @@ struct pm01_context {
     struct micros_kernel_objects before_objects;
     struct micros_pm_control_state kernel;
     struct micros_pm_control_state before_kernel;
+    struct pm_control_execution_test_context before_execution;
+    struct micros_grant_registry grants;
+    struct micros_grant_registry before_grants;
     size_t cases;
 #if defined(MICROS_TEST_WORK_COUNTS)
     struct micros_test_work_snapshot snapshot;
@@ -74,55 +81,37 @@ static uint64_t kernel_digest(
     return value;
 }
 
-static bool begin(struct micros_pm_table *table)
+static bool start_capture(void)
 {
-    if (table != NULL) {
-        context.before_table = *table;
-    } else {
-        context.before_kernel = context.kernel;
-        context.before_objects = context.objects;
-    }
 #if defined(MICROS_TEST_WORK_COUNTS)
     REQUIRE(micros_test_work_begin(
         UINT64_C(0x504d30314e000001), context.cases + 1,
         (UINT32_C(1) << MICROS_WORK_OWNER_PM_SERVICE)
             | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_PM)
             | (UINT32_C(1) << MICROS_WORK_OWNER_LIB_SPAWN)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_OBJECTS)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_SCHEDULER)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_ENDPOINT)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_GRANT)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_VM)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_BOOT)
     ) == MICROS_TEST_WORK_OK);
 #endif
     return true;
 }
 
-static bool report(
-    struct micros_pm_table *table, const char *name, int result, int expected, bool full_valid
-)
+static bool finish_capture(void)
 {
-    uint64_t before = UINT64_C(14695981039346656037);
-    uint64_t after = before;
-    bool preserved;
-
 #if defined(MICROS_TEST_WORK_COUNTS)
     REQUIRE(micros_test_work_finish(&context.snapshot) == MICROS_TEST_WORK_OK);
 #endif
-    if (result != expected) {
-        fprintf(stderr, "PM01_EXPECTATION case=%s result=%d expected=%d\n", name, result, expected);
-        return false;
-    }
-    if (table != NULL) {
-        before = digest(before, &context.before_table, sizeof(*table));
-        after = digest(after, table, sizeof(*table));
-        preserved = memcmp(&context.before_table, table, sizeof(*table)) == 0;
-        REQUIRE(micros_pm_table_validate(table)
-                == (full_valid ? MICROS_PM_MODEL_OK : MICROS_PM_MODEL_ERROR_INVARIANT));
-    } else {
-        /* Handle padding is not semantic. The complete registry must still be byte-preserved. */
-        before = kernel_digest(&context.before_kernel, &context.before_objects);
-        after = kernel_digest(&context.kernel, &context.objects);
-        preserved = memcmp(&context.before_kernel, &context.kernel, sizeof(context.kernel)) == 0
-            && memcmp(&context.before_objects, &context.objects, sizeof(context.objects)) == 0;
-        REQUIRE(micros_pm_control_state_validate_objects(&context.kernel, &context.objects)
-                == (full_valid ? MICROS_PM_CONTROL_OK : MICROS_PM_CONTROL_ERROR_INVARIANT));
-    }
+    return true;
+}
+
+static bool emit_capture(
+    const char *name, int result, bool preserved, uint64_t before, uint64_t after
+)
+{
     ++context.cases;
     printf("MICROS_PM01_CASE {\"version\":1,\"case\":%zu,\"name\":\"%s\",\"result\":%d,"
            "\"preserved\":%u,\"before_state\":%" PRIu64 ",\"after_state\":%" PRIu64 "}\n",
@@ -144,6 +133,48 @@ static bool report(
     puts("]}");
 #endif
     return true;
+}
+
+static bool begin(struct micros_pm_table *table)
+{
+    if (table != NULL) {
+        context.before_table = *table;
+    } else {
+        context.before_kernel = context.kernel;
+        context.before_objects = context.objects;
+    }
+    return start_capture();
+}
+
+static bool report(
+    struct micros_pm_table *table, const char *name, int result, int expected, bool full_valid
+)
+{
+    uint64_t before = UINT64_C(14695981039346656037);
+    uint64_t after = before;
+    bool preserved;
+
+    REQUIRE(finish_capture());
+    if (result != expected) {
+        fprintf(stderr, "PM01_EXPECTATION case=%s result=%d expected=%d\n", name, result, expected);
+        return false;
+    }
+    if (table != NULL) {
+        before = digest(before, &context.before_table, sizeof(*table));
+        after = digest(after, table, sizeof(*table));
+        preserved = memcmp(&context.before_table, table, sizeof(*table)) == 0;
+        REQUIRE(micros_pm_table_validate(table)
+                == (full_valid ? MICROS_PM_MODEL_OK : MICROS_PM_MODEL_ERROR_INVARIANT));
+    } else {
+        /* Handle padding is not semantic. The complete registry must still be byte-preserved. */
+        before = kernel_digest(&context.before_kernel, &context.before_objects);
+        after = kernel_digest(&context.kernel, &context.objects);
+        preserved = memcmp(&context.before_kernel, &context.kernel, sizeof(context.kernel)) == 0
+            && memcmp(&context.before_objects, &context.objects, sizeof(context.objects)) == 0;
+        REQUIRE(micros_pm_control_state_validate_objects(&context.kernel, &context.objects)
+                == (full_valid ? MICROS_PM_CONTROL_OK : MICROS_PM_CONTROL_ERROR_INVARIANT));
+    }
+    return emit_capture(name, result, preserved, before, after);
 }
 
 static bool lookup_cases(void)
@@ -479,6 +510,346 @@ static bool wait_selector_cases(void)
     return true;
 }
 
+static uint64_t execution_identity_digest(const struct pm_control_execution_test_context *fixture)
+{
+    const struct micros_pm_control_state *state = &fixture->control;
+    const struct micros_process *child = &fixture->objects.processes[fixture->child.slot];
+    const struct micros_vm_kernel_mapping_record *mapping = &fixture->vm.mappings[fixture->child.slot];
+    const uint64_t values[] = {
+        state->last_transaction, state->active_transaction, state->reservation_origin,
+        state->reserved_process.slot, state->reserved_process.generation,
+        state->last_prepared_token, state->prepared.token, state->prepared.reservation_token,
+        state->prepared.load_token, state->prepared.mapping_generation,
+        state->prepared.process.slot, state->prepared.process.generation,
+        state->prepared.thread.slot, state->prepared.thread.generation,
+        state->prepared.hart.slot, state->prepared.hart.generation, state->prepared.endpoint,
+        state->prepared.initial_sstatus, state->last_exit_token, state->exit.phase, state->exit.token,
+        state->exit.load_token, state->exit.mapping_generation,
+        state->exit.process.slot, state->exit.process.generation,
+        state->exit.thread.slot, state->exit.thread.generation, state->exit.endpoint,
+        fixture->objects.live_process_count, fixture->objects.live_thread_count,
+        child->slot_state, child->generation, child->live_thread_count,
+        child->sole_thread.slot, child->sole_thread.generation, child->address_space_root,
+        child->primary_endpoint, child->privilege_profile, child->endpoint_lifecycle_consumed,
+        fixture->vm.load.phase, fixture->vm.load.load_token, fixture->vm.load.process_reservation_token,
+        mapping->phase, mapping->root_physical_address, mapping->entry_count,
+        mapping->mapping_generation, mapping->load_token, mapping->exit_token,
+        fixture->ownership.owned_frame_count, fixture->ownership.process_frames[fixture->child.slot].head,
+        fixture->ownership.process_frames[fixture->child.slot].count,
+    };
+
+    return digest(UINT64_C(14695981039346656037), values, sizeof(values));
+}
+
+static bool begin_execution(const struct pm_control_execution_test_context *fixture)
+{
+    context.before_execution = *fixture;
+    context.before_grants = context.grants;
+    return start_capture();
+}
+
+static bool report_execution(
+    const struct pm_control_execution_test_context *fixture, const char *name, int result, int expected
+)
+{
+    REQUIRE(finish_capture());
+    REQUIRE(result == expected && memcmp(&context.before_execution, fixture, sizeof(*fixture)) == 0
+            && memcmp(&context.before_grants, &context.grants, sizeof(context.grants)) == 0);
+    REQUIRE(micros_pm_control_runtime_validate_reservation(
+                &fixture->control, &fixture->objects, &fixture->ownership, &fixture->vm)
+                == MICROS_PM_CONTROL_OK
+            && micros_endpoint_registry_validate_objects(&fixture->endpoints, &fixture->objects)
+                == MICROS_ENDPOINT_OK);
+    /* Read-only captures preserve every byte locally; cross-product identities exclude native addresses. */
+    return emit_capture(name, result, true, execution_identity_digest(&context.before_execution),
+                        execution_identity_digest(fixture));
+}
+
+static bool kernel_prepare_cases(
+    struct pm_control_execution_test_context *fixture, struct micros_pm_control_prepare_plan *prepare
+)
+{
+    const struct micros_user_context initial = {
+        .sp = MICROS_APPLICATION_STACK_TOP - 16, .sepc = MICROS_APPLICATION_ENTRY,
+    };
+    int result;
+
+    REQUIRE(pm_control_execution_test_initialize_fixture(fixture)
+            && micros_grant_registry_initialize(&context.grants) == MICROS_GRANT_OK);
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_runtime_reserve_preflight(&fixture->control, &fixture->vm);
+    REQUIRE(report_execution(fixture, "kernel-runtime-reserve-busy", result, MICROS_PM_CONTROL_ERROR_STATE));
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_runtime_abort_preflight(&fixture->control, &fixture->vm);
+    REQUIRE(report_execution(fixture, "kernel-runtime-abort-busy", result, MICROS_PM_CONTROL_ERROR_STATE));
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_prepare_preflight(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &fixture->vm,
+        fixture->reservation_token, fixture->load_token, fixture->mapping_generation, prepare);
+    REQUIRE(report_execution(fixture, "kernel-prepare-plan", result, MICROS_PM_CONTROL_OK));
+    const struct micros_pm_prepared_result expected = {
+        .version = MICROS_PM_PREPARED_VERSION, .size = MICROS_PM_PREPARED_SIZE,
+        .prepared_token = 1, .endpoint = pm_control_execution_test_process_endpoint(fixture->child),
+    };
+    REQUIRE(prepare->process.slot == fixture->child.slot && prepare->process.generation == fixture->child.generation
+            && prepare->thread.slot == 1 && prepare->thread.generation == 1
+            && prepare->reservation_token == fixture->reservation_token
+            && prepare->load_token == fixture->load_token && prepare->mapping_generation == fixture->mapping_generation
+            && prepare->prepared_token == 1 && prepare->endpoint == expected.endpoint && prepare->reserved == 0
+            && memcmp(&prepare->initial_context, &initial, sizeof(initial)) == 0
+            && memcmp(&prepare->result, &expected, sizeof(expected)) == 0);
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_runtime_validate_reservation(
+        &fixture->control, &fixture->objects, &fixture->ownership, &fixture->vm);
+    REQUIRE(micros_endpoint_registry_validate_objects(&fixture->endpoints, &fixture->objects) == MICROS_ENDPOINT_OK
+            && micros_grant_registry_validate(&context.grants, &fixture->endpoints, &fixture->objects)
+                == MICROS_GRANT_OK);
+    REQUIRE(report_execution(fixture, "kernel-diagnostic", result, MICROS_PM_CONTROL_OK));
+    return true;
+}
+
+static bool kernel_prepared_cases(
+    struct pm_control_execution_test_context *fixture, const struct micros_pm_control_prepare_plan *prepare
+)
+{
+    struct micros_pm_control_execution_binding binding = pm_control_execution_test_binding(fixture, prepare);
+    struct micros_pm_control_abort_prepared_plan abort;
+    struct micros_pm_control_activate_plan activate;
+    int result;
+
+    micros_pm_control_prepare_commit_prevalidated(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &fixture->vm, prepare, &binding);
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_abort_prepared_preflight(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &fixture->vm,
+        fixture->reservation_token, fixture->load_token, fixture->mapping_generation, prepare->prepared_token, &abort);
+    REQUIRE(report_execution(fixture, "kernel-abort-prepared-plan", result, MICROS_PM_CONTROL_OK));
+    REQUIRE(abort.process.slot == fixture->child.slot && abort.process.generation == fixture->child.generation
+            && abort.thread.slot == prepare->thread.slot && abort.thread.generation == prepare->thread.generation
+            && abort.endpoint == prepare->endpoint && !abort.quarantine_thread);
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_activate_preflight(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &fixture->vm,
+        fixture->reservation_token, fixture->load_token, fixture->mapping_generation, prepare->prepared_token, &activate);
+    REQUIRE(report_execution(fixture, "kernel-activate-plan", result, MICROS_PM_CONTROL_OK));
+    REQUIRE(activate.process.slot == fixture->child.slot && activate.process.generation == fixture->child.generation
+            && activate.thread.slot == prepare->thread.slot && activate.thread.generation == prepare->thread.generation
+            && activate.hart.slot == fixture->hart.slot && activate.hart.generation == fixture->hart.generation
+            && activate.endpoint == prepare->endpoint);
+    micros_pm_control_activate_commit_prevalidated(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &fixture->vm, &activate);
+    REQUIRE(micros_vm_load_commit_preflight(&fixture->vm, fixture->load_token, fixture->mapping_generation)
+            == MICROS_VM_HANDOFF_OK);
+    micros_vm_load_commit_commit_prevalidated(&fixture->vm);
+    REQUIRE(pm_control_execution_test_block_child_in_exit_call(fixture, prepare->thread));
+    return true;
+}
+
+static bool kernel_release_mapping(struct pm_control_execution_test_context *fixture)
+{
+    struct micros_vm_exit_release_action action;
+    struct micros_frame_vm_process_release_plan release;
+    uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+
+    REQUIRE(micros_vm_exit_release_preflight(
+        &fixture->vm, fixture->control.exit.token, fixture->load_token, fixture->mapping_generation, &action)
+        == MICROS_VM_HANDOFF_OK);
+    for (size_t index = 0; index < action.entry_count; ++index) {
+        frames[index] = action.entries[index].physical_address;
+    }
+    REQUIRE(micros_frame_ownership_vm_release_process_preflight(
+        &fixture->ownership, fixture->child, frames, action.entry_count, action.table_frames, &release)
+        == MICROS_FRAME_OWNERSHIP_OK);
+    fixture->objects.processes[fixture->child.slot].address_space_root = 0;
+    micros_frame_ownership_vm_release_process_commit_prevalidated(&fixture->ownership, &release);
+    micros_vm_exit_release_commit_prevalidated(&fixture->vm, fixture->child);
+    return true;
+}
+
+static bool kernel_exit_cases(struct pm_control_execution_test_context *fixture)
+{
+    struct micros_pm_control_exit_begin_plan begin_plan;
+    struct micros_pm_control_exit_detach_plan detach;
+    struct micros_pm_control_release_exited_plan release;
+    struct micros_grant_cancel_plan grants = {0};
+    uint32_t endpoint = pm_control_execution_test_process_endpoint(fixture->child);
+    struct micros_frame_owner owner = fixture->ownership.owners[0];
+    int result;
+
+    ++fixture->ownership.owners[0].generation;
+    REQUIRE(micros_pm_control_runtime_validate_active_mapping(
+        &fixture->objects, &fixture->ownership, &fixture->vm, fixture->child
+    ) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+    fixture->ownership.owners[0] = owner;
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_exit_begin_preflight(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &fixture->vm, endpoint, &begin_plan);
+    if (result == MICROS_PM_CONTROL_OK) {
+        result = micros_pm_control_runtime_validate_active_mapping(
+            &fixture->objects, &fixture->ownership, &fixture->vm, begin_plan.process);
+    }
+    REQUIRE(report_execution(fixture, "kernel-exit-begin-plan", result, MICROS_PM_CONTROL_OK));
+    REQUIRE(begin_plan.process.slot == fixture->child.slot && begin_plan.process.generation == fixture->child.generation
+            && begin_plan.thread.slot == 1 && begin_plan.thread.generation == 1
+            && begin_plan.exit_token == 1 && begin_plan.endpoint == endpoint
+            && begin_plan.load_token == fixture->load_token && begin_plan.mapping_generation == fixture->mapping_generation
+            && begin_plan.result.exit_token == 1 && begin_plan.result.version == MICROS_PM_EXIT_BEGIN_VERSION
+            && begin_plan.result.size == MICROS_PM_EXIT_BEGIN_SIZE);
+    micros_pm_control_exit_begin_commit_prevalidated(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &begin_plan);
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_exit_detach_preflight(
+        &fixture->control, &fixture->objects, &fixture->endpoints, &fixture->vm, begin_plan.exit_token, endpoint, &detach);
+    REQUIRE(report_execution(fixture, "kernel-exit-detach-plan", result, MICROS_PM_CONTROL_OK));
+    REQUIRE(detach.process.slot == fixture->child.slot && detach.process.generation == fixture->child.generation
+            && detach.thread.slot == begin_plan.thread.slot && detach.thread.generation == begin_plan.thread.generation
+            && detach.endpoint == endpoint && detach.exit_token == begin_plan.exit_token
+            && detach.load_token == fixture->load_token && detach.mapping_generation == fixture->mapping_generation
+            && !detach.quarantine_thread);
+    REQUIRE(micros_grant_prepare_endpoint_cancel(
+                &context.grants, &fixture->endpoints, &fixture->objects, endpoint, &grants) == MICROS_GRANT_OK
+            && micros_ipc_endpoint_close(&fixture->endpoints, &fixture->objects, endpoint) == MICROS_IPC_OK
+            && micros_grant_commit_endpoint_cancel(&context.grants, &grants) == MICROS_GRANT_OK);
+    micros_pm_control_exit_detach_commit_prevalidated(&fixture->control, &fixture->objects, &fixture->vm, &detach);
+    REQUIRE(kernel_release_mapping(fixture) && begin_execution(fixture));
+    result = micros_pm_control_release_exited_preflight(
+        &fixture->control, &fixture->objects, &fixture->vm, begin_plan.exit_token, &release);
+    REQUIRE(report_execution(fixture, "kernel-release-plan", result, MICROS_PM_CONTROL_OK));
+    REQUIRE(release.process.slot == fixture->child.slot && release.process.generation == fixture->child.generation
+            && !release.quarantine_process);
+    micros_pm_control_release_exited_commit_prevalidated(&fixture->control, &fixture->objects, &release);
+    return true;
+}
+
+static bool kernel_abort_reserved_case(struct pm_control_execution_test_context *fixture)
+{
+    struct micros_pm_control_reserve_plan reserve;
+    struct micros_pm_control_abort_plan abort;
+    int result;
+
+    REQUIRE(micros_pm_control_runtime_reserve_preflight(&fixture->control, &fixture->vm) == MICROS_PM_CONTROL_OK
+            && micros_pm_control_reserve_preflight(&fixture->control, &fixture->objects, &reserve)
+                == MICROS_PM_CONTROL_OK);
+    micros_pm_control_reserve_commit_prevalidated(&fixture->control, &fixture->objects, &reserve);
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_runtime_abort_preflight(&fixture->control, &fixture->vm);
+    if (result == MICROS_PM_CONTROL_OK) {
+        result = micros_pm_control_abort_preflight(&fixture->control, &fixture->objects, reserve.transaction, &abort);
+    }
+    REQUIRE(report_execution(fixture, "kernel-abort-reserved-plan", result, MICROS_PM_CONTROL_OK));
+    REQUIRE(abort.process.slot == 4 && abort.process.generation == 1 && abort.transaction == 2 && !abort.quarantine);
+    micros_pm_control_abort_commit_prevalidated(&fixture->control, &fixture->objects, &abort);
+    return true;
+}
+
+static bool kernel_boundary_cases(struct pm_control_execution_test_context *fixture)
+{
+    struct micros_bootstrap_control_state bootstrap = {0};
+    const struct micros_syscall_context caller = {
+        .objects = &fixture->objects, .process = fixture->pm_process, .current = fixture->pm_thread,
+    };
+    struct pm_control_output_translation_fixture translation;
+    struct micros_pm_control_output_plan output;
+    int result;
+
+    bootstrap.entry_count = 1;
+    bootstrap.plan.pm_service_id = 3;
+    bootstrap.binding_slots[3] = 1;
+    bootstrap.bindings[0] = (struct micros_bootstrap_binding){
+        .service_id = 3, .process = fixture->pm_process, .thread = fixture->pm_thread,
+        .endpoint = fixture->pm_endpoint,
+    };
+    bootstrap.manifest.entries[0] = (struct micros_bootstrap_manifest_entry){
+        .service_id = 3, .process_slot = 2, .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
+        .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
+    };
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_syscall_authority_resolve(
+        &fixture->control, &bootstrap, &fixture->endpoints, &fixture->objects, &caller);
+    REQUIRE(report_execution(fixture, "kernel-authority", result, MICROS_PM_CONTROL_AUTHORITY_AUTHORIZED));
+
+    pm_control_test_initialize_output_fixture(&translation);
+    translation.chunk_count = 2;
+    translation.chunk_sizes[0] = 8;
+    translation.chunk_sizes[1] = 24;
+    REQUIRE(begin_execution(fixture));
+    result = micros_pm_control_output_prepare(
+        translation.base, pm_control_test_fake_output_translate, &translation, &output);
+    REQUIRE(report_execution(fixture, "kernel-output-plan", result, MICROS_PM_CONTROL_OUTPUT_OK));
+    REQUIRE(output.chunk_count == 2 && translation.call_count == 2
+            && output.chunks[0].physical_address == (uintptr_t)translation.chunks[0] && output.chunks[0].size == 8
+            && output.chunks[1].physical_address == (uintptr_t)translation.chunks[1] && output.chunks[1].size == 24
+            && pm_control_test_output_chunks_are(&translation, 0xa5));
+    return true;
+}
+
+static bool kernel_empty_slot_case(struct pm_control_execution_test_context *fixture)
+{
+    struct micros_pm_control_reserve_plan reserve;
+    struct micros_frame_owner owner;
+    micros_grant_t token;
+    uint16_t slot;
+    bool empty;
+
+    REQUIRE(micros_pm_control_reserve_preflight(&fixture->control, &fixture->objects, &reserve)
+                == MICROS_PM_CONTROL_OK
+            && reserve.process.slot == 5 && reserve.process.generation == 1);
+    slot = reserve.process.slot;
+    REQUIRE(begin_execution(fixture));
+    REQUIRE(micros_grant_preflight_context(&context.grants, &fixture->endpoints, &fixture->objects) == MICROS_GRANT_OK
+            && micros_frame_ownership_validate_metadata(&fixture->ownership) == MICROS_FRAME_OWNERSHIP_OK
+            && micros_vm_handoff_validate_selected(&fixture->vm) == MICROS_VM_HANDOFF_OK);
+    empty = micros_pm_control_runtime_slot_is_empty(
+        &fixture->vm, &fixture->ownership, &fixture->endpoints, &context.grants, slot);
+    REQUIRE(report_execution(fixture, "kernel-empty-slot",
+                             empty ? MICROS_PM_CONTROL_OK : MICROS_PM_CONTROL_ERROR_INVARIANT, MICROS_PM_CONTROL_OK));
+    REQUIRE(micros_grant_pack(0, 1, &token) == MICROS_GRANT_OK);
+    for (unsigned mutation = 0; mutation < 6; ++mutation) {
+        if (mutation == 0) {
+            fixture->endpoints.endpoints[slot].value = UINT32_C(0x1000) | slot;
+        } else if (mutation == 1) {
+            fixture->vm.mappings[slot].load_token = 1;
+        } else if (mutation == 2) {
+            fixture->ownership.process_frames[slot].head = 1;
+        } else if (mutation == 3) {
+            fixture->ownership.process_frames[slot].count = 1;
+        } else if (mutation == 4) {
+            context.grants.participants[slot].endpoint = UINT32_C(0x2000) | slot;
+        } else {
+            context.grants.participants[slot].head = token;
+        }
+        context.before_execution = *fixture;
+        context.before_grants = context.grants;
+        REQUIRE(!micros_pm_control_runtime_slot_is_empty(
+                    &fixture->vm, &fixture->ownership, &fixture->endpoints, &context.grants, slot)
+                && memcmp(fixture, &context.before_execution, sizeof(*fixture)) == 0
+                && memcmp(&context.grants, &context.before_grants, sizeof(context.grants)) == 0);
+        fixture->endpoints.endpoints[slot].value = 0;
+        fixture->vm.mappings[slot].load_token = 0;
+        fixture->ownership.process_frames[slot] = (struct micros_process_frame_index){0};
+        context.grants.participants[slot] =
+            (struct micros_grant_endpoint_index){MICROS_ENDPOINT_NONE, MICROS_GRANT_NONE};
+    }
+    owner = fixture->ownership.owners[0];
+    fixture->ownership.owners[0] =
+        (struct micros_frame_owner){reserve.process.generation, slot, MICROS_FRAME_OWNER_VM_WIRED, 0};
+    REQUIRE(micros_pm_control_runtime_slot_is_empty(
+                &fixture->vm, &fixture->ownership, &fixture->endpoints, &context.grants, slot)
+            && micros_frame_ownership_validate_active(&fixture->ownership) != MICROS_FRAME_OWNERSHIP_OK);
+    fixture->ownership.owners[0] = owner;
+    return true;
+}
+
+static bool kernel_execution_cases(void)
+{
+    struct pm_control_execution_test_context *fixture = pm_control_execution_test_context_get();
+    struct micros_pm_control_prepare_plan prepare;
+
+    return kernel_prepare_cases(fixture, &prepare) && kernel_prepared_cases(fixture, &prepare)
+        && kernel_exit_cases(fixture) && kernel_abort_reserved_case(fixture) && kernel_boundary_cases(fixture)
+        && kernel_empty_slot_case(fixture);
+}
+
 int main(int argc, char **argv)
 {
 #if defined(MICROS_SELECTED_PM_LAUNCHER)
@@ -512,7 +883,7 @@ int main(int argc, char **argv)
     }
     if (!lookup_cases() || !lifecycle_cases() || !coordinator_cases() || !service_cases()
         || !kernel_cases() || !asymmetric_history_cases() || !cursor_and_dense_children_cases()
-        || !wait_selector_cases()) {
+        || !wait_selector_cases() || !kernel_execution_cases()) {
         return 1;
     }
     printf("MICROS_PM01_NATIVE_PASS cases=%zu\n", context.cases);

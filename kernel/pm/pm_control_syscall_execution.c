@@ -1,6 +1,7 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
 #include "kernel/pm/pm_control_internal.h"
+#include "kernel/pm/pm_control_runtime_core.h"
 #include "micros/user_execution.h"
 
 static enum micros_syscall_return handle_prepare_execution(
@@ -55,11 +56,17 @@ static enum micros_syscall_return handle_prepare_execution(
     if (control_error != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    if (!micros_pm_control_runtime_endpoint_slot_is_empty(
+        runtime->registry, runtime->grants, prepare.process.slot
+    )) {
+        micros_pm_control_syscall_fail(runtime);
+    }
     execution_error =
         micros_user_execution_preflight_post_handoff(
             prepare.process,
             prepare.thread,
             &prepare.initial_context,
+            &runtime->handoff->mappings[prepare.process.slot],
             &execution
         );
     if (execution_error != MICROS_USER_EXECUTION_OK) {

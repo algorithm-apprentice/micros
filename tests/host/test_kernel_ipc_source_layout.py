@@ -1180,6 +1180,8 @@ class KernelIpcSourceLayoutTest(unittest.TestCase):
         }.items():
             self.assertEqual(count, cmake.count(f"${{{name}}}"), name)
         support = cmake_command(cmake, "add_library", "selected_pm_support")
+        self.assertEqual(1, support.count("${PM01_SUPPORT_SOURCES}"))
+        support = cmake_command(cmake, "set", "PM01_SUPPORT_SOURCES")
         for name in SOURCE_SETS:
             self.assertEqual(int(name == "MICROS_IPC_CORE_SOURCES"), support.count("${" + name + "}"))
         for flag, source_set, assembly in (

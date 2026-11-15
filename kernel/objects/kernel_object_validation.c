@@ -330,13 +330,7 @@ static bool kernel_object_validation_thread_slots_match(
         switch (thread->slot_state) {
         case MICROS_KERNEL_OBJECT_SLOT_FREE:
             if (
-                thread->owner.generation != 0
-                || thread->context_attached
-                || thread->kernel_stack_bottom != 0
-                || thread->kernel_stack_top != 0
-                || !kernel_object_user_context_is_zero(&thread->user_context)
-                || !kernel_object_thread_scheduler_metadata_is_zero(thread)
-                || !micros_thread_ipc_state_is_clear(thread)
+                !kernel_object_thread_resources_are_clear(thread)
                 || micros_thread_next_generation(
                     thread->generation,
                     &unused_generation
@@ -385,13 +379,7 @@ static bool kernel_object_validation_thread_slots_match(
         case MICROS_KERNEL_OBJECT_SLOT_QUARANTINED:
             if (
                 thread->generation == 0
-                || thread->owner.generation != 0
-                || thread->context_attached
-                || thread->kernel_stack_bottom != 0
-                || thread->kernel_stack_top != 0
-                || !kernel_object_user_context_is_zero(&thread->user_context)
-                || !kernel_object_thread_scheduler_metadata_is_zero(thread)
-                || !micros_thread_ipc_state_is_clear(thread)
+                || !kernel_object_thread_resources_are_clear(thread)
                 || micros_thread_next_generation(
                     thread->generation,
                     &unused_generation
