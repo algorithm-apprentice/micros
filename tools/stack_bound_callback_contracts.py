@@ -1,4 +1,4 @@
-"""Finite callback groups and current VM06 lifetime/effect qualifications."""
+"""Finite callback groups and current lifetime/effect qualifications."""
 
 from dataclasses import dataclass
 
@@ -160,8 +160,22 @@ CURRENT_CALLBACK_FUNCTIONS = {
 }
 CURRENT_CALLBACK_HEADERS = {
     'kernel/vm/vm_snapshot_transport.h': '51775fa701f9e582580f636078e4b92e808d604aef26611a172563b731205841',
+    'servers/tty/tty_uart.h': '7e5fc8defa56b8005315bc89f8cad6be93b5c16cf37b3e7cc5f680e5630a92f0',
 }
 
 CURRENT_PM_CALLBACK_FUNCTIONS = {
     ('servers/pm/pm_coordinator_requests.c', 'reserve_public_child'): 'f0a955cef30565dadbf3ab1c449acd4c91339dbe71be11786d79beb98fb871ec',
+}
+
+CURRENT_TTY_CALLBACK_FUNCTIONS = {
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_initialize'): '1bac3f5aff8f4048b46b6641ea9fbd42d260dda914861ecf91d742c41df3c0ff',
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_consume_input'): 'e01df3baad2ad82d9213e4a04545ccb723046ac976eee25a698b96d300ef7771',
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_apply_effects'): 'a04902e0dd96224dc479da84c70bead2309ad0e43b107bff324e395fd7373c77',
+    ('servers/tty/tty_uart.c', 'receive_available'): '196ad8b93406cc5813528cf61994908ecc13b749fc1b12077dcedcc9f7091176',
+    ('servers/tty/tty_uart.c', 'transmit_available'): 'dee8facfeafe347d95e5408062e80abc105348bbf5e0e5c30979f20b8bf844af',
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_drain'): '8d17d6ac66c3daef89a63719697dcace9f7cbc1548d224da966d277b95e04c21',
+    ('servers/tty/tty_service_read.c', 'micros_tty_service_complete_read'): 'dca3a563aedd8bd54381282d4ecbc630ebc7243d96f45daccab9405074a8b420',
+    ('servers/tty/tty_service_read.c', 'tty_service_handle_submit_read'): '497aa47599a7cca08c896498549e7eeb04347d63f53b7d894ec51be80f92d04c',
+    ('servers/tty/tty_service_write.c', 'tty_service_handle_submit_write'): '06d05f115e5bea7317104ea6914a34dc5e8c27a3081ec674f8200466167b505c',
+    ('servers/tty/tty_service.c', 'handle_irq'): '5d0039aa57d976748f700d8c1d6347d29feaf98d65bb442d04b23698b3d596e3',
 }

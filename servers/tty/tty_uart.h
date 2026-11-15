@@ -16,6 +16,9 @@ enum {
     MICROS_TTY_UART_REGISTER_LSR = 5,
     MICROS_TTY_UART_REGISTER_MSR = 6,
     MICROS_TTY_UART_FIFO_CAPACITY = 16,
+    MICROS_TTY_UART_RAW_INPUT_CAPACITY = 40960,
+    MICROS_TTY_UART_INPUT_HIGH_WATER = 30720,
+    MICROS_TTY_UART_INPUT_LOW_WATER = 10240,
 };
 
 enum micros_tty_uart_error {
@@ -34,11 +37,22 @@ struct micros_tty_uart_bus {
 struct micros_tty_uart_state {
     uint64_t initialization_magic;
     uint8_t interrupt_enable;
+    uint8_t modem_control;
+    uint16_t raw_head;
+    uint16_t raw_tail;
+    uint16_t raw_count;
+    uint8_t raw_input[MICROS_TTY_UART_RAW_INPUT_CAPACITY];
 };
 
 struct micros_tty_uart_drain_effects {
     bool writable;
+    uint64_t receive_errors;
+    uint64_t raw_drops;
 };
+
+_Static_assert(offsetof(struct micros_tty_uart_state, raw_input) == 16, "fixed UART metadata header");
+_Static_assert(sizeof(struct micros_tty_uart_state) == 40976, "one fixed raw receive ring");
+_Static_assert(sizeof(struct micros_tty_uart_drain_effects) <= 32, "bounded IRQ effects");
 
 enum micros_tty_uart_error micros_tty_uart_initialize(
     struct micros_tty_uart_state *uart,
@@ -49,6 +63,23 @@ enum micros_tty_uart_error micros_tty_uart_initialize(
 enum micros_tty_uart_error micros_tty_uart_validate(
     const struct micros_tty_uart_state *uart,
     const struct micros_tty_state *terminal
+);
+
+enum micros_tty_uart_error micros_tty_uart_validate_metadata(
+    const struct micros_tty_uart_state *uart,
+    const struct micros_tty_state *terminal
+);
+
+enum micros_tty_uart_error micros_tty_uart_input_span(
+    const struct micros_tty_uart_state *uart,
+    const uint8_t **bytes,
+    size_t *count
+);
+
+enum micros_tty_uart_error micros_tty_uart_consume_input(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    size_t count
 );
 
 enum micros_tty_uart_error micros_tty_uart_apply_effects(

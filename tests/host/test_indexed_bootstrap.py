@@ -109,12 +109,20 @@ class IndexedBootstrapTest(unittest.TestCase):
         for path, before in (
             ("kernel/boot/bootstrap_runtime.c", "micros_bootstrap_control_validate("),
             ("kernel/diagnostic/diagnostic_control.c", "micros_bootstrap_runtime_validate()"),
+            ("kernel/tty/tty_control_syscall.c", "micros_bootstrap_runtime_validate()"),
         ):
             changed = dict(subjects)
             self.assertIn(before, changed[path])
             changed[path] = changed[path].replace(before, "dropped_audit()", 1)
             with self.subTest(path=path), self.assertRaises(ValueError):
                 validate_audit_boundaries(root, changed)
+        changed = dict(subjects)
+        path = "kernel/tty/tty_interrupt.c"
+        before = "if (hart == NULL || frame == NULL)"
+        self.assertIn(before, changed[path])
+        changed[path] = changed[path].replace(before, "micros_bootstrap_runtime_validate(); " + before, 1)
+        with self.assertRaises(ValueError):
+            validate_audit_boundaries(root, changed)
 
     def test_current_primitive_coverage_and_missing_sites_fail(self):
         root = Path(__file__).resolve().parents[2]

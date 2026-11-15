@@ -295,16 +295,23 @@ enum micros_tty_core_error micros_tty_state_initialize(
     return MICROS_TTY_CORE_OK;
 }
 
-enum micros_tty_core_error micros_tty_state_validate(
+static bool input_counts_are_valid(
+    size_t count,
+    size_t completed,
+    size_t current
+)
+{
+    return (
+        current <= count
+        && completed <= count - current
+        && (completed != 0 || current == count)
+    );
+}
+
+enum micros_tty_core_error micros_tty_state_validate_metadata(
     const struct micros_tty_state *state
 )
 {
-    size_t index;
-    size_t current_line_length = 0;
-    size_t completed_line_count = 0;
-    size_t first_line_length = 0;
-    bool found_first_line = false;
-
     if (state == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
@@ -323,8 +330,56 @@ enum micros_tty_core_error micros_tty_state_validate(
             > MICROS_TTY_INPUT_CAPACITY
         || state->write_length > MICROS_TTY_WRITE_CAPACITY
         || state->write_cursor > state->write_length
+        || !input_counts_are_valid(
+            state->input_count,
+            state->completed_line_count,
+            state->current_line_length
+        )
+        || state->read_staging_length
+            > state->input_count - state->current_line_length
+        || (
+            !state->write_resident
+            && (
+                state->write_length != 0
+                || state->write_cursor != 0
+                || state->write_pending_lf
+                || state->write_retry_armed
+            )
+        )
+        || (
+            state->write_resident
+            && (
+                state->write_length == 0
+                || (
+                    state->write_cursor == state->write_length
+                    && !state->write_pending_lf
+                )
+            )
+        )
+        || (
+            state->transmit_interrupt_enabled
+            != micros_tty_output_pending(state)
+        )
     ) {
         return MICROS_TTY_CORE_ERROR_INVARIANT;
+    }
+    return MICROS_TTY_CORE_OK;
+}
+
+enum micros_tty_core_error micros_tty_state_validate(
+    const struct micros_tty_state *state
+)
+{
+    size_t index;
+    size_t current_line_length = 0;
+    size_t completed_line_count = 0;
+    size_t first_line_length = 0;
+    bool found_first_line = false;
+    enum micros_tty_core_error error =
+        micros_tty_state_validate_metadata(state);
+
+    if (error != MICROS_TTY_CORE_OK) {
+        return error;
     }
 
     for (index = 0; index < state->input_count; ++index) {
@@ -369,33 +424,6 @@ enum micros_tty_core_error micros_tty_state_validate(
         }
     }
 
-    if (
-        (
-            !state->write_resident
-            && (
-                state->write_length != 0
-                || state->write_cursor != 0
-                || state->write_pending_lf
-                || state->write_retry_armed
-            )
-        )
-        || (
-            state->write_resident
-            && (
-                state->write_length == 0
-                || (
-                    state->write_cursor == state->write_length
-                    && !state->write_pending_lf
-                )
-            )
-        )
-        || (
-            state->transmit_interrupt_enabled
-            != micros_tty_output_pending(state)
-        )
-    ) {
-        return MICROS_TTY_CORE_ERROR_INVARIANT;
-    }
     return MICROS_TTY_CORE_OK;
 }
 
@@ -414,7 +442,7 @@ enum micros_tty_core_error micros_tty_receive_byte(
     if (state == NULL || effects == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
@@ -444,6 +472,9 @@ enum micros_tty_core_error micros_tty_receive_byte(
     } else if (byte == '\b' || byte == 0x7f) {
         if (state->current_line_length != 0) {
             tail = input_index(state, state->input_count - 1);
+            if (state->input[tail].flags != 0) {
+                return MICROS_TTY_CORE_ERROR_INVARIANT;
+            }
             --state->input_count;
             --state->current_line_length;
             state->input[tail].byte = 0;
@@ -484,16 +515,26 @@ enum micros_tty_core_error micros_tty_record_receive_error(
     struct micros_tty_state *state
 )
 {
+    return micros_tty_record_receive_status(state, 1, 0);
+}
+
+enum micros_tty_core_error micros_tty_record_receive_status(
+    struct micros_tty_state *state,
+    uint64_t errors,
+    uint64_t drops
+)
+{
     enum micros_tty_core_error error;
 
     if (state == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
-    saturating_add(&state->receive_error_count, 1);
+    saturating_add(&state->receive_error_count, errors);
+    saturating_add(&state->input_drop_count, drops);
     return MICROS_TTY_CORE_OK;
 }
 
@@ -504,9 +545,9 @@ enum micros_tty_core_error micros_tty_read_stage(
 )
 {
     enum micros_tty_core_error error;
-    size_t first_line_length = 0;
-    size_t selected;
+    size_t selected = 0;
     size_t index;
+    bool ends_line = false;
 
     if (
         state == NULL
@@ -516,7 +557,7 @@ enum micros_tty_core_error micros_tty_read_stage(
     ) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
@@ -527,23 +568,31 @@ enum micros_tty_core_error micros_tty_read_stage(
         return MICROS_TTY_CORE_ERROR_NOT_READY;
     }
 
-    for (index = 0; index < state->input_count; ++index) {
+    for (
+        index = 0;
+        index < state->input_count && index < requested_count;
+        ++index
+    ) {
         const struct micros_tty_input_entry *entry =
             &state->input[input_index(state, index)];
 
+        if ((entry->flags & ~MICROS_TTY_INPUT_END_OF_LINE) != 0) {
+            return MICROS_TTY_CORE_ERROR_INVARIANT;
+        }
+        ++selected;
         if ((entry->flags & MICROS_TTY_INPUT_END_OF_LINE) != 0) {
-            first_line_length = index + 1;
+            ends_line = true;
             break;
         }
     }
-    if (first_line_length == 0) {
+    if (!input_counts_are_valid(
+        state->input_count - selected,
+        state->completed_line_count - (ends_line ? 1 : 0),
+        state->current_line_length
+    )) {
         return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
 
-    selected = first_line_length;
-    if (requested_count < selected) {
-        selected = (size_t)requested_count;
-    }
     for (index = 0; index < selected; ++index) {
         state->read_staging[index] =
             state->input[input_index(state, index)].byte;
@@ -551,6 +600,31 @@ enum micros_tty_core_error micros_tty_read_stage(
     state->read_staging_length = (uint16_t)selected;
     *staged_count = selected;
     return MICROS_TTY_CORE_OK;
+}
+
+static bool staged_prefix_is_valid(const struct micros_tty_state *state)
+{
+    size_t index;
+    bool ends_line = false;
+
+    for (index = 0; index < state->read_staging_length; ++index) {
+        const struct micros_tty_input_entry *entry =
+            &state->input[input_index(state, index)];
+
+        ends_line = (entry->flags & MICROS_TTY_INPUT_END_OF_LINE) != 0;
+        if (
+            (entry->flags & ~MICROS_TTY_INPUT_END_OF_LINE) != 0
+            || entry->byte != state->read_staging[index]
+            || (ends_line && index + 1 != state->read_staging_length)
+        ) {
+            return false;
+        }
+    }
+    return input_counts_are_valid(
+        state->input_count - state->read_staging_length,
+        state->completed_line_count - (ends_line ? 1 : 0),
+        state->current_line_length
+    );
 }
 
 enum micros_tty_core_error micros_tty_read_discard(
@@ -562,12 +636,15 @@ enum micros_tty_core_error micros_tty_read_discard(
     if (state == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
     if (state->read_staging_length == 0) {
         return MICROS_TTY_CORE_ERROR_STATE;
+    }
+    if (!staged_prefix_is_valid(state)) {
+        return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
     state->read_staging_length = 0;
     return MICROS_TTY_CORE_OK;
@@ -584,12 +661,15 @@ enum micros_tty_core_error micros_tty_read_commit(
     if (state == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
     if (state->read_staging_length == 0) {
         return MICROS_TTY_CORE_ERROR_STATE;
+    }
+    if (!staged_prefix_is_valid(state)) {
+        return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
 
     committed = state->read_staging_length;
@@ -632,7 +712,7 @@ enum micros_tty_core_error micros_tty_write_accept(
     ) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
@@ -667,7 +747,7 @@ enum micros_tty_core_error micros_tty_write_arm_retry(
     if (state == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
@@ -691,7 +771,7 @@ enum micros_tty_core_error micros_tty_output_take(
     if (state == NULL || byte == NULL || effects == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate(state);
+    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }

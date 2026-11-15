@@ -1192,7 +1192,31 @@
       "native_sources": ["kernel/boot/bootstrap_control_core.c","kernel/boot/bootstrap_transitions.c","kernel/endpoint/endpoint.c","kernel/endpoint/endpoint_close.c","kernel/endpoint/endpoint_codec.c","kernel/endpoint/endpoint_completion_validation.c","kernel/endpoint/endpoint_identity.c","kernel/endpoint/endpoint_object_validation.c","kernel/endpoint/endpoint_privilege.c","kernel/endpoint/endpoint_publication.c","kernel/endpoint/endpoint_queue_validation.c","kernel/endpoint/endpoint_registry.c","kernel/grant/grant.c","kernel/grant/grant_abi.c","kernel/grant/grant_copy.c","kernel/grant/grant_copy_core.c","kernel/grant/grant_copy_range.c","kernel/grant/grant_runtime.c","kernel/grant/grant_syscall.c","kernel/grant/grant_syscall_core.c","kernel/ipc/ipc_runtime.c","kernel/objects/kernel_object_context.c","kernel/objects/kernel_object_hart.c","kernel/objects/kernel_object_identity.c","kernel/objects/kernel_object_process.c","kernel/objects/kernel_object_stack.c","kernel/objects/kernel_object_state.c","kernel/objects/kernel_object_thread.c","kernel/objects/kernel_object_validation.c","kernel/objects/kernel_objects.c","kernel/scheduler/scheduler_core.c","kernel/scheduler/scheduler_core_accounting.c","kernel/scheduler/scheduler_core_ipc.c","kernel/scheduler/scheduler_core_ipc_transition.c","kernel/scheduler/scheduler_core_policy.c","kernel/scheduler/scheduler_core_queue.c","kernel/scheduler/scheduler_core_return.c","kernel/scheduler/scheduler_core_return_plan.c","kernel/scheduler/scheduler_core_validate.c","kernel/tty/tty_handoff_core.c","kernel/tty/tty_handoff_runtime_state.c","kernel/tty/tty_handoff_runtime_validate.c","lib/runtime/memory.c"],
       "sites": {
         "kernel/boot/bootstrap_control_core.c": {
-          "micros_bootstrap_control_find_binding": []
+          "binding_matches_manifest": [
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/binding_matches_manifest/index-81","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","binding -> manifest_index",[],1,2]]
+          ],
+          "binding_matches_objects": [
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/binding_matches_objects/index-12","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","binding -> manifest_index",[],0,1]]
+          ],
+          "micros_bootstrap_control_find_binding": [],
+          "micros_bootstrap_control_select_sealed_service": [],
+          "micros_bootstrap_control_select_service": [],
+          "process_handles_equal": [],
+          "require_running_header": [],
+          "require_selection_header": [
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/require_selection_header/index-59","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","0",[],1,6]],
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/require_selection_header/index-70","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","0",[],3,6]]
+          ],
+          "select_service_relation": [
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/select_service_relation/index-48","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","service_id",[],2,6]],
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/select_service_relation/index-111","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","binding_slot - 1",[],0,2]],
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/select_service_relation/index-146","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","binding -> manifest_index",[],0,2]],
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/select_service_relation/index-160","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","runtime_index",[],2,6]],
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/select_service_relation/index-277","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","binding -> process . slot",[],0,2]],
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/select_service_relation/index-293","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","binding -> thread . slot",[],0,1]],
+            [["work"],["boot01/kernel/boot/bootstrap_control_core.c/select_service_relation/index-309","wrap","KERNEL_BOOT","INDEX_PROBE",1,"value","binding -> process . slot",[],1,2]]
+          ],
+          "selected_runtime_shape": []
         },
         "kernel/boot/bootstrap_control_internal.h": {
           "micros_bootstrap_control_find_binding_bounded": [
@@ -2142,6 +2166,7 @@
             [["work"],["grant01/kernel/tty/tty_handoff_runtime_validate.c/micros_tty_handoff_runtime_validate/audit","insert","KERNEL_TTY","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
           ],
           "micros_tty_handoff_runtime_validate_bootstrap_binding": [],
+          "micros_tty_handoff_runtime_validate_selected": [],
           "tty_handoff_binding_identity_matches": [
             [["work"],["grant01/kernel/tty/tty_handoff_runtime_validate.c/tty_handoff_binding_identity_matches/index-72","wrap","KERNEL_TTY","INDEX_PROBE",1,"value","binding -> manifest_index",[],1,2]]
           ],
@@ -2159,7 +2184,7 @@
         }
       },
       "subsets": {
-        "kernel/boot/bootstrap_control_core.c": ["micros_bootstrap_control_find_binding"],
+        "kernel/boot/bootstrap_control_core.c": ["process_handles_equal","micros_bootstrap_control_find_binding","binding_matches_manifest","binding_matches_objects","require_selection_header","require_running_header","selected_runtime_shape","select_service_relation","micros_bootstrap_control_select_service","micros_bootstrap_control_select_sealed_service"],
         "kernel/boot/bootstrap_transitions.c": ["bootstrap_runtime_select_slot","bootstrap_runtime_find_entry"]
       }
     },
@@ -7240,6 +7265,7 @@
             [["aggregate","context"],["mem04-audit-cf2158eddf110ae6ecec","insert","KERNEL_TTY","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
           ],
           "micros_tty_handoff_runtime_validate_bootstrap_binding": [],
+          "micros_tty_handoff_runtime_validate_selected": [],
           "tty_handoff_binding_identity_matches": [],
           "tty_handoff_classify_live_binding": [],
           "tty_handoff_endpoint_matches_process": [],
@@ -9180,6 +9206,7 @@
             [["aggregate","context"],["mem05-current-f7c65e83201701118688","insert","KERNEL_TTY","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
           ],
           "micros_tty_handoff_runtime_validate_bootstrap_binding": [],
+          "micros_tty_handoff_runtime_validate_selected": [],
           "tty_handoff_binding_identity_matches": [],
           "tty_handoff_classify_live_binding": [],
           "tty_handoff_endpoint_matches_process": [],
@@ -11326,6 +11353,178 @@
       "subsets": {
         "kernel/pm/pm_control_runtime.c": ["clear_bytes"],
         "servers/pm/pm_service_fixture.c": ["pm_service_clear_bytes","pm_service_copy_bytes","pm_service_fill_bytes"]
+      }
+    },
+    "TTY01": {
+      "channels": ["work"],
+      "native_sources": ["servers/tty/tty_core.c","servers/tty/tty_uart.c","servers/tty/tty_service_core.c","servers/tty/tty_service_validate.c","servers/tty/tty_service_read.c","servers/tty/tty_service_write.c","servers/tty/tty_service_request.c","servers/tty/tty_diagnostic.c","servers/tty/tty_service.c"],
+      "sites": {
+        "servers/tty/tty_core.c": {
+          "bytes_are_zero": [
+            [["work"],["tty01-bytes_are_zero-loop-16","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "echo_index": [],
+          "enqueue_echo": [
+            [["work"],["tty01-enqueue_echo-loop-51","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < count ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-enqueue_echo-probe-54","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","echo_index ( state , ( size_t ) state -> echo_count + index )",[["for ( index = 0 ; index < count ; ++ index ) {",0]],0,1]]
+          ],
+          "input_counts_are_valid": [],
+          "input_index": [],
+          "micros_tty_build_result": [],
+          "micros_tty_decode_request": [],
+          "micros_tty_input_has_line": [],
+          "micros_tty_output_pending": [],
+          "micros_tty_output_take": [
+            [["work"],["tty01-micros_tty_output_take-probe-104","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","state -> echo_head",[["if ( state -> echo_count != 0 ) {",0]],0,4]],
+            [["work"],["tty01-micros_tty_output_take-probe-113","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","state -> echo_head",[["if ( state -> echo_count != 0 ) {",0]],1,4]],
+            [["work"],["tty01-micros_tty_output_take-probe-153","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","state -> write_cursor",[["else {",0]],0,2]]
+          ],
+          "micros_tty_read_commit": [
+            [["work"],["tty01-micros_tty_read_commit-loop-84","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < committed ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-micros_tty_read_commit-probe-93","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","input_index ( state , index )",[["for ( index = 0 ; index < committed ; ++ index ) {",0]],0,1]]
+          ],
+          "micros_tty_read_discard": [],
+          "micros_tty_read_stage": [
+            [["work"],["tty01-micros_tty_read_stage-loop-103","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < state -> input_count && index < requested_count ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-micros_tty_read_stage-probe-113","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","input_index ( state , index )",[["for ( index = 0 ; index < state -> input_count && index < requested_count ; ++ index ) {",0]],0,1]],
+            [["work"],["tty01-micros_tty_read_stage-loop-211","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < selected ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-micros_tty_read_stage-probe-214","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < selected ; ++ index ) {",0]],0,2]],
+            [["work"],["tty01-micros_tty_read_stage-probe-221","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","input_index ( state , index )",[["for ( index = 0 ; index < selected ; ++ index ) {",0]],0,1]]
+          ],
+          "micros_tty_receive_byte": [
+            [["work"],["tty01-micros_tty_receive_byte-probe-137","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","tail",[["if ( byte == '\\n' ) {",0],["else {",0]],1,3]],
+            [["work"],["tty01-micros_tty_receive_byte-probe-148","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","tail",[["if ( byte == '\\n' ) {",0],["else {",0]],2,3]],
+            [["work"],["tty01-micros_tty_receive_byte-probe-228","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","tail",[["if ( byte == '\\b' || byte == 0x7f ) {",0],["if ( state -> current_line_length != 0 ) {",0]],1,4]],
+            [["work"],["tty01-micros_tty_receive_byte-probe-254","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","tail",[["if ( byte == '\\b' || byte == 0x7f ) {",0],["if ( state -> current_line_length != 0 ) {",0]],2,4]],
+            [["work"],["tty01-micros_tty_receive_byte-probe-265","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","tail",[["if ( byte == '\\b' || byte == 0x7f ) {",0],["if ( state -> current_line_length != 0 ) {",0]],3,4]],
+            [["work"],["tty01-micros_tty_receive_byte-probe-340","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","tail",[["if ( byte == '\\t' || byte >= 0x20 ) {",0],["else {",0]],1,3]],
+            [["work"],["tty01-micros_tty_receive_byte-probe-351","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","tail",[["if ( byte == '\\t' || byte >= 0x20 ) {",0],["else {",0]],2,3]]
+          ],
+          "micros_tty_record_receive_error": [],
+          "micros_tty_record_receive_status": [],
+          "micros_tty_state_initialize": [],
+          "micros_tty_state_validate": [
+            [["work"],["tty01-micros_tty_state_validate-audit","insert","TTY_SERVICE","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]],
+            [["work"],["tty01-micros_tty_state_validate-loop-58","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < state -> input_count ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-micros_tty_state_validate-probe-68","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","input_index ( state , index )",[["for ( index = 0 ; index < state -> input_count ; ++ index ) {",0]],0,1]],
+            [["work"],["tty01-micros_tty_state_validate-loop-200","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["if ( state -> read_staging_length != 0 ) {",0],["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-micros_tty_state_validate-probe-205","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","index",[["if ( state -> read_staging_length != 0 ) {",0],["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]],0,2]],
+            [["work"],["tty01-micros_tty_state_validate-probe-212","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","input_index ( state , index )",[["if ( state -> read_staging_length != 0 ) {",0],["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]],0,1]]
+          ],
+          "micros_tty_state_validate_metadata": [],
+          "micros_tty_write_accept": [
+            [["work"],["tty01-micros_tty_write_accept-loop-104","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < ( size_t ) count ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-micros_tty_write_accept-probe-107","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < ( size_t ) count ; ++ index ) {",0]],0,2]]
+          ],
+          "micros_tty_write_arm_retry": [],
+          "publish_output": [],
+          "read_u32_le": [],
+          "read_u64_le": [
+            [["work"],["tty01-read_u64_le-loop-21","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]]
+          ],
+          "request_type_is_known": [],
+          "result_is_defined": [],
+          "saturating_add": [],
+          "staged_prefix_is_valid": [
+            [["work"],["tty01-staged_prefix_is_valid-loop-23","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-staged_prefix_is_valid-probe-33","wrap","TTY_SERVICE","RECORD_VISIT",1,"value","input_index ( state , index )",[["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]],0,1]],
+            [["work"],["tty01-staged_prefix_is_valid-probe-74","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","index",[["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]],1,3]]
+          ],
+          "write_u32_le": [],
+          "write_u64_le": [
+            [["work"],["tty01-write_u64_le-loop-16","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]]
+          ],
+          "zero_bytes": [
+            [["work"],["tty01-zero_bytes-loop-22","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ]
+        },
+        "servers/tty/tty_diagnostic.c": {
+          "accept_snapshot": [],
+          "micros_tty_diagnostic_initialize": [],
+          "micros_tty_diagnostic_notification": [
+            [["work"],["tty01-micros_tty_diagnostic_notification-loop-54","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]],0,0]],
+            [["work"],["tty01-micros_tty_diagnostic_notification-loop-116","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 8 ; index < sizeof ( message -> payload ) ; ++ index ) {",0]],0,0]]
+          ],
+          "micros_tty_diagnostic_progress": [],
+          "tty_diagnostic_read_u32": []
+        },
+        "servers/tty/tty_service.c": {
+          "handle_irq": [
+            [["work"],["tty01-handle_irq-loop-80","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( ; ; ) {",0]],0,0]],
+            [["work"],["tty01-handle_irq-loop-136","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( ; ; ) {",0],["for ( index = 0 ; index < count ; ++ index ) {",0]],0,0]]
+          ],
+          "notify_vfs": []
+        },
+        "servers/tty/tty_service_core.c": {
+          "micros_tty_service_commit_ownership": [],
+          "micros_tty_service_handle_call": [],
+          "micros_tty_service_initialize": []
+        },
+        "servers/tty/tty_service_read.c": {
+          "micros_tty_service_complete_read": [],
+          "tty_service_handle_submit_read": [],
+          "tty_service_publish_read_completion": []
+        },
+        "servers/tty/tty_service_request.c": {
+          "micros_tty_service_commit_reply": [],
+          "tty_service_copy_grant": [],
+          "tty_service_handle_cancel": [],
+          "tty_service_handle_collect": [],
+          "tty_service_prepare_protocol_reply": [],
+          "tty_service_prepare_reply": [],
+          "tty_service_request_clear_bytes": [
+            [["work"],["tty01-tty_service_request_clear_bytes-loop-22","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < size ; ++ index ) {",0]],0,0]]
+          ],
+          "tty_service_validate_submit": []
+        },
+        "servers/tty/tty_service_validate.c": {
+          "micros_tty_service_validate": [
+            [["work"],["tty01-micros_tty_service_validate-audit","insert","TTY_SERVICE","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ],
+          "micros_tty_service_validate_metadata": [],
+          "tty_service_completion_is_clear": [],
+          "tty_service_completion_is_valid": [],
+          "tty_service_endpoint_is_valid": [],
+          "tty_service_request_is_clear": []
+        },
+        "servers/tty/tty_service_write.c": {
+          "tty_service_handle_submit_write": [],
+          "tty_service_publish_write": []
+        },
+        "servers/tty/tty_uart.c": {
+          "bus_is_valid": [],
+          "bus_read": [],
+          "bus_write": [],
+          "discard_stale_interrupts": [
+            [["work"],["tty01-discard_stale_interrupts-loop-16","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( iteration = 0 ; iteration < UART_DRAIN_LIMIT ; ++ iteration ) {",0]],0,0]]
+          ],
+          "discard_stale_receive": [
+            [["work"],["tty01-discard_stale_receive-loop-16","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( count = 0 ; count < MICROS_TTY_UART_FIFO_CAPACITY ; ++ count ) {",0]],0,0]]
+          ],
+          "micros_tty_uart_apply_effects": [],
+          "micros_tty_uart_consume_input": [],
+          "micros_tty_uart_drain": [],
+          "micros_tty_uart_initialize": [],
+          "micros_tty_uart_input_span": [
+            [["work"],["tty01-micros_tty_uart_input_span-probe-71","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","uart -> raw_tail",[],1,2]]
+          ],
+          "micros_tty_uart_validate": [
+            [["work"],["tty01-micros_tty_uart_validate-audit","insert","TTY_SERVICE","COMPLETE_VALIDATOR_CALL",1,"entry","",[],0,0]]
+          ],
+          "micros_tty_uart_validate_metadata": [],
+          "receive_available": [
+            [["work"],["tty01-receive_available-loop-10","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["while ( ( line_status & UART_LSR_DATA_READY ) != 0 ) {",0]],0,0]],
+            [["work"],["tty01-receive_available-probe-50","wrap","TTY_SERVICE","INDEX_PROBE",1,"value","uart -> raw_head",[["while ( ( line_status & UART_LSR_DATA_READY ) != 0 ) {",0],["else {",0]],0,3]]
+          ],
+          "record_line_status": [],
+          "transmit_available": [
+            [["work"],["tty01-transmit_available-loop-21","insert","TTY_SERVICE","RANGE_VISIT",1,"entry","",[["for ( count = 0 ; count < MICROS_TTY_UART_FIFO_CAPACITY && micros_tty_output_pending ( terminal ) ; ++ count ) {",0]],0,0]]
+          ],
+          "uart_metadata_is_valid": []
+        }
+      },
+      "subsets": {
+        "servers/tty/tty_service.c": ["notify_vfs","handle_irq"]
       }
     },
     "VM01": {
@@ -26692,6 +26891,16 @@
           "signature": "enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_bootstrap_binding ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects )",
           "storage": []
         },
+        "micros_tty_handoff_runtime_validate_selected": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["endpoint_preflight_registry","micros_bootstrap_control_select_sealed_service","micros_bootstrap_control_select_service","micros_privilege_profile_allows_kernel_operation","scheduler_core_preflight_registry","tty_handoff_binding_identity_matches","tty_handoff_context","tty_handoff_identity_is_valid","tty_handoff_live_binding_matches"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_selected ( const struct micros_bootstrap_control_state * bootstrap , const struct micros_endpoint_registry * registry , const struct micros_kernel_objects * objects )",
+          "storage": []
+        },
         "tty_handoff_binding_identity_matches": {
           "accesses": [
             ["entries [ binding -> manifest_index ]",[]]
@@ -31336,6 +31545,1138 @@
           "guards": [],
           "loops": [],
           "signature": "static void stage_wait_outcome ( struct micros_pm_process_handle parent_handle , struct micros_pm_process_record * parent , struct micros_pm_process_record * child , struct micros_pm_process_handle child_handle , struct micros_pm_wait_outcome * outcome )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_core.c": {
+      "complete": 1,
+      "functions": {
+        "bytes_are_zero": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "static bool bytes_are_zero ( const uint8_t * bytes , size_t size )",
+          "storage": []
+        },
+        "echo_index": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static size_t echo_index ( const struct micros_tty_state * state , size_t offset )",
+          "storage": []
+        },
+        "enqueue_echo": {
+          "accesses": [
+            ["echo [ echo_index ( state , ( size_t ) state -> echo_count + index ) ]",[["for ( index = 0 ; index < count ; ++ index ) {",0]]],
+            ["bytes [ index ]",[["for ( index = 0 ; index < count ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["echo_index","micros_tty_output_pending","publish_output","saturating_add"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < count ; ++ index ) {",[]]
+          ],
+          "signature": "static void enqueue_echo ( struct micros_tty_state * state , const uint8_t * bytes , size_t count , struct micros_tty_effects * effects )",
+          "storage": []
+        },
+        "input_counts_are_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool input_counts_are_valid ( size_t count , size_t completed , size_t current )",
+          "storage": []
+        },
+        "input_index": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static size_t input_index ( const struct micros_tty_state * state , size_t offset )",
+          "storage": []
+        },
+        "micros_tty_build_result": {
+          "accesses": [
+            ["payload [ 0 ]",[]],
+            ["payload [ 4 ]",[]],
+            ["payload [ 8 ]",[]],
+            ["payload [ 16 ]",[]],
+            ["payload [ 24 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["request_type_is_known","result_is_defined","write_u32_le","write_u64_le","zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_build_result ( uint32_t request_type , enum micros_tty_result result , uint64_t request_id , uint64_t transferred_count , struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "micros_tty_decode_request": {
+          "accesses": [
+            ["payload [ 0 ]",[]],
+            ["payload [ 4 ]",[]],
+            ["payload [ 20 ]",[]],
+            ["payload [ 40 ]",[]],
+            ["payload [ 16 ]",[]],
+            ["payload [ 8 ]",[]],
+            ["payload [ 16 ]",[["if ( message -> type == MICROS_TTY_MESSAGE_SUBMIT_READ || message -> type == MICROS_TTY_MESSAGE_SUBMIT_WRITE ) {",0]]],
+            ["payload [ 24 ]",[["if ( message -> type == MICROS_TTY_MESSAGE_SUBMIT_READ || message -> type == MICROS_TTY_MESSAGE_SUBMIT_WRITE ) {",0]]],
+            ["payload [ 32 ]",[["if ( message -> type == MICROS_TTY_MESSAGE_SUBMIT_READ || message -> type == MICROS_TTY_MESSAGE_SUBMIT_WRITE ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["bytes_are_zero","read_u32_le","read_u64_le","request_type_is_known","zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_protocol_status micros_tty_decode_request ( const struct micros_ipc_message * message , struct micros_tty_request * request )",
+          "storage": []
+        },
+        "micros_tty_input_has_line": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_tty_input_has_line ( const struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_output_pending": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_tty_output_pending ( const struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_output_take": {
+          "accesses": [
+            ["echo [ state -> echo_head ]",[["if ( state -> echo_count != 0 ) {",0]]],
+            ["echo [ state -> echo_head ]",[["if ( state -> echo_count != 0 ) {",0]]],
+            ["write [ state -> write_cursor ]",[["else {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["micros_tty_output_pending","micros_tty_state_validate_metadata","zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_output_take ( struct micros_tty_state * state , uint8_t * byte , struct micros_tty_effects * effects )",
+          "storage": []
+        },
+        "micros_tty_read_commit": {
+          "accesses": [
+            ["input [ input_index ( state , index ) ]",[["for ( index = 0 ; index < committed ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["input_index","micros_tty_state_validate_metadata","staged_prefix_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < committed ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_tty_core_error micros_tty_read_commit ( struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_read_discard": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_state_validate_metadata","staged_prefix_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_read_discard ( struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_read_stage": {
+          "accesses": [
+            ["input [ input_index ( state , index ) ]",[["for ( index = 0 ; index < state -> input_count && index < requested_count ; ++ index ) {",0]]],
+            ["read_staging [ index ]",[["for ( index = 0 ; index < selected ; ++ index ) {",0]]],
+            ["input [ input_index ( state , index ) ]",[["for ( index = 0 ; index < selected ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["input_counts_are_valid","input_index","micros_tty_state_validate_metadata"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < state -> input_count && index < requested_count ; ++ index ) {",[]],
+            ["for ( index = 0 ; index < selected ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_tty_core_error micros_tty_read_stage ( struct micros_tty_state * state , uint64_t requested_count , uint64_t * staged_count )",
+          "storage": []
+        },
+        "micros_tty_receive_byte": {
+          "accesses": [
+            ["newline_echo [ ]",[]],
+            ["erase_echo [ ]",[]],
+            ["input [ tail ]",[["if ( byte == '\\n' ) {",0],["else {",0]]],
+            ["input [ tail ]",[["if ( byte == '\\n' ) {",0],["else {",0]]],
+            ["input [ tail ]",[["if ( byte == '\\b' || byte == 0x7f ) {",0],["if ( state -> current_line_length != 0 ) {",0]]],
+            ["input [ tail ]",[["if ( byte == '\\b' || byte == 0x7f ) {",0],["if ( state -> current_line_length != 0 ) {",0]]],
+            ["input [ tail ]",[["if ( byte == '\\b' || byte == 0x7f ) {",0],["if ( state -> current_line_length != 0 ) {",0]]],
+            ["input [ tail ]",[["if ( byte == '\\t' || byte >= 0x20 ) {",0],["else {",0]]],
+            ["input [ tail ]",[["if ( byte == '\\t' || byte >= 0x20 ) {",0],["else {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["enqueue_echo","input_index","micros_tty_state_validate_metadata","saturating_add","zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_receive_byte ( struct micros_tty_state * state , uint8_t byte , struct micros_tty_effects * effects )",
+          "storage": ["static const uint8_t newline_echo [ ] = { '\\r' , '\\n' } ;","static const uint8_t erase_echo [ ] = { '\\b' , ' ' , '\\b' } ;"]
+        },
+        "micros_tty_record_receive_error": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_record_receive_status"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_record_receive_error ( struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_record_receive_status": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_state_validate_metadata","saturating_add"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_record_receive_status ( struct micros_tty_state * state , uint64_t errors , uint64_t drops )",
+          "storage": []
+        },
+        "micros_tty_state_initialize": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_state_initialize ( struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_state_validate": {
+          "accesses": [
+            ["input [ input_index ( state , index ) ]",[["for ( index = 0 ; index < state -> input_count ; ++ index ) {",0]]],
+            ["read_staging [ index ]",[["if ( state -> read_staging_length != 0 ) {",0],["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]]],
+            ["input [ input_index ( state , index ) ]",[["if ( state -> read_staging_length != 0 ) {",0],["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["input_index","micros_tty_state_validate_metadata"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < state -> input_count ; ++ index ) {",[]],
+            ["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",[["if ( state -> read_staging_length != 0 ) {",0]]]
+          ],
+          "signature": "enum micros_tty_core_error micros_tty_state_validate ( const struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_state_validate_metadata": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["input_counts_are_valid","micros_tty_output_pending"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_state_validate_metadata ( const struct micros_tty_state * state )",
+          "storage": []
+        },
+        "micros_tty_write_accept": {
+          "accesses": [
+            ["write [ index ]",[["for ( index = 0 ; index < ( size_t ) count ; ++ index ) {",0]]],
+            ["bytes [ index ]",[["for ( index = 0 ; index < ( size_t ) count ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["micros_tty_output_pending","micros_tty_state_validate_metadata","publish_output","zero_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < ( size_t ) count ; ++ index ) {",[]]
+          ],
+          "signature": "enum micros_tty_core_error micros_tty_write_accept ( struct micros_tty_state * state , const uint8_t * bytes , uint64_t count , struct micros_tty_effects * effects )",
+          "storage": []
+        },
+        "micros_tty_write_arm_retry": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_state_validate_metadata"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_core_error micros_tty_write_arm_retry ( struct micros_tty_state * state )",
+          "storage": []
+        },
+        "publish_output": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_output_pending"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void publish_output ( struct micros_tty_state * state , bool previously_pending , struct micros_tty_effects * effects )",
+          "storage": []
+        },
+        "read_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint32_t read_u32_le ( const uint8_t * bytes )",
+          "storage": []
+        },
+        "read_u64_le": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < 8 ; ++ index ) {",[]]
+          ],
+          "signature": "static uint64_t read_u64_le ( const uint8_t * bytes )",
+          "storage": []
+        },
+        "request_type_is_known": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool request_type_is_known ( uint32_t type )",
+          "storage": []
+        },
+        "result_is_defined": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool result_is_defined ( enum micros_tty_result result )",
+          "storage": []
+        },
+        "saturating_add": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void saturating_add ( uint64_t * value , uint64_t increment )",
+          "storage": []
+        },
+        "staged_prefix_is_valid": {
+          "accesses": [
+            ["input [ input_index ( state , index ) ]",[["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]]],
+            ["read_staging [ index ]",[["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["input_counts_are_valid","input_index"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < state -> read_staging_length ; ++ index ) {",[]]
+          ],
+          "signature": "static bool staged_prefix_is_valid ( const struct micros_tty_state * state )",
+          "storage": []
+        },
+        "write_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void write_u32_le ( uint8_t * bytes , uint32_t value )",
+          "storage": []
+        },
+        "write_u64_le": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < 8 ; ++ index ) {",[]]
+          ],
+          "signature": "static void write_u64_le ( uint8_t * bytes , uint64_t value )",
+          "storage": []
+        },
+        "zero_bytes": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "static void zero_bytes ( void * value , size_t size )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_diagnostic.c": {
+      "complete": 1,
+      "functions": {
+        "accept_snapshot": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_control_diagnostic_read","tty_diagnostic_read_u32"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool accept_snapshot ( struct micros_tty_diagnostic * diagnostic )",
+          "storage": []
+        },
+        "micros_tty_diagnostic_initialize": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_control_diagnostic_register"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_tty_diagnostic_initialize ( struct micros_tty_diagnostic * diagnostic , micros_endpoint_t self_endpoint )",
+          "storage": []
+        },
+        "micros_tty_diagnostic_notification": {
+          "accesses": [
+            ["payload [ index ]",[["for ( index = 0 ; index < 8 ; ++ index ) {",0]]],
+            ["payload [ index ]",[["for ( index = 8 ; index < sizeof ( message -> payload ) ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < 8 ; ++ index ) {",[]],
+            ["for ( index = 8 ; index < sizeof ( message -> payload ) ; ++ index ) {",[]]
+          ],
+          "signature": "bool micros_tty_diagnostic_notification ( const struct micros_ipc_message * message , uint64_t * events )",
+          "storage": []
+        },
+        "micros_tty_diagnostic_progress": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["accept_snapshot","micros_tty_state_validate_metadata","micros_tty_write_accept"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool micros_tty_diagnostic_progress ( struct micros_tty_diagnostic * diagnostic , struct micros_tty_state * terminal , bool notified , struct micros_tty_effects * effects )",
+          "storage": []
+        },
+        "tty_diagnostic_read_u32": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint32_t tty_diagnostic_read_u32 ( const uint8_t * bytes )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_service.c": {
+      "complete": 1,
+      "functions": {
+        "classify_copy_result": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_tty_service_copy_result classify_copy_result ( micros_runtime_result_t result )",
+          "storage": []
+        },
+        "defer_uart_write": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": ["ifdef MICROS_BUILD_TTY_SERVICE_TEST"],
+          "loops": [],
+          "signature": "static void defer_uart_write ( void * context , uint8_t offset , uint8_t value )",
+          "storage": []
+        },
+        "handle_call": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_reply","micros_tty_service_commit_reply","micros_tty_service_handle_call","micros_tty_uart_apply_effects","notify_vfs"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool handle_call ( const struct micros_tty_uart_bus * bus , const struct micros_tty_service_io * io , const struct micros_ipc_message * message )",
+          "storage": []
+        },
+        "handle_irq": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( ; ; ) {",0],["for ( index = 0 ; index < count ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["micros_tty_control_irq_complete","micros_tty_receive_byte","micros_tty_record_receive_status","micros_tty_service_complete_read","micros_tty_service_validate_metadata","micros_tty_uart_apply_effects","micros_tty_uart_consume_input","micros_tty_uart_drain","micros_tty_uart_input_span","micros_tty_uart_validate_metadata","notify_vfs"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( ; ; ) {",[]],
+            ["for ( index = 0 ; index < count ; ++ index ) {",[["for ( ; ; ) {",0]]]
+          ],
+          "signature": "static bool handle_irq ( const struct micros_tty_uart_bus * bus , const struct micros_tty_service_io * io )",
+          "storage": []
+        },
+        "micros_service_main": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["__builtin_trap","handle_call","handle_irq","micros_diagnostic_test_tty_transfer","micros_runtime_receive","micros_tty_control_commit","micros_tty_diagnostic_initialize","micros_tty_diagnostic_notification","micros_tty_diagnostic_progress","micros_tty_service_commit_ownership","micros_tty_service_initialize","micros_tty_uart_apply_effects","micros_tty_uart_initialize","prepare_ready_interrupt_race","send_ready","tty_service_clear_bytes","validate_configuration"],
+          "directives": ["# ifdef MICROS_BUILD_TTY_SERVICE_TEST","# endif","# ifdef MICROS_BUILD_TTY_SERVICE_TEST","# endif"],
+          "guards": [],
+          "loops": [
+            ["while ( true ) {",[]],
+            ["for ( ; ; ) {",[]]
+          ],
+          "signature": "void micros_service_main ( void )",
+          "storage": []
+        },
+        "notify_vfs": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_runtime_notify"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool notify_vfs ( uint64_t events )",
+          "storage": []
+        },
+        "prepare_ready_interrupt_race": {
+          "accesses": [
+            ["read_staging [ 0 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["UINT8_C","micros_tty_read_commit","micros_tty_read_stage","micros_tty_receive_byte","micros_tty_service_test_enable_and_wait","micros_tty_service_validate","micros_tty_uart_apply_effects","micros_tty_uart_validate"],
+          "directives": [],
+          "guards": ["ifdef MICROS_BUILD_TTY_SERVICE_TEST"],
+          "loops": [],
+          "signature": "static bool prepare_ready_interrupt_race ( const struct micros_tty_uart_bus * bus )",
+          "storage": []
+        },
+        "read_deferred_uart": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["read"],
+          "directives": [],
+          "guards": ["ifdef MICROS_BUILD_TTY_SERVICE_TEST"],
+          "loops": [],
+          "signature": "static uint8_t read_deferred_uart ( void * context , uint8_t offset )",
+          "storage": []
+        },
+        "send_ready": {
+          "accesses": [
+            ["payload [ 0 ]",[]],
+            ["payload [ 4 ]",[]],
+            ["payload [ 8 ]",[]],
+            ["payload [ 16 ]",[]],
+            ["payload [ 0 ]",[]],
+            ["payload [ 4 ]",[]],
+            ["payload [ 8 ]",[]],
+            ["payload [ 12 ]",[]],
+            ["payload [ 16 ]",[]],
+            ["payload [ 20 ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["micros_runtime_call","tty_service_bytes_are_zero","tty_service_clear_bytes","tty_service_read_u32_le","tty_service_write_u32_le"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool send_ready ( void )",
+          "storage": []
+        },
+        "service_copy": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["classify_copy_result","micros_runtime_grant_copy_from","micros_runtime_grant_copy_to"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static enum micros_tty_service_copy_result service_copy ( void * context , enum micros_tty_service_copy_direction direction , micros_endpoint_t vfs_endpoint , micros_grant_t grant , uint64_t grant_offset , uint8_t * local , size_t length )",
+          "storage": []
+        },
+        "tty_service_bytes_are_zero": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "static bool tty_service_bytes_are_zero ( const uint8_t * bytes , size_t size )",
+          "storage": []
+        },
+        "tty_service_clear_bytes": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "static void tty_service_clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
+        "tty_service_read_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint32_t tty_service_read_u32_le ( const uint8_t * bytes )",
+          "storage": []
+        },
+        "tty_service_write_u32_le": {
+          "accesses": [
+            ["bytes [ 0 ]",[]],
+            ["bytes [ 1 ]",[]],
+            ["bytes [ 2 ]",[]],
+            ["bytes [ 3 ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void tty_service_write_u32_le ( uint8_t * bytes , uint32_t value )",
+          "storage": []
+        },
+        "uart_read": {
+          "accesses": [
+            ["registers [ offset ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint8_t uart_read ( void * context , uint8_t offset )",
+          "storage": []
+        },
+        "uart_write": {
+          "accesses": [
+            ["registers [ offset ]",[]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void uart_write ( void * context , uint8_t offset , uint8_t value )",
+          "storage": []
+        },
+        "validate_configuration": {
+          "accesses": [
+            ["services [ MICROS_TTY_SERVICE_ID - 1 ]",[]],
+            ["services [ 0 ]",[]],
+            ["services [ index ]",[["for ( index = 0 ; index < micros_bootstrap_service_config . service_count ; ++ index ) {",0]]],
+            ["reserved [ 0 ]",[]],
+            ["reserved [ index ]",[["for ( index = 0 ; index < sizeof ( micros_bootstrap_service_config . reserved ) / sizeof ( micros_bootstrap_service_config . reserved [ 0 ] ) ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < micros_bootstrap_service_config . service_count ; ++ index ) {",[]],
+            ["for ( index = 0 ; index < sizeof ( micros_bootstrap_service_config . reserved ) / sizeof ( micros_bootstrap_service_config . reserved [ 0 ] ) ; ++ index ) {",[]]
+          ],
+          "signature": "static bool validate_configuration ( micros_endpoint_t * vfs_endpoint )",
+          "storage": []
+        }
+      },
+      "storage": ["volatile struct micros_bootstrap_service_config\n    micros_bootstrap_service_config;","static struct micros_tty_service_state tty_service;","static struct micros_tty_uart_state tty_uart;","static struct micros_tty_diagnostic tty_diagnostic = {\n    .snapshot = {MICROS_DIAGNOSTIC_VERSION},\n};","static volatile uint64_t tty_service_data =\n    UINT64_C(0x5454595345525643);"]
+    },
+    "servers/tty/tty_service_core.c": {
+      "complete": 1,
+      "functions": {
+        "micros_tty_service_commit_ownership": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_service_validate"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error micros_tty_service_commit_ownership ( struct micros_tty_service_state * state )",
+          "storage": []
+        },
+        "micros_tty_service_handle_call": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_decode_request","tty_service_handle_cancel","tty_service_handle_collect","tty_service_handle_submit_read","tty_service_handle_submit_write","tty_service_prepare_protocol_reply","tty_service_prepare_reply","tty_service_request_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error micros_tty_service_handle_call ( struct micros_tty_service_state * state , const struct micros_ipc_message * message , const struct micros_tty_service_io * io , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        },
+        "micros_tty_service_initialize": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_state_initialize","tty_service_endpoint_is_valid","tty_service_request_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error micros_tty_service_initialize ( struct micros_tty_service_state * state , micros_endpoint_t self_endpoint , micros_endpoint_t vfs_endpoint )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_service_read.c": {
+      "complete": 1,
+      "functions": {
+        "micros_tty_service_complete_read": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_input_has_line","micros_tty_read_commit","micros_tty_read_discard","micros_tty_read_stage","micros_tty_service_validate_metadata","tty_service_copy_grant","tty_service_publish_read_completion"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error micros_tty_service_complete_read ( struct micros_tty_service_state * state , const struct micros_tty_service_io * io , uint64_t * notification )",
+          "storage": []
+        },
+        "tty_service_handle_submit_read": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_service_complete_read","micros_tty_service_validate_metadata","tty_service_copy_grant","tty_service_prepare_reply","tty_service_validate_submit"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error tty_service_handle_submit_read ( struct micros_tty_service_state * state , const struct micros_tty_request * request , const struct micros_tty_service_io * io , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        },
+        "tty_service_publish_read_completion": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["tty_service_request_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void tty_service_publish_read_completion ( struct micros_tty_service_state * state , enum micros_tty_result result , uint64_t transferred_count )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_service_request.c": {
+      "complete": 1,
+      "functions": {
+        "micros_tty_service_commit_reply": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_service_validate_metadata","tty_service_request_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error micros_tty_service_commit_reply ( struct micros_tty_service_state * state , struct micros_tty_service_reply_action * action , uint64_t * notification )",
+          "storage": []
+        },
+        "tty_service_copy_grant": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["copy"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_copy_result tty_service_copy_grant ( const struct micros_tty_service_io * io , enum micros_tty_service_copy_direction direction , const struct micros_tty_service_state * state , micros_grant_t grant , uint64_t grant_offset , uint8_t * local , size_t length )",
+          "storage": []
+        },
+        "tty_service_handle_cancel": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_service_validate_metadata","tty_service_prepare_reply","tty_service_request_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error tty_service_handle_cancel ( struct micros_tty_service_state * state , const struct micros_tty_request * request , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        },
+        "tty_service_handle_collect": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_service_validate_metadata","tty_service_prepare_reply"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error tty_service_handle_collect ( struct micros_tty_service_state * state , const struct micros_tty_request * request , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        },
+        "tty_service_prepare_protocol_reply": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["tty_service_prepare_reply"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error tty_service_prepare_protocol_reply ( const struct micros_ipc_message * message , enum micros_tty_protocol_status status , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        },
+        "tty_service_prepare_reply": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_build_result","tty_service_request_clear_bytes"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error tty_service_prepare_reply ( uint64_t reply_token , uint32_t request_type , enum micros_tty_result result , uint64_t request_id , uint64_t transferred_count , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        },
+        "tty_service_request_clear_bytes": {
+          "accesses": [
+            ["bytes [ index ]",[["for ( index = 0 ; index < size ; ++ index ) {",0]]]
+          ],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( index = 0 ; index < size ; ++ index ) {",[]]
+          ],
+          "signature": "void tty_service_request_clear_bytes ( void * storage , size_t size )",
+          "storage": []
+        },
+        "tty_service_validate_submit": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["tty_service_prepare_reply"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error tty_service_validate_submit ( const struct micros_tty_service_state * state , const struct micros_tty_request * request , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_service_validate.c": {
+      "complete": 1,
+      "functions": {
+        "micros_tty_service_validate": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_service_validate_metadata","micros_tty_state_validate"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error micros_tty_service_validate ( const struct micros_tty_service_state * state )",
+          "storage": []
+        },
+        "micros_tty_service_validate_metadata": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_output_pending","micros_tty_state_validate_metadata","tty_service_completion_is_valid","tty_service_endpoint_is_valid","tty_service_request_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error micros_tty_service_validate_metadata ( const struct micros_tty_service_state * state )",
+          "storage": []
+        },
+        "tty_service_completion_is_clear": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool tty_service_completion_is_clear ( const struct micros_tty_service_completion * completion )",
+          "storage": []
+        },
+        "tty_service_completion_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["tty_service_completion_is_clear"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool tty_service_completion_is_valid ( const struct micros_tty_service_completion * completion , bool read_completion , uint64_t last_accepted_request_id )",
+          "storage": []
+        },
+        "tty_service_endpoint_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool tty_service_endpoint_is_valid ( micros_endpoint_t endpoint )",
+          "storage": []
+        },
+        "tty_service_request_is_clear": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool tty_service_request_is_clear ( const struct micros_tty_service_request * request )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_service_write.c": {
+      "complete": 1,
+      "functions": {
+        "tty_service_handle_submit_write": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_service_validate_metadata","micros_tty_write_accept","micros_tty_write_arm_retry","tty_service_copy_grant","tty_service_prepare_reply","tty_service_publish_write","tty_service_validate_submit"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_service_error tty_service_handle_submit_write ( struct micros_tty_service_state * state , const struct micros_tty_request * request , const struct micros_tty_service_io * io , struct micros_tty_service_reply_action * action )",
+          "storage": []
+        },
+        "tty_service_publish_write": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["tty_service_prepare_reply"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void tty_service_publish_write ( struct micros_tty_service_state * state , const struct micros_tty_request * request , struct micros_tty_service_reply_action * action , struct tty_service_write_work * work )",
+          "storage": []
+        }
+      },
+      "storage": []
+    },
+    "servers/tty/tty_uart.c": {
+      "complete": 1,
+      "functions": {
+        "bus_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool bus_is_valid ( const struct micros_tty_uart_bus * bus )",
+          "storage": []
+        },
+        "bus_read": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["read"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static uint8_t bus_read ( const struct micros_tty_uart_bus * bus , uint8_t offset )",
+          "storage": []
+        },
+        "bus_write": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["write"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void bus_write ( const struct micros_tty_uart_bus * bus , uint8_t offset , uint8_t value )",
+          "storage": []
+        },
+        "discard_stale_interrupts": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bus_read","discard_stale_receive"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( iteration = 0 ; iteration < UART_DRAIN_LIMIT ; ++ iteration ) {",[]]
+          ],
+          "signature": "static enum micros_tty_uart_error discard_stale_interrupts ( const struct micros_tty_uart_bus * bus )",
+          "storage": []
+        },
+        "discard_stale_receive": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bus_read"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( count = 0 ; count < MICROS_TTY_UART_FIFO_CAPACITY ; ++ count ) {",[]]
+          ],
+          "signature": "static enum micros_tty_uart_error discard_stale_receive ( const struct micros_tty_uart_bus * bus )",
+          "storage": []
+        },
+        "micros_tty_uart_apply_effects": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bus_is_valid","bus_write","micros_tty_state_validate_metadata","micros_tty_uart_validate_metadata","uart_metadata_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_uart_error micros_tty_uart_apply_effects ( struct micros_tty_uart_state * uart , const struct micros_tty_uart_bus * bus , const struct micros_tty_state * terminal , const struct micros_tty_effects * effects )",
+          "storage": []
+        },
+        "micros_tty_uart_consume_input": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bus_is_valid","bus_write","uart_metadata_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_uart_error micros_tty_uart_consume_input ( struct micros_tty_uart_state * uart , const struct micros_tty_uart_bus * bus , size_t count )",
+          "storage": []
+        },
+        "micros_tty_uart_drain": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bus_is_valid","bus_read","micros_tty_output_pending","micros_tty_uart_validate_metadata","receive_available","record_line_status","transmit_available"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_uart_error micros_tty_uart_drain ( struct micros_tty_uart_state * uart , const struct micros_tty_uart_bus * bus , struct micros_tty_state * terminal , struct micros_tty_uart_drain_effects * effects )",
+          "storage": []
+        },
+        "micros_tty_uart_initialize": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bus_is_valid","bus_write","discard_stale_interrupts","micros_tty_output_pending","micros_tty_state_validate","micros_tty_uart_validate"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_uart_error micros_tty_uart_initialize ( struct micros_tty_uart_state * uart , const struct micros_tty_uart_bus * bus , const struct micros_tty_state * terminal )",
+          "storage": []
+        },
+        "micros_tty_uart_input_span": {
+          "accesses": [
+            ["raw_input [ uart -> raw_tail ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["uart_metadata_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_uart_error micros_tty_uart_input_span ( const struct micros_tty_uart_state * uart , const uint8_t * * bytes , size_t * count )",
+          "storage": []
+        },
+        "micros_tty_uart_validate": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_state_validate","micros_tty_uart_validate_metadata"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_uart_error micros_tty_uart_validate ( const struct micros_tty_uart_state * uart , const struct micros_tty_state * terminal )",
+          "storage": []
+        },
+        "micros_tty_uart_validate_metadata": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["micros_tty_state_validate_metadata","uart_metadata_is_valid"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "enum micros_tty_uart_error micros_tty_uart_validate_metadata ( const struct micros_tty_uart_state * uart , const struct micros_tty_state * terminal )",
+          "storage": []
+        },
+        "receive_available": {
+          "accesses": [
+            ["raw_input [ uart -> raw_head ]",[["while ( ( line_status & UART_LSR_DATA_READY ) != 0 ) {",0],["else {",0]]]
+          ],
+          "aliases": [],
+          "calls": ["bus_read","bus_write","record_line_status"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["while ( ( line_status & UART_LSR_DATA_READY ) != 0 ) {",[]]
+          ],
+          "signature": "static void receive_available ( struct micros_tty_uart_state * uart , const struct micros_tty_uart_bus * bus , uint8_t line_status , struct micros_tty_uart_drain_effects * effects )",
+          "storage": []
+        },
+        "record_line_status": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static void record_line_status ( struct micros_tty_uart_drain_effects * effects , uint8_t line_status )",
+          "storage": []
+        },
+        "transmit_available": {
+          "accesses": [],
+          "aliases": [],
+          "calls": ["bus_write","micros_tty_output_pending","micros_tty_output_take","micros_tty_uart_apply_effects"],
+          "directives": [],
+          "guards": [],
+          "loops": [
+            ["for ( count = 0 ; count < MICROS_TTY_UART_FIFO_CAPACITY && micros_tty_output_pending ( terminal ) ; ++ count ) {",[]]
+          ],
+          "signature": "static enum micros_tty_uart_error transmit_available ( struct micros_tty_uart_state * uart , const struct micros_tty_uart_bus * bus , struct micros_tty_state * terminal , struct micros_tty_uart_drain_effects * drain_effects )",
+          "storage": []
+        },
+        "uart_metadata_is_valid": {
+          "accesses": [],
+          "aliases": [],
+          "calls": [],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "static bool uart_metadata_is_valid ( const struct micros_tty_uart_state * uart )",
           "storage": []
         }
       },

@@ -102,6 +102,9 @@ void tty_control_syscall_test_reset_fixture(
     fixture->plic_prepare_valid = true;
     fixture->order_violation = false;
     fixture->authority_calls = 0;
+    fixture->complete_checks = 0;
+    fixture->selected_checks = 0;
+    fixture->point_checks = 0;
     fixture->owner_fault_count = 0;
     fixture->operation_stage = 0;
     fixture->panic_armed = false;

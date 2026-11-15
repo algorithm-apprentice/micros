@@ -175,7 +175,7 @@ enum micros_tty_service_error tty_service_handle_cancel(
             action
         );
     }
-    error = micros_tty_service_validate(state);
+    error = micros_tty_service_validate_metadata(state);
     if (error != MICROS_TTY_SERVICE_OK) {
         return error;
     }
@@ -249,7 +249,7 @@ enum micros_tty_service_error tty_service_handle_collect(
             action
         );
     }
-    error = micros_tty_service_validate(state);
+    error = micros_tty_service_validate_metadata(state);
     if (error != MICROS_TTY_SERVICE_OK) {
         return error;
     }
@@ -275,6 +275,7 @@ enum micros_tty_service_error micros_tty_service_commit_reply(
 )
 {
     struct micros_tty_service_completion *completion;
+    enum micros_tty_service_error error;
 
     if (
         state == NULL
@@ -285,11 +286,24 @@ enum micros_tty_service_error micros_tty_service_commit_reply(
     ) {
         return MICROS_TTY_SERVICE_ERROR_ARGUMENT;
     }
-    if (action->release != MICROS_TTY_SERVICE_RELEASE_NONE) {
-        completion = action->release
-                == MICROS_TTY_SERVICE_RELEASE_READ
-            ? &state->read_completion
-            : &state->write_completion;
+    error = micros_tty_service_validate_metadata(state);
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    switch (action->release) {
+    case MICROS_TTY_SERVICE_RELEASE_NONE:
+        completion = NULL;
+        break;
+    case MICROS_TTY_SERVICE_RELEASE_READ:
+        completion = &state->read_completion;
+        break;
+    case MICROS_TTY_SERVICE_RELEASE_WRITE:
+        completion = &state->write_completion;
+        break;
+    default:
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    if (completion != NULL) {
         if (
             !completion->active
             || completion->request_id
@@ -301,5 +315,5 @@ enum micros_tty_service_error micros_tty_service_commit_reply(
     }
     *notification = action->notification_after_reply;
     tty_service_request_clear_bytes(action, sizeof(*action));
-    return micros_tty_service_validate(state);
+    return MICROS_TTY_SERVICE_OK;
 }

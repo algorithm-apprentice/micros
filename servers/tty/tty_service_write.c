@@ -53,7 +53,7 @@ enum micros_tty_service_error tty_service_handle_submit_write(
         return work.error;
     }
     if (state->write_completion.active) {
-        work.error = micros_tty_service_validate(state);
+        work.error = micros_tty_service_validate_metadata(state);
         if (work.error != MICROS_TTY_SERVICE_OK) {
             return work.error;
         }
@@ -67,7 +67,7 @@ enum micros_tty_service_error tty_service_handle_submit_write(
         );
     }
     if (state->terminal.write_resident) {
-        work.error = micros_tty_service_validate(state);
+        work.error = micros_tty_service_validate_metadata(state);
         if (
             work.error != MICROS_TTY_SERVICE_OK
             || micros_tty_write_arm_retry(&state->terminal)
@@ -106,7 +106,7 @@ enum micros_tty_service_error tty_service_handle_submit_write(
             action
         );
     }
-    work.error = micros_tty_service_validate(state);
+    work.error = micros_tty_service_validate_metadata(state);
     if (work.error != MICROS_TTY_SERVICE_OK) {
         return work.error;
     }

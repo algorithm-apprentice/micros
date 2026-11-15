@@ -316,7 +316,48 @@ static bool handle_irq(
             &tty_service.terminal,
             &drain_effects
         ) != MICROS_TTY_UART_OK
-        || micros_tty_service_complete_read(
+    ) {
+        return false;
+    }
+    if (micros_tty_control_irq_complete() != MICROS_SYSCALL_ABI_OK) {
+        return false;
+    }
+    if (
+        micros_tty_record_receive_status(
+            &tty_service.terminal,
+            drain_effects.receive_errors,
+            drain_effects.raw_drops
+        ) != MICROS_TTY_CORE_OK
+    ) {
+        return false;
+    }
+    for (;;) {
+        const uint8_t *bytes;
+        size_t count;
+        size_t index;
+
+        if (micros_tty_uart_input_span(&tty_uart, &bytes, &count) != MICROS_TTY_UART_OK) {
+            return false;
+        }
+        if (count == 0) {
+            break;
+        }
+        for (index = 0; index < count; ++index) {
+            struct micros_tty_effects effects;
+
+            if (
+                micros_tty_receive_byte(&tty_service.terminal, bytes[index], &effects) != MICROS_TTY_CORE_OK
+                || micros_tty_uart_apply_effects(&tty_uart, bus, &tty_service.terminal, &effects) != MICROS_TTY_UART_OK
+            ) {
+                return false;
+            }
+        }
+        if (micros_tty_uart_consume_input(&tty_uart, bus, count) != MICROS_TTY_UART_OK) {
+            return false;
+        }
+    }
+    if (
+        micros_tty_service_complete_read(
             &tty_service,
             io,
             &completion_event
@@ -330,13 +371,11 @@ static bool handle_irq(
     }
     return (
         notify_vfs(events)
-        && micros_tty_control_irq_complete()
-            == MICROS_SYSCALL_ABI_OK
-        && micros_tty_uart_validate(
+        && micros_tty_uart_validate_metadata(
             &tty_uart,
             &tty_service.terminal
         ) == MICROS_TTY_UART_OK
-        && micros_tty_service_validate(&tty_service)
+        && micros_tty_service_validate_metadata(&tty_service)
             == MICROS_TTY_SERVICE_OK
     );
 }

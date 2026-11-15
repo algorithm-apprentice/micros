@@ -4396,6 +4396,7 @@ if(MICROS_BUILD_HOST_TESTS)
             tests/host/selected_grant_irq.h
             tests/host/selected_grant_validation_evidence.py
             tests/host/selected_grant_validation_source.py
+            tests/host/selected_address_space_source.py
             tests/host/runtime_memory_evidence.py
             tests/host/native_observations.py
             tests/host/native_observations.json
@@ -4729,6 +4730,69 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME selected-pm COMMAND selected_pm_test "$<TARGET_FILE:selected_pm_ordinary>")
     set_tests_properties(selected-pm PROPERTIES LABELS slow)
     add_dependencies(test-unit selected_pm_ordinary selected_pm_test)
+
+    set(TTY01_NATIVE_ROOT "${CMAKE_BINARY_DIR}/selected-tty")
+    set(TTY01_NATIVE_INPUTS
+        servers/tty/tty_core.c servers/tty/tty_uart.c ${MICROS_TTY_SERVICE_CORE_SOURCES}
+        servers/tty/tty_diagnostic.c servers/tty/tty_service.c)
+    file(GLOB_RECURSE TTY01_NATIVE_HEADERS
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/servers/tty/*.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/work/work_counts.h")
+    set(TTY01_NATIVE_DEPENDENCIES ${TTY01_NATIVE_INPUTS})
+    list(TRANSFORM TTY01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    set(TTY01_NATIVE_OUTPUTS)
+    foreach(tty01_channel IN ITEMS ordinary work)
+        set(TTY01_SOURCES_${tty01_channel})
+        foreach(tty01_source IN LISTS TTY01_NATIVE_INPUTS)
+            list(APPEND TTY01_SOURCES_${tty01_channel}
+                "${TTY01_NATIVE_ROOT}/${tty01_channel}/${tty01_source}")
+        endforeach()
+        list(APPEND TTY01_NATIVE_OUTPUTS ${TTY01_SOURCES_${tty01_channel}})
+        foreach(tty01_header IN LISTS TTY01_NATIVE_HEADERS)
+            file(RELATIVE_PATH tty01_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${tty01_header}")
+            list(APPEND TTY01_NATIVE_OUTPUTS "${TTY01_NATIVE_ROOT}/${tty01_channel}/${tty01_relative_header}")
+        endforeach()
+    endforeach()
+    add_custom_command(
+        OUTPUT ${TTY01_NATIVE_OUTPUTS}
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS} "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_tty_fixture.py"
+        DEPENDS ${TTY01_NATIVE_DEPENDENCIES} ${TTY01_NATIVE_HEADERS}
+            tests/host/selected_tty_test.c tests/host/selected_tty_evidence.py tests/host/selected_tty_source.py
+            tests/host/native_observations.py tests/host/native_observations.json
+            tests/host/source_snapshot.py tests/host/c_source_records.py
+            tests/host/work_count_lexical.py tests/host/work_count_projection.py tests/host/work_count_types.py
+            tools/generate_selected_tty_fixture.py
+        COMMENT "Materializing current TTY native inputs"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        VERBATIM
+    )
+    add_executable(selected_tty_ordinary ${TTY01_SOURCES_ordinary} tests/host/selected_tty_test.c)
+    add_executable(selected_tty_test ${TTY01_SOURCES_work} tests/host/selected_tty_test.c tests/work/work_counts.c)
+    foreach(tty01_channel IN ITEMS ordinary work)
+        if(tty01_channel STREQUAL ordinary)
+            set(tty01_target selected_tty_ordinary)
+        else()
+            set(tty01_target selected_tty_test)
+        endif()
+        target_include_directories(${tty01_target} PRIVATE
+            "${TTY01_NATIVE_ROOT}/${tty01_channel}" "${TTY01_NATIVE_ROOT}/${tty01_channel}/include"
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_compile_features(${tty01_target} PRIVATE c_std_17)
+        target_compile_options(${tty01_target} PRIVATE
+            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
+        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(${tty01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
+            target_link_options(${tty01_target} PRIVATE -fsanitize=address,undefined)
+        endif()
+    endforeach()
+    target_compile_definitions(selected_tty_test PRIVATE
+        MICROS_TEST_WORK_COUNTS=1 MICROS_SELECTED_TTY_LAUNCHER=1
+        "MICROS_SELECTED_TTY_PYTHON=\"${MICROS_PYTHON}\""
+        "MICROS_SELECTED_TTY_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_tty.py\""
+        "MICROS_SELECTED_TTY_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+    add_test(NAME selected-tty COMMAND selected_tty_test "$<TARGET_FILE:selected_tty_ordinary>")
+    set_tests_properties(selected-tty PROPERTIES LABELS slow)
+    add_dependencies(test-unit selected_tty_ordinary selected_tty_test)
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/stack/StackEvidence.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")

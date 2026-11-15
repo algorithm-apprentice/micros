@@ -116,6 +116,7 @@ class TtySourceLayoutTest(unittest.TestCase):
         roots = {
             "tty_control_syscall_test_invariant_failure_is_fatal_before_mutation",
             "tty_control_syscall_test_hardware_corruption_precedes_tuple_failure",
+            "tty_control_syscall_test_selected_completion_preflight",
         }
         captures = []
         for path in CONTROL_SOURCES:

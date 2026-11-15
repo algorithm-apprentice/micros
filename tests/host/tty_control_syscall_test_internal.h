@@ -40,6 +40,9 @@ struct tty_control_syscall_test_fixture {
     bool plic_prepare_valid;
     bool order_violation;
     unsigned int authority_calls;
+    unsigned int complete_checks;
+    unsigned int selected_checks;
+    unsigned int point_checks;
     unsigned int owner_fault_count;
     int operation_stage;
     jmp_buf panic_target;

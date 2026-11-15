@@ -45,7 +45,11 @@ def source_bundle(root, channel):
             text = native_observations.observe_source(root, "GRANT01", path, raw.decode(), channel)
             if path in NATIVE_SUBSETS:
                 records = function_records(text)
-                text = '#include "kernel/boot/bootstrap_control_internal.h"\n' + "".join(
+                text = (
+                    '#include "kernel/boot/bootstrap_control_internal.h"\n'
+                    '#include "kernel/endpoint/endpoint_internal.h"\n'
+                    '#include "micros/scheduler_core.h"\n'
+                ) + "".join(
                     records[name].signature + "{" + records[name].body + "}\n"
                     for name in NATIVE_SUBSETS[path]
                 )

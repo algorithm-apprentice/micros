@@ -137,6 +137,12 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
     const struct micros_kernel_objects *objects
 );
 
+enum micros_tty_handoff_error micros_tty_handoff_runtime_validate_selected(
+    const struct micros_bootstrap_control_state *bootstrap,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects
+);
+
 enum micros_tty_handoff_error
 micros_tty_handoff_runtime_validate_bootstrap_binding(
     const struct micros_bootstrap_control_state *bootstrap,

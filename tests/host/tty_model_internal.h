@@ -59,6 +59,7 @@ struct model_completion {
 };
 
 struct model_reference {
+    uint16_t raw_position;
     struct model_input_entry input[MICROS_TTY_INPUT_CAPACITY];
     uint16_t input_head;
     uint16_t input_count;
@@ -97,7 +98,9 @@ struct model_bus {
     bool transmit_ready;
     bool expect_lf;
     bool expected_writable;
+    bool irq_in_service;
     bool failed;
+    size_t iir_reads;
     uint64_t output_count;
     uint64_t output_hash;
 };

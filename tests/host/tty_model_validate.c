@@ -89,6 +89,10 @@ bool tty_model_validate(struct tty_model *model)
         model->bus.pending_interrupt == MODEL_IIR_NO_PENDING
         && !model->bus.receive_pending
         && !model->bus.transmit_ready
+        && !model->bus.irq_in_service
+        && model->uart.raw_count == 0
+        && model->uart.raw_head == work.reference->raw_position
+        && model->uart.raw_tail == work.reference->raw_position
     );
     MODEL_EXPECT(
         model,

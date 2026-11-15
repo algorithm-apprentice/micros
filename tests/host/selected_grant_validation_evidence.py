@@ -14,6 +14,7 @@ from tests.host.object_hart_validation_evidence import (
 )
 from tests.host.runtime_memory_evidence import json_pairs
 from tests.host.selected_address_space_evidence import native_symbols_tool
+from tests.host.selected_address_space_source import CONTROL_FUNCTIONS
 from tests.host.work_count_snapshots import compose_snapshots
 from tests.host.work_count_types import Capture, Kind, Owner, Snapshot, Status
 from tools.stack_artifact_files import read_regular
@@ -34,7 +35,7 @@ NATIVE_SOURCES = OBJECT_SOURCES + tuple("kernel/endpoint/" + name + ".c" for nam
     "kernel/boot/bootstrap_transitions.c",
 )
 NATIVE_SUBSETS = {
-    "kernel/boot/bootstrap_control_core.c": ("micros_bootstrap_control_find_binding",),
+    "kernel/boot/bootstrap_control_core.c": CONTROL_FUNCTIONS,
     "kernel/boot/bootstrap_transitions.c": ("bootstrap_runtime_select_slot", "bootstrap_runtime_find_entry"),
 }
 OBSERVED_HEADERS = ("kernel/boot/bootstrap_control_internal.h",)

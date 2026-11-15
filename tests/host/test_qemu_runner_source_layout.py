@@ -54,6 +54,7 @@ OWNER_IMPORTS = {
         "tests.host.indexed_bootstrap_evidence",
         "tests.host.vm_command_evidence",
         "tests.host.pm_target_evidence",
+        "tests.host.tty_target_evidence",
         "tools.stack_bound_manifest",
         "tools.qemu_smoke_faults",
     },

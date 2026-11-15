@@ -75,7 +75,7 @@ bool micros_tty_diagnostic_progress(
         || !diagnostic->initialized || diagnostic->previous >= MICROS_DIAGNOSTIC_RING_CAPACITY
         || diagnostic->length >= MICROS_DIAGNOSTIC_RING_CAPACITY
         || diagnostic->offset > diagnostic->length
-        || micros_tty_state_validate(terminal) != MICROS_TTY_CORE_OK
+        || micros_tty_state_validate_metadata(terminal) != MICROS_TTY_CORE_OK
     ) {
         return false;
     }
