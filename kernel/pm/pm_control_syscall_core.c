@@ -1,4 +1,5 @@
 #include "kernel/pm/pm_control_syscall_core.h"
+#include "lib/runtime/memory.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -9,13 +10,7 @@ static void copy_bytes(
     size_t size
 )
 {
-    unsigned char *destination_bytes = destination;
-    const unsigned char *source_bytes = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        destination_bytes[index] = source_bytes[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 static bool process_handles_equal(

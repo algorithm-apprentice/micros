@@ -412,7 +412,7 @@ and complete root validators are unchanged.
 
 | Evidence | Current owner and boundary |
 | --- | --- |
-| Actual portable command work and passive agreement | `selected-pm`: 34 current C translation units, one observed inline header and 51 captures, retaining all 38 earlier PM cases. Full-auditor providers are measured explicitly rather than borrowed from uninstrumented support. |
+| Actual portable command work and passive agreement | PM03's 51 captures remain in the [current shared PM pair](pm-memory-transfers.md#current-implementation-and-evidence), retaining all 38 earlier PM cases. Full-auditor providers are measured explicitly rather than borrowed from uninstrumented support. |
 | Metadata, tokens, slot resources and late failures | Existing PM-control suites and the expanded pair retain byte-preserving rejection, direct/selected/full distinctions, prepared-abort, queue/current, reply-phase, frame/grant-root and orphan controls. |
 | Complete selected child certificate | The existing five-product memory fixture retains its 128 original cases and adds six PM-entry guards for size limits, non-PC/SP leaves, late ownership, identity and busy scratch. Its declared mask includes the newly reached real VM-key owner. |
 | Real privileged and composed behavior | Original PM-component and ELF-spawn guests retain application execution, rollback, fences, exit/wait, resource equality and clean termination. |

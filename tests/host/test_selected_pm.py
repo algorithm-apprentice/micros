@@ -7,6 +7,7 @@ import re
 import unittest
 from unittest.mock import patch
 
+from tests.host.native_observations import _decode
 from tests.host import selected_pm_evidence as native
 from tests.host.selected_pm_source import validate_native_sites
 from tests.host.work_count_types import Kind, Owner
@@ -27,6 +28,10 @@ def work_records():
         if spec[3] == "kernel-diagnostic":
             for owner in native.KERNEL_AUDIT_OWNERS:
                 counts[owner][Kind.COMPLETE_VALIDATOR_CALL] = 1
+        movement = native.expected_movement(row["name"])
+        if movement is not None:
+            for kind, value in zip(native.MOVEMENT_KINDS, movement, strict=True):
+                counts[Owner.RUNTIME][kind] = value
         snapshots.append({
             "version": 1, "reserved0": 0, "producer": native.PRODUCER, "case": row["case"],
             "owner_mask": native.OWNER_MASK, "reserved1": 0, "counts": counts,
@@ -35,6 +40,39 @@ def work_records():
 
 
 class SelectedPmTest(unittest.TestCase):
+    def test_delegated_movement_cannot_disappear_or_keep_byte_units(self):
+        records, snapshots = work_records()
+        self.assertEqual(native.work_failures(records, snapshots), ())
+        for name in ("move-core-copy-word", "move-common-table", "move-service-fill-word",
+                     "move-snapshot-external", "move-snapshot-self", "move-output-chunks"):
+            index = next(i for i, row in enumerate(records) if row["name"] == name)
+            for mutation in ("omit", "byte-loop", "old-owner", "foreign-owner"):
+                changed = copy.deepcopy(snapshots)
+                counts = changed[index]["counts"]
+                if mutation == "omit":
+                    counts[Owner.RUNTIME] = [0] * len(Kind)
+                elif mutation == "byte-loop":
+                    counts[Owner.RUNTIME][Kind.COPY_UNIT] = counts[Owner.RUNTIME][Kind.COPIED_BYTE]
+                    counts[Owner.RUNTIME][Kind.CLEAR_UNIT] = counts[Owner.RUNTIME][Kind.CLEARED_BYTE]
+                elif mutation == "old-owner":
+                    counts[Owner.KERNEL_PM], counts[Owner.RUNTIME] = counts[Owner.RUNTIME], [0] * len(Kind)
+                else:
+                    counts[Owner.LIB_SPAWN][Kind.COPY_UNIT] = 1
+                with self.subTest(name=name, mutation=mutation):
+                    self.assertTrue(native.work_failures(records, changed))
+
+    def test_simple_mover_cannot_gain_an_estimated_wrapper_observation(self):
+        root = Path(__file__).resolve().parents[2]
+        path = "kernel/pm/pm_control_core.c"
+        text = (root / path).read_text()
+        declared = json.loads((root / "tests/host/native_observations.json").read_text())
+        declared["families"]["PM01"]["sites"][path]["micros_pm_control_copy_bytes"] = [
+            [("work",), ("extra-copy", "insert", "LIB_SPAWN", "COPY_UNIT", 1, "entry", "", (), 0, 0)],
+        ]
+        with patch("tests.host.selected_pm_source.declarations", return_value=_decode(json.dumps(declared).encode())), \
+                self.assertRaisesRegex(ValueError, "wrapper observation"):
+            validate_native_sites(root, path, text)
+
     def test_report_does_not_label_metadata_probes_as_selector_visits(self):
         from tools import check_selected_pm
 

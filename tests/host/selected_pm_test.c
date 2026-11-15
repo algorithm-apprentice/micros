@@ -5,6 +5,7 @@
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/grant/grant_internal.h"
 #include "kernel/vm/vm_handoff_internal.h"
+#include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_service_internal.h"
 #include "micros/work_observation.h"
 
@@ -16,6 +17,15 @@
 #if defined(MICROS_SELECTED_PM_LAUNCHER)
 #include <unistd.h>
 #endif
+
+void pm04_test_core_copy(void *destination, const void *source, size_t size, uint8_t value);
+void pm04_test_core_clear(void *destination, const void *source, size_t size, uint8_t value);
+void pm04_test_output_copy(void *destination, const void *source, size_t size, uint8_t value);
+void pm04_test_runtime_clear(void *destination, const void *source, size_t size, uint8_t value);
+void pm04_test_common_clear(void *destination, const void *source, size_t size, uint8_t value);
+void pm04_test_service_clear(void *destination, const void *source, size_t size, uint8_t value);
+void pm04_test_service_copy(void *destination, const void *source, size_t size, uint8_t value);
+void pm04_test_service_fill(void *destination, const void *source, size_t size, uint8_t value);
 
 #define REQUIRE(condition) \
     do { \
@@ -37,6 +47,9 @@ struct pm01_context {
     struct pm_control_execution_test_context before_execution;
     struct micros_grant_registry grants;
     struct micros_grant_registry before_grants;
+    _Alignas(8) uint8_t movement_source[sizeof(struct micros_pm_table) + 32];
+    _Alignas(8) uint8_t movement_target[sizeof(struct micros_pm_table) + 32];
+    uint8_t movement_expected[sizeof(struct micros_pm_table) + 32];
     size_t cases;
 #if defined(MICROS_TEST_WORK_COUNTS)
     struct micros_test_work_snapshot snapshot;
@@ -95,6 +108,7 @@ static bool start_capture(void)
             | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_GRANT)
             | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_VM)
             | (UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_BOOT)
+            | (UINT32_C(1) << MICROS_WORK_OWNER_RUNTIME)
     ) == MICROS_TEST_WORK_OK);
 #endif
     return true;
@@ -850,6 +864,205 @@ static bool kernel_execution_cases(void)
         && kernel_empty_slot_case(fixture);
 }
 
+static bool movement_span(
+    const char *name, void (*transfer)(void *, const void *, size_t, uint8_t),
+    bool copy, size_t size, size_t destination_offset, size_t source_offset, uint8_t value
+)
+{
+    uint8_t *destination = &context.movement_target[8 + destination_offset];
+    const uint8_t *source = &context.movement_source[8 + source_offset];
+    uint64_t before, after;
+    bool preserved = true;
+
+    REQUIRE(size + destination_offset + 16 <= sizeof(context.movement_target)
+            && size + source_offset + 16 <= sizeof(context.movement_source));
+    memset(context.movement_target, 0x5a, sizeof(context.movement_target));
+    memset(context.movement_expected, 0x5a, sizeof(context.movement_expected));
+    for (size_t index = 0; index < sizeof(context.movement_source); ++index) {
+        context.movement_source[index] = (uint8_t)(13 * index + 7);
+    }
+    for (size_t index = 0; index < size; ++index) {
+        context.movement_expected[8 + destination_offset + index] = copy ? source[index] : value;
+    }
+    before = digest(UINT64_C(14695981039346656037), context.movement_target, sizeof(context.movement_target));
+    REQUIRE(start_capture());
+    transfer(size == 0 ? NULL : destination, size == 0 ? NULL : source, size, value);
+    REQUIRE(finish_capture());
+    REQUIRE(memcmp(context.movement_target, context.movement_expected, sizeof(context.movement_target)) == 0);
+    for (size_t index = 0; index < sizeof(context.movement_source); ++index) {
+        REQUIRE(context.movement_source[index] == (uint8_t)(13 * index + 7));
+        preserved = preserved && context.movement_target[index] == 0x5a;
+    }
+    REQUIRE(preserved == (size == 0));
+    after = digest(UINT64_C(14695981039346656037), context.movement_target, sizeof(context.movement_target));
+    return emit_capture(name, 0, preserved, before, after);
+}
+
+static bool movement_helper_cases(void)
+{
+    const struct {
+        const char *name;
+        void (*transfer)(void *, const void *, size_t, uint8_t);
+        bool copy;
+        uint8_t value;
+    } helpers[] = {
+        {"core-copy", pm04_test_core_copy, true, 0},
+        {"core-clear", pm04_test_core_clear, false, 0},
+        {"output-copy", pm04_test_output_copy, true, 0},
+        {"runtime-clear", pm04_test_runtime_clear, false, 0},
+        {"common-clear", pm04_test_common_clear, false, 0},
+        {"service-clear", pm04_test_service_clear, false, 0},
+        {"service-copy", pm04_test_service_copy, true, 0},
+        {"service-fill", pm04_test_service_fill, false, 0x3c},
+    };
+
+    for (size_t index = 0; index < sizeof(helpers) / sizeof(helpers[0]); ++index) {
+        for (unsigned word = 0; word < 2; ++word) {
+            char name[64];
+
+            int length = snprintf(name, sizeof(name), "move-%s-%s", helpers[index].name, word ? "word" : "zero");
+            REQUIRE(length > 0 && (size_t)length < sizeof(name));
+            REQUIRE(movement_span(name, helpers[index].transfer, helpers[index].copy,
+                                  word ? 64 : 0, 0, 0, helpers[index].value));
+        }
+    }
+    REQUIRE(sizeof(struct micros_pm_table) == 12976 && sizeof(struct micros_pm_control_state) == 216
+            && sizeof(context.objects.threads[0].user_context) == 264);
+    return movement_span("move-core-context", pm04_test_core_copy, true, 264, 0, 0, 0)
+        && movement_span("move-core-state", pm04_test_core_clear, false, 216, 0, 0, 0)
+        && movement_span("move-core-page", pm04_test_core_copy, true, 4096, 0, 0, 0)
+        && movement_span("move-common-table", pm04_test_common_clear, false, 12976, 0, 0, 0)
+        && movement_span("move-service-table", pm04_test_service_copy, true, 12976, 0, 0, 0)
+        && movement_span("move-service-page", pm04_test_service_clear, false, 4096, 0, 0, 0)
+        && movement_span("move-copy-prefix", pm04_test_core_copy, true, 63, 1, 1, 0)
+        && movement_span("move-copy-tail", pm04_test_core_copy, true, 65, 0, 0, 0)
+        && movement_span("move-copy-different", pm04_test_core_copy, true, 63, 1, 2, 0)
+        && movement_span("move-fill-short", pm04_test_service_fill, false, 11, 1, 0, 0x3c)
+        && movement_span("move-fill-threshold", pm04_test_service_fill, false, 12, 1, 0, 0x3c)
+        && movement_span("move-fill-tail", pm04_test_service_fill, false, 14, 1, 0, 0x3c);
+}
+
+static size_t oversized_snapshot_request(const struct coordinator_spawn_fixture *fixture)
+{
+    uint8_t *bytes = context.movement_source;
+    const size_t size = 266 + 8 * 256;
+
+    memset(bytes, 0, sizeof(context.movement_source));
+    memcpy(bytes, fixture->request, 266);
+    spawn_fixture_write_word(&bytes[8], size);
+    bytes[24] = 8;
+    for (size_t index = 0; index < 8; ++index) {
+        const size_t offset = 266 + index * 256;
+
+        spawn_fixture_write_word(&bytes[32 + index * 8], offset | (UINT64_C(256) << 16));
+        memset(&bytes[offset], 'a', 255);
+        bytes[offset + 255] = 0;
+    }
+    return size;
+}
+
+static bool movement_snapshot_case(unsigned variant)
+{
+    struct coordinator_spawn_fixture *fixture = &context.coordinator;
+    struct micros_pm_coordinator *coordinator = &fixture->coordinator;
+    struct micros_pm_coordinator before_coordinator;
+    struct micros_spawn_stack_layout layout, sentinel;
+    enum micros_pm_result rejection = MICROS_PM_RESULT_IO;
+    enum pm_coordinator_step step;
+    const char *const names[] = {
+        "move-snapshot-external", "move-snapshot-self", "move-snapshot-malformed", "move-snapshot-too-big",
+    };
+    const uint8_t *input;
+    size_t size;
+    uint64_t before, after;
+    bool preserved;
+
+    REQUIRE(variant < 4 && coordinator_spawn_fixture_initialize(fixture) && fixture->request_size == 271);
+    input = fixture->request;
+    size = fixture->request_size;
+    memset(coordinator->request_bytes, 0xa5, sizeof(coordinator->request_bytes));
+    if (variant == 1) {
+        memcpy(coordinator->request_bytes, input, size);
+        input = coordinator->request_bytes;
+    } else if (variant == 2) {
+        fixture->request[0] = 2;
+    } else if (variant == 3) {
+        size = oversized_snapshot_request(fixture);
+        input = context.movement_source;
+    }
+    REQUIRE(((uintptr_t)input & 7) == 0 && ((uintptr_t)coordinator->request_bytes & 7) == 0);
+    before_coordinator = *coordinator;
+    context.before_table = fixture->table;
+    memcpy(context.movement_expected, coordinator->request_bytes, sizeof(coordinator->request_bytes));
+    if (variant < 2) {
+        memcpy(context.movement_expected, input, size);
+        memset(&context.movement_expected[size], 0, sizeof(coordinator->request_bytes) - size);
+    }
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    layout = sentinel;
+    before = digest(UINT64_C(14695981039346656037), coordinator->request_bytes, sizeof(coordinator->request_bytes));
+    REQUIRE(start_capture());
+    step = pm_coordinator_prepare_snapshot(coordinator, input, size, true, &layout, &rejection);
+    REQUIRE(finish_capture());
+    REQUIRE(memcmp(coordinator, &before_coordinator, offsetof(struct micros_pm_coordinator, request_bytes)) == 0
+            && memcmp(&fixture->table, &context.before_table, sizeof(fixture->table)) == 0
+            && memcmp(coordinator->request_bytes, context.movement_expected, sizeof(coordinator->request_bytes)) == 0);
+    if (variant < 2) {
+        REQUIRE(step == PM_COORDINATOR_ADVANCED && rejection == MICROS_PM_RESULT_IO
+                && layout.frame_size == 117 && layout.occupied_size == 128 && layout.environment_offset == 24
+                && layout.auxiliary_offset == 32 && layout.strings_offset == 112);
+    } else {
+        REQUIRE(step == PM_COORDINATOR_REJECTED
+                && rejection == (variant == 2 ? MICROS_PM_RESULT_MALFORMED : MICROS_PM_RESULT_TOO_BIG)
+                && memcmp(&layout, &sentinel, sizeof(layout)) == 0);
+    }
+    preserved = memcmp(coordinator, &before_coordinator, sizeof(*coordinator)) == 0;
+    REQUIRE(preserved == (variant >= 2));
+    after = digest(UINT64_C(14695981039346656037), coordinator->request_bytes, sizeof(coordinator->request_bytes));
+    return emit_capture(names[variant], 0, preserved, before, after);
+}
+
+static bool movement_output_case(void)
+{
+    struct pm_control_output_translation_fixture translation;
+    struct micros_pm_control_output_plan plan, before_plan;
+    const struct micros_pm_reservation_result result = {
+        .version = MICROS_PM_RESERVATION_VERSION, .size = MICROS_PM_RESERVATION_SIZE, .transaction = 4711,
+    };
+    uint8_t expected[3][sizeof(result)];
+    uint64_t before, after;
+
+    pm_control_test_initialize_output_fixture(&translation);
+    translation.chunk_count = 2;
+    translation.chunk_sizes[0] = 8;
+    translation.chunk_sizes[1] = 24;
+    REQUIRE(micros_pm_control_output_prepare(
+        translation.base, pm_control_test_fake_output_translate, &translation, &plan
+    ) == MICROS_PM_CONTROL_OUTPUT_OK && translation.call_count == 2
+            && ((uintptr_t)translation.chunks[0] & 7) == 0 && ((uintptr_t)&result & 7) == 0);
+    before_plan = plan;
+    memset(expected, 0xa5, sizeof(expected));
+    memcpy(expected[0], &result, 8);
+    memcpy(expected[1], (const uint8_t *)&result + 8, 24);
+    before = digest(UINT64_C(14695981039346656037), translation.chunks, sizeof(translation.chunks));
+    REQUIRE(start_capture());
+    micros_pm_control_output_commit_prevalidated(&plan, &result);
+    REQUIRE(finish_capture());
+    REQUIRE(translation.call_count == 2 && memcmp(&plan, &before_plan, sizeof(plan)) == 0
+            && memcmp(translation.chunks, expected, sizeof(expected)) == 0);
+    after = digest(UINT64_C(14695981039346656037), translation.chunks, sizeof(translation.chunks));
+    return emit_capture("move-output-chunks", 0, false, before, after);
+}
+
+static bool movement_cases(void)
+{
+    REQUIRE(movement_helper_cases());
+    for (unsigned variant = 0; variant < 4; ++variant) {
+        REQUIRE(movement_snapshot_case(variant));
+    }
+    return movement_output_case();
+}
+
 int main(int argc, char **argv)
 {
 #if defined(MICROS_SELECTED_PM_LAUNCHER)
@@ -883,7 +1096,7 @@ int main(int argc, char **argv)
     }
     if (!lookup_cases() || !lifecycle_cases() || !coordinator_cases() || !service_cases()
         || !kernel_cases() || !asymmetric_history_cases() || !cursor_and_dense_children_cases()
-        || !wait_selector_cases() || !kernel_execution_cases()) {
+        || !wait_selector_cases() || !kernel_execution_cases() || !movement_cases()) {
         return 1;
     }
     printf("MICROS_PM01_NATIVE_PASS cases=%zu\n", context.cases);

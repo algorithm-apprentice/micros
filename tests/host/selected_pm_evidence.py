@@ -9,6 +9,7 @@ from tests.host.evidence_records import record_fields
 from tests.host.object_hart_validation_evidence import observation_symbols
 from tests.host.runtime_memory_evidence import json_pairs
 from tests.host.selected_address_space_evidence import native_symbols_tool
+from tests.host.selected_pm_source import MOVEMENT_HELPERS
 from tests.host.work_count_snapshots import compose_snapshots
 from tests.host.work_count_types import Capture, Kind, Owner, Snapshot, Status
 from tools.stack_artifact_files import read_regular
@@ -28,7 +29,10 @@ NATIVE_SOURCES = tuple("servers/pm/pm_" + part + ".c" for part in (
     "kernel/objects/kernel_objects.c", "kernel/scheduler/scheduler_core_validate.c",
     "kernel/endpoint/endpoint_object_validation.c", "kernel/vm/vm_handoff_core.c",
     "kernel/grant/grant.c",
+    "kernel/pm/pm_control_runtime.c", "servers/pm/pm_service_fixture.c", "lib/runtime/memory.c",
 )
+PURE_HELPER_SOURCES = ("kernel/pm/pm_control_runtime.c", "servers/pm/pm_service_fixture.c")
+NATIVE_SUBSETS = {path: tuple(MOVEMENT_HELPERS[path]) for path in PURE_HELPER_SOURCES}
 OBSERVED_HEADERS = ("kernel/boot/bootstrap_control_internal.h",)
 HEADER_DIRECTORIES = ("arch", "include", "kernel", "servers/pm")
 EXTRA_HEADERS = (
@@ -43,7 +47,7 @@ KERNEL_AUDIT_OWNERS = (
     Owner.KERNEL_GRANT, Owner.KERNEL_VM, Owner.KERNEL_PM,
 )
 OWNER_MASK = sum(1 << owner for owner in (
-    *KERNEL_AUDIT_OWNERS, Owner.KERNEL_BOOT, Owner.PM_SERVICE, Owner.LIB_SPAWN,
+    *KERNEL_AUDIT_OWNERS, Owner.KERNEL_BOOT, Owner.PM_SERVICE, Owner.LIB_SPAWN, Owner.RUNTIME,
 ))
 CASE_FIELDS = ("version", "case", "name", "result", "preserved", "before_state", "after_state")
 WORK_FIELDS = ("version", "reserved0", "producer", "case", "owner_mask", "reserved1", "counts")
@@ -88,6 +92,57 @@ KERNEL_SELECTOR_VISITS = {
     "kernel-reserve": 4, "kernel-repeated-preflight": 4, "kernel-next-slot": 1,
     "kernel-failure-history": 64, "rollback-both-histories": 1, "kernel-prepare-plan": 2,
 }
+MOVEMENT_KINDS = (Kind.COPIED_BYTE, Kind.CLEARED_BYTE, Kind.COPY_UNIT, Kind.CLEAR_UNIT)
+MOVEMENT_OWNERS = tuple(Owner)
+MOVEMENT_GEOMETRY = {
+    **{
+        "move-" + name + suffix: (operation, size, 0, 0)
+        for name, operation in (
+            ("core-copy", "copy"), ("core-clear", "fill"), ("output-copy", "copy"),
+            ("runtime-clear", "fill"), ("common-clear", "fill"), ("service-clear", "fill"),
+            ("service-copy", "copy"), ("service-fill", "fill"),
+        )
+        for suffix, size in (("-zero", 0), ("-word", 64))
+    },
+    "move-core-context": ("copy", 264, 0, 0),
+    "move-core-state": ("fill", 216, 0, 0),
+    "move-core-page": ("copy", 4096, 0, 0),
+    "move-common-table": ("fill", 12976, 0, 0),
+    "move-service-table": ("copy", 12976, 0, 0),
+    "move-service-page": ("fill", 4096, 0, 0),
+    "move-copy-prefix": ("copy", 63, 1, 1),
+    "move-copy-tail": ("copy", 65, 0, 0),
+    "move-copy-different": ("copy", 63, 1, 2),
+    "move-fill-short": ("fill", 11, 1, 0),
+    "move-fill-threshold": ("fill", 12, 1, 0),
+    "move-fill-tail": ("fill", 14, 1, 0),
+}
+MOVEMENT_COMPOSED = {
+    "move-snapshot-external": (271, 3825, 40, 957),
+    "move-snapshot-self": (0, 3825, 0, 957),
+    "move-snapshot-malformed": (0, 0, 0, 0),
+    "move-snapshot-too-big": (0, 0, 0, 0),
+    "move-output-chunks": (32, 0, 4, 0),
+}
+CASES += tuple((name, 0, int(size == 0), "movement")
+               for name, (_, size, _, _) in MOVEMENT_GEOMETRY.items())
+CASES += tuple((name, 0, int(name in ("move-snapshot-malformed", "move-snapshot-too-big")), "movement")
+               for name in MOVEMENT_COMPOSED)
+
+
+def expected_movement(name):
+    if name in MOVEMENT_COMPOSED:
+        return MOVEMENT_COMPOSED[name]
+    geometry = MOVEMENT_GEOMETRY.get(name)
+    if geometry is None:
+        return None
+    operation, size, destination, source = geometry
+    width = 8 if operation == "copy" else 4
+    words = max(0, (destination + size) // width - (destination + width - 1) // width)
+    if operation == "copy" and destination % 8 != source % 8 or operation == "fill" and size < 12:
+        words = 0
+    units = size - (width - 1) * words
+    return (size, 0, units, 0) if operation == "copy" else (0, size, 0, units)
 
 
 def expected_cases():
@@ -149,6 +204,15 @@ def work_failures(records, work):
         if row["name"] != spec[0] or row["case"] != capture["case"]:
             raise ValueError("PM01 native work borrowed another case")
         totals = work_totals(capture)
+        movement = expected_movement(row["name"])
+        if movement is not None:
+            actual = tuple(sum(totals.per_owner[owner][kind] for owner in MOVEMENT_OWNERS)
+                           for kind in MOVEMENT_KINDS)
+            runtime = tuple(totals.per_owner[Owner.RUNTIME][kind] for kind in MOVEMENT_KINDS)
+            if actual != movement:
+                failures.append((row["name"], "movement-bytes-units", actual, movement))
+            if runtime != movement:
+                failures.append((row["name"], "runtime-movement-owner", runtime, movement))
         pm = totals.per_owner[Owner.PM_SERVICE]
         expected_visits = SELECTOR_VISITS.get(row["name"], 0)
         if pm[Kind.RANGE_VISIT] != expected_visits:
@@ -178,7 +242,7 @@ def work_failures(records, work):
             failures.append((row["name"], "kernel-selector-visits", kernel[Kind.RANGE_VISIT], expected_visits))
         if spec[3] in ("kernel", "mixed", "control") and not kernel[Kind.INDEX_PROBE]:
             failures.append((row["name"], "kernel-metadata", 0, "positive"))
-        if spec[3] not in ("kernel", "mixed", "control", "kernel-diagnostic", "authority", "output"):
+        if spec[3] not in ("kernel", "mixed", "control", "kernel-diagnostic", "authority", "output", "movement"):
             for owner in (*KERNEL_AUDIT_OWNERS, Owner.KERNEL_BOOT):
                 if any(totals.per_owner[owner]):
                     failures.append((row["name"], "foreign-kernel-work", owner.name,

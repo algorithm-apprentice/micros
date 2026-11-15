@@ -1,4 +1,5 @@
 #include "servers/pm/pm_service_internal.h"
+#include "lib/runtime/memory.h"
 
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
@@ -14,12 +15,7 @@ struct pm_service_context *pm_service_context_get(void)
 
 void pm_service_clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 #ifdef MICROS_PM_SERVICE_TEST
@@ -29,13 +25,7 @@ void pm_service_copy_bytes(
     size_t size
 )
 {
-    uint8_t *destination_bytes = destination;
-    const uint8_t *source_bytes = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        destination_bytes[index] = source_bytes[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 #endif
 
@@ -66,12 +56,7 @@ void pm_service_fill_bytes(
     uint8_t value
 )
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = value;
-    }
+    (void)micros_runtime_memset(storage, value, size);
 }
 #endif
 

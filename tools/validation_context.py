@@ -49,7 +49,7 @@ PROFILES = {
     "build-tty-service-image": ("riscv64-tty-service-image", "micros_tty_service", True),
 }
 RECIPE_DIGESTS = {
-    "CMakeLists.txt": "0bc3cdd4676448c85a46365a00d509b3b8cf5647363d310a442ddcc9ebf3de36",
+    "CMakeLists.txt": "ace261746c85ffeef141070368093f8ae13003bdcf143a4117bc64b0c669b819",
     "cmake/toolchains/riscv64-clang.cmake": "1a1bbab2b91b54222bfbae93cdf2ae9d7847f521760dcba9119d306d3a36d459",
     "tests/work/WorkCounts.cmake": "61bee706c6b45f70712021cf4df49829a39bac82e6fb28c446bf84ed83013fc5",
 }
@@ -64,7 +64,7 @@ QEMU_RUNNER_SOURCE_DIGESTS = {
     "tools/qemu_smoke_execution.py": "62a3146a854f6faea843ac40d6675efc381f8c30b153d95ac7395f4109127493",
     "tools/qemu_smoke_outcome.py": "11a653265f556f1d08b003c8165bd7f5c0748de4562fd72b16c2bb0a80dfc451",
     "tools/qemu_smoke_arguments.py": "f0b1dd887255a79c09d18a69470b61cb672043ce86cf48eadde023e2a3fffc34",
-    "tools/qemu_smoke_cli.py": "4294469638900608d2696b295eeb63d57976f85e816ba0f5661fffadd0fbf1b7",
+    "tools/qemu_smoke_cli.py": "6e0b746c46eec9b7afadfbbc56c0853803b46e9e24a9c77821696ed045d73906",
 }
 QEMU_LOADER_PROBE = """
 import importlib.machinery as m, json, sys

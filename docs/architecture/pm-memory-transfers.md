@@ -3,9 +3,10 @@
 ## Status and outcome
 
 This is the Accepted PM04 contract under
-[ADR-0144](../adr/0144-shared-pm-memory-transfers.md). Independent design
-review is clean; implementation remains pending the separate design merge.
-Design closes no finding by itself.
+[ADR-0144](../adr/0144-shared-pm-memory-transfers.md), following separately
+merged design #289. The current implementation/evidence owners are below;
+complete author validation and independent implementation review still
+precede publication.
 
 Own B08-F006 only: replace PM-owned byte movement with the existing COPY01
 provider while preserving every caller's extent, authority and state
@@ -171,7 +172,7 @@ including PM's 32 resident pages and one 4-KiB user stack.
 ### Existing native pair
 
 Extend `selected-pm`, not a new executable family or full model.
-Preserve all 51 current cases, exact ordinary/observed semantic agreement,
+Preserve all 51 pre-PM04 cases, exact ordinary/observed semantic agreement,
 PM01/PM02/PM03 selector/audit bounds and byte-preserving rejection checks.
 
 Add actual copy/clear units and bytes at every executing old byte assignment,
@@ -266,3 +267,33 @@ PR or duplicate recertification run.
 No new memory algorithm, public ABI, overlap mechanism, PM policy,
 validation cache, cross-service plan, snapshot reclamation, recovery,
 concurrency, hosted-CI acceptance, node-Q or complete-POSIX claim is included.
+
+## Current implementation and evidence
+
+All nine named movement boundaries now delegate to the unchanged COPY01
+provider. The eight helpers preserve their interfaces, including the
+conditional nonzero fill; the coordinator keeps its original non-self
+branch, decode/layout order and exact tail clear. All other caller
+expressions, complete clears, aliases, state and publication rules remain.
+
+| Evidence | Current owner |
+| --- | --- |
+| Shared PM native work | Existing `selected-pm` pair: 37 C inputs, two explicit pure-helper subsets, one observed inline header and 84 captures, retaining all 51 earlier cases |
+| Exact movement and access | Thirty-three added captures cover every helper's zero/word path, table/page/context extents, residues/short/tails, valid/self/malformed/too-big snapshots and retained output chunks |
+| Observation integrity | Independent totals include every collector owner and separately require exact RUNTIME ownership; delegated helpers reject injected wrapper observations |
+| Native consumer composition | `pm_coordinator_test` links one prefixed provider; existing PM and composed-model products retain theirs; MEM03 keeps all 99 cases and aggregate-only provider observation |
+| Real target behavior | The original PM-component and ELF-spawn guests retain lifecycle, contents, rollback, exit/wait, fences and resource witnesses |
+| Actual linked movement | `pm_target_evidence.py` checks four kernel boundaries, the PM component's five service boundaries and ordinary ELF-spawn's three service boundaries, including unique wide providers and conditional-helper absence |
+
+Old native execution agreed semantically in all 84 captures but used byte
+units for aligned work. Both original guests also passed their scenarios
+before the old linked kernel/PM movers failed the delegated-word check.
+Current execution reaches the expected 33 context-copy units, 3,244 table-
+clear units, 1,622 table-copy units and four retained-output copy units.
+The resident-base snapshot retains zero copy units and its exact tail fill.
+
+The implementation adds no production source file or backing state.
+Current source/primitive/recipe maintenance accompanies the same change;
+no historical reconstruction or separate metadata/recertification task
+is involved. The implementation PR owns exact commands, trees, artifacts
+and independent review.
