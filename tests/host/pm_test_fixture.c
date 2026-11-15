@@ -439,3 +439,43 @@ bool pm_test_complete_exit(
         ) == MICROS_PM_MODEL_OK
     );
 }
+
+bool pm_test_initialize_wrapped_children(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle *init,
+    struct micros_pm_process_handle *older,
+    struct micros_pm_process_handle *newer,
+    bool nested
+)
+{
+    struct micros_pm_process_handle temporary;
+    struct micros_pm_wait_outcome wait;
+    struct micros_pm_wait_outcomes outcomes;
+    uint64_t pid;
+    uint32_t released;
+
+    EXPECT_TRUE(pm_test_initialize_running_init(table, init)
+                && pm_test_spawn_running_child(table, *init, UINT32_C(0x101e), &temporary, &pid)
+                && temporary.slot == 1 && temporary.generation == 1 && pid == 2
+                && pm_test_complete_exit(table, temporary, 501, 1, &outcomes)
+                && outcomes.count == 0
+                && micros_pm_wait_begin(table, *init, 2, 0, 601, &wait) == MICROS_PM_MODEL_OK
+                && wait.action == MICROS_PM_WAIT_ACTION_REPLY && wait.child_pid == 2
+                && micros_pm_wait_reply_complete(table, *init, 601, true) == MICROS_PM_MODEL_OK
+                && pm_test_spawn_running_child(table, *init, UINT32_C(0x1028), older, &pid)
+                && older->slot == 2 && older->generation == 1 && pid == 3);
+    for (uint16_t slot = 3; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+        uint64_t reply = 700 + slot;
+
+        EXPECT_TRUE(micros_pm_begin_spawn(table, *init, reply, &temporary, &pid) == MICROS_PM_MODEL_OK
+                    && temporary.slot == slot && temporary.generation == 1 && pid == (uint64_t)slot + 1
+                    && pm_test_rollback_spawn(table, temporary, MICROS_PM_SPAWN_PM_RECORD_RESERVED,
+                                              reply, false, &released)
+                    && released == 0);
+    }
+    EXPECT_TRUE(pm_test_spawn_running_child(table, nested ? *older : *init, UINT32_C(0x1032), newer, &pid)
+                && newer->slot == 1 && newer->generation == 2
+                && pid == MICROS_PM_PROCESS_CAPACITY + 1 && table->allocation_origin == 2
+                && micros_pm_table_validate(table) == MICROS_PM_MODEL_OK);
+    return true;
+}

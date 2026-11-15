@@ -106,6 +106,93 @@ bool test_wait_selection(void)
     return true;
 }
 
+bool test_wait_uses_first_slot(void)
+{
+    struct micros_pm_table table;
+    struct micros_pm_process_handle init, older, newer;
+    struct micros_pm_wait_outcomes outcomes;
+    struct micros_pm_wait_outcome wait;
+
+    EXPECT_TRUE(pm_test_initialize_wrapped_children(&table, &init, &older, &newer, false)
+                && pm_test_complete_exit(&table, older, 801, 11, &outcomes) && outcomes.count == 0
+                && pm_test_complete_exit(&table, newer, 802, 22, &outcomes) && outcomes.count == 0
+                && micros_pm_wait_begin(&table, init, 0, 0, 901, &wait) == MICROS_PM_MODEL_OK);
+    if (wait.child.slot != 1 || wait.child.generation != 2 || wait.child_pid != MICROS_PM_PROCESS_CAPACITY + 1) {
+        fprintf(stderr, "PM02_WAIT_SELECTION slot=%u generation=%u pid=%llu expected-slot=1 expected-generation=2 expected-pid=%u\n",
+                wait.child.slot, wait.child.generation, (unsigned long long)wait.child_pid,
+                MICROS_PM_PROCESS_CAPACITY + 1);
+        return false;
+    }
+    EXPECT_TRUE(wait.action == MICROS_PM_WAIT_ACTION_REPLY && wait.exit_code == 22
+                && micros_pm_wait_reply_complete(&table, init, 901, false) == MICROS_PM_MODEL_OK
+                && micros_pm_wait_resume(&table, init, &wait) == MICROS_PM_MODEL_OK
+                && pm_test_handles_equal(wait.child, newer)
+                && micros_pm_wait_reply_complete(&table, init, 901, true) == MICROS_PM_MODEL_OK
+                && micros_pm_wait_begin(&table, init, 0, 0, 902, &wait) == MICROS_PM_MODEL_OK
+                && pm_test_handles_equal(wait.child, older) && wait.child_pid == 3 && wait.exit_code == 11
+                && micros_pm_wait_reply_complete(&table, init, 902, true) == MICROS_PM_MODEL_OK
+                && table.allocation_origin == 2 && table.last_pid == MICROS_PM_PROCESS_CAPACITY + 1
+                && micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK);
+    return true;
+}
+
+bool test_exit_shared_parent_priority(void)
+{
+    struct micros_pm_table table;
+    struct micros_pm_process_handle init, parent, adopted;
+    struct micros_pm_wait_outcomes outcomes;
+    struct micros_pm_wait_outcome wait;
+    struct micros_pm_exit_effects effects;
+
+    for (unsigned selection = 0; selection < 3; ++selection) {
+        bool exact_adopted = selection != 0;
+        bool already_ready = selection == 2;
+
+        EXPECT_TRUE(pm_test_initialize_wrapped_children(&table, &init, &parent, &adopted, true)
+                    && pm_test_complete_exit(&table, adopted, 801, 22, &outcomes) && outcomes.count == 0);
+        if (!exact_adopted) {
+            EXPECT_TRUE(micros_pm_wait_begin(&table, init, 0, 0, 901, &wait) == MICROS_PM_MODEL_OK
+                        && wait.action == MICROS_PM_WAIT_ACTION_BLOCKED);
+        }
+        EXPECT_TRUE(micros_pm_exit_begin(&table, parent, 802, MICROS_PM_EXIT_NORMAL, 11, &effects)
+                        == MICROS_PM_MODEL_OK
+                    && effects.reparented_count == 1
+                    && pm_test_handles_equal(table.records[adopted.slot].parent, init));
+        if (exact_adopted) {
+            EXPECT_TRUE(micros_pm_wait_begin(&table, init, MICROS_PM_PROCESS_CAPACITY + 1, 0, 901, &wait)
+                            == MICROS_PM_MODEL_OK
+                        && wait.action == MICROS_PM_WAIT_ACTION_REPLY
+                        && pm_test_handles_equal(wait.child, adopted));
+            if (!already_ready) {
+                EXPECT_TRUE(micros_pm_wait_reply_complete(&table, init, 901, false) == MICROS_PM_MODEL_OK);
+            }
+        }
+        EXPECT_TRUE(micros_pm_exit_detach(&table, parent, 802) == MICROS_PM_MODEL_OK
+                    && micros_pm_exit_release_vm(&table, parent, 802) == MICROS_PM_MODEL_OK
+                    && micros_pm_exit_release_process(&table, parent, 802, &outcomes) == MICROS_PM_MODEL_OK);
+        if (already_ready) {
+            EXPECT_TRUE(pm_test_bytes_are_zero(&outcomes, sizeof(outcomes))
+                        && table.records[init.slot].wait.result_ready
+                        && pm_test_handles_equal(table.records[init.slot].wait.pending_child, adopted)
+                        && !table.records[parent.slot].reap_pending);
+        } else {
+            EXPECT_TRUE(outcomes.count == 1 && outcomes.reserved == 0
+                        && pm_test_handles_equal(outcomes.entries[0].child, exact_adopted ? adopted : parent)
+                        && outcomes.entries[0].child_pid == (exact_adopted ? MICROS_PM_PROCESS_CAPACITY + 1 : 3)
+                        && outcomes.entries[0].reply_token == 901
+                        && pm_test_bytes_are_zero(&outcomes.entries[1], sizeof(outcomes.entries[1])));
+        }
+        EXPECT_TRUE(micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK
+                    && micros_pm_wait_reply_complete(&table, init, 901, true) == MICROS_PM_MODEL_OK
+                    && micros_pm_wait_begin(&table, init, 0, 0, 902, &wait) == MICROS_PM_MODEL_OK
+                    && pm_test_handles_equal(wait.child, exact_adopted ? parent : adopted)
+                    && micros_pm_wait_reply_complete(&table, init, 902, true) == MICROS_PM_MODEL_OK
+                    && table.allocation_origin == 2
+                    && micros_pm_table_validate(&table) == MICROS_PM_MODEL_OK);
+    }
+    return true;
+}
+
 struct exit_wait_case {
     struct micros_pm_table table;
     struct micros_pm_process_handle init;
@@ -379,21 +466,21 @@ static bool publish_nested_wait_outcomes(struct nested_exit_case *context)
         && context->outcomes.reserved == 0
         && context->outcomes.entries[0].action
             == MICROS_PM_WAIT_ACTION_REPLY
-        && context->outcomes.entries[0].reply_token == 81
-        && context->outcomes.entries[0].child_pid == context->child_pid
-        && context->outcomes.entries[0].exit_code == 33
-        && pm_test_handles_equal(context->outcomes.entries[0].parent, context->init)
-        && pm_test_handles_equal(context->outcomes.entries[0].child, context->child)
+        && context->outcomes.entries[0].reply_token == 82
+        && context->outcomes.entries[0].child_pid == context->parent_pid
+        && context->outcomes.entries[0].exit_code == 44
+        && pm_test_handles_equal(context->outcomes.entries[0].parent, context->grandparent)
+        && pm_test_handles_equal(context->outcomes.entries[0].child, context->parent)
         && context->outcomes.entries[1].action
             == MICROS_PM_WAIT_ACTION_REPLY
-        && context->outcomes.entries[1].reply_token == 82
-        && context->outcomes.entries[1].child_pid == context->parent_pid
-        && context->outcomes.entries[1].exit_code == 44
+        && context->outcomes.entries[1].reply_token == 81
+        && context->outcomes.entries[1].child_pid == context->child_pid
+        && context->outcomes.entries[1].exit_code == 33
         && pm_test_handles_equal(
             context->outcomes.entries[1].parent,
-            context->grandparent
+            context->init
         )
-        && pm_test_handles_equal(context->outcomes.entries[1].child, context->parent)
+        && pm_test_handles_equal(context->outcomes.entries[1].child, context->child)
     );
     return true;
 }
@@ -401,25 +488,18 @@ static bool publish_nested_wait_outcomes(struct nested_exit_case *context)
 static bool complete_nested_waits_independently(struct nested_exit_case *context)
 {
     EXPECT_TRUE(
-        micros_pm_wait_reply_complete(&context->table, context->init, 81, false)
+        micros_pm_wait_reply_complete(&context->table, context->grandparent, 82, true)
+            == MICROS_PM_MODEL_OK
+        && micros_pm_process_resolve(&context->table, context->parent, &context->record)
+            == MICROS_PM_MODEL_ERROR_STALE
+        && micros_pm_wait_reply_complete(&context->table, context->init, 81, false)
             == MICROS_PM_MODEL_OK
         && context->table.records[context->init.slot].wait.active
         && !context->table.records[context->init.slot].wait.result_ready
-        && context->table.records[context->grandparent.slot].wait.result_ready
+        && !context->table.records[context->grandparent.slot].wait.active
         && micros_pm_process_resolve(&context->table, context->child, &context->record)
             == MICROS_PM_MODEL_OK
         && !context->record->reap_pending
-        && micros_pm_process_resolve(&context->table, context->parent, &context->record)
-            == MICROS_PM_MODEL_OK
-        && context->record->reap_pending
-        && micros_pm_wait_reply_complete(
-            &context->table,
-            context->grandparent,
-            82,
-            true
-        ) == MICROS_PM_MODEL_OK
-        && micros_pm_process_resolve(&context->table, context->parent, &context->record)
-            == MICROS_PM_MODEL_ERROR_STALE
         && micros_pm_wait_resume(&context->table, context->init, &context->outcome)
             == MICROS_PM_MODEL_OK
         && context->outcome.action == MICROS_PM_WAIT_ACTION_REPLY

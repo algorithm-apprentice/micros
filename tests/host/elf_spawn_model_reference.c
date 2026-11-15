@@ -276,24 +276,21 @@ bool elf_reference_apply_spawn(struct elf_spawn_model_context *context)
     return true;
 }
 
-static size_t reference_lowest_zombie(
+static size_t reference_first_zombie(
     const struct elf_reference_state *reference, size_t parent, uint64_t selector
 )
 {
-    size_t selected = ELF_MODEL_NO_SLOT;
     size_t slot;
-    uint64_t lowest = UINT64_MAX;
 
     for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
         const struct elf_reference_process *process = &reference->processes[slot];
 
         if (process->state == ELF_REFERENCE_ZOMBIE && process->parent == parent
-            && (selector == 0 || selector == process->pid) && process->pid < lowest) {
-            selected = slot;
-            lowest = process->pid;
+            && (selector == 0 || selector == process->pid)) {
+            return slot;
         }
     }
-    return selected;
+    return ELF_MODEL_NO_SLOT;
 }
 
 static void reference_clear_wait(struct elf_reference_process *parent)
@@ -322,8 +319,7 @@ void elf_reference_apply_exit(struct elf_spawn_model_context *context)
 {
     struct elf_reference_process *process = &context->reference.processes[context->parent];
     size_t original_parent = process->parent;
-    size_t affected[2] = {0, original_parent};
-    size_t count = original_parent == 0 ? 1 : 2;
+    struct elf_reference_process *parent;
     size_t slot;
     static const uint32_t stages[] = {
         ELF_STAGE_EXIT_BEGIN, ELF_STAGE_EXIT_VFS, ELF_STAGE_EXIT_DETACH,
@@ -346,12 +342,16 @@ void elf_reference_apply_exit(struct elf_spawn_model_context *context)
     process->load = 0;
     process->mapping = 0;
     reference_clear_wait(process);
-    for (slot = 0; slot < count; ++slot) {
-        struct elf_reference_process *parent = &context->reference.processes[affected[slot]];
-        size_t zombie = reference_lowest_zombie(&context->reference, affected[slot], parent->wait_selector);
+    parent = &context->reference.processes[original_parent];
+    if (parent->waiting && (parent->wait_selector == 0 || parent->wait_selector == process->pid)) {
+        reference_complete_wait(context, original_parent, context->parent, parent->wait_token);
+    }
+    parent = &context->reference.processes[0];
+    if (parent->waiting) {
+        size_t zombie = reference_first_zombie(&context->reference, 0, parent->wait_selector);
 
-        if (parent->waiting && zombie != ELF_MODEL_NO_SLOT) {
-            reference_complete_wait(context, affected[slot], zombie, parent->wait_token);
+        if (zombie != ELF_MODEL_NO_SLOT) {
+            reference_complete_wait(context, 0, zombie, parent->wait_token);
         }
     }
     if (context->expected_reply_count == 2) {
@@ -373,7 +373,7 @@ enum micros_pm_result elf_reference_apply_wait(
     if (parent->waiting) {
         return MICROS_PM_RESULT_BUSY;
     }
-    zombie = reference_lowest_zombie(&context->reference, context->parent, context->argument);
+    zombie = reference_first_zombie(&context->reference, context->parent, context->argument);
     if (zombie != ELF_MODEL_NO_SLOT) {
         reference_complete_wait(context, context->parent, zombie, context->operation_reply);
         *completed = true;

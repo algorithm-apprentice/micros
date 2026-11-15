@@ -96,6 +96,12 @@ bool pm_wait_stage_result(
     struct micros_pm_process_handle parent,
     struct micros_pm_wait_outcome *outcome
 );
+bool pm_wait_stage_child(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle parent,
+    struct micros_pm_process_handle child,
+    struct micros_pm_wait_outcome *outcome
+);
 enum micros_pm_model_error pm_spawn_prepare_activation(
     struct micros_pm_table *table,
     struct micros_pm_process_handle child,

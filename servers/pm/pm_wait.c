@@ -6,17 +6,14 @@ static void clear_wait_outcome(struct micros_pm_wait_outcome *outcome)
     outcome->result = MICROS_PM_RESULT_OK;
 }
 
-static bool find_lowest_matching_zombie(
+static bool find_first_matching_zombie(
     const struct micros_pm_table *table,
     struct micros_pm_process_handle parent,
     uint64_t selector,
     uint16_t *slot
 )
 {
-    uint64_t lowest_pid = UINT64_MAX;
-    uint16_t selected_slot = 0;
     uint16_t index;
-    bool found = false;
 
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         const struct micros_pm_process_record *record
@@ -27,27 +24,25 @@ static bool find_lowest_matching_zombie(
             && !record->reap_pending
             && pm_common_record_is_child_of(record, parent)
             && (selector == 0 || selector == record->pid)
-            && (!found || record->pid < lowest_pid)
         ) {
-            found = true;
-            lowest_pid = record->pid;
-            selected_slot = index;
+            *slot = index;
+            return true;
         }
     }
-    if (found) {
-        *slot = selected_slot;
-    }
-    return found;
+    return false;
 }
 
-static void populate_wait_outcome(
+static void stage_wait_outcome(
     struct micros_pm_process_handle parent_handle,
-    const struct micros_pm_process_record *parent,
-    const struct micros_pm_process_record *child,
+    struct micros_pm_process_record *parent,
+    struct micros_pm_process_record *child,
     struct micros_pm_process_handle child_handle,
     struct micros_pm_wait_outcome *outcome
 )
 {
+    child->reap_pending = true;
+    parent->wait.result_ready = true;
+    parent->wait.pending_child = child_handle;
     clear_wait_outcome(outcome);
     outcome->action = MICROS_PM_WAIT_ACTION_REPLY;
     outcome->reply_token = parent->wait.reply_token;
@@ -56,6 +51,24 @@ static void populate_wait_outcome(
     outcome->exit_code = child->exit_code;
     outcome->parent = parent_handle;
     outcome->child = child_handle;
+}
+
+bool pm_wait_stage_child(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle parent_handle,
+    struct micros_pm_process_handle child_handle,
+    struct micros_pm_wait_outcome *outcome
+)
+{
+    struct micros_pm_process_record *parent = &table->records[parent_handle.slot];
+    struct micros_pm_process_record *child = &table->records[child_handle.slot];
+
+    if (!parent->wait.active || parent->wait.result_ready
+        || !pm_common_wait_matches_pid(&parent->wait, child->pid)) {
+        return false;
+    }
+    stage_wait_outcome(parent_handle, parent, child, child_handle, outcome);
+    return true;
 }
 
 bool pm_wait_stage_result(
@@ -73,7 +86,7 @@ bool pm_wait_stage_result(
     if (
         !parent->wait.active
         || parent->wait.result_ready
-        || !find_lowest_matching_zombie(
+        || !find_first_matching_zombie(
             table,
             parent_handle,
             parent->wait.selector,
@@ -85,10 +98,7 @@ bool pm_wait_stage_result(
 
     child = &table->records[child_slot];
     child_handle = pm_common_record_handle(child_slot, child);
-    child->reap_pending = true;
-    parent->wait.result_ready = true;
-    parent->wait.pending_child = child_handle;
-    populate_wait_outcome(
+    stage_wait_outcome(
         parent_handle,
         parent,
         child,
@@ -151,7 +161,7 @@ enum micros_pm_model_error micros_pm_wait_begin(
     }
     parent_record = &table->records[parent.slot];
     if (
-        find_lowest_matching_zombie(
+        find_first_matching_zombie(
             table,
             parent,
             selector,
@@ -161,13 +171,10 @@ enum micros_pm_model_error micros_pm_wait_begin(
         child_record = &table->records[child_slot];
         child_handle = pm_common_record_handle(child_slot, child_record);
         parent_record->wait.active = true;
-        parent_record->wait.result_ready = true;
         parent_record->wait.flags = flags;
         parent_record->wait.selector = selector;
         parent_record->wait.reply_token = reply_token;
-        parent_record->wait.pending_child = child_handle;
-        child_record->reap_pending = true;
-        populate_wait_outcome(
+        stage_wait_outcome(
             parent,
             parent_record,
             child_record,

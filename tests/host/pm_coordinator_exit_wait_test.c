@@ -185,7 +185,7 @@ static bool exit_wait_test_add_child(
     return true;
 }
 
-bool test_coordinator_nested_independent_wait_replies(void)
+static bool coordinator_nested_reply_case(uint64_t failed_token)
 {
     struct coordinator_spawn_fixture fixture;
     struct micros_pm_process_handle init = {0, 0, 1};
@@ -225,7 +225,7 @@ bool test_coordinator_nested_independent_wait_replies(void)
     fixture.vm_committed = true;
     fixture.vfs_process_live = true;
     fixture.descriptors_live = true;
-    fixture.fail_reply = 901;
+    fixture.fail_reply = failed_token;
     message = exit_wait_test_message(fixture.table.records[a.slot].endpoint,
                                      MICROS_PM_MESSAGE_EXIT, 778, (uint32_t)-17);
     COORDINATOR_EXPECT(
@@ -233,16 +233,34 @@ bool test_coordinator_nested_independent_wait_replies(void)
             &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
             &message, &response
         ) == MICROS_PM_COORDINATOR_OK
-        && !fixture.violation && response.kind == MICROS_PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED
-        && fixture.reply_count == 2 && fixture.replies[0] == 901 && fixture.replies[1] == 902
-        && fixture.reply_pids[0] == fixture.table.records[b.slot].pid && fixture.reply_pids[1] == 3
-        && fixture.table.records[a.slot].state == MICROS_PM_PROCESS_FREE
-        && fixture.table.records[b.slot].state == MICROS_PM_PROCESS_ZOMBIE
+    );
+    if (fixture.reply_count != 2 || fixture.replies[0] != 902 || fixture.replies[1] != 901) {
+        fprintf(stderr, "PM02_PARENT_ORDER count=%zu first=%llu second=%llu expected-first=902 expected-second=901\n",
+                fixture.reply_count, (unsigned long long)fixture.replies[0], (unsigned long long)fixture.replies[1]);
+        return false;
+    }
+    COORDINATOR_EXPECT(
+        !fixture.violation && response.kind == MICROS_PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED
+        && fixture.reply_pids[0] == 3 && fixture.reply_pids[1] == 4
+        && fixture.table.records[a.slot].state
+            == (failed_token == 902 ? MICROS_PM_PROCESS_ZOMBIE : MICROS_PM_PROCESS_FREE)
+        && fixture.table.records[b.slot].state
+            == (failed_token == 901 ? MICROS_PM_PROCESS_ZOMBIE : MICROS_PM_PROCESS_FREE)
         && fixture.table.records[b.slot].parent.slot == 0 && !fixture.table.records[b.slot].reap_pending
-        && fixture.table.records[0].wait.active && !fixture.table.records[0].wait.result_ready
-        && !fixture.table.records[c.slot].wait.active
+        && fixture.table.records[0].wait.active == (failed_token == 901)
+        && !fixture.table.records[0].wait.result_ready
+        && fixture.table.records[c.slot].wait.active == (failed_token == 902)
+        && !fixture.table.records[c.slot].wait.result_ready
+        && !fixture.table.records[a.slot].reap_pending
         && coordinator_spawn_fixture_resources_are_empty(&fixture)
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );
     return true;
+}
+
+bool test_coordinator_nested_independent_wait_replies(void)
+{
+    return coordinator_nested_reply_case(0)
+        && coordinator_nested_reply_case(902)
+        && coordinator_nested_reply_case(901);
 }

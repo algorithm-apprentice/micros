@@ -10745,13 +10745,13 @@
         },
         "servers/pm/pm_wait.c": {
           "clear_wait_outcome": [],
-          "find_lowest_matching_zombie": [
-            [["work"],["pm01-find_lowest_matching_zombie-loop-31","insert","PM_SERVICE","COMPARISON",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
-            [["work"],["pm01-find_lowest_matching_zombie-probe-41","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,1]]
+          "find_first_matching_zombie": [
+            [["work"],["pm01-find_first_matching_zombie-loop-16","insert","PM_SERVICE","RANGE_VISIT",1,"entry","",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,0]],
+            [["work"],["pm01-find_first_matching_zombie-probe-26","wrap","PM_SERVICE","RECORD_VISIT",1,"value","index",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]],0,1]]
           ],
           "micros_pm_wait_begin": [
             [["work"],["pm01-micros_pm_wait_begin-probe-186","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent . slot",[],0,1]],
-            [["work"],["pm01-micros_pm_wait_begin-probe-213","wrap","PM_SERVICE","RECORD_VISIT",1,"value","child_slot",[["if ( find_lowest_matching_zombie ( table , parent , selector , & child_slot ) ) {",0]],0,2]]
+            [["work"],["pm01-micros_pm_wait_begin-probe-213","wrap","PM_SERVICE","RECORD_VISIT",1,"value","child_slot",[["if ( find_first_matching_zombie ( table , parent , selector , & child_slot ) ) {",0]],0,2]]
           ],
           "micros_pm_wait_reply_complete": [
             [["work"],["pm01-micros_pm_wait_reply_complete-probe-123","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent . slot",[],0,1]],
@@ -10760,11 +10760,15 @@
           "micros_pm_wait_resume": [
             [["work"],["pm01-micros_pm_wait_resume-probe-138","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent . slot",[],0,1]]
           ],
+          "pm_wait_stage_child": [
+            [["work"],["pm01-pm_wait_stage_child-probe-8","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent_handle . slot",[],0,1]],
+            [["work"],["pm01-pm_wait_stage_child-probe-23","wrap","PM_SERVICE","RECORD_VISIT",1,"value","child_handle . slot",[],0,1]]
+          ],
           "pm_wait_stage_result": [
             [["work"],["pm01-pm_wait_stage_result-probe-22","wrap","PM_SERVICE","RECORD_VISIT",1,"value","parent_handle . slot",[],0,1]],
             [["work"],["pm01-pm_wait_stage_result-probe-71","wrap","PM_SERVICE","RECORD_VISIT",1,"value","child_slot",[],2,4]]
           ],
-          "populate_wait_outcome": []
+          "stage_wait_outcome": []
         }
       }
     },
@@ -28917,7 +28921,7 @@
             ["entries",["["]],
             ["entries",["["]]
           ],
-          "calls": ["clear_wait_outcomes","micros_pm_table_validate_metadata","pm_common_handles_equal","pm_validation_child_scope","pm_validation_resolve_record","pm_wait_stage_result"],
+          "calls": ["clear_wait_outcomes","micros_pm_table_validate_metadata","pm_common_handles_equal","pm_validation_child_scope","pm_validation_resolve_record","pm_wait_stage_child","pm_wait_stage_result"],
           "directives": [],
           "guards": [],
           "loops": [],
@@ -29620,7 +29624,7 @@
           "signature": "static void clear_wait_outcome ( struct micros_pm_wait_outcome * outcome )",
           "storage": []
         },
-        "find_lowest_matching_zombie": {
+        "find_first_matching_zombie": {
           "accesses": [
             ["records [ index ]",[["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",0]]]
           ],
@@ -29631,16 +29635,16 @@
           "loops": [
             ["for ( index = 0 ; index < MICROS_PM_PROCESS_CAPACITY ; ++ index ) {",[]]
           ],
-          "signature": "static bool find_lowest_matching_zombie ( const struct micros_pm_table * table , struct micros_pm_process_handle parent , uint64_t selector , uint16_t * slot )",
+          "signature": "static bool find_first_matching_zombie ( const struct micros_pm_table * table , struct micros_pm_process_handle parent , uint64_t selector , uint16_t * slot )",
           "storage": []
         },
         "micros_pm_wait_begin": {
           "accesses": [
             ["records [ parent . slot ]",[]],
-            ["records [ child_slot ]",[["if ( find_lowest_matching_zombie ( table , parent , selector , & child_slot ) ) {",0]]]
+            ["records [ child_slot ]",[["if ( find_first_matching_zombie ( table , parent , selector , & child_slot ) ) {",0]]]
           ],
           "aliases": [],
-          "calls": ["clear_wait_outcome","find_lowest_matching_zombie","micros_pm_table_validate_metadata","pm_common_has_matching_child","pm_common_record_handle","pm_validation_child_scope","pm_validation_resolve_record","populate_wait_outcome"],
+          "calls": ["clear_wait_outcome","find_first_matching_zombie","micros_pm_table_validate_metadata","pm_common_has_matching_child","pm_common_record_handle","pm_validation_child_scope","pm_validation_resolve_record","stage_wait_outcome"],
           "directives": [],
           "guards": [],
           "loops": [],
@@ -29672,27 +29676,40 @@
           "signature": "enum micros_pm_model_error micros_pm_wait_resume ( struct micros_pm_table * table , struct micros_pm_process_handle parent , struct micros_pm_wait_outcome * outcome )",
           "storage": []
         },
+        "pm_wait_stage_child": {
+          "accesses": [
+            ["records [ parent_handle . slot ]",[]],
+            ["records [ child_handle . slot ]",[]]
+          ],
+          "aliases": [],
+          "calls": ["pm_common_wait_matches_pid","stage_wait_outcome"],
+          "directives": [],
+          "guards": [],
+          "loops": [],
+          "signature": "bool pm_wait_stage_child ( struct micros_pm_table * table , struct micros_pm_process_handle parent_handle , struct micros_pm_process_handle child_handle , struct micros_pm_wait_outcome * outcome )",
+          "storage": []
+        },
         "pm_wait_stage_result": {
           "accesses": [
             ["records [ parent_handle . slot ]",[]],
             ["records [ child_slot ]",[]]
           ],
           "aliases": [],
-          "calls": ["find_lowest_matching_zombie","pm_common_record_handle","populate_wait_outcome"],
+          "calls": ["find_first_matching_zombie","pm_common_record_handle","stage_wait_outcome"],
           "directives": [],
           "guards": [],
           "loops": [],
           "signature": "bool pm_wait_stage_result ( struct micros_pm_table * table , struct micros_pm_process_handle parent_handle , struct micros_pm_wait_outcome * outcome )",
           "storage": []
         },
-        "populate_wait_outcome": {
+        "stage_wait_outcome": {
           "accesses": [],
           "aliases": [],
           "calls": ["clear_wait_outcome"],
           "directives": [],
           "guards": [],
           "loops": [],
-          "signature": "static void populate_wait_outcome ( struct micros_pm_process_handle parent_handle , const struct micros_pm_process_record * parent , const struct micros_pm_process_record * child , struct micros_pm_process_handle child_handle , struct micros_pm_wait_outcome * outcome )",
+          "signature": "static void stage_wait_outcome ( struct micros_pm_process_handle parent_handle , struct micros_pm_process_record * parent , struct micros_pm_process_record * child , struct micros_pm_process_handle child_handle , struct micros_pm_wait_outcome * outcome )",
           "storage": []
         }
       },

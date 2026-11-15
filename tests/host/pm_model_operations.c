@@ -310,7 +310,15 @@ static bool model_advance_exit(struct pm_model_context *context, uint64_t choice
             record->load_token = 0;
             record->mapping_generation = 0;
         } else {
-            uint16_t zombie_slot;
+            uint16_t zombie_slot = PM_MODEL_NO_SLOT;
+
+            if (context->reference.wait.active && !context->reference.wait.result_ready) {
+                if (context->reference.wait.selector == 0 || context->reference.wait.selector == record->pid) {
+                    zombie_slot = slot;
+                } else {
+                    (void)pm_model_find_zombie(&context->reference, context->reference.wait.selector, &zombie_slot);
+                }
+            }
 
             PM_MODEL_EXPECT(context,
                 micros_pm_exit_release_process(
@@ -323,15 +331,7 @@ static bool model_advance_exit(struct pm_model_context *context, uint64_t choice
             record->state = MICROS_PM_PROCESS_ZOMBIE;
             record->exit_stage = MICROS_PM_EXIT_STAGE_NONE;
             record->transaction = 0;
-            if (
-                context->reference.wait.active
-                && !context->reference.wait.result_ready
-                && pm_model_find_zombie(
-                    &context->reference,
-                    context->reference.wait.selector,
-                    &zombie_slot
-                )
-            ) {
+            if (zombie_slot != PM_MODEL_NO_SLOT) {
                 pm_model_set_wait_result(
                     &context->reference,
                     zombie_slot

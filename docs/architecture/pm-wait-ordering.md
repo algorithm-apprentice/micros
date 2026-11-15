@@ -8,9 +8,10 @@ PM01 #284 is its sole runtime predecessor. PM02 owns B08-F004 only.
 The [fixed study](../research/minix-pm-wait-ordering.md) distinguishes
 MINIX's physical-slot wait scan from its event-bound original-parent offer.
 
-Independent design review is clean. Implementation remains pending the
-separate design merge. Current runtime ordering is still the older
-ADR-0046/ADR-0050 choice. This design does not close the finding.
+Independent design review is clean and separate design #285 is merged.
+The [current implementation and evidence](#current-implementation-and-evidence)
+below implement the ordering contract; the implementation's complete author
+and independent-review gates precede merge.
 
 The outcome changes which eligible zombie is chosen by a wait scan and
 the order/identity of exit-triggered completion. It does not change
@@ -236,3 +237,32 @@ wait policy, public ABI, new resource or adoption-history state, kernel
 validation rewrite, movement rewrite, recovery, concurrent task development,
 historical source replay, metadata-only prerequisite PR, extra
 recertification run, hosted-CI acceptance, node Q or POSIX-completion claim.
+
+## Current implementation and evidence
+
+PM02 uses `find_first_matching_zombie` for scans and `pm_wait_stage_child`
+for the direct event-bound offer. Both use one non-failing
+`stage_wait_outcome` publication leaf. `micros_pm_exit_release_process`
+retains both complete affected-scope preflights before publishing the
+zombie, offers the original child first, then invokes init reevaluation.
+The coordinator's ordered reply/acceptance loop is unchanged.
+
+The existing native fixtures construct genuine wrapped slot/PID histories
+through reserve, rollback, exit and collection APIs. They distinguish
+slot 1/generation 2/PID 65 from slot 2/generation 1/PID 3, test shared-parent
+causal priority and an exact adopted-child selector, and preserve an
+already-ready result without another outcome. Three coordinator cases
+exercise both successes and expected failure of either ordered reply.
+
+The shared `selected-pm` pair now has 38 captures. Actual selector work
+includes an early eligible slot reached in two visits, a final-slot match
+in 64 visits and a direct matching exit offer with zero selector visits.
+Complete affected-scope preflight remains separately counted.
+The independent 4,096-step PM and 8,192-step composed models retain their
+budgets, seeds, draws and complete lifecycle coverage.
+
+No public object, layout, kernel mechanism, allocation cursor or target
+scenario changes. Current source/primitive ownership is updated with this
+outcome. The [build guide](../development/building.md#validation-planning)
+owns commands; the implementation PR owns exact Red/Green, complete
+author/stack and independent-review records.

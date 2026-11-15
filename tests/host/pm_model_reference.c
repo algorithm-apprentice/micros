@@ -68,9 +68,7 @@ bool pm_model_find_zombie(
     uint16_t *slot
 )
 {
-    uint64_t lowest_pid = UINT64_MAX;
     uint16_t index;
-    bool found = false;
 
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         const struct pm_model_record *record
@@ -82,14 +80,12 @@ bool pm_model_find_zombie(
             && record->state == MICROS_PM_PROCESS_ZOMBIE
             && !record->reap_pending
             && (selector == 0 || selector == record->pid)
-            && (!found || record->pid < lowest_pid)
         ) {
-            found = true;
-            lowest_pid = record->pid;
             *slot = index;
+            return true;
         }
     }
-    return found;
+    return false;
 }
 
 bool pm_model_has_child(

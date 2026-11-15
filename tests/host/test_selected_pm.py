@@ -15,6 +15,7 @@ def work_records():
     snapshots = []
     for row, spec in zip(records, native.CASES, strict=True):
         counts = [[0] * len(Kind) for _ in Owner]
+        counts[Owner.PM_SERVICE][Kind.RANGE_VISIT] = native.SELECTOR_VISITS.get(row["name"], 0)
         if spec[3] == "diagnostic":
             counts[Owner.PM_SERVICE][Kind.COMPLETE_VALIDATOR_CALL] = 1
         if spec[3] in ("kernel", "mixed"):
@@ -59,6 +60,7 @@ class SelectedPmTest(unittest.TestCase):
             ("reserve", Kind.RECORD_VISIT, 77),
             ("zombie", Kind.RECORD_VISIT, 32 * 64 + 65),
             ("diagnostic", Kind.COMPLETE_VALIDATOR_CALL, 0),
+            ("wait-early", Kind.RANGE_VISIT, 64),
         ):
             changed = copy.deepcopy(snapshots)
             index = next(i for i, row in enumerate(records) if row["name"] == name)
