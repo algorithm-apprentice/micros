@@ -78,8 +78,10 @@ and six B07 runtime findings are closed; B04-F005 retains its post-node
 staged replacement point. VM06 removes the permanent kernel transport
 duplicate without changing the VM wire, memory policy or handoff authority.
 The next preferred runtime outcome is **PM01**, whose BOOT02, OBJ01, IPC01,
-GRANT01 and VM01 prerequisites are merged. Its reviewed design must precede
-implementation; no PM task is developed concurrently with VM06 acceptance.
+GRANT01 and VM01 prerequisites are merged. Its
+[selected-validation/index design](../architecture/selected-pm-validation.md)
+is Accepted with clean independent review; implementation follows its separate
+design merge. VM06 acceptance is complete.
 
 Validation simplification #248 follows separate design #247 / ADR-0123.
 It changes no runtime finding, node or edge. Current contracts replace the
@@ -262,7 +264,7 @@ blocking queue.
 | `VM04` | Runtime correction | `B07-F003` | `MEM01`, `VM03` | Independently reviewed implementation #278 follows the [allocation contract](../architecture/vm-frame-allocation.md): current bitmap, LIFO cache, descending search, retained origin and failure-atomic reservation. | Native allocator/reference, original mixed model, same-guest cache/search/resource and full target/stack acceptance passed. |
 | `VM05` | Runtime correction | `B07-F005` | `COPY01`, `GRANT03`, `BOOT03`, `VM03` | Independently reviewed implementation #280 follows the [shared-transfer contract](../architecture/vm-memory-transfers.md), delegating fifteen helpers while preserving all original caller boundaries. | Actual native byte/unit Red-Green, all 108 VM cases, original model/guest/resource evidence, linked helper/provider proof and full stack acceptance passed. |
 | `VM06` | Runtime correction | `B07-F006` | `BOOT02`, `VM03`, `VM05` | [Bounded transport implementation](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence) follows merged design #281: one automatic page buffer, complete readback/ready authority and no full permanent kernel copy. | Existing native/target owners cover canonical bytes, scratch composition, sink failures, identity/phase rejection and original lifecycle cases; the complete author and independent-review gates own final acceptance. |
-| `PM01` | Runtime correction | `B08-F001`, `B08-F002`, `B08-F003` | `BOOT02`, `OBJ01`, `IPC01`, `GRANT01`, `VM01` | Use endpoint-slot caller identity, retained free-slot search origin, and selected PM plans instead of quadratic full-table scans. | Vpm/comparison counts for spawn, rollback, exit, wait, sparse slots, and reuse. |
+| `PM01` | Runtime correction | `B08-F001`, `B08-F002`, `B08-F003` | `BOOT02`, `OBJ01`, `IPC01`, `GRANT01`, `VM01` | [Accepted selected PM contract](../architecture/selected-pm-validation.md): bounded admission, endpoint/singleton indexes and independent PM-record/kernel-reservation cursors; retain distinct identities, current lifecycle ordering and PM03's separate validation scope. | Independent native work/index and both-allocator Red, complete seeded models, original-guest linked/allocation evidence, failure/resource controls and unchanged image/stack acceptance. |
 | `PM02` | Runtime correction | `B08-F004` | `PM01` | Reproduce first-slot and original-parent-before-init completion ordering with explicit ADR supersession. | Multi-zombie/two-parent deterministic ordering model and target lifecycle trace. |
 | `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01` | Build one command-specific operation-13 plan without whole-system preflight repetition. | Reserve/prepare/activate/abort/exit validator composition and target publication ordering. |
 | `PM04` | Runtime correction | `B08-F006` | `COPY01`, `BOOT03`, `VM05`, `PM01` | Use the shared copy/fill family for requests, snapshots, contexts, and table state. | Short/page/table transfer counts and lifecycle zeroing cases. |
