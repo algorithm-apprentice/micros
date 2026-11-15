@@ -161,3 +161,4 @@ to make the project appear more consistent than it was.
 | [0143](0143-selected-kernel-pm-control-validation.md) | Selected kernel PM-control validation | Accepted |
 | [0144](0144-shared-pm-memory-transfers.md) | Shared PM memory transfers | Accepted |
 | [0145](0145-selected-tty-validation-and-raw-input.md) | Selected TTY validation and raw input | Accepted |
+| [0146](0146-tty-output-and-request-lifetimes.md) | TTY output and request lifetimes | Accepted |
