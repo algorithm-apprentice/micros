@@ -157,3 +157,4 @@ to make the project appear more consistent than it was.
 | [0139](0139-shared-vm-memory-transfers.md) | Shared VM memory transfers | Accepted |
 | [0140](0140-page-bounded-vm-snapshot-transport.md) | Page-bounded VM snapshot transport | Accepted |
 | [0141](0141-selected-pm-validation-and-indexes.md) | Selected PM validation and indexes | Accepted |
+| [0142](0142-pm-wait-and-exit-completion-order.md) | PM wait and exit-completion order | Accepted |

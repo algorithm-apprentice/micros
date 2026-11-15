@@ -213,6 +213,11 @@ deferred.
 
 ## Exit and wait
 
+The ordering described below is the current implementation.
+[PM02's Accepted contract](pm-wait-ordering.md) separately specifies
+first-slot scans and direct original-parent completion before init.
+Its implementation still requires the reviewed design phase barrier.
+
 Accepted exit retains no reply to the exiting application. PM completes VFS
 cleanup before kernel detach, retains load identity through detach, completes
 VM release before empty-process release, and only then publishes the zombie.
