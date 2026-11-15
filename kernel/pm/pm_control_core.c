@@ -9,6 +9,8 @@
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
 
+_Static_assert(sizeof(struct micros_pm_control_state) == 216, "PM01 adds one eight-byte kernel cursor");
+
 bool micros_pm_control_bytes_are_zero(
     const void *storage,
     size_t size
@@ -197,6 +199,7 @@ enum micros_pm_control_error micros_pm_control_state_prepare(
     candidate.process.generation = process.generation;
     candidate.thread.slot = thread.slot;
     candidate.thread.generation = thread.generation;
+    candidate.reservation_origin = 0;
     micros_pm_control_copy_bytes(state, &candidate, sizeof(candidate));
     return MICROS_PM_CONTROL_OK;
 }

@@ -1171,7 +1171,7 @@ class KernelIpcSourceLayoutTest(unittest.TestCase):
             for source in all_sources():
                 self.assertNotIn(source, block, target)
         for name, count in {
-            "MICROS_IPC_CORE_SOURCES": 6, "MICROS_IPC_SYSCALL_SOURCES": 1,
+            "MICROS_IPC_CORE_SOURCES": 7, "MICROS_IPC_SYSCALL_SOURCES": 1,
             "MICROS_IPC_OPERATION_HOST_TEST_SOURCES": 1, "MICROS_IPC_CALL_HOST_TEST_SOURCES": 1,
             "MICROS_IPC_REPLY_HOST_TEST_SOURCES": 1, "MICROS_IPC_NOTIFY_HOST_TEST_SOURCES": 2,
             "MICROS_IPC_CLOSE_HOST_TEST_SOURCES": 2, "MICROS_IPC_MODEL_HOST_TEST_SOURCES": 1,
@@ -1179,6 +1179,9 @@ class KernelIpcSourceLayoutTest(unittest.TestCase):
             "MICROS_IPC_SYSCALL_QEMU_TEST_SOURCES": 1,
         }.items():
             self.assertEqual(count, cmake.count(f"${{{name}}}"), name)
+        support = cmake_command(cmake, "add_library", "selected_pm_support")
+        for name in SOURCE_SETS:
+            self.assertEqual(int(name == "MICROS_IPC_CORE_SOURCES"), support.count("${" + name + "}"))
         for flag, source_set, assembly in (
             ("MICROS_BUILD_IPC_TEST", "MICROS_IPC_QEMU_TEST_SOURCES", None),
             ("MICROS_BUILD_IPC_ECALL_CORE_TEST", "MICROS_IPC_ECALL_QEMU_TEST_SOURCES", "arch/riscv64/ipc_ecall_test.S"),

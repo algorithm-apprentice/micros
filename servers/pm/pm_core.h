@@ -193,6 +193,9 @@ struct micros_pm_table {
     uint8_t reserved0[5];
     uint64_t last_pid;
     struct micros_pm_process_handle reaper;
+    uint64_t allocation_origin;
+    struct micros_pm_process_handle spawning;
+    uint16_t endpoint_owners[MICROS_PROCESS_CAPACITY];
     struct micros_pm_process_record
         records[MICROS_PM_PROCESS_CAPACITY];
 };
@@ -216,6 +219,10 @@ enum micros_pm_model_error micros_pm_table_initialize(
 );
 
 enum micros_pm_model_error micros_pm_table_validate(
+    const struct micros_pm_table *table
+);
+
+enum micros_pm_model_error micros_pm_table_validate_metadata(
     const struct micros_pm_table *table
 );
 

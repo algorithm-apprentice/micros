@@ -249,6 +249,7 @@ static bool reprepare_and_activate(
     );
     EXPECT_TRUE(
         context->control.active_transaction == 0
+        && context->control.reservation_origin == 4
         && context->control.prepared.token == 0
         && context->vm.mappings[context->child.slot].phase
             == MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT

@@ -123,11 +123,11 @@ enum micros_pm_model_error micros_pm_wait_begin(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_record(table, parent, &resolved);
+    error = pm_validation_resolve_record(table, parent, &resolved);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -145,6 +145,10 @@ enum micros_pm_model_error micros_pm_wait_begin(
         return MICROS_PM_MODEL_OK;
     }
 
+    error = pm_validation_child_scope(table, parent);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
     parent_record = &table->records[parent.slot];
     if (
         find_lowest_matching_zombie(
@@ -200,11 +204,11 @@ enum micros_pm_model_error micros_pm_wait_resume(
     if (table == NULL || outcome == NULL) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_record(table, parent, &resolved);
+    error = pm_validation_resolve_record(table, parent, &resolved);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -216,6 +220,10 @@ enum micros_pm_model_error micros_pm_wait_resume(
         return MICROS_PM_MODEL_ERROR_STATE;
     }
 
+    error = pm_validation_child_scope(table, parent);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
     clear_wait_outcome(&committed);
     committed.parent = parent;
     parent_record = &table->records[parent.slot];
@@ -241,11 +249,11 @@ enum micros_pm_model_error micros_pm_wait_reply_complete(
     if (table == NULL || reply_token == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_record(table, parent, &resolved);
+    error = pm_validation_resolve_record(table, parent, &resolved);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }

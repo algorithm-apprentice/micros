@@ -36,6 +36,7 @@ struct pm_model_wait {
 
 struct pm_model_reference {
     uint64_t last_pid;
+    uint16_t allocation_origin;
     uint32_t generations[MICROS_PM_PROCESS_CAPACITY];
     struct pm_model_record records[MICROS_PM_PROCESS_CAPACITY];
     struct pm_model_wait wait;
@@ -83,6 +84,7 @@ uint16_t pm_model_select_state(
     enum micros_pm_process_state state,
     uint64_t choice
 );
+uint16_t pm_model_next_free_slot(const struct pm_model_reference *reference);
 uint16_t pm_model_select_present(
     const struct pm_model_reference *reference,
     uint64_t choice

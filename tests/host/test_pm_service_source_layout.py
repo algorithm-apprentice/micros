@@ -203,8 +203,8 @@ HELPER_OWNER_GROUPS = {
     "servers/pm/pm_common.c": tuple(
         "pm_common_" + name for name in (
             "zero_bytes", "bytes_are_zero", "read_u64_le", "write_u64_le", "handle_is_none",
-            "handles_equal", "endpoint_is_concrete", "endpoint_is_published_elsewhere",
-            "clear_record", "record_handle", "resolve_record", "resolve_spawning_record",
+            "handles_equal", "endpoint_is_concrete",
+            "clear_record", "record_handle", "resolve_record",
             "release_record", "clear_wait", "wait_matches_pid", "record_is_child_of",
             "has_matching_child",
         )
@@ -216,11 +216,15 @@ HELPER_OWNER_GROUPS = {
     "servers/pm/pm_validation.c": (
         "spawn_resources_are_valid", "spawn_is_clear", "exit_is_clear", "wait_is_clear",
         "validation_mapping_identity_is_valid",
+        "validation_wait_shape_is_valid", "validation_selected_relations_are_valid",
+        "pm_validation_record_is_valid", "pm_validation_resolve_record",
+        "pm_validation_resolve_spawning_record", "pm_validation_check_endpoint",
+        "pm_validation_child_scope",
     ),
     "servers/pm/pm_spawn.c": (
-        "resolve_forward_spawning_record", "table_has_spawning_record",
+        "resolve_forward_spawning_record",
         "find_free_slot", "allocate_record",
-        "pm_spawn_capacity_is_available",
+        "pm_spawn_check_capacity",
         "pm_spawn_prepare_activation", "pm_spawn_commit_activation",
     ),
     "servers/pm/pm_rollback.c": (
@@ -272,7 +276,7 @@ HELPER_OWNER_GROUPS = {
     "tests/host/pm_model_reference.c": tuple(
         "pm_model_" + name for name in (
             "select_state", "select_present", "find_zombie",
-            "has_child", "set_wait_result", "compare",
+            "has_child", "set_wait_result", "compare", "next_free_slot",
         )
     ),
     "tests/host/pm_model_operations.c": (
@@ -448,6 +452,10 @@ PM_CASE_ORDER = (
     "test_exit_wait_and_reply_restore", "test_wait_selection",
     "test_parent_exit_reparents_and_aborts",
     "test_nested_parent_exit_stages_independent_waits", "test_replayable_transition_model",
+    "test_rotating_pm_record_slots", "test_pm_cursor_wrap_and_consumed_corruption",
+    "test_selected_metadata_and_index_guards", "test_spawning_index_and_endpoint_conflicts",
+    "test_selected_wait_backlinks_preserve_failure", "test_selected_exit_child_preflight",
+    "test_selected_two_parent_publication_preflight",
 )
 SPAWN_CASE_ORDER = (
     "test_spawn_request_contract", "test_spawn_request_boundaries",
@@ -464,7 +472,7 @@ FINAL_OWNER_GROUPS = {
     "servers/pm/pm_protocol.c": (
         "micros_pm_decode_request", "micros_pm_build_result",
     ),
-    "servers/pm/pm_validation.c": ("micros_pm_table_validate",),
+    "servers/pm/pm_validation.c": ("micros_pm_table_validate", "micros_pm_table_validate_metadata"),
     "servers/pm/pm_spawn.c": (
         "micros_pm_begin_init", "micros_pm_begin_spawn",
         "micros_pm_spawn_reserve_kernel", "micros_pm_spawn_prepare_image",
@@ -490,15 +498,19 @@ FINAL_OWNER_GROUPS = {
         "test_runtime_gate_and_spawn", "test_reverse_rollback_and_identity",
         "test_rollback_acknowledgment_identity",
         "test_generation_and_pid_exhaustion", "test_failed_init_is_terminal",
+        "test_rotating_pm_record_slots", "test_pm_cursor_wrap_and_consumed_corruption",
     ),
     "tests/host/pm_validation_test.c": (
         "test_endpoint_lookup_and_failure_preservation",
         "test_orphaned_lifecycle_is_invalid",
+        "test_selected_metadata_and_index_guards", "test_spawning_index_and_endpoint_conflicts",
     ),
     "tests/host/pm_exit_wait_test.c": (
         "test_exit_wait_and_reply_restore", "test_wait_selection",
         "test_parent_exit_reparents_and_aborts",
         "test_nested_parent_exit_stages_independent_waits",
+        "test_selected_wait_backlinks_preserve_failure", "test_selected_exit_child_preflight",
+        "test_selected_two_parent_publication_preflight",
     ),
     "tests/host/pm_model_test.c": ("test_replayable_transition_model",),
     "tests/host/spawn_request_test.c": (
@@ -686,6 +698,12 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
                 )
                 for source in sources:
                     expected = 2 if source == "tests/host/spawn_abi_test_fixture.c" else 1
+                    expected += {
+                        "servers/pm/pm_service_requests.c": 1,
+                        "tests/host/pm_test_fixture.c": 2,
+                        "tests/host/pm_coordinator_spawn_fixture.c": 2,
+                        "tests/host/pm_coordinator_exit_fixture.c": 2,
+                    }.get(source, 0)
                     self.assertEqual(expected, cmake.count(source), source)
         for target, required in {
             "pm_test": ("MICROS_PM_CORE_SOURCES", "MICROS_PM_CORE_HOST_TEST_SOURCES"),
@@ -714,11 +732,15 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
             for source in all_sources():
                 self.assertNotIn(source, block)
         self.assertEqual(6, cmake.count("${MICROS_PM_SERVICE_SOURCES}"))
-        self.assertEqual(9, cmake.count("${MICROS_PM_CORE_SOURCES}"))
-        self.assertEqual(8, cmake.count("${MICROS_PM_COORDINATOR_SOURCES}"))
+        self.assertEqual(10, cmake.count("${MICROS_PM_CORE_SOURCES}"))
+        self.assertEqual(9, cmake.count("${MICROS_PM_COORDINATOR_SOURCES}"))
         self.assertEqual(1, cmake.count("${MICROS_PM_COORDINATOR_HOST_TEST_SOURCES}"))
         self.assertEqual(7, cmake.count("${MICROS_PM_RUNTIME_BACKEND_SOURCES}"))
-        self.assertEqual(18, cmake.count("${MICROS_SPAWN_REQUEST_SOURCES}"))
+        self.assertEqual(19, cmake.count("${MICROS_SPAWN_REQUEST_SOURCES}"))
+        pm_native = cmake_command(cmake, "set", "PM01_NATIVE_INPUTS")
+        for name in ("MICROS_PM_CORE_SOURCES", "MICROS_PM_COORDINATOR_SOURCES", "MICROS_SPAWN_REQUEST_SOURCES"):
+            self.assertEqual(1, pm_native.count("${" + name + "}"))
+        self.assertEqual(1, pm_native.count("servers/pm/pm_service_requests.c"))
         vm_native = cmake_command(cmake, "set", "VM01_NATIVE_INPUTS")
         self.assertEqual(1, vm_native.count("${MICROS_SPAWN_REQUEST_SOURCES}"))
         application = cmake_command(cmake, "add_executable", "application_runtime_test")
@@ -796,7 +818,10 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
             "servers/pm/pm_internal.h": (
                 *HELPER_OWNER_GROUPS[COMMON_OWNER], "pm_wait_stage_result",
                 "pm_spawn_prepare_activation", "pm_spawn_commit_activation",
-                "pm_spawn_capacity_is_available",
+                "pm_spawn_check_capacity",
+                "pm_validation_record_is_valid", "pm_validation_resolve_record",
+                "pm_validation_resolve_spawning_record", "pm_validation_check_endpoint",
+                "pm_validation_child_scope",
                 "pm_exit_prepare_begin", "pm_exit_commit_begin",
             ),
             "servers/pm/pm_service_internal.h": (
@@ -889,7 +914,7 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
                 body = text[begin.start():end.start()]
                 self.assertNotRegex(
                     body,
-                    r"\b(?:micros_pm_[A-Za-z0-9_]+|pm_common_resolve_[A-Za-z0-9_]+|"
+                    r"\b(?:micros_pm_[A-Za-z0-9_]+|pm_common_resolve_[A-Za-z0-9_]+|pm_validation_[A-Za-z0-9_]+|"
                     r"pm_spawn_prepare_activation|pm_exit_prepare_begin)\s*\(",
                 )
                 self.assertNotRegex(body, r"\breturn\b")
@@ -911,7 +936,10 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
         private_functions = {
             *HELPER_OWNER_GROUPS[COMMON_OWNER], "pm_wait_stage_result",
             "pm_spawn_prepare_activation", "pm_spawn_commit_activation",
-            "pm_spawn_capacity_is_available",
+            "pm_spawn_check_capacity",
+            "pm_validation_record_is_valid", "pm_validation_resolve_record",
+            "pm_validation_resolve_spawning_record", "pm_validation_check_endpoint",
+            "pm_validation_child_scope",
             "pm_exit_prepare_begin", "pm_exit_commit_begin",
         }
         for path in all_sources():

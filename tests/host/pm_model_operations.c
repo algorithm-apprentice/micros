@@ -14,6 +14,13 @@ static bool model_reserve_spawn(struct pm_model_context *context)
             0
         ) == PM_MODEL_NO_SLOT
     ) {
+        slot = pm_model_next_free_slot(&context->reference);
+        if (slot == PM_MODEL_NO_SLOT) {
+            PM_MODEL_EXPECT(context, micros_pm_begin_spawn(
+                &context->table, context->init, reply_token, &child, &pid
+            ) == MICROS_PM_MODEL_ERROR_CAPACITY);
+            return true;
+        }
         PM_MODEL_EXPECT(context,
             micros_pm_begin_spawn(
                 &context->table,
@@ -23,23 +30,26 @@ static bool model_reserve_spawn(struct pm_model_context *context)
                 &pid
             ) == MICROS_PM_MODEL_OK
         );
-        slot = child.slot;
         context->operation_trace[context->step] |= (uint32_t)slot << 16;
         PM_MODEL_EXPECT(context,
             !context->reference.records[slot].present
+            && child.slot == slot && child.reserved == 0
             && child.generation
                 == context->reference.generations[slot] + 1
             && pid == context->reference.last_pid + 1
         );
-        context->reference.generations[slot] = child.generation;
-        context->reference.last_pid = pid;
+        ++context->reference.generations[slot];
+        ++context->reference.last_pid;
+        context->reference.allocation_origin = (slot + 1) % MICROS_PM_PROCESS_CAPACITY;
         context->reference.records[slot].present = true;
         context->reference.records[slot].state
             = MICROS_PM_PROCESS_SPAWNING;
         context->reference.records[slot].spawn_stage
             = MICROS_PM_SPAWN_PM_RECORD_RESERVED;
-        context->reference.records[slot].handle = child;
-        context->reference.records[slot].pid = pid;
+        context->reference.records[slot].handle = (struct micros_pm_process_handle){
+            slot, 0, context->reference.generations[slot],
+        };
+        context->reference.records[slot].pid = context->reference.last_pid;
         context->reference.records[slot].reply_token = reply_token;
         context->reference.records[slot].endpoint
             = MICROS_ENDPOINT_NONE;

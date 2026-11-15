@@ -1,5 +1,17 @@
 #include "tests/host/pm_model_test_internal.h"
 
+uint16_t pm_model_next_free_slot(const struct pm_model_reference *reference)
+{
+    for (uint16_t offset = 0; offset < MICROS_PM_PROCESS_CAPACITY; ++offset) {
+        uint16_t slot = (reference->allocation_origin + offset) % MICROS_PM_PROCESS_CAPACITY;
+
+        if (!reference->records[slot].present && reference->generations[slot] < UINT32_MAX) {
+            return slot;
+        }
+    }
+    return PM_MODEL_NO_SLOT;
+}
+
 uint16_t pm_model_select_state(
     const struct pm_model_reference *reference,
     enum micros_pm_process_state state,
@@ -124,6 +136,7 @@ bool pm_model_compare(
 
     if (
         table->last_pid != reference->last_pid
+        || table->allocation_origin != reference->allocation_origin
         || !table->runtime_enabled
         || !pm_test_handles_equal(table->reaper, init)
         || init_record->state != MICROS_PM_PROCESS_RUNNING
@@ -142,6 +155,33 @@ bool pm_model_compare(
             != reference->wait.reply_token
     ) {
         return false;
+    }
+    uint16_t spawning = pm_model_select_state(reference, MICROS_PM_PROCESS_SPAWNING, 0);
+    if (spawning == PM_MODEL_NO_SLOT
+        ? !pm_test_handle_is_none(table->spawning)
+        : !pm_test_handles_equal(table->spawning, reference->records[spawning].handle)) {
+        return false;
+    }
+    for (uint16_t kernel_slot = 0; kernel_slot < MICROS_PROCESS_CAPACITY; ++kernel_slot) {
+        uint16_t owner = 0;
+
+        for (uint16_t slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
+            const struct pm_model_record *record = &reference->records[slot];
+
+            if (record->present
+                && (record->state == MICROS_PM_PROCESS_RUNNING
+                    || (record->state == MICROS_PM_PROCESS_EXITING
+                        && record->exit_stage == MICROS_PM_EXIT_STAGE_STOPPED))
+                && (record->endpoint & UINT32_C(0xfff)) == kernel_slot) {
+                if (owner != 0) {
+                    return false;
+                }
+                owner = slot + 1;
+            }
+        }
+        if (table->endpoint_owners[kernel_slot] != owner) {
+            return false;
+        }
     }
     if (reference->wait.pending_slot == PM_MODEL_NO_SLOT) {
         if (!pm_test_handle_is_none(init_record->wait.pending_child)) {

@@ -43,6 +43,7 @@ static void reset_resources(void)
     baseline->kernel.ownership.owners[1].kind = MICROS_FRAME_OWNER_KERNEL_RETAINED;
     baseline->kernel.allocator.allocated_bitmap[0] = 2;
     baseline->kernel.pm.last_transaction = 1;
+    baseline->kernel.pm.reservation_origin = 7;
     baseline->kernel.pm.last_prepared_token = 1;
     baseline->kernel.vm.last_load_token = 1;
     baseline->kernel.vm.last_mapping_generation = 1;
@@ -68,6 +69,8 @@ static void reset_resources(void)
     init->reaper = true;
     init->endpoint = UINT32_C(0x1006);
     baseline->services.pm.last_pid = 1;
+    baseline->services.pm.allocation_origin = 1;
+    baseline->services.pm.endpoint_owners[6] = 1;
     baseline->services.coordinator.last_spawn_token = 1;
     baseline->services.vm.phase = MICROS_VM_LOADER_IDLE;
     baseline->services.vm.boot_summary.managed_frame_count = 8;
@@ -231,6 +234,13 @@ bool test_elf_spawn_kernel_resource_oracle(void)
     CHECK(test_quarantined_grant_resources());
     reset_resources();
     CHECK(micros_elf_spawn_same_kernel_resources(baseline, current));
+    current->pm.reservation_origin = 63;
+    CHECK(micros_elf_spawn_same_kernel_resources(baseline, current));
+    current->pm.reservation_origin = 64;
+    CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current)
+          && !micros_elf_spawn_same_kernel_resources(current, baseline)
+          && !micros_elf_spawn_same_kernel_resources(current, current));
+    reset_resources();
     current->objects.processes[6].generation++;
     CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
@@ -285,6 +295,22 @@ bool test_elf_spawn_service_resource_oracle(void)
 
     reset_resources();
     CHECK(micros_elf_spawn_same_service_resources(baseline, current));
+    current->pm.allocation_origin = 63;
+    CHECK(micros_elf_spawn_same_service_resources(baseline, current));
+    current->pm.allocation_origin = 64;
+    CHECK(!micros_elf_spawn_same_service_resources(baseline, current)
+          && !micros_elf_spawn_same_service_resources(current, baseline)
+          && !micros_elf_spawn_same_service_resources(current, current));
+    reset_resources();
+    current->pm.endpoint_owners[6] = 0;
+    CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
+    reset_resources();
+    current->pm.endpoint_owners[7] = 2;
+    CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
+    reset_resources();
+    current->pm.spawning = (struct micros_pm_process_handle){1, 0, 1};
+    CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
+    reset_resources();
     current->vm.allocation_origin = 2;
     current->vm.free_page_cache_count = 2;
     current->vm.free_page_cache[0] = 3;
@@ -354,6 +380,7 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
     current->kernel.grants.grants[0].free_next = 129;
     current->kernel.endpoints.last_reply_token++;
     current->kernel.pm.last_transaction++;
+    current->kernel.pm.reservation_origin = 11;
     current->kernel.pm.last_prepared_token++;
     current->kernel.pm.last_exit_token++;
     current->kernel.vm.last_load_token++;
@@ -361,6 +388,7 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
     current->kernel.objects.threads[0].remaining_counter_ticks++;
     current->kernel.objects.threads[0].user_context.sepc = UINT64_C(0x40000080);
     current->services.pm.last_pid = 3;
+    current->services.pm.allocation_origin = 3;
     current->services.pm.records[1].generation++;
     current->services.coordinator.last_spawn_token = 3;
     current->services.coordinator.request_bytes[0] = 5;

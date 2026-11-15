@@ -302,14 +302,14 @@ static bool stage_nested_waits(struct nested_exit_case *context)
         && pm_test_spawn_running_child(
             &context->table,
             context->grandparent,
-            UINT32_C(0x00003001),
+            UINT32_C(0x00003002),
             &context->parent,
             &context->parent_pid
         )
         && pm_test_spawn_running_child(
             &context->table,
             context->parent,
-            UINT32_C(0x00004001),
+            UINT32_C(0x00004003),
             &context->child,
             &context->child_pid
         )
@@ -482,7 +482,7 @@ static bool stage_reparent_children(struct reparent_case *context)
         && pm_test_spawn_running_child(
             &context->table,
             context->parent,
-            UINT32_C(0x00003001),
+            UINT32_C(0x00003003),
             &context->zombie,
             &context->zombie_pid
         )
@@ -678,4 +678,96 @@ bool test_parent_exit_reparents_and_aborts(void)
         && release_reparented_parent(&context)
         && collect_reparented_results(&context)
     );
+}
+
+bool test_selected_wait_backlinks_preserve_failure(void)
+{
+    struct micros_pm_table table, baseline, before;
+    struct micros_pm_process_handle init, parent, child, foreign;
+    struct micros_pm_wait_outcome wait;
+    struct micros_pm_wait_outcomes outcomes;
+    struct micros_pm_exit_effects effects, sentinel;
+    uint64_t pid;
+
+    EXPECT_TRUE(pm_test_initialize_running_init(&table, &init)
+                && pm_test_spawn_running_child(&table, init, UINT32_C(0x1001), &parent, &pid)
+                && pm_test_spawn_running_child(&table, parent, UINT32_C(0x1002), &child, &pid)
+                && pm_test_complete_exit(&table, child, 501, 7, &outcomes)
+                && micros_pm_wait_begin(&table, parent, pid, 0, 601, &wait) == MICROS_PM_MODEL_OK
+                && wait.action == MICROS_PM_WAIT_ACTION_REPLY
+                && pm_test_spawn_running_child(&table, init, UINT32_C(0x1003), &foreign, &pid));
+    baseline = table;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    for (unsigned mutation = 0; mutation < 5; ++mutation) {
+        table = baseline;
+        switch (mutation) {
+        case 0: table.records[parent.slot].wait.pending_child.slot = 64; break;
+        case 1: table.records[parent.slot].wait.pending_child.generation++; break;
+        case 2: table.records[parent.slot].wait.pending_child = foreign; break;
+        case 3: table.records[child.slot].parent = init; break;
+        default: table.records[child.slot].reap_pending = false; break;
+        }
+        before = table;
+        effects = sentinel;
+        EXPECT_TRUE(micros_pm_wait_reply_complete(&table, parent, 601, true) == MICROS_PM_MODEL_ERROR_INVARIANT
+                    && memcmp(&table, &before, sizeof(table)) == 0
+                    && micros_pm_exit_begin(&table, parent, 701, MICROS_PM_EXIT_NORMAL, 9, &effects)
+                        == MICROS_PM_MODEL_ERROR_INVARIANT
+                    && memcmp(&table, &before, sizeof(table)) == 0
+                    && memcmp(&effects, &sentinel, sizeof(effects)) == 0
+                    && micros_pm_table_validate(&table) == MICROS_PM_MODEL_ERROR_INVARIANT);
+    }
+    return true;
+}
+
+bool test_selected_exit_child_preflight(void)
+{
+    struct micros_pm_table table, before;
+    struct micros_pm_process_handle init, parent, child, late;
+    struct micros_pm_exit_effects effects, sentinel;
+    uint64_t pid;
+
+    EXPECT_TRUE(pm_test_initialize_running_init(&table, &init)
+                && pm_test_spawn_running_child(&table, init, UINT32_C(0x1001), &parent, &pid)
+                && pm_test_spawn_running_child(&table, parent, UINT32_C(0x1002), &child, &pid));
+    table.allocation_origin = 63;
+    EXPECT_TRUE(pm_test_spawn_running_child(&table, parent, UINT32_C(0x103f), &late, &pid) && late.slot == 63);
+    table.records[late.slot].reserved1 = 1;
+    before = table;
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    effects = sentinel;
+    EXPECT_TRUE(micros_pm_exit_begin(&table, parent, 701, MICROS_PM_EXIT_NORMAL, 9, &effects)
+                    == MICROS_PM_MODEL_ERROR_INVARIANT
+                && memcmp(&table, &before, sizeof(table)) == 0
+                && memcmp(&effects, &sentinel, sizeof(effects)) == 0);
+    return true;
+}
+
+bool test_selected_two_parent_publication_preflight(void)
+{
+    struct nested_exit_case context;
+    struct micros_pm_table before;
+    struct micros_pm_process_handle other;
+    struct micros_pm_wait_outcomes sentinel;
+    uint64_t pid;
+
+    memset(&sentinel, 0xa5, sizeof(sentinel));
+    for (unsigned scope = 0; scope < 2; ++scope) {
+        EXPECT_TRUE(stage_nested_waits(&context)
+                    && pm_test_spawn_running_child(&context.table, context.grandparent,
+                        UINT32_C(0x1004), &other, &pid)
+                    && micros_pm_exit_begin(&context.table, context.parent, 901,
+                        MICROS_PM_EXIT_NORMAL, 41, &context.effects) == MICROS_PM_MODEL_OK
+                    && micros_pm_exit_detach(&context.table, context.parent, 901) == MICROS_PM_MODEL_OK
+                    && micros_pm_exit_release_vm(&context.table, context.parent, 901) == MICROS_PM_MODEL_OK);
+        context.table.records[scope == 0 ? context.child.slot : other.slot].reserved1 = 1;
+        before = context.table;
+        context.outcomes = sentinel;
+        EXPECT_TRUE(micros_pm_exit_release_process(&context.table, context.parent, 901, &context.outcomes)
+                        == MICROS_PM_MODEL_ERROR_INVARIANT
+                    && memcmp(&context.table, &before, sizeof(before)) == 0
+                    && memcmp(&context.outcomes, &sentinel, sizeof(sentinel)) == 0
+                    && micros_pm_table_validate(&context.table) == MICROS_PM_MODEL_ERROR_INVARIANT);
+    }
+    return true;
 }

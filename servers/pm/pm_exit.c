@@ -15,7 +15,6 @@ enum micros_pm_model_error pm_exit_prepare_begin(
 {
     const struct micros_pm_process_record *resolved;
     struct pm_exit_begin_plan candidate;
-    size_t index;
     enum micros_pm_model_error error;
 
     if (
@@ -28,11 +27,11 @@ enum micros_pm_model_error pm_exit_prepare_begin(
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_record(table, process, &resolved);
+    error = pm_validation_resolve_record(table, process, &resolved);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -43,16 +42,13 @@ enum micros_pm_model_error pm_exit_prepare_begin(
         return MICROS_PM_MODEL_ERROR_INVARIANT;
     }
 
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        const struct micros_pm_process_record *child
-            = &table->records[index];
-
-        if (
-            child->state == MICROS_PM_PROCESS_SPAWNING
-            && pm_common_handles_equal(child->parent, process)
-        ) {
-            return MICROS_PM_MODEL_ERROR_BUSY;
-        }
+    error = pm_validation_child_scope(table, process);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+    if (!pm_common_handle_is_none(table->spawning)
+        && pm_common_handles_equal(table->records[table->spawning.slot].parent, process)) {
+        return MICROS_PM_MODEL_ERROR_BUSY;
     }
 
     pm_common_zero_bytes(&candidate, sizeof(candidate));
@@ -148,11 +144,11 @@ enum micros_pm_model_error micros_pm_exit_detach(
     if (table == NULL || transaction == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_record(table, process, &resolved);
+    error = pm_validation_resolve_record(table, process, &resolved);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -167,6 +163,7 @@ enum micros_pm_model_error micros_pm_exit_detach(
     }
 
     record = &table->records[process.slot];
+    table->endpoint_owners[record->endpoint & MICROS_PM_ENDPOINT_SLOT_MASK] = 0;
     record->endpoint = MICROS_ENDPOINT_NONE;
     record->exit_stage = MICROS_PM_EXIT_STAGE_VM_RELEASE_PENDING;
     return MICROS_PM_MODEL_OK;
@@ -185,11 +182,11 @@ enum micros_pm_model_error micros_pm_exit_release_vm(
     if (table == NULL || transaction == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_record(table, process, &resolved);
+    error = pm_validation_resolve_record(table, process, &resolved);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -228,11 +225,11 @@ enum micros_pm_model_error micros_pm_exit_release_process(
     if (table == NULL || outcomes == NULL || transaction == 0) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
-    error = micros_pm_table_validate(table);
+    error = micros_pm_table_validate_metadata(table);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
-    error = pm_common_resolve_record(table, process, &resolved);
+    error = pm_validation_resolve_record(table, process, &resolved);
     if (error != MICROS_PM_MODEL_OK) {
         return error;
     }
@@ -247,6 +244,16 @@ enum micros_pm_model_error micros_pm_exit_release_process(
         return MICROS_PM_MODEL_ERROR_STALE;
     }
 
+    error = pm_validation_child_scope(table, table->reaper);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+    if (!pm_common_handles_equal(resolved->parent, table->reaper)) {
+        error = pm_validation_child_scope(table, resolved->parent);
+        if (error != MICROS_PM_MODEL_OK) {
+            return error;
+        }
+    }
     clear_wait_outcomes(&committed);
     record = &table->records[process.slot];
     parent = record->parent;

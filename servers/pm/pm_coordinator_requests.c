@@ -98,10 +98,14 @@ static enum micros_pm_coordinator_error reserve_public_child(
 {
     enum micros_pm_model_error error;
 
-    if (!pm_spawn_capacity_is_available(spawn->coordinator->table)) {
+    error = pm_spawn_check_capacity(spawn->coordinator->table);
+    if (error == MICROS_PM_MODEL_ERROR_CAPACITY) {
         return build_spawn_response(
             request->type, request->reply_token, MICROS_PM_RESULT_NO_SPACE, 0, response
         );
+    }
+    if (error != MICROS_PM_MODEL_OK) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     if (spawn->coordinator->last_spawn_token == UINT64_MAX) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;

@@ -264,6 +264,23 @@ within its existing scope.
 
 ## Validation planning
 
+The [PM01 selected-admission contract](../architecture/selected-pm-validation.md)
+has one slow native ordinary/observed pair. It measures actual PM lifecycle,
+coordinator and service-admission code, plus kernel reservation selection.
+The inherited complete kernel validators remain a separate, intentionally
+retained cost:
+
+```bash
+cmake --preset host-debug
+cmake --build build/host-debug --target selected_pm_ordinary selected_pm_test
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^selected-pm$'
+```
+
+The original `test-qemu-elf-spawn` guest also checks real kernel allocation
+history and the actual linked PM/backend ordinary call closure. It retains
+the existing VM report and resource scenarios, with no additional guest or
+target telemetry.
+
 The VM corrections' focused full-tier native pair uses the existing complete
 VM fixtures and actual service/kernel C, with ordinary/observed agreement
 and independent selected-page, prefix, stack and whole-set work bounds:

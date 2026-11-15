@@ -93,6 +93,7 @@ static bool begin_child_exit(
     EXPECT_TRUE(
         context->control.exit.phase
             == MICROS_PM_CONTROL_EXIT_STOPPED
+        && context->control.reservation_origin == 4
         && context->endpoints.endpoints[
             scenario->child.slot
         ].state == MICROS_ENDPOINT_STATE_SOURCE_ONLY
@@ -167,6 +168,7 @@ static bool detach_child_execution(
     EXPECT_TRUE(
         context->control.exit.phase
             == MICROS_PM_CONTROL_EXIT_DETACHED
+        && context->control.reservation_origin == 4
         && context->vm.mappings[scenario->child.slot].phase
             == MICROS_VM_KERNEL_MAPPING_EXIT_DETACHED
         && context->vm.mappings[scenario->child.slot].exit_token
@@ -317,6 +319,7 @@ static bool release_child_process(
     );
     EXPECT_TRUE(
         context->control.exit.phase == MICROS_PM_CONTROL_EXIT_NONE
+        && context->control.reservation_origin == 4
         && context->control.last_exit_token == scenario->exit_token
         && context->objects.processes[
             scenario->child.slot

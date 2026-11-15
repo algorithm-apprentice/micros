@@ -64,6 +64,7 @@ struct micros_pm_control_state {
         uint32_t endpoint;
         uint32_t reserved_tail;
     } exit;
+    uint64_t reservation_origin;
 };
 
 struct micros_pm_control_reserve_plan {

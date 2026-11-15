@@ -79,31 +79,6 @@ bool pm_common_endpoint_is_concrete(micros_endpoint_t endpoint)
     );
 }
 
-bool pm_common_endpoint_is_published_elsewhere(
-    const struct micros_pm_table *table,
-    micros_endpoint_t endpoint,
-    uint16_t excluded_slot
-)
-{
-    uint16_t index;
-
-    for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
-        if (
-            index != excluded_slot
-            && table->records[index].endpoint == endpoint
-            && (
-                table->records[index].state
-                    == MICROS_PM_PROCESS_RUNNING
-                || table->records[index].state
-                    == MICROS_PM_PROCESS_EXITING
-            )
-        ) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void pm_common_clear_record(
     struct micros_pm_process_record *record,
     enum micros_pm_process_state state
@@ -159,30 +134,6 @@ enum micros_pm_model_error pm_common_resolve_record(
     }
 
     *record = candidate;
-    return MICROS_PM_MODEL_OK;
-}
-
-enum micros_pm_model_error pm_common_resolve_spawning_record(
-    struct micros_pm_table *table,
-    struct micros_pm_process_handle handle,
-    enum micros_pm_spawn_stage expected_stage,
-    struct micros_pm_process_record **record
-)
-{
-    const struct micros_pm_process_record *resolved;
-    enum micros_pm_model_error error;
-
-    error = pm_common_resolve_record(table, handle, &resolved);
-    if (error != MICROS_PM_MODEL_OK) {
-        return error;
-    }
-    if (
-        resolved->state != MICROS_PM_PROCESS_SPAWNING
-        || resolved->spawn_stage != expected_stage
-    ) {
-        return MICROS_PM_MODEL_ERROR_STATE;
-    }
-    *record = &table->records[handle.slot];
     return MICROS_PM_MODEL_OK;
 }
 

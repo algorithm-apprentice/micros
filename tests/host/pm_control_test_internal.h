@@ -64,6 +64,8 @@ bool test_syscall_authority_resolution(void);
 bool test_syscall_phase_and_retained_output(void);
 bool test_state_preparation(void);
 bool test_reserve_abort_lifecycle(void);
+bool test_rotating_kernel_process_slots(void);
+bool test_kernel_cursor_preflight_and_wrap(void);
 bool test_capacity_and_quarantine(void);
 bool test_invariant_rejection(void);
 bool test_runtime_accepts_exact_frozen_vm_reservation(

@@ -74,6 +74,31 @@ static bool elf_spawn_baseline(
     return true;
 }
 
+static bool elf_spawn_kernel_allocation_history(
+    const struct elf_spawn_test_context *context, uint32_t completed
+)
+{
+    const uint16_t first = MICROS_ELF_SPAWN_SERVICE_COUNT + 1;
+
+    if (context->init_process.slot != MICROS_ELF_SPAWN_SERVICE_COUNT
+        || completed == 0 || completed > MICROS_PROCESS_CAPACITY - first
+        || context->baseline.kernel.pm.last_transaction != 1
+        || context->current.kernel.pm.last_transaction != (uint64_t)completed + 1) {
+        return false;
+    }
+    for (uint16_t index = first; index < MICROS_PROCESS_CAPACITY; ++index) {
+        const struct micros_process *before = &context->baseline.kernel.objects.processes[index];
+        const struct micros_process *after = &context->current.kernel.objects.processes[index];
+        const uint32_t expected = index < first + completed ? 1 : 0;
+
+        if (before->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE || before->generation != 0
+            || after->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE || after->generation != expected) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool elf_spawn_rollback(
     struct elf_spawn_test_context *context, struct micros_process_handle process
 )
@@ -92,6 +117,7 @@ static bool elf_spawn_rollback(
         && elf_spawn_test_services_idle(&context->current.services, context->init_endpoint)
         && micros_elf_spawn_same_kernel_resources(&context->baseline.kernel, &context->current.kernel)
         && micros_elf_spawn_same_service_resources(&context->baseline.services, &context->current.services)
+        && elf_spawn_kernel_allocation_history(context, 1)
     );
 }
 
@@ -173,6 +199,9 @@ bool elf_spawn_test_process_report(struct micros_hart *hart, struct micros_trap_
         } else if (frame->a0 == MICROS_ELF_SPAWN_REPORT_FINAL) {
             if (frame->a1 != MICROS_ELF_SPAWN_CHILD_PID || !elf_spawn_final(context, process)) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-final-resources");
+            }
+            if (!elf_spawn_kernel_allocation_history(context, 2)) {
+                elf_spawn_report_failure(hart, frame, "elf-spawn-kernel-slot-rotation");
             }
             if (!MICROS_VM01_FINISH()) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-vm-work");
