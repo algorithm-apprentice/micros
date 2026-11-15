@@ -1,4 +1,4 @@
-"""The eight finite callback groups in Accepted ADR-0084."""
+"""Finite callback groups and current VM06 lifetime/effect qualifications."""
 
 from dataclasses import dataclass
 
@@ -60,13 +60,25 @@ GROUPS = (
         "include/micros/user_address_space.h", ("user_mapping_walk", "micros_user_mapping_visitor"),
         (Carrier("walk", "walk"),),
         (("visitor", 16, (
-            ("kernel/vm/vm_snapshot.c", "collect_mapping"),
-            ("kernel/vm/vm_snapshot_validation.c", "validate_mapping"),
+            ("kernel/vm/vm_snapshot_validation.c", "count_mapping"),
+            ("kernel/vm/vm_snapshot_transport.c", "vm_snapshot_stream_mapping"),
         )),),
         (
-            ("kernel/vm/vm_snapshot.c", "collect_snapshot_address_spaces"),
-            ("kernel/vm/vm_snapshot_validation.c", "micros_vm_snapshot_validate_current"),
+            ("kernel/vm/vm_snapshot_validation.c", "vm_snapshot_capture_plan"),
+            ("kernel/vm/vm_snapshot_emit.c", "vm_snapshot_emit_plan"),
         ),
+    ),
+    CallbackGroup(
+        "vm-snapshot-sink", "kernel/vm/", "kernel/vm/vm_snapshot_transport.h",
+        ("vm_snapshot_plan", "vm_snapshot_destination", "vm_snapshot_stream", "vm_snapshot_sink"),
+        (Carrier("stream", "stream"), Carrier("sink", "sink"),
+         Carrier("write", "write"), Carrier("compare", "compare")),
+        tuple((member, offset, (
+            ("kernel/vm/vm_snapshot.c", "write_chunk"),
+            ("kernel/vm/vm_snapshot_validation.c", "vm_snapshot_compare_chunk"),
+        )) for member, offset in (("sink", 8), ("", None))),
+        (("kernel/vm/vm_snapshot.c", "micros_vm_snapshot_prepare"),
+         ("kernel/vm/vm_snapshot_validation.c", "vm_snapshot_compare_plan")),
     ),
     CallbackGroup(
         "pm-translation", "kernel/pm/pm_control_syscall_core.c",
@@ -114,3 +126,38 @@ GROUPS = (
         ((RAMFS_UNIT, "micros_service_main"),),
     ),
 )
+
+# These qualify the current protected epoch and complete callback effect graph,
+# not historical source transport or a behavioral oracle.
+CURRENT_CALLBACK_FUNCTIONS = {
+    ('kernel/memory/user_address_space_mapping.c', 'micros_user_address_space_snapshot_visit_prevalidated'): '1d9a0da319a91b3b474747cde4c23bb240f50670f9bf45f158ab64b922d5c313',
+    ('kernel/tests/memory/address_space_handoff_test_tty.c', 'verify_tty_stage_1107'): '97d29eac5e78207b07d9e24b34bea692a8197f036ae38271e9f0efe7f5820970',
+    ('kernel/vm/vm_snapshot.c', 'clear_bytes'): 'a272f22bb9a32ec043d795d268f8bc33472da51424440d69f81be3c320006854',
+    ('kernel/vm/vm_snapshot.c', 'copy_bytes'): '60a4c555973143a4f676ece1ff40e7a20589c3098f7ccce6b5f85a5cb085121d',
+    ('kernel/vm/vm_snapshot.c', 'micros_vm_snapshot_prepare'): '231257287ad7c667351d46e28a50e0d40cbc9d8d7531660a09ba5f4cdc3c93d7',
+    ('kernel/vm/vm_snapshot.c', 'publish_result'): '2b4f6cd8351160943841af44e89c7c8004370cd6fe7f4c52bf4216ea197a04bb',
+    ('kernel/vm/vm_snapshot.c', 'write_chunk'): '8b7803a20f3b46c8e423b431da5cfe0f395fc2bb7b4cb7aac121b7b9d7f8d267',
+    ('kernel/vm/vm_snapshot_emit.c', 'vm_snapshot_emit_plan'): '371560076a54d93378d764e11af875628d38a92517ed36946db76b22f242e743',
+    ('kernel/vm/vm_snapshot_emit.c', 'vm_snapshot_write_and_compare'): '4dde6ebef03a267adc87edfd481e9d1842c587bf427228575354f995ce2067ad',
+    ('kernel/vm/vm_snapshot_transport.c', 'append_bytes'): '43e7eb930c96c86d71673f22e1e188b8d06a4c6b2a111bb0996dcf19b2499e69',
+    ('kernel/vm/vm_snapshot_transport.c', 'append_frames'): '8cce78b3a1c48ec9a713996e0c210d951b35d108b487b9e4cd5968eb807cb187',
+    ('kernel/vm/vm_snapshot_transport.c', 'append_header'): '1835adf959f8453bc4043556a1482d62d4e3655ce983088537da326b6e289e93',
+    ('kernel/vm/vm_snapshot_transport.c', 'append_ranges'): 'ac914fc2c5c1a9f0219cda732c2fc9d90ccf78a8c25217186b5c965be14661ff',
+    ('kernel/vm/vm_snapshot_transport.c', 'append_zeros'): '1e402fc59b9eee594f49e34e5a8f9a93752c2bc8480d878339d769567fea1c6b',
+    ('kernel/vm/vm_snapshot_transport.c', 'flush_page'): 'd8774f0cd0fb59c51f799ebc7a803b97d23006aea9d59c4d16711b0a4020fa8d',
+    ('kernel/vm/vm_snapshot_transport.c', 'vm_snapshot_stream_begin'): '74b61331b3049b2465abeaa2ecdc13261652371589fb526491c5ab61927b6de8',
+    ('kernel/vm/vm_snapshot_transport.c', 'vm_snapshot_stream_finish'): '467a9a187f5a2b7a9e5312e018e912f2baa9c35469dba6c33bf990184209dddd',
+    ('kernel/vm/vm_snapshot_transport.c', 'vm_snapshot_stream_mapping'): 'f7d9c33ca1c2c8a564891a54bf2046a264261a710b8e7443b90fa4c4e8a4069d',
+    ('kernel/vm/vm_snapshot_validation.c', 'count_mapping'): '1c840a9e176515ebd6c87aefb629b186072c947d74dcbb3be09fb16e7e106e58',
+    ('kernel/vm/vm_snapshot_validation.c', 'micros_vm_snapshot_binding_matches_manifest'): 'a871a51e881ce0f31d5b241a15ab49bb53196c57ebe7c7a6db2763b41480c76e',
+    ('kernel/vm/vm_snapshot_validation.c', 'micros_vm_snapshot_validate_current'): 'c60be22406bd3e781ae7c4a00201d9acf569d20a747254ba3cf01399f9c3240a',
+    ('kernel/vm/vm_snapshot_validation.c', 'summary_matches'): 'bc5adebac805ddb4c1fe06a9f43c95b8823a835ffbcd3c7c1850a5dce4cc4001',
+    ('kernel/vm/vm_snapshot_validation.c', 'vm_snapshot_capture_plan'): '305aed7fb46443b5fae1e5062a4e3601a28f57d083aeafe48030c91f8013c22f',
+    ('kernel/vm/vm_snapshot_validation.c', 'vm_snapshot_compare_chunk'): 'e78367e3ef31554cfa047b6c3f19d557f9d777075b0c606bcc54a6114698905e',
+    ('kernel/vm/vm_snapshot_validation.c', 'vm_snapshot_compare_plan'): 'a216b70f749384f574f19d41c129b43ff7d5947217f7edc92a3aab84941bfbdc',
+    ('kernel/vm/vm_snapshot_validation.c', 'vm_snapshot_destination_is_valid'): 'b5ccf38043b33e863d21c6e8a4ddda4e2689e7b6dd47929a40c53b598c0d2bcc',
+    ('kernel/vm/vm_snapshot_validation.c', 'vm_snapshot_find_vm'): 'c9e9c7008d2f481a799b440343a404a454912b062575afa90eabc94abee374d1',
+}
+CURRENT_CALLBACK_HEADERS = {
+    'kernel/vm/vm_snapshot_transport.h': '51775fa701f9e582580f636078e4b92e808d604aef26611a172563b731205841',
+}

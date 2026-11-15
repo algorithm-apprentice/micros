@@ -1,6 +1,9 @@
 #include "kernel/memory/user_address_space_internal.h"
+#include "kernel/memory/user_address_space_snapshot.h"
 
+#include "arch/riscv64/interrupt.h"
 #include "kernel/tty/tty_handoff_core.h"
+#include "micros/vm_bootstrap.h"
 
 static struct micros_user_address_space_page_table *table_at(
     uint64_t physical_address
@@ -716,4 +719,58 @@ done:
     (void)kernel_report;
     micros_user_address_space_runtime_unlock(saved_status);
     return error;
+}
+
+enum micros_user_address_space_error
+micros_user_address_space_snapshot_visit_prevalidated(
+    struct micros_process_handle process,
+    uint64_t expected_root,
+    size_t expected_mapping_count,
+    micros_user_mapping_visitor visitor,
+    void *context
+)
+{
+    const struct micros_frame_ownership *ledger;
+    const struct micros_kernel_objects *objects;
+    const struct micros_kernel_address_space_report *kernel_report;
+    const struct micros_process *resolved;
+    struct micros_user_address_space_runtime_view runtime;
+    size_t count = 0;
+    enum micros_user_address_space_error error;
+
+    if (visitor == NULL || expected_root == 0 || expected_root % MICROS_FRAME_SIZE != 0
+        || expected_mapping_count == 0 || expected_mapping_count > MICROS_VM_MAX_STATIC_MAPPINGS) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+    }
+    if (riscv_irq_is_enabled()) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+    }
+    error = require_read_authority(&runtime, &ledger, &objects, &kernel_report);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        return error;
+    }
+    if (runtime.ownership_phase != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+    }
+    error = resolve_process_with_root(&runtime, process, &resolved);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        return error;
+    }
+    if (resolved->address_space_root != expected_root) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+    }
+    error = micros_user_address_space_require_idle(&runtime);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        return error;
+    }
+    error = micros_user_address_space_check_selected_table(ledger, process, expected_root);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        return error;
+    }
+    error = micros_user_address_space_visit_mappings_locked(process, resolved, visitor, context, &count);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        return error;
+    }
+    return count == expected_mapping_count
+        ? MICROS_USER_ADDRESS_SPACE_OK : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
 }

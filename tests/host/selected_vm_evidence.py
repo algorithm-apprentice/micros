@@ -47,6 +47,7 @@ NATIVE_HEADERS = (
     "include/micros/user_context.h", "include/micros/vm.h", "include/micros/vm_bootstrap.h",
     "include/micros/vm_service.h", "include/micros/work_observation.h",
     "kernel/vm/vm_handoff_core.h", "kernel/vm/vm_handoff_internal.h",
+    "kernel/vm/vm_bootstrap_internal.h",
     "kernel/memory/frame_ownership_internal.h",
     "lib/runtime/memory.h", "lib/spawn/spawn_request.h", "lib/vm/vm_boot_internal.h", "lib/vm/vm_keys.h",
     "lib/vm/vm_load_token.h",

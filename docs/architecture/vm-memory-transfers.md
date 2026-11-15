@@ -21,7 +21,7 @@ prepared generations, faults, publication and release.
 
 ## Exact movement owners
 
-The fifteen helpers and current direct production-call counts are:
+The fifteen helpers and direct production-call counts at the VM05 baseline are:
 
 | Owner | Copy helpers | Clear helpers | Calls |
 | --- | --- | --- | ---: |
@@ -109,6 +109,10 @@ inputs, never new user pointer authority. Copy remains inside the existing
 protected lifetime, and no fallible check is added after the first store.
 
 ### Boot database and snapshot
+
+The following describes VM05's preserved lifetime. VM06 subsequently
+replaces only kernel snapshot storage/transport under
+[its Accepted contract](vm-snapshot-lifetime.md).
 
 The boot builder keeps the existing header/range/frame-array clears and
 complete failure clear while preserving collected address spaces/mappings.
@@ -258,6 +262,12 @@ cross-owner plans, other service movement, paging/COW, recovery,
 concurrency, hosted CI and node-Q/POSIX completion remain out of scope.
 
 ## Current implementation and evidence owners
+
+After VM06, the contiguous kernel boot constructor remains a native reference
+but is no longer the production transport. Its two private movers may be
+garbage-collected from the target image; their actual compiled provider
+edges and native movement cases remain checked. Every live target mover
+still requires its linked owner and the same unique provider.
 
 The nine production owners above retain all fifteen helper interfaces and
 delegate directly to the unchanged provider. No caller, input length,

@@ -16,10 +16,7 @@ enum micros_bootstrap_error bootstrap_preparation_reset(
     struct bootstrap_runtime_context *runtime
 )
 {
-    bootstrap_runtime_clear_bytes(
-        &runtime->prepared_vm_snapshot,
-        sizeof(runtime->prepared_vm_snapshot)
-    );
+    (void)runtime;
     if (
         micros_pm_control_runtime_reset()
             != MICROS_PM_CONTROL_OK
@@ -188,10 +185,6 @@ void bootstrap_preparation_rollback_preparation(
     bootstrap_runtime_clear_bytes(
         runtime->preparation_order,
         sizeof(runtime->preparation_order)
-    );
-    bootstrap_runtime_clear_bytes(
-        &runtime->prepared_vm_snapshot,
-        sizeof(runtime->prepared_vm_snapshot)
     );
     if (
         micros_pm_control_runtime_reset()

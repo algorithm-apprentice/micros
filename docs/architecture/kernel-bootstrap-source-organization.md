@@ -173,9 +173,13 @@ preparation_records
 preparation_order
 preparation_baseline
 preparation_diagnostic
-prepared_vm_snapshot
 failure_record_emitted
 ```
+
+VM06 removes the former `prepared_vm_snapshot` borrow.
+The existing VM handoff state retains the compact identity/summary;
+[bounded transport](vm-snapshot-lifetime.md) owns construction and complete
+prepared-state comparison without a redundant bootstrap-context record.
 
 The context owner returns a private pointer; all other owners receive an
 explicit context or a read-only borrow. Existing public state accessors keep

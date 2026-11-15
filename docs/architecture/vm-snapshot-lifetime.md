@@ -7,8 +7,9 @@ This is the Accepted VM06 contract under
 BOOT02 #268, VM03 #276 and VM05 #280 satisfy its actual predecessors.
 The [fixed study](../research/minix-vm-snapshot-lifetime.md) owns provenance,
 current lifetime and the alternatives.
-Independent design review is clean; implementation remains pending the
-separate design merge.
+Design #281 is merged. The implementation and its current evidence owners
+are recorded below; the implementation PR owns exact execution and review
+records.
 
 Close B07-F006 only: remove the complete permanent kernel transport copy
 while preserving construction, full readback and exact VM-ready authority.
@@ -323,9 +324,51 @@ current evidence and fresh independent review before the first permanent
 implementation commit. ADR-0123 keeps current metadata with this outcome
 and forbids a second historical replay or duplicate recertification gate.
 
-This design phase contains documentation only. Allocator/KPT indexing,
+The separate design phase contained documentation only. Allocator/KPT indexing,
 linker reservation semantics, SUM/satp, scratch mappings, VM04 policy,
 VM05 primitives, LIFE01/LIFE02, recovery, paging, concurrency, hosted CI
 and node-Q/POSIX completion remain outside this outcome.
 The snapshot-only prevalidated traversal is a consumed memory dependency,
 not a new mapping policy, ordinary-inventory change or separate task.
+
+## Current implementation and evidence
+
+`vm_snapshot_validation.c` captures the bounded plan from real kernel
+authority and owns complete destination preflight/comparison.
+`vm_snapshot_emit.c` owns the automatic stream lifetime and the fixed
+write/backpatch/readback sequence. `vm_snapshot_transport.c` frames the
+existing canonical bytes using the shared header, frame-class and FNV
+helpers. The orchestrator publishes only the compact result.
+
+The ordinary inventory still holds FULL scratch. The memory-owned
+`micros_user_address_space_snapshot_visit_prevalidated` instead consumes
+the earlier full preflight in the same SIE-clear epoch, rebinding the actual
+generation/root/count and requiring idle scratch. Its source, constructor,
+provider and machine qualifications remain closed. The snapshot callback
+family qualifies the current phase/effect boundary without reconstructing
+historical source.
+
+The existing `vm-bootstrap` suite covers small, 257-mapping, maximal
+frame/mapping and minimum geometry, X-only VM/service mappings, complete byte/digest agreement,
+zero-digest writing, exact eight-byte backpatch, final-page canaries,
+write/patch/readback failures and post-write corruption.
+Its mapping backend supplies retained native fixture records; it does not
+claim target memory authority. The existing selected-address-space suite
+separately exercises real native memory ownership, ordinary visitor BUSY
+and the prevalidated traversal's binding/phase guards.
+
+The address-space-handoff component provides 257 additional real owned
+mappings, forcing in-visitor flushes through both production sinks.
+It preserves the original handoff cases and adds complete-destination
+preflight, compact-output preservation, foreign endpoint rejection,
+final-page suffix and complete corruption/restoration controls.
+Its failed preparation's staged targets are reset through existing checked
+APIs only to isolate the next component case; production still unwinds the
+hidden preparation rather than retrying.
+
+The unchanged ELF-spawn guest owns the actual compiled/linked
+snapshot-family writable-storage check. The old 364,704-byte backing fails;
+the current family has none. Exact whole-image BSS, linker-end, managed-frame
+and complete stack results belong in the implementation PR, not an assumed
+ninety-frame saving. Existing VM/handoff/fatal/model scenarios and every
+44-configuration, 113-ELF and ten-observed-scope gate remain required.

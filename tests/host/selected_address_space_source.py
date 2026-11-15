@@ -103,7 +103,7 @@ STATE_WORK_CONTRACT = {
     "current_producer_offset": 256,
     "red_queries": 523,
     "green_queries": 529,
-    "current_binding_guards": 30,
+    "current_binding_guards": 31,
     "query_inputs_sha256": "2370689a52246a161868f3c78bbb8c276eb837186fcbca9073e71352d393dbae",
     "point_pte_reads": 3,
     "point_owner_reads": 4,

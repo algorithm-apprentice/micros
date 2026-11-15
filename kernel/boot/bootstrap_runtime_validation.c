@@ -94,7 +94,6 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
 enum micros_bootstrap_error
 micros_bootstrap_runtime_validate_vm_prepared(void)
 {
-    struct micros_vm_boot_summary observed_summary;
     const struct micros_vm_handoff_state *handoff =
         micros_vm_handoff_runtime_state();
     struct micros_kernel_objects *objects =
@@ -107,7 +106,6 @@ micros_bootstrap_runtime_validate_vm_prepared(void)
     if (
         handoff == NULL
         || handoff->phase != MICROS_VM_HANDOFF_PHASE_PREPARED
-        || runtime->prepared_vm_snapshot.info == NULL
         || objects == NULL
         || registry == NULL
         || micros_vm_handoff_runtime_validate(
@@ -115,27 +113,13 @@ micros_bootstrap_runtime_validate_vm_prepared(void)
             registry,
             objects
         ) != MICROS_VM_HANDOFF_OK
-        || micros_vm_boot_validate(
-            runtime->prepared_vm_snapshot.info,
-            &observed_summary
-        ) != MICROS_VM_BOOT_OK
         || micros_vm_snapshot_validate_current(
             &runtime->bootstrap_state.manifest,
             runtime->bootstrap_state.bindings,
             runtime->bootstrap_state.entry_count,
-            runtime->prepared_vm_snapshot.info
-        ) != MICROS_BOOTSTRAP_OK
-        || !bootstrap_runtime_bytes_equal(
-            &observed_summary,
-            &handoff->summary,
-            sizeof(observed_summary)
-        )
-        || !bootstrap_preparation_user_range_matches(
-            handoff->process,
             handoff->boot_info_address,
-            runtime->prepared_vm_snapshot.info,
-            handoff->boot_info_size
-        )
+            &handoff->summary
+        ) != MICROS_BOOTSTRAP_OK
     ) {
         return MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }

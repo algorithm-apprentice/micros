@@ -112,18 +112,15 @@ or test-hook signature changes.
 
 ### Static snapshot
 
-- One aligned kernel-owned `micros_vm_boot_info` candidate remains the sole
-  snapshot storage.
-- Preparation binds manifest entry, process generation, endpoint, root,
-  complete mapping inventory, allocator geometry, frame ownership, VM role,
-  and digest.
-- Early invalid-argument rejection occurs before candidate reset and leaves
-  both the existing snapshot storage and caller result unchanged.
-- After valid arguments trigger candidate reset, any later preparation
-  failure clears the complete candidate and leaves the caller result
-  unchanged.
-- Current validation re-inventories every mapping in order and verifies the
-  exact authoritative allocator/ownership state without mutation.
+[ADR-0140](../adr/0140-page-bounded-vm-snapshot-transport.md) replaces this
+decomposition's permanent candidate and borrowed-pointer result with
+[page-bounded transport](vm-snapshot-lifetime.md).
+Preparation still binds the complete manifest/process/endpoint/root,
+allocator, ownership and mapping authority before writing the held VM
+object. Full final readback precedes compact result publication.
+Ready-time regeneration compares every byte against fresh kernel facts.
+The owning transport contract defines prefix failure, rollback and automatic
+workspace lifetime; there is no remaining kernel snapshot object to clear.
 
 ### Syscall authority and failure ordering
 
@@ -188,12 +185,15 @@ module calls another transition module.
 
 | Path | Owned responsibility |
 | --- | --- |
-| `kernel/vm_snapshot.c` | Sole aligned snapshot storage, VM-role discovery, wired staging, mapping collection, boot-object build, and result publication |
-| `kernel/vm_snapshot_validation.c` | Current manifest/binding/mapping re-inventory and allocator/ownership authority validation |
-| `kernel/vm_snapshot_internal.h` | Private binding and mapping callback declarations shared by preparation and validation |
+| `kernel/vm/vm_snapshot.c` | Preparation, checked writing and compact result publication; no permanent backing |
+| `kernel/vm/vm_snapshot_validation.c` | Identity/authority/count preflight, destination admission and complete current comparison |
+| `kernel/vm/vm_snapshot_emit.c` | Automatic page-buffer lifetime, prevalidated traversal and write/backpatch/readback sequence |
+| `kernel/vm/vm_snapshot_transport.c` | Canonical page framing and shared digest/frame derivation |
+| `kernel/vm/vm_snapshot_internal.h`, `kernel/vm/vm_snapshot_transport.h` | Declarations-only phase and transport contracts |
+| `kernel/vm/vm_bootstrap_internal.h` | Shared pure derivation used by transport and the retained contiguous constructor |
 
 `micros_vm_snapshot_prepare` remains in `vm_snapshot.c`.
-`micros_vm_snapshot_validate_current` moves to
+`micros_vm_snapshot_validate_current` remains in
 `vm_snapshot_validation.c`.
 
 ## Privileged syscall-adapter layout
@@ -231,7 +231,10 @@ vm_handoff_freeze -> vm_handoff_core
 vm_handoff_commit -> vm_handoff_core
 vm_handoff_release -> vm_handoff_core
 
-vm_snapshot_validation -> vm_snapshot private binding predicate
+vm_snapshot -> vm_snapshot_validation, vm_snapshot_emit
+vm_snapshot_validation -> vm_snapshot_emit, vm_bootstrap
+vm_snapshot_emit -> vm_snapshot_transport, memory snapshot traversal
+vm_snapshot_transport -> vm_bootstrap, lib/vm canonical helpers
 
 vm_handoff_syscall_boot -> vm_handoff_syscall_runtime
 vm_handoff_syscall_load -> vm_handoff_syscall_runtime
@@ -421,7 +424,7 @@ The gate verifies:
 - no textual C inclusion or production inclusion of test-private headers;
 - exact final production, snapshot, target-hook, and host-backend symbol
   ownership;
-- exactly one mutable context owner per test family and one aligned snapshot
+- exactly one mutable context owner per test family and no permanent snapshot
   owner;
 - unchanged public headers, evidence identities, case/scenario ordering,
   markers, timeouts, and assembly symbols;

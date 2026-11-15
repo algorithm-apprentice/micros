@@ -11,6 +11,9 @@
 struct vm_bootstrap_test_context {
     _Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info info;
+    _Alignas(MICROS_VM_BOOT_INFO_ALIGNMENT)
+    struct micros_vm_boot_info transported;
+    uint8_t transport_suffix[MICROS_FRAME_SIZE - MICROS_VM_BOOT_INFO_SIZE % MICROS_FRAME_SIZE];
     struct micros_frame_allocator build_allocator;
     struct micros_frame_ownership build_ownership;
     uint64_t build_bitmap[MICROS_FRAME_ALLOCATOR_BITMAP_WORDS];
@@ -59,5 +62,6 @@ bool vm_bootstrap_test_test_builds_from_authoritative_state(
 bool vm_bootstrap_test_test_build_failure_clears_candidate(
     struct vm_bootstrap_test_context *context
 );
+bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context *context);
 
 #endif

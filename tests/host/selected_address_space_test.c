@@ -24,6 +24,7 @@
 #include "arch/riscv64/mmu.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/memory/user_address_space_internal.h"
+#include "kernel/memory/user_address_space_snapshot.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/scheduler/scheduler_runtime_internal.h"
 #include "kernel/tty/tty_handoff_runtime_internal.h"
@@ -1982,6 +1983,115 @@ static bool capture_rebound_private_walk(void)
 }
 #endif
 
+struct snapshot_translation_probe {
+    bool busy;
+    size_t visits;
+    enum micros_user_address_space_error last;
+};
+
+static bool snapshot_translation_visitor(
+    void *opaque, uint64_t virtual_address, uint64_t physical_address, uint32_t permissions
+)
+{
+    struct snapshot_translation_probe *probe = opaque;
+    uint64_t physical = TEST_SENTINEL;
+    uint32_t observed_permissions = UINT32_MAX;
+    size_t contiguous = SIZE_MAX;
+
+    probe->last = micros_user_address_space_translate(
+        context.process, virtual_address + 17, &physical, &observed_permissions, &contiguous
+    );
+    if (probe->busy) {
+        if (probe->last != MICROS_USER_ADDRESS_SPACE_ERROR_BUSY
+            || physical != TEST_SENTINEL || observed_permissions != UINT32_MAX || contiguous != SIZE_MAX) {
+            return false;
+        }
+    } else if (probe->last != MICROS_USER_ADDRESS_SPACE_OK || physical != physical_address + 17
+               || observed_permissions != permissions || contiguous != MICROS_FRAME_SIZE - 17
+               || micros_as_native_scratch_busy()) {
+        return false;
+    }
+    ++probe->visits;
+    return true;
+}
+
+static bool capture_snapshot_translation(void)
+{
+    struct snapshot_translation_probe probe = {.busy = true};
+    uint64_t root = 0, physical;
+    size_t count = 0;
+    enum micros_user_address_space_error error;
+
+    REQUIRE(initialize(1024));
+    for (size_t index = 0; index < 257; ++index) {
+        REQUIRE(allocate_fixture_page(MICROS_USER_VIRTUAL_BASE + index * MICROS_FRAME_SIZE, &physical));
+    }
+    save_state();
+    REQUIRE(micros_user_address_space_inventory(
+        context.process, snapshot_translation_visitor, &probe, &root, &count
+    ) == MICROS_USER_ADDRESS_SPACE_OK);
+    REQUIRE(count == 257 && probe.visits == 257 && state_matches(true) && context.status == 0);
+    probe = (struct snapshot_translation_probe){0};
+    error = micros_user_address_space_snapshot_visit_prevalidated(
+        context.process, root, count, snapshot_translation_visitor, &probe
+    );
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        fprintf(stderr, "VM06_SNAPSHOT_TRANSLATION result=%u callback=%u visits=%zu expected=257\n",
+                (unsigned)error, (unsigned)probe.last, probe.visits);
+    }
+    REQUIRE(error == MICROS_USER_ADDRESS_SPACE_OK && probe.visits == 257);
+    REQUIRE(state_matches(true) && context.status == 0);
+    probe = (struct snapshot_translation_probe){0};
+    REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+        context.process, root + MICROS_FRAME_SIZE, count, snapshot_translation_visitor, &probe
+    ) == MICROS_USER_ADDRESS_SPACE_ERROR_STATE);
+    REQUIRE(probe.visits == 0);
+    REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+        (struct micros_process_handle){context.process.slot, context.process.generation + 1},
+        root, count, snapshot_translation_visitor, &probe
+    ) == MICROS_USER_ADDRESS_SPACE_ERROR_STALE);
+    REQUIRE(probe.visits == 0);
+    REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+        context.process, root, 0, snapshot_translation_visitor, &probe
+    ) == MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT);
+    context.status = MICROS_RISCV_SSTATUS_SIE;
+    REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+        context.process, root, count, snapshot_translation_visitor, &probe
+    ) == MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT);
+    REQUIRE(probe.visits == 0 && context.status == MICROS_RISCV_SSTATUS_SIE);
+    context.status = 0;
+    {
+        struct micros_user_address_space_runtime_view runtime;
+        struct micros_user_address_space_scratch_lease lease;
+
+        REQUIRE(micros_user_address_space_runtime_require_read(&runtime) == MICROS_USER_ADDRESS_SPACE_OK);
+        REQUIRE(micros_user_address_space_acquire_scratch(&runtime, &lease) == MICROS_USER_ADDRESS_SPACE_OK);
+        REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+            context.process, root, count, snapshot_translation_visitor, &probe
+        ) == MICROS_USER_ADDRESS_SPACE_ERROR_BUSY);
+        REQUIRE(probe.visits == 0);
+        micros_user_address_space_release_scratch(&lease);
+    }
+    REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+        context.process, root, count - 1, snapshot_translation_visitor, &probe
+    ) == MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT);
+    REQUIRE(probe.visits == 257);
+    probe = (struct snapshot_translation_probe){.busy = true};
+    REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+        context.process, root, count, snapshot_translation_visitor, &probe
+    ) == MICROS_USER_ADDRESS_SPACE_ERROR_RANGE);
+    REQUIRE(probe.visits == 0 && state_matches(true) && context.status == 0);
+    REQUIRE(handoff_fixture());
+    save_state();
+    REQUIRE(micros_user_address_space_snapshot_visit_prevalidated(
+        context.process, root, count, snapshot_translation_visitor, &probe
+    ) == MICROS_USER_ADDRESS_SPACE_ERROR_PHASE);
+    REQUIRE(probe.visits == 0 && state_matches(true) && context.status == 0);
+    printf("MEM04_BINDING controller=4 case=0 primary=0 runtime=0 output_matches=1"
+           " output_unchanged=0 state_unchanged=1\n");
+    return true;
+}
+
 static bool capture_binding_interfaces(void)
 {
 #if !defined(MICROS_SELECTED_ADDRESS_SPACE_BASELINE)
@@ -2126,7 +2236,8 @@ int main(int argc, char **argv)
         && capture_prepare_interface()
         && capture_binding_interfaces()
         && check_bootstrap_uart_points()
-        && check_bootstrap_vm_role();
+        && check_bootstrap_vm_role()
+        && capture_snapshot_translation();
     if (munmap(context.arena, ARENA_BYTES) != 0) {
         return 2;
     }

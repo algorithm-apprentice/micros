@@ -31,8 +31,8 @@ expands the active pull request.
 ## Current correction progress
 
 The counts in the fixed audit block above describe the original audit, not
-the remaining work. This table is the current closure record through VM05
-#280 and validation simplification #248. Each listed runtime outcome completed
+the remaining work. This table is the current closure record through VM06
+and validation simplification #248. Each listed runtime outcome completes
 its required evidence and independent review before merge.
 
 | Outcome | Accepted implementation/barrier | Finding closure | Contract or evidence |
@@ -64,23 +64,22 @@ its required evidence and independent review before merge.
 | VM03 | #276 | B07-F002 | [Retained load plan](../architecture/retained-vm-load-plan.md) |
 | VM04 | #278 | B07-F003 | [Frame allocation](../architecture/vm-frame-allocation.md) |
 | VM05 | #280 | B07-F005 | [Shared VM transfers](../architecture/vm-memory-transfers.md) |
+| VM06 | [Implementation and evidence owners](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence), following design #281 | B07-F006 | [Bounded snapshot transport](../architecture/vm-snapshot-lifetime.md) |
 
-Of the original 79 pre-node finding records, these outcomes close 44:
-three evidence-foundation records and forty-one runtime records.
-**35 remain: 28 foundation/runtime records before node Q and seven B13
+Of the original 79 pre-node finding records, these outcomes close 45:
+three evidence-foundation records and forty-two runtime records.
+**34 remain: 27 foundation/runtime records before node Q and seven B13
 records.** The separately staged B04-F005 is not included in that remaining
 pre-node count. Closing foundation tooling does not certify every still-open
 operation's work bound or the future B13 stack.
 
-All nine B02 findings, the pre-node B04 findings, six B05 and four B06
-runtime findings are closed; B04-F005 retains its post-node staged
-replacement point. B07 now retains only VM06 snapshot lifetime.
-The next preferred runtime outcome is **VM06**, whose BOOT02, VM03 and
-VM05 prerequisites are merged. Its
-[page-bounded transport design](../architecture/vm-snapshot-lifetime.md) is
-Accepted with clean independent review; implementation remains pending the
-separate design merge. VM05's fifteen shared-provider delegates retain the
-original caller, authority, model, target, resource and stack boundaries.
+All nine B02 findings, the pre-node B04 findings, six B05, four B06
+and six B07 runtime findings are closed; B04-F005 retains its post-node
+staged replacement point. VM06 removes the permanent kernel transport
+duplicate without changing the VM wire, memory policy or handoff authority.
+The next preferred runtime outcome is **PM01**, whose BOOT02, OBJ01, IPC01,
+GRANT01 and VM01 prerequisites are merged. Its reviewed design must precede
+implementation; no PM task is developed concurrently with VM06 acceptance.
 
 Validation simplification #248 follows separate design #247 / ADR-0123.
 It changes no runtime finding, node or edge. Current contracts replace the
@@ -262,7 +261,7 @@ blocking queue.
 | `VM03` | Runtime correction | `B07-F002` | `VM01`, `VM02` | Independently reviewed implementation #276 follows the [retained-plan contract](../architecture/retained-vm-load-plan.md), preserving exact selected and destructive boundaries. | Native equivalent-page/prefix work, actual same-guest planner/decoder counts and complete model/target/stack acceptance passed. |
 | `VM04` | Runtime correction | `B07-F003` | `MEM01`, `VM03` | Independently reviewed implementation #278 follows the [allocation contract](../architecture/vm-frame-allocation.md): current bitmap, LIFO cache, descending search, retained origin and failure-atomic reservation. | Native allocator/reference, original mixed model, same-guest cache/search/resource and full target/stack acceptance passed. |
 | `VM05` | Runtime correction | `B07-F005` | `COPY01`, `GRANT03`, `BOOT03`, `VM03` | Independently reviewed implementation #280 follows the [shared-transfer contract](../architecture/vm-memory-transfers.md), delegating fifteen helpers while preserving all original caller boundaries. | Actual native byte/unit Red-Green, all 108 VM cases, original model/guest/resource evidence, linked helper/provider proof and full stack acceptance passed. |
-| `VM06` | Runtime correction | `B07-F006` | `BOOT02`, `VM03`, `VM05` | [Accepted bounded transport contract](../architecture/vm-snapshot-lifetime.md): emit into the existing VM object with one phase-bounded page buffer, retain complete readback/ready authority and no full permanent kernel copy. | Canonical byte/storage evidence, late failures/rollback, post-handoff rejection, original fatal boundaries and full compiler/target stack closure. |
+| `VM06` | Runtime correction | `B07-F006` | `BOOT02`, `VM03`, `VM05` | [Bounded transport implementation](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence) follows merged design #281: one automatic page buffer, complete readback/ready authority and no full permanent kernel copy. | Existing native/target owners cover canonical bytes, scratch composition, sink failures, identity/phase rejection and original lifecycle cases; the complete author and independent-review gates own final acceptance. |
 | `PM01` | Runtime correction | `B08-F001`, `B08-F002`, `B08-F003` | `BOOT02`, `OBJ01`, `IPC01`, `GRANT01`, `VM01` | Use endpoint-slot caller identity, retained free-slot search origin, and selected PM plans instead of quadratic full-table scans. | Vpm/comparison counts for spawn, rollback, exit, wait, sparse slots, and reuse. |
 | `PM02` | Runtime correction | `B08-F004` | `PM01` | Reproduce first-slot and original-parent-before-init completion ordering with explicit ADR supersession. | Multi-zombie/two-parent deterministic ordering model and target lifecycle trace. |
 | `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01` | Build one command-specific operation-13 plan without whole-system preflight repetition. | Reserve/prepare/activate/abort/exit validator composition and target publication ordering. |

@@ -5,6 +5,7 @@ import re
 import unittest
 
 from tools import validation_plan
+from tests.host.c_source_records import file_scope_objects
 from tests.host.test_frame_ownership_source_layout import (
     c_function_definitions,
     cmake_command,
@@ -49,6 +50,8 @@ SOURCE_SETS = {
     ),
     "MICROS_VM_SNAPSHOT_SOURCES": (
         "kernel/vm/vm_snapshot.c",
+        "kernel/vm/vm_snapshot_emit.c",
+        "kernel/vm/vm_snapshot_transport.c",
         "kernel/vm/vm_snapshot_validation.c",
     ),
     "MICROS_VM_HANDOFF_CORE_HOST_TEST_SOURCES": (
@@ -63,6 +66,7 @@ SOURCE_SETS = {
         "tests/host/vm_bootstrap_test_fixture.c",
         "tests/host/vm_bootstrap_abi_test.c",
         "tests/host/vm_bootstrap_build_test.c",
+        "tests/host/vm_snapshot_transport_test.c",
     ),
     "MICROS_VM_HANDOFF_SYSCALL_HOST_TEST_SOURCES": (
         "tests/host/vm_handoff_syscall_test.c",
@@ -90,6 +94,8 @@ PRIVATE_HEADERS = (
     "kernel/vm/vm_handoff_internal.h",
     "kernel/vm/vm_handoff_syscall_internal.h",
     "kernel/vm/vm_snapshot_internal.h",
+    "kernel/vm/vm_snapshot_transport.h",
+    "kernel/vm/vm_bootstrap_internal.h",
     "tests/host/vm_handoff_test_internal.h",
     "tests/host/vm_bootstrap_test_internal.h",
     "tests/host/vm_handoff_syscall_test_internal.h",
@@ -144,6 +150,9 @@ VM_PATH_CLASSIFICATION_EQUIVALENTS = (
         (
             "kernel/vm/vm_snapshot_validation.c",
             "kernel/vm/vm_snapshot_internal.h",
+            "kernel/vm/vm_snapshot_emit.c",
+            "kernel/vm/vm_snapshot_transport.c",
+            "kernel/vm/vm_snapshot_transport.h",
         ),
     ),
     (
@@ -189,6 +198,7 @@ VM_PATH_CLASSIFICATION_EQUIVALENTS = (
             "tests/host/vm_bootstrap_abi_test.c",
             "tests/host/vm_bootstrap_build_test.c",
             "tests/host/vm_bootstrap_test_internal.h",
+            "tests/host/vm_snapshot_transport_test.c",
         ),
     ),
 )
@@ -458,12 +468,14 @@ def discovered_family_paths() -> tuple[str, ...]:
         "kernel/vm/vm_handoff*.h",
         "kernel/vm/vm_snapshot*.c",
         "kernel/vm/vm_snapshot*.h",
+        "kernel/vm/vm_bootstrap_internal.h",
         "kernel/tests/memory/address_space_handoff_test*.c",
         "kernel/tests/memory/address_space_handoff_test*.h",
         "tests/host/vm_handoff*.c",
         "tests/host/vm_handoff*.h",
         "tests/host/vm_bootstrap*.c",
         "tests/host/vm_bootstrap*.h",
+        "tests/host/vm_snapshot_transport_test.c",
     )
     return tuple(
         sorted(
@@ -573,11 +585,15 @@ class KernelVmHandoffSourceLayoutTest(unittest.TestCase):
             ),
         )
         direct = []
+        native_transport = ("kernel/vm/vm_snapshot_emit.c", "kernel/vm/vm_snapshot_transport.c")
+        for relative in native_transport:
+            self.assertEqual(1, blocks[0].count(relative))
 
-        for block in blocks:
+        for index, block in enumerate(blocks):
             for relative in all_source_set_paths():
                 if relative in block:
-                    direct.append(relative)
+                    if index != 0 or relative not in native_transport:
+                        direct.append(relative)
         self.assertEqual([], direct)
 
     def test_consumers_expand_exact_source_sets_once(self) -> None:
@@ -719,19 +735,8 @@ class KernelVmHandoffSourceLayoutTest(unittest.TestCase):
             sorted(context_definitions),
         )
 
-        snapshot_pattern = re.compile(
-            r"(?ms)^_Alignas\(MICROS_VM_BOOT_INFO_ALIGNMENT\)\s*"
-            r"static\s+struct\s+micros_vm_boot_info\s+snapshot\s*;"
-        )
-        snapshot_owners = []
         for relative in SOURCE_SETS["MICROS_VM_SNAPSHOT_SOURCES"]:
-            path = REPOSITORY_ROOT / relative
-            if (
-                (path).is_file()
-                and snapshot_pattern.search(current_text(path, encoding="utf-8"))
-            ):
-                snapshot_owners.append(relative)
-        self.assertEqual(["kernel/vm/vm_snapshot.c"], snapshot_owners)
+            self.assertFalse(file_scope_objects(current_text(REPOSITORY_ROOT / relative)), relative)
 
         representative_state = (
             (

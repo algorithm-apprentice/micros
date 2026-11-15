@@ -274,7 +274,6 @@ RUNTIME_FIELDS = (
     "uint16_t preparation_order[MICROS_BOOTSTRAP_SERVICE_CAPACITY];",
     "struct preparation_baseline preparation_baseline;",
     "struct micros_bootstrap_diagnostic preparation_diagnostic;",
-    "struct micros_vm_snapshot_result prepared_vm_snapshot;",
     "bool failure_record_emitted;",
 )
 
