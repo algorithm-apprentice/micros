@@ -270,7 +270,7 @@ blocking queue.
 | `VM06` | Runtime correction | `B07-F006` | `BOOT02`, `VM03`, `VM05` | [Bounded transport implementation](../architecture/vm-snapshot-lifetime.md#current-implementation-and-evidence) follows merged design #281: one automatic page buffer, complete readback/ready authority and no full permanent kernel copy. | Existing native/target owners cover canonical bytes, scratch composition, sink failures, identity/phase rejection and original lifecycle cases; the complete author and independent-review gates own final acceptance. |
 | `PM01` | Runtime correction | `B08-F001`, `B08-F002`, `B08-F003` | `BOOT02`, `OBJ01`, `IPC01`, `GRANT01`, `VM01` | [Selected PM implementation](../architecture/selected-pm-validation.md#current-implementation-and-evidence) follows design #283: local admission, maintained endpoint/singleton indexes and independent cyclic PM/kernel reservation. | Actual native work, independent seeded models, original-guest linked/allocation proof and failure/resource controls; complete author and independent-review gates own final acceptance. |
 | `PM02` | Runtime correction | `B08-F004` | `PM01` | [Ordering implementation](../architecture/pm-wait-ordering.md#current-implementation-and-evidence) follows design #285: first-slot scans and direct original-parent exit offer before init, with retained post-cleanup authority. | Actual native selection/work Red, distinct/shared-parent and reply-failure controls, complete independent models and original target lifecycle evidence; complete author and independent-review gates own final acceptance. |
-| `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01` | Build one command-specific operation-13 plan without whole-system preflight repetition. | Reserve/prepare/activate/abort/exit validator composition and target publication ordering. |
+| `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01`, `GRANT02`, `VM02` | [Accepted selected command contract](../architecture/selected-kernel-pm-control.md): exact command/slot preflight, complete selected child certificate and unchanged publication. GRANT02/VM02 are already merged providers, not new prerequisite PRs. | Actual portable work and linked operation-13 Red/Green, full corruption/output/resource controls and original target/stack evidence; design does not close the finding. |
 | `PM04` | Runtime correction | `B08-F006` | `COPY01`, `BOOT03`, `VM05`, `PM01` | Use the shared copy/fill family for requests, snapshots, contexts, and table state. | Short/page/table transfer counts and lifecycle zeroing cases. |
 | `TTY01` | Runtime correction | `B09-F001`, `B09-F002`, `B09-F003` | `PLAT02`, `MEM04`, `OBJ01`, `IPC01`, `BOOT02`, `VM01` | Add raw receive buffering, keep PLIC claims around low-level work only, and remove complete validation from byte/IRQ paths. | Raw-ring topology, retained-claim duration, line errors, IRQ round-trip and per-byte counts. |
 | `TTY02` | Runtime correction | `B09-F004`, `B09-F005`, `B09-F006` | `TTY01`, `GRANT03` | Reproduce shared FIFO ordering, refillable pending writes, full canonical admission, and opaque/reusable request IDs. | Echo/VFS ordering, low-water refill, cancel/drain, 255/256-byte, reuse, and batching traces. |
@@ -425,6 +425,8 @@ flowchart TD
     GRANT01 --> PM03
     BOOT02 --> PM03
     VM01 --> PM03
+    GRANT02 --> PM03
+    VM02 --> PM03
     COPY01 --> PM04
     BOOT03 --> PM04
     VM05 --> PM04
