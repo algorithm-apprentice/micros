@@ -36,6 +36,7 @@ def main(argv=None):
         print(f"MICROS_PM01_WORK_SUMMARY case={row['name']}"
               f" pm_audits={pm[Kind.COMPLETE_VALIDATOR_CALL]} records={pm[Kind.RECORD_VISIT]}"
               f" endpoint_probes={pm[Kind.INDEX_PROBE]}"
+              f" wait_selector_visits={pm[Kind.RANGE_VISIT]}"
               f" kernel_audits={kernel[Kind.COMPLETE_VALIDATOR_CALL]}"
               f" kernel_selection={kernel[Kind.INDEX_PROBE]}")
     print("MICROS_PM01_CURRENT_PASS products=2")

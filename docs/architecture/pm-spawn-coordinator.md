@@ -213,27 +213,28 @@ deferred.
 
 ## Exit and wait
 
-The ordering described below is the current implementation.
-[PM02's Accepted contract](pm-wait-ordering.md) separately specifies
-first-slot scans and direct original-parent completion before init.
-Its implementation still requires the reviewed design phase barrier.
+[PM02's ordering implementation](pm-wait-ordering.md#current-implementation-and-evidence)
+follows separately merged design #285.
 
 Accepted exit retains no reply to the exiting application. PM completes VFS
 cleanup before kernel detach, retains load identity through detach, completes
 VM release before empty-process release, and only then publishes the zombie.
 
-The existing two-parent outcome bundle is preserved. Init's complete child
-set is scanned first; the original parent's set is scanned separately only
-when it differs. Every staged wait reply is accepted or restored independently,
-in order, before receiving another request. One failed reply must not consume
-another parent's status or prevent its attempted completion.
+The existing two-parent outcome bundle is preserved. PM first offers the
+newly exited child to its exact original parent's matching not-ready wait,
+then reevaluates init's complete current child set using first-slot
+selection. A shared parent gets at most one result. Every staged wait reply
+is accepted or restored independently, in order, before receiving another
+request. One expected failed reply must not consume another parent's status
+or prevent its attempted completion.
 
 The native cross-service cases prove stop/reparent, VFS cleanup, kernel
 detach, VM release, process release, and only then zombie/wait completion.
 They cover an atomic rejection before exit stop, every later fatal boundary,
 immediate-wait reply restoration, and `init -> C -> A -> B` with two blocked
-parents. Rejecting init's reply restores only adopted `B`; `C` still receives
-and consumes `A` independently. The spawn and exit mock portions have
+parents. `C` receives the offer of `A` before init's offer of adopted `B`.
+Rejecting either reply restores only its selected zombie; the other parent's
+attempt is independent. The spawn and exit mock portions have
 separate owners over one automatic transition fixture.
 
 An immediate wait with a staged zombie uses `reply` followed by the matching

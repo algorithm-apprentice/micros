@@ -76,6 +76,13 @@ bool pm_test_complete_exit(
     int32_t exit_code,
     struct micros_pm_wait_outcomes *outcomes
 );
+bool pm_test_initialize_wrapped_children(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle *init,
+    struct micros_pm_process_handle *older,
+    struct micros_pm_process_handle *newer,
+    bool nested
+);
 
 bool test_runtime_gate_and_spawn(void);
 bool test_protocol_contract(void);
@@ -97,5 +104,7 @@ bool test_exit_wait_and_reply_restore(void);
 bool test_nested_parent_exit_stages_independent_waits(void);
 bool test_parent_exit_reparents_and_aborts(void);
 bool test_replayable_transition_model(void);
+bool test_wait_uses_first_slot(void);
+bool test_exit_shared_parent_priority(void);
 
 #endif

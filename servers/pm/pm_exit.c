@@ -261,19 +261,19 @@ enum micros_pm_model_error micros_pm_exit_release_process(
     record->exit_stage = MICROS_PM_EXIT_STAGE_NONE;
     record->exit_transaction = 0;
     if (
-        pm_wait_stage_result(
+        pm_wait_stage_child(
             table,
-            table->reaper,
+            parent,
+            process,
             &committed.entries[committed.count]
         )
     ) {
         ++committed.count;
     }
     if (
-        !pm_common_handles_equal(parent, table->reaper)
-        && pm_wait_stage_result(
+        pm_wait_stage_result(
             table,
-            parent,
+            table->reaper,
             &committed.entries[committed.count]
         )
     ) {

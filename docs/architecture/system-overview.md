@@ -333,11 +333,13 @@ transition atomically closes endpoint, IPC, grants, profile,
 scheduler/context, and thread state and leaves one exact VM-release-pending
 process. VM presents the same transaction to release mappings, root, and
 frames before PM releases the empty process. Only afterward does the PM
-record become a zombie. PM then independently reevaluates init's complete
-adopted-child set and the exiting process's exact original parent's child set,
-deduplicating the scan when both parents are init. Each matching any-child
-wait selects the lowest PID in its own set, so one exit completion may stage
-results for two distinct parents. Each selected status is consumed once.
+record become a zombie. PM first offers that exact newly exited child to its
+original parent's matching wait, then reevaluates init's complete current
+child set. Wait scans choose the first eligible physical PM slot, not minimum
+PID. When init is also the original parent, the direct matching offer wins
+and no second result is staged. At most two distinct parents receive one
+independently accepted/restored status each.
+[PM wait ordering](pm-wait-ordering.md) owns the exact policy.
 
 Dynamic applications use a separate startup ABI from static services. Their
 single initial stack page contains `argc`, `argv`, `envp`, and a bounded auxv

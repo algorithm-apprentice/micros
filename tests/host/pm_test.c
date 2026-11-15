@@ -28,6 +28,8 @@ int main(void)
         || !test_selected_wait_backlinks_preserve_failure()
         || !test_selected_exit_child_preflight()
         || !test_selected_two_parent_publication_preflight()
+        || !test_exit_shared_parent_priority()
+        || !test_wait_uses_first_slot()
     ) {
         return 1;
     }

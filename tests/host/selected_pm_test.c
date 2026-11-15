@@ -442,6 +442,43 @@ static bool cursor_and_dense_children_cases(void)
     return true;
 }
 
+static bool wait_selector_cases(void)
+{
+    struct micros_pm_table *table = &context.table;
+    struct micros_pm_process_handle init, older, child;
+    struct micros_pm_wait_outcomes outcomes;
+    struct micros_pm_wait_outcome wait;
+    uint64_t pid;
+    uint32_t released;
+    int result;
+
+    REQUIRE(pm_test_initialize_wrapped_children(table, &init, &older, &child, false)
+            && pm_test_complete_exit(table, child, 801, 22, &outcomes) && outcomes.count == 0);
+    REQUIRE(begin(table));
+    result = micros_pm_wait_begin(table, init, 0, 0, 901, &wait);
+    REQUIRE(report(table, "wait-early", result, MICROS_PM_MODEL_OK, true));
+    REQUIRE(wait.action == MICROS_PM_WAIT_ACTION_REPLY && wait.child_pid == 65 && wait.child.slot == 1
+            && micros_pm_wait_reply_complete(table, init, 901, true) == MICROS_PM_MODEL_OK);
+
+    REQUIRE(pm_test_initialize_running_init(table, &init));
+    for (uint16_t slot = 1; slot < MICROS_PM_PROCESS_CAPACITY - 1; ++slot) {
+        uint64_t reply = 700 + slot;
+
+        REQUIRE(micros_pm_begin_spawn(table, init, reply, &child, &pid) == MICROS_PM_MODEL_OK
+                && child.slot == slot && pid == (uint64_t)slot + 1
+                && pm_test_rollback_spawn(table, child, MICROS_PM_SPAWN_PM_RECORD_RESERVED,
+                                          reply, false, &released) && released == 0);
+    }
+    REQUIRE(pm_test_spawn_running_child(table, init, UINT32_C(0x1032), &child, &pid)
+            && child.slot == 63 && pid == 64
+            && pm_test_complete_exit(table, child, 802, 33, &outcomes) && outcomes.count == 0);
+    REQUIRE(begin(table));
+    result = micros_pm_wait_begin(table, init, 0, 0, 902, &wait);
+    REQUIRE(report(table, "wait-last", result, MICROS_PM_MODEL_OK, true));
+    REQUIRE(wait.action == MICROS_PM_WAIT_ACTION_REPLY && wait.child.slot == 63 && wait.child_pid == 64);
+    return true;
+}
+
 int main(int argc, char **argv)
 {
 #if defined(MICROS_SELECTED_PM_LAUNCHER)
@@ -474,7 +511,8 @@ int main(int argc, char **argv)
         return 2;
     }
     if (!lookup_cases() || !lifecycle_cases() || !coordinator_cases() || !service_cases()
-        || !kernel_cases() || !asymmetric_history_cases() || !cursor_and_dense_children_cases()) {
+        || !kernel_cases() || !asymmetric_history_cases() || !cursor_and_dense_children_cases()
+        || !wait_selector_cases()) {
         return 1;
     }
     printf("MICROS_PM01_NATIVE_PASS cases=%zu\n", context.cases);

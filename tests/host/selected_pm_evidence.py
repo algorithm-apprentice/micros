@@ -56,7 +56,9 @@ CASES = (
     ("kernel-next-slot", 0, 1, "kernel"),
     ("kernel-failure-history", 4, 0, "mixed"), ("rollback-both-histories", 0, 0, "mixed"),
     ("cursor-wrap", 0, 0, "search"), ("exit-dense-reparent", 0, 0, "linear"),
+    ("wait-early", 0, 0, "linear"), ("wait-last", 0, 0, "linear"),
 )
+SELECTOR_VISITS = {"wait-begin": 64, "wait-early": 2, "wait-last": 64}
 
 
 def expected_cases():
@@ -119,6 +121,9 @@ def work_failures(records, work):
             raise ValueError("PM01 native work borrowed another case")
         totals = work_totals(capture)
         pm = totals.per_owner[Owner.PM_SERVICE]
+        expected_visits = SELECTOR_VISITS.get(row["name"], 0)
+        if pm[Kind.RANGE_VISIT] != expected_visits:
+            failures.append((row["name"], "wait-selector-visits", pm[Kind.RANGE_VISIT], expected_visits))
         expected_audits = int(spec[3] == "diagnostic")
         if pm[Kind.COMPLETE_VALIDATOR_CALL] != expected_audits:
             failures.append((row["name"], "pm-audits", pm[Kind.COMPLETE_VALIDATOR_CALL], expected_audits))

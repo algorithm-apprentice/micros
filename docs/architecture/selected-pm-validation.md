@@ -18,8 +18,9 @@ Independent design review is clean; implementation follows separately
 merged design #283. The [current evidence owners](#current-implementation-and-evidence)
 below identify its runtime and validation boundaries.
 
-PM02 still owns lowest-PID versus first-slot wait choice and init-first versus
-original-parent-first completion. PM03 still owns operation-13 validation.
+PM02's [ordering contract](pm-wait-ordering.md) supersedes the wait-order
+clauses retained by this PM01 outcome; the selected-admission and protected
+staging requirements below remain. PM03 still owns operation-13 validation.
 PM04 still owns byte movement, and LIFE01 owns broader cross-service plan
 composition. This task does not preempt them.
 
@@ -291,9 +292,9 @@ For exit/reparent and wait staging, perform an explicit linear preflight of
 the affected scope, then retain the existing non-failing commit scans.
 Before zombie publication, validate both affected parent scopes, including
 matching existing children and the already checked exiting record.
-The subsequent transition of that record to ZOMBIE and the unchanged
-lowest-PID selection then operate on the same protected facts.
-No prospective table clone, child vector or new wait-order policy is needed.
+The subsequent transition of that record to ZOMBIE and the
+[PM02-ordered staging](pm-wait-ordering.md) operate on the same protected
+facts. No prospective table clone or child vector is needed.
 
 PM remains single-threaded and performs no receive, callback or collaborator
 call between a local preflight and its matching stores except the existing
@@ -422,8 +423,8 @@ sites remain.
 | Complete ordinary PM machine-call closure, including real backend providers | Same-guest `tests/host/pm_target_evidence.py`; no second guest or target telemetry |
 | Exact endpoint/spawning metadata and bounded independent cursor variation | Existing ELF-spawn resource comparators and native negative controls |
 
-The native pair checks 36 captures, including dense/sparse callers, full
-capacity, an unrelated corrupt record, a ready-wait point lookup, dense
+PM01 contributed 36 captures to the shared native pair, including dense/sparse
+callers, full capacity, an unrelated corrupt record, a ready-wait point lookup, dense
 reparenting, wrap/quarantine and both asymmetric reservation histories.
 It keeps kernel complete-preflight calls separate from kernel selector
 visits. `selected-pm` is slow-tier evidence in complete `test-unit`, not
@@ -443,5 +444,5 @@ stack dependency collection retains its original scope.
 The [build guide](../development/building.md#validation-planning) owns
 invocations. The implementation PR owns exact Red/Green, complete author,
 stack and independent-review results; those gates still precede merge.
-PM02 ordering, PM03 kernel validation, PM04 movement, node Q and B13 remain
-separate outcomes.
+PM02 extends that same pair for ordering. PM03 kernel validation, PM04
+movement, node Q and B13 remain separate outcomes.

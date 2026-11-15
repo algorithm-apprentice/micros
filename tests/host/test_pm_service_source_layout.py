@@ -235,8 +235,8 @@ HELPER_OWNER_GROUPS = {
         "clear_wait_outcomes", "pm_exit_prepare_begin", "pm_exit_commit_begin",
     ),
     "servers/pm/pm_wait.c": (
-        "clear_wait_outcome", "find_lowest_matching_zombie",
-        "populate_wait_outcome", "pm_wait_stage_result",
+        "clear_wait_outcome", "find_first_matching_zombie",
+        "stage_wait_outcome", "pm_wait_stage_result", "pm_wait_stage_child",
     ),
     "servers/pm/pm_service_fixture.c": (
         "pm_service_context_get", "pm_service_clear_bytes", "pm_service_copy_bytes",
@@ -269,7 +269,7 @@ HELPER_OWNER_GROUPS = {
             "wait_request", "spawn_request", "sealed_event", "complete_spawn",
             "initialize_running_init", "expected_resources", "advance_to_stage",
             "rollback_resource_for_stage", "rollback_resource_bit", "rollback_spawn",
-            "spawn_running_child", "complete_exit",
+            "spawn_running_child", "complete_exit", "initialize_wrapped_children",
         )
     ),
     "tests/host/pm_model_test.c": ("pm_model_random", "pm_model_failure"),
@@ -456,6 +456,7 @@ PM_CASE_ORDER = (
     "test_selected_metadata_and_index_guards", "test_spawning_index_and_endpoint_conflicts",
     "test_selected_wait_backlinks_preserve_failure", "test_selected_exit_child_preflight",
     "test_selected_two_parent_publication_preflight",
+    "test_exit_shared_parent_priority", "test_wait_uses_first_slot",
 )
 SPAWN_CASE_ORDER = (
     "test_spawn_request_contract", "test_spawn_request_boundaries",
@@ -511,6 +512,7 @@ FINAL_OWNER_GROUPS = {
         "test_nested_parent_exit_stages_independent_waits",
         "test_selected_wait_backlinks_preserve_failure", "test_selected_exit_child_preflight",
         "test_selected_two_parent_publication_preflight",
+        "test_exit_shared_parent_priority", "test_wait_uses_first_slot",
     ),
     "tests/host/pm_model_test.c": ("test_replayable_transition_model",),
     "tests/host/spawn_request_test.c": (
@@ -816,7 +818,7 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
                 self.assertEqual([owner], definitions.get(name, []), name)
         expected_declarations = {
             "servers/pm/pm_internal.h": (
-                *HELPER_OWNER_GROUPS[COMMON_OWNER], "pm_wait_stage_result",
+                *HELPER_OWNER_GROUPS[COMMON_OWNER], "pm_wait_stage_result", "pm_wait_stage_child",
                 "pm_spawn_prepare_activation", "pm_spawn_commit_activation",
                 "pm_spawn_check_capacity",
                 "pm_validation_record_is_valid", "pm_validation_resolve_record",
@@ -934,7 +936,7 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
             for name in c_function_definitions(current_text(REPOSITORY_ROOT / path)):
                 symbols.setdefault(name, set()).add(path)
         private_functions = {
-            *HELPER_OWNER_GROUPS[COMMON_OWNER], "pm_wait_stage_result",
+            *HELPER_OWNER_GROUPS[COMMON_OWNER], "pm_wait_stage_result", "pm_wait_stage_child",
             "pm_spawn_prepare_activation", "pm_spawn_commit_activation",
             "pm_spawn_check_capacity",
             "pm_validation_record_is_valid", "pm_validation_resolve_record",
@@ -977,7 +979,7 @@ class PmServiceSourceLayoutTest(unittest.TestCase):
         for name in c_function_definitions(
             current_text(REPOSITORY_ROOT / "servers/pm/pm_wait.c"),
         ):
-            if name != "pm_wait_stage_result":
+            if name not in ("pm_wait_stage_result", "pm_wait_stage_child"):
                 self.assertNotRegex(exit_text, rf"\b{re.escape(name)}\b")
 
     def test_file_scope_and_static_local_storage_have_exact_owners(self) -> None:

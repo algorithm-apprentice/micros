@@ -276,6 +276,11 @@ cmake --build build/host-debug --target selected_pm_ordinary selected_pm_test
 ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^selected-pm$'
 ```
 
+PM02 extends this same pair with first-slot and direct original-parent
+ordering. `MICROS_PM01_WORK_SUMMARY` adds `wait_selector_visits`, distinct
+from selected record/endpoint probes and the retained affected-scope
+preflight. No new native executable or target telemetry is introduced.
+
 The original `test-qemu-elf-spawn` guest also checks real kernel allocation
 history and the actual linked PM/backend ordinary call closure. It retains
 the existing VM report and resource scenarios, with no additional guest or

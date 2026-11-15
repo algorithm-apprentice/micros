@@ -13,6 +13,7 @@ AUDITS = frozenset((
     "micros_pm_control_state_validate_objects",
 ))
 KERNEL_SELECTOR = "micros_pm_control_reserve_preflight"
+WAIT_SELECTOR = "find_first_matching_zombie"
 
 
 def validate_native_sites(root, path, text):
@@ -35,7 +36,8 @@ def validate_native_sites(root, path, text):
                 first = region_header(values, index)
                 if values[first] in ("for", "while"):
                     scope = enclosing_regions(values, stacks, closings, (*stacks[index], index))
-                    kind = "INDEX_PROBE" if name == KERNEL_SELECTOR else "COMPARISON"
+                    kind = ("INDEX_PROBE" if name == KERNEL_SELECTOR
+                            else "RANGE_VISIT" if name == WAIT_SELECTOR else "COMPARISON")
                     if sum(site[1] == "insert" and site[3] == kind and site[5] == "entry"
                            and site[7] == scope for site in sites) != 1:
                         raise ValueError("PM01 loop lost its executing primitive: " + name)
