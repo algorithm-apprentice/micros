@@ -159,3 +159,4 @@ to make the project appear more consistent than it was.
 | [0141](0141-selected-pm-validation-and-indexes.md) | Selected PM validation and indexes | Accepted |
 | [0142](0142-pm-wait-and-exit-completion-order.md) | PM wait and exit-completion order | Accepted |
 | [0143](0143-selected-kernel-pm-control-validation.md) | Selected kernel PM-control validation | Accepted |
+| [0144](0144-shared-pm-memory-transfers.md) | Shared PM memory transfers | Accepted |
