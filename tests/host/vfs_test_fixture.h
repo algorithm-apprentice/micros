@@ -69,13 +69,15 @@ struct vfs_test_fixture {
     struct vfs_test_node nodes[MICROS_RAMFS_NODE_CAPACITY];
     bool mounted;
     struct vfs_test_tty_request pending_read;
+    struct vfs_test_tty_request pending_write;
     struct vfs_test_tty_completion read_completion;
     struct vfs_test_tty_completion write_completion;
     uint8_t tty_queued_input[MICROS_TTY_TRANSFER_MAX];
     size_t tty_queued_input_length;
-    uint64_t tty_last_accepted_request_id;
     bool tty_output_busy;
-    bool tty_writable_armed;
+    bool defer_tty_write;
+    bool tty_test_drain_armed;
+    /* Last completed source payload, not a model of the physical UART FIFO. */
     uint8_t tty_output[MICROS_TTY_TRANSFER_MAX];
     size_t tty_output_length;
     size_t client_validate_calls;
@@ -164,6 +166,8 @@ bool vfs_test_fixture_complete_read(
     const uint8_t *bytes,
     size_t length
 );
+
+bool vfs_test_fixture_complete_write(struct vfs_test_fixture *fixture);
 
 bool vfs_test_fixture_queue_input(
     struct vfs_test_fixture *fixture,

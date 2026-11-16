@@ -26,7 +26,7 @@ static uint64_t tty_model_collect_request_id(
     default:
         break;
     }
-    return reference->last_accepted_request_id + 1;
+    return model->input_id_cursor + 1;
 }
 
 static bool tty_model_random_transition(
@@ -102,7 +102,7 @@ static bool tty_model_random_transition(
             model->reference.pending_read
             && ((random >> 8) & 1) != 0
             ? model->reference.pending_read_request_id
-            : model->reference.last_accepted_request_id + 1
+            : model->input_id_cursor + 1
         );
 
         return tty_model_cancel(model, request_id);
@@ -236,6 +236,9 @@ static bool tty_model_test_replayable_mixed_transition_model(void)
     model.bus.pending_interrupt = MODEL_IIR_NO_PENDING;
     model.bus.output_hash = UINT64_C(1469598103934665603);
     model.copy.model = &model;
+    model.io = (struct micros_tty_service_io){
+        .copy = tty_model_copy_grant, .context = &model, .uart = &model.uart, .bus = &bus,
+    };
     MODEL_EXPECT(
         &model,
         micros_tty_service_initialize(

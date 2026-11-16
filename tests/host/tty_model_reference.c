@@ -10,31 +10,31 @@ static size_t tty_model_reference_input_index(
     ) % MICROS_TTY_INPUT_CAPACITY;
 }
 
-static size_t tty_model_reference_echo_index(
-    const struct model_reference *reference,
-    size_t offset
-)
-{
-    return (
-        (size_t)reference->echo_head + offset
-    ) % MICROS_TTY_ECHO_CAPACITY;
-}
-
 bool tty_model_reference_output_pending(
     const struct model_reference *reference
 )
 {
-    return reference->echo_count != 0 || reference->write_resident;
+    return reference->output_count != 0;
 }
 
-static void tty_model_reference_publish_output(
+static bool append_output(
     struct model_reference *reference,
-    bool previously_pending
+    uint8_t byte
 )
 {
-    if (!previously_pending && tty_model_reference_output_pending(reference)) {
-        reference->transmit_interrupt_enabled = true;
+    size_t count = byte == '\n' ? 2 : 1;
+
+    if (count > (size_t)MODEL_OUTPUT_CAPACITY - reference->output_count) {
+        return false;
     }
+    if (byte == '\n') {
+        reference->output[reference->output_head] = '\r';
+        reference->output_head = (uint16_t)((reference->output_head + 1) % MODEL_OUTPUT_CAPACITY);
+    }
+    reference->output[reference->output_head] = byte;
+    reference->output_head = (uint16_t)((reference->output_head + 1) % MODEL_OUTPUT_CAPACITY);
+    reference->output_count = (uint16_t)(reference->output_count + count);
+    return true;
 }
 
 static void tty_model_reference_enqueue_echo(
@@ -43,28 +43,13 @@ static void tty_model_reference_enqueue_echo(
     size_t count
 )
 {
-    bool previously_pending = tty_model_reference_output_pending(reference);
     size_t index;
 
-    if (
-        (size_t)reference->echo_count + count
-        > MICROS_TTY_ECHO_CAPACITY
-    ) {
-        reference->echo_drop_count += count;
-        return;
-    }
     for (index = 0; index < count; ++index) {
-        reference->echo[
-            tty_model_reference_echo_index(
-                reference,
-                (size_t)reference->echo_count + index
-            )
-        ] = bytes[index];
+        if (!append_output(reference, bytes[index])) {
+            reference->echo_drop_count += bytes[index] == '\n' ? 2 : 1;
+        }
     }
-    reference->echo_count = (uint16_t)(
-        (size_t)reference->echo_count + count
-    );
-    tty_model_reference_publish_output(reference, previously_pending);
 }
 
 void tty_model_reference_receive_byte(
@@ -72,7 +57,7 @@ void tty_model_reference_receive_byte(
     uint8_t byte
 )
 {
-    static const uint8_t newline_echo[] = {'\r', '\n'};
+    static const uint8_t newline_echo[] = {'\n'};
     static const uint8_t erase_echo[] = {'\b', ' ', '\b'};
     size_t tail;
 
@@ -125,7 +110,7 @@ void tty_model_reference_receive_byte(
     }
     if (
         reference->input_count
-        >= MICROS_TTY_INPUT_CAPACITY - 1
+        == MICROS_TTY_INPUT_CAPACITY
     ) {
         ++reference->input_drop_count;
         return;
@@ -199,91 +184,77 @@ bool tty_model_reference_consume_input(
 
 bool tty_model_reference_write_accept(
     struct model_reference *reference,
+    uint64_t request_id,
     const uint8_t *bytes,
-    size_t count
+    size_t count,
+    bool reject
 )
 {
-    bool previously_pending;
-
     if (
         bytes == NULL
         || count == 0
-        || count > sizeof(reference->write)
-        || reference->write_resident
+        || count > sizeof(reference->pending_write_source)
+        || reference->pending_write || reference->write_completion.active
     ) {
         return false;
     }
-    previously_pending = tty_model_reference_output_pending(reference);
-    memcpy(reference->write, bytes, count);
-    reference->write_length = (uint16_t)count;
-    reference->write_cursor = 0;
-    reference->write_resident = true;
-    reference->write_pending_lf = false;
-    tty_model_reference_publish_output(reference, previously_pending);
+    memcpy(reference->pending_write_source, bytes, count);
+    reference->pending_write = true;
+    reference->pending_write_rejected = reject;
+    reference->pending_write_request_id = request_id;
+    reference->pending_write_count = (uint16_t)count;
+    reference->pending_write_consumed = 0;
+    (void)tty_model_reference_progress_write(reference);
     return true;
 }
 
-bool tty_model_reference_write_arm_retry(
-    struct model_reference *reference
-)
+bool tty_model_reference_progress_write(struct model_reference *reference)
 {
-    if (!reference->write_resident) {
+    if (!reference->pending_write || reference->output_count == MODEL_OUTPUT_CAPACITY) {
         return false;
     }
-    reference->write_retry_armed = true;
+    if (!reference->pending_write_rejected) {
+        while (reference->pending_write_consumed < reference->pending_write_count
+               && append_output(reference, reference->pending_write_source[reference->pending_write_consumed])) {
+            ++reference->pending_write_consumed;
+        }
+        if (reference->pending_write_consumed != reference->pending_write_count) {
+            return false;
+        }
+    }
+    reference->write_completion = (struct model_completion){
+        .active = true,
+        .result = reference->pending_write_rejected ? MICROS_TTY_RESULT_GRANT : MICROS_TTY_RESULT_OK,
+        .request_id = reference->pending_write_request_id,
+        .transferred_count = reference->pending_write_rejected ? 0 : reference->pending_write_count,
+    };
+    reference->pending_write = false;
+    reference->pending_write_rejected = false;
+    reference->pending_write_request_id = 0;
+    reference->pending_write_count = 0;
+    reference->pending_write_consumed = 0;
     return true;
 }
 
 bool tty_model_reference_output_take(
     struct model_reference *reference,
     uint8_t *byte,
-    bool *writable
+    bool *output_event
 )
 {
     uint8_t selected;
 
     if (
         byte == NULL
-        || writable == NULL
+        || output_event == NULL
         || !tty_model_reference_output_pending(reference)
     ) {
         return false;
     }
-    *writable = false;
-    if (reference->write_pending_lf) {
-        selected = '\n';
-        reference->write_pending_lf = false;
-    } else if (reference->echo_count != 0) {
-        selected = reference->echo[reference->echo_head];
-        reference->echo[reference->echo_head] = 0;
-        reference->echo_head = (uint16_t)(
-            (reference->echo_head + 1) % MICROS_TTY_ECHO_CAPACITY
-        );
-        --reference->echo_count;
-    } else {
-        selected = reference->write[reference->write_cursor];
-        ++reference->write_cursor;
-        if (selected == '\n') {
-            selected = '\r';
-            reference->write_pending_lf = true;
-        }
-    }
-    if (
-        reference->write_resident
-        && reference->write_cursor == reference->write_length
-        && !reference->write_pending_lf
-    ) {
-        reference->write_resident = false;
-        reference->write_length = 0;
-        reference->write_cursor = 0;
-        if (reference->write_retry_armed) {
-            reference->write_retry_armed = false;
-            *writable = true;
-        }
-    }
-    if (!tty_model_reference_output_pending(reference)) {
-        reference->transmit_interrupt_enabled = false;
-    }
+    selected = reference->output[reference->output_tail];
+    reference->output_tail = (uint16_t)((reference->output_tail + 1) % MODEL_OUTPUT_CAPACITY);
+    --reference->output_count;
+    *output_event = reference->output_count == 0;
     *byte = selected;
     return true;
 }

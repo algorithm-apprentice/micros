@@ -1,4 +1,7 @@
 #include "servers/vfs/vfs_service_core.h"
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+#include "tests/qemu/tty_output_drain.h"
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -195,6 +198,10 @@ static uint32_t tty_message_type(
         return MICROS_TTY_MESSAGE_CANCEL;
     case MICROS_VFS_TTY_COLLECT:
         return MICROS_TTY_MESSAGE_COLLECT;
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+    case MICROS_VFS_TTY_TEST_DRAIN:
+        return MICROS_TTY_TEST_MESSAGE_DRAIN;
+#endif
     }
     return 0;
 }
@@ -418,6 +425,9 @@ static bool tty_request_is_exact(
     if (
         request->operation == MICROS_VFS_TTY_CANCEL
         || request->operation == MICROS_VFS_TTY_COLLECT
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+        || request->operation == MICROS_VFS_TTY_TEST_DRAIN
+#endif
     ) {
         return (
             request->grant == 0

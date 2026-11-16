@@ -358,8 +358,27 @@ bool test_elf_spawn_service_resource_oracle(void)
     current->ramfs.nodes[0].reference_count++;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
-    current->tty.terminal.write_resident = true;
-    CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
+    current->tty.pending_write.active = true;
+    CHECK(!micros_elf_spawn_same_service_resources(baseline, current)
+          && !micros_elf_spawn_same_service_resources(current, current));
+    reset_resources();
+    current->tty.pending_write.grant = 17;
+    CHECK(!micros_elf_spawn_same_service_resources(current, current));
+    reset_resources();
+    current->uart.output_count = 1;
+    current->uart.output_head = 1;
+    CHECK(!micros_elf_spawn_same_service_resources(baseline, current)
+          && !micros_elf_spawn_same_service_resources(current, current));
+    reset_resources();
+    current->uart.output_head = 1;
+    CHECK(!micros_elf_spawn_same_service_resources(current, current));
+    reset_resources();
+    current->uart.output_head = MICROS_TTY_UART_OUTPUT_CAPACITY;
+    current->uart.output_tail = MICROS_TTY_UART_OUTPUT_CAPACITY;
+    CHECK(!micros_elf_spawn_same_service_resources(current, current));
+    reset_resources();
+    current->uart.interrupt_enable |= UINT8_C(0x02);
+    CHECK(!micros_elf_spawn_same_service_resources(current, current));
     reset_resources();
     current->tty.pending_read.active = true;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
@@ -398,8 +417,10 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
     current->services.vfs.client_page[0] = 9;
     current->services.vfs.backend_page[0] = 10;
     current->services.ramfs.scratch[0] = 11;
-    current->services.tty.last_accepted_request_id++;
-    current->services.tty.terminal.write[0] = 12;
+    current->services.tty.terminal.read_staging[0] = 12;
+    current->services.uart.output[0] = 13;
+    current->services.uart.output_head = 7;
+    current->services.uart.output_tail = 7;
     CHECK(micros_elf_spawn_same_kernel_resources(&baseline->kernel, &current->kernel));
     CHECK(micros_elf_spawn_same_service_resources(&baseline->services, &current->services));
     return true;

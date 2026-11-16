@@ -130,8 +130,8 @@ static bool execute_console_phase(struct vfs_model *selected, size_t phase, uint
         record_operation(selected, MODEL_OPERATION_TTY_SUBMIT, (uint32_t)random);
         return model_console_write_submit(selected, true);
     case 27:
-        record_operation(selected, MODEL_OPERATION_TTY_WRITABLE, (uint32_t)random);
-        return model_console_write_writable(selected);
+        record_operation(selected, MODEL_OPERATION_TTY_REFILL, (uint32_t)random);
+        return model_console_write_refill(selected);
     case 28:
         record_operation(selected, MODEL_OPERATION_TTY_COMPLETION, (uint32_t)random);
         return model_console_write_completion(selected);
@@ -202,7 +202,7 @@ bool vfs_model_coverage_is_complete(struct vfs_model *selected) {
                      coverage->descriptor_pressure != 0 && coverage->vnode_pressure != 0 &&
                      coverage->process_pressure != 0 && coverage->grant_failure != 0 &&
                      coverage->backend_capacity != 0 && coverage->tty_submit != 0 &&
-                     coverage->tty_completion != 0 && coverage->tty_writable != 0 &&
+                     coverage->tty_completion != 0 && coverage->tty_refill != 0 &&
                      coverage->tty_cancel != 0 && coverage->tty_collect != 0 &&
                      coverage->malformed != 0 && coverage->foreign != 0 && coverage->fatal != 0 &&
                      coverage->threshold_cleanup != 0);

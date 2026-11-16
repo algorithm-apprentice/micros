@@ -330,26 +330,20 @@ diagnostic progress step:
    cursor/length relation before using bytes.
 2. Accept that snapshot into the private spool and advance previous cursor
    immediately to sampled next. Do not wait for physical drain.
-3. If bytes remain and the existing terminal write buffer is not resident,
-   accept at most 4,096 bytes through `micros_tty_write_accept`, apply its
-   ordinary UART effects and advance the spool offset.
+3. Apply [TTY02's FIFO arbitration](tty-output-and-request-lifetimes.md#diagnostic-output):
+   wait behind an uncopied VFS remnant, then publish checked source spans
+   through the shared physical-output owner, advancing only consumed source.
 
-A step performs at most one read and one output admission. It never
-overwrites unread spool data or an existing resident write. A subsequent
+A step performs at most one read. It never overwrites unread spool data or
+already queued physical output. A subsequent
 notification while the spool is occupied sets the pending-read flag and
 does not replace that snapshot.
 
-An uncollected VFS completion does not own an already emptied terminal
-buffer. The existing service validator deliberately permits resident output
-independently of completion metadata. Diagnostic admission therefore does
-not wait for `COLLECT`, change completion IDs/results, advance the last
-accepted VFS request ID, borrow a VFS grant or issue a completion event.
-
-A VFS write encountering diagnostic resident output follows the unchanged
-busy/writable retry protocol. Its unaccepted ID is not consumed. Echo,
-LF-to-CRLF conversion and transmit interrupt policy remain in the existing
-TTY core/UART owners. The diagnostic adapter neither copies those state
-machines nor changes their algorithms.
+An uncollected VFS completion does not block diagnostic enqueue. The
+consumer never changes VFS IDs/completions, borrows a VFS grant or issues
+a VFS completion event. TTY02 owns shared ordering, first-LF processing,
+start/error accounting and retained-grant backpressure; the diagnostic
+adapter does not duplicate those algorithms.
 
 Already accepted ordinary output is never displaced. Continuous producer
 traffic may overrun the kernel ring or delay another output source; no new
@@ -638,14 +632,12 @@ artifact sealing. An old single-site or unversioned fatal proof cannot
 satisfy the new proof. At most two analysis nodes still exist per real
 function; all live frames remain and graph work/storage stay `O(V + E)`.
 
-The existing TTY callback providers, signatures, field offsets and
-constructor initializers remain exact. Only `micros_service_main` receives
-the bounded diagnostic initialization/progress/test insertion. Before
-using an older callback anchor, its exact insertion inverse must recover
-the fixed original constructor. New diagnostic sources receive explicit
-no-callback-type admissions, checked against actual source and complete
-machine calls; an absent old Git file is neither an implicit exception nor
-a reason to invent a new provider.
+TTY02 qualifies the current TTY callback providers, layouts, constructors
+and diagnostic I/O carrier directly. Its coupled change retires the old
+diagnostic-constructor insertion inverse under ADR-0123. Actual callback
+arguments, complete machine calls and closed target sets remain required;
+an absent old Git file is neither an implicit exception nor a reason to
+invent a provider. Snapshot and fatal proof contracts remain unchanged.
 
 Native negative controls cover a false or foreign selector, bypassed
 branch, extra exclusion, changed console or counter object, counter
@@ -673,8 +665,7 @@ setup translations from zero new readback translations; it does not
 mislabel inherited callee work as zero.
 
 Consumer tests use the real TTY core/service state. They cover occupied
-resident output, an uncollected completion with an empty output lane,
-busy/writable retry without ID consumption, multiple diagnostic chunks,
+physical output, uncollected completions, pending-write deferral, FIFO spans,
 coalesced pending reads, echo/CRLF behavior, no VFS grant/completion
 mutation, and IRQ-only/diagnostic-only/combined canonical envelopes.
 Malformed snapshot headers and unexpected negative control results fail
@@ -706,8 +697,8 @@ Extend `test-qemu-tty`, not a new target or a substitute mock service:
    it through the real consumer and UART output lane.
 6. Preserve every original VFS peer, grant, input, completion, retained
    claim, readiness, drain, pass-marker and clean-shutdown assertion.
-   The peer honors an initial `BUSY` through its existing writable-event
-   protocol rather than assuming no diagnostic output can be resident.
+   TTY02's private queue-empty rendezvous replaces only the obsolete
+   invalid-grant drain probe; no production drain feature is introduced.
 
 The hooks exist only under the existing TTY-service-test definition and
 only at the new reader's explicit before-copy/after-copy test boundary.

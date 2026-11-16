@@ -59,6 +59,8 @@ enum micros_tty_service_error micros_tty_service_handle_call(
 {
     struct micros_tty_request request;
     enum micros_tty_protocol_status status;
+    enum micros_tty_service_error error;
+    uint64_t notification = 0;
 
     if (
         state == NULL
@@ -98,9 +100,11 @@ enum micros_tty_service_error micros_tty_service_handle_call(
     }
     switch (request.type) {
     case MICROS_TTY_MESSAGE_SUBMIT_READ:
-        return tty_service_handle_submit_read(state, &request, io, action);
+        error = tty_service_handle_submit_read(state, &request, io, action);
+        break;
     case MICROS_TTY_MESSAGE_SUBMIT_WRITE:
-        return tty_service_handle_submit_write(state, &request, io, action);
+        error = tty_service_handle_submit_write(state, &request, io, action);
+        break;
     case MICROS_TTY_MESSAGE_CANCEL:
         return tty_service_handle_cancel(state, &request, action);
     case MICROS_TTY_MESSAGE_COLLECT:
@@ -108,4 +112,18 @@ enum micros_tty_service_error micros_tty_service_handle_call(
     default:
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;
     }
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    if (action->active && (action->message.payload[8] | action->message.payload[9]
+                          | action->message.payload[10] | action->message.payload[11]) == 0) {
+        error = request.type == MICROS_TTY_MESSAGE_SUBMIT_READ
+            ? micros_tty_service_complete_write(state, io, &notification)
+            : micros_tty_service_complete_read(state, io, &notification);
+        if (error != MICROS_TTY_SERVICE_OK) {
+            return error;
+        }
+        action->notification_after_reply |= notification;
+    }
+    return MICROS_TTY_SERVICE_OK;
 }

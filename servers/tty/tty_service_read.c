@@ -97,6 +97,56 @@ enum micros_tty_service_error micros_tty_service_complete_read(
     return micros_tty_service_validate_metadata(state);
 }
 
+enum micros_tty_service_error micros_tty_service_receive_byte(
+    struct micros_tty_service_state *state,
+    const struct micros_tty_service_io *io,
+    uint8_t byte,
+    uint64_t *notification
+)
+{
+    struct micros_tty_effects effects;
+    enum micros_tty_service_error error;
+    uint16_t previous_count;
+
+    if (state == NULL || notification == NULL) {
+        return MICROS_TTY_SERVICE_ERROR_ARGUMENT;
+    }
+    *notification = 0;
+    error = micros_tty_service_validate_metadata(state);
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    if (!state->owned) {
+        return MICROS_TTY_SERVICE_ERROR_STATE;
+    }
+    if (!tty_service_io_is_valid(state, io)) {
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    previous_count = state->terminal.input_count;
+    if (micros_tty_receive_byte(&state->terminal, byte, &effects) != MICROS_TTY_CORE_OK
+        || effects.echo_count > sizeof(effects.echo)) {
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    for (size_t index = 0; index < effects.echo_count; ++index) {
+        struct micros_tty_uart_output_effects output;
+        uint64_t dropped;
+
+        if (micros_tty_uart_echo(io->uart, io->bus, effects.echo[index], &output) != MICROS_TTY_UART_OK
+            || output.consumed_source > 1) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        dropped = output.consumed_source == 0 ? (effects.echo[index] == '\n' ? 2 : 1) : 0;
+        if (micros_tty_record_receive_status(&state->terminal, output.receive_errors, 0) != MICROS_TTY_CORE_OK
+            || micros_tty_record_echo_drop(&state->terminal, dropped) != MICROS_TTY_CORE_OK) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+    }
+    if (previous_count < MICROS_TTY_INPUT_CAPACITY && state->terminal.input_count == MICROS_TTY_INPUT_CAPACITY) {
+        return micros_tty_service_complete_read(state, io, notification);
+    }
+    return MICROS_TTY_SERVICE_OK;
+}
+
 enum micros_tty_service_error tty_service_handle_submit_read(
     struct micros_tty_service_state *state,
     const struct micros_tty_request *request,
@@ -159,7 +209,6 @@ enum micros_tty_service_error tty_service_handle_submit_read(
             .grant_offset = request->grant_offset,
             .count = request->count,
         };
-    state->last_accepted_request_id = request->request_id;
     error = micros_tty_service_complete_read(
         state,
         io,

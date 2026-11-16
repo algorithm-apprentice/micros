@@ -118,7 +118,7 @@ bool model_clear_debt_or_bad_version(struct vfs_model *selected) {
     return compare_transition(selected);
 }
 
-bool model_console_write_submit(struct vfs_model *selected, bool expect_busy) {
+bool model_console_write_submit(struct vfs_model *selected, bool defer_completion) {
     static const uint8_t output[] = "model";
     struct micros_vfs_request request =
         model_request(MICROS_VFS_MESSAGE_WRITE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
@@ -134,6 +134,7 @@ bool model_console_write_submit(struct vfs_model *selected, bool expect_busy) {
     request.descriptor = 1;
     request.grant = grant;
     request.count = sizeof(output) - 1;
+    selected->fixture.defer_tty_write = defer_completion;
     MODEL_EXPECT(
         selected,
         grant != MICROS_GRANT_NONE &&
@@ -144,25 +145,21 @@ bool model_console_write_submit(struct vfs_model *selected, bool expect_busy) {
             reference_find_process(&selected->reference, VFS_MODEL_FIRST_ENDPOINT, &process_slot));
     open_file = selected->reference.processes[process_slot].descriptors[1];
     selected->reference.pending = (struct micros_vfs_pending_operation){
-        .state = expect_busy ? MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE
-                             : MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION,
+        .state = MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION,
         .process_slot = (uint16_t)process_slot,
         .descriptor = 1,
         .open_file = (uint16_t)(open_file - 1),
         .endpoint = VFS_MODEL_FIRST_ENDPOINT,
         .reply_token = request.reply_token,
         .application_grant = MICROS_GRANT_NONE,
-        .tty_grant = expect_busy ? UINT32_C(0x100) : MICROS_GRANT_NONE,
+        .tty_grant = UINT32_C(0x100),
         .count = sizeof(output) - 1,
         .request_id = request_id,
     };
-    if (expect_busy) {
-        selected->reference.backend_page_owner = MICROS_VFS_PAGE_TTY_WRITE_RETRY;
-        memcpy(selected->pending_write_bytes, output, sizeof(output) - 1);
-        selected->pending_write_length = sizeof(output) - 1;
-    } else {
-        reference_advance_request_id(&selected->reference, request_id);
-    }
+    selected->reference.backend_page_owner = MICROS_VFS_PAGE_TTY_WRITE;
+    memcpy(selected->pending_write_bytes, output, sizeof(output) - 1);
+    selected->pending_write_length = sizeof(output) - 1;
+    reference_advance_request_id(&selected->reference, request_id);
     ++selected->coverage.tty_submit;
     return compare_transition(selected);
 }
@@ -176,28 +173,18 @@ bool model_console_write_completion(struct vfs_model *selected) {
                                action.active && action.result == MICROS_VFS_RESULT_OK &&
                                action.transferred_count == selected->reference.pending.count);
     reference_clear_pending(&selected->reference);
+    memset(selected->pending_write_bytes, 0, sizeof(selected->pending_write_bytes));
+    selected->pending_write_length = 0;
     ++selected->coverage.tty_completion;
     ++selected->coverage.tty_collect;
     return compare_transition(selected);
 }
 
-bool model_console_write_writable(struct vfs_model *selected) {
-    struct micros_vfs_result_action action;
-    uint64_t request_id = selected->reference.pending.request_id;
+bool model_console_write_refill(struct vfs_model *selected) {
     uint64_t events = vfs_test_fixture_drain_output(&selected->fixture);
 
-    MODEL_EXPECT(selected, events == MICROS_TTY_EVENT_WRITABLE &&
-                               micros_vfs_handle_tty_notification(&selected->production, events,
-                                                                  &selected->fixture.io,
-                                                                  &action) == MICROS_VFS_CORE_OK &&
-                               !action.active);
-    selected->reference.pending.state = MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION;
-    selected->reference.pending.tty_grant = MICROS_GRANT_NONE;
-    selected->reference.backend_page_owner = MICROS_VFS_PAGE_FREE;
-    reference_advance_request_id(&selected->reference, request_id);
-    memset(selected->pending_write_bytes, 0, sizeof(selected->pending_write_bytes));
-    selected->pending_write_length = 0;
-    ++selected->coverage.tty_writable;
+    MODEL_EXPECT(selected, events == MICROS_TTY_EVENT_COMPLETION && selected->fixture.write_completion.active);
+    ++selected->coverage.tty_refill;
     return compare_transition(selected);
 }
 

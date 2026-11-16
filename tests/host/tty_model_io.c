@@ -86,11 +86,11 @@ enum micros_tty_service_copy_result tty_model_copy_grant(
             ++model->rejected_transfer_count;
             return MICROS_TTY_SERVICE_COPY_REJECTED;
         }
-        if (length != model->copy.write_source_length) {
+        if (offset > model->copy.write_source_length || length > model->copy.write_source_length - (size_t)offset) {
             model->copy.failed = true;
             return MICROS_TTY_SERVICE_COPY_INVARIANT;
         }
-        memcpy(local, model->copy.write_source, length);
+        memcpy(local, model->copy.write_source + (size_t)offset, length);
         return MICROS_TTY_SERVICE_COPY_OK;
     }
     ++model->rejected_grant_count;
@@ -171,13 +171,13 @@ void tty_model_bus_write(
             break;
         } else {
             uint8_t expected;
-            bool writable;
+            bool output_event;
 
             if (
                 !tty_model_reference_output_take(
                     &model->reference,
                     &expected,
-                    &writable
+                    &output_event
                 )
                 || expected != value
                 || (bus->expect_lf && value != '\n')
@@ -185,7 +185,7 @@ void tty_model_bus_write(
                 bus->failed = true;
             }
             bus->expect_lf = value == '\r';
-            bus->expected_writable |= writable;
+            bus->expected_output_event |= output_event;
             bus->output_hash ^= value;
             bus->output_hash *= UINT64_C(1099511628211);
             ++bus->output_count;

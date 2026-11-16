@@ -1,4 +1,5 @@
 #include "micros/runtime.h"
+#include "tests/qemu/tty_output_drain.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -366,39 +367,6 @@ static bool collect_completed(
     }
 }
 
-static bool submit_write_when_writable(
-    uint64_t request_id,
-    micros_grant_t grant,
-    size_t count,
-    struct tty_call_result *result
-)
-{
-    uint64_t events;
-
-    for (;;) {
-        if (!call_tty(
-            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
-            request_id,
-            grant,
-            count,
-            result
-        )) {
-            return false;
-        }
-        if (result->result != MICROS_TTY_RESULT_BUSY) {
-            return true;
-        }
-        if (result->transferred_count != 0) {
-            return false;
-        }
-        do {
-            if (!receive_tty_events(&events)) {
-                return false;
-            }
-        } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
-    }
-}
-
 static bool submit_write(
     uint64_t request_id,
     micros_grant_t grant,
@@ -416,7 +384,8 @@ static bool submit_write(
     }
     copy_bytes(tty_write_buffer, bytes, count);
     return (
-        submit_write_when_writable(
+        call_tty(
+            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
             request_id,
             grant,
             count,
@@ -433,42 +402,23 @@ static bool wait_for_physical_drain(void)
     struct tty_call_result result;
     uint64_t events;
 
-    if (
-        !call_tty(
-            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
-            UINT64_C(4),
-            MICROS_GRANT_NONE,
-            1,
-            &result
-        )
-    ) {
-        return false;
-    }
-    if (result.result == MICROS_TTY_RESULT_GRANT) {
-        return result.transferred_count == 0;
-    }
-    if (
-        result.result != MICROS_TTY_RESULT_BUSY
-        || result.transferred_count != 0
-    ) {
-        return false;
-    }
-    do {
-        if (!receive_tty_events(&events)) {
+    for (;;) {
+        if (!call_tty(MICROS_TTY_TEST_MESSAGE_DRAIN, UINT64_C(4), MICROS_GRANT_NONE, 0, &result)
+            || result.transferred_count != 0) {
             return false;
         }
-    } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
-    return (
-        call_tty(
-            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
-            UINT64_C(4),
-            MICROS_GRANT_NONE,
-            1,
-            &result
-        )
-        && result.result == MICROS_TTY_RESULT_GRANT
-        && result.transferred_count == 0
-    );
+        if (result.result == MICROS_TTY_RESULT_OK) {
+            return true;
+        }
+        if (result.result != MICROS_TTY_RESULT_BUSY) {
+            return false;
+        }
+        do {
+            if (!receive_tty_events(&events)) {
+                return false;
+            }
+        } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
+    }
 }
 
 _Noreturn void micros_tty_service_test_report(

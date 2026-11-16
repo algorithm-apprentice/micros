@@ -87,23 +87,8 @@ bool tty_model_commit_reply(
     uint64_t expected_notification
 )
 {
-    const struct micros_tty_uart_bus bus = {
-        .read = tty_model_bus_read,
-        .write = tty_model_bus_write,
-        .context = model,
-    };
     uint64_t notification;
 
-    MODEL_EXPECT(model, !action->uart_effects.writable);
-    MODEL_EXPECT(
-        model,
-        micros_tty_uart_apply_effects(
-            &model->uart,
-            &bus,
-            &model->service.terminal,
-            &action->uart_effects
-        ) == MICROS_TTY_UART_OK
-    );
     MODEL_EXPECT(
         model,
         micros_tty_service_commit_reply(

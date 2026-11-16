@@ -9,7 +9,7 @@ bool tty_model_submit_read(
     struct model_reference *reference = &model->reference;
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message;
-    uint64_t request_id = reference->last_accepted_request_id + 1;
+    uint64_t request_id = model->input_id_cursor + 1;
     uint64_t staged_count = 0;
     enum micros_tty_result expected_result;
     bool busy = (
@@ -38,7 +38,7 @@ bool tty_model_submit_read(
             tty_model_reference_first_line_length(reference);
 
         expected_result = MICROS_TTY_RESULT_OK;
-        reference->last_accepted_request_id = request_id;
+        model->input_id_cursor = request_id;
         reference->pending_read = true;
         reference->pending_read_request_id = request_id;
         reference->pending_read_count = count;
@@ -65,10 +65,7 @@ bool tty_model_submit_read(
         micros_tty_service_handle_call(
             &model->service,
             &message,
-            &(const struct micros_tty_service_io){
-                .copy = tty_model_copy_grant,
-                .context = model,
-            },
+            &model->io,
             &action
         ) == MICROS_TTY_SERVICE_OK
     );
@@ -107,6 +104,9 @@ bool tty_model_submit_read(
             expected_notification = MICROS_TTY_EVENT_COMPLETION;
             ++model->completed_read_count;
         }
+        if (tty_model_reference_progress_write(reference)) {
+            expected_notification |= MICROS_TTY_EVENT_COMPLETION;
+        }
     }
     MODEL_EXPECT(
         model,
@@ -129,10 +129,10 @@ bool tty_model_submit_write(
     struct model_reference *reference = &model->reference;
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message;
-    uint64_t request_id = reference->last_accepted_request_id + 1;
+    uint64_t request_id = model->input_id_cursor + 1;
     enum micros_tty_result expected_result;
     bool busy_completion = reference->write_completion.active;
-    bool busy_resident = reference->write_resident;
+    bool busy_pending = reference->pending_write;
     micros_grant_t grant = (
         grant_mode == MODEL_GRANT_INVALID
         ? UINT32_C(99)
@@ -151,13 +151,15 @@ bool tty_model_submit_write(
         && count != 0
         && count <= sizeof(model->copy.write_source)
     );
-    memcpy(model->copy.write_source, bytes, count);
-    model->copy.write_source_length = count;
-    model->copy.reject_write_transfer =
-        grant_mode == MODEL_GRANT_REJECT_TRANSFER;
-    if (busy_completion || busy_resident) {
+    if (!busy_pending) {
+        memcpy(model->copy.write_source, bytes, count);
+        model->copy.write_source_length = count;
+        model->copy.reject_write_transfer = grant_mode == MODEL_GRANT_REJECT_TRANSFER;
+    }
+    if (busy_completion || busy_pending) {
         expected_result = MICROS_TTY_RESULT_BUSY;
-    } else if (grant_mode != MODEL_GRANT_VALID) {
+    } else if (grant_mode == MODEL_GRANT_INVALID
+               || (grant_mode == MODEL_GRANT_REJECT_TRANSFER && reference->output_count < MODEL_OUTPUT_CAPACITY)) {
         expected_result = MICROS_TTY_RESULT_GRANT;
     } else {
         expected_result = MICROS_TTY_RESULT_OK;
@@ -174,14 +176,10 @@ bool tty_model_submit_write(
         micros_tty_service_handle_call(
             &model->service,
             &message,
-            &(const struct micros_tty_service_io){
-                .copy = tty_model_copy_grant,
-                .context = model,
-            },
+            &model->io,
             &action
         ) == MICROS_TTY_SERVICE_OK
     );
-    model->copy.reject_write_transfer = false;
     MODEL_EXPECT(
         model,
         tty_model_check_reply(
@@ -193,27 +191,14 @@ bool tty_model_submit_write(
             0
         )
     );
-    if (
-        expected_result == MICROS_TTY_RESULT_BUSY
-        && !busy_completion
-    ) {
+    if (expected_result == MICROS_TTY_RESULT_OK) {
+        model->input_id_cursor = request_id;
         MODEL_EXPECT(
             model,
-            tty_model_reference_write_arm_retry(reference)
+            tty_model_reference_write_accept(reference, request_id, bytes, count,
+                                             grant_mode == MODEL_GRANT_REJECT_TRANSFER)
         );
-    } else if (expected_result == MICROS_TTY_RESULT_OK) {
-        reference->last_accepted_request_id = request_id;
-        reference->write_completion = (struct model_completion){
-            .active = true,
-            .result = MICROS_TTY_RESULT_OK,
-            .request_id = request_id,
-            .transferred_count = count,
-        };
-        MODEL_EXPECT(
-            model,
-            tty_model_reference_write_accept(reference, bytes, count)
-        );
-        expected_notification = MICROS_TTY_EVENT_COMPLETION;
+        expected_notification = reference->write_completion.active ? MICROS_TTY_EVENT_COMPLETION : 0;
         ++model->accepted_write_count;
     }
     MODEL_EXPECT(
@@ -240,8 +225,8 @@ bool tty_model_cancel(
         request_id
     );
     enum micros_tty_result expected_result = (
-        reference->pending_read
-        && reference->pending_read_request_id == request_id
+        (reference->pending_read && reference->pending_read_request_id == request_id)
+        || (reference->pending_write && reference->pending_write_request_id == request_id)
         ? MICROS_TTY_RESULT_OK
         : MICROS_TTY_RESULT_REQUEST
     );
@@ -256,10 +241,7 @@ bool tty_model_cancel(
         micros_tty_service_handle_call(
             &model->service,
             &message,
-            &(const struct micros_tty_service_io){
-                .copy = tty_model_copy_grant,
-                .context = model,
-            },
+            &model->io,
             &action
         ) == MICROS_TTY_SERVICE_OK
     );
@@ -275,10 +257,19 @@ bool tty_model_cancel(
         )
     );
     if (expected_result == MICROS_TTY_RESULT_OK) {
-        reference->pending_read = false;
-        reference->pending_read_request_id = 0;
-        reference->pending_read_count = 0;
-        reference->rejected_read_request_id = 0;
+        if (reference->pending_read && reference->pending_read_request_id == request_id) {
+            reference->pending_read = false;
+            reference->pending_read_request_id = 0;
+            reference->pending_read_count = 0;
+            reference->rejected_read_request_id = 0;
+        } else {
+            reference->pending_write = false;
+            reference->pending_write_rejected = false;
+            reference->pending_write_request_id = 0;
+            reference->pending_write_count = 0;
+            reference->pending_write_consumed = 0;
+            model->copy.reject_write_transfer = false;
+        }
         ++model->accepted_cancel_count;
     }
     MODEL_EXPECT(
@@ -311,8 +302,8 @@ bool tty_model_collect(
         (uint32_t)request_id
     );
     if (
-        reference->pending_read
-        && reference->pending_read_request_id == request_id
+        (reference->pending_read && reference->pending_read_request_id == request_id)
+        || (reference->pending_write && reference->pending_write_request_id == request_id)
     ) {
         expected_result = MICROS_TTY_RESULT_PENDING;
     } else if (
@@ -339,10 +330,7 @@ bool tty_model_collect(
         micros_tty_service_handle_call(
             &model->service,
             &message,
-            &(const struct micros_tty_service_io){
-                .copy = tty_model_copy_grant,
-                .context = model,
-            },
+            &model->io,
             &action
         ) == MICROS_TTY_SERVICE_OK
     );
@@ -394,13 +382,14 @@ bool tty_model_input_irq(
         .context = model,
     };
     struct micros_tty_uart_drain_effects drain_effects;
-    struct micros_tty_effects effects;
     const uint8_t *input;
     size_t input_count;
-    uint64_t notification;
+    uint64_t notification = 0;
+    uint64_t event;
     uint64_t staged_count = 0;
     bool will_complete;
     bool rejected;
+    bool write_complete;
 
     tty_model_record(model, MODEL_OPERATION_INPUT, byte);
     MODEL_EXPECT(
@@ -411,7 +400,7 @@ bool tty_model_input_irq(
     model->bus.receive_byte = byte;
     model->bus.receive_pending = true;
     model->bus.pending_interrupt = MODEL_IIR_RECEIVED_DATA;
-    model->bus.expected_writable = false;
+    model->bus.expected_output_event = false;
     model->bus.irq_in_service = true;
     model->bus.iir_reads = 0;
     MODEL_EXPECT(
@@ -425,7 +414,7 @@ bool tty_model_input_irq(
     );
     MODEL_EXPECT(
         model,
-        !drain_effects.writable && drain_effects.receive_errors == 0 && drain_effects.raw_drops == 0
+        !drain_effects.output_event && drain_effects.receive_errors == 0 && drain_effects.raw_drops == 0
         && model->bus.iir_reads == 1 && !model->bus.receive_pending
         && model->uart.raw_count == 1
         && model->uart.raw_tail == reference->raw_position
@@ -433,7 +422,8 @@ bool tty_model_input_irq(
         && model->service.terminal.input_count == reference->input_count
         && model->service.terminal.current_line_length == reference->current_line_length
         && model->service.terminal.completed_line_count == reference->completed_line_count
-        && model->service.terminal.echo_count == reference->echo_count
+        && model->uart.output_count == reference->output_count
+        && model->uart.output_head == reference->output_head
     );
     model->bus.irq_in_service = false;
     tty_model_reference_receive_byte(reference, byte);
@@ -457,22 +447,23 @@ bool tty_model_input_irq(
         micros_tty_uart_input_span(&model->uart, &input, &input_count) == MICROS_TTY_UART_OK
         && input_count == 1 && input[0] == byte
         && micros_tty_record_receive_status(&model->service.terminal, 0, 0) == MICROS_TTY_CORE_OK
-        && micros_tty_receive_byte(&model->service.terminal, input[0], &effects) == MICROS_TTY_CORE_OK
-        && micros_tty_uart_apply_effects(&model->uart, &bus, &model->service.terminal, &effects) == MICROS_TTY_UART_OK
+        && micros_tty_service_receive_byte(&model->service, &model->io, input[0], &event) == MICROS_TTY_SERVICE_OK
         && micros_tty_uart_consume_input(&model->uart, &bus, input_count) == MICROS_TTY_UART_OK
     );
+    notification |= event;
     reference->raw_position = (uint16_t)((reference->raw_position + 1) % 40960);
+    write_complete = tty_model_reference_progress_write(reference);
+    MODEL_EXPECT(model, micros_tty_service_complete_write(&model->service, &model->io, &event) == MICROS_TTY_SERVICE_OK);
+    notification |= event;
     MODEL_EXPECT(
         model,
         micros_tty_service_complete_read(
             &model->service,
-            &(const struct micros_tty_service_io){
-                .copy = tty_model_copy_grant,
-                .context = model,
-            },
-            &notification
+            &model->io,
+            &event
         ) == MICROS_TTY_SERVICE_OK
     );
+    notification |= event;
     if (will_complete) {
         uint64_t request_id = reference->pending_read_request_id;
 
@@ -490,14 +481,9 @@ bool tty_model_input_irq(
             .request_id = request_id,
             .transferred_count = rejected ? 0 : staged_count,
         };
-        MODEL_EXPECT(
-            model,
-            notification == MICROS_TTY_EVENT_COMPLETION
-        );
         ++model->completed_read_count;
-    } else {
-        MODEL_EXPECT(model, notification == 0);
     }
+    MODEL_EXPECT(model, notification == (will_complete || write_complete ? MICROS_TTY_EVENT_COMPLETION : 0));
     ++model->input_irq_count;
     return true;
 }
@@ -510,6 +496,8 @@ bool tty_model_transmit_irq(struct tty_model *model)
         .context = model,
     };
     struct micros_tty_uart_drain_effects drain_effects;
+    uint64_t output_before = model->bus.output_count;
+    uint64_t notification;
 
     tty_model_record(model, MODEL_OPERATION_TRANSMIT_IRQ, 0);
     MODEL_EXPECT(
@@ -519,7 +507,7 @@ bool tty_model_transmit_irq(struct tty_model *model)
     );
     model->bus.pending_interrupt = MODEL_IIR_TRANSMIT_EMPTY;
     model->bus.transmit_ready = true;
-    model->bus.expected_writable = false;
+    model->bus.expected_output_event = false;
     model->bus.irq_in_service = true;
     model->bus.iir_reads = 0;
     MODEL_EXPECT(
@@ -533,11 +521,18 @@ bool tty_model_transmit_irq(struct tty_model *model)
     );
     MODEL_EXPECT(
         model,
-        drain_effects.writable == model->bus.expected_writable
+        drain_effects.output_event == model->bus.expected_output_event
         && drain_effects.receive_errors == 0 && drain_effects.raw_drops == 0
         && model->bus.iir_reads == 1
+        && model->bus.output_count == output_before + 1
     );
     model->bus.irq_in_service = false;
+    if (drain_effects.output_event) {
+        bool completed = tty_model_reference_progress_write(&model->reference);
+
+        MODEL_EXPECT(model, micros_tty_service_complete_write(&model->service, &model->io, &notification) == MICROS_TTY_SERVICE_OK);
+        MODEL_EXPECT(model, notification == (completed ? MICROS_TTY_EVENT_COMPLETION : 0));
+    }
     ++model->transmit_irq_count;
     return true;
 }
@@ -559,10 +554,7 @@ bool tty_model_malformed_submit(struct tty_model *model)
         micros_tty_service_handle_call(
             &model->service,
             &message,
-            &(const struct micros_tty_service_io){
-                .copy = tty_model_copy_grant,
-                .context = model,
-            },
+            &model->io,
             &action
         ) == MICROS_TTY_SERVICE_OK
     );

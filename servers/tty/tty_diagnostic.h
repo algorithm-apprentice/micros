@@ -2,7 +2,7 @@
 #define MICROS_SERVERS_TTY_DIAGNOSTIC_H
 
 #include "micros/diagnostic.h"
-#include "servers/tty/tty_core.h"
+#include "servers/tty/tty_service_core.h"
 
 struct micros_tty_diagnostic {
     _Alignas(4096) uint8_t snapshot[MICROS_DIAGNOSTIC_SNAPSHOT_SIZE];
@@ -19,9 +19,9 @@ bool micros_tty_diagnostic_initialize(
 );
 bool micros_tty_diagnostic_progress(
     struct micros_tty_diagnostic *diagnostic,
-    struct micros_tty_state *terminal,
-    bool notified,
-    struct micros_tty_effects *effects
+    struct micros_tty_service_state *service,
+    const struct micros_tty_service_io *io,
+    bool notified
 );
 bool micros_tty_diagnostic_notification(
     const struct micros_ipc_message *message,

@@ -15,17 +15,6 @@ SOURCE_PROJECTION = {'new_kernel_members': ('kernel/diagnostic/diagnostic_histor
                         'kernel/diagnostic/panic_history.c')}
 
 
-def _project_exact_changes(source, changes, label):
-    counts = tuple(source.count(added) for added, _ in changes)
-    if not any(counts):
-        return source
-    if any(count != 1 for count in counts):
-        raise AssertionError(f"PLAT01 {label} has an incomplete or repeated extension")
-    for added, original in changes:
-        source = source.replace(added, original, 1)
-    return source
-
-
 FATAL_SOURCE_CONTRACTS = {
     ("tests/qemu/diagnostic_history_kernel.c", "micros_diagnostic_test_observe_thr"): """
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
@@ -267,112 +256,6 @@ def project_fatal_report(source):
     ):
         raise AssertionError("PLAT01 history is not after the core/trap records and before first flush")
     return source.replace(include, "", 1).replace(call, "", 1)
-
-
-TTY_INITIALIZATION = """        || !micros_tty_diagnostic_initialize(
-            &tty_diagnostic, micros_bootstrap_service_config.self_endpoint
-        )
-"""
-
-
-TTY_STARTUP_PROBE = """#ifdef MICROS_BUILD_TTY_SERVICE_TEST
-    uint64_t initial_events;
-
-    tty_service_clear_bytes(&message, sizeof(message));
-    if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
-        || !micros_tty_diagnostic_notification(&message, &initial_events)
-        || initial_events != (MICROS_KERNEL_EVENT_TTY_IRQ | MICROS_KERNEL_EVENT_DIAGNOSTIC)
-        || !handle_irq(&bus, &io)
-    ) {
-        __builtin_trap();
-    }
-    while (true) {
-        enum micros_diagnostic_test_transfer_result transfer = micros_diagnostic_test_tty_transfer(&tty_diagnostic);
-
-        if (transfer == MICROS_DIAGNOSTIC_TEST_TRANSFER_COMPLETE) {
-            break;
-        }
-        tty_service_clear_bytes(&message, sizeof(message));
-        if (
-            transfer != MICROS_DIAGNOSTIC_TEST_TRANSFER_DEFERRED
-            || micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
-            || !micros_tty_diagnostic_notification(&message, &initial_events)
-            || initial_events != MICROS_KERNEL_EVENT_TTY_IRQ
-            || !handle_irq(&bus, &io)
-        ) {
-            __builtin_trap();
-        }
-    }
-#endif
-"""
-
-
-TTY_DIAGNOSTIC_DISPATCH = """                !micros_tty_diagnostic_notification(&message, &diagnostic_events)
-                || (
-                    (diagnostic_events & MICROS_KERNEL_EVENT_TTY_IRQ) != 0
-                    && !handle_irq(&bus, &io)
-                )
-"""
-
-
-TTY_DIAGNOSTIC_PROGRESS = """        if (
-            !micros_tty_diagnostic_progress(
-                &tty_diagnostic, &tty_service.terminal,
-                (diagnostic_events & MICROS_KERNEL_EVENT_DIAGNOSTIC) != 0, &diagnostic_effects
-            )
-            || micros_tty_uart_apply_effects(
-                &tty_uart, &bus, &tty_service.terminal, &diagnostic_effects
-            ) != MICROS_TTY_UART_OK
-        ) {
-            __builtin_trap();
-        }
-"""
-
-
-TTY_OWNERSHIP_ANCHOR = (
-    "        || micros_tty_service_commit_ownership(&tty_service)\n"
-    "            != MICROS_TTY_SERVICE_OK\n"
-)
-
-
-TTY_CALL_ANCHOR = """        } else if (!handle_call(&bus, &io, &message)) {
-            __builtin_trap();
-        }
-"""
-
-
-TTY_CONSTRUCTOR_CHANGES = (
-    (
-        "    struct micros_ipc_message message;\n"
-        "    struct micros_tty_effects diagnostic_effects;\n",
-        "    struct micros_ipc_message message;\n",
-    ),
-    (TTY_OWNERSHIP_ANCHOR + TTY_INITIALIZATION, TTY_OWNERSHIP_ANCHOR),
-    ("    }\n\n" + TTY_STARTUP_PROBE + "\n    for (;;) {\n", "    }\n\n    for (;;) {\n"),
-    ("    for (;;) {\n        uint64_t diagnostic_events = 0;\n", "    for (;;) {\n"),
-    (
-        TTY_DIAGNOSTIC_DISPATCH,
-        "                !notification_is_tty_irq(&message)\n"
-        "                || !handle_irq(&bus, &io)\n",
-    ),
-    (TTY_CALL_ANCHOR + TTY_DIAGNOSTIC_PROGRESS, TTY_CALL_ANCHOR),
-)
-
-
-def project_diagnostic_callback_source(unit, source):
-    from tests.host.c_source_records import function_records
-
-    if unit != "servers/tty/tty_service.c":
-        return source
-    record = function_records(source).get("micros_service_main")
-    if record is None:
-        raise AssertionError("TTY diagnostic integration has no actual service constructor")
-    body = _project_exact_changes(record.body, TTY_CONSTRUCTOR_CHANGES, "TTY constructor")
-    original = record.signature + "{" + record.body + "}"
-    if source.count(original) != 1:
-        raise AssertionError("TTY diagnostic constructor has an ambiguous extent")
-    return source.replace(original, record.signature + "{" + body + "}", 1)
 
 
 def diagnostic_kernel_members(root):

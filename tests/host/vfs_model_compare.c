@@ -7,7 +7,7 @@ bool compare_complete_state(struct vfs_model *selected) {
     size_t node_slot;
 
     if (selected->reference.pending.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION ||
-        selected->reference.pending.state == MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE) {
+        selected->reference.pending.state == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION) {
         expected_backend_grants = 1;
     }
     MODEL_EXPECT(selected, micros_vfs_state_validate(&selected->production) == MICROS_VFS_CORE_OK);
@@ -29,7 +29,7 @@ bool compare_complete_state(struct vfs_model *selected) {
             memcmp(selected->production.vnodes, selected->reference.vnodes,
                    sizeof(selected->reference.vnodes)) == 0 &&
             selected->fixture.backend_grant_count == expected_backend_grants);
-    if (selected->reference.pending.state == MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE) {
+    if (selected->reference.pending.state == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION) {
         MODEL_EXPECT(selected,
                      selected->pending_write_length == selected->reference.pending.count &&
                          memcmp(selected->production.backend_page, selected->pending_write_bytes,

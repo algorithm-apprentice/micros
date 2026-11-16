@@ -19,6 +19,8 @@ enum {
     MICROS_TTY_UART_RAW_INPUT_CAPACITY = 40960,
     MICROS_TTY_UART_INPUT_HIGH_WATER = 30720,
     MICROS_TTY_UART_INPUT_LOW_WATER = 10240,
+    MICROS_TTY_UART_OUTPUT_CAPACITY = 40960,
+    MICROS_TTY_UART_OUTPUT_LOW_WATER = 10240,
 };
 
 enum micros_tty_uart_error {
@@ -41,18 +43,28 @@ struct micros_tty_uart_state {
     uint16_t raw_head;
     uint16_t raw_tail;
     uint16_t raw_count;
+    uint16_t output_head;
+    uint16_t output_tail;
+    uint16_t output_count;
     uint8_t raw_input[MICROS_TTY_UART_RAW_INPUT_CAPACITY];
+    uint8_t output[MICROS_TTY_UART_OUTPUT_CAPACITY];
 };
 
 struct micros_tty_uart_drain_effects {
-    bool writable;
+    bool output_event;
     uint64_t receive_errors;
     uint64_t raw_drops;
 };
 
-_Static_assert(offsetof(struct micros_tty_uart_state, raw_input) == 16, "fixed UART metadata header");
-_Static_assert(sizeof(struct micros_tty_uart_state) == 40976, "one fixed raw receive ring");
+struct micros_tty_uart_output_effects {
+    size_t consumed_source;
+    size_t produced_bytes;
+    uint64_t receive_errors;
+};
+
+_Static_assert(sizeof(struct micros_tty_uart_state) <= 81952, "two fixed UART rings and bounded metadata");
 _Static_assert(sizeof(struct micros_tty_uart_drain_effects) <= 32, "bounded IRQ effects");
+_Static_assert(sizeof(struct micros_tty_uart_output_effects) <= 32, "bounded output effects");
 
 enum micros_tty_uart_error micros_tty_uart_initialize(
     struct micros_tty_uart_state *uart,
@@ -82,17 +94,32 @@ enum micros_tty_uart_error micros_tty_uart_consume_input(
     size_t count
 );
 
-enum micros_tty_uart_error micros_tty_uart_apply_effects(
+enum micros_tty_uart_error micros_tty_uart_output_span(
+    struct micros_tty_uart_state *uart,
+    uint8_t **bytes,
+    size_t *count
+);
+
+enum micros_tty_uart_error micros_tty_uart_commit_output(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
-    const struct micros_tty_state *terminal,
-    const struct micros_tty_effects *effects
+    size_t copied_count,
+    struct micros_tty_uart_output_effects *effects
 );
+
+enum micros_tty_uart_error micros_tty_uart_echo(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    uint8_t byte,
+    struct micros_tty_uart_output_effects *effects
+);
+
+bool micros_tty_uart_output_pending(const struct micros_tty_uart_state *uart);
 
 enum micros_tty_uart_error micros_tty_uart_drain(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
-    struct micros_tty_state *terminal,
+    const struct micros_tty_state *terminal,
     struct micros_tty_uart_drain_effects *effects
 );
 

@@ -5,8 +5,15 @@
 #include <stdio.h>
 #include <string.h>
 
+bool micros_tty_output_drain_test_run(void);
+
 static const micros_endpoint_t tty_endpoint = UINT32_C(0x00007003);
 static const micros_endpoint_t vfs_endpoint = UINT32_C(0x00009005);
+
+static struct micros_tty_uart_state uart;
+static uint8_t uart_interrupt;
+static bool uart_ready;
+static bool uart_failed;
 
 struct copy_fixture {
     enum micros_tty_service_copy_result result;
@@ -15,6 +22,8 @@ struct copy_fixture {
     uint64_t grant_length;
     size_t validation_count;
     size_t transfer_count;
+    size_t transfer_attempts;
+    size_t reject_transfer;
 };
 
 #define EXPECT_TRUE(expression) \
@@ -30,6 +39,37 @@ struct copy_fixture {
             return false; \
         } \
     } while (false)
+
+static uint8_t uart_read(void *context, uint8_t offset)
+{
+    (void)context;
+    if (offset == MICROS_TTY_UART_REGISTER_IIR_FCR) {
+        uint8_t value = uart_interrupt;
+        uart_interrupt = 1;
+        return value;
+    }
+    if (offset == MICROS_TTY_UART_REGISTER_LSR) {
+        return uart_ready ? 0x20 : 0;
+    }
+    if (offset == MICROS_TTY_UART_REGISTER_MSR) {
+        return 0;
+    }
+    uart_failed = true;
+    return 0xff;
+}
+
+static void uart_write(void *context, uint8_t offset, uint8_t value)
+{
+    (void)context;
+    (void)value;
+    if (offset > MICROS_TTY_UART_REGISTER_MCR) {
+        uart_failed = true;
+    }
+}
+
+static const struct micros_tty_uart_bus bus = {
+    .read = uart_read, .write = uart_write,
+};
 
 static void write_u32_le(uint8_t *bytes, uint32_t value)
 {
@@ -136,20 +176,26 @@ static enum micros_tty_service_copy_result copy_operation(
             : MICROS_TTY_SERVICE_COPY_REJECTED;
     }
     if (
-        offset != 3
+        offset < 3
         || fixture->grant_length < offset
         || length > fixture->grant_length - offset
+        || offset - 3 > sizeof(fixture->remote)
+        || length > sizeof(fixture->remote) - (size_t)(offset - 3)
     ) {
         return MICROS_TTY_SERVICE_COPY_REJECTED;
     }
     if (fixture->result != MICROS_TTY_SERVICE_COPY_OK) {
         return fixture->result;
     }
+    ++fixture->transfer_attempts;
+    if (fixture->reject_transfer == fixture->transfer_attempts) {
+        return MICROS_TTY_SERVICE_COPY_REJECTED;
+    }
     if (direction == MICROS_TTY_SERVICE_COPY_FROM_VFS) {
-        memcpy(local, fixture->remote, length);
+        memcpy(local, fixture->remote + (size_t)(offset - 3), length);
     } else {
-        memcpy(fixture->remote, local, length);
-        fixture->remote_length = length;
+        memcpy(fixture->remote + (size_t)(offset - 3), local, length);
+        fixture->remote_length = (size_t)(offset - 3) + length;
     }
     ++fixture->transfer_count;
     return MICROS_TTY_SERVICE_COPY_OK;
@@ -159,14 +205,19 @@ static bool initialize_service(
     struct micros_tty_service_state *state
 )
 {
+    uart_interrupt = 1;
+    uart_ready = false;
+    uart_failed = false;
     return (
         micros_tty_service_initialize(
             state,
             tty_endpoint,
             vfs_endpoint
         ) == MICROS_TTY_SERVICE_OK
+        && micros_tty_uart_initialize(&uart, &bus, &state->terminal) == MICROS_TTY_UART_OK
         && micros_tty_service_validate(state)
             == MICROS_TTY_SERVICE_OK
+        && !uart_failed
         && micros_tty_service_commit_ownership(state)
             == MICROS_TTY_SERVICE_OK
         && micros_tty_service_validate(state)
@@ -184,6 +235,7 @@ static bool test_read_completion_and_collection(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message =
@@ -266,6 +318,7 @@ static bool test_cancel_and_grant_failure(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message =
@@ -324,13 +377,13 @@ static bool test_cancel_and_grant_failure(void)
             &action
         ) == MICROS_TTY_SERVICE_OK
         && read_result(&action.message) == MICROS_TTY_RESULT_GRANT
-        && state.last_accepted_request_id == 1
+        && !state.pending_write.active
         && !state.pending_read.active
     );
     return true;
 }
 
-static bool test_write_completion_and_retry(void)
+static bool test_write_completion_and_overlap(void)
 {
     struct micros_tty_service_state state;
     struct copy_fixture fixture = {
@@ -342,6 +395,7 @@ static bool test_write_completion_and_retry(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message =
@@ -352,9 +406,7 @@ static bool test_write_completion_and_retry(void)
             3,
             2
         );
-    struct micros_tty_effects effects;
     uint64_t notification;
-    uint8_t byte;
 
     EXPECT_TRUE(
         initialize_service(&state)
@@ -365,11 +417,10 @@ static bool test_write_completion_and_retry(void)
             &action
         ) == MICROS_TTY_SERVICE_OK
         && read_result(&action.message) == MICROS_TTY_RESULT_OK
-        && action.uart_effects.enable_transmit
         && action.notification_after_reply
             == MICROS_TTY_EVENT_COMPLETION
         && state.write_completion.active
-        && state.terminal.write_resident
+        && uart.output_count == 3 && uart.interrupt_enable == 7
         && fixture.validation_count == 1
         && fixture.transfer_count == 1
         && micros_tty_service_commit_reply(
@@ -394,7 +445,7 @@ static bool test_write_completion_and_retry(void)
             &notification
         ) == MICROS_TTY_SERVICE_OK
         && !state.write_completion.active
-        && state.terminal.write_resident
+        && uart.output_count == 3
     );
     message = submit_request(
         MICROS_TTY_MESSAGE_SUBMIT_WRITE,
@@ -410,30 +461,10 @@ static bool test_write_completion_and_retry(void)
             &io,
             &action
         ) == MICROS_TTY_SERVICE_OK
-        && read_result(&action.message) == MICROS_TTY_RESULT_BUSY
-        && state.terminal.write_retry_armed
-        && state.last_accepted_request_id == 1
-    );
-    EXPECT_TRUE(
-        micros_tty_output_take(&state.terminal, &byte, &effects)
-            == MICROS_TTY_CORE_OK
-        && byte == 'a'
-        && !effects.writable
-        && micros_tty_output_take(
-            &state.terminal,
-            &byte,
-            &effects
-        ) == MICROS_TTY_CORE_OK
-        && byte == '\r'
-        && !effects.writable
-        && micros_tty_output_take(
-            &state.terminal,
-            &byte,
-            &effects
-        ) == MICROS_TTY_CORE_OK
-        && byte == '\n'
-        && effects.writable
-        && effects.disable_transmit
+        && read_result(&action.message) == MICROS_TTY_RESULT_OK
+        && state.write_completion.request_id == 2
+        && uart.output_count == 6
+        && memcmp(uart.output, "a\r\na\r\n", 6) == 0
     );
     return true;
 }
@@ -448,6 +479,7 @@ static bool test_caller_phase_and_request_order(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message =
@@ -518,6 +550,7 @@ static bool test_immediate_read_and_reply_owned_collection(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action first_action;
     struct micros_tty_service_reply_action second_action;
@@ -608,6 +641,7 @@ static bool test_revoked_retained_read_preserves_input(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message =
@@ -712,6 +746,7 @@ static bool test_rejected_and_reused_submit_ids(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message =
@@ -733,7 +768,7 @@ static bool test_rejected_and_reused_submit_ids(void)
         ) == MICROS_TTY_SERVICE_OK
         && read_result(&action.message)
             == MICROS_TTY_RESULT_GRANT
-        && state.last_accepted_request_id == 0
+        && !state.pending_write.active && !state.write_completion.active
     );
     fixture.result = MICROS_TTY_SERVICE_COPY_OK;
     EXPECT_TRUE(
@@ -744,7 +779,7 @@ static bool test_rejected_and_reused_submit_ids(void)
             &action
         ) == MICROS_TTY_SERVICE_OK
         && read_result(&action.message) == MICROS_TTY_RESULT_OK
-        && state.last_accepted_request_id == 4
+        && state.write_completion.request_id == 4
     );
     message = submit_request(
         MICROS_TTY_MESSAGE_SUBMIT_READ,
@@ -762,7 +797,7 @@ static bool test_rejected_and_reused_submit_ids(void)
         ) == MICROS_TTY_SERVICE_OK
         && read_result(&action.message)
             == MICROS_TTY_RESULT_REQUEST
-        && state.last_accepted_request_id == 4
+        && state.write_completion.request_id == 4
     );
     message = submit_request(
         MICROS_TTY_MESSAGE_SUBMIT_WRITE,
@@ -779,8 +814,8 @@ static bool test_rejected_and_reused_submit_ids(void)
             &action
         ) == MICROS_TTY_SERVICE_OK
         && read_result(&action.message)
-            == MICROS_TTY_RESULT_REQUEST
-        && state.last_accepted_request_id == 4
+            == MICROS_TTY_RESULT_MALFORMED
+        && state.write_completion.request_id == 4
     );
     return true;
 }
@@ -795,6 +830,7 @@ static bool test_read_submission_validates_full_grant_range(void)
     const struct micros_tty_service_io io = {
         .copy = copy_operation,
         .context = &fixture,
+        .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message message =
@@ -827,7 +863,7 @@ static bool test_read_submission_validates_full_grant_range(void)
         ) == MICROS_TTY_SERVICE_OK
         && read_result(&action.message)
             == MICROS_TTY_RESULT_GRANT
-        && state.last_accepted_request_id == 0
+        && !state.pending_write.active && !state.write_completion.active
         && !state.pending_read.active
         && !state.read_completion.active
         && micros_tty_input_has_line(&state.terminal)
@@ -837,16 +873,200 @@ static bool test_read_submission_validates_full_grant_range(void)
     return true;
 }
 
+static bool fill_output(size_t count)
+{
+    struct micros_tty_uart_output_effects effects;
+    uint8_t *span;
+    size_t available;
+
+    EXPECT_TRUE(
+        micros_tty_uart_output_span(&uart, &span, &available) == MICROS_TTY_UART_OK
+        && available >= count
+    );
+    memset(span, 'q', count);
+    EXPECT_TRUE(
+        micros_tty_uart_commit_output(&uart, &bus, count, &effects) == MICROS_TTY_UART_OK
+        && effects.consumed_source == count && uart.output_count == count
+    );
+    return true;
+}
+
+static bool pop_output(const struct micros_tty_state *terminal, size_t count)
+{
+    struct micros_tty_uart_drain_effects effects;
+
+    uart_ready = true;
+    for (size_t index = 0; index < count; ++index) {
+        uart_interrupt = 2;
+        EXPECT_TRUE(micros_tty_uart_drain(&uart, &bus, terminal, &effects) == MICROS_TTY_UART_OK);
+    }
+    uart_ready = false;
+    return !uart_failed;
+}
+
+static bool test_pending_write_cancel_and_reuse(void)
+{
+    struct micros_tty_service_state state;
+    struct copy_fixture fixture = {
+        .result = MICROS_TTY_SERVICE_COPY_OK, .remote = {'A', '\n', 'B'},
+        .remote_length = 3, .grant_length = 6,
+    };
+    const struct micros_tty_service_io io = {
+        .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
+    };
+    struct micros_tty_service_reply_action action;
+    struct micros_ipc_message message = submit_request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 17, 7, 3, 3);
+    uint64_t notification;
+
+    EXPECT_TRUE(initialize_service(&state) && fill_output(40959));
+    EXPECT_TRUE(
+        micros_tty_service_handle_call(&state, &message, &io, &action) == MICROS_TTY_SERVICE_OK
+        && read_result(&action.message) == MICROS_TTY_RESULT_OK && action.notification_after_reply == 0
+        && state.pending_write.active && state.pending_write.grant == 7
+        && state.pending_write.consumed == 1 && state.pending_write.count == 3
+        && uart.output_count == 40960 && uart.output[40959] == 'A'
+        && fixture.transfer_count == 1
+        && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
+    );
+    message = identity_request(MICROS_TTY_MESSAGE_CANCEL, 17);
+    EXPECT_TRUE(
+        micros_tty_service_handle_call(&state, &message, &io, &action) == MICROS_TTY_SERVICE_OK
+        && read_result(&action.message) == MICROS_TTY_RESULT_OK
+        && !state.pending_write.active && !state.write_completion.active
+        && uart.output_count == 40960 && uart.output[40959] == 'A'
+        && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
+    );
+    message = submit_request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 1, 7, 3, 3);
+    EXPECT_TRUE(
+        micros_tty_service_handle_call(&state, &message, &io, &action) == MICROS_TTY_SERVICE_OK
+        && read_result(&action.message) == MICROS_TTY_RESULT_OK
+        && state.pending_write.active && state.pending_write.request_id == 1
+        && state.pending_write.consumed == 0 && fixture.transfer_count == 1
+        && micros_tty_service_validate(&state) == MICROS_TTY_SERVICE_OK
+    );
+    return true;
+}
+
+static bool test_pending_write_refill_or_rejection(void)
+{
+    struct micros_tty_service_state state;
+    struct micros_tty_service_reply_action action;
+    struct micros_ipc_message message = submit_request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 1, 7, 3, 3);
+    uint64_t notification;
+
+    for (size_t reject = 0; reject < 2; ++reject) {
+        struct copy_fixture fixture = {
+            .result = MICROS_TTY_SERVICE_COPY_OK, .remote = {'A', '\n', 'B'},
+            .remote_length = 3, .grant_length = 6,
+        };
+        const struct micros_tty_service_io io = {
+            .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
+        };
+        EXPECT_TRUE(
+            initialize_service(&state) && fill_output(40959)
+            && micros_tty_service_handle_call(&state, &message, &io, &action) == MICROS_TTY_SERVICE_OK
+            && state.pending_write.active && state.pending_write.consumed == 1
+            && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
+            && pop_output(&state.terminal, 3)
+        );
+        if (reject) {
+            fixture.result = MICROS_TTY_SERVICE_COPY_REJECTED;
+        }
+        EXPECT_TRUE(
+            micros_tty_service_complete_write(&state, &io, &notification) == MICROS_TTY_SERVICE_OK
+            && notification == MICROS_TTY_EVENT_COMPLETION
+            && !state.pending_write.active && state.write_completion.active
+            && state.write_completion.result == (reject ? MICROS_TTY_RESULT_GRANT : MICROS_TTY_RESULT_OK)
+            && state.write_completion.transferred_count == (reject ? 0 : 3)
+            && uart.output_count == (reject ? 40957 : 40960)
+            && uart.output[40959] == 'A'
+            && micros_tty_service_validate(&state) == MICROS_TTY_SERVICE_OK
+        );
+        if (!reject) {
+            EXPECT_TRUE(memcmp(uart.output, "\r\nB", 3) == 0 && fixture.transfer_count == 3);
+        }
+    }
+    return true;
+}
+
+static bool test_initial_copy_rejection_before_and_after_prefix(void)
+{
+    struct micros_tty_service_state state;
+    struct micros_tty_service_reply_action action;
+    struct micros_ipc_message message = submit_request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 1, 7, 3, 3);
+
+    for (size_t prefix = 0; prefix < 2; ++prefix) {
+        struct copy_fixture fixture = {
+            .result = MICROS_TTY_SERVICE_COPY_OK, .remote = {'A', '\n', 'B'},
+            .remote_length = 3, .grant_length = 6, .reject_transfer = prefix ? 2 : 1,
+        };
+        const struct micros_tty_service_io io = {
+            .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
+        };
+        EXPECT_TRUE(initialize_service(&state));
+        if (prefix) {
+            EXPECT_TRUE(fill_output(40958));
+        }
+        EXPECT_TRUE(
+            micros_tty_service_handle_call(&state, &message, &io, &action) == MICROS_TTY_SERVICE_OK
+            && read_result(&action.message) == (prefix ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_GRANT)
+            && !state.pending_write.active && state.write_completion.active == (prefix != 0)
+            && action.notification_after_reply == (prefix ? MICROS_TTY_EVENT_COMPLETION : 0)
+            && uart.output_count == (prefix ? 40959 : 0)
+            && micros_tty_service_validate(&state) == MICROS_TTY_SERVICE_OK
+        );
+        if (prefix) {
+            EXPECT_TRUE(state.write_completion.result == MICROS_TTY_RESULT_GRANT
+                        && state.write_completion.transferred_count == 0 && uart.output[40958] == 'A');
+        }
+    }
+    return true;
+}
+
+static bool test_input_transfers_at_full_boundary(void)
+{
+    struct micros_tty_service_state state;
+    struct copy_fixture fixture = {.result = MICROS_TTY_SERVICE_COPY_OK, .grant_length = 67};
+    const struct micros_tty_service_io io = {
+        .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
+    };
+    struct micros_tty_service_reply_action action;
+    struct micros_ipc_message message = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 64);
+    struct micros_tty_effects effects;
+    uint64_t notification;
+
+    EXPECT_TRUE(initialize_service(&state));
+    for (size_t index = 0; index < 254; ++index) {
+        EXPECT_TRUE(micros_tty_receive_byte(&state.terminal, 'a', &effects) == MICROS_TTY_CORE_OK);
+    }
+    EXPECT_TRUE(
+        micros_tty_service_handle_call(&state, &message, &io, &action) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&state, &io, '\n', &notification) == MICROS_TTY_SERVICE_OK
+        && notification == 0 && state.terminal.input_count == 255
+        && micros_tty_service_receive_byte(&state, &io, '\n', &notification) == MICROS_TTY_SERVICE_OK
+        && notification == MICROS_TTY_EVENT_COMPLETION && state.terminal.input_count == 192
+        && micros_tty_service_receive_byte(&state, &io, 'X', &notification) == MICROS_TTY_SERVICE_OK
+        && notification == 0 && state.terminal.input_count == 193 && fixture.remote_length == 64
+    );
+    return true;
+}
+
 int main(void)
 {
     return (
         test_read_completion_and_collection()
         && test_cancel_and_grant_failure()
-        && test_write_completion_and_retry()
+        && test_write_completion_and_overlap()
         && test_caller_phase_and_request_order()
         && test_immediate_read_and_reply_owned_collection()
         && test_revoked_retained_read_preserves_input()
         && test_rejected_and_reused_submit_ids()
         && test_read_submission_validates_full_grant_range()
+        && test_pending_write_cancel_and_reuse()
+        && test_pending_write_refill_or_rejection()
+        && test_initial_copy_rejection_before_and_after_prefix()
+        && test_input_transfers_at_full_boundary()
+        && micros_tty_output_drain_test_run()
     ) ? 0 : 1;
 }

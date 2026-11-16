@@ -106,16 +106,7 @@ static bool same_terminal(
         && a->input_count == b->input_count
         && a->current_line_length == b->current_line_length
         && a->completed_line_count == b->completed_line_count
-        && SAME(a, b, echo)
-        && a->echo_head == b->echo_head
-        && a->echo_count == b->echo_count
         && a->read_staging_length == b->read_staging_length
-        && a->write_length == b->write_length
-        && a->write_cursor == b->write_cursor
-        && a->write_resident == b->write_resident
-        && a->write_pending_lf == b->write_pending_lf
-        && a->transmit_interrupt_enabled == b->transmit_interrupt_enabled
-        && a->write_retry_armed == b->write_retry_armed
         && a->receive_error_count == b->receive_error_count
         && a->input_drop_count == b->input_drop_count
         && a->echo_drop_count == b->echo_drop_count
@@ -131,11 +122,28 @@ static bool same_tty(
         && a->self_endpoint == b->self_endpoint
         && a->vfs_endpoint == b->vfs_endpoint
         && a->owned == b->owned
-        && b->last_accepted_request_id >= a->last_accepted_request_id
         && same_terminal(&a->terminal, &b->terminal)
         && SAME(a, b, pending_read)
+        && bytes_are_zero((const uint8_t *)&a->pending_write, sizeof(a->pending_write))
+        && bytes_are_zero((const uint8_t *)&b->pending_write, sizeof(b->pending_write))
         && SAME(a, b, read_completion)
         && SAME(a, b, write_completion)
+    );
+}
+
+static bool same_uart(
+    const struct micros_tty_uart_state *a, const struct micros_tty_uart_state *b
+)
+{
+    return (
+        micros_elf_spawn_resource_bytes_equal(a, b, offsetof(struct micros_tty_uart_state, output_head))
+        && SAME(a, b, raw_input)
+        && a->output_count == 0 && b->output_count == 0
+        && a->output_head == a->output_tail && b->output_head == b->output_tail
+        && a->output_head < MICROS_TTY_UART_OUTPUT_CAPACITY
+        && b->output_head < MICROS_TTY_UART_OUTPUT_CAPACITY
+        && (a->interrupt_enable & UINT8_C(0x02)) == 0
+        && (b->interrupt_enable & UINT8_C(0x02)) == 0
     );
 }
 
@@ -200,6 +208,6 @@ bool micros_elf_spawn_same_service_resources(
             offsetof(struct micros_ramfs_state, scratch)
         )
         && same_tty(&baseline->tty, &current->tty)
-        && SAME(baseline, current, uart)
+        && same_uart(&baseline->uart, &current->uart)
     );
 }

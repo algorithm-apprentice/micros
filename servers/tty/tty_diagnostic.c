@@ -62,24 +62,23 @@ static bool accept_snapshot(struct micros_tty_diagnostic *diagnostic)
 
 bool micros_tty_diagnostic_progress(
     struct micros_tty_diagnostic *diagnostic,
-    struct micros_tty_state *terminal,
-    bool notified,
-    struct micros_tty_effects *effects
+    struct micros_tty_service_state *service,
+    const struct micros_tty_service_io *io,
+    bool notified
 )
 {
-    uint32_t count;
-
     if (
-        diagnostic == NULL || effects == NULL
+        diagnostic == NULL || service == NULL || io == NULL || io->uart == NULL || io->bus == NULL
+        || io->bus->read == NULL || io->bus->write == NULL || !service->owned
         || (uintptr_t)diagnostic % _Alignof(struct micros_tty_diagnostic) != 0
         || !diagnostic->initialized || diagnostic->previous >= MICROS_DIAGNOSTIC_RING_CAPACITY
         || diagnostic->length >= MICROS_DIAGNOSTIC_RING_CAPACITY
         || diagnostic->offset > diagnostic->length
-        || micros_tty_state_validate_metadata(terminal) != MICROS_TTY_CORE_OK
+        || micros_tty_service_validate_metadata(service) != MICROS_TTY_SERVICE_OK
+        || micros_tty_uart_validate_metadata(io->uart, &service->terminal) != MICROS_TTY_UART_OK
     ) {
         return false;
     }
-    *effects = (struct micros_tty_effects){0};
     diagnostic->pending = diagnostic->pending || notified;
     if (
         diagnostic->pending && diagnostic->offset == diagnostic->length
@@ -87,19 +86,36 @@ bool micros_tty_diagnostic_progress(
     ) {
         return false;
     }
-    if (diagnostic->offset == diagnostic->length || terminal->write_resident) {
+    if (diagnostic->offset == diagnostic->length || service->pending_write.active) {
         return true;
     }
-    count = diagnostic->length - diagnostic->offset;
-    if (count > MICROS_TTY_WRITE_CAPACITY) {
-        count = MICROS_TTY_WRITE_CAPACITY;
+    while (diagnostic->offset < diagnostic->length) {
+        struct micros_tty_uart_output_effects effects;
+        uint8_t *span;
+        size_t count;
+
+        if (micros_tty_uart_output_span(io->uart, &span, &count) != MICROS_TTY_UART_OK) {
+            return false;
+        }
+        if (count == 0) {
+            break;
+        }
+        if (count > diagnostic->length - diagnostic->offset) {
+            count = diagnostic->length - diagnostic->offset;
+        }
+        for (size_t index = 0; index < count; ++index) {
+            span[index] = diagnostic->snapshot[MICROS_DIAGNOSTIC_HEADER_SIZE + diagnostic->offset + index];
+        }
+        if (micros_tty_uart_commit_output(io->uart, io->bus, count, &effects) != MICROS_TTY_UART_OK
+            || effects.consumed_source > count
+            || micros_tty_record_receive_status(&service->terminal, effects.receive_errors, 0) != MICROS_TTY_CORE_OK) {
+            return false;
+        }
+        if (effects.consumed_source == 0) {
+            break;
+        }
+        diagnostic->offset += (uint32_t)effects.consumed_source;
     }
-    if (micros_tty_write_accept(
-        terminal, diagnostic->snapshot + MICROS_DIAGNOSTIC_HEADER_SIZE + diagnostic->offset, count, effects
-    ) != MICROS_TTY_CORE_OK) {
-        return false;
-    }
-    diagnostic->offset += count;
     return true;
 }
 

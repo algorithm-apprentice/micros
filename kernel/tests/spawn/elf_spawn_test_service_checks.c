@@ -110,10 +110,10 @@ static bool elf_spawn_only_init_vm(const struct micros_vm_state *state)
 
 static bool elf_spawn_terminal_empty(const struct micros_tty_service_state *tty)
 {
-    return tty->owned && !tty->pending_read.active && !tty->read_completion.active
+    return tty->owned && !tty->pending_read.active && !tty->pending_write.active
+        && !tty->read_completion.active
         && !tty->write_completion.active && tty->terminal.input_count == 0
-        && tty->terminal.echo_count == 0 && !tty->terminal.write_resident
-        && !tty->terminal.transmit_interrupt_enabled && !tty->terminal.write_retry_armed;
+        && tty->terminal.read_staging_length == 0;
 }
 
 bool elf_spawn_test_services_idle(
@@ -129,6 +129,10 @@ bool elf_spawn_test_services_idle(
         || snapshot->coordinator.spawn_pending || snapshot->coordinator.parent_lost
         || snapshot->coordinator.pending_parent_reply != 0
         || !elf_spawn_terminal_empty(&snapshot->tty)
+        || snapshot->uart.output_count != 0
+        || snapshot->uart.output_head != snapshot->uart.output_tail
+        || snapshot->uart.output_head >= MICROS_TTY_UART_OUTPUT_CAPACITY
+        || (snapshot->uart.interrupt_enable & UINT8_C(0x02)) != 0
     ) {
         return false;
     }

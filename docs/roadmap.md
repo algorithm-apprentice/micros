@@ -20,7 +20,7 @@ interactive shell or a complete MINIX/POSIX certification.
 | --- | --- | --- |
 | Platform, memory, objects and protected communication | Implemented and exercised by native/target gates; remaining structural/algorithmic findings are not waived by behavioral success | [System overview](architecture/system-overview.md) |
 | Static services and executable lifecycle | Implemented through the dynamic test PID-1 integration | [ELF-spawn evidence](architecture/elf-spawn-integration.md) |
-| MINIX baseline corrections | Outcomes through TTY01 close the raw-input/IRQ-validation findings after B07/B08; TTY output, admission and request identity are next | [Current correction progress](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
+| MINIX baseline corrections | Outcomes through TTY02 restore TTY input/output and request lifetimes after B07/B08; TTY movement is next | [Current correction progress](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
 | Validation simplification | Current-contract implementation is merged; historical catalogs/journals and duplicate recertification execution are retired | [Current validation and acceptance](architecture/current-contract-validation.md) |
 | Production init, shell and commands | Accepted scope, not implemented on main; blocked through `BASE01`, with B13 stack admission later at `STACK13` | [Node-Q contract](architecture/init-shell.md) |
 | Hosted GitHub Actions | Designs accepted; implementation remains unaccepted after hosted observed-guest timeouts. No operational workflow on main | [Hosted-CI record](research/evidence-foundations-recertification.md) |
@@ -279,7 +279,7 @@ every current deferral exactly once.
   through resident pages without transitive authority;
 - complete RAMFS directory records become complete fixed application records
   with no exposed backend handle;
-- pending console reads, completions, cancellation, and writable retry leave
+- pending console reads/writes, completions and cancellation leave
   the VFS receive loop available, including exact
   `CANCEL/REQUEST -> COLLECT/OK` cleanup;
 - a replayable VFS model covers at least 8,192 mixed lifecycle, descriptor,

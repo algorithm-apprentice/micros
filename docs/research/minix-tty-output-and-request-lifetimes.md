@@ -105,7 +105,7 @@ That readiness sample also reads LSR's error bits. The output-start
 adaptation must account for the consumed snapshot without reading RHR
 or losing an error before the later receive callback.
 
-## Current `micros` boundaries
+## Inspected pre-TTY02 `micros` boundaries
 
 ### Terminal and UART
 
@@ -200,7 +200,7 @@ requested write-source bytes, `o <= 40960` queued physical output,
 | Complete diagnosis | Retained separately; not an ordinary byte/request population scan |
 | Auxiliary state | Existing typed objects and bounded descriptors; no automatic ring or full source clone |
 
-Current checked standalone TTY ELF has 23 mapped image pages plus its
+The inspected baseline's checked standalone TTY ELF has 23 mapped image pages plus its
 one-page stack. Its retained objects are 9,136-byte service state,
 40,976-byte UART state and the unchanged 12,288-byte initialized diagnostic
 snapshot owner. The current B09 user-chain bound is 1,456 of 4,096 bytes.

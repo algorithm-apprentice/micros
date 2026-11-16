@@ -102,71 +102,9 @@ static size_t input_index(
     ) % MICROS_TTY_INPUT_CAPACITY;
 }
 
-static size_t echo_index(
-    const struct micros_tty_state *state,
-    size_t offset
-)
-{
-    return (
-        (size_t)state->echo_head + offset
-    ) % MICROS_TTY_ECHO_CAPACITY;
-}
-
-bool micros_tty_output_pending(const struct micros_tty_state *state)
-{
-    return (
-        state != NULL
-        && (
-            state->echo_count != 0
-            || state->write_resident
-        )
-    );
-}
-
 bool micros_tty_input_has_line(const struct micros_tty_state *state)
 {
     return state != NULL && state->completed_line_count != 0;
-}
-
-static void publish_output(
-    struct micros_tty_state *state,
-    bool previously_pending,
-    struct micros_tty_effects *effects
-)
-{
-    if (!previously_pending && micros_tty_output_pending(state)) {
-        state->transmit_interrupt_enabled = true;
-        effects->enable_transmit = true;
-    }
-}
-
-static void enqueue_echo(
-    struct micros_tty_state *state,
-    const uint8_t *bytes,
-    size_t count,
-    struct micros_tty_effects *effects
-)
-{
-    bool previously_pending = micros_tty_output_pending(state);
-    size_t index;
-
-    if (
-        (size_t)state->echo_count + count
-        > MICROS_TTY_ECHO_CAPACITY
-    ) {
-        saturating_add(&state->echo_drop_count, count);
-        return;
-    }
-
-    for (index = 0; index < count; ++index) {
-        state->echo[
-            echo_index(state, (size_t)state->echo_count + index)
-        ] = bytes[index];
-    }
-    state->echo_count = (uint16_t)(
-        (size_t)state->echo_count + count
-    );
-    publish_output(state, previously_pending, effects);
 }
 
 enum micros_tty_protocol_status micros_tty_decode_request(
@@ -321,15 +259,11 @@ enum micros_tty_core_error micros_tty_state_validate_metadata(
         || state->input_head >= MICROS_TTY_INPUT_CAPACITY
         || state->input_count > MICROS_TTY_INPUT_CAPACITY
         || state->current_line_length
-            > MICROS_TTY_INPUT_CAPACITY - 1
+            > MICROS_TTY_INPUT_CAPACITY
         || state->completed_line_count
             > MICROS_TTY_INPUT_CAPACITY
-        || state->echo_head >= MICROS_TTY_ECHO_CAPACITY
-        || state->echo_count > MICROS_TTY_ECHO_CAPACITY
         || state->read_staging_length
             > MICROS_TTY_INPUT_CAPACITY
-        || state->write_length > MICROS_TTY_WRITE_CAPACITY
-        || state->write_cursor > state->write_length
         || !input_counts_are_valid(
             state->input_count,
             state->completed_line_count,
@@ -337,29 +271,6 @@ enum micros_tty_core_error micros_tty_state_validate_metadata(
         )
         || state->read_staging_length
             > state->input_count - state->current_line_length
-        || (
-            !state->write_resident
-            && (
-                state->write_length != 0
-                || state->write_cursor != 0
-                || state->write_pending_lf
-                || state->write_retry_armed
-            )
-        )
-        || (
-            state->write_resident
-            && (
-                state->write_length == 0
-                || (
-                    state->write_cursor == state->write_length
-                    && !state->write_pending_lf
-                )
-            )
-        )
-        || (
-            state->transmit_interrupt_enabled
-            != micros_tty_output_pending(state)
-        )
     ) {
         return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
@@ -433,8 +344,6 @@ enum micros_tty_core_error micros_tty_receive_byte(
     struct micros_tty_effects *effects
 )
 {
-    static const uint8_t newline_echo[] = {'\r', '\n'};
-    static const uint8_t erase_echo[] = {'\b', ' ', '\b'};
     struct micros_tty_effects committed_effects;
     enum micros_tty_core_error error;
     size_t tail;
@@ -462,12 +371,8 @@ enum micros_tty_core_error micros_tty_receive_byte(
             ++state->input_count;
             ++state->completed_line_count;
             state->current_line_length = 0;
-            enqueue_echo(
-                state,
-                newline_echo,
-                sizeof(newline_echo),
-                &committed_effects
-            );
+            committed_effects.echo_count = 1;
+            committed_effects.echo[0] = '\n';
         }
     } else if (byte == '\b' || byte == 0x7f) {
         if (state->current_line_length != 0) {
@@ -479,17 +384,15 @@ enum micros_tty_core_error micros_tty_receive_byte(
             --state->current_line_length;
             state->input[tail].byte = 0;
             state->input[tail].flags = 0;
-            enqueue_echo(
-                state,
-                erase_echo,
-                sizeof(erase_echo),
-                &committed_effects
-            );
+            committed_effects.echo_count = 3;
+            committed_effects.echo[0] = '\b';
+            committed_effects.echo[1] = ' ';
+            committed_effects.echo[2] = '\b';
         }
     } else if (byte == '\t' || byte >= 0x20) {
         if (
             state->input_count
-            >= MICROS_TTY_INPUT_CAPACITY - 1
+            == MICROS_TTY_INPUT_CAPACITY
         ) {
             saturating_add(&state->input_drop_count, 1);
         } else {
@@ -498,12 +401,8 @@ enum micros_tty_core_error micros_tty_receive_byte(
             state->input[tail].flags = 0;
             ++state->input_count;
             ++state->current_line_length;
-            enqueue_echo(
-                state,
-                &byte,
-                1,
-                &committed_effects
-            );
+            committed_effects.echo_count = 1;
+            committed_effects.echo[0] = byte;
         }
     }
 
@@ -535,6 +434,20 @@ enum micros_tty_core_error micros_tty_record_receive_status(
     }
     saturating_add(&state->receive_error_count, errors);
     saturating_add(&state->input_drop_count, drops);
+    return MICROS_TTY_CORE_OK;
+}
+
+enum micros_tty_core_error micros_tty_record_echo_drop(
+    struct micros_tty_state *state,
+    uint64_t count
+)
+{
+    enum micros_tty_core_error error = micros_tty_state_validate_metadata(state);
+
+    if (error != MICROS_TTY_CORE_OK) {
+        return error;
+    }
+    saturating_add(&state->echo_drop_count, count);
     return MICROS_TTY_CORE_OK;
 }
 
@@ -688,136 +601,5 @@ enum micros_tty_core_error micros_tty_read_commit(
         state->input_count - committed
     );
     state->read_staging_length = 0;
-    return MICROS_TTY_CORE_OK;
-}
-
-enum micros_tty_core_error micros_tty_write_accept(
-    struct micros_tty_state *state,
-    const uint8_t *bytes,
-    uint64_t count,
-    struct micros_tty_effects *effects
-)
-{
-    struct micros_tty_effects committed_effects;
-    enum micros_tty_core_error error;
-    bool previously_pending;
-    size_t index;
-
-    if (
-        state == NULL
-        || bytes == NULL
-        || effects == NULL
-        || count == 0
-        || count > MICROS_TTY_WRITE_CAPACITY
-    ) {
-        return MICROS_TTY_CORE_ERROR_ARGUMENT;
-    }
-    error = micros_tty_state_validate_metadata(state);
-    if (error != MICROS_TTY_CORE_OK) {
-        return error;
-    }
-    if (state->write_resident) {
-        return MICROS_TTY_CORE_ERROR_BUSY;
-    }
-
-    zero_bytes(&committed_effects, sizeof(committed_effects));
-    previously_pending = micros_tty_output_pending(state);
-    for (index = 0; index < (size_t)count; ++index) {
-        state->write[index] = bytes[index];
-    }
-    state->write_length = (uint16_t)count;
-    state->write_cursor = 0;
-    state->write_resident = true;
-    state->write_pending_lf = false;
-    publish_output(
-        state,
-        previously_pending,
-        &committed_effects
-    );
-    *effects = committed_effects;
-    return MICROS_TTY_CORE_OK;
-}
-
-enum micros_tty_core_error micros_tty_write_arm_retry(
-    struct micros_tty_state *state
-)
-{
-    enum micros_tty_core_error error;
-
-    if (state == NULL) {
-        return MICROS_TTY_CORE_ERROR_ARGUMENT;
-    }
-    error = micros_tty_state_validate_metadata(state);
-    if (error != MICROS_TTY_CORE_OK) {
-        return error;
-    }
-    if (!state->write_resident) {
-        return MICROS_TTY_CORE_ERROR_STATE;
-    }
-    state->write_retry_armed = true;
-    return MICROS_TTY_CORE_OK;
-}
-
-enum micros_tty_core_error micros_tty_output_take(
-    struct micros_tty_state *state,
-    uint8_t *byte,
-    struct micros_tty_effects *effects
-)
-{
-    struct micros_tty_effects committed_effects;
-    enum micros_tty_core_error error;
-    uint8_t selected;
-
-    if (state == NULL || byte == NULL || effects == NULL) {
-        return MICROS_TTY_CORE_ERROR_ARGUMENT;
-    }
-    error = micros_tty_state_validate_metadata(state);
-    if (error != MICROS_TTY_CORE_OK) {
-        return error;
-    }
-    if (!micros_tty_output_pending(state)) {
-        return MICROS_TTY_CORE_ERROR_EMPTY;
-    }
-
-    zero_bytes(&committed_effects, sizeof(committed_effects));
-    if (state->write_pending_lf) {
-        selected = '\n';
-        state->write_pending_lf = false;
-    } else if (state->echo_count != 0) {
-        selected = state->echo[state->echo_head];
-        state->echo[state->echo_head] = 0;
-        state->echo_head = (uint16_t)(
-            (state->echo_head + 1) % MICROS_TTY_ECHO_CAPACITY
-        );
-        --state->echo_count;
-    } else {
-        selected = state->write[state->write_cursor];
-        ++state->write_cursor;
-        if (selected == '\n') {
-            selected = '\r';
-            state->write_pending_lf = true;
-        }
-    }
-
-    if (
-        state->write_resident
-        && state->write_cursor == state->write_length
-        && !state->write_pending_lf
-    ) {
-        state->write_resident = false;
-        state->write_length = 0;
-        state->write_cursor = 0;
-        if (state->write_retry_armed) {
-            state->write_retry_armed = false;
-            committed_effects.writable = true;
-        }
-    }
-    if (!micros_tty_output_pending(state)) {
-        state->transmit_interrupt_enabled = false;
-        committed_effects.disable_transmit = true;
-    }
-
-    *byte = selected;
-    *effects = committed_effects;
     return MICROS_TTY_CORE_OK;
 }

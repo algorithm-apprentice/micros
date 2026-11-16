@@ -33,35 +33,17 @@ static bool tty_model_compare_resident_buffers(
     }
     MODEL_EXPECT(
         model,
-        work->terminal->echo_head == work->reference->echo_head
-        && work->terminal->echo_count == work->reference->echo_count
-        && work->terminal->echo_drop_count == work->reference->echo_drop_count
-        && memcmp(
-            work->terminal->echo,
-            work->reference->echo,
-            sizeof(work->reference->echo)
-        ) == 0
+        work->terminal->echo_drop_count == work->reference->echo_drop_count
+        && model->uart.output_head == work->reference->output_head
+        && model->uart.output_tail == work->reference->output_tail
+        && model->uart.output_count == work->reference->output_count
     );
-    MODEL_EXPECT(
-        model,
-        work->terminal->write_length == work->reference->write_length
-        && work->terminal->write_cursor == work->reference->write_cursor
-        && work->terminal->write_resident == work->reference->write_resident
-        && work->terminal->write_pending_lf
-            == work->reference->write_pending_lf
-        && work->terminal->transmit_interrupt_enabled
-            == work->reference->transmit_interrupt_enabled
-        && work->terminal->write_retry_armed
-            == work->reference->write_retry_armed
-    );
-    if (work->reference->write_resident) {
+    for (work->index = 0; work->index < work->reference->output_count; ++work->index) {
+        size_t index = (work->reference->output_tail + work->index) % MODEL_OUTPUT_CAPACITY;
+
         MODEL_EXPECT(
             model,
-            memcmp(
-                work->terminal->write,
-                work->reference->write,
-                work->reference->write_length
-            ) == 0
+            model->uart.output[index] == work->reference->output[index]
         );
     }
     return true;
@@ -100,7 +82,7 @@ bool tty_model_validate(struct tty_model *model)
             == (
                 MODEL_IER_BASE
                 | (
-                    work.reference->transmit_interrupt_enabled
+                    work.reference->output_count != 0
                     ? MODEL_IER_TRANSMIT_EMPTY
                     : 0
                 )
@@ -113,11 +95,6 @@ bool tty_model_validate(struct tty_model *model)
     if (!tty_model_compare_resident_buffers(model, &work)) {
         return false;
     }
-    MODEL_EXPECT(
-        model,
-        model->service.last_accepted_request_id
-            == work.reference->last_accepted_request_id
-    );
     MODEL_EXPECT(
         model,
         model->service.pending_read.active
@@ -133,6 +110,17 @@ bool tty_model_validate(struct tty_model *model)
             && model->service.pending_read.grant_offset == 0
             && model->service.pending_read.count
                 == work.reference->pending_read_count
+        );
+    }
+    MODEL_EXPECT(model, model->service.pending_write.active == work.reference->pending_write);
+    if (work.reference->pending_write) {
+        MODEL_EXPECT(
+            model,
+            model->service.pending_write.request_id == work.reference->pending_write_request_id
+            && model->service.pending_write.grant == MODEL_WRITE_GRANT
+            && model->service.pending_write.grant_offset == 0
+            && model->service.pending_write.count == work.reference->pending_write_count
+            && model->service.pending_write.consumed == work.reference->pending_write_consumed
         );
     }
     MODEL_EXPECT(
@@ -180,7 +168,8 @@ bool tty_model_validate(struct tty_model *model)
     );
     MODEL_EXPECT(
         model,
-        !work.reference->write_pending_lf || model->bus.expect_lf
+        !model->bus.expect_lf || (work.reference->output_count != 0
+            && work.reference->output[work.reference->output_tail] == '\n')
     );
     MODEL_EXPECT(
         model,

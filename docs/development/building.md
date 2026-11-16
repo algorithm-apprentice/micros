@@ -262,8 +262,8 @@ accepted guest and existing artifact proof engines. The provider remains
 uninstrumented in that kernel; BOOT02's separate command collector stays
 within its existing scope.
 
-TTY01 adds one slow current-source ordinary/observed pair to complete
-`test-unit`:
+TTY01's slow current-source ordinary/observed pair, extended by TTY02,
+remains part of complete `test-unit`:
 
 ```bash
 cmake --preset host-debug
@@ -271,13 +271,16 @@ cmake --build build/host-debug --target selected_tty_ordinary selected_tty_test
 ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^selected-tty$'
 ```
 
-Add `--verbose` for its per-case audit, canonical probe, loop, IIR and
-pre-acknowledgment summaries. The pair covers the actual IRQ orchestration,
-raw-ring work and selected failure boundaries; it does not replay the
+Add `--verbose` for its per-case audit, canonical probe, loop, IIR/LSR,
+THR, grant-copy and pre-acknowledgment summaries. The 61 cases cover actual
+IRQ orchestration, both rings, selected failures, first-LF transport and
+request lifetimes; the pair does not replay the
 original TTY model or replace hardware evidence. `test-qemu-tty` additionally
-checks the same accepted guest's linked IRQ/completion and acknowledgment
-closure after the original bootstrap witness, without another guest or
-deadline. See the [selected TTY contract](../architecture/selected-tty-input.md).
+checks the same accepted guest's linked IRQ/completion, acknowledgment and
+bounded transmitter-start closure after the original bootstrap witness,
+without another guest or deadline. See the
+[selected TTY contract](../architecture/selected-tty-input.md) and
+[output/lifetime evidence](../architecture/tty-output-and-request-lifetimes.md#current-implementation-and-evidence).
 
 ## Validation planning
 

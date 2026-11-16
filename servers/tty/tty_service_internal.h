@@ -20,6 +20,16 @@ enum micros_tty_service_copy_result tty_service_copy_grant(
 
 bool tty_service_endpoint_is_valid(micros_endpoint_t endpoint);
 
+bool tty_service_io_is_valid(
+    const struct micros_tty_service_state *state,
+    const struct micros_tty_service_io *io
+);
+
+bool tty_service_request_id_is_used(
+    const struct micros_tty_service_state *state,
+    uint64_t request_id
+);
+
 enum micros_tty_service_error tty_service_handle_cancel(
     struct micros_tty_service_state *state,
     const struct micros_tty_request *request,

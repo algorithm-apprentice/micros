@@ -2,6 +2,14 @@
 
 #include <string.h>
 
+static bool tty_id_is_used(const struct vfs_test_fixture *fixture, uint64_t id)
+{
+    return (fixture->pending_read.active && fixture->pending_read.request_id == id)
+        || (fixture->pending_write.active && fixture->pending_write.request_id == id)
+        || (fixture->read_completion.active && fixture->read_completion.request_id == id)
+        || (fixture->write_completion.active && fixture->write_completion.request_id == id);
+}
+
 static void tty_submit_read(
     struct vfs_test_fixture *fixture,
     const struct micros_vfs_tty_request *request,
@@ -12,8 +20,7 @@ static void tty_submit_read(
 
     if (
         request->request_id == 0
-        || request->request_id
-            <= fixture->tty_last_accepted_request_id
+        || tty_id_is_used(fixture, request->request_id)
         || fixture->pending_read.active
         || fixture->read_completion.active
     ) {
@@ -31,7 +38,6 @@ static void tty_submit_read(
         response->result = MICROS_TTY_RESULT_GRANT;
         return;
     }
-    fixture->tty_last_accepted_request_id = request->request_id;
     if (fixture->tty_queued_input_length != 0) {
         size_t count = fixture->tty_queued_input_length;
 
@@ -73,14 +79,12 @@ static void tty_submit_write(
 
     if (
         request->request_id == 0
-        || request->request_id
-            <= fixture->tty_last_accepted_request_id
+        || tty_id_is_used(fixture, request->request_id)
     ) {
         response->result = MICROS_TTY_RESULT_REQUEST;
         return;
     }
-    if (fixture->tty_output_busy) {
-        fixture->tty_writable_armed = true;
+    if (fixture->pending_write.active || fixture->write_completion.active) {
         response->result = MICROS_TTY_RESULT_BUSY;
         return;
     }
@@ -93,6 +97,14 @@ static void tty_submit_write(
     );
     if (grant == NULL) {
         response->result = MICROS_TTY_RESULT_GRANT;
+        return;
+    }
+    if (fixture->defer_tty_write) {
+        fixture->defer_tty_write = false;
+        fixture->pending_write = (struct vfs_test_tty_request){
+            .active = true, .request_id = request->request_id, .grant = request->grant, .count = request->count,
+        };
+        response->result = MICROS_TTY_RESULT_OK;
         return;
     }
     memcpy(
@@ -108,7 +120,6 @@ static void tty_submit_write(
             .request_id = request->request_id,
             .count = request->count,
         };
-    fixture->tty_last_accepted_request_id = request->request_id;
     response->result = MICROS_TTY_RESULT_OK;
 }
 
@@ -128,6 +139,11 @@ static void tty_cancel(
             0,
             sizeof(fixture->pending_read)
         );
+        response->result = MICROS_TTY_RESULT_OK;
+        return;
+    }
+    if (fixture->pending_write.active && fixture->pending_write.request_id == request->request_id) {
+        memset(&fixture->pending_write, 0, sizeof(fixture->pending_write));
         response->result = MICROS_TTY_RESULT_OK;
         return;
     }
@@ -170,7 +186,8 @@ static void tty_collect(
         );
         return;
     }
-    response->result = fixture->pending_read.active
+    response->result = (fixture->pending_read.active && fixture->pending_read.request_id == request->request_id)
+            || (fixture->pending_write.active && fixture->pending_write.request_id == request->request_id)
         ? MICROS_TTY_RESULT_PENDING
         : MICROS_TTY_RESULT_REQUEST;
 }
@@ -214,6 +231,19 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
     case MICROS_VFS_TTY_COLLECT:
         tty_collect(fixture, request, response);
         break;
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+    case MICROS_VFS_TTY_TEST_DRAIN:
+        if (fixture->pending_read.active || fixture->pending_write.active
+            || fixture->read_completion.active || fixture->write_completion.active) {
+            response->result = MICROS_TTY_RESULT_STATE;
+        } else if (fixture->tty_output_busy || fixture->tty_test_drain_armed) {
+            fixture->tty_test_drain_armed = true;
+            response->result = MICROS_TTY_RESULT_BUSY;
+        } else {
+            response->result = MICROS_TTY_RESULT_OK;
+        }
+        break;
+#endif
     default:
         return MICROS_VFS_BACKEND_INVARIANT;
     }
@@ -283,6 +313,30 @@ bool vfs_test_fixture_queue_input(
     return true;
 }
 
+bool vfs_test_fixture_complete_write(struct vfs_test_fixture *fixture)
+{
+    struct vfs_test_backend_grant *grant;
+
+    if (!fixture->pending_write.active || fixture->write_completion.active) {
+        return false;
+    }
+    grant = vfs_test_fixture_lookup_backend_grant(
+        fixture, fixture->pending_write.grant, fixture->tty_endpoint,
+        MICROS_GRANT_PERMISSION_READ, fixture->pending_write.count
+    );
+    if (grant == NULL) {
+        return false;
+    }
+    memcpy(fixture->tty_output, grant->local, fixture->pending_write.count);
+    fixture->tty_output_length = fixture->pending_write.count;
+    fixture->tty_output_busy = true;
+    fixture->write_completion = (struct vfs_test_tty_completion){
+        .active = true, .request_id = fixture->pending_write.request_id, .count = fixture->pending_write.count,
+    };
+    memset(&fixture->pending_write, 0, sizeof(fixture->pending_write));
+    return true;
+}
+
 uint64_t vfs_test_fixture_drain_output(
     struct vfs_test_fixture *fixture
 )
@@ -291,8 +345,13 @@ uint64_t vfs_test_fixture_drain_output(
 
     fixture->tty_output_busy = false;
     fixture->tty_output_length = 0;
-    if (fixture->tty_writable_armed) {
-        fixture->tty_writable_armed = false;
+    if (fixture->pending_write.active && vfs_test_fixture_complete_write(fixture)) {
+        events |= MICROS_TTY_EVENT_COMPLETION;
+    }
+    if (fixture->tty_test_drain_armed && !fixture->tty_output_busy
+        && !fixture->pending_read.active && !fixture->pending_write.active
+        && !fixture->read_completion.active && !fixture->write_completion.active) {
+        fixture->tty_test_drain_armed = false;
         events |= MICROS_TTY_EVENT_WRITABLE;
     }
     return events;

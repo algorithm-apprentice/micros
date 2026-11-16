@@ -41,9 +41,8 @@ struct micros_tty_request {
 };
 
 struct micros_tty_effects {
-    bool enable_transmit;
-    bool disable_transmit;
-    bool writable;
+    uint8_t echo_count;
+    uint8_t echo[3];
 };
 
 struct micros_tty_input_entry {
@@ -59,22 +58,15 @@ struct micros_tty_state {
     uint16_t input_count;
     uint16_t current_line_length;
     uint16_t completed_line_count;
-    uint8_t echo[MICROS_TTY_ECHO_CAPACITY];
-    uint16_t echo_head;
-    uint16_t echo_count;
     uint8_t read_staging[MICROS_TTY_TRANSFER_MAX];
     uint16_t read_staging_length;
-    uint8_t write[MICROS_TTY_WRITE_CAPACITY];
-    uint16_t write_length;
-    uint16_t write_cursor;
-    bool write_resident;
-    bool write_pending_lf;
-    bool transmit_interrupt_enabled;
-    bool write_retry_armed;
     uint64_t receive_error_count;
     uint64_t input_drop_count;
     uint64_t echo_drop_count;
 };
+
+_Static_assert(sizeof(struct micros_tty_state) <= 4672, "bounded canonical state");
+_Static_assert(sizeof(struct micros_tty_effects) <= 8, "bounded echo description");
 
 enum micros_tty_protocol_status micros_tty_decode_request(
     const struct micros_ipc_message *message,
@@ -103,8 +95,6 @@ enum micros_tty_core_error micros_tty_state_validate_metadata(
 
 bool micros_tty_input_has_line(const struct micros_tty_state *state);
 
-bool micros_tty_output_pending(const struct micros_tty_state *state);
-
 enum micros_tty_core_error micros_tty_receive_byte(
     struct micros_tty_state *state,
     uint8_t byte,
@@ -121,6 +111,11 @@ enum micros_tty_core_error micros_tty_record_receive_status(
     uint64_t drops
 );
 
+enum micros_tty_core_error micros_tty_record_echo_drop(
+    struct micros_tty_state *state,
+    uint64_t count
+);
+
 enum micros_tty_core_error micros_tty_read_stage(
     struct micros_tty_state *state,
     uint64_t requested_count,
@@ -133,23 +128,6 @@ enum micros_tty_core_error micros_tty_read_discard(
 
 enum micros_tty_core_error micros_tty_read_commit(
     struct micros_tty_state *state
-);
-
-enum micros_tty_core_error micros_tty_write_accept(
-    struct micros_tty_state *state,
-    const uint8_t *bytes,
-    uint64_t count,
-    struct micros_tty_effects *effects
-);
-
-enum micros_tty_core_error micros_tty_write_arm_retry(
-    struct micros_tty_state *state
-);
-
-enum micros_tty_core_error micros_tty_output_take(
-    struct micros_tty_state *state,
-    uint8_t *byte,
-    struct micros_tty_effects *effects
 );
 
 #endif

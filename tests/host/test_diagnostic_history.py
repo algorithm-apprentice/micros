@@ -227,47 +227,29 @@ class DiagnosticSourceTest(unittest.TestCase):
             selected.symlink_to(root / "kernel/diagnostic/diagnostic_history.c")
             self.assertTrue(validate(root)[1])
 
-    def test_tty_constructor_keeps_original_callback_bindings_and_phase_order(self):
-        from unittest.mock import patch
-        from tests.host import diagnostic_history_source as source_contract
-        from tests.host.c_source_records import function_records
-        from tools.stack_bound_bindings import anchored_function, reference_source
+    def test_tty_constructor_keeps_current_callback_bindings_and_phase_order(self):
+        from tools.stack_bound_bindings import anchored_function
         from tools.stack_bound_types import FunctionKey, StackEvidenceError
 
-        changes = getattr(source_contract, "TTY_CONSTRUCTOR_CHANGES", None)
-        project = getattr(source_contract, "project_diagnostic_callback_source", None)
-        self.assertIsNotNone(changes, "TTY constructor additions lack their fixed insertion register")
-        self.assertIsNotNone(project, "TTY constructor has no exact historical inverse")
         unit = "servers/tty/tty_service.c"
-        original = reference_source(str(ROOT), unit)
-        record = function_records(original)["micros_service_main"]
-        body = record.body
-        for added, previous in changes:
-            self.assertEqual(1, body.count(previous), previous)
-            body = body.replace(previous, added, 1)
-        candidate = original.replace(
-            record.signature + "{" + record.body + "}",
-            record.signature + "{" + body + "}", 1,
-        )
-        self.assertEqual(original, project(unit, candidate))
+        candidate = (ROOT / unit).read_text()
         with tempfile.TemporaryDirectory(prefix="micros-plat01-tty-constructor-") as directory:
             root = Path(directory)
             path = root / unit
             path.parent.mkdir(parents=True)
             path.write_text(candidate)
             key = FunctionKey("fixture", "tty.elf", unit, "micros_service_main")
-            with patch("tools.stack_bound_bindings.reference_source", return_value=original):
-                anchored_function(root, key)
-                path.write_text(candidate.replace("MICROS_TTY_UART_VIRTUAL_BASE", "0", 1))
-                with self.assertRaises(StackEvidenceError):
+            anchored_function(root, key)
+            for old, new in (
+                ("MICROS_TTY_UART_VIRTUAL_BASE", "0"),
+                (".bus = &bus,", ".bus = &foreign_bus,"),
+                ("&tty_diagnostic, &tty_service, &io,", "&tty_diagnostic, &tty_service, &foreign_io,"),
+                ("micros_tty_test_drain_progress(&tty_test_drain,", "micros_tty_test_drain_progress(&foreign_drain,"),
+            ):
+                self.assertIn(old, candidate)
+                path.write_text(candidate.replace(old, new, 1))
+                with self.subTest(fragment=old), self.assertRaises(StackEvidenceError):
                     anchored_function(root, key)
-        altered = candidate.replace(
-            "&tty_uart, &bus, &tty_service.terminal, &diagnostic_effects",
-            "&tty_uart, &foreign_bus, &tty_service.terminal, &diagnostic_effects", 1,
-        )
-        self.assertNotEqual(candidate, altered)
-        with self.assertRaises(AssertionError):
-            project(unit, altered)
 
     def test_callback_free_admission_also_checks_every_actual_machine_call(self):
         from types import SimpleNamespace

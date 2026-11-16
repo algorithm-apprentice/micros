@@ -25,6 +25,12 @@ def work_records():
             row.update(raw_head=received, raw_tail=received - remaining, raw_count=remaining, mcr=3)
         if name in native.RAW_RESULTS:
             row.update(zip(("raw_head", "raw_tail", "raw_count", "mcr"), native.RAW_RESULTS[name][:4]))
+        if name in native.OUTPUT_RESULTS:
+            row.update(zip(native.OUTPUT_FIELDS, native.OUTPUT_RESULTS[name]))
+        if name == "output-fifo-first":
+            row["output_byte"] = ord("A")
+        if name == "ordinary-full-capacity":
+            row["input_count"] = 256
         counts = [[0] * len(Kind) for _ in Owner]
         counts[Owner.TTY_SERVICE][Kind.COMPLETE_VALIDATOR_CALL] = audits
         if name == "complete-diagnostic":
@@ -60,6 +66,15 @@ class SelectedTtyTest(unittest.TestCase):
             ("raw-full-drop", "raw_count", 40959), ("raw-consume-low", "mcr", 1),
             ("raw-span-full-wrapped", "raw_after", 1), ("reply-unknown-release", "preserved", 0),
             ("raw-span-full-wrapped", "ranges", 40960), ("raw-consume-low", "indexed", 40960),
+            ("output-fifo-first", "output_byte", ord("x")), ("write-overlap", "reply_result", -6),
+            ("opaque-lower-id", "reply_result", -7), ("ordinary-full-capacity", "input_count", 255),
+            ("lf-copy-short", "copy_bytes", 4), ("lf-copy-long", "copies", 1),
+            ("lf-copy-long", "ranges", 40960), ("output-span-full", "indexed", 40960),
+            ("output-kick-unready", "output_count", 0), ("output-kick-ready", "rbr", 1),
+            ("output-kick-ready", "errors", 0), ("output-kick-unready", "lsr", 2),
+            ("output-partial-erase", "echo_drops", 0), ("tx-output-low-water", "output_events", 1),
+            ("tx-input-low-water", "output_events", 0), ("write-cancel-retains-output", "output_count", 0),
+            ("write-first-copy-rejected", "reply_result", 0), ("opaque-maximum-id", "reply_result", -7),
         ):
             rows, work = copy.deepcopy((records, snapshots))
             index = next(i for i, row in enumerate(rows) if row["name"] == name)
@@ -106,7 +121,7 @@ class SelectedTtyTest(unittest.TestCase):
             functions = dict(declarations(root)["families"]["TTY01"]["sites"][path])
             data = {"families": {"TTY01": {"sites": {path: functions}}}}
             if extra:
-                name = "micros_tty_output_take"
+                name = "micros_tty_record_receive_error"
                 channels, entry = functions["micros_tty_state_validate"][0]
                 entry = ("tty01-injected-wrapper-estimate", *entry[1:3], "RANGE_VISIT", *entry[4:])
                 functions[name] = ((channels, entry), *functions[name])
