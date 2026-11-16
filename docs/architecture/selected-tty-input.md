@@ -15,9 +15,11 @@ Actual merged predecessors are PLAT02, MEM04, OBJ01, IPC01, BOOT02 and VM01.
 PM04 #290 is preceding preferred work, not an added edge.
 
 The [fixed study](../research/minix-selected-tty-input.md) owns reference
-and current-source evidence. TTY02 retains output FIFO/backpressure,
-sixteen-byte transmit batching, canonical full-queue admission/transfer
-and request-ID policy. TTY03 retains byte movement and write self-copy.
+and inspected-baseline evidence. The subsequent
+[TTY02 contract](tty-output-and-request-lifetimes.md) owns current
+output/admission/request policy and supersedes this outcome's original
+output fields, UART layout and effect interfaces. TTY03 retains general
+byte movement; TTY02 removes the obsolete source-write self-copy.
 This is not complete TTY/POSIX certification.
 
 ## Selected terminal and service admission
@@ -25,9 +27,9 @@ This is not complete TTY/POSIX certification.
 ### Metadata is not a population audit
 
 Add `micros_tty_state_validate_metadata` in the existing terminal owner.
-It checks initialization, ring indexes/counts, staged/read/write bounds,
-resident-write/LF/retry relationships and transmit-enable agreement without
-reading canonical entries or staging bytes.
+It checks initialization, input ring indexes/counts and staged-read bounds
+without reading canonical entries or staging bytes. TTY02 moves physical
+output metadata and transmit-enable agreement to the UART owner.
 
 Include the scalar relationships consumed by mutation: current-line and
 completed-line counts fit the input count, empty input has neither, an
@@ -41,8 +43,8 @@ admission, then keep the original entry-flag, exact line-count and staged-
 prefix checks. Inactive raw/input/echo bytes do not become new invariants.
 
 Add `micros_tty_service_validate_metadata` by retaining all existing fixed
-pending-read/completion/endpoint/ID/ownership shape checks and using
-terminal metadata rather than its complete queue scan. One pending read
+pending-request/completion/endpoint/ID/ownership shape checks and using
+terminal metadata rather than its complete queue scan. TTY02's two pending
 and two completion slots are fixed protocol metadata, not a population.
 Complete service validation still adds complete terminal diagnosis.
 
@@ -60,8 +62,7 @@ Replace the ordinary full calls, not their real preconditions:
 | Error/drop accounting | Metadata and saturating counter arithmetic only |
 | Read stage | Nonempty completed-line metadata, then only the requested prefix through its first EOL; validate every consumed flag before copying or publishing staging |
 | Read discard/commit | Exact staged length, selected prefix flags/bytes, no EOL before the last staged entry, and valid post-consumption counts; preflight the whole selected prefix before clearing entries |
-| Write accept/arm retry | Original argument/busy order, metadata and write/echo publication footprint; retain the existing copy and supported same-array case |
-| Output take | Metadata, actual echo/write/LF source and post-decrement/reuse state; no unrelated input/staging scan |
+| Physical output | TTY02's selected FIFO span, publication and one-byte TX checks; no unrelated input/staging scan |
 | Service request/reply/completion | Existing envelope/caller/phase/ID/slot/grant order plus fixed metadata and the selected terminal operation |
 | Diagnostic progress | Existing diagnostic-object checks plus terminal metadata, including the no-work path |
 
@@ -110,10 +111,10 @@ uint16 raw count
 uint8  raw input[40960]
 ```
 
-The scalar header is sixteen bytes and the whole object is 40,976 bytes.
-It replaces the current sixteen-byte UART object, adding exactly 40,960
-production bytes. No second ring, automatic ring clone, epoch, cached
-validation flag or dynamically allocated object is added.
+This was the sixteen-byte header and 40,976-byte object at TTY01's boundary.
+TTY02 adds its separate physical-output ring and metadata in the same owner;
+its contract owns the current layout/bound. Neither outcome adds an
+automatic ring clone, epoch, cached validation flag or dynamic allocation.
 
 Indexes are below 40,960; count is at most that capacity; head equals tail
 advanced by count modulo capacity. All raw bytes are valid data. Inactive
@@ -171,18 +172,17 @@ The callback:
    read from RHR. Raw-full input continues hardware reads but records drops.
    No canonical input, echo or client operation is performed here.
 5. Reads modem status once without adding modem policy. For the snapshot's
-   transmit bit, sampled THRE and pending output, performs the existing
-   at-most-sixteen-byte TX operation. This includes the reference's eligible
+   transmit bit, sampled THRE and pending output, performs TTY02's
+   at-most-one-byte TX operation. This includes the reference's eligible
    TX path for line-status cause `0x06`; no second IIR poll is introduced.
-6. Publishes only bounded scalar effects: writable, receive errors and raw
+6. Publishes only bounded scalar effects: output event, receive errors and raw
    drops. Metadata/argument rejection has no effects; after MMIO, an
    invariant failure is terminal and cannot promise hardware rollback.
 
 No-data/not-ready conditions skip the corresponding work, rather than
 inventing data or polling for readiness. Unknown causes and corrupted
-consumed metadata are not converted to success. The unchanged output
-selection still prioritizes already queued echo and pending LF; new RX
-echo does not exist until foreground processing.
+consumed metadata are not converted to success. TTY02's physical FIFO owns
+output order; new RX echo does not exist until foreground processing.
 
 `handle_irq` has the following mandatory order:
 
@@ -192,7 +192,7 @@ one device callback
 -> saturating receive-error/raw-drop accounting
 -> contiguous raw spans through checked canonical-byte/effect operations
 -> consume each completed raw span and update RTS
--> pending-read completion and writable/completion notification
+-> applicable pending-write refill, final read completion and notification
 -> bounded final metadata checks
 ```
 
@@ -303,10 +303,10 @@ canonical operations. Prefix staging/verification/commit is `O(S)`, with
 Kernel IRQ-specific work uses selected owner/notification checks and one
 device path, with inherited active-geometry costs disclosed separately.
 
-Only the 40,960-byte raw backing array grows production storage.
-Its UART header remains sixteen bytes; IRQ effects fit within 32 automatic
-bytes. Keep service, diagnostic, canonical and physical-write buffers and
-all existing stack/image/manifest/deadline limits. No automatic raw-ring
+TTY01 adds only the 40,960-byte raw backing array; TTY02 owns the subsequent
+output representation and reduced canonical/service storage. IRQ effects
+fit within 32 automatic bytes. Keep diagnostic storage and all existing
+stack/image/manifest/deadline limits. No automatic raw-ring
 snapshot is allowed. Preserve all 44 static configurations, 113 ELFs, ten
 observed scopes and the explicit future B13 block.
 
@@ -343,7 +343,8 @@ called measured kernel auditors.
 
 Keep all original TTY/IRQ/control/grant/diagnostic cases. The independent
 model retains its seed, 8,192 total steps including the first twenty
-scripted steps, original extra write draws, final drain and trace capacity.
+scripted steps, original extra write draws and final drain. TTY02 owns the
+directly dependent final-drain trace-storage extension.
 Add reference raw/phase observations without production-private prediction.
 
 ### Actual target and publication gates
@@ -407,7 +408,7 @@ their complete checks.
 
 | Evidence owner | Current responsibility |
 | --- | --- |
-| `tests/host/selected_tty_test.c` and `selected_tty_evidence.py` | One 31-case ordinary/observed pair covering actual selected core/service/IRQ work, failed acknowledgment, immediate reassertion, error-byte retention, raw-span/watermark/drop work and reply-release preservation |
+| `tests/host/selected_tty_test.c` and `selected_tty_evidence.py` | One ordinary/observed pair retaining TTY01's selected core/service/IRQ, acknowledgment, reassertion, error, raw-ring and reply-release cases; TTY02 extends it to 61 cases |
 | `selected_tty_source.py`, `native_observations.json` and `tools/generate_selected_tty_fixture.py` | Nine actual C inputs, the explicit real `notify_vfs`/`handle_irq` subset, complete unit-weight primitive placement, passive generation and closing input/product identity |
 | Existing core/UART/service and kernel IRQ/control tests | Consumed-prefix preflight, ring wrap/full/no-overwrite, exact high/low transitions, raced observations, selected owner/deadline/generation checks and original protocol/error ordering |
 | Existing `tty_model_*` owners | Original random/scripted workload and independent reference, with explicit raw capture, acknowledgment and foreground phases; grant callbacks reject pre-acknowledgment access |
@@ -415,9 +416,9 @@ their complete checks.
 | Existing stack owners | Complete ordinary/metadata/observed image and stack closure, including the new static UART object and unchanged budgets |
 
 The model retains the original seed, 8,192-step workload and final drain.
-Its observed report remains `steps=8194 trace=0xd962296c803b3115`, matching
-the preceding implementation rather than defining a new expected result.
-The native pair's work oracle comes from the contract, not that trace.
+TTY02 updates its independent output/request reference; actual resulting
+traces belong to that outcome's evidence rather than an old-hash oracle.
+The native pair's work oracle comes from the contract, not the model trace.
 Explicit complete terminal diagnosis remains a positive measured control.
 Shared address-space, release and grant native fixtures retain their
 original cases and use the actual running/sealed bootstrap selector

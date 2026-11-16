@@ -171,6 +171,8 @@ class TtySourceLayoutTest(unittest.TestCase):
         paths = (
             *SERVICE_SOURCES, "servers/tty/tty_service.c", "servers/tty/tty_control.c",
             "servers/tty/tty_core.c", "servers/tty/tty_uart.c",
+            "servers/tty/tty_diagnostic.c", "tests/qemu/diagnostic_history_tty.c",
+            "tests/qemu/tty_output_drain.c",
         )
         locations = {}
         for path in paths:

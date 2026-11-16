@@ -31,7 +31,7 @@ expands the active pull request.
 ## Current correction progress
 
 The counts in the fixed audit block above describe the original audit, not
-the remaining work. This table is the current closure record through TTY01
+the remaining work. This table is the current closure record through TTY02
 and validation simplification #248. Each listed runtime outcome completes
 its required evidence and independent review before merge.
 
@@ -70,16 +70,17 @@ its required evidence and independent review before merge.
 | PM03 | [Implementation and evidence](../architecture/selected-kernel-pm-control.md#current-implementation-and-evidence), following design #287 | B08-F005 | [Selected kernel PM control](../architecture/selected-kernel-pm-control.md) |
 | PM04 | [Implementation and evidence](../architecture/pm-memory-transfers.md#current-implementation-and-evidence), following design #289 | B08-F006 | [Shared PM transfers](../architecture/pm-memory-transfers.md) |
 | TTY01 | [Implementation and evidence](../architecture/selected-tty-input.md#current-implementation-and-evidence), following design #291 | B09-F001/F002/F003 | [Selected TTY validation and raw input](../architecture/selected-tty-input.md) |
+| TTY02 | [Implementation and evidence](../architecture/tty-output-and-request-lifetimes.md#current-implementation-and-evidence), following design #293 | B09-F004/F005/F006 | [TTY output and request lifetimes](../architecture/tty-output-and-request-lifetimes.md) |
 
-Of the original 79 pre-node finding records, these outcomes close 54:
-three evidence-foundation records and fifty-one runtime records.
-**25 remain: 18 foundation/runtime records before node Q and seven B13
+Of the original 79 pre-node finding records, these outcomes close 57:
+three evidence-foundation records and fifty-four runtime records.
+**22 remain: 15 foundation/runtime records before node Q and seven B13
 records.** The separately staged B04-F005 is not included in that remaining
 pre-node count. Closing foundation tooling does not certify every still-open
 operation's work bound or the future B13 stack.
 
 All nine B02 findings, the pre-node B04 findings, six B05, four B06,
-six B07 and six B08 runtime findings are closed; B04-F005 retains its post-node
+six B07, six B08 and the first six B09 runtime findings are closed; B04-F005 retains its post-node
 staged replacement point. VM06 removes the permanent kernel transport
 duplicate without changing the VM wire, memory policy or handoff authority.
 PM01 removes repeated ordinary PM audits and linear caller lookup, and rotates
@@ -92,10 +93,11 @@ publication/teardown order. PM04 delegates PM request, state, context and
 plan movement to the shared word primitives while retaining complete
 zeroing, snapshot input shapes and output plans. TTY01 restores the raw
 receive ring and per-claim acknowledgment boundary, with selected terminal
-and kernel IRQ checks and retained complete diagnostics. The next preferred
-runtime outcome is **TTY02**, covering output FIFO/backpressure, canonical
-admission and request identity. TTY03 movement and LIFE01's cross-service
-plans remain separate.
+and kernel IRQ checks and retained complete diagnostics. TTY02 restores
+shared physical output, retained write grants/cancellation, full canonical
+admission and opaque request identity, including the dependent VFS lifetime.
+The next preferred runtime outcome is **TTY03**, covering the remaining
+TTY movement. LIFE01's cross-service plans remain separate.
 
 Validation simplification #248 follows separate design #247 / ADR-0123.
 It changes no runtime finding, node or edge. Current contracts replace the
@@ -283,8 +285,8 @@ blocking queue.
 | `PM03` | Runtime correction | `B08-F005` | `PM01`, `MEM04`, `OBJ01`, `IPC01`, `GRANT01`, `BOOT02`, `VM01`, `GRANT02`, `VM02` | [Selected command implementation](../architecture/selected-kernel-pm-control.md#current-implementation-and-evidence) follows design #287: exact slot/command admission, complete selected child certificate and unchanged publication/teardown. | Actual 51-case native and same-guest linked Red/Green, complete failure/resource/model evidence; current full author and independent-review gates own final acceptance. |
 | `PM04` | Runtime correction | `B08-F006` | `COPY01`, `BOOT03`, `VM05`, `PM01` | [Shared transfer implementation](../architecture/pm-memory-transfers.md#current-implementation-and-evidence) follows design #289: eight helpers and guarded snapshot copy retain complete clears, input shapes and publication. | Actual 84-case native and same-guest artifact Red/Green, short/page/table/context work, lifecycle zeroing, original models and full current author/review gates. |
 | `TTY01` | Runtime correction | `B09-F001`, `B09-F002`, `B09-F003` | `PLAT02`, `MEM04`, `OBJ01`, `IPC01`, `BOOT02`, `VM01` | [Selected-input implementation](../architecture/selected-tty-input.md#current-implementation-and-evidence) follows design #291: one static raw ring, acknowledgment before foreground work and selected terminal/IRQ checks, preserving TTY02/TTY03. | Actual native Red and 31-case Green, same-guest audit/order evidence, raw-ring/watermark/error/phase controls, original model and current full author/review gates. |
-| `TTY02` | Runtime correction | `B09-F004`, `B09-F005`, `B09-F006` | `TTY01`, `GRANT03` | Accepted [output/lifetime contract](../architecture/tty-output-and-request-lifetimes.md): shared physical FIFO, retained write grants, full canonical admission and opaque IDs, with directly dependent VFS lifetime and test-drain corrections. Independent design review is clean; implementation awaits the separate design merge. | Actual FIFO/overlap/ID/batching Red, fixed refill/expansion and cancel/copy-error evidence, original model/guest/resource and full stack gates. |
-| `TTY03` | Runtime correction | `B09-F007` | `COPY01`, `BOOT03`, `VM05`, `PM04`, `TTY02` | Remove byte-serial state movement and duplicate accepted-write self-copy using the shared span/block family. | Transfer counts, alias cases, partial completions, and target UART contents. |
+| `TTY02` | Runtime correction | `B09-F004`, `B09-F005`, `B09-F006` | `TTY01`, `GRANT03` | [Output/lifetime implementation](../architecture/tty-output-and-request-lifetimes.md#current-implementation-and-evidence) follows design #293: shared FIFO, retained grants, full input admission and opaque IDs, with exact VFS lifetime and private test-drain corrections. | Actual FIFO/overlap/ID/batching Red, 61-case native work/semantics, retained models and same-guest linked start/IRQ evidence; complete author/stack/review gates own acceptance. |
+| `TTY03` | Runtime correction | `B09-F007` | `COPY01`, `BOOT03`, `VM05`, `PM04`, `TTY02` | Replace remaining byte-serial TTY movement with the shared span/block family; TTY02 already removes the obsolete source-write self-copy. | Transfer counts, alias cases, partial completions, and target UART contents. |
 | `RAM01` | Runtime correction | `B10-F001` | `GRANT01`, `BOOT02` | Keep complete filesystem validation diagnostic-only and use request-specific node/reference/block plans. | Vram/Vram* counts and failure-atomic request transitions. |
 | `RAM02` | Runtime correction | `B10-F002`, `B10-F003` | `RAM01` | Use selected-directory entries, incremental root handling, inode/zone search origins, and physical slot semantics. | Deep/sparse lookup, create, getdents, sequential/fragmented allocation and traversal counts. |
 | `RAM03` | Runtime correction | `B10-F005` | `RAM02` | Reproduce the audited invalid-grant/node/capacity/name/component error order. | Cross-product malformed create/lookup matrices and no-mutation checks. |

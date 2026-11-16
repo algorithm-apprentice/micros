@@ -1779,9 +1779,13 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_service_test
         servers/tty/tty_core.c
+        servers/tty/tty_uart.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         tests/host/tty_service_test.c
+        tests/host/tty_output_drain_test.c
+        tests/qemu/tty_output_drain.c
     )
+    target_compile_definitions(tty_service_test PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
     add_executable(
         tty_uart_test
         servers/tty/tty_core.c
@@ -3023,6 +3027,7 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/tty/tty_diagnostic.c
         servers/tty/tty_control.c
         servers/tty/tty_core.c
+        servers/tty/tty_uart.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         lib/runtime/memory.c
         tests/work/work_counts.c
@@ -5250,6 +5255,13 @@ if(
             ${MICROS_TTY_SERVICE_CORE_SOURCES}
             servers/tty/tty_uart.c
         )
+        if(
+            MICROS_BUILD_TTY_SERVICE_TEST OR MICROS_BUILD_RAMFS_SERVICE_TEST
+            OR MICROS_BUILD_VFS_SERVICE_TEST OR MICROS_BUILD_ELF_SPAWN_TEST
+        )
+            target_sources(micros_tty_service PRIVATE tests/qemu/tty_output_drain.c)
+            target_compile_definitions(micros_tty_service PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
+        endif()
         if(MICROS_BUILD_TTY_SERVICE_TEST)
             target_sources(
                 micros_tty_service

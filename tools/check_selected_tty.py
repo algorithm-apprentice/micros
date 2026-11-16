@@ -34,7 +34,9 @@ def main(argv=None):
         counts = work_totals(snapshot).per_owner[Owner.TTY_SERVICE]
         print(f"MICROS_TTY01_WORK_SUMMARY case={row['name']}"
               f" audits={counts[Kind.COMPLETE_VALIDATOR_CALL]} input_probes={counts[Kind.RECORD_VISIT]}"
-              f" range_visits={counts[Kind.RANGE_VISIT]} iir={row['iir']} early={row['early']}")
+              f" range_visits={counts[Kind.RANGE_VISIT]} iir={row['iir']} early={row['early']}"
+              f" lsr={row['lsr']} thr={row['thr']} copies={row['copies']} copy_bytes={row['copy_bytes']}"
+              f" queued={row['output_count']}")
     print("MICROS_TTY01_CURRENT_PASS products=2")
     return 0
 

@@ -160,7 +160,9 @@ CURRENT_CALLBACK_FUNCTIONS = {
 }
 CURRENT_CALLBACK_HEADERS = {
     'kernel/vm/vm_snapshot_transport.h': '51775fa701f9e582580f636078e4b92e808d604aef26611a172563b731205841',
-    'servers/tty/tty_uart.h': '7e5fc8defa56b8005315bc89f8cad6be93b5c16cf37b3e7cc5f680e5630a92f0',
+    'servers/tty/tty_uart.h': '02fd31912932c27d0171a830bd8c8642b72315ef8c16f8be5c40b9a6e438d7ff',
+    'servers/tty/tty_service_core.h': '9bf892ac77af849567889d7e63f20f973ca5db99a366577c0bd40a167363c6b8',
+    'servers/vfs/vfs_core.h': 'c5cf87f7d1d7d7d00c99bb0b7e8df443777bef63cff684f9a6821994aaeb0e6d',
 }
 
 CURRENT_PM_CALLBACK_FUNCTIONS = {
@@ -168,14 +170,35 @@ CURRENT_PM_CALLBACK_FUNCTIONS = {
 }
 
 CURRENT_TTY_CALLBACK_FUNCTIONS = {
-    ('servers/tty/tty_uart.c', 'micros_tty_uart_initialize'): '1bac3f5aff8f4048b46b6641ea9fbd42d260dda914861ecf91d742c41df3c0ff',
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_initialize'): '92743d8a084ac7c5950d3f2f1d90c0d68e8ffefe542274f2d22e3a6ecad5dd54',
     ('servers/tty/tty_uart.c', 'micros_tty_uart_consume_input'): 'e01df3baad2ad82d9213e4a04545ccb723046ac976eee25a698b96d300ef7771',
-    ('servers/tty/tty_uart.c', 'micros_tty_uart_apply_effects'): 'a04902e0dd96224dc479da84c70bead2309ad0e43b107bff324e395fd7373c77',
     ('servers/tty/tty_uart.c', 'receive_available'): '196ad8b93406cc5813528cf61994908ecc13b749fc1b12077dcedcc9f7091176',
-    ('servers/tty/tty_uart.c', 'transmit_available'): 'dee8facfeafe347d95e5408062e80abc105348bbf5e0e5c30979f20b8bf844af',
-    ('servers/tty/tty_uart.c', 'micros_tty_uart_drain'): '8d17d6ac66c3daef89a63719697dcace9f7cbc1548d224da966d277b95e04c21',
+    ('servers/tty/tty_uart.c', 'update_transmit_interrupt'): '2245ab4e985124d748a13030568745a9b6fa047108c80232d024e046052db18a',
+    ('servers/tty/tty_uart.c', 'transmit_available'): '24fdbc7f31a2337386062880c31bb5b69ff0e74366f1b1d492bb8c572d850d16',
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_commit_output'): '29ffce3a89fb01c7c4f9d29005455628ea21ed93f02f7fc8f6035f9e665bc75d',
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_echo'): 'f73548b11b94781f398c96a375faa0ed62b27084c31b74a21253c3dece6687fc',
+    ('servers/tty/tty_uart.c', 'micros_tty_uart_drain'): '0bb9fb800b280163a81efcf98f9764988ea11ee8b521aada3c10e9105effe98b',
     ('servers/tty/tty_service_read.c', 'micros_tty_service_complete_read'): 'dca3a563aedd8bd54381282d4ecbc630ebc7243d96f45daccab9405074a8b420',
-    ('servers/tty/tty_service_read.c', 'tty_service_handle_submit_read'): '497aa47599a7cca08c896498549e7eeb04347d63f53b7d894ec51be80f92d04c',
-    ('servers/tty/tty_service_write.c', 'tty_service_handle_submit_write'): '06d05f115e5bea7317104ea6914a34dc5e8c27a3081ec674f8200466167b505c',
-    ('servers/tty/tty_service.c', 'handle_irq'): '5d0039aa57d976748f700d8c1d6347d29feaf98d65bb442d04b23698b3d596e3',
+    ('servers/tty/tty_service_read.c', 'micros_tty_service_receive_byte'): 'e654486364b3d5a589c51218c0e0467aaf34945f01ef89b59ce1d51d1bff89b9',
+    ('servers/tty/tty_service_read.c', 'tty_service_handle_submit_read'): 'd24742fc855499251e1ac6ecc36643c7611dca11cf9cf758888ad01432209bba',
+    ('servers/tty/tty_service_write.c', 'progress_write'): 'a4d6a6115606d3b97e47c660dfe1a3dcee2a349062587b20bee8aa7744f64809',
+    ('servers/tty/tty_service_write.c', 'micros_tty_service_complete_write'): '4627498082e90da83f1d8d965e573fba6f13cbfb8cc56009065e67bc2e665e28',
+    ('servers/tty/tty_service_write.c', 'tty_service_handle_submit_write'): 'f4402f4f64e3c420bbf8cb7cf4c117063cd318f69818b27464ac6a185602b334',
+    ('servers/tty/tty_service_validate.c', 'tty_service_io_is_valid'): 'bee8e868371c14fdd18298e3ba7484fcc742ee085767dadf941e92defc3b6a09',
+    ('servers/tty/tty_service_core.c', 'micros_tty_service_handle_call'): '2c66d8647c28cb8d0cabf76a5762600a60b7e2ea425f76e9f72f782b2b169a7a',
+    ('servers/tty/tty_diagnostic.c', 'micros_tty_diagnostic_progress'): '8108c72749f6235c94b5fb6d8edca02673232783f9f3005496f593f2d3d6963a',
+    ('servers/tty/tty_service.c', 'handle_irq'): '6cb13c7133adf42a8a5de55f0d96833a6a022e89ef0741ebe42ec6ad1e545800',
+    ('servers/tty/tty_service.c', 'handle_call'): 'b2f5c14d080736fa2390567b60476318515a8c0d72e435c9b75e33f14e870148',
+    ('servers/tty/tty_service.c', 'read_deferred_uart'): 'f95c87a3447bf5a67afc0577311e77cd9e835223cb9b48431dd497b69df2e93c',
+    ('servers/tty/tty_service.c', 'defer_uart_write'): '0e9516014c2a28dc9907cbec4eafe59e2f7317529d0bf168edfcef103af4fb81',
+    ('servers/tty/tty_service.c', 'prepare_ready_interrupt_race'): '87680e0ae5d9773e0fcb3b7284a4f8a825223b341ddaa62a29b946c65ced4e90',
+    ('servers/tty/tty_service.c', 'micros_service_main'): '5ca7a4b653bf536412432446bd6414200f11a71e08e3cdbb00b75222ba363010',
+}
+
+CURRENT_VFS_CALLBACK_FUNCTIONS = {
+    ('servers/vfs/vfs_console.c', 'vfs_console_handle_write'): 'bfce012daadcf94cb96133290231b0cd53f7797b2cfb75e2cf3677b54a3d2589',
+    ('servers/vfs/vfs_console.c', 'collect_tty_completion'): 'de1e5fce4afae294b7b00db58a010779e42e77f38a5a4fde512efc401e6b7484',
+    ('servers/vfs/vfs_console.c', 'vfs_console_cleanup_pending_operation'): 'c6ac863083576933e63fa843f6c8d22dacefd56b48064e6b56a2aed001f3dee4',
+    ('servers/vfs/vfs_console.c', 'vfs_console_handle_notification'): 'e3e94472cfe428b0cd36830f6ad592eb108a4e1a4dc363289755de1eb64c9dc1',
+    ('servers/vfs/vfs_console.c', 'submit_test_drain'): 'ff1e2080a7b08de568a2fd429230b5daaf03bacaf247b1af4e51ac6bfcf70c59',
 }

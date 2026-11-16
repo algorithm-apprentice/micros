@@ -12,11 +12,12 @@
 
 enum {
     MODEL_RANDOM_STEP_COUNT = 8192,
-    MODEL_TRACE_CAPACITY = MODEL_RANDOM_STEP_COUNT + 32,
+    MODEL_OUTPUT_CAPACITY = 40960,
+    MODEL_WRITE_SOURCE_CAPACITY = 32,
+    MODEL_TRACE_CAPACITY = MODEL_RANDOM_STEP_COUNT + MODEL_OUTPUT_CAPACITY + 2 * MODEL_WRITE_SOURCE_CAPACITY + 1,
     MODEL_READ_GRANT = 1,
     MODEL_WRITE_GRANT = 2,
     MODEL_GRANT_CAPACITY = 64,
-    MODEL_WRITE_SOURCE_CAPACITY = 32,
     MODEL_IIR_NO_PENDING = 0x01,
     MODEL_IIR_TRANSMIT_EMPTY = 0x02,
     MODEL_IIR_RECEIVED_DATA = 0x04,
@@ -65,23 +66,22 @@ struct model_reference {
     uint16_t input_count;
     uint16_t current_line_length;
     uint16_t completed_line_count;
-    uint8_t echo[MICROS_TTY_ECHO_CAPACITY];
-    uint16_t echo_head;
-    uint16_t echo_count;
-    uint8_t write[MODEL_WRITE_SOURCE_CAPACITY];
-    uint16_t write_length;
-    uint16_t write_cursor;
-    bool write_resident;
-    bool write_pending_lf;
-    bool transmit_interrupt_enabled;
-    bool write_retry_armed;
+    uint8_t output[MODEL_OUTPUT_CAPACITY];
+    uint16_t output_head;
+    uint16_t output_tail;
+    uint16_t output_count;
     uint64_t input_drop_count;
     uint64_t echo_drop_count;
-    uint64_t last_accepted_request_id;
     bool pending_read;
     uint64_t pending_read_request_id;
     uint64_t pending_read_count;
     uint64_t rejected_read_request_id;
+    bool pending_write;
+    bool pending_write_rejected;
+    uint64_t pending_write_request_id;
+    uint16_t pending_write_count;
+    uint16_t pending_write_consumed;
+    uint8_t pending_write_source[MODEL_WRITE_SOURCE_CAPACITY];
     struct model_completion read_completion;
     struct model_completion write_completion;
 };
@@ -97,7 +97,7 @@ struct model_bus {
     bool receive_pending;
     bool transmit_ready;
     bool expect_lf;
-    bool expected_writable;
+    bool expected_output_event;
     bool irq_in_service;
     bool failed;
     size_t iir_reads;
@@ -116,6 +116,7 @@ struct model_copy {
 struct tty_model {
     uint64_t seed;
     uint64_t random_state;
+    uint64_t input_id_cursor;
     size_t step;
     size_t trace_count;
     uint32_t operation_trace[MODEL_TRACE_CAPACITY];
@@ -124,6 +125,7 @@ struct tty_model {
     struct model_reference reference;
     struct model_bus bus;
     struct model_copy copy;
+    struct micros_tty_service_io io;
     size_t input_irq_count;
     size_t transmit_irq_count;
     size_t accepted_read_count;
@@ -250,7 +252,7 @@ bool tty_model_reference_output_pending(
 bool tty_model_reference_output_take(
     struct model_reference *reference,
     uint8_t *byte,
-    bool *writable
+    bool *output_event
 );
 
 void tty_model_reference_receive_byte(
@@ -260,11 +262,13 @@ void tty_model_reference_receive_byte(
 
 bool tty_model_reference_write_accept(
     struct model_reference *reference,
+    uint64_t request_id,
     const uint8_t *bytes,
-    size_t count
+    size_t count,
+    bool reject
 );
 
-bool tty_model_reference_write_arm_retry(
+bool tty_model_reference_progress_write(
     struct model_reference *reference
 );
 

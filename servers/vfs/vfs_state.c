@@ -552,8 +552,6 @@ static bool pending_has_process_owner(uint32_t pending_state)
     return (
         pending_state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION
         || pending_state
-            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE
-        || pending_state
             == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
     );
 }
@@ -570,8 +568,6 @@ static enum micros_vfs_core_error validate_pending_shape(
     if (
         pending->state
             == MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
-        || pending->state
-            == MICROS_VFS_PENDING_TTY_WRITABLE_NOTICE_DEBT
     ) {
         return MICROS_VFS_CORE_OK;
     }
@@ -660,8 +656,6 @@ static enum micros_vfs_core_error validate_pending_resources(
     if (
         pending->state
             == MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
-        || pending->state
-            == MICROS_VFS_PENDING_TTY_WRITABLE_NOTICE_DEBT
     ) {
         return (
             pending_debt_is_canonical(pending)
@@ -704,7 +698,7 @@ static enum micros_vfs_core_error validate_pending_resources(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         return MICROS_VFS_CORE_OK;
-    case MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE:
+    case MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
         if (
             pending->application_grant != MICROS_GRANT_NONE
             || pending->tty_grant == MICROS_GRANT_NONE
@@ -713,26 +707,10 @@ static enum micros_vfs_core_error validate_pending_resources(
             ) == 0
             || pending->application_offset != 0
             || state->next_tty_request_id
-                != pending->request_id
-            || state->backend_page_owner
-                != MICROS_VFS_PAGE_TTY_WRITE_RETRY
-        ) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
-        }
-        return MICROS_VFS_CORE_OK;
-    case MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
-        if (
-            pending->application_grant != MICROS_GRANT_NONE
-            || pending->tty_grant != MICROS_GRANT_NONE
-            || (
-                open_file->access & MICROS_VFS_ACCESS_WRITE
-            ) == 0
-            || pending->application_offset != 0
-            || state->next_tty_request_id
                 != vfs_tty_request_id_successor(
                     pending->request_id
                 )
-            || state->backend_page_owner != MICROS_VFS_PAGE_FREE
+            || state->backend_page_owner != MICROS_VFS_PAGE_TTY_WRITE
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }

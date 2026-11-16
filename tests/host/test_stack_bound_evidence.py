@@ -1133,6 +1133,8 @@ class StackBoundEvidenceTest(unittest.TestCase):
             with patch(
                 "tools.stack_bound_bindings.reference_source",
                 side_effect=lambda _, path: header if path.endswith("vfs_core.h") else body,
+            ), patch(
+                "tools.stack_bound_bindings.callback_header_contract", return_value=header,
             ):
                 edges, pending = bind_current_callbacks(root, root, catalog)
                 self.assertEqual(2, len(edges))

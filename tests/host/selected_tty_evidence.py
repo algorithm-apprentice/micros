@@ -30,6 +30,7 @@ CASE_FIELDS = (
     "version", "case", "name", "result", "preserved", "before_state", "after_state",
     "input_count", "errors", "iir", "rbr", "thr", "copies", "notifies", "acks", "early",
     "raw_before", "raw_after", "raw_head", "raw_tail", "raw_count", "mcr",
+    "reply_result", "output_byte", "lsr", "copy_bytes", "output_count", "output_events", "echo_drops",
 )
 WORK_FIELDS = ("version", "reserved0", "producer", "case", "owner_mask", "reserved1", "counts")
 # Name, expected result, canonical-input probes bound, complete-audit count.
@@ -49,6 +50,22 @@ CASES = (
     ("raw-span-empty", 0, 0, 0), ("raw-span-full-wrapped", 0, 0, 0),
     ("raw-consume-low", 0, 0, 0), ("raw-full-drop", 0, 0, 0), ("raw-high-crossing", 0, 0, 0),
     ("reply-unknown-release", 3, 0, 0),
+    ("output-fifo-first", 0, 0, 0), ("write-overlap", 0, 0, 0),
+    ("opaque-collected-reuse", 0, 0, 0), ("opaque-lower-id", 0, 0, 0),
+    ("opaque-cancel-reuse", 0, 0, 0), ("ordinary-full-capacity", 0, 4, 0),
+    ("irq-full-transfer", 0, 272, 0),
+    ("output-span-full", 0, 0, 0), ("output-wrap-lf", 0, 0, 0),
+    ("output-first-lf", 0, 0, 0), ("lf-copy-short", 0, 0, 0), ("lf-copy-long", 0, 0, 0),
+    ("output-kick-unready", 0, 4, 0), ("output-kick-ready", 0, 4, 0),
+    ("output-partial-erase", 0, 4, 0),
+    ("tx-input-low-water", 0, 0, 0), ("tx-output-low-water", 0, 0, 0), ("tx-empty-event", 0, 0, 0),
+    ("output-invalid-span", 1, 0, 0), ("output-invalid-metadata", 3, 0, 0),
+    ("output-zero-corrupt", 3, 0, 0),
+    ("write-lf-pending", 0, 0, 0), ("write-full-pending", 0, 0, 0),
+    ("write-cancel-retains-output", 0, 0, 0), ("write-first-copy-rejected", 0, 0, 0),
+    ("write-probe-rejected", 0, 0, 0), ("write-late-copy-rejected", 0, 0, 0),
+    ("write-prefix-copy-rejected", 0, 0, 0), ("opaque-maximum-id", 0, 0, 0),
+    ("opaque-live-cross-direction", 0, 0, 0),
 )
 IRQ_RESULTS = {
     "irq-receive": (3, 0, 3, 0, 0, 0),
@@ -58,7 +75,8 @@ IRQ_RESULTS = {
     "irq-reassert": (0, 0, 3, 0, 1, 1),
     "irq-line-error": (1, 1, 1, 0, 0, 0),
     "irq-no-pending": (0, 0, 0, 0, 0, 0),
-    "irq-transmit": (0, 0, 0, 4, 0, 1),
+    "irq-transmit": (0, 0, 0, 1, 0, 0),
+    "irq-full-transfer": (193, 0, 3, 0, 1, 1),
 }
 # Head, tail, count, MCR, indexed-byte bound, loop-iteration bound.
 RAW_RESULTS = {
@@ -67,6 +85,36 @@ RAW_RESULTS = {
     "raw-consume-low": (30720, 20481, 10239, 3, 0, 0),
     "raw-full-drop": (0, 0, 40960, 1, 0, 1),
     "raw-high-crossing": (30720, 0, 30720, 1, 1, 1),
+}
+OUTPUT_FIELDS = (
+    "output_count", "lsr", "thr", "copies", "copy_bytes", "reply_result",
+    "output_events", "errors", "input_count", "echo_drops",
+)
+# First-LF spans recopy source suffixes: 6+4+1, 4+3+2+1 and 16+...+1.
+OUTPUT_RESULTS = {
+    "output-span-full": (40960, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "output-wrap-lf": (3, 2, 0, 2, 2, 0, 0, 0, 0, 0),
+    "output-first-lf": (8, 3, 0, 3, 11, 0, 0, 0, 0, 0),
+    "lf-copy-short": (8, 4, 0, 4, 10, 0, 0, 0, 0, 0),
+    "lf-copy-long": (32, 16, 0, 16, 136, 0, 0, 0, 0, 0),
+    "output-kick-unready": (1, 1, 0, 0, 0, 0, 0, 1, 1, 0),
+    "output-kick-ready": (0, 1, 1, 0, 0, 0, 0, 1, 1, 0),
+    "output-partial-erase": (40960, 2, 0, 0, 0, 0, 0, 0, 0, 1),
+    "tx-input-low-water": (40959, 1, 1, 0, 0, 0, 1, 0, 0, 0),
+    "tx-output-low-water": (10240, 1, 1, 0, 0, 0, 0, 0, 0, 0),
+    "tx-empty-event": (0, 1, 1, 0, 0, 0, 1, 0, 0, 0),
+    "output-invalid-span": (40959, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "output-invalid-metadata": (40959, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "output-zero-corrupt": (40959, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "write-lf-pending": (40959, 0, 0, 1, 1, 0, 0, 0, 0, 0),
+    "write-full-pending": (40960, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "write-cancel-retains-output": (40960, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    "write-first-copy-rejected": (0, 0, 0, 1, 0, -8, 0, 0, 0, 0),
+    "write-probe-rejected": (0, 0, 0, 0, 0, -8, 0, 0, 0, 0),
+    "write-late-copy-rejected": (40959, 0, 0, 1, 0, 0, 0, 0, 0, 0),
+    "write-prefix-copy-rejected": (3, 1, 0, 2, 3, 0, 0, 0, 0, 0),
+    "opaque-maximum-id": (1, 1, 0, 1, 1, 0, 0, 0, 0, 0),
+    "opaque-live-cross-direction": (1, 0, 0, 0, 0, -7, 0, 0, 0, 0),
 }
 
 
@@ -94,7 +142,9 @@ def parse_native_output(output, channel):
                 raise ValueError("TTY01 case omitted its work snapshot")
             row = json.loads(line.removeprefix("MICROS_TTY01_CASE "), object_pairs_hook=json_pairs)
             record_fields(row, CASE_FIELDS)
-            if (any(type(row[key]) is not int or not 0 <= row[key] < 1 << 64 for key in CASE_FIELDS if key != "name")
+            if (any(type(row[key]) is not int or not 0 <= row[key] < 1 << 64
+                    for key in CASE_FIELDS if key not in ("name", "reply_result"))
+                or type(row["reply_result"]) is not int or not -9 <= row["reply_result"] <= 0
                 or type(row["name"]) is not str or re.fullmatch(r"[a-z-]+", row["name"]) is None
                 or row["version"] != 1 or row["case"] != len(records) + 1 or row["preserved"] not in (0, 1)):
                 raise ValueError("TTY01 case has malformed fields or order")
@@ -152,6 +202,23 @@ def work_failures(records, work):
                 failures.append((name, "raw-ring-preservation"))
         if name in ("reply-corrupt-before-release", "reply-unknown-release") and not row["preserved"]:
             failures.append((name, "mutated-before-rejection", row["preserved"], 1))
+        if name in ("write-overlap", "opaque-collected-reuse", "opaque-lower-id", "opaque-cancel-reuse") and row["reply_result"] != 0:
+            failures.append((name, "protocol-result", row["reply_result"], 0))
+        if name == "output-fifo-first" and row["output_byte"] != ord("A"):
+            failures.append((name, "physical-fifo-order", row["output_byte"], ord("A")))
+        if name == "ordinary-full-capacity" and row["input_count"] != 256:
+            failures.append((name, "canonical-capacity", row["input_count"], 256))
+        if name in OUTPUT_RESULTS:
+            expected = OUTPUT_RESULTS[name]
+            actual = tuple(row[key] for key in OUTPUT_FIELDS)
+            if actual != expected:
+                failures.append((name, "output-lifetime-effects", actual, expected))
+            if row["rbr"] != 0:
+                failures.append((name, "foreground-consumed-input"))
+            # Fixed envelope work, the <=64-byte pending clear, and per-span work.
+            copies = expected[3]
+            if counts[Kind.RANGE_VISIT] > 384 + 64 + 4 * copies or counts[Kind.INDEX_PROBE] > 16 + 4 * copies:
+                failures.append((name, "output-span-work"))
     by_name = {row["name"]: work_totals(snapshot).per_owner[Owner.TTY_SERVICE]
                for row, snapshot in zip(records, work, strict=True)}
     for empty, dense in (("receive-empty", "receive-dense"), ("output-empty", "output-full-input"),

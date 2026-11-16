@@ -9,10 +9,9 @@ import re
 from tests.host.c_source_records import c_declaration_text, c_lexical_text, compact, function_records, tokens
 from tests.host.evidence_records import regular_source
 from tests.host.stack_source_projection import project_stack_source
-from tests.host.diagnostic_history_source import project_diagnostic_callback_source
 from tools.stack_bound_callback_contracts import (
     CURRENT_CALLBACK_FUNCTIONS, CURRENT_CALLBACK_HEADERS, CURRENT_PM_CALLBACK_FUNCTIONS, GROUPS,
-    CURRENT_TTY_CALLBACK_FUNCTIONS,
+    CURRENT_TTY_CALLBACK_FUNCTIONS, CURRENT_VFS_CALLBACK_FUNCTIONS,
 )
 from tools.stack_bound_callbacks import require_callback_argument
 from tools.stack_bound_objects import call_instructions, function_symbols, load_object
@@ -35,10 +34,14 @@ def current_function_digest(record):
 def anchored_function(root, key, source_unit=None):
     unit = key.translation_unit if source_unit is None else source_unit
     source = project_stack_source(unit, (Path(root) / unit).read_text())
-    try:
-        source = project_diagnostic_callback_source(unit, source)
-    except AssertionError as error:
-        raise StackEvidenceError(f"diagnostic callback constructor: {error}") from error
+    current_runtime = CURRENT_TTY_CALLBACK_FUNCTIONS.get((unit, key.symbol))
+    if current_runtime is None:
+        current_runtime = CURRENT_VFS_CALLBACK_FUNCTIONS.get((unit, key.symbol))
+    if current_runtime is not None:
+        actual = function_records(source).get(key.symbol)
+        if actual is None or current_function_digest(actual) != current_runtime:
+            raise StackEvidenceError("current TTY/VFS callback carrier source contract changed: " + unit + "/" + key.symbol)
+        return actual
     actual = function_records(source).get(key.symbol)
     current = CURRENT_CALLBACK_FUNCTIONS.get((unit, key.symbol))
     if current is not None:
@@ -49,11 +52,6 @@ def anchored_function(root, key, source_unit=None):
     if current_pm is not None:
         if actual is None or current_function_digest(actual) != current_pm:
             raise StackEvidenceError("current PM callback carrier source contract changed: " + unit + "/" + key.symbol)
-        return actual
-    current_tty = CURRENT_TTY_CALLBACK_FUNCTIONS.get((unit, key.symbol))
-    if current_tty is not None:
-        if actual is None or current_function_digest(actual) != current_tty:
-            raise StackEvidenceError("current TTY callback carrier source contract changed: " + unit + "/" + key.symbol)
         return actual
     expected = function_records(reference_source(str(root), unit)).get(key.symbol)
     body = () if actual is None else tokens(actual.body)
@@ -122,6 +120,8 @@ def group_provider_targets(root, group, key, definitions, flags):
     if group.identifier == "tty-uart" and "MICROS_BUILD_TTY_SERVICE_TEST" in flags:
         providers["read"].append(("servers/tty/tty_service.c", "read_deferred_uart"))
         providers["write"].append(("servers/tty/tty_service.c", "defer_uart_write"))
+        constructors.append(("servers/tty/tty_service.c", "prepare_ready_interrupt_race"))
+    if group.identifier == "tty-copy" and "MICROS_BUILD_TTY_SERVICE_TEST" in flags:
         constructors.append(("servers/tty/tty_service.c", "prepare_ready_interrupt_race"))
     for unit, name in constructors:
         try:

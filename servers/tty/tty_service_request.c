@@ -115,9 +115,7 @@ enum micros_tty_service_error tty_service_validate_submit(
             action
         );
     }
-    if (
-        request->request_id <= state->last_accepted_request_id
-    ) {
+    if (tty_service_request_id_is_used(state, request->request_id)) {
         return tty_service_prepare_reply(
             request->reply_token,
             request->type,
@@ -151,6 +149,8 @@ enum micros_tty_service_error tty_service_handle_cancel(
 )
 {
     enum micros_tty_service_error error;
+    bool read;
+    bool write;
 
     if (request->request_id == 0) {
         return tty_service_prepare_reply(
@@ -162,10 +162,9 @@ enum micros_tty_service_error tty_service_handle_cancel(
             action
         );
     }
-    if (
-        !state->pending_read.active
-        || state->pending_read.request_id != request->request_id
-    ) {
+    read = state->pending_read.active && state->pending_read.request_id == request->request_id;
+    write = state->pending_write.active && state->pending_write.request_id == request->request_id;
+    if (!read && !write) {
         return tty_service_prepare_reply(
             request->reply_token,
             request->type,
@@ -179,10 +178,11 @@ enum micros_tty_service_error tty_service_handle_cancel(
     if (error != MICROS_TTY_SERVICE_OK) {
         return error;
     }
-    tty_service_request_clear_bytes(
-        &state->pending_read,
-        sizeof(state->pending_read)
-    );
+    if (read) {
+        tty_service_request_clear_bytes(&state->pending_read, sizeof(state->pending_read));
+    } else {
+        tty_service_request_clear_bytes(&state->pending_write, sizeof(state->pending_write));
+    }
     return tty_service_prepare_reply(
         request->reply_token,
         request->type,
@@ -214,8 +214,8 @@ enum micros_tty_service_error tty_service_handle_collect(
         );
     }
     if (
-        state->pending_read.active
-        && state->pending_read.request_id == request->request_id
+        (state->pending_read.active && state->pending_read.request_id == request->request_id)
+        || (state->pending_write.active && state->pending_write.request_id == request->request_id)
     ) {
         return tty_service_prepare_reply(
             request->reply_token,

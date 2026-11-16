@@ -215,7 +215,9 @@ static bool direct_write_completion_is_exact(
         && !action.active
         && context->state.pending.state
             == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
-        && context->fixture.backend_grant_count == 0
+        && context->fixture.backend_grant_count == 1
+        && context->state.pending.tty_grant != MICROS_GRANT_NONE
+        && context->state.backend_page_owner != MICROS_VFS_PAGE_FREE
         && context->state.next_tty_request_id == 3
         && context->fixture.tty_output_length
             == sizeof(output) - 1
@@ -259,11 +261,12 @@ static bool direct_write_completion_is_exact(
         && action.result == MICROS_VFS_RESULT_OK
         && action.transferred_count == sizeof(output) - 1
         && context->state.pending.state == MICROS_VFS_PENDING_NONE
+        && context->fixture.backend_grant_count == 0
     );
     return true;
 }
 
-static bool busy_write_writable_retry_is_exact(
+static bool deferred_write_completion_is_exact(
     struct vfs_core_test_context *context,
     const struct console_write_case *test_case
 )
@@ -271,6 +274,7 @@ static bool busy_write_writable_retry_is_exact(
     struct micros_vfs_result_action action;
     uint64_t events;
 
+    context->fixture.defer_tty_write = true;
     EXPECT_TRUE(
         micros_vfs_handle_request(
             &context->state,
@@ -280,17 +284,18 @@ static bool busy_write_writable_retry_is_exact(
         ) == MICROS_VFS_CORE_OK
         && !action.active
         && context->state.pending.state
-            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE
+            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && context->fixture.backend_grant_count == 1
-        && context->state.next_tty_request_id == 3
+        && context->state.next_tty_request_id == 4
+        && context->fixture.pending_write.active
     );
     events = vfs_test_fixture_drain_output(&context->fixture);
     context->snapshot = context->state;
     EXPECT_TRUE(
-        events == MICROS_TTY_EVENT_WRITABLE
+        events == MICROS_TTY_EVENT_COMPLETION
         && micros_vfs_handle_tty_notification(
             &context->state,
-            events | MICROS_TTY_EVENT_COMPLETION,
+            events | MICROS_TTY_EVENT_WRITABLE,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_ERROR_INVARIANT
@@ -300,27 +305,18 @@ static bool busy_write_writable_retry_is_exact(
             sizeof(context->state)
         ) == 0
         && context->fixture.backend_grant_count == 1
-        && context->state.next_tty_request_id == 3
+        && context->state.next_tty_request_id == 4
         && micros_vfs_handle_tty_notification(
             &context->state,
             events,
             &context->fixture.io,
             &action
         ) == MICROS_VFS_CORE_OK
-        && !action.active
-        && context->state.pending.state
-            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
-        && context->fixture.backend_grant_count == 0
-        && context->state.next_tty_request_id == 4
-        && micros_vfs_handle_tty_notification(
-            &context->state,
-            MICROS_TTY_EVENT_COMPLETION,
-            &context->fixture.io,
-            &action
-        ) == MICROS_VFS_CORE_OK
         && action.active
         && action.transferred_count == sizeof(output) - 1
         && context->state.pending.state == MICROS_VFS_PENDING_NONE
+        && context->fixture.backend_grant_count == 0
+        && context->state.next_tty_request_id == 4
     );
     return true;
 }
@@ -486,7 +482,7 @@ static bool detach_during_write_completion_is_exact(
     return true;
 }
 
-static bool detach_during_writable_wait_is_exact(
+static bool detach_during_pending_write_is_exact(
     struct vfs_core_test_context *context
 )
 {
@@ -497,6 +493,7 @@ static bool detach_during_writable_wait_is_exact(
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     context->fixture.tty_output_busy = true;
+    context->fixture.defer_tty_write = true;
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
@@ -519,28 +516,21 @@ static bool detach_during_writable_wait_is_exact(
             &action
         ) == MICROS_VFS_CORE_OK
         && context->state.pending.state
-            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE
+            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
+        && context->fixture.pending_write.active
         && micros_vfs_detach(
             &context->state,
             context->application_endpoint,
             &context->fixture.io,
             &trusted_result
         ) == MICROS_VFS_CORE_OK
-        && trusted_result == MICROS_VFS_TRUSTED_PENDING
+        && trusted_result == MICROS_VFS_TRUSTED_OK
         && context->state.pending.state
-            == MICROS_VFS_PENDING_TTY_WRITABLE_NOTICE_DEBT
+            == MICROS_VFS_PENDING_NONE
         && context->fixture.backend_grant_count == 0
         && context->state.next_tty_request_id == 2
-    );
-    context->fixture.tty_output_busy = false;
-    EXPECT_TRUE(
-        micros_vfs_handle_tty_notification(
-            &context->state,
-            MICROS_TTY_EVENT_WRITABLE,
-            &context->fixture.io,
-            &action
-        ) == MICROS_VFS_CORE_OK
-        && context->state.pending.state == MICROS_VFS_PENDING_NONE
+        && !context->fixture.pending_write.active
+        && context->fixture.tty_output_busy
     );
     return true;
 }
@@ -749,7 +739,7 @@ static bool exit_during_write_completion_is_exact(
     return true;
 }
 
-static bool exit_during_writable_wait_is_exact(
+static bool exit_during_pending_write_is_exact(
     struct vfs_core_test_context *context
 )
 {
@@ -761,6 +751,7 @@ static bool exit_during_writable_wait_is_exact(
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     context->fixture.tty_output_busy = true;
+    context->fixture.defer_tty_write = true;
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
@@ -788,7 +779,7 @@ static bool exit_during_writable_wait_is_exact(
             &action
         ) == MICROS_VFS_CORE_OK
         && context->state.pending.state
-            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_WRITABLE
+            == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && context->fixture.backend_grant_count == 1
         && micros_vfs_handle_control(
             &context->state,
@@ -802,25 +793,15 @@ static bool exit_during_writable_wait_is_exact(
             MICROS_VFS_CONTROL_RESULT_OK
         )
         && context->state.pending.state
-            == MICROS_VFS_PENDING_TTY_WRITABLE_NOTICE_DEBT
+            == MICROS_VFS_PENDING_NONE
         && context->state.pending.endpoint == 0
         && context->fixture.backend_grant_count == 0
+        && !context->fixture.pending_write.active
+        && context->fixture.tty_output_busy
         && !vfs_core_test_state_names_endpoint(
             &context->state,
             context->application_endpoint
         )
-    );
-    context->fixture.tty_output_busy = false;
-    EXPECT_TRUE(
-        micros_vfs_handle_tty_notification(
-            &context->state,
-            MICROS_TTY_EVENT_WRITABLE,
-            &context->fixture.io,
-            &action
-        ) == MICROS_VFS_CORE_OK
-        && !action.active
-        && context->state.pending.state
-            == MICROS_VFS_PENDING_NONE
     );
     return true;
 }
@@ -833,7 +814,7 @@ bool vfs_core_console_exit_cleanup_run(
         exit_before_read_completion_is_exact(context)
         && exit_after_read_completion_is_exact(context)
         && exit_during_write_completion_is_exact(context)
-        && exit_during_writable_wait_is_exact(context)
+        && exit_during_pending_write_is_exact(context)
     );
 }
 
@@ -956,14 +937,14 @@ bool vfs_core_console_async_cleanup_run(
             context,
             &write_case
         )
-        && busy_write_writable_retry_is_exact(
+        && deferred_write_completion_is_exact(
             context,
             &write_case
         )
         && detach_before_read_completion_is_exact(context)
         && detach_after_read_completion_is_exact(context)
         && detach_during_write_completion_is_exact(context)
-        && detach_during_writable_wait_is_exact(context)
+        && detach_during_pending_write_is_exact(context)
         && grant_and_request_id_failures_are_exact(context)
     );
 }

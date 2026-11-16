@@ -283,16 +283,16 @@ services never map arbitrary memory from another process.
 
 TTY uses short `SUBMIT_READ`, `SUBMIT_WRITE`, `CANCEL`, and `COLLECT` calls
 rather than retaining VFS's only thread for a canonical read. Completion is a
-coalesced TTY-to-VFS notification. TTY retains only the exact VFS endpoint,
-last accepted request ID, grant, offset, length, and one bounded request slot
-per direction. Accepted IDs increase monotonically; a `BUSY` submission does
-not advance that sequence and may be retried unchanged. Applications never
-call TTY directly.
+coalesced TTY-to-VFS notification. Each direction owns one pending request
+or completion; nonzero IDs need only be unique among those live slots.
+Applications never call TTY directly.
 
-Write acceptance precedes physical drain. If a collected write still occupies
-the resident transmit buffer, one armed writable event notifies VFS when that
-buffer becomes reusable. VFS may retry the unaccepted ID unchanged unless a
-higher ID has since been accepted, in which case the older ID is stale.
+Write acceptance may retain an uncopied grant remnant. Completion means all
+source bytes are resident in the shared physical-output FIFO, not physically
+drained. VFS keeps its bounce page and grant until collection or cancellation;
+cancellation preserves already queued bytes. The
+[TTY output/lifetime contract](tty-output-and-request-lifetimes.md) owns
+refill, echo ordering, one-byte transmission and exact failure boundaries.
 
 The grantor alone creates or revokes its grants. The exact grantee invokes
 copy-from or copy-to with both the grantor endpoint and opaque token. No user

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from tests.host.tty_target_evidence import require_test_drain_scope
 from tools.stack_bound_assembly import collect_linked_assembly
 from tools.stack_bound_bindings import bind_current_indirect_calls
 from tools.stack_bound_collect import collect_linked_c
@@ -200,6 +201,12 @@ def certify_image(root, directory, image_name, variant, mode):
         replace(catalog, calls=catalog.calls + callbacks, pending=pending),
     )
     image = load_elf(directory / image_name)
+    try:
+        require_test_drain_scope(
+            variant, image_name, image, {definition.function.translation_unit for definition in graph.definitions},
+        )
+    except ValueError as error:
+        raise StackEvidenceError(str(error)) from error
     if mode == "metadata" and any(symbol.name.startswith((
         "__cyg_profile_", "micros_stack_observer", "micros_stack_observations",
         "micros_stack_user_observation",

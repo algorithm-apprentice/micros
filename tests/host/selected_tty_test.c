@@ -43,6 +43,7 @@ struct tty01_fixture {
     uint8_t lcr;
     uint8_t ier;
     uint8_t mcr;
+    uint8_t observed_output;
     bool cause_read;
     bool transmit_ready;
     bool in_irq;
@@ -51,15 +52,23 @@ struct tty01_fixture {
     bool reassert;
     bool new_claim;
     bool reject_copy;
+    bool reject_probe;
     bool invalid;
+    size_t reject_after;
     uint64_t iir_reads;
+    uint64_t lsr_reads;
     uint64_t rbr_reads;
     uint64_t thr_writes;
     uint64_t copies;
+    uint64_t copy_bytes;
+    uint64_t output_events;
     uint64_t notifies;
     uint64_t acks;
     uint64_t early;
     uint64_t before_uart;
+    uint16_t before_output_head;
+    uint16_t before_output_tail;
+    uint16_t before_output_count;
     size_t cases;
 #if defined(MICROS_TEST_WORK_COUNTS)
     struct micros_test_work_snapshot snapshot;
@@ -94,6 +103,7 @@ static uint8_t bus_read(void *context, uint8_t offset)
     case MICROS_TTY_UART_REGISTER_LSR: {
         uint8_t value = work->error_status;
 
+        ++work->lsr_reads;
         work->error_status = 0;
         if (work->input_cursor < work->input_size) {
             value |= 1;
@@ -167,11 +177,11 @@ static enum micros_tty_service_copy_result copy_grant(
         return MICROS_TTY_SERVICE_COPY_INVARIANT;
     }
     if (length == 0) {
-        return MICROS_TTY_SERVICE_COPY_OK;
+        return work->reject_probe ? MICROS_TTY_SERVICE_COPY_REJECTED : MICROS_TTY_SERVICE_COPY_OK;
     }
     ++work->copies;
     work->early += work->in_irq && !work->acknowledged;
-    if (work->reject_copy) {
+    if (work->reject_copy || (work->reject_after != 0 && work->copies > work->reject_after)) {
         return MICROS_TTY_SERVICE_COPY_REJECTED;
     }
     if (local == NULL) {
@@ -180,16 +190,18 @@ static enum micros_tty_service_copy_result copy_grant(
     }
     if (direction == MICROS_TTY_SERVICE_COPY_TO_VFS) {
         memcpy(work->copied, local, length);
-    } else if (direction == MICROS_TTY_SERVICE_COPY_FROM_VFS && length <= work->source_size) {
-        memcpy(local, work->source, length);
+    } else if (direction == MICROS_TTY_SERVICE_COPY_FROM_VFS
+               && offset <= work->source_size && length <= work->source_size - (size_t)offset) {
+        memcpy(local, work->source + (size_t)offset, length);
     } else {
         work->invalid = true;
         return MICROS_TTY_SERVICE_COPY_INVARIANT;
     }
+    work->copy_bytes += length;
     return MICROS_TTY_SERVICE_COPY_OK;
 }
 
-static const struct micros_tty_service_io io = {.copy = copy_grant, .context = &fixture};
+static struct micros_tty_service_io io = {.copy = copy_grant, .context = &fixture};
 
 micros_runtime_result_t micros_tty_control_irq_complete(void)
 {
@@ -205,10 +217,10 @@ micros_runtime_result_t micros_tty_control_irq_complete(void)
         || memcmp(before->input, after->input, sizeof(before->input)) != 0) {
         ++fixture.early;
     }
-    if ((!fixture.transmit_ready || (fixture.cause & 2) == 0)
-        && (before->echo_head != after->echo_head || before->echo_count != after->echo_count
-            || before->echo_drop_count != after->echo_drop_count
-            || memcmp(before->echo, after->echo, sizeof(before->echo)) != 0)) {
+    const struct micros_tty_uart_state *uart = tty01_native_uart();
+    if (uart->output_head != fixture.before_output_head
+        || ((!fixture.transmit_ready || (fixture.cause & 2) == 0)
+            && (uart->output_tail != fixture.before_output_tail || uart->output_count != fixture.before_output_count))) {
         ++fixture.early;
     }
     if (fixture.fail_ack) {
@@ -249,23 +261,43 @@ static bool initialize(size_t input_count)
     struct micros_tty_uart_state *uart = tty01_native_uart();
     size_t cases = fixture.cases;
     struct micros_tty_effects effects;
-    uint8_t byte;
 
     memset(&fixture, 0, sizeof(fixture));
     fixture.cases = cases;
     fixture.cause = 1;
     memset(service, 0, sizeof(*service));
     memset(uart, 0, sizeof(*uart));
+    io.uart = uart;
+    io.bus = &bus;
     REQUIRE(micros_tty_service_initialize(service, UINT32_C(0x7003), UINT32_C(0x9005)) == MICROS_TTY_SERVICE_OK);
     for (size_t index = 0; index < input_count; ++index) {
         REQUIRE(micros_tty_receive_byte(&service->terminal,
             input_count == 256 && index == 255 ? '\n' : 'a', &effects) == MICROS_TTY_CORE_OK);
     }
-    while (micros_tty_output_pending(&service->terminal)) {
-        REQUIRE(micros_tty_output_take(&service->terminal, &byte, &effects) == MICROS_TTY_CORE_OK);
-    }
     REQUIRE(micros_tty_uart_initialize(uart, &bus, &service->terminal) == MICROS_TTY_UART_OK
             && micros_tty_service_commit_ownership(service) == MICROS_TTY_SERVICE_OK && !fixture.invalid);
+    return true;
+}
+
+static bool queue_source(const uint8_t *bytes, size_t count)
+{
+    size_t copied = 0;
+
+    while (copied < count) {
+        struct micros_tty_uart_output_effects effects;
+        uint8_t *span;
+        size_t available;
+
+        REQUIRE(micros_tty_uart_output_span(tty01_native_uart(), &span, &available) == MICROS_TTY_UART_OK);
+        if (available > count - copied) {
+            available = count - copied;
+        }
+        REQUIRE(available != 0);
+        memcpy(span, bytes + copied, available);
+        REQUIRE(micros_tty_uart_commit_output(tty01_native_uart(), &bus, available, &effects) == MICROS_TTY_UART_OK
+                && effects.consumed_source != 0 && effects.consumed_source <= available);
+        copied += effects.consumed_source;
+    }
     return true;
 }
 
@@ -273,8 +305,12 @@ static bool start(void)
 {
     fixture.before = *tty01_native_service();
     fixture.before_uart = digest(tty01_native_uart(), sizeof(*tty01_native_uart()));
-    fixture.iir_reads = fixture.rbr_reads = fixture.thr_writes = 0;
+    fixture.before_output_head = tty01_native_uart()->output_head;
+    fixture.before_output_tail = tty01_native_uart()->output_tail;
+    fixture.before_output_count = tty01_native_uart()->output_count;
+    fixture.iir_reads = fixture.lsr_reads = fixture.rbr_reads = fixture.thr_writes = 0;
     fixture.copies = fixture.notifies = fixture.acks = fixture.early = 0;
+    fixture.copy_bytes = fixture.output_events = 0;
     fixture.cause_read = false;
     fixture.acknowledged = false;
 #if defined(MICROS_TEST_WORK_COUNTS)
@@ -282,6 +318,16 @@ static bool start(void)
                                   UINT32_C(1) << MICROS_WORK_OWNER_TTY_SERVICE) == MICROS_TEST_WORK_OK);
 #endif
     return true;
+}
+
+static int32_t reply_result(void)
+{
+    const uint8_t *bytes = fixture.action.message.payload + 8;
+
+    return fixture.action.active ? (int32_t)(
+        (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8
+        | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24
+    ) : 0;
 }
 
 static bool report(const char *name, int result)
@@ -301,13 +347,18 @@ static bool report(const char *name, int result)
            ",\"thr\":%" PRIu64 ",\"copies\":%" PRIu64 ",\"notifies\":%" PRIu64
            ",\"acks\":%" PRIu64 ",\"early\":%" PRIu64
            ",\"raw_before\":%" PRIu64 ",\"raw_after\":%" PRIu64
-           ",\"raw_head\":%u,\"raw_tail\":%u,\"raw_count\":%u,\"mcr\":%u}\n",
+           ",\"raw_head\":%u,\"raw_tail\":%u,\"raw_count\":%u,\"mcr\":%u"
+           ",\"reply_result\":%" PRId32 ",\"output_byte\":%u"
+           ",\"lsr\":%" PRIu64 ",\"copy_bytes\":%" PRIu64 ",\"output_count\":%u"
+           ",\"output_events\":%" PRIu64 ",\"echo_drops\":%" PRIu64 "}\n",
            fixture.cases, name, result, (unsigned)preserved, digest(&fixture.before, sizeof(fixture.before)),
            digest(service, sizeof(*service)), (unsigned)service->terminal.input_count,
            service->terminal.receive_error_count, fixture.iir_reads, fixture.rbr_reads, fixture.thr_writes,
            fixture.copies, fixture.notifies, fixture.acks, fixture.early,
            fixture.before_uart, digest(uart, sizeof(*uart)), (unsigned)uart->raw_head,
-           (unsigned)uart->raw_tail, (unsigned)uart->raw_count, (unsigned)uart->modem_control);
+           (unsigned)uart->raw_tail, (unsigned)uart->raw_count, (unsigned)uart->modem_control,
+           reply_result(), (unsigned)fixture.observed_output, fixture.lsr_reads, fixture.copy_bytes,
+           (unsigned)uart->output_count, fixture.output_events, service->terminal.echo_drop_count);
 #if defined(MICROS_TEST_WORK_COUNTS)
     const struct micros_test_work_snapshot *snapshot = &fixture.snapshot;
 
@@ -356,8 +407,6 @@ static bool submit(uint32_t type, uint64_t count)
 
     REQUIRE(micros_tty_service_handle_call(tty01_native_service(), &message, &io, &fixture.action)
                 == MICROS_TTY_SERVICE_OK
-            && micros_tty_uart_apply_effects(tty01_native_uart(), &bus, &tty01_native_service()->terminal,
-                                            &fixture.action.uart_effects) == MICROS_TTY_UART_OK
             && micros_tty_service_commit_reply(tty01_native_service(), &fixture.action, &notification)
                 == MICROS_TTY_SERVICE_OK);
     return true;
@@ -367,7 +416,7 @@ static bool core_cases(void)
 {
     struct micros_tty_state *terminal = &tty01_native_service()->terminal;
     struct micros_tty_effects effects;
-    uint8_t byte;
+    struct micros_tty_uart_drain_effects drained;
     uint64_t staged;
     int result;
 
@@ -378,10 +427,13 @@ static bool core_cases(void)
     }
     for (unsigned dense = 0; dense < 2; ++dense) {
         REQUIRE(initialize(dense ? 256 : 0));
-        REQUIRE(micros_tty_write_accept(terminal, (const uint8_t *)"AB", 2, &effects) == MICROS_TTY_CORE_OK);
+        REQUIRE(queue_source((const uint8_t *)"AB", 2));
+        fixture.cause = 2;
+        fixture.transmit_ready = true;
         REQUIRE(start());
-        result = micros_tty_output_take(terminal, &byte, &effects);
-        REQUIRE(report(dense ? "output-full-input" : "output-empty", result) && byte == 'A');
+        result = micros_tty_uart_drain(tty01_native_uart(), &bus, terminal, &drained);
+        fixture.observed_output = fixture.output[0];
+        REQUIRE(report(dense ? "output-full-input" : "output-empty", result) && fixture.output[0] == 'A');
     }
     REQUIRE(initialize(256) && start());
     result = micros_tty_read_stage(terminal, 2, &staged);
@@ -400,18 +452,13 @@ static bool irq_cases(void)
         "irq-receive", "irq-read", "irq-read-rejected", "irq-ack-failure",
         "irq-reassert", "irq-line-error", "irq-no-pending", "irq-transmit",
     };
-    struct micros_tty_state *terminal = &tty01_native_service()->terminal;
-    struct micros_tty_effects effects;
-
     for (unsigned variant = 0; variant < 8; ++variant) {
         REQUIRE(initialize(0));
         if (variant == 1 || variant == 2 || variant == 4) {
             REQUIRE(submit(MICROS_TTY_MESSAGE_SUBMIT_READ, 64));
         }
         if (variant == 7) {
-            REQUIRE(micros_tty_write_accept(terminal, (const uint8_t *)"AB\n", 3, &effects) == MICROS_TTY_CORE_OK
-                    && micros_tty_uart_apply_effects(tty01_native_uart(), &bus, terminal, &effects) == MICROS_TTY_UART_OK
-                    && micros_tty_write_arm_retry(terminal) == MICROS_TTY_CORE_OK);
+            REQUIRE(queue_source((const uint8_t *)"AB\n", 3));
         }
         if (variant < 6) {
             fixture.input_size = variant == 5 ? 1 : 3;
@@ -486,16 +533,16 @@ static bool service_cases(void)
 static bool diagnostic_cases(void)
 {
     struct micros_tty_state *terminal = &tty01_native_service()->terminal;
-    struct micros_tty_effects effects;
+    struct micros_tty_uart_drain_effects drained;
     uint64_t staged;
-    uint8_t byte = 0xa5;
     int result;
 
-    REQUIRE(initialize(256)
-            && micros_tty_write_accept(terminal, (const uint8_t *)"A", 1, &effects) == MICROS_TTY_CORE_OK);
+    REQUIRE(initialize(256) && queue_source((const uint8_t *)"A", 1));
     terminal->input[255].flags = 0x80;
+    fixture.cause = 2;
+    fixture.transmit_ready = true;
     REQUIRE(start());
-    result = micros_tty_output_take(terminal, &byte, &effects);
+    result = micros_tty_uart_drain(tty01_native_uart(), &bus, terminal, &drained);
     REQUIRE(report("unrelated-output-corruption", result)
             && micros_tty_state_validate(terminal) == MICROS_TTY_CORE_ERROR_INVARIANT);
     REQUIRE(initialize(256) && micros_tty_read_stage(terminal, 2, &staged) == MICROS_TTY_CORE_OK && start());
@@ -504,7 +551,7 @@ static bool diagnostic_cases(void)
     REQUIRE(initialize(256));
     fixture.diagnostic.initialized = true;
     REQUIRE(start());
-    bool progressed = micros_tty_diagnostic_progress(&fixture.diagnostic, terminal, false, &effects);
+    bool progressed = micros_tty_diagnostic_progress(&fixture.diagnostic, tty01_native_service(), &io, false);
     return report("diagnostic-no-work", progressed ? 0 : 1);
 }
 
@@ -545,7 +592,7 @@ static bool raw_cases(void)
             result = micros_tty_uart_consume_input(uart, &bus, 1);
         } else {
             result = micros_tty_uart_drain(uart, &bus, &tty01_native_service()->terminal, &effects);
-            REQUIRE(result == MICROS_TTY_UART_OK && !effects.writable
+            REQUIRE(result == MICROS_TTY_UART_OK && !effects.output_event
                     && effects.receive_errors == 0 && effects.raw_drops == (operation == 3 ? 1 : 0));
             if (operation == 4) {
                 REQUIRE(uart->raw_input[30719] == 'z');
@@ -576,6 +623,257 @@ static bool unknown_release_case(void)
     REQUIRE(report("reply-unknown-release", result) && notification == UINT64_MAX
             && memcmp(&before, &fixture.action, sizeof(before)) == 0);
     return true;
+}
+
+static bool known_request(uint32_t type, uint64_t id, uint64_t count)
+{
+    struct micros_ipc_message message = request(type, id, count);
+    uint64_t notification;
+
+    REQUIRE(micros_tty_service_handle_call(tty01_native_service(), &message, &io, &fixture.action)
+                == MICROS_TTY_SERVICE_OK
+            && reply_result() == MICROS_TTY_RESULT_OK
+            && micros_tty_service_commit_reply(tty01_native_service(), &fixture.action, &notification)
+                == MICROS_TTY_SERVICE_OK);
+    return true;
+}
+
+static bool output_and_identity_cases(void)
+{
+    struct micros_tty_service_state *service = tty01_native_service();
+    struct micros_tty_effects effects;
+    struct micros_tty_uart_drain_effects drained;
+    struct micros_ipc_message message;
+    uint64_t notification;
+    int result;
+
+    REQUIRE(initialize(0) && queue_source((const uint8_t *)"AB", 2)
+            && micros_tty_service_receive_byte(service, &io, 'x', &notification) == MICROS_TTY_SERVICE_OK);
+    fixture.cause = 2;
+    fixture.transmit_ready = true;
+    REQUIRE(start());
+    result = micros_tty_uart_drain(tty01_native_uart(), &bus, &service->terminal, &drained);
+    fixture.observed_output = fixture.output[0];
+    REQUIRE(report("output-fifo-first", result));
+
+    for (unsigned reuse = 0; reuse < 2; ++reuse) {
+        REQUIRE(initialize(0));
+        memcpy(fixture.source, "AB", 2);
+        fixture.source_size = 2;
+        REQUIRE(known_request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 1, 2)
+                && known_request(MICROS_TTY_MESSAGE_COLLECT, 1, 0));
+        message = request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, reuse ? 1 : 2, 2);
+        REQUIRE(start());
+        result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+        REQUIRE(report(reuse ? "opaque-collected-reuse" : "write-overlap", result));
+    }
+    for (unsigned reuse = 0; reuse < 2; ++reuse) {
+        REQUIRE(initialize(0)
+                && known_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 17, 1)
+                && known_request(MICROS_TTY_MESSAGE_CANCEL, 17, 0));
+        message = request(MICROS_TTY_MESSAGE_SUBMIT_READ, reuse ? 17 : 1, 1);
+        REQUIRE(start());
+        result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+        REQUIRE(report(reuse ? "opaque-cancel-reuse" : "opaque-lower-id", result));
+    }
+    REQUIRE(initialize(255) && start());
+    result = micros_tty_receive_byte(&service->terminal, 'Z', &effects);
+    REQUIRE(report("ordinary-full-capacity", result));
+
+    REQUIRE(initialize(254) && known_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 1, 64));
+    memcpy(fixture.input, "\n\nX", 3);
+    fixture.input_size = 3;
+    fixture.cause = 4;
+    fixture.in_irq = true;
+    REQUIRE(start());
+    return report("irq-full-transfer", tty01_native_irq(&bus, &io) ? 0 : 1);
+}
+
+static bool seed_output(size_t tail, size_t count)
+{
+    struct micros_tty_uart_state *uart = tty01_native_uart();
+
+    memset(uart->output, 'o', sizeof(uart->output));
+    uart->output_tail = (uint16_t)tail;
+    uart->output_head = (uint16_t)((tail + count) % MICROS_TTY_UART_OUTPUT_CAPACITY);
+    uart->output_count = (uint16_t)count;
+    uart->interrupt_enable = fixture.ier = count == 0 ? 5 : 7;
+    return micros_tty_uart_validate_metadata(uart, &tty01_native_service()->terminal) == MICROS_TTY_UART_OK;
+}
+
+static bool fifo_work_cases(void)
+{
+    struct micros_tty_service_state *service = tty01_native_service();
+    struct micros_tty_uart_state *uart = tty01_native_uart();
+    struct micros_tty_uart_output_effects effects;
+    struct micros_tty_uart_drain_effects drained;
+    struct micros_ipc_message message;
+    uint64_t notification;
+    uint8_t *span = fixture.source;
+    size_t available = 99;
+    int result;
+
+    REQUIRE(initialize(0) && seed_output(7, 40960) && start());
+    result = micros_tty_uart_output_span(uart, &span, &available);
+    REQUIRE(report("output-span-full", result) && span == NULL && available == 0);
+
+    const char *const sources[] = {"\nX", "A\nBC\nD", "\n\n\n\n", "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"};
+    const char *const names[] = {"output-wrap-lf", "output-first-lf", "lf-copy-short", "lf-copy-long"};
+    for (size_t index = 0; index < 4; ++index) {
+        REQUIRE(initialize(0) && seed_output(index == 0 ? 40959 : 0, 0));
+        fixture.source_size = strlen(sources[index]);
+        memcpy(fixture.source, sources[index], fixture.source_size);
+        message = request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 9, fixture.source_size);
+        REQUIRE(start());
+        result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+        REQUIRE(report(names[index], result) && !service->pending_write.active
+                && service->write_completion.request_id == 9
+                && service->write_completion.transferred_count == fixture.source_size);
+        if (index == 0) {
+            REQUIRE(uart->output[40959] == '\r' && uart->output[0] == '\n' && uart->output[1] == 'X');
+        } else if (index == 1) {
+            REQUIRE(memcmp(uart->output, "A\r\nBC\r\nD", 8) == 0);
+        } else {
+            for (size_t byte = 0; byte < 2 * fixture.source_size; ++byte) {
+                REQUIRE(uart->output[byte] == (byte % 2 == 0 ? '\r' : '\n'));
+            }
+        }
+    }
+    for (unsigned ready = 0; ready < 2; ++ready) {
+        REQUIRE(initialize(0));
+        fixture.transmit_ready = ready != 0;
+        fixture.error_status = 2;
+        fixture.input[0] = 'z';
+        fixture.input_size = 1;
+        REQUIRE(start());
+        result = micros_tty_service_receive_byte(service, &io, 'q', &notification);
+        REQUIRE(report(ready ? "output-kick-ready" : "output-kick-unready", result)
+                && notification == 0 && fixture.input_cursor == 0
+                && fixture.ier == (ready ? 5 : 7));
+        if (ready) {
+            REQUIRE(fixture.output[0] == 'q');
+        }
+    }
+    REQUIRE(initialize(1) && seed_output(0, 40958) && start());
+    result = micros_tty_service_receive_byte(service, &io, 127, &notification);
+    REQUIRE(report("output-partial-erase", result) && notification == 0
+            && uart->output[40958] == '\b' && uart->output[40959] == ' ');
+
+    const char *const events[] = {"tx-input-low-water", "tx-output-low-water", "tx-empty-event"};
+    for (unsigned index = 0; index < 3; ++index) {
+        REQUIRE(initialize(0) && seed_output(0, index == 0 ? 40960 : index == 1 ? 10241 : 1));
+        if (index == 0) {
+            uart->raw_head = uart->raw_count = 10240;
+        }
+        fixture.cause = 2;
+        fixture.transmit_ready = true;
+        REQUIRE(start());
+        result = micros_tty_uart_drain(uart, &bus, &service->terminal, &drained);
+        fixture.output_events = drained.output_event;
+        REQUIRE(report(events[index], result));
+    }
+    REQUIRE(initialize(0) && seed_output(0, 40959));
+    effects = (struct micros_tty_uart_output_effects){7, 8, 9};
+    REQUIRE(start());
+    result = micros_tty_uart_commit_output(uart, &bus, 2, &effects);
+    REQUIRE(report("output-invalid-span", result) && effects.consumed_source == 7
+            && effects.produced_bytes == 8 && effects.receive_errors == 9
+            && fixture.before_uart == digest(uart, sizeof(*uart)));
+    uart->output_head = 40960;
+    REQUIRE(start());
+    result = micros_tty_uart_commit_output(uart, &bus, 1, &effects);
+    REQUIRE(report("output-invalid-metadata", result) && effects.consumed_source == 7
+            && effects.produced_bytes == 8 && effects.receive_errors == 9
+            && fixture.before_uart == digest(uart, sizeof(*uart)));
+    REQUIRE(start());
+    result = micros_tty_uart_commit_output(uart, &bus, 0, &effects);
+    return report("output-zero-corrupt", result) && effects.consumed_source == 7
+        && effects.produced_bytes == 8 && effects.receive_errors == 9
+        && fixture.before_uart == digest(uart, sizeof(*uart));
+}
+
+static bool pending_write_work_cases(void)
+{
+    struct micros_tty_service_state *service = tty01_native_service();
+    struct micros_tty_uart_state *uart = tty01_native_uart();
+    struct micros_tty_uart_drain_effects drained;
+    struct micros_ipc_message message;
+    uint64_t notification;
+    int result;
+
+    for (unsigned full = 0; full < 2; ++full) {
+        REQUIRE(initialize(0) && seed_output(0, full ? 40960 : 40959));
+        memcpy(fixture.source, "\nX", 2);
+        fixture.source_size = 2;
+        message = request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 17, 2);
+        REQUIRE(start());
+        result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+        REQUIRE(report(full ? "write-full-pending" : "write-lf-pending", result)
+                && service->pending_write.active && service->pending_write.request_id == 17
+                && service->pending_write.grant == 7 && service->pending_write.count == 2
+                && service->pending_write.consumed == 0 && !service->write_completion.active);
+    }
+    message = request(MICROS_TTY_MESSAGE_CANCEL, 17, 0);
+    REQUIRE(start());
+    result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+    REQUIRE(report("write-cancel-retains-output", result)
+            && !service->pending_write.active && !service->write_completion.active
+            && fixture.before_uart == digest(uart, sizeof(*uart)));
+
+    for (unsigned probe = 0; probe < 2; ++probe) {
+        REQUIRE(initialize(0));
+        fixture.source[0] = 'A';
+        fixture.source_size = 1;
+        fixture.reject_copy = probe == 0;
+        fixture.reject_probe = probe != 0;
+        message = request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 17, 1);
+        REQUIRE(start());
+        result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+        REQUIRE(report(probe ? "write-probe-rejected" : "write-first-copy-rejected", result)
+                && !service->pending_write.active && !service->write_completion.active);
+    }
+    REQUIRE(initialize(0) && seed_output(0, 40960));
+    fixture.source[0] = 'Q';
+    fixture.source_size = 1;
+    REQUIRE(known_request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 17, 1));
+    fixture.cause = 2;
+    fixture.cause_read = false;
+    fixture.transmit_ready = true;
+    REQUIRE(micros_tty_uart_drain(uart, &bus, &service->terminal, &drained) == MICROS_TTY_UART_OK);
+    fixture.transmit_ready = false;
+    fixture.reject_copy = true;
+    REQUIRE(start());
+    result = micros_tty_service_complete_write(service, &io, &notification);
+    REQUIRE(report("write-late-copy-rejected", result) && notification == MICROS_TTY_EVENT_COMPLETION
+            && !service->pending_write.active && service->write_completion.active
+            && service->write_completion.result == MICROS_TTY_RESULT_GRANT
+            && service->write_completion.request_id == 17 && service->write_completion.transferred_count == 0);
+
+    REQUIRE(initialize(0));
+    memcpy(fixture.source, "A\nB", 3);
+    fixture.source_size = 3;
+    fixture.reject_after = 1;
+    message = request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, 17, 3);
+    REQUIRE(start());
+    result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+    REQUIRE(report("write-prefix-copy-rejected", result) && !service->pending_write.active
+            && service->write_completion.result == MICROS_TTY_RESULT_GRANT
+            && service->write_completion.request_id == 17 && service->write_completion.transferred_count == 0
+            && fixture.action.notification_after_reply == MICROS_TTY_EVENT_COMPLETION
+            && memcmp(uart->output, "A\r\n", 3) == 0);
+
+    REQUIRE(initialize(0));
+    fixture.source[0] = 'Z';
+    fixture.source_size = 1;
+    message = request(MICROS_TTY_MESSAGE_SUBMIT_WRITE, UINT64_MAX, 1);
+    REQUIRE(start());
+    result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+    REQUIRE(report("opaque-maximum-id", result) && service->write_completion.request_id == UINT64_MAX);
+    message = request(MICROS_TTY_MESSAGE_SUBMIT_READ, UINT64_MAX, 1);
+    REQUIRE(start());
+    result = micros_tty_service_handle_call(service, &message, &io, &fixture.action);
+    return report("opaque-live-cross-direction", result) && !service->pending_read.active
+        && service->write_completion.request_id == UINT64_MAX;
 }
 
 int main(int argc, char **argv)
@@ -610,7 +908,8 @@ int main(int argc, char **argv)
         return 2;
     }
     if (!core_cases() || !irq_cases() || !service_cases() || !diagnostic_cases()
-        || !raw_cases() || !unknown_release_case()) {
+        || !raw_cases() || !unknown_release_case() || !output_and_identity_cases()
+        || !fifo_work_cases() || !pending_write_work_cases()) {
         return 1;
     }
     printf("MICROS_TTY01_NATIVE_PASS cases=%zu\n", fixture.cases);

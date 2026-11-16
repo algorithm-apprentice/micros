@@ -5,7 +5,8 @@
 This is the Accepted TTY02 contract under
 [ADR-0146](../adr/0146-tty-output-and-request-lifetimes.md), following
 TTY01 #292 and GRANT03 #264. Independent design review is clean.
-Implementation stays pending the separate design merge.
+The separate design is merged as #293. The implementation and current
+evidence owners are described below.
 
 Own B09-F004/F005/F006: one physical-output FIFO, refillable writes and
 their cancellation/lifetime, full canonical admission, and opaque request
@@ -381,3 +382,43 @@ and start work, complete callback/stack closure and closing inputs through
 the existing proof engines. Current scope/primitive/import/recipe upkeep
 belongs here under ADR-0123. One sufficient current author plan and fresh
 independent implementation review precede the first permanent code commit.
+
+## Current implementation and evidence
+
+The existing UART owns both rings; the canonical core now returns small
+echo descriptions, and the service write owner retains the exact grant
+cursor. The actual target objects are 81,944 bytes for UART, 4,816 for the
+service and the unchanged 12,288 for diagnostics. No ring is automatic.
+The private drain latch is one byte in its four fixture TTY images only.
+
+| Evidence owner | Current responsibility |
+| --- | --- |
+| `tests/host/selected_tty_test.c` and `selected_tty_evidence.py` | The original cases plus FIFO, first-LF, kick/error, partial erase, pending/cancel/failure, full-input and opaque-ID cases: 61 ordinary/observed cases with independent semantics and work bounds |
+| Existing UART, service and diagnostic native tests | Exact spans, wrap/full boundaries, refill and grant-error publication, cancellation, diagnostic priority and selected rejection preservation |
+| Existing TTY model | Independent physical FIFO and pending-write reference, retaining the original 8,192-step workload, twenty scripted steps, seed/draw mechanisms and complete final drain |
+| Existing VFS core/service/model tests | Real retained grant/page ownership, deferred completion, cancellation-before-revoke and completion-notice debt, without the obsolete writable retry |
+| `tests/qemu/tty_output_drain.c` and its native tests | Strict no-grant private query, immediate reply, already-armed behavior and one end-of-iteration notification after ordinary requests and diagnostic output resolve |
+| `tests/host/tty_target_evidence.py` | Same-guest selected IRQ closure, successful acknowledgment domination, unique nonrepeating THR call and armed single-sample foreground start |
+| Existing stack certifier | Actual callback/header/constructor qualifications and private-drain image confinement, including absence from ordinary standalone TTY |
+| Existing ELF-spawn resource oracle | Clear pending-write authority and independently empty/bounded output cursors; inactive FIFO bytes are not live resources |
+
+Grant transport observations count actual successful copied bytes, separately
+from attempted calls and physical output. The first-LF cases require
+`6+4+1`, `4+3+2+1` and `16+...+1` copied bytes, not one source copy or a
+candidate-derived linear bound. Native negative controls retain the actual
+primitive-site/unit checks and reject altered counts and source placement.
+
+The one-byte final model drain can outlast the original random workload.
+Its trace storage is therefore `8192 + 40960 + 2*32 + 1` records: the
+unchanged workload, one full physical FIFO, at most one remaining 32-byte
+source after expansion, and a final guard. This is test storage, not extra
+random work, a shortened drain, a new timeout or an expected trace hash.
+Exact resulting traces remain in the implementation PR's author evidence.
+
+The original QEMU TTY, UART, RAMFS, VFS and ELF-spawn scenarios retain their
+scripts, diagnostic forwarding, actual retained-ready claim, final
+route/resource/THRE-TEMT gates and deadlines. The complete author plan owns
+all current configurations and observed scopes. Commands are in the
+[build guide](../development/building.md); exact Red/Green, reviewed tree,
+complete validation and independent review are recorded in the implementation
+PR. TTY03 still owns general movement-provider migration.

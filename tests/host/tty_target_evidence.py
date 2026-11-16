@@ -43,6 +43,8 @@ KERNEL_ROOTS = (
 SERVICE_ROOTS = (
     (SERVICE_SOURCE, "handle_irq"), (SERVICE_SOURCE, "handle_call"),
     ("servers/tty/tty_diagnostic.c", "micros_tty_diagnostic_progress"),
+    ("servers/tty/tty_service_read.c", "micros_tty_service_receive_byte"),
+    ("servers/tty/tty_service_write.c", "micros_tty_service_complete_write"),
 )
 WORLD_AUDITS = KERNEL_AUDITS | frozenset((
     "micros_tty_handoff_runtime_validate", "micros_user_address_space_validate_tty_uart_mapping",
@@ -52,6 +54,8 @@ FOREGROUND = frozenset((
     "micros_tty_receive_byte", "micros_tty_record_receive_status", "micros_tty_record_receive_error",
     "micros_tty_read_stage", "micros_tty_read_commit", "micros_tty_read_discard",
     "micros_tty_service_complete_read", "micros_runtime_notify", "notify_vfs",
+    "micros_tty_service_complete_write", "micros_tty_service_receive_byte",
+    "micros_tty_uart_echo", "micros_tty_uart_commit_output",
     "micros_runtime_grant_copy_from", "micros_runtime_grant_copy_to",
     "micros_tty_uart_input_span", "micros_tty_uart_consume_input",
 ))
@@ -112,6 +116,67 @@ def require_acknowledgment_order(record, flow):
     without_ack = reachable_instructions(flow, excluded=acknowledgment)
     if acknowledgment not in reachable or any(call.offset not in reachable or call.offset in without_ack for call in foreground):
         raise ValueError("TTY01 actual acknowledgment does not dominate foreground work")
+
+
+def require_one_transmit(record, flow):
+    values = tokens(record.body)
+    write = tokens("bus_write(bus, MICROS_TTY_UART_REGISTER_RBR_THR_DLL, byte);")
+    if values.count("bus_write") != 1 or len(tuple(matches_at(values, write, 0, len(values)))) != 1:
+        raise ValueError("TTY02 transmit lacks its exact source-qualified THR write")
+    calls = [call for call in flow.calls if call.target_symbol == "bus_write"]
+    if len(calls) != 1 or calls[0].offset not in reachable_instructions(flow):
+        raise ValueError("TTY02 transmit lost its actual unique write call")
+    following = flow.continuations.get(calls[0].offset)
+    if following is None:
+        raise ValueError("TTY02 transmit write has no owned continuation")
+    if calls[0].offset in reachable_instructions(flow, start=following):
+        raise ValueError("TTY02 actual transmit callback can repeat its THR write")
+
+def require_bounded_output_start(record, flow):
+    values = tokens(record.body)
+    publish = tokens("""
+        uart->output_head = (uint16_t)cursor;
+        uart->output_count = (uint16_t)(uart->output_count + committed.produced_bytes);
+        update_transmit_interrupt(uart, bus);
+        line_status = bus_read(bus, MICROS_TTY_UART_REGISTER_LSR);
+    """)
+    ready = tokens("""
+        if ((line_status & UART_LSR_TRANSMIT_EMPTY) != 0) {
+            (void)transmit_available(uart, bus);
+        }
+    """)
+    if any(len(tuple(matches_at(values, fragment, 0, len(values)))) != 1 for fragment in (publish, ready)):
+        raise ValueError("TTY02 output start lost its publication, arming or sampled-ready source guard")
+    previous = None
+    for name in ("update_transmit_interrupt", "bus_read", "transmit_available"):
+        calls = [call for call in flow.calls if call.target_symbol == name]
+        if values.count(name) != 1 or len(calls) != 1 or calls[0].offset not in reachable_instructions(flow):
+            raise ValueError("TTY02 output start lacks its unique actual call: " + name)
+        call = calls[0].offset
+        following = flow.continuations.get(call)
+        if following is None or call in reachable_instructions(flow, start=following):
+            raise ValueError("TTY02 output start can repeat its readiness or transmit work")
+        if previous is not None and call in reachable_instructions(flow, excluded=previous):
+            raise ValueError("TTY02 output start bypasses arming or its readiness sample")
+        previous = following
+
+
+def require_test_drain_scope(variant, image_name, image, units):
+    names = {symbol.name for symbol in image.symbols}
+    helpers = {name for name in names if name.startswith("micros_tty_test_drain_") or name == "tty_test_drain"}
+    unit = "tests/qemu/tty_output_drain.c"
+    fixture = image_name == SERVICE_IMAGE and variant in (
+        "riscv64-tty-service-test", "riscv64-ramfs-service-test",
+        "riscv64-vfs-service-test", "riscv64-elf-spawn-test",
+    )
+    if not fixture:
+        if helpers or unit in units:
+            raise ValueError("TTY02 private drain support escaped its four fixture TTY images")
+        return
+    required = {"micros_tty_test_drain_handle", "micros_tty_test_drain_progress", "tty_test_drain"}
+    state = tuple(symbol for symbol in image.symbols if symbol.name == "tty_test_drain")
+    if not required <= helpers or unit not in units or len(state) != 1 or state[0].size != 1:
+        raise ValueError("TTY02 fixture lacks its exact drain handlers and one-byte latch")
 
 
 def terminal_entry(root, key, flow):
@@ -229,6 +294,7 @@ def check_image(root, image_name):
             if symbol.binding:
                 globals_by_name[name] = key
     kernel = image_name == KERNEL_IMAGE
+    require_test_drain_scope(VARIANT, image_name, image, {source for source, _ in selected.values()})
     roots = tuple(FunctionKey(VARIANT, image_name, *row) for row in (KERNEL_ROOTS if kernel else SERVICE_ROOTS))
     if any(key not in functions for key in roots):
         raise ValueError("TTY01 actual image lost a required entry")
@@ -263,6 +329,18 @@ def check_image(root, image_name):
                 low_level = (FunctionKey(VARIANT, image_name, "servers/tty/tty_uart.c", "micros_tty_uart_drain"),)
                 _, rejected = call_graph(root, functions, globals_by_name, low_level, flags,
                                          frozenset(key for key in functions if key.symbol in FOREGROUND))
+                key = FunctionKey(VARIANT, image_name, "servers/tty/tty_uart.c", "transmit_available")
+                obj, symbol = functions[key]
+                require_one_transmit(
+                    function_records(read_regular(root / key.translation_unit)[0].decode())[key.symbol],
+                    function_flow(obj, symbol),
+                )
+                key = FunctionKey(VARIANT, image_name, "servers/tty/tty_uart.c", "micros_tty_uart_commit_output")
+                obj, symbol = functions[key]
+                require_bounded_output_start(
+                    function_records(read_regular(root / key.translation_unit)[0].decode())[key.symbol],
+                    function_flow(obj, symbol),
+                )
             if rejected:
                 raise ValueError("TTY01 target escaped its selected IRQ phase: " + " -> ".join(key.symbol for key in rejected))
         except (KeyError, ValueError) as error:

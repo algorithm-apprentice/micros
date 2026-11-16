@@ -8,7 +8,7 @@ from tests.host.work_count_lexical import (
 
 
 AUDITS = frozenset(("micros_tty_state_validate", "micros_tty_service_validate", "micros_tty_uart_validate"))
-ARRAYS = frozenset(("input", "echo", "read_staging", "write", "raw_input"))
+ARRAYS = frozenset(("input", "echo", "read_staging", "write", "raw_input", "output"))
 
 
 def validate_native_sites(root, path, text):

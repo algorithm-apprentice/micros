@@ -31,7 +31,7 @@ enum model_operation {
     MODEL_OPERATION_TTY_SUBMIT,
     MODEL_OPERATION_TTY_COMPLETION,
     MODEL_OPERATION_TTY_CANCEL,
-    MODEL_OPERATION_TTY_WRITABLE,
+    MODEL_OPERATION_TTY_REFILL,
     MODEL_OPERATION_TTY_COLLECT,
     MODEL_OPERATION_DRAIN,
     MODEL_OPERATION_DESCRIPTOR_PRESSURE,
@@ -71,7 +71,7 @@ struct model_coverage {
     size_t backend_capacity;
     size_t tty_submit;
     size_t tty_completion;
-    size_t tty_writable;
+    size_t tty_refill;
     size_t tty_cancel;
     size_t tty_collect;
     size_t malformed;
@@ -175,9 +175,9 @@ bool model_getdents(struct vfs_model *model, bool reject_copy, uint64_t expected
 bool model_console_read_submit(struct vfs_model *model);
 bool model_console_read_finish(struct vfs_model *model, uint32_t variant);
 bool model_clear_debt_or_bad_version(struct vfs_model *model);
-bool model_console_write_submit(struct vfs_model *model, bool expect_busy);
+bool model_console_write_submit(struct vfs_model *model, bool defer_completion);
 bool model_console_write_completion(struct vfs_model *model);
-bool model_console_write_writable(struct vfs_model *model);
+bool model_console_write_refill(struct vfs_model *model);
 bool model_test_drain_begin(struct vfs_model *model);
 bool model_test_drain_finish(struct vfs_model *model);
 

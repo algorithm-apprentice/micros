@@ -169,6 +169,13 @@ Inactive PM request, VFS bounce, RAMFS scratch, and TTY payload bytes carry
 no live authority. VFS executable/request snapshots, in contrast, must be
 zero after release; their clearing is checked rather than masked.
 
+Under [TTY02](tty-output-and-request-lifetimes.md), both snapshots require
+clear pending-write fields and independently empty physical-output rings:
+zero count, equal bounded head/tail and TX disabled. Only then may output
+cursors and inactive physical bytes differ across histories. Raw-ring state
+and bytes retain their existing comparison. The private queue-empty
+rendezvous and final route/THRE-TEMT checks remain independent requirements.
+
 ### Quiescent grant resource equivalence
 
 This is the independently reviewed corrective design Accepted by

@@ -1,4 +1,5 @@
 #include "tests/qemu/ramfs_service_vfs_internal.h"
+#include "tests/qemu/tty_output_drain.h"
 
 static bool vfs_tty_result_matches(
     struct vfs_service_fixture *fixture,
@@ -150,44 +151,23 @@ static bool vfs_wait_for_tty_drain(
     struct vfs_tty_result result;
     uint64_t events;
 
-    if (
-        !vfs_call_tty(
-            fixture,
-            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
-            UINT64_C(2),
-            MICROS_GRANT_NONE,
-            1,
-            &result
-        )
-    ) {
-        return false;
-    }
-    if (result.result == MICROS_TTY_RESULT_GRANT) {
-        return result.transferred_count == 0;
-    }
-    if (
-        result.result != MICROS_TTY_RESULT_BUSY
-        || result.transferred_count != 0
-    ) {
-        return false;
-    }
-    do {
-        if (!vfs_receive_tty_events(fixture, &events)) {
+    for (;;) {
+        if (!vfs_call_tty(fixture, MICROS_TTY_TEST_MESSAGE_DRAIN, UINT64_C(2), MICROS_GRANT_NONE, 0, &result)
+            || result.transferred_count != 0) {
             return false;
         }
-    } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
-    return (
-        vfs_call_tty(
-            fixture,
-            MICROS_TTY_MESSAGE_SUBMIT_WRITE,
-            UINT64_C(2),
-            MICROS_GRANT_NONE,
-            1,
-            &result
-        )
-        && result.result == MICROS_TTY_RESULT_GRANT
-        && result.transferred_count == 0
-    );
+        if (result.result == MICROS_TTY_RESULT_OK) {
+            return true;
+        }
+        if (result.result != MICROS_TTY_RESULT_BUSY) {
+            return false;
+        }
+        do {
+            if (!vfs_receive_tty_events(fixture, &events)) {
+                return false;
+            }
+        } while ((events & MICROS_TTY_EVENT_WRITABLE) == 0);
+    }
 }
 
 bool vfs_write_pass_marker(
