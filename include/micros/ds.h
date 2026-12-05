@@ -62,6 +62,7 @@ enum micros_ds_event_kind {
 
 #define MICROS_DS_CHECK_REMAINING_MASK UINT32_C(0x0000ffff)
 #define MICROS_DS_CHECK_FLAG_OVERFLOW UINT32_C(0x00010000)
+#define MICROS_DS_NOTIFY_EVENT UINT64_C(0x1)
 
 enum micros_ds_result {
     MICROS_DS_RESULT_OK = 0,

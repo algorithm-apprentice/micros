@@ -118,6 +118,11 @@ option(
     OFF
 )
 option(
+    MICROS_BUILD_DS_SERVICE_IMAGE
+    "Build the standalone real DS service ELF"
+    OFF
+)
+option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
     OFF
@@ -223,6 +228,7 @@ set(
     MICROS_BUILD_TTY_SERVICE_IMAGE
     MICROS_BUILD_RAMFS_SERVICE_IMAGE
     MICROS_BUILD_VFS_SERVICE_IMAGE
+    MICROS_BUILD_DS_SERVICE_IMAGE
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
@@ -3668,6 +3674,7 @@ if(
     OR MICROS_BUILD_TTY_SERVICE_IMAGE
     OR MICROS_BUILD_RAMFS_SERVICE_IMAGE
     OR MICROS_BUILD_VFS_SERVICE_IMAGE
+    OR MICROS_BUILD_DS_SERVICE_IMAGE
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
@@ -3908,6 +3915,34 @@ if(
         elseif(MICROS_BUILD_SHELL_TEST)
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_SHELL_TEST=1)
         endif()
+    endif()
+
+    if(MICROS_BUILD_DS_SERVICE_IMAGE)
+        micros_add_bootstrap_user(
+            micros_ds_service
+            micros-ds-service
+            servers/ds/ds_codec.c
+            servers/ds/ds_core.c
+            servers/ds/ds_subscribe.c
+            servers/ds/ds_validate.c
+            servers/ds/ds_service.c
+        )
+        add_custom_command(
+            TARGET micros_ds_service
+            POST_BUILD
+            COMMAND
+                "${MICROS_PYTHON}"
+                ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
+                --elf
+                "$<TARGET_FILE:micros_ds_service>"
+                --resident-page-limit
+                64
+                --stack-page-count
+                1
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
     endif()
 
     micros_add_bootstrap_user(

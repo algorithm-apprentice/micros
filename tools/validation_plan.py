@@ -76,6 +76,7 @@ IMAGE_WORKFLOWS = (
     "build-ramfs-service-image",
     "build-tty-service-image",
     "build-vfs-service-image",
+    "build-ds-service-image",
     "build-application-images",
 )
 
@@ -108,6 +109,15 @@ IMAGE_INPUTS = {
         "lib/runtime/",
         "lib/spawn/",
         "servers/vfs/",
+        "tools/check_user_elf.py",
+    ),
+    "build-ds-service-image": (
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "cmake/",
+        "include/micros/",
+        "lib/runtime/",
+        "servers/ds/",
         "tools/check_user_elf.py",
     ),
     "build-application-images": (

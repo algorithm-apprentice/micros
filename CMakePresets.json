@@ -279,6 +279,15 @@
       }
     },
     {
+      "name": "riscv64-ds-service-image",
+      "displayName": "RISC-V 64 standalone DS service image",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-ds-service-image",
+      "cacheVariables": {
+        "MICROS_BUILD_DS_SERVICE_IMAGE": "ON"
+      }
+    },
+    {
       "name": "riscv64-application-images",
       "displayName": "RISC-V 64 checked application images and seed",
       "inherits": "riscv64-debug",
@@ -660,6 +669,13 @@
       "configurePreset": "riscv64-vfs-service-image",
       "targets": [
         "micros_vfs_service"
+      ]
+    },
+    {
+      "name": "build-ds-service-image",
+      "configurePreset": "riscv64-ds-service-image",
+      "targets": [
+        "micros_ds_service"
       ]
     },
     {
@@ -1277,6 +1293,20 @@
         {
           "type": "build",
           "name": "build-vfs-service-image"
+        }
+      ]
+    },
+    {
+      "name": "build-ds-service-image",
+      "displayName": "Build and validate the standalone DS service image",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-ds-service-image"
+        },
+        {
+          "type": "build",
+          "name": "build-ds-service-image"
         }
       ]
     },
