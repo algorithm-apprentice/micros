@@ -3144,6 +3144,22 @@ if(MICROS_BUILD_HOST_TESTS)
         shell_resource_test
         PRIVATE MICROS_BUILD_SHELL_TEST=1
     )
+    add_executable(
+        ds_core_test
+        servers/ds/ds_codec.c
+        servers/ds/ds_core.c
+        servers/ds/ds_subscribe.c
+        servers/ds/ds_validate.c
+        tests/host/ds_core_test.c
+    )
+    add_executable(
+        ds_model_test
+        servers/ds/ds_codec.c
+        servers/ds/ds_core.c
+        servers/ds/ds_subscribe.c
+        servers/ds/ds_validate.c
+        tests/host/ds_model_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3152,6 +3168,8 @@ if(MICROS_BUILD_HOST_TESTS)
             pm_service_request_test
             init_shell_user_test
             shell_resource_test
+            ds_core_test
+            ds_model_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3180,6 +3198,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
     add_test(NAME init-shell-user COMMAND init_shell_user_test)
     add_test(NAME shell-resource COMMAND shell_resource_test)
+    add_test(NAME ds-core COMMAND ds_core_test)
+    add_test(NAME ds-model COMMAND ds_model_test)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
@@ -3187,6 +3207,8 @@ if(MICROS_BUILD_HOST_TESTS)
         pm_service_request_test
         init_shell_user_test
         shell_resource_test
+        ds_core_test
+        ds_model_test
     )
     add_dependencies(
         test-unit
@@ -3195,6 +3217,8 @@ if(MICROS_BUILD_HOST_TESTS)
         pm_service_request_test
         init_shell_user_test
         shell_resource_test
+        ds_core_test
+        ds_model_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
