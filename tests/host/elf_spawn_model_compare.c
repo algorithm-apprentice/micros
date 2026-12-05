@@ -21,6 +21,10 @@ static void expected_pm_record(
         return;
     }
     record->pid = process->pid;
+    record->command.length = 3;
+    record->command.bytes[0] = 'a';
+    record->command.bytes[1] = 'p';
+    record->command.bytes[2] = 'p';
     if (process->parent != ELF_MODEL_NO_SLOT) {
         record->parent.slot = process->parent;
         record->parent.generation = reference->processes[process->parent].generation;

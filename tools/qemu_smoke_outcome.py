@@ -5,6 +5,7 @@ from tools.qemu_smoke_records import (
     PANIC_MARKER,
     FAILURE_MARKER,
     SmokeOutcome,
+    _split_output_records,
 )
 
 from tools.qemu_smoke_platform import (
@@ -65,6 +66,30 @@ def _has_ordered_patterns(output_lines, patterns):
         else:
             return False
     return True
+
+
+def _has_exact_transcript(output, expected_lines):
+    if not expected_lines:
+        return True
+    output_lines, terminated = _split_output_records(output)
+    first = [
+        index
+        for index, line in enumerate(output_lines)
+        if line == expected_lines[0]
+    ]
+    final = [
+        index
+        for index, line in enumerate(output_lines)
+        if line == expected_lines[-1]
+    ]
+    if len(first) != 1 or len(final) != 1 or first[0] > final[0]:
+        return False
+    start = first[0]
+    end = final[0] + 1
+    return (
+        output_lines[start:end] == list(expected_lines)
+        and all(terminated[start:end])
+    )
 
 
 def _matches_foundation_reports(
@@ -291,6 +316,7 @@ def matches_expected_result(
     forbidden_markers=(),
     forbidden_patterns=(),
     ordered_patterns=(),
+    exact_transcript_lines=(),
     require_fdt_events=False,
     require_fdt_reservations=False,
     require_panic_report=False,
@@ -344,6 +370,10 @@ def matches_expected_result(
             for line in output_lines
         )
         or not _has_ordered_patterns(output_lines, ordered_patterns)
+        or not _has_exact_transcript(
+            result.output,
+            exact_transcript_lines,
+        )
     ):
         return False
     if not _matches_foundation_reports(

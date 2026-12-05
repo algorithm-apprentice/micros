@@ -13,20 +13,21 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-The implemented system reaches the six-service ELF-spawn integration: real
-launcher, VM, PM, TTY, RAMFS and VFS compose dynamic test-parent/child spawn,
-rollback, I/O, exit/wait and resource release. Under
-[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), production
-v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) is unblocked and active.
+v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) is implemented and passing on
+RISC-V64 QEMU `virt` through OpenSBI (`cmake --workflow --preset test-qemu-shell`),
+alongside native unit tests, persistent randomized models, standalone ELF checks,
+and QEMU component/integration gates. Work next moves to build modularization
+and Milestone 7 (DS, user-space scheduler policy, and RS) under
+[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
 | Platform, memory, objects and protected communication | Implemented and exercised by native and QEMU gates; kernel, VM, PM and TTY hot-path baseline fixes (37 nodes through TTY02) are merged | [System overview](architecture/system-overview.md) |
-| Static services and executable lifecycle | Implemented through the dynamic test PID-1 integration (`test-qemu-elf-spawn`) | [ELF-spawn evidence](architecture/elf-spawn-integration.md) |
-| Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; hot-path hygiene applies when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Contract-first verification | ADR-0147 retires lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover while keeping all native C tests, models, ELF checkers, and QEMU gates | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
-| Production init, shell and commands (v0.1) | Unblocked and in progress; directly fixes all seven B13 findings (`B13-F001` through `B13-F007`) | [Node-Q contract](architecture/init-shell.md) |
-| Complete POSIX compatibility | Future milestones (Milestones 7-11) delivered in vertical slices | [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Static services and executable lifecycle | Implemented through the six-service ELF-spawn integration (`test-qemu-elf-spawn`) | [ELF-spawn evidence](architecture/elf-spawn-integration.md) |
+| Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
+| Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
+| Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
+| Resilient control plane, storage and POSIX | Next milestones (Milestones 7-11) delivered in vertical slices | [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

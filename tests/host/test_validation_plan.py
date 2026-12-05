@@ -1065,6 +1065,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-ramfs": "kernel/ramfs_service_test.c",
             "test-qemu-vfs": "kernel/vfs_service_test.c",
             "test-qemu-elf-spawn": "kernel/elf_spawn_test.c",
+            "test-qemu-shell": "kernel/tests/shell/shell_test.c",
             "test-qemu-vm-ready-early": "tests/qemu/vm_server.c",
             "test-qemu-vm-self-fault": "tests/qemu/vm_self_fault.S",
             "test-qemu-vm-self-fault-sealed": "tests/qemu/vm_self_fault.S",

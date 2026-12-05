@@ -63,6 +63,9 @@ def _run_qemu_with_serial_input(
                     return_code=None,
                     timed_out=True,
                     serial_input_sent=serial_input_sent,
+                    serial_input_steps_sent=(
+                        1 if serial_input_sent else 0
+                    ),
                 )
 
             events = selector.select(remaining)
@@ -103,6 +106,94 @@ def _run_qemu_with_serial_input(
         return_code=process.returncode,
         timed_out=False,
         serial_input_sent=serial_input_sent,
+        serial_input_steps_sent=1 if serial_input_sent else 0,
+    )
+
+
+def _run_qemu_with_serial_input_steps(
+    command,
+    timeout_seconds,
+    serial_input_steps,
+):
+    process = subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=False,
+    )
+    if process.stdin is None or process.stdout is None:
+        raise RuntimeError("failed to open QEMU serial pipes")
+
+    selector = selectors.DefaultSelector()
+    selector.register(process.stdout, selectors.EVENT_READ)
+    output = bytearray()
+    step_index = 0
+    search_cursor = 0
+    stdout_open = True
+    deadline = time.monotonic() + timeout_seconds
+
+    try:
+        while process.poll() is None or stdout_open:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                process.kill()
+                trailing_output, _ = process.communicate()
+                if trailing_output:
+                    output.extend(trailing_output)
+                return QemuResult(
+                    output=_decode_output(bytes(output)),
+                    return_code=None,
+                    timed_out=True,
+                    serial_input_sent=(
+                        step_index == len(serial_input_steps)
+                    ),
+                    serial_input_steps_sent=step_index,
+                )
+
+            events = selector.select(remaining)
+            if not events:
+                continue
+            for key, _ in events:
+                chunk = os.read(key.fd, 4096)
+                if not chunk:
+                    selector.unregister(process.stdout)
+                    stdout_open = False
+                    continue
+                output.extend(chunk)
+                while step_index < len(serial_input_steps):
+                    trigger, payload = serial_input_steps[step_index]
+                    trigger_bytes = trigger.encode("utf-8")
+                    match = output.find(trigger_bytes, search_cursor)
+
+                    if match < 0:
+                        break
+                    try:
+                        written = process.stdin.write(payload)
+                        process.stdin.flush()
+                    except BrokenPipeError:
+                        written = 0
+                    if written != len(payload):
+                        search_cursor = match + len(trigger_bytes)
+                        break
+                    step_index += 1
+                    search_cursor = len(output)
+    finally:
+        selector.close()
+        if process.stdin is not None:
+            try:
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
+        if process.stdout is not None:
+            process.stdout.close()
+
+    return QemuResult(
+        output=_decode_output(bytes(output)),
+        return_code=process.returncode,
+        timed_out=False,
+        serial_input_sent=step_index == len(serial_input_steps),
+        serial_input_steps_sent=step_index,
     )
 
 
@@ -111,12 +202,18 @@ def run_qemu(
     timeout_seconds,
     serial_input_trigger=None,
     serial_input=None,
+    serial_input_steps=None,
 ):
     if (serial_input_trigger is None) != (serial_input is None):
         raise ValueError(
             "serial input trigger and payload must be provided together"
         )
     if serial_input_trigger is not None:
+        if serial_input_steps:
+            raise ValueError(
+                "single serial input and serial input steps are "
+                "mutually exclusive"
+            )
         if not serial_input_trigger:
             raise ValueError("serial input trigger must not be empty")
         if not serial_input:
@@ -126,6 +223,21 @@ def run_qemu(
             timeout_seconds,
             serial_input_trigger,
             serial_input,
+        )
+    if serial_input_steps:
+        for trigger, payload in serial_input_steps:
+            if not trigger:
+                raise ValueError(
+                    "serial input step trigger must not be empty"
+                )
+            if not payload:
+                raise ValueError(
+                    "serial input step payload must not be empty"
+                )
+        return _run_qemu_with_serial_input_steps(
+            command,
+            timeout_seconds,
+            serial_input_steps,
         )
 
     try:

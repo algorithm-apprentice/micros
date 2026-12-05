@@ -69,6 +69,24 @@ def _add_execution_arguments(
         help="Hexadecimal serial bytes written after the input trigger",
     )
     parser.add_argument(
+        "--serial-input-step-trigger",
+        action="append",
+        default=[],
+        help="Raw serial bytes that arm the paired input step",
+    )
+    parser.add_argument(
+        "--serial-input-step-hex",
+        action="append",
+        default=[],
+        help="Hexadecimal serial bytes for the paired input step",
+    )
+    parser.add_argument(
+        "--exact-transcript-line",
+        action="append",
+        default=[],
+        help="Complete serial line in the exact required transcript slice",
+    )
+    parser.add_argument(
         "--expect",
         choices=("pass", "panic"),
         default="pass",
@@ -301,6 +319,50 @@ def _validate_execution_arguments(
             parser.error(f"invalid --serial-input-hex: {error}")
         if not arguments.serial_input:
             parser.error("--serial-input-hex must not be empty")
+    if (
+        arguments.serial_input_trigger is not None
+        and (
+            arguments.serial_input_step_trigger
+            or arguments.serial_input_step_hex
+        )
+    ):
+        parser.error(
+            "single serial input and serial input steps are "
+            "mutually exclusive"
+        )
+    if (
+        len(arguments.serial_input_step_trigger)
+        != len(arguments.serial_input_step_hex)
+    ):
+        parser.error(
+            "--serial-input-step-trigger and "
+            "--serial-input-step-hex counts must match"
+        )
+    arguments.serial_input_steps = []
+    for trigger, payload_hex in zip(
+        arguments.serial_input_step_trigger,
+        arguments.serial_input_step_hex,
+    ):
+        if not trigger:
+            parser.error(
+                "--serial-input-step-trigger must not be empty"
+            )
+        try:
+            payload = bytes.fromhex(payload_hex)
+        except ValueError as error:
+            parser.error(
+                f"invalid --serial-input-step-hex: {error}"
+            )
+        if not payload:
+            parser.error(
+                "--serial-input-step-hex must not be empty"
+            )
+        arguments.serial_input_steps.append((trigger, payload))
+    for line in arguments.exact_transcript_line:
+        if not line or "\n" in line or "\r" in line:
+            parser.error(
+                "--exact-transcript-line must be one nonempty line"
+            )
     if (
         arguments.expected_frame_allocator_managed_delta is not None
         and (

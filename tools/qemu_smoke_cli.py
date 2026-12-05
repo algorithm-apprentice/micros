@@ -47,6 +47,7 @@ def _matches_observed_run(
         forbidden_markers=arguments.forbid_marker,
         forbidden_patterns=arguments.forbid_pattern,
         ordered_patterns=arguments.ordered_pattern,
+        exact_transcript_lines=arguments.exact_transcript_line,
         require_fdt_events=arguments.require_fdt_events,
         require_fdt_reservations=arguments.require_fdt_reservations,
         require_panic_report=arguments.require_panic_report,
@@ -154,6 +155,7 @@ def main(argv=None):
                 arguments.timeout,
                 serial_input_trigger=arguments.serial_input_trigger,
                 serial_input=arguments.serial_input,
+                serial_input_steps=arguments.serial_input_steps,
             )
         except FileNotFoundError:
             print(
@@ -177,7 +179,10 @@ def main(argv=None):
         accepted = (
             accepted
             and (
-                arguments.serial_input_trigger is None
+                (
+                    arguments.serial_input_trigger is None
+                    and not arguments.serial_input_steps
+                )
                 or result.serial_input_sent
             )
         )

@@ -52,6 +52,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-ramfs",
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
+    "test-qemu-shell",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1491,6 +1492,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-ramfs",
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
+    "test-qemu-shell",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1749,6 +1751,22 @@ VFS_QEMU_TEST_INPUTS = (
 )
 
 GATE_INPUTS = {
+    "test-qemu-shell": (
+        "kernel/tests/shell/",
+        "tests/qemu/init_shell_init_adapter.c",
+        "tests/qemu/init_shell_protocol.h",
+        "tests/qemu/init_shell_report.S",
+        "tools/generate_init_shell_fixture.py",
+        "tools/generate_userland_seed.py",
+        "user/",
+        "lib/application/",
+        "lib/algorithm/",
+        "servers/pm/",
+        "servers/vfs/",
+        "servers/vm/",
+        "servers/tty/",
+        "servers/ramfs/",
+    ),
     "test-qemu-smoke": (
         "kernel/fdt.c",
         "arch/riscv64/uart.c",

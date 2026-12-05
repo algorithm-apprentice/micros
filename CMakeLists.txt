@@ -133,6 +133,11 @@ option(
     OFF
 )
 option(
+    MICROS_BUILD_SHELL_TEST
+    "Build the production init and shell end-to-end image"
+    OFF
+)
+option(
     MICROS_BUILD_VM_READY_EARLY_TEST
     "Build the early VM readiness role-gate panic image"
     OFF
@@ -221,6 +226,7 @@ set(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
+    MICROS_BUILD_SHELL_TEST
     MICROS_BUILD_VM_READY_EARLY_TEST
     MICROS_BUILD_VM_SELF_FAULT_TEST
     MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -3110,7 +3116,43 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/pm/pm_init.c
         servers/pm/pm_service_requests.c
     )
-    foreach(nodeq_lib_target IN ITEMS bounded_sort_test application_client_test pm_service_request_test)
+    add_executable(
+        init_shell_user_test
+        lib/algorithm/bounded_sort.c
+        user/common/text.c
+        user/init/init.c
+        user/init/init_policy.c
+        user/shell/shell.c
+        user/shell/shell_parse.c
+        user/commands/echo.c
+        user/commands/cat.c
+        user/commands/ls.c
+        user/commands/ps.c
+        tests/host/init_shell_user_test.c
+    )
+    target_compile_definitions(
+        init_shell_user_test
+        PRIVATE MICROS_USERLAND_TEST=1
+    )
+    add_executable(
+        shell_resource_test
+        kernel/tests/spawn/elf_spawn_test_compare.c
+        kernel/tests/spawn/elf_spawn_test_service_compare.c
+        tests/host/shell_resource_test.c
+    )
+    target_compile_definitions(
+        shell_resource_test
+        PRIVATE MICROS_BUILD_SHELL_TEST=1
+    )
+    foreach(
+        nodeq_lib_target
+        IN ITEMS
+            bounded_sort_test
+            application_client_test
+            pm_service_request_test
+            init_shell_user_test
+            shell_resource_test
+    )
         target_include_directories(
             "${nodeq_lib_target}"
             PRIVATE
@@ -3136,8 +3178,24 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME bounded-sort COMMAND bounded_sort_test)
     add_test(NAME application-client COMMAND application_client_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
-    add_dependencies(test-unit-fast bounded_sort_test application_client_test pm_service_request_test)
-    add_dependencies(test-unit bounded_sort_test application_client_test pm_service_request_test)
+    add_test(NAME init-shell-user COMMAND init_shell_user_test)
+    add_test(NAME shell-resource COMMAND shell_resource_test)
+    add_dependencies(
+        test-unit-fast
+        bounded_sort_test
+        application_client_test
+        pm_service_request_test
+        init_shell_user_test
+        shell_resource_test
+    )
+    add_dependencies(
+        test-unit
+        bounded_sort_test
+        application_client_test
+        pm_service_request_test
+        init_shell_user_test
+        shell_resource_test
+    )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
     return()
@@ -3165,7 +3223,12 @@ set(MICROS_APPLICATION_LINKER_SCRIPT
     "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/application.ld"
 )
 
-if(MICROS_BUILD_PM_SERVICE_TEST OR MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUILD_ELF_SPAWN_TEST)
+if(
+    MICROS_BUILD_PM_SERVICE_TEST
+    OR MICROS_BUILD_APPLICATION_IMAGES
+    OR MICROS_BUILD_ELF_SPAWN_TEST
+    OR MICROS_BUILD_SHELL_TEST
+)
     function(micros_add_application target output_name)
         add_executable(
             "${target}"
@@ -3247,6 +3310,94 @@ if(MICROS_BUILD_PM_SERVICE_TEST OR MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUI
             micros_application_minimal_probe
             micros-application-minimal-probe
             tests/qemu/application_minimal_probe.c
+        )
+    endif()
+    if(MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUILD_SHELL_TEST)
+        set(
+            MICROS_USERLAND_APPLICATION_SOURCES
+            ${MICROS_APPLICATION_CLIENT_SOURCES}
+            ${MICROS_SPAWN_REQUEST_SOURCES}
+            user/common/text.c
+        )
+        micros_add_application(
+            micros_init
+            init
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/init/init.c
+            user/init/init_policy.c
+        )
+        micros_add_application(
+            micros_shell
+            sh
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/shell/shell.c
+            user/shell/shell_parse.c
+        )
+        micros_add_application(
+            micros_echo
+            echo
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/commands/echo.c
+        )
+        micros_add_application(
+            micros_cat
+            cat
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/commands/cat.c
+        )
+        micros_add_application(
+            micros_ls
+            ls
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            lib/algorithm/bounded_sort.c
+            user/commands/ls.c
+        )
+        micros_add_application(
+            micros_ps
+            ps
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/commands/ps.c
+        )
+        if(MICROS_BUILD_SHELL_TEST)
+            target_sources(
+                micros_init
+                PRIVATE
+                    tests/qemu/init_shell_init_adapter.c
+                    tests/qemu/init_shell_report.S
+            )
+            target_compile_definitions(
+                micros_init
+                PRIVATE MICROS_BUILD_SHELL_TEST=1
+            )
+        endif()
+        set(
+            MICROS_USERLAND_SEED_IMAGE
+            "${CMAKE_BINARY_DIR}/applications/userland-seed.bin"
+        )
+        add_custom_command(
+            OUTPUT "${MICROS_USERLAND_SEED_IMAGE}"
+            COMMAND
+                "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_userland_seed.py"
+                --init-elf "$<TARGET_FILE:micros_init>"
+                --shell-elf "$<TARGET_FILE:micros_shell>"
+                --echo-elf "$<TARGET_FILE:micros_echo>"
+                --cat-elf "$<TARGET_FILE:micros_cat>"
+                --ls-elf "$<TARGET_FILE:micros_ls>"
+                --ps-elf "$<TARGET_FILE:micros_ps>"
+                --output "${MICROS_USERLAND_SEED_IMAGE}"
+            DEPENDS
+                micros_init
+                micros_shell
+                micros_echo
+                micros_cat
+                micros_ls
+                micros_ps
+                ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_userland_seed.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
         )
     endif()
     if(MICROS_BUILD_ELF_SPAWN_TEST OR MICROS_BUILD_APPLICATION_IMAGES)
@@ -3369,6 +3520,13 @@ if(MICROS_BUILD_PM_SERVICE_TEST OR MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUI
                 "${MICROS_ELF_SPAWN_SEED_IMAGE}"
                 "${MICROS_APPLICATION_RUNTIME_ARTIFACT}"
                 "${MICROS_APPLICATION_SEED_IMAGE}"
+                micros_init
+                micros_shell
+                micros_echo
+                micros_cat
+                micros_ls
+                micros_ps
+                "${MICROS_USERLAND_SEED_IMAGE}"
         )
     endif()
 endif()
@@ -3489,6 +3647,7 @@ if(
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
+    OR MICROS_BUILD_SHELL_TEST
     OR MICROS_BUILD_VM_READY_EARLY_TEST
     OR MICROS_BUILD_VM_SELF_FAULT_TEST
     OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -3583,6 +3742,7 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
     )
         micros_add_bootstrap_user(
             micros_tty_service
@@ -3597,6 +3757,7 @@ if(
         if(
             MICROS_BUILD_TTY_SERVICE_TEST OR MICROS_BUILD_RAMFS_SERVICE_TEST
             OR MICROS_BUILD_VFS_SERVICE_TEST OR MICROS_BUILD_ELF_SPAWN_TEST
+            OR MICROS_BUILD_SHELL_TEST
         )
             target_sources(micros_tty_service PRIVATE tests/qemu/tty_output_drain.c)
             target_compile_definitions(micros_tty_service PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
@@ -3622,10 +3783,13 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
     )
         set(MICROS_RAMFS_SERVICE_SEED_IMAGE "${MICROS_RAMFS_SEED_IMAGE}")
         if(MICROS_BUILD_ELF_SPAWN_TEST)
             set(MICROS_RAMFS_SERVICE_SEED_IMAGE "${MICROS_ELF_SPAWN_SEED_IMAGE}")
+        elseif(MICROS_BUILD_SHELL_TEST)
+            set(MICROS_RAMFS_SERVICE_SEED_IMAGE "${MICROS_USERLAND_SEED_IMAGE}")
         endif()
         set(
             MICROS_RAMFS_EMBEDDED_SEED_SOURCE
@@ -3682,6 +3846,7 @@ if(
         MICROS_BUILD_VFS_SERVICE_IMAGE
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
     )
         micros_add_bootstrap_user(
             micros_vfs_service
@@ -3716,6 +3881,8 @@ if(
         endif()
         if(MICROS_BUILD_ELF_SPAWN_TEST)
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_ELF_SPAWN_TEST=1)
+        elseif(MICROS_BUILD_SHELL_TEST)
+            target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_SHELL_TEST=1)
         endif()
     endif()
 
@@ -3732,6 +3899,7 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -3776,6 +3944,12 @@ if(
                 micros_vm_server
                 PRIVATE
                     MICROS_VM_SCRATCH_PREEMPTION_TEST=1
+            )
+        elseif(MICROS_BUILD_SHELL_TEST)
+            target_compile_definitions(
+                micros_vm_server
+                PRIVATE
+                    MICROS_BUILD_SHELL_TEST=1
             )
         elseif(MICROS_BUILD_ELF_SPAWN_TEST)
             target_compile_definitions(
@@ -4003,6 +4177,59 @@ if(
             )
             set_source_files_properties(
                 "${MICROS_TTY_SERVICE_FIXTURE_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
+        elseif(MICROS_BUILD_SHELL_TEST)
+            micros_add_bootstrap_user(
+                micros_pm_service
+                micros-pm-service
+                servers/pm/pm_control.c
+                ${MICROS_PM_CORE_SOURCES}
+                ${MICROS_PM_SERVICE_SOURCES}
+                ${MICROS_PM_COORDINATOR_SOURCES}
+                ${MICROS_PM_RUNTIME_BACKEND_SOURCES}
+                ${MICROS_SPAWN_REQUEST_SOURCES}
+            )
+            target_compile_definitions(
+                micros_pm_service
+                PRIVATE
+                    MICROS_BUILD_INIT_SHELL=1
+            )
+            set(
+                MICROS_INIT_SHELL_FIXTURE_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/init_shell_fixture.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_init_shell_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --pm-elf "$<TARGET_FILE:micros_pm_service>"
+                    --tty-elf "$<TARGET_FILE:micros_tty_service>"
+                    --ramfs-elf "$<TARGET_FILE:micros_ramfs_service>"
+                    --vfs-elf "$<TARGET_FILE:micros_vfs_service>"
+                    --init-elf "$<TARGET_FILE:micros_init>"
+                    --output "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher
+                    micros_vm_server
+                    micros_pm_service
+                    micros_tty_service
+                    micros_ramfs_service
+                    micros_vfs_service
+                    micros_init
+                    ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_init_shell_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/shell/shell_test_fixture.h"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
         elseif(MICROS_BUILD_ELF_SPAWN_TEST)
@@ -4577,6 +4804,41 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
             kernel/tests/spawn/elf_spawn_test_report.c
             tests/qemu/vm_command_work.c
             tests/work/work_counts.c
+            ${MICROS_ELF_SPAWN_RESOURCE_SOURCES}
+    )
+endif()
+
+if(MICROS_BUILD_SHELL_TEST)
+    add_dependencies(
+        micros
+        micros_bootstrap_launcher
+        micros_vm_server
+        micros_pm_service
+        micros_tty_service
+        micros_ramfs_service
+        micros_vfs_service
+        micros_init
+        micros_shell
+        micros_echo
+        micros_cat
+        micros_ls
+        micros_ps
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE MICROS_BUILD_SHELL_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
+            kernel/tests/shell/shell_test.c
+            kernel/tests/shell/shell_test_fixture.c
+            kernel/tests/shell/shell_test_runtime.c
+            kernel/tests/shell/shell_test_capture.c
+            kernel/tests/shell/shell_test_services.c
+            kernel/tests/shell/shell_test_service_checks.c
+            kernel/tests/shell/shell_test_report.c
             ${MICROS_ELF_SPAWN_RESOURCE_SOURCES}
     )
 endif()
@@ -5224,6 +5486,66 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
             --marker "MICROS_TRAP_READY"
             --marker
             "MICROS_ELF_SPAWN_TEST_PASS services=production init=dynamic rollback=post-freeze arguments=validated descriptors=inherited io=two-hop exit=normal wait=one-shot resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_SHELL_TEST)
+    add_custom_target(
+        test-qemu-shell
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_TRAP_READY"
+            --marker
+            "MICROS_SHELL_TEST_PASS init=production shell=foreground commands=echo,cat,ls,ps resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex
+            "6563686f2068656c6c6f206d6963726f730d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex
+            "636174202f6574632f6d6f74640d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "6c73202f62696e0d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "70730d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ echo hello micros"
+            --exact-transcript-line "hello micros"
+            --exact-transcript-line "micros$$ cat /etc/motd"
+            --exact-transcript-line "micros ramfs"
+            --exact-transcript-line "micros$$ ls /bin"
+            --exact-transcript-line "cat"
+            --exact-transcript-line "echo"
+            --exact-transcript-line "ls"
+            --exact-transcript-line "ps"
+            --exact-transcript-line "sh"
+            --exact-transcript-line "micros$$ ps"
+            --exact-transcript-line "PID PPID STATE COMMAND"
+            --exact-transcript-line "1 0 RUN init"
+            --exact-transcript-line "2 1 RUN sh"
+            --exact-transcript-line "6 2 RUN ps"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line
+            "MICROS_SHELL_TEST_PASS init=production shell=foreground commands=echo,cat,ls,ps resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

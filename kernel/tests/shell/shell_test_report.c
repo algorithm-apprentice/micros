@@ -1,0 +1,220 @@
+#include "kernel/tests/shell/shell_test_internal.h"
+
+#include "arch/riscv64/interrupt.h"
+#include "arch/riscv64/platform.h"
+#include "kernel/platform/plic.h"
+#include "kernel/tty/tty_handoff_runtime.h"
+#include "micros/panic.h"
+#include "micros/trap.h"
+#include "tests/qemu/init_shell_protocol.h"
+
+static _Noreturn void init_shell_report_failure(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const char *reason
+)
+{
+    micros_panic_seize();
+    uart_write("MICROS_SHELL_TEST_FAILURE stage=");
+    uart_write_hex64(frame->a0);
+    uart_write(" detail=");
+    uart_write_hex64(frame->a1);
+    uart_write("\n");
+    uart_flush();
+    MICROS_TRAP_PANIC(hart->hardware_id, reason, frame);
+}
+
+static bool init_shell_capture(
+    struct micros_elf_spawn_resources *resources
+)
+{
+    return init_shell_test_runtime_valid()
+        && init_shell_test_capture_kernel(&resources->kernel)
+        && init_shell_test_capture_services(&resources->services);
+}
+
+static bool init_shell_runtime_idle(
+    const struct micros_elf_spawn_resources *resources
+)
+{
+    return resources->kernel.objects.live_process_count
+            == MICROS_INIT_SHELL_SERVICE_COUNT + 1
+        && resources->kernel.objects.live_thread_count
+            == MICROS_INIT_SHELL_SERVICE_COUNT + 1
+        && resources->kernel.table_count
+            == MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && resources->kernel.grants.active_count == 0
+        && resources->kernel.pm.active_transaction == 0
+        && resources->kernel.pm.prepared.token == 0
+        && resources->kernel.pm.exit.phase
+            == MICROS_PM_CONTROL_EXIT_NONE
+        && resources->kernel.vm.load.phase
+            == MICROS_VM_LOAD_PHASE_IDLE
+        && resources->kernel.vm.load.scratch_phase
+            == MICROS_VM_SCRATCH_CLEAR
+        && resources->kernel.ownership.owner_counts[
+            MICROS_FRAME_OWNER_VM_TRANSFERABLE
+        ] == 0;
+}
+
+static bool init_shell_uart_empty(void)
+{
+    volatile uint8_t *uart =
+        (volatile uint8_t *)(uintptr_t)
+            MICROS_TTY_UART_PHYSICAL_BASE;
+    uint64_t attempt;
+
+    for (attempt = 0; attempt < UINT64_C(1000000); ++attempt) {
+        __asm__ volatile("fence iorw, iorw" ::: "memory");
+        if ((uart[5] & UINT8_C(0x60)) == UINT8_C(0x60)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool init_shell_baseline(
+    struct init_shell_test_context *context,
+    struct micros_process_handle process,
+    micros_endpoint_t endpoint
+)
+{
+    if (
+        context->phase != INIT_SHELL_TEST_BASELINE
+        || !init_shell_capture(&context->baseline)
+        || !init_shell_runtime_idle(&context->baseline)
+        || context->baseline.services.pm.last_pid != 1
+        || !init_shell_test_services_idle(
+            &context->baseline.services,
+            endpoint
+        )
+    ) {
+        return false;
+    }
+    context->init_process = process;
+    context->init_endpoint = endpoint;
+    context->phase = INIT_SHELL_TEST_FINAL;
+    return true;
+}
+
+static bool init_shell_final(
+    struct init_shell_test_context *context,
+    struct micros_process_handle process
+)
+{
+    return context->phase == INIT_SHELL_TEST_FINAL
+        && process.slot == context->init_process.slot
+        && process.generation == context->init_process.generation
+        && init_shell_capture(&context->current)
+        && init_shell_runtime_idle(&context->current)
+        && context->current.services.pm.last_pid == 6
+        && init_shell_test_services_idle(
+            &context->current.services,
+            context->init_endpoint
+        )
+        && micros_elf_spawn_same_kernel_resources(
+            &context->baseline.kernel,
+            &context->current.kernel
+        )
+        && micros_shell_same_service_resources(
+            &context->baseline.services,
+            &context->current.services
+        )
+        && init_shell_uart_empty();
+}
+
+static _Noreturn void init_shell_finish(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame
+)
+{
+    const struct micros_tty_handoff_runtime_state *tty;
+
+    micros_panic_seize();
+    tty = micros_tty_handoff_runtime_state();
+    if (
+        tty == NULL
+        || tty->handoff.console_phase != MICROS_TTY_CONSOLE_PANIC
+        || tty->handoff.route_phase != MICROS_TTY_ROUTE_PANIC
+        || tty->handoff.claimed_source != 0
+        || !micros_plic_validate(MICROS_PLIC_DISABLED)
+        || riscv_external_interrupt_is_enabled()
+        || !uart_console_panic_is_active()
+    ) {
+        MICROS_TRAP_PANIC(
+            hart->hardware_id,
+            "shell-test-terminal-seize",
+            frame
+        );
+    }
+    uart_write(MICROS_INIT_SHELL_PASS);
+    uart_flush();
+    (void)sbi_system_reset(
+        SBI_RESET_TYPE_SHUTDOWN,
+        SBI_RESET_REASON_NONE
+    );
+    for (;;) {
+        __asm__ volatile("wfi");
+    }
+}
+
+bool init_shell_test_process_report(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame
+)
+{
+    struct init_shell_test_context *context =
+        init_shell_test_context_get();
+    struct micros_process_handle process;
+    micros_endpoint_t endpoint;
+
+    if (
+        !init_shell_test_current_process(&process, &endpoint)
+        || frame->a1 != 1
+    ) {
+        init_shell_report_failure(
+            hart,
+            frame,
+            "shell-test-reporter"
+        );
+    }
+    if (frame->a0 == MICROS_INIT_SHELL_REPORT_FAILURE) {
+        init_shell_report_failure(
+            hart,
+            frame,
+            "shell-test-application-failure"
+        );
+    }
+    if (frame->a0 == MICROS_INIT_SHELL_REPORT_BASELINE) {
+        if (
+            !init_shell_baseline(
+                context,
+                process,
+                endpoint
+            )
+        ) {
+            init_shell_report_failure(
+                hart,
+                frame,
+                "shell-test-baseline"
+            );
+        }
+        frame->sepc += 4;
+        return true;
+    }
+    if (frame->a0 == MICROS_INIT_SHELL_REPORT_FINAL) {
+        if (!init_shell_final(context, process)) {
+            init_shell_report_failure(
+                hart,
+                frame,
+                "shell-test-final-resources"
+            );
+        }
+        init_shell_finish(hart, frame);
+    }
+    init_shell_report_failure(
+        hart,
+        frame,
+        "shell-test-checkpoint"
+    );
+}

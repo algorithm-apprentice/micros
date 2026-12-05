@@ -243,6 +243,15 @@
       }
     },
     {
+      "name": "riscv64-shell-test",
+      "displayName": "RISC-V 64 production init and shell end-to-end test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-shell-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SHELL_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-tty-service-image",
       "displayName": "RISC-V 64 standalone TTY service image",
       "inherits": "riscv64-debug",
@@ -623,6 +632,13 @@
       "configurePreset": "riscv64-elf-spawn-test",
       "targets": [
         "test-qemu-elf-spawn"
+      ]
+    },
+    {
+      "name": "test-qemu-shell",
+      "configurePreset": "riscv64-shell-test",
+      "targets": [
+        "test-qemu-shell"
       ]
     },
     {
@@ -1205,6 +1221,20 @@
         {
           "type": "build",
           "name": "test-qemu-elf-spawn"
+        }
+      ]
+    },
+    {
+      "name": "test-qemu-shell",
+      "displayName": "Build and run production init, shell, and commands",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-shell-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-shell"
         }
       ]
     },
