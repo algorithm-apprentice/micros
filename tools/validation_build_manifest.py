@@ -139,8 +139,12 @@ def native_outputs(root, directory, inventory, *, preparation=None):
     declared = re.findall(
         r"add_test\(\s*NAME\s+([A-Za-z0-9_-]+)\s+COMMAND\s+([A-Za-z0-9_]+)", source,
     )
-    from tests.host.work_count_recipe import native_test_declarations
-    declared.extend(native_test_declarations(root))
+    work_cmake = Path(root) / "tests/work/WorkCounts.cmake"
+    if work_cmake.is_file():
+        declared.extend(re.findall(
+            r"add_test\(\s*NAME\s+([A-Za-z0-9_-]+)\s+COMMAND\s+([A-Za-z0-9_]+)",
+            work_cmake.read_text(encoding="utf-8"),
+        ))
     expected = dict(declared)
     slow = set(re.findall(
         r"set_tests_properties\(\s*([A-Za-z0-9_-]+)\s+PROPERTIES\s+LABELS\s+slow\s*\)",

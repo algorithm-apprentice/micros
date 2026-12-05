@@ -270,8 +270,6 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-trap` | Register-preserving expected exception return |
 | `cmake --workflow --preset test-qemu-timer` | Accepted delivery, rearm/disarm and interrupt-state preservation |
 | `cmake --workflow --preset test-qemu-uart-console` | UART drain, two-phase ownership, real PLIC claim/completion and panic seizure |
-| `cmake --workflow --preset test-qemu-terminal-failure` | All twelve bounded polling/entry/reset/repair cases |
-| `cmake --workflow --preset test-qemu-panic-trace` | All eighteen frame/epoch/recursive/fault trace cases |
 | `cmake --workflow --preset test-qemu-frame-allocator` | Real FDT allocation/release at both required RAM sizes |
 | `cmake --workflow --preset test-qemu-trap-panic` | Unexpected exception with captured context |
 | `cmake --workflow --preset test-qemu-mmu` | Permissions/faults, large leaves, table identities and load probes at both RAM sizes |
