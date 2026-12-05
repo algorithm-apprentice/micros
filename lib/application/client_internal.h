@@ -1,0 +1,46 @@
+#ifndef MICROS_LIB_APPLICATION_CLIENT_INTERNAL_H
+#define MICROS_LIB_APPLICATION_CLIENT_INTERNAL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "micros/application_client.h"
+#include "micros/ipc.h"
+
+void application_client_clear(void *storage, size_t size);
+void application_client_copy(
+    void *destination,
+    const void *source,
+    size_t size
+);
+bool application_client_bytes_zero(
+    const uint8_t *bytes,
+    size_t size
+);
+uint32_t application_client_read_u32(const uint8_t *bytes);
+uint64_t application_client_read_u64(const uint8_t *bytes);
+void application_client_write_u32(uint8_t *bytes, uint32_t value);
+void application_client_write_u64(uint8_t *bytes, uint64_t value);
+bool application_client_string_size(
+    const char *string,
+    size_t maximum,
+    size_t *size
+);
+enum micros_application_client_error application_client_pm_call(
+    struct micros_ipc_message *message
+);
+enum micros_application_client_error application_client_vfs_call(
+    struct micros_ipc_message *message,
+    uint32_t request_type,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error application_client_write_staged(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    size_t page_offset,
+    size_t count,
+    struct micros_application_vfs_result *result
+);
+
+#endif

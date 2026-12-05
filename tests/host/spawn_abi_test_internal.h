@@ -81,6 +81,7 @@ size_t spawn_abi_test_build_valid_elf(
 
 bool test_spawn_request_contract(struct spawn_abi_test_context *context);
 bool test_spawn_request_boundaries(struct spawn_abi_test_context *context);
+bool test_spawn_request_builder(struct spawn_abi_test_context *context);
 bool test_application_stack_boundaries(struct spawn_abi_test_context *context);
 bool test_elf_plan(struct spawn_abi_test_context *context);
 bool test_spawn_request_rejections(struct spawn_abi_test_context *context);

@@ -1,0 +1,759 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "lib/spawn/spawn_request.h"
+#include "micros/application_client.h"
+#include "micros/application_runtime.h"
+#include "micros/grant.h"
+#include "micros/runtime.h"
+#include "micros/syscall_abi.h"
+
+enum fake_operation {
+    FAKE_NONE = 0,
+    FAKE_SPAWN,
+    FAKE_WAIT,
+    FAKE_PROCESS_LIST,
+    FAKE_OPEN,
+    FAKE_CLOSE,
+    FAKE_READ,
+    FAKE_WRITE,
+    FAKE_GETDENTS,
+    FAKE_CORRUPT_REPLY,
+};
+
+struct fake_runtime {
+    enum fake_operation operation;
+    micros_endpoint_t grantee;
+    uintptr_t grant_base;
+    size_t grant_length;
+    uint32_t grant_permissions;
+    micros_grant_t grant;
+    bool grant_active;
+    bool revoke_fails;
+    uint32_t call_count;
+    uint8_t expected_write[16];
+    size_t expected_write_size;
+    size_t expected_write_offset;
+    size_t write_limit;
+};
+
+micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
+micros_endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
+uint64_t micros_application_pid = 1;
+uint64_t micros_application_page_size = 4096;
+
+static struct fake_runtime runtime;
+
+#define EXPECT_TRUE(expression) \
+    do { \
+        if (!(expression)) { \
+            fprintf( \
+                stderr, \
+                "%s:%d: expected %s\n", \
+                __FILE__, \
+                __LINE__, \
+                #expression \
+            ); \
+            return false; \
+        } \
+    } while (false)
+
+static void clear_bytes(void *storage, size_t size)
+{
+    uint8_t *bytes = storage;
+    size_t index;
+
+    for (index = 0; index < size; ++index) {
+        bytes[index] = 0;
+    }
+}
+
+static bool bytes_equal(
+    const void *left,
+    const void *right,
+    size_t size
+)
+{
+    const uint8_t *a = left;
+    const uint8_t *b = right;
+    size_t index;
+
+    for (index = 0; index < size; ++index) {
+        if (a[index] != b[index]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void copy_bytes(
+    void *destination,
+    const void *source,
+    size_t size
+)
+{
+    uint8_t *to = destination;
+    const uint8_t *from = source;
+    size_t index;
+
+    for (index = 0; index < size; ++index) {
+        to[index] = from[index];
+    }
+}
+
+static bool bytes_zero(const void *storage, size_t size)
+{
+    const uint8_t *bytes = storage;
+    size_t index;
+
+    for (index = 0; index < size; ++index) {
+        if (bytes[index] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static uint32_t read_u32(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0]
+        | (uint32_t)bytes[1] << 8
+        | (uint32_t)bytes[2] << 16
+        | (uint32_t)bytes[3] << 24;
+}
+
+static uint64_t read_u64(const uint8_t *bytes)
+{
+    return read_u32(bytes)
+        | (uint64_t)read_u32(bytes + 4) << 32;
+}
+
+static void write_u32(uint8_t *bytes, uint32_t value)
+{
+    size_t index;
+
+    for (index = 0; index < 4; ++index) {
+        bytes[index] = (uint8_t)(value >> (index * 8));
+    }
+}
+
+static void write_u64(uint8_t *bytes, uint64_t value)
+{
+    write_u32(bytes, (uint32_t)value);
+    write_u32(bytes + 4, (uint32_t)(value >> 32));
+}
+
+static void fake_reset(enum fake_operation operation)
+{
+    clear_bytes(&runtime, sizeof(runtime));
+    runtime.operation = operation;
+    runtime.grant = 7;
+}
+
+micros_runtime_result_t micros_runtime_grant_create(
+    micros_endpoint_t grantee,
+    uintptr_t base,
+    size_t length,
+    uint32_t permissions,
+    micros_grant_t *grant_out
+)
+{
+    if (
+        runtime.grant_active
+        || grant_out == NULL
+        || base == 0
+        || length == 0
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    runtime.grantee = grantee;
+    runtime.grant_base = base;
+    runtime.grant_length = length;
+    runtime.grant_permissions = permissions;
+    runtime.grant_active = true;
+    *grant_out = runtime.grant;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+micros_runtime_result_t micros_runtime_grant_revoke(
+    micros_grant_t grant
+)
+{
+    if (
+        !runtime.grant_active
+        || grant != runtime.grant
+        || runtime.revoke_fails
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    runtime.grant_active = false;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static void build_pm_result(
+    struct micros_ipc_message *message,
+    uint32_t request,
+    enum micros_pm_result result,
+    uint64_t pid,
+    enum micros_pm_exit_kind exit_kind,
+    int32_t exit_code
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->source = micros_application_pm_endpoint;
+    message->type = MICROS_PM_MESSAGE_RESULT;
+    write_u32(&message->payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32(&message->payload[4], request);
+    write_u32(&message->payload[8], (uint32_t)(int32_t)result);
+    write_u64(&message->payload[16], pid);
+    write_u32(&message->payload[24], (uint32_t)exit_kind);
+    write_u32(&message->payload[28], (uint32_t)exit_code);
+}
+
+static void build_vfs_result(
+    struct micros_ipc_message *message,
+    uint32_t request,
+    uint32_t descriptor,
+    uint32_t mode,
+    uint64_t count,
+    uint64_t position
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->source = micros_application_vfs_endpoint;
+    message->type = MICROS_VFS_MESSAGE_RESULT;
+    write_u32(&message->payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    write_u32(&message->payload[4], request);
+    write_u32(&message->payload[8], MICROS_VFS_RESULT_OK);
+    write_u32(&message->payload[16], descriptor);
+    write_u32(&message->payload[20], mode);
+    write_u64(&message->payload[24], count);
+    write_u64(&message->payload[32], position);
+}
+
+static bool fake_spawn(
+    struct micros_ipc_message *message
+)
+{
+    struct micros_spawn_request request;
+
+    if (
+        message->type != MICROS_PM_MESSAGE_SPAWN
+        || runtime.grantee != micros_application_pm_endpoint
+        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_READ
+        || read_u32(message->payload) != MICROS_PM_PROTOCOL_VERSION
+        || read_u32(message->payload + 8) != runtime.grant
+        || read_u32(message->payload + 12) != runtime.grant_length
+        || micros_spawn_request_decode(
+            (const uint8_t *)runtime.grant_base,
+            runtime.grant_length,
+            &request
+        ) != MICROS_SPAWN_REQUEST_OK
+        || request.argument_count != 2
+        || request.descriptor_action_count != 3
+    ) {
+        return false;
+    }
+    build_pm_result(
+        message,
+        MICROS_PM_MESSAGE_SPAWN,
+        MICROS_PM_RESULT_OK,
+        9,
+        MICROS_PM_EXIT_NONE,
+        0
+    );
+    return true;
+}
+
+static bool fake_wait(
+    struct micros_ipc_message *message
+)
+{
+    if (
+        message->type != MICROS_PM_MESSAGE_WAIT
+        || read_u64(message->payload + 8) != 9
+    ) {
+        return false;
+    }
+    build_pm_result(
+        message,
+        MICROS_PM_MESSAGE_WAIT,
+        MICROS_PM_RESULT_OK,
+        9,
+        MICROS_PM_EXIT_NORMAL,
+        3
+    );
+    return true;
+}
+
+static bool fake_process_list(
+    struct micros_ipc_message *message
+)
+{
+    struct micros_pm_process_snapshot_record *record;
+
+    if (
+        message->type != MICROS_PM_MESSAGE_PROCESS_LIST
+        || runtime.grantee != micros_application_pm_endpoint
+        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_WRITE
+        || runtime.grant_length != MICROS_PM_PROCESS_LIST_BUFFER_SIZE
+        || read_u32(message->payload + 8) != runtime.grant
+        || read_u32(message->payload + 12)
+            != MICROS_PM_PROCESS_LIST_BUFFER_SIZE
+    ) {
+        return false;
+    }
+    clear_bytes(
+        (void *)runtime.grant_base,
+        MICROS_PM_PROCESS_LIST_BUFFER_SIZE
+    );
+    record = (struct micros_pm_process_snapshot_record *)
+        runtime.grant_base;
+    record->version = MICROS_PM_PROCESS_RECORD_VERSION;
+    record->size = MICROS_PM_PROCESS_RECORD_SIZE;
+    record->state = MICROS_PM_PROCESS_PUBLIC_RUNNING;
+    record->flags = MICROS_PM_PROCESS_FLAG_REAPER;
+    record->pid = 1;
+    record->command_length = 4;
+    record->command[0] = 'i';
+    record->command[1] = 'n';
+    record->command[2] = 'i';
+    record->command[3] = 't';
+
+    clear_bytes(message, sizeof(*message));
+    message->source = micros_application_pm_endpoint;
+    message->type = MICROS_PM_MESSAGE_RESULT;
+    write_u32(&message->payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32(
+        &message->payload[4],
+        MICROS_PM_MESSAGE_PROCESS_LIST
+    );
+    write_u32(&message->payload[8], MICROS_PM_RESULT_OK);
+    write_u64(&message->payload[16], 1);
+    write_u32(
+        &message->payload[24],
+        MICROS_PM_PROCESS_RECORD_SIZE
+    );
+    write_u32(
+        &message->payload[28],
+        MICROS_PM_PROCESS_RECORD_CAPACITY
+    );
+    return true;
+}
+
+static bool fake_open(
+    struct micros_ipc_message *message
+)
+{
+    static const char path[] = "/etc/motd";
+
+    if (
+        message->type != MICROS_VFS_MESSAGE_OPEN
+        || runtime.grantee != micros_application_vfs_endpoint
+        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_READ
+        || runtime.grant_length != sizeof(path)
+        || !bytes_equal(
+            (const void *)runtime.grant_base,
+            path,
+            sizeof(path)
+        )
+    ) {
+        return false;
+    }
+    build_vfs_result(
+        message,
+        MICROS_VFS_MESSAGE_OPEN,
+        3,
+        UINT32_C(0x8000) | UINT32_C(0444),
+        0,
+        0
+    );
+    return true;
+}
+
+static bool fake_transfer(
+    struct micros_ipc_message *message
+)
+{
+    static const uint8_t read_data[] = {'a', 'b', 'c'};
+    struct micros_vfs_directory_record *record;
+
+    if (
+        runtime.grantee != micros_application_vfs_endpoint
+        || read_u32(message->payload + 12) != runtime.grant
+        || read_u32(message->payload + 24) != runtime.grant_length
+    ) {
+        return false;
+    }
+    if (runtime.operation == FAKE_READ) {
+        if (
+            message->type != MICROS_VFS_MESSAGE_READ
+            || runtime.grant_permissions != MICROS_GRANT_PERMISSION_WRITE
+            || runtime.grant_length < sizeof(read_data)
+        ) {
+            return false;
+        }
+        copy_bytes(
+            (void *)runtime.grant_base,
+            read_data,
+            sizeof(read_data)
+        );
+        build_vfs_result(
+            message,
+            MICROS_VFS_MESSAGE_READ,
+            0,
+            0,
+            sizeof(read_data),
+            sizeof(read_data)
+        );
+        return true;
+    }
+    if (runtime.operation == FAKE_WRITE) {
+        size_t transferred = runtime.grant_length;
+
+        if (
+            message->type != MICROS_VFS_MESSAGE_WRITE
+            || runtime.grant_permissions != MICROS_GRANT_PERMISSION_READ
+            || runtime.expected_write_offset
+                > runtime.expected_write_size
+            || runtime.grant_length
+                > runtime.expected_write_size
+                    - runtime.expected_write_offset
+            || !bytes_equal(
+                (const void *)runtime.grant_base,
+                &runtime.expected_write[
+                    runtime.expected_write_offset
+                ],
+                runtime.grant_length
+            )
+        ) {
+            return false;
+        }
+        if (
+            runtime.write_limit != 0
+            && transferred > runtime.write_limit
+        ) {
+            transferred = runtime.write_limit;
+        }
+        runtime.expected_write_offset += transferred;
+        build_vfs_result(
+            message,
+            MICROS_VFS_MESSAGE_WRITE,
+            0,
+            0,
+            transferred,
+            0
+        );
+        return true;
+    }
+    if (
+        message->type != MICROS_VFS_MESSAGE_GETDENTS
+        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_WRITE
+        || runtime.grant_length < MICROS_VFS_DIRECTORY_RECORD_SIZE
+    ) {
+        return false;
+    }
+    clear_bytes((void *)runtime.grant_base, runtime.grant_length);
+    record = (struct micros_vfs_directory_record *)
+        runtime.grant_base;
+    record->size = MICROS_VFS_DIRECTORY_RECORD_SIZE;
+    record->mode = UINT32_C(0x8000) | UINT32_C(0555);
+    record->name_length = 2;
+    record->name[0] = 's';
+    record->name[1] = 'h';
+    build_vfs_result(
+        message,
+        MICROS_VFS_MESSAGE_GETDENTS,
+        0,
+        0,
+        MICROS_VFS_DIRECTORY_RECORD_SIZE,
+        MICROS_VFS_DIRECTORY_RECORD_SIZE
+    );
+    return true;
+}
+
+micros_runtime_result_t micros_runtime_call(
+    micros_endpoint_t destination,
+    struct micros_ipc_message *message
+)
+{
+    bool valid = false;
+
+    ++runtime.call_count;
+    switch (runtime.operation) {
+    case FAKE_SPAWN:
+        valid = destination == micros_application_pm_endpoint
+            && fake_spawn(message);
+        break;
+    case FAKE_WAIT:
+        valid = destination == micros_application_pm_endpoint
+            && fake_wait(message);
+        break;
+    case FAKE_PROCESS_LIST:
+        valid = destination == micros_application_pm_endpoint
+            && fake_process_list(message);
+        break;
+    case FAKE_OPEN:
+        valid = destination == micros_application_vfs_endpoint
+            && fake_open(message);
+        break;
+    case FAKE_CLOSE:
+        valid = destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_CLOSE
+            && read_u32(message->payload + 8) == 3;
+        if (valid) {
+            build_vfs_result(
+                message,
+                MICROS_VFS_MESSAGE_CLOSE,
+                0,
+                0,
+                0,
+                0
+            );
+        }
+        break;
+    case FAKE_READ:
+    case FAKE_WRITE:
+    case FAKE_GETDENTS:
+        valid = destination == micros_application_vfs_endpoint
+            && fake_transfer(message);
+        break;
+    case FAKE_CORRUPT_REPLY:
+        valid = destination == micros_application_pm_endpoint;
+        if (valid) {
+            build_pm_result(
+                message,
+                MICROS_PM_MESSAGE_WAIT,
+                MICROS_PM_RESULT_OK,
+                9,
+                MICROS_PM_EXIT_NORMAL,
+                0
+            );
+            message->payload[47] = 1;
+        }
+        break;
+    case FAKE_NONE:
+        break;
+    }
+    return valid
+        ? MICROS_SYSCALL_ABI_OK
+        : MICROS_SYSCALL_ABI_ARGUMENT;
+}
+
+static bool test_pm_clients(void)
+{
+    static const char *const arguments[] = {"echo", "hello"};
+    static const char *const environment[] = {"PATH=/bin"};
+    static const struct micros_spawn_descriptor_action actions[] = {
+        {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+        {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+        {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+    };
+    struct micros_application_client client;
+    struct micros_application_pm_result result = {0};
+    struct micros_application_process_snapshot snapshot;
+    enum micros_pm_result list_result = MICROS_PM_RESULT_BAD_TYPE;
+
+    clear_bytes(&client, sizeof(client));
+    fake_reset(FAKE_SPAWN);
+    EXPECT_TRUE(
+        micros_application_spawn(
+            &client,
+            "/bin/echo",
+            arguments,
+            2,
+            environment,
+            1,
+            actions,
+            3,
+            &result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_PM_RESULT_OK
+        && result.pid == 9
+        && !runtime.grant_active
+        && bytes_zero(client.page, sizeof(client.page))
+    );
+
+    fake_reset(FAKE_WAIT);
+    EXPECT_TRUE(
+        micros_application_wait(9, &result)
+            == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_PM_RESULT_OK
+        && result.pid == 9
+        && result.exit_kind == MICROS_PM_EXIT_NORMAL
+        && result.exit_code == 3
+    );
+
+    clear_bytes(&snapshot, sizeof(snapshot));
+    fake_reset(FAKE_PROCESS_LIST);
+    EXPECT_TRUE(
+        micros_application_process_list(
+            &client,
+            &snapshot,
+            &list_result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && list_result == MICROS_PM_RESULT_OK
+        && snapshot.record_count == 1
+        && snapshot.records[0].pid == 1
+        && snapshot.records[0].command_length == 4
+        && bytes_zero(client.page, sizeof(client.page))
+        && !runtime.grant_active
+    );
+    return true;
+}
+
+static bool test_vfs_clients(void)
+{
+    static const uint8_t write_data[] = {'x', 'y'};
+    static const uint8_t read_data[] = {'a', 'b', 'c'};
+    struct micros_application_client client;
+    struct micros_application_vfs_result result;
+
+    clear_bytes(&client, sizeof(client));
+    fake_reset(FAKE_OPEN);
+    EXPECT_TRUE(
+        micros_application_open(
+            &client,
+            "/etc/motd",
+            MICROS_VFS_OPEN_READ,
+            0,
+            &result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_VFS_RESULT_OK
+        && result.descriptor == 3
+    );
+    fake_reset(FAKE_READ);
+    EXPECT_TRUE(
+        micros_application_read(&client, 3, sizeof(client.page), &result)
+            == MICROS_APPLICATION_CLIENT_OK
+        && result.count == sizeof(read_data)
+        && bytes_equal(client.page, read_data, sizeof(read_data))
+        && !runtime.grant_active
+    );
+    fake_reset(FAKE_WRITE);
+    runtime.expected_write[0] = 'x';
+    runtime.expected_write[1] = 'y';
+    runtime.expected_write_size = sizeof(write_data);
+    EXPECT_TRUE(
+        micros_application_write(
+            &client,
+            1,
+            write_data,
+            sizeof(write_data),
+            &result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && result.count == sizeof(write_data)
+        && !runtime.grant_active
+    );
+    fake_reset(FAKE_WRITE);
+    copy_bytes(runtime.expected_write, "hello", 5);
+    runtime.expected_write_size = 5;
+    runtime.write_limit = 2;
+    EXPECT_TRUE(
+        micros_application_write_all(
+            &client,
+            1,
+            (const uint8_t *)"hello",
+            5,
+            &result.result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_VFS_RESULT_OK
+        && runtime.call_count == 3
+        && runtime.expected_write_offset == 5
+        && !runtime.grant_active
+    );
+    /* B13-F007 regression: aliased write_all from client.page with 1-byte partial writes */
+    fake_reset(FAKE_WRITE);
+    copy_bytes(client.page, "abcdef", 6);
+    copy_bytes(runtime.expected_write, "abcdef", 6);
+    runtime.expected_write_size = 6;
+    runtime.write_limit = 1;
+    EXPECT_TRUE(
+        micros_application_write_all(
+            &client,
+            1,
+            client.page,
+            6,
+            &result.result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_VFS_RESULT_OK
+        && runtime.call_count == 6
+        && runtime.expected_write_offset == 6
+        && bytes_equal(client.page, "abcdef", 6)
+        && !runtime.grant_active
+    );
+    fake_reset(FAKE_GETDENTS);
+    EXPECT_TRUE(
+        micros_application_getdents(
+            &client,
+            3,
+            sizeof(client.page),
+            &result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && result.count == MICROS_VFS_DIRECTORY_RECORD_SIZE
+        && ((struct micros_vfs_directory_record *)client.page)
+                ->name_length == 2
+    );
+    fake_reset(FAKE_CLOSE);
+    EXPECT_TRUE(
+        micros_application_close(3, &result)
+            == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_VFS_RESULT_OK
+    );
+    return true;
+}
+
+static bool test_failure_publication(void)
+{
+    struct micros_application_client client;
+    struct micros_application_pm_result result = {
+        .result = MICROS_PM_RESULT_ACCESS,
+        .exit_kind = MICROS_PM_EXIT_FAULT,
+        .exit_code = 55,
+        .pid = 88,
+    };
+    struct micros_application_pm_result sentinel = result;
+
+    clear_bytes(&client, sizeof(client));
+    fake_reset(FAKE_CORRUPT_REPLY);
+    EXPECT_TRUE(
+        micros_application_wait(9, &result)
+            == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+        && bytes_equal(&result, &sentinel, sizeof(result))
+    );
+
+    fake_reset(FAKE_SPAWN);
+    runtime.revoke_fails = true;
+    EXPECT_TRUE(
+        micros_application_spawn(
+            &client,
+            "/bin/echo",
+            (const char *const[]){"echo"},
+            1,
+            (const char *const[]){"PATH=/bin"},
+            1,
+            NULL,
+            0,
+            &result
+        ) == MICROS_APPLICATION_CLIENT_ERROR_INVARIANT
+        && bytes_equal(&result, &sentinel, sizeof(result))
+        && runtime.grant_active
+        && bytes_zero(client.page, sizeof(client.page))
+    );
+    return true;
+}
+
+int main(void)
+{
+    if (
+        !test_pm_clients()
+        || !test_vfs_clients()
+        || !test_failure_publication()
+    ) {
+        return 1;
+    }
+    printf("application client tests passed\n");
+    return 0;
+}

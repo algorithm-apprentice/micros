@@ -1039,7 +1039,15 @@ set(
 set(
     MICROS_SPAWN_REQUEST_SOURCES
     lib/spawn/spawn_request.c
+    lib/spawn/spawn_request_build.c
     lib/spawn/spawn_stack_layout.c
+)
+
+set(
+    MICROS_APPLICATION_CLIENT_SOURCES
+    lib/application/client_common.c
+    lib/application/client_pm.c
+    lib/application/client_vfs.c
 )
 
 set(
@@ -1089,6 +1097,7 @@ set(
     tests/host/spawn_abi_test.c
     tests/host/spawn_abi_test_fixture.c
     tests/host/spawn_request_test.c
+    tests/host/spawn_request_build_test.c
     tests/host/application_stack_test.c
     tests/host/vm_elf_test.c
 )
@@ -3073,6 +3082,45 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME panic-trace COMMAND panic_trace_test)
     add_dependencies(test-unit-fast panic_trace_test)
     add_dependencies(test-unit panic_trace_test)
+
+    add_executable(
+        bounded_sort_test
+        tests/host/bounded_sort_test.c
+        lib/algorithm/bounded_sort.c
+    )
+    add_executable(
+        application_client_test
+        tests/host/application_client_test.c
+        ${MICROS_APPLICATION_CLIENT_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+    )
+    foreach(nodeq_lib_target IN ITEMS bounded_sort_test application_client_test)
+        target_include_directories(
+            "${nodeq_lib_target}"
+            PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        )
+        target_compile_features("${nodeq_lib_target}" PRIVATE c_std_17)
+        target_compile_options(
+            "${nodeq_lib_target}"
+            PRIVATE
+                -Wall
+                -Wextra
+                -Werror
+                -Wpedantic
+                -Wmissing-prototypes
+                -Wstrict-prototypes
+        )
+        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options("${nodeq_lib_target}" PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
+            target_link_options("${nodeq_lib_target}" PRIVATE -fsanitize=address,undefined)
+        endif()
+    endforeach()
+    add_test(NAME bounded-sort COMMAND bounded_sort_test)
+    add_test(NAME application-client COMMAND application_client_test)
+    add_dependencies(test-unit-fast bounded_sort_test application_client_test)
+    add_dependencies(test-unit bounded_sort_test application_client_test)
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
     return()

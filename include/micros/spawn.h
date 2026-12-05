@@ -46,6 +46,12 @@ enum micros_spawn_descriptor_operation {
     MICROS_SPAWN_DESCRIPTOR_DUPLICATE = 1,
 };
 
+struct micros_spawn_descriptor_action {
+    uint16_t source;
+    uint16_t destination;
+    uint32_t operation;
+};
+
 enum micros_application_auxv_type {
     MICROS_AT_NULL = 0,
     MICROS_AT_PM_ENDPOINT = 1,

@@ -15,13 +15,20 @@ enum {
     MICROS_PM_PREPARED_SIZE = 32,
     MICROS_PM_EXIT_BEGIN_VERSION = 1,
     MICROS_PM_EXIT_BEGIN_SIZE = 32,
+    MICROS_PM_PROCESS_LIST_BUFFER_SIZE = 4096,
+    MICROS_PM_PROCESS_RECORD_VERSION = 1,
+    MICROS_PM_PROCESS_RECORD_SIZE = 64,
+    MICROS_PM_PROCESS_RECORD_CAPACITY = 64,
+    MICROS_PM_PROCESS_COMMAND_CAPACITY = 24,
 };
 
 #define MICROS_PM_MESSAGE_EXIT UINT32_C(0x00010001)
 #define MICROS_PM_MESSAGE_WAIT UINT32_C(0x00010002)
 #define MICROS_PM_MESSAGE_RESULT UINT32_C(0x00010003)
 #define MICROS_PM_MESSAGE_SPAWN UINT32_C(0x00010004)
+#define MICROS_PM_MESSAGE_PROCESS_LIST UINT32_C(0x00010005)
 #define MICROS_PM_WAIT_NOHANG UINT32_C(0x00000001)
+#define MICROS_PM_PROCESS_FLAG_REAPER UINT32_C(0x00000001)
 
 enum micros_pm_result {
     MICROS_PM_RESULT_OK = 0,
@@ -46,6 +53,11 @@ enum micros_pm_exit_kind {
     MICROS_PM_EXIT_NONE = 0,
     MICROS_PM_EXIT_NORMAL = 1,
     MICROS_PM_EXIT_FAULT = 2,
+};
+
+enum micros_pm_process_public_state {
+    MICROS_PM_PROCESS_PUBLIC_RUNNING = 1,
+    MICROS_PM_PROCESS_PUBLIC_ZOMBIE = 2,
 };
 
 enum micros_pm_control_command {
@@ -88,9 +100,50 @@ struct micros_pm_exit_begin_result {
     uint64_t reserved[2];
 };
 
+struct micros_pm_process_snapshot_record {
+    uint32_t version;
+    uint32_t size;
+    uint32_t state;
+    uint32_t flags;
+    uint64_t pid;
+    uint64_t parent_pid;
+    uint32_t command_length;
+    uint32_t reserved;
+    uint8_t command[MICROS_PM_PROCESS_COMMAND_CAPACITY];
+};
+
 _Static_assert(
     sizeof(struct micros_pm_process_handle) == 8,
     "PM process handle ABI changed"
+);
+_Static_assert(
+    sizeof(struct micros_pm_process_snapshot_record)
+        == MICROS_PM_PROCESS_RECORD_SIZE,
+    "PM process snapshot record ABI changed"
+);
+_Static_assert(
+    offsetof(struct micros_pm_process_snapshot_record, version) == 0
+        && offsetof(struct micros_pm_process_snapshot_record, size) == 4
+        && offsetof(struct micros_pm_process_snapshot_record, state) == 8
+        && offsetof(struct micros_pm_process_snapshot_record, flags) == 12
+        && offsetof(struct micros_pm_process_snapshot_record, pid) == 16
+        && offsetof(
+            struct micros_pm_process_snapshot_record,
+            parent_pid
+        ) == 24
+        && offsetof(
+            struct micros_pm_process_snapshot_record,
+            command_length
+        ) == 32
+        && offsetof(
+            struct micros_pm_process_snapshot_record,
+            reserved
+        ) == 36
+        && offsetof(
+            struct micros_pm_process_snapshot_record,
+            command
+        ) == 40,
+    "PM process snapshot record offsets changed"
 );
 _Static_assert(
     offsetof(struct micros_pm_process_handle, slot) == 0
