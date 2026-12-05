@@ -26,8 +26,7 @@ static bool ls_startup_valid(
     char *envp[]
 )
 {
-    return (argc == 1 || argc == 2)
-        && micros_user_arguments_valid(argc, argv, "ls")
+    return micros_user_command_arguments_valid(argc, argv, "ls")
         && micros_user_environment_valid(envp, "PATH=/bin")
         && micros_user_runtime_metadata_valid(false);
 }
@@ -222,18 +221,24 @@ static int ls_collect(
         if (result.count == 0) {
             return 0;
         }
+        if (result.count % MICROS_VFS_DIRECTORY_RECORD_SIZE != 0) {
+            return 1;
+        }
         for (
             offset = 0;
             offset < result.count;
             offset += MICROS_VFS_DIRECTORY_RECORD_SIZE
         ) {
-            const struct micros_vfs_directory_record *record =
-                (const struct micros_vfs_directory_record *)
-                    &ls_client.page[offset];
+            struct micros_vfs_directory_record record;
+            uint8_t *destination = (uint8_t *)&record;
+            size_t byte;
 
+            for (byte = 0; byte < sizeof(record); ++byte) {
+                destination[byte] = ls_client.page[offset + byte];
+            }
             if (
-                !ls_record_valid(record)
-                || !ls_store_name(record, name_count)
+                !ls_record_valid(&record)
+                || !ls_store_name(&record, name_count)
             ) {
                 return 1;
             }
@@ -289,6 +294,9 @@ int micros_ls_run(
 
     if (!ls_startup_valid(argc, argv, envp)) {
         return -1;
+    }
+    if (argc > 2) {
+        return ls_write_error() ? 1 : -1;
     }
     path = argc == 1 ? "." : argv[1];
     if (

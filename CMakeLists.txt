@@ -3270,7 +3270,7 @@ if(
                 -g0
                 -Os
                 "$<$<COMPILE_LANGUAGE:C>:-std=c17;-ffreestanding;-fno-builtin;-fno-common;-fno-pic;-fno-pie;-fno-stack-protector;-fno-unwind-tables;-fno-asynchronous-unwind-tables>"
-                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=2048>"
+                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=768>"
         )
         target_link_options(
             "${target}"
@@ -3691,7 +3691,7 @@ if(
                 -fdata-sections
                 -g0
                 "$<$<COMPILE_LANGUAGE:C>:-std=c17;-ffreestanding;-fno-builtin;-fno-common;-fno-pic;-fno-pie;-fno-stack-protector;-fno-unwind-tables;-fno-asynchronous-unwind-tables>"
-                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=2048>"
+                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=1792>"
         )
         target_link_options(
             "${target}"
@@ -6411,7 +6411,19 @@ target_compile_options(
         -g3
         "$<$<COMPILE_LANGUAGE:C>:-fno-omit-frame-pointer;-mno-omit-leaf-frame-pointer;-fno-optimize-sibling-calls>"
         "$<$<COMPILE_LANGUAGE:C>:-std=c17;-ffreestanding;-fno-builtin;-fno-common;-fno-pic;-fno-pie;-fno-stack-protector;-fno-unwind-tables;-fno-asynchronous-unwind-tables;-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=>"
-        "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=8192>"
+        "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=5632>"
+)
+
+set_source_files_properties(
+    kernel/diagnostic/panic.c
+    kernel/diagnostic/panic_control.c
+    kernel/diagnostic/panic_control_core.c
+    kernel/diagnostic/panic_history.c
+    kernel/diagnostic/panic_trace.c
+    kernel/diagnostic/panic_trace_core.c
+    kernel/trap/trap_fault.c
+    PROPERTIES
+        COMPILE_OPTIONS "-Wframe-larger-than=1024"
 )
 
 foreach(

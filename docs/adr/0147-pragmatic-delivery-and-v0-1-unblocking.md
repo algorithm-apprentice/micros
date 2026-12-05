@@ -122,12 +122,20 @@ and lexical token offsets:
    `tests/host/test_*_source_layout.py` and companion source-spelling parsers.
    Module boundaries remain engineering guidance enforced during code review,
    not brittle filename-tuple locks.
-3. **Replace the custom Python stack prover with compiler-native bounds**:
+3. **Replace the custom Python stack prover and GDB-coupled white-box
+   controllers with compiler-native bounds and ordinary QEMU tests**:
    retire `tools/stack_bound_*.py`, `tools/stack_artifact_*.py`,
-   `tools/check_stack_evidence.py`, and `tests/stack/*`. Enforce bounded stack
-   frames directly through the RISC-V compiler (`-Wframe-larger-than=`) and
-   clean architecture discipline, with optional `-fstack-usage` inspection when
-   needed.
+   `tools/check_stack_evidence.py`, `tests/stack/*`, and the two GDB-coupled
+   white-box controllers (`tools/check_terminal_failures.py` /
+   `test-qemu-terminal-failure` and `tools/check_panic_traces.py` /
+   `test-qemu-panic-trace`) that depended directly on the stack-prover and
+   source-binding modules. Panic, UART console handoff/seizure, and panic
+   stack-trace behavior remain covered by `test-qemu-panic`,
+   `test-qemu-uart-console`, `panic-control`, and `panic-trace`. Enforce
+   bounded stack frames directly through the RISC-V compiler
+   (`-Wframe-larger-than=`, with tighter bounds on applications, static
+   services, and emergency-stack panic/fault translation units) and
+   `-fstack-usage` inspection when needed.
 
 ### 5. Vertical slices for Milestones 7 through 11
 

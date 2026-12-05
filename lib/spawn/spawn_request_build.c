@@ -140,6 +140,25 @@ static void spawn_request_build_append(
     *cursor += string_size;
 }
 
+static bool spawn_request_ranges_overlap(
+    const void *left,
+    size_t left_size,
+    const void *right,
+    size_t right_size
+)
+{
+    uintptr_t a_start = (uintptr_t)left;
+    uintptr_t b_start = (uintptr_t)right;
+
+    if (left_size == 0 || right_size == 0) {
+        return false;
+    }
+    if (a_start <= b_start) {
+        return (size_t)(b_start - a_start) < left_size;
+    }
+    return (size_t)(a_start - b_start) < right_size;
+}
+
 enum micros_spawn_request_build_error micros_spawn_request_build(
     uint8_t *bytes,
     size_t capacity,
@@ -209,6 +228,44 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
         || total > capacity
     ) {
         return MICROS_SPAWN_REQUEST_BUILD_ERROR_TOO_BIG;
+    }
+    if (
+        spawn_request_ranges_overlap(bytes, total, path, path_size)
+        || (
+            descriptor_action_count != 0
+            && spawn_request_ranges_overlap(
+                bytes,
+                total,
+                descriptor_actions,
+                descriptor_action_count * sizeof(descriptor_actions[0])
+            )
+        )
+    ) {
+        return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+    }
+    for (index = 0; index < argument_count; ++index) {
+        if (
+            spawn_request_ranges_overlap(
+                bytes,
+                total,
+                arguments[index],
+                argument_sizes[index]
+            )
+        ) {
+            return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+        }
+    }
+    for (index = 0; index < environment_count; ++index) {
+        if (
+            spawn_request_ranges_overlap(
+                bytes,
+                total,
+                environment[index],
+                environment_sizes[index]
+            )
+        ) {
+            return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+        }
     }
 
     spawn_request_build_clear(bytes, total);

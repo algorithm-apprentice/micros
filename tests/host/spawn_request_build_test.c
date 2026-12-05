@@ -210,6 +210,31 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
                 + sizeof("x")
     );
 
+    /* Regression: overlapping input/output buffers are rejected without mutation */
+    {
+        uint8_t overlap_buffer[512];
+        const char *overlap_arguments[1];
+
+        memset(overlap_buffer, 0x55, sizeof(overlap_buffer));
+        memcpy(overlap_buffer + 64, "/bin/echo", sizeof("/bin/echo"));
+        overlap_arguments[0] = (const char *)(overlap_buffer + 64);
+        EXPECT_TRUE(
+            micros_spawn_request_build(
+                overlap_buffer,
+                sizeof(overlap_buffer),
+                (const char *)(overlap_buffer + 64),
+                overlap_arguments,
+                1,
+                NULL,
+                0,
+                NULL,
+                0,
+                &size
+            ) == MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
+            && memcmp(overlap_buffer + 64, "/bin/echo", sizeof("/bin/echo")) == 0
+        );
+    }
+
 #undef EXPECT_REJECTED
     return true;
 }

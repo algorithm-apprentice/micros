@@ -110,7 +110,8 @@ generic PM/VFS wire code.
 | `tools/generate_userland_seed.py` | Checked six-application RAMFS seed |
 | Focused native tests | Builder, PM snapshot, clients, init, shell and command behavior |
 
-Test-only sources cannot be linked into `build-userland-images`.
+Test-only sources cannot be linked into production standalone images under
+`build-application-images`.
 
 ## Shared bounded sort
 
@@ -550,8 +551,10 @@ forbidden while TTY owns the console.
 9. Narrow checks, complete milestone gate, exact producer/reuse evidence, and
    independent review.
 
-If implementation exposes an incomplete authority or wire contract, stop and
-merge a corrective design-only PR before continuing.
+If implementation exposes a minor design adjustment, update this document and
+the implementation together in the same pull request under
+[ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md). Reserve
+separate design PRs for major cross-service ABI or authority-boundary changes.
 
 ## Non-goals
 

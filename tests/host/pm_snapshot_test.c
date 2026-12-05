@@ -150,6 +150,28 @@ static bool test_snapshot_busy_is_atomic(void)
         && count == 77
         && memcmp(page, before, sizeof(page)) == 0
     );
+    /* Regression: corrupted later slot must still report INVARIANT over busy STATE */
+    table.records[MICROS_PM_PROCESS_CAPACITY - 1].state =
+        MICROS_PM_PROCESS_RUNNING;
+    EXPECT_TRUE(
+        micros_pm_process_snapshot_build(
+            &table,
+            page,
+            &count
+        ) == MICROS_PM_MODEL_ERROR_INVARIANT
+        && count == 77
+    );
+    /* Regression: self-parent cycle is rejected as INVARIANT */
+    EXPECT_TRUE(pm_test_initialize_running_init(&table, &init));
+    table.records[init.slot].parent = init;
+    EXPECT_TRUE(
+        micros_pm_process_snapshot_build(
+            &table,
+            page,
+            &count
+        ) == MICROS_PM_MODEL_ERROR_INVARIANT
+        && count == 77
+    );
     return true;
 }
 

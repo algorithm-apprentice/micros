@@ -170,6 +170,8 @@ static enum micros_application_client_error application_client_transfer(
 )
 {
     struct micros_ipc_message message;
+    struct micros_application_vfs_result candidate;
+    enum micros_application_client_error error;
 
     if (
         client == NULL
@@ -195,15 +197,26 @@ static enum micros_application_client_error application_client_transfer(
         &message.payload[24],
         (uint32_t)count
     );
-    return application_client_vfs_grant_call(
+    error = application_client_vfs_grant_call(
         client,
         &message,
         request_type,
         page_offset,
         count,
         permissions,
-        result
+        &candidate
     );
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (
+        candidate.result == MICROS_VFS_RESULT_OK
+        && candidate.count > count
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    *result = candidate;
+    return MICROS_APPLICATION_CLIENT_OK;
 }
 
 enum micros_application_client_error application_client_write_staged(
@@ -232,9 +245,16 @@ enum micros_application_client_error micros_application_read(
     struct micros_application_vfs_result *result
 )
 {
-    if (client != NULL && count <= sizeof(client->page)) {
-        application_client_clear(client->page, count);
+    if (
+        client == NULL
+        || result == NULL
+        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || count == 0
+        || count > sizeof(client->page)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
+    application_client_clear(client->page, count);
     return application_client_transfer(
         client,
         MICROS_VFS_MESSAGE_READ,
@@ -260,6 +280,8 @@ enum micros_application_client_error micros_application_write(
 
     if (
         client == NULL
+        || result == NULL
+        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
         || bytes == NULL
         || count == 0
         || count > sizeof(client->page)
@@ -269,6 +291,9 @@ enum micros_application_client_error micros_application_write(
     page_start = (uintptr_t)client->page;
     page_end = page_start + sizeof(client->page);
     source_start = (uintptr_t)bytes;
+    if (source_start < page_start && (size_t)(page_start - source_start) < count) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
     if (source_start >= page_start && source_start < page_end) {
         size_t page_offset = (size_t)(source_start - page_start);
 
@@ -300,9 +325,16 @@ enum micros_application_client_error micros_application_getdents(
     struct micros_application_vfs_result *result
 )
 {
-    if (client != NULL && count <= sizeof(client->page)) {
-        application_client_clear(client->page, count);
+    if (
+        client == NULL
+        || result == NULL
+        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || count == 0
+        || count > sizeof(client->page)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
+    application_client_clear(client->page, count);
     return application_client_transfer(
         client,
         MICROS_VFS_MESSAGE_GETDENTS,

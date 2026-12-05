@@ -106,6 +106,7 @@ IMAGE_INPUTS = {
         "cmake/",
         "include/micros/",
         "lib/runtime/",
+        "lib/spawn/",
         "servers/vfs/",
         "tools/check_user_elf.py",
     ),
@@ -124,6 +125,11 @@ IMAGE_INPUTS = {
         "tools/generate_application_seed.py",
         "tools/generate_ramfs_seed.py",
         "tools/generate_elf_spawn_seed.py",
+        "tools/generate_userland_seed.py",
+        "lib/algorithm/",
+        "lib/application/",
+        "lib/spawn/",
+        "user/",
         "tests/qemu/elf_spawn_init.c",
         "tests/qemu/elf_spawn_child.c",
         "tests/qemu/elf_spawn_client.c",
@@ -149,7 +155,6 @@ PLANNER_INPUTS = (
     "tests/host/test_validation_execution.py",
     "tools/validation_inputs.py",
     "tools/validation_build_manifest.py",
-    "tests/host/test_validation_context_layout.py",
     "tools/python_host_runtime.py",
     "tests/host/test_python_host_runtime.py",
     "docs/adr/0032-fail-closed-change-aware-validation.md",
@@ -651,7 +656,9 @@ PATH_CLASSIFICATION_EQUIVALENTS = (('tools/run_qemu_smoke.py',
    'servers/pm/pm_coordinator_exit.c',
    'servers/pm/pm_coordinator_wait.c',
    'servers/pm/pm_coordinator_internal.h',
-   'servers/pm/pm_coordinator.h')),
+   'servers/pm/pm_coordinator.h',
+   'servers/pm/pm_init.c',
+   'servers/pm/pm_snapshot.c')),
  ('servers/pm/pm_service.c',
   ('servers/pm/pm_service_fixture.c',
    'servers/pm/pm_service_bootstrap.c',
@@ -1446,7 +1453,16 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/test_kernel_pm_control_source_layout.py',
  'tests/host/test_vm_service_source_layout.py',
  'tests/host/test_pm_service_source_layout.py',
- 'tests/host/test_kernel_directory_layout.py')
+ 'tests/host/test_kernel_directory_layout.py',
+ 'tests/host/application_client_test.c',
+ 'tests/host/bounded_sort_test.c',
+ 'tests/host/init_shell_user_test.c',
+ 'tests/host/pm_service_request_test.c',
+ 'tests/host/pm_snapshot_test.c',
+ 'tests/host/shell_resource_test.c',
+ 'tests/host/spawn_request_build_test.c',
+ 'tests/host/test_generate_userland_seed.py',
+ 'tests/host/test_init_shell_qemu_runner.py')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1751,22 +1767,6 @@ VFS_QEMU_TEST_INPUTS = (
 )
 
 GATE_INPUTS = {
-    "test-qemu-shell": (
-        "kernel/tests/shell/",
-        "tests/qemu/init_shell_init_adapter.c",
-        "tests/qemu/init_shell_protocol.h",
-        "tests/qemu/init_shell_report.S",
-        "tools/generate_init_shell_fixture.py",
-        "tools/generate_userland_seed.py",
-        "user/",
-        "lib/application/",
-        "lib/algorithm/",
-        "servers/pm/",
-        "servers/vfs/",
-        "servers/vm/",
-        "servers/tty/",
-        "servers/ramfs/",
-    ),
     "test-qemu-smoke": (
         "kernel/fdt.c",
         "arch/riscv64/uart.c",
@@ -2047,6 +2047,7 @@ GATE_INPUTS["test-qemu-pm-service"] = GATE_INPUTS[
     "kernel/pm_service_test.c",
     "kernel/pm_service_test.h",
     "kernel/pm_service_test_fixture.h",
+    "lib/spawn/",
     "servers/pm/pm_control.c",
     "servers/pm/pm_control.h",
     "servers/pm/pm_core.c",
@@ -2088,6 +2089,8 @@ GATE_INPUTS["test-qemu-tty"] = GATE_INPUTS[
     "servers/tty/",
     "tests/host/test_generate_tty_service_fixture.py",
     "tests/qemu/tty_handoff_protocol.h",
+    "tests/qemu/tty_output_drain.c",
+    "tests/qemu/tty_output_drain.h",
     "tests/qemu/tty_service_claim_wait.S",
     "tests/qemu/tty_service_report.S",
     "tests/qemu/tty_service_vfs.c",
@@ -2179,6 +2182,31 @@ ELF_SPAWN_INTEGRATION_INPUTS = (
 )
 GATE_INPUTS["test-qemu-elf-spawn"] = (
     GATE_INPUTS["test-qemu-vfs"] + ELF_SPAWN_INTEGRATION_INPUTS
+)
+GATE_INPUTS["test-qemu-shell"] = (
+    GATE_INPUTS["test-qemu-vfs"]
+    + (
+        "kernel/tests/shell/",
+        "kernel/elf_spawn_test_compare.c",
+        "kernel/elf_spawn_test_service_compare.c",
+        "tests/qemu/elf_spawn_resources.h",
+        "tests/qemu/init_shell_init_adapter.c",
+        "tests/qemu/init_shell_protocol.h",
+        "tests/qemu/init_shell_report.S",
+        "tools/generate_init_shell_fixture.py",
+        "tools/generate_userland_seed.py",
+        "tools/check_application_elf.py",
+        "tools/application_elf_policy.py",
+        "lib/algorithm/",
+        "lib/application/",
+        "lib/runtime/application.c",
+        "lib/runtime/application_stack.c",
+        "lib/runtime/application_start.S",
+        "lib/runtime/application.ld",
+        "lib/runtime/application_internal.h",
+        "include/micros/application_runtime.h",
+        "user/",
+    )
 )
 
 for bootstrap_workflow in BOOTSTRAP_CROSS_GATE_WORKFLOWS:

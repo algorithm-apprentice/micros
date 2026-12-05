@@ -170,7 +170,6 @@ bool init_shell_test_process_report(
 
     if (
         !init_shell_test_current_process(&process, &endpoint)
-        || frame->a1 != 1
     ) {
         init_shell_report_failure(
             hart,
@@ -183,6 +182,13 @@ bool init_shell_test_process_report(
             hart,
             frame,
             "shell-test-application-failure"
+        );
+    }
+    if (frame->a1 != 1) {
+        init_shell_report_failure(
+            hart,
+            frame,
+            "shell-test-reporter"
         );
     }
     if (frame->a0 == MICROS_INIT_SHELL_REPORT_BASELINE) {

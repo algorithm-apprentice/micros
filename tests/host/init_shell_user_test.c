@@ -42,6 +42,8 @@ struct fake_userland {
     size_t input_index;
     uint8_t output[8192];
     size_t output_size;
+    uint32_t last_write_descriptor;
+    bool fail_stdout_write;
     struct micros_application_process_snapshot snapshot;
 };
 
@@ -311,6 +313,11 @@ enum micros_application_client_error micros_application_write_all(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
+    fake.last_write_descriptor = descriptor;
+    if (descriptor == 1 && fake.fail_stdout_write) {
+        *result = MICROS_VFS_RESULT_DESCRIPTOR;
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
     memcpy(&fake.output[fake.output_size], bytes, count);
     fake.output_size += count;
     *result = MICROS_VFS_RESULT_OK;
@@ -500,6 +507,16 @@ static bool test_echo(void)
         micros_echo_run(2, argv, envp) == 0
         && fake.output_size == 0
     );
+    /* Regression: explicit path argv[0] = "/bin/echo" */
+    fake_reset(FAKE_IDLE);
+    {
+        char *explicit_argv[] = {"/bin/echo", "explicit", NULL};
+
+        EXPECT_TRUE(
+            micros_echo_run(2, explicit_argv, envp) == 0
+            && output_is("explicit\n")
+        );
+    }
     return true;
 }
 
@@ -530,6 +547,17 @@ static bool test_ls(void)
         && output_is("a\nz\n")
         && fake.close_calls == 1
     );
+    /* Regression: excess user operands return status 1 on fd 2 (no trap) */
+    fake_reset(FAKE_LS);
+    {
+        char *extra_argv[] = {"/bin/ls", "/bin", "/etc", NULL};
+
+        EXPECT_TRUE(
+            micros_ls_run(3, extra_argv, envp) == 1
+            && output_is("ls: error\n")
+            && fake.last_write_descriptor == 2
+        );
+    }
     return true;
 }
 
@@ -595,6 +623,29 @@ static bool test_ps(void)
             "6 2 RUN ps\n"
         )
     );
+    /* Regression: extra operand -> stderr (fd 2) + exit 1; stdout VFS error -> exit 1 */
+    fake_reset(FAKE_PS);
+    {
+        char *extra_argv[] = {"/bin/ps", "extra", NULL};
+
+        EXPECT_TRUE(
+            micros_ps_run(2, extra_argv, envp) == 1
+            && output_is("ps: error\n")
+            && fake.last_write_descriptor == 2
+        );
+    }
+    fake_reset(FAKE_PS);
+    fake.snapshot.record_count = 1;
+    fill_process(
+        &fake.snapshot.records[0],
+        MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        MICROS_PM_PROCESS_FLAG_REAPER,
+        1,
+        0,
+        "init"
+    );
+    fake.fail_stdout_write = true;
+    EXPECT_TRUE(micros_ps_run(1, argv, envp) == 1);
     return true;
 }
 

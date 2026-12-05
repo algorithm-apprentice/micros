@@ -100,10 +100,13 @@ enum micros_pm_model_error micros_pm_command_name_build(
 
 static bool pm_snapshot_parent_pid(
     const struct micros_pm_table *table,
+    uint16_t slot,
     const struct micros_pm_process_record *record,
     uint64_t *parent_pid
 )
 {
+    struct micros_pm_process_handle handle =
+        pm_common_record_handle(slot, record);
     const struct micros_pm_process_record *parent;
 
     if (pm_common_handle_is_none(record->parent)) {
@@ -111,7 +114,8 @@ static bool pm_snapshot_parent_pid(
         return record->reaper && record->pid == 1;
     }
     if (
-        pm_common_resolve_record(
+        pm_common_handles_equal(record->parent, handle)
+        || pm_common_resolve_record(
             table,
             record->parent,
             &parent
@@ -198,6 +202,7 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
 {
     struct pm_snapshot_entry entries[MICROS_PM_PROCESS_RECORD_CAPACITY];
     uint32_t count = 0;
+    bool busy = false;
     size_t index;
 
     if (table == NULL || page == NULL || record_count == NULL) {
@@ -217,7 +222,8 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
             record->state == MICROS_PM_PROCESS_SPAWNING
             || record->state == MICROS_PM_PROCESS_EXITING
         ) {
-            return MICROS_PM_MODEL_ERROR_STATE;
+            busy = true;
+            continue;
         }
         if (
             record->state != MICROS_PM_PROCESS_RUNNING
@@ -230,6 +236,7 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
             || !micros_pm_command_name_validate(&record->command)
             || !pm_snapshot_parent_pid(
                 table,
+                (uint16_t)index,
                 record,
                 &entries[count].parent_pid
             )
@@ -240,6 +247,9 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
         entries[count].reserved0 = 0;
         entries[count].reserved1 = 0;
         ++count;
+    }
+    if (busy) {
+        return MICROS_PM_MODEL_ERROR_STATE;
     }
     if (
         micros_bounded_sort(

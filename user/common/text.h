@@ -54,6 +54,11 @@ bool micros_user_arguments_valid(
     char *argv[],
     const char *name
 );
+bool micros_user_command_arguments_valid(
+    int argc,
+    char *argv[],
+    const char *name
+);
 bool micros_user_environment_valid(
     char *envp[],
     const char *expected

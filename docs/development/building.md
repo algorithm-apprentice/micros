@@ -670,65 +670,7 @@ Actual Red and focused Green still precede one sufficient final planner run.
 Do not invoke the retired `--red`, `--green` or `--recertify` interfaces or run
 a second B01-B12/B14 transaction for evidence already supplied by that plan.
 
-## Terminal-failure baseline and current evidence
-
-The [Accepted terminal contract](../architecture/terminal-failure.md) retains
-all twelve current QEMU cases and four named oracles. Historical baseline
-execution and its paired author report are retired; current evidence uses:
-
-```bash
-cmake --preset host-debug
-cmake --build build/host-debug --target panic_control_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^panic-control$'
-"${MICROS_PYTHON}" -E -S -B -m unittest tests.host.test_terminal_failure
-cmake --workflow --preset test-qemu-terminal-failure
-```
-
-The controller performs a fresh private configure and clean-first kernel
-build. Every VM has one absolute eight-second deadline; the private debugger
-may write only the fixed four-byte scenario selector. Exact polling bounds,
-first-entry/reset ownership, console repair, history preservation, work
-snapshots, real reset registers and natural firmware termination remain
-mandatory. An overrun, missing control object or host termination is failure.
-
-Complete current source/tool/firmware and artifact identities are checked
-through execution and atomic publication. Raw captures, commands, packets
-and transcripts remain under `build/terminal-failure/`; only a completed
-current run publishes `current.json`. There is no baseline flag, historical
-archive, source-role partition or dependency on an earlier author's files.
-The complete final plan and independent review remain required.
-
-## Panic-trace baseline and current evidence
-
-The [bounded trace contract](../architecture/panic-stack-trace.md) and
-[link-precedence clarification](../adr/0097-panic-trace-link-rejection-precedence.md)
-retain all eighteen actual cases and four named current oracles. The old
-baseline archive and expected-failure author mode are retired.
-
-```bash
-"${MICROS_PYTHON}" -E -S -B -m unittest tests.host.test_panic_trace
-cmake --preset host-debug
-cmake --build build/host-debug --target panic_trace_test
-ctest --test-dir build/host-debug --output-on-failure --no-tests=error -R '^panic-trace$'
-cmake --workflow --preset test-qemu-panic-trace
-```
-
-Execution uses a fresh private configure and clean-first build. Each VM has
-one absolute eight-second deadline, including debugger startup. The controller
-accepts no arbitrary image, source, address, case or timeout. Missing trace
-helpers or ownership/capture evidence fail; an ordinary reset remains the
-explicit no-trace case.
-
-The independent captured-stack walk, exact frame/read/link counts, real
-caller return sites, trace/history ordering, recursive-entry captures,
-injected fault instruction/cause and stuck-output store rejection remain.
-All eighteen cases require natural firmware exit. Complete current
-source/tool/firmware inputs and artifacts are checked before success.
-Raw evidence remains under `build/panic-trace/`; only a complete successful
-run atomically publishes `current.json`. These reports are not reusable
-receipts or substitutes for the full stack gate and independent review.
-
-## Standalone images
+## Standalone images and v0.1 shell
 
 Run the command in each row. These are distinct from
 fixture guests; a test image cannot substitute for its production-image
@@ -739,114 +681,27 @@ artifact checks.
 | `cmake --workflow --preset build-tty-service-image` | Real TTY ELF, startup and freestanding service contract |
 | `cmake --workflow --preset build-ramfs-service-image` | Canonical seed plus real RAMFS ELF; complete load footprint and external stack within 192 pages |
 | `cmake --workflow --preset build-vfs-service-image` | Real VFS ELF and private adapters; complete footprint and external stack within 80 pages |
-| `cmake --workflow --preset build-application-images` | Checked runtime probe/minimal application and dynamic test-parent/child images; application and ELF-spawn seeds |
+| `cmake --workflow --preset build-application-images` | Checked standalone ELFs for production `init`, `sh`, `echo`, `cat`, `ls`, `ps`, runtime probes, and `userland-seed.bin` / `application-seed.bin` / `elf-spawn-seed.bin` |
+| `cmake --workflow --preset test-qemu-shell` | Boots the full six-service v0.1 system into production `/sbin/init` and `/bin/sh`, executes `echo`, `cat /etc/motd`, `ls /bin`, `ps`, and `exit`, verifies baseline resource equality, and shuts down cleanly |
 
 Application outputs are under `build/riscv64-application-images/`, including
-`applications/application-seed.bin` and `applications/elf-spawn-seed.bin`.
-The separate application entry decodes canonical argv/env/auxv and turns normal
-return into PM `EXIT`; it does not change the service entry or publish
-production init. Exact image/startup limits are in
-[the runtime map](../architecture/application-runtime.md).
+`applications/userland-seed.bin`, `applications/application-seed.bin`, and
+`applications/elf-spawn-seed.bin`. Exact image/startup limits are in
+[the runtime map](../architecture/application-runtime.md) and
+[the shell contract](../architecture/init-shell.md).
 
-## Stack evidence
+## Stack bounds
 
-```bash
-cmake --workflow --preset test-stack-evidence
-```
-
-The complete gate owns every current ordinary/metadata static configuration,
-declared ELF and separately observed scope. Static proof precedes target
-execution; actual metadata passivity, complete call/epoch/fatal closure,
-producer identity and unchanged budgets precede atomic certificate
-publication in `build/stack-evidence/current.json`.
-B13-E007 remains explicitly blocked until `STACK13`.
-See [the exact contract](../architecture/stack-bound-evidence.md).
-
-For development of the finite source/object/linked proof, the existing
-dispatcher can check one fresh ordinary/metadata boot-image pair:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B - <<'PY'
-from pathlib import Path
-from tools.check_stack_evidence import static_configuration
-from tools.stack_bound_build import static_profiles
-from tools.validation_context import capture_candidate
-root = Path.cwd()
-candidate = capture_candidate(root)
-assert candidate.clean
-profile, = (value for value in static_profiles(root) if value.configure == "riscv64-debug")
-static_configuration(root, profile, candidate)
-print("DEVELOPMENT_ONLY: one static configuration passed; no complete stack certificate")
-PY
-```
-
-Stage the complete candidate first. This uses the ordinary build seals,
-passivity checks and real linked proof; it does not publish the complete
-certificate, run the ten observed scopes, or satisfy the full author gate.
-Select `riscv64-panic-trace-test`, `riscv64-tty-service-test` or
-`riscv64-elf-spawn-test` instead of `riscv64-debug` in this same development
-command to check the closed trace fixture, TTY images or composed VM
-lifecycle images, respectively.
-
-For an observed VM image/stack check while an unrelated guest work gate is
-still Red, use the same builder and actual image certifier without launching
-another guest:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B - <<'PY'
-import os
-from pathlib import Path
-from tools.stack_bound_build import build_observed_profile, static_profiles
-from tools.stack_bound_certify import certify_image
-from tools.validation_context import capture_candidate
-root = Path.cwd()
-assert capture_candidate(root).clean
-profile, = (item for item in static_profiles(root) if item.configure == "riscv64-elf-spawn-test")
-directory = build_observed_profile(root, profile, os.environ["MICROS_PYTHON"])
-proof = certify_image(root, directory, "bootstrap/micros-vm-server.elf", profile.configure, "observed")
-print("DEVELOPMENT_ONLY: observed VM image", [
-    (item.root.identifier, item.bytes_used, item.bytes_remaining) for item in proof.roots
-])
-PY
-```
-
-This is only the current linked VM image proof. It does not execute QEMU,
-publish the complete stack certificate or satisfy composed/final acceptance.
-
-For a focused observed bootstrap/TTY reporting check, use the existing
-sealed observed-profile builder and runner:
-
-```bash
-"${MICROS_PYTHON}" -E -S -B - <<'PY'
-import os
-from pathlib import Path
-from tools.stack_bound_build import build_observed_profile, static_profiles
-from tools.stack_bound_run import run_observed_scope
-from tools.validation_context import capture_candidate
-root = Path.cwd()
-assert capture_candidate(root).clean
-profiles = {profile.configure: profile for profile in static_profiles(root)}
-for configure in ("riscv64-bootstrap-launcher-test", "riscv64-tty-service-test"):
-    directory = build_observed_profile(root, profiles[configure], os.environ["MICROS_PYTHON"])
-    result = run_observed_scope(root, directory)
-    print("DEVELOPMENT_ONLY:", configure, "producers=", len(result.observations))
-PY
-```
-
-This preserves real user-image authentication and each scope's original
-guest deadline. It publishes no complete stack certificate and does not
-replace the complete static/target gate. In these terminal reports, stack
-capture precedes the command observer's UART seizure so the full sealed
-bootstrap diagnostic still sees the original console authority.
-
-The fixture proof binds the actual outer, nested and word-load fault
-instructions, complete trap captures, physical stack pivots and read-only
-post-load-fault C route. Hardware transitions retain the interrupted epochs;
-explicit panic reentry retains both captures on one stack. The existing
-unqualified panic-report certificate supplies a conservative upper bound
-for the already-latched destination tail, not permission to enter another
-report body. No new panic-edge exclusion or frame-releasing graph edge is
-introduced.
+Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), stack
+frame limits are enforced directly during RISC-V compilation with
+`-Wframe-larger-than=` (768 bytes for applications, 1,792 bytes for static
+services, 5,632 bytes for the debug kernel, and 1,024 bytes for
+emergency-stack panic and fault translation units). The earlier Python static
+stack prover (`test-stack-evidence`) and GDB-coupled panic/terminal
+controllers (`test-qemu-terminal-failure`, `test-qemu-panic-trace`) are
+retired; panic, UART seizure, and panic stack-trace coverage remain in
+`test-qemu-panic`, `test-qemu-uart-console`, `panic-control`, and
+`panic-trace`.
 
 ## Documentation-only checks
 

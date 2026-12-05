@@ -32,6 +32,7 @@ struct fake_runtime {
     micros_grant_t grant;
     bool grant_active;
     bool revoke_fails;
+    bool inflate_read_count;
     uint32_t call_count;
     uint8_t expected_write[16];
     size_t expected_write_size;
@@ -405,7 +406,9 @@ static bool fake_transfer(
             MICROS_VFS_MESSAGE_READ,
             0,
             0,
-            sizeof(read_data),
+            runtime.inflate_read_count
+                ? runtime.grant_length + 1
+                : sizeof(read_data),
             sizeof(read_data)
         );
         return true;
@@ -682,6 +685,74 @@ static bool test_vfs_clients(void)
         && runtime.call_count == 6
         && runtime.expected_write_offset == 6
         && bytes_equal(client.page, "abcdef", 6)
+        && !runtime.grant_active
+    );
+    /* Regression: invalid descriptor on write_all(count=0), lower-bound overlap, and inflated VFS count */
+    client.page[0] = 'Z';
+    EXPECT_TRUE(
+        micros_application_write_all(
+            &client,
+            MICROS_SPAWN_DESCRIPTOR_CAPACITY,
+            client.page,
+            0,
+            &result.result
+        ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        && client.page[0] == 'Z'
+    );
+    EXPECT_TRUE(
+        micros_application_write(
+            &client,
+            MICROS_SPAWN_DESCRIPTOR_CAPACITY,
+            (const uint8_t *)"x",
+            1,
+            &result
+        ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        && client.page[0] == 'Z'
+    );
+    EXPECT_TRUE(
+        micros_application_read(
+            &client,
+            MICROS_SPAWN_DESCRIPTOR_CAPACITY,
+            1,
+            &result
+        ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        && client.page[0] == 'Z'
+    );
+    {
+        struct {
+            uint8_t prefix[4096];
+            struct micros_application_client overlapped;
+        } adjacent;
+        uint8_t *straddle = &adjacent.prefix[4094];
+
+        clear_bytes(&adjacent, sizeof(adjacent));
+        adjacent.overlapped.page[0] = 'K';
+        EXPECT_TRUE(
+            micros_application_write(
+                &adjacent.overlapped,
+                1,
+                straddle,
+                4,
+                &result
+            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && adjacent.overlapped.page[0] == 'K'
+        );
+        EXPECT_TRUE(
+            micros_application_write_all(
+                &adjacent.overlapped,
+                1,
+                straddle,
+                4,
+                &result.result
+            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && adjacent.overlapped.page[0] == 'K'
+        );
+    }
+    fake_reset(FAKE_READ);
+    runtime.inflate_read_count = true;
+    EXPECT_TRUE(
+        micros_application_read(&client, 3, 16, &result)
+            == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
         && !runtime.grant_active
     );
     fake_reset(FAKE_GETDENTS);

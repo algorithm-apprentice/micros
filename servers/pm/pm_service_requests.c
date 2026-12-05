@@ -239,28 +239,35 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
     }
 #endif
     if (request->type == MICROS_PM_MESSAGE_PROCESS_LIST) {
-        return pm_service_serve_process_list(
+        if (
+            context->coordinator_mode != PM_SERVICE_COORDINATOR_STATIC_ONLY
+            && context->coordinator_mode != PM_SERVICE_COORDINATOR_READY
+        ) {
+            __builtin_trap();
+        }
+        kind = pm_service_serve_process_list(
             context,
             backend,
             context,
             request,
             reply
         );
-    }
-    switch (context->coordinator_mode) {
-    case PM_SERVICE_COORDINATOR_STATIC_ONLY:
-        result = protocol_result(context, request);
-        if (micros_pm_build_result(
-            request->type, result, 0, MICROS_PM_EXIT_NONE, 0, reply
-        ) != MICROS_PM_MODEL_OK) {
+    } else {
+        switch (context->coordinator_mode) {
+        case PM_SERVICE_COORDINATOR_STATIC_ONLY:
+            result = protocol_result(context, request);
+            if (micros_pm_build_result(
+                request->type, result, 0, MICROS_PM_EXIT_NONE, 0, reply
+            ) != MICROS_PM_MODEL_OK) {
+                __builtin_trap();
+            }
+            break;
+        case PM_SERVICE_COORDINATOR_READY:
+            kind = serve_coordinator_request(context, request, reply);
+            break;
+        default:
             __builtin_trap();
         }
-        break;
-    case PM_SERVICE_COORDINATOR_READY:
-        kind = serve_coordinator_request(context, request, reply);
-        break;
-    default:
-        __builtin_trap();
     }
     if (micros_pm_table_validate_metadata(&context->process_table) != MICROS_PM_MODEL_OK) {
         __builtin_trap();

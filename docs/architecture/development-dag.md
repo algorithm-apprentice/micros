@@ -144,7 +144,7 @@ this graph:
 | 12 | Seed validation -> generation-safe namespace/storage -> VFS-only grant protocol -> independent mixed model -> real RAMFS with test VFS peer. [RAMFS contract](../adr/0048-ramfs-service-and-vfs-filesystem-protocol.md). |
 | 13 | Grant destination preflight and capacity-seven ABI -> VFS ownership/namespace/I/O -> RAMFS mount/console binding -> asynchronous TTY completion -> independent model -> seven-process fixture. Production remains six services. [VFS contract](../adr/0049-vfs-service-and-application-io-protocol.md). |
 | 14 | Reviewed [post-handoff transaction](../adr/0050-post-handoff-elf-spawn.md), [coordinator](pm-spawn-coordinator.md), [application runtime](application-runtime.md), actual VM scratch-preemption component, then [dynamic PID-1 integration](elf-spawn-integration.md). Test PID 1 is not production init. |
-| 15 | Init and shell | Production `init`, `sh`, `echo`, `cat`, `ls`, and `ps` (fixing all seven B13 findings) pass native tests and the automated QEMU serial shell scenario (`test-qemu-shell`). See [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) and [node-Q contract](init-shell.md). |
+| 15 | Production `init`, `sh`, `echo`, `cat`, `ls`, and `ps` (fixing all seven B13 findings) pass native tests and the automated QEMU serial shell scenario (`test-qemu-shell`). See [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) and [node-Q contract](init-shell.md). |
 
 The [source-module audit](source-module-audit.md) retains its before-next-touch
 responsibility rules. Completed decompositions do not create new runtime

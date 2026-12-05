@@ -17,7 +17,7 @@ static bool echo_startup_valid(
     char *envp[]
 )
 {
-    return micros_user_arguments_valid(argc, argv, "echo")
+    return micros_user_command_arguments_valid(argc, argv, "echo")
         && micros_user_environment_valid(envp, "PATH=/bin")
         && micros_user_runtime_metadata_valid(false);
 }

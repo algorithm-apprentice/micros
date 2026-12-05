@@ -99,7 +99,8 @@ static bool tty_input_is_empty_and_zero(
     const struct micros_tty_state *state
 )
 {
-    return state->input_count == 0
+    return state->input_head < MICROS_TTY_INPUT_CAPACITY
+        && state->input_count == 0
         && state->current_line_length == 0
         && state->completed_line_count == 0
         && bytes_are_zero(

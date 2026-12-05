@@ -68,6 +68,12 @@ def _run_qemu_with_serial_input(
                     ),
                 )
 
+            if not stdout_open:
+                try:
+                    process.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    pass
+                continue
             events = selector.select(remaining)
             if not events:
                 continue
@@ -151,6 +157,12 @@ def _run_qemu_with_serial_input_steps(
                     serial_input_steps_sent=step_index,
                 )
 
+            if not stdout_open:
+                try:
+                    process.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    pass
+                continue
             events = selector.select(remaining)
             if not events:
                 continue
@@ -177,7 +189,7 @@ def _run_qemu_with_serial_input_steps(
                         search_cursor = match + len(trigger_bytes)
                         break
                     step_index += 1
-                    search_cursor = len(output)
+                    search_cursor = match + len(trigger_bytes)
     finally:
         selector.close()
         if process.stdin is not None:

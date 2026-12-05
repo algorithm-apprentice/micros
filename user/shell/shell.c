@@ -77,7 +77,7 @@ bool micros_shell_startup_valid(
 )
 {
     return argc == 1
-        && micros_user_arguments_valid(argc, argv, "sh")
+        && micros_user_command_arguments_valid(argc, argv, "sh")
         && micros_user_environment_valid(envp, "PATH=/bin")
         && micros_user_runtime_metadata_valid(false);
 }

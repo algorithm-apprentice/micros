@@ -252,22 +252,16 @@ the author's suite. Review ends only when no substantive issue remains.
 
 ## Pull request and merge
 
-The pull request template is the durable phase record. Implementation-bearing
-outcomes identify `Phase: Design` or `Phase: Implementation`; a pure
-documentation correction states that scope explicitly.
+The pull request template records the single coherent outcome, scope,
+non-goals, relevant ADRs (with a new ADR only when an architectural or ABI
+boundary changes), test-first/regression evidence, exact verification commands
+and results, and independent review outcome. "Tests pass" without commands is
+insufficient.
 
-A design PR records baseline evidence, completed contracts, ADR status,
-non-goals, acceptance evidence, and independent design review. It does not
-invent Red/Green evidence or contain executable implementation artifacts.
-
-An implementation PR references the merged design and records commit planning,
-Red/Green/Refactor evidence, exact author-run validation, and independent
-implementation review. "Tests pass" without commands is insufficient.
-
-After required checks and independent review are clean, the pull request may be
-merged without waiting for an additional manual approval. Squash-merge each
-phase into one outcome commit. The implementation branch is created only after
-the design outcome is on `main`.
+After required checks and independent review are clean, squash-merge the pull
+request into one outcome commit on `main`. Separate design-only PRs remain
+optional for major cross-service ABI or security-boundary changes under
+[ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
 
 ## Preventing stale AI context
 

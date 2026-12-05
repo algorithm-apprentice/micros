@@ -84,6 +84,15 @@ static bool test_live_tty_state_is_not_hidden(void)
     );
 
     reset_resources();
+    current.tty.terminal.input_head = MICROS_TTY_INPUT_CAPACITY;
+    EXPECT_TRUE(
+        !micros_shell_same_service_resources(
+            &baseline,
+            &current
+        )
+    );
+
+    reset_resources();
     current.tty.pending_read.active = true;
     current.tty.pending_read.request_id = 1;
     EXPECT_TRUE(

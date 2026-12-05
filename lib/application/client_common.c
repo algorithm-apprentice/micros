@@ -238,6 +238,7 @@ enum micros_application_client_error micros_application_write_all(
 
     if (
         client == NULL
+        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
         || (count != 0 && bytes == NULL)
         || result == NULL
     ) {
@@ -250,6 +251,9 @@ enum micros_application_client_error micros_application_write_all(
     page_start = (uintptr_t)client->page;
     page_end = page_start + sizeof(client->page);
     source_start = (uintptr_t)bytes;
+    if (source_start < page_start && (size_t)(page_start - source_start) < count) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
     if (source_start >= page_start && source_start < page_end) {
         size_t page_offset = (size_t)(source_start - page_start);
 

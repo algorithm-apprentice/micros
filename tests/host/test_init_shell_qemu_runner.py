@@ -144,6 +144,38 @@ class InitShellQemuRunnerTest(unittest.TestCase):
         self.assertFalse(accepted("first\nmiddle\nlast\nfirst\n"))
         self.assertFalse(accepted("first\nmiddle\nlast"))
 
+    def test_handles_multiple_triggers_in_single_chunk_and_stdout_eof_before_exit(self):
+        command = list(python_command(
+            sys.executable,
+            "-c",
+            (
+                "import os, sys, time\n"
+                "sys.stdout.write('micros$ micros$ ')\n"
+                "sys.stdout.flush()\n"
+                "first = sys.stdin.buffer.read(4)\n"
+                "second = sys.stdin.buffer.read(4)\n"
+                "sys.stdout.write('seen:' + first.decode() + second.decode() + '\\n')\n"
+                "sys.stdout.flush()\n"
+                "os.close(1)\n"
+                "time.sleep(0.05)\n"
+            ),
+        ))
+
+        result = run_qemu_smoke.run_qemu(
+            command,
+            2.0,
+            serial_input_steps=[
+                ("micros$ ", b"one\r"),
+                ("micros$ ", b"two\r"),
+            ],
+        )
+
+        self.assertFalse(result.timed_out)
+        self.assertEqual(0, result.return_code)
+        self.assertTrue(result.serial_input_sent)
+        self.assertEqual(2, result.serial_input_steps_sent)
+        self.assertEqual("micros$ micros$ seen:one\rtwo\r\n", result.output)
+
 
 if __name__ == "__main__":
     unittest.main()

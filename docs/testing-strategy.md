@@ -89,34 +89,24 @@ overflow failure and ordinary collector absence. Current reference fields
 retain their fixed independent provenance; candidate output cannot define
 its own expected behavior or loosen a work bound.
 
-[Stack-bound evidence](architecture/stack-bound-evidence.md) owns actual
-compiler/object/linked frames and call closure, finite indirect/fatal
-qualifications, assembly epochs, metadata passivity, unchanged budgets and
-authenticated observations. An observed low-water mark is not a static
-upper bound. Every declared ordinary/metadata/observed variant remains
-required, including standalone production images; B13-E007 stays explicitly
-blocked until production node Q and `STACK13` exist.
-The required aggregate command is `cmake --workflow --preset test-stack-evidence`;
-the [build guide](development/building.md#stack-evidence) owns its execution
-and focused-development instructions.
+Stack frame bounds are enforced directly by the RISC-V compiler
+(`-Wframe-larger-than=`) across applications, static services, kernel code,
+and emergency-stack panic/fault translation units, replacing the retired
+Python static stack prover under
+[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
 
-Current source checks enforce module/state/fixture ownership, public ABI,
-private dependency direction, model independence and actual observation/
-machine contracts. Completed whole-body/header/AST transport and migration
-tables are historical, not ordinary acceptance. Unrelated ordinary prototypes
-or callback-free helpers do not need a metadata prerequisite. Real new
-indirect calls still fail closed until their complete targets are proved.
-Source/function size limits are [review signals](architecture/source-organization.md#review-signals),
-not reasons to freeze source spelling or manufacture a runtime refactor.
+Module boundaries, public ABI, and private dependency directions remain
+engineering invariants enforced in code review and compilation rather than
+frozen file-list or AST-spelling test locks.
 
 ## Validation tiers and cadence
 
 | Intent | Required coverage |
 | --- | --- |
-| Focused iteration | Smallest relevant unit/model/source or QEMU check; not final PR evidence |
+| Focused iteration | Smallest relevant unit/model or QEMU check; not final PR evidence |
 | Fast | Nonslow native CTests and the explicit small Python set |
 | PR | Planner-selected current coverage; implementation changes include complete native validation, with target ownership and shared/unknown-input escalation |
-| Full/milestone | Complete native discovery, all selected current QEMU/image workflows, stack gate, documentation and diff checks |
+| Full/milestone | Complete native discovery, all selected current QEMU/image workflows, documentation and diff checks |
 | Documentation only | Documentation/structure plus staged, worktree and branch-range checks |
 
 Use the authoritative planner's union of committed, staged, unstaged and
@@ -245,15 +235,11 @@ All ordinary guests require the shared ordered boot/object/trap/FDT/allocator/
 MMU/ownership records before the expected pass or panic, complete scenario
 witnesses and clean firmware termination. Exact markers, ordering, memory-size
 variants and timeout arguments are executable contracts in
-[CMake](../CMakeLists.txt) and the [runner owners](architecture/qemu-runner-source-organization.md).
-Missing, duplicate, malformed or partial evidence is not success.
-
-The [current-evidence scopes](architecture/current-contract-validation.md#required-target-evidence-has-an-ordinary-owner)
-belong to their existing MMU, address-space, handoff, scheduler, user-runtime,
-IPC-syscall, bootstrap-launcher, TTY and seeded-panic workflows. They inspect the same owned guest result and
-actual artifacts rather than launching a duplicate guest. Terminal and trace
-controllers retain every twelve/eighteen-case execution, private debugger
-authority, complete captures, current input identity and atomic publication.
+[CMake](../CMakeLists.txt) and the QEMU runner. Missing, duplicate, malformed
+or partial evidence is not success. Under
+[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), panic, UART
+seizure, and panic stack-trace coverage are provided by `test-qemu-panic`,
+`test-qemu-uart-console`, `panic-control`, and `panic-trace`.
 
 ### Required QEMU matrix
 
@@ -339,28 +325,21 @@ future integration requirements.
 
 ## End-to-end tests
 
-The future node-Q shell MVP test must boot a release-like image and drive the
-serial console. It must verify externally visible behavior rather than
-internal implementation order. At minimum it:
+The v0.1 shell MVP end-to-end gate (`cmake --workflow --preset test-qemu-shell`)
+boots the full six-service image into production `/sbin/init` and interactive
+`/bin/sh` over the real TTY/VFS serial console and verifies:
 
-1. waits for versioned init and shell readiness markers;
-2. runs `echo`;
-3. reads a seeded RAMFS file;
-4. runs `ls`;
-5. runs `ps`;
-6. starts a child, waits for it, and checks the reported status;
-7. requests a clean shutdown.
+1. versioned init and shell readiness markers;
+2. `echo hello micros`;
+3. `cat /etc/motd` from seeded RAMFS;
+4. `ls /bin` sorted directory output;
+5. `ps` application process snapshot;
+6. `exit`, shell reaping, post-init resource-baseline equality, bounded TTY
+   drain, and clean SBI shutdown.
 
 Later POSIX work may use differential tests against MINIX or another reference
 system. Differential tests compare documented results, return values, and
 `errno`; they do not require identical scheduling or IPC traces.
-
-Production node Q is not implemented by the existing dynamic test PID 1.
-Its exact [shell contract](architecture/init-shell.md) retains the prompt-paced
-five-command script, contiguous transcript, expected application PIDs,
-shell reaping/restart, resource equality, bounded TTY drain and clean shutdown.
-The [correction register](research/minix-complete-baseline-findings-and-correction-dag.md)
-owns `BASE01`, `NODE00`-`NODE03`, `STACK13` and `RECERT01` ordering.
 
 ## POSIX conformance evidence
 

@@ -334,7 +334,7 @@ class ValidationPlanTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(validation_plan.requires_full_tier([path]))
                 self.assertEqual(
-                    ["test-qemu-pm-service", "test-qemu-elf-spawn"]
+                    ["test-qemu-pm-service", "test-qemu-elf-spawn", "test-qemu-shell"]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
                 )

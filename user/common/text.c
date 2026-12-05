@@ -119,6 +119,9 @@ bool micros_text_append_u64(
     uint8_t digits[20];
     size_t count = 0;
 
+    if (buffer == NULL || length == NULL) {
+        return false;
+    }
     do {
         digits[count++] = (uint8_t)('0' + value % 10);
         value /= 10;
@@ -169,7 +172,7 @@ bool micros_user_endpoint_is_concrete(
         && generation <= MICROS_ENDPOINT_GENERATION_MAX;
 }
 
-bool micros_user_arguments_valid(
+static bool user_arguments_shape_valid(
     int argc,
     char *argv[],
     const char *name
@@ -201,7 +204,38 @@ bool micros_user_arguments_valid(
             return false;
         }
     }
-    return micros_text_equal(argv[0], name);
+    return true;
+}
+
+bool micros_user_arguments_valid(
+    int argc,
+    char *argv[],
+    const char *name
+)
+{
+    return user_arguments_shape_valid(argc, argv, name)
+        && micros_text_equal(argv[0], name);
+}
+
+bool micros_user_command_arguments_valid(
+    int argc,
+    char *argv[],
+    const char *name
+)
+{
+    const char *base;
+    size_t index;
+
+    if (!user_arguments_shape_valid(argc, argv, name)) {
+        return false;
+    }
+    base = argv[0];
+    for (index = 0; argv[0][index] != '\0'; ++index) {
+        if (argv[0][index] == '/') {
+            base = &argv[0][index + 1];
+        }
+    }
+    return micros_text_equal(base, name);
 }
 
 bool micros_user_environment_valid(

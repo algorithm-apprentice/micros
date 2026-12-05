@@ -18,32 +18,36 @@ static bool ps_startup_valid(
     char *envp[]
 )
 {
-    return argc == 1
-        && micros_user_arguments_valid(argc, argv, "ps")
+    return micros_user_command_arguments_valid(argc, argv, "ps")
         && micros_user_environment_valid(envp, "PATH=/bin")
         && micros_user_runtime_metadata_valid(false);
 }
 
-static bool ps_write(
+static int ps_write(
+    uint32_t descriptor,
     const uint8_t *bytes,
     size_t size
 )
 {
     enum micros_vfs_result result;
 
-    return micros_application_write_all(
-        &ps_client,
-        1,
-        bytes,
-        size,
-        &result
-    ) == MICROS_APPLICATION_CLIENT_OK
-        && result == MICROS_VFS_RESULT_OK;
+    if (
+        micros_application_write_all(
+            &ps_client,
+            descriptor,
+            bytes,
+            size,
+            &result
+        ) != MICROS_APPLICATION_CLIENT_OK
+    ) {
+        return -1;
+    }
+    return result == MICROS_VFS_RESULT_OK ? 0 : 1;
 }
 
 static bool ps_write_error(void)
 {
-    return ps_write((const uint8_t *)"ps: error\n", 10);
+    return ps_write(2, (const uint8_t *)"ps: error\n", 10) == 0;
 }
 
 static bool ps_command_valid(
@@ -163,7 +167,7 @@ static bool ps_snapshot_valid(void)
     return true;
 }
 
-static bool ps_write_record(
+static int ps_write_record(
     const struct micros_pm_process_snapshot_record *record
 )
 {
@@ -172,56 +176,60 @@ static bool ps_write_record(
             ? "RUN" : "ZOMBIE";
     size_t length = 0;
 
-    return micros_text_append_u64(
+    if (
+        !micros_text_append_u64(
             ps_line,
             sizeof(ps_line),
             &length,
             record->pid
         )
-        && micros_text_append_string(
+        || !micros_text_append_string(
             ps_line,
             sizeof(ps_line),
             &length,
             " "
         )
-        && micros_text_append_u64(
+        || !micros_text_append_u64(
             ps_line,
             sizeof(ps_line),
             &length,
             record->parent_pid
         )
-        && micros_text_append_string(
+        || !micros_text_append_string(
             ps_line,
             sizeof(ps_line),
             &length,
             " "
         )
-        && micros_text_append_string(
+        || !micros_text_append_string(
             ps_line,
             sizeof(ps_line),
             &length,
             state
         )
-        && micros_text_append_string(
+        || !micros_text_append_string(
             ps_line,
             sizeof(ps_line),
             &length,
             " "
         )
-        && micros_text_append_bytes(
+        || !micros_text_append_bytes(
             ps_line,
             sizeof(ps_line),
             &length,
             record->command,
             record->command_length
         )
-        && micros_text_append_string(
+        || !micros_text_append_string(
             ps_line,
             sizeof(ps_line),
             &length,
             "\n"
         )
-        && ps_write(ps_line, length);
+    ) {
+        return -1;
+    }
+    return ps_write(1, ps_line, length);
 }
 
 int micros_ps_run(
@@ -231,10 +239,14 @@ int micros_ps_run(
 )
 {
     enum micros_pm_result result;
+    int status;
     size_t index;
 
     if (!ps_startup_valid(argc, argv, envp)) {
         return -1;
+    }
+    if (argc != 1) {
+        return ps_write_error() ? 1 : -1;
     }
     if (
         micros_application_process_list(
@@ -251,12 +263,14 @@ int micros_ps_run(
     ) {
         return ps_write_error() ? 1 : -1;
     }
-    if (!ps_write((const uint8_t *)"PID PPID STATE COMMAND\n", 23)) {
-        return -1;
+    status = ps_write(1, (const uint8_t *)"PID PPID STATE COMMAND\n", 23);
+    if (status != 0) {
+        return status;
     }
     for (index = 0; index < ps_snapshot.record_count; ++index) {
-        if (!ps_write_record(&ps_snapshot.records[index])) {
-            return -1;
+        status = ps_write_record(&ps_snapshot.records[index]);
+        if (status != 0) {
+            return status;
         }
     }
     return 0;
