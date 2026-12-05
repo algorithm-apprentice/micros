@@ -123,6 +123,11 @@ option(
     OFF
 )
 option(
+    MICROS_BUILD_DS_SERVICE_TEST
+    "Build the real DS service integration image"
+    OFF
+)
+option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
     OFF
@@ -229,6 +234,7 @@ set(
     MICROS_BUILD_RAMFS_SERVICE_IMAGE
     MICROS_BUILD_VFS_SERVICE_IMAGE
     MICROS_BUILD_DS_SERVICE_IMAGE
+    MICROS_BUILD_DS_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
@@ -3675,6 +3681,7 @@ if(
     OR MICROS_BUILD_RAMFS_SERVICE_IMAGE
     OR MICROS_BUILD_VFS_SERVICE_IMAGE
     OR MICROS_BUILD_DS_SERVICE_IMAGE
+    OR MICROS_BUILD_DS_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
@@ -3774,6 +3781,7 @@ if(
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
         OR MICROS_BUILD_SHELL_TEST
+        OR MICROS_BUILD_DS_SERVICE_TEST
     )
         micros_add_bootstrap_user(
             micros_tty_service
@@ -3788,7 +3796,7 @@ if(
         if(
             MICROS_BUILD_TTY_SERVICE_TEST OR MICROS_BUILD_RAMFS_SERVICE_TEST
             OR MICROS_BUILD_VFS_SERVICE_TEST OR MICROS_BUILD_ELF_SPAWN_TEST
-            OR MICROS_BUILD_SHELL_TEST
+            OR MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_DS_SERVICE_TEST
         )
             target_sources(micros_tty_service PRIVATE tests/qemu/tty_output_drain.c)
             target_compile_definitions(micros_tty_service PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
@@ -3917,7 +3925,7 @@ if(
         endif()
     endif()
 
-    if(MICROS_BUILD_DS_SERVICE_IMAGE)
+    if(MICROS_BUILD_DS_SERVICE_IMAGE OR MICROS_BUILD_DS_SERVICE_TEST)
         micros_add_bootstrap_user(
             micros_ds_service
             micros-ds-service
@@ -3927,6 +3935,14 @@ if(
             servers/ds/ds_validate.c
             servers/ds/ds_service.c
         )
+        if(MICROS_BUILD_DS_SERVICE_TEST)
+            target_compile_definitions(
+                micros_ds_service
+                PRIVATE
+                    MICROS_DS_CONFIGURED_SERVICE_ID=5
+                    MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=6
+            )
+        endif()
         add_custom_command(
             TARGET micros_ds_service
             POST_BUILD
@@ -3959,6 +3975,7 @@ if(
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
         OR MICROS_BUILD_SHELL_TEST
+        OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -4024,6 +4041,12 @@ if(
                 micros_vm_server
                 PRIVATE
                     MICROS_VFS_SERVICE_TEST=1
+            )
+        elseif(MICROS_BUILD_DS_SERVICE_TEST)
+            target_compile_definitions(
+                micros_vm_server
+                PRIVATE
+                    MICROS_DS_SERVICE_TEST=1
             )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             target_compile_definitions(
@@ -4406,6 +4429,65 @@ if(
             )
             set_source_files_properties(
                 "${MICROS_VFS_SERVICE_FIXTURE_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
+        elseif(MICROS_BUILD_DS_SERVICE_TEST)
+            micros_add_bootstrap_user(
+                micros_pm_service
+                micros-pm-service
+                servers/pm/pm_control.c
+                ${MICROS_PM_CORE_SOURCES}
+                ${MICROS_PM_SERVICE_SOURCES}
+                ${MICROS_PM_COORDINATOR_SOURCES}
+                ${MICROS_PM_RUNTIME_BACKEND_SOURCES}
+                ${MICROS_SPAWN_REQUEST_SOURCES}
+            )
+            micros_add_bootstrap_user(
+                micros_ds_service_controller
+                micros-ds-service-controller
+                tests/qemu/ds_service_report.S
+                tests/qemu/ds_service_client.c
+                tests/qemu/ds_service_controller.c
+            )
+            micros_add_bootstrap_user(
+                micros_ds_service_subscriber
+                micros-ds-service-subscriber
+                tests/qemu/ds_service_client.c
+                tests/qemu/ds_service_subscriber.c
+            )
+            set(
+                MICROS_DS_SERVICE_FIXTURE_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/ds_service_fixture.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_DS_SERVICE_FIXTURE_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}"
+                    ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ds_service_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --pm-elf "$<TARGET_FILE:micros_pm_service>"
+                    --tty-elf "$<TARGET_FILE:micros_tty_service>"
+                    --ds-elf "$<TARGET_FILE:micros_ds_service>"
+                    --controller-elf "$<TARGET_FILE:micros_ds_service_controller>"
+                    --subscriber-elf "$<TARGET_FILE:micros_ds_service_subscriber>"
+                    --output "${MICROS_DS_SERVICE_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher
+                    micros_vm_server
+                    micros_pm_service
+                    micros_tty_service
+                    micros_ds_service
+                    micros_ds_service_controller
+                    micros_ds_service_subscriber
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ds_service_fixture.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_DS_SERVICE_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
@@ -4830,6 +4912,32 @@ if(MICROS_BUILD_RAMFS_SERVICE_TEST)
         PRIVATE
             "${MICROS_RAMFS_SERVICE_FIXTURE_SOURCE}"
             ${MICROS_RAMFS_QEMU_REPORT_SOURCES}
+    )
+endif()
+
+if(MICROS_BUILD_DS_SERVICE_TEST)
+    add_dependencies(
+        micros
+        micros_bootstrap_launcher
+        micros_vm_server
+        micros_pm_service
+        micros_tty_service
+        micros_ds_service
+        micros_ds_service_controller
+        micros_ds_service_subscriber
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_DS_SERVICE_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_DS_SERVICE_FIXTURE_SOURCE}"
+            kernel/tests/ds/ds_service_test.c
+            kernel/tests/ds/ds_service_test_fixture.c
+            kernel/tests/ds/ds_service_test_report.c
     )
 endif()
 
@@ -5454,6 +5562,40 @@ if(MICROS_BUILD_TTY_SERVICE_TEST)
             --report-transcript
             --timeout
             90
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_DS_SERVICE_TEST)
+    add_custom_target(
+        test-qemu-ds
+        COMMAND
+            "${MICROS_PYTHON}"
+            ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu
+            "${MICROS_QEMU}"
+            --kernel
+            "$<TARGET_FILE:micros>"
+            --marker
+            "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker
+            "MICROS_FDT_READY"
+            --marker
+            "MICROS_TRAP_READY"
+            --marker
+            "MICROS_DS_TEST_PASS registry=dynamic grants=exact notify=async replace=invalidated purge=clean"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout
+            180
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL

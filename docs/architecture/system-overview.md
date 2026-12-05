@@ -105,7 +105,7 @@ service recovery.
 | VFS server | User | File descriptors, pathname routing, mounts, and filesystem protocol |
 | Init | User | Start the initial user environment |
 | Shell | User | Interactive command parsing and process launch |
-| DS server | User | Dynamic service name and endpoint publication after the shell MVP |
+| DS server | User | Dynamic service name, typed key-value/endpoint publication, and async change notifications ([ADR-0148](../adr/0148-data-store-service-registry.md)) |
 | Scheduler server | User | Scheduling policy after the kernel scheduler is stable |
 | RS server | User | Service lifecycle, restart, and recovery after stable bootstrap |
 

@@ -116,8 +116,10 @@ patterns are either an exact key or a prefix followed by a single trailing `*`
   and `test-qemu-ds` validate the standalone DS ELF, exact-direction grants,
   ownership isolation, `REPLACE_OWNER` invalidation, `PURGE_OWNER` teardown,
   and real kernel notification delivery on RISC-V64 QEMU.
-- Test-only profile `MICROS_VFS_TEST_APPLICATION_PROFILE_ID` moves from `8` to
-  `24` so profile IDs `1..23` remain reserved for production profiles.
+- Test-only profiles (`MICROS_VFS_TEST_APPLICATION_PROFILE_ID`,
+  `MICROS_PM_TEST_PROBE_PROFILE_ID`, and
+  `MICROS_VM_SCRATCH_PREEMPTION_DRIVER_PROFILE_ID`) move from `8` to `24` so
+  profile IDs `1..23` remain reserved for production profiles.
 
 ## References
 

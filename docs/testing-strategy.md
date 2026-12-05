@@ -337,6 +337,14 @@ boots the full six-service image into production `/sbin/init` and interactive
 6. `exit`, shell reaping, post-init resource-baseline equality, bounded TTY
    drain, and clean SBI shutdown.
 
+The Milestone 7 Node-R DS integration gate
+(`cmake --workflow --preset test-qemu-ds`) boots a seven-service image with
+production `micros-ds-service.elf` and independent controller and subscriber
+peers, verifying dynamic endpoint/memory publication, exact-direction grants,
+ownership isolation, asynchronous kernel notification delivery, `REPLACE_OWNER`
+stale-endpoint invalidation, `PURGE_OWNER` cleanup, zero leaked grants, and
+clean SBI shutdown.
+
 Later POSIX work may use differential tests against MINIX or another reference
 system. Differential tests compare documented results, return values, and
 `errno`; they do not require identical scheduling or IPC traces.

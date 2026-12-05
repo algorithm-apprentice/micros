@@ -252,6 +252,15 @@
       }
     },
     {
+      "name": "riscv64-ds-service-test",
+      "displayName": "RISC-V 64 DS service registry integration test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-ds-service-test",
+      "cacheVariables": {
+        "MICROS_BUILD_DS_SERVICE_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-tty-service-image",
       "displayName": "RISC-V 64 standalone TTY service image",
       "inherits": "riscv64-debug",
@@ -648,6 +657,13 @@
       "configurePreset": "riscv64-shell-test",
       "targets": [
         "test-qemu-shell"
+      ]
+    },
+    {
+      "name": "test-qemu-ds",
+      "configurePreset": "riscv64-ds-service-test",
+      "targets": [
+        "test-qemu-ds"
       ]
     },
     {
@@ -1251,6 +1267,20 @@
         {
           "type": "build",
           "name": "test-qemu-shell"
+        }
+      ]
+    },
+    {
+      "name": "test-qemu-ds",
+      "displayName": "Build and run the QEMU DS service registry integration test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-ds-service-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-ds"
         }
       ]
     },
