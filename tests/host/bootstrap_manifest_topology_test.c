@@ -419,7 +419,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             .image_id = 104,
             .process_slot = 3,
             .stack_page_count = 1,
-            .profile_id = 8,
+            .profile_id = 24,
             .prerequisites = UINT64_C(1) << 2,
             .ready_timeout_counter_ticks = 100,
             .user_page_limit = 3,
@@ -430,7 +430,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         .service_id = 4,
         .image_id = 104,
         .process_slot = 3,
-        .profile_id = 8,
+        .profile_id = 24,
         .prerequisites = UINT64_C(1) << 2,
         .call_targets = UINT32_C(1) << 1,
     };
@@ -438,7 +438,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
     bootstrap_manifest_test_set_name(fixture->expected[3].profile_name, "PROBE");
     fixture->images[3] = fixture->images[2];
     fixture->images[3].image_id = 104;
-    fixture->profiles[7] = bootstrap_manifest_test_profile(8, "PROBE");
+    fixture->profiles[7] = bootstrap_manifest_test_profile(24, "PROBE");
     EXPECT_TRUE(
         micros_bootstrap_manifest_validate(
             &fixture->manifest,
@@ -454,6 +454,64 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         && fixture->plan.pm_service_id == 3
         && fixture->plan.ordered_service_ids[3] == 4
     );
+    /* Verify canonical DS profile acceptance and malformed DS profile rejection */
+    {
+        struct micros_bootstrap_manifest ds_manifest = fixture->manifest;
+        struct micros_bootstrap_expected_service ds_expected[4];
+        struct micros_privilege_profile ds_profiles[8];
+
+        memcpy(ds_expected, fixture->expected, sizeof(ds_expected));
+        memcpy(ds_profiles, fixture->profiles, sizeof(ds_profiles));
+        ds_manifest.entries[3].profile_id = MICROS_PRIVILEGE_PROFILE_DS;
+        bootstrap_manifest_test_set_name(ds_manifest.entries[3].service_name, "ds");
+        bootstrap_manifest_test_set_name(ds_manifest.entries[3].profile_name, "DS");
+        ds_expected[3].profile_id = MICROS_PRIVILEGE_PROFILE_DS;
+        bootstrap_manifest_test_set_name(ds_expected[3].service_name, "ds");
+        bootstrap_manifest_test_set_name(ds_expected[3].profile_name, "DS");
+        ds_profiles[7] = (struct micros_privilege_profile){
+            .id = MICROS_PRIVILEGE_PROFILE_DS,
+            .operations =
+                MICROS_PRIVILEGE_OPERATION_RECEIVE
+                | MICROS_PRIVILEGE_OPERATION_CALL
+                | MICROS_PRIVILEGE_OPERATION_REPLY
+                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            .call_targets =
+                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            .notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM,
+            .kernel_operations = 0,
+        };
+        bootstrap_manifest_test_set_name(ds_profiles[7].name, "DS");
+        EXPECT_TRUE(
+            micros_bootstrap_manifest_validate(
+                &ds_manifest,
+                ds_expected,
+                4,
+                fixture->images,
+                4,
+                ds_profiles,
+                8,
+                40,
+                &fixture->plan
+            ) == MICROS_BOOTSTRAP_OK
+        );
+        /* Reject DS profile notifying itself */
+        ds_profiles[7].notify_targets |=
+            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
+        EXPECT_TRUE(
+            micros_bootstrap_manifest_validate(
+                &ds_manifest,
+                ds_expected,
+                4,
+                fixture->images,
+                4,
+                ds_profiles,
+                8,
+                40,
+                &fixture->plan
+            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        );
+    }
     return true;
 }
 
