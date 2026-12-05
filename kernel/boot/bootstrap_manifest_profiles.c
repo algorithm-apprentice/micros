@@ -520,9 +520,14 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
 static enum micros_bootstrap_error validate_console_profile(
     const struct micros_privilege_profile *profile,
     uint8_t console_profile_id,
-    uint32_t controller_target
+    uint32_t controller_target,
+    bool ds_present
 )
 {
+    uint32_t ds_target = ds_present
+        ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+        : 0;
+
     if (
         console_profile_id != MICROS_PRIVILEGE_PROFILE_TTY
         || profile == NULL
@@ -533,7 +538,13 @@ static enum micros_bootstrap_error validate_console_profile(
                 | MICROS_PRIVILEGE_OPERATION_REPLY
                 | MICROS_PRIVILEGE_OPERATION_NOTIFY
             )
-        || profile->call_targets != controller_target
+        || (
+            profile->call_targets != controller_target
+            && !(
+                ds_present
+                && profile->call_targets == (controller_target | ds_target)
+            )
+        )
         || profile->send_targets != 0
         || profile->notify_targets
             != (
@@ -643,6 +654,10 @@ static enum micros_bootstrap_error validate_service_profile_operations(
             profile->call_targets
             & (UINT32_C(1) << entry->profile_id)
         ) != 0
+        || (
+            entry->profile_id == MICROS_PRIVILEGE_PROFILE_DS
+            && profile->call_targets != controller_target
+        )
         || profile->send_targets != 0
         || (
             entry->profile_id == MICROS_PRIVILEGE_PROFILE_DS
@@ -675,6 +690,12 @@ static enum micros_bootstrap_error validate_entry_profile_relationships(
 )
 {
     uint32_t controller_target = UINT32_C(1) << controller_profile_id;
+    bool ds_present =
+        bootstrap_manifest_find_profile(
+            profiles,
+            profile_count,
+            MICROS_PRIVILEGE_PROFILE_DS
+        ) != NULL;
     size_t index;
 
     for (index = 0; index < manifest->header.entry_count; ++index) {
@@ -708,7 +729,8 @@ static enum micros_bootstrap_error validate_entry_profile_relationships(
             error = validate_console_profile(
                 profile,
                 console_profile_id,
-                controller_target
+                controller_target,
+                ds_present
             );
             if (error != MICROS_BOOTSTRAP_OK) {
                 return error;

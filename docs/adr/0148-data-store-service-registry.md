@@ -67,6 +67,39 @@ Canonical key names are `1..63` ASCII bytes from `[A-Za-z0-9._-]`. Subscription
 patterns are either an exact key or a prefix followed by a single trailing `*`
 (including `"*"` for all visible keys).
 
+#### Request and reply 48-byte IPC payload layout
+
+All fields are little-endian and naturally aligned; every unspecified/reserved
+byte must be zero (nonzero reserved bytes return `MICROS_DS_RESULT_MALFORMED`):
+
+- `PUBLISH`: `[0..3]` version, `[4..7]` entry_type, `[8..11]` flags,
+  `[12..15]` key_grant (`READ`), `[16..19]` key_length, `[20..23]` value_grant
+  (`READ` for `MEM`, `MICROS_GRANT_NONE` otherwise), `[24..27]` value_length,
+  `[28..31]` target_owner, `[32..39]` scalar_value, `[40..47]` zero.
+- `RETRIEVE`: `[0..3]` version, `[4..7]` flags (0), `[8..11]` key_grant
+  (`READ`), `[12..15]` key_length, `[16..19]` value_grant (`WRITE` or
+  `MICROS_GRANT_NONE`), `[20..23]` value_capacity, `[24..47]` zero.
+- `UNPUBLISH`: `[0..3]` version, `[4..7]` flags (`0` or `REPLACE_OWNER`),
+  `[8..11]` key_grant (`READ`), `[12..15]` key_length, `[16..47]` zero.
+- `SUBSCRIBE`: `[0..3]` version, `[4..7]` flags
+  (`MICROS_DS_SUB_INITIAL` | `MICROS_DS_SUB_NOTIFY`), `[8..11]` pattern_grant
+  (`READ`), `[12..15]` pattern_length, `[16..47]` zero. `SUB_INITIAL` enqueues
+  existing visible matches and returns the queued count synchronously in
+  `aux1` without emitting a kernel notification.
+- `UNSUBSCRIBE`: `[0..3]` version, `[4..7]` flags (0), `[8..11]`
+  subscription_id, `[12..47]` zero.
+- `CHECK`: `[0..3]` version, `[4..7]` flags (0), `[8..11]` key_grant (`WRITE`),
+  `[12..15]` key_capacity, `[16..47]` zero.
+- `PURGE_OWNER`: `[0..3]` version, `[4..7]` flags (0), `[8..11]` target_owner,
+  `[12..47]` zero.
+- `RESULT`: `[0..3]` version, `[4..7]` request_type, `[8..11]` result
+  (`int32_t`), `[12..15]` aux0 (`entry_type` / `subscription_id` / `event_kind`
+  / `removed_entries`), `[16..19]` aux1 (`flags` / `initial_queued` /
+  `entry_type` / `removed_subscriptions`), `[20..23]` aux2 (`value_length` /
+  `key_length`), `[24..27]` owner_endpoint, `[28..31]` aux3 (`remaining` low
+  16 bits + `MICROS_DS_CHECK_FLAG_OVERFLOW` bit 16 on `CHECK`), `[32..39]`
+  revision, `[40..47]` scalar_value.
+
 ### 3. Ownership, visibility, and stale-endpoint invalidation
 
 - Every entry records `owner_endpoint`, `flags` (`PUBLIC`), `type`, and a

@@ -156,7 +156,8 @@ enum micros_ds_model_error ds_subscribers_notify_change(
     const struct micros_ds_io *io,
     const uint8_t *key,
     uint8_t key_length,
-    uint32_t entry_type,
+    uint32_t old_type,
+    uint32_t new_type,
     micros_endpoint_t old_owner,
     bool was_public,
     micros_endpoint_t new_owner,
@@ -176,6 +177,7 @@ enum micros_ds_model_error ds_subscribers_notify_change(
         bool visible_before;
         bool visible_after;
         uint32_t delivered_kind;
+        uint32_t delivered_type;
         micros_endpoint_t delivered_owner;
         size_t index;
 
@@ -214,9 +216,11 @@ enum micros_ds_model_error ds_subscribers_notify_change(
             delivered_kind = visible_before
                 ? event_kind
                 : MICROS_DS_EVENT_PUBLISHED;
+            delivered_type = new_type;
             delivered_owner = new_owner;
         } else {
             delivered_kind = MICROS_DS_EVENT_UNPUBLISHED;
+            delivered_type = old_type;
             delivered_owner = old_owner;
         }
         (void)subscriber_enqueue_event(
@@ -224,7 +228,7 @@ enum micros_ds_model_error ds_subscribers_notify_change(
             key,
             key_length,
             delivered_kind,
-            entry_type,
+            delivered_type,
             delivered_owner,
             revision
         );
@@ -375,25 +379,25 @@ enum micros_ds_model_error ds_handle_subscribe(
     ++subscriber->subscription_count;
 
     if ((request->flags & MICROS_DS_SUB_INITIAL) != 0) {
-        for (index = 0; index < MICROS_DS_ENTRY_CAPACITY; ++index) {
-            const struct micros_ds_entry *entry = &state->entries[index];
+        if (!chosen->prefix) {
+            uint16_t found = ds_lookup_entry(
+                state,
+                chosen->pattern,
+                chosen->pattern_length,
+                NULL
+            );
 
-            if (
-                entry->active
-                && ds_entry_visible_to(
-                    state,
-                    entry->flags,
-                    entry->owner,
-                    subscriber->endpoint
-                )
-                && ds_subscription_matches_key(
-                    chosen,
-                    entry->key,
-                    entry->key_length
-                )
-            ) {
+            if (found != DS_INDEX_NONE) {
+                const struct micros_ds_entry *entry = &state->entries[found];
+
                 if (
-                    subscriber_enqueue_event(
+                    ds_entry_visible_to(
+                        state,
+                        entry->flags,
+                        entry->owner,
+                        subscriber->endpoint
+                    )
+                    && subscriber_enqueue_event(
                         subscriber,
                         entry->key,
                         entry->key_length,
@@ -404,6 +408,39 @@ enum micros_ds_model_error ds_handle_subscribe(
                     )
                 ) {
                     ++initial_queued;
+                }
+            }
+        } else {
+            for (index = 0; index < MICROS_DS_ENTRY_CAPACITY; ++index) {
+                const struct micros_ds_entry *entry = &state->entries[index];
+
+                if (
+                    entry->active
+                    && ds_entry_visible_to(
+                        state,
+                        entry->flags,
+                        entry->owner,
+                        subscriber->endpoint
+                    )
+                    && ds_subscription_matches_key(
+                        chosen,
+                        entry->key,
+                        entry->key_length
+                    )
+                ) {
+                    if (
+                        subscriber_enqueue_event(
+                            subscriber,
+                            entry->key,
+                            entry->key_length,
+                            MICROS_DS_EVENT_PUBLISHED,
+                            entry->type,
+                            entry->owner,
+                            entry->revision
+                        )
+                    ) {
+                        ++initial_queued;
+                    }
                 }
             }
         }

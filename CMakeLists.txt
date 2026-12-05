@@ -3932,7 +3932,6 @@ if(
             servers/ds/ds_codec.c
             servers/ds/ds_core.c
             servers/ds/ds_subscribe.c
-            servers/ds/ds_validate.c
             servers/ds/ds_service.c
         )
         if(MICROS_BUILD_DS_SERVICE_TEST)
@@ -4482,6 +4481,7 @@ if(
                     micros_ds_service_controller
                     micros_ds_service_subscriber
                     ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ds_service_fixture.py"
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 VERBATIM

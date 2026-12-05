@@ -13,8 +13,8 @@
 enum {
     MODEL_STEPS = 16384,
     MODEL_KEY_POOL = 24,
-    MODEL_PATTERN_POOL = 8,
-    MODEL_PEER_POOL = 6,
+    MODEL_PATTERN_POOL = 12,
+    MODEL_PEER_POOL = 20,
 };
 
 static const uint64_t MODEL_SEED = UINT64_C(0x44534d4f44454c01);
@@ -257,7 +257,8 @@ static void ref_dispatch_change(
     struct io_harness *ref_io,
     const char *key,
     uint8_t key_len,
-    uint32_t entry_type,
+    uint32_t old_type,
+    uint32_t new_type,
     micros_endpoint_t old_owner,
     bool was_public,
     micros_endpoint_t new_owner,
@@ -315,7 +316,7 @@ static void ref_dispatch_change(
             vis_after
                 ? (vis_before ? kind : MICROS_DS_EVENT_PUBLISHED)
                 : MICROS_DS_EVENT_UNPUBLISHED,
-            entry_type,
+            vis_after ? new_type : old_type,
             vis_after ? new_owner : old_owner,
             revision
         );
@@ -410,6 +411,7 @@ static const char *const KEY_POOL[MODEL_KEY_POOL] = {
 static const char *const PATTERN_POOL[MODEL_PATTERN_POOL] = {
     "*", "service.*", "driver.*", "cfg.*",
     "priv.*", "service.vfs", "driver.blk0", "misc.*",
+    "service.pm", "service.ds", "cfg.alpha", "misc.a",
 };
 
 static bool compare_reply(
@@ -471,9 +473,9 @@ int main(void)
     peers[0] = ctrl;
     peers[1] = make_endpoint(7, 1);
     peers[2] = make_endpoint(7, 2); /* Same slot, higher generation */
-    peers[3] = make_endpoint(8, 1);
-    peers[4] = make_endpoint(9, 1);
-    peers[5] = make_endpoint(10, 1);
+    for (step = 3; step < MODEL_PEER_POOL; ++step) {
+        peers[step] = make_endpoint((uint16_t)(5 + step), 1);
+    }
 
     memset(&ref, 0, sizeof(ref));
     ref.self_endpoint = ds_ep;
@@ -586,6 +588,7 @@ int main(void)
                 if (exp_res == MICROS_DS_RESULT_OK) {
                     bool existed = re->active;
                     micros_endpoint_t old_owner = existed ? re->owner : MICROS_ENDPOINT_NONE;
+                    uint32_t old_type = existed ? re->type : MICROS_DS_TYPE_NONE;
                     bool was_pub = existed && (re->flags & MICROS_DS_FLAG_PUBLIC) != 0;
                     uint32_t kind = !existed
                         ? MICROS_DS_EVENT_PUBLISHED
@@ -610,6 +613,7 @@ int main(void)
                         &ref_io,
                         key,
                         klen,
+                        old_type,
                         etype,
                         old_owner,
                         was_pub,
@@ -743,6 +747,7 @@ int main(void)
                         key,
                         klen,
                         etype,
+                        MICROS_DS_TYPE_NONE,
                         old_owner,
                         was_pub,
                         MICROS_ENDPOINT_NONE,
@@ -1126,6 +1131,7 @@ int main(void)
                             kcopy,
                             klen,
                             etype,
+                            MICROS_DS_TYPE_NONE,
                             target,
                             was_pub,
                             MICROS_ENDPOINT_NONE,

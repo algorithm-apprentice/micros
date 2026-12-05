@@ -84,12 +84,20 @@ bool ds_subscription_matches_key(
     uint8_t key_length
 );
 
+uint16_t ds_lookup_entry(
+    const struct micros_ds_state *state,
+    const uint8_t *key,
+    uint8_t key_length,
+    uint16_t *bucket_out
+);
+
 enum micros_ds_model_error ds_subscribers_notify_change(
     struct micros_ds_state *state,
     const struct micros_ds_io *io,
     const uint8_t *key,
     uint8_t key_length,
-    uint32_t entry_type,
+    uint32_t old_type,
+    uint32_t new_type,
     micros_endpoint_t old_owner,
     bool was_public,
     micros_endpoint_t new_owner,

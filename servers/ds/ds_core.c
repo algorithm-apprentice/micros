@@ -46,7 +46,7 @@ enum micros_ds_model_error micros_ds_initialize(
     return MICROS_DS_MODEL_OK;
 }
 
-static uint16_t lookup_entry(
+uint16_t ds_lookup_entry(
     const struct micros_ds_state *state,
     const uint8_t *key,
     uint8_t key_length,
@@ -199,6 +199,7 @@ static enum micros_ds_model_error handle_publish(
     uint16_t existing_index;
     struct micros_ds_entry *entry;
     micros_endpoint_t old_owner = MICROS_ENDPOINT_NONE;
+    uint32_t old_type = MICROS_DS_TYPE_NONE;
     bool was_public = false;
     bool is_public = (request->flags & MICROS_DS_FLAG_PUBLIC) != 0;
     uint32_t event_kind;
@@ -223,7 +224,7 @@ static enum micros_ds_model_error handle_publish(
         return error;
     }
 
-    existing_index = lookup_entry(
+    existing_index = ds_lookup_entry(
         state,
         state->scratch_key,
         (uint8_t)request->key_length,
@@ -290,6 +291,7 @@ static enum micros_ds_model_error handle_publish(
     } else {
         entry = &state->entries[existing_index];
         old_owner = entry->owner;
+        old_type = entry->type;
         was_public = (entry->flags & MICROS_DS_FLAG_PUBLIC) != 0;
         if (old_owner != new_owner) {
             owner_list_unlink(state, existing_index);
@@ -320,6 +322,7 @@ static enum micros_ds_model_error handle_publish(
         io,
         entry->key,
         entry->key_length,
+        old_type,
         entry->type,
         old_owner,
         was_public,
@@ -359,7 +362,7 @@ static enum micros_ds_model_error handle_retrieve(
         return error;
     }
 
-    entry_index = lookup_entry(
+    entry_index = ds_lookup_entry(
         state,
         state->scratch_key,
         (uint8_t)request->key_length,
@@ -454,7 +457,7 @@ static enum micros_ds_model_error handle_unpublish(
         return error;
     }
 
-    entry_index = lookup_entry(
+    entry_index = ds_lookup_entry(
         state,
         state->scratch_key,
         (uint8_t)request->key_length,
@@ -488,6 +491,7 @@ static enum micros_ds_model_error handle_unpublish(
         key_copy,
         key_length,
         entry_type,
+        MICROS_DS_TYPE_NONE,
         old_owner,
         was_public,
         MICROS_ENDPOINT_NONE,
@@ -564,6 +568,7 @@ static enum micros_ds_model_error handle_purge_owner(
                 key_copy,
                 key_length,
                 entry_type,
+                MICROS_DS_TYPE_NONE,
                 request->target_owner,
                 was_public,
                 MICROS_ENDPOINT_NONE,

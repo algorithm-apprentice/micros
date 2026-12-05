@@ -889,6 +889,183 @@ static bool test_protocol_errors_and_capacity(void)
             &reply
         ) && reply_result(&reply) == MICROS_DS_RESULT_OK
     );
+
+    /* SUB_INITIAL queue overflow on >32 matching keys */
+    {
+        micros_endpoint_t ovf_sub = make_endpoint(11, 1);
+
+        EXPECT_TRUE(
+            call_subscribe(
+                &test_state,
+                &test_io,
+                ovf_sub,
+                "entry.*",
+                MICROS_DS_SUB_INITIAL,
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && read_u32(&reply.payload[16]) == MICROS_DS_SUBSCRIBER_EVENT_CAPACITY
+        );
+        EXPECT_TRUE(
+            call_check(&test_state, &test_io, ovf_sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
+            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && (read_u32(&reply.payload[28]) & MICROS_DS_CHECK_FLAG_OVERFLOW) != 0
+        );
+        EXPECT_TRUE(
+            call_purge(&test_state, &test_io, ctrl, ovf_sub, &reply)
+            && reply_result(&reply) == MICROS_DS_RESULT_OK
+        );
+    }
+
+    /* Per-client subscription capacity (8 max, 9th fails NO_SPACE) + reuse */
+    {
+        micros_endpoint_t sub_cap = make_endpoint(12, 1);
+        uint32_t first_id = 0;
+
+        for (i = 0; i < MICROS_DS_SUBSCRIPTIONS_PER_CLIENT; ++i) {
+            char pat[32];
+
+            snprintf(pat, sizeof(pat), "p%zu.*", i);
+            EXPECT_TRUE(
+                call_subscribe(
+                    &test_state,
+                    &test_io,
+                    sub_cap,
+                    pat,
+                    MICROS_DS_SUB_NOTIFY,
+                    &reply
+                ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            );
+            if (i == 0) {
+                first_id = read_u32(&reply.payload[12]);
+            }
+        }
+        EXPECT_TRUE(
+            call_subscribe(
+                &test_state,
+                &test_io,
+                sub_cap,
+                "p8.*",
+                MICROS_DS_SUB_NOTIFY,
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_NO_SPACE
+        );
+        EXPECT_TRUE(
+            call_unsubscribe(&test_state, &test_io, sub_cap, first_id, &reply)
+            && reply_result(&reply) == MICROS_DS_RESULT_OK
+        );
+        EXPECT_TRUE(
+            call_subscribe(
+                &test_state,
+                &test_io,
+                sub_cap,
+                "p8.*",
+                MICROS_DS_SUB_NOTIFY,
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        );
+        EXPECT_TRUE(
+            call_purge(&test_state, &test_io, ctrl, sub_cap, &reply)
+            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && read_u32(&reply.payload[16]) == MICROS_DS_SUBSCRIPTIONS_PER_CLIENT
+        );
+    }
+
+    /* Subscriber table capacity (16 max, 17th fails NO_SPACE) + reuse */
+    {
+        for (i = 0; i < MICROS_DS_SUBSCRIBER_CAPACITY; ++i) {
+            micros_endpoint_t s_ep = make_endpoint((uint16_t)(16 + i), 1);
+
+            EXPECT_TRUE(
+                call_subscribe(
+                    &test_state,
+                    &test_io,
+                    s_ep,
+                    "cap.*",
+                    MICROS_DS_SUB_NOTIFY,
+                    &reply
+                ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            );
+        }
+        EXPECT_TRUE(
+            call_subscribe(
+                &test_state,
+                &test_io,
+                make_endpoint(40, 1),
+                "cap.*",
+                MICROS_DS_SUB_NOTIFY,
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_NO_SPACE
+        );
+        EXPECT_TRUE(
+            call_purge(&test_state, &test_io, ctrl, make_endpoint(16, 1), &reply)
+            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && read_u32(&reply.payload[16]) == 1
+        );
+        EXPECT_TRUE(
+            call_subscribe(
+                &test_state,
+                &test_io,
+                make_endpoint(40, 1),
+                "cap.*",
+                MICROS_DS_SUB_NOTIFY,
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        );
+    }
+
+    /* Regression: PUBLIC -> PRIVATE update with type change must NOT leak new private type */
+    {
+        micros_endpoint_t pub = make_endpoint(41, 1);
+        micros_endpoint_t watcher = make_endpoint(42, 1);
+        const char *secret_blob = "hidden";
+
+        EXPECT_TRUE(
+            micros_ds_initialize(&test_state, ds_ep, ctrl) == MICROS_DS_MODEL_OK
+            && call_subscribe(
+                &test_state,
+                &test_io,
+                watcher,
+                "vis.key",
+                MICROS_DS_SUB_NOTIFY,
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && call_publish(
+                &test_state,
+                &test_io,
+                pub,
+                "vis.key",
+                MICROS_DS_TYPE_ENDPOINT,
+                MICROS_DS_FLAG_PUBLIC,
+                MICROS_ENDPOINT_NONE,
+                pub,
+                NULL,
+                0,
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && call_check(&test_state, &test_io, watcher, MICROS_DS_KEY_BUFFER_SIZE, &reply)
+            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && read_u32(&reply.payload[12]) == MICROS_DS_EVENT_PUBLISHED
+            && read_u32(&reply.payload[16]) == MICROS_DS_TYPE_ENDPOINT
+            /* Flip PUBLIC ENDPOINT -> PRIVATE MEM */
+            && call_publish(
+                &test_state,
+                &test_io,
+                pub,
+                "vis.key",
+                MICROS_DS_TYPE_MEM,
+                MICROS_DS_FLAG_OVERWRITE,
+                MICROS_ENDPOINT_NONE,
+                0,
+                secret_blob,
+                strlen(secret_blob),
+                &reply
+            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && call_check(&test_state, &test_io, watcher, MICROS_DS_KEY_BUFFER_SIZE, &reply)
+            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && read_u32(&reply.payload[12]) == MICROS_DS_EVENT_UNPUBLISHED
+            && read_u32(&reply.payload[16]) == MICROS_DS_TYPE_ENDPOINT
+        );
+    }
     return true;
 }
 
