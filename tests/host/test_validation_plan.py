@@ -1093,6 +1093,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-scheduler-invalid-next": (
                 "arch/riscv64/scheduler_test.S"
             ),
+            "test-qemu-ds": "kernel/tests/ds/ds_service_test.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),

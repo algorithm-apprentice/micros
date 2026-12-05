@@ -273,6 +273,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-vfs` | Application descriptors, namespace, translated directories and two-hop file/console I/O |
 | `cmake --workflow --preset test-qemu-elf-spawn` | Real dynamic test PID 1/child, post-freeze rollback, argv/env/I/O, exit/wait, resource equality, selected VM work, linked PM/kernel command closure and shared transfers |
 | `cmake --workflow --preset test-qemu-shell` | Production `init`, interactive `sh`, foreground `echo`, `cat`, `ls`, `ps`, `exit`, and resource-baseline proof |
+| `cmake --workflow --preset test-qemu-ds` | Dynamic endpoint/memory publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
 | `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
 | `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
 | `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |
@@ -336,6 +337,14 @@ boots the full six-service image into production `/sbin/init` and interactive
 5. `ps` application process snapshot;
 6. `exit`, shell reaping, post-init resource-baseline equality, bounded TTY
    drain, and clean SBI shutdown.
+
+The Milestone 7 Node-R DS integration gate
+(`cmake --workflow --preset test-qemu-ds`) boots a seven-service image with
+production `micros-ds-service.elf` and independent controller and subscriber
+peers, verifying dynamic endpoint/memory publication, exact-direction grants,
+ownership isolation, asynchronous kernel notification delivery, `REPLACE_OWNER`
+stale-endpoint invalidation, `PURGE_OWNER` cleanup, zero leaked grants, and
+clean SBI shutdown.
 
 Later POSIX work may use differential tests against MINIX or another reference
 system. Differential tests compare documented results, return values, and

@@ -53,6 +53,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
     "test-qemu-shell",
+    "test-qemu-ds",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -76,6 +77,7 @@ IMAGE_WORKFLOWS = (
     "build-ramfs-service-image",
     "build-tty-service-image",
     "build-vfs-service-image",
+    "build-ds-service-image",
     "build-application-images",
 )
 
@@ -108,6 +110,15 @@ IMAGE_INPUTS = {
         "lib/runtime/",
         "lib/spawn/",
         "servers/vfs/",
+        "tools/check_user_elf.py",
+    ),
+    "build-ds-service-image": (
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "cmake/",
+        "include/micros/",
+        "lib/runtime/",
+        "servers/ds/",
         "tools/check_user_elf.py",
     ),
     "build-application-images": (
@@ -1462,7 +1473,10 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/shell_resource_test.c',
  'tests/host/spawn_request_build_test.c',
  'tests/host/test_generate_userland_seed.py',
- 'tests/host/test_init_shell_qemu_runner.py')
+ 'tests/host/test_init_shell_qemu_runner.py',
+ 'tests/host/ds_core_test.c',
+ 'tests/host/ds_model_test.c',
+ 'tests/host/test_generate_ds_service_fixture.py')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1509,6 +1523,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
     "test-qemu-shell",
+    "test-qemu-ds",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2206,6 +2221,21 @@ GATE_INPUTS["test-qemu-shell"] = (
         "lib/runtime/application_internal.h",
         "include/micros/application_runtime.h",
         "user/",
+    )
+)
+GATE_INPUTS["test-qemu-ds"] = (
+    GATE_INPUTS["test-qemu-tty"]
+    + (
+        "include/micros/ds.h",
+        "servers/ds/",
+        "kernel/tests/ds/",
+        "tests/qemu/ds_service_protocol.h",
+        "tests/qemu/ds_service_client.h",
+        "tests/qemu/ds_service_client.c",
+        "tests/qemu/ds_service_controller.c",
+        "tests/qemu/ds_service_subscriber.c",
+        "tests/qemu/ds_service_report.S",
+        "tools/generate_ds_service_fixture.py",
     )
 )
 
