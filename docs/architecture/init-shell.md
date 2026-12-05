@@ -3,12 +3,13 @@
 ## Status and outcome
 
 This is the Accepted behavioral and authority contract for
-[ADR-0079](../adr/0079-production-init-shell-and-basic-commands.md). The
-structural and algorithmic correction required by
-[ADR-0080](../adr/0080-minix-structural-and-algorithmic-baseline.md) blocks
-implementation through the complete B01-B14 audit and every prerequisite
-blocking correction. The requirements below define the B13 contract; they do
-not authorize implementation before the repository-wide gate closes.
+[ADR-0079](../adr/0079-production-init-shell-and-basic-commands.md), unblocked
+for direct v0.1 implementation by
+[ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
+Implementation incorporates all seven B13 structural/correctness fixes
+(`micros_bounded_sort`, alias-safe stage-once `micros_application_write_all`,
+streaming `echo`, adjacent duplicate checking in `ls`, binary parent lookup in
+`ps`, and non-quadratic PM snapshot construction).
 
 ```text
 design task:         init-shell-design

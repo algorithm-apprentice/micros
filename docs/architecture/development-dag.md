@@ -77,20 +77,17 @@ failures attributable to one coherent change.
 
 ## Certification overlay
 
-The completed [B01-B14 audit and correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
-adds a certification gate without changing the runtime edges above.
-Its current-progress table and preferred order own correction readiness;
-this graph does not repeat their PR history.
-
-Step 15 remains blocked through `BASE01`; Step 16 and ordinary feature work
-remain blocked through `RECERT01`. B04-F005 retains its post-node SOM-24
-replacement point. A ready graph node is not permission to develop another
-task in parallel.
-
-The [current validation contract](current-contract-validation.md) removes
-historical metadata-only prerequisites and duplicate author ceremonies,
-not runtime dependencies, accepted finding ownership or required evidence.
-Hosted CI has no additional runtime-DAG edge.
+Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), the
+37 completed baseline corrections (`COPY01` through `TTY02`) close the critical
+kernel, memory, IPC, grant, bootstrap, VM, PM, and TTY hot-path findings.
+Step 15 (`Node Q`: production `init`, `sh`, `echo`, `cat`, `ls`, `ps`) is
+unblocked and proceeds directly, fixing all seven B13 findings in place.
+Remaining unmerged items in the
+[B01-B14 audit and correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
+(`TTY03`, `RAM01`-`RAM05`, `VFS01`-`VFS05`, `LIFE01`-`LIFE02`, `BASE01`,
+`STACK13`, `RECERT01`) are reclassified as non-blocking backlog rather than
+v0.1 or Step 16 barriers. B04-F005 retains its post-node `SOM-24` replacement
+point.
 
 ## Cycle-breaking substitutions
 
@@ -147,7 +144,7 @@ this graph:
 | 12 | Seed validation -> generation-safe namespace/storage -> VFS-only grant protocol -> independent mixed model -> real RAMFS with test VFS peer. [RAMFS contract](../adr/0048-ramfs-service-and-vfs-filesystem-protocol.md). |
 | 13 | Grant destination preflight and capacity-seven ABI -> VFS ownership/namespace/I/O -> RAMFS mount/console binding -> asynchronous TTY completion -> independent model -> seven-process fixture. Production remains six services. [VFS contract](../adr/0049-vfs-service-and-application-io-protocol.md). |
 | 14 | Reviewed [post-handoff transaction](../adr/0050-post-handoff-elf-spawn.md), [coordinator](pm-spawn-coordinator.md), [application runtime](application-runtime.md), actual VM scratch-preemption component, then [dynamic PID-1 integration](elf-spawn-integration.md). Test PID 1 is not production init. |
-| 15 | `BASE01` -> `NODE00` core -> `NODE01` clients/streaming commands -> `NODE02` snapshot/sort/commands -> `NODE03` integrated shell evidence -> `STACK13` -> `RECERT01`. Exact ownership is in the correction register and [node-Q contract](init-shell.md). |
+| 15 | Init and shell | Production `init`, `sh`, `echo`, `cat`, `ls`, and `ps` (fixing all seven B13 findings) pass native tests and the automated QEMU serial shell scenario (`test-qemu-shell`). See [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) and [node-Q contract](init-shell.md). |
 
 The [source-module audit](source-module-audit.md) retains its before-next-touch
 responsibility rules. Completed decompositions do not create new runtime

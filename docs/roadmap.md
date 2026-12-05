@@ -2,38 +2,35 @@
 
 ## Delivery model
 
-Work proceeds through one dependency-ready outcome at a time under the
-[AI-native workflow](development/ai-native-workflow.md). Implementation-bearing
-outcomes have separately reviewed design and implementation PRs; pure
-documentation corrections need one PR. Accepted ADRs control behavior,
-the [development DAG](architecture/development-dag.md) controls ordering,
-and the milestone exit criteria below control completion.
+Work proceeds in coherent vertical outcomes under
+[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) and the
+[AI-native workflow](development/ai-native-workflow.md). By default, one outcome
+is delivered in one pull request with small green commits and contract-first
+native and QEMU tests. Separate design-only PRs and new ADRs are reserved for
+major architectural, ABI, or privilege-boundary changes. Accepted ADRs control
+behavior, the [development DAG](architecture/development-dag.md) controls
+ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
 The implemented system reaches the six-service ELF-spawn integration: real
 launcher, VM, PM, TTY, RAMFS and VFS compose dynamic test-parent/child spawn,
-rollback, I/O, exit/wait and resource release. This is not a production
-interactive shell or a complete MINIX/POSIX certification.
+rollback, I/O, exit/wait and resource release. Under
+[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), production
+v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) is unblocked and active.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
-| Platform, memory, objects and protected communication | Implemented and exercised by native/target gates; remaining structural/algorithmic findings are not waived by behavioral success | [System overview](architecture/system-overview.md) |
-| Static services and executable lifecycle | Implemented through the dynamic test PID-1 integration | [ELF-spawn evidence](architecture/elf-spawn-integration.md) |
-| MINIX baseline corrections | Outcomes through TTY02 restore TTY input/output and request lifetimes after B07/B08; TTY movement is next | [Current correction progress](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Validation simplification | Current-contract implementation is merged; historical catalogs/journals and duplicate recertification execution are retired | [Current validation and acceptance](architecture/current-contract-validation.md) |
-| Production init, shell and commands | Accepted scope, not implemented on main; blocked through `BASE01`, with B13 stack admission later at `STACK13` | [Node-Q contract](architecture/init-shell.md) |
-| Hosted GitHub Actions | Designs accepted; implementation remains unaccepted after hosted observed-guest timeouts. No operational workflow on main | [Hosted-CI record](research/evidence-foundations-recertification.md) |
-| Complete POSIX compatibility | Future milestones; no complete-compatibility claim | [Staged omissions](research/posix-staged-omission-manifest.md) |
-
-The correction register owns exact finding counts, completed outcome PRs,
-prerequisites and preferred remaining order. Do not copy its changing status
-or append restart histories here. `BASE01` still gates production node Q;
-`RECERT01` still gates later ordinary feature work.
+| Platform, memory, objects and protected communication | Implemented and exercised by native and QEMU gates; kernel, VM, PM and TTY hot-path baseline fixes (37 nodes through TTY02) are merged | [System overview](architecture/system-overview.md) |
+| Static services and executable lifecycle | Implemented through the dynamic test PID-1 integration (`test-qemu-elf-spawn`) | [ELF-spawn evidence](architecture/elf-spawn-integration.md) |
+| Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; hot-path hygiene applies when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
+| Contract-first verification | ADR-0147 retires lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover while keeping all native C tests, models, ELF checkers, and QEMU gates | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
+| Production init, shell and commands (v0.1) | Unblocked and in progress; directly fixes all seven B13 findings (`B13-F001` through `B13-F007`) | [Node-Q contract](architecture/init-shell.md) |
+| Complete POSIX compatibility | Future milestones (Milestones 7-11) delivered in vertical slices | [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical
-commands, trees and reviews remain in the original PRs and subsystem records.
+commands, trees and reviews remain in Git history and the original PRs.
 
 ## v0.1 completion goal
 

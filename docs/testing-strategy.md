@@ -37,35 +37,38 @@ The full task and review loop is defined in
 
 ## Current validation policy
 
-[ADR-0123](adr/0123-current-contract-validation.md) and
-[current-contract validation](architecture/current-contract-validation.md)
-define the current tooling boundary. Validate actual current code and its
-contracts, not accumulated source-retirement history. Complete host discovery
-has no skip list; ordinary/observed agreement, independent expected results,
-source/product identity and closing input checks remain mandatory.
+[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) establishes
+contract-first verification across `micros`:
 
-The [build guide](development/building.md) owns tool setup, invocation and
-standalone-image commands. This document owns evidence policy, layer selection
-and the planner-checked QEMU/model command matrices. Subsystem ADRs and
-contracts own exact cases, error precedence, ABI/resource bounds and witnesses;
-the original PRs own historical execution and review records.
+- **Keep and expand**: compiler warnings and sanitizers, native C unit and
+  property tests, persistent randomized state-machine reference models,
+  ELF section/user/application checkers, RAMFS/fixture generators,
+  documentation checks (`tools/check_docs.py`), and all real RISC-V64 QEMU
+  component, cross-service integration, and end-to-end shell tests.
+- **Retire**: lexical-offset C source rewriting (`native_observations.json`
+  and Python `selected_*` observation orchestrators), frozen file-list / AST
+  source-layout locks (`test_*_source_layout.py`), and the custom Python
+  static stack prover (`stack_bound_*.py`), replacing stack enforcement with
+  compiler-native frame bounds (`-Wframe-larger-than=`) and `-fstack-usage`
+  inspection when needed.
+
+The [build guide](development/building.md) owns tool setup, invocation, and
+standalone-image commands. This document owns evidence policy and layer
+selection.
 
 | Layer | Establishes | Required use |
 | --- | --- | --- |
-| Compiler/static checks | Warnings, ABI, freestanding and artifact closure | Every applicable build |
-| Native unit/property tests | Portable algorithms, state, authority, bounds and failure atomicity | Smallest affected development loop |
-| Persistent independent models | Complete mixed transition/state agreement with replayable seeds | Applicable model work and complete native acceptance |
-| Current structural/work checks | Ownership, private dependencies, complete primitive/site coverage, work and storage bounds | Applicable source/algorithm change and complete native acceptance |
-| QEMU components | Real traps, privilege, MMU/fences, registers, interrupts and context switches | Applicable hardware/mechanism change |
-| Cross-service integration | Composed IPC/grants, publication, rollback and resource lifetime | Native protocol model before peers exist; real QEMU integration once ready |
-| Stack evidence | Compiler/machine upper bounds plus authenticated target high-water observations | Every declared current scope and configuration |
-| End-to-end | User-visible complete system behavior | The integrated shell/POSIX milestone, not an earlier component |
-| Stress/fuzz and physical hardware | Long or malformed sequences; later platform gaps | Explicit/scheduled stress and post-MVP hardware work |
+| Compiler/static checks | Warnings, ABI, freestanding, stack frame bounds, and ELF permission closure | Every applicable build |
+| Native unit/property tests | Portable algorithms, state, authority, bounds, and failure atomicity | Fast development loop and PR gate |
+| Persistent independent models | Mixed transition/state agreement with replayable seeds | Affected subsystem changes and full native gate |
+| QEMU components | Real traps, privilege, MMU/fences, registers, interrupts, and context switches | Applicable hardware/mechanism change |
+| Cross-service integration | Composed IPC/grants, publication, rollback, and resource lifetime | Real QEMU integration (`test-qemu-elf-spawn`, service tests) |
+| End-to-end | User-visible complete system behavior | Interactive shell (`test-qemu-shell`) and later POSIX scenarios |
+| Documentation checks | ASCII Markdown, relative links, ADR index, and DAG integrity | Every PR (`tools/check_docs.py`) |
 
-A host test cannot certify target hardware. A component cannot certify a
-missing service, and a passing guest cannot waive an unknown stack edge or
-algorithmic divergence. Existing QEMU configurations and scenarios remain
-distinct; consolidation of this guide does not combine or remove them.
+A host test cannot certify target hardware, and a passing unit test does not
+substitute for an affected QEMU scenario. Test observable contracts and
+invariants rather than private source spelling or lexical loop positions.
 
 ## Structural and algorithmic baseline evidence
 
