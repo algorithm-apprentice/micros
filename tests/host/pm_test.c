@@ -30,6 +30,7 @@ int main(void)
         || !test_selected_two_parent_publication_preflight()
         || !test_exit_shared_parent_priority()
         || !test_wait_uses_first_slot()
+        || !test_process_snapshot_contract()
     ) {
         return 1;
     }

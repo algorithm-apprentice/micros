@@ -96,6 +96,7 @@ static enum micros_pm_coordinator_error reserve_public_child(
     struct micros_pm_process_handle parent, struct micros_pm_coordinator_response *response
 )
 {
+    struct micros_pm_command_name command;
     enum micros_pm_model_error error;
 
     error = pm_spawn_check_capacity(spawn->coordinator->table);
@@ -110,8 +111,22 @@ static enum micros_pm_coordinator_error reserve_public_child(
     if (spawn->coordinator->last_spawn_token == UINT64_MAX) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    error = micros_pm_begin_spawn(
-        spawn->coordinator->table, parent, request->reply_token, &spawn->child, &spawn->pid
+    if (
+        micros_pm_command_name_build(
+            spawn->coordinator->request_bytes,
+            request->request_size,
+            &command
+        ) != MICROS_PM_MODEL_OK
+    ) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    error = micros_pm_begin_spawn_named(
+        spawn->coordinator->table,
+        parent,
+        request->reply_token,
+        &command,
+        &spawn->child,
+        &spawn->pid
     );
     if (error == MICROS_PM_MODEL_ERROR_STATE || error == MICROS_PM_MODEL_ERROR_BUSY) {
         return build_spawn_response(

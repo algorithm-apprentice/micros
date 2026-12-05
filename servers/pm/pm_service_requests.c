@@ -1,6 +1,145 @@
 #include "servers/pm/pm_service_internal.h"
+#include "servers/pm/pm_internal.h"
 
 #ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST
+static enum micros_pm_result process_list_protocol_result(
+    const struct pm_service_context *context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_request *request
+)
+{
+    struct micros_pm_process_handle caller;
+    uint64_t caller_pid;
+    enum micros_pm_protocol_status status =
+        micros_pm_decode_request(message, request);
+    enum micros_pm_model_error error;
+
+    switch (status) {
+    case MICROS_PM_PROTOCOL_BAD_TYPE:
+        return MICROS_PM_RESULT_BAD_TYPE;
+    case MICROS_PM_PROTOCOL_BAD_VERSION:
+        return MICROS_PM_RESULT_BAD_VERSION;
+    case MICROS_PM_PROTOCOL_MALFORMED:
+        return MICROS_PM_RESULT_MALFORMED;
+    case MICROS_PM_PROTOCOL_INVARIANT:
+        __builtin_trap();
+    case MICROS_PM_PROTOCOL_OK:
+        break;
+    }
+    error = micros_pm_find_running_by_endpoint(
+        &context->process_table,
+        request->source,
+        &caller,
+        &caller_pid
+    );
+    if (error == MICROS_PM_MODEL_ERROR_STALE) {
+        return MICROS_PM_RESULT_CALLER;
+    }
+    if (error != MICROS_PM_MODEL_OK) {
+        __builtin_trap();
+    }
+    (void)caller;
+    (void)caller_pid;
+    return MICROS_PM_RESULT_OK;
+}
+
+static bool process_list_grant_failure_is_expected(
+    micros_runtime_result_t status
+)
+{
+    switch (status) {
+    case MICROS_SYSCALL_ABI_ARGUMENT:
+    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
+    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
+    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
+    case MICROS_SYSCALL_ABI_STALE_GRANT:
+    case MICROS_SYSCALL_ABI_RANGE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+enum micros_pm_coordinator_response_kind
+pm_service_serve_process_list(
+    struct pm_service_context *context,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *reply
+)
+{
+    struct micros_pm_request decoded;
+    enum micros_pm_result result;
+    enum micros_pm_model_error error;
+    micros_runtime_result_t status;
+    uint32_t record_count = 0;
+
+    if (
+        context == NULL
+        || backend == NULL
+        || backend->grant_copy_to == NULL
+        || request == NULL
+        || reply == NULL
+        || request->type != MICROS_PM_MESSAGE_PROCESS_LIST
+    ) {
+        __builtin_trap();
+    }
+    pm_common_zero_bytes(
+        context->process_snapshot_page,
+        sizeof(context->process_snapshot_page)
+    );
+    result = process_list_protocol_result(
+        context,
+        request,
+        &decoded
+    );
+    if (result == MICROS_PM_RESULT_OK) {
+        error = micros_pm_process_snapshot_build(
+            &context->process_table,
+            context->process_snapshot_page,
+            &record_count
+        );
+        if (error == MICROS_PM_MODEL_ERROR_STATE) {
+            result = MICROS_PM_RESULT_STATE;
+            record_count = 0;
+        } else if (error != MICROS_PM_MODEL_OK) {
+            __builtin_trap();
+        }
+    }
+    if (result == MICROS_PM_RESULT_OK) {
+        status = backend->grant_copy_to(
+            backend_context,
+            decoded.source,
+            decoded.grant,
+            0,
+            (uintptr_t)context->process_snapshot_page,
+            sizeof(context->process_snapshot_page)
+        );
+        if (status != MICROS_SYSCALL_ABI_OK) {
+            if (!process_list_grant_failure_is_expected(status)) {
+                __builtin_trap();
+            }
+            result = MICROS_PM_RESULT_GRANT;
+            record_count = 0;
+        }
+    }
+    if (
+        micros_pm_build_process_list_result(
+            result,
+            record_count,
+            reply
+        ) != MICROS_PM_MODEL_OK
+    ) {
+        __builtin_trap();
+    }
+    pm_common_zero_bytes(
+        context->process_snapshot_page,
+        sizeof(context->process_snapshot_page)
+    );
+    return MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+}
+
 static enum micros_pm_result protocol_result(
     const struct pm_service_context *context,
     const struct micros_ipc_message *message
@@ -83,6 +222,8 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
     struct micros_ipc_message *reply
 )
 {
+    const struct micros_pm_coordinator_backend *backend =
+        pm_service_backend_get();
     enum micros_pm_result result;
     enum micros_pm_coordinator_response_kind kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
 
@@ -97,6 +238,15 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
         __builtin_trap();
     }
 #endif
+    if (request->type == MICROS_PM_MESSAGE_PROCESS_LIST) {
+        return pm_service_serve_process_list(
+            context,
+            backend,
+            context,
+            request,
+            reply
+        );
+    }
     switch (context->coordinator_mode) {
     case PM_SERVICE_COORDINATOR_STATIC_ONLY:
         result = protocol_result(context, request);

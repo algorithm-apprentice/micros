@@ -106,5 +106,6 @@ bool test_parent_exit_reparents_and_aborts(void);
 bool test_replayable_transition_model(void);
 bool test_wait_uses_first_slot(void);
 bool test_exit_shared_parent_priority(void);
+bool test_process_snapshot_contract(void);
 
 #endif

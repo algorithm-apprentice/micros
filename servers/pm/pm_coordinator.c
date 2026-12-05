@@ -116,6 +116,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_spawn_init(
     struct pm_coordinator_spawn spawn;
     struct micros_spawn_stack_layout layout;
     struct micros_pm_coordinator_child activated;
+    struct micros_pm_command_name command;
     enum micros_pm_model_error model_error;
     enum micros_pm_coordinator_error error;
     enum pm_coordinator_step step;
@@ -139,6 +140,15 @@ enum micros_pm_coordinator_error micros_pm_coordinator_spawn_init(
     if (coordinator->last_spawn_token == UINT64_MAX) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
+    if (
+        micros_pm_command_name_build(
+            coordinator->request_bytes,
+            request_size,
+            &command
+        ) != MICROS_PM_MODEL_OK
+    ) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
     pm_common_zero_bytes(&spawn, sizeof(spawn));
     spawn.coordinator = coordinator;
     spawn.backend = backend;
@@ -147,7 +157,9 @@ enum micros_pm_coordinator_error micros_pm_coordinator_spawn_init(
     spawn.parent_endpoint = MICROS_ENDPOINT_NONE;
     spawn.request_size = request_size;
     spawn.expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
-    model_error = micros_pm_begin_init(coordinator->table, &spawn.child, &spawn.pid);
+    model_error = micros_pm_begin_init_named(
+        coordinator->table, &command, &spawn.child, &spawn.pid
+    );
     if (model_error != MICROS_PM_MODEL_OK) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }

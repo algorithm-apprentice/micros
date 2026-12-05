@@ -1008,11 +1008,13 @@ set(
 
 set(
     MICROS_PM_CORE_SOURCES
+    lib/algorithm/bounded_sort.c
     servers/pm/pm_common.c
     servers/pm/pm_core.c
     servers/pm/pm_protocol.c
     servers/pm/pm_validation.c
     servers/pm/pm_spawn.c
+    servers/pm/pm_snapshot.c
     servers/pm/pm_rollback.c
     servers/pm/pm_exit.c
     servers/pm/pm_wait.c
@@ -1064,6 +1066,7 @@ set(
     servers/pm/pm_service_requests.c
     servers/pm/pm_service_self_test.c
     servers/pm/pm_service_scratch.c
+    servers/pm/pm_init.c
 )
 
 set(
@@ -1072,6 +1075,7 @@ set(
     tests/host/pm_test_fixture.c
     tests/host/pm_protocol_test.c
     tests/host/pm_spawn_test.c
+    tests/host/pm_snapshot_test.c
     tests/host/pm_validation_test.c
     tests/host/pm_exit_wait_test.c
     tests/host/pm_model_test.c
@@ -1531,6 +1535,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_SCHEDULER_CORE_SOURCES}
         ${MICROS_VM_HANDOFF_CORE_SOURCES}
         ${MICROS_PM_CORE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_PM_CONTROL_HOST_TEST_SOURCES}
         ${MICROS_PM_CONTROL_EXECUTION_HOST_TEST_SOURCES}
         ${MICROS_PM_CORE_HOST_TEST_SOURCES}
@@ -3094,7 +3099,18 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_APPLICATION_CLIENT_SOURCES}
         ${MICROS_SPAWN_REQUEST_SOURCES}
     )
-    foreach(nodeq_lib_target IN ITEMS bounded_sort_test application_client_test)
+    add_executable(
+        pm_service_request_test
+        tests/host/pm_service_request_test.c
+        tests/host/pm_test_fixture.c
+        lib/runtime/memory.c
+        ${MICROS_PM_CORE_SOURCES}
+        ${MICROS_PM_COORDINATOR_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        servers/pm/pm_init.c
+        servers/pm/pm_service_requests.c
+    )
+    foreach(nodeq_lib_target IN ITEMS bounded_sort_test application_client_test pm_service_request_test)
         target_include_directories(
             "${nodeq_lib_target}"
             PRIVATE
@@ -3119,8 +3135,9 @@ if(MICROS_BUILD_HOST_TESTS)
     endforeach()
     add_test(NAME bounded-sort COMMAND bounded_sort_test)
     add_test(NAME application-client COMMAND application_client_test)
-    add_dependencies(test-unit-fast bounded_sort_test application_client_test)
-    add_dependencies(test-unit bounded_sort_test application_client_test)
+    add_test(NAME pm-service-requests COMMAND pm_service_request_test)
+    add_dependencies(test-unit-fast bounded_sort_test application_client_test pm_service_request_test)
+    add_dependencies(test-unit bounded_sort_test application_client_test pm_service_request_test)
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
     return()

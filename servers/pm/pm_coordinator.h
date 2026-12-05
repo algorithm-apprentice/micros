@@ -76,6 +76,10 @@ struct micros_pm_coordinator_backend {
         void *context, micros_endpoint_t grantor, micros_grant_t grant,
         size_t offset, uintptr_t local_address, size_t length
     );
+    micros_runtime_result_t (*grant_copy_to)(
+        void *context, micros_endpoint_t grantor, micros_grant_t grant,
+        size_t offset, uintptr_t local_address, size_t length
+    );
     micros_runtime_result_t (*call)(
         void *context, micros_endpoint_t peer, struct micros_ipc_message *message
     );
