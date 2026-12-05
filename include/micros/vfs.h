@@ -1,6 +1,7 @@
 #ifndef MICROS_VFS_H
 #define MICROS_VFS_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -86,5 +87,38 @@ enum micros_vfs_control_result {
     MICROS_VFS_CONTROL_RESULT_MALFORMED = -1,
     MICROS_VFS_CONTROL_RESULT_OK = 0,
 };
+
+struct micros_vfs_directory_record {
+    uint32_t size;
+    uint32_t mode;
+    uint32_t name_length;
+    uint32_t reserved0;
+    uint8_t name[MICROS_VFS_NAME_MAX];
+    uint32_t reserved1;
+};
+
+_Static_assert(
+    sizeof(struct micros_vfs_directory_record)
+        == MICROS_VFS_DIRECTORY_RECORD_SIZE,
+    "VFS directory record ABI changed"
+);
+_Static_assert(
+    offsetof(struct micros_vfs_directory_record, size) == 0
+        && offsetof(struct micros_vfs_directory_record, mode) == 4
+        && offsetof(
+            struct micros_vfs_directory_record,
+            name_length
+        ) == 8
+        && offsetof(
+            struct micros_vfs_directory_record,
+            reserved0
+        ) == 12
+        && offsetof(struct micros_vfs_directory_record, name) == 16
+        && offsetof(
+            struct micros_vfs_directory_record,
+            reserved1
+        ) == 76,
+    "VFS directory record offsets changed"
+);
 
 #endif

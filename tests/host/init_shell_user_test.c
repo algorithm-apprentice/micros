@@ -1,0 +1,667 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "micros/application_client.h"
+#include "micros/application_runtime.h"
+#include "micros/ramfs.h"
+#include "user/commands/commands_internal.h"
+#include "user/init/init_internal.h"
+#include "user/shell/shell_internal.h"
+
+enum fake_scenario {
+    FAKE_IDLE = 0,
+    FAKE_INIT,
+    FAKE_SHELL,
+    FAKE_CAT,
+    FAKE_LS,
+    FAKE_PS,
+};
+
+struct fake_userland {
+    enum fake_scenario scenario;
+    enum micros_pm_result spawn_result;
+    enum micros_pm_exit_kind wait_kind;
+    uint64_t next_pid;
+    uint64_t waited_pid;
+    uint32_t spawn_calls;
+    uint32_t wait_calls;
+    uint32_t open_calls;
+    uint32_t close_calls;
+    uint32_t read_calls;
+    uint32_t getdents_calls;
+    uint32_t baseline_checkpoints;
+    uint32_t reaped_checkpoints;
+    char spawn_path[256];
+    size_t spawn_argument_count;
+    char spawn_arguments[8][256];
+    const char *input_lines[8];
+    size_t input_count;
+    size_t input_index;
+    uint8_t output[8192];
+    size_t output_size;
+    uint32_t last_write_descriptor;
+    bool fail_stdout_write;
+    struct micros_application_process_snapshot snapshot;
+};
+
+micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
+micros_endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
+uint64_t micros_application_pid = 1;
+uint64_t micros_application_page_size = 4096;
+
+static struct fake_userland fake;
+
+#define EXPECT_TRUE(expression) \
+    do { \
+        if (!(expression)) { \
+            fprintf( \
+                stderr, \
+                "%s:%d: expected %s\n", \
+                __FILE__, \
+                __LINE__, \
+                #expression \
+            ); \
+            return false; \
+        } \
+    } while (false)
+
+static void fake_reset(enum fake_scenario scenario)
+{
+    memset(&fake, 0, sizeof(fake));
+    fake.scenario = scenario;
+    fake.spawn_result = MICROS_PM_RESULT_OK;
+    fake.wait_kind = MICROS_PM_EXIT_NORMAL;
+    fake.next_pid = 2;
+}
+
+void micros_init_checkpoint_baseline(
+    struct micros_application_client *client
+)
+{
+    (void)client;
+    ++fake.baseline_checkpoints;
+}
+
+void micros_init_checkpoint_reaped(
+    struct micros_application_client *client
+)
+{
+    (void)client;
+    ++fake.reaped_checkpoints;
+}
+
+static bool copy_string(
+    char destination[256],
+    const char *source
+)
+{
+    size_t index;
+
+    for (index = 0; index < 256; ++index) {
+        destination[index] = source[index];
+        if (source[index] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+enum micros_application_client_error micros_application_spawn(
+    struct micros_application_client *client,
+    const char *path,
+    const char *const arguments[],
+    size_t argument_count,
+    const char *const environment[],
+    size_t environment_count,
+    const struct micros_spawn_descriptor_action *descriptor_actions,
+    size_t descriptor_action_count,
+    struct micros_application_pm_result *result
+)
+{
+    size_t index;
+
+    (void)client;
+    if (
+        path == NULL
+        || arguments == NULL
+        || argument_count == 0
+        || argument_count > 8
+        || environment_count != 1
+        || environment == NULL
+        || strcmp(environment[0], "PATH=/bin") != 0
+        || descriptor_action_count != 3
+        || descriptor_actions == NULL
+        || result == NULL
+        || !copy_string(fake.spawn_path, path)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    for (index = 0; index < 3; ++index) {
+        if (
+            descriptor_actions[index].source != index
+            || descriptor_actions[index].destination != index
+            || descriptor_actions[index].operation
+                != MICROS_SPAWN_DESCRIPTOR_DUPLICATE
+        ) {
+            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        }
+    }
+    fake.spawn_argument_count = argument_count;
+    for (index = 0; index < argument_count; ++index) {
+        if (!copy_string(fake.spawn_arguments[index], arguments[index])) {
+            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        }
+    }
+    ++fake.spawn_calls;
+    memset(result, 0, sizeof(*result));
+    result->result = fake.spawn_result;
+    if (fake.spawn_result == MICROS_PM_RESULT_OK) {
+        result->pid = fake.next_pid++;
+    }
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_wait(
+    uint64_t pid,
+    struct micros_application_pm_result *result
+)
+{
+    if (pid == 0 || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    fake.waited_pid = pid;
+    ++fake.wait_calls;
+    memset(result, 0, sizeof(*result));
+    result->result = MICROS_PM_RESULT_OK;
+    result->pid = pid;
+    result->exit_kind = fake.wait_kind;
+    result->exit_code = 0;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_process_list(
+    struct micros_application_client *client,
+    struct micros_application_process_snapshot *snapshot,
+    enum micros_pm_result *result
+)
+{
+    (void)client;
+    if (snapshot == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    *snapshot = fake.snapshot;
+    *result = MICROS_PM_RESULT_OK;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_open(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t flags,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+)
+{
+    (void)client;
+    (void)mode;
+    if (
+        path == NULL
+        || result == NULL
+        || (
+            fake.scenario == FAKE_CAT
+            && (
+                strcmp(path, "/a") != 0
+                || flags != MICROS_VFS_OPEN_READ
+            )
+        )
+        || (
+            fake.scenario == FAKE_LS
+            && (
+                strcmp(path, "/bin") != 0
+                || flags
+                    != (
+                        MICROS_VFS_OPEN_READ
+                        | MICROS_VFS_OPEN_DIRECTORY
+                    )
+            )
+        )
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    ++fake.open_calls;
+    memset(result, 0, sizeof(*result));
+    result->result = MICROS_VFS_RESULT_OK;
+    result->descriptor = 3;
+    result->mode = fake.scenario == FAKE_LS
+        ? MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555)
+        : MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_close(
+    uint32_t descriptor,
+    struct micros_application_vfs_result *result
+)
+{
+    if (descriptor != 3 || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    ++fake.close_calls;
+    memset(result, 0, sizeof(*result));
+    result->result = MICROS_VFS_RESULT_OK;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_read(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    size_t count,
+    struct micros_application_vfs_result *result
+)
+{
+    const char *bytes;
+    size_t length;
+
+    if (client == NULL || result == NULL || count > sizeof(client->page)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    if (fake.scenario == FAKE_SHELL) {
+        if (
+            descriptor != 0
+            || fake.input_index == fake.input_count
+        ) {
+            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        }
+        bytes = fake.input_lines[fake.input_index++];
+    } else if (fake.scenario == FAKE_CAT) {
+        if (descriptor != 3 && descriptor != 0) {
+            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        }
+        bytes = fake.read_calls == 0 ? "abc" : "";
+    } else {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    length = strlen(bytes);
+    if (length > count) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    memcpy(client->page, bytes, length);
+    ++fake.read_calls;
+    memset(result, 0, sizeof(*result));
+    result->result = MICROS_VFS_RESULT_OK;
+    result->count = length;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_write_all(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    const uint8_t *bytes,
+    size_t count,
+    enum micros_vfs_result *result
+)
+{
+    (void)client;
+    if (
+        (descriptor != 1 && descriptor != 2)
+        || (count != 0 && bytes == NULL)
+        || result == NULL
+        || count > sizeof(fake.output) - fake.output_size
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    fake.last_write_descriptor = descriptor;
+    if (descriptor == 1 && fake.fail_stdout_write) {
+        *result = MICROS_VFS_RESULT_DESCRIPTOR;
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
+    memcpy(&fake.output[fake.output_size], bytes, count);
+    fake.output_size += count;
+    *result = MICROS_VFS_RESULT_OK;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+static void fill_directory_record(
+    struct micros_vfs_directory_record *record,
+    const char *name
+)
+{
+    size_t length = strlen(name);
+
+    memset(record, 0, sizeof(*record));
+    record->size = MICROS_VFS_DIRECTORY_RECORD_SIZE;
+    record->mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0555);
+    record->name_length = (uint32_t)length;
+    memcpy(record->name, name, length);
+}
+
+enum micros_application_client_error micros_application_getdents(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    size_t count,
+    struct micros_application_vfs_result *result
+)
+{
+    static const char *const names[] = {"..", "z", ".", "a"};
+    size_t index;
+
+    if (
+        fake.scenario != FAKE_LS
+        || client == NULL
+        || descriptor != 3
+        || count
+            != sizeof(client->page)
+                / MICROS_VFS_DIRECTORY_RECORD_SIZE
+                * MICROS_VFS_DIRECTORY_RECORD_SIZE
+        || count < sizeof(names) / sizeof(names[0])
+                * MICROS_VFS_DIRECTORY_RECORD_SIZE
+        || result == NULL
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    memset(result, 0, sizeof(*result));
+    result->result = MICROS_VFS_RESULT_OK;
+    if (fake.getdents_calls++ != 0) {
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
+    for (index = 0; index < sizeof(names) / sizeof(names[0]); ++index) {
+        fill_directory_record(
+            (struct micros_vfs_directory_record *)
+                &client->page[
+                    index * MICROS_VFS_DIRECTORY_RECORD_SIZE
+                ],
+            names[index]
+        );
+    }
+    result->count = sizeof(names) / sizeof(names[0])
+        * MICROS_VFS_DIRECTORY_RECORD_SIZE;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+static bool output_is(const char *expected)
+{
+    size_t size = strlen(expected);
+
+    return fake.output_size == size
+        && memcmp(fake.output, expected, size) == 0;
+}
+
+static bool test_init_policy(void)
+{
+    struct micros_application_client client;
+    char *argv[] = {"init", NULL};
+    char *envp[] = {"PATH=/bin:/sbin", NULL};
+
+    fake_reset(FAKE_INIT);
+    micros_application_pid = 1;
+    EXPECT_TRUE(
+        micros_init_startup_valid(1, argv, envp)
+        && micros_init_run_session(&client)
+        && fake.baseline_checkpoints == 1
+        && fake.reaped_checkpoints == 1
+        && fake.spawn_calls == 1
+        && strcmp(fake.spawn_path, "/bin/sh") == 0
+        && fake.wait_calls == 1
+        && fake.waited_pid == 2
+    );
+    fake.wait_kind = MICROS_PM_EXIT_FAULT;
+    EXPECT_TRUE(!micros_init_run_session(&client));
+    return true;
+}
+
+static bool test_shell_parser(void)
+{
+    struct micros_shell_command command;
+    char line[] = " \techo  hello\t\n";
+    char path[256];
+    char long_name[252];
+    size_t index;
+
+    EXPECT_TRUE(
+        micros_shell_parse_line(
+            line,
+            sizeof(line) - 1,
+            &command
+        ) == MICROS_SHELL_PARSE_COMMAND
+        && command.argument_count == 2
+        && strcmp(command.arguments[0], "echo") == 0
+        && strcmp(command.arguments[1], "hello") == 0
+        && micros_shell_resolve_path("echo", path)
+            == MICROS_SHELL_RESOLVE_OK
+        && strcmp(path, "/bin/echo") == 0
+        && micros_shell_resolve_path("./tool", path)
+            == MICROS_SHELL_RESOLVE_OK
+        && strcmp(path, "./tool") == 0
+    );
+    for (index = 0; index < 251; ++index) {
+        long_name[index] = 'x';
+    }
+    long_name[251] = '\0';
+    EXPECT_TRUE(
+        micros_shell_resolve_path(long_name, path)
+            == MICROS_SHELL_RESOLVE_TOO_LONG
+    );
+    return true;
+}
+
+static bool test_shell_loop(void)
+{
+    struct micros_application_client client;
+    char *argv[] = {"sh", NULL};
+    char *envp[] = {"PATH=/bin", NULL};
+
+    fake_reset(FAKE_SHELL);
+    micros_application_pid = 2;
+    fake.input_lines[0] = "echo hi\n";
+    fake.input_lines[1] = "exit\n";
+    fake.input_count = 2;
+    EXPECT_TRUE(
+        micros_shell_startup_valid(1, argv, envp)
+        && micros_shell_run(&client) == 0
+        && fake.spawn_calls == 1
+        && strcmp(fake.spawn_path, "/bin/echo") == 0
+        && fake.spawn_argument_count == 2
+        && strcmp(fake.spawn_arguments[1], "hi") == 0
+        && fake.waited_pid == 2
+        && output_is(
+            "micros shell 0.1.0\n"
+            "micros$ "
+            "micros$ "
+        )
+    );
+
+    fake_reset(FAKE_SHELL);
+    fake.spawn_result = MICROS_PM_RESULT_NOT_FOUND;
+    fake.input_lines[0] = "missing\n";
+    fake.input_lines[1] = "exit\n";
+    fake.input_count = 2;
+    EXPECT_TRUE(
+        micros_shell_run(&client) == 0
+        && output_is(
+            "micros shell 0.1.0\n"
+            "micros$ "
+            "sh: missing: not found\n"
+            "micros$ "
+        )
+    );
+    return true;
+}
+
+static bool test_echo(void)
+{
+    char *argv[] = {"echo", "hello", "micros", NULL};
+    char *envp[] = {"PATH=/bin", NULL};
+
+    fake_reset(FAKE_IDLE);
+    EXPECT_TRUE(
+        micros_echo_run(3, argv, envp) == 0
+        && output_is("hello micros\n")
+    );
+    fake_reset(FAKE_IDLE);
+    argv[1] = "-n";
+    argv[2] = NULL;
+    EXPECT_TRUE(
+        micros_echo_run(2, argv, envp) == 0
+        && fake.output_size == 0
+    );
+    /* Regression: explicit path argv[0] = "/bin/echo" */
+    fake_reset(FAKE_IDLE);
+    {
+        char *explicit_argv[] = {"/bin/echo", "explicit", NULL};
+
+        EXPECT_TRUE(
+            micros_echo_run(2, explicit_argv, envp) == 0
+            && output_is("explicit\n")
+        );
+    }
+    return true;
+}
+
+static bool test_cat(void)
+{
+    char *argv[] = {"cat", "/a", NULL};
+    char *envp[] = {"PATH=/bin", NULL};
+
+    fake_reset(FAKE_CAT);
+    EXPECT_TRUE(
+        micros_cat_run(2, argv, envp) == 0
+        && output_is("abc")
+        && fake.open_calls == 1
+        && fake.close_calls == 1
+        && fake.read_calls == 2
+    );
+    return true;
+}
+
+static bool test_ls(void)
+{
+    char *argv[] = {"ls", "/bin", NULL};
+    char *envp[] = {"PATH=/bin", NULL};
+
+    fake_reset(FAKE_LS);
+    EXPECT_TRUE(
+        micros_ls_run(2, argv, envp) == 0
+        && output_is("a\nz\n")
+        && fake.close_calls == 1
+    );
+    /* Regression: excess user operands return status 1 on fd 2 (no trap) */
+    fake_reset(FAKE_LS);
+    {
+        char *extra_argv[] = {"/bin/ls", "/bin", "/etc", NULL};
+
+        EXPECT_TRUE(
+            micros_ls_run(3, extra_argv, envp) == 1
+            && output_is("ls: error\n")
+            && fake.last_write_descriptor == 2
+        );
+    }
+    return true;
+}
+
+static void fill_process(
+    struct micros_pm_process_snapshot_record *record,
+    uint32_t state,
+    uint32_t flags,
+    uint64_t pid,
+    uint64_t parent,
+    const char *command
+)
+{
+    size_t length = strlen(command);
+
+    memset(record, 0, sizeof(*record));
+    record->version = MICROS_PM_PROCESS_RECORD_VERSION;
+    record->size = MICROS_PM_PROCESS_RECORD_SIZE;
+    record->state = state;
+    record->flags = flags;
+    record->pid = pid;
+    record->parent_pid = parent;
+    record->command_length = (uint32_t)length;
+    memcpy(record->command, command, length);
+}
+
+static bool test_ps(void)
+{
+    char *argv[] = {"ps", NULL};
+    char *envp[] = {"PATH=/bin", NULL};
+
+    fake_reset(FAKE_PS);
+    fake.snapshot.record_count = 3;
+    fill_process(
+        &fake.snapshot.records[0],
+        MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        MICROS_PM_PROCESS_FLAG_REAPER,
+        1,
+        0,
+        "init"
+    );
+    fill_process(
+        &fake.snapshot.records[1],
+        MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        0,
+        2,
+        1,
+        "sh"
+    );
+    fill_process(
+        &fake.snapshot.records[2],
+        MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        0,
+        6,
+        2,
+        "ps"
+    );
+    EXPECT_TRUE(
+        micros_ps_run(1, argv, envp) == 0
+        && output_is(
+            "PID PPID STATE COMMAND\n"
+            "1 0 RUN init\n"
+            "2 1 RUN sh\n"
+            "6 2 RUN ps\n"
+        )
+    );
+    /* Regression: extra operand -> stderr (fd 2) + exit 1; stdout VFS error -> exit 1 */
+    fake_reset(FAKE_PS);
+    {
+        char *extra_argv[] = {"/bin/ps", "extra", NULL};
+
+        EXPECT_TRUE(
+            micros_ps_run(2, extra_argv, envp) == 1
+            && output_is("ps: error\n")
+            && fake.last_write_descriptor == 2
+        );
+    }
+    fake_reset(FAKE_PS);
+    fake.snapshot.record_count = 1;
+    fill_process(
+        &fake.snapshot.records[0],
+        MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        MICROS_PM_PROCESS_FLAG_REAPER,
+        1,
+        0,
+        "init"
+    );
+    fake.fail_stdout_write = true;
+    EXPECT_TRUE(micros_ps_run(1, argv, envp) == 1);
+    return true;
+}
+
+int main(void)
+{
+    if (
+        !test_init_policy()
+        || !test_shell_parser()
+        || !test_shell_loop()
+        || !test_echo()
+        || !test_cat()
+        || !test_ls()
+        || !test_ps()
+    ) {
+        return 1;
+    }
+    printf("init and shell userland tests passed\n");
+    return 0;
+}

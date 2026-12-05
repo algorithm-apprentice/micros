@@ -67,5 +67,11 @@ bool micros_elf_spawn_same_service_resources(
     const struct micros_elf_spawn_service_resources *baseline,
     const struct micros_elf_spawn_service_resources *current
 );
+#ifdef MICROS_BUILD_SHELL_TEST
+bool micros_shell_same_service_resources(
+    const struct micros_elf_spawn_service_resources *baseline,
+    const struct micros_elf_spawn_service_resources *current
+);
+#endif
 
 #endif

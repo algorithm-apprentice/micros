@@ -144,64 +144,35 @@ If these fields cannot be stated, the task is not ready to implement.
 
 ## Documentation-first and test-first sequence
 
-Every implementation-bearing outcome uses two separately reviewed phases.
-Pure documentation corrections that introduce no new decision or behavior
-need only one documentation PR under
-[ADR-0033](../adr/0033-reviewed-design-before-implementation.md#documentation-only-work);
-do not create a fictitious implementation task or runtime Red for them.
+Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), one
+coherent outcome is delivered in **one pull request by default**. Separate
+design-only pull requests and new ADRs are reserved for major cross-service
+ABI, privilege-boundary, or multi-subsystem architectural changes.
 
-### Design phase
+### Standard single-PR delivery loop
 
-1. Create paired design and implementation todos, make implementation depend
-   on design, leave implementation pending, and activate only design.
-2. Research the relevant source and platform behavior, logical data
-   structures, algorithms, and complexity envelope.
-3. Define the baseline, goal, non-goals, ownership, state, failure,
-   structural/algorithmic mapping, and acceptance contracts, including
-   responsibility boundaries when source organization changes, in canonical
-   documents and a Proposed ADR.
-4. Keep production code, executable tests/models/harnesses, build scaffolding,
-   dependencies, and reusable prototypes out of the design pull request.
-5. Stage the complete design change, verify no unstaged/untracked task files
-   remain, and record documentation, structure, and three-layer diff evidence
-   against `HEAD` plus the staged tree ID.
-6. Independently review the design until no substantive issue remains.
-7. Update the staged evidence after corrections.
-8. Mark the design Accepted and squash-merge it.
+1. Create a branch from current `main` for one coherent, dependency-ready
+   outcome.
+2. When introducing a major architectural or ABI boundary, draft or update the
+   relevant ADR/architecture doc (a separate design PR is optional).
+3. Plan small, green, bisectable commits.
+4. Use test-first development at the correct layer (native unit/model tests
+   for portable logic; real QEMU component/integration/end-to-end tests for
+   hardware, privilege, or cross-service flows).
+5. If implementation exposes a minor design refinement, update the design doc
+   and code together in the same pull request rather than abandoning the branch.
+6. Run the applicable checks (`tools/check_docs.py`, native unit/model tests,
+   and affected QEMU workflows) and record exact commands and results.
+7. Obtain an independent review for substantive changes, address justified
+   findings, re-verify, and squash-merge into one outcome commit on `main`.
 
-The design pull request records `Phase: Design`, its dependency-ready outcome,
-and the evidence used to make the design implementation-ready.
+### Optional separate design phase (major architectural changes only)
 
-### Implementation phase
-
-1. Move the dependent implementation todo from pending to in-progress and
-   create its fresh branch only after the design merge.
-2. Reference the merged design pull request and commit.
-3. Plan the small green commit sequence.
-4. Write the smallest failing test at the correct layer.
-5. Implement the minimum production behavior that makes it pass.
-6. Preserve the accepted responsibility boundaries and private dependency
-   direction.
-7. Commit that coherent green slice.
-8. Refactor in a separate green commit when useful.
-9. Run the narrow suite and then the milestone gate.
-10. Stage the complete change, verify `git diff --quiet`, verify no untracked
-   task files remain, and record `HEAD`, `git write-tree`, commands, and
-   results.
-11. Independently review the complete implementation.
-12. Correct justified findings, update the staged evidence, and repeat review.
-13. Squash-merge the implementation task into one `main` commit.
-
-The implementation pull request records `Phase: Implementation`, its merged
-design reference, Red-Green-Refactor evidence, exact author-run validation,
-and independent review outcome.
-
-If implementation exposes an incomplete accepted design, stop. Mark the
-implementation blocked, close and abandon its pull request/branch, merge a
-corrective design-only pull request, update the implementation design
-reference, return the todo to pending/in-progress, then restart implementation
-from current `main`. The corrective design task is the only active task while
-the implementation is blocked.
+When an outcome introduces a major cross-service protocol, new privilege
+boundary, or milestone-spanning contract that benefits from review before code
+is written, a separate design-only PR may precede implementation. It records
+ownership, invariants, failure boundaries, and acceptance criteria without
+requiring a separate ADR for every routine follow-up change.
 
 ## TDD by layer
 
@@ -281,22 +252,16 @@ the author's suite. Review ends only when no substantive issue remains.
 
 ## Pull request and merge
 
-The pull request template is the durable phase record. Implementation-bearing
-outcomes identify `Phase: Design` or `Phase: Implementation`; a pure
-documentation correction states that scope explicitly.
+The pull request template records the single coherent outcome, scope,
+non-goals, relevant ADRs (with a new ADR only when an architectural or ABI
+boundary changes), test-first/regression evidence, exact verification commands
+and results, and independent review outcome. "Tests pass" without commands is
+insufficient.
 
-A design PR records baseline evidence, completed contracts, ADR status,
-non-goals, acceptance evidence, and independent design review. It does not
-invent Red/Green evidence or contain executable implementation artifacts.
-
-An implementation PR references the merged design and records commit planning,
-Red/Green/Refactor evidence, exact author-run validation, and independent
-implementation review. "Tests pass" without commands is insufficient.
-
-After required checks and independent review are clean, the pull request may be
-merged without waiting for an additional manual approval. Squash-merge each
-phase into one outcome commit. The implementation branch is created only after
-the design outcome is on `main`.
+After required checks and independent review are clean, squash-merge the pull
+request into one outcome commit on `main`. Separate design-only PRs remain
+optional for major cross-service ABI or security-boundary changes under
+[ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
 
 ## Preventing stale AI context
 

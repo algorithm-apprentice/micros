@@ -303,6 +303,7 @@ class QemuResult:
     return_code: Optional[int]
     timed_out: bool
     serial_input_sent: bool = False
+    serial_input_steps_sent: int = 0
 
 
 def _split_output_records(output):

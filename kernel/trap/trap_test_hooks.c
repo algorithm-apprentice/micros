@@ -3,6 +3,9 @@
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
 #include "kernel/tests/spawn/elf_spawn_test.h"
 #endif
+#ifdef MICROS_BUILD_SHELL_TEST
+#include "kernel/tests/shell/shell_test.h"
+#endif
 #ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
 #include "kernel/tests/memory/address_space_handoff_test.h"
 #endif
@@ -205,6 +208,20 @@ bool trap_test_hooks_user_faults(
                 != MICROS_SCHEDULER_OK
         ) {
             MICROS_TRAP_PANIC(hart->hardware_id, "elf-spawn-test-return", frame);
+        }
+        return true;
+    }
+#endif
+#ifdef MICROS_BUILD_SHELL_TEST
+    if (
+        !user_timer && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && micros_init_shell_test_handle_trap(hart, frame)
+    ) {
+        if (
+            micros_scheduler_select_user_return(hart, frame)
+                != MICROS_SCHEDULER_OK
+        ) {
+            MICROS_TRAP_PANIC(hart->hardware_id, "shell-test-return", frame);
         }
         return true;
     }

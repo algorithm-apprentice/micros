@@ -334,7 +334,7 @@ class ValidationPlanTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(validation_plan.requires_full_tier([path]))
                 self.assertEqual(
-                    ["test-qemu-pm-service", "test-qemu-elf-spawn"]
+                    ["test-qemu-pm-service", "test-qemu-elf-spawn", "test-qemu-shell"]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
                 )
@@ -1050,8 +1050,6 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-trap": "arch/riscv64/trap_test.S",
             "test-qemu-timer": "arch/riscv64/sbi.c",
             "test-qemu-uart-console": "kernel/uart_console_test.c",
-            "test-qemu-terminal-failure": "tests/qemu/terminal_failure_kernel.c",
-            "test-qemu-panic-trace": "tests/qemu/panic_trace_kernel.c",
             "test-qemu-frame-allocator": "kernel/frame_allocator.c",
             "test-qemu-trap-panic": "arch/riscv64/trap_test.S",
             "test-qemu-mmu": "kernel/mmu_test.c",
@@ -1067,6 +1065,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-ramfs": "kernel/ramfs_service_test.c",
             "test-qemu-vfs": "kernel/vfs_service_test.c",
             "test-qemu-elf-spawn": "kernel/elf_spawn_test.c",
+            "test-qemu-shell": "kernel/tests/shell/shell_test.c",
             "test-qemu-vm-ready-early": "tests/qemu/vm_server.c",
             "test-qemu-vm-self-fault": "tests/qemu/vm_self_fault.S",
             "test-qemu-vm-self-fault-sealed": "tests/qemu/vm_self_fault.S",
@@ -1183,7 +1182,7 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertEqual(
             len(validation_plan.QEMU_WORKFLOWS)
             + len(validation_plan.IMAGE_WORKFLOWS)
-            + 6,
+            + 5,
             len(commands),
         )
 

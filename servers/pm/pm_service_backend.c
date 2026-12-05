@@ -85,6 +85,15 @@ static micros_runtime_result_t service_backend_grant_copy(
     return micros_runtime_grant_copy_from(grantor, grant, offset, local, size);
 }
 
+static micros_runtime_result_t service_backend_grant_copy_to(
+    void *context, micros_endpoint_t grantor, micros_grant_t grant, size_t offset,
+    uintptr_t local, size_t size
+)
+{
+    (void)context;
+    return micros_runtime_grant_copy_to(grantor, grant, offset, local, size);
+}
+
 static micros_runtime_result_t service_backend_call(
     void *context, micros_endpoint_t peer, struct micros_ipc_message *message
 )
@@ -115,6 +124,7 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,
+        .grant_copy_to = service_backend_grant_copy_to,
         .call = service_backend_call,
         .reply = service_backend_reply,
     };

@@ -1617,7 +1617,7 @@ Its independently captured base has 1,518 files. The fixed runtime remains
 #232. The archived implementation is reference only and supplies no event
 for this fresh attempt.
 
-The [source declaration](../../tests/host/selected_release_handoff_source.py)
+The historical source declaration `tests/host/selected_release_handoff_source.py` (retired by ADR-0147)
 binds complete current interfaces, 23 helpers, 32 mutable functions and nine
 removals before production edits. Its 55 current function contracts and
 566-function/532-site fixed primitive inventory remain independent of
@@ -1648,13 +1648,13 @@ before rejecting a mutation and never consults a live authority provider.
 The ownership model derives index order independently; failure snapshots
 include every new field and both complete scratch selections/mode.
 
-The [native fixture](../../tests/host/selected_release_handoff_test.c)
+The historical native fixture `tests/host/selected_release_handoff_test.c` (retired by ADR-0147)
 has 128 common rows and 154 current-only guard records.
 Its context-before-root guard isolates an off-path table in a complete
 native host page before applying protection. This preserves the same
 forbidden early walk on hosts whose protection page exceeds one RISC-V
 frame, without protecting earlier context paths.
-The [generator](../../tools/generate_selected_release_handoff_fixture.py)
+The historical generator `tools/generate_selected_release_handoff_fixture.py` (retired by ADR-0147)
 uses the 214 fixed native inputs or admitted actual current sources.
 Five products add one full-only slow CTest and retain the existing
 depth-one generator pool; fast-tier membership is unchanged.

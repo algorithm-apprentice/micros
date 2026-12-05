@@ -7,7 +7,7 @@ static bool pending_cleanup_debt_exists(
     return (
         state->pending.state
             == MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
         || state->pending.state
             == MICROS_VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE
 #endif

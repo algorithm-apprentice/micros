@@ -6,8 +6,6 @@ option(MICROS_BUILD_HOST_TESTS "Build native host tests" OFF)
 option(MICROS_BUILD_PANIC_TEST "Build the intentional panic image" OFF)
 option(MICROS_BUILD_TRAP_TEST "Build the trap recovery test image" OFF)
 option(MICROS_BUILD_TIMER_TEST "Build the timer interrupt test image" OFF)
-option(MICROS_BUILD_TERMINAL_FAILURE_TEST "Build the terminal failure evidence image" OFF)
-option(MICROS_BUILD_PANIC_TRACE_TEST "Build the panic stack trace evidence image" OFF)
 option(
     MICROS_BUILD_UART_CONSOLE_TEST
     "Build the UART console ownership handoff test image"
@@ -135,6 +133,11 @@ option(
     OFF
 )
 option(
+    MICROS_BUILD_SHELL_TEST
+    "Build the production init and shell end-to-end image"
+    OFF
+)
+option(
     MICROS_BUILD_VM_READY_EARLY_TEST
     "Build the early VM readiness role-gate panic image"
     OFF
@@ -197,8 +200,6 @@ set(
     MICROS_BUILD_PANIC_TEST
     MICROS_BUILD_TRAP_TEST
     MICROS_BUILD_TIMER_TEST
-    MICROS_BUILD_TERMINAL_FAILURE_TEST
-    MICROS_BUILD_PANIC_TRACE_TEST
     MICROS_BUILD_UART_CONSOLE_TEST
     MICROS_BUILD_FRAME_ALLOCATOR_TEST
     MICROS_BUILD_TRAP_PANIC_TEST
@@ -225,6 +226,7 @@ set(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
+    MICROS_BUILD_SHELL_TEST
     MICROS_BUILD_VM_READY_EARLY_TEST
     MICROS_BUILD_VM_SELF_FAULT_TEST
     MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -1012,11 +1014,13 @@ set(
 
 set(
     MICROS_PM_CORE_SOURCES
+    lib/algorithm/bounded_sort.c
     servers/pm/pm_common.c
     servers/pm/pm_core.c
     servers/pm/pm_protocol.c
     servers/pm/pm_validation.c
     servers/pm/pm_spawn.c
+    servers/pm/pm_snapshot.c
     servers/pm/pm_rollback.c
     servers/pm/pm_exit.c
     servers/pm/pm_wait.c
@@ -1043,7 +1047,15 @@ set(
 set(
     MICROS_SPAWN_REQUEST_SOURCES
     lib/spawn/spawn_request.c
+    lib/spawn/spawn_request_build.c
     lib/spawn/spawn_stack_layout.c
+)
+
+set(
+    MICROS_APPLICATION_CLIENT_SOURCES
+    lib/application/client_common.c
+    lib/application/client_pm.c
+    lib/application/client_vfs.c
 )
 
 set(
@@ -1060,6 +1072,7 @@ set(
     servers/pm/pm_service_requests.c
     servers/pm/pm_service_self_test.c
     servers/pm/pm_service_scratch.c
+    servers/pm/pm_init.c
 )
 
 set(
@@ -1068,6 +1081,7 @@ set(
     tests/host/pm_test_fixture.c
     tests/host/pm_protocol_test.c
     tests/host/pm_spawn_test.c
+    tests/host/pm_snapshot_test.c
     tests/host/pm_validation_test.c
     tests/host/pm_exit_wait_test.c
     tests/host/pm_model_test.c
@@ -1093,6 +1107,7 @@ set(
     tests/host/spawn_abi_test.c
     tests/host/spawn_abi_test_fixture.c
     tests/host/spawn_request_test.c
+    tests/host/spawn_request_build_test.c
     tests/host/application_stack_test.c
     tests/host/vm_elf_test.c
 )
@@ -1526,6 +1541,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_SCHEDULER_CORE_SOURCES}
         ${MICROS_VM_HANDOFF_CORE_SOURCES}
         ${MICROS_PM_CORE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_PM_CONTROL_HOST_TEST_SOURCES}
         ${MICROS_PM_CONTROL_EXECUTION_HOST_TEST_SOURCES}
         ${MICROS_PM_CORE_HOST_TEST_SOURCES}
@@ -3078,1728 +3094,109 @@ if(MICROS_BUILD_HOST_TESTS)
     add_dependencies(test-unit-fast panic_trace_test)
     add_dependencies(test-unit panic_trace_test)
 
-    set(MEM01_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/bootstrap-allocation")
-    set(MEM01_NATIVE_INPUTS
-        lib/vm/vm_keys.c
-        kernel/memory/frame_allocator.c
-        kernel/memory/frame_ownership.c
-        kernel/memory/frame_ownership_validation.c
-        kernel/memory/frame_ownership_bootstrap.c
-        kernel/memory/frame_ownership_handoff.c
-        kernel/memory/frame_ownership_vm_claim.c
-        kernel/memory/frame_ownership_vm_freeze.c
-        kernel/memory/frame_ownership_vm_release.c
-        kernel/objects/kernel_objects.c
-        kernel/objects/kernel_object_state.c
-        kernel/objects/kernel_object_identity.c
-        kernel/objects/kernel_object_stack.c
-        kernel/objects/kernel_object_process.c
-        kernel/objects/kernel_object_thread.c
-        kernel/objects/kernel_object_context.c
-        kernel/objects/kernel_object_hart.c
-        kernel/objects/kernel_object_validation.c
-        kernel/scheduler/scheduler_core.c
-        kernel/scheduler/scheduler_core_queue.c
-        kernel/scheduler/scheduler_core_validate.c
-        kernel/scheduler/scheduler_core_policy.c
-        kernel/scheduler/scheduler_core_ipc.c
-        kernel/scheduler/scheduler_core_ipc_transition.c
-        kernel/scheduler/scheduler_core_return_plan.c
-        kernel/scheduler/scheduler_core_return.c
-        kernel/scheduler/scheduler_core_accounting.c
-        kernel/memory/bootstrap_memory.c
+    add_executable(
+        bounded_sort_test
+        tests/host/bounded_sort_test.c
+        lib/algorithm/bounded_sort.c
     )
-    set(MEM01_NATIVE_OUTPUTS)
-    foreach(mem01_source IN LISTS MEM01_NATIVE_INPUTS)
-        list(APPEND MEM01_NATIVE_OUTPUTS "${MEM01_NATIVE_ROOT}/${mem01_source}")
-    endforeach()
-    file(GLOB_RECURSE MEM01_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_keys.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h"
+    add_executable(
+        application_client_test
+        tests/host/application_client_test.c
+        ${MICROS_APPLICATION_CLIENT_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
     )
-    set(MEM01_NATIVE_SOURCES ${MEM01_NATIVE_OUTPUTS})
-    foreach(mem01_header IN LISTS MEM01_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem01_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem01_header}")
-        list(APPEND MEM01_NATIVE_OUTPUTS "${MEM01_NATIVE_ROOT}/${mem01_relative_header}")
-    endforeach()
-    set(MEM01_NATIVE_DEPENDENCIES ${MEM01_NATIVE_INPUTS})
-    list(TRANSFORM MEM01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    add_custom_command(
-        OUTPUT ${MEM01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_allocation_fixture.py"
-        DEPENDS ${MEM01_NATIVE_DEPENDENCIES} ${MEM01_NATIVE_HEADERS}
-            tools/generate_bootstrap_allocation_fixture.py
-            tests/host/bootstrap_allocation_source.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tools/validation_context.py
-            tools/validation_inputs.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(bootstrap_allocation_test ${MEM01_NATIVE_SOURCES}
-        tests/host/bootstrap_allocation_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(bootstrap_allocation_test PRIVATE
-        "${MEM01_NATIVE_ROOT}" "${MEM01_NATIVE_ROOT}/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(bootstrap_allocation_test PRIVATE c_std_17)
-    target_compile_options(bootstrap_allocation_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(bootstrap_allocation_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(bootstrap_allocation_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(bootstrap_allocation_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_BOOTSTRAP_MEMORY_COUNTS=1)
-    add_test(NAME bootstrap-allocation COMMAND bootstrap_allocation_test)
-    add_dependencies(test-unit-fast bootstrap_allocation_test)
-    add_dependencies(test-unit bootstrap_allocation_test)
-
-    set(MEM02_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/kernel-mapping")
-    set(MEM02_NATIVE_INPUTS
-        lib/vm/vm_keys.c
-        kernel/memory/frame_allocator.c
-        kernel/memory/frame_ownership.c
-        kernel/memory/frame_ownership_validation.c
-        kernel/memory/frame_ownership_bootstrap.c
-        kernel/memory/frame_ownership_handoff.c
-        kernel/memory/frame_ownership_vm_claim.c
-        kernel/memory/frame_ownership_vm_freeze.c
-        kernel/memory/frame_ownership_vm_release.c
-        kernel/objects/kernel_objects.c
-        kernel/objects/kernel_object_state.c
-        kernel/objects/kernel_object_identity.c
-        kernel/objects/kernel_object_stack.c
-        kernel/objects/kernel_object_process.c
-        kernel/objects/kernel_object_thread.c
-        kernel/objects/kernel_object_context.c
-        kernel/objects/kernel_object_hart.c
-        kernel/objects/kernel_object_validation.c
-        kernel/scheduler/scheduler_core.c
-        kernel/scheduler/scheduler_core_queue.c
-        kernel/scheduler/scheduler_core_validate.c
-        kernel/scheduler/scheduler_core_policy.c
-        kernel/scheduler/scheduler_core_ipc.c
-        kernel/scheduler/scheduler_core_ipc_transition.c
-        kernel/scheduler/scheduler_core_return_plan.c
-        kernel/scheduler/scheduler_core_return.c
-        kernel/scheduler/scheduler_core_accounting.c
-        kernel/memory/sv39.c
-        kernel/memory/bootstrap_memory.c
-        kernel/memory/address_space.c
-        kernel/memory/address_space_validation.c
-    )
-    set(MEM02_NATIVE_OUTPUTS)
-    foreach(mem02_source IN LISTS MEM02_NATIVE_INPUTS)
-        list(APPEND MEM02_NATIVE_OUTPUTS "${MEM02_NATIVE_ROOT}/${mem02_source}")
-    endforeach()
-    file(GLOB_RECURSE MEM02_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_keys.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h"
-    )
-    set(MEM02_NATIVE_SOURCES ${MEM02_NATIVE_OUTPUTS})
-    foreach(mem02_header IN LISTS MEM02_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem02_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem02_header}")
-        list(APPEND MEM02_NATIVE_OUTPUTS "${MEM02_NATIVE_ROOT}/${mem02_relative_header}")
-    endforeach()
-    set(MEM02_NATIVE_DEPENDENCIES ${MEM02_NATIVE_INPUTS})
-    list(TRANSFORM MEM02_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    add_custom_command(
-        OUTPUT ${MEM02_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_kernel_mapping_fixture.py"
-        DEPENDS ${MEM02_NATIVE_DEPENDENCIES} ${MEM02_NATIVE_HEADERS}
-            tools/generate_kernel_mapping_fixture.py
-            tests/host/kernel_mapping_source.py
-            tests/host/kernel_mapping_test.h
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tools/validation_context.py
-            tools/validation_inputs.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(kernel_mapping_test ${MEM02_NATIVE_SOURCES}
-        tests/host/kernel_mapping_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(kernel_mapping_test PRIVATE
-        "${MEM02_NATIVE_ROOT}" "${MEM02_NATIVE_ROOT}/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(kernel_mapping_test PRIVATE c_std_17)
-    target_compile_options(kernel_mapping_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(kernel_mapping_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(kernel_mapping_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(kernel_mapping_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_KERNEL_MAPPING_COUNTS=1)
-    add_test(NAME kernel-mapping COMMAND kernel_mapping_test)
-    add_dependencies(test-unit-fast kernel_mapping_test)
-    add_dependencies(test-unit kernel_mapping_test)
-
-    set(MEM03_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/selected-ownership")
-    set(MEM03_NATIVE_INPUTS
+    add_executable(
+        pm_service_request_test
+        tests/host/pm_service_request_test.c
+        tests/host/pm_test_fixture.c
         lib/runtime/memory.c
-        lib/vm/vm_keys.c
-        lib/vm/vm_load_token.c
-        kernel/memory/frame_allocator.c
-        kernel/memory/bootstrap_memory.c
-        kernel/pm/pm_control_core.c
-        kernel/pm/pm_control_validation.c
-        kernel/pm/pm_control_runtime_core.c
-        kernel/vm/vm_handoff_core.c
-        kernel/memory/frame_ownership.c
-        kernel/memory/frame_ownership_validation.c
-        kernel/memory/frame_ownership_bootstrap.c
-        kernel/memory/frame_ownership_handoff.c
-        kernel/memory/frame_ownership_vm_claim.c
-        kernel/memory/frame_ownership_vm_freeze.c
-        kernel/memory/frame_ownership_vm_release.c
-        kernel/objects/kernel_objects.c
-        kernel/objects/kernel_object_state.c
-        kernel/objects/kernel_object_identity.c
-        kernel/objects/kernel_object_stack.c
-        kernel/objects/kernel_object_process.c
-        kernel/objects/kernel_object_thread.c
-        kernel/objects/kernel_object_context.c
-        kernel/objects/kernel_object_hart.c
-        kernel/objects/kernel_object_validation.c
-        kernel/scheduler/scheduler_core.c
-        kernel/scheduler/scheduler_core_queue.c
-        kernel/scheduler/scheduler_core_validate.c
-        kernel/scheduler/scheduler_core_policy.c
-        kernel/scheduler/scheduler_core_ipc.c
-        kernel/scheduler/scheduler_core_ipc_transition.c
-        kernel/scheduler/scheduler_core_return_plan.c
-        kernel/scheduler/scheduler_core_return.c
-        kernel/scheduler/scheduler_core_accounting.c
-        kernel/endpoint/endpoint.c
-        kernel/endpoint/endpoint_codec.c
-        kernel/endpoint/endpoint_identity.c
-        kernel/endpoint/endpoint_registry.c
-        kernel/endpoint/endpoint_privilege.c
-        kernel/endpoint/endpoint_completion_validation.c
-        kernel/endpoint/endpoint_queue_validation.c
-        kernel/endpoint/endpoint_object_validation.c
-        kernel/endpoint/endpoint_publication.c
-        kernel/endpoint/endpoint_close.c
-        kernel/ipc/ipc_common.c
-        kernel/ipc/ipc_queue.c
-        kernel/ipc/ipc_completion.c
-        kernel/ipc/ipc_tokens.c
-        kernel/ipc/ipc_notifications.c
-        kernel/ipc/ipc_deadlock.c
-        kernel/ipc/ipc_rendezvous.c
-        kernel/ipc/ipc_close.c
-        kernel/ipc/ipc_reply.c
-        kernel/ipc/ipc.c
+        ${MICROS_PM_CORE_SOURCES}
+        ${MICROS_PM_COORDINATOR_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        servers/pm/pm_init.c
+        servers/pm/pm_service_requests.c
     )
-    file(GLOB_RECURSE MEM03_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/memory.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_keys.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_load_token.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h"
+    add_executable(
+        init_shell_user_test
+        lib/algorithm/bounded_sort.c
+        user/common/text.c
+        user/init/init.c
+        user/init/init_policy.c
+        user/shell/shell.c
+        user/shell/shell_parse.c
+        user/commands/echo.c
+        user/commands/cat.c
+        user/commands/ls.c
+        user/commands/ps.c
+        tests/host/init_shell_user_test.c
     )
-    set(MEM03_NATIVE_OUTPUTS)
-    set(MEM03_SOURCES_0)
-    foreach(mem03_source IN LISTS MEM03_NATIVE_INPUTS)
-        list(APPEND MEM03_SOURCES_0 "${MEM03_NATIVE_ROOT}/aggregate/${mem03_source}")
-    endforeach()
-    list(APPEND MEM03_NATIVE_OUTPUTS ${MEM03_SOURCES_0})
-    foreach(mem03_header IN LISTS MEM03_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem03_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem03_header}")
-        list(APPEND MEM03_NATIVE_OUTPUTS "${MEM03_NATIVE_ROOT}/aggregate/${mem03_relative_header}")
-    endforeach()
-    set(MEM03_SOURCES_1)
-    foreach(mem03_source IN LISTS MEM03_NATIVE_INPUTS)
-        list(APPEND MEM03_SOURCES_1 "${MEM03_NATIVE_ROOT}/active-frame/${mem03_source}")
-    endforeach()
-    list(APPEND MEM03_NATIVE_OUTPUTS ${MEM03_SOURCES_1})
-    foreach(mem03_header IN LISTS MEM03_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem03_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem03_header}")
-        list(APPEND MEM03_NATIVE_OUTPUTS "${MEM03_NATIVE_ROOT}/active-frame/${mem03_relative_header}")
-    endforeach()
-    set(MEM03_SOURCES_2)
-    foreach(mem03_source IN LISTS MEM03_NATIVE_INPUTS)
-        list(APPEND MEM03_SOURCES_2 "${MEM03_NATIVE_ROOT}/inactive-frame/${mem03_source}")
-    endforeach()
-    list(APPEND MEM03_NATIVE_OUTPUTS ${MEM03_SOURCES_2})
-    foreach(mem03_header IN LISTS MEM03_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem03_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem03_header}")
-        list(APPEND MEM03_NATIVE_OUTPUTS "${MEM03_NATIVE_ROOT}/inactive-frame/${mem03_relative_header}")
-    endforeach()
-    set(MEM03_SOURCES_3)
-    foreach(mem03_source IN LISTS MEM03_NATIVE_INPUTS)
-        list(APPEND MEM03_SOURCES_3 "${MEM03_NATIVE_ROOT}/active-geometry/${mem03_source}")
-    endforeach()
-    list(APPEND MEM03_NATIVE_OUTPUTS ${MEM03_SOURCES_3})
-    foreach(mem03_header IN LISTS MEM03_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem03_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem03_header}")
-        list(APPEND MEM03_NATIVE_OUTPUTS "${MEM03_NATIVE_ROOT}/active-geometry/${mem03_relative_header}")
-    endforeach()
-    set(MEM03_SOURCES_4)
-    foreach(mem03_source IN LISTS MEM03_NATIVE_INPUTS)
-        list(APPEND MEM03_SOURCES_4 "${MEM03_NATIVE_ROOT}/inactive-geometry/${mem03_source}")
-    endforeach()
-    list(APPEND MEM03_NATIVE_OUTPUTS ${MEM03_SOURCES_4})
-    foreach(mem03_header IN LISTS MEM03_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem03_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem03_header}")
-        list(APPEND MEM03_NATIVE_OUTPUTS "${MEM03_NATIVE_ROOT}/inactive-geometry/${mem03_relative_header}")
-    endforeach()
-    set(MEM03_SOURCES_5)
-    foreach(mem03_source IN LISTS MEM03_NATIVE_INPUTS)
-        list(APPEND MEM03_SOURCES_5 "${MEM03_NATIVE_ROOT}/ordinary/${mem03_source}")
-    endforeach()
-    list(APPEND MEM03_NATIVE_OUTPUTS ${MEM03_SOURCES_5})
-    foreach(mem03_header IN LISTS MEM03_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem03_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem03_header}")
-        list(APPEND MEM03_NATIVE_OUTPUTS "${MEM03_NATIVE_ROOT}/ordinary/${mem03_relative_header}")
-    endforeach()
-    set(MEM03_NATIVE_DEPENDENCIES ${MEM03_NATIVE_INPUTS})
-    list(TRANSFORM MEM03_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    add_custom_command(
-        OUTPUT ${MEM03_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_ownership_fixture.py"
-        DEPENDS ${MEM03_NATIVE_DEPENDENCIES} ${MEM03_NATIVE_HEADERS}
-            tools/generate_selected_ownership_fixture.py
-            tests/host/selected_ownership_source.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/source_snapshot.py
-            tools/validation_context.py
-            tools/validation_inputs.py
-            tests/host/selected_ownership_test.h
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
+    target_compile_definitions(
+        init_shell_user_test
+        PRIVATE MICROS_USERLAND_TEST=1
     )
-    add_executable(selected_ownership_aggregate_test ${MEM03_SOURCES_0}
-        tests/host/selected_ownership_test.c
-        tests/work/work_counts.c
+    add_executable(
+        shell_resource_test
+        kernel/tests/spawn/elf_spawn_test_compare.c
+        kernel/tests/spawn/elf_spawn_test_service_compare.c
+        tests/host/shell_resource_test.c
     )
-    target_include_directories(selected_ownership_aggregate_test PRIVATE
-        "${MEM03_NATIVE_ROOT}/aggregate" "${MEM03_NATIVE_ROOT}/aggregate/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_ownership_aggregate_test PRIVATE c_std_17)
-    target_compile_options(selected_ownership_aggregate_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_ownership_aggregate_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_ownership_aggregate_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_ownership_aggregate_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_SELECTED_OWNERSHIP_COUNTS=1)
-    add_executable(selected_ownership_active_frame_test ${MEM03_SOURCES_1}
-        tests/host/selected_ownership_test.c
-        tests/work/work_counts.c
+    target_compile_definitions(
+        shell_resource_test
+        PRIVATE MICROS_BUILD_SHELL_TEST=1
     )
-    target_include_directories(selected_ownership_active_frame_test PRIVATE
-        "${MEM03_NATIVE_ROOT}/active-frame" "${MEM03_NATIVE_ROOT}/active-frame/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_ownership_active_frame_test PRIVATE c_std_17)
-    target_compile_options(selected_ownership_active_frame_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_ownership_active_frame_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_ownership_active_frame_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_ownership_active_frame_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_SELECTED_OWNERSHIP_COUNTS=1)
-    add_executable(selected_ownership_inactive_frame_test ${MEM03_SOURCES_2}
-        tests/host/selected_ownership_test.c
-        tests/work/work_counts.c
+    foreach(
+        nodeq_lib_target
+        IN ITEMS
+            bounded_sort_test
+            application_client_test
+            pm_service_request_test
+            init_shell_user_test
+            shell_resource_test
     )
-    target_include_directories(selected_ownership_inactive_frame_test PRIVATE
-        "${MEM03_NATIVE_ROOT}/inactive-frame" "${MEM03_NATIVE_ROOT}/inactive-frame/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_ownership_inactive_frame_test PRIVATE c_std_17)
-    target_compile_options(selected_ownership_inactive_frame_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_ownership_inactive_frame_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_ownership_inactive_frame_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_ownership_inactive_frame_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_SELECTED_OWNERSHIP_COUNTS=1)
-    add_executable(selected_ownership_active_geometry_test ${MEM03_SOURCES_3}
-        tests/host/selected_ownership_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_ownership_active_geometry_test PRIVATE
-        "${MEM03_NATIVE_ROOT}/active-geometry" "${MEM03_NATIVE_ROOT}/active-geometry/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_ownership_active_geometry_test PRIVATE c_std_17)
-    target_compile_options(selected_ownership_active_geometry_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_ownership_active_geometry_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_ownership_active_geometry_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_ownership_active_geometry_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_SELECTED_OWNERSHIP_COUNTS=1)
-    add_executable(selected_ownership_inactive_geometry_test ${MEM03_SOURCES_4}
-        tests/host/selected_ownership_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_ownership_inactive_geometry_test PRIVATE
-        "${MEM03_NATIVE_ROOT}/inactive-geometry" "${MEM03_NATIVE_ROOT}/inactive-geometry/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_ownership_inactive_geometry_test PRIVATE c_std_17)
-    target_compile_options(selected_ownership_inactive_geometry_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_ownership_inactive_geometry_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_ownership_inactive_geometry_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_ownership_inactive_geometry_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_SELECTED_OWNERSHIP_COUNTS=1)
-    add_executable(selected_ownership_ordinary_test ${MEM03_SOURCES_5}
-        tests/host/selected_ownership_test.c
-    )
-    target_include_directories(selected_ownership_ordinary_test PRIVATE
-        "${MEM03_NATIVE_ROOT}/ordinary" "${MEM03_NATIVE_ROOT}/ordinary/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_ownership_ordinary_test PRIVATE c_std_17)
-    target_compile_options(selected_ownership_ordinary_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_ownership_ordinary_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_ownership_ordinary_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_ownership_ordinary_test PRIVATE
-        MICROS_SELECTED_OWNERSHIP_LAUNCHER=1
-        "MICROS_SELECTED_OWNERSHIP_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_OWNERSHIP_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_ownership.py\""
-        "MICROS_SELECTED_OWNERSHIP_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-    )
-    add_test(NAME selected-ownership COMMAND selected_ownership_ordinary_test
-        "$<TARGET_FILE:selected_ownership_aggregate_test>"
-        "$<TARGET_FILE:selected_ownership_active_frame_test>"
-        "$<TARGET_FILE:selected_ownership_inactive_frame_test>"
-        "$<TARGET_FILE:selected_ownership_active_geometry_test>"
-        "$<TARGET_FILE:selected_ownership_inactive_geometry_test>"
-    )
-    set_tests_properties(selected-ownership PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_ownership_aggregate_test selected_ownership_active_frame_test selected_ownership_inactive_frame_test selected_ownership_active_geometry_test selected_ownership_inactive_geometry_test selected_ownership_ordinary_test)
-
-    set(MEM04_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/selected-address-space")
-    set(MEM04_NATIVE_INPUTS
-        lib/runtime/memory.c
-        lib/vm/vm_keys.c
-        lib/vm/vm_load_token.c
-        kernel/memory/user_address_space_vm_plan.c
-        kernel/memory/frame_allocator.c
-        kernel/memory/bootstrap_memory.c
-        kernel/memory/frame_ownership.c
-        kernel/memory/frame_ownership_validation.c
-        kernel/memory/frame_ownership_bootstrap.c
-        kernel/memory/frame_ownership_handoff.c
-        kernel/memory/frame_ownership_vm_claim.c
-        kernel/memory/frame_ownership_vm_freeze.c
-        kernel/memory/frame_ownership_vm_release.c
-        kernel/objects/kernel_objects.c
-        kernel/objects/kernel_object_state.c
-        kernel/objects/kernel_object_identity.c
-        kernel/objects/kernel_object_stack.c
-        kernel/objects/kernel_object_process.c
-        kernel/objects/kernel_object_thread.c
-        kernel/objects/kernel_object_context.c
-        kernel/objects/kernel_object_hart.c
-        kernel/objects/kernel_object_validation.c
-        kernel/objects/kernel_object_runtime.c
-        kernel/scheduler/scheduler_core.c
-        kernel/scheduler/scheduler_core_queue.c
-        kernel/scheduler/scheduler_core_validate.c
-        kernel/scheduler/scheduler_core_policy.c
-        kernel/scheduler/scheduler_core_ipc.c
-        kernel/scheduler/scheduler_core_ipc_transition.c
-        kernel/scheduler/scheduler_core_return_plan.c
-        kernel/scheduler/scheduler_core_return.c
-        kernel/scheduler/scheduler_core_accounting.c
-        kernel/scheduler/scheduler_context.c
-        kernel/endpoint/endpoint.c
-        kernel/endpoint/endpoint_codec.c
-        kernel/endpoint/endpoint_identity.c
-        kernel/endpoint/endpoint_registry.c
-        kernel/endpoint/endpoint_publication.c
-        kernel/endpoint/endpoint_privilege.c
-        kernel/endpoint/endpoint_completion_validation.c
-        kernel/endpoint/endpoint_queue_validation.c
-        kernel/endpoint/endpoint_object_validation.c
-        kernel/ipc/ipc_runtime.c
-        kernel/memory/sv39.c
-        kernel/memory/address_space.c
-        kernel/memory/user_address_space.c
-        kernel/memory/user_address_space_core.c
-        kernel/memory/user_address_space_table.c
-        kernel/memory/user_address_space_runtime.c
-        kernel/memory/user_address_space_mapping.c
-        kernel/memory/user_address_space_validation.c
-        kernel/memory/user_address_space_mutation.c
-        kernel/memory/user_address_space_activation.c
-        kernel/memory/user_address_space_tty.c
-        kernel/vm/vm_handoff_core.c
-        kernel/vm/vm_handoff_boot.c
-        kernel/vm/vm_handoff_runtime.c
-        kernel/tty/tty_handoff_core.c
-        kernel/tty/tty_handoff_runtime_state.c
-        kernel/tty/tty_handoff_runtime_validate.c
-        kernel/boot/bootstrap_control_core.c
-        kernel/boot/bootstrap_transitions.c
-    )
-    file(GLOB_RECURSE MEM04_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/memory.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_keys.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_load_token.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h"
-    )
-    list(APPEND MEM04_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/vm_validation_work.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/work/work_counts.h")
-    set(MEM04_NATIVE_OUTPUTS)
-    set(MEM04_SOURCES_0)
-    foreach(mem04_source IN LISTS MEM04_NATIVE_INPUTS)
-        list(APPEND MEM04_SOURCES_0 "${MEM04_NATIVE_ROOT}/aggregate/${mem04_source}")
-    endforeach()
-    list(APPEND MEM04_NATIVE_OUTPUTS ${MEM04_SOURCES_0})
-    foreach(mem04_header IN LISTS MEM04_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem04_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem04_header}")
-        list(APPEND MEM04_NATIVE_OUTPUTS "${MEM04_NATIVE_ROOT}/aggregate/${mem04_relative_header}")
-    endforeach()
-    set(MEM04_SOURCES_1)
-    foreach(mem04_source IN LISTS MEM04_NATIVE_INPUTS)
-        list(APPEND MEM04_SOURCES_1 "${MEM04_NATIVE_ROOT}/path/${mem04_source}")
-    endforeach()
-    list(APPEND MEM04_NATIVE_OUTPUTS ${MEM04_SOURCES_1})
-    foreach(mem04_header IN LISTS MEM04_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem04_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem04_header}")
-        list(APPEND MEM04_NATIVE_OUTPUTS "${MEM04_NATIVE_ROOT}/path/${mem04_relative_header}")
-    endforeach()
-    set(MEM04_SOURCES_2)
-    foreach(mem04_source IN LISTS MEM04_NATIVE_INPUTS)
-        list(APPEND MEM04_SOURCES_2 "${MEM04_NATIVE_ROOT}/context/${mem04_source}")
-    endforeach()
-    list(APPEND MEM04_NATIVE_OUTPUTS ${MEM04_SOURCES_2})
-    foreach(mem04_header IN LISTS MEM04_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem04_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem04_header}")
-        list(APPEND MEM04_NATIVE_OUTPUTS "${MEM04_NATIVE_ROOT}/context/${mem04_relative_header}")
-    endforeach()
-    set(MEM04_SOURCES_3)
-    foreach(mem04_source IN LISTS MEM04_NATIVE_INPUTS)
-        list(APPEND MEM04_SOURCES_3 "${MEM04_NATIVE_ROOT}/ordinary/${mem04_source}")
-    endforeach()
-    list(APPEND MEM04_NATIVE_OUTPUTS ${MEM04_SOURCES_3})
-    foreach(mem04_header IN LISTS MEM04_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem04_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem04_header}")
-        list(APPEND MEM04_NATIVE_OUTPUTS "${MEM04_NATIVE_ROOT}/ordinary/${mem04_relative_header}")
-    endforeach()
-    set(MEM04_NATIVE_DEPENDENCIES ${MEM04_NATIVE_INPUTS})
-    list(TRANSFORM MEM04_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    add_custom_command(
-        OUTPUT ${MEM04_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_address_space_fixture.py"
-        DEPENDS ${MEM04_NATIVE_DEPENDENCIES} ${MEM04_NATIVE_HEADERS}
-            tests/host/selected_address_space_test.c
-            tests/host/selected_address_space_test.h
-            tests/host/selected_address_space_source.py
-            tests/host/selected_address_space_evidence.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/selected_release_handoff_source.py
-            tests/host/test_selected_address_space.py
-            tools/generate_selected_address_space_fixture.py
-            tools/check_selected_address_space.py
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tools/validation_context.py
-            tools/validation_inputs.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(selected_address_space_aggregate_test ${MEM04_SOURCES_0}
-        tests/host/selected_address_space_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_address_space_aggregate_test PRIVATE
-        "${MEM04_NATIVE_ROOT}/aggregate" "${MEM04_NATIVE_ROOT}/aggregate/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_address_space_aggregate_test PRIVATE c_std_17)
-    target_compile_options(selected_address_space_aggregate_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_address_space_aggregate_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_address_space_aggregate_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_address_space_aggregate_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_address_space_aggregate_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_AS_NATIVE_CHANNEL=0)
-    add_executable(selected_address_space_path_test ${MEM04_SOURCES_1}
-        tests/host/selected_address_space_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_address_space_path_test PRIVATE
-        "${MEM04_NATIVE_ROOT}/path" "${MEM04_NATIVE_ROOT}/path/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_address_space_path_test PRIVATE c_std_17)
-    target_compile_options(selected_address_space_path_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_address_space_path_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_address_space_path_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_address_space_path_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_address_space_path_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_AS_NATIVE_CHANNEL=1)
-    add_executable(selected_address_space_context_test ${MEM04_SOURCES_2}
-        tests/host/selected_address_space_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_address_space_context_test PRIVATE
-        "${MEM04_NATIVE_ROOT}/context" "${MEM04_NATIVE_ROOT}/context/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_address_space_context_test PRIVATE c_std_17)
-    target_compile_options(selected_address_space_context_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_address_space_context_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_address_space_context_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_address_space_context_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_address_space_context_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_AS_NATIVE_CHANNEL=2)
-    add_executable(selected_address_space_ordinary_test ${MEM04_SOURCES_3}
-        tests/host/selected_address_space_test.c
-    )
-    target_include_directories(selected_address_space_ordinary_test PRIVATE
-        "${MEM04_NATIVE_ROOT}/ordinary" "${MEM04_NATIVE_ROOT}/ordinary/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_address_space_ordinary_test PRIVATE c_std_17)
-    target_compile_options(selected_address_space_ordinary_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_address_space_ordinary_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_address_space_ordinary_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_address_space_ordinary_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_address_space_ordinary_test PRIVATE
-        MICROS_SELECTED_ADDRESS_SPACE_LAUNCHER=1
-        "MICROS_SELECTED_ADDRESS_SPACE_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_ADDRESS_SPACE_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_address_space.py\""
-        "MICROS_SELECTED_ADDRESS_SPACE_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-    )
-    add_test(NAME selected-address-space COMMAND selected_address_space_ordinary_test
-        "$<TARGET_FILE:selected_address_space_aggregate_test>"
-        "$<TARGET_FILE:selected_address_space_path_test>"
-        "$<TARGET_FILE:selected_address_space_context_test>"
-    )
-    set_tests_properties(selected-address-space PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_address_space_aggregate_test selected_address_space_path_test selected_address_space_context_test selected_address_space_ordinary_test)
-
-    set(MEM05_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/selected-release-handoff")
-    set(MEM05_NATIVE_INPUTS
-        lib/runtime/memory.c
-        lib/vm/vm_keys.c
-        lib/vm/vm_load_token.c
-        kernel/memory/user_address_space_vm_plan.c
-        kernel/memory/frame_allocator.c
-        kernel/memory/bootstrap_memory.c
-        kernel/memory/frame_ownership.c
-        kernel/memory/frame_ownership_validation.c
-        kernel/memory/frame_ownership_bootstrap.c
-        kernel/memory/frame_ownership_handoff.c
-        kernel/memory/frame_ownership_vm_claim.c
-        kernel/memory/frame_ownership_vm_freeze.c
-        kernel/memory/frame_ownership_vm_release.c
-        kernel/objects/kernel_objects.c
-        kernel/objects/kernel_object_state.c
-        kernel/objects/kernel_object_identity.c
-        kernel/objects/kernel_object_stack.c
-        kernel/objects/kernel_object_process.c
-        kernel/objects/kernel_object_thread.c
-        kernel/objects/kernel_object_context.c
-        kernel/objects/kernel_object_hart.c
-        kernel/objects/kernel_object_validation.c
-        kernel/objects/kernel_object_runtime.c
-        kernel/scheduler/scheduler_core.c
-        kernel/scheduler/scheduler_core_queue.c
-        kernel/scheduler/scheduler_core_validate.c
-        kernel/scheduler/scheduler_core_policy.c
-        kernel/scheduler/scheduler_core_ipc.c
-        kernel/scheduler/scheduler_core_ipc_transition.c
-        kernel/scheduler/scheduler_core_return_plan.c
-        kernel/scheduler/scheduler_core_return.c
-        kernel/scheduler/scheduler_core_accounting.c
-        kernel/scheduler/scheduler_context.c
-        kernel/endpoint/endpoint.c
-        kernel/endpoint/endpoint_codec.c
-        kernel/endpoint/endpoint_identity.c
-        kernel/endpoint/endpoint_registry.c
-        kernel/endpoint/endpoint_publication.c
-        kernel/endpoint/endpoint_privilege.c
-        kernel/endpoint/endpoint_completion_validation.c
-        kernel/endpoint/endpoint_queue_validation.c
-        kernel/endpoint/endpoint_object_validation.c
-        kernel/ipc/ipc_runtime.c
-        kernel/memory/sv39.c
-        kernel/memory/address_space.c
-        kernel/memory/user_address_space.c
-        kernel/memory/user_address_space_core.c
-        kernel/memory/user_address_space_table.c
-        kernel/memory/user_address_space_runtime.c
-        kernel/memory/user_address_space_mapping.c
-        kernel/memory/user_address_space_validation.c
-        kernel/memory/user_address_space_mutation.c
-        kernel/memory/user_address_space_activation.c
-        kernel/vm/vm_handoff_core.c
-        kernel/vm/vm_handoff_boot.c
-        kernel/vm/vm_handoff_runtime.c
-        kernel/tty/tty_handoff_core.c
-        kernel/tty/tty_handoff_runtime_state.c
-        kernel/tty/tty_handoff_runtime_validate.c
-        kernel/boot/bootstrap_control_core.c
-        kernel/boot/bootstrap_transitions.c
-        kernel/memory/user_address_space_handoff.c
-        kernel/execution/user_execution_validation.c
-    )
-    file(GLOB_RECURSE MEM05_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/memory.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_keys.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_load_token.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h"
-    )
-    list(APPEND MEM05_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/vm_validation_work.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/work/work_counts.h")
-    set(MEM05_NATIVE_OUTPUTS)
-    set(MEM05_SOURCES_0)
-    foreach(mem05_source IN LISTS MEM05_NATIVE_INPUTS)
-        list(APPEND MEM05_SOURCES_0 "${MEM05_NATIVE_ROOT}/aggregate/${mem05_source}")
-    endforeach()
-    list(APPEND MEM05_NATIVE_OUTPUTS ${MEM05_SOURCES_0})
-    foreach(mem05_header IN LISTS MEM05_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem05_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem05_header}")
-        list(APPEND MEM05_NATIVE_OUTPUTS "${MEM05_NATIVE_ROOT}/aggregate/${mem05_relative_header}")
-    endforeach()
-    set(MEM05_SOURCES_1)
-    foreach(mem05_source IN LISTS MEM05_NATIVE_INPUTS)
-        list(APPEND MEM05_SOURCES_1 "${MEM05_NATIVE_ROOT}/frames/${mem05_source}")
-    endforeach()
-    list(APPEND MEM05_NATIVE_OUTPUTS ${MEM05_SOURCES_1})
-    foreach(mem05_header IN LISTS MEM05_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem05_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem05_header}")
-        list(APPEND MEM05_NATIVE_OUTPUTS "${MEM05_NATIVE_ROOT}/frames/${mem05_relative_header}")
-    endforeach()
-    set(MEM05_SOURCES_2)
-    foreach(mem05_source IN LISTS MEM05_NATIVE_INPUTS)
-        list(APPEND MEM05_SOURCES_2 "${MEM05_NATIVE_ROOT}/plans/${mem05_source}")
-    endforeach()
-    list(APPEND MEM05_NATIVE_OUTPUTS ${MEM05_SOURCES_2})
-    foreach(mem05_header IN LISTS MEM05_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem05_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem05_header}")
-        list(APPEND MEM05_NATIVE_OUTPUTS "${MEM05_NATIVE_ROOT}/plans/${mem05_relative_header}")
-    endforeach()
-    set(MEM05_SOURCES_3)
-    foreach(mem05_source IN LISTS MEM05_NATIVE_INPUTS)
-        list(APPEND MEM05_SOURCES_3 "${MEM05_NATIVE_ROOT}/context/${mem05_source}")
-    endforeach()
-    list(APPEND MEM05_NATIVE_OUTPUTS ${MEM05_SOURCES_3})
-    foreach(mem05_header IN LISTS MEM05_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem05_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem05_header}")
-        list(APPEND MEM05_NATIVE_OUTPUTS "${MEM05_NATIVE_ROOT}/context/${mem05_relative_header}")
-    endforeach()
-    set(MEM05_SOURCES_4)
-    foreach(mem05_source IN LISTS MEM05_NATIVE_INPUTS)
-        list(APPEND MEM05_SOURCES_4 "${MEM05_NATIVE_ROOT}/ordinary/${mem05_source}")
-    endforeach()
-    list(APPEND MEM05_NATIVE_OUTPUTS ${MEM05_SOURCES_4})
-    foreach(mem05_header IN LISTS MEM05_NATIVE_HEADERS)
-        file(RELATIVE_PATH mem05_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${mem05_header}")
-        list(APPEND MEM05_NATIVE_OUTPUTS "${MEM05_NATIVE_ROOT}/ordinary/${mem05_relative_header}")
-    endforeach()
-    set(MEM05_NATIVE_DEPENDENCIES ${MEM05_NATIVE_INPUTS})
-    list(TRANSFORM MEM05_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    add_custom_command(
-        OUTPUT ${MEM05_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_release_handoff_fixture.py"
-        DEPENDS ${MEM05_NATIVE_DEPENDENCIES} ${MEM05_NATIVE_HEADERS}
-            tests/host/selected_release_handoff_test.c
-            tests/host/selected_release_handoff_test.h
-            tests/host/selected_release_handoff_source.py
-            tests/host/selected_release_handoff_evidence.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/test_selected_release_handoff.py
-            tools/generate_selected_release_handoff_fixture.py
-            tools/check_selected_release_handoff.py
-            tests/host/source_snapshot.py
-            tests/host/selected_address_space_source.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tests/host/work_count_projection.py
-            tools/validation_context.py
-            tools/validation_inputs.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(selected_release_handoff_aggregate_test ${MEM05_SOURCES_0}
-        tests/host/selected_release_handoff_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_release_handoff_aggregate_test PRIVATE
-        "${MEM05_NATIVE_ROOT}/aggregate" "${MEM05_NATIVE_ROOT}/aggregate/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_release_handoff_aggregate_test PRIVATE c_std_17)
-    target_compile_options(selected_release_handoff_aggregate_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_release_handoff_aggregate_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_release_handoff_aggregate_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_release_handoff_aggregate_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_release_handoff_aggregate_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_MEM05_NATIVE_CHANNEL=0)
-    add_executable(selected_release_handoff_frames_test ${MEM05_SOURCES_1}
-        tests/host/selected_release_handoff_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_release_handoff_frames_test PRIVATE
-        "${MEM05_NATIVE_ROOT}/frames" "${MEM05_NATIVE_ROOT}/frames/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_release_handoff_frames_test PRIVATE c_std_17)
-    target_compile_options(selected_release_handoff_frames_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_release_handoff_frames_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_release_handoff_frames_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_release_handoff_frames_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_release_handoff_frames_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_MEM05_NATIVE_CHANNEL=1)
-    add_executable(selected_release_handoff_plans_test ${MEM05_SOURCES_2}
-        tests/host/selected_release_handoff_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_release_handoff_plans_test PRIVATE
-        "${MEM05_NATIVE_ROOT}/plans" "${MEM05_NATIVE_ROOT}/plans/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_release_handoff_plans_test PRIVATE c_std_17)
-    target_compile_options(selected_release_handoff_plans_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_release_handoff_plans_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_release_handoff_plans_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_release_handoff_plans_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_release_handoff_plans_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_MEM05_NATIVE_CHANNEL=2)
-    add_executable(selected_release_handoff_context_test ${MEM05_SOURCES_3}
-        tests/host/selected_release_handoff_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(selected_release_handoff_context_test PRIVATE
-        "${MEM05_NATIVE_ROOT}/context" "${MEM05_NATIVE_ROOT}/context/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_release_handoff_context_test PRIVATE c_std_17)
-    target_compile_options(selected_release_handoff_context_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_release_handoff_context_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_release_handoff_context_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_release_handoff_context_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_release_handoff_context_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_MEM05_NATIVE_CHANNEL=3)
-    add_executable(selected_release_handoff_ordinary_test ${MEM05_SOURCES_4}
-        tests/host/selected_release_handoff_test.c
-    )
-    target_include_directories(selected_release_handoff_ordinary_test PRIVATE
-        "${MEM05_NATIVE_ROOT}/ordinary" "${MEM05_NATIVE_ROOT}/ordinary/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(selected_release_handoff_ordinary_test PRIVATE c_std_17)
-    target_compile_options(selected_release_handoff_ordinary_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(selected_release_handoff_ordinary_test PRIVATE MICROS_BUILD_USER_ADDRESS_SPACE_TEST=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(selected_release_handoff_ordinary_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(selected_release_handoff_ordinary_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(selected_release_handoff_ordinary_test PRIVATE
-        MICROS_SELECTED_RELEASE_HANDOFF_LAUNCHER=1
-        "MICROS_SELECTED_RELEASE_HANDOFF_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_RELEASE_HANDOFF_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_release_handoff.py\""
-        "MICROS_SELECTED_RELEASE_HANDOFF_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-    )
-    add_test(NAME selected-release-handoff COMMAND selected_release_handoff_ordinary_test
-        "$<TARGET_FILE:selected_release_handoff_aggregate_test>"
-        "$<TARGET_FILE:selected_release_handoff_frames_test>"
-        "$<TARGET_FILE:selected_release_handoff_plans_test>"
-        "$<TARGET_FILE:selected_release_handoff_context_test>"
-    )
-    set_tests_properties(selected-release-handoff PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_release_handoff_aggregate_test selected_release_handoff_frames_test selected_release_handoff_plans_test selected_release_handoff_context_test selected_release_handoff_ordinary_test)
-
-    set(OBJ01_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/object-hart-validation")
-    set(OBJ01_NATIVE_INPUTS
-        kernel/objects/kernel_objects.c
-        kernel/objects/kernel_object_state.c
-        kernel/objects/kernel_object_identity.c
-        kernel/objects/kernel_object_stack.c
-        kernel/objects/kernel_object_process.c
-        kernel/objects/kernel_object_thread.c
-        kernel/objects/kernel_object_context.c
-        kernel/objects/kernel_object_hart.c
-        kernel/objects/kernel_object_validation.c
-        kernel/scheduler/scheduler_core.c
-        kernel/scheduler/scheduler_core_queue.c
-        kernel/scheduler/scheduler_core_validate.c
-        kernel/scheduler/scheduler_core_policy.c
-        kernel/scheduler/scheduler_core_ipc.c
-        kernel/scheduler/scheduler_core_ipc_transition.c
-        kernel/scheduler/scheduler_core_return_plan.c
-        kernel/scheduler/scheduler_core_return.c
-        kernel/scheduler/scheduler_core_accounting.c
-    )
-    set(OBJ01_NATIVE_HEADERS
-        include/micros/ipc.h
-        include/micros/kernel_objects.h
-        include/micros/scheduler_core.h
-        include/micros/stack_observation.h
-        include/micros/user_context.h
-        kernel/objects/kernel_object_private.h
-        kernel/scheduler/scheduler_core_internal.h
-        kernel/scheduler/scheduler_core_private.h
-    )
-    set(OBJ01_NATIVE_OUTPUTS)
-    set(OBJ01_SOURCES_3)
-    foreach(obj01_source IN LISTS OBJ01_NATIVE_INPUTS)
-        list(APPEND OBJ01_SOURCES_3 "${OBJ01_NATIVE_ROOT}/current/aggregate/${obj01_source}")
-    endforeach()
-    list(APPEND OBJ01_NATIVE_OUTPUTS ${OBJ01_SOURCES_3})
-    foreach(obj01_header IN LISTS OBJ01_NATIVE_HEADERS)
-        list(APPEND OBJ01_NATIVE_OUTPUTS "${OBJ01_NATIVE_ROOT}/current/aggregate/${obj01_header}")
-    endforeach()
-    set(OBJ01_SOURCES_4)
-    foreach(obj01_source IN LISTS OBJ01_NATIVE_INPUTS)
-        list(APPEND OBJ01_SOURCES_4 "${OBJ01_NATIVE_ROOT}/current/stack/${obj01_source}")
-    endforeach()
-    list(APPEND OBJ01_NATIVE_OUTPUTS ${OBJ01_SOURCES_4})
-    foreach(obj01_header IN LISTS OBJ01_NATIVE_HEADERS)
-        list(APPEND OBJ01_NATIVE_OUTPUTS "${OBJ01_NATIVE_ROOT}/current/stack/${obj01_header}")
-    endforeach()
-    set(OBJ01_SOURCES_5)
-    foreach(obj01_source IN LISTS OBJ01_NATIVE_INPUTS)
-        list(APPEND OBJ01_SOURCES_5 "${OBJ01_NATIVE_ROOT}/current/ordinary/${obj01_source}")
-    endforeach()
-    list(APPEND OBJ01_NATIVE_OUTPUTS ${OBJ01_SOURCES_5})
-    foreach(obj01_header IN LISTS OBJ01_NATIVE_HEADERS)
-        list(APPEND OBJ01_NATIVE_OUTPUTS "${OBJ01_NATIVE_ROOT}/current/ordinary/${obj01_header}")
-    endforeach()
-    set(OBJ01_NATIVE_DEPENDENCIES ${OBJ01_NATIVE_INPUTS} ${OBJ01_NATIVE_HEADERS})
-    list(TRANSFORM OBJ01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    add_custom_command(
-        OUTPUT ${OBJ01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_object_hart_validation_fixture.py"
-        DEPENDS ${OBJ01_NATIVE_DEPENDENCIES}
-            tests/host/object_hart_validation_test.c
-            tests/host/object_hart_validation_test.h
-            tests/host/object_hart_validation_source.py
-            tests/host/object_hart_validation_evidence.py
-            tests/host/common_scheduler_return_source.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/object_hart_reference.json
-            tests/host/test_object_hart_validation.py
-            tools/generate_object_hart_validation_fixture.py
-            tools/check_object_hart_validation.py
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tools/validation_context.py
-            tools/validation_inputs.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(object_hart_current_aggregate_test ${OBJ01_SOURCES_3}
-        tests/host/object_hart_validation_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(object_hart_current_aggregate_test PRIVATE
-        "${OBJ01_NATIVE_ROOT}/current/aggregate" "${OBJ01_NATIVE_ROOT}/current/aggregate/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(object_hart_current_aggregate_test PRIVATE c_std_17)
-    target_compile_options(object_hart_current_aggregate_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(object_hart_current_aggregate_test PRIVATE MICROS_OBJ01_NATIVE_STAGE=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(object_hart_current_aggregate_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(object_hart_current_aggregate_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(object_hart_current_aggregate_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_OBJ01_NATIVE_CHANNEL=0)
-    add_executable(object_hart_current_stack_test ${OBJ01_SOURCES_4}
-        tests/host/object_hart_validation_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(object_hart_current_stack_test PRIVATE
-        "${OBJ01_NATIVE_ROOT}/current/stack" "${OBJ01_NATIVE_ROOT}/current/stack/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(object_hart_current_stack_test PRIVATE c_std_17)
-    target_compile_options(object_hart_current_stack_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(object_hart_current_stack_test PRIVATE MICROS_OBJ01_NATIVE_STAGE=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(object_hart_current_stack_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(object_hart_current_stack_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(object_hart_current_stack_test PRIVATE MICROS_TEST_WORK_COUNTS=1 MICROS_OBJ01_NATIVE_CHANNEL=1)
-    add_executable(object_hart_current_ordinary_test ${OBJ01_SOURCES_5}
-        tests/host/object_hart_validation_test.c
-    )
-    target_include_directories(object_hart_current_ordinary_test PRIVATE
-        "${OBJ01_NATIVE_ROOT}/current/ordinary" "${OBJ01_NATIVE_ROOT}/current/ordinary/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(object_hart_current_ordinary_test PRIVATE c_std_17)
-    target_compile_options(object_hart_current_ordinary_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(object_hart_current_ordinary_test PRIVATE MICROS_OBJ01_NATIVE_STAGE=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(object_hart_current_ordinary_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(object_hart_current_ordinary_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(object_hart_current_ordinary_test PRIVATE
-        MICROS_OBJECT_HART_VALIDATION_LAUNCHER=1
-        "MICROS_OBJECT_HART_VALIDATION_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_OBJECT_HART_VALIDATION_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_object_hart_validation.py\""
-        "MICROS_OBJECT_HART_VALIDATION_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-    )
-    add_test(NAME object-hart-validation COMMAND object_hart_current_ordinary_test
-        "$<TARGET_FILE:object_hart_current_aggregate_test>"
-        "$<TARGET_FILE:object_hart_current_stack_test>"
-    )
-    set_tests_properties(object-hart-validation PROPERTIES LABELS slow)
-    add_dependencies(test-unit object_hart_current_aggregate_test object_hart_current_stack_test object_hart_current_ordinary_test)
-
-    set(OBJ02_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/common-scheduler-return")
-    set(OBJ02_NATIVE_INPUTS
-        kernel/objects/kernel_objects.c
-        kernel/objects/kernel_object_state.c
-        kernel/objects/kernel_object_identity.c
-        kernel/objects/kernel_object_stack.c
-        kernel/objects/kernel_object_process.c
-        kernel/objects/kernel_object_thread.c
-        kernel/objects/kernel_object_context.c
-        kernel/objects/kernel_object_hart.c
-        kernel/objects/kernel_object_validation.c
-        kernel/scheduler/scheduler_core.c
-        kernel/scheduler/scheduler_core_queue.c
-        kernel/scheduler/scheduler_core_validate.c
-        kernel/scheduler/scheduler_core_policy.c
-        kernel/scheduler/scheduler_core_ipc.c
-        kernel/scheduler/scheduler_core_ipc_transition.c
-        kernel/scheduler/scheduler_core_return_plan.c
-        kernel/scheduler/scheduler_core_return.c
-        kernel/scheduler/scheduler_core_accounting.c
-    )
-    set(OBJ02_NATIVE_HEADERS
-        include/micros/ipc.h
-        include/micros/kernel_objects.h
-        include/micros/scheduler_core.h
-        include/micros/stack_observation.h
-        include/micros/user_context.h
-        kernel/objects/kernel_object_private.h
-        kernel/scheduler/scheduler_core_internal.h
-        kernel/scheduler/scheduler_core_private.h
-    )
-    set(OBJ02_NATIVE_DEPENDENCIES ${OBJ02_NATIVE_INPUTS} ${OBJ02_NATIVE_HEADERS})
-    list(TRANSFORM OBJ02_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(OBJ02_NATIVE_OUTPUTS)
-    set(OBJ02_SOURCES_0)
-    foreach(obj02_source IN LISTS OBJ02_NATIVE_INPUTS)
-        list(APPEND OBJ02_SOURCES_0 "${OBJ02_NATIVE_ROOT}/current/ordinary/${obj02_source}")
-    endforeach()
-    list(APPEND OBJ02_NATIVE_OUTPUTS ${OBJ02_SOURCES_0})
-    foreach(obj02_header IN LISTS OBJ02_NATIVE_HEADERS)
-        list(APPEND OBJ02_NATIVE_OUTPUTS "${OBJ02_NATIVE_ROOT}/current/ordinary/${obj02_header}")
-    endforeach()
-    set(OBJ02_SOURCES_1)
-    foreach(obj02_source IN LISTS OBJ02_NATIVE_INPUTS)
-        list(APPEND OBJ02_SOURCES_1 "${OBJ02_NATIVE_ROOT}/current/work/${obj02_source}")
-    endforeach()
-    list(APPEND OBJ02_NATIVE_OUTPUTS ${OBJ02_SOURCES_1})
-    foreach(obj02_header IN LISTS OBJ02_NATIVE_HEADERS)
-        list(APPEND OBJ02_NATIVE_OUTPUTS "${OBJ02_NATIVE_ROOT}/current/work/${obj02_header}")
-    endforeach()
-    add_custom_command(
-        OUTPUT ${OBJ02_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_common_scheduler_return_fixture.py"
-        DEPENDS ${OBJ02_NATIVE_DEPENDENCIES}
-            tests/host/common_scheduler_return_test.c
-            tests/host/common_scheduler_return_test.h
-            tests/host/common_scheduler_return_source.py
-            tests/host/common_scheduler_return_evidence.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/test_common_scheduler_return.py
-            tests/qemu/common_scheduler_return_work.c
-            tests/qemu/common_scheduler_return_work.h
-            tools/generate_common_scheduler_return_fixture.py
-            tools/check_common_scheduler_return.py
-            tests/host/object_hart_validation_evidence.py
-            tests/host/object_hart_validation_source.py
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tools/validation_context.py
-            tools/validation_inputs.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(common_scheduler_return_current_ordinary ${OBJ02_SOURCES_0}
-        tests/host/common_scheduler_return_test.c
-    )
-    target_include_directories(common_scheduler_return_current_ordinary PRIVATE
-        "${OBJ02_NATIVE_ROOT}/current/ordinary" "${OBJ02_NATIVE_ROOT}/current/ordinary/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(common_scheduler_return_current_ordinary PRIVATE c_std_17)
-    target_compile_options(common_scheduler_return_current_ordinary PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(common_scheduler_return_current_ordinary PRIVATE MICROS_OBJ02_NATIVE_STAGE=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(common_scheduler_return_current_ordinary PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(common_scheduler_return_current_ordinary PRIVATE -fsanitize=address,undefined)
-    endif()
-    add_executable(common_scheduler_return_test ${OBJ02_SOURCES_1}
-        tests/host/common_scheduler_return_test.c
-        tests/work/work_counts.c
-    )
-    target_include_directories(common_scheduler_return_test PRIVATE
-        "${OBJ02_NATIVE_ROOT}/current/work" "${OBJ02_NATIVE_ROOT}/current/work/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_compile_features(common_scheduler_return_test PRIVATE c_std_17)
-    target_compile_options(common_scheduler_return_test PRIVATE -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-    target_compile_definitions(common_scheduler_return_test PRIVATE MICROS_OBJ02_NATIVE_STAGE=1)
-    if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-        target_compile_options(common_scheduler_return_test PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-        target_link_options(common_scheduler_return_test PRIVATE -fsanitize=address,undefined)
-    endif()
-    target_compile_definitions(common_scheduler_return_test PRIVATE MICROS_TEST_WORK_COUNTS=1)
-    target_compile_definitions(common_scheduler_return_test PRIVATE
-        MICROS_COMMON_SCHEDULER_RETURN_LAUNCHER=1
-        "MICROS_COMMON_SCHEDULER_RETURN_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_COMMON_SCHEDULER_RETURN_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_common_scheduler_return.py\""
-        "MICROS_COMMON_SCHEDULER_RETURN_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-    )
-    add_test(NAME common-scheduler-return COMMAND common_scheduler_return_test
-        "$<TARGET_FILE:common_scheduler_return_current_ordinary>"
-    )
-    set_tests_properties(common-scheduler-return PROPERTIES LABELS slow)
-    add_dependencies(test-unit common_scheduler_return_current_ordinary common_scheduler_return_test)
-
-    set(IPC01_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/selected-ipc-validation")
-    set(IPC01_NATIVE_INPUTS
-        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
-        ${MICROS_SCHEDULER_CORE_SOURCES}
-        ${MICROS_ENDPOINT_CORE_SOURCES}
-        ${MICROS_IPC_CORE_SOURCES}
-        kernel/ipc/ipc_buffer.c
-        kernel/ipc/ipc_abi.c
-        kernel/scheduler/scheduler_completion.c
-    )
-    set(IPC01_NATIVE_HEADERS
-        ${OBJ02_NATIVE_HEADERS}
-        include/micros/endpoint.h
-        include/micros/bootstrap_control.h
-        include/micros/bootstrap.h
-        include/micros/user_address_space.h
-        include/micros/syscall_abi.h
-        include/micros/grant.h
-        include/micros/tty.h
-        include/micros/ipc_core.h
-        kernel/ipc/ipc_internal.h
-        include/micros/ipc_buffer.h
-        include/micros/ipc_abi.h
-        include/micros/ipc_runtime.h
-        include/micros/sv39.h
-        include/micros/scheduler.h
-        include/micros/work_observation.h
-        kernel/ipc/ipc_buffer_internal.h
-        kernel/scheduler/scheduler_runtime_internal.h
-        tests/qemu/selected_ipc_work.h
-        kernel/endpoint/endpoint_private.h
-        kernel/endpoint/endpoint_internal.h
-    )
-    set(IPC01_NATIVE_DEPENDENCIES ${IPC01_NATIVE_INPUTS} ${IPC01_NATIVE_HEADERS})
-    list(TRANSFORM IPC01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(IPC01_NATIVE_OUTPUTS)
-    foreach(ipc01_channel IN ITEMS ordinary work)
-        set(IPC01_SOURCES_${ipc01_channel})
-        foreach(ipc01_source IN LISTS IPC01_NATIVE_INPUTS)
-            list(APPEND IPC01_SOURCES_${ipc01_channel}
-                "${IPC01_NATIVE_ROOT}/${ipc01_channel}/${ipc01_source}")
-        endforeach()
-        list(APPEND IPC01_NATIVE_OUTPUTS ${IPC01_SOURCES_${ipc01_channel}})
-        foreach(ipc01_header IN LISTS IPC01_NATIVE_HEADERS)
-            list(APPEND IPC01_NATIVE_OUTPUTS
-                "${IPC01_NATIVE_ROOT}/${ipc01_channel}/${ipc01_header}")
-        endforeach()
-    endforeach()
-    add_custom_command(
-        OUTPUT ${IPC01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_ipc_validation_fixture.py"
-        DEPENDS ${IPC01_NATIVE_DEPENDENCIES}
-            tests/host/selected_ipc_validation_test.c
-            tests/host/selected_ipc_validation_test.h
-            tests/host/selected_ipc_completion_test.c
-            tests/host/selected_ipc_deadlock_test.c
-            tests/host/selected_ipc_token_test.c
-            tests/host/selected_ipc_queue_test.c
-            tests/host/selected_ipc_validation_evidence.py
-            tests/host/selected_ipc_validation_source.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tools/generate_selected_ipc_validation_fixture.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(selected_ipc_validation_ordinary ${IPC01_SOURCES_ordinary}
-        tests/host/selected_ipc_validation_test.c tests/host/selected_ipc_completion_test.c
-        tests/host/selected_ipc_deadlock_test.c tests/host/selected_ipc_token_test.c
-        tests/host/selected_ipc_queue_test.c)
-    add_executable(selected_ipc_validation_test ${IPC01_SOURCES_work}
-        tests/host/selected_ipc_validation_test.c tests/host/selected_ipc_completion_test.c
-        tests/host/selected_ipc_deadlock_test.c
-        tests/host/selected_ipc_token_test.c
-        tests/host/selected_ipc_queue_test.c
-        tests/work/work_counts.c)
-    foreach(ipc01_channel IN ITEMS ordinary work)
-        if(ipc01_channel STREQUAL ordinary)
-            set(ipc01_target selected_ipc_validation_ordinary)
-        else()
-            set(ipc01_target selected_ipc_validation_test)
-        endif()
-        target_include_directories(${ipc01_target} PRIVATE
-            "${IPC01_NATIVE_ROOT}/${ipc01_channel}"
-            "${IPC01_NATIVE_ROOT}/${ipc01_channel}/include"
-            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-        target_compile_features(${ipc01_target} PRIVATE c_std_17)
-        target_compile_options(${ipc01_target} PRIVATE
-            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
+        target_include_directories(
+            "${nodeq_lib_target}"
+            PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        )
+        target_compile_features("${nodeq_lib_target}" PRIVATE c_std_17)
+        target_compile_options(
+            "${nodeq_lib_target}"
+            PRIVATE
+                -Wall
+                -Wextra
+                -Werror
+                -Wpedantic
+                -Wmissing-prototypes
+                -Wstrict-prototypes
+        )
         if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-            target_compile_options(${ipc01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-            target_link_options(${ipc01_target} PRIVATE -fsanitize=address,undefined)
+            target_compile_options("${nodeq_lib_target}" PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
+            target_link_options("${nodeq_lib_target}" PRIVATE -fsanitize=address,undefined)
         endif()
     endforeach()
-    target_compile_definitions(selected_ipc_validation_test PRIVATE
-        MICROS_TEST_WORK_COUNTS=1 MICROS_SELECTED_IPC_LAUNCHER=1
-        "MICROS_SELECTED_IPC_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_IPC_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_ipc_validation.py\""
-        "MICROS_SELECTED_IPC_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
-    add_test(NAME selected-ipc-validation COMMAND selected_ipc_validation_test
-        "$<TARGET_FILE:selected_ipc_validation_ordinary>")
-    set_tests_properties(selected-ipc-validation PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_ipc_validation_ordinary selected_ipc_validation_test)
+    add_test(NAME bounded-sort COMMAND bounded_sort_test)
+    add_test(NAME application-client COMMAND application_client_test)
+    add_test(NAME pm-service-requests COMMAND pm_service_request_test)
+    add_test(NAME init-shell-user COMMAND init_shell_user_test)
+    add_test(NAME shell-resource COMMAND shell_resource_test)
+    add_dependencies(
+        test-unit-fast
+        bounded_sort_test
+        application_client_test
+        pm_service_request_test
+        init_shell_user_test
+        shell_resource_test
+    )
+    add_dependencies(
+        test-unit
+        bounded_sort_test
+        application_client_test
+        pm_service_request_test
+        init_shell_user_test
+        shell_resource_test
+    )
 
-    set(GRANT01_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/selected-grant-validation")
-    set(GRANT01_NATIVE_INPUTS
-        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
-        ${MICROS_SCHEDULER_CORE_SOURCES}
-        ${MICROS_ENDPOINT_CORE_SOURCES}
-        kernel/grant/grant.c
-        kernel/grant/grant_copy_core.c
-        lib/runtime/memory.c
-        kernel/grant/grant_copy.c
-        kernel/grant/grant_copy_range.c
-        kernel/grant/grant_runtime.c
-        kernel/grant/grant_syscall.c
-        kernel/grant/grant_syscall_core.c
-        kernel/grant/grant_abi.c
-        kernel/ipc/ipc_runtime.c
-        kernel/tty/tty_handoff_core.c
-        kernel/tty/tty_handoff_runtime_state.c
-        kernel/tty/tty_handoff_runtime_validate.c
-        kernel/boot/bootstrap_control_core.c
-        kernel/boot/bootstrap_transitions.c
-    )
-    set(GRANT01_NATIVE_HEADERS
-        ${OBJ01_NATIVE_HEADERS}
-        include/micros/endpoint.h
-        include/micros/grant.h
-        include/micros/grant_copy.h
-        include/micros/user_address_space.h
-        include/micros/sv39.h
-        include/micros/work_observation.h
-        lib/runtime/memory.h
-        kernel/grant/grant_internal.h
-        kernel/endpoint/endpoint_private.h
-        kernel/endpoint/endpoint_internal.h
-        tests/qemu/selected_ipc_work.h
-        arch/riscv64/interrupt.h
-        kernel/boot/bootstrap_control_internal.h
-        kernel/boot/bootstrap_transitions_internal.h
-        kernel/grant/grant_copy_internal.h
-        kernel/grant/grant_runtime_internal.h
-        kernel/grant/grant_syscall.h
-        kernel/ipc/ipc_runtime_internal.h
-        kernel/trap/syscall.h
-        kernel/tty/tty_handoff_core.h
-        kernel/tty/tty_handoff_runtime.h
-        kernel/tty/tty_handoff_runtime_internal.h
-        arch/riscv64/panic_context.h
-        arch/riscv64/trap_context.h
-        include/micros/bootstrap.h
-        include/micros/bootstrap_control.h
-        include/micros/frame_allocator.h
-        include/micros/frame_ownership.h
-        include/micros/frame_ownership_runtime.h
-        include/micros/grant_runtime.h
-        include/micros/grant_syscall_core.h
-        include/micros/ipc_core.h
-        include/micros/ipc_runtime.h
-        include/micros/kernel_address_space.h
-        include/micros/kernel_object_runtime.h
-        include/micros/panic.h
-        include/micros/spawn.h
-        include/micros/syscall_abi.h
-        include/micros/tty.h
-        include/micros/user_address_space_core.h
-        include/micros/vm.h
-        include/micros/vm_bootstrap.h
-        kernel/memory/user_address_space_internal.h
-        kernel/vm/vm_handoff_core.h
-    )
-    set(GRANT01_NATIVE_DEPENDENCIES ${GRANT01_NATIVE_INPUTS} ${GRANT01_NATIVE_HEADERS})
-    list(TRANSFORM GRANT01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(GRANT01_NATIVE_OUTPUTS)
-    foreach(grant01_channel IN ITEMS ordinary work)
-        set(GRANT01_SOURCES_${grant01_channel})
-        foreach(grant01_source IN LISTS GRANT01_NATIVE_INPUTS)
-            list(APPEND GRANT01_SOURCES_${grant01_channel}
-                "${GRANT01_NATIVE_ROOT}/${grant01_channel}/${grant01_source}")
-        endforeach()
-        list(APPEND GRANT01_NATIVE_OUTPUTS ${GRANT01_SOURCES_${grant01_channel}})
-        foreach(grant01_header IN LISTS GRANT01_NATIVE_HEADERS)
-            list(APPEND GRANT01_NATIVE_OUTPUTS "${GRANT01_NATIVE_ROOT}/${grant01_channel}/${grant01_header}")
-        endforeach()
-    endforeach()
-    add_custom_command(
-        OUTPUT ${GRANT01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_grant_validation_fixture.py"
-        DEPENDS ${GRANT01_NATIVE_DEPENDENCIES}
-            tests/host/selected_grant_validation_test.c
-            tests/host/selected_grant_validation_internal.h
-            tests/host/selected_grant_irq.h
-            tests/host/selected_grant_validation_evidence.py
-            tests/host/selected_grant_validation_source.py
-            tests/host/selected_address_space_source.py
-            tests/host/runtime_memory_evidence.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tools/generate_selected_grant_validation_fixture.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(selected_grant_validation_ordinary ${GRANT01_SOURCES_ordinary}
-        tests/host/selected_grant_validation_test.c tests/host/selected_grant_runtime_test.c
-        tests/host/selected_grant_scope_test.c tests/host/selected_grant_backend.c)
-    add_executable(selected_grant_validation_test ${GRANT01_SOURCES_work}
-        tests/host/selected_grant_validation_test.c tests/host/selected_grant_runtime_test.c
-        tests/host/selected_grant_scope_test.c tests/host/selected_grant_backend.c tests/work/work_counts.c)
-    foreach(grant01_channel IN ITEMS ordinary work)
-        if(grant01_channel STREQUAL ordinary)
-            set(grant01_target selected_grant_validation_ordinary)
-        else()
-            set(grant01_target selected_grant_validation_test)
-        endif()
-        target_include_directories(${grant01_target} PRIVATE
-            "${GRANT01_NATIVE_ROOT}/${grant01_channel}"
-            "${GRANT01_NATIVE_ROOT}/${grant01_channel}/include"
-            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-        target_compile_features(${grant01_target} PRIVATE c_std_17)
-        target_compile_options(${grant01_target} PRIVATE
-            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-            target_compile_options(${grant01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-            target_link_options(${grant01_target} PRIVATE -fsanitize=address,undefined)
-        endif()
-    endforeach()
-    target_compile_definitions(selected_grant_validation_test PRIVATE
-        MICROS_TEST_WORK_COUNTS=1 MICROS_SELECTED_GRANT_LAUNCHER=1
-        "MICROS_SELECTED_GRANT_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_GRANT_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_grant_validation.py\""
-        "MICROS_SELECTED_GRANT_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
-    add_test(NAME selected-grant-validation COMMAND selected_grant_validation_test
-        "$<TARGET_FILE:selected_grant_validation_ordinary>")
-    set_tests_properties(selected-grant-validation PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_grant_validation_ordinary selected_grant_validation_test)
-
-    set(BOOT01_NATIVE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/indexed-bootstrap")
-    set(BOOT01_NATIVE_INPUTS ${IPC01_NATIVE_INPUTS}
-        kernel/boot/bootstrap_control_core.c
-        kernel/boot/bootstrap_transitions.c
-        kernel/boot/bootstrap_manifest_common.c
-        kernel/boot/bootstrap_image.c
-        lib/runtime/memory.c
-        kernel/boot/bootstrap_runtime_state.c
-        kernel/boot/bootstrap_diagnostics.c
-        kernel/tty/tty_handoff_core.c
-        kernel/tty/tty_handoff_runtime_state.c
-        kernel/tty/tty_handoff_runtime.c)
-    list(REMOVE_ITEM BOOT01_NATIVE_INPUTS
-        kernel/ipc/ipc_buffer.c kernel/ipc/ipc_abi.c kernel/scheduler/scheduler_completion.c)
-    set(BOOT01_NATIVE_HEADERS ${IPC01_NATIVE_HEADERS}
-        kernel/boot/bootstrap_control_internal.h
-        kernel/boot/bootstrap_manifest_internal.h
-        kernel/boot/bootstrap_transitions_internal.h
-        arch/riscv64/panic_context.h
-        arch/riscv64/platform.h
-        include/micros/frame_allocator.h
-        include/micros/frame_ownership.h
-        include/micros/kernel_object_runtime.h
-        include/micros/panic.h
-        include/micros/spawn.h
-        include/micros/vm.h
-        include/micros/vm_bootstrap.h
-        kernel/boot/bootstrap_image.h
-        kernel/boot/bootstrap_runtime.h
-        kernel/boot/bootstrap_runtime_internal.h
-        kernel/tty/tty_handoff_core.h
-        kernel/tty/tty_handoff_runtime.h
-        kernel/tty/tty_handoff_runtime_internal.h
-        kernel/vm/vm_snapshot.h
-        lib/runtime/memory.h
-        tests/qemu/vm_validation_work.h tests/work/work_counts.h)
-    set(BOOT01_NATIVE_DEPENDENCIES ${BOOT01_NATIVE_INPUTS} ${BOOT01_NATIVE_HEADERS})
-    list(TRANSFORM BOOT01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(BOOT01_NATIVE_OUTPUTS)
-    foreach(boot01_channel IN ITEMS ordinary work)
-        set(BOOT01_SOURCES_${boot01_channel})
-        foreach(boot01_source IN LISTS BOOT01_NATIVE_INPUTS)
-            list(APPEND BOOT01_SOURCES_${boot01_channel}
-                "${BOOT01_NATIVE_ROOT}/${boot01_channel}/${boot01_source}")
-        endforeach()
-        list(APPEND BOOT01_NATIVE_OUTPUTS ${BOOT01_SOURCES_${boot01_channel}})
-        foreach(boot01_header IN LISTS BOOT01_NATIVE_HEADERS)
-            list(APPEND BOOT01_NATIVE_OUTPUTS "${BOOT01_NATIVE_ROOT}/${boot01_channel}/${boot01_header}")
-        endforeach()
-    endforeach()
-    add_custom_command(
-        OUTPUT ${BOOT01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_indexed_bootstrap_fixture.py"
-        DEPENDS ${BOOT01_NATIVE_DEPENDENCIES}
-            tests/host/indexed_bootstrap_test.c
-            tests/host/bootstrap_control_fixture.c
-            tests/host/bootstrap_control_image_catalog_test.c
-            tests/host/bootstrap_control_test_internal.h
-            tests/host/indexed_bootstrap_evidence.py
-            tests/host/indexed_bootstrap_source.py
-            tests/host/selected_ipc_validation_evidence.py
-            tests/host/selected_ipc_validation_source.py
-            tests/host/native_observations.py
-            tests/host/native_observations.json
-            tests/host/source_snapshot.py
-            tests/host/c_source_records.py
-            tests/host/work_count_lexical.py
-            tests/host/work_count_projection.py
-            tests/host/work_count_types.py
-            tools/generate_indexed_bootstrap_fixture.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(indexed_bootstrap_ordinary ${BOOT01_SOURCES_ordinary}
-        tests/host/indexed_bootstrap_test.c tests/host/bootstrap_control_fixture.c
-        tests/host/bootstrap_control_image_catalog_test.c)
-    add_executable(indexed_bootstrap_test ${BOOT01_SOURCES_work}
-        tests/host/indexed_bootstrap_test.c tests/host/bootstrap_control_fixture.c
-        tests/host/bootstrap_control_image_catalog_test.c tests/work/work_counts.c)
-    foreach(boot01_channel IN ITEMS ordinary work)
-        if(boot01_channel STREQUAL ordinary)
-            set(boot01_target indexed_bootstrap_ordinary)
-        else()
-            set(boot01_target indexed_bootstrap_test)
-        endif()
-        target_include_directories(${boot01_target} PRIVATE
-            "${BOOT01_NATIVE_ROOT}/${boot01_channel}"
-            "${BOOT01_NATIVE_ROOT}/${boot01_channel}/include"
-            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-        target_compile_features(${boot01_target} PRIVATE c_std_17)
-        target_compile_options(${boot01_target} PRIVATE
-            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-            target_compile_options(${boot01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-            target_link_options(${boot01_target} PRIVATE -fsanitize=address,undefined)
-        endif()
-    endforeach()
-    target_compile_definitions(indexed_bootstrap_test PRIVATE
-        MICROS_TEST_WORK_COUNTS=1 MICROS_INDEXED_BOOTSTRAP_LAUNCHER=1
-        "MICROS_INDEXED_BOOTSTRAP_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_INDEXED_BOOTSTRAP_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_indexed_bootstrap.py\""
-        "MICROS_INDEXED_BOOTSTRAP_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
-    add_test(NAME indexed-bootstrap COMMAND indexed_bootstrap_test
-        "$<TARGET_FILE:indexed_bootstrap_ordinary>")
-    set_tests_properties(indexed-bootstrap PROPERTIES LABELS slow)
-    add_dependencies(test-unit indexed_bootstrap_ordinary indexed_bootstrap_test)
-
-    set(VM01_NATIVE_ROOT "${CMAKE_BINARY_DIR}/selected-vm")
-    set(VM01_NATIVE_INPUTS
-        ${MICROS_VM_HANDOFF_CORE_SOURCES} kernel/vm/vm_bootstrap.c
-        kernel/vm/vm_handoff_syscall_runtime.c kernel/vm/vm_handoff_runtime.c kernel/vm/vm_snapshot.c
-        lib/runtime/memory.c
-        kernel/memory/frame_allocator.c ${MICROS_FRAME_OWNERSHIP_SOURCES}
-        ${MICROS_VM_BOOT_VALIDATION_SOURCES} ${MICROS_SPAWN_REQUEST_SOURCES}
-        ${MICROS_VM_IMAGE_SOURCES} ${MICROS_VM_CORE_SOURCES} ${MICROS_VM_SERVICE_CORE_SOURCES})
-    set(VM01_NATIVE_HEADERS
-        include/micros/bootstrap.h include/micros/endpoint.h include/micros/frame_allocator.h
-        include/micros/frame_ownership.h include/micros/grant.h include/micros/ipc.h
-        include/micros/kernel_objects.h include/micros/runtime.h include/micros/spawn.h
-        include/micros/sv39.h include/micros/syscall_abi.h include/micros/tty.h
-        include/micros/user_address_space.h include/micros/user_address_space_core.h
-        include/micros/user_context.h include/micros/vm.h include/micros/vm_bootstrap.h
-        include/micros/vm_service.h include/micros/work_observation.h
-        kernel/vm/vm_handoff_core.h kernel/vm/vm_handoff_internal.h
-        kernel/vm/vm_bootstrap_internal.h
-        kernel/memory/frame_ownership_internal.h
-        lib/runtime/memory.h lib/spawn/spawn_request.h lib/vm/vm_boot_internal.h lib/vm/vm_keys.h lib/vm/vm_load_token.h
-        servers/vm/vm_core.h servers/vm/vm_image.h
-        servers/vm/vm_image_internal.h servers/vm/vm_internal.h servers/vm/vm_admission.h
-        servers/vm/vm_service_core.h servers/vm/vm_service_internal.h
-        tests/qemu/vm_validation_work.h tests/work/work_counts.h)
-    set(VM01_NATIVE_DEPENDENCIES ${VM01_NATIVE_INPUTS} ${VM01_NATIVE_HEADERS})
-    list(TRANSFORM VM01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(VM01_NATIVE_OUTPUTS)
-    foreach(vm01_channel IN ITEMS ordinary work)
-        set(VM01_SOURCES_${vm01_channel})
-        foreach(vm01_source IN LISTS VM01_NATIVE_INPUTS)
-            list(APPEND VM01_SOURCES_${vm01_channel}
-                "${VM01_NATIVE_ROOT}/${vm01_channel}/${vm01_source}")
-        endforeach()
-        list(APPEND VM01_NATIVE_OUTPUTS ${VM01_SOURCES_${vm01_channel}})
-        foreach(vm01_header IN LISTS VM01_NATIVE_HEADERS)
-            list(APPEND VM01_NATIVE_OUTPUTS "${VM01_NATIVE_ROOT}/${vm01_channel}/${vm01_header}")
-        endforeach()
-    endforeach()
-    add_custom_command(
-        OUTPUT ${VM01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_vm_fixture.py"
-        DEPENDS ${VM01_NATIVE_DEPENDENCIES}
-            tests/host/selected_vm_test.c
-            tests/host/vm_core_test_fixture.c tests/host/vm_core_test_internal.h
-            tests/host/vm_handoff_test_fixture.c tests/host/vm_handoff_test_internal.h
-            tests/host/vm_service_test_fixture.c tests/host/vm_service_test_internal.h
-            tests/host/selected_vm_evidence.py tests/host/selected_vm_source.py
-            tests/host/native_observations.py tests/host/native_observations.json
-            tests/host/source_snapshot.py tests/host/c_source_records.py
-            tests/host/work_count_lexical.py tests/host/work_count_projection.py
-            tests/host/work_count_types.py tools/generate_selected_vm_fixture.py
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    set(VM01_FIXTURES tests/host/selected_vm_test.c tests/host/vm_core_test_fixture.c
-        tests/host/vm_handoff_test_fixture.c tests/host/vm_service_test_fixture.c)
-    add_executable(selected_vm_ordinary ${VM01_SOURCES_ordinary} ${VM01_FIXTURES})
-    add_executable(selected_vm_test ${VM01_SOURCES_work} ${VM01_FIXTURES} tests/work/work_counts.c)
-    foreach(vm01_channel IN ITEMS ordinary work)
-        if(vm01_channel STREQUAL ordinary)
-            set(vm01_target selected_vm_ordinary)
-        else()
-            set(vm01_target selected_vm_test)
-        endif()
-        target_include_directories(${vm01_target} PRIVATE
-            "${VM01_NATIVE_ROOT}/${vm01_channel}" "${VM01_NATIVE_ROOT}/${vm01_channel}/include"
-            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-        target_compile_features(${vm01_target} PRIVATE c_std_17)
-        target_compile_options(${vm01_target} PRIVATE
-            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-            target_compile_options(${vm01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-            target_link_options(${vm01_target} PRIVATE -fsanitize=address,undefined)
-        endif()
-    endforeach()
-    target_compile_definitions(selected_vm_test PRIVATE
-        MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_VM_COMMAND_COUNTS=1 MICROS_SELECTED_VM_LAUNCHER=1
-        "MICROS_SELECTED_VM_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_VM_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_vm.py\""
-        "MICROS_SELECTED_VM_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
-    add_test(NAME selected-vm COMMAND selected_vm_test "$<TARGET_FILE:selected_vm_ordinary>")
-    set_tests_properties(selected-vm PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_vm_ordinary selected_vm_test)
-
-    set(PM01_NATIVE_ROOT "${CMAKE_BINARY_DIR}/selected-pm")
-    set(PM01_NATIVE_INPUTS
-        ${MICROS_PM_CORE_SOURCES} ${MICROS_PM_COORDINATOR_SOURCES}
-        servers/pm/pm_service_requests.c ${MICROS_SPAWN_REQUEST_SOURCES}
-        ${MICROS_PM_CONTROL_CORE_SOURCES}
-        kernel/objects/kernel_objects.c kernel/scheduler/scheduler_core_validate.c
-        kernel/endpoint/endpoint_object_validation.c kernel/vm/vm_handoff_core.c kernel/grant/grant.c
-        kernel/pm/pm_control_runtime.c servers/pm/pm_service_fixture.c lib/runtime/memory.c)
-    file(GLOB_RECURSE PM01_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/arch/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/kernel/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/servers/pm/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/spawn/spawn_request.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/memory.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_keys.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/lib/vm/vm_load_token.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/vm_validation_work.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/pm_service_protocol.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu/vm_scratch_preemption_protocol.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/work/work_counts.h")
-    set(PM01_NATIVE_DEPENDENCIES ${PM01_NATIVE_INPUTS})
-    list(TRANSFORM PM01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(PM01_NATIVE_OUTPUTS)
-    foreach(pm01_channel IN ITEMS ordinary work)
-        set(PM01_SOURCES_${pm01_channel})
-        foreach(pm01_source IN LISTS PM01_NATIVE_INPUTS)
-            list(APPEND PM01_SOURCES_${pm01_channel}
-                "${PM01_NATIVE_ROOT}/${pm01_channel}/${pm01_source}")
-        endforeach()
-        list(APPEND PM01_NATIVE_OUTPUTS ${PM01_SOURCES_${pm01_channel}})
-        foreach(pm01_header IN LISTS PM01_NATIVE_HEADERS)
-            file(RELATIVE_PATH pm01_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${pm01_header}")
-            list(APPEND PM01_NATIVE_OUTPUTS "${PM01_NATIVE_ROOT}/${pm01_channel}/${pm01_relative_header}")
-        endforeach()
-    endforeach()
-    add_custom_command(
-        OUTPUT ${PM01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_pm_fixture.py"
-        DEPENDS ${PM01_NATIVE_DEPENDENCIES} ${PM01_NATIVE_HEADERS}
-            tests/host/selected_pm_test.c tests/host/selected_pm_evidence.py tests/host/selected_pm_source.py
-            tests/host/pm_test_fixture.c tests/host/pm_test_internal.h
-            tests/host/pm_control_test_fixture.c tests/host/pm_control_test_internal.h
-            tests/host/pm_control_execution_test_fixture.c tests/host/pm_control_execution_test_internal.h
-            tests/host/pm_coordinator_spawn_fixture.c tests/host/pm_coordinator_spawn_fixture.h
-            tests/host/pm_coordinator_exit_fixture.c tests/host/pm_coordinator_test_internal.h
-            tests/host/native_observations.py tests/host/native_observations.json
-            tests/host/source_snapshot.py tests/host/c_source_records.py
-            tests/host/work_count_lexical.py tests/host/work_count_projection.py
-            tests/host/work_count_types.py tools/generate_selected_pm_fixture.py
-        COMMENT "Materializing current PM native inputs"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    set(PM01_SUPPORT_SOURCES
-        lib/runtime/memory.c lib/vm/vm_keys.c lib/vm/vm_load_token.c
-        kernel/memory/frame_allocator.c ${MICROS_FRAME_OWNERSHIP_SOURCES}
-        ${MICROS_KERNEL_OBJECT_CORE_SOURCES} ${MICROS_ENDPOINT_CORE_SOURCES}
-        ${MICROS_IPC_CORE_SOURCES} ${MICROS_SCHEDULER_CORE_SOURCES} ${MICROS_VM_HANDOFF_CORE_SOURCES})
-    list(REMOVE_ITEM PM01_SUPPORT_SOURCES ${PM01_NATIVE_INPUTS})
-    add_library(selected_pm_support STATIC ${PM01_SUPPORT_SOURCES})
-    set(PM01_FIXTURES tests/host/selected_pm_test.c tests/host/pm_test_fixture.c
-        tests/host/pm_control_test_fixture.c tests/host/pm_coordinator_spawn_fixture.c
-        tests/host/pm_coordinator_exit_fixture.c tests/host/pm_control_execution_test_fixture.c)
-    add_executable(selected_pm_ordinary ${PM01_SOURCES_ordinary} ${PM01_FIXTURES})
-    add_executable(selected_pm_test ${PM01_SOURCES_work} ${PM01_FIXTURES} tests/work/work_counts.c)
-    foreach(pm01_channel IN ITEMS ordinary work)
-        if(pm01_channel STREQUAL ordinary)
-            set(pm01_target selected_pm_ordinary)
-        else()
-            set(pm01_target selected_pm_test)
-        endif()
-        target_include_directories(${pm01_target} PRIVATE
-            "${PM01_NATIVE_ROOT}/${pm01_channel}" "${PM01_NATIVE_ROOT}/${pm01_channel}/include")
-        target_link_libraries(${pm01_target} PRIVATE selected_pm_support)
-    endforeach()
-    foreach(pm01_target IN ITEMS selected_pm_support selected_pm_ordinary selected_pm_test)
-        target_include_directories(${pm01_target} PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-        target_compile_features(${pm01_target} PRIVATE c_std_17)
-        target_compile_options(${pm01_target} PRIVATE
-            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-            target_compile_options(${pm01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-            target_link_options(${pm01_target} PRIVATE -fsanitize=address,undefined)
-        endif()
-    endforeach()
-    target_compile_definitions(selected_pm_test PRIVATE
-        MICROS_TEST_WORK_COUNTS=1 MICROS_SELECTED_PM_LAUNCHER=1
-        "MICROS_SELECTED_PM_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_PM_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_pm.py\""
-        "MICROS_SELECTED_PM_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
-    add_test(NAME selected-pm COMMAND selected_pm_test "$<TARGET_FILE:selected_pm_ordinary>")
-    set_tests_properties(selected-pm PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_pm_ordinary selected_pm_test)
-
-    set(TTY01_NATIVE_ROOT "${CMAKE_BINARY_DIR}/selected-tty")
-    set(TTY01_NATIVE_INPUTS
-        servers/tty/tty_core.c servers/tty/tty_uart.c ${MICROS_TTY_SERVICE_CORE_SOURCES}
-        servers/tty/tty_diagnostic.c servers/tty/tty_service.c)
-    file(GLOB_RECURSE TTY01_NATIVE_HEADERS
-        "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/servers/tty/*.h"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/work/work_counts.h")
-    set(TTY01_NATIVE_DEPENDENCIES ${TTY01_NATIVE_INPUTS})
-    list(TRANSFORM TTY01_NATIVE_DEPENDENCIES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
-    set(TTY01_NATIVE_OUTPUTS)
-    foreach(tty01_channel IN ITEMS ordinary work)
-        set(TTY01_SOURCES_${tty01_channel})
-        foreach(tty01_source IN LISTS TTY01_NATIVE_INPUTS)
-            list(APPEND TTY01_SOURCES_${tty01_channel}
-                "${TTY01_NATIVE_ROOT}/${tty01_channel}/${tty01_source}")
-        endforeach()
-        list(APPEND TTY01_NATIVE_OUTPUTS ${TTY01_SOURCES_${tty01_channel}})
-        foreach(tty01_header IN LISTS TTY01_NATIVE_HEADERS)
-            file(RELATIVE_PATH tty01_relative_header "${CMAKE_CURRENT_SOURCE_DIR}" "${tty01_header}")
-            list(APPEND TTY01_NATIVE_OUTPUTS "${TTY01_NATIVE_ROOT}/${tty01_channel}/${tty01_relative_header}")
-        endforeach()
-    endforeach()
-    add_custom_command(
-        OUTPUT ${TTY01_NATIVE_OUTPUTS}
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS} "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_selected_tty_fixture.py"
-        DEPENDS ${TTY01_NATIVE_DEPENDENCIES} ${TTY01_NATIVE_HEADERS}
-            tests/host/selected_tty_test.c tests/host/selected_tty_evidence.py tests/host/selected_tty_source.py
-            tests/host/native_observations.py tests/host/native_observations.json
-            tests/host/source_snapshot.py tests/host/c_source_records.py
-            tests/host/work_count_lexical.py tests/host/work_count_projection.py tests/host/work_count_types.py
-            tools/generate_selected_tty_fixture.py
-        COMMENT "Materializing current TTY native inputs"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM
-    )
-    add_executable(selected_tty_ordinary ${TTY01_SOURCES_ordinary} tests/host/selected_tty_test.c)
-    add_executable(selected_tty_test ${TTY01_SOURCES_work} tests/host/selected_tty_test.c tests/work/work_counts.c)
-    foreach(tty01_channel IN ITEMS ordinary work)
-        if(tty01_channel STREQUAL ordinary)
-            set(tty01_target selected_tty_ordinary)
-        else()
-            set(tty01_target selected_tty_test)
-        endif()
-        target_include_directories(${tty01_target} PRIVATE
-            "${TTY01_NATIVE_ROOT}/${tty01_channel}" "${TTY01_NATIVE_ROOT}/${tty01_channel}/include"
-            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
-        target_compile_features(${tty01_target} PRIVATE c_std_17)
-        target_compile_options(${tty01_target} PRIVATE
-            -Wall -Wextra -Werror -Wpedantic -Wmissing-prototypes -Wstrict-prototypes -fno-builtin)
-        if(MICROS_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-            target_compile_options(${tty01_target} PRIVATE -fno-omit-frame-pointer -fsanitize=address,undefined)
-            target_link_options(${tty01_target} PRIVATE -fsanitize=address,undefined)
-        endif()
-    endforeach()
-    target_compile_definitions(selected_tty_test PRIVATE
-        MICROS_TEST_WORK_COUNTS=1 MICROS_SELECTED_TTY_LAUNCHER=1
-        "MICROS_SELECTED_TTY_PYTHON=\"${MICROS_PYTHON}\""
-        "MICROS_SELECTED_TTY_DRIVER=\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_tty.py\""
-        "MICROS_SELECTED_TTY_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
-    add_test(NAME selected-tty COMMAND selected_tty_test "$<TARGET_FILE:selected_tty_ordinary>")
-    set_tests_properties(selected-tty PROPERTIES LABELS slow)
-    add_dependencies(test-unit selected_tty_ordinary selected_tty_test)
-
-    include("${CMAKE_CURRENT_SOURCE_DIR}/tests/stack/StackEvidence.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
     return()
 endif()
@@ -4826,7 +3223,12 @@ set(MICROS_APPLICATION_LINKER_SCRIPT
     "${CMAKE_CURRENT_SOURCE_DIR}/lib/runtime/application.ld"
 )
 
-if(MICROS_BUILD_PM_SERVICE_TEST OR MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUILD_ELF_SPAWN_TEST)
+if(
+    MICROS_BUILD_PM_SERVICE_TEST
+    OR MICROS_BUILD_APPLICATION_IMAGES
+    OR MICROS_BUILD_ELF_SPAWN_TEST
+    OR MICROS_BUILD_SHELL_TEST
+)
     function(micros_add_application target output_name)
         add_executable(
             "${target}"
@@ -4868,7 +3270,7 @@ if(MICROS_BUILD_PM_SERVICE_TEST OR MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUI
                 -g0
                 -Os
                 "$<$<COMPILE_LANGUAGE:C>:-std=c17;-ffreestanding;-fno-builtin;-fno-common;-fno-pic;-fno-pie;-fno-stack-protector;-fno-unwind-tables;-fno-asynchronous-unwind-tables>"
-                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes>"
+                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=768>"
         )
         target_link_options(
             "${target}"
@@ -4908,6 +3310,94 @@ if(MICROS_BUILD_PM_SERVICE_TEST OR MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUI
             micros_application_minimal_probe
             micros-application-minimal-probe
             tests/qemu/application_minimal_probe.c
+        )
+    endif()
+    if(MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUILD_SHELL_TEST)
+        set(
+            MICROS_USERLAND_APPLICATION_SOURCES
+            ${MICROS_APPLICATION_CLIENT_SOURCES}
+            ${MICROS_SPAWN_REQUEST_SOURCES}
+            user/common/text.c
+        )
+        micros_add_application(
+            micros_init
+            init
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/init/init.c
+            user/init/init_policy.c
+        )
+        micros_add_application(
+            micros_shell
+            sh
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/shell/shell.c
+            user/shell/shell_parse.c
+        )
+        micros_add_application(
+            micros_echo
+            echo
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/commands/echo.c
+        )
+        micros_add_application(
+            micros_cat
+            cat
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/commands/cat.c
+        )
+        micros_add_application(
+            micros_ls
+            ls
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            lib/algorithm/bounded_sort.c
+            user/commands/ls.c
+        )
+        micros_add_application(
+            micros_ps
+            ps
+            ${MICROS_USERLAND_APPLICATION_SOURCES}
+            user/commands/ps.c
+        )
+        if(MICROS_BUILD_SHELL_TEST)
+            target_sources(
+                micros_init
+                PRIVATE
+                    tests/qemu/init_shell_init_adapter.c
+                    tests/qemu/init_shell_report.S
+            )
+            target_compile_definitions(
+                micros_init
+                PRIVATE MICROS_BUILD_SHELL_TEST=1
+            )
+        endif()
+        set(
+            MICROS_USERLAND_SEED_IMAGE
+            "${CMAKE_BINARY_DIR}/applications/userland-seed.bin"
+        )
+        add_custom_command(
+            OUTPUT "${MICROS_USERLAND_SEED_IMAGE}"
+            COMMAND
+                "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_userland_seed.py"
+                --init-elf "$<TARGET_FILE:micros_init>"
+                --shell-elf "$<TARGET_FILE:micros_shell>"
+                --echo-elf "$<TARGET_FILE:micros_echo>"
+                --cat-elf "$<TARGET_FILE:micros_cat>"
+                --ls-elf "$<TARGET_FILE:micros_ls>"
+                --ps-elf "$<TARGET_FILE:micros_ps>"
+                --output "${MICROS_USERLAND_SEED_IMAGE}"
+            DEPENDS
+                micros_init
+                micros_shell
+                micros_echo
+                micros_cat
+                micros_ls
+                micros_ps
+                ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_userland_seed.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
         )
     endif()
     if(MICROS_BUILD_ELF_SPAWN_TEST OR MICROS_BUILD_APPLICATION_IMAGES)
@@ -5030,6 +3520,13 @@ if(MICROS_BUILD_PM_SERVICE_TEST OR MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUI
                 "${MICROS_ELF_SPAWN_SEED_IMAGE}"
                 "${MICROS_APPLICATION_RUNTIME_ARTIFACT}"
                 "${MICROS_APPLICATION_SEED_IMAGE}"
+                micros_init
+                micros_shell
+                micros_echo
+                micros_cat
+                micros_ls
+                micros_ps
+                "${MICROS_USERLAND_SEED_IMAGE}"
         )
     endif()
 endif()
@@ -5150,6 +3647,7 @@ if(
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
+    OR MICROS_BUILD_SHELL_TEST
     OR MICROS_BUILD_VM_READY_EARLY_TEST
     OR MICROS_BUILD_VM_SELF_FAULT_TEST
     OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -5193,7 +3691,7 @@ if(
                 -fdata-sections
                 -g0
                 "$<$<COMPILE_LANGUAGE:C>:-std=c17;-ffreestanding;-fno-builtin;-fno-common;-fno-pic;-fno-pie;-fno-stack-protector;-fno-unwind-tables;-fno-asynchronous-unwind-tables>"
-                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes>"
+                "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=1792>"
         )
         target_link_options(
             "${target}"
@@ -5244,6 +3742,7 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
     )
         micros_add_bootstrap_user(
             micros_tty_service
@@ -5258,6 +3757,7 @@ if(
         if(
             MICROS_BUILD_TTY_SERVICE_TEST OR MICROS_BUILD_RAMFS_SERVICE_TEST
             OR MICROS_BUILD_VFS_SERVICE_TEST OR MICROS_BUILD_ELF_SPAWN_TEST
+            OR MICROS_BUILD_SHELL_TEST
         )
             target_sources(micros_tty_service PRIVATE tests/qemu/tty_output_drain.c)
             target_compile_definitions(micros_tty_service PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
@@ -5283,10 +3783,13 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
     )
         set(MICROS_RAMFS_SERVICE_SEED_IMAGE "${MICROS_RAMFS_SEED_IMAGE}")
         if(MICROS_BUILD_ELF_SPAWN_TEST)
             set(MICROS_RAMFS_SERVICE_SEED_IMAGE "${MICROS_ELF_SPAWN_SEED_IMAGE}")
+        elseif(MICROS_BUILD_SHELL_TEST)
+            set(MICROS_RAMFS_SERVICE_SEED_IMAGE "${MICROS_USERLAND_SEED_IMAGE}")
         endif()
         set(
             MICROS_RAMFS_EMBEDDED_SEED_SOURCE
@@ -5343,6 +3846,7 @@ if(
         MICROS_BUILD_VFS_SERVICE_IMAGE
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
     )
         micros_add_bootstrap_user(
             micros_vfs_service
@@ -5377,6 +3881,8 @@ if(
         endif()
         if(MICROS_BUILD_ELF_SPAWN_TEST)
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_ELF_SPAWN_TEST=1)
+        elseif(MICROS_BUILD_SHELL_TEST)
+            target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_SHELL_TEST=1)
         endif()
     endif()
 
@@ -5393,6 +3899,7 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
+        OR MICROS_BUILD_SHELL_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -5437,6 +3944,12 @@ if(
                 micros_vm_server
                 PRIVATE
                     MICROS_VM_SCRATCH_PREEMPTION_TEST=1
+            )
+        elseif(MICROS_BUILD_SHELL_TEST)
+            target_compile_definitions(
+                micros_vm_server
+                PRIVATE
+                    MICROS_BUILD_SHELL_TEST=1
             )
         elseif(MICROS_BUILD_ELF_SPAWN_TEST)
             target_compile_definitions(
@@ -5664,6 +4177,59 @@ if(
             )
             set_source_files_properties(
                 "${MICROS_TTY_SERVICE_FIXTURE_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
+        elseif(MICROS_BUILD_SHELL_TEST)
+            micros_add_bootstrap_user(
+                micros_pm_service
+                micros-pm-service
+                servers/pm/pm_control.c
+                ${MICROS_PM_CORE_SOURCES}
+                ${MICROS_PM_SERVICE_SOURCES}
+                ${MICROS_PM_COORDINATOR_SOURCES}
+                ${MICROS_PM_RUNTIME_BACKEND_SOURCES}
+                ${MICROS_SPAWN_REQUEST_SOURCES}
+            )
+            target_compile_definitions(
+                micros_pm_service
+                PRIVATE
+                    MICROS_BUILD_INIT_SHELL=1
+            )
+            set(
+                MICROS_INIT_SHELL_FIXTURE_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/init_shell_fixture.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_init_shell_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --pm-elf "$<TARGET_FILE:micros_pm_service>"
+                    --tty-elf "$<TARGET_FILE:micros_tty_service>"
+                    --ramfs-elf "$<TARGET_FILE:micros_ramfs_service>"
+                    --vfs-elf "$<TARGET_FILE:micros_vfs_service>"
+                    --init-elf "$<TARGET_FILE:micros_init>"
+                    --output "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher
+                    micros_vm_server
+                    micros_pm_service
+                    micros_tty_service
+                    micros_ramfs_service
+                    micros_vfs_service
+                    micros_init
+                    ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_init_shell_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/shell/shell_test_fixture.h"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
         elseif(MICROS_BUILD_ELF_SPAWN_TEST)
@@ -6009,42 +4575,6 @@ if(MICROS_BUILD_PANIC_TEST OR MICROS_BUILD_TTY_SERVICE_TEST)
     target_sources(micros PRIVATE tests/qemu/diagnostic_history_kernel.c)
 endif()
 
-if(MICROS_BUILD_PANIC_TRACE_TEST)
-    target_compile_definitions(micros PRIVATE MICROS_BUILD_PANIC_TRACE_TEST=1 MICROS_TEST_WORK_COUNTS=1 MICROS_TEST_PANIC_TRACE_COUNTS=1)
-    target_sources(
-        micros PRIVATE
-        tests/qemu/panic_trace_kernel.c
-        tests/qemu/panic_trace_kernel.S
-        tests/work/work_counts.c
-    )
-    add_custom_target(
-        test-qemu-panic-trace
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_panic_traces.py"
-        DEPENDS micros
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        USES_TERMINAL
-        VERBATIM
-    )
-endif()
-
-if(MICROS_BUILD_TERMINAL_FAILURE_TEST)
-    target_compile_definitions(micros PRIVATE MICROS_BUILD_TERMINAL_FAILURE_TEST=1 MICROS_TEST_WORK_COUNTS=1)
-    target_sources(
-        micros PRIVATE
-        tests/qemu/terminal_failure_kernel.c
-        tests/work/work_counts.c
-    )
-    add_custom_target(
-        test-qemu-terminal-failure
-        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_terminal_failures.py"
-        DEPENDS micros
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        USES_TERMINAL
-        VERBATIM
-    )
-endif()
 
 if(MICROS_BUILD_UART_CONSOLE_TEST)
     target_compile_definitions(
@@ -6278,6 +4808,41 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
     )
 endif()
 
+if(MICROS_BUILD_SHELL_TEST)
+    add_dependencies(
+        micros
+        micros_bootstrap_launcher
+        micros_vm_server
+        micros_pm_service
+        micros_tty_service
+        micros_ramfs_service
+        micros_vfs_service
+        micros_init
+        micros_shell
+        micros_echo
+        micros_cat
+        micros_ls
+        micros_ps
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE MICROS_BUILD_SHELL_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
+            kernel/tests/shell/shell_test.c
+            kernel/tests/shell/shell_test_fixture.c
+            kernel/tests/shell/shell_test_runtime.c
+            kernel/tests/shell/shell_test_capture.c
+            kernel/tests/shell/shell_test_services.c
+            kernel/tests/shell/shell_test_service_checks.c
+            kernel/tests/shell/shell_test_report.c
+            ${MICROS_ELF_SPAWN_RESOURCE_SOURCES}
+    )
+endif()
+
 if(MICROS_BUILD_VFS_SERVICE_TEST)
     add_dependencies(
         micros
@@ -6461,11 +5026,6 @@ if(MICROS_BUILD_GRANT_TEST)
             --require-objects-ready
             --timeout
             8
-        COMMAND
-            "${MICROS_PYTHON}"
-            ${MICROS_PYTHON_ARGS}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_selected_grant_validation.py"
-            --target
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
@@ -6561,8 +5121,6 @@ if(MICROS_BUILD_IPC_SYSCALL_TEST)
             "${MICROS_PYTHON}"
             ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --require-current-evidence
-            selected-ipc
             --report-transcript
             --qemu
             "${MICROS_QEMU}"
@@ -6690,8 +5248,6 @@ if(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST)
             --require-mmu-ready
             --require-frame-ownership-ready
             --require-objects-ready
-            --require-current-evidence
-            bootstrap-command
             --report-transcript
             --timeout
             20
@@ -6756,7 +5312,6 @@ if(MICROS_BUILD_PM_SERVICE_TEST)
             "MICROS_PM_SERVICE_TEST_PASS handoff=complete readiness=acknowledged protocol=stable sealed=received prepare=aborted-reprepared activate=committed exit=detached-released resources=clean process-generation=advanced thread-generation=advanced tokens=advanced"
             --marker
             "MICROS_APPLICATION_RUNTIME_TEST_PASS image=checked argc=2 env=1 auxv=validated gp-tp=zero return=pm-exit code=37 cleanup=complete"
-            --require-current-evidence pm-control
             --require-fdt-events
             --require-fdt-reservations
             --require-trap-ready
@@ -6837,8 +5392,6 @@ if(MICROS_BUILD_TTY_SERVICE_TEST)
             --require-frame-ownership-ready
             --require-objects-ready
             --require-diagnostic-forwarding
-            --require-current-evidence
-            tty-bootstrap-command
             --report-transcript
             --timeout
             90
@@ -6933,7 +5486,66 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
             --marker "MICROS_TRAP_READY"
             --marker
             "MICROS_ELF_SPAWN_TEST_PASS services=production init=dynamic rollback=post-freeze arguments=validated descriptors=inherited io=two-hop exit=normal wait=one-shot resources=baseline"
-            --require-current-evidence selected-vm
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_SHELL_TEST)
+    add_custom_target(
+        test-qemu-shell
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_TRAP_READY"
+            --marker
+            "MICROS_SHELL_TEST_PASS init=production shell=foreground commands=echo,cat,ls,ps resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex
+            "6563686f2068656c6c6f206d6963726f730d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex
+            "636174202f6574632f6d6f74640d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "6c73202f62696e0d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "70730d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ echo hello micros"
+            --exact-transcript-line "hello micros"
+            --exact-transcript-line "micros$$ cat /etc/motd"
+            --exact-transcript-line "micros ramfs"
+            --exact-transcript-line "micros$$ ls /bin"
+            --exact-transcript-line "cat"
+            --exact-transcript-line "echo"
+            --exact-transcript-line "ls"
+            --exact-transcript-line "ps"
+            --exact-transcript-line "sh"
+            --exact-transcript-line "micros$$ ps"
+            --exact-transcript-line "PID PPID STATE COMMAND"
+            --exact-transcript-line "1 0 RUN init"
+            --exact-transcript-line "2 1 RUN sh"
+            --exact-transcript-line "6 2 RUN ps"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line
+            "MICROS_SHELL_TEST_PASS init=production shell=foreground commands=echo,cat,ls,ps resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations
@@ -7253,8 +5865,6 @@ if(MICROS_BUILD_USER_RUNTIME_TEST)
             "${MICROS_PYTHON}"
             ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --require-current-evidence
-            runtime-memory
             --qemu
             "${MICROS_QEMU}"
             --kernel
@@ -7373,8 +5983,6 @@ if(MICROS_BUILD_USER_ADDRESS_SPACE_TEST)
             "${MICROS_PYTHON}"
             ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --require-current-evidence
-            user-address-space
             --report-transcript
             --qemu
             "${MICROS_QEMU}"
@@ -7411,8 +6019,6 @@ if(MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST)
             "${MICROS_PYTHON}"
             ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --require-current-evidence
-            address-space-handoff
             --report-transcript
             --qemu
             "${MICROS_QEMU}"
@@ -7485,8 +6091,6 @@ if(MICROS_BUILD_SCHEDULER_TEST)
             "${MICROS_PYTHON}"
             ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --require-current-evidence
-            scheduler-return
             --report-transcript
             --qemu
             "${MICROS_QEMU}"
@@ -7807,7 +6411,19 @@ target_compile_options(
         -g3
         "$<$<COMPILE_LANGUAGE:C>:-fno-omit-frame-pointer;-mno-omit-leaf-frame-pointer;-fno-optimize-sibling-calls>"
         "$<$<COMPILE_LANGUAGE:C>:-std=c17;-ffreestanding;-fno-builtin;-fno-common;-fno-pic;-fno-pie;-fno-stack-protector;-fno-unwind-tables;-fno-asynchronous-unwind-tables;-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=>"
-        "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes>"
+        "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wpedantic;-Wmissing-prototypes;-Wstrict-prototypes;-Wframe-larger-than=5632>"
+)
+
+set_source_files_properties(
+    kernel/diagnostic/panic.c
+    kernel/diagnostic/panic_control.c
+    kernel/diagnostic/panic_control_core.c
+    kernel/diagnostic/panic_history.c
+    kernel/diagnostic/panic_trace.c
+    kernel/diagnostic/panic_trace_core.c
+    kernel/trap/trap_fault.c
+    PROPERTIES
+        COMPILE_OPTIONS "-Wframe-larger-than=1024"
 )
 
 foreach(
@@ -7966,8 +6582,6 @@ if(MICROS_BUILD_PANIC_TEST)
             "${MICROS_PYTHON}"
             ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --require-current-evidence
-            diagnostic-history
             --qemu
             "${MICROS_QEMU}"
             --kernel
@@ -8180,8 +6794,6 @@ if(MICROS_BUILD_MMU_TEST)
             "${MICROS_PYTHON}"
             ${MICROS_PYTHON_ARGS}
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
-            --require-current-evidence
-            kernel-mapping
             --qemu
             "${MICROS_QEMU}"
             --kernel

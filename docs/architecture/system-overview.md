@@ -210,12 +210,13 @@ post-seal spawn, rollback, exit and wait path.
 
 ### Phase 6: first user environment
 
-Production node Q is still a later gated outcome, not the existing test PID 1.
-Its [Accepted contract](init-shell.md) has PM create parentless init through
-ordinary spawn, VFS supply console descriptors 0/1/2, and init persist as the
-application reaper while restarting one foreground shell. The shell uses
-bounded simple-command parsing and direct spawn/wait, not fork.
-Separate `echo`, `cat`, `ls` and `ps` applications do not gain bootstrap
+v0.1 (`Node Q`) is implemented under [ADR-0079](../adr/0079-production-init-shell-and-basic-commands.md),
+[ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md), and its
+[shell contract](init-shell.md): PM creates parentless `/sbin/init` (PID 1)
+through ordinary spawn, VFS supplies console descriptors 0/1/2, and init
+persists as the application reaper while restarting one foreground `/bin/sh`.
+The shell uses bounded simple-command parsing and direct spawn/wait, not fork.
+Separate `echo`, `cat`, `ls`, and `ps` applications do not gain bootstrap
 authority; `ps` observes PM-owned applications only.
 
 ## Runtime interactions

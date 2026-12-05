@@ -24,7 +24,7 @@ The next prerequisite is the bounded
 ## Object identities exist, but bind the wrong subjects
 
 The existing assertion owner is
-[`test_kernel_object_source_layout.py`](../../tests/host/test_kernel_object_source_layout.py).
+`tests/host/test_kernel_object_source_layout.py` (retired by ADR-0147).
 Its portable family has 48 original functions:
 
 | Fixed logical owner | Current physical owner | Original functions |
@@ -92,7 +92,7 @@ reconstruction and must remain unchanged.
 
 ## Three panic boundaries enforce eleven source policies
 
-[`tools/stack_bound_fatal.py`](../../tools/stack_bound_fatal.py)
+`tools/stack_bound_fatal.py` (retired by ADR-0147)
 has three actual rejecting comparison sites:
 
 1. `trace_preservation` projects each selected resolver/provider unit and

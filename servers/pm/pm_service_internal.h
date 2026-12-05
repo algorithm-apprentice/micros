@@ -34,6 +34,8 @@ struct pm_service_context {
 #ifdef MICROS_PM_SERVICE_TEST
     struct micros_pm_table initial_table;
 #endif
+    _Alignas(4096) uint8_t
+        process_snapshot_page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE];
 };
 
 extern volatile struct micros_bootstrap_service_config
@@ -47,6 +49,14 @@ uint32_t pm_service_read_u32_le(const uint8_t *bytes);
 bool pm_service_validate_configuration(void);
 void pm_service_configure_coordinator(struct pm_service_context *context);
 const struct micros_pm_coordinator_backend *pm_service_backend_get(void);
+bool pm_service_build_production_init_request(
+    uint8_t *bytes,
+    size_t capacity,
+    size_t *request_size
+);
+void pm_service_start_production_init(
+    struct pm_service_context *context
+);
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
 void pm_service_start_elf_spawn_init(struct pm_service_context *context);
 #endif
@@ -66,6 +76,14 @@ _Noreturn void pm_service_run_self_test(struct pm_service_context *context);
 #ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST
 enum micros_pm_coordinator_response_kind pm_service_serve_request(
     struct pm_service_context *context,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *reply
+);
+enum micros_pm_coordinator_response_kind
+pm_service_serve_process_list(
+    struct pm_service_context *context,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *reply
 );

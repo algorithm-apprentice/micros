@@ -162,6 +162,11 @@ static bool validation_released_record_is_valid(
         && pm_common_handle_is_none(record->parent)
         && !record->init_candidate
         && !record->reaper
+        && record->command.length == 0
+        && pm_common_bytes_are_zero(
+            record->command.bytes,
+            sizeof(record->command.bytes)
+        )
         && record->endpoint == MICROS_ENDPOINT_NONE
         && spawn_is_clear(record)
         && exit_is_clear(record)
@@ -380,6 +385,7 @@ bool pm_validation_record_is_valid(
     }
     if (record->generation == 0 || record->pid == 0 || record->pid > table->last_pid
         || !table->runtime_enabled || !table->init_attempted
+        || !micros_pm_command_name_validate(&record->command)
         || record->reaper != pm_common_handles_equal(table->reaper, handle)
         || (record->state == MICROS_PM_PROCESS_SPAWNING)
             != pm_common_handles_equal(table->spawning, handle)

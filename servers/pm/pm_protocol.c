@@ -53,6 +53,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         message->type != MICROS_PM_MESSAGE_EXIT
         && message->type != MICROS_PM_MESSAGE_WAIT
         && message->type != MICROS_PM_MESSAGE_SPAWN
+        && message->type != MICROS_PM_MESSAGE_PROCESS_LIST
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -76,7 +77,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
-    } else {
+    } else if (message->type == MICROS_PM_MESSAGE_SPAWN) {
         uint32_t request_size = read_u32_le(&message->payload[12]);
 
         if (
@@ -87,6 +88,14 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
+    } else if (
+        flags != 0
+        || read_u32_le(&message->payload[12])
+            != MICROS_PM_PROCESS_LIST_BUFFER_SIZE
+        || pm_common_read_u64_le(&message->payload[16]) != 0
+        || !pm_common_bytes_are_zero(&message->payload[24], 24)
+    ) {
+        return MICROS_PM_PROTOCOL_MALFORMED;
     }
     if (message->reply_token == 0) {
         return MICROS_PM_PROTOCOL_INVARIANT;
@@ -125,6 +134,7 @@ enum micros_pm_model_error micros_pm_build_result(
     if (
         message == NULL
         || (request_type & MICROS_IPC_TYPE_KERNEL_MASK) != 0
+        || request_type == MICROS_PM_MESSAGE_PROCESS_LIST
         || !result_is_defined(result)
         || !exit_kind_is_defined(exit_kind)
     ) {
@@ -172,6 +182,51 @@ enum micros_pm_model_error micros_pm_build_result(
     pm_common_write_u64_le(&built.payload[16], child_pid);
     write_u32_le(&built.payload[24], (uint32_t)exit_kind);
     write_u32_le(&built.payload[28], (uint32_t)exit_code);
+    *message = built;
+    return MICROS_PM_MODEL_OK;
+}
+
+enum micros_pm_model_error micros_pm_build_process_list_result(
+    enum micros_pm_result result,
+    uint32_t record_count,
+    struct micros_ipc_message *message
+)
+{
+    struct micros_ipc_message built;
+
+    if (
+        message == NULL
+        || !result_is_defined(result)
+        || (
+            result == MICROS_PM_RESULT_OK
+            && record_count > MICROS_PM_PROCESS_RECORD_CAPACITY
+        )
+        || (
+            result != MICROS_PM_RESULT_OK
+            && record_count != 0
+        )
+    ) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    pm_common_zero_bytes(&built, sizeof(built));
+    built.type = MICROS_PM_MESSAGE_RESULT;
+    write_u32_le(&built.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_le(
+        &built.payload[4],
+        MICROS_PM_MESSAGE_PROCESS_LIST
+    );
+    write_u32_le(&built.payload[8], (uint32_t)(int32_t)result);
+    if (result == MICROS_PM_RESULT_OK) {
+        pm_common_write_u64_le(&built.payload[16], record_count);
+        write_u32_le(
+            &built.payload[24],
+            MICROS_PM_PROCESS_RECORD_SIZE
+        );
+        write_u32_le(
+            &built.payload[28],
+            MICROS_PM_PROCESS_RECORD_CAPACITY
+        );
+    }
     *message = built;
     return MICROS_PM_MODEL_OK;
 }

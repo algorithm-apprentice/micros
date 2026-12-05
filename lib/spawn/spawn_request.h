@@ -12,6 +12,12 @@ enum micros_spawn_request_error {
     MICROS_SPAWN_REQUEST_ERROR_MALFORMED,
 };
 
+enum micros_spawn_request_build_error {
+    MICROS_SPAWN_REQUEST_BUILD_OK = 0,
+    MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT,
+    MICROS_SPAWN_REQUEST_BUILD_ERROR_TOO_BIG,
+};
+
 enum micros_spawn_stack_layout_error {
     MICROS_SPAWN_STACK_LAYOUT_OK = 0,
     MICROS_SPAWN_STACK_LAYOUT_ERROR_ARGUMENT,
@@ -21,12 +27,6 @@ enum micros_spawn_stack_layout_error {
 struct micros_spawn_string_reference {
     uint16_t offset;
     uint16_t size;
-};
-
-struct micros_spawn_descriptor_action {
-    uint16_t source;
-    uint16_t destination;
-    uint32_t operation;
 };
 
 struct micros_spawn_request {
@@ -51,6 +51,19 @@ struct micros_spawn_stack_layout {
     uint32_t auxiliary_offset;
     uint32_t strings_offset;
 };
+
+enum micros_spawn_request_build_error micros_spawn_request_build(
+    uint8_t *bytes,
+    size_t capacity,
+    const char *path,
+    const char *const arguments[],
+    size_t argument_count,
+    const char *const environment[],
+    size_t environment_count,
+    const struct micros_spawn_descriptor_action *descriptor_actions,
+    size_t descriptor_action_count,
+    size_t *byte_count
+);
 
 enum micros_spawn_request_error micros_spawn_request_decode(
     const uint8_t *bytes,

@@ -1,0 +1,111 @@
+#ifndef MICROS_APPLICATION_CLIENT_H
+#define MICROS_APPLICATION_CLIENT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "micros/pm.h"
+#include "micros/spawn.h"
+#include "micros/vfs.h"
+
+enum micros_application_client_error {
+    MICROS_APPLICATION_CLIENT_OK = 0,
+    MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT,
+    MICROS_APPLICATION_CLIENT_ERROR_RUNTIME,
+    MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL,
+    MICROS_APPLICATION_CLIENT_ERROR_INVARIANT,
+};
+
+struct micros_application_client {
+    _Alignas(4096) uint8_t page[4096];
+};
+
+struct micros_application_pm_result {
+    enum micros_pm_result result;
+    enum micros_pm_exit_kind exit_kind;
+    int32_t exit_code;
+    uint64_t pid;
+};
+
+struct micros_application_process_snapshot {
+    uint32_t record_count;
+    uint32_t reserved;
+    struct micros_pm_process_snapshot_record
+        records[MICROS_PM_PROCESS_RECORD_CAPACITY];
+};
+
+struct micros_application_vfs_result {
+    enum micros_vfs_result result;
+    uint32_t descriptor;
+    uint32_t mode;
+    uint64_t count;
+    uint64_t position;
+};
+
+enum micros_application_client_error micros_application_spawn(
+    struct micros_application_client *client,
+    const char *path,
+    const char *const arguments[],
+    size_t argument_count,
+    const char *const environment[],
+    size_t environment_count,
+    const struct micros_spawn_descriptor_action *descriptor_actions,
+    size_t descriptor_action_count,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_wait(
+    uint64_t pid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_process_list(
+    struct micros_application_client *client,
+    struct micros_application_process_snapshot *snapshot,
+    enum micros_pm_result *result
+);
+
+enum micros_application_client_error micros_application_open(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t flags,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_close(
+    uint32_t descriptor,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_read(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    size_t count,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_write(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    const uint8_t *bytes,
+    size_t count,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_write_all(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    const uint8_t *bytes,
+    size_t count,
+    enum micros_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_getdents(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    size_t count,
+    struct micros_application_vfs_result *result
+);
+
+#endif

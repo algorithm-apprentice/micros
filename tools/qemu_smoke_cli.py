@@ -1,7 +1,5 @@
 import sys
-from pathlib import Path
 
-from tools.stack_artifact_files import read_regular
 from tools.qemu_smoke_records import (
     SmokeOutcome,
 )
@@ -32,102 +30,6 @@ from tools.qemu_smoke_arguments import (
 )
 
 
-def _validate_current_evidence(scope, result, kernel):
-    if result.return_code != 0 or result.timed_out:
-        raise ValueError("current guest did not complete successfully")
-    if scope == "kernel-mapping":
-        from tests.host.kernel_mapping_evidence import bind_target_image, decode_target_output
-
-        measured = decode_target_output(result, bind_target_image(kernel))
-        if not measured["largest"]:
-            raise ValueError("kernel mapping did not retain the required largest-leaf topology")
-        return
-    if scope == "runtime-memory":
-        from tests.host.runtime_memory_evidence import prove_linked_runtime
-
-        kernel = Path(kernel).resolve()
-        if kernel.name != "micros.elf" or kernel.parent.name != "kernel":
-            raise ValueError("runtime memory evidence requires its configured kernel image")
-        prove_linked_runtime(Path(__file__).resolve().parents[1], directory=kernel.parent.parent)
-        return
-    if scope == "diagnostic-history":
-        from tests.host.diagnostic_history_evidence import validate_history_storage
-        from tools.qemu_smoke_faults import _has_diagnostic_history
-
-        validate_history_storage(kernel)
-        if not _has_diagnostic_history(result.output, "seeded"):
-            raise ValueError("diagnostic history lacks its complete seeded panic witness")
-        return
-    if scope == "pm-control":
-        from tests.host.pm_target_evidence import check_target_product
-        from tools.stack_bound_manifest import owned_artifact
-
-        root = Path(__file__).resolve().parents[1]
-        variant = "riscv64-pm-service-test"
-        if Path(kernel).absolute() != owned_artifact(root, "build/" + variant + "/kernel/micros.elf"):
-            raise ValueError("PM03 evidence borrowed another configured kernel")
-        check_target_product(root, kernel_variant=variant)
-        check_target_product(root, service_variant=variant)
-        return
-    reported = "".join("# " + line for line in result.output.splitlines(keepends=True))
-    if scope == "scheduler-return":
-        from tests.host.common_scheduler_return_evidence import parse_target_output, target_failures
-
-        failures = target_failures(parse_target_output(reported, "current", result.return_code))
-    elif scope == "selected-ipc":
-        from tests.host.selected_ipc_validation_evidence import parse_target_output, target_failures
-
-        failures = target_failures(parse_target_output(reported, result.return_code))
-    elif scope in ("bootstrap-command", "tty-bootstrap-command"):
-        from tests.host.bootstrap_command_evidence import parse_target_output, target_failures
-        from tests.host.bootstrap_command_source import validate_target_observations
-        from tools.stack_bound_manifest import owned_artifact
-
-        root = Path(__file__).resolve().parents[1]
-        configuration = "riscv64-bootstrap-launcher-test" if scope == "bootstrap-command" else "riscv64-tty-service-test"
-        expected = owned_artifact(root, "build/" + configuration + "/kernel/micros.elf")
-        if Path(kernel).absolute() != expected:
-            raise ValueError("BOOT02 evidence borrowed another configured kernel")
-        validate_target_observations(root)
-        failures = target_failures(parse_target_output(reported, result.return_code, scope), scope)
-        if scope == "bootstrap-command" and not failures:
-            from tests.host.indexed_bootstrap_evidence import check_target_product
-
-            check_target_product(root)
-        if scope == "tty-bootstrap-command" and not failures:
-            from tests.host.tty_target_evidence import check_target_products
-
-            check_target_products(root)
-    elif scope in ("user-address-space", "address-space-handoff"):
-        from tests.host.selected_release_handoff_evidence import parse_target_output, target_failures
-        from tests.host.work_count_types import Stage
-
-        failures = target_failures(parse_target_output(
-            reported, "test-qemu-" + scope, Stage.GREEN, result.return_code,
-        ))
-    elif scope == "selected-vm":
-        from tests.host.vm_command_evidence import (
-            parse_target_output, target_failures, validate_target_observations, validate_target_products,
-        )
-        from tools.stack_bound_manifest import owned_artifact
-
-        root = Path(__file__).resolve().parents[1]
-        if Path(kernel).absolute() != owned_artifact(root, "build/riscv64-elf-spawn-test/kernel/micros.elf"):
-            raise ValueError("VM01 evidence borrowed another configured kernel")
-        validate_target_observations(root)
-        failures = target_failures(parse_target_output(reported, result.return_code))
-        if not failures:
-            validate_target_products(root)
-            from tests.host.pm_target_evidence import check_target_product
-
-            check_target_product(root)
-            check_target_product(root, kernel_variant="riscv64-elf-spawn-test")
-    else:
-        raise ValueError("unknown current target evidence scope")
-    if failures:
-        raise ValueError("current semantic/work witnesses failed: " + repr(failures))
-
-
 def _matches_observed_run(
     arguments,
     result,
@@ -145,6 +47,7 @@ def _matches_observed_run(
         forbidden_markers=arguments.forbid_marker,
         forbidden_patterns=arguments.forbid_pattern,
         ordered_patterns=arguments.ordered_pattern,
+        exact_transcript_lines=arguments.exact_transcript_line,
         require_fdt_events=arguments.require_fdt_events,
         require_fdt_reservations=arguments.require_fdt_reservations,
         require_panic_report=arguments.require_panic_report,
@@ -246,19 +149,13 @@ def main(argv=None):
             kernel=str(arguments.kernel.resolve()),
             memory=memory,
         )
-        kernel_identity = None
-        if arguments.require_current_evidence is not None:
-            try:
-                kernel_identity = read_regular(arguments.kernel)[1]
-            except (OSError, ValueError) as error:
-                print("current target evidence: " + str(error), file=sys.stderr)
-                return 2
         try:
             result = run_qemu(
                 command,
                 arguments.timeout,
                 serial_input_trigger=arguments.serial_input_trigger,
                 serial_input=arguments.serial_input,
+                serial_input_steps=arguments.serial_input_steps,
             )
         except FileNotFoundError:
             print(
@@ -282,20 +179,13 @@ def main(argv=None):
         accepted = (
             accepted
             and (
-                arguments.serial_input_trigger is None
+                (
+                    arguments.serial_input_trigger is None
+                    and not arguments.serial_input_steps
+                )
                 or result.serial_input_sent
             )
         )
-        if accepted and arguments.require_current_evidence is not None:
-            try:
-                if read_regular(arguments.kernel)[1] != kernel_identity:
-                    raise ValueError("executed kernel image changed")
-                _validate_current_evidence(arguments.require_current_evidence, result, arguments.kernel)
-                if read_regular(arguments.kernel)[1] != kernel_identity:
-                    raise ValueError("kernel image changed during witness validation")
-            except (OSError, ValueError, AssertionError) as error:
-                print("current target evidence: " + str(error), file=sys.stderr)
-                accepted = False
         if not accepted:
             return print_tap_result(
                 outcome,

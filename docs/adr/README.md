@@ -162,3 +162,4 @@ to make the project appear more consistent than it was.
 | [0144](0144-shared-pm-memory-transfers.md) | Shared PM memory transfers | Accepted |
 | [0145](0145-selected-tty-validation-and-raw-input.md) | Selected TTY validation and raw input | Accepted |
 | [0146](0146-tty-output-and-request-lifetimes.md) | TTY output and request lifetimes | Accepted |
+| [0147](0147-pragmatic-delivery-and-v0-1-unblocking.md) | Pragmatic delivery, contract-first verification, and v0.1 unblocking | Accepted |

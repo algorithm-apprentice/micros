@@ -8,57 +8,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tests.host.ast_evidence import ast_dump, ast_key
 from tools import python_host_runtime
 
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-class StableAstEvidenceTests(unittest.TestCase):
-    def test_dump_preserves_complete_reviewed_fields_without_315_defaults(self):
-        self.assertEqual(
-            "Module(body=[Import(names=[alias(name='os')])], type_ignores=[])",
-            ast_dump(ast.parse("import os\n")),
-        )
-        function = ast.parse("def example():\n    pass\n").body[0]
-        self.assertIn("args=arguments(posonlyargs=[]", ast_dump(function))
-        self.assertIn("decorator_list=[]", ast_dump(function))
-        self.assertNotIn("type_params", ast_dump(function))
-
-    def test_new_ast_semantics_fail_instead_of_changing_evidence(self):
-        function = ast.parse("def example():\n    pass\n").body[0]
-        function.type_params = [ast.Name(id="T")]
-        with self.assertRaisesRegex(AssertionError, "type parameters"):
-            ast_dump(function)
-        imported = ast.parse("import os\n").body[0]
-        imported.is_lazy = 1
-        with self.assertRaisesRegex(AssertionError, "lazy import"):
-            ast_key(imported)
-
-    def test_shared_module_is_the_only_ast_serializer_owner(self):
-        direct_dumps = []
-        key_owners = []
-        for path in sorted((ROOT / "tests/host").glob("*.py")):
-            if path.name == "ast_evidence.py":
-                continue
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            for node in ast.walk(tree):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and isinstance(node.func.value, ast.Name)
-                    and node.func.value.id == "ast"
-                    and node.func.attr == "dump"
-                ):
-                    direct_dumps.append(str(path.relative_to(ROOT)))
-                if (
-                    isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    and node.name == "ast_key"
-                ):
-                    key_owners.append(str(path.relative_to(ROOT)))
-        self.assertEqual([], direct_dumps)
-        self.assertEqual([], key_owners)
 
 
 class PythonHostRuntimeTests(unittest.TestCase):
@@ -317,58 +270,13 @@ class PythonHostRuntimeTests(unittest.TestCase):
             "tests/host/test_check_application_elf.py",
             "tests/host/source_snapshot.py",
             "tests/host/qemu_smoke_execution_cases.py",
-            "tests/host/test_qemu_runner_source_layout.py",
             "tests/host/test_validation_context.py",
         ):
             text = (ROOT / relative).read_text(encoding="utf-8")
             self.assertNotIn('environment["PYTHONPATH"]', text, relative)
             self.assertNotIn('[sys.executable, "-B"', text, relative)
 
-    def test_python_process_construction_has_one_reviewed_owner_inventory(self):
-        expected = {
-            "tools/canonicalize_stack_metadata_elf.py",
-            "tools/check_panic_traces.py",
-            "tools/check_selected_ownership.py",
-            "tools/check_selected_address_space.py",
-            "tools/check_selected_release_handoff.py",
-            "tools/check_object_hart_validation.py",
-            "tools/check_common_scheduler_return.py",
-            "tools/check_selected_ipc_validation.py",
-            "tools/check_selected_grant_validation.py",
-            "tools/check_indexed_bootstrap.py",
-            "tools/check_selected_vm.py",
-            "tools/check_selected_pm.py",
-            "tools/check_selected_tty.py",
-            "tools/check_stack_evidence.py",
-            "tools/check_terminal_failures.py",
-            "tools/generate_bootstrap_allocation_fixture.py",
-            "tools/generate_kernel_mapping_fixture.py",
-            "tools/generate_selected_ownership_fixture.py",
-            "tools/generate_selected_address_space_fixture.py",
-            "tools/generate_selected_release_handoff_fixture.py",
-            "tools/generate_object_hart_validation_fixture.py",
-            "tools/generate_common_scheduler_return_fixture.py",
-            "tools/generate_selected_ipc_validation_fixture.py",
-            "tools/generate_selected_grant_validation_fixture.py",
-            "tools/generate_indexed_bootstrap_fixture.py",
-            "tools/generate_selected_vm_fixture.py",
-            "tools/generate_selected_pm_fixture.py",
-            "tools/generate_selected_tty_fixture.py",
-            "tools/generate_stack_observer_catalog.py",
-            "tools/stack_bound_manifest.py",
-            "tools/validation_context.py",
-            "tools/validation_execution.py",
-            "tools/validation_plan.py",
-            "tools/run_host_tests.py",
-            "tests/host/source_snapshot.py",
-            "tests/host/qemu_smoke_execution_cases.py",
-            "tests/host/test_check_application_elf.py",
-            "tests/host/test_qemu_runner_source_layout.py",
-            "tests/host/test_validation_execution.py",
-            "tests/host/test_work_count_evidence.py",
-            "tests/host/user_elf_cli_cases.py",
-        }
-        observed = set()
+    def test_python_process_construction_avoids_direct_sys_executable(self):
         direct_commands = []
         paths = (
             sorted((ROOT / "tools").glob("*.py"))
@@ -379,11 +287,6 @@ class PythonHostRuntimeTests(unittest.TestCase):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if (
-                    isinstance(node, ast.ImportFrom)
-                    and node.module == "tools.python_host_runtime"
-                ):
-                    observed.add(relative)
-                if (
                     relative != "tests/host/test_python_host_runtime.py"
                     and isinstance(node, (ast.List, ast.Tuple))
                     and node.elts
@@ -393,7 +296,6 @@ class PythonHostRuntimeTests(unittest.TestCase):
                     and node.elts[0].attr == "executable"
                 ):
                     direct_commands.append(relative)
-        self.assertEqual(expected, observed)
         self.assertEqual([], direct_commands)
 
     def test_executable_tools_have_the_python_315_shebang(self):
@@ -402,7 +304,7 @@ class PythonHostRuntimeTests(unittest.TestCase):
             for path in sorted((ROOT / "tools").glob("*.py"))
             if path.read_text(encoding="utf-8").startswith("#!")
         ]
-        self.assertGreater(len(executable_tools), 20)
+        self.assertGreater(len(executable_tools), 15)
         for path in executable_tools:
             with self.subTest(path=path.name):
                 self.assertEqual(

@@ -14,6 +14,7 @@ int main(void)
     if (
         !test_spawn_request_contract(context)
         || !test_spawn_request_boundaries(context)
+        || !test_spawn_request_builder(context)
         || !test_spawn_request_rejections(context)
         || !test_application_stack(context)
         || !test_application_stack_boundaries(context)

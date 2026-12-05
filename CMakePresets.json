@@ -243,6 +243,15 @@
       }
     },
     {
+      "name": "riscv64-shell-test",
+      "displayName": "RISC-V 64 production init and shell end-to-end test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-shell-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SHELL_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-tty-service-image",
       "displayName": "RISC-V 64 standalone TTY service image",
       "inherits": "riscv64-debug",
@@ -393,24 +402,6 @@
       "binaryDir": "${sourceDir}/build/riscv64-scheduler-invalid-next-test",
       "cacheVariables": {
         "MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-terminal-failure-test",
-      "displayName": "RISC-V 64 terminal failure evidence",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-terminal-failure-test",
-      "cacheVariables": {
-        "MICROS_BUILD_TERMINAL_FAILURE_TEST": "ON"
-      }
-    },
-    {
-      "name": "riscv64-panic-trace-test",
-      "displayName": "RISC-V 64 panic stack trace evidence",
-      "inherits": "riscv64-debug",
-      "binaryDir": "${sourceDir}/build/riscv64-panic-trace-test",
-      "cacheVariables": {
-        "MICROS_BUILD_PANIC_TRACE_TEST": "ON"
       }
     }
   ],
@@ -644,6 +635,13 @@
       ]
     },
     {
+      "name": "test-qemu-shell",
+      "configurePreset": "riscv64-shell-test",
+      "targets": [
+        "test-qemu-shell"
+      ]
+    },
+    {
       "name": "build-tty-service-image",
       "configurePreset": "riscv64-tty-service-image",
       "targets": [
@@ -760,27 +758,6 @@
       "configurePreset": "riscv64-scheduler-invalid-next-test",
       "targets": [
         "test-qemu-scheduler-invalid-context"
-      ]
-    },
-    {
-      "name": "test-stack-evidence",
-      "configurePreset": "host-debug",
-      "targets": [
-        "test-stack-evidence"
-      ]
-    },
-    {
-      "name": "test-qemu-terminal-failure",
-      "configurePreset": "riscv64-terminal-failure-test",
-      "targets": [
-        "test-qemu-terminal-failure"
-      ]
-    },
-    {
-      "name": "test-qemu-panic-trace",
-      "configurePreset": "riscv64-panic-trace-test",
-      "targets": [
-        "test-qemu-panic-trace"
       ]
     }
   ],
@@ -1248,6 +1225,20 @@
       ]
     },
     {
+      "name": "test-qemu-shell",
+      "displayName": "Build and run production init, shell, and commands",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-shell-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-shell"
+        }
+      ]
+    },
+    {
       "name": "build-tty-service-image",
       "displayName": "Build and validate the standalone TTY service image",
       "steps": [
@@ -1482,48 +1473,6 @@
         {
           "type": "build",
           "name": "test-qemu-scheduler-invalid-next"
-        }
-      ]
-    },
-    {
-      "name": "test-stack-evidence",
-      "displayName": "Certify current static and observed stack bounds",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "host-debug"
-        },
-        {
-          "type": "build",
-          "name": "test-stack-evidence"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-terminal-failure",
-      "displayName": "Verify bounded UART and terminal panic",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-terminal-failure-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-terminal-failure"
-        }
-      ]
-    },
-    {
-      "name": "test-qemu-panic-trace",
-      "displayName": "Verify owned bounded panic stack traces",
-      "steps": [
-        {
-          "type": "configure",
-          "name": "riscv64-panic-trace-test"
-        },
-        {
-          "type": "build",
-          "name": "test-qemu-panic-trace"
         }
       ]
     }

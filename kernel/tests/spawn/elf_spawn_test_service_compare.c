@@ -95,14 +95,37 @@ static bool same_vfs(
     );
 }
 
+static bool tty_input_is_empty_and_zero(
+    const struct micros_tty_state *state
+)
+{
+    return state->input_head < MICROS_TTY_INPUT_CAPACITY
+        && state->input_count == 0
+        && state->current_line_length == 0
+        && state->completed_line_count == 0
+        && bytes_are_zero(
+            (const uint8_t *)state->input,
+            sizeof(state->input)
+        );
+}
+
 static bool same_terminal(
-    const struct micros_tty_state *a, const struct micros_tty_state *b
+    const struct micros_tty_state *a,
+    const struct micros_tty_state *b,
+    bool normalize_empty_heads
 )
 {
     return (
         a->initialization_magic == b->initialization_magic
         && SAME(a, b, input)
-        && a->input_head == b->input_head
+        && (
+            a->input_head == b->input_head
+            || (
+                normalize_empty_heads
+                && tty_input_is_empty_and_zero(a)
+                && tty_input_is_empty_and_zero(b)
+            )
+        )
         && a->input_count == b->input_count
         && a->current_line_length == b->current_line_length
         && a->completed_line_count == b->completed_line_count
@@ -114,7 +137,9 @@ static bool same_terminal(
 }
 
 static bool same_tty(
-    const struct micros_tty_service_state *a, const struct micros_tty_service_state *b
+    const struct micros_tty_service_state *a,
+    const struct micros_tty_service_state *b,
+    bool normalize_empty_heads
 )
 {
     return (
@@ -122,7 +147,7 @@ static bool same_tty(
         && a->self_endpoint == b->self_endpoint
         && a->vfs_endpoint == b->vfs_endpoint
         && a->owned == b->owned
-        && same_terminal(&a->terminal, &b->terminal)
+        && same_terminal(&a->terminal, &b->terminal, normalize_empty_heads)
         && SAME(a, b, pending_read)
         && bytes_are_zero((const uint8_t *)&a->pending_write, sizeof(a->pending_write))
         && bytes_are_zero((const uint8_t *)&b->pending_write, sizeof(b->pending_write))
@@ -132,12 +157,30 @@ static bool same_tty(
 }
 
 static bool same_uart(
-    const struct micros_tty_uart_state *a, const struct micros_tty_uart_state *b
+    const struct micros_tty_uart_state *a,
+    const struct micros_tty_uart_state *b,
+    bool normalize_empty_heads
 )
 {
+    bool raw_same = normalize_empty_heads
+        ? (
+            a->initialization_magic == b->initialization_magic
+            && a->interrupt_enable == b->interrupt_enable
+            && a->modem_control == b->modem_control
+            && a->raw_count == 0 && b->raw_count == 0
+            && a->raw_head == a->raw_tail && b->raw_head == b->raw_tail
+            && a->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY
+            && b->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY
+        )
+        : (
+            micros_elf_spawn_resource_bytes_equal(
+                a, b, offsetof(struct micros_tty_uart_state, output_head)
+            )
+            && SAME(a, b, raw_input)
+        );
+
     return (
-        micros_elf_spawn_resource_bytes_equal(a, b, offsetof(struct micros_tty_uart_state, output_head))
-        && SAME(a, b, raw_input)
+        raw_same
         && a->output_count == 0 && b->output_count == 0
         && a->output_head == a->output_tail && b->output_head == b->output_tail
         && a->output_head < MICROS_TTY_UART_OUTPUT_CAPACITY
@@ -191,9 +234,10 @@ static bool same_vm(
             (const uint8_t *)&a->vm + suffix, (const uint8_t *)&b->vm + suffix, sizeof(a->vm) - suffix);
 }
 
-bool micros_elf_spawn_same_service_resources(
+static bool same_service_resources(
     const struct micros_elf_spawn_service_resources *baseline,
-    const struct micros_elf_spawn_service_resources *current
+    const struct micros_elf_spawn_service_resources *current,
+    bool normalize_empty_heads
 )
 {
     return (
@@ -207,7 +251,25 @@ bool micros_elf_spawn_same_service_resources(
             &baseline->ramfs, &current->ramfs,
             offsetof(struct micros_ramfs_state, scratch)
         )
-        && same_tty(&baseline->tty, &current->tty)
-        && same_uart(&baseline->uart, &current->uart)
+        && same_tty(&baseline->tty, &current->tty, normalize_empty_heads)
+        && same_uart(&baseline->uart, &current->uart, normalize_empty_heads)
     );
 }
+
+bool micros_elf_spawn_same_service_resources(
+    const struct micros_elf_spawn_service_resources *baseline,
+    const struct micros_elf_spawn_service_resources *current
+)
+{
+    return same_service_resources(baseline, current, false);
+}
+
+#ifdef MICROS_BUILD_SHELL_TEST
+bool micros_shell_same_service_resources(
+    const struct micros_elf_spawn_service_resources *baseline,
+    const struct micros_elf_spawn_service_resources *current
+)
+{
+    return same_service_resources(baseline, current, true);
+}
+#endif

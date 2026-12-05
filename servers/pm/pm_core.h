@@ -91,6 +91,11 @@ struct micros_pm_request {
     uint32_t reserved1;
 };
 
+struct micros_pm_command_name {
+    uint32_t length;
+    uint8_t bytes[MICROS_PM_PROCESS_COMMAND_CAPACITY];
+};
+
 struct micros_pm_spawn_resources {
     uint64_t parent_reply_token;
     uint64_t kernel_transaction;
@@ -181,6 +186,7 @@ struct micros_pm_process_record {
     uint32_t reserved1;
     uint64_t exit_transaction;
     struct micros_pm_wait_state wait;
+    struct micros_pm_command_name command;
     bool reap_pending;
     uint8_t reserved2[7];
 };
@@ -205,12 +211,34 @@ enum micros_pm_protocol_status micros_pm_decode_request(
     struct micros_pm_request *request
 );
 
+enum micros_pm_model_error micros_pm_command_name_build(
+    const uint8_t *request_bytes,
+    size_t request_size,
+    struct micros_pm_command_name *command
+);
+
+bool micros_pm_command_name_validate(
+    const struct micros_pm_command_name *command
+);
+
+enum micros_pm_model_error micros_pm_process_snapshot_build(
+    const struct micros_pm_table *table,
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
+    uint32_t *record_count
+);
+
 enum micros_pm_model_error micros_pm_build_result(
     uint32_t request_type,
     enum micros_pm_result result,
     uint64_t child_pid,
     enum micros_pm_exit_kind exit_kind,
     int32_t exit_code,
+    struct micros_ipc_message *message
+);
+
+enum micros_pm_model_error micros_pm_build_process_list_result(
+    enum micros_pm_result result,
+    uint32_t record_count,
     struct micros_ipc_message *message
 );
 
@@ -237,10 +265,26 @@ enum micros_pm_model_error micros_pm_begin_init(
     uint64_t *pid
 );
 
+enum micros_pm_model_error micros_pm_begin_init_named(
+    struct micros_pm_table *table,
+    const struct micros_pm_command_name *command,
+    struct micros_pm_process_handle *child,
+    uint64_t *pid
+);
+
 enum micros_pm_model_error micros_pm_begin_spawn(
     struct micros_pm_table *table,
     struct micros_pm_process_handle parent,
     uint64_t reply_token,
+    struct micros_pm_process_handle *child,
+    uint64_t *pid
+);
+
+enum micros_pm_model_error micros_pm_begin_spawn_named(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle parent,
+    uint64_t reply_token,
+    const struct micros_pm_command_name *command,
     struct micros_pm_process_handle *child,
     uint64_t *pid
 );

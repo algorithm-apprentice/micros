@@ -1,5 +1,5 @@
 #include "servers/vfs/vfs_service_core.h"
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #include "tests/qemu/tty_output_drain.h"
 #endif
 
@@ -198,7 +198,7 @@ static uint32_t tty_message_type(
         return MICROS_TTY_MESSAGE_CANCEL;
     case MICROS_VFS_TTY_COLLECT:
         return MICROS_TTY_MESSAGE_COLLECT;
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
         return MICROS_TTY_TEST_MESSAGE_DRAIN;
 #endif
@@ -425,7 +425,7 @@ static bool tty_request_is_exact(
     if (
         request->operation == MICROS_VFS_TTY_CANCEL
         || request->operation == MICROS_VFS_TTY_COLLECT
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
         || request->operation == MICROS_VFS_TTY_TEST_DRAIN
 #endif
     ) {
@@ -822,7 +822,7 @@ enum micros_vfs_service_error micros_vfs_service_build_result(
                 )
                 || (
                     !application_type_is_known(result->request_type)
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
                     && result->request_type
                         != MICROS_VFS_TEST_MESSAGE_DRAIN
 #endif
@@ -1386,7 +1386,7 @@ dispatch_application_message(
     if (message->reply_token == 0) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     if (message->type == MICROS_VFS_TEST_MESSAGE_DRAIN) {
         if (
             read_u32_le(&message->payload[0])

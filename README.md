@@ -7,8 +7,9 @@ a reference, not a source donor or binary-compatibility target.
 
 The first milestone is an interactive shell on QEMU `virt` through OpenSBI.
 The final goal is a complete POSIX-compatible system, including libc, shell
-and mandatory utilities. v0.1 is not yet complete; see the
-[current status and remaining gates](docs/roadmap.md#current-status).
+and mandatory utilities. v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) boots
+and passes its automated QEMU serial end-to-end gate (`test-qemu-shell`); see
+[the roadmap](docs/roadmap.md#current-status).
 
 ## Architecture
 
@@ -42,10 +43,13 @@ export MICROS_LD_LLD=/absolute/path/to/ld.lld
 
 cmake --workflow --preset test-unit-fast
 cmake --workflow --preset test-qemu-smoke
+cmake --workflow --preset test-qemu-shell
 ```
 
-These are development checks, not the complete PR gate or a production-shell
-demo. Use the documented change-aware validation planner for final acceptance.
+`test-qemu-shell` boots the full v0.1 microkernel stack (OpenSBI, kernel,
+static launcher, VM, PM, TTY, RAMFS, VFS) into production `/sbin/init` and
+interactive `/bin/sh`, runs `echo`, `cat`, `ls`, `ps`, and `exit`, verifies
+zero resource leaks, and shuts down cleanly.
 
 ## Start reading
 

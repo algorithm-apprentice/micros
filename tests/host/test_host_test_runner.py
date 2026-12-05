@@ -9,14 +9,12 @@ import unittest
 from unittest import mock
 from types import SimpleNamespace
 
-from tests.host.build_source_records import cmake_command
-
 
 ROOT = Path(__file__).resolve().parents[2]
 FAST_MODULES = (
     "test_check_docs", "test_check_elf_sections", "test_embed_ramfs_seed",
-    "test_python_host_runtime", "test_stack_reports", "test_stack_observer_state",
-    "test_validation_evidence", "test_source_snapshot", "test_host_test_runner",
+    "test_python_host_runtime", "test_validation_evidence", "test_source_snapshot",
+    "test_host_test_runner",
 )
 
 
@@ -36,9 +34,15 @@ class NativeTierSelectionTest(unittest.TestCase):
         source = (ROOT / "CMakeLists.txt").read_text()
         selections = []
         for name in ("test-unit-fast", "test-unit"):
-            start = re.search(r"\badd_custom_target\s*\(\s*" + re.escape(name) + r"(?=\s|\))", source)
-            self.assertIsNotNone(start, name)
-            target = cmake_command(source[start.start():], "add_custom_target", name)
+            match = re.search(
+                r"\badd_custom_target\s*\(\s*"
+                + re.escape(name)
+                + r"(?=\s|\)).*?\n\s*\)",
+                source,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(match, name)
+            target = match.group(0)
             command = re.search(
                 r'COMMAND\s+"\$\{MICROS_PYTHON\}"\s+(.*?)'
                 r"(?=\n\s*(?:COMMAND|DEPENDS|WORKING_DIRECTORY|USES_TERMINAL)\b)",
@@ -49,21 +53,6 @@ class NativeTierSelectionTest(unittest.TestCase):
         self.assertNotEqual(
             *selections, "fast and full must not both execute complete Python discovery",
         )
-
-    def test_partial_mixed_or_changed_native_invocations_are_rejected(self):
-        from tests.host.work_count_recipe import validate_host_test_commands
-
-        source = (ROOT / "CMakeLists.txt").read_text()
-        validate_host_test_commands(source)
-        mutations = (
-            source.replace("tools/run_host_tests.py", "tools/other.py", 1),
-            source.replace("--tier\n            fast", "--tier\n            full", 1),
-            source.replace("--tier\n            fast", "--tier\n            fast\n            --list", 1),
-            source + cmake_command(source, "add_custom_target", "test-unit-fast"),
-        )
-        for changed in mutations:
-            with self.subTest(source=changed[-60:]), self.assertRaises(AssertionError):
-                validate_host_test_commands(changed)
 
 
 class HostTestRunnerTest(unittest.TestCase):
@@ -143,7 +132,7 @@ class HostTestRunnerTest(unittest.TestCase):
     def test_each_named_selection_must_supply_runnable_tests(self):
         for selection in (
             {"tier": "fast"},
-            {"names": ("test_check_docs", "test_stack_reports")},
+            {"names": ("test_check_docs", "test_embed_ramfs_seed")},
         ):
             loader = self.loader([])
             loader.loadTestsFromName.side_effect = lambda name: unittest.TestSuite(

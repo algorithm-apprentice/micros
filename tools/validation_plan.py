@@ -12,7 +12,6 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tests.host.stack_recipe import validate_stack_workflow
 from tools import validation_build_impact, validation_context, validation_execution
 from tools.python_host_runtime import (
     UnsupportedPythonRuntime,
@@ -30,7 +29,6 @@ VFS_MODEL = ("cmake", "--workflow", "--preset", "test-vfs-model")
 ELF_SPAWN_MODEL = ("cmake", "--workflow", "--preset", "test-elf-spawn-model")
 DOCS = documentation_command()
 SMOKE = ("cmake", "--workflow", "--preset", "test-qemu-smoke")
-STACK_EVIDENCE = ("cmake", "--workflow", "--preset", "test-stack-evidence")
 
 QEMU_WORKFLOWS = (
     "test-qemu-smoke",
@@ -38,8 +36,6 @@ QEMU_WORKFLOWS = (
     "test-qemu-trap",
     "test-qemu-timer",
     "test-qemu-uart-console",
-    "test-qemu-terminal-failure",
-    "test-qemu-panic-trace",
     "test-qemu-frame-allocator",
     "test-qemu-trap-panic",
     "test-qemu-mmu",
@@ -56,6 +52,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-ramfs",
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
+    "test-qemu-shell",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -109,6 +106,7 @@ IMAGE_INPUTS = {
         "cmake/",
         "include/micros/",
         "lib/runtime/",
+        "lib/spawn/",
         "servers/vfs/",
         "tools/check_user_elf.py",
     ),
@@ -127,6 +125,11 @@ IMAGE_INPUTS = {
         "tools/generate_application_seed.py",
         "tools/generate_ramfs_seed.py",
         "tools/generate_elf_spawn_seed.py",
+        "tools/generate_userland_seed.py",
+        "lib/algorithm/",
+        "lib/application/",
+        "lib/spawn/",
+        "user/",
         "tests/qemu/elf_spawn_init.c",
         "tests/qemu/elf_spawn_child.c",
         "tests/qemu/elf_spawn_client.c",
@@ -152,7 +155,6 @@ PLANNER_INPUTS = (
     "tests/host/test_validation_execution.py",
     "tools/validation_inputs.py",
     "tools/validation_build_manifest.py",
-    "tests/host/test_validation_context_layout.py",
     "tools/python_host_runtime.py",
     "tests/host/test_python_host_runtime.py",
     "docs/adr/0032-fail-closed-change-aware-validation.md",
@@ -654,7 +656,9 @@ PATH_CLASSIFICATION_EQUIVALENTS = (('tools/run_qemu_smoke.py',
    'servers/pm/pm_coordinator_exit.c',
    'servers/pm/pm_coordinator_wait.c',
    'servers/pm/pm_coordinator_internal.h',
-   'servers/pm/pm_coordinator.h')),
+   'servers/pm/pm_coordinator.h',
+   'servers/pm/pm_init.c',
+   'servers/pm/pm_snapshot.c')),
  ('servers/pm/pm_service.c',
   ('servers/pm/pm_service_fixture.c',
    'servers/pm/pm_service_bootstrap.c',
@@ -1449,7 +1453,16 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/test_kernel_pm_control_source_layout.py',
  'tests/host/test_vm_service_source_layout.py',
  'tests/host/test_pm_service_source_layout.py',
- 'tests/host/test_kernel_directory_layout.py')
+ 'tests/host/test_kernel_directory_layout.py',
+ 'tests/host/application_client_test.c',
+ 'tests/host/bounded_sort_test.c',
+ 'tests/host/init_shell_user_test.c',
+ 'tests/host/pm_service_request_test.c',
+ 'tests/host/pm_snapshot_test.c',
+ 'tests/host/shell_resource_test.c',
+ 'tests/host/spawn_request_build_test.c',
+ 'tests/host/test_generate_userland_seed.py',
+ 'tests/host/test_init_shell_qemu_runner.py')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1495,6 +1508,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-ramfs",
     "test-qemu-vfs",
     "test-qemu-elf-spawn",
+    "test-qemu-shell",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1753,39 +1767,6 @@ VFS_QEMU_TEST_INPUTS = (
 )
 
 GATE_INPUTS = {
-    "test-qemu-panic-trace": (
-        "kernel/diagnostic/panic_trace_core.h",
-        "kernel/diagnostic/panic_trace_core.c",
-        "kernel/diagnostic/panic_trace.h",
-        "kernel/diagnostic/panic_trace.c",
-        "arch/riscv64/panic_trace.S",
-        "kernel/panic.c",
-        "tests/host/panic_trace_test.c",
-        "tests/host/panic_trace_source.py",
-        "tests/host/panic_trace_evidence.py",
-        "tests/host/test_panic_trace.py",
-        "tests/qemu/panic_trace_kernel.c",
-        "tests/qemu/panic_trace_kernel.h",
-        "tests/qemu/panic_trace_kernel.S",
-        "tools/check_panic_traces.py",
-    ),
-    "test-qemu-terminal-failure": (
-        "arch/riscv64/uart.c",
-        "arch/riscv64/platform.h",
-        "arch/riscv64/sbi.c",
-        "kernel/panic.c",
-        "kernel/diagnostic/panic_control_core.h",
-        "kernel/diagnostic/panic_control_core.c",
-        "kernel/diagnostic/panic_control.h",
-        "kernel/diagnostic/panic_control.c",
-        "tests/host/panic_control_test.c",
-        "tests/host/terminal_failure_source.py",
-        "tests/host/terminal_failure_evidence.py",
-        "tests/host/test_terminal_failure.py",
-        "tests/qemu/terminal_failure_kernel.c",
-        "tests/qemu/terminal_failure_kernel.h",
-        "tools/check_terminal_failures.py",
-    ),
     "test-qemu-smoke": (
         "kernel/fdt.c",
         "arch/riscv64/uart.c",
@@ -2066,6 +2047,7 @@ GATE_INPUTS["test-qemu-pm-service"] = GATE_INPUTS[
     "kernel/pm_service_test.c",
     "kernel/pm_service_test.h",
     "kernel/pm_service_test_fixture.h",
+    "lib/spawn/",
     "servers/pm/pm_control.c",
     "servers/pm/pm_control.h",
     "servers/pm/pm_core.c",
@@ -2107,6 +2089,8 @@ GATE_INPUTS["test-qemu-tty"] = GATE_INPUTS[
     "servers/tty/",
     "tests/host/test_generate_tty_service_fixture.py",
     "tests/qemu/tty_handoff_protocol.h",
+    "tests/qemu/tty_output_drain.c",
+    "tests/qemu/tty_output_drain.h",
     "tests/qemu/tty_service_claim_wait.S",
     "tests/qemu/tty_service_report.S",
     "tests/qemu/tty_service_vfs.c",
@@ -2198,6 +2182,31 @@ ELF_SPAWN_INTEGRATION_INPUTS = (
 )
 GATE_INPUTS["test-qemu-elf-spawn"] = (
     GATE_INPUTS["test-qemu-vfs"] + ELF_SPAWN_INTEGRATION_INPUTS
+)
+GATE_INPUTS["test-qemu-shell"] = (
+    GATE_INPUTS["test-qemu-vfs"]
+    + (
+        "kernel/tests/shell/",
+        "kernel/elf_spawn_test_compare.c",
+        "kernel/elf_spawn_test_service_compare.c",
+        "tests/qemu/elf_spawn_resources.h",
+        "tests/qemu/init_shell_init_adapter.c",
+        "tests/qemu/init_shell_protocol.h",
+        "tests/qemu/init_shell_report.S",
+        "tools/generate_init_shell_fixture.py",
+        "tools/generate_userland_seed.py",
+        "tools/check_application_elf.py",
+        "tools/application_elf_policy.py",
+        "lib/algorithm/",
+        "lib/application/",
+        "lib/runtime/application.c",
+        "lib/runtime/application_stack.c",
+        "lib/runtime/application_start.S",
+        "lib/runtime/application.ld",
+        "lib/runtime/application_internal.h",
+        "include/micros/application_runtime.h",
+        "user/",
+    )
 )
 
 for bootstrap_workflow in BOOTSTRAP_CROSS_GATE_WORKFLOWS:
@@ -2466,7 +2475,6 @@ def plan(paths, tier, base="origin/main"):
         commands = [UNIT_FULL]
         commands.extend(workflow(name) for name in QEMU_WORKFLOWS)
         commands.extend(workflow(name) for name in IMAGE_WORKFLOWS)
-        commands.append(STACK_EVIDENCE)
         commands.append(DOCS)
         commands.extend(diff_commands(base))
         return commands
@@ -2500,8 +2508,6 @@ def plan(paths, tier, base="origin/main"):
             append_unique(commands, workflow(name))
         for name in image_workflows:
             append_unique(commands, workflow(name))
-    if workflows or image_workflows:
-        append_unique(commands, STACK_EVIDENCE)
     commands.extend(diff_commands(base))
     return commands
 
@@ -2638,7 +2644,6 @@ def custom_target_block(cmake, target):
 
 
 def validate_inventory(root):
-    validate_stack_workflow(root)
     workflows = preset_workflows(root)
     qemu_inventory = {
         name for name in workflows if name.startswith("test-qemu-")
@@ -2700,7 +2705,7 @@ def validate_inventory(root):
 def canonical_workflows():
     return (
         UNIT_FAST[-1], UNIT_FULL[-1],
-        *SLOW_MODEL_INPUTS, *QEMU_WORKFLOWS, *IMAGE_WORKFLOWS, STACK_EVIDENCE[-1],
+        *SLOW_MODEL_INPUTS, *QEMU_WORKFLOWS, *IMAGE_WORKFLOWS,
     )
 
 

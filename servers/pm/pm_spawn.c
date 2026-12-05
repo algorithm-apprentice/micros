@@ -69,6 +69,7 @@ static enum micros_pm_model_error allocate_record(
     struct micros_pm_process_handle parent,
     bool init_candidate,
     uint64_t parent_reply_token,
+    const struct micros_pm_command_name *command,
     struct micros_pm_process_handle *child,
     uint64_t *pid
 )
@@ -94,6 +95,7 @@ static enum micros_pm_model_error allocate_record(
     record->pid = new_pid;
     record->parent = parent;
     record->init_candidate = init_candidate;
+    record->command = *command;
     record->spawn.parent_reply_token = parent_reply_token;
     record->spawn_stage = MICROS_PM_SPAWN_PM_RECORD_RESERVED;
 
@@ -115,10 +117,30 @@ enum micros_pm_model_error micros_pm_begin_init(
     uint64_t *pid
 )
 {
+    static const struct micros_pm_command_name command = {
+        .length = 4,
+        .bytes = {'t', 'e', 's', 't'},
+    };
+
+    return micros_pm_begin_init_named(table, &command, child, pid);
+}
+
+enum micros_pm_model_error micros_pm_begin_init_named(
+    struct micros_pm_table *table,
+    const struct micros_pm_command_name *command,
+    struct micros_pm_process_handle *child,
+    uint64_t *pid
+)
+{
     struct micros_pm_process_handle parent;
     enum micros_pm_model_error error;
 
-    if (table == NULL || child == NULL || pid == NULL) {
+    if (
+        table == NULL
+        || !micros_pm_command_name_validate(command)
+        || child == NULL
+        || pid == NULL
+    ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
     error = micros_pm_table_validate_metadata(table);
@@ -136,7 +158,7 @@ enum micros_pm_model_error micros_pm_begin_init(
     }
 
     pm_common_zero_bytes(&parent, sizeof(parent));
-    error = allocate_record(table, parent, true, 0, child, pid);
+    error = allocate_record(table, parent, true, 0, command, child, pid);
     if (error == MICROS_PM_MODEL_OK) {
         table->init_attempted = true;
     }
@@ -151,12 +173,37 @@ enum micros_pm_model_error micros_pm_begin_spawn(
     uint64_t *pid
 )
 {
+    static const struct micros_pm_command_name command = {
+        .length = 4,
+        .bytes = {'t', 'e', 's', 't'},
+    };
+
+    return micros_pm_begin_spawn_named(
+        table,
+        parent,
+        reply_token,
+        &command,
+        child,
+        pid
+    );
+}
+
+enum micros_pm_model_error micros_pm_begin_spawn_named(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle parent,
+    uint64_t reply_token,
+    const struct micros_pm_command_name *command,
+    struct micros_pm_process_handle *child,
+    uint64_t *pid
+)
+{
     const struct micros_pm_process_record *parent_record;
     enum micros_pm_model_error error;
 
     if (
         table == NULL
         || reply_token == 0
+        || !micros_pm_command_name_validate(command)
         || child == NULL
         || pid == NULL
     ) {
@@ -185,6 +232,7 @@ enum micros_pm_model_error micros_pm_begin_spawn(
         parent,
         false,
         reply_token,
+        command,
         child,
         pid
     );

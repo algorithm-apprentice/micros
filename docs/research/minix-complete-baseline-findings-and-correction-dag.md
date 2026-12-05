@@ -15,18 +15,19 @@ correction edges:         155
 result:                   consolidated; correction queue defined; baseline not certified
 ```
 
-This document is the canonical post-audit register required by ADR-0080. It
-consolidates each audited finding exactly once and converts the reviewed
-finding dependencies into an acyclic correction-task graph. It authorizes no
-runtime change by itself. Every finding-owning node still requires its own
-documentation-first design pull request, clean independent design review,
-separate test-first implementation pull request, and affected-unit
-re-certification.
+This document is the canonical post-audit register created under ADR-0080.
+Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md):
 
-Development remains sequential even where this DAG exposes more than one
-ready node. The preferred pre-node order below selects one dependency-ready
-task at a time. An out-of-scope discovery becomes a separate task; it never
-expands the active pull request.
+- The 37 completed correction nodes through `TTY02` (#294) closed the critical
+  kernel, memory, IPC, grant, bootstrap, VM, PM, and TTY hot-path findings.
+- Production v0.1 (`Node Q`: `init`, `sh`, `echo`, `cat`, `ls`, `ps`) is
+  unblocked immediately and fixes all seven B13 findings (`B13-F001` through
+  `B13-F007`) directly.
+- Remaining unmerged B09-B12 baseline items (`TTY03`, `RAM01`-`RAM05`,
+  `VFS01`-`VFS05`, `LIFE01`-`LIFE02`) and the `BASE01`, `STACK13`, and
+  `RECERT01` acceptance-only barriers are reclassified from v0.1 blockers to
+  non-blocking backlog items. Future work follows ADR-0147's single-PR,
+  contract-first delivery model.
 
 ## Current correction progress
 

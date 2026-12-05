@@ -1,0 +1,26 @@
+#ifndef MICROS_TESTS_QEMU_INIT_SHELL_PROTOCOL_H
+#define MICROS_TESTS_QEMU_INIT_SHELL_PROTOCOL_H
+
+#include <stdint.h>
+
+enum {
+    MICROS_INIT_SHELL_SERVICE_COUNT = 6,
+    MICROS_INIT_SHELL_LAUNCHER_SERVICE_ID = 1,
+    MICROS_INIT_SHELL_VM_SERVICE_ID = 2,
+    MICROS_INIT_SHELL_TTY_SERVICE_ID = 4,
+    MICROS_INIT_SHELL_REPORT_BASELINE = 1,
+    MICROS_INIT_SHELL_REPORT_FINAL = 2,
+    MICROS_INIT_SHELL_REPORT_FAILURE = 3,
+};
+
+#define MICROS_INIT_SHELL_READY_TIMEOUT UINT64_C(100000000)
+#define MICROS_INIT_SHELL_VFS_DRAIN_TYPE UINT32_C(0x0004ff01)
+#define MICROS_INIT_SHELL_READY \
+    "MICROS_INIT_TEST_READY pid=1\n"
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_SHELL_TEST_PASS init=production shell=foreground " \
+    "commands=echo,cat,ls,ps resources=baseline\n"
+
+void micros_init_shell_report(uint64_t stage, uint64_t detail);
+
+#endif
