@@ -404,7 +404,78 @@ static enum micros_vm_user_result handle_mprotect(
         return MICROS_VM_USER_RESULT_NO_SPACE;
     }
 
-    /* Update/split overlapping regions cleanly. */
+    /* Phase 1: Update already-mapped resident leaves BEFORE mutating regions so any failure rolls back cleanly! */
+    uint16_t p = micros_vm_page_lower_bound(store, slot, req->address);
+    uint64_t failed_va = end;
+    bool protect_failed = false;
+
+    while (p != MICROS_VM_NODE_NONE && store->pages[p].virtual_address < end) {
+        if (store->pages[p].mapped == 1 && store->pages[p].prot != req->prot) {
+            uint64_t va = store->pages[p].virtual_address;
+            uint64_t pa = store->phys_blocks[store->pages[p].phys_block].physical_address;
+            if (backend->protect_page(context, endpoint, va, pa, req->prot) != MICROS_SYSCALL_ABI_OK) {
+                failed_va = va;
+                protect_failed = true;
+                break;
+            }
+            if (req->prot == MICROS_VM_PROT_NONE) {
+                /* Mark hidden-in-flight while preserving original p->prot for exact rollback. */
+                store->pages[p].mapped = 2;
+            } else {
+                store->pages[p].prot = (uint8_t)req->prot;
+            }
+        }
+        p = micros_vm_page_next(store, p);
+    }
+
+    if (protect_failed) {
+        /* Roll back any pages modified in [req->address, failed_va) using untouched store->regions. */
+        uint16_t rb = micros_vm_page_lower_bound(store, slot, req->address);
+        while (rb != MICROS_VM_NODE_NONE && store->pages[rb].virtual_address < failed_va) {
+            uint64_t va = store->pages[rb].virtual_address;
+            uint64_t pa = store->phys_blocks[store->pages[rb].phys_block].physical_address;
+            if (store->pages[rb].mapped == 2) {
+                uint32_t orig_prot = store->pages[rb].prot;
+                (void)backend->map_page(
+                    context, endpoint, va, pa, orig_prot, MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN
+                );
+                store->pages[rb].mapped = 1;
+            } else if (store->pages[rb].mapped == 1) {
+                uint16_t reg = micros_vm_region_find_containing(store, slot, va);
+                if (reg != MICROS_VM_NODE_NONE && store->pages[rb].prot != store->regions[reg].prot) {
+                    uint32_t orig_prot = store->regions[reg].prot;
+                    (void)backend->protect_page(context, endpoint, va, pa, orig_prot);
+                    store->pages[rb].prot = (uint8_t)orig_prot;
+                }
+            }
+            rb = micros_vm_page_next(store, rb);
+        }
+        return MICROS_VM_USER_RESULT_STATE;
+    }
+
+    /* Phase 2: Commit hidden-in-flight pages and reclaim any now-empty L0 tables. */
+    if (req->prot == MICROS_VM_PROT_NONE) {
+        p = micros_vm_page_lower_bound(store, slot, req->address);
+        while (p != MICROS_VM_NODE_NONE && store->pages[p].virtual_address < end) {
+            uint16_t next = micros_vm_page_next(store, p);
+            if (store->pages[p].mapped == 2) {
+                uint64_t va = store->pages[p].virtual_address;
+                uint16_t mid = va_middle_index(va);
+                uint16_t tbl = micros_vm_table_find(store, slot, mid);
+                store->pages[p].mapped = 1;
+                (void)micros_vm_page_set_state(store, slot, p, MICROS_VM_PROT_NONE, false);
+                if (tbl != MICROS_VM_NODE_NONE && store->tables[tbl].leaf_count > 0) {
+                    --store->tables[tbl].leaf_count;
+                    if (store->tables[tbl].leaf_count == 0) {
+                        release_empty_l0_table(store, backend, context, endpoint, slot, mid);
+                    }
+                }
+            }
+            p = next;
+        }
+    }
+
+    /* Phase 3: Split/update overlapping regions (guaranteed to fit after pre-check). */
     uint64_t cursor = req->address;
     while (cursor < end) {
         uint16_t reg = micros_vm_region_find_containing(store, slot, cursor);
@@ -428,33 +499,6 @@ static enum micros_vm_user_result handle_mprotect(
         }
         store->regions[reg].prot = req->prot;
         cursor = reg_end;
-    }
-
-    /* Update already-mapped resident leaves; hidden pages stay lazy until next fault! */
-    uint16_t p = micros_vm_page_lower_bound(store, slot, req->address);
-    while (p != MICROS_VM_NODE_NONE && store->pages[p].virtual_address < end) {
-        uint16_t next = micros_vm_page_next(store, p);
-        if (store->pages[p].mapped != 0 && store->pages[p].prot != req->prot) {
-            uint64_t va = store->pages[p].virtual_address;
-            uint64_t pa = store->phys_blocks[store->pages[p].phys_block].physical_address;
-            if (backend->protect_page(context, endpoint, va, pa, req->prot) != MICROS_SYSCALL_ABI_OK) {
-                return MICROS_VM_USER_RESULT_STATE;
-            }
-            if (req->prot == MICROS_VM_PROT_NONE) {
-                uint16_t mid = va_middle_index(va);
-                uint16_t tbl = micros_vm_table_find(store, slot, mid);
-                (void)micros_vm_page_set_state(store, slot, p, MICROS_VM_PROT_NONE, false);
-                if (tbl != MICROS_VM_NODE_NONE && store->tables[tbl].leaf_count > 0) {
-                    --store->tables[tbl].leaf_count;
-                    if (store->tables[tbl].leaf_count == 0) {
-                        release_empty_l0_table(store, backend, context, endpoint, slot, mid);
-                    }
-                }
-            } else {
-                (void)micros_vm_page_set_state(store, slot, p, req->prot, true);
-            }
-        }
-        p = next;
     }
     return MICROS_VM_USER_RESULT_OK;
 }

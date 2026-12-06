@@ -214,8 +214,6 @@ bool micros_vm_handoff_pop_pm_fault_exit(
         return false;
     }
     slot = state->pm_fault_queue[state->pm_fault_head];
-    state->pm_fault_head = (uint16_t)((state->pm_fault_head + 1U) % MICROS_PROCESS_CAPACITY);
-    --state->pm_fault_count;
     if (slot >= MICROS_PROCESS_CAPACITY) {
         return false;
     }
@@ -223,6 +221,8 @@ bool micros_vm_handoff_pop_pm_fault_exit(
     if (fault->state != MICROS_VM_FAULT_STATE_KILLED) {
         return false;
     }
+    state->pm_fault_head = (uint16_t)((state->pm_fault_head + 1U) % MICROS_PROCESS_CAPACITY);
+    --state->pm_fault_count;
     fault->state = MICROS_VM_FAULT_STATE_PM_CLAIMED;
     *info = (struct micros_pm_fault_exit_info){
         .version = MICROS_PM_FAULT_EXIT_INFO_VERSION,

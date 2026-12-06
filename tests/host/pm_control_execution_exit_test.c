@@ -316,6 +316,12 @@ static bool validate_stopped_dynamic_and_hidden_pages(struct pm_control_exit_sce
         &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_ERROR_INVARIANT);
     record->hidden_page_count = 1;
 
+    /* Stale generation on VM_HIDDEN owner must fail validation. */
+    ++ownership->owners[claims[2].frame_index].generation;
+    EXPECT_TRUE(micros_pm_control_runtime_validate_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+    --ownership->owners[claims[2].frame_index].generation;
+
     /* Clean up dynamic frames before detach & static release. */
     record->dynamic_table_count = 0;
     record->dynamic_page_count = 0;

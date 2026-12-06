@@ -45,6 +45,7 @@ static bool owner_is_process_bound(struct micros_frame_owner owner)
         owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
         || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
         || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
+        || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
     );
 }
 

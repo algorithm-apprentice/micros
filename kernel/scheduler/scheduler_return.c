@@ -65,8 +65,7 @@ static enum micros_scheduler_error capture_outgoing_custody(
             (const struct micros_user_context *)frame
         );
         if (
-            (objects->threads[current.slot].runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) == 0
-            && MICROS_OBJ02_VALIDATE_CONTEXT(current, &outgoing->context)
+            MICROS_OBJ02_VALIDATE_CONTEXT(current, &outgoing->context)
                 != MICROS_USER_EXECUTION_OK
         ) {
             panic_invalid_context(hart, frame, true);

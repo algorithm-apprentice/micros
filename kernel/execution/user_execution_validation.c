@@ -9,6 +9,7 @@
 #include "arch/riscv64/trap_context.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/memory/user_address_space_internal.h"
+#include "micros/endpoint.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -523,7 +524,13 @@ micros_user_execution_validate_context(
         error = MICROS_USER_EXECUTION_ERROR_CONTEXT;
     }
     if (error == MICROS_USER_EXECUTION_OK) {
-        error = validate_user_mappings(thread->owner, context);
+        if (process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+            if ((context->sepc % 2) != 0) {
+                error = MICROS_USER_EXECUTION_ERROR_CONTEXT;
+            }
+        } else {
+            error = validate_user_mappings(thread->owner, context);
+        }
     }
     (void)objects;
     (void)process;

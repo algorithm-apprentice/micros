@@ -163,6 +163,29 @@ static int run_child_mode(const char *mode)
         fn(); /* Instruction Page Fault (scause=12) */
         return 4;
     }
+    if (str_eq(mode, "bad-sp")) {
+        if (micros_application_mmap(
+            0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &vm
+        ) != MICROS_APPLICATION_CLIENT_OK || vm.result != MICROS_VM_USER_RESULT_OK) {
+            return 2;
+        }
+        /*
+         * Corrupt sp to an unmapped/unaligned address (0x1008), then fault in a
+         * valid demand-zero mmap page (must resume without panicking kernel!),
+         * then store to [sp - 8] so Sv39 cleanly faults with Store Page Fault (15).
+         */
+        __asm__ volatile(
+            "mv sp, %1\n"
+            "ld t0, 0(%0)\n"
+            "sd t0, -8(sp)\n"
+            :
+            : "r"(vm.address), "r"(UINT64_C(0x1008))
+            : "t0", "memory"
+        );
+        return 4;
+    }
     if (str_eq(mode, "exit-clean")) {
         uint64_t a = 0;
         uint64_t b = 0;
@@ -322,6 +345,56 @@ static bool test_mprotect_and_partial_munmap(uint64_t base1, uint64_t base2)
     return write_stdout("MICROS_VM_FAULT_MPROTECT_PASS\n");
 }
 
+static bool test_exec_and_fence_i(void)
+{
+    struct micros_application_vm_result vm;
+
+    if (micros_application_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &vm
+    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != MICROS_VM_USER_RESULT_OK) {
+        return false;
+    }
+    uint64_t code_va = vm.address;
+    volatile uint32_t *code = (volatile uint32_t *)(uintptr_t)code_va;
+    code[0] = UINT32_C(0x02a00513); /* addi a0, zero, 42 */
+    code[1] = UINT32_C(0x00008067); /* ret */
+
+    /* RW -> RX exercises PROT_EXEC + fence.i on do_protect_page. */
+    if (micros_application_mprotect(
+        code_va, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_EXEC, &vm
+    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != MICROS_VM_USER_RESULT_OK) {
+        return false;
+    }
+    int (*fn)(void) = (int (*)(void))(uintptr_t)code_va;
+    if (fn() != 42) {
+        return false;
+    }
+
+    /* RX -> PROT_NONE -> RX exercises Instruction Page Fault restore + fence.i! */
+    if (micros_application_mprotect(
+        code_va, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_NONE, &vm
+    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != MICROS_VM_USER_RESULT_OK) {
+        return false;
+    }
+    if (micros_application_mprotect(
+        code_va, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_EXEC, &vm
+    ) != MICROS_APPLICATION_CLIENT_OK || vm.result != MICROS_VM_USER_RESULT_OK) {
+        return false;
+    }
+    if (fn() != 42) {
+        return false;
+    }
+    if (micros_application_munmap(code_va, MICROS_VM_DYNAMIC_PAGE_SIZE, &vm)
+            != MICROS_APPLICATION_CLIENT_OK || vm.result != MICROS_VM_USER_RESULT_OK) {
+        return false;
+    }
+    return write_stdout("MICROS_VM_FAULT_EXEC_PASS\n");
+}
+
 static bool test_fault_containment(void)
 {
     struct micros_application_vm_result vm;
@@ -344,6 +417,7 @@ static bool test_fault_containment(void)
         || !run_child_expect("ro-write", MICROS_PM_EXIT_FAULT, 15)
         || !run_child_expect("none-read", MICROS_PM_EXIT_FAULT, 13)
         || !run_child_expect("nx-exec", MICROS_PM_EXIT_FAULT, 12)
+        || !run_child_expect("bad-sp", MICROS_PM_EXIT_FAULT, 15)
         || !run_child_expect("exit-clean", MICROS_PM_EXIT_NORMAL, 0)) {
         return false;
     }
@@ -372,6 +446,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     if (!test_demand_and_multi_table(&base1, &base2)
         || !write_via_direct_mmap_grant(base2, "MICROS_VM_FAULT_GRANT_PASS\n")
         || !test_mprotect_and_partial_munmap(base1, base2)
+        || !test_exec_and_fence_i()
         || !test_fault_containment()) {
         (void)write_stdout("MICROS_VM_FAULT_PROBE_FAIL\n");
         return 1;

@@ -38,6 +38,7 @@ struct fake_vm_env {
     uint64_t last_fault_token;
     uint64_t fail_alloc_after;
     uint64_t alloc_count;
+    uint32_t fail_protect_on_call;
 };
 
 static uint64_t frame_pa(size_t index)
@@ -144,6 +145,9 @@ static enum micros_syscall_abi_result fake_protect_page(
     (void)va;
     (void)pa;
     ++env->protect_page_calls;
+    if (env->fail_protect_on_call != 0 && env->protect_page_calls == env->fail_protect_on_call) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
     if (prot == MICROS_VM_PROT_NONE) {
         ++env->hide_page_calls;
     }
@@ -483,11 +487,75 @@ static bool test_populate_oom_rollback_and_fault_oom(void)
     return true;
 }
 
+static bool test_mprotect_failure_rollback(void)
+{
+    struct fake_vm_env env;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    uint64_t base;
+
+    fake_env_init(&env, 16);
+    micros_vm_region_store_init(&store);
+
+    /* Populate 3 RW pages so all 3 are mapped resident leaves. */
+    micros_vm_user_encode_mmap(
+        0, 3 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_POPULATE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    base = rep.address;
+
+    /* Case 1: Fail protect_page on the 1st call (RW -> R) -> regions and pages stay RW! */
+    env.fail_protect_on_call = 1;
+    micros_vm_user_encode_mprotect(base, 3 * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_STATE);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].region_count == 1);
+    uint16_t reg = micros_vm_region_find_containing(&store, TEST_APP_SLOT, base);
+    EXPECT_TRUE(reg != MICROS_VM_NODE_NONE
+        && store.regions[reg].prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE));
+    for (uint32_t i = 0; i < 3; ++i) {
+        uint16_t p = micros_vm_page_find(&store, TEST_APP_SLOT, base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE);
+        EXPECT_TRUE(p != MICROS_VM_NODE_NONE && store.pages[p].mapped == 1
+            && store.pages[p].prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE));
+    }
+
+    /* Case 2: Fail protect_page on the 2nd call during partial RW -> PROT_NONE -> page 0 rolls back to mapped RW and regions remain untouched! */
+    env.protect_page_calls = 0;
+    env.fail_protect_on_call = 2;
+    micros_vm_user_encode_mprotect(
+        base + MICROS_VM_DYNAMIC_PAGE_SIZE, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_NONE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_STATE);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].region_count == 1);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].mapped_page_count == 3);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].hidden_page_count == 0);
+    reg = micros_vm_region_find_containing(&store, TEST_APP_SLOT, base);
+    EXPECT_TRUE(reg != MICROS_VM_NODE_NONE
+        && store.regions[reg].prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE));
+    for (uint32_t i = 0; i < 3; ++i) {
+        uint16_t p = micros_vm_page_find(&store, TEST_APP_SLOT, base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE);
+        EXPECT_TRUE(p != MICROS_VM_NODE_NONE && store.pages[p].mapped == 1
+            && store.pages[p].prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE));
+    }
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
         || !test_demand_zero_mprotect_prot_none_and_exit()
-        || !test_populate_oom_rollback_and_fault_oom()) {
+        || !test_populate_oom_rollback_and_fault_oom()
+        || !test_mprotect_failure_rollback()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

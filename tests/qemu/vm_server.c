@@ -75,7 +75,7 @@ void micros_service_main(void)
             if (
                 context->control_mode != VM_SERVER_CONTROL_READY
                 || message.source != MICROS_ENDPOINT_NONE
-                || (events & MICROS_KERNEL_EVENT_VM_PAGEFAULT) == 0
+                || events != MICROS_KERNEL_EVENT_VM_PAGEFAULT
                 || !micros_vm_dynamic_runtime_drain_faults(&context->control)
             ) {
                 __builtin_trap();

@@ -711,7 +711,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
         bootstrap == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
-        || vm->load.phase != MICROS_VM_LOAD_PHASE_IDLE
+        || vm->load.phase == MICROS_VM_LOAD_PHASE_LOADING
     ) {
         return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
