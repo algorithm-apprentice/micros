@@ -256,3 +256,40 @@ micros_process_detach_address_space(
     process->address_space_root = 0;
     return MICROS_KERNEL_OBJECT_OK;
 }
+
+enum micros_kernel_object_error
+micros_process_replace_address_space(
+    struct micros_kernel_objects *objects,
+    struct micros_process_handle process_handle,
+    uintptr_t expected_old_root,
+    uintptr_t new_root
+)
+{
+    struct micros_process *process;
+    enum micros_kernel_object_error error;
+
+    if (objects == NULL || expected_old_root == 0 || new_root == 0
+        || expected_old_root == new_root) {
+        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+    }
+    error = kernel_object_require_initialized(objects);
+    if (error != MICROS_KERNEL_OBJECT_OK) {
+        return error;
+    }
+    error = kernel_object_resolve_process_mutable(
+        objects,
+        process_handle,
+        &process
+    );
+    if (error != MICROS_KERNEL_OBJECT_OK) {
+        return error;
+    }
+    if (
+        process->live_thread_count != 1
+        || process->address_space_root != expected_old_root
+    ) {
+        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+    }
+    process->address_space_root = new_root;
+    return MICROS_KERNEL_OBJECT_OK;
+}

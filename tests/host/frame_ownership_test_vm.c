@@ -541,6 +541,143 @@ static bool selected_reference_checks_its_index(
     return true;
 }
 
+static bool rebind_vm_process_frames(
+    struct frame_ownership_test_context *context,
+    const struct vm_atomic_fixture *fixture
+)
+{
+    struct micros_frame_vm_process_rebind_plan rebind;
+    struct micros_frame_vm_process_release_plan release;
+    struct micros_process_handle target = {
+        .slot = (uint16_t)(fixture->process.slot + 1U),
+        .generation = 3,
+    };
+    struct micros_frame_owner observed;
+    uint64_t from_count = 0;
+    uint64_t to_count = 0;
+    size_t index;
+
+    /* Reject same-process/same-slot rebind and wrong expected_to_frame_count. */
+    frame_ownership_test_snapshot(context);
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_ERROR_OWNER,
+        micros_frame_ownership_vm_rebind_process_preflight(
+            &context->ownership,
+            fixture->process,
+            fixture->process,
+            0,
+            fixture->data_frames,
+            sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+            fixture->table_frames,
+            &rebind
+        )
+    );
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION,
+        micros_frame_ownership_vm_rebind_process_preflight(
+            &context->ownership,
+            fixture->process,
+            target,
+            1,
+            fixture->data_frames,
+            sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+            fixture->table_frames,
+            &rebind
+        )
+    );
+    EXPECT_TRUE(frame_ownership_test_snapshot_matches(context));
+
+    /* Rebind from fixture->process to target (which owns 0 frames). */
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_vm_rebind_process_preflight(
+            &context->ownership,
+            fixture->process,
+            target,
+            0,
+            fixture->data_frames,
+            sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+            fixture->table_frames,
+            &rebind
+        )
+    );
+    micros_frame_ownership_vm_rebind_process_commit_prevalidated(
+        &context->ownership,
+        &rebind
+    );
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_validate(&context->ownership)
+    );
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_count_process(&context->ownership, fixture->process, &from_count)
+    );
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_count_process(&context->ownership, target, &to_count)
+    );
+    EXPECT_TRUE(
+        from_count == 0
+        && to_count == (sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]))
+            + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+    );
+    for (index = 0; index < sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]); ++index) {
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_OK,
+            micros_frame_ownership_lookup(&context->ownership, fixture->data_frames[index], &observed)
+        );
+        EXPECT_TRUE(
+            frame_ownership_test_owners_equal(
+                observed,
+                frame_ownership_test_raw_process_owner(
+                    MICROS_FRAME_OWNER_VM_WIRED,
+                    target.slot,
+                    target.generation
+                )
+            )
+        );
+    }
+    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_OK,
+            micros_frame_ownership_lookup(&context->ownership, fixture->table_frames[index], &observed)
+        );
+        EXPECT_TRUE(
+            frame_ownership_test_owners_equal(
+                observed,
+                frame_ownership_test_raw_process_owner(
+                    MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+                    target.slot,
+                    target.generation
+                )
+            )
+        );
+    }
+    /* Release under the new owner and verify full baseline restoration. */
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_OK,
+        micros_frame_ownership_vm_release_process_preflight(
+            &context->ownership,
+            target,
+            fixture->data_frames,
+            sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+            fixture->table_frames,
+            &release
+        )
+    );
+    micros_frame_ownership_vm_release_process_commit_prevalidated(
+        &context->ownership,
+        &release
+    );
+    EXPECT_TRUE(
+        context->allocator.free_frame_count == TEST_FRAME_COUNT
+        && context->ownership.owned_frame_count == 0
+        && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
+    );
+    return true;
+}
+
 bool frame_ownership_test_post_handoff_vm_ownership_preflight_is_atomic(
     struct frame_ownership_test_context *context
 )
@@ -557,5 +694,6 @@ bool frame_ownership_test_post_handoff_vm_ownership_preflight_is_atomic(
         && ordered_frame_failures_are_atomic(context, &fixture)
         && selected_reference_checks_its_index(context, &fixture)
         && wrong_process_release_is_rejected(context, &fixture)
+        && rebind_vm_process_frames(context, &fixture)
     );
 }

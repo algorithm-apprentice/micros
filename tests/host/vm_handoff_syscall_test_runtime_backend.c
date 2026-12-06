@@ -138,6 +138,24 @@ micros_pm_control_runtime_state(void)
     return &fixture->pm_state;
 }
 
+struct micros_pm_control_state *
+micros_pm_control_runtime_authoritative_state(void)
+{
+    struct vm_handoff_syscall_test_context *fixture =
+        vm_handoff_syscall_test_context();
+
+    return &fixture->pm_state;
+}
+
+void micros_pm_control_exec_mark_swapped_prevalidated(
+    struct micros_pm_control_state *state,
+    uint64_t final_load_token
+)
+{
+    state->exec.phase = MICROS_PM_CONTROL_EXEC_SWAPPED;
+    state->exec.final_load_token = final_load_token;
+}
+
 enum micros_vm_handoff_error micros_vm_handoff_runtime_validate_command(
     const struct micros_bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,

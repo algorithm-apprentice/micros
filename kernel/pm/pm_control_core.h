@@ -18,6 +18,12 @@ enum micros_pm_control_exit_phase {
     MICROS_PM_CONTROL_EXIT_DETACHED,
 };
 
+enum micros_pm_control_exec_phase {
+    MICROS_PM_CONTROL_EXEC_NONE = 0,
+    MICROS_PM_CONTROL_EXEC_ACTIVE,
+    MICROS_PM_CONTROL_EXEC_SWAPPED,
+};
+
 struct micros_pm_control_request {
     uint32_t command;
     uint32_t endpoint;
@@ -64,6 +70,17 @@ struct micros_pm_control_state {
         uint32_t endpoint;
         uint32_t reserved_tail;
     } exit;
+    struct {
+        enum micros_pm_control_exec_phase phase;
+        uint32_t caller_endpoint;
+        struct micros_process_handle caller;
+        struct micros_thread_handle caller_thread;
+        uint64_t old_load_token;
+        uint64_t old_mapping_generation;
+        uint64_t staging_load_token;
+        uint64_t staging_mapping_generation;
+        uint64_t final_load_token;
+    } exec;
     uint64_t reservation_origin;
 };
 
@@ -138,6 +155,31 @@ struct micros_pm_control_exit_detach_plan {
 struct micros_pm_control_release_exited_plan {
     struct micros_process_handle process;
     bool quarantine_process;
+};
+
+struct micros_pm_control_exec_begin_plan {
+    struct micros_process_handle caller;
+    struct micros_thread_handle caller_thread;
+    struct micros_process_handle staging;
+    uint32_t caller_endpoint;
+    uint32_t reserved;
+    uint64_t reservation_token;
+    uint64_t old_load_token;
+    uint64_t old_mapping_generation;
+    uint64_t staging_load_token;
+    uint64_t staging_mapping_generation;
+};
+
+struct micros_pm_control_exec_finish_plan {
+    struct micros_process_handle caller;
+    struct micros_thread_handle caller_thread;
+    struct micros_hart_handle caller_hart;
+    struct micros_process_handle staging;
+    uint32_t caller_endpoint;
+    uint8_t priority;
+    bool quarantine_staging;
+    uint8_t reserved[2];
+    struct micros_user_context new_context;
 };
 
 enum micros_pm_control_error {
@@ -304,6 +346,47 @@ void micros_pm_control_release_exited_commit_prevalidated(
     struct micros_pm_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_pm_control_release_exited_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_exec_begin_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t caller_endpoint,
+    uint64_t reservation_token,
+    uint64_t staging_load_token,
+    uint64_t staging_mapping_generation,
+    struct micros_pm_control_exec_begin_plan *plan
+);
+
+void micros_pm_control_exec_begin_commit_prevalidated(
+    struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    const struct micros_pm_control_exec_begin_plan *plan
+);
+
+void micros_pm_control_exec_mark_swapped_prevalidated(
+    struct micros_pm_control_state *state,
+    uint64_t final_load_token
+);
+
+enum micros_pm_control_error micros_pm_control_exec_finish_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t caller_endpoint,
+    uint64_t reservation_token,
+    uint64_t final_load_token,
+    uint64_t staging_mapping_generation,
+    struct micros_pm_control_exec_finish_plan *plan
+);
+
+void micros_pm_control_exec_finish_commit_prevalidated(
+    struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    const struct micros_pm_control_exec_finish_plan *plan
 );
 
 #endif

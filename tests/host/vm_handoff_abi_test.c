@@ -109,7 +109,7 @@ bool vm_handoff_test_test_decodes_exact_tty_mapping(void)
             UINT32_C(0x00008003))
     );
 
-    arguments.a0 = UINT64_C(10);
+    arguments.a0 = UINT64_C(11);
     EXPECT_TRUE(vm_handoff_test_tty_mapping_decode_preserves_output(arguments));
     command = UINT32_C(0xa5a5a5a5);
     EXPECT_TRUE(
@@ -283,6 +283,44 @@ static bool decodes_abort_commit_and_exit_commands(void)
     return true;
 }
 
+static bool decodes_exec_swap_command(void)
+{
+    struct micros_syscall_arguments arguments = {
+        .a0 = MICROS_VM_EXEC_SWAP,
+        .a1 = UINT32_C(0x00123004),
+        .a2 = UINT64_C(0x45),
+        .a3 = UINT64_C(0x99),
+        .a4 = UINT64_C(0x40002000),
+        .a5 = MICROS_VM_EXEC_SWAP_RESULT_SIZE,
+        .a6 = 0,
+        .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
+    };
+    struct micros_vm_exec_swap_request swap;
+    uint32_t command = 0;
+
+    EXPECT_TRUE(
+        micros_vm_handoff_decode_command(&arguments, &command) == MICROS_SYSCALL_ABI_OK
+        && command == MICROS_VM_EXEC_SWAP
+        && micros_vm_exec_swap_decode(&arguments, &swap) == MICROS_SYSCALL_ABI_OK
+        && swap.caller_endpoint == UINT32_C(0x00123004)
+        && swap.staging_load_token == UINT64_C(0x45)
+        && swap.staging_mapping_generation == UINT64_C(0x99)
+        && swap.output_address == UINT64_C(0x40002000)
+    );
+    arguments.a5 = MICROS_VM_EXEC_SWAP_RESULT_SIZE - 8;
+    EXPECT_TRUE(micros_vm_exec_swap_decode(&arguments, &swap) == MICROS_SYSCALL_ABI_ARGUMENT);
+    arguments.a5 = MICROS_VM_EXEC_SWAP_RESULT_SIZE;
+    arguments.a1 = MICROS_ENDPOINT_NONE;
+    EXPECT_TRUE(micros_vm_exec_swap_decode(&arguments, &swap) == MICROS_SYSCALL_ABI_ARGUMENT);
+    arguments.a1 = UINT32_C(0x00123004);
+    arguments.a4 += 4;
+    EXPECT_TRUE(micros_vm_exec_swap_decode(&arguments, &swap) == MICROS_SYSCALL_ABI_ARGUMENT);
+    arguments.a4 -= 4;
+    arguments.a6 = 1;
+    EXPECT_TRUE(micros_vm_exec_swap_decode(&arguments, &swap) == MICROS_SYSCALL_ABI_ARGUMENT);
+    return true;
+}
+
 bool vm_handoff_test_test_decodes_load_commands(void)
 {
     return (
@@ -290,5 +328,6 @@ bool vm_handoff_test_test_decodes_load_commands(void)
         && decodes_scratch_commands()
         && decodes_freeze_command()
         && decodes_abort_commit_and_exit_commands()
+        && decodes_exec_swap_command()
     );
 }

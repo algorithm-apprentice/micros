@@ -60,6 +60,7 @@ enum micros_pm_control_error micros_pm_control_reserve_preflight(
         state->active_transaction != 0
         || state->prepared.token != 0
         || state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
     ) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
@@ -152,7 +153,8 @@ enum micros_pm_control_error micros_pm_control_abort_preflight(
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     if (state->active_transaction != transaction || state->prepared.token != 0
-        || state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE) {
+        || state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
     if (objects->live_thread_count

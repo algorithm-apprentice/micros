@@ -81,6 +81,7 @@ bool micros_vm_handoff_stack_pointer_is_valid(
 );
 
 uint64_t micros_vm_handoff_next_nonzero_token(uint64_t previous);
+uint64_t micros_vm_handoff_next_load_token(uint64_t previous, uint16_t slot);
 
 bool micros_vm_handoff_endpoint_matches_process(
     uint32_t endpoint,

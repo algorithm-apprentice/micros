@@ -38,6 +38,7 @@ enum micros_vm_handoff_command {
     MICROS_VM_LOAD_ABORT = 7,
     MICROS_VM_LOAD_COMMIT = 8,
     MICROS_VM_EXIT_RELEASE = 9,
+    MICROS_VM_EXEC_SWAP = 10,
 };
 
 enum micros_syscall_abi_result {

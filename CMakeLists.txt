@@ -982,6 +982,7 @@ set(
     kernel/vm/vm_handoff_freeze.c
     kernel/vm/vm_handoff_commit.c
     kernel/vm/vm_handoff_release.c
+    kernel/vm/vm_handoff_exec.c
 )
 
 set(
@@ -994,6 +995,7 @@ set(
     kernel/vm/vm_handoff_syscall_scratch.c
     kernel/vm/vm_handoff_syscall_freeze.c
     kernel/vm/vm_handoff_syscall_release.c
+    kernel/vm/vm_handoff_syscall_exec.c
 )
 
 set(
@@ -1055,6 +1057,7 @@ set(
     kernel/pm/pm_control_execution.c
     kernel/pm/pm_control_activation.c
     kernel/pm/pm_control_exit.c
+    kernel/pm/pm_control_exec.c
     kernel/pm/pm_control_runtime_core.c
     kernel/pm/pm_control_syscall_core.c
 )
@@ -1068,6 +1071,7 @@ set(
     kernel/pm/pm_control_syscall_execution.c
     kernel/pm/pm_control_syscall_activation.c
     kernel/pm/pm_control_syscall_exit.c
+    kernel/pm/pm_control_syscall_exec.c
 )
 
 set(

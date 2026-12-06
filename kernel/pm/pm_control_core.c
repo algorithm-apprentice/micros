@@ -10,7 +10,7 @@
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
 
-_Static_assert(sizeof(struct micros_pm_control_state) == 216, "PM01 adds one eight-byte kernel cursor");
+_Static_assert(sizeof(struct micros_pm_control_state) == 280, "PM control state includes exec transaction metadata");
 
 bool micros_pm_control_bytes_are_zero(
     const void *storage,

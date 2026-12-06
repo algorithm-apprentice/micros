@@ -67,6 +67,8 @@ bool micros_pm_control_process_is_empty(
 bool micros_pm_control_application_profile_is_exact(
     const struct micros_endpoint_registry *registry
 );
+uint64_t micros_pm_control_derive_user_sstatus(uint64_t status);
+bool micros_pm_control_sstatus_is_canonical(uint64_t status);
 enum micros_pm_control_error micros_pm_control_validate_vm_objects(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects

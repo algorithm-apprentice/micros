@@ -299,3 +299,136 @@ bool vm_handoff_test_test_rejects_oversized_later_mapping_record(void)
     );
     return true;
 }
+
+bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
+{
+    struct micros_vm_handoff_state state = vm_handoff_test_handed_off_state();
+    struct micros_vm_load_freeze_plan request;
+    struct micros_vm_load_freeze_state_plan freeze;
+    struct micros_vm_load_begin_plan begin;
+    struct micros_vm_exec_swap_action swap;
+    struct micros_vm_exit_release_action release;
+    struct micros_process_handle caller = vm_handoff_test_dynamic_process();
+    struct micros_process_handle staging = {.slot = 8, .generation = 3};
+    uint64_t old_load_token;
+    uint64_t old_generation;
+    uint64_t staging_load_token;
+    uint64_t staging_generation;
+    uint64_t base_pa = UINT64_C(0x00900000);
+    size_t index;
+
+    /* 1. Load, freeze, prepare, activate, and commit caller in slot 7. */
+    EXPECT_TRUE(vm_handoff_test_begin_and_fill_load(&state, UINT64_C(0xa0)));
+    request = vm_handoff_test_valid_freeze_plan(&state);
+    EXPECT_TRUE(
+        micros_vm_load_freeze_preflight(&state, &vm_handoff_test_memory_get()->ownership, &request, &freeze)
+            == MICROS_VM_HANDOFF_OK
+        && vm_handoff_test_commit_freeze(&state, &freeze)
+        && micros_vm_load_mark_prepared(
+            &state, caller, UINT64_C(0xa0), state.load.load_token, freeze.mapping_generation
+        ) == MICROS_VM_HANDOFF_OK
+        && micros_vm_load_mark_activated(
+            &state, caller, UINT64_C(0xa0), state.load.load_token, freeze.mapping_generation
+        ) == MICROS_VM_HANDOFF_OK
+    );
+    old_load_token = state.load.load_token;
+    old_generation = freeze.mapping_generation;
+    micros_vm_load_commit_commit_prevalidated(&state);
+
+    /* 2. Stage a second image into slot 8 with distinct physical frames and stack pointer. */
+    EXPECT_TRUE(
+        micros_vm_load_begin_preflight(&state, UINT64_C(0xa1), staging, true, &begin)
+            == MICROS_VM_HANDOFF_OK
+    );
+    micros_vm_load_begin_commit_prevalidated(&state, &begin);
+    EXPECT_TRUE(
+        vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY, base_pa,
+            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE)
+        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + MICROS_FRAME_SIZE,
+            base_pa + MICROS_FRAME_SIZE, MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ)
+        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_ENTRY + 2 * MICROS_FRAME_SIZE,
+            base_pa + 2 * MICROS_FRAME_SIZE,
+            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE)
+        && vm_handoff_test_append_page(&state, MICROS_APPLICATION_STACK_BASE,
+            base_pa + 3 * MICROS_FRAME_SIZE,
+            MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE)
+    );
+    request = vm_handoff_test_valid_freeze_plan(&state);
+    request.stack_pointer = MICROS_APPLICATION_STACK_TOP - 64;
+    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        request.table_frames[index] = base_pa + (4 + index) * MICROS_FRAME_SIZE;
+    }
+    EXPECT_TRUE(
+        micros_vm_load_freeze_preflight(&state, &vm_handoff_test_memory_get()->ownership, &request, &freeze)
+            == MICROS_VM_HANDOFF_OK
+        && vm_handoff_test_commit_freeze(&state, &freeze)
+    );
+    staging_load_token = state.load.load_token;
+    staging_generation = freeze.mapping_generation;
+
+    /* 3. Verify exec swap rejects dirty caller dynamic/file counters. */
+    state.mappings[caller.slot].dynamic_page_count = 1;
+    EXPECT_TRUE(
+        micros_vm_exec_swap_preflight(
+            &state, caller, old_load_token, old_generation,
+            UINT64_C(0xa1), staging, staging_load_token, staging_generation, &swap
+        ) == MICROS_VM_HANDOFF_ERROR_STATE
+    );
+    state.mappings[caller.slot].dynamic_page_count = 0;
+    state.mappings[caller.slot].hidden_page_count = 1;
+    EXPECT_TRUE(
+        micros_vm_exec_swap_preflight(
+            &state, caller, old_load_token, old_generation,
+            UINT64_C(0xa1), staging, staging_load_token, staging_generation, &swap
+        ) == MICROS_VM_HANDOFF_ERROR_STATE
+    );
+    state.mappings[caller.slot].hidden_page_count = 0;
+    state.mappings[caller.slot].file_page = base_pa + 10 * MICROS_FRAME_SIZE;
+    EXPECT_TRUE(
+        micros_vm_exec_swap_preflight(
+            &state, caller, old_load_token, old_generation,
+            UINT64_C(0xa1), staging, staging_load_token, staging_generation, &swap
+        ) == MICROS_VM_HANDOFF_ERROR_STATE
+    );
+    state.mappings[caller.slot].file_page = 0;
+
+    /* 4. Preflight and commit exec swap. */
+    EXPECT_TRUE(
+        micros_vm_exec_swap_preflight(
+            &state, caller, old_load_token, old_generation,
+            UINT64_C(0xa1), staging, staging_load_token, staging_generation, &swap
+        ) == MICROS_VM_HANDOFF_OK
+        && swap.final_load_token > state.last_load_token
+        && (swap.final_load_token & 63U) == caller.slot
+        && swap.result.version == MICROS_VM_EXEC_SWAP_RESULT_VERSION
+        && swap.result.size == MICROS_VM_EXEC_SWAP_RESULT_SIZE
+        && swap.result.final_load_token == swap.final_load_token
+    );
+    micros_vm_exec_swap_commit_prevalidated(&state, &swap);
+
+    EXPECT_TRUE(
+        state.load.phase == MICROS_VM_LOAD_PHASE_IDLE
+        && state.mappings[staging.slot].phase == MICROS_VM_KERNEL_MAPPING_UNUSED
+        && state.mappings[caller.slot].phase == MICROS_VM_KERNEL_MAPPING_ACTIVE
+        && state.mappings[caller.slot].process.slot == caller.slot
+        && state.mappings[caller.slot].process.generation == caller.generation
+        && state.mappings[caller.slot].load_token == swap.final_load_token
+        && state.mappings[caller.slot].mapping_generation == staging_generation
+        && state.mappings[caller.slot].stack_pointer == MICROS_APPLICATION_STACK_TOP - 64
+        && state.mappings[caller.slot].root_physical_address == base_pa + 4 * MICROS_FRAME_SIZE
+        && micros_vm_handoff_state_validate(&state) == MICROS_VM_HANDOFF_OK
+    );
+
+    /* 5. Subsequent exit detach + VM_EXIT_RELEASE resolves caller.slot via final_load_token! */
+    EXPECT_TRUE(
+        micros_vm_load_mark_exit_detached(
+            &state, caller, UINT64_C(0xb1), swap.final_load_token, staging_generation
+        ) == MICROS_VM_HANDOFF_OK
+        && micros_vm_exit_release_preflight(
+            &state, UINT64_C(0xb1), swap.final_load_token, staging_generation, &release
+        ) == MICROS_VM_HANDOFF_OK
+        && release.process.slot == caller.slot
+        && release.root_physical_address == base_pa + 4 * MICROS_FRAME_SIZE
+    );
+    return true;
+}

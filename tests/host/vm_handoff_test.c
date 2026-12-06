@@ -15,6 +15,7 @@ bool micros_vm_handoff_test_run(void)
         && vm_handoff_test_test_load_failures_preserve_state()
         && vm_handoff_test_test_freeze_stack_boundaries()
         && vm_handoff_test_test_rejects_oversized_later_mapping_record()
+        && vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token()
         && vm_handoff_test_test_classifies_vm_self_fault_phase()
     );
 }

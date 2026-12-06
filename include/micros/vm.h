@@ -11,6 +11,8 @@ enum {
     MICROS_VM_LOAD_FREEZE_PLAN_SIZE = 96,
     MICROS_VM_LOAD_FREEZE_RESULT_VERSION = 1,
     MICROS_VM_LOAD_FREEZE_RESULT_SIZE = 32,
+    MICROS_VM_EXEC_SWAP_RESULT_VERSION = 1,
+    MICROS_VM_EXEC_SWAP_RESULT_SIZE = 32,
     MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT = 4,
 };
 
@@ -46,6 +48,13 @@ struct micros_vm_load_freeze_result {
     uint64_t reserved[2];
 };
 
+struct micros_vm_exec_swap_result {
+    uint32_t version;
+    uint32_t size;
+    uint64_t final_load_token;
+    uint64_t reserved[2];
+};
+
 _Static_assert(sizeof(struct micros_vm_load_begin_result) == MICROS_VM_LOAD_BEGIN_RESULT_SIZE,
                "VM load-begin result ABI changed");
 _Static_assert(offsetof(struct micros_vm_load_begin_result, version) == 0 &&
@@ -76,5 +85,12 @@ _Static_assert(offsetof(struct micros_vm_load_freeze_result, version) == 0 &&
                    offsetof(struct micros_vm_load_freeze_result, mapping_generation) == 8 &&
                    offsetof(struct micros_vm_load_freeze_result, reserved) == 16,
                "VM load-freeze result offsets changed");
+_Static_assert(sizeof(struct micros_vm_exec_swap_result) == MICROS_VM_EXEC_SWAP_RESULT_SIZE,
+               "VM exec-swap result ABI changed");
+_Static_assert(offsetof(struct micros_vm_exec_swap_result, version) == 0 &&
+                   offsetof(struct micros_vm_exec_swap_result, size) == 4 &&
+                   offsetof(struct micros_vm_exec_swap_result, final_load_token) == 8 &&
+                   offsetof(struct micros_vm_exec_swap_result, reserved) == 16,
+               "VM exec-swap result offsets changed");
 
 #endif

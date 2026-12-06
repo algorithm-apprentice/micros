@@ -43,6 +43,13 @@ micros_kernel_object_runtime_detach_address_space(
     uintptr_t expected_root
 );
 
+enum micros_kernel_object_error
+micros_kernel_object_runtime_replace_address_space(
+    struct micros_process_handle process,
+    uintptr_t expected_old_root,
+    uintptr_t new_root
+);
+
 #if \
     defined(MICROS_BUILD_OBJECT_MODEL_TEST) \
     || defined(MICROS_BUILD_ENDPOINT_TEST) \

@@ -220,6 +220,41 @@ static bool test_exit_decodes(void)
         && request.mapping_generation == 0
         && request.prepared_token == 0
     );
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_EXEC_BEGIN,
+        .a1 = UINT32_C(0x00123004),
+        .a2 = UINT64_C(0x60),
+        .a3 = UINT64_C(0x61),
+        .a4 = UINT64_C(0x62),
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_EXEC_BEGIN
+        && request.endpoint == arguments.a1
+        && request.transaction == arguments.a2
+        && request.load_token == arguments.a3
+        && request.mapping_generation == arguments.a4
+        && request.output_address == 0
+        && request.prepared_token == 0
+    );
+    arguments.a0 = MICROS_PM_CONTROL_EXEC_FINISH;
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_EXEC_FINISH
+        && request.endpoint == arguments.a1
+        && request.transaction == arguments.a2
+        && request.load_token == arguments.a3
+        && request.mapping_generation == arguments.a4
+    );
+    arguments.a5 = 1;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a5 = 0;
+    arguments.a1 = MICROS_ENDPOINT_NONE;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a1 = UINT32_C(0x00123004);
+    arguments.a4 = 0;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
     return true;
 }
 

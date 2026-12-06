@@ -300,6 +300,47 @@ micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
     fixture->vm_operation_stage = 4;
 }
 
+enum micros_frame_ownership_error
+micros_frame_ownership_runtime_vm_rebind_process_preflight(
+    struct micros_process_handle from_process,
+    struct micros_process_handle to_process,
+    uint32_t expected_to_frame_count,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_process_rebind_plan *plan
+)
+{
+    struct vm_handoff_syscall_test_context *fixture =
+        vm_handoff_syscall_test_context();
+
+    return micros_frame_ownership_vm_rebind_process_preflight(
+        &fixture->ownership,
+        from_process,
+        to_process,
+        expected_to_frame_count,
+        data_physical_addresses,
+        data_physical_address_count,
+        table_physical_addresses,
+        plan
+    );
+}
+
+void
+micros_frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
+    const struct micros_frame_vm_process_rebind_plan *plan
+)
+{
+    struct vm_handoff_syscall_test_context *fixture =
+        vm_handoff_syscall_test_context();
+
+    micros_frame_ownership_vm_rebind_process_commit_prevalidated(
+        &fixture->ownership,
+        plan
+    );
+}
+
 enum micros_user_address_space_error
 micros_user_address_space_prepare_vm_scratch_mapping(
     struct micros_process_handle process,
@@ -586,4 +627,44 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     fixture->child_process_record.address_space_root = 0;
     plan->active = false;
     fixture->vm_operation_stage = 3;
+}
+
+enum micros_user_address_space_error
+micros_user_address_space_prepare_vm_exec_swap(
+    struct micros_process_handle caller,
+    uint64_t old_root_physical_address,
+    const uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct micros_vm_kernel_mapping_entry *old_entries,
+    size_t old_entry_count,
+    struct micros_process_handle staging,
+    uint64_t new_root_physical_address,
+    const uint64_t new_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct micros_vm_kernel_mapping_entry *new_entries,
+    size_t new_entry_count,
+    struct micros_user_address_space_vm_exec_swap_plan *plan
+)
+{
+    (void)old_table_frames;
+    (void)old_entries;
+    (void)new_table_frames;
+    (void)new_entries;
+    if (plan == NULL || old_entry_count == 0 || new_entry_count == 0) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+    }
+    plan->active = true;
+    plan->caller = caller;
+    plan->staging = staging;
+    plan->old_root_physical_address = old_root_physical_address;
+    plan->new_root_physical_address = new_root_physical_address;
+    plan->old_entry_count = (uint32_t)old_entry_count;
+    return MICROS_USER_ADDRESS_SPACE_OK;
+}
+
+void micros_user_address_space_commit_vm_exec_swap_prevalidated(
+    struct micros_user_address_space_vm_exec_swap_plan *plan
+)
+{
+    if (plan != NULL) {
+        plan->active = false;
+    }
 }

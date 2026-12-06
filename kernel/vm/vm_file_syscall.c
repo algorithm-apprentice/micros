@@ -53,9 +53,18 @@ static enum micros_syscall_abi_result file_page_transition(
     uint64_t pte = 0;
     uint64_t physical;
 
+    const struct micros_pm_control_state *pm_control =
+        exiting ? micros_pm_control_runtime_state() : NULL;
+    const bool exec_teardown = exiting
+        && pm_control != NULL
+        && pm_control->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
+        && pm_control->exec.caller_endpoint == (micros_endpoint_t)args->a1;
+
     if (micros_endpoint_resolve_internal(registry, context->objects, (micros_endpoint_t)args->a1, &endpoint)
             != MICROS_ENDPOINT_OK
-        || endpoint->state != (exiting ? MICROS_ENDPOINT_STATE_SOURCE_ONLY : MICROS_ENDPOINT_STATE_ACTIVE)
+        || endpoint->state
+            != ((exiting && !exec_teardown)
+                ? MICROS_ENDPOINT_STATE_SOURCE_ONLY : MICROS_ENDPOINT_STATE_ACTIVE)
         || micros_process_resolve(context->objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || micros_thread_resolve(context->objects, process->sole_thread, &thread) != MICROS_KERNEL_OBJECT_OK
@@ -65,9 +74,13 @@ static enum micros_syscall_abi_result file_page_transition(
     if (!file_page_target_is_stopped(thread, exiting ? pm : vfs, exiting)) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    if (exiting) {
-        const struct micros_pm_control_state *pm_control = micros_pm_control_runtime_state();
-
+    if (exec_teardown) {
+        if (!micros_vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, endpoint->owner)
+            || pm_control->exec.caller_thread.slot != process->sole_thread.slot
+            || pm_control->exec.caller_thread.generation != process->sole_thread.generation) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+    } else if (exiting) {
         if (pm_control == NULL || pm_control->exit.phase != MICROS_PM_CONTROL_EXIT_STOPPED
             || pm_control->exit.endpoint != (micros_endpoint_t)args->a1
             || !micros_vm_handoff_syscall_process_handles_equal(pm_control->exit.process, endpoint->owner)
