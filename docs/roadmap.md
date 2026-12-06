@@ -13,15 +13,11 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`), Milestone 7 (`DS`, `SCHED`,
-and `RS`), and Milestone 8 part 1 (VirtIO block layer and `BLK`) are
-implemented and passing on RISC-V64 QEMU `virt` through OpenSBI
-(`test-qemu-shell`, `test-qemu-ds`, `test-qemu-sched`, `test-qemu-rs`,
-`test-qemu-blk`), alongside native unit tests, persistent randomized models,
-standalone ELF checks, and QEMU component/integration gates. Work next moves to
-the remaining Milestone 8 deliverables (persistent POSIX filesystem `MFS`,
-durable mount/recovery boundaries, and file-backed VM) under
-[ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
+v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) and Milestone 7 (`DS`, `SCHED`,
+and `RS`) pass their RISC-V64 QEMU `virt` gates. Milestone 8 has a VirtIO block
+layer and a journaled `MFS` service, with native models, standalone ELF checks,
+and two-boot QEMU tests (`test-qemu-blk`, `test-qemu-mfs`). Its remaining work
+is production VFS mount integration and asynchronous file-backed VM.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
@@ -30,7 +26,7 @@ durable mount/recovery boundaries, and file-backed VM) under
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestone 7 complete (`DS`, `SCHED`, `RS`) and Milestone 8 part 1 complete (VirtIO block layer: [ADR-0151](adr/0151-virtio-block-layer-and-user-block-service.md), `blk-control`, `blk-core`, `blk-model`, `build-blk-service-image`, two-boot `test-qemu-blk`); next: Milestone 8 persistent filesystem (`MFS`), durable mount/recovery boundaries, file-backed VM protocol, and Milestones 9-11 | [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestone 7 complete. Milestone 8 has a [VirtIO block layer](adr/0151-virtio-block-layer-and-user-block-service.md) and [MFS journal and mount recovery](adr/0152-persistent-minix-filesystem-and-durable-recovery.md) exercised through the filesystem service protocol; production mounts and file-backed VM are still pending. | [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

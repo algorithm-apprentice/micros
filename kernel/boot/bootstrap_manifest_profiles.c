@@ -405,18 +405,18 @@ static bool mfs_profile_matches(
     bool blk_present
 )
 {
+    const uint32_t blk_target = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
     const uint32_t launcher_target =
         UINT32_C(1)
         << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
     const uint32_t optional_calls =
         (ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0)
-        | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
-        | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0);
+        | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0);
 
     if (mfs == NULL) {
         return true;
     }
-    return profile_matches_optional_targets(
+    return blk_present && profile_matches_optional_targets(
         mfs,
         MICROS_PRIVILEGE_PROFILE_MFS,
         "MFS",
@@ -424,7 +424,7 @@ static bool mfs_profile_matches(
             | MICROS_PRIVILEGE_OPERATION_CALL
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
-        launcher_target,
+        launcher_target | blk_target,
         optional_calls,
         0,
         0
@@ -974,19 +974,22 @@ static enum micros_bootstrap_error validate_service_profile_operations(
         || (
             entry->profile_id == MICROS_PRIVILEGE_PROFILE_MFS
             && (
-                profile->call_targets
-                & ~(
-                    controller_target
-                    | (
-                        installed_profile_targets
-                        & (
-                            (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
-                            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
-                            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK)
+                (profile->call_targets & (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK)) == 0
+                || (
+                    profile->call_targets
+                    & ~(
+                        controller_target
+                        | (
+                            installed_profile_targets
+                            & (
+                                (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+                                | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+                                | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK)
+                            )
                         )
                     )
-                )
-            ) != 0
+                ) != 0
+            )
         )
         || profile->send_targets != 0
         || (

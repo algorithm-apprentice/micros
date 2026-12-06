@@ -1027,6 +1027,21 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         /* Reject MFS claiming kernel privilege */
                         mfs_profiles[6].call_targets &=
                             ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS);
+                        {
+                            uint32_t calls = mfs_profiles[11].call_targets;
+
+                            mfs_profiles[11].call_targets &=
+                                ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
+                            mfs_expected[5].call_targets = mfs_profiles[11].call_targets;
+                            EXPECT_TRUE(
+                                micros_bootstrap_manifest_validate(
+                                    &mfs_manifest, mfs_expected, 7, mfs_images, 7,
+                                    mfs_profiles, 12, 48, &fixture->plan
+                                ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                            );
+                            mfs_expected[5].call_targets = calls;
+                            mfs_profiles[11].call_targets = calls;
+                        }
                         mfs_profiles[11].kernel_operations =
                             MICROS_KERNEL_OPERATION_BLK_CONTROL;
                         EXPECT_TRUE(

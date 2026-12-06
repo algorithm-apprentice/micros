@@ -288,6 +288,14 @@
       }
     },
     {
+      "name": "riscv64-mfs-service-test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-mfs-service-test",
+      "cacheVariables": {
+        "MICROS_BUILD_MFS_SERVICE_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-tty-service-image",
       "displayName": "RISC-V 64 standalone TTY service image",
       "inherits": "riscv64-debug",
@@ -348,6 +356,14 @@
       "binaryDir": "${sourceDir}/build/riscv64-blk-service-image",
       "cacheVariables": {
         "MICROS_BUILD_BLK_SERVICE_IMAGE": "ON"
+      }
+    },
+    {
+      "name": "riscv64-mfs-service-image",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-mfs-service-image",
+      "cacheVariables": {
+        "MICROS_BUILD_MFS_SERVICE_IMAGE": "ON"
       }
     },
     {
@@ -742,6 +758,11 @@
       ]
     },
     {
+      "name": "test-qemu-mfs",
+      "configurePreset": "riscv64-mfs-service-test",
+      "targets": ["test-qemu-mfs"]
+    },
+    {
       "name": "build-tty-service-image",
       "configurePreset": "riscv64-tty-service-image",
       "targets": [
@@ -789,6 +810,11 @@
       "targets": [
         "micros_blk_service"
       ]
+    },
+    {
+      "name": "build-mfs-service-image",
+      "configurePreset": "riscv64-mfs-service-image",
+      "targets": ["micros_mfs_service"]
     },
     {
       "name": "build-application-images",
@@ -1423,6 +1449,14 @@
       ]
     },
     {
+      "name": "test-qemu-mfs",
+      "displayName": "Test MFS persistence across a QEMU power cut",
+      "steps": [
+        { "type": "configure", "name": "riscv64-mfs-service-test" },
+        { "type": "build", "name": "test-qemu-mfs" }
+      ]
+    },
+    {
       "name": "build-tty-service-image",
       "displayName": "Build and validate the standalone TTY service image",
       "steps": [
@@ -1518,6 +1552,14 @@
           "type": "build",
           "name": "build-blk-service-image"
         }
+      ]
+    },
+    {
+      "name": "build-mfs-service-image",
+      "displayName": "Build and validate the standalone MFS service image",
+      "steps": [
+        { "type": "configure", "name": "riscv64-mfs-service-image" },
+        { "type": "build", "name": "build-mfs-service-image" }
       ]
     },
     {

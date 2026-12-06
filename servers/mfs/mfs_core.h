@@ -1,0 +1,100 @@
+#ifndef MICROS_SERVERS_MFS_MFS_CORE_H
+#define MICROS_SERVERS_MFS_MFS_CORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "micros/endpoint.h"
+#include "micros/grant.h"
+#include "micros/ipc.h"
+#include "micros/mfs.h"
+
+struct micros_mfs_lock {
+    uint32_t ino;
+    uint32_t owner_id;
+    uint8_t type;
+    uint64_t start;
+    uint64_t end; /* Exclusive, or through EOF if unbounded. */
+    bool unbounded;
+};
+
+union micros_mfs_block {
+    uint8_t bytes[MICROS_MFS_BLOCK_SIZE];
+    struct micros_mfs_disk_inode inodes[MICROS_MFS_BLOCK_SIZE / sizeof(struct micros_mfs_disk_inode)];
+    struct micros_mfs_dirent dirents[MICROS_MFS_DIRENTS_PER_BLOCK];
+    uint32_t indirect[MICROS_MFS_INDIRECT_ENTRIES];
+};
+
+struct micros_mfs_edit {
+    uint32_t target;
+    union micros_mfs_block image;
+};
+
+struct micros_mfs_state {
+    bool initialized;
+    bool mounted;
+    bool failed;
+    micros_endpoint_t client;
+    uint32_t device_blocks;
+    struct micros_mfs_superblock sb;
+    union micros_mfs_block metadata[MICROS_MFS_FIRST_DATA_BLOCK - 1];
+    struct micros_mfs_edit edits[MICROS_MFS_JOURNAL_SLOTS];
+    size_t edit_count;
+    uint32_t pending_atime;
+    uint32_t open_refs[MICROS_MFS_INODE_CAPACITY];
+    uint32_t inode_alloc_hint;
+    uint32_t block_alloc_hint;
+    size_t lock_count;
+    struct micros_mfs_lock locks[MICROS_MFS_LOCK_CAPACITY];
+    struct micros_mfs_lock lock_plan[MICROS_MFS_LOCK_CAPACITY];
+    union micros_mfs_block scratch;
+    union micros_mfs_block indirect_scratch;
+    uint8_t recover_zmap[MICROS_MFS_BLOCK_SIZE];
+    uint8_t bounce[MICROS_MFS_TRANSFER_MAX];
+};
+
+struct micros_mfs_backend {
+    void *context;
+    bool (*copy_from_caller)(
+        void *context,
+        micros_endpoint_t caller,
+        micros_grant_t grant,
+        uint8_t *dst,
+        size_t length
+    );
+    bool (*copy_to_caller)(
+        void *context,
+        micros_endpoint_t caller,
+        micros_grant_t grant,
+        const uint8_t *src,
+        size_t length
+    );
+    bool (*read_block)(
+        void *context,
+        uint32_t block_index,
+        uint8_t out[MICROS_MFS_BLOCK_SIZE]
+    );
+    bool (*write_block)(
+        void *context,
+        uint32_t block_index,
+        const uint8_t in[MICROS_MFS_BLOCK_SIZE],
+        bool fua
+    );
+    bool (*flush)(void *context);
+};
+
+bool micros_mfs_state_initialize(
+    struct micros_mfs_state *state,
+    uint32_t device_blocks,
+    micros_endpoint_t client
+);
+
+void micros_mfs_handle_request(
+    struct micros_mfs_state *state,
+    const struct micros_mfs_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+);
+
+#endif

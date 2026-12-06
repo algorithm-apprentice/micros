@@ -57,6 +57,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-sched",
     "test-qemu-rs",
     "test-qemu-blk",
+    "test-qemu-mfs",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -84,6 +85,7 @@ IMAGE_WORKFLOWS = (
     "build-sched-service-image",
     "build-rs-service-image",
     "build-blk-service-image",
+    "build-mfs-service-image",
     "build-application-images",
 )
 
@@ -152,6 +154,15 @@ IMAGE_INPUTS = {
         "include/micros/",
         "lib/runtime/",
         "servers/blk/",
+        "tools/check_user_elf.py",
+    ),
+    "build-mfs-service-image": (
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "cmake/",
+        "include/micros/",
+        "lib/runtime/",
+        "servers/mfs/",
         "tools/check_user_elf.py",
     ),
     "build-application-images": (
@@ -1525,7 +1536,11 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/blk_core_test.c',
  'tests/host/blk_model_test.c',
  'tests/host/test_generate_blk_service_fixture.py',
- 'tests/host/test_run_qemu_blk_reboot.py')
+ 'tests/host/test_run_qemu_blk_reboot.py',
+ 'tests/host/mfs_core_test.c',
+ 'tests/host/mfs_model_test.c',
+ 'tests/host/mfs_test.c',
+ 'tests/host/mfs_test.h')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1576,6 +1591,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-sched",
     "test-qemu-rs",
     "test-qemu-blk",
+    "test-qemu-mfs",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2353,6 +2369,24 @@ GATE_INPUTS["test-qemu-blk"] = (
         "tests/qemu/blk_service_client.c",
         "tests/qemu/blk_service_report.S",
         "tools/generate_blk_service_fixture.py",
+        "tools/run_qemu_blk_reboot.py",
+    )
+)
+GATE_INPUTS["test-qemu-mfs"] = (
+    GATE_INPUTS["test-qemu-pm-service"]
+    + (
+        "arch/riscv64/platform.h",
+        "kernel/blk/",
+        "kernel/tests/mfs/",
+        "servers/blk/",
+        "servers/ds/",
+        "servers/mfs/",
+        "tests/qemu/ds_service_client.c",
+        "tests/qemu/ds_service_client.h",
+        "tests/qemu/mfs_service_client.c",
+        "tests/qemu/mfs_service_protocol.h",
+        "tests/qemu/mfs_service_report.S",
+        "tools/generate_mfs_service_fixture.py",
         "tools/run_qemu_blk_reboot.py",
     )
 )

@@ -1,0 +1,289 @@
+#include "tests/host/mfs_test.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+static struct micros_mfs_state state;
+static struct mfs_test_disk disk;
+static struct micros_mfs_backend backend;
+static struct micros_ipc_message reply;
+static const struct mfs_test_node no_node;
+
+static enum micros_mfs_result simple(uint32_t type, struct mfs_test_node node)
+{
+    struct micros_ipc_message request = mfs_test_request(type, node);
+
+    return mfs_test_call(&state, &backend, &request, &reply);
+}
+
+static enum micros_mfs_result name_call(uint32_t type, struct mfs_test_node dir, char *name)
+{
+    struct micros_ipc_message request = mfs_test_request(type, dir);
+
+    disk.grants[1] = (struct mfs_test_grant){name, strlen(name), MICROS_GRANT_PERMISSION_READ};
+    mfs_test_put32(&request.payload[16], 1);
+    mfs_test_put32(&request.payload[20], (uint32_t)strlen(name));
+    if (type == MICROS_MFS_MESSAGE_CREATE || type == MICROS_MFS_MESSAGE_MKDIR) {
+        mfs_test_put32(&request.payload[4], 0751);
+        mfs_test_put32(&request.payload[24], 42);
+        mfs_test_put32(&request.payload[28], 43);
+        mfs_test_put64(&request.payload[32], 1234);
+    }
+    return mfs_test_call(&state, &backend, &request, &reply);
+}
+
+static enum micros_mfs_result transfer(
+    uint32_t type, struct mfs_test_node node, uint64_t offset, void *bytes, uint32_t length,
+    uint32_t permission
+)
+{
+    struct micros_ipc_message request = mfs_test_request(type, node);
+
+    disk.grants[1] = (struct mfs_test_grant){bytes, length, permission};
+    mfs_test_put64(&request.payload[16], offset);
+    mfs_test_put32(&request.payload[24], length);
+    mfs_test_put32(&request.payload[28], 1);
+    mfs_test_put64(&request.payload[32], 4321);
+    return mfs_test_call(&state, &backend, &request, &reply);
+}
+
+static struct micros_mfs_stat stat_node(struct mfs_test_node node)
+{
+    struct micros_mfs_stat info;
+    struct micros_ipc_message request = mfs_test_request(MICROS_MFS_MESSAGE_STAT, node);
+
+    disk.grants[1] = (struct mfs_test_grant){&info, sizeof(info), MICROS_GRANT_PERMISSION_WRITE};
+    mfs_test_put32(&request.payload[16], 1);
+    mfs_test_put32(&request.payload[20], sizeof(info));
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    return info;
+}
+
+static enum micros_mfs_result link_node(struct mfs_test_node root, struct mfs_test_node file)
+{
+    char name[] = "alias";
+    struct micros_ipc_message request = mfs_test_request(MICROS_MFS_MESSAGE_LINK, root);
+
+    disk.grants[1] = (struct mfs_test_grant){name, sizeof(name) - 1, MICROS_GRANT_PERMISSION_READ};
+    mfs_test_put32(request.payload + 16, file.ino);
+    mfs_test_put32(request.payload + 20, file.generation);
+    mfs_test_put32(request.payload + 24, 1);
+    mfs_test_put32(request.payload + 28, sizeof(name) - 1);
+    return mfs_test_call(&state, &backend, &request, &reply);
+}
+
+static enum micros_mfs_result lock_range(
+    struct mfs_test_node file, uint32_t op, uint32_t owner, uint32_t type,
+    uint64_t start, uint64_t length
+)
+{
+    struct micros_ipc_message request = mfs_test_request(MICROS_MFS_MESSAGE_LOCK, file);
+
+    mfs_test_put32(request.payload + 4, op);
+    mfs_test_put32(request.payload + 16, owner);
+    mfs_test_put32(request.payload + 20, type);
+    mfs_test_put64(request.payload + 24, start);
+    mfs_test_put64(request.payload + 32, length);
+    return mfs_test_call(&state, &backend, &request, &reply);
+}
+
+static void test_orphan_recovery_and_sparse_io(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node file;
+    struct mfs_test_node orphan;
+    struct micros_mfs_stat info;
+    struct micros_ipc_message request;
+    const uint64_t start = (uint64_t)MICROS_MFS_DIRECT_BLOCKS * MICROS_MFS_BLOCK_SIZE - 3;
+    uint8_t pattern[] = {1, 9, 17, 42, 73, 128, 255};
+    uint8_t bytes[16];
+
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    request = mfs_test_request(MICROS_MFS_MESSAGE_MKFS, no_node);
+    request.source += UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_CALLER);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_NOT_FOUND);
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+    CHECK(root.ino == MICROS_MFS_ROOT_INODE && root.generation != 0);
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "data") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, start, pattern, sizeof(pattern),
+        MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_GRANT);
+    CHECK(stat_node(file).size == 0);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, start, pattern, sizeof(pattern),
+        MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    info = stat_node(file);
+    CHECK(info.uid == 42 && info.gid == 43 && info.mtime == 4321);
+    CHECK(info.size == start + sizeof(pattern));
+
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "orphan") == MICROS_MFS_RESULT_OK);
+    orphan = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, orphan, 0, pattern, sizeof(pattern),
+        MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "orphan") == MICROS_MFS_RESULT_OK);
+    CHECK(stat_node(orphan).nlink == 0);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_BUSY);
+    CHECK(simple(MICROS_MFS_MESSAGE_FSYNC, file) == MICROS_MFS_RESULT_OK);
+
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(&reply.payload[20]) == MICROS_MFS_MOUNT_FLAG_RECOVERED);
+    CHECK(mfs_test_get64(&reply.payload[24]) == 1);
+    CHECK(mfs_test_get64(&reply.payload[32]) == 1);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "orphan") == MICROS_MFS_RESULT_NOT_FOUND);
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, orphan, 0, bytes, sizeof(bytes),
+        MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_NODE);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "data") == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_reply_node(&reply).generation == file.generation);
+    memset(bytes, 255, sizeof(bytes));
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, start - 2, bytes, sizeof(bytes),
+        MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(&reply.payload[12]) == sizeof(pattern) + 2);
+    CHECK(bytes[0] == 0 && bytes[1] == 0 && bytes[9] == 255);
+    CHECK(memcmp(bytes + 2, pattern, sizeof(pattern)) == 0);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(&reply.payload[20]) == 0);
+}
+
+static void test_metadata_and_links(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node file;
+    struct mfs_test_node symlink;
+    struct micros_mfs_stat info;
+    struct micros_ipc_message request;
+    uint8_t data[] = {7, 8, 9, 10};
+    uint8_t bytes[sizeof(data)];
+    char name[] = "pointer";
+    char target[] = "../data";
+    struct micros_mfs_dirent records[2];
+
+    root = mfs_test_reply_node(&reply);
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_BUSY);
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, ".") == MICROS_MFS_RESULT_MALFORMED);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "data") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+    CHECK(link_node(root, file) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "data") == MICROS_MFS_RESULT_OK);
+    CHECK(stat_node(file).nlink == 1);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, 0, data, sizeof(data),
+        MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    request = mfs_test_request(MICROS_MFS_MESSAGE_TRUNCATE, file);
+    mfs_test_put64(request.payload + 16, 1);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    mfs_test_put64(request.payload + 16, sizeof(data));
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, 0, bytes, sizeof(bytes),
+        MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(bytes[0] == data[0] && bytes[1] == 0 && bytes[2] == 0 && bytes[3] == 0);
+    CHECK(stat_node(file).blocks == 8);
+
+    request = mfs_test_request(MICROS_MFS_MESSAGE_SETATTR, file);
+    mfs_test_put32(request.payload + 4, MICROS_MFS_SETATTR_ALL_MASK);
+    mfs_test_put32(request.payload + 16, 0640);
+    mfs_test_put32(request.payload + 20, 33);
+    mfs_test_put32(request.payload + 24, 44);
+    mfs_test_put64(request.payload + 32, 55);
+    mfs_test_put64(request.payload + 40, 66);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    info = stat_node(file);
+    CHECK(info.mode == (MICROS_MFS_MODE_REGULAR | 0640));
+    CHECK(info.uid == 33 && info.gid == 44 && info.atime == 55 && info.mtime == 66);
+
+    request = mfs_test_request(MICROS_MFS_MESSAGE_SYMLINK, root);
+    disk.grants[1] = (struct mfs_test_grant){name, sizeof(name) - 1, MICROS_GRANT_PERMISSION_READ};
+    disk.grants[2] = (struct mfs_test_grant){target, sizeof(target) - 1, MICROS_GRANT_PERMISSION_READ};
+    mfs_test_put32(request.payload + 16, 1);
+    mfs_test_put32(request.payload + 20, sizeof(name) - 1);
+    mfs_test_put32(request.payload + 24, 2);
+    mfs_test_put32(request.payload + 28, sizeof(target) - 1);
+    mfs_test_put64(request.payload + 40, 77);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    symlink = mfs_test_reply_node(&reply);
+    CHECK(stat_node(symlink).ctime == 77);
+    request = mfs_test_request(MICROS_MFS_MESSAGE_READLINK, symlink);
+    disk.grants[1] = (struct mfs_test_grant){bytes, sizeof(bytes), MICROS_GRANT_PERMISSION_WRITE};
+    mfs_test_put32(request.payload + 16, 1);
+    mfs_test_put32(request.payload + 20, sizeof(bytes));
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(memcmp(bytes, target, sizeof(bytes)) == 0);
+    CHECK(mfs_test_get32(reply.payload + 12) == sizeof(bytes));
+
+    request = mfs_test_request(MICROS_MFS_MESSAGE_GETDENTS, root);
+    disk.grants[1] = (struct mfs_test_grant){records, sizeof(records), MICROS_GRANT_PERMISSION_WRITE};
+    mfs_test_put32(request.payload + 20, 1);
+    mfs_test_put32(request.payload + 24, sizeof(records));
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(records[0].name_len == 1 && records[1].name_len == 2);
+    mfs_test_put32(request.payload + 16, mfs_test_get32(reply.payload + 16));
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK((records[0].inode == file.ino && records[1].inode == symlink.ino)
+        || (records[1].inode == file.ino && records[0].inode == symlink.ino));
+
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_SETLK, 1, MICROS_MFS_LOCK_WRLCK, 2, 0) == MICROS_MFS_RESULT_OK);
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_SETLK, 1, MICROS_MFS_LOCK_UNLCK, 4, 2) == MICROS_MFS_RESULT_OK);
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_GETLK, 2, MICROS_MFS_LOCK_RDLCK, 4, 2) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(reply.payload + 12) == MICROS_MFS_LOCK_UNLCK);
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_SETLK, 2, MICROS_MFS_LOCK_RDLCK, 6, 2) == MICROS_MFS_RESULT_LOCKED);
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_SETLK, 2, MICROS_MFS_LOCK_RDLCK, 4, 2) == MICROS_MFS_RESULT_OK);
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_SETLK, 1, MICROS_MFS_LOCK_UNLCK, 0, 0) == MICROS_MFS_RESULT_OK);
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_GETLK, 1, MICROS_MFS_LOCK_WRLCK, 0, 0) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(reply.payload + 16) == 2);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, symlink) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_EXISTS);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "alias") == MICROS_MFS_RESULT_OK);
+    CHECK(stat_node(file).mtime == 66);
+    CHECK(lock_range(file, MICROS_MFS_LOCK_OP_GETLK, 1, MICROS_MFS_LOCK_WRLCK, 0, 0) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(reply.payload + 12) == MICROS_MFS_LOCK_UNLCK);
+}
+
+static void test_mount_refuses_invalid_ownership(void)
+{
+    unsigned char *root_block = disk.stable[MICROS_MFS_FIRST_DATA_BLOCK];
+    unsigned char *root_inode = disk.stable[MICROS_MFS_INODE_TABLE_BLOCK] + sizeof(struct micros_mfs_disk_inode);
+    uint32_t root_physical = mfs_test_get32(root_inode + offsetof(struct micros_mfs_disk_inode, direct));
+
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    disk.read_error_block = root_physical;
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_IO);
+    disk.read_error_block = SIZE_MAX;
+    mfs_test_put32(root_block + MICROS_MFS_DIRENT_SIZE, MICROS_MFS_INODE_CAPACITY);
+    mfs_test_reboot(&disk);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_CORRUPT);
+    mfs_test_put32(root_block + MICROS_MFS_DIRENT_SIZE, MICROS_MFS_ROOT_INODE);
+    mfs_test_put32(root_inode + offsetof(struct micros_mfs_disk_inode, direct), MICROS_MFS_ZMAP_BLOCK);
+    mfs_test_reboot(&disk);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_CORRUPT);
+    mfs_test_put32(root_inode + offsetof(struct micros_mfs_disk_inode, direct), root_physical);
+    mfs_test_reboot(&disk);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+}
+
+int main(void)
+{
+    test_orphan_recovery_and_sparse_io();
+    test_metadata_and_links();
+    test_mount_refuses_invalid_ownership();
+    return EXIT_SUCCESS;
+}

@@ -277,6 +277,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-sched` | User-space `SCHED` policy server: DS `"service.sched"` discovery, policy takeover (`START`), real `NO_QUANTUM` decay/renewal, `SET_NICE`, periodic `BALANCE` promotion, `STOP` release, and syscall/IPC authorization enforcement |
 | `cmake --workflow --preset test-qemu-rs` | Reincarnation Server (`RS`) lifecycle and recovery: DS discovery, dynamic `PM_CONTROL`/`VM_CONTROL` worker spawn/reap and endpoint rotation, `PRESERVE` and `DISCARD` state contracts, heartbeat watchdog, `max_restarts` `FAILED` bounds, async DS/RS notifications, and zero RS kernel authority |
 | `cmake --workflow --preset test-qemu-blk` | VirtIO-blk two-boot persistence gate: modern v2 VirtIO-MMIO discovery, `BLK_CONTROL` authorization enforcement, DS `"service.blk"` discovery, 16-block LRU dirty eviction, unaligned multi-block FUA/FLUSH, byte-exact cold-reboot durability across two QEMU runs on one disk image, and range/grant checks |
+| `cmake --workflow --preset test-qemu-mfs` | A marker-driven QEMU power cut and cold boot with real MFS/BLK verify sparse data, persisted metadata and rename, open-unlinked inode and block reclamation, balanced grants, and clean unmount/remount |
 | `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
 | `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
 | `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |
@@ -323,9 +324,9 @@ alternative accepted current layouts.
 Serial input is driven by exact ready lines/prompts, never sleeps.
 Unrelated workflows keep stdin disconnected. Guests retain their own
 readiness deadlines and the host absolute timeout. Timeout, premature exit,
-host-kill or a pass marker without the final drain/resource/firmware boundary
-is failure. Later service restart and endpoint replacement remain separate
-future integration requirements.
+an unexpected host kill, or a pass marker without the required final boundary
+is failure. `test-qemu-mfs` explicitly accepts only its own first-boot kill
+after the complete durable-cut marker; the recovery boot must shut down cleanly.
 
 ## End-to-end tests
 
@@ -380,6 +381,14 @@ multi-block FUA writes, and explicit `FLUSH` barriers; Boot 2 cold-boots a
 fresh QEMU VM on the same disk file and verifies byte-exact reboot durability,
 cache hits, out-of-range LBA rejection, exact-direction grant enforcement,
 sealed bootstrap integrity, zero leaked grants, and clean SBI shutdown.
+
+`mfs-core` tests the service protocol, references, sparse I/O, metadata, and
+locks. `mfs-model` additionally interrupts a cross-directory rename at each
+write/flush boundary and checks a seeded mixed file model across cold mounts.
+`test-qemu-mfs` uses a six-service image (`launcher`, `VM`, `PM` test client,
+`DS`, `BLK`, `MFS`). Its first guest leaves an open-unlinked inode on a dirty
+volume; the recovery boot checks reclaimed inode and block counts, byte-exact
+direct/indirect data, metadata, then a clean remount.
 
 Later POSIX work may use differential tests against MINIX or another reference
 system. Differential tests compare documented results, return values, and
