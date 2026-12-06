@@ -11,6 +11,10 @@
 #include "servers/sched/sched_control.h"
 #include "servers/sched/sched_core.h"
 
+#ifdef MICROS_SCHED_SERVICE_TEST
+#include "tests/qemu/sched_service_protocol.h"
+#endif
+
 #ifndef MICROS_SCHED_CONFIGURED_SERVICE_ID
 #define MICROS_SCHED_CONFIGURED_SERVICE_ID UINT32_C(6)
 #endif
@@ -35,6 +39,9 @@ volatile struct micros_bootstrap_service_config
 static struct micros_sched_state sched_state;
 static volatile uint64_t sched_service_data = MICROS_SCHED_SERVICE_DATA_MAGIC;
 static uint8_t sched_ds_key_buffer[MICROS_DS_KEY_BUFFER_SIZE];
+#ifdef MICROS_SCHED_SERVICE_TEST
+static bool sched_test_poll_fault_verified;
+#endif
 
 static void clear_bytes(void *storage, size_t size)
 {
@@ -325,9 +332,36 @@ static void drain_quantum_events(const struct micros_sched_backend *backend)
 
     for (count = 0; count < MICROS_PROCESS_CAPACITY; ++count) {
         struct micros_sched_quantum_event event;
-        micros_runtime_result_t result =
-            micros_sched_control_poll_event_syscall(&event);
+        micros_runtime_result_t result;
 
+#ifdef MICROS_SCHED_SERVICE_TEST
+        if (!sched_test_poll_fault_verified && count == 0) {
+            micros_runtime_result_t ro_res =
+                micros_sched_control_poll_event_syscall(
+                    (struct micros_sched_quantum_event *)(uintptr_t)
+                        UINT64_C(0x0000000040000000)
+                );
+            micros_runtime_result_t unmapped_res =
+                micros_sched_control_poll_event_syscall(
+                    (struct micros_sched_quantum_event *)(uintptr_t)
+                        UINT64_C(0x0000000050000000)
+                );
+
+            result = micros_sched_control_poll_event_syscall(&event);
+            if (result != MICROS_SYSCALL_ABI_OK) {
+                break;
+            }
+            if (
+                ro_res == MICROS_SYSCALL_ABI_MEMORY_FAULT
+                && unmapped_res == MICROS_SYSCALL_ABI_MEMORY_FAULT
+            ) {
+                sched_test_poll_fault_verified = true;
+            }
+            micros_sched_handle_no_quantum(&sched_state, backend, &event);
+            continue;
+        }
+#endif
+        result = micros_sched_control_poll_event_syscall(&event);
         if (result != MICROS_SYSCALL_ABI_OK) {
             break;
         }
@@ -377,11 +411,23 @@ void micros_service_main(void)
         struct micros_ipc_message next;
         uint64_t reply_token;
 
-        if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (
+            message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            && message.source == MICROS_ENDPOINT_NONE
+            && message.reply_token == 0
+        ) {
             uint64_t events = service_read_u64_le(&message.payload[0]);
 
             /* Always drain NO_QUANTUM before running BALANCE */
-            if ((events & MICROS_KERNEL_EVENT_SCHED_NO_QUANTUM) != 0) {
+            if (
+                (
+                    events
+                    & (
+                        MICROS_KERNEL_EVENT_SCHED_NO_QUANTUM
+                        | MICROS_KERNEL_EVENT_SCHED_BALANCE
+                    )
+                ) != 0
+            ) {
                 drain_quantum_events(&backend);
             }
             if ((events & MICROS_KERNEL_EVENT_SCHED_BALANCE) != 0) {
@@ -407,6 +453,67 @@ void micros_service_main(void)
             continue;
         }
         reply_token = message.reply_token;
+#ifdef MICROS_SCHED_SERVICE_TEST
+        if (
+            message.source == controller_endpoint
+            && message.type == MICROS_SCHED_TEST_MSG_POLL_FAULT_CHECK
+        ) {
+            clear_bytes(&reply, sizeof(reply));
+            reply.type = MICROS_SCHED_MESSAGE_RESULT;
+            service_write_u32_le(&reply.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+            service_write_u32_le(&reply.payload[4], message.type);
+            service_write_u32_le(
+                &reply.payload[8],
+                sched_test_poll_fault_verified
+                    ? (uint32_t)MICROS_SCHED_RESULT_OK
+                    : (uint32_t)(int32_t)MICROS_SCHED_RESULT_STATE
+            );
+            clear_bytes(&next, sizeof(next));
+            if (
+                micros_runtime_reply_receive(
+                    reply_token,
+                    &reply,
+                    MICROS_ENDPOINT_ANY,
+                    &next
+                ) != MICROS_SYSCALL_ABI_OK
+            ) {
+                __builtin_trap();
+            }
+            message = next;
+            continue;
+        }
+        if (
+            message.source == controller_endpoint
+            && message.type == MICROS_SCHED_TEST_MSG_TRIGGER_DETACH
+        ) {
+            micros_runtime_result_t detach_res =
+                micros_sched_control_detach_syscall();
+
+            clear_bytes(&reply, sizeof(reply));
+            reply.type = MICROS_SCHED_MESSAGE_RESULT;
+            service_write_u32_le(&reply.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+            service_write_u32_le(&reply.payload[4], message.type);
+            service_write_u32_le(
+                &reply.payload[8],
+                detach_res == MICROS_SYSCALL_ABI_OK
+                    ? (uint32_t)MICROS_SCHED_RESULT_OK
+                    : (uint32_t)(int32_t)MICROS_SCHED_RESULT_STATE
+            );
+            clear_bytes(&next, sizeof(next));
+            if (
+                micros_runtime_reply_receive(
+                    reply_token,
+                    &reply,
+                    MICROS_ENDPOINT_ANY,
+                    &next
+                ) != MICROS_SYSCALL_ABI_OK
+            ) {
+                __builtin_trap();
+            }
+            message = next;
+            continue;
+        }
+#endif
         micros_sched_handle_request(&sched_state, &backend, &message, &reply);
         clear_bytes(&next, sizeof(next));
         if (

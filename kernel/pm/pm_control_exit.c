@@ -84,16 +84,16 @@ static bool blocked_exit_thread_is_valid(
         && thread->scheduler_assigned
         && thread->scheduler_preemptible
         && thread->scheduler_priority
-            == MICROS_APPLICATION_SCHEDULER_PRIORITY
+            < MICROS_SCHEDULER_PRIORITY_COUNT
         && thread->scheduler_hart.slot
             == MICROS_APPLICATION_SCHEDULER_HART
         && thread->scheduler_hart.generation
             == objects->harts[
                 MICROS_APPLICATION_SCHEDULER_HART
             ].generation
-        && thread->quantum_counter_ticks
-            == MICROS_APPLICATION_SCHEDULER_QUANTUM
-        && thread->runtime_flags == MICROS_THREAD_RTS_IPC_REPLY
+        && thread->quantum_counter_ticks != 0
+        && (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM)
+            == MICROS_THREAD_RTS_IPC_REPLY
         && !thread->ready_linked
         && micros_pm_control_thread_handle_is_zero(
             thread->ready_next
@@ -248,7 +248,11 @@ void micros_pm_control_exit_begin_commit_prevalidated(
         registry,
         plan->endpoint
     );
-    thread->runtime_flags |= MICROS_THREAD_RTS_INACTIVE;
+    thread->runtime_flags =
+        (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM)
+        | MICROS_THREAD_RTS_INACTIVE;
+    thread->sched_managed = false;
+    thread->sched_event_queued = false;
     state->last_exit_token = plan->exit_token;
     state->exit.phase = MICROS_PM_CONTROL_EXIT_STOPPED;
     state->exit.token = plan->exit_token;

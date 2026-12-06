@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "arch/riscv64/trap_context.h"
+#include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/scheduler/sched_control_core.h"
@@ -16,25 +17,57 @@
 #include "micros/user_address_space.h"
 
 static struct micros_sched_control_state sched_control_state;
+static bool pending_user_timer_tick;
+
+struct sched_user_span {
+    uintptr_t physical_address;
+    size_t length;
+};
 
 void micros_sched_control_runtime_reset(void)
 {
     micros_sched_control_reset(&sched_control_state);
+    pending_user_timer_tick = false;
 }
 
-static enum micros_syscall_abi_result preflight_user_writable(
+void micros_sched_control_note_user_timer_tick(void)
+{
+    if (sched_control_state.attached) {
+        pending_user_timer_tick = true;
+    }
+}
+
+bool micros_sched_control_consume_user_timer_tick(void)
+{
+    bool pending = pending_user_timer_tick;
+
+    pending_user_timer_tick = false;
+    return pending;
+}
+
+static enum micros_syscall_abi_result copy_event_to_user(
     struct micros_process_handle caller_process,
     uint64_t user_address,
-    size_t length
+    const struct micros_sched_quantum_event *event
 )
 {
-    size_t remaining = length;
+    /*
+     * sizeof(*event) == 32 bytes, so any aligned user buffer spans at most
+     * two 4 KiB pages. Resolve all spans before writing for failure atomicity
+     * without walking the page table twice.
+     */
+    struct sched_user_span spans[2];
+    size_t span_count = 0;
+    const uint8_t *src = (const uint8_t *)event;
+    size_t remaining = sizeof(*event);
     uint64_t virtual_cursor = user_address;
+    size_t offset = 0;
+    size_t span_index;
 
     if (
         user_address < MICROS_USER_VIRTUAL_BASE
-        || length > MICROS_USER_VIRTUAL_END
-        || user_address > MICROS_USER_VIRTUAL_END - length
+        || remaining > MICROS_USER_VIRTUAL_END
+        || user_address > MICROS_USER_VIRTUAL_END - remaining
     ) {
         return MICROS_SYSCALL_ABI_MEMORY_FAULT;
     }
@@ -56,66 +89,25 @@ static enum micros_syscall_abi_result preflight_user_writable(
             error != MICROS_USER_ADDRESS_SPACE_OK
             || (permissions & MICROS_SV39_PERMISSION_WRITE) == 0
             || contiguous == 0
+            || span_count >= 2
         ) {
             return MICROS_SYSCALL_ABI_MEMORY_FAULT;
         }
         chunk = remaining < contiguous ? remaining : contiguous;
+        spans[span_count].physical_address = (uintptr_t)physical_address;
+        spans[span_count].length = chunk;
+        ++span_count;
         virtual_cursor += chunk;
         remaining -= chunk;
     }
-    return MICROS_SYSCALL_ABI_OK;
-}
-
-static enum micros_syscall_abi_result copy_event_to_user(
-    struct micros_process_handle caller_process,
-    uint64_t user_address,
-    const struct micros_sched_quantum_event *event
-)
-{
-    const uint8_t *src = (const uint8_t *)event;
-    size_t remaining = sizeof(*event);
-    uint64_t virtual_cursor = user_address;
-    size_t offset = 0;
-    enum micros_syscall_abi_result preflight = preflight_user_writable(
-        caller_process,
-        user_address,
-        sizeof(*event)
-    );
-
-    if (preflight != MICROS_SYSCALL_ABI_OK) {
-        return preflight;
-    }
-    while (remaining != 0) {
-        uint64_t physical_address;
-        uint32_t permissions;
-        size_t contiguous;
-        size_t chunk;
-        uint8_t *dst;
+    for (span_index = 0; span_index < span_count; ++span_index) {
+        uint8_t *dst = (uint8_t *)spans[span_index].physical_address;
         size_t index;
-        enum micros_user_address_space_error error =
-            micros_user_address_space_translate(
-                caller_process,
-                virtual_cursor,
-                &physical_address,
-                &permissions,
-                &contiguous
-            );
 
-        if (
-            error != MICROS_USER_ADDRESS_SPACE_OK
-            || (permissions & MICROS_SV39_PERMISSION_WRITE) == 0
-            || contiguous == 0
-        ) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
-        }
-        chunk = remaining < contiguous ? remaining : contiguous;
-        dst = (uint8_t *)(uintptr_t)physical_address;
-        for (index = 0; index < chunk; ++index) {
+        for (index = 0; index < spans[span_index].length; ++index) {
             dst[index] = src[offset + index];
         }
-        virtual_cursor += chunk;
-        offset += chunk;
-        remaining -= chunk;
+        offset += spans[span_index].length;
     }
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -129,6 +121,7 @@ void micros_sched_control_check_thread_quantum(
     struct micros_ipc_kernel_notification_plan plan;
     bool should_notify = false;
     enum micros_ipc_error ipc_error;
+    enum micros_syscall_abi_result result;
 
     if (objects == NULL) {
         objects = micros_kernel_object_runtime_authoritative_registry();
@@ -146,6 +139,22 @@ void micros_sched_control_check_thread_quantum(
     }
     registry = micros_ipc_runtime_authoritative_registry();
     if (registry == NULL) {
+        return;
+    }
+    if (
+        !micros_sched_control_prepare_thread_quantum(
+            &sched_control_state,
+            objects,
+            thread_handle
+        )
+    ) {
+        (void)micros_sched_control_detach(
+            &sched_control_state,
+            objects,
+            registry,
+            sched_control_state.sched_process,
+            true
+        );
         return;
     }
     ipc_error = micros_ipc_prepare_kernel_notification(
@@ -166,16 +175,26 @@ void micros_sched_control_check_thread_quantum(
         );
         return;
     }
-    micros_ipc_commit_kernel_notification_prevalidated(
-        registry,
-        objects,
-        &plan
-    );
-    (void)micros_sched_control_on_thread_quantum(
+    result = micros_sched_control_on_thread_quantum(
         &sched_control_state,
         objects,
         thread_handle,
         &should_notify
+    );
+    if (result != MICROS_SYSCALL_ABI_OK) {
+        (void)micros_sched_control_detach(
+            &sched_control_state,
+            objects,
+            registry,
+            sched_control_state.sched_process,
+            true
+        );
+        return;
+    }
+    micros_ipc_commit_kernel_notification_prevalidated(
+        registry,
+        objects,
+        &plan
     );
 }
 
@@ -272,7 +291,18 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         );
         break;
     }
-    case MICROS_SCHED_CONTROL_SET_POLICY:
+    case MICROS_SCHED_CONTROL_SET_POLICY: {
+        const struct micros_bootstrap_control_state *bootstrap =
+            micros_bootstrap_runtime_state();
+
+        if (
+            bootstrap != NULL
+            && bootstrap->phase != MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
+            && bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
         result = micros_sched_control_set_policy(
             &sched_control_state,
             objects,
@@ -284,6 +314,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             request.flags
         );
         break;
+    }
     case MICROS_SCHED_CONTROL_POLL_EVENT: {
         struct micros_sched_quantum_event event;
 
@@ -319,6 +350,9 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             context->process,
             false
         );
+        if (result == MICROS_SYSCALL_ABI_OK) {
+            pending_user_timer_tick = false;
+        }
         break;
     default:
         result = MICROS_SYSCALL_ABI_ARGUMENT;

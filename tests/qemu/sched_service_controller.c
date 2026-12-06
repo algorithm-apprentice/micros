@@ -264,6 +264,15 @@ void micros_service_main(void)
         || sched_reply.current_priority <= 6
         || worker_nq < 3
         || worker_prio <= 6
+        || !sched_call(
+            MICROS_SCHED_TEST_MSG_POLL_FAULT_CHECK,
+            0,
+            0,
+            0,
+            0,
+            &sched_reply
+        )
+        || sched_reply.result != MICROS_SCHED_RESULT_OK
     ) {
         micros_sched_service_test_report(MICROS_SCHED_TEST_FAILURE_DECAY, 2);
         __builtin_trap();
@@ -351,6 +360,37 @@ void micros_service_main(void)
         )
     ) {
         micros_sched_service_test_report(MICROS_SCHED_TEST_FAILURE_STOP, 2);
+        __builtin_trap();
+    }
+
+    /* Phase 6: Re-takeover worker, trigger DETACH fallback, verify worker runs */
+    if (
+        !sched_call(
+            MICROS_SCHED_MESSAGE_START,
+            worker_endpoint,
+            6,
+            6,
+            20000,
+            &sched_reply
+        )
+        || sched_reply.result != MICROS_SCHED_RESULT_OK
+        || !sched_call(
+            MICROS_SCHED_TEST_MSG_TRIGGER_DETACH,
+            0,
+            0,
+            0,
+            0,
+            &sched_reply
+        )
+        || sched_reply.result != MICROS_SCHED_RESULT_OK
+        || !call_worker(
+            MICROS_SCHED_TEST_MSG_CMD_FALLBACK,
+            MICROS_SCHED_TEST_MSG_FALLBACK_OK,
+            NULL,
+            NULL
+        )
+    ) {
+        micros_sched_service_test_report(MICROS_SCHED_TEST_FAILURE_FALLBACK, 1);
         __builtin_trap();
     }
 

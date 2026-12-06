@@ -175,10 +175,13 @@ static enum micros_scheduler_error select_user_return(
         micros_sched_control_check_thread_quantum(objects, outgoing.thread);
     }
     if (
-        runtime->scheduler_timer_enabled
-        && hart->timer.initialized
-        && hart->timer.active
-        && riscv_read_time() >= hart->timer.deadline
+        micros_sched_control_consume_user_timer_tick()
+        || (
+            runtime->scheduler_timer_enabled
+            && hart->timer.initialized
+            && hart->timer.active
+            && riscv_read_time() >= hart->timer.deadline
+        )
     ) {
         micros_sched_control_runtime_timer_tick();
     }

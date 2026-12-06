@@ -321,14 +321,23 @@ void micros_service_main(void)
         __builtin_trap();
     }
 
-    /* Step 3: After STOP, confirm smooth kernel RR execution & emit pass marker */
+    /* Step 3: After STOP, confirm smooth kernel RR execution */
     if (!wait_cmd(MICROS_SCHED_TEST_MSG_CMD_POST_STOP, &token)) {
         __builtin_trap();
     }
     burn_cpu_chunk(400000);
+    if (!reply_cmd(token, MICROS_SCHED_TEST_MSG_POST_STOP_OK, 0, 0)) {
+        __builtin_trap();
+    }
+
+    /* Step 4: After DETACH fallback, confirm kernel RR execution & emit pass */
+    if (!wait_cmd(MICROS_SCHED_TEST_MSG_CMD_FALLBACK, &token)) {
+        __builtin_trap();
+    }
+    burn_cpu_chunk(600000);
     if (
         !write_pass_marker_and_drain()
-        || !reply_cmd(token, MICROS_SCHED_TEST_MSG_POST_STOP_OK, 0, 0)
+        || !reply_cmd(token, MICROS_SCHED_TEST_MSG_FALLBACK_OK, 0, 0)
     ) {
         __builtin_trap();
     }

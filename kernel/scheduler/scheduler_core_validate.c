@@ -280,6 +280,8 @@ static enum micros_kernel_object_error validate_threads(
                 thread->runtime_flags
                     != MICROS_THREAD_RTS_INACTIVE
                 || thread->scheduler_preemptible
+                || thread->sched_managed
+                || thread->sched_event_queued
                 || thread->scheduler_priority != 0
                 || !scheduler_core_hart_handle_is_null(thread->scheduler_hart)
                 || thread->quantum_counter_ticks != 0

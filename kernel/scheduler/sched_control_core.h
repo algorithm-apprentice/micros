@@ -76,6 +76,12 @@ bool micros_sched_control_thread_needs_quantum(
     struct micros_thread_handle thread_handle
 );
 
+bool micros_sched_control_prepare_thread_quantum(
+    struct micros_sched_control_state *state,
+    const struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle
+);
+
 enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,

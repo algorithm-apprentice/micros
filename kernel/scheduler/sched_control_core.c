@@ -21,6 +21,35 @@ static bool process_handles_equal(
     return left.slot == right.slot && left.generation == right.generation;
 }
 
+static bool thread_handles_equal(
+    struct micros_thread_handle left,
+    struct micros_thread_handle right
+)
+{
+    return left.slot == right.slot && left.generation == right.generation;
+}
+
+static bool thread_is_hart_current(
+    const struct micros_kernel_objects *objects,
+    const struct micros_thread *thread,
+    struct micros_thread_handle handle
+)
+{
+    const struct micros_hart *hart;
+
+    if (
+        !thread->scheduler_assigned
+        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.generation == 0
+    ) {
+        return false;
+    }
+    hart = &objects->harts[thread->scheduler_hart.slot];
+    return hart->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && hart->generation == thread->scheduler_hart.generation
+        && thread_handles_equal(hart->current_thread, handle);
+}
+
 static bool caller_has_sched_authority(
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
@@ -58,6 +87,116 @@ static bool caller_has_sched_authority(
     }
     return (profile->kernel_operations & MICROS_KERNEL_OPERATION_SCHED_CONTROL)
         != 0;
+}
+
+static bool event_endpoint_is_live_managed(
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_t endpoint
+)
+{
+    struct micros_process_handle owner_handle;
+    const struct micros_process *proc;
+    const struct micros_thread *thread;
+
+    if (
+        micros_endpoint_unpack(endpoint, &owner_handle) != MICROS_ENDPOINT_OK
+        || owner_handle.slot >= MICROS_PROCESS_CAPACITY
+    ) {
+        return false;
+    }
+    proc = &objects->processes[owner_handle.slot];
+    if (
+        proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || proc->generation != owner_handle.generation
+        || proc->primary_endpoint != endpoint
+        || proc->live_thread_count != 1
+        || proc->sole_thread.generation == 0
+        || proc->sole_thread.slot >= MICROS_THREAD_CAPACITY
+    ) {
+        return false;
+    }
+    thread = &objects->threads[proc->sole_thread.slot];
+    return thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && thread->generation == proc->sole_thread.generation
+        && thread->scheduler_assigned
+        && thread->sched_managed
+        && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0;
+}
+
+static void remove_queued_event_for_endpoint(
+    struct micros_sched_control_state *state,
+    micros_endpoint_t endpoint
+)
+{
+    uint16_t write_offset = 0;
+    uint16_t index;
+
+    for (index = 0; index < state->event_count; ++index) {
+        uint16_t src_idx = (uint16_t)(
+            (state->event_head + index) % MICROS_PROCESS_CAPACITY
+        );
+
+        if (state->events[src_idx].endpoint == endpoint) {
+            continue;
+        }
+        if (write_offset != index) {
+            uint16_t dst_idx = (uint16_t)(
+                (state->event_head + write_offset) % MICROS_PROCESS_CAPACITY
+            );
+
+            state->events[dst_idx] = state->events[src_idx];
+        }
+        ++write_offset;
+    }
+    for (index = write_offset; index < state->event_count; ++index) {
+        uint16_t clear_idx = (uint16_t)(
+            (state->event_head + index) % MICROS_PROCESS_CAPACITY
+        );
+
+        sched_clear_bytes(&state->events[clear_idx], sizeof(state->events[clear_idx]));
+    }
+    state->event_count = write_offset;
+    if (state->event_count == 0) {
+        state->event_head = 0;
+    }
+}
+
+static void compact_stale_events(
+    struct micros_sched_control_state *state,
+    const struct micros_kernel_objects *objects
+)
+{
+    uint16_t write_offset = 0;
+    uint16_t index;
+
+    for (index = 0; index < state->event_count; ++index) {
+        uint16_t src_idx = (uint16_t)(
+            (state->event_head + index) % MICROS_PROCESS_CAPACITY
+        );
+
+        if (!event_endpoint_is_live_managed(objects, state->events[src_idx].endpoint)) {
+            continue;
+        }
+        if (write_offset != index) {
+            uint16_t dst_idx = (uint16_t)(
+                (state->event_head + write_offset) % MICROS_PROCESS_CAPACITY
+            );
+
+            state->events[dst_idx] = state->events[src_idx];
+        }
+        ++write_offset;
+    }
+    for (index = write_offset; index < state->event_count; ++index) {
+        uint16_t clear_idx = (uint16_t)(
+            (state->event_head + index) % MICROS_PROCESS_CAPACITY
+        );
+
+        sched_clear_bytes(&state->events[clear_idx], sizeof(state->events[clear_idx]));
+    }
+    state->event_count = write_offset;
+    if (state->event_count == 0) {
+        state->event_head = 0;
+    }
 }
 
 enum micros_syscall_abi_result micros_sched_control_decode(
@@ -161,7 +300,9 @@ enum micros_syscall_abi_result micros_sched_control_attach(
     uint64_t balance_interval_ticks
 )
 {
-    struct micros_process_handle unpacked;
+    const struct micros_endpoint_record *record;
+    const struct micros_process *proc;
+    const struct micros_thread *thread;
 
     if (
         state == NULL
@@ -176,8 +317,30 @@ enum micros_syscall_abi_result micros_sched_control_attach(
         return MICROS_SYSCALL_ABI_UNAUTHORIZED;
     }
     if (
-        micros_endpoint_unpack(caller_endpoint, &unpacked) != MICROS_ENDPOINT_OK
-        || !process_handles_equal(unpacked, caller_process)
+        micros_endpoint_resolve_active(
+            registry,
+            objects,
+            caller_endpoint,
+            &record
+        ) != MICROS_ENDPOINT_OK
+        || !process_handles_equal(record->owner, caller_process)
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    proc = &objects->processes[caller_process.slot];
+    if (
+        proc->live_thread_count != 1
+        || proc->sole_thread.generation == 0
+        || proc->sole_thread.slot >= MICROS_THREAD_CAPACITY
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    thread = &objects->threads[proc->sole_thread.slot];
+    if (
+        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || thread->generation != proc->sole_thread.generation
+        || !thread->scheduler_assigned
+        || thread->scheduler_priority >= MICROS_SCHED_USER_PRIORITY_MIN
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -242,11 +405,23 @@ enum micros_syscall_abi_result micros_sched_control_detach(
             ) {
                 thread->remaining_counter_ticks = thread->quantum_counter_ticks;
             }
-            (void)micros_thread_runtime_flags_unset(
-                objects,
-                handle,
-                MICROS_THREAD_RTS_NO_QUANTUM
-            );
+            if (
+                thread->runtime_flags == MICROS_THREAD_RTS_NO_QUANTUM
+                && thread_is_hart_current(objects, thread, handle)
+            ) {
+                /*
+                 * Convert current_thread from NO_QUANTUM to PREEMPTED so
+                 * micros_hart_plan_user_return repairs and re-enqueues it
+                 * atomically while preserving scheduler invariants.
+                 */
+                thread->runtime_flags = MICROS_THREAD_RTS_PREEMPTED;
+            } else {
+                (void)micros_thread_runtime_flags_unset(
+                    objects,
+                    handle,
+                    MICROS_THREAD_RTS_NO_QUANTUM
+                );
+            }
         }
     }
     sched_clear_bytes(state, sizeof(*state));
@@ -264,10 +439,12 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
     uint32_t flags
 )
 {
+    const struct micros_endpoint_record *target_record;
     struct micros_process_handle target_handle;
     const struct micros_process *target_process;
     struct micros_thread_handle target_thread_handle;
     struct micros_thread *target_thread;
+    enum micros_endpoint_error endpoint_error;
     enum micros_kernel_object_error error;
 
     if (
@@ -289,17 +466,26 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
     if (!caller_has_sched_authority(objects, registry, caller_process)) {
         return MICROS_SYSCALL_ABI_UNAUTHORIZED;
     }
-    if (
-        !state->attached
-        || !process_handles_equal(caller_process, state->sched_process)
-    ) {
+    if (!state->attached) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    if (
-        micros_endpoint_unpack(target_endpoint, &target_handle)
-            != MICROS_ENDPOINT_OK
-        || target_handle.slot >= MICROS_PROCESS_CAPACITY
-    ) {
+    if (!process_handles_equal(caller_process, state->sched_process)) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    endpoint_error = micros_endpoint_resolve_active(
+        registry,
+        objects,
+        target_endpoint,
+        &target_record
+    );
+    if (endpoint_error == MICROS_ENDPOINT_ERROR_CLOSING) {
+        return MICROS_SYSCALL_ABI_ENDPOINT_CLOSING;
+    }
+    if (endpoint_error != MICROS_ENDPOINT_OK) {
+        return MICROS_SYSCALL_ABI_DEAD_ENDPOINT;
+    }
+    target_handle = target_record->owner;
+    if (target_handle.slot >= MICROS_PROCESS_CAPACITY) {
         return MICROS_SYSCALL_ABI_DEAD_ENDPOINT;
     }
     target_process = &objects->processes[target_handle.slot];
@@ -345,6 +531,10 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
     } else if ((flags & MICROS_SCHED_CONTROL_FLAG_UNMANAGE) != 0) {
         target_thread->sched_managed = false;
     }
+    if (target_thread->sched_event_queued) {
+        remove_queued_event_for_endpoint(state, target_endpoint);
+        target_thread->sched_event_queued = false;
+    }
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -377,6 +567,28 @@ bool micros_sched_control_thread_needs_quantum(
         ) == 0;
 }
 
+bool micros_sched_control_prepare_thread_quantum(
+    struct micros_sched_control_state *state,
+    const struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle
+)
+{
+    const struct micros_thread *thread;
+
+    if (!micros_sched_control_thread_needs_quantum(state, objects, thread_handle)) {
+        return false;
+    }
+    thread = &objects->threads[thread_handle.slot];
+    if (
+        !thread->sched_event_queued
+        && state->event_count >= MICROS_PROCESS_CAPACITY
+    ) {
+        compact_stale_events(state, objects);
+    }
+    return thread->sched_event_queued
+        || state->event_count < MICROS_PROCESS_CAPACITY;
+}
+
 enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
@@ -405,6 +617,16 @@ enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
+    if (
+        !thread->sched_event_queued
+        && state->event_count >= MICROS_PROCESS_CAPACITY
+    ) {
+        compact_stale_events(state, objects);
+        if (state->event_count >= MICROS_PROCESS_CAPACITY) {
+            /* Fail closed before setting RTS_NO_QUANTUM to prevent hanging */
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+    }
     owner = &objects->processes[thread->owner.slot];
     error = micros_thread_runtime_flags_set(
         objects,
@@ -414,7 +636,7 @@ enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
     if (error != MICROS_KERNEL_OBJECT_OK) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    if (!thread->sched_event_queued && state->event_count < MICROS_PROCESS_CAPACITY) {
+    if (!thread->sched_event_queued) {
         uint16_t tail = (uint16_t)(
             (state->event_head + state->event_count) % MICROS_PROCESS_CAPACITY
         );
@@ -512,7 +734,11 @@ enum micros_syscall_abi_result micros_sched_control_pop_event(
         if (
             proc->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
             && proc->generation == owner_handle.generation
+            && proc->live_thread_count == 1
+            && proc->sole_thread.generation != 0
             && proc->sole_thread.slot < MICROS_THREAD_CAPACITY
+            && objects->threads[proc->sole_thread.slot].slot_state
+                == MICROS_KERNEL_OBJECT_SLOT_LIVE
             && objects->threads[proc->sole_thread.slot].generation
                 == proc->sole_thread.generation
         ) {

@@ -672,6 +672,159 @@ static bool test_preempted_outgoing_quantum(void)
     return true;
 }
 
+static bool test_review_regressions(void)
+{
+    struct sched_control_fixture *f = &fixture_storage;
+    struct micros_scheduler_return_plan plan;
+    struct micros_sched_quantum_event ev;
+    bool notify = false;
+    size_t i;
+
+    /* 1. Finding 4: attach rejects priority >= 5 and non-active endpoints */
+    EXPECT_TRUE(setup_fixture(f));
+    f->objects.threads[f->sched_thread.slot].scheduler_priority = 5;
+    EXPECT_TRUE(
+        micros_sched_control_attach(
+            &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 4
+        ) == MICROS_SYSCALL_ABI_STATE
+    );
+    f->objects.threads[f->sched_thread.slot].scheduler_priority =
+        MICROS_SCHED_SERVER_PRIORITY;
+    EXPECT_TRUE(
+        micros_sched_control_attach(
+            &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 4
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+
+    /* Finding 4: SOURCE_ONLY -> ENDPOINT_CLOSING, RESERVED -> DEAD_ENDPOINT */
+    f->registry.endpoints[f->worker_a_proc.slot].state =
+        MICROS_ENDPOINT_STATE_SOURCE_ONLY;
+    EXPECT_TRUE(
+        micros_sched_control_set_policy(
+            &f->state, &f->objects, &f->registry, f->sched_proc,
+            f->worker_a_ep, 6, 20000, MICROS_SCHED_CONTROL_FLAG_MANAGE
+        ) == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
+    );
+    f->registry.endpoints[f->worker_a_proc.slot].state =
+        MICROS_ENDPOINT_STATE_RESERVED;
+    EXPECT_TRUE(
+        micros_sched_control_set_policy(
+            &f->state, &f->objects, &f->registry, f->sched_proc,
+            f->worker_a_ep, 6, 20000, MICROS_SCHED_CONTROL_FLAG_MANAGE
+        ) == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
+    );
+    f->registry.endpoints[f->worker_a_proc.slot].state =
+        MICROS_ENDPOINT_STATE_ACTIVE;
+
+    /* 2. Finding 2: set_policy removes stale queued event and preserves others */
+    EXPECT_TRUE(
+        micros_sched_control_set_policy(
+            &f->state, &f->objects, &f->registry, f->sched_proc,
+            f->worker_a_ep, 6, 20000, MICROS_SCHED_CONTROL_FLAG_MANAGE
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    EXPECT_TRUE(
+        micros_sched_control_set_policy(
+            &f->state, &f->objects, &f->registry, f->sched_proc,
+            f->worker_b_ep, 7, 20000, MICROS_SCHED_CONTROL_FLAG_MANAGE
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
+    EXPECT_TRUE(
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread, &notify
+        ) == MICROS_SYSCALL_ABI_OK && notify
+    );
+    f->objects.threads[f->worker_b_thread.slot].remaining_counter_ticks = 0;
+    EXPECT_TRUE(
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_b_thread, &notify
+        ) == MICROS_SYSCALL_ABI_OK && notify
+    );
+    EXPECT_TRUE(f->state.event_count == 2);
+    /* Installing policy on A purges A's queued event, leaving only B's event */
+    EXPECT_TRUE(
+        micros_sched_control_set_policy(
+            &f->state, &f->objects, &f->registry, f->sched_proc,
+            f->worker_a_ep, 5, 20000, 0
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].sched_event_queued);
+    EXPECT_TRUE(f->state.event_count == 1);
+    EXPECT_TRUE(
+        micros_sched_control_peek_event(
+            &f->state, &f->objects, &f->registry, f->sched_proc, &ev
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    EXPECT_TRUE(ev.endpoint == f->worker_b_ep);
+    EXPECT_TRUE(ev.remaining_events == 0);
+    EXPECT_TRUE(
+        micros_sched_control_pop_event(
+            &f->state, &f->objects, &f->registry, f->sched_proc
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+
+    /* 3. Finding 3: ring compaction evicts dead/stale events when full */
+    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        f->state.events[i].version = MICROS_SCHED_CONTROL_VERSION;
+        f->state.events[i].size = MICROS_SCHED_QUANTUM_EVENT_SIZE;
+        /* Stale generation endpoint not matching any live process */
+        f->state.events[i].endpoint =
+            (UINT32_C(99) << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)i;
+    }
+    f->state.event_head = 5;
+    f->state.event_count = MICROS_PROCESS_CAPACITY;
+    f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
+    EXPECT_TRUE(
+        micros_sched_control_prepare_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread
+        )
+    );
+    EXPECT_TRUE(f->state.event_count == 0);
+    EXPECT_TRUE(
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread, &notify
+        ) == MICROS_SYSCALL_ABI_OK && notify
+    );
+    EXPECT_TRUE(f->state.event_count == 1);
+
+    /* 4. Finding 5: detach while current_thread has RTS_NO_QUANTUM */
+    set_current_thread(f, f->worker_a_thread);
+    EXPECT_TRUE(
+        f->objects.threads[f->worker_a_thread.slot].runtime_flags
+            == MICROS_THREAD_RTS_NO_QUANTUM
+    );
+    EXPECT_TRUE(
+        micros_sched_control_detach(
+            &f->state, &f->objects, &f->registry, f->sched_proc, true
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    EXPECT_TRUE(!f->state.attached);
+    EXPECT_TRUE(
+        f->objects.threads[f->worker_a_thread.slot].runtime_flags
+            == MICROS_THREAD_RTS_PREEMPTED
+    );
+    EXPECT_TRUE(
+        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+    );
+    EXPECT_TRUE(
+        micros_hart_plan_user_return(&f->objects, f->hart, &plan)
+            == MICROS_KERNEL_OBJECT_OK
+    );
+    EXPECT_TRUE(plan.repair_preempted);
+    EXPECT_TRUE(plan.publish_current);
+    EXPECT_TRUE(
+        micros_hart_commit_user_return(&f->objects, &plan)
+            == MICROS_KERNEL_OBJECT_OK
+    );
+    EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].runtime_flags == 0);
+    EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].ready_linked);
+    EXPECT_TRUE(
+        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+    );
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -679,6 +832,7 @@ int main(void)
         || !test_authority_and_policy()
         || !test_quantum_exhaustion_and_fallback()
         || !test_preempted_outgoing_quantum()
+        || !test_review_regressions()
     ) {
         return 1;
     }

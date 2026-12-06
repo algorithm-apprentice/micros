@@ -77,7 +77,7 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
         micros_bootstrap_runtime_check_deadline(riscv_read_time());
     }
     if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
-        micros_sched_control_runtime_timer_tick();
+        micros_sched_control_note_user_timer_tick();
     }
     return error;
 }

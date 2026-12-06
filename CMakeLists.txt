@@ -4038,6 +4038,7 @@ if(
             target_compile_definitions(
                 micros_sched_service
                 PRIVATE
+                    MICROS_SCHED_SERVICE_TEST=1
                     MICROS_SCHED_CONFIGURED_SERVICE_ID=6
                     MICROS_SCHED_CONFIGURED_CONTROLLER_SERVICE_ID=3
                     MICROS_SCHED_CONFIGURED_DS_SERVICE_ID=5

@@ -36,20 +36,47 @@ fails.
   - `bool sched_event_queued`: deduplicates pending `NO_QUANTUM` events per
     thread so the bounded `MICROS_PROCESS_CAPACITY` event ring cannot overflow
     for live v0.1 single-threaded processes.
-- On U-mode trap return (`select_user_return`), when `SCHED` is attached and
-  the outgoing thread has `sched_managed && remaining_counter_ticks == 0 &&
-  runtime_flags == 0`, the kernel:
-  1. sets `MICROS_THREAD_RTS_NO_QUANTUM` (dequeuing the thread);
-  2. enqueues one `struct micros_sched_quantum_event` (32 bytes);
-  3. injects `MICROS_KERNEL_EVENT_SCHED_NO_QUANTUM` (`0x10`) into `SCHED`'s
-     endpoint via `micros_ipc_inject_kernel_notification()`.
-- On U-mode timer interrupts, a configurable balance tick counter periodically
-  injects `MICROS_KERNEL_EVENT_SCHED_BALANCE` (`0x20`) into `SCHED`'s endpoint.
-- **Failure agreement**: if kernel notification injection fails because
-  `SCHED`'s endpoint is dead/closing/unauthorized, the kernel atomically
-  detaches `SCHED`, clears `sched_managed` on all managed threads, and clears
-  `MICROS_THREAD_RTS_NO_QUANTUM` so threads resume smoothly under kernel
-  round-robin rather than stalling permanently.
+- On U-mode trap return (`select_user_return`, and after captured blocking
+  IPC syscalls in `trap_handle_user_ecall` where `hart->current_thread` was
+  cleared before return selection), when `SCHED` is attached and the outgoing
+  thread has `sched_managed && remaining_counter_ticks == 0 && (runtime_flags
+  & (MICROS_THREAD_RTS_INACTIVE | MICROS_THREAD_RTS_NO_QUANTUM)) == 0`, the
+  kernel:
+  1. compacts stale dead/unmanaged entries if the ring is full, failing closed
+     to fallback rather than stalling a live thread if space cannot be secured;
+  2. prepares `MICROS_KERNEL_EVENT_SCHED_NO_QUANTUM` (`0x10`) notification for
+     `SCHED` via `micros_ipc_prepare_kernel_notification()`;
+  3. sets `MICROS_THREAD_RTS_NO_QUANTUM` (dequeuing the thread if runnable)
+     and enqueues one `struct micros_sched_quantum_event` (32 bytes);
+  4. commits the notification.
+- Periodic balance ticks (`MICROS_KERNEL_EVENT_SCHED_BALANCE`, `0x20`) advance
+  on U-mode timer interrupts (consumed in `select_user_return` **after**
+  quantum-exhaustion handling so `NO_QUANTUM` always precedes `BALANCE`),
+  S-mode idle timer interrupts, and deadline-expired `select_user_return`
+  boundaries (preventing syscall-heavy workloads from starving balance ticks).
+- **Failure agreement**: if kernel notification preparation fails because
+  `SCHED`'s endpoint is dead/closing/unauthorized (or `SCHED` invokes
+  `MICROS_SCHED_CONTROL_DETACH`), the kernel atomically detaches `SCHED`,
+  clears `sched_managed` and `sched_event_queued` on all live threads, refills
+  zeroed quanta, and clears `MICROS_THREAD_RTS_NO_QUANTUM` (converting a
+  current thread with `RTS_NO_QUANTUM` to `RTS_PREEMPTED` so return planning
+  re-enqueues it safely) so threads resume smoothly under kernel round-robin.
+- **Single-thread identity staging (refines [ADR-0026](0026-minix-baseline-kernel-scheduler.md))**:
+  while `micros_thread` keeps scheduling metadata distinct from `micros_process`
+  and `SCHED_CONTROL` verifies `live_thread_count == 1`, protocol/control
+  version `1` names targets by generation-safe `micros_endpoint_t` for v0.1 /
+  Milestone 7 single-threaded processes. When multithreading (`SOM-08`) lifts
+  the one-thread-per-process limit, `SCHED_CONTROL` and `SCHED` IPC bump to
+  version `2` carrying explicit generation-safe thread handles.
+- **Bootstrap seal and PM exit coordination**: `MICROS_SCHED_CONTROL_SET_POLICY`
+  is gated on `MICROS_BOOTSTRAP_PHASE_SEALED` (matching `bootstrap_control_core`
+  policy checks), resolves target endpoints via `micros_endpoint_resolve_active()`
+  (mapping `SOURCE_ONLY` to `ENDPOINT_CLOSING` and `RESERVED` to `DEAD_ENDPOINT`),
+  and clears any stale queued event for the target thread on policy install.
+  Dynamic PM-spawned applications managed by `SCHED` exit cleanly via
+  `PM_CONTROL_EXIT_BEGIN` (`blocked_exit_thread_is_valid` accepts valid managed
+  priority/quantum and `RTS_NO_QUANTUM`, clearing `RTS_NO_QUANTUM` and
+  `sched_managed` on commit).
 
 ### 2. Narrow kernel control syscall (`MICROS_SYSCALL_ABI_SCHED_CONTROL = 16`)
 
@@ -60,18 +87,21 @@ fails.
   `kernel_operations = MICROS_KERNEL_OPERATION_SCHED_CONTROL` (`0x10`).
 - Supported commands (`include/micros/sched.h`):
   - `MICROS_SCHED_CONTROL_ATTACH` (`1`, `a1 = balance_interval_ticks`): binds
-    the calling `SCHED` process as the active policy server.
+    the calling active `SCHED` process (which must run at priority `< 5`) as
+    the active policy server.
   - `MICROS_SCHED_CONTROL_SET_POLICY` (`2`, `a1 = target_endpoint`,
-    `a2 = priority`, `a3 = quantum_counter_ticks`, `a4 = flags`): resolves
-    `target_endpoint` generation-safely, rejects targeting `SCHED` itself or
+    `a2 = priority`, `a3 = quantum_counter_ticks`, `a4 = flags`): gated on
+    `MICROS_BOOTSTRAP_PHASE_SEALED`, resolves `target_endpoint` via
+    `micros_endpoint_resolve_active()`, rejects targeting `SCHED` itself or
     the bootstrap launcher, sets/clears `sched_managed` (`MANAGE`/`UNMANAGE`),
-    and invokes `micros_thread_install_policy()` (clearing `RTS_NO_QUANTUM`,
-    updating priority/quantum, and re-enqueuing at the tail of the new queue).
+    invokes `micros_thread_install_policy()`, and purges any stale queued
+    `NO_QUANTUM` event for `target_endpoint`.
   - `MICROS_SCHED_CONTROL_POLL_EVENT` (`3`, `a1 = user_buffer`,
     `a2 = sizeof(struct micros_sched_quantum_event)`): failure-atomically
-    copies the head `NO_QUANTUM` event into `SCHED`'s writable buffer (checked
-    via `micros_user_address_space_translate()`) and pops it; returns
-    `MICROS_SYSCALL_ABI_STATE` when empty.
+    resolves all writable spans (at most two 4 KiB pages) before writing the
+    head `NO_QUANTUM` event into `SCHED`'s buffer and popping it; returns
+    `MICROS_SYSCALL_ABI_STATE` when empty or `MICROS_SYSCALL_ABI_MEMORY_FAULT`
+    without popping on read-only/unmapped user addresses.
   - `MICROS_SCHED_CONTROL_DETACH` (`4`): cleanly detaches `SCHED` and returns
     all managed threads to kernel round-robin.
 
