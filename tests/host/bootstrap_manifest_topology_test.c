@@ -700,6 +700,139 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     &fixture->plan
                 ) == MICROS_BOOTSTRAP_ERROR_PROFILE
             );
+            /* Verify canonical RS profile acceptance and invalid RS rejection */
+            {
+                struct micros_bootstrap_manifest rs_manifest = sched_manifest;
+                struct micros_bootstrap_expected_service rs_expected[6];
+                struct micros_bootstrap_image_info rs_images[6];
+                struct micros_privilege_profile rs_profiles[10];
+
+                sched_profiles[8].call_targets =
+                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS);
+                sched_expected[4].call_targets = sched_profiles[8].call_targets;
+                memcpy(rs_expected, sched_expected, sizeof(sched_expected));
+                memcpy(rs_images, sched_images, sizeof(sched_images));
+                memcpy(rs_profiles, sched_profiles, sizeof(sched_profiles));
+                rs_manifest.header.entry_count = 6;
+                rs_manifest.header.total_user_page_limit = 19;
+                rs_manifest.entries[5] = sched_manifest.entries[4];
+                rs_manifest.entries[5].service_id = 6;
+                rs_manifest.entries[5].image_id = 106;
+                rs_manifest.entries[5].process_slot = 5;
+                rs_manifest.entries[5].profile_id = MICROS_PRIVILEGE_PROFILE_RS;
+                rs_manifest.entries[5].prerequisites = UINT64_C(1) << 4;
+                bootstrap_manifest_test_set_name(
+                    rs_manifest.entries[5].service_name,
+                    "rs"
+                );
+                bootstrap_manifest_test_set_name(
+                    rs_manifest.entries[5].profile_name,
+                    "RS"
+                );
+                rs_expected[5] = sched_expected[4];
+                rs_expected[5].service_id = 6;
+                rs_expected[5].image_id = 106;
+                rs_expected[5].process_slot = 5;
+                rs_expected[5].profile_id = MICROS_PRIVILEGE_PROFILE_RS;
+                rs_expected[5].prerequisites = UINT64_C(1) << 4;
+                rs_expected[5].call_targets =
+                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED);
+                bootstrap_manifest_test_set_name(
+                    rs_expected[5].service_name,
+                    "rs"
+                );
+                bootstrap_manifest_test_set_name(
+                    rs_expected[5].profile_name,
+                    "RS"
+                );
+                rs_images[5] = sched_images[4];
+                rs_images[5].image_id = 106;
+                rs_profiles[9] = (struct micros_privilege_profile){
+                    .id = MICROS_PRIVILEGE_PROFILE_RS,
+                    .operations =
+                        MICROS_PRIVILEGE_OPERATION_RECEIVE
+                        | MICROS_PRIVILEGE_OPERATION_CALL
+                        | MICROS_PRIVILEGE_OPERATION_REPLY
+                        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                        | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                    .call_targets = rs_expected[5].call_targets,
+                    .notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
+                    .kernel_operations = 0,
+                };
+                bootstrap_manifest_test_set_name(rs_profiles[9].name, "RS");
+                /* APPLICATION may also target installed DS and RS profiles */
+                rs_profiles[6].call_targets |=
+                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS);
+                EXPECT_TRUE(
+                    micros_bootstrap_manifest_validate(
+                        &rs_manifest,
+                        rs_expected,
+                        6,
+                        rs_images,
+                        6,
+                        rs_profiles,
+                        10,
+                        40,
+                        &fixture->plan
+                    ) == MICROS_BOOTSTRAP_OK
+                );
+                /* Reject RS claiming kernel privilege */
+                rs_profiles[9].kernel_operations =
+                    MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL;
+                EXPECT_TRUE(
+                    micros_bootstrap_manifest_validate(
+                        &rs_manifest,
+                        rs_expected,
+                        6,
+                        rs_images,
+                        6,
+                        rs_profiles,
+                        10,
+                        40,
+                        &fixture->plan
+                    ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                );
+                /* Reject RS notifying itself */
+                rs_profiles[9].kernel_operations = 0;
+                rs_profiles[9].notify_targets |=
+                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
+                EXPECT_TRUE(
+                    micros_bootstrap_manifest_validate(
+                        &rs_manifest,
+                        rs_expected,
+                        6,
+                        rs_images,
+                        6,
+                        rs_profiles,
+                        10,
+                        40,
+                        &fixture->plan
+                    ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                );
+                /* Reject RS calling VM */
+                rs_profiles[9].notify_targets =
+                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
+                rs_profiles[9].call_targets |=
+                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM;
+                rs_expected[5].call_targets = rs_profiles[9].call_targets;
+                EXPECT_TRUE(
+                    micros_bootstrap_manifest_validate(
+                        &rs_manifest,
+                        rs_expected,
+                        6,
+                        rs_images,
+                        6,
+                        rs_profiles,
+                        10,
+                        40,
+                        &fixture->plan
+                    ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                );
+            }
         }
     }
     return true;
