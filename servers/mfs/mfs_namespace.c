@@ -46,6 +46,40 @@ bool mfs_dirent_is_dotdot(const struct micros_mfs_dirent *entry)
     return entry->name_len == 2 && entry->name[0] == '.' && entry->name[1] == '.';
 }
 
+bool mfs_dirent_shape_valid(struct mfs_request *request, const struct micros_mfs_dirent *entry)
+{
+    return entry->inode == 0 ? mfs_bytes_are_zero(entry, sizeof(*entry))
+        : entry->inode < MICROS_MFS_INODE_CAPACITY
+            && mfs_name_valid(entry->name, entry->name_len)
+            && mfs_bytes_are_zero(entry->name + entry->name_len, sizeof(entry->name) - entry->name_len)
+            && entry->file_type != MICROS_MFS_DTYPE_UNKNOWN
+            && entry->file_type == mfs_dirent_type(mfs_inode(request, entry->inode)->mode);
+}
+
+static bool mounted_dirent_valid(
+    struct mfs_request *request, uint32_t dir, uint32_t position, const struct micros_mfs_dirent *entry
+)
+{
+    if (!mfs_dirent_shape_valid(request, entry)) {
+        return false;
+    }
+    if (entry->inode == 0) {
+        return position >= 2;
+    }
+    if (!mfs_inode_allocated(request, entry->inode) || mfs_inode(request, entry->inode)->nlink == 0) {
+        return false;
+    }
+    if (position == 0) {
+        return mfs_dirent_is_dot(entry) && entry->inode == dir;
+    }
+    if (position == 1) {
+        return mfs_dirent_is_dotdot(entry) && entry->file_type == MICROS_MFS_DTYPE_DIR
+            && (dir == MICROS_MFS_ROOT_INODE ? entry->inode == dir : entry->inode != dir);
+    }
+    return !mfs_dirent_is_dot(entry) && !mfs_dirent_is_dotdot(entry)
+        && entry->inode != dir && entry->inode != MICROS_MFS_ROOT_INODE;
+}
+
 static bool names_match(const struct micros_mfs_dirent *entry, const struct component *name)
 {
     if (entry->name_len != name->length) {
@@ -97,16 +131,21 @@ static enum micros_mfs_result get_directory(struct mfs_request *request, size_t 
     return inode->nlink == 0 ? MICROS_MFS_RESULT_NOT_FOUND : MICROS_MFS_RESULT_OK;
 }
 
-static const union micros_mfs_block *read_directory_block(
-    struct mfs_request *request, uint32_t dir, uint32_t logical
+static enum micros_mfs_result read_directory_block(
+    struct mfs_request *request, uint32_t dir, uint32_t logical, const union micros_mfs_block **block
 )
 {
     uint32_t physical;
+    enum micros_mfs_result result = mfs_get_file_block(request, dir, logical, &physical);
 
-    if (mfs_get_file_block(request, dir, logical, &physical) != MICROS_MFS_RESULT_OK) {
-        return NULL;
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
     }
-    return mfs_read_block(request, physical, &request->state->scratch);
+    if (physical == 0) {
+        return MICROS_MFS_RESULT_CORRUPT;
+    }
+    *block = mfs_read_block(request, physical, &request->state->scratch);
+    return *block == NULL ? MICROS_MFS_RESULT_IO : MICROS_MFS_RESULT_OK;
 }
 
 static enum micros_mfs_result search_directory(
@@ -119,14 +158,18 @@ static enum micros_mfs_result search_directory(
 
     *search = (struct directory_search){.found = UINT32_MAX, .free = UINT32_MAX};
     for (uint32_t i = 0; i < blocks; ++i) {
-        const union micros_mfs_block *block = read_directory_block(request, dir, i);
+        const union micros_mfs_block *block;
+        enum micros_mfs_result result = read_directory_block(request, dir, i, &block);
 
-        if (block == NULL) {
-            return MICROS_MFS_RESULT_IO;
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
         }
         for (size_t slot = 0; slot < MICROS_MFS_DIRENTS_PER_BLOCK; ++slot, ++position) {
             const struct micros_mfs_dirent *entry = &block->dirents[slot];
 
+            if (!mounted_dirent_valid(request, dir, position, entry)) {
+                return MICROS_MFS_RESULT_CORRUPT;
+            }
             if (entry->inode == 0) {
                 if (search->free == UINT32_MAX) {
                     search->free = position;
@@ -156,7 +199,7 @@ static enum micros_mfs_result edit_dirent(
     enum micros_mfs_result result;
     union micros_mfs_block *block;
 
-    if (end > MICROS_MFS_FILE_SIZE_MAX) {
+    if (logical >= MICROS_MFS_DIRECTORY_BLOCKS_MAX) {
         return MICROS_MFS_RESULT_NO_SPACE;
     }
     result = mfs_ensure_file_block(request, dir, logical, &physical);
@@ -461,6 +504,7 @@ static enum micros_mfs_result check_move_parent(struct mfs_request *request, uin
 {
     for (size_t i = 0; i < MICROS_MFS_INODE_CAPACITY; ++i) {
         const union micros_mfs_block *block;
+        enum micros_mfs_result result;
 
         if (dir == ino) {
             return MICROS_MFS_RESULT_INVALID_OP;
@@ -468,9 +512,12 @@ static enum micros_mfs_result check_move_parent(struct mfs_request *request, uin
         if (dir == MICROS_MFS_ROOT_INODE) {
             return MICROS_MFS_RESULT_OK;
         }
-        block = read_directory_block(request, dir, 0);
-        if (block == NULL) {
-            return MICROS_MFS_RESULT_IO;
+        result = read_directory_block(request, dir, 0, &block);
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
+        }
+        if (!mounted_dirent_valid(request, dir, 1, &block->dirents[1])) {
+            return MICROS_MFS_RESULT_CORRUPT;
         }
         dir = block->dirents[1].inode;
     }
@@ -619,16 +666,18 @@ enum micros_mfs_result mfs_getdents(struct mfs_request *request)
         return MICROS_MFS_RESULT_RANGE;
     }
     while (cursor < end && capacity - written >= MICROS_MFS_DIRENT_SIZE) {
-        const union micros_mfs_block *block = read_directory_block(
-            request, dir, cursor / MICROS_MFS_DIRENTS_PER_BLOCK
-        );
+        const union micros_mfs_block *block;
         size_t slot = cursor % MICROS_MFS_DIRENTS_PER_BLOCK;
 
-        if (block == NULL) {
-            return MICROS_MFS_RESULT_IO;
+        result = read_directory_block(request, dir, cursor / MICROS_MFS_DIRENTS_PER_BLOCK, &block);
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
         }
         for (; slot < MICROS_MFS_DIRENTS_PER_BLOCK && capacity - written >= MICROS_MFS_DIRENT_SIZE;
              ++slot, ++cursor) {
+            if (!mounted_dirent_valid(request, dir, cursor, &block->dirents[slot])) {
+                return MICROS_MFS_RESULT_CORRUPT;
+            }
             if (block->dirents[slot].inode != 0) {
                 micros_runtime_memcpy(request->state->bounce + written, &block->dirents[slot],
                                       MICROS_MFS_DIRENT_SIZE);

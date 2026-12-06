@@ -19,6 +19,7 @@ struct mfs_test_disk {
     struct mfs_test_grant grants[MFS_TEST_GRANTS];
     size_t writes_until_cut;
     size_t read_error_block;
+    size_t failed_fua_block;
     bool cut;
     bool write_through;
 };

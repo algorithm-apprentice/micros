@@ -167,7 +167,8 @@ def main(argv=None):
 
         boot2_args = build_smoke_argv(args, disk_path, args.boot2_marker)
         if args.cut_at_boot1_marker:
-            boot2_args.extend(("--forbid-marker", args.boot1_marker))
+            boot2_args.extend(("--forbid-marker", args.boot1_marker,
+                               "--exact-transcript-line", args.boot2_marker))
         boot2_status = qemu_smoke_cli.main(boot2_args)
         return boot2_status
 

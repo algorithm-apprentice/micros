@@ -248,7 +248,12 @@ enum micros_mfs_result mfs_replay(struct mfs_request *request)
 
 enum micros_mfs_result mfs_finish_replay(struct mfs_request *request)
 {
-    if (request->state->edit_count != 0 && !install_edits(request)) {
+    const struct micros_mfs_backend *backend = request->backend;
+
+    /* On a service restart the header may still be in BLK's cache after a
+       failed FUA. It must survive a power cut before any home block changes. */
+    if (request->state->edit_count != 0
+        && (!backend->flush(backend->context) || !install_edits(request))) {
         return write_failed(request->state);
     }
     return MICROS_MFS_RESULT_OK;

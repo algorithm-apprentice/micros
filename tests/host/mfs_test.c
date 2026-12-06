@@ -72,6 +72,10 @@ static bool write_block(void *context, uint32_t block, const uint8_t *bytes, boo
     }
     memcpy(disk->live[block], bytes, MICROS_MFS_BLOCK_SIZE);
     if (fua) {
+        if (block == disk->failed_fua_block) {
+            disk->failed_fua_block = SIZE_MAX;
+            return false;
+        }
         memcpy(disk->stable, disk->live, sizeof(disk->stable));
     } else if (disk->write_through) {
         memcpy(disk->stable[block], bytes, MICROS_MFS_BLOCK_SIZE);
@@ -94,6 +98,7 @@ struct micros_mfs_backend mfs_test_backend(struct mfs_test_disk *disk)
 {
     disk->writes_until_cut = SIZE_MAX;
     disk->read_error_block = SIZE_MAX;
+    disk->failed_fua_block = SIZE_MAX;
     return (struct micros_mfs_backend){disk, copy_from, copy_to, read_block, write_block, flush};
 }
 

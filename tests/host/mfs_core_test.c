@@ -118,6 +118,14 @@ static void test_orphan_recovery_and_sparse_io(void)
     CHECK(root.ino == MICROS_MFS_ROOT_INODE && root.generation != 0);
     CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "data") == MICROS_MFS_RESULT_OK);
     file = mfs_test_reply_node(&reply);
+    {
+        size_t dirent = 2 * MICROS_MFS_DIRENT_SIZE;
+        uint8_t *root_block = disk.live[MICROS_MFS_FIRST_DATA_BLOCK];
+
+        mfs_test_put32(root_block + dirent, UINT32_MAX);
+        CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "data") == MICROS_MFS_RESULT_CORRUPT);
+        mfs_test_put32(root_block + dirent, file.ino);
+    }
     CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, start, pattern, sizeof(pattern),
         MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_GRANT);
     CHECK(stat_node(file).size == 0);
@@ -126,6 +134,19 @@ static void test_orphan_recovery_and_sparse_io(void)
     info = stat_node(file);
     CHECK(info.uid == 42 && info.gid == 43 && info.mtime == 4321);
     CHECK(info.size == start + sizeof(pattern));
+    {
+        uint8_t *inode = disk.live[MICROS_MFS_INODE_TABLE_BLOCK] + file.ino * sizeof(struct micros_mfs_disk_inode);
+        uint32_t indirect = mfs_test_get32(inode + offsetof(struct micros_mfs_disk_inode, indirect));
+        uint32_t previous = mfs_test_get32(disk.live[indirect]);
+
+        mfs_test_put32(disk.live[indirect], MICROS_MFS_ZMAP_BLOCK);
+        request = mfs_test_request(MICROS_MFS_MESSAGE_TRUNCATE, file);
+        CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_CORRUPT);
+        CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, start, bytes, sizeof(bytes),
+            MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_CORRUPT);
+        mfs_test_put32(disk.live[indirect], previous);
+        CHECK(stat_node(file).size == start + sizeof(pattern));
+    }
 
     CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "orphan") == MICROS_MFS_RESULT_OK);
     orphan = mfs_test_reply_node(&reply);
@@ -280,10 +301,47 @@ static void test_mount_refuses_invalid_ownership(void)
     CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
 }
 
+static void test_duplicate_names_across_directory_blocks(void)
+{
+    struct mfs_test_node root = mfs_test_reply_node(&reply);
+    uint8_t *root_inode = disk.stable[MICROS_MFS_INODE_TABLE_BLOCK] + sizeof(struct micros_mfs_disk_inode);
+    uint32_t first;
+    uint32_t second;
+    struct micros_mfs_dirent entry;
+
+    for (unsigned i = 0; i < MICROS_MFS_DIRENTS_PER_BLOCK; ++i) {
+        char name[16];
+
+        (void)snprintf(name, sizeof(name), "entry-%u", i);
+        CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, name) == MICROS_MFS_RESULT_OK);
+        CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, mfs_test_reply_node(&reply)) == MICROS_MFS_RESULT_OK);
+    }
+    first = mfs_test_get32(root_inode + offsetof(struct micros_mfs_disk_inode, direct));
+    second = mfs_test_get32(root_inode + offsetof(struct micros_mfs_disk_inode, direct) + sizeof(uint32_t));
+    CHECK(first >= MICROS_MFS_FIRST_DATA_BLOCK && second > first && second < MFS_TEST_BLOCKS);
+    memcpy(&entry, disk.stable[second], sizeof(entry));
+    CHECK(entry.inode != 0);
+    for (unsigned clean = 0; clean < 2; ++clean) {
+        if (clean) {
+            mfs_test_reboot(&disk);
+            CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+            CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+        }
+        memcpy(disk.stable[second] + offsetof(struct micros_mfs_dirent, name_len),
+            disk.stable[first] + 2 * MICROS_MFS_DIRENT_SIZE + offsetof(struct micros_mfs_dirent, name_len),
+            sizeof(entry) - offsetof(struct micros_mfs_dirent, name_len));
+        mfs_test_reboot(&disk);
+        CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+        CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_CORRUPT);
+        memcpy(disk.stable[second], &entry, sizeof(entry));
+    }
+}
+
 int main(void)
 {
     test_orphan_recovery_and_sparse_io();
     test_metadata_and_links();
     test_mount_refuses_invalid_ownership();
+    test_duplicate_names_across_directory_blocks();
     return EXIT_SUCCESS;
 }

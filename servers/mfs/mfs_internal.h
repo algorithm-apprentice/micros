@@ -45,6 +45,7 @@ bool mfs_load_metadata(struct mfs_request *request);
 
 const struct micros_mfs_disk_inode *mfs_inode(struct mfs_request *request, uint32_t ino);
 struct micros_mfs_disk_inode *mfs_edit_inode(struct mfs_request *request, uint32_t ino);
+bool mfs_inode_allocated(struct mfs_request *request, uint32_t ino);
 enum micros_mfs_result mfs_get_node(struct mfs_request *request, size_t offset, uint32_t *ino);
 enum micros_mfs_result mfs_alloc_inode(struct mfs_request *request, uint32_t *ino);
 enum micros_mfs_result mfs_reclaim_inode(struct mfs_request *request, uint32_t ino);
@@ -71,6 +72,7 @@ uint16_t mfs_dirent_type(uint32_t mode);
 bool mfs_name_valid(const char *bytes, size_t length);
 bool mfs_dirent_is_dot(const struct micros_mfs_dirent *entry);
 bool mfs_dirent_is_dotdot(const struct micros_mfs_dirent *entry);
+bool mfs_dirent_shape_valid(struct mfs_request *request, const struct micros_mfs_dirent *entry);
 enum micros_mfs_result mfs_initialize_directory(struct mfs_request *request, uint32_t ino, uint32_t parent);
 
 enum micros_mfs_result mfs_mkfs(struct mfs_request *request);

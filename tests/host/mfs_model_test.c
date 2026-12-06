@@ -121,6 +121,24 @@ static void assert_cut_tree(bool moved)
     CHECK(named(MICROS_MFS_MESSAGE_LOOKUP, parents[1 - side], "child") == MICROS_MFS_RESULT_NOT_FOUND);
 }
 
+static void test_replay_of_cached_header(void)
+{
+    const uint32_t journal = MFS_TEST_BLOCKS - MICROS_MFS_JOURNAL_BLOCKS;
+
+    /* First cut happens on a retry against the still-live BLK cache. A home
+       write can reach disk immediately, while the failed FUA is only cached. */
+    disk.failed_fua_block = journal;
+    CHECK(rename_node(parents[0], parents[1], "child") == MICROS_MFS_RESULT_IO);
+    CHECK(memcmp(disk.live[journal], disk.stable[journal], MICROS_MFS_BLOCK_SIZE) != 0);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    disk.writes_until_cut = 1;
+    CHECK(call(mfs_test_request(MICROS_MFS_MESSAGE_MOUNT, no_node)) == MICROS_MFS_RESULT_IO);
+    mfs_test_reboot(&disk);
+    mount_volume();
+    lookup_parents();
+    assert_cut_tree(true);
+}
+
 static void test_rename_cutpoints(void)
 {
     bool saw_before = false;
@@ -156,6 +174,11 @@ static void test_rename_cutpoints(void)
         saw_after |= moved && result == MICROS_MFS_RESULT_IO;
     }
     CHECK(saw_before && saw_after);
+    disk = baseline;
+    mfs_test_reboot(&disk);
+    mount_volume();
+    lookup_parents();
+    test_replay_of_cached_header();
 }
 
 static void check_files(const struct file_model *files, char names[MODEL_FILES][3])

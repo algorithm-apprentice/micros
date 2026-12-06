@@ -29,7 +29,8 @@ static bool inode_shape_valid(const struct micros_mfs_disk_inode *inode, uint16_
         return false;
     }
     if (type == MICROS_MFS_DTYPE_DIR) {
-        return inode->size != 0 && inode->size % MICROS_MFS_BLOCK_SIZE == 0;
+        return inode->size != 0 && inode->size % MICROS_MFS_BLOCK_SIZE == 0
+            && inode->size / MICROS_MFS_BLOCK_SIZE <= MICROS_MFS_DIRECTORY_BLOCKS_MAX;
     }
     if (type == MICROS_MFS_DTYPE_SYMLINK) {
         return inode->size != 0 && inode->size <= MICROS_MFS_SYMLINK_MAX;
@@ -59,14 +60,11 @@ static bool record_entry(
 {
     uint32_t ino = entry->inode;
 
-    if (ino == 0) {
-        return position >= 2 && mfs_bytes_are_zero(entry, sizeof(*entry));
-    }
-    if (ino >= MICROS_MFS_INODE_CAPACITY || !mfs_name_valid(entry->name, entry->name_len)
-        || !mfs_bytes_are_zero(entry->name + entry->name_len, sizeof(entry->name) - entry->name_len)
-        || entry->file_type == MICROS_MFS_DTYPE_UNKNOWN
-        || entry->file_type != mfs_dirent_type(mfs_inode(request, ino)->mode)) {
+    if (!mfs_dirent_shape_valid(request, entry)) {
         return false;
+    }
+    if (ino == 0) {
+        return position >= 2;
     }
     if (position == 0) {
         if (!mfs_dirent_is_dot(entry) || ino != dir) {
@@ -92,6 +90,58 @@ static bool record_entry(
     return true;
 }
 
+static int compare_names(const char left[MICROS_MFS_NAME_MAX], const char right[MICROS_MFS_NAME_MAX])
+{
+    for (size_t i = 0; i < MICROS_MFS_NAME_MAX; ++i) {
+        int difference = (unsigned char)left[i] - (unsigned char)right[i];
+
+        if (difference != 0) {
+            return difference;
+        }
+    }
+    return 0;
+}
+
+static void sift_name_down(char names[][MICROS_MFS_NAME_MAX], size_t root, size_t count)
+{
+    char name[MICROS_MFS_NAME_MAX];
+    size_t child = 2 * root + 1;
+
+    micros_runtime_memcpy(name, names[root], sizeof(name));
+    while (child < count) {
+        if (child + 1 < count && compare_names(names[child], names[child + 1]) < 0) {
+            ++child;
+        }
+        if (compare_names(name, names[child]) >= 0) {
+            break;
+        }
+        micros_runtime_memcpy(names[root], names[child], sizeof(name));
+        root = child;
+        child = 2 * root + 1;
+    }
+    micros_runtime_memcpy(names[root], name, sizeof(name));
+}
+
+/* Only mount needs this sort. Use an iterative heap for a deterministic
+   O(n log n) bound, including on a volume with adversarially ordered names. */
+static bool directory_names_unique(char names[][MICROS_MFS_NAME_MAX], size_t count)
+{
+    char maximum[MICROS_MFS_NAME_MAX];
+
+    for (size_t i = count / 2; i != 0; --i) {
+        sift_name_down(names, i - 1, count);
+    }
+    for (size_t end = count; end > 1; --end) {
+        micros_runtime_memcpy(maximum, names[0], sizeof(maximum));
+        micros_runtime_memcpy(names[0], names[end - 1], sizeof(maximum));
+        sift_name_down(names, 0, end - 1);
+        if (compare_names(maximum, names[0]) == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static enum micros_mfs_result check_inode(struct mfs_request *request, struct volume_walk *walk, uint32_t ino)
 {
     struct micros_mfs_state *state = request->state;
@@ -99,6 +149,7 @@ static enum micros_mfs_result check_inode(struct mfs_request *request, struct vo
     const union micros_mfs_block *indirect = NULL;
     uint16_t type = mfs_dirent_type(inode->mode);
     size_t extent;
+    size_t name_count = 0;
     bool sparse = type == MICROS_MFS_DTYPE_REG;
 
     if (!inode_shape_valid(inode, type)) {
@@ -136,13 +187,18 @@ static enum micros_mfs_result check_inode(struct mfs_request *request, struct vo
         }
         for (size_t slot = 0; slot < MICROS_MFS_DIRENTS_PER_BLOCK; ++slot) {
             uint32_t position = (uint32_t)(i * MICROS_MFS_DIRENTS_PER_BLOCK + slot);
+            const struct micros_mfs_dirent *entry = &block->dirents[slot];
 
-            if (!record_entry(request, walk, ino, position, &block->dirents[slot])) {
+            if (!record_entry(request, walk, ino, position, entry)) {
                 return MICROS_MFS_RESULT_CORRUPT;
+            }
+            if (entry->inode != 0 && position >= 2) {
+                micros_runtime_memcpy(state->recover_names[name_count++], entry->name, sizeof(entry->name));
             }
         }
     }
-    return MICROS_MFS_RESULT_OK;
+    return directory_names_unique(state->recover_names, name_count)
+        ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_CORRUPT;
 }
 
 static bool maps_equal(const uint8_t *a, const uint8_t *b, size_t count)
@@ -153,6 +209,12 @@ static bool maps_equal(const uint8_t *a, const uint8_t *b, size_t count)
         }
     }
     return true;
+}
+
+static bool free_inode_is_canonical(const struct micros_mfs_disk_inode *inode)
+{
+    return inode->mode == 0
+        && mfs_bytes_are_zero(&inode->uid, sizeof(*inode) - offsetof(struct micros_mfs_disk_inode, uid));
 }
 
 static enum micros_mfs_result reconcile(
@@ -169,7 +231,6 @@ static enum micros_mfs_result reconcile(
         const struct micros_mfs_disk_inode *inode = mfs_inode(request, ino);
         uint32_t links = walk->links[ino];
         bool allocated = mfs_bitmap_get(old_imap, ino);
-        struct micros_mfs_disk_inode dead = {.generation = inode->generation};
 
         if (links != 0) {
             mfs_bitmap_set(new_imap, ino);
@@ -184,8 +245,7 @@ static enum micros_mfs_result reconcile(
                 }
                 changed->nlink = links;
             }
-        } else if (!maps_equal((const uint8_t *)inode, (const uint8_t *)&dead, sizeof(dead))
-                   || (allocated && ino != 0)) {
+        } else if (!free_inode_is_canonical(inode) || (allocated && ino != 0)) {
             if (!repair) {
                 return MICROS_MFS_RESULT_CORRUPT;
             }
@@ -194,7 +254,7 @@ static enum micros_mfs_result reconcile(
             if (orphan == NULL) {
                 return MICROS_MFS_RESULT_IO;
             }
-            *orphan = dead;
+            *orphan = (struct micros_mfs_disk_inode){.generation = inode->generation};
             request->reply.value[0] += ino != 0;
         }
     }

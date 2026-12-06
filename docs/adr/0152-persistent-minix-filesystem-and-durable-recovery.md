@@ -59,7 +59,8 @@ blocks (`24 <= total_blocks <= 32768`):
 - **Directory Blocks**: arrays of 64-byte `struct micros_mfs_dirent` records
   (`inode`, `name_len` `1..56`, `file_type`, `name[56]`; 64 entries per block).
   A zero record is free; `.` and `..` are the first two records. The size of a
-  directory is its allocated record space in whole blocks.
+  directory is its allocated record space in whole blocks, up to 32 blocks
+  (2,048 records, including the two dot entries).
 - **Final 13 blocks (Redo Journal)**: one header followed by up to 12 full-block
   after-images. An empty header is all zero. The committed header has magic
   `0x314a464d` (`"MFJ1"`), a 32-bit count, 12 records (32-bit home block,
@@ -76,7 +77,9 @@ blocks (`24 <= total_blocks <= 32768`):
   FUA. A committed rename, including a new `..`, and its reference accounting
   are replayed together. No home block from an uncommitted request is written.
   An I/O failure during commit takes the instance out of service; a restarted
-  instance resolves the durable outcome through mount and replay.
+  instance resolves the durable outcome through mount and replay. Replay
+  flushes the verified header before writing home blocks, including when it
+  observed a previously failed FUA still visible through the BLK cache.
 - **Device contract**: a writable device must advertise `FLUSH`. The recovery
   guarantee assumes atomic updates to the 4 KiB superblock and commit header
   and a device honoring flush ordering. Checksums reject torn or corrupt
@@ -95,7 +98,9 @@ blocks (`24 <= total_blocks <= 32768`):
   open-unlinked orphans). It journals any repairs before admitting requests.
   A clean mount checks the same ownership and namespace invariants without
   applying repairs. Invalid reachable block ownership, directory parents,
-  or pointer extents are corruption errors. An all-zero superblock gives
+  duplicate directory names, or pointer extents are corruption errors. Each
+  directory's live names are checked in bounded resident scratch space with
+  worst-case `O(n log n)` work at mount. An all-zero superblock gives
   `NOT_FOUND`; it is the only unformatted state.
 - **Clean `UNMOUNT` and `FSYNC`**: `FSYNC` commits dirty metadata/data via
   `BLK FLUSH` and updates `commit_seq`; read access times may be deferred

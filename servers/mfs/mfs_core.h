@@ -51,6 +51,7 @@ struct micros_mfs_state {
     union micros_mfs_block scratch;
     union micros_mfs_block indirect_scratch;
     uint8_t recover_zmap[MICROS_MFS_BLOCK_SIZE];
+    char recover_names[MICROS_MFS_DIRECTORY_SLOTS_MAX][MICROS_MFS_NAME_MAX];
     uint8_t bounce[MICROS_MFS_TRANSFER_MAX];
 };
 
