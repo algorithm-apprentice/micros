@@ -6,6 +6,7 @@
 
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
+#include "micros/mfs.h"
 #include "micros/ramfs.h"
 #include "user/commands/commands_internal.h"
 #include "user/init/init_internal.h"
@@ -32,6 +33,7 @@ struct fake_userland {
     uint32_t close_calls;
     uint32_t read_calls;
     uint32_t getdents_calls;
+    size_t directory_size;
     uint32_t baseline_checkpoints;
     uint32_t reaped_checkpoints;
     char spawn_path[256];
@@ -40,7 +42,7 @@ struct fake_userland {
     const char *input_lines[8];
     size_t input_count;
     size_t input_index;
-    uint8_t output[8192];
+    uint8_t output[16384];
     size_t output_size;
     uint32_t last_write_descriptor;
     bool fail_stdout_write;
@@ -232,6 +234,9 @@ enum micros_application_client_error micros_application_open(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     ++fake.open_calls;
+    if (fake.scenario == FAKE_LS) {
+        fake.getdents_calls = 0;
+    }
     memset(result, 0, sizeof(*result));
     result->result = MICROS_VFS_RESULT_OK;
     result->descriptor = 3;
@@ -326,14 +331,15 @@ enum micros_application_client_error micros_application_write_all(
 
 static void fill_directory_record(
     struct micros_vfs_directory_record *record,
-    const char *name
+    const char *name,
+    uint32_t mode
 )
 {
     size_t length = strlen(name);
 
     memset(record, 0, sizeof(*record));
     record->size = MICROS_VFS_DIRECTORY_RECORD_SIZE;
-    record->mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0555);
+    record->mode = mode;
     record->name_length = (uint32_t)length;
     memcpy(record->name, name, length);
 }
@@ -364,6 +370,22 @@ enum micros_application_client_error micros_application_getdents(
     }
     memset(result, 0, sizeof(*result));
     result->result = MICROS_VFS_RESULT_OK;
+    if (fake.directory_size != 0) {
+        size_t capacity = count / MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        size_t start = fake.getdents_calls++ * capacity;
+
+        for (index = 0; index < capacity && start + index < fake.directory_size; ++index) {
+            char name[8];
+
+            (void)snprintf(name, sizeof(name), "%04u", (unsigned)(fake.directory_size - start - index - 1));
+            fill_directory_record(
+                (struct micros_vfs_directory_record *)(client->page + index * MICROS_VFS_DIRECTORY_RECORD_SIZE),
+                name, MICROS_RAMFS_MODE_REGULAR
+            );
+        }
+        result->count = index * MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
     if (fake.getdents_calls++ != 0) {
         return MICROS_APPLICATION_CLIENT_OK;
     }
@@ -373,7 +395,8 @@ enum micros_application_client_error micros_application_getdents(
                 &client->page[
                     index * MICROS_VFS_DIRECTORY_RECORD_SIZE
                 ],
-            names[index]
+            names[index],
+            index == 1 ? MICROS_VFS_MODE_SYMLINK : MICROS_RAMFS_MODE_REGULAR | UINT32_C(0555)
         );
     }
     result->count = sizeof(names) / sizeof(names[0])
@@ -538,6 +561,7 @@ static bool test_cat(void)
 
 static bool test_ls(void)
 {
+    static const size_t directory_sizes[] = {65, MICROS_MFS_INODE_CAPACITY - 2, MICROS_MFS_DIRECTORY_SLOTS_MAX - 2};
     char *argv[] = {"ls", "/bin", NULL};
     char *envp[] = {"PATH=/bin", NULL};
 
@@ -547,6 +571,18 @@ static bool test_ls(void)
         && output_is("a\nz\n")
         && fake.close_calls == 1
     );
+    for (size_t test = 0; test < sizeof(directory_sizes) / sizeof(directory_sizes[0]); ++test) {
+        fake_reset(FAKE_LS);
+        fake.directory_size = directory_sizes[test];
+        EXPECT_TRUE(micros_ls_run(2, argv, envp) == 0 && fake.close_calls == fake.open_calls);
+        EXPECT_TRUE(fake.output_size == fake.directory_size * 5);
+        for (size_t index = 0; index < fake.directory_size; ++index) {
+            char expected[8];
+
+            (void)snprintf(expected, sizeof(expected), "%04u\n", (unsigned)index);
+            EXPECT_TRUE(memcmp(fake.output + index * 5, expected, 5) == 0);
+        }
+    }
     /* Regression: excess user operands return status 1 on fd 2 (no trap) */
     fake_reset(FAKE_LS);
     {

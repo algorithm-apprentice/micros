@@ -1,16 +1,17 @@
-#include "kernel/tests/shell/shell_test_internal.h"
+#include "kernel/boot/init_shell_bootstrap.h"
 
 #include "micros/tty.h"
 
 #define TARGET(profile) \
     (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_##profile)
 
-static struct init_shell_test_context scenario_context;
-
-struct init_shell_test_context *init_shell_test_context_get(void)
-{
-    return &scenario_context;
-}
+#ifdef MICROS_BUILD_MFS_ROOT
+#define ROOT_FS_TARGET TARGET(MFS)
+#define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
+#else
+#define ROOT_FS_TARGET TARGET(RAMFS)
+#define ROOT_FS_PREREQUISITE UINT64_C(16)
+#endif
 
 static const struct micros_privilege_profile profiles[] = {
     {
@@ -53,6 +54,27 @@ static const struct micros_privilege_profile profiles[] = {
         .notify_targets = TARGET(VFS),
         .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
     },
+#ifdef MICROS_BUILD_MFS_ROOT
+    {
+        .id = MICROS_PRIVILEGE_PROFILE_BLK,
+        .name = "BLK",
+        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
+        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+    },
+    {
+        .id = MICROS_PRIVILEGE_PROFILE_MFS,
+        .name = "MFS",
+        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK),
+    },
+#else
     {
         .id = MICROS_PRIVILEGE_PROFILE_RAMFS,
         .name = "RAMFS",
@@ -62,6 +84,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
     },
+#endif
     {
         .id = MICROS_PRIVILEGE_PROFILE_VFS,
         .name = "VFS",
@@ -71,7 +94,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
             | TARGET(TTY)
-            | TARGET(RAMFS),
+            | ROOT_FS_TARGET,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
@@ -135,9 +158,15 @@ static const struct micros_bootstrap_expected_service
             .service_id = 5,
             .image_id = 105,
             .process_slot = 4,
+#ifdef MICROS_BUILD_MFS_ROOT
+            .profile_id = MICROS_PRIVILEGE_PROFILE_BLK,
+            .service_name = "blk",
+            .profile_name = "BLK",
+#else
             .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,
             .service_name = "ramfs",
             .profile_name = "RAMFS",
+#endif
             .prerequisites = UINT64_C(8),
             .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         },
@@ -148,11 +177,23 @@ static const struct micros_bootstrap_expected_service
             .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
             .service_name = "vfs",
             .profile_name = "VFS",
-            .prerequisites = UINT64_C(16),
+            .prerequisites = ROOT_FS_PREREQUISITE,
             .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
                 | TARGET(TTY)
-                | TARGET(RAMFS),
+                | ROOT_FS_TARGET,
         },
+#ifdef MICROS_BUILD_MFS_ROOT
+        {
+            .service_id = MICROS_INIT_SHELL_MFS_SERVICE_ID,
+            .image_id = 107,
+            .process_slot = 6,
+            .profile_id = MICROS_PRIVILEGE_PROFILE_MFS,
+            .service_name = "mfs",
+            .profile_name = "MFS",
+            .prerequisites = UINT64_C(16),
+            .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK),
+        },
+#endif
     };
 
 static const struct micros_bootstrap_scheduler_policy policies[] = {
@@ -162,18 +203,21 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
     {4, 8, true, 0, UINT64_C(1000000)},
     {5, 8, true, 0, UINT64_C(1000000)},
     {6, 8, true, 0, UINT64_C(1000000)},
+#ifdef MICROS_BUILD_MFS_ROOT
+    {MICROS_INIT_SHELL_MFS_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
+#endif
 };
 
 const struct micros_bootstrap_runtime_config
-    micros_init_shell_test_config = {
-        .manifest = &micros_init_shell_test_manifest,
+    micros_init_shell_boot_config = {
+        .manifest = &micros_init_shell_boot_manifest,
         .expected_services = expected_services,
-        .expected_service_count = MICROS_INIT_SHELL_SERVICE_COUNT,
-        .images = micros_init_shell_test_images,
+        .expected_service_count = sizeof(expected_services) / sizeof(expected_services[0]),
+        .images = micros_init_shell_boot_images,
         .image_count = MICROS_INIT_SHELL_SERVICE_COUNT,
         .profiles = profiles,
         .profile_count = sizeof(profiles) / sizeof(profiles[0]),
         .policies = policies,
-        .policy_count = MICROS_INIT_SHELL_SERVICE_COUNT,
+        .policy_count = sizeof(policies) / sizeof(policies[0]),
         .scheduler_preemption_interval = UINT64_C(100000),
     };

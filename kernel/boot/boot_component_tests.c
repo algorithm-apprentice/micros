@@ -279,10 +279,6 @@ void boot_test_execution(const struct boot_context *boot)
 #endif
 }
 
-#ifdef MICROS_BUILD_SHELL_TEST
-#include "kernel/tests/shell/shell_test.h"
-#endif
-
 void boot_test_services(const struct boot_context *boot)
 {
     (void)boot;
@@ -351,11 +347,6 @@ void boot_test_services(const struct boot_context *boot)
     micros_elf_spawn_test_launch();
     MICROS_PANIC(boot->hart_id, "elf-spawn-test-returned");
 #endif
-#ifdef MICROS_BUILD_SHELL_TEST
-    micros_init_shell_test_launch();
-    MICROS_PANIC(boot->hart_id, "shell-test-returned");
-#endif
-
 #if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
     micros_scheduler_invalid_runtime_run_self_test();

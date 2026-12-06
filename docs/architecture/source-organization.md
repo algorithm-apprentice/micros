@@ -93,8 +93,9 @@ token consumption.
 
 The first migration target is the portable VFS core. Its accepted runtime
 behavior remains defined by
-[ADR-0049](../adr/0049-vfs-service-and-application-io-protocol.md) and
-[ADR-0050](../adr/0050-post-handoff-elf-spawn.md). The organizational baseline
+[ADR-0049](../adr/0049-vfs-service-and-application-io-protocol.md),
+[ADR-0050](../adr/0050-post-handoff-elf-spawn.md), and
+[ADR-0153](../adr/0153-vfs-mfs-root-filesystem.md). The organizational baseline
 is [the MINIX VFS source-organization note](../research/minix-vfs-source-organization.md).
 
 The target production layout is:
@@ -105,7 +106,7 @@ The target production layout is:
 | `vfs_state.c` | Initialization, canonical whole-state validation, and validation-only helpers |
 | `vfs_ownership.c` | Fixed-table lookup, slot reservation, descriptor/open-file/vnode reference primitives, and reference release |
 | `vfs_transfer.c` | Checked client access plus VFS-owned direct-grant and bounce-page transfer primitives |
-| `vfs_namespace.c` | One-time RAMFS root mount, path lookup, vnode integration, open/create, mkdir, and chdir |
+| `vfs_namespace.c` | One-time root mount, path lookup dispatch, vnode integration, open/create, mkdir, and chdir |
 | `vfs_io.c` | Close, regular-file read/write, getdents, and common application transfer routing |
 | `vfs_console.c` | TTY submission, collection, retry, cancellation, pending-operation state, notification handling, and test drain |
 | `vfs_process.c` | Process attach, trusted descriptor sharing, detach orchestration, and process-owned cleanup |
@@ -115,6 +116,7 @@ The target production layout is:
 | `vfs_service_core.c` | Byte-exact service-message codec and message-to-portable-facade dispatch |
 | `vfs_service_core.h` | Stable private contract shared by the service loop and native service tests |
 | `vfs_service.c` | Production IPC receive/reply loop and target backend adapter |
+| `vfs_mfs.c` | MFS protocol adapter, component walk, and temporary inode reference ownership |
 
 The private dependency direction is:
 

@@ -19,9 +19,6 @@ struct init_shell_test_context {
     struct micros_elf_spawn_resources current;
 };
 
-extern const struct micros_bootstrap_runtime_config
-    micros_init_shell_test_config;
-
 struct init_shell_test_context *init_shell_test_context_get(void);
 bool init_shell_test_read_process(
     struct micros_process_handle process,

@@ -35,12 +35,15 @@ def _checked_snapshot(image, role):
     return snapshot
 
 
-def build_userland_seed(images):
-    if set(images) != {role for role, _ in APPLICATION_PATHS}:
+def build_userland_seed(images, *, mfs_root=False):
+    paths = APPLICATION_PATHS
+    if mfs_root and "mfs_probe" in images:
+        paths += (("mfs_probe", "/sbin/persist"),)
+    if set(images) != {role for role, _ in paths}:
         raise ElfFormatError("userland application set is incomplete")
     snapshots = {
         role: _checked_snapshot(images[role], role)
-        for role, _ in APPLICATION_PATHS
+        for role, _ in paths
     }
     entries = [
         {"path": "/", "type": "directory", "mode": "0755"},
@@ -50,7 +53,7 @@ def build_userland_seed(images):
     ]
     with tempfile.TemporaryDirectory(prefix="micros-userland-seed-") as temporary:
         root = Path(temporary)
-        for role, path in APPLICATION_PATHS:
+        for role, path in paths:
             source = f"{role}.elf"
             (root / source).write_bytes(snapshots[role])
             entries.append({
@@ -59,7 +62,7 @@ def build_userland_seed(images):
                 "mode": "0555",
                 "source": source,
             })
-        (root / "motd").write_bytes(b"micros ramfs\n")
+        (root / "motd").write_bytes(b"micros mfs\n" if mfs_root else b"micros ramfs\n")
         entries.append({
             "path": "/etc/motd",
             "type": "file",
@@ -87,6 +90,8 @@ def main(argv=None):
             required=True,
             type=Path,
         )
+    parser.add_argument("--mfs-root", action="store_true")
+    parser.add_argument("--mfs-probe-elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
@@ -96,7 +101,9 @@ def main(argv=None):
             )
             for role, _ in APPLICATION_PATHS
         }
-        seed = build_userland_seed(images)
+        if arguments.mfs_probe_elf is not None:
+            images["mfs_probe"] = check_application_elf.load_validated_elf(arguments.mfs_probe_elf)
+        seed = build_userland_seed(images, mfs_root=arguments.mfs_root)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)
     except (

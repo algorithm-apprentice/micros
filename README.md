@@ -51,6 +51,8 @@ static launcher, VM, PM, TTY, RAMFS, VFS) into production `/sbin/init` and
 interactive `/bin/sh`, runs `echo`, `cat`, `ls`, `ps`, and `exit`, verifies
 zero resource leaks, and shuts down cleanly.
 
+For a persistent root disk, see [booting the MFS root](docs/development/building.md#booting-the-persistent-root).
+
 ## Start reading
 
 | Question | Source |

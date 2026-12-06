@@ -58,6 +58,24 @@ bool vfs_ramfs_handle_is_canonical(uint64_t node)
     );
 }
 
+bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
+{
+    if (state->mfs_root) {
+        return (uint32_t)node < MICROS_MFS_INODE_CAPACITY - 1 && (node >> 32) != 0;
+    }
+    return vfs_ramfs_handle_is_canonical(node);
+}
+
+uint64_t vfs_file_size_limit(const struct micros_vfs_state *state)
+{
+    return state->mfs_root ? MICROS_MFS_FILE_SIZE_MAX : MICROS_RAMFS_FILE_SIZE_MAX;
+}
+
+uint64_t vfs_directory_end(const struct micros_vfs_state *state)
+{
+    return state->mfs_root ? MICROS_MFS_DIRECTORY_SLOTS_MAX : MICROS_RAMFS_DIRECTORY_CURSOR_END;
+}
+
 bool vfs_mode_is_canonical(uint32_t mode)
 {
     uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
@@ -345,12 +363,12 @@ static enum micros_vfs_core_error validate_open_file_shape(
         || (
             vfs_mode_is_directory(vnode->mode)
             && open_file->position
-                > MICROS_RAMFS_DIRECTORY_CURSOR_END
+                 > vfs_directory_end(state)
         )
         || (
             !vfs_mode_is_directory(vnode->mode)
             && open_file->position
-                > MICROS_RAMFS_FILE_SIZE_MAX
+                 > vfs_file_size_limit(state)
         )
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -506,13 +524,15 @@ static enum micros_vfs_core_error validate_vnodes(
                 vnode->reserved0,
                 sizeof(vnode->reserved0)
             )
-            || !vfs_ramfs_handle_is_canonical(vnode->node)
+            || !vfs_filesystem_node_is_valid(state, vnode->node)
             || (
                 vnode_slot == 0
-                && vnode->node != MICROS_VFS_RAMFS_ROOT_NODE
+                && (state->mfs_root ? (uint32_t)vnode->node != 0
+                                    : vnode->node != MICROS_VFS_RAMFS_ROOT_NODE)
             )
             || !vfs_mode_is_canonical(vnode->mode)
             || vnode->backend_reference_count == 0
+            || (state->mfs_root && vnode->backend_reference_count != 1)
             || vnode->backend_reference_count
                 >= MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
             || vnode->reserved1 != 0
@@ -520,7 +540,7 @@ static enum micros_vfs_core_error validate_vnodes(
                 vfs_mode_is_directory(vnode->mode)
                 && vnode->size != 0
             )
-            || vnode->size > MICROS_RAMFS_FILE_SIZE_MAX
+            || vnode->size > vfs_file_size_limit(state)
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -1229,7 +1249,7 @@ enum micros_vfs_core_error micros_vfs_state_validate(
         || state->pm_endpoint == state->ramfs_endpoint
         || state->pm_endpoint == state->tty_endpoint
         || state->ramfs_endpoint == state->tty_endpoint
-        || state->reserved != 0
+        || state->reserved != 0 || state->reserved_padding != 0
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

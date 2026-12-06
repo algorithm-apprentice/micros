@@ -339,6 +339,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-elf-spawn",
                         "test-qemu-shell",
                         "test-qemu-rs",
+                        "test-qemu-mfs-root",
                     ]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
@@ -1103,6 +1104,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-rs": "kernel/tests/rs/rs_service_test.c",
             "test-qemu-blk": "kernel/tests/blk/blk_service_test.c",
             "test-qemu-mfs": "kernel/tests/mfs/mfs_service_test.c",
+            "test-qemu-mfs-root": "tests/qemu/mfs_root_probe.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),
@@ -1120,17 +1122,29 @@ class ValidationPlanTests(unittest.TestCase):
 
     def test_mfs_production_and_block_backend_select_recovery_gate(self):
         self.assertEqual(
-            ["test-qemu-mfs"], validation_plan.affected_workflows(["servers/mfs/mfs_storage.c"]),
+            ["test-qemu-mfs", "test-qemu-mfs-root"],
+            validation_plan.affected_workflows(["servers/mfs/mfs_storage.c"]),
         )
         self.assertEqual(
-            ["build-mfs-service-image"],
+            ["build-mfs-service-image", "build-mfs-root-image"],
             validation_plan.affected_image_workflows(["servers/mfs/mfs_storage.c"]),
         )
         for path in ("servers/blk/blk_core.c", "tools/run_qemu_blk_reboot.py"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    ["test-qemu-blk", "test-qemu-mfs"], validation_plan.affected_workflows([path]),
+                    ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root"],
+                    validation_plan.affected_workflows([path]),
                 )
+
+    def test_mfs_root_image_and_guest_share_boot_inputs(self):
+        for path in (
+            "arch/riscv64/platform.h", "lib/vm/vm_boot_validate.c", "lib/vm/vm_boot_internal.h",
+            "lib/vm/vm_keys.c", "lib/vm/vm_load_token.c",
+            "tests/qemu/bootstrap_launcher_control.c", "tests/qemu/vm_server.c",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("test-qemu-mfs-root", validation_plan.affected_workflows([path]))
+                self.assertIn("build-mfs-root-image", validation_plan.affected_image_workflows([path]))
 
     def test_diff_checks_cover_index_worktree_and_branch(self):
         commands = validation_plan.plan(["kernel/ipc.c"], "fast", "upstream")

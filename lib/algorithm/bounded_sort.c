@@ -93,7 +93,9 @@ enum micros_bounded_sort_result micros_bounded_sort(
     void *context
 )
 {
-    struct bounded_sort_range pending[MICROS_BOUNDED_SORT_COUNT_MAX];
+    /* Defer the larger partition so each nested active range at least halves. */
+    struct bounded_sort_range pending[8];
+    _Static_assert(MICROS_BOUNDED_SORT_COUNT_MAX <= 128, "recheck range stack and index bounds");
     size_t pending_count = 0;
     uint8_t *bytes = base;
     size_t start;
@@ -278,11 +280,21 @@ enum micros_bounded_sort_result micros_bounded_sort(
         left_count = pb - pa;
         right_count = pd - pc;
         if (left_count > 1 && right_count > 1) {
-            pending[pending_count].start =
-                (uint8_t)(start + length - right_count);
-            pending[pending_count].count = (uint8_t)right_count;
+            size_t right_start = start + length - right_count;
+
+            if (left_count <= right_count) {
+                pending[pending_count] = (struct bounded_sort_range){
+                    .start = (uint8_t)right_start, .count = (uint8_t)right_count,
+                };
+                length = left_count;
+            } else {
+                pending[pending_count] = (struct bounded_sort_range){
+                    .start = (uint8_t)start, .count = (uint8_t)left_count,
+                };
+                start = right_start;
+                length = right_count;
+            }
             ++pending_count;
-            length = left_count;
         } else if (left_count > 1) {
             length = left_count;
         } else if (right_count > 1) {

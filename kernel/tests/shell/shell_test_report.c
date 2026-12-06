@@ -107,7 +107,7 @@ static bool init_shell_final(
         && process.generation == context->init_process.generation
         && init_shell_capture(&context->current)
         && init_shell_runtime_idle(&context->current)
-        && context->current.services.pm.last_pid == 6
+        && context->current.services.pm.last_pid == MICROS_INIT_SHELL_FINAL_PID
         && init_shell_test_services_idle(
             &context->current.services,
             context->init_endpoint

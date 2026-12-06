@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/init_shell_bootstrap.h"
 #include "micros/spawn.h"
 
 enum {
@@ -107,7 +108,7 @@ static bool application_type_is_known(uint32_t type)
 static bool vfs_result_is_defined(enum micros_vfs_result result)
 {
     return (
-        result >= MICROS_VFS_RESULT_RANGE
+        result >= MICROS_VFS_RESULT_IO
         && result <= MICROS_VFS_RESULT_OK
     );
 }
@@ -440,6 +441,7 @@ static bool tty_request_is_exact(
 static bool validate_configuration_shape(
     const volatile struct micros_bootstrap_service_config *config,
     size_t service_count,
+    uint32_t filesystem_service_id,
     struct micros_vfs_service_endpoints *endpoints
 )
 {
@@ -509,7 +511,7 @@ static bool validate_configuration_shape(
         config->services[VFS_PM_SERVICE_ID - 1].endpoint;
     selected.tty = config->services[MICROS_TTY_SERVICE_ID - 1].endpoint;
     selected.ramfs =
-        config->services[MICROS_RAMFS_SERVICE_ID - 1].endpoint;
+        config->services[filesystem_service_id - 1].endpoint;
     selected.self =
         config->services[MICROS_VFS_SERVICE_ID - 1].endpoint;
     if (
@@ -530,6 +532,20 @@ bool micros_vfs_service_validate_configuration(
     return validate_configuration_shape(
         config,
         MICROS_VFS_SERVICE_ID,
+        MICROS_RAMFS_SERVICE_ID,
+        endpoints
+    );
+}
+
+bool micros_vfs_service_validate_mfs_configuration(
+    const volatile struct micros_bootstrap_service_config *config,
+    struct micros_vfs_service_endpoints *endpoints
+)
+{
+    return validate_configuration_shape(
+        config,
+        MICROS_BOOTSTRAP_SERVICE_CAPACITY,
+        MICROS_INIT_SHELL_MFS_SERVICE_ID,
         endpoints
     );
 }
@@ -546,6 +562,7 @@ bool micros_vfs_service_validate_test_configuration(
         || !validate_configuration_shape(
             config,
             MICROS_BOOTSTRAP_SERVICE_CAPACITY,
+            MICROS_RAMFS_SERVICE_ID,
             endpoints
         )
     ) {

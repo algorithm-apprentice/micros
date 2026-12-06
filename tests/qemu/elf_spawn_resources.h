@@ -8,6 +8,7 @@
 #include "kernel/vm/vm_handoff_core.h"
 #include "micros/frame_ownership.h"
 #include "micros/grant.h"
+#include "micros/init_shell_bootstrap.h"
 #include "servers/pm/pm_coordinator.h"
 #include "servers/ramfs/ramfs_core.h"
 #include "servers/tty/tty_service_core.h"
@@ -18,7 +19,11 @@
 
 enum {
     MICROS_ELF_SPAWN_TABLE_CAPACITY =
+#ifdef MICROS_BUILD_SHELL_TEST
+        (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT,
+#else
         (MICROS_ELF_SPAWN_SERVICE_COUNT + 1) * MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT,
+#endif
 };
 
 struct micros_elf_spawn_page_table {

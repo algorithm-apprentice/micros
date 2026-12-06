@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 enum {
-    MICROS_BOUNDED_SORT_COUNT_MAX = 64,
+    MICROS_BOUNDED_SORT_COUNT_MAX = 128,
 };
 
 typedef int (*micros_bounded_sort_compare)(

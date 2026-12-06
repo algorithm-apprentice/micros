@@ -153,40 +153,35 @@ static enum micros_vfs_core_error call_spawn_lookup(
         .length = decoded->path.size,
     };
     micros_grant_t grant = MICROS_GRANT_NONE;
-    enum micros_vfs_core_error error;
+    bool called;
 
-    error = create_spawn_grant(
-        io,
-        state->ramfs_endpoint,
-        (uint8_t *)path,
-        decoded->path.size,
-        MICROS_GRANT_PERMISSION_READ,
-        &grant,
-        result
-    );
-    if (
-        error != MICROS_VFS_CORE_OK
-        || *result != MICROS_VFS_CONTROL_RESULT_OK
-    ) {
-        return error;
+    if (state->mfs_root) {
+        request.path = path;
+    } else {
+        enum micros_vfs_core_error error = create_spawn_grant(
+            io,
+            state->ramfs_endpoint,
+            (uint8_t *)path,
+            decoded->path.size,
+            MICROS_GRANT_PERMISSION_READ,
+            &grant,
+            result
+        );
+        if (error != MICROS_VFS_CORE_OK || *result != MICROS_VFS_CONTROL_RESULT_OK) {
+            return error;
+        }
+        request.grant = grant;
     }
-    request.grant = grant;
     vfs_zero_bytes(response, sizeof(*response));
-    if (
-        io->ramfs_call == NULL
-        || io->ramfs_call(
-            io->context,
-            &request,
-            response
-        ) != MICROS_VFS_BACKEND_OK
-        || vfs_revoke_backend_grant(io, grant)
-            != MICROS_VFS_CORE_OK
-    ) {
+    called = io->ramfs_call != NULL
+        && io->ramfs_call(io->context, &request, response) == MICROS_VFS_BACKEND_OK;
+    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK)
+        || !called) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (response->result == MICROS_RAMFS_RESULT_OK) {
         if (
-            !vfs_namespace_response_node_is_valid(response)
+            !vfs_namespace_response_node_is_valid(state, response)
             || response->position != 0
             || response->count != 0
         ) {
@@ -212,8 +207,14 @@ static enum micros_vfs_core_error call_spawn_lookup(
         *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
         return MICROS_VFS_CORE_OK;
     }
+    if (response->failure == MICROS_VFS_RESULT_IO) {
+        *result = MICROS_VFS_CONTROL_RESULT_IO;
+        return MICROS_VFS_CORE_OK;
+    }
     if (
-        response->result == MICROS_RAMFS_RESULT_NOT_DIRECTORY
+        response->failure == MICROS_VFS_RESULT_ACCESS
+        || response->result == MICROS_RAMFS_RESULT_NOT_DIRECTORY
+        || (state->mfs_root && response->result == MICROS_RAMFS_RESULT_RANGE)
     ) {
         *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
@@ -235,6 +236,7 @@ static enum micros_vfs_core_error read_spawn_executable(
             .operation = MICROS_VFS_RAMFS_READ,
             .node = lookup->node,
             .file_offset = offset,
+            .file_size = lookup->file_size,
         };
         struct micros_vfs_ramfs_response response = {0};
         micros_grant_t grant = MICROS_GRANT_NONE;
@@ -260,16 +262,9 @@ static enum micros_vfs_core_error read_spawn_executable(
             return error;
         }
         request.grant = grant;
-        if (
-            io->ramfs_call == NULL
-            || io->ramfs_call(
-                io->context,
-                &request,
-                &response
-            ) != MICROS_VFS_BACKEND_OK
-            || vfs_revoke_backend_grant(io, grant)
-                != MICROS_VFS_CORE_OK
-        ) {
+        bool called = io->ramfs_call != NULL
+            && io->ramfs_call(io->context, &request, &response) == MICROS_VFS_BACKEND_OK;
+        if (vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK || !called) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         if (response.result != MICROS_RAMFS_RESULT_OK) {
@@ -284,7 +279,8 @@ static enum micros_vfs_core_error read_spawn_executable(
             ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
-            *result = MICROS_VFS_CONTROL_RESULT_IO;
+            *result = response.failure == MICROS_VFS_RESULT_NO_SPACE
+                ? MICROS_VFS_CONTROL_RESULT_NO_SPACE : MICROS_VFS_CONTROL_RESULT_IO;
             return MICROS_VFS_CORE_OK;
         }
         if (

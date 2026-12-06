@@ -2,9 +2,11 @@
 
 #include "micros/trap.h"
 
-_Noreturn void micros_init_shell_test_launch(void)
+static struct init_shell_test_context scenario_context;
+
+struct init_shell_test_context *init_shell_test_context_get(void)
 {
-    micros_bootstrap_runtime_launch(&micros_init_shell_test_config);
+    return &scenario_context;
 }
 
 bool micros_init_shell_test_handle_trap(

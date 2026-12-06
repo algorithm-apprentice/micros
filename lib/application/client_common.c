@@ -126,6 +126,8 @@ static bool application_client_vfs_success_is_valid(
             && result->count == 0
             && result->position == 0;
     case MICROS_VFS_MESSAGE_CLOSE:
+    case MICROS_VFS_MESSAGE_MKDIR:
+    case MICROS_VFS_MESSAGE_CHDIR:
         return result->descriptor == 0
             && result->mode == 0
             && result->count == 0
@@ -177,7 +179,7 @@ enum micros_application_client_error application_client_vfs_call(
             != MICROS_VFS_PROTOCOL_VERSION
         || application_client_read_u32(&message->payload[4])
             != request_type
-        || service_result < MICROS_VFS_RESULT_RANGE
+        || service_result < MICROS_VFS_RESULT_IO
         || service_result > MICROS_VFS_RESULT_OK
         || application_client_read_u32(&message->payload[12]) != 0
         || !application_client_bytes_zero(&message->payload[40], 8)

@@ -17,31 +17,37 @@ from tools.user_elf_format import ElfFormatError
 from tools.user_elf_parse import load_elf
 
 
-SERVICES = (
+CORE_SERVICES = (
     ("launcher", 1, "BOOTSTRAP_LAUNCHER", 0, "CONTROLLER", 1),
     ("vm", 2, "VM", 1, "VM", 1),
     ("pm", 3, "PM", 2, "PM", 1),
     ("tty", 4, "TTY", 4, "CONSOLE_OWNER", 1),
+)
+RAMFS_SERVICES = CORE_SERVICES + (
     ("ramfs", 5, "RAMFS", 8, None, 1),
     ("vfs", 6, "VFS", 16, None, 1),
 )
-FIXED_LIMITS = {"vm": 160, "pm": 32, "ramfs": 192, "vfs": 80}
+MFS_SERVICES = CORE_SERVICES + (
+    ("blk", 5, "BLK", 8, None, 1),
+    ("vfs", 6, "VFS", 64, None, 1),
+    ("mfs", 7, "MFS", 16, None, 1),
+)
+FIXED_LIMITS = {"vm": 160, "pm": 32, "ramfs": 192, "vfs": 80, "blk": 48, "mfs": 64}
 OBJECTS = (
     ("vm", "service_context", "VM_CONTEXT"),
     ("pm", "service_context", "PM_CONTEXT"),
     ("tty", "tty_service", "TTY_STATE"),
     ("tty", "tty_uart", "TTY_UART"),
-    ("ramfs", "ramfs_state", "RAMFS_STATE"),
     ("vfs", "vfs_state", "VFS_STATE"),
 )
 REPORT_SYMBOL = "micros_init_shell_report"
 REPORT_BYTES = struct.pack("<II", 0x00100073, 0x00008067)
 
 
-def _service_descriptors(images):
+def _service_descriptors(images, services):
     descriptors = {}
     limits = {}
-    for role, _, _, _, _, stack in SERVICES:
+    for role, _, _, _, _, stack in services:
         descriptor = generate_bootstrap_fixture._validated_descriptor(
             images[role],
             "init_shell_" + role,
@@ -115,9 +121,9 @@ def _application_report(image):
     return symbol.value
 
 
-def _render_images(descriptors):
+def _render_images(descriptors, services):
     output = []
-    for role, _, _, _, _, _ in SERVICES:
+    for role, _, _, _, _, _ in services:
         output.extend(
             generate_bootstrap_fixture._render_segment_bytes(
                 descriptors[role],
@@ -125,10 +131,10 @@ def _render_images(descriptors):
         )
     output.extend((
         "const struct micros_bootstrap_image",
-        "    micros_init_shell_test_images"
+        "    micros_init_shell_boot_images"
         "[MICROS_INIT_SHELL_SERVICE_COUNT] = {",
     ))
-    for role, service_id, _, _, _, _ in SERVICES:
+    for role, service_id, _, _, _, _ in services:
         output.extend(
             generate_bootstrap_fixture._render_image(
                 descriptors[role],
@@ -171,35 +177,39 @@ def _render_manifest_entry(service, limit):
     return [*output, "        },"]
 
 
-def _render_manifest(limits):
+def _render_manifest(limits, services):
     output = [
         "const struct micros_bootstrap_manifest "
-        "micros_init_shell_test_manifest = {",
+        "micros_init_shell_boot_manifest = {",
         "    .header = {",
         "        .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
         "        .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
         "        .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
         "        .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
         "        .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
-        "        .entry_count = MICROS_INIT_SHELL_SERVICE_COUNT,",
+        f"        .entry_count = {len(services)},",
         f"        .total_user_page_limit = {sum(limits.values())},",
         "        .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
         "    },",
         "    .entries = {",
     ]
-    for service in SERVICES:
+    for service in services:
         output.extend(_render_manifest_entry(service, limits[service[0]]))
     return [*output, "    },", "};", ""]
 
 
-def _render_objects(descriptors):
-    ids = {role: service_id for role, service_id, *_ in SERVICES}
+def _render_objects(descriptors, services):
+    ids = {role: service_id for role, service_id, *_ in services}
+    root_object = (
+        ("mfs", "service_state", "MFS_STATE") if "mfs" in ids
+        else ("ramfs", "ramfs_state", "RAMFS_STATE")
+    )
     output = [
         "const struct micros_init_shell_service_object",
         "    micros_init_shell_test_objects"
         "[MICROS_INIT_SHELL_OBJECT_COUNT] = {",
     ]
-    for role, name, index in OBJECTS:
+    for role, name, index in (*OBJECTS, root_object):
         symbol = _writable_object(descriptors[role], role, name)
         output.extend((
             f"    [MICROS_INIT_SHELL_OBJECT_{index}] = {{",
@@ -212,45 +222,45 @@ def _render_objects(descriptors):
 
 
 def render_fixture(images):
-    roles = {service[0] for service in SERVICES} | {"init"}
-    if set(images) != roles:
-        raise ElfFormatError(
-            "fixture requires exactly six services and init",
-        )
-    descriptors, limits = _service_descriptors(images)
-    report = _application_report(images["init"])
+    services = MFS_SERVICES if "mfs" in images else RAMFS_SERVICES
+    roles = {service[0] for service in services}
+    if set(images) - {"init"} != roles:
+        raise ElfFormatError("expected exactly one RAMFS or MFS root topology")
+    descriptors, limits = _service_descriptors(images, services)
     output = [
-        '#include "kernel/tests/shell/shell_test_fixture.h"',
+        '#include "kernel/boot/init_shell_bootstrap.h"',
         '#include "micros/tty.h"',
         "",
     ]
-    output.extend(_render_images(descriptors))
-    output.extend(_render_manifest(limits))
-    output.extend(_render_objects(descriptors))
-    output.extend((
-        "const uint64_t micros_init_shell_report_address =",
-        f"    UINT64_C(0x{report:016x});",
-        "",
-    ))
+    output.extend(_render_images(descriptors, services))
+    output.extend(_render_manifest(limits, services))
+    if "init" in images:
+        report = _application_report(images["init"])
+        output.extend(('#include "kernel/tests/shell/shell_test_fixture.h"', ""))
+        output.extend(_render_objects(descriptors, services))
+        output.extend((
+            "const uint64_t micros_init_shell_report_address =",
+            f"    UINT64_C(0x{report:016x});",
+            "",
+        ))
     return "\n".join(output)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Generate the checked init and shell fixture.",
+        description="Generate the checked init and shell boot images and manifest.",
     )
-    for role in (*[service[0] for service in SERVICES], "init"):
-        parser.add_argument(
-            "--" + role + "-elf",
-            required=True,
-            type=Path,
-        )
+    common = (*[service[0] for service in CORE_SERVICES], "vfs")
+    optional = ("ramfs", "blk", "mfs", "init")
+    for role in (*common, *optional):
+        parser.add_argument(f"--{role}-elf", required=role in common, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
         images = {
             role: load_elf(getattr(arguments, role + "_elf"))
-            for role in (*[service[0] for service in SERVICES], "init")
+            for role in (*common, *optional)
+            if getattr(arguments, role + "_elf") is not None
         }
         content = render_fixture(images)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
