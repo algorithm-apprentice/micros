@@ -58,7 +58,8 @@ static bool target_thread_allows_vm_mutation(
     bool allow_exec_teardown
 )
 {
-    uint32_t flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    uint32_t flags = thread->runtime_flags
+        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
 
     if (
         flags == MICROS_THREAD_RTS_IPC_REPLY
@@ -944,6 +945,109 @@ bool micros_vm_dynamic_handle_user_page_fault(
     return true;
 }
 
+bool micros_vm_dynamic_enqueue_pm_fault(
+    struct micros_process_handle owner,
+    struct micros_thread_handle thread_handle,
+    uint32_t cause_code
+)
+{
+    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct micros_pm_control_state *pm_control = micros_pm_control_runtime_state();
+    struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
+    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    const struct micros_process *process;
+    const struct micros_thread *thread;
+    struct micros_ipc_kernel_notification_plan notify_plan;
+    uint16_t slot = owner.slot;
+    uint16_t tail;
+
+    if (
+        bootstrap == NULL
+        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || pm_control == NULL
+        || vm == NULL
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || objects == NULL
+        || registry == NULL
+        || slot >= MICROS_PROCESS_CAPACITY
+        || vm->pm_fault_count >= MICROS_PROCESS_CAPACITY
+        || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
+        || vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE
+        || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
+        || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, owner)
+    ) {
+        return false;
+    }
+    if (
+        micros_ipc_prepare_kernel_notification(
+            registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
+        ) != MICROS_IPC_OK
+    ) {
+        return false;
+    }
+    if (
+        micros_thread_runtime_flags_set(
+            objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+        ) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return false;
+    }
+    vm->faults[slot] = (struct micros_vm_fault_record){
+        .state = MICROS_VM_FAULT_STATE_KILLED,
+        .cause = cause_code,
+        .endpoint = process->primary_endpoint,
+        .fault_pc = thread->user_context.sepc,
+    };
+    tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
+    vm->pm_fault_queue[tail] = slot;
+    ++vm->pm_fault_count;
+    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+    return true;
+}
+
+bool micros_vm_dynamic_handle_user_exception(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    uint64_t cause_code
+)
+{
+    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_thread_handle current_thread;
+    const struct micros_thread *thread;
+
+    if (
+        cause_code != MICROS_EXCEPTION_INSTRUCTION_MISALIGNED
+        && cause_code != MICROS_EXCEPTION_INSTRUCTION_ACCESS_FAULT
+        && cause_code != MICROS_EXCEPTION_ILLEGAL_INSTRUCTION
+        && cause_code != MICROS_EXCEPTION_BREAKPOINT
+        && cause_code != MICROS_EXCEPTION_LOAD_ADDRESS_MISALIGNED
+        && cause_code != MICROS_EXCEPTION_LOAD_ACCESS_FAULT
+        && cause_code != MICROS_EXCEPTION_STORE_ADDRESS_MISALIGNED
+        && cause_code != MICROS_EXCEPTION_STORE_ACCESS_FAULT
+    ) {
+        return false;
+    }
+    if (
+        objects == NULL
+        || micros_hart_current_thread(
+               objects, micros_kernel_object_runtime_boot_hart_handle(), &current_thread
+           ) != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+        || !micros_vm_dynamic_enqueue_pm_fault(thread->owner, current_thread, (uint32_t)cause_code)
+    ) {
+        return false;
+    }
+    if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
+        MICROS_TRAP_PANIC(hart->hardware_id, "user-exception-return", frame);
+    }
+    return true;
+}
+
 static enum micros_syscall_abi_result handle_fault_dequeue(
     struct micros_vm_handoff_state *vm,
     uint64_t output_address
@@ -1018,7 +1122,9 @@ static enum micros_syscall_abi_result handle_fault_resume(
         vm->faults[slot].state != MICROS_VM_FAULT_STATE_CLAIMED
         || vm->faults[slot].endpoint != endpoint_value
         || vm->faults[slot].fault_token != fault_token
-        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != MICROS_THREAD_RTS_PAGEFAULT
+        || (thread->runtime_flags
+            & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP))
+            != MICROS_THREAD_RTS_PAGEFAULT
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -1065,7 +1171,9 @@ static enum micros_syscall_abi_result handle_fault_kill(
         vm->faults[slot].state != MICROS_VM_FAULT_STATE_CLAIMED
         || vm->faults[slot].endpoint != endpoint_value
         || vm->faults[slot].fault_token != fault_token
-        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != MICROS_THREAD_RTS_PAGEFAULT
+        || (thread->runtime_flags
+            & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP))
+            != MICROS_THREAD_RTS_PAGEFAULT
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }

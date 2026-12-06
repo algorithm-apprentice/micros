@@ -254,8 +254,10 @@ void micros_pm_control_exit_begin_commit_prevalidated(
         plan->endpoint
     );
     thread->runtime_flags =
-        (thread->runtime_flags & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_PAGEFAULT))
+        (thread->runtime_flags & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_SIGNAL_STOP))
         | MICROS_THREAD_RTS_INACTIVE;
+    thread->signal_frame_pending = false;
+    micros_pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
     thread->sched_managed = false;
     thread->sched_event_queued = false;
     state->last_exit_token = plan->exit_token;

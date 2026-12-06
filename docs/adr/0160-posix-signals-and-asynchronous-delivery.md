@@ -57,7 +57,7 @@ application exceptions to PM.
   `signo`, `saved_mask`, `flags`, and the full `struct micros_user_context`
   (`33` 64-bit architectural registers).
 - **Deferred user-return frame delivery**: Each `struct micros_thread` carries
-  `signal_frame_pending` and a 40-byte `struct micros_pm_signal_delivery`.
+  `signal_frame_pending` and a 32-byte `struct micros_pm_signal_delivery`.
   Inside `kernel/scheduler/scheduler_return.c`, immediately after
   `scheduler_runtime_commit_completion_or_panic` flushes any pending IPC
   completion into the thread's buffer and `a0`, if `signal_frame_pending` is
@@ -137,7 +137,7 @@ application exceptions to PM.
 ### 4. VFS Wait Interruption (`include/micros/vfs.h`, `servers/vfs/`)
 
 - Add `MICROS_VFS_RESULT_INTERRUPTED` (`-23`) and PM-only trusted control
-  command `MICROS_VFS_CONTROL_INTERRUPT_PROCESS` (`8`).
+  command `MICROS_VFS_CONTROL_INTERRUPT_PROCESS` (`10`).
 - When PM delivers a caught signal to a process that may be blocked in VFS,
   PM invokes `MICROS_VFS_CONTROL_INTERRUPT_PROCESS(endpoint)`. VFS cancels any
   blocking pipe I/O waiter, FIFO open waiter, or console wait for that endpoint

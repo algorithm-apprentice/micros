@@ -286,7 +286,91 @@ static bool test_exit_decodes(void)
     arguments.a4 = MICROS_ENDPOINT_NONE;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     arguments.a4 = UINT32_C(0x00123004);
-    arguments.a0 = 13;
+
+    /* SIGNAL_STAGE decode */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_SIGNAL_STAGE,
+        .a1 = UINT32_C(0x00123004),
+        .a2 = (uint64_t)MICROS_SIGUSR1 | ((uint64_t)MICROS_SA_NODEFER << 32),
+        .a3 = MICROS_USER_VIRTUAL_BASE + 0x100,
+        .a4 = MICROS_USER_VIRTUAL_BASE + 0x200,
+        .a5 = MICROS_SIGNAL_BIT(MICROS_SIGUSR2),
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_SIGNAL_STAGE
+        && request.endpoint == UINT32_C(0x00123004)
+        && request.signal_signo == MICROS_SIGUSR1
+        && request.signal_flags == MICROS_SA_NODEFER
+        && request.signal_handler_pc == MICROS_USER_VIRTUAL_BASE + 0x100
+        && request.signal_restorer_pc == MICROS_USER_VIRTUAL_BASE + 0x200
+        && request.signal_saved_mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
+    );
+    arguments.a2 = 0;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a2 = 32;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a2 = MICROS_SIGUSR1;
+    arguments.a3 += 1;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a3 -= 1;
+    arguments.a5 = UINT64_C(1) << 31;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+
+    /* SIGNAL_RETURN decode */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_SIGNAL_RETURN,
+        .a1 = UINT32_C(0x00123004),
+        .a2 = MICROS_USER_VIRTUAL_BASE + 0x1000,
+        .a3 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a4 = MICROS_PM_SIGNAL_RETURN_SIZE,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_SIGNAL_RETURN
+        && request.endpoint == UINT32_C(0x00123004)
+        && request.signal_frame_sp == MICROS_USER_VIRTUAL_BASE + 0x1000
+        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+    );
+    arguments.a2 += 8;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a2 -= 8;
+    arguments.a4 = 16;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+
+    /* SIGNAL_STOP decode */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_SIGNAL_STOP,
+        .a1 = UINT32_C(0x00123004),
+        .a2 = 1,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_SIGNAL_STOP
+        && request.endpoint == UINT32_C(0x00123004)
+        && request.signal_stop == 1
+    );
+    arguments.a2 = 2;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+
+    /* KILL_BEGIN decode */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_KILL_BEGIN,
+        .a1 = UINT32_C(0x00123004),
+        .a2 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a3 = MICROS_PM_EXIT_BEGIN_SIZE,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_KILL_BEGIN
+        && request.endpoint == UINT32_C(0x00123004)
+        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+    );
+    arguments.a0 = 17;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     return true;
 }

@@ -247,6 +247,8 @@ void micros_pm_control_exec_begin_commit_prevalidated(
     struct micros_thread *thread = &objects->threads[plan->caller_thread.slot];
 
     kernel_object_clear_thread_ipc_state(thread);
+    thread->signal_frame_pending = false;
+    micros_pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
     thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
     thread->sched_event_queued = false;
     micros_pm_control_clear_bytes(&state->exec, sizeof(state->exec));

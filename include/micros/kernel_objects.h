@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "micros/ipc.h"
+#include "micros/signal.h"
 #include "micros/user_context.h"
 
 enum {
@@ -34,6 +35,7 @@ enum {
 #define MICROS_THREAD_RTS_IPC_RECEIVE UINT32_C(0x00000010)
 #define MICROS_THREAD_RTS_IPC_REPLY UINT32_C(0x00000020)
 #define MICROS_THREAD_RTS_PAGEFAULT UINT32_C(0x00000040)
+#define MICROS_THREAD_RTS_SIGNAL_STOP UINT32_C(0x00000080)
 #define MICROS_THREAD_RTS_IPC_MASK \
     ( \
         MICROS_THREAD_RTS_IPC_SEND \
@@ -47,6 +49,7 @@ enum {
         | MICROS_THREAD_RTS_PREEMPTED \
         | MICROS_THREAD_RTS_IPC_MASK \
         | MICROS_THREAD_RTS_PAGEFAULT \
+        | MICROS_THREAD_RTS_SIGNAL_STOP \
     )
 
 struct micros_process_handle {
@@ -127,6 +130,8 @@ struct micros_thread {
     uint32_t ipc_reply_callee;
     uint32_t ipc_reply_phase;
     struct micros_thread_handle ipc_request_receiver;
+    bool signal_frame_pending;
+    struct micros_pm_signal_delivery signal_delivery;
 };
 
 struct micros_hart_trap_anchor {

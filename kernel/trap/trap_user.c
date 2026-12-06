@@ -165,6 +165,14 @@ void trap_handle_user_trap(
     )) {
         return;
     }
+    if (
+        !user_timer
+        && !user_external
+        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && micros_vm_dynamic_handle_user_exception(hart, frame, cause_code)
+    ) {
+        return;
+    }
     if (trap_route_user_ecalls(hart, frame, user_timer, cause_code)) {
         return;
     }

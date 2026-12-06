@@ -1,3 +1,4 @@
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "tests/host/pm_control_execution_test_internal.h"
 
 #include <stdbool.h>
@@ -1073,6 +1074,180 @@ static bool test_fork_prepare_activate_and_abort(
     return true;
 }
 
+static bool test_signal_stage_return_stop_and_kill_begin(
+    struct pm_control_execution_test_context *context
+)
+{
+    struct micros_process_handle child;
+    struct micros_thread_handle child_thread;
+    struct micros_pm_control_signal_stage_plan stage_plan;
+    struct micros_pm_control_signal_stop_plan stop_plan;
+    struct micros_pm_control_signal_return_plan ret_plan;
+    struct micros_pm_control_exit_begin_plan kill_plan;
+    struct micros_pm_control_exit_detach_plan detach_plan;
+    struct micros_pm_signal_delivery delivery = {
+        .signo = MICROS_SIGUSR1,
+        .flags = MICROS_SA_NODEFER,
+        .handler_pc = MICROS_APPLICATION_ENTRY + 0x40,
+        .restorer_pc = MICROS_APPLICATION_ENTRY + 0x80,
+        .saved_mask = MICROS_SIGNAL_BIT(MICROS_SIGUSR2),
+    };
+    struct micros_signal_frame frame;
+    uint32_t child_endpoint = 0;
+
+    EXPECT_TRUE(
+        pm_control_execution_test_initialize_fixture(context)
+        && pm_control_execution_test_activate_child(context, &child_thread)
+    );
+    child = context->child;
+    child_endpoint = pm_control_execution_test_process_endpoint(child);
+
+    /* 1. SIGNAL_STAGE succeeds once and rejects duplicate staging until cleared. */
+    EXPECT_TRUE(
+        micros_pm_control_signal_stage_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &delivery, &stage_plan
+        ) == MICROS_PM_CONTROL_OK
+        && !stage_plan.clear_fault
+    );
+    micros_pm_control_signal_stage_commit_prevalidated(&context->objects, &context->vm, &stage_plan);
+    EXPECT_TRUE(
+        context->objects.threads[child_thread.slot].signal_frame_pending
+        && context->objects.threads[child_thread.slot].signal_delivery.signo == MICROS_SIGUSR1
+        && micros_pm_control_signal_stage_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &delivery, &stage_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    context->objects.threads[child_thread.slot].signal_frame_pending = false;
+    memset(
+        &context->objects.threads[child_thread.slot].signal_delivery, 0,
+        sizeof(context->objects.threads[child_thread.slot].signal_delivery)
+    );
+
+    /* 2. SIGNAL_STOP sets/unsets RTS_SIGNAL_STOP and unlinks/re-enqueues on ready queue. */
+    EXPECT_TRUE(
+        context->objects.threads[child_thread.slot].ready_linked
+        && micros_pm_control_signal_stop_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, &stop_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
+    EXPECT_TRUE(
+        !context->objects.threads[child_thread.slot].ready_linked
+        && (context->objects.threads[child_thread.slot].runtime_flags
+            & MICROS_THREAD_RTS_SIGNAL_STOP) != 0
+        && micros_pm_control_signal_stop_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, &stop_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
+    EXPECT_TRUE(
+        context->objects.threads[child_thread.slot].ready_linked
+        && context->objects.threads[child_thread.slot].runtime_flags == 0
+    );
+
+    /* 3. SIGNAL_RETURN validates frame, sanitizes sstatus, restores registers, and clears IPC_REPLY. */
+    EXPECT_TRUE(
+        pm_control_execution_test_block_child_in_exit_call(context, child_thread)
+    );
+    context->objects.threads[child_thread.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+
+    memset(&frame, 0, sizeof(frame));
+    frame.magic = MICROS_SIGNAL_FRAME_MAGIC;
+    frame.version = MICROS_SIGNAL_FRAME_VERSION;
+    frame.signo = MICROS_SIGUSR1;
+    frame.saved_mask = MICROS_SIGNAL_BIT(MICROS_SIGTERM);
+    frame.saved_context.sepc = MICROS_APPLICATION_ENTRY + 0x120;
+    frame.saved_context.sp = MICROS_APPLICATION_STACK_TOP - 256;
+    frame.saved_context.a0 = UINT64_C(0xdeadbeef);
+    frame.saved_context.sstatus = UINT64_C(0xffffffff); /* attempted privilege escalation must be sanitized! */
+    EXPECT_TRUE(
+        micros_pm_control_signal_return_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &frame, &ret_plan
+        ) == MICROS_PM_CONTROL_OK
+        && ret_plan.restored_context.sstatus != UINT64_C(0xffffffff)
+        && ret_plan.restored_context.a0 == UINT64_C(0xdeadbeef)
+        && ret_plan.result.saved_mask == MICROS_SIGNAL_BIT(MICROS_SIGTERM)
+    );
+    frame.magic = 0;
+    EXPECT_TRUE(
+        micros_pm_control_signal_return_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &frame, &ret_plan
+        ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
+    );
+    micros_pm_control_signal_return_commit_prevalidated(&context->objects, &ret_plan);
+    EXPECT_TRUE(
+        context->objects.threads[child_thread.slot].runtime_flags == 0
+        && context->objects.threads[child_thread.slot].ready_linked
+        && context->objects.threads[child_thread.slot].ipc_reply_token == 0
+        && context->objects.threads[child_thread.slot].user_context.sepc
+            == MICROS_APPLICATION_ENTRY + 0x120
+        && context->objects.threads[child_thread.slot].user_context.a0 == UINT64_C(0xdeadbeef)
+    );
+
+    /* 4. SIGNAL_STAGE on PM_CLAIMED fault clears fault record and wakes thread into handler. */
+    EXPECT_TRUE(
+        micros_thread_runtime_flags_set(
+            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+    context->vm.faults[child.slot] = (struct micros_vm_fault_record){
+        .state = MICROS_VM_FAULT_STATE_PM_CLAIMED,
+        .cause = 13,
+        .endpoint = child_endpoint,
+    };
+    delivery.signo = MICROS_SIGSEGV;
+    EXPECT_TRUE(
+        micros_pm_control_signal_stage_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &delivery, &stage_plan
+        ) == MICROS_PM_CONTROL_OK
+        && stage_plan.clear_fault
+    );
+    micros_pm_control_signal_stage_commit_prevalidated(&context->objects, &context->vm, &stage_plan);
+    EXPECT_TRUE(
+        context->vm.faults[child.slot].state == MICROS_VM_FAULT_STATE_NONE
+        && context->objects.threads[child_thread.slot].runtime_flags == 0
+        && context->objects.threads[child_thread.slot].ready_linked
+        && context->objects.threads[child_thread.slot].signal_frame_pending
+    );
+
+    /* 5. KILL_BEGIN asynchronously stops a runnable thread (even with staged signal + delivery)
+     * into EXIT_STOPPED so standard EXIT_DETACH -> ipc_close succeeds cleanly. */
+    context->objects.threads[child_thread.slot].ipc_delivery_pending = true;
+    context->objects.threads[child_thread.slot].ipc_receive_buffer = MICROS_APPLICATION_STACK_TOP - 64;
+    context->objects.threads[child_thread.slot].ipc_inbound_message.source = context->control.endpoint;
+    context->objects.threads[child_thread.slot].ipc_inbound_message.type = MICROS_PM_MESSAGE_RESULT;
+    EXPECT_TRUE(
+        micros_pm_control_kill_begin_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &kill_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_kill_begin_commit_prevalidated(
+        &context->control, &context->objects, &context->endpoints, &context->vm, &kill_plan
+    );
+    EXPECT_TRUE(
+        context->control.exit.phase == MICROS_PM_CONTROL_EXIT_STOPPED
+        && !context->objects.threads[child_thread.slot].ready_linked
+        && !context->objects.threads[child_thread.slot].signal_frame_pending
+        && !context->objects.threads[child_thread.slot].ipc_delivery_pending
+        && context->objects.threads[child_thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE
+        && micros_pm_control_exit_detach_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            kill_plan.exit_token, child_endpoint, &detach_plan
+        ) == MICROS_PM_CONTROL_OK
+        && micros_ipc_endpoint_close(&context->endpoints, &context->objects, child_endpoint)
+            == MICROS_IPC_OK
+    );
+    return true;
+}
+
 bool test_exit_begin_detach_release(
     struct pm_control_execution_test_context *context
 )
@@ -1093,5 +1268,6 @@ bool test_exit_begin_detach_release(
         && test_fault_killed_exit_path(context)
         && test_transactional_exec_lifecycle(context)
         && test_fork_prepare_activate_and_abort(context)
+        && test_signal_stage_return_stop_and_kill_begin(context)
     );
 }
