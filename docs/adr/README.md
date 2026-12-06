@@ -175,3 +175,4 @@ to make the project appear more consistent than it was.
 | [0157](0157-transactional-exec-image-replacement.md) | Transactional `exec` image replacement and `FD_CLOEXEC` enforcement | Accepted |
 | [0158](0158-copy-on-write-fork-and-shared-vm-frames.md) | Copy-on-write `fork` and shared VM frames | Accepted |
 | [0159](0159-vfs-namespace-mutations-and-named-fifos.md) | VFS namespace mutations, file status flags, truncation, and named FIFOs | Accepted |
+| [0160](0160-posix-signals-and-asynchronous-delivery.md) | POSIX signals and asynchronous delivery | Accepted |
