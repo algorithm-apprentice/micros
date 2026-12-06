@@ -170,6 +170,8 @@ enum micros_vm_handoff_error micros_vm_exit_release_preflight(
         || record->dynamic_page_count != 0
         || record->dynamic_table_count != 0
         || record->hidden_page_count != 0
+        || record->shared_mapped_count != 0
+        || record->shared_hidden_count != 0
     ) {
         return MICROS_VM_HANDOFF_ERROR_STATE;
     }

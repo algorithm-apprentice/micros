@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/spawn.h"
+
 enum {
     MICROS_VM_LOAD_BEGIN_RESULT_VERSION = 1,
     MICROS_VM_LOAD_BEGIN_RESULT_SIZE = 32,
@@ -13,6 +15,8 @@ enum {
     MICROS_VM_LOAD_FREEZE_RESULT_SIZE = 32,
     MICROS_VM_EXEC_SWAP_RESULT_VERSION = 1,
     MICROS_VM_EXEC_SWAP_RESULT_SIZE = 32,
+    MICROS_VM_FORK_CLONE_PLAN_VERSION = 1,
+    MICROS_VM_FORK_CLONE_PLAN_SIZE = 192,
     MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT = 4,
 };
 
@@ -55,6 +59,17 @@ struct micros_vm_exec_swap_result {
     uint64_t reserved[2];
 };
 
+struct micros_vm_fork_clone_plan {
+    uint32_t version;
+    uint32_t size;
+    uint32_t parent_endpoint;
+    uint32_t entry_count;
+    uint64_t parent_load_token;
+    uint64_t child_load_token;
+    uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+};
+
 _Static_assert(sizeof(struct micros_vm_load_begin_result) == MICROS_VM_LOAD_BEGIN_RESULT_SIZE,
                "VM load-begin result ABI changed");
 _Static_assert(offsetof(struct micros_vm_load_begin_result, version) == 0 &&
@@ -92,5 +107,16 @@ _Static_assert(offsetof(struct micros_vm_exec_swap_result, version) == 0 &&
                    offsetof(struct micros_vm_exec_swap_result, final_load_token) == 8 &&
                    offsetof(struct micros_vm_exec_swap_result, reserved) == 16,
                "VM exec-swap result offsets changed");
+_Static_assert(sizeof(struct micros_vm_fork_clone_plan) == MICROS_VM_FORK_CLONE_PLAN_SIZE,
+               "VM fork-clone plan ABI changed");
+_Static_assert(offsetof(struct micros_vm_fork_clone_plan, version) == 0 &&
+                   offsetof(struct micros_vm_fork_clone_plan, size) == 4 &&
+                   offsetof(struct micros_vm_fork_clone_plan, parent_endpoint) == 8 &&
+                   offsetof(struct micros_vm_fork_clone_plan, entry_count) == 12 &&
+                   offsetof(struct micros_vm_fork_clone_plan, parent_load_token) == 16 &&
+                   offsetof(struct micros_vm_fork_clone_plan, child_load_token) == 24 &&
+                   offsetof(struct micros_vm_fork_clone_plan, table_frames) == 32 &&
+                   offsetof(struct micros_vm_fork_clone_plan, data_frames) == 64,
+               "VM fork-clone plan offsets changed");
 
 #endif

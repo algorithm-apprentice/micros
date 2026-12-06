@@ -259,7 +259,17 @@ enum micros_pm_control_error micros_pm_control_state_validate(
                     state->prepared.endpoint,
                     state->prepared.process
                 )
-                || state->prepared.reserved != 0
+                || (
+                    state->prepared.fork_parent_endpoint != 0
+                    && (
+                        state->prepared.fork_parent_endpoint
+                            == MICROS_ENDPOINT_ANY
+                        || state->prepared.fork_parent_endpoint
+                            == state->endpoint
+                        || state->prepared.fork_parent_endpoint
+                            == state->prepared.endpoint
+                    )
+                )
             )
         )
     ) {
@@ -710,10 +720,20 @@ bool micros_pm_control_vm_prepared_binding_is_valid(
             state->prepared.thread,
             &thread
         ) == MICROS_KERNEL_OBJECT_OK
-        && prepared_context_matches(
-            &thread->user_context,
-            record,
-            state->prepared.initial_sstatus
+        && (
+            state->prepared.fork_parent_endpoint == 0
+                ? prepared_context_matches(
+                    &thread->user_context,
+                    record,
+                    state->prepared.initial_sstatus
+                )
+                : (
+                    thread->user_context.sstatus
+                        == state->prepared.initial_sstatus
+                    && thread->user_context.a0 == MICROS_SYSCALL_ABI_OK
+                    && thread->user_context.sepc != 0
+                    && thread->user_context.sp != 0
+                )
         )
     );
 }

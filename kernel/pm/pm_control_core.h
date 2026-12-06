@@ -32,6 +32,7 @@ struct micros_pm_control_request {
     uint64_t load_token;
     uint64_t mapping_generation;
     uint64_t prepared_token;
+    uint64_t child_pid;
 };
 
 struct micros_pm_control_state {
@@ -56,7 +57,7 @@ struct micros_pm_control_state {
         struct micros_thread_handle thread;
         struct micros_hart_handle hart;
         uint32_t endpoint;
-        uint32_t reserved;
+        uint32_t fork_parent_endpoint;
     } prepared;
     uint64_t last_exit_token;
     struct {
@@ -100,12 +101,14 @@ struct micros_pm_control_prepare_plan {
     struct micros_process_handle process;
     struct micros_thread_handle thread;
     uint32_t endpoint;
-    uint32_t reserved;
+    uint32_t fork_parent_endpoint;
     uint64_t reservation_token;
     uint64_t load_token;
     uint64_t mapping_generation;
     uint64_t prepared_token;
+    uint64_t fork_receive_buffer;
     struct micros_user_context initial_context;
+    struct micros_ipc_message fork_child_reply;
     struct micros_pm_prepared_result result;
 };
 
@@ -257,6 +260,19 @@ void micros_pm_control_prepare_commit_prevalidated(
     struct micros_vm_handoff_state *vm,
     const struct micros_pm_control_prepare_plan *plan,
     const struct micros_pm_control_execution_binding *binding
+);
+
+enum micros_pm_control_error micros_pm_control_prepare_fork_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint64_t reservation_token,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    uint32_t parent_endpoint,
+    uint64_t child_pid,
+    struct micros_pm_control_prepare_plan *plan
 );
 
 enum micros_pm_control_error

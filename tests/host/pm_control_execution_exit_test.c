@@ -889,6 +889,178 @@ static bool test_transactional_exec_lifecycle(
     return true;
 }
 
+static bool test_fork_prepare_activate_and_abort(
+    struct pm_control_execution_test_context *context
+)
+{
+    struct micros_thread_handle parent_thread;
+    struct micros_process_handle parent;
+    uint32_t parent_endpoint;
+    struct micros_pm_control_reserve_plan reserve;
+    struct micros_process_handle child;
+    struct micros_vm_load_begin_plan vm_begin;
+    struct micros_vm_fork_clone_plan clone_req = {0};
+    struct micros_vm_fork_clone_state_plan clone_plan = {0};
+    struct micros_frame_vm_freeze_plan clone_ownership;
+    struct micros_pm_control_prepare_plan fork_prepare;
+    struct micros_pm_control_execution_binding fork_binding = {0};
+    struct micros_pm_control_abort_prepared_plan abort_plan;
+    struct micros_pm_control_activate_plan activate_plan;
+    uint64_t fork_base_pa = UINT64_C(0x00600000);
+    size_t i;
+
+    EXPECT_TRUE(pm_control_execution_test_initialize_fixture(context));
+    EXPECT_TRUE(
+        pm_control_execution_test_activate_child(context, &parent_thread)
+        && pm_control_execution_test_block_child_in_exit_call(context, parent_thread)
+    );
+    parent = context->child;
+    parent_endpoint = pm_control_execution_test_process_endpoint(parent);
+
+    /* Give parent distinctive user registers while waiting in canonical RTS_IPC_REPLY on PM. */
+    context->objects.threads[parent_thread.slot].user_context.sepc = MICROS_APPLICATION_ENTRY + 0x100;
+    context->objects.threads[parent_thread.slot].user_context.sp = MICROS_APPLICATION_STACK_TOP - 128;
+    context->objects.threads[parent_thread.slot].user_context.ra = UINT64_C(0x40000240);
+    context->objects.threads[parent_thread.slot].user_context.s0 = UINT64_C(0x1122334455667788);
+    context->objects.threads[parent_thread.slot].user_context.a0 = UINT64_C(0x999);
+    context->objects.threads[parent_thread.slot].ipc_receive_buffer = MICROS_APPLICATION_STACK_TOP - 64;
+
+    /* Reserve child process and fork-clone static mappings. */
+    EXPECT_TRUE(
+        micros_pm_control_reserve_preflight(&context->control, &context->objects, &reserve)
+            == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_reserve_commit_prevalidated(&context->control, &context->objects, &reserve);
+    child = reserve.process;
+    EXPECT_TRUE(
+        micros_vm_load_begin_preflight(&context->vm, reserve.transaction, child, true, &vm_begin)
+            == MICROS_VM_HANDOFF_OK
+    );
+    micros_vm_load_begin_commit_prevalidated(&context->vm, &vm_begin);
+
+    clone_req.version = MICROS_VM_FORK_CLONE_PLAN_VERSION;
+    clone_req.size = MICROS_VM_FORK_CLONE_PLAN_SIZE;
+    clone_req.parent_endpoint = parent_endpoint;
+    clone_req.entry_count = context->vm.mappings[parent.slot].entry_count;
+    clone_req.parent_load_token = context->vm.mappings[parent.slot].load_token;
+    clone_req.child_load_token = vm_begin.load_token;
+    for (i = 0; i < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++i) {
+        clone_req.table_frames[i] = fork_base_pa + i * MICROS_FRAME_SIZE;
+    }
+    for (i = 0; i < clone_req.entry_count; ++i) {
+        clone_req.data_frames[i] =
+            fork_base_pa + (MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT + i) * MICROS_FRAME_SIZE;
+    }
+    EXPECT_TRUE(
+        micros_vm_fork_clone_preflight(
+            &context->vm, &context->ownership, parent, &clone_req, &clone_plan
+        ) == MICROS_VM_HANDOFF_OK
+        && micros_frame_ownership_vm_fork_clone_preflight(
+            &context->ownership, child, clone_req.data_frames, clone_req.entry_count,
+            clone_req.table_frames, &clone_ownership
+        ) == MICROS_FRAME_OWNERSHIP_OK
+        && micros_process_attach_address_space(
+            &context->objects, child, clone_req.table_frames[0]
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+    micros_frame_ownership_vm_fork_clone_commit_prevalidated(&context->ownership, &clone_ownership);
+    micros_vm_fork_clone_commit_prevalidated(&context->vm, &clone_plan);
+
+    /* Reject PREPARE_FORK if parent is not waiting on PM. */
+    context->objects.threads[parent_thread.slot].ipc_reply_callee = parent_endpoint;
+    EXPECT_TRUE(
+        micros_pm_control_prepare_fork_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            reserve.transaction, vm_begin.load_token, clone_plan.freeze.mapping_generation,
+            parent_endpoint, 9, &fork_prepare
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    context->objects.threads[parent_thread.slot].ipc_reply_callee = context->control.endpoint;
+
+    /* Valid PREPARE_FORK clones parent context with a0=0 and encodes child reply pid=0, self=9. */
+    EXPECT_TRUE(
+        micros_pm_control_prepare_fork_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            reserve.transaction, vm_begin.load_token, clone_plan.freeze.mapping_generation,
+            parent_endpoint, 9, &fork_prepare
+        ) == MICROS_PM_CONTROL_OK
+        && fork_prepare.fork_parent_endpoint == parent_endpoint
+        && fork_prepare.fork_receive_buffer == MICROS_APPLICATION_STACK_TOP - 64
+        && fork_prepare.initial_context.sepc == MICROS_APPLICATION_ENTRY + 0x100
+        && fork_prepare.initial_context.sp == MICROS_APPLICATION_STACK_TOP - 128
+        && fork_prepare.initial_context.ra == UINT64_C(0x40000240)
+        && fork_prepare.initial_context.s0 == UINT64_C(0x1122334455667788)
+        && fork_prepare.initial_context.a0 == MICROS_SYSCALL_ABI_OK
+        && fork_prepare.initial_context.sstatus == 0
+        && fork_prepare.fork_child_reply.source == context->control.endpoint
+        && fork_prepare.fork_child_reply.type == MICROS_PM_MESSAGE_RESULT
+        && fork_prepare.fork_child_reply.payload[4] == (uint8_t)(MICROS_PM_MESSAGE_FORK & 0xff)
+        && fork_prepare.fork_child_reply.payload[16] == 0
+        && fork_prepare.fork_child_reply.payload[32] == 9
+    );
+
+    fork_binding.thread = fork_prepare.thread;
+    fork_binding.hart = (struct micros_hart_handle){
+        MICROS_APPLICATION_SCHEDULER_HART,
+        context->objects.harts[MICROS_APPLICATION_SCHEDULER_HART].generation,
+    };
+    fork_binding.kernel_stack_bottom = UINT64_C(0x80200000);
+    fork_binding.kernel_stack_top = UINT64_C(0x80204000);
+    fork_binding.context = fork_prepare.initial_context;
+    fork_binding.context.sstatus = context->objects.threads[parent_thread.slot].user_context.sstatus;
+    micros_pm_control_prepare_commit_prevalidated(
+        &context->control, &context->objects, &context->endpoints, &context->vm,
+        &fork_prepare, &fork_binding
+    );
+    EXPECT_TRUE(
+        context->control.prepared.fork_parent_endpoint == parent_endpoint
+        && micros_pm_control_state_validate_objects(&context->control, &context->objects)
+            == MICROS_PM_CONTROL_OK
+        && micros_pm_control_abort_prepared_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            reserve.transaction, vm_begin.load_token, clone_plan.freeze.mapping_generation,
+            fork_prepare.prepared_token, &abort_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+
+    /* ABORT_PREPARED must reject non-zero dynamic/shared counters on fork child. */
+    context->vm.mappings[child.slot].shared_mapped_count = 1;
+    EXPECT_TRUE(
+        micros_pm_control_abort_prepared_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            reserve.transaction, vm_begin.load_token, clone_plan.freeze.mapping_generation,
+            fork_prepare.prepared_token, &abort_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    context->vm.mappings[child.slot].shared_mapped_count = 0;
+
+    /* Activate forked child cleanly. */
+    EXPECT_TRUE(
+        micros_pm_control_activate_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            reserve.transaction, vm_begin.load_token, clone_plan.freeze.mapping_generation,
+            fork_prepare.prepared_token, &activate_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_activate_commit_prevalidated(
+        &context->control, &context->objects, &context->endpoints, &context->vm, &activate_plan
+    );
+    EXPECT_TRUE(
+        context->control.active_transaction == 0
+        && context->control.prepared.token == 0
+        && context->objects.threads[fork_prepare.thread.slot].runtime_flags == 0
+        && context->objects.threads[fork_prepare.thread.slot].ready_linked
+        && context->objects.threads[fork_prepare.thread.slot].user_context.a0 == 0
+        && context->objects.threads[fork_prepare.thread.slot].user_context.s0
+            == UINT64_C(0x1122334455667788)
+        && micros_pm_control_state_validate_objects(&context->control, &context->objects)
+            == MICROS_PM_CONTROL_OK
+        && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
+        && micros_vm_handoff_state_validate(&context->vm) == MICROS_VM_HANDOFF_OK
+    );
+    return true;
+}
+
 bool test_exit_begin_detach_release(
     struct pm_control_execution_test_context *context
 )
@@ -908,5 +1080,6 @@ bool test_exit_begin_detach_release(
         && release_child_process(&scenario)
         && test_fault_killed_exit_path(context)
         && test_transactional_exec_lifecycle(context)
+        && test_fork_prepare_activate_and_abort(context)
     );
 }

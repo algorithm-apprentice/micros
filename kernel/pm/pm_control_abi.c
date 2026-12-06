@@ -56,6 +56,24 @@ static enum micros_syscall_abi_result decode_execution_command(
         candidate->load_token = arguments->a2;
         candidate->mapping_generation = arguments->a3;
         candidate->output_address = arguments->a4;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_PREPARE_FORK) {
+        if (
+            arguments->a4 > UINT32_MAX
+            || arguments->a4 == MICROS_ENDPOINT_NONE
+            || arguments->a4 == MICROS_ENDPOINT_ANY
+            || arguments->a5 == 0
+            || arguments->a6 == 0
+            || arguments->a6 % 8 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->command = MICROS_PM_CONTROL_PREPARE_FORK;
+        candidate->transaction = arguments->a1;
+        candidate->load_token = arguments->a2;
+        candidate->mapping_generation = arguments->a3;
+        candidate->endpoint = (uint32_t)arguments->a4;
+        candidate->child_pid = arguments->a5;
+        candidate->output_address = arguments->a6;
     } else {
         if (arguments->a5 != 0 || arguments->a6 != 0) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
@@ -196,6 +214,7 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         );
     } else if (
         arguments->a0 == MICROS_PM_CONTROL_PREPARE_EXECUTION
+        || arguments->a0 == MICROS_PM_CONTROL_PREPARE_FORK
         || arguments->a0 == MICROS_PM_CONTROL_ACTIVATE
         || arguments->a0 == MICROS_PM_CONTROL_ABORT_PREPARED
     ) {

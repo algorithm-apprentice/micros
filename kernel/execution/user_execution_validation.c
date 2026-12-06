@@ -320,6 +320,41 @@ micros_user_execution_prepare_post_handoff_context(
 }
 
 enum micros_user_execution_error
+micros_user_execution_prepare_post_handoff_fork_context(
+    struct micros_process_handle process,
+    const struct micros_user_context *parent_context,
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_user_context *prepared
+)
+{
+    struct micros_user_context candidate;
+    enum micros_user_execution_error error;
+
+    if (parent_context == NULL || mapping == NULL || prepared == NULL) {
+        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+    }
+    if (parent_context->sstatus != 0) {
+        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+    }
+    if (
+        micros_user_address_space_validate_pm_execution_mapping(process, mapping)
+            != MICROS_USER_ADDRESS_SPACE_OK
+    ) {
+        return MICROS_USER_EXECUTION_ERROR_MAPPING;
+    }
+    copy_context(&candidate, parent_context);
+    error = validate_user_mappings(process, &candidate);
+    if (error != MICROS_USER_EXECUTION_OK) {
+        return error;
+    }
+    return finish_prepared_context(
+        read_sstatus(),
+        &candidate,
+        prepared
+    );
+}
+
+enum micros_user_execution_error
 micros_user_execution_prepare_bootstrap_context(
     struct micros_process_handle process,
     const struct micros_user_context *initial_context,

@@ -18,6 +18,7 @@ union micros_vm_handoff_decoded_request {
     struct micros_vm_load_commit_request load_commit;
     struct micros_vm_exit_release_request exit_release;
     struct micros_vm_exec_swap_request exec_swap;
+    struct micros_vm_fork_clone_request fork_clone;
 };
 
 static enum micros_syscall_abi_result decode_vm_handoff_request(
@@ -80,6 +81,11 @@ static enum micros_syscall_abi_result decode_vm_handoff_request(
         return micros_vm_exec_swap_decode(
             arguments,
             &request->exec_swap
+        );
+    case MICROS_VM_FORK_CLONE_STATIC:
+        return micros_vm_fork_clone_decode(
+            arguments,
+            &request->fork_clone
         );
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;

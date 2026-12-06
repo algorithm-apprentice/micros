@@ -1,4 +1,5 @@
 #include "micros/user_address_space_core.h"
+#include "micros/vm_dynamic.h"
 #include "user_address_space_core_test_suites.h"
 
 #include <stdint.h>
@@ -281,8 +282,83 @@ static bool vm_scratch_leaf_classification_is_exact(void) {
             scratch_owner_is_exact(&fixture) && ordinary_wired_leaf_remains_regular(&fixture));
 }
 
+static bool shared_cow_leaf_classification_is_exact(void) {
+    const struct micros_process_handle process = { .slot = 3, .generation = 5 };
+    const uint64_t root = UINT64_C(0x00200000);
+    const uint64_t physical = UINT64_C(0x00304000);
+    const struct micros_frame_owner shared_owner = {
+        .generation = 2,
+        .slot = 0,
+        .kind = MICROS_FRAME_OWNER_VM_SHARED,
+        .reserved = 0,
+    };
+    struct micros_sv39_decoded_pte ro_leaf;
+    struct micros_sv39_decoded_pte rw_leaf;
+    uint64_t ro_pte = 0;
+    uint64_t rw_pte = 0;
+    enum micros_user_address_space_leaf_class classification =
+        MICROS_USER_ADDRESS_SPACE_LEAF_VM_SCRATCH;
+
+    EXPECT_TRUE(
+        micros_sv39_make_leaf_pte(
+            physical, MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_USER, &ro_pte
+        ) == MICROS_SV39_OK
+        && micros_sv39_decode_pte(ro_pte, &ro_leaf) == MICROS_SV39_OK
+        && micros_sv39_make_leaf_pte(
+            physical,
+            MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER,
+            &rw_pte
+        ) == MICROS_SV39_OK
+        && micros_sv39_decode_pte(rw_pte, &rw_leaf) == MICROS_SV39_OK
+    );
+    /* Non-writable VM_SHARED leaf inside dynamic window is accepted post-handoff. */
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_OK,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            MICROS_VM_DYNAMIC_BASE, &ro_leaf, shared_owner, NULL, &classification
+        )
+    );
+    EXPECT_TRUE(classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
+
+    /* Writable VM_SHARED leaf MUST be rejected! */
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            MICROS_VM_DYNAMIC_BASE, &rw_leaf, shared_owner, NULL, &classification
+        )
+    );
+    /* Outside dynamic window or in bootstrap phase or zero refcount MUST be rejected! */
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            MICROS_APPLICATION_ENTRY, &ro_leaf, shared_owner, NULL, &classification
+        )
+    );
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP, process, root,
+            MICROS_VM_DYNAMIC_BASE, &ro_leaf, shared_owner, NULL, &classification
+        )
+    );
+    EXPECT_ADDRESS_ERROR(
+        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        micros_user_address_space_classify_managed_leaf(
+            MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+            MICROS_VM_DYNAMIC_BASE, &ro_leaf,
+            (struct micros_frame_owner){0, 0, MICROS_FRAME_OWNER_VM_SHARED, 0},
+            NULL, &classification
+        )
+    );
+    return true;
+}
+
 bool micros_user_address_space_owner_test_run(void) {
     return (leaf_owner_kind_follows_phase() && valid_frame_owners_are_accepted() &&
             mismatched_frame_owners_are_rejected() && invalid_owner_arguments_are_rejected() &&
-            vm_scratch_leaf_classification_is_exact());
+            vm_scratch_leaf_classification_is_exact() &&
+            shared_cow_leaf_classification_is_exact());
 }

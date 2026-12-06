@@ -987,6 +987,7 @@ set(
     kernel/vm/vm_handoff_commit.c
     kernel/vm/vm_handoff_release.c
     kernel/vm/vm_handoff_exec.c
+    kernel/vm/vm_handoff_fork.c
 )
 
 set(
@@ -1000,6 +1001,7 @@ set(
     kernel/vm/vm_handoff_syscall_freeze.c
     kernel/vm/vm_handoff_syscall_release.c
     kernel/vm/vm_handoff_syscall_exec.c
+    kernel/vm/vm_handoff_syscall_fork.c
 )
 
 set(

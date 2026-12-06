@@ -1,5 +1,6 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
+#include "kernel/ipc/ipc_buffer_internal.h"
 #include "kernel/pm/pm_control_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "micros/user_execution.h"
@@ -144,6 +145,119 @@ static enum micros_syscall_return handle_abort_prepared(
     );
 }
 
+static enum micros_syscall_return handle_prepare_fork(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_pm_control_prepare_plan prepare;
+    struct micros_pm_control_execution_binding binding;
+    struct micros_user_execution_binding execution;
+    struct micros_pm_control_output_plan output;
+    struct micros_ipc_buffer_plan reply_buffer;
+    enum micros_pm_control_output_error output_error;
+    enum micros_pm_control_error control_error;
+    enum micros_user_execution_error execution_error;
+    enum micros_ipc_buffer_error buffer_error;
+
+    output_error = micros_pm_control_syscall_prepare_output(
+        runtime, request->output_address, &output
+    );
+    if (output_error == MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
+        return micros_pm_control_syscall_return_result(
+            runtime, MICROS_SYSCALL_ABI_MEMORY_FAULT
+        );
+    }
+    if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    control_error = micros_pm_control_prepare_fork_preflight(
+        runtime->state,
+        runtime->objects,
+        runtime->registry,
+        runtime->handoff,
+        request->transaction,
+        request->load_token,
+        request->mapping_generation,
+        request->endpoint,
+        request->child_pid,
+        &prepare
+    );
+    if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(
+            runtime, MICROS_SYSCALL_ABI_STATE
+        );
+    }
+    if (control_error == MICROS_PM_CONTROL_ERROR_CAPACITY) {
+        return micros_pm_control_syscall_return_result(
+            runtime, MICROS_SYSCALL_ABI_CAPACITY
+        );
+    }
+    if (control_error != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (!micros_pm_control_runtime_endpoint_slot_is_empty(
+        runtime->registry, runtime->grants, prepare.process.slot
+    )) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    execution_error = micros_user_execution_preflight_post_handoff_fork(
+        prepare.process,
+        prepare.thread,
+        &prepare.initial_context,
+        &runtime->handoff->mappings[prepare.process.slot],
+        &execution
+    );
+    if (
+        execution_error == MICROS_USER_EXECUTION_ERROR_MAPPING
+        || execution_error == MICROS_USER_EXECUTION_ERROR_CONTEXT
+    ) {
+        return micros_pm_control_syscall_return_result(
+            runtime, MICROS_SYSCALL_ABI_STATE
+        );
+    }
+    if (execution_error != MICROS_USER_EXECUTION_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    buffer_error = micros_ipc_buffer_prepare_write(
+        prepare.process,
+        prepare.fork_receive_buffer,
+        &reply_buffer
+    );
+    if (buffer_error == MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT) {
+        return micros_pm_control_syscall_return_result(
+            runtime, MICROS_SYSCALL_ABI_STATE
+        );
+    }
+    if (buffer_error != MICROS_IPC_BUFFER_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    binding.thread = execution.thread;
+    binding.hart = execution.hart;
+    binding.kernel_stack_bottom = execution.kernel_stack_bottom;
+    binding.kernel_stack_top = execution.kernel_stack_top;
+    micros_pm_control_copy_bytes(
+        &binding.context,
+        &execution.context,
+        sizeof(binding.context)
+    );
+    micros_ipc_buffer_commit_write(&reply_buffer, &prepare.fork_child_reply);
+    micros_user_execution_commit_post_handoff_prevalidated(&execution);
+    micros_pm_control_prepare_commit_prevalidated(
+        runtime->state,
+        runtime->objects,
+        runtime->registry,
+        runtime->handoff,
+        &prepare,
+        &binding
+    );
+    __asm__ volatile("fence.i" : : : "memory");
+    micros_pm_control_output_commit_prevalidated(&output, &prepare.result);
+    return micros_pm_control_syscall_return_result(
+        runtime, MICROS_SYSCALL_ABI_OK
+    );
+}
+
 enum micros_syscall_return
 micros_pm_control_syscall_handle_execution(
     const struct micros_pm_control_syscall_runtime *runtime,
@@ -152,6 +266,9 @@ micros_pm_control_syscall_handle_execution(
 {
     if (request->command == MICROS_PM_CONTROL_PREPARE_EXECUTION) {
         return handle_prepare_execution(runtime, request);
+    }
+    if (request->command == MICROS_PM_CONTROL_PREPARE_FORK) {
+        return handle_prepare_fork(runtime, request);
     }
     if (request->command == MICROS_PM_CONTROL_ABORT_PREPARED) {
         return handle_abort_prepared(runtime, request);

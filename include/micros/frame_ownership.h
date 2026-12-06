@@ -11,7 +11,7 @@
 #include "micros/vm.h"
 
 enum {
-    MICROS_FRAME_OWNER_KIND_COUNT = 9,
+    MICROS_FRAME_OWNER_KIND_COUNT = 10,
     MICROS_FRAME_HANDOFF_TARGET_COUNT = 3,
 };
 
@@ -25,6 +25,7 @@ enum micros_frame_owner_kind {
     MICROS_FRAME_OWNER_VM_WIRED,
     MICROS_FRAME_OWNER_VM_TRANSFERABLE,
     MICROS_FRAME_OWNER_VM_HIDDEN,
+    MICROS_FRAME_OWNER_VM_SHARED,
 };
 
 enum micros_frame_ownership_phase {
@@ -289,6 +290,22 @@ micros_frame_ownership_vm_freeze_preflight(
 );
 
 void micros_frame_ownership_vm_freeze_commit_prevalidated(
+    struct micros_frame_ownership *ownership,
+    const struct micros_frame_vm_freeze_plan *plan
+);
+
+enum micros_frame_ownership_error
+micros_frame_ownership_vm_fork_clone_preflight(
+    const struct micros_frame_ownership *ownership,
+    struct micros_process_handle process,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_freeze_plan *plan
+);
+
+void micros_frame_ownership_vm_fork_clone_commit_prevalidated(
     struct micros_frame_ownership *ownership,
     const struct micros_frame_vm_freeze_plan *plan
 );

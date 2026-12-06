@@ -109,7 +109,7 @@ bool vm_handoff_test_test_decodes_exact_tty_mapping(void)
             UINT32_C(0x00008003))
     );
 
-    arguments.a0 = UINT64_C(11);
+    arguments.a0 = UINT64_C(12);
     EXPECT_TRUE(vm_handoff_test_tty_mapping_decode_preserves_output(arguments));
     command = UINT32_C(0xa5a5a5a5);
     EXPECT_TRUE(
@@ -321,6 +321,42 @@ static bool decodes_exec_swap_command(void)
     return true;
 }
 
+static bool decodes_fork_clone_command(void)
+{
+    struct micros_syscall_arguments arguments = {
+        .a0 = MICROS_VM_FORK_CLONE_STATIC,
+        .a1 = UINT64_C(0x40002000),
+        .a2 = MICROS_VM_FORK_CLONE_PLAN_SIZE,
+        .a3 = UINT64_C(0x40003000),
+        .a4 = MICROS_VM_LOAD_FREEZE_RESULT_SIZE,
+        .a5 = 0,
+        .a6 = 0,
+        .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
+    };
+    struct micros_vm_fork_clone_request clone;
+    uint32_t command = 0;
+
+    EXPECT_TRUE(
+        micros_vm_handoff_decode_command(&arguments, &command) == MICROS_SYSCALL_ABI_OK
+        && command == MICROS_VM_FORK_CLONE_STATIC
+        && micros_vm_fork_clone_decode(&arguments, &clone) == MICROS_SYSCALL_ABI_OK
+        && clone.plan_address == UINT64_C(0x40002000)
+        && clone.output_address == UINT64_C(0x40003000)
+    );
+    arguments.a2 = MICROS_VM_FORK_CLONE_PLAN_SIZE - 8;
+    EXPECT_TRUE(micros_vm_fork_clone_decode(&arguments, &clone) == MICROS_SYSCALL_ABI_ARGUMENT);
+    arguments.a2 = MICROS_VM_FORK_CLONE_PLAN_SIZE;
+    arguments.a4 = MICROS_VM_LOAD_FREEZE_RESULT_SIZE - 8;
+    EXPECT_TRUE(micros_vm_fork_clone_decode(&arguments, &clone) == MICROS_SYSCALL_ABI_ARGUMENT);
+    arguments.a4 = MICROS_VM_LOAD_FREEZE_RESULT_SIZE;
+    arguments.a1 += 4;
+    EXPECT_TRUE(micros_vm_fork_clone_decode(&arguments, &clone) == MICROS_SYSCALL_ABI_ARGUMENT);
+    arguments.a1 -= 4;
+    arguments.a5 = 1;
+    EXPECT_TRUE(micros_vm_fork_clone_decode(&arguments, &clone) == MICROS_SYSCALL_ABI_ARGUMENT);
+    return true;
+}
+
 bool vm_handoff_test_test_decodes_load_commands(void)
 {
     return (
@@ -329,5 +365,6 @@ bool vm_handoff_test_test_decodes_load_commands(void)
         && decodes_freeze_command()
         && decodes_abort_commit_and_exit_commands()
         && decodes_exec_swap_command()
+        && decodes_fork_clone_command()
     );
 }

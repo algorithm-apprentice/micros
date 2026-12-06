@@ -487,6 +487,9 @@ enum micros_vm_handoff_error micros_vm_handoff_frame_membership_prevalidated(
     }
     if (reference.owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE) {
         slot = state->load.process.slot;
+    } else if (reference.owner.kind == MICROS_FRAME_OWNER_VM_SHARED) {
+        *present = true;
+        return MICROS_VM_HANDOFF_OK;
     } else if (reference.owner.kind == MICROS_FRAME_OWNER_VM_WIRED
                || reference.owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
                || reference.owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN) {
@@ -641,7 +644,13 @@ bool micros_vm_handoff_record_header_is_valid(
             || record->entry_count >= MICROS_APPLICATION_RESIDENT_PAGE_MAX
             || !micros_vm_handoff_address_is_page_aligned(record->file_page)))
         || record->dynamic_reserved != 0
-        || ((record->dynamic_page_count != 0 || record->dynamic_table_count != 0 || record->hidden_page_count != 0)
+        || ((record->dynamic_page_count != 0
+             || record->dynamic_table_count != 0
+             || record->hidden_page_count != 0
+             || record->shared_mapped_count != 0
+             || record->shared_hidden_count != 0)
+            && record->phase != MICROS_VM_KERNEL_MAPPING_PREPARED
+            && record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
             && record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
             && record->phase != MICROS_VM_KERNEL_MAPPING_EXIT_DETACHED)
     ) {

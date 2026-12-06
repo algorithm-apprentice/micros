@@ -668,3 +668,52 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
         plan->active = false;
     }
 }
+
+enum micros_frame_ownership_error
+micros_frame_ownership_runtime_vm_fork_clone_preflight(
+    struct micros_process_handle process,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_freeze_plan *plan
+)
+{
+    struct vm_handoff_syscall_test_context *fixture =
+        vm_handoff_syscall_test_context();
+
+    return micros_frame_ownership_vm_fork_clone_preflight(
+        &fixture->ownership, process, data_physical_addresses,
+        data_physical_address_count, table_physical_addresses, plan
+    );
+}
+
+void micros_frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
+    const struct micros_frame_vm_freeze_plan *plan
+)
+{
+    struct vm_handoff_syscall_test_context *fixture =
+        vm_handoff_syscall_test_context();
+
+    micros_frame_ownership_vm_fork_clone_commit_prevalidated(
+        &fixture->ownership, plan
+    );
+}
+
+enum micros_user_address_space_error
+micros_user_address_space_prepare_vm_fork_clone(
+    const struct micros_vm_load_freeze_action *action,
+    struct micros_user_address_space_vm_freeze_plan *plan
+)
+{
+    if (action == NULL || action->entry_count == 0 || plan == NULL) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+    }
+    plan->phase = MICROS_USER_ADDRESS_SPACE_VM_FREEZE_PLAN_PREPARED;
+    plan->tables.process = action->process;
+    plan->tables.entry_count = action->entry_count;
+    for (size_t index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        plan->tables.table_frames[index] = action->table_frames[index];
+    }
+    return MICROS_USER_ADDRESS_SPACE_OK;
+}

@@ -47,6 +47,15 @@ micros_user_execution_preflight_post_handoff(
     struct micros_user_execution_binding *binding
 );
 
+enum micros_user_execution_error
+micros_user_execution_preflight_post_handoff_fork(
+    struct micros_process_handle process,
+    struct micros_thread_handle thread,
+    const struct micros_user_context *parent_context,
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_user_execution_binding *binding
+);
+
 void micros_user_execution_commit_post_handoff_prevalidated(
     const struct micros_user_execution_binding *binding
 );

@@ -21,6 +21,7 @@ static bool vm_handoff_command_is_known(uint32_t command)
         || command == MICROS_VM_LOAD_COMMIT
         || command == MICROS_VM_EXIT_RELEASE
         || command == MICROS_VM_EXEC_SWAP
+        || command == MICROS_VM_FORK_CLONE_STATIC
     );
 }
 
@@ -465,6 +466,46 @@ enum micros_syscall_abi_result micros_vm_exec_swap_decode(
     candidate.staging_load_token = arguments->a2;
     candidate.staging_mapping_generation = arguments->a3;
     candidate.output_address = arguments->a4;
+    micros_vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result micros_vm_fork_clone_decode(
+    const struct micros_syscall_arguments *arguments,
+    struct micros_vm_fork_clone_request *request
+)
+{
+    struct micros_vm_fork_clone_request candidate;
+    uint32_t command;
+
+    if (
+        arguments == NULL
+        || request == NULL
+        || !micros_vm_handoff_pointer_is_aligned(
+            arguments,
+            _Alignof(struct micros_syscall_arguments)
+        )
+        || !micros_vm_handoff_pointer_is_aligned(
+            request,
+            _Alignof(struct micros_vm_fork_clone_request)
+        )
+        || micros_vm_handoff_decode_command(arguments, &command)
+            != MICROS_SYSCALL_ABI_OK
+        || command != MICROS_VM_FORK_CLONE_STATIC
+        || arguments->a1 == 0
+        || arguments->a1 % 8 != 0
+        || arguments->a2 != MICROS_VM_FORK_CLONE_PLAN_SIZE
+        || arguments->a3 == 0
+        || arguments->a3 % 8 != 0
+        || arguments->a4 != MICROS_VM_LOAD_FREEZE_RESULT_SIZE
+        || arguments->a5 != 0
+        || arguments->a6 != 0
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    micros_vm_handoff_clear_bytes(&candidate, sizeof(candidate));
+    candidate.plan_address = arguments->a1;
+    candidate.output_address = arguments->a3;
     micros_vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
     return MICROS_SYSCALL_ABI_OK;
 }

@@ -58,6 +58,9 @@ static bool init_shell_runtime_idle(
         && resources->kernel.ownership.owner_counts[
             MICROS_FRAME_OWNER_VM_HIDDEN
         ] == 0
+        && resources->kernel.ownership.owner_counts[
+            MICROS_FRAME_OWNER_VM_SHARED
+        ] == 0
         && resources->kernel.vm.vm_fault_count == 0
         && resources->kernel.vm.pm_fault_count == 0;
 }

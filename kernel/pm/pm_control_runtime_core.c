@@ -625,6 +625,8 @@ static bool exec_vm_state_relation_is_valid(
         && caller_record->dynamic_page_count == 0
         && caller_record->dynamic_table_count == 0
         && caller_record->hidden_page_count == 0
+        && caller_record->shared_mapped_count == 0
+        && caller_record->shared_hidden_count == 0
         && caller->address_space_root == caller_record->root_physical_address
         && mapping_frames_match(ownership, caller_record, state->exec.caller);
 }

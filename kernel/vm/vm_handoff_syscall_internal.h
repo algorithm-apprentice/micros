@@ -50,6 +50,7 @@ union vm_decoded_request {
     struct micros_vm_load_commit_request load_commit;
     struct micros_vm_exit_release_request exit_release;
     struct micros_vm_exec_swap_request exec_swap;
+    struct micros_vm_fork_clone_request fork_clone;
 };
 
 enum reservation_check_result {
@@ -235,6 +236,16 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exec_swap(
     struct micros_vm_handoff_state *state,
     struct micros_pm_control_state *pm,
     const struct micros_vm_exec_swap_request *request
+);
+
+enum micros_syscall_return micros_vm_handoff_syscall_handle_fork_clone(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const struct micros_syscall_context *context,
+    struct micros_vm_handoff_state *state,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_pm_control_state *pm,
+    const struct micros_vm_fork_clone_request *request
 );
 
 #endif

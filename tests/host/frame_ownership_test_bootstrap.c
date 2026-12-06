@@ -133,6 +133,7 @@ static bool rejects_invalid_kernel_owners(void)
         MICROS_FRAME_OWNER_PROCESS_USER,
         MICROS_FRAME_OWNER_VM_WIRED,
         MICROS_FRAME_OWNER_VM_HIDDEN,
+        MICROS_FRAME_OWNER_VM_SHARED,
         (enum micros_frame_owner_kind)MICROS_FRAME_OWNER_KIND_COUNT,
         (enum micros_frame_owner_kind)UINT8_MAX,
     };
@@ -167,6 +168,7 @@ static bool rejects_invalid_process_owners(void)
         MICROS_FRAME_OWNER_KERNEL_PAGE_TABLE,
         MICROS_FRAME_OWNER_KERNEL_TEMPORARY,
         MICROS_FRAME_OWNER_VM_TRANSFERABLE,
+        MICROS_FRAME_OWNER_VM_SHARED,
         (enum micros_frame_owner_kind)MICROS_FRAME_OWNER_KIND_COUNT,
         (enum micros_frame_owner_kind)UINT8_MAX,
     };

@@ -152,10 +152,10 @@ child's private `.data`, and returns `result->pid == 0`.
   `fork`, `fork` + `pipe` + `dup2` + `exec` pipelines, and shared VFS descriptor
   offsets while preserving generation safety, direct grants, and exact baseline
   resource restoration.
-- Static image/stack pages (at most 64 pages) remain privately owned `VM_WIRED`
-  frames per process, keeping existing static Sv39 freeze, validation, `exec`
-  swap, and exit teardown guarantees intact without altering v0.1 boot or spawn
-  paths.
+- Static image/stack pages (at most `MICROS_APPLICATION_RESIDENT_PAGE_MAX`
+  pages) remain privately owned `VM_WIRED` frames per process, keeping existing
+  static Sv39 freeze, validation, `exec` swap, and exit teardown guarantees
+  intact without altering v0.1 boot or spawn paths.
 - Applications holding an ADR-0154 single-slot `MAP_FILE` page cannot `fork`
   until unmapped (`MICROS_PM_RESULT_STATE`), pending general file-backed `mmap`
   in a later Step 18 slice.

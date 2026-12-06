@@ -830,6 +830,44 @@ micros_frame_ownership_runtime_vm_freeze_commit_prevalidated(
 }
 
 enum micros_frame_ownership_error
+micros_frame_ownership_runtime_vm_fork_clone_preflight(
+    struct micros_process_handle process,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_freeze_plan *plan
+)
+{
+    if (!ownership_runtime_ready) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
+    }
+    if (!ownership_mutation_is_allowed()) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    return micros_frame_ownership_vm_fork_clone_preflight(
+        &bootstrap_ownership,
+        process,
+        data_physical_addresses,
+        data_physical_address_count,
+        table_physical_addresses,
+        plan
+    );
+}
+
+void
+micros_frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
+    const struct micros_frame_vm_freeze_plan *plan
+)
+{
+    require_vm_ownership_commit("vm-owner-fork-clone-commit");
+    micros_frame_ownership_vm_fork_clone_commit_prevalidated(
+        &bootstrap_ownership,
+        plan
+    );
+}
+
+enum micros_frame_ownership_error
 micros_frame_ownership_runtime_vm_release_process_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
@@ -1140,6 +1178,265 @@ void micros_frame_ownership_runtime_dynamic_page_commit(
         ownership->owners[index].kind = (uint8_t)to_kind;
         --ownership->owner_counts[from_kind];
         ++ownership->owner_counts[to_kind];
+    }
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_share_preflight(
+    struct micros_process_handle parent,
+    uint64_t physical,
+    bool mapped,
+    uint64_t *index,
+    bool *promoted_from_private
+)
+{
+    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct micros_frame_owner owner;
+    uint64_t frame;
+    enum micros_frame_owner_kind expected_private =
+        mapped ? MICROS_FRAME_OWNER_VM_WIRED : MICROS_FRAME_OWNER_VM_HIDDEN;
+    enum micros_frame_ownership_error result;
+
+    if (
+        !ownership_runtime_ready
+        || !ownership_mutation_is_allowed()
+        || !micros_frame_process_handle_is_valid(parent)
+        || index == NULL
+        || promoted_from_private == NULL
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    result = micros_frame_ownership_vm_transition_preflight(ownership);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (
+        owner.kind == (uint8_t)expected_private
+        && owner.slot == parent.slot
+        && owner.generation == parent.generation
+        && owner.reserved == 0
+    ) {
+        if (
+            ownership->owner_counts[expected_private] == 0
+            || !micros_frame_ownership_index_can_remove(ownership, frame)
+        ) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        }
+        *index = frame;
+        *promoted_from_private = true;
+        return MICROS_FRAME_OWNERSHIP_OK;
+    }
+    if (
+        owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+        && owner.slot == 0
+        && owner.generation >= 1
+        && owner.generation < UINT32_MAX
+        && owner.reserved == 0
+    ) {
+        *index = frame;
+        *promoted_from_private = false;
+        return MICROS_FRAME_OWNERSHIP_OK;
+    }
+    return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+}
+
+void micros_frame_ownership_runtime_shared_share_commit(
+    uint64_t index,
+    bool promoted_from_private,
+    bool was_mapped
+)
+{
+    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+
+    require_vm_ownership_commit("vm-shared-share");
+    if (promoted_from_private) {
+        enum micros_frame_owner_kind old_kind =
+            was_mapped ? MICROS_FRAME_OWNER_VM_WIRED : MICROS_FRAME_OWNER_VM_HIDDEN;
+
+        micros_frame_ownership_index_remove_prevalidated(ownership, index);
+        ownership->owners[index] = (struct micros_frame_owner){
+            2, 0, MICROS_FRAME_OWNER_VM_SHARED, 0,
+        };
+        --ownership->owner_counts[old_kind];
+        ++ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED];
+    } else {
+        ++ownership->owners[index].generation;
+    }
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_release_preflight(
+    uint64_t physical,
+    uint64_t *index
+)
+{
+    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct micros_frame_owner owner;
+    uint64_t frame;
+    enum micros_frame_ownership_error result;
+
+    if (!ownership_runtime_ready || !ownership_mutation_is_allowed() || index == NULL) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    result = micros_frame_ownership_vm_transition_preflight(ownership);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (
+        owner.kind != MICROS_FRAME_OWNER_VM_SHARED
+        || owner.slot != 0
+        || owner.generation == 0
+        || owner.reserved != 0
+        || ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED] == 0
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+    }
+    *index = frame;
+    return MICROS_FRAME_OWNERSHIP_OK;
+}
+
+void micros_frame_ownership_runtime_shared_release_commit(
+    uint64_t index
+)
+{
+    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+
+    require_vm_ownership_commit("vm-shared-release");
+    if (ownership->owners[index].generation > 1) {
+        --ownership->owners[index].generation;
+    } else {
+        micros_frame_ownership_allocator_mark_free(ownership->allocator, index);
+        ownership->owners[index] = (struct micros_frame_owner){0};
+        ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        ++ownership->allocator->free_frame_count;
+        --ownership->owned_frame_count;
+        --ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED];
+    }
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_split_preflight(
+    struct micros_process_handle target,
+    uint64_t old_physical,
+    uint64_t new_physical,
+    uint64_t *old_index,
+    uint64_t *new_index
+)
+{
+    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct micros_frame_owner old_owner;
+    struct micros_frame_owner new_owner;
+    uint64_t o_frame;
+    uint64_t n_frame;
+    enum micros_frame_ownership_error result;
+
+    if (
+        !ownership_runtime_ready
+        || !ownership_mutation_is_allowed()
+        || !micros_frame_process_handle_is_valid(target)
+        || old_index == NULL
+        || new_index == NULL
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    result = micros_frame_ownership_vm_transition_preflight(ownership);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_physical_address_to_index(ownership, old_physical, &o_frame);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_selected_record(ownership, o_frame, &old_owner);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (
+        old_owner.kind != MICROS_FRAME_OWNER_VM_SHARED
+        || old_owner.slot != 0
+        || old_owner.generation == 0
+        || old_owner.reserved != 0
+        || ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED] == 0
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+    }
+    if (new_physical == old_physical) {
+        if (
+            old_owner.generation != 1
+            || !micros_frame_ownership_index_can_insert(ownership, target.slot, o_frame, 1)
+        ) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
+        }
+        *old_index = o_frame;
+        *new_index = o_frame;
+        return MICROS_FRAME_OWNERSHIP_OK;
+    }
+    if (old_owner.generation < 2) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
+    }
+    result = micros_frame_ownership_physical_address_to_index(ownership, new_physical, &n_frame);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (n_frame == o_frame) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
+    }
+    result = micros_frame_ownership_selected_record(ownership, n_frame, &new_owner);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (
+        new_owner.kind != MICROS_FRAME_OWNER_FREE
+        || ownership->allocator->free_frame_count == 0
+        || !micros_frame_ownership_index_can_insert(ownership, target.slot, n_frame, 1)
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+    }
+    *old_index = o_frame;
+    *new_index = n_frame;
+    return MICROS_FRAME_OWNERSHIP_OK;
+}
+
+void micros_frame_ownership_runtime_shared_split_commit(
+    struct micros_process_handle target,
+    uint64_t old_index,
+    uint64_t new_index
+)
+{
+    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+
+    require_vm_ownership_commit("vm-shared-split");
+    if (old_index == new_index) {
+        ownership->owners[old_index] = (struct micros_frame_owner){
+            target.generation, target.slot, MICROS_FRAME_OWNER_VM_WIRED, 0,
+        };
+        micros_frame_ownership_index_insert_prevalidated(ownership, old_index);
+        --ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED];
+        ++ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+    } else {
+        --ownership->owners[old_index].generation;
+        micros_frame_ownership_allocator_mark_allocated(ownership->allocator, new_index);
+        ownership->owners[new_index] = (struct micros_frame_owner){
+            target.generation, target.slot, MICROS_FRAME_OWNER_VM_WIRED, 0,
+        };
+        ownership->handoff_targets[new_index] = MICROS_FRAME_HANDOFF_NONE;
+        micros_frame_ownership_index_insert_prevalidated(ownership, new_index);
+        --ownership->allocator->free_frame_count;
+        ++ownership->owned_frame_count;
+        ++ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
     }
 }
 

@@ -262,6 +262,11 @@ static enum micros_frame_ownership_error validate_active_frames(
                 )
                 || (
                     ownership->phase
+                        == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+                    && owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+                )
+                || (
+                    ownership->phase
                         == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
                     && (
                         target != MICROS_FRAME_HANDOFF_NONE
@@ -548,7 +553,10 @@ static enum micros_frame_ownership_error resolve_vm_data_frames(
         if (error != MICROS_FRAME_OWNERSHIP_OK) {
             return error;
         }
-        if (owner.kind == MICROS_FRAME_OWNER_FREE) {
+        if (
+            data_owner_kind != MICROS_FRAME_OWNER_FREE
+            && owner.kind == MICROS_FRAME_OWNER_FREE
+        ) {
             return data_owner_kind
                     == MICROS_FRAME_OWNER_VM_TRANSFERABLE
                 ? MICROS_FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED
@@ -725,7 +733,9 @@ micros_frame_ownership_vm_process_set_preflight(
     }
     return vm_index_set_preflight(
         ownership, process, data_frame_indices, data_physical_address_count,
-        table_frame_indices, data_owner_kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE
+        table_frame_indices,
+        data_owner_kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE
+            || data_owner_kind == MICROS_FRAME_OWNER_FREE
     );
 }
 

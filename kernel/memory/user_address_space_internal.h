@@ -390,6 +390,12 @@ micros_user_address_space_prepare_vm_freeze(
     struct micros_user_address_space_vm_freeze_plan *plan
 );
 
+enum micros_user_address_space_error
+micros_user_address_space_prepare_vm_fork_clone(
+    const struct micros_vm_load_freeze_action *action,
+    struct micros_user_address_space_vm_freeze_plan *plan
+);
+
 void micros_user_address_space_construct_vm_freeze_prevalidated(
     struct micros_user_address_space_vm_freeze_plan *plan
 );

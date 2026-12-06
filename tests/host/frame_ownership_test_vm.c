@@ -691,6 +691,70 @@ static bool rebind_vm_process_frames(
         && context->ownership.owned_frame_count == 0
         && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
     );
+
+    /* Fork clone allocates directly from FREE into VM_WIRED + PROCESS_PAGE_TABLE. */
+    {
+        struct micros_frame_vm_freeze_plan fork_clone;
+        uint64_t free_before = context->allocator.free_frame_count;
+        uint64_t owned_before = context->ownership.owned_frame_count;
+        size_t total = (sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]))
+            + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_OK,
+            micros_frame_ownership_vm_fork_clone_preflight(
+                &context->ownership,
+                target,
+                fixture->data_frames,
+                sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+                fixture->table_frames,
+                &fork_clone
+            )
+        );
+        micros_frame_ownership_vm_fork_clone_commit_prevalidated(
+            &context->ownership,
+            &fork_clone
+        );
+        EXPECT_TRUE(
+            context->allocator.free_frame_count == free_before - total
+            && context->ownership.owned_frame_count == owned_before + total
+            && micros_frame_ownership_validate(&context->ownership)
+                == MICROS_FRAME_OWNERSHIP_OK
+        );
+        /* Reject fork clone when frames are already owned (non-FREE). */
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER,
+            micros_frame_ownership_vm_fork_clone_preflight(
+                &context->ownership,
+                fixture->process,
+                fixture->data_frames,
+                sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+                fixture->table_frames,
+                &fork_clone
+            )
+        );
+        /* Release cloned frames cleanly back to baseline. */
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_OK,
+            micros_frame_ownership_vm_release_process_preflight(
+                &context->ownership,
+                target,
+                fixture->data_frames,
+                sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+                fixture->table_frames,
+                &release
+            )
+        );
+        micros_frame_ownership_vm_release_process_commit_prevalidated(
+            &context->ownership,
+            &release
+        );
+        EXPECT_TRUE(
+            context->allocator.free_frame_count == TEST_FRAME_COUNT
+            && context->ownership.owned_frame_count == 0
+            && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
+        );
+    }
     return true;
 }
 
