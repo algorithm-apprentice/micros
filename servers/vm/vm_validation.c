@@ -225,6 +225,25 @@ static bool vm_core_transaction_plans_are_canonical(
     struct micros_vm_elf_plan elf_plan;
     struct micros_application_stack_plan stack_plan;
 
+    if (state->transaction.fork_parent_load_token != 0) {
+        return (
+            vm_core_bytes_are_zero(
+                &state->transaction.elf_plan, sizeof(state->transaction.elf_plan)
+            )
+            && vm_core_bytes_are_zero(
+                &state->transaction.stack_plan, sizeof(state->transaction.stack_plan)
+            )
+            && vm_core_bytes_are_zero(
+                &state->transaction.stack_values, sizeof(state->transaction.stack_values)
+            )
+            && vm_core_bytes_are_zero(
+                state->executable_bytes, sizeof(state->executable_bytes)
+            )
+            && vm_core_bytes_are_zero(
+                state->request_bytes, sizeof(state->request_bytes)
+            )
+        );
+    }
     if (
         micros_vm_elf_plan(
             state->executable_bytes,
@@ -259,6 +278,44 @@ static bool vm_core_transaction_header_is_canonical(
     const struct micros_vm_service_load_transaction *transaction =
         &state->transaction;
 
+    if (transaction->fork_parent_load_token != 0) {
+        size_t parent_slot =
+            micros_vm_load_token_slot(transaction->fork_parent_load_token);
+        const struct micros_vm_mapping_record *parent_record;
+
+        if (
+            transaction->process_reservation_token == 0
+            || transaction->semantic_pid == 0
+            || transaction->exec_replace_load_token != 0
+            || transaction->executable_size != 0
+            || transaction->request_size != 0
+            || transaction->scratch_page != 0
+            || transaction->scratch_filled != 0
+            || parent_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+        ) {
+            return false;
+        }
+        parent_record = &state->mapping_records[parent_slot];
+        if (
+            parent_record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+            || parent_record->load_token != transaction->fork_parent_load_token
+            || parent_record->semantic_pid == transaction->semantic_pid
+            || parent_record->entry_count <= MICROS_VM_PAGE_TABLE_FRAME_COUNT
+            || transaction->page_count
+                != parent_record->entry_count - MICROS_VM_PAGE_TABLE_FRAME_COUNT
+            || transaction->completed_page_count > transaction->page_count
+        ) {
+            return false;
+        }
+        if (
+            (state->phase == MICROS_VM_LOADER_LOADING
+                || state->phase == MICROS_VM_LOADER_FROZEN)
+            && parent_slot == transaction->process.slot
+        ) {
+            return false;
+        }
+        return true;
+    }
     if (
         transaction->process_reservation_token == 0
         || transaction->semantic_pid == 0
@@ -441,16 +498,28 @@ static bool vm_core_record_matches_transaction(
             &record->entries[
                 MICROS_VM_PAGE_TABLE_FRAME_COUNT + index
             ];
-        uint64_t virtual_address = index
-                < transaction->elf_plan.page_count
-            ? transaction->elf_plan.pages[index].virtual_address
-            : MICROS_APPLICATION_STACK_BASE;
-        uint32_t permissions = index
-                < transaction->elf_plan.page_count
-            ? transaction->elf_plan.pages[index].permissions
-            : MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE;
+        uint64_t virtual_address;
+        uint32_t permissions;
+
+        if (transaction->fork_parent_load_token != 0) {
+            size_t parent_slot =
+                micros_vm_load_token_slot(transaction->fork_parent_load_token);
+            const struct micros_vm_mapping_entry *src =
+                &state->mapping_records[parent_slot].entries[
+                    MICROS_VM_PAGE_TABLE_FRAME_COUNT + index
+                ];
+            virtual_address = src->virtual_address;
+            permissions = src->permissions;
+        } else {
+            virtual_address = index < transaction->elf_plan.page_count
+                ? transaction->elf_plan.pages[index].virtual_address
+                : MICROS_APPLICATION_STACK_BASE;
+            permissions = index < transaction->elf_plan.page_count
+                ? transaction->elf_plan.pages[index].permissions
+                : MICROS_SV39_PERMISSION_USER
+                    | MICROS_SV39_PERMISSION_READ
+                    | MICROS_SV39_PERMISSION_WRITE;
+        }
 
         if (
             entry->virtual_address != virtual_address
@@ -1181,7 +1250,10 @@ static bool selected_load_page_is_valid(const struct micros_vm_state *state, siz
     uint32_t permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
     uint64_t frame_index;
 
-    if (index < transaction->elf_plan.page_count) {
+    if (transaction->fork_parent_load_token != 0) {
+        size_t parent_slot = micros_vm_load_token_slot(transaction->fork_parent_load_token);
+        permissions = state->mapping_records[parent_slot].entries[entry_index].permissions;
+    } else if (index < transaction->elf_plan.page_count) {
         if (!retained_image_page_is_valid(state, index)) {
             return false;
         }
@@ -1237,9 +1309,22 @@ enum micros_vm_core_error vm_core_validate_selected_state(const struct micros_vm
         return vm_core_bytes_are_zero(transaction, sizeof(*transaction))
             ? MICROS_VM_CORE_OK : MICROS_VM_CORE_ERROR_INVARIANT;
     }
-    if (!vm_core_transaction_header_is_canonical(state)
-        || !retained_segments_are_valid(state)
-        || !retained_stack_is_valid(&transaction->stack_plan)) {
+    if (!vm_core_transaction_header_is_canonical(state)) {
+        return MICROS_VM_CORE_ERROR_INVARIANT;
+    }
+    if (transaction->fork_parent_load_token != 0) {
+        if (
+            !vm_core_transaction_plans_are_canonical(state)
+            || !vm_core_selected_record_is_valid(
+                state, micros_vm_load_token_slot(transaction->fork_parent_load_token)
+            )
+        ) {
+            return MICROS_VM_CORE_ERROR_INVARIANT;
+        }
+    } else if (
+        !retained_segments_are_valid(state)
+        || !retained_stack_is_valid(&transaction->stack_plan)
+    ) {
         return MICROS_VM_CORE_ERROR_INVARIANT;
     }
     if (state->phase == MICROS_VM_LOADER_INPUT_COPIED) {

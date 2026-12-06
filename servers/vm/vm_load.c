@@ -288,6 +288,168 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     );
 }
 
+enum micros_vm_core_error micros_vm_fork_load_prepare(
+    struct micros_vm_state *state,
+    uint64_t process_reservation_token,
+    uint64_t semantic_pid,
+    uint64_t parent_load_token
+)
+{
+    struct micros_vm_service_load_transaction candidate;
+    uint64_t table_frames[MICROS_VM_PAGE_TABLE_FRAME_COUNT] = {0};
+    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX] = {0};
+    enum micros_vm_core_error error;
+    size_t parent_slot;
+    const struct micros_vm_mapping_record *parent_record;
+    size_t page_count;
+
+    if (state == NULL) {
+        return MICROS_VM_CORE_ERROR_ARGUMENT;
+    }
+    error = vm_core_validate_selected_state(state);
+    if (error != MICROS_VM_CORE_OK) {
+        return error;
+    }
+    if (
+        state->phase != MICROS_VM_LOADER_IDLE
+        || process_reservation_token == 0
+        || semantic_pid == 0
+        || parent_load_token == 0
+    ) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    parent_slot = micros_vm_load_token_slot(parent_load_token);
+    if (parent_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    parent_record = &state->mapping_records[parent_slot];
+    if (
+        parent_record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || parent_record->load_token != parent_load_token
+        || parent_record->semantic_pid == semantic_pid
+        || parent_record->entry_count <= MICROS_VM_PAGE_TABLE_FRAME_COUNT
+        || state->file_pages[parent_slot] != 0
+    ) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    if (!vm_core_record_headers_are_valid(state)) {
+        return MICROS_VM_CORE_ERROR_INVARIANT;
+    }
+    for (size_t slot = 0; slot < MICROS_VM_MAPPING_RECORD_CAPACITY; ++slot) {
+        if (
+            state->mapping_records[slot].phase != MICROS_VM_MAPPING_RECORD_UNUSED
+            && state->mapping_records[slot].semantic_pid == semantic_pid
+        ) {
+            return MICROS_VM_CORE_ERROR_STATE;
+        }
+    }
+    page_count = parent_record->entry_count - MICROS_VM_PAGE_TABLE_FRAME_COUNT;
+    error = vm_core_reserve_frames(state, page_count, table_frames, data_frames);
+    if (error != MICROS_VM_CORE_OK) {
+        return error;
+    }
+    vm_core_zero_bytes(&candidate, sizeof(candidate));
+    candidate.process_reservation_token = process_reservation_token;
+    candidate.semantic_pid = semantic_pid;
+    candidate.fork_parent_load_token = parent_load_token;
+    candidate.page_count = (uint32_t)page_count;
+    vm_core_copy_bytes(candidate.table_frames, table_frames, sizeof(table_frames));
+    vm_core_copy_bytes(candidate.data_frames, data_frames, sizeof(data_frames));
+    vm_core_clear_input_buffers(state);
+    state->transaction = candidate;
+    state->phase = MICROS_VM_LOADER_INPUT_COPIED;
+    return MICROS_VM_CORE_OK;
+}
+
+enum micros_vm_core_error micros_vm_fork_load_plan(
+    const struct micros_vm_state *state,
+    uint32_t parent_endpoint,
+    struct micros_vm_fork_clone_plan *plan
+)
+{
+    enum micros_vm_core_error error;
+    size_t index;
+
+    if (state == NULL || plan == NULL || parent_endpoint == MICROS_ENDPOINT_NONE
+        || parent_endpoint == MICROS_ENDPOINT_ANY) {
+        return MICROS_VM_CORE_ERROR_ARGUMENT;
+    }
+    error = vm_core_validate_selected_load_plan(state);
+    if (error != MICROS_VM_CORE_OK) {
+        return error;
+    }
+    if (
+        state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token == 0
+        || state->transaction.completed_page_count != 0
+        || state->transaction.scratch_page != 0
+    ) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    vm_core_zero_bytes(plan, sizeof(*plan));
+    plan->version = MICROS_VM_FORK_CLONE_PLAN_VERSION;
+    plan->size = MICROS_VM_FORK_CLONE_PLAN_SIZE;
+    plan->parent_endpoint = parent_endpoint;
+    plan->entry_count = state->transaction.page_count;
+    plan->parent_load_token = state->transaction.fork_parent_load_token;
+    plan->child_load_token = state->transaction.load_token;
+    for (index = 0; index < MICROS_VM_PAGE_TABLE_FRAME_COUNT; ++index) {
+        plan->table_frames[index] = state->transaction.table_frames[index];
+    }
+    for (index = 0; index < state->transaction.page_count; ++index) {
+        plan->data_frames[index] = state->transaction.data_frames[index];
+    }
+    return MICROS_VM_CORE_OK;
+}
+
+enum micros_vm_core_error micros_vm_fork_load_frozen(
+    struct micros_vm_state *state,
+    uint64_t mapping_generation
+)
+{
+    enum micros_vm_core_error error;
+    struct micros_vm_mapping_record *record;
+    size_t index;
+
+    if (state == NULL) {
+        return MICROS_VM_CORE_ERROR_ARGUMENT;
+    }
+    error = vm_core_validate_selected_load_plan(state);
+    if (error != MICROS_VM_CORE_OK) {
+        return error;
+    }
+    if (
+        state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token == 0
+        || state->transaction.completed_page_count != 0
+        || state->transaction.scratch_page != 0
+        || mapping_generation == 0
+    ) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    record = &state->mapping_records[state->transaction.process.slot];
+    for (index = 0; index < MICROS_VM_PAGE_TABLE_FRAME_COUNT; ++index) {
+        uint64_t frame_index;
+        (void)vm_core_physical_to_frame_index(
+            state, state->transaction.table_frames[index], &frame_index
+        );
+        state->boot_info->frame_states[frame_index] = MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE;
+    }
+    for (index = 0; index < state->transaction.page_count; ++index) {
+        uint64_t frame_index;
+        (void)vm_core_physical_to_frame_index(
+            state, state->transaction.data_frames[index], &frame_index
+        );
+        state->boot_info->frame_states[frame_index] = MICROS_VM_LOCAL_FRAME_PROCESS_WIRED;
+    }
+    state->transaction.completed_page_count = state->transaction.page_count;
+    state->transaction.mapping_generation = mapping_generation;
+    record->mapping_generation = mapping_generation;
+    record->phase = MICROS_VM_MAPPING_RECORD_FROZEN;
+    state->phase = MICROS_VM_LOADER_FROZEN;
+    return MICROS_VM_CORE_OK;
+}
+
 static bool load_record_identity_is_available(
     const struct micros_vm_state *state,
     uint64_t load_token
@@ -368,8 +530,17 @@ static bool build_load_data_entries(
     struct micros_vm_mapping_record *candidate
 )
 {
+    const struct micros_vm_mapping_record *fork_parent = NULL;
     size_t index;
 
+    if (state->transaction.fork_parent_load_token != 0) {
+        size_t parent_slot =
+            micros_vm_load_token_slot(state->transaction.fork_parent_load_token);
+        if (parent_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+            return false;
+        }
+        fork_parent = &state->mapping_records[parent_slot];
+    }
     for (index = 0; index < state->transaction.page_count; ++index) {
         struct micros_vm_mapping_entry *entry =
             &candidate->entries[MICROS_VM_PAGE_TABLE_FRAME_COUNT + index];
@@ -378,14 +549,21 @@ static bool build_load_data_entries(
         if (!selected_frame_is_available(state, membership, physical)) {
             return false;
         }
-        entry->virtual_address = index < state->transaction.elf_plan.page_count
-            ? state->transaction.elf_plan.pages[index].virtual_address
-            : MICROS_APPLICATION_STACK_BASE;
+        if (fork_parent != NULL) {
+            const struct micros_vm_mapping_entry *src =
+                &fork_parent->entries[MICROS_VM_PAGE_TABLE_FRAME_COUNT + index];
+            entry->virtual_address = src->virtual_address;
+            entry->permissions = src->permissions;
+        } else {
+            entry->virtual_address = index < state->transaction.elf_plan.page_count
+                ? state->transaction.elf_plan.pages[index].virtual_address
+                : MICROS_APPLICATION_STACK_BASE;
+            entry->permissions = index < state->transaction.elf_plan.page_count
+                ? state->transaction.elf_plan.pages[index].permissions
+                : MICROS_SV39_PERMISSION_USER
+                    | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
+        }
         entry->physical_address = physical;
-        entry->permissions = index < state->transaction.elf_plan.page_count
-            ? state->transaction.elf_plan.pages[index].permissions
-            : MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
         entry->role = MICROS_VM_MAPPING_ENTRY_USER_PAGE;
     }
     return true;

@@ -600,6 +600,302 @@ bool test_coordinator_exec_rollback_and_commit(void)
     return true;
 }
 
+struct fork_mock_env {
+    struct micros_pm_table table;
+    struct micros_pm_coordinator coordinator;
+    enum micros_vm_control_result vm_fork_static_result;
+    enum micros_vm_control_result vm_fork_dynamic_result;
+    enum micros_vfs_control_result vfs_fork_result;
+    micros_runtime_result_t prepare_fork_result;
+    uint32_t reserve_calls;
+    uint32_t abort_reserved_calls;
+    uint32_t prepare_fork_calls;
+    uint32_t abort_prepared_calls;
+    uint32_t activate_calls;
+    uint32_t vm_fork_static_calls;
+    uint32_t vm_fork_dynamic_calls;
+    uint32_t vm_abort_calls;
+    uint32_t vm_commit_calls;
+    uint32_t vfs_fork_calls;
+    uint32_t vfs_exit_calls;
+    bool violation;
+};
+
+static micros_runtime_result_t fork_mock_reserve(
+    void *ctx, struct micros_pm_reservation_result *result
+)
+{
+    struct fork_mock_env *env = ctx;
+    ++env->reserve_calls;
+    *result = (struct micros_pm_reservation_result){
+        .version = MICROS_PM_RESERVATION_VERSION,
+        .size = MICROS_PM_RESERVATION_SIZE,
+        .transaction = UINT64_C(0x501),
+    };
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t fork_mock_abort_reserved(void *ctx, uint64_t tx)
+{
+    struct fork_mock_env *env = ctx;
+    if (tx != UINT64_C(0x501)) {
+        env->violation = true;
+    }
+    ++env->abort_reserved_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t fork_mock_prepare_fork(
+    void *ctx, uint64_t tx, uint64_t load_token, uint64_t gen,
+    micros_endpoint_t parent_ep, uint64_t child_pid,
+    struct micros_pm_prepared_result *result
+)
+{
+    struct fork_mock_env *env = ctx;
+    ++env->prepare_fork_calls;
+    if (tx != UINT64_C(0x501) || load_token != UINT64_C(0x6608)
+        || gen != UINT64_C(0x7701) || parent_ep != UINT32_C(0x00001007)
+        || child_pid != 2) {
+        env->violation = true;
+    }
+    if (env->prepare_fork_result != MICROS_SYSCALL_ABI_OK) {
+        return env->prepare_fork_result;
+    }
+    *result = (struct micros_pm_prepared_result){
+        .version = MICROS_PM_PREPARED_VERSION,
+        .size = MICROS_PM_PREPARED_SIZE,
+        .prepared_token = UINT64_C(0x8801),
+        .endpoint = UINT32_C(0x00002008),
+    };
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t fork_mock_abort_prepared(
+    void *ctx, uint64_t tx, uint64_t load_token, uint64_t gen, uint64_t prepared
+)
+{
+    struct fork_mock_env *env = ctx;
+    if (tx != UINT64_C(0x501) || load_token != UINT64_C(0x6608)
+        || gen != UINT64_C(0x7701) || prepared != UINT64_C(0x8801)) {
+        env->violation = true;
+    }
+    ++env->abort_prepared_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t fork_mock_activate(
+    void *ctx, uint64_t tx, uint64_t load_token, uint64_t gen, uint64_t prepared
+)
+{
+    struct fork_mock_env *env = ctx;
+    if (tx != UINT64_C(0x501) || load_token != UINT64_C(0x6608)
+        || gen != UINT64_C(0x7701) || prepared != UINT64_C(0x8801)) {
+        env->violation = true;
+    }
+    ++env->activate_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t fork_mock_call(
+    void *ctx, micros_endpoint_t peer, struct micros_ipc_message *msg
+)
+{
+    struct fork_mock_env *env = ctx;
+    uint64_t header = exec_mock_read_u64(&msg->payload[0]);
+    uint32_t cmd = (uint32_t)(header >> 32);
+
+    memset(msg, 0, sizeof(*msg));
+    msg->source = peer;
+    if (peer == env->coordinator.bindings.vm) {
+        msg->type = MICROS_VM_MESSAGE_PM_CONTROL_RESULT;
+        exec_mock_write_u64(&msg->payload[0], MICROS_VM_CONTROL_PROTOCOL_VERSION | (uint64_t)cmd << 32);
+        if (cmd == MICROS_VM_CONTROL_FORK_STATIC) {
+            ++env->vm_fork_static_calls;
+            exec_mock_write_u64(&msg->payload[8], (uint32_t)env->vm_fork_static_result);
+            if (env->vm_fork_static_result == MICROS_VM_CONTROL_RESULT_OK) {
+                exec_mock_write_u64(&msg->payload[16], UINT64_C(0x6608));
+                exec_mock_write_u64(&msg->payload[24], UINT64_C(0x7701));
+            }
+        } else if (cmd == MICROS_VM_CONTROL_FORK_DYNAMIC) {
+            ++env->vm_fork_dynamic_calls;
+            exec_mock_write_u64(&msg->payload[8], (uint32_t)env->vm_fork_dynamic_result);
+        } else if (cmd == MICROS_VM_CONTROL_ABORT_LOAD) {
+            ++env->vm_abort_calls;
+            exec_mock_write_u64(&msg->payload[8], (uint32_t)MICROS_VM_CONTROL_RESULT_OK);
+        } else if (cmd == MICROS_VM_CONTROL_COMMIT_LOAD) {
+            ++env->vm_commit_calls;
+            exec_mock_write_u64(&msg->payload[8], (uint32_t)MICROS_VM_CONTROL_RESULT_OK);
+        } else {
+            env->violation = true;
+        }
+    } else if (peer == env->coordinator.bindings.vfs) {
+        msg->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
+        exec_mock_write_u64(&msg->payload[0], MICROS_VFS_PROTOCOL_VERSION | (uint64_t)cmd << 32);
+        if (cmd == MICROS_VFS_CONTROL_FORK_PROCESS) {
+            ++env->vfs_fork_calls;
+            exec_mock_write_u64(&msg->payload[8], (uint32_t)env->vfs_fork_result);
+        } else if (cmd == MICROS_VFS_CONTROL_EXIT_PROCESS) {
+            ++env->vfs_exit_calls;
+            exec_mock_write_u64(&msg->payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_OK);
+        } else {
+            env->violation = true;
+        }
+    } else {
+        env->violation = true;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static bool init_fork_mock_env(struct fork_mock_env *env)
+{
+    struct micros_pm_coordinator_bindings bindings = {
+        .self = UINT32_C(0x00001002),
+        .vm = UINT32_C(0x00001001),
+        .vfs = UINT32_C(0x00001005),
+    };
+    struct micros_pm_process_handle parent;
+    struct micros_ipc_message sealed_event;
+    uint64_t pid = 0;
+    uint64_t reply_token = 0;
+
+    memset(env, 0, sizeof(*env));
+    memset(&sealed_event, 0, sizeof(sealed_event));
+    sealed_event.source = MICROS_ENDPOINT_NONE;
+    sealed_event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    sealed_event.payload[0] = (uint8_t)MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED;
+    env->vm_fork_static_result = MICROS_VM_CONTROL_RESULT_OK;
+    env->vm_fork_dynamic_result = MICROS_VM_CONTROL_RESULT_OK;
+    env->vfs_fork_result = MICROS_VFS_CONTROL_RESULT_OK;
+    env->prepare_fork_result = MICROS_SYSCALL_ABI_OK;
+    COORDINATOR_EXPECT(
+        micros_pm_table_initialize(&env->table) == MICROS_PM_MODEL_OK
+        && micros_pm_coordinator_initialize(&env->coordinator, &env->table, &bindings)
+            == MICROS_PM_COORDINATOR_OK
+        && micros_pm_enable_runtime(&env->table, &sealed_event) == MICROS_PM_MODEL_OK
+        && micros_pm_begin_init(&env->table, &parent, &pid) == MICROS_PM_MODEL_OK
+        && micros_pm_spawn_reserve_kernel(&env->table, parent, 11) == MICROS_PM_MODEL_OK
+        && micros_pm_spawn_prepare_image(&env->table, parent, 12) == MICROS_PM_MODEL_OK
+        && micros_pm_spawn_freeze_mappings(&env->table, parent, UINT64_C(0x2207), UINT64_C(0x3301))
+            == MICROS_PM_MODEL_OK
+        && micros_pm_spawn_prepare_descriptors(&env->table, parent, 13) == MICROS_PM_MODEL_OK
+        && micros_pm_spawn_prepare_execution(&env->table, parent, 14, UINT32_C(0x00001007))
+            == MICROS_PM_MODEL_OK
+        && micros_pm_spawn_commit_hidden(&env->table, parent, 15) == MICROS_PM_MODEL_OK
+        && micros_pm_spawn_activate(&env->table, parent, UINT32_C(0x00001007), &reply_token)
+            == MICROS_PM_MODEL_OK
+    );
+    return true;
+}
+
+bool test_coordinator_fork_rollback_and_commit(void)
+{
+    struct fork_mock_env env;
+    struct micros_pm_coordinator_backend backend = {
+        .reserve = fork_mock_reserve,
+        .abort_reserved = fork_mock_abort_reserved,
+        .prepare_fork = fork_mock_prepare_fork,
+        .abort_prepared = fork_mock_abort_prepared,
+        .activate = fork_mock_activate,
+        .call = fork_mock_call,
+    };
+    struct micros_ipc_message req;
+    struct micros_pm_coordinator_response resp;
+
+    memset(&req, 0, sizeof(req));
+    req.source = UINT32_C(0x00001007);
+    req.type = MICROS_PM_MESSAGE_FORK;
+    req.reply_token = UINT64_C(0x7001);
+    exec_mock_write_u64(&req.payload[0], MICROS_PM_PROTOCOL_VERSION);
+
+    /* 1. VM FORK_STATIC STATE (e.g. legacy file page) rolls back reservation cleanly. */
+    COORDINATOR_EXPECT(init_fork_mock_env(&env));
+    env.vm_fork_static_result = MICROS_VM_CONTROL_RESULT_STATE;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fork_request(&env.coordinator, &backend, &env, &req, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && !env.violation
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && coordinator_spawn_fixture_result_code(&resp.message) == MICROS_PM_RESULT_STATE
+        && env.reserve_calls == 1 && env.abort_reserved_calls == 1
+        && env.vm_fork_static_calls == 1 && env.prepare_fork_calls == 0
+        && env.table.last_pid == 1
+        && micros_pm_table_validate(&env.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* 2. Kernel PREPARE_FORK STATE rolls back VM load + reservation cleanly. */
+    COORDINATOR_EXPECT(init_fork_mock_env(&env));
+    env.prepare_fork_result = MICROS_SYSCALL_ABI_STATE;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fork_request(&env.coordinator, &backend, &env, &req, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && !env.violation
+        && coordinator_spawn_fixture_result_code(&resp.message) == MICROS_PM_RESULT_STATE
+        && env.vm_abort_calls == 1 && env.abort_reserved_calls == 1
+        && env.abort_prepared_calls == 0 && env.vfs_fork_calls == 0
+        && env.table.last_pid == 1
+        && micros_pm_table_validate(&env.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* 3. VFS FORK_PROCESS NO_SPACE rolls back prepared + VM load + reservation cleanly. */
+    COORDINATOR_EXPECT(init_fork_mock_env(&env));
+    env.vfs_fork_result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fork_request(&env.coordinator, &backend, &env, &req, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && !env.violation
+        && coordinator_spawn_fixture_result_code(&resp.message) == MICROS_PM_RESULT_NO_SPACE
+        && env.abort_prepared_calls == 1 && env.vm_abort_calls == 1
+        && env.abort_reserved_calls == 1 && env.vfs_exit_calls == 0
+        && env.table.last_pid == 1
+        && micros_pm_table_validate(&env.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* 4. VM FORK_DYNAMIC NO_SPACE rolls back VFS child + prepared + VM load + reservation! */
+    COORDINATOR_EXPECT(init_fork_mock_env(&env));
+    env.vm_fork_dynamic_result = MICROS_VM_CONTROL_RESULT_NO_SPACE;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fork_request(&env.coordinator, &backend, &env, &req, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && !env.violation
+        && coordinator_spawn_fixture_result_code(&resp.message) == MICROS_PM_RESULT_NO_SPACE
+        && env.vfs_exit_calls == 1 && env.abort_prepared_calls == 1
+        && env.vm_abort_calls == 1 && env.abort_reserved_calls == 1
+        && env.activate_calls == 0
+        && env.table.last_pid == 1
+        && micros_pm_table_validate(&env.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* 5. Full 6-phase fork commit activates child, commits VM load, adds PM child, replies pid=2! */
+    COORDINATOR_EXPECT(init_fork_mock_env(&env));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fork_request(&env.coordinator, &backend, &env, &req, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && !env.violation
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && resp.reply_token == UINT64_C(0x7001)
+        && coordinator_spawn_fixture_result_code(&resp.message) == MICROS_PM_RESULT_OK
+        && exec_mock_read_u64(&resp.message.payload[16]) == 2
+        && env.reserve_calls == 1 && env.vm_fork_static_calls == 1
+        && env.prepare_fork_calls == 1 && env.vfs_fork_calls == 1
+        && env.vm_fork_dynamic_calls == 1 && env.activate_calls == 1
+        && env.vm_commit_calls == 1
+        && env.table.last_pid == 2
+        && env.table.records[1].state == MICROS_PM_PROCESS_RUNNING
+        && env.table.records[1].pid == 2
+        && env.table.records[1].endpoint == UINT32_C(0x00002008)
+        && env.table.records[1].load_token == UINT64_C(0x6608)
+        && env.table.records[1].mapping_generation == UINT64_C(0x7701)
+        && env.table.records[1].command.length == env.table.records[0].command.length
+        && memcmp(
+            env.table.records[1].command.bytes,
+            env.table.records[0].command.bytes,
+            env.table.records[0].command.length
+        ) == 0
+        && micros_pm_table_validate(&env.table) == MICROS_PM_MODEL_OK
+    );
+    return true;
+}
+
 bool test_coordinator_parent_loss_after_publication(void)
 {
     struct coordinator_spawn_fixture fixture;

@@ -54,6 +54,17 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
             && arguments[0] != MICROS_ENDPOINT_NONE
             && arguments[0] != MICROS_ENDPOINT_ANY
             && arguments[2] != 0 && arguments[3] != 0 && arguments[4] != 0;
+    case MICROS_VM_CONTROL_FORK_STATIC:
+        return arguments[2] != 0
+            && arguments[3] <= UINT32_MAX
+            && arguments[3] != MICROS_ENDPOINT_NONE
+            && arguments[3] != MICROS_ENDPOINT_ANY
+            && arguments[4] == 0;
+    case MICROS_VM_CONTROL_FORK_DYNAMIC:
+        return arguments[0] <= UINT32_MAX
+            && arguments[0] != MICROS_ENDPOINT_NONE
+            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
     default:
         return false;
     }

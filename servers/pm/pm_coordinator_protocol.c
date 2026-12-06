@@ -22,13 +22,13 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 static bool vfs_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_EXEC_COMMIT;
+        && command <= MICROS_VFS_CONTROL_FORK_PROCESS;
 }
 
 static bool vm_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VM_CONTROL_LOAD
-        && command <= MICROS_VM_CONTROL_EXEC_COMMIT;
+        && command <= MICROS_VM_CONTROL_FORK_DYNAMIC;
 }
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
@@ -66,6 +66,11 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
     case MICROS_VFS_CONTROL_EXEC_COMMIT:
         return arguments[1] != 0 && endpoint_word_is_valid(arguments[2])
             && arguments[3] != 0 && arguments[4] == 0;
+    case MICROS_VFS_CONTROL_FORK_PROCESS:
+        return endpoint_word_is_valid(arguments[1])
+            && endpoint_word_is_valid(arguments[2])
+            && arguments[1] != arguments[2]
+            && arguments[3] != 0 && arguments[4] == 0;
     default:
         return false;
     }
@@ -99,6 +104,12 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
     case MICROS_VM_CONTROL_EXEC_COMMIT:
         return endpoint_word_is_valid(arguments[0])
             && arguments[2] != 0 && arguments[3] != 0 && arguments[4] != 0;
+    case MICROS_VM_CONTROL_FORK_STATIC:
+        return arguments[2] != 0 && endpoint_word_is_valid(arguments[3])
+            && arguments[4] == 0;
+    case MICROS_VM_CONTROL_FORK_DYNAMIC:
+        return endpoint_word_is_valid(arguments[0])
+            && arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
     default:
         return false;
     }
@@ -242,7 +253,10 @@ static bool vm_success_output_is_valid(
             && (result->output[3] & UINT64_C(15)) == 0
         );
     }
-    if (command == MICROS_VM_CONTROL_EXEC_COMMIT) {
+    if (
+        command == MICROS_VM_CONTROL_EXEC_COMMIT
+        || command == MICROS_VM_CONTROL_FORK_STATIC
+    ) {
         return result->output[0] != 0 && result->output[1] != 0
             && outputs_are_zero(result->output, 2);
     }

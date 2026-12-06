@@ -14,6 +14,13 @@ static size_t application_slot(micros_endpoint_t endpoint)
     return endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
 }
 
+static bool rt_has_free_frames(void *context, size_t count)
+{
+    struct micros_vm_service *service = context;
+
+    return vm_core_has_free_frames(service->state, count);
+}
+
 static bool rt_alloc_frame(void *context, uint64_t *physical_address)
 {
     struct micros_vm_service *service = context;
@@ -234,9 +241,82 @@ static enum micros_syscall_abi_result rt_exit_remove_table(
     );
 }
 
+static enum micros_syscall_abi_result rt_fork_install_table(
+    void *context,
+    uint64_t child_load_token,
+    uint64_t child_mapping_generation,
+    uint16_t middle_index,
+    uint64_t physical_address
+)
+{
+    struct micros_vm_service *service = context;
+    struct micros_vm_state *state = service->state;
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_FORK_INSTALL_TABLE, child_load_token, child_mapping_generation,
+        middle_index, physical_address, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    if (result == MICROS_SYSCALL_ABI_OK) {
+        uint64_t frame = 0;
+        if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
+            __builtin_trap();
+        }
+        state->boot_info->frame_states[frame] = MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE;
+        ++state->dynamic_table_count;
+    }
+    return (enum micros_syscall_abi_result)result;
+}
+
+static enum micros_syscall_abi_result rt_fork_share_page(
+    void *context,
+    micros_endpoint_t parent_endpoint,
+    uint64_t child_load_token,
+    uint64_t child_mapping_generation,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t flags
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_FORK_SHARE_PAGE, parent_endpoint, child_load_token,
+        child_mapping_generation, virtual_address, physical_address, flags,
+        MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_cow_split(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t virtual_address,
+    uint64_t old_physical_address,
+    uint64_t new_physical_address,
+    uint32_t new_prot,
+    uint32_t flags
+)
+{
+    struct micros_vm_service *service = context;
+    struct micros_vm_state *state = service->state;
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_COW_SPLIT, endpoint, virtual_address, old_physical_address,
+        new_physical_address, new_prot, flags, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    if (result == MICROS_SYSCALL_ABI_OK && new_physical_address != old_physical_address) {
+        uint64_t frame = 0;
+        if (!vm_core_physical_to_frame_index(state, new_physical_address, &frame)) {
+            __builtin_trap();
+        }
+        state->boot_info->frame_states[frame] = MICROS_VM_LOCAL_FRAME_PROCESS_WIRED;
+        ++state->dynamic_wired_count;
+    }
+    return (enum micros_syscall_abi_result)result;
+}
+
 static const struct micros_vm_dynamic_backend runtime_backend = {
     .alloc_frame = rt_alloc_frame,
     .free_frame = rt_free_frame,
+    .has_free_frames = rt_has_free_frames,
     .resolve_application = rt_resolve_application,
     .install_table = rt_install_table,
     .remove_table = rt_remove_table,
@@ -247,6 +327,9 @@ static const struct micros_vm_dynamic_backend runtime_backend = {
     .fault_kill = rt_fault_kill,
     .exit_unmap_page = rt_exit_unmap_page,
     .exit_remove_table = rt_exit_remove_table,
+    .fork_install_table = rt_fork_install_table,
+    .fork_share_page = rt_fork_share_page,
+    .cow_split = rt_cow_split,
 };
 
 void micros_vm_dynamic_runtime_init(void)
@@ -326,5 +409,29 @@ bool micros_vm_dynamic_runtime_release_exec(
     }
     return micros_vm_dynamic_release_process_exec(
         &vm_region_store, &runtime_backend, service, slot, caller_endpoint
+    );
+}
+
+enum micros_vm_control_result micros_vm_dynamic_runtime_fork_clone(
+    struct micros_vm_service *service,
+    micros_endpoint_t parent_endpoint,
+    uint64_t child_load_token,
+    uint64_t child_mapping_generation
+)
+{
+    uint16_t parent_slot = 0;
+    size_t child_slot = micros_vm_load_token_slot(child_load_token);
+
+    if (
+        service == NULL
+        || !rt_resolve_application(service, parent_endpoint, &parent_slot)
+        || child_slot >= MICROS_PROCESS_CAPACITY
+    ) {
+        return MICROS_VM_CONTROL_RESULT_STATE;
+    }
+    return micros_vm_dynamic_clone_fork(
+        &vm_region_store, &runtime_backend, service,
+        parent_slot, (uint16_t)child_slot,
+        parent_endpoint, child_load_token, child_mapping_generation
     );
 }

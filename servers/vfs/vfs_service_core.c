@@ -95,7 +95,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_EXEC_COMMIT
+        && command <= MICROS_VFS_CONTROL_FORK_PROCESS
     );
 }
 
@@ -793,6 +793,18 @@ micros_vfs_service_decode_pm_control(
             return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
         }
         decoded.image_token = read_u64_le(&message->payload[16]);
+        decoded.child_endpoint = read_u32_le(&message->payload[24]);
+        decoded.semantic_pid = read_u64_le(&message->payload[32]);
+        break;
+    case MICROS_VFS_CONTROL_FORK_PROCESS:
+        if (
+            read_u32_le(&message->payload[20]) != 0
+            || read_u32_le(&message->payload[28]) != 0
+            || !bytes_are_zero(&message->payload[40], 8)
+        ) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        decoded.parent_endpoint = read_u32_le(&message->payload[16]);
         decoded.child_endpoint = read_u32_le(&message->payload[24]);
         decoded.semantic_pid = read_u64_le(&message->payload[32]);
         break;

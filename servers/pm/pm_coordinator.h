@@ -52,6 +52,11 @@ struct micros_pm_coordinator_backend {
         void *context, uint64_t transaction, uint64_t load_token,
         uint64_t mapping_generation, struct micros_pm_prepared_result *result
     );
+    micros_runtime_result_t (*prepare_fork)(
+        void *context, uint64_t transaction, uint64_t load_token,
+        uint64_t mapping_generation, micros_endpoint_t parent_endpoint,
+        uint64_t child_pid, struct micros_pm_prepared_result *result
+    );
     micros_runtime_result_t (*abort_prepared)(
         void *context, uint64_t transaction, uint64_t load_token,
         uint64_t mapping_generation, uint64_t prepared_token
@@ -194,6 +199,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
     struct micros_pm_coordinator_response *response
 );
 enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
+enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,

@@ -75,6 +75,10 @@ static bool service_backend_is_complete(
         return backend->exit_release != NULL;
     case MICROS_VM_CONTROL_EXEC_COMMIT:
         return backend->exec_swap != NULL;
+    case MICROS_VM_CONTROL_FORK_STATIC:
+        return backend->load_begin != NULL && backend->fork_clone_static != NULL;
+    case MICROS_VM_CONTROL_FORK_DYNAMIC:
+        return backend->fork_clone_dynamic != NULL;
     default:
         return false;
     }
@@ -103,7 +107,8 @@ enum micros_vm_service_error micros_vm_service_handle_message(
             return MICROS_VM_SERVICE_ERROR_ARGUMENT;
         }
         error = (decoded.command == MICROS_VM_CONTROL_LOAD
-                || decoded.command == MICROS_VM_CONTROL_EXEC_LOAD)
+                || decoded.command == MICROS_VM_CONTROL_EXEC_LOAD
+                || decoded.command == MICROS_VM_CONTROL_FORK_STATIC)
             ? vm_service_load(service, backend, backend_context, &decoded, &result, outputs)
             : vm_service_release(service, backend, backend_context, &decoded, &result, outputs);
         if (error != MICROS_VM_SERVICE_OK) {

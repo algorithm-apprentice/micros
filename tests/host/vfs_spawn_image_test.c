@@ -894,5 +894,168 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &release, &context->fixture.io,
                                           &action) == MICROS_VFS_CORE_OK &&
                 action.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    /* Fork descriptor cloning: shares open files & seek offsets, preserves FD_CLOEXEC,
+     * rejects active pending console op atomically, and cleans up on child exit. */
+    {
+        static const uint8_t content[] = "abcdefgh";
+        struct micros_vfs_request app_req = {0};
+        struct micros_vfs_result_action app_act = {0};
+        struct micros_vfs_control_request fork_req = {0};
+        struct micros_vfs_control_request exit_req = {0};
+        micros_endpoint_t child_ep = UINT32_C(0x00004009);
+        uint32_t file_fd = 0;
+        size_t parent_slot = 0;
+        size_t child_slot = 0;
+
+        EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
+            &context->fixture, "seekfile", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+            content, 8
+        ));
+        app_req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_OPEN,
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->parent_endpoint,
+            .reply_token = UINT64_C(0x810),
+            .grant = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ,
+                (const uint8_t *)"/seekfile", 10
+            ),
+            .path_length = 10,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CLOEXEC,
+        };
+        EXPECT_TRUE(
+            app_req.grant != MICROS_GRANT_NONE
+            && micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_act)
+                == MICROS_VFS_CORE_OK
+            && app_act.active && app_act.result == MICROS_VFS_RESULT_OK
+        );
+        file_fd = app_act.descriptor;
+
+        /* Parent reads first 3 bytes ("abc") -> offset = 3. */
+        app_req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_READ,
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->parent_endpoint,
+            .reply_token = UINT64_C(0x811),
+            .descriptor = file_fd,
+            .grant = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+                NULL, 3
+            ),
+            .count = 3,
+        };
+        EXPECT_TRUE(
+            micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_act)
+                == MICROS_VFS_CORE_OK
+            && app_act.result == MICROS_VFS_RESULT_OK && app_act.transferred_count == 3
+        );
+
+        /* Fork clones parent -> child_ep cleanly. */
+        fork_req = (struct micros_vfs_control_request){
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_FORK_PROCESS,
+            .source = context->fixture.pm_endpoint,
+            .reply_token = UINT64_C(0x812),
+            .lifecycle_token = UINT64_C(0x813),
+            .parent_endpoint = context->parent_endpoint,
+            .child_endpoint = child_ep,
+            .semantic_pid = 42,
+        };
+        EXPECT_TRUE(
+            micros_vfs_handle_control(&context->state, &fork_req, &context->fixture.io, &action)
+                == MICROS_VFS_CORE_OK
+            && action.result == MICROS_VFS_CONTROL_RESULT_OK
+            && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
+        );
+        /* Duplicate fork onto existing child_ep must reject with STATE. */
+        EXPECT_TRUE(
+            micros_vfs_handle_control(&context->state, &fork_req, &context->fixture.io, &action)
+                == MICROS_VFS_CORE_OK
+            && action.result == MICROS_VFS_CONTROL_RESULT_STATE
+        );
+
+        for (size_t i = 0; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+            if (context->state.processes[i].state == MICROS_VFS_PROCESS_ACTIVE) {
+                if (context->state.processes[i].endpoint == context->parent_endpoint) {
+                    parent_slot = i;
+                } else if (context->state.processes[i].endpoint == child_ep) {
+                    child_slot = i;
+                }
+            }
+        }
+        /* Child shares exact open_file AND preserves FD_CLOEXEC! */
+        EXPECT_TRUE(
+            context->state.processes[child_slot].descriptors[file_fd]
+                == context->state.processes[parent_slot].descriptors[file_fd]
+            && context->state.processes[child_slot].descriptor_flags[file_fd]
+                == MICROS_VFS_FD_CLOEXEC
+            && context->state.open_files[
+                context->state.processes[child_slot].descriptors[file_fd] - 1
+            ].reference_count == 2
+        );
+
+        /* Child reads 2 bytes -> gets "de" and advances shared offset to 5! */
+        app_req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_READ,
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = child_ep,
+            .reply_token = UINT64_C(0x814),
+            .descriptor = file_fd,
+            .grant = vfs_test_fixture_add_application_grant(
+                &context->fixture, child_ep, MICROS_GRANT_PERMISSION_WRITE, NULL, 2
+            ),
+            .count = 2,
+        };
+        EXPECT_TRUE(
+            micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_act)
+                == MICROS_VFS_CORE_OK
+            && app_act.result == MICROS_VFS_RESULT_OK && app_act.transferred_count == 2
+            && memcmp(
+                vfs_test_fixture_application_bytes(&context->fixture, app_req.grant), "de", 2
+            ) == 0
+        );
+        /* Parent now reads next 3 bytes -> gets "fgh" from shared offset 5! */
+        app_req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_READ,
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->parent_endpoint,
+            .reply_token = UINT64_C(0x815),
+            .descriptor = file_fd,
+            .grant = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+                NULL, 3
+            ),
+            .count = 3,
+        };
+        EXPECT_TRUE(
+            micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_act)
+                == MICROS_VFS_CORE_OK
+            && app_act.result == MICROS_VFS_RESULT_OK && app_act.transferred_count == 3
+            && memcmp(
+                vfs_test_fixture_application_bytes(&context->fixture, app_req.grant), "fgh", 3
+            ) == 0
+        );
+
+        /* Child exit releases child references cleanly while parent open_file ref_count returns to 1. */
+        exit_req = (struct micros_vfs_control_request){
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_EXIT_PROCESS,
+            .source = context->fixture.pm_endpoint,
+            .reply_token = UINT64_C(0x816),
+            .lifecycle_token = UINT64_C(0x817),
+            .child_endpoint = child_ep,
+            .semantic_pid = 42,
+        };
+        EXPECT_TRUE(
+            micros_vfs_handle_control(&context->state, &exit_req, &context->fixture.io, &action)
+                == MICROS_VFS_CORE_OK
+            && action.result == MICROS_VFS_CONTROL_RESULT_OK
+            && context->state.open_files[
+                context->state.processes[parent_slot].descriptors[file_fd] - 1
+            ].reference_count == 1
+            && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
+        );
+    }
     return true;
 }

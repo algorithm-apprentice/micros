@@ -1120,6 +1120,7 @@ set(
     servers/pm/pm_coordinator_peers.c
     servers/pm/pm_coordinator_spawn.c
     servers/pm/pm_coordinator_exec.c
+    servers/pm/pm_coordinator_fork.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c

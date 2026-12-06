@@ -342,6 +342,17 @@ enum micros_pm_model_error micros_pm_exec_complete(
     const struct micros_pm_command_name *command
 );
 
+enum micros_pm_model_error micros_pm_fork_complete(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle parent,
+    const struct micros_pm_command_name *command,
+    uint64_t child_pid,
+    micros_endpoint_t child_endpoint,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    struct micros_pm_process_handle *child
+);
+
 enum micros_pm_model_error micros_pm_spawn_rollback_begin(
     struct micros_pm_table *table,
     struct micros_pm_process_handle child,

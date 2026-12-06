@@ -29,6 +29,7 @@ int main(void)
         {"coordinator immediate wait reply restore", test_coordinator_immediate_wait_reply_restore},
         {"coordinator nested independent wait replies", test_coordinator_nested_independent_wait_replies},
         {"coordinator exec rollback and commit", test_coordinator_exec_rollback_and_commit},
+        {"coordinator fork rollback and commit", test_coordinator_fork_rollback_and_commit},
         {"coordinator real runtime backend", test_coordinator_real_runtime_backend},
     };
     size_t index;

@@ -15,6 +15,10 @@ enum fake_operation {
     FAKE_SPAWN,
     FAKE_EXEC_FAIL,
     FAKE_EXEC_BOGUS_OK,
+    FAKE_FORK_PARENT,
+    FAKE_FORK_CHILD,
+    FAKE_FORK_FAIL,
+    FAKE_FORK_BOGUS,
     FAKE_WAIT,
     FAKE_PROCESS_LIST,
     FAKE_OPEN,
@@ -514,6 +518,49 @@ micros_runtime_result_t micros_runtime_call(
             );
         }
         break;
+    case FAKE_FORK_PARENT:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_FORK
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION
+            && bytes_zero(message->payload + 4, 44);
+        if (valid) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_FORK, MICROS_PM_RESULT_OK,
+                12, MICROS_PM_EXIT_NONE, 0
+            );
+        }
+        break;
+    case FAKE_FORK_CHILD:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_FORK;
+        if (valid) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_FORK, MICROS_PM_RESULT_OK,
+                0, MICROS_PM_EXIT_NONE, 0
+            );
+            write_u64(message->payload + 32, 12);
+        }
+        break;
+    case FAKE_FORK_FAIL:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_FORK;
+        if (valid) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_FORK, MICROS_PM_RESULT_NO_SPACE,
+                0, MICROS_PM_EXIT_NONE, 0
+            );
+        }
+        break;
+    case FAKE_FORK_BOGUS:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_FORK;
+        if (valid) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_FORK, MICROS_PM_RESULT_OK,
+                0, MICROS_PM_EXIT_NONE, 0
+            );
+        }
+        break;
     case FAKE_WAIT:
         valid = destination == micros_application_pm_endpoint
             && fake_wait(message);
@@ -669,6 +716,33 @@ static bool test_pm_clients(void)
         ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
         && !runtime.grant_active
         && bytes_zero(client.page, sizeof(client.page))
+    );
+
+    micros_application_pid = 5;
+    fake_reset(FAKE_FORK_PARENT);
+    EXPECT_TRUE(
+        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_PM_RESULT_OK
+        && result.pid == 12
+        && micros_application_pid == 5
+    );
+    fake_reset(FAKE_FORK_CHILD);
+    EXPECT_TRUE(
+        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_PM_RESULT_OK
+        && result.pid == 0
+        && micros_application_pid == 12
+    );
+    fake_reset(FAKE_FORK_FAIL);
+    EXPECT_TRUE(
+        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_PM_RESULT_NO_SPACE
+        && result.pid == 0
+        && micros_application_pid == 12
+    );
+    fake_reset(FAKE_FORK_BOGUS);
+    EXPECT_TRUE(
+        micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
     );
     return true;
 }

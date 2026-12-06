@@ -99,6 +99,46 @@ static enum micros_vm_service_error service_exec_commit(
     return MICROS_VM_SERVICE_OK;
 }
 
+static enum micros_vm_service_error service_fork_dynamic(
+    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    void *context, const struct vm_service_request *request,
+    enum micros_vm_control_result *result
+)
+{
+    micros_endpoint_t parent_endpoint = (micros_endpoint_t)request->arguments[0];
+    uint64_t parent_load_token = request->arguments[1];
+    uint64_t child_load_token = request->arguments[2];
+    uint64_t child_mapping_generation = request->arguments[3];
+    size_t parent_slot = micros_vm_load_token_slot(parent_load_token);
+    const struct micros_vm_mapping_record *parent_record;
+
+    if (
+        state->phase != MICROS_VM_LOADER_FROZEN
+        || state->transaction.fork_parent_load_token != parent_load_token
+        || state->transaction.load_token != child_load_token
+        || state->transaction.mapping_generation != child_mapping_generation
+        || parent_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+        || parent_slot == state->transaction.process.slot
+    ) {
+        *result = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    parent_record = &state->mapping_records[parent_slot];
+    if (
+        parent_record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || parent_record->load_token != parent_load_token
+        || ((parent_record->process_generation << MICROS_ENDPOINT_SLOT_BITS)
+            | parent_record->process_slot) != parent_endpoint
+    ) {
+        *result = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    *result = backend->fork_clone_dynamic(
+        context, parent_endpoint, child_load_token, child_mapping_generation
+    );
+    return MICROS_VM_SERVICE_OK;
+}
+
 enum micros_vm_service_error vm_service_release(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
     void *backend_context, const struct vm_service_request *request,
@@ -111,6 +151,11 @@ enum micros_vm_service_error vm_service_release(
     if (request->command == MICROS_VM_CONTROL_EXEC_COMMIT) {
         return service_exec_commit(
             service->state, backend, backend_context, request, result, outputs
+        );
+    }
+    if (request->command == MICROS_VM_CONTROL_FORK_DYNAMIC) {
+        return service_fork_dynamic(
+            service->state, backend, backend_context, request, result
         );
     }
     if (request->command != MICROS_VM_CONTROL_EXIT_RELEASE) {

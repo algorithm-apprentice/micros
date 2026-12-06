@@ -30,6 +30,18 @@ static micros_runtime_result_t vm_server_exec_swap_wrapper(
     );
 }
 
+static enum micros_vm_control_result vm_server_fork_dynamic_wrapper(
+    void *context, micros_endpoint_t parent_endpoint,
+    uint64_t child_load_token, uint64_t child_mapping_generation
+)
+{
+    struct micros_vm_service *service = context;
+
+    return micros_vm_dynamic_runtime_fork_clone(
+        service, parent_endpoint, child_load_token, child_mapping_generation
+    );
+}
+
 bool vm_server_configure_control(struct vm_server_context *context)
 {
     struct micros_vm_service_bindings bindings = {0};
@@ -77,6 +89,7 @@ bool vm_server_serve_control(
     struct micros_vm_service_backend backend = *micros_vm_service_runtime_backend();
     backend.exit_release = vm_server_exit_release_wrapper;
     backend.exec_swap = vm_server_exec_swap_wrapper;
+    backend.fork_clone_dynamic = vm_server_fork_dynamic_wrapper;
 
     if (
         context->control_mode != VM_SERVER_CONTROL_READY

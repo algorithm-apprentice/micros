@@ -53,6 +53,14 @@ struct micros_vm_service_backend {
         void *context, micros_endpoint_t caller_endpoint, uint64_t staging_load_token,
         uint64_t staging_mapping_generation, struct micros_vm_exec_swap_result *result
     );
+    micros_runtime_result_t (*fork_clone_static)(
+        void *context, const struct micros_vm_fork_clone_plan *plan,
+        struct micros_vm_load_freeze_result *result
+    );
+    enum micros_vm_control_result (*fork_clone_dynamic)(
+        void *context, micros_endpoint_t parent_endpoint,
+        uint64_t child_load_token, uint64_t child_mapping_generation
+    );
 };
 
 enum micros_vm_service_error micros_vm_service_initialize(

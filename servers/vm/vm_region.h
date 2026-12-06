@@ -28,6 +28,8 @@ struct micros_vm_region_node {
     uint8_t in_use;
 };
 
+#define MICROS_VM_PHYS_BLOCK_KERNEL_SHARED UINT32_C(0x00000001)
+
 struct micros_vm_phys_block {
     uint64_t physical_address;
     uint32_t ref_count;
@@ -172,6 +174,24 @@ bool micros_vm_page_insert(
     uint16_t *node_out
 );
 
+bool micros_vm_page_insert_shared(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address,
+    uint16_t phys_block,
+    uint32_t prot,
+    bool mapped,
+    uint16_t *node_out
+);
+
+bool micros_vm_page_cow_replace(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint64_t new_physical_address,
+    uint32_t new_prot
+);
+
 bool micros_vm_page_set_state(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
@@ -197,6 +217,11 @@ uint16_t micros_vm_table_find(
 uint16_t micros_vm_table_first(
     const struct micros_vm_region_store *store,
     uint16_t process_slot
+);
+
+uint16_t micros_vm_table_next(
+    const struct micros_vm_region_store *store,
+    uint16_t node
 );
 
 bool micros_vm_table_insert(

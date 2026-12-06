@@ -8,11 +8,13 @@
 #include "micros/ipc.h"
 #include "micros/syscall_abi.h"
 #include "micros/vm_dynamic.h"
+#include "micros/vm_service.h"
 #include "servers/vm/vm_region.h"
 
 struct micros_vm_dynamic_backend {
     bool (*alloc_frame)(void *context, uint64_t *physical_address);
     void (*free_frame)(void *context, uint64_t physical_address);
+    bool (*has_free_frames)(void *context, size_t count);
     bool (*resolve_application)(
         void *context,
         micros_endpoint_t endpoint,
@@ -80,6 +82,31 @@ struct micros_vm_dynamic_backend {
         uint16_t middle_index,
         uint64_t physical_address
     );
+    enum micros_syscall_abi_result (*fork_install_table)(
+        void *context,
+        uint64_t child_load_token,
+        uint64_t child_mapping_generation,
+        uint16_t middle_index,
+        uint64_t physical_address
+    );
+    enum micros_syscall_abi_result (*fork_share_page)(
+        void *context,
+        micros_endpoint_t parent_endpoint,
+        uint64_t child_load_token,
+        uint64_t child_mapping_generation,
+        uint64_t virtual_address,
+        uint64_t physical_address,
+        uint32_t flags
+    );
+    enum micros_syscall_abi_result (*cow_split)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t virtual_address,
+        uint64_t old_physical_address,
+        uint64_t new_physical_address,
+        uint32_t new_prot,
+        uint32_t flags
+    );
 };
 
 void micros_vm_dynamic_handle_user_message(
@@ -113,6 +140,17 @@ bool micros_vm_dynamic_release_process_exec(
     void *context,
     uint16_t process_slot,
     micros_endpoint_t caller_endpoint
+);
+
+enum micros_vm_control_result micros_vm_dynamic_clone_fork(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    uint16_t parent_slot,
+    uint16_t child_slot,
+    micros_endpoint_t parent_endpoint,
+    uint64_t child_load_token,
+    uint64_t child_mapping_generation
 );
 
 #endif

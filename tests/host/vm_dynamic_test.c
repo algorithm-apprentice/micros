@@ -17,12 +17,15 @@ enum {
     TEST_FRAME_POOL_CAPACITY = 64,
     TEST_APP_SLOT = 6,
     TEST_APP_ENDPOINT = (1U << MICROS_ENDPOINT_SLOT_BITS) | TEST_APP_SLOT,
+    TEST_CHILD_SLOT = 7,
+    TEST_CHILD_ENDPOINT = (2U << MICROS_ENDPOINT_SLOT_BITS) | TEST_CHILD_SLOT,
 };
 
 struct fake_vm_env {
     bool frame_used[TEST_FRAME_POOL_CAPACITY];
     uint32_t free_frames;
     bool app_active;
+    bool child_active;
     uint32_t install_table_calls;
     uint32_t remove_table_calls;
     uint32_t map_page_calls;
@@ -30,6 +33,10 @@ struct fake_vm_env {
     uint32_t protect_page_calls;
     uint32_t hide_page_calls;
     uint32_t unmap_page_calls;
+    uint32_t fork_install_table_calls;
+    uint32_t fork_share_page_calls;
+    uint32_t cow_split_calls;
+    uint32_t cow_promote_calls;
     uint32_t resume_calls;
     uint32_t kill_calls;
     uint32_t last_kill_cause;
@@ -85,14 +92,24 @@ static void fake_free_frame(void *ctx, uint64_t pa)
     }
 }
 
+static bool fake_has_free_frames(void *ctx, size_t count)
+{
+    struct fake_vm_env *env = ctx;
+    return env->free_frames >= count;
+}
+
 static bool fake_resolve_app(void *ctx, micros_endpoint_t ep, uint16_t *slot)
 {
     struct fake_vm_env *env = ctx;
-    if (!env->app_active || ep != TEST_APP_ENDPOINT) {
-        return false;
+    if (env->app_active && ep == TEST_APP_ENDPOINT) {
+        *slot = TEST_APP_SLOT;
+        return true;
     }
-    *slot = TEST_APP_SLOT;
-    return true;
+    if (env->child_active && ep == TEST_CHILD_ENDPOINT) {
+        *slot = TEST_CHILD_SLOT;
+        return true;
+    }
+    return false;
 }
 
 static enum micros_syscall_abi_result fake_install_table(
@@ -221,9 +238,58 @@ static enum micros_syscall_abi_result fake_exit_remove_table(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static enum micros_syscall_abi_result fake_fork_install_table(
+    void *ctx, uint64_t child_load_token, uint64_t child_mapping_generation,
+    uint16_t middle_index, uint64_t pa
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)child_load_token;
+    (void)child_mapping_generation;
+    (void)middle_index;
+    (void)pa;
+    ++env->fork_install_table_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_fork_share_page(
+    void *ctx, micros_endpoint_t parent_ep, uint64_t child_load_token,
+    uint64_t child_mapping_generation, uint64_t va, uint64_t pa, uint32_t flags
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)parent_ep;
+    (void)child_load_token;
+    (void)child_mapping_generation;
+    (void)va;
+    (void)pa;
+    (void)flags;
+    ++env->fork_share_page_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_cow_split(
+    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t old_pa,
+    uint64_t new_pa, uint32_t new_prot, uint32_t flags
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)va;
+    (void)new_prot;
+    (void)flags;
+    if (new_pa == old_pa) {
+        ++env->cow_promote_calls;
+    } else {
+        ++env->cow_split_calls;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 static const struct micros_vm_dynamic_backend fake_backend = {
     .alloc_frame = fake_alloc_frame,
     .free_frame = fake_free_frame,
+    .has_free_frames = fake_has_free_frames,
     .resolve_application = fake_resolve_app,
     .install_table = fake_install_table,
     .remove_table = fake_remove_table,
@@ -234,6 +300,9 @@ static const struct micros_vm_dynamic_backend fake_backend = {
     .fault_kill = fake_fault_kill,
     .exit_unmap_page = fake_exit_unmap_page,
     .exit_remove_table = fake_exit_remove_table,
+    .fork_install_table = fake_fork_install_table,
+    .fork_share_page = fake_fork_share_page,
+    .cow_split = fake_cow_split,
 };
 
 static struct micros_vm_region_store store;
@@ -592,13 +661,139 @@ static bool test_exec_dynamic_release(void)
     return true;
 }
 
+static bool test_cow_fork_split_promote_and_teardown(void)
+{
+    struct fake_vm_env env;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    struct micros_vm_page_fault_info fault = {0};
+    uint64_t base;
+
+    fake_env_init(&env, 16);
+    env.child_active = true;
+    micros_vm_region_store_init(&store);
+
+    /* Parent mmaps 3 pages RW POPULATE, then hides page 1 with PROT_NONE. */
+    micros_vm_user_encode_mmap(
+        0, 3 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_POPULATE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    base = rep.address;
+
+    micros_vm_user_encode_mprotect(
+        base + MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_NONE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.free_frames == 12); /* 1 L0 table + 3 data pages */
+
+    /* Fork dynamic COW clone: allocates 1 L0 table for child, shares all 3 blocks COW! */
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0x407), UINT64_C(0x11)
+        ) == MICROS_VM_CONTROL_RESULT_OK
+    );
+    EXPECT_TRUE(
+        env.free_frames == 11 /* +1 child L0 table, 0 new data frames! */
+        && env.fork_install_table_calls == 1
+        && env.fork_share_page_calls == 3
+        && micros_vm_region_store_validate(&store)
+    );
+    uint16_t p0_parent = micros_vm_page_find(&store, TEST_APP_SLOT, base);
+    uint16_t p0_child = micros_vm_page_find(&store, TEST_CHILD_SLOT, base);
+    EXPECT_TRUE(
+        p0_parent != MICROS_VM_NODE_NONE && p0_child != MICROS_VM_NODE_NONE
+        && store.pages[p0_parent].phys_block == store.pages[p0_child].phys_block
+        && store.pages[p0_parent].prot == MICROS_VM_PROT_READ
+        && store.pages[p0_child].prot == MICROS_VM_PROT_READ
+        && store.phys_blocks[store.pages[p0_parent].phys_block].ref_count == 2
+    );
+
+    /* Child stores to page 0 -> genuine COW split allocates 1 new frame! */
+    fault = (struct micros_vm_page_fault_info){
+        .version = MICROS_VM_PAGE_FAULT_INFO_VERSION,
+        .size = MICROS_VM_PAGE_FAULT_INFO_SIZE,
+        .endpoint = TEST_CHILD_ENDPOINT,
+        .cause = 15, /* store page fault */
+        .fault_token = 100,
+        .fault_address = base + 16,
+        .fault_pc = UINT64_C(0x40000100),
+    };
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(
+        env.cow_split_calls == 1 && env.cow_promote_calls == 0
+        && env.free_frames == 10
+        && store.pages[p0_parent].phys_block != store.pages[p0_child].phys_block
+        && store.pages[p0_child].prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE)
+        && store.phys_blocks[store.pages[p0_parent].phys_block].ref_count == 1
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* Child un-hides page 1 -> RW, then stores directly to hidden COW page -> COW_FROM_HIDDEN split! */
+    micros_vm_user_encode_mprotect(
+        base + MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, &req
+    );
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    fault.fault_token = 101;
+    fault.fault_address = base + MICROS_VM_DYNAMIC_PAGE_SIZE + 8;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(
+        env.cow_split_calls == 2 && env.free_frames == 9
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* Parent is now sole owner of page 0 -> parent store promotes IN PLACE (0 new frames)! */
+    fault.endpoint = TEST_APP_ENDPOINT;
+    fault.fault_token = 102;
+    fault.fault_address = base + 32;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(
+        env.cow_promote_calls == 1 && env.free_frames == 9
+        && store.pages[p0_parent].prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE)
+        && (store.phys_blocks[store.pages[p0_parent].phys_block].flags
+            & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) == 0
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* Child exits: frees child's 2 private COW frames + 1 child L0 table; shared page 2 stays live! */
+    EXPECT_TRUE(micros_vm_dynamic_release_process_exit(
+        &store, &fake_backend, &env, TEST_CHILD_SLOT, UINT64_C(0xe1), UINT64_C(0x407), UINT64_C(0x11)
+    ));
+    EXPECT_TRUE(env.free_frames == 12 && micros_vm_region_store_validate(&store));
+
+    /* Parent exits: frees remaining 3 data pages + 1 parent L0 table -> exact 16/16 baseline! */
+    EXPECT_TRUE(micros_vm_dynamic_release_process_exit(
+        &store, &fake_backend, &env, TEST_APP_SLOT, UINT64_C(0xe2), UINT64_C(0x406), UINT64_C(0x10)
+    ));
+    EXPECT_TRUE(
+        env.free_frames == 16
+        && store.used_regions == 0 && store.used_pages == 0
+        && store.used_blocks == 0 && store.used_tables == 0
+        && micros_vm_region_store_validate(&store)
+    );
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
         || !test_demand_zero_mprotect_prot_none_and_exit()
         || !test_populate_oom_rollback_and_fault_oom()
         || !test_mprotect_failure_rollback()
-        || !test_exec_dynamic_release()) {
+        || !test_exec_dynamic_release()
+        || !test_cow_fork_split_promote_and_teardown()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

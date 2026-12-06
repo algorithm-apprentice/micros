@@ -102,6 +102,30 @@ static micros_runtime_result_t vm_backend_exec_swap(
     );
 }
 
+static micros_runtime_result_t vm_backend_fork_clone_static(
+    void *context, const struct micros_vm_fork_clone_plan *plan,
+    struct micros_vm_load_freeze_result *result
+)
+{
+    (void)context;
+    return micros_runtime_raw_syscall(
+        MICROS_VM_FORK_CLONE_STATIC, (uintptr_t)plan, sizeof(*plan),
+        (uintptr_t)result, sizeof(*result), 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+    );
+}
+
+static enum micros_vm_control_result vm_backend_fork_clone_dynamic_noop(
+    void *context, micros_endpoint_t parent_endpoint,
+    uint64_t child_load_token, uint64_t child_mapping_generation
+)
+{
+    (void)context;
+    (void)parent_endpoint;
+    (void)child_load_token;
+    (void)child_mapping_generation;
+    return MICROS_VM_CONTROL_RESULT_OK;
+}
+
 const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
 {
     static const struct micros_vm_service_backend backend = {
@@ -115,6 +139,8 @@ const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
         .commit_load = vm_backend_commit,
         .exit_release = vm_backend_exit,
         .exec_swap = vm_backend_exec_swap,
+        .fork_clone_static = vm_backend_fork_clone_static,
+        .fork_clone_dynamic = vm_backend_fork_clone_dynamic_noop,
     };
 
     return &backend;

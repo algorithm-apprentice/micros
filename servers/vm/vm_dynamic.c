@@ -114,6 +114,17 @@ static void release_empty_l0_table(
     }
 }
 
+static bool page_block_is_shared(
+    const struct micros_vm_region_store *store,
+    uint16_t page_node
+)
+{
+    uint16_t block = store->pages[page_node].phys_block;
+
+    return block < MICROS_VM_PHYS_BLOCK_CAPACITY
+        && (store->phys_blocks[block].flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) != 0;
+}
+
 static bool materialize_page(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
@@ -121,7 +132,8 @@ static bool materialize_page(
     micros_endpoint_t endpoint,
     uint16_t slot,
     uint64_t page_va,
-    uint32_t prot
+    uint32_t prot,
+    bool is_write_fault
 )
 {
     uint16_t middle_index = va_middle_index(page_va);
@@ -130,15 +142,66 @@ static bool materialize_page(
     bool table_created = false;
 
     if (existing != MICROS_VM_NODE_NONE) {
-        if (store->pages[existing].mapped != 0) {
+        uint16_t block_idx = store->pages[existing].phys_block;
+        uint64_t pa = store->phys_blocks[block_idx].physical_address;
+        bool was_mapped = store->pages[existing].mapped != 0;
+        bool is_shared = page_block_is_shared(store, existing);
+
+        if (is_shared && is_write_fault) {
+            uint32_t cow_flags = was_mapped
+                ? MICROS_VM_DYNAMIC_COW_FROM_MAPPED : MICROS_VM_DYNAMIC_COW_FROM_HIDDEN;
+            uint64_t target_pa = pa;
+            bool allocated = false;
+
+            if (backend->cow_split == NULL || (prot & MICROS_VM_PROT_WRITE) == 0) {
+                return false;
+            }
+            if (store->phys_blocks[block_idx].ref_count > 1) {
+                if (micros_vm_block_free_count(store) == 0 || !backend->alloc_frame(context, &target_pa)) {
+                    return false;
+                }
+                allocated = true;
+            }
+            if (!was_mapped) {
+                if (!ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+                    if (allocated) {
+                        backend->free_frame(context, target_pa);
+                    }
+                    return false;
+                }
+            }
+            if (
+                backend->cow_split(context, endpoint, page_va, pa, target_pa, prot, cow_flags)
+                    != MICROS_SYSCALL_ABI_OK
+            ) {
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                }
+                if (allocated) {
+                    backend->free_frame(context, target_pa);
+                }
+                return false;
+            }
+            if (!micros_vm_page_cow_replace(store, slot, existing, target_pa, prot)) {
+                return false;
+            }
+            if (!was_mapped) {
+                ++store->tables[tbl].leaf_count;
+            }
+            return true;
+        }
+        if (was_mapped) {
             return false;
         }
-        uint64_t pa = store->phys_blocks[store->pages[existing].phys_block].physical_address;
+        uint32_t effective_prot = is_shared ? (prot & ~MICROS_VM_PROT_WRITE) : prot;
+        if (effective_prot == MICROS_VM_PROT_NONE) {
+            return false;
+        }
         if (!ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
             return false;
         }
         if (backend->map_page(
-            context, endpoint, page_va, pa, prot, MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN
+            context, endpoint, page_va, pa, effective_prot, MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN
         ) != MICROS_SYSCALL_ABI_OK) {
             if (table_created) {
                 release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
@@ -146,7 +209,7 @@ static bool materialize_page(
             return false;
         }
         ++store->tables[tbl].leaf_count;
-        (void)micros_vm_page_set_state(store, slot, existing, prot, true);
+        (void)micros_vm_page_set_state(store, slot, existing, effective_prot, true);
         return true;
     }
 
@@ -284,7 +347,7 @@ static enum micros_vm_user_result handle_mmap(
     if ((req->flags & MICROS_VM_MAP_POPULATE) != 0 && req->prot != MICROS_VM_PROT_NONE) {
         for (uint32_t i = 0; i < pages; ++i) {
             uint64_t page_va = base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE;
-            if (!materialize_page(store, backend, context, endpoint, slot, page_va, req->prot)) {
+            if (!materialize_page(store, backend, context, endpoint, slot, page_va, req->prot, false)) {
                 unmap_resident_pages_in_range(store, backend, context, endpoint, slot, base, page_va);
                 (void)micros_vm_region_remove(store, slot, reg);
                 return MICROS_VM_USER_RESULT_NO_SPACE;
@@ -410,19 +473,24 @@ static enum micros_vm_user_result handle_mprotect(
     bool protect_failed = false;
 
     while (p != MICROS_VM_NODE_NONE && store->pages[p].virtual_address < end) {
-        if (store->pages[p].mapped == 1 && store->pages[p].prot != req->prot) {
-            uint64_t va = store->pages[p].virtual_address;
-            uint64_t pa = store->phys_blocks[store->pages[p].phys_block].physical_address;
-            if (backend->protect_page(context, endpoint, va, pa, req->prot) != MICROS_SYSCALL_ABI_OK) {
-                failed_va = va;
-                protect_failed = true;
-                break;
-            }
-            if (req->prot == MICROS_VM_PROT_NONE) {
-                /* Mark hidden-in-flight while preserving original p->prot for exact rollback. */
-                store->pages[p].mapped = 2;
-            } else {
-                store->pages[p].prot = (uint8_t)req->prot;
+        if (store->pages[p].mapped == 1) {
+            bool is_shared = page_block_is_shared(store, p);
+            uint32_t target_prot = (req->prot == MICROS_VM_PROT_NONE || !is_shared)
+                ? req->prot : (req->prot & ~MICROS_VM_PROT_WRITE);
+            if (store->pages[p].prot != target_prot) {
+                uint64_t va = store->pages[p].virtual_address;
+                uint64_t pa = store->phys_blocks[store->pages[p].phys_block].physical_address;
+                if (backend->protect_page(context, endpoint, va, pa, target_prot) != MICROS_SYSCALL_ABI_OK) {
+                    failed_va = va;
+                    protect_failed = true;
+                    break;
+                }
+                if (req->prot == MICROS_VM_PROT_NONE) {
+                    /* Mark hidden-in-flight while preserving original p->prot for exact rollback. */
+                    store->pages[p].mapped = 2;
+                } else {
+                    store->pages[p].prot = (uint8_t)target_prot;
+                }
             }
         }
         p = micros_vm_page_next(store, p);
@@ -442,10 +510,15 @@ static enum micros_vm_user_result handle_mprotect(
                 store->pages[rb].mapped = 1;
             } else if (store->pages[rb].mapped == 1) {
                 uint16_t reg = micros_vm_region_find_containing(store, slot, va);
-                if (reg != MICROS_VM_NODE_NONE && store->pages[rb].prot != store->regions[reg].prot) {
-                    uint32_t orig_prot = store->regions[reg].prot;
-                    (void)backend->protect_page(context, endpoint, va, pa, orig_prot);
-                    store->pages[rb].prot = (uint8_t)orig_prot;
+                if (reg != MICROS_VM_NODE_NONE) {
+                    bool is_shared = page_block_is_shared(store, rb);
+                    uint32_t orig_prot = is_shared
+                        ? (store->regions[reg].prot & ~MICROS_VM_PROT_WRITE)
+                        : store->regions[reg].prot;
+                    if (store->pages[rb].prot != orig_prot) {
+                        (void)backend->protect_page(context, endpoint, va, pa, orig_prot);
+                        store->pages[rb].prot = (uint8_t)orig_prot;
+                    }
                 }
             }
             rb = micros_vm_page_next(store, rb);
@@ -566,7 +639,10 @@ bool micros_vm_dynamic_handle_page_fault(
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
             == MICROS_SYSCALL_ABI_OK;
     }
-    if (!materialize_page(store, backend, context, fault->endpoint, slot, page_va, store->regions[reg].prot)) {
+    if (!materialize_page(
+        store, backend, context, fault->endpoint, slot, page_va,
+        store->regions[reg].prot, fault->cause == FAULT_CAUSE_STORE_PAGE
+    )) {
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
             == MICROS_SYSCALL_ABI_OK;
     }
@@ -686,4 +762,142 @@ bool micros_vm_dynamic_release_process_exec(
         store, backend, context, process_slot, true,
         caller_endpoint, 0, 0, 0
     );
+}
+
+enum micros_vm_control_result micros_vm_dynamic_clone_fork(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    uint16_t parent_slot,
+    uint16_t child_slot,
+    micros_endpoint_t parent_endpoint,
+    uint64_t child_load_token,
+    uint64_t child_mapping_generation
+)
+{
+    const struct micros_vm_process_dynamic *parent;
+    const struct micros_vm_process_dynamic *child;
+    uint32_t needed_pages;
+    uint16_t cur;
+
+    if (
+        store == NULL
+        || backend == NULL
+        || backend->alloc_frame == NULL
+        || backend->free_frame == NULL
+        || backend->fork_install_table == NULL
+        || backend->fork_share_page == NULL
+        || parent_slot >= MICROS_PROCESS_CAPACITY
+        || child_slot >= MICROS_PROCESS_CAPACITY
+        || parent_slot == child_slot
+        || child_load_token == 0
+        || child_mapping_generation == 0
+    ) {
+        return MICROS_VM_CONTROL_RESULT_STATE;
+    }
+    parent = &store->processes[parent_slot];
+    child = &store->processes[child_slot];
+    if (
+        child->region_count != 0
+        || child->mapped_page_count != 0
+        || child->hidden_page_count != 0
+        || child->table_count != 0
+    ) {
+        return MICROS_VM_CONTROL_RESULT_STATE;
+    }
+    needed_pages = parent->mapped_page_count + parent->hidden_page_count;
+    if (parent->region_count == 0 && needed_pages == 0 && parent->table_count == 0) {
+        store->processes[child_slot].next_hint = parent->next_hint;
+        return MICROS_VM_CONTROL_RESULT_OK;
+    }
+    if (
+        parent->region_count > micros_vm_region_free_count(store)
+        || needed_pages > micros_vm_page_free_count(store)
+        || parent->table_count > micros_vm_table_free_count(store)
+        || (backend->has_free_frames != NULL
+            && !backend->has_free_frames(context, parent->table_count))
+    ) {
+        return MICROS_VM_CONTROL_RESULT_NO_SPACE;
+    }
+
+    /* 1. Install matching empty dynamic L0 tables in child. */
+    cur = micros_vm_table_first(store, parent_slot);
+    while (cur != MICROS_VM_NODE_NONE) {
+        uint16_t next = micros_vm_table_next(store, cur);
+        uint16_t mid = store->tables[cur].middle_index;
+        uint64_t table_pa = 0;
+
+        if (!backend->alloc_frame(context, &table_pa)) {
+            return MICROS_VM_CONTROL_RESULT_NO_SPACE;
+        }
+        if (
+            backend->fork_install_table(
+                context, child_load_token, child_mapping_generation, mid, table_pa
+            ) != MICROS_SYSCALL_ABI_OK
+        ) {
+            backend->free_frame(context, table_pa);
+            return MICROS_VM_CONTROL_RESULT_STATE;
+        }
+        if (!micros_vm_table_insert(store, child_slot, mid, table_pa, NULL)) {
+            return MICROS_VM_CONTROL_RESULT_STATE;
+        }
+        cur = next;
+    }
+
+    /* 2. Clone all dynamic region descriptors. */
+    cur = micros_vm_region_first_overlapping(
+        store, parent_slot, MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_LIMIT
+    );
+    while (cur != MICROS_VM_NODE_NONE) {
+        uint16_t next = micros_vm_region_next(store, cur);
+        const struct micros_vm_region_node *reg = &store->regions[cur];
+
+        if (!micros_vm_region_insert(
+            store, child_slot, reg->base, reg->page_count, reg->prot, reg->flags, NULL
+        )) {
+            return MICROS_VM_CONTROL_RESULT_STATE;
+        }
+        cur = next;
+    }
+    store->processes[child_slot].next_hint = parent->next_hint;
+
+    /* 3. Share every resident and hidden dynamic page COW under VM_SHARED. */
+    cur = micros_vm_page_lower_bound(store, parent_slot, MICROS_VM_DYNAMIC_BASE);
+    while (cur != MICROS_VM_NODE_NONE) {
+        uint16_t next = micros_vm_page_next(store, cur);
+        uint64_t va = store->pages[cur].virtual_address;
+        uint16_t phys_block = store->pages[cur].phys_block;
+        uint64_t pa = store->phys_blocks[phys_block].physical_address;
+        bool was_mapped = store->pages[cur].mapped != 0;
+        uint32_t share_flags = was_mapped
+            ? MICROS_VM_DYNAMIC_FORK_SHARE_MAPPED : MICROS_VM_DYNAMIC_FORK_SHARE_HIDDEN;
+        uint32_t child_prot = was_mapped
+            ? (store->pages[cur].prot & ~MICROS_VM_PROT_WRITE) : MICROS_VM_PROT_NONE;
+
+        if (
+            backend->fork_share_page(
+                context, parent_endpoint, child_load_token, child_mapping_generation,
+                va, pa, share_flags
+            ) != MICROS_SYSCALL_ABI_OK
+        ) {
+            return MICROS_VM_CONTROL_RESULT_STATE;
+        }
+        if (was_mapped) {
+            store->pages[cur].prot = (uint8_t)child_prot;
+        }
+        if (!micros_vm_page_insert_shared(
+            store, child_slot, va, phys_block, child_prot, was_mapped, NULL
+        )) {
+            return MICROS_VM_CONTROL_RESULT_STATE;
+        }
+        if (was_mapped) {
+            uint16_t tbl = micros_vm_table_find(store, child_slot, va_middle_index(va));
+            if (tbl == MICROS_VM_NODE_NONE) {
+                return MICROS_VM_CONTROL_RESULT_STATE;
+            }
+            ++store->tables[tbl].leaf_count;
+        }
+        cur = next;
+    }
+    return MICROS_VM_CONTROL_RESULT_OK;
 }

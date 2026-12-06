@@ -829,6 +829,125 @@ bool micros_vm_page_insert(
     return true;
 }
 
+bool micros_vm_page_insert_shared(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address,
+    uint16_t phys_block,
+    uint32_t prot,
+    bool mapped,
+    uint16_t *node_out
+)
+{
+    uint16_t *root;
+    uint16_t cur;
+    uint16_t parent = MICROS_VM_NODE_NONE;
+    uint16_t p_idx;
+
+    if (
+        store == NULL
+        || !valid_slot(process_slot)
+        || (virtual_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+        || virtual_address < MICROS_VM_DYNAMIC_BASE
+        || virtual_address >= MICROS_VM_DYNAMIC_LIMIT
+        || phys_block >= MICROS_VM_PHYS_BLOCK_CAPACITY
+        || store->phys_blocks[phys_block].ref_count == 0
+        || store->phys_blocks[phys_block].ref_count == UINT32_MAX
+        || !micros_vm_prot_is_valid(prot)
+        || (prot & MICROS_VM_PROT_WRITE) != 0
+        || (mapped ? prot == MICROS_VM_PROT_NONE : prot != MICROS_VM_PROT_NONE)
+    ) {
+        return false;
+    }
+    root = &store->processes[process_slot].page_root;
+    cur = *root;
+    while (cur != MICROS_VM_NODE_NONE) {
+        parent = cur;
+        if (virtual_address == store->pages[cur].virtual_address) {
+            return false;
+        }
+        cur = virtual_address < store->pages[cur].virtual_address
+            ? store->pages[cur].left : store->pages[cur].right;
+    }
+    if (micros_vm_page_free_count(store) == 0) {
+        return false;
+    }
+    p_idx = alloc_page_node(store);
+    ++store->phys_blocks[phys_block].ref_count;
+    store->phys_blocks[phys_block].flags |= MICROS_VM_PHYS_BLOCK_KERNEL_SHARED;
+    store->pages[p_idx].virtual_address = virtual_address;
+    store->pages[p_idx].phys_block = phys_block;
+    store->pages[p_idx].prot = (uint8_t)prot;
+    store->pages[p_idx].mapped = mapped ? 1 : 0;
+    store->pages[p_idx].parent = parent;
+    if (parent == MICROS_VM_NODE_NONE) {
+        *root = p_idx;
+    } else if (virtual_address < store->pages[parent].virtual_address) {
+        store->pages[parent].left = p_idx;
+    } else {
+        store->pages[parent].right = p_idx;
+    }
+    page_rebalance_up(store->pages, root, parent);
+    if (mapped) {
+        ++store->processes[process_slot].mapped_page_count;
+    } else {
+        ++store->processes[process_slot].hidden_page_count;
+    }
+    if (node_out != NULL) {
+        *node_out = p_idx;
+    }
+    return true;
+}
+
+bool micros_vm_page_cow_replace(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint64_t new_physical_address,
+    uint32_t new_prot
+)
+{
+    struct micros_vm_resident_page_node *page;
+    struct micros_vm_phys_block *old_block;
+    uint16_t old_block_idx;
+
+    if (
+        store == NULL
+        || !valid_slot(process_slot)
+        || node >= MICROS_VM_RESIDENT_PAGE_CAPACITY
+        || !store->pages[node].in_use
+        || new_physical_address == 0
+        || (new_physical_address & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+        || !micros_vm_prot_is_valid(new_prot)
+        || (new_prot & MICROS_VM_PROT_WRITE) == 0
+    ) {
+        return false;
+    }
+    page = &store->pages[node];
+    old_block_idx = page->phys_block;
+    if (old_block_idx >= MICROS_VM_PHYS_BLOCK_CAPACITY) {
+        return false;
+    }
+    old_block = &store->phys_blocks[old_block_idx];
+    if ((old_block->flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) == 0 || old_block->ref_count == 0) {
+        return false;
+    }
+    if (new_physical_address == old_block->physical_address) {
+        if (old_block->ref_count != 1) {
+            return false;
+        }
+        old_block->flags &= ~MICROS_VM_PHYS_BLOCK_KERNEL_SHARED;
+        return micros_vm_page_set_state(store, process_slot, node, new_prot, true);
+    }
+    if (old_block->ref_count < 2 || micros_vm_block_free_count(store) == 0) {
+        return false;
+    }
+    uint16_t new_block_idx = alloc_phys_block(store, new_physical_address);
+    --old_block->ref_count;
+    page->phys_block = new_block_idx;
+    return micros_vm_page_set_state(store, process_slot, node, new_prot, true);
+}
+
 bool micros_vm_page_set_state(
     struct micros_vm_region_store *store,
     uint16_t process_slot,
@@ -942,6 +1061,17 @@ uint16_t micros_vm_table_first(
         return MICROS_VM_NODE_NONE;
     }
     return tbl_min(store->tables, store->processes[process_slot].table_root);
+}
+
+uint16_t micros_vm_table_next(
+    const struct micros_vm_region_store *store,
+    uint16_t node
+)
+{
+    if (store == NULL || node >= MICROS_VM_DYNAMIC_TABLE_CAPACITY || !store->tables[node].in_use) {
+        return MICROS_VM_NODE_NONE;
+    }
+    return tbl_next_node(store->tables, node);
 }
 
 bool micros_vm_table_insert(
@@ -1062,6 +1192,8 @@ static bool check_page_node(
         || pctx->store->phys_blocks[node->phys_block].ref_count == 0
         || !micros_vm_prot_is_valid(node->prot)
         || (node->mapped ? node->prot == MICROS_VM_PROT_NONE : node->prot != MICROS_VM_PROT_NONE)
+        || ((pctx->store->phys_blocks[node->phys_block].flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) != 0
+            && (node->prot & MICROS_VM_PROT_WRITE) != 0)
     ) {
         return false;
     }
