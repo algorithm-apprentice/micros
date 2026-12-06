@@ -43,6 +43,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("vm_fault_probe", "/sbin/vmfault"),)
     if "vfs_posix_probe" in images:
         paths += (("vfs_posix_probe", "/sbin/vfsposix"),)
+    if "exec_probe" in images:
+        paths += (("exec_probe", "/sbin/exectest"),)
     if set(images) != {role for role, _ in paths}:
         raise ElfFormatError("userland application set is incomplete")
     snapshots = {
@@ -98,6 +100,7 @@ def main(argv=None):
     parser.add_argument("--mfs-probe-elf", type=Path)
     parser.add_argument("--vm-fault-probe-elf", type=Path)
     parser.add_argument("--vfs-posix-probe-elf", type=Path)
+    parser.add_argument("--exec-probe-elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
@@ -113,6 +116,8 @@ def main(argv=None):
             images["vm_fault_probe"] = check_application_elf.load_validated_elf(arguments.vm_fault_probe_elf)
         if arguments.vfs_posix_probe_elf is not None:
             images["vfs_posix_probe"] = check_application_elf.load_validated_elf(arguments.vfs_posix_probe_elf)
+        if arguments.exec_probe_elf is not None:
+            images["exec_probe"] = check_application_elf.load_validated_elf(arguments.exec_probe_elf)
         seed = build_userland_seed(images, mfs_root=arguments.mfs_root)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)

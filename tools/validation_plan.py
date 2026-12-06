@@ -61,6 +61,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
     "test-qemu-vfs-posix",
+    "test-qemu-exec",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1603,6 +1604,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
     "test-qemu-vfs-posix",
+    "test-qemu-exec",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2444,6 +2446,9 @@ GATE_INPUTS["test-qemu-vm-fault"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-vfs-posix"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/vfs_posix_probe.c",
+)
+GATE_INPUTS["test-qemu-exec"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/exec_probe.c",
 )
 IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
     "CMakeLists.txt",

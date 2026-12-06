@@ -288,6 +288,15 @@
       }
     },
     {
+      "name": "riscv64-exec-test",
+      "displayName": "RISC-V 64 transactional exec integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-exec-test",
+      "cacheVariables": {
+        "MICROS_BUILD_EXEC_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -817,6 +826,11 @@
       "name": "test-qemu-vfs-posix",
       "configurePreset": "riscv64-vfs-posix-test",
       "targets": ["test-qemu-vfs-posix"]
+    },
+    {
+      "name": "test-qemu-exec",
+      "configurePreset": "riscv64-exec-test",
+      "targets": ["test-qemu-exec"]
     },
     {
       "name": "build-tty-service-image",
@@ -1538,6 +1552,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-vfs-posix-test" },
         { "type": "build", "name": "test-qemu-vfs-posix" }
+      ]
+    },
+    {
+      "name": "test-qemu-exec",
+      "steps": [
+        { "type": "configure", "name": "riscv64-exec-test" },
+        { "type": "build", "name": "test-qemu-exec" }
       ]
     },
     {

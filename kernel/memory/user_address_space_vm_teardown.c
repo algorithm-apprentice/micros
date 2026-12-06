@@ -520,8 +520,13 @@ micros_user_address_space_prepare_vm_exec_swap(
     error = validate_vm_teardown_table_plan(
         &runtime, &scratch, caller, old_table_frames, old_entries, old_entry_count
     );
+    release_scratch(&scratch);
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-        goto done_with_scratch;
+        goto done;
+    }
+    error = acquire_scratch(&runtime, &scratch);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
     }
     error = validate_vm_teardown_table_plan(
         &runtime, &scratch, staging, new_table_frames, new_entries, new_entry_count

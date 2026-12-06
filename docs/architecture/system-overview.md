@@ -401,6 +401,16 @@ shared open files, bytes stay in a resident ring, and only the application-to-VF
 grant is needed. A deferred pipe request retains its one-shot reply token until
 data, space, or final end closure makes it ready.
 
+[ADR-0157](../adr/0157-transactional-exec-image-replacement.md) adds
+transactional `exec` image replacement (`MICROS_PM_MESSAGE_EXEC`). PM stages the
+new executable image and Sv39 page tables into a hidden staging slot before any
+mutation touches the caller, rolling back cleanly on error. Once frozen, PM,
+VFS, VM, and the kernel commit non-failingly: closing `FD_CLOEXEC` descriptors
+(waking blocked pipe peers), tearing down old file/dynamic/static mappings,
+rebinding the staged frames to the caller with a fresh slot-encoded load token,
+revoking old grants, and resetting the caller's sole thread to the new entry
+point without replying to the old `exec` call.
+
 On MFS, VFS walks individual components and releases each temporary inode
 reference as it goes. MFS uses separate grants to BLK and journals each
 mutation before acknowledging it. Applications keep the same descriptor and
