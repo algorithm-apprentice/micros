@@ -605,6 +605,102 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 ) == MICROS_BOOTSTRAP_OK
             );
         }
+        /* Verify canonical SCHED profile acceptance and invalid SCHED rejection */
+        {
+            struct micros_bootstrap_manifest sched_manifest = ds_manifest;
+            struct micros_bootstrap_expected_service sched_expected[5];
+            struct micros_bootstrap_image_info sched_images[5];
+            struct micros_privilege_profile sched_profiles[9];
+
+            memcpy(sched_expected, ds_expected, sizeof(ds_expected));
+            memcpy(sched_images, fixture->images, sizeof(fixture->images));
+            memcpy(sched_profiles, ds_profiles, sizeof(ds_profiles));
+            sched_profiles[3].call_targets =
+                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
+            sched_manifest.header.entry_count = 5;
+            sched_manifest.header.total_user_page_limit = 16;
+            sched_manifest.entries[4] = ds_manifest.entries[3];
+            sched_manifest.entries[4].service_id = 5;
+            sched_manifest.entries[4].image_id = 105;
+            sched_manifest.entries[4].process_slot = 4;
+            sched_manifest.entries[4].profile_id = MICROS_PRIVILEGE_PROFILE_SCHED;
+            sched_manifest.entries[4].prerequisites = UINT64_C(1) << 3;
+            bootstrap_manifest_test_set_name(sched_manifest.entries[4].service_name, "sched");
+            bootstrap_manifest_test_set_name(sched_manifest.entries[4].profile_name, "SCHED");
+            sched_expected[4] = ds_expected[3];
+            sched_expected[4].service_id = 5;
+            sched_expected[4].image_id = 105;
+            sched_expected[4].process_slot = 4;
+            sched_expected[4].profile_id = MICROS_PRIVILEGE_PROFILE_SCHED;
+            sched_expected[4].prerequisites = UINT64_C(1) << 3;
+            sched_expected[4].call_targets =
+                (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS);
+            bootstrap_manifest_test_set_name(sched_expected[4].service_name, "sched");
+            bootstrap_manifest_test_set_name(sched_expected[4].profile_name, "SCHED");
+            sched_images[4] = fixture->images[2];
+            sched_images[4].image_id = 105;
+            sched_profiles[8] = (struct micros_privilege_profile){
+                .id = MICROS_PRIVILEGE_PROFILE_SCHED,
+                .operations =
+                    MICROS_PRIVILEGE_OPERATION_RECEIVE
+                    | MICROS_PRIVILEGE_OPERATION_CALL
+                    | MICROS_PRIVILEGE_OPERATION_REPLY
+                    | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                .call_targets =
+                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS),
+                .kernel_operations = MICROS_KERNEL_OPERATION_SCHED_CONTROL,
+            };
+            bootstrap_manifest_test_set_name(sched_profiles[8].name, "SCHED");
+            EXPECT_TRUE(
+                micros_bootstrap_manifest_validate(
+                    &sched_manifest,
+                    sched_expected,
+                    5,
+                    sched_images,
+                    5,
+                    sched_profiles,
+                    9,
+                    40,
+                    &fixture->plan
+                ) == MICROS_BOOTSTRAP_OK
+            );
+            /* Reject SCHED missing SCHED_CONTROL kernel operation */
+            sched_profiles[8].kernel_operations = 0;
+            EXPECT_TRUE(
+                micros_bootstrap_manifest_validate(
+                    &sched_manifest,
+                    sched_expected,
+                    5,
+                    sched_images,
+                    5,
+                    sched_profiles,
+                    9,
+                    40,
+                    &fixture->plan
+                ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+            );
+            /* Reject SCHED calling PM */
+            sched_profiles[8].kernel_operations =
+                MICROS_KERNEL_OPERATION_SCHED_CONTROL;
+            sched_profiles[8].call_targets |=
+                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+            sched_expected[4].call_targets = sched_profiles[8].call_targets;
+            EXPECT_TRUE(
+                micros_bootstrap_manifest_validate(
+                    &sched_manifest,
+                    sched_expected,
+                    5,
+                    sched_images,
+                    5,
+                    sched_profiles,
+                    9,
+                    40,
+                    &fixture->plan
+                ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+            );
+        }
     }
     return true;
 }

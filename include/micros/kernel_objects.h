@@ -104,6 +104,8 @@ struct micros_thread {
     uint32_t runtime_flags;
     bool scheduler_assigned;
     bool scheduler_preemptible;
+    bool sched_managed;
+    bool sched_event_queued;
     uint8_t scheduler_priority;
     struct micros_hart_handle scheduler_hart;
     uint64_t quantum_counter_ticks;
