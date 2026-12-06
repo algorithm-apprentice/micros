@@ -463,10 +463,300 @@ static bool pipe_queue_checks_selected_links(struct vfs_core_test_context *conte
     return true;
 }
 
+static struct micros_vfs_request path_request(
+    struct vfs_core_test_context *context, micros_endpoint_t endpoint, uint32_t type,
+    uint64_t token, const char *path
+)
+{
+    size_t length = strlen(path) + 1;
+    struct micros_vfs_request request = vfs_core_test_request(context, type);
+
+    request.source = endpoint;
+    request.reply_token = token;
+    request.path_length = (uint32_t)length;
+    request.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, endpoint, MICROS_GRANT_PERMISSION_READ,
+        (const uint8_t *)path, length
+    );
+    return request;
+}
+
+static struct micros_vfs_request two_path_request(
+    struct vfs_core_test_context *context, micros_endpoint_t endpoint, uint32_t type,
+    uint64_t token, const char *old_path, const char *new_path
+)
+{
+    uint8_t packed[256];
+    size_t old_len = strlen(old_path) + 1;
+    size_t new_len = strlen(new_path) + 1;
+    struct micros_vfs_request request = vfs_core_test_request(context, type);
+
+    memcpy(packed, old_path, old_len);
+    memcpy(packed + old_len, new_path, new_len);
+    request.source = endpoint;
+    request.reply_token = token;
+    request.path_length = (uint32_t)old_len;
+    request.count = (uint32_t)new_len;
+    request.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, endpoint, MICROS_GRANT_PERMISSION_READ,
+        packed, old_len + new_len
+    );
+    return request;
+}
+
+static bool flags_truncate_mutations_and_fsync(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    uint32_t fd_a;
+    uint32_t fd_b;
+    uint32_t rd;
+    uint32_t wr;
+    uint8_t fill[MICROS_VFS_PIPE_BUF];
+    const uint8_t one = 'Z';
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t owner = context->application_endpoint;
+
+    /* 1. O_CREAT | O_APPEND + F_GETFL/F_SETFL toggling O_APPEND and O_NONBLOCK. */
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_OPEN, 100, "/log");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE
+        | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_APPEND;
+    req.mode = 0644;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_a = act.descriptor;
+
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCNTL);
+    req.descriptor = fd_a;
+    req.command = MICROS_VFS_FCNTL_GETFL;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == (MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE | MICROS_VFS_OPEN_APPEND));
+
+    /* Write "ab", seek to 0, write "cd" under O_APPEND -> file must be "abcd"! */
+    req = transfer(context, owner, fd_a, 101, (const uint8_t *)"ab", 2);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.position == 2);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    req.descriptor = fd_a;
+    req.command = MICROS_VFS_SEEK_SET;
+    req.seek_offset = 0;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.position == 0);
+    req = transfer(context, owner, fd_a, 102, (const uint8_t *)"cd", 2);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.position == 4);
+
+    /* Clear O_APPEND via F_SETFL, seek to 1, overwrite "XY" -> file becomes "aXYd"! */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCNTL);
+    req.descriptor = fd_a;
+    req.command = MICROS_VFS_FCNTL_SETFL;
+    req.argument = 0;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req.command = MICROS_VFS_FCNTL_GETFL;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == (MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE));
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    req.descriptor = fd_a;
+    req.command = MICROS_VFS_SEEK_SET;
+    req.seek_offset = 1;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = transfer(context, owner, fd_a, 103, (const uint8_t *)"XY", 2);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.position == 3);
+
+    /* 2. FTRUNCATE shrink & TRUNCATE by path sync cached vnode->size across open descriptors! */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FTRUNCATE);
+    req.descriptor = fd_a;
+    req.seek_offset = 2;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+    req.descriptor = fd_a;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 2);
+
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_TRUNCATE, 104, "/log");
+    req.seek_offset = 5;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+    req.descriptor = fd_a;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5);
+
+    /* 3. O_TRUNC on OPEN (rejected without O_WRITE; truncates to 0 with O_WRITE). */
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_OPEN, 105, "/log");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_TRUNC;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_OPEN, 106, "/log");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_TRUNC;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_b = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+    req.descriptor = fd_a;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 0);
+
+    /* 4. FSYNC (OK on regular file, NOT_SEEKABLE on console & pipe). */
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_FSYNC, fd_a, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_FSYNC, 0, MICROS_VFS_RESULT_NOT_SEEKABLE));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, fd_a, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, fd_b, MICROS_VFS_RESULT_OK));
+
+    /* 5. RENAME, LINK (NOT_SUPPORTED on RAMFS), UNLINK, MKDIR, RMDIR. */
+    req = two_path_request(context, owner, MICROS_VFS_MESSAGE_LINK, 107, "/log", "/log2");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+    req = two_path_request(context, owner, MICROS_VFS_MESSAGE_RENAME, 108, "/log", "/log2");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_STAT, 109, "/log");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_UNLINK, 110, "/log2");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_MKDIR, 111, "/d1");
+    req.mode = 0755;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_MKDIR, 112, "/d1/sub");
+    req.mode = 0755;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_RMDIR, 113, "/d1");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_EMPTY);
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_RMDIR, 114, "/d1/sub");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, owner, MICROS_VFS_MESSAGE_RMDIR, 115, "/d1");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 6. O_NONBLOCK on anonymous pipes via F_SETFL -> EAGAIN on empty read & full write! */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    rd = act.descriptor;
+    wr = act.mode;
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_FSYNC, rd, MICROS_VFS_RESULT_NOT_SEEKABLE));
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCNTL);
+    req.descriptor = rd;
+    req.command = MICROS_VFS_FCNTL_SETFL;
+    req.argument = MICROS_VFS_OPEN_NONBLOCK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req.descriptor = wr;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = transfer(context, owner, rd, 116, NULL, 1);
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_AGAIN);
+    memset(fill, 'p', sizeof(fill));
+    req = transfer(context, owner, wr, 117, fill, sizeof(fill));
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+    req = transfer(context, owner, wr, 118, &one, 1);
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_AGAIN);
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, rd, MICROS_VFS_RESULT_OK));
+    req = transfer(context, owner, wr, 119, &one, 1);
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_BROKEN_PIPE);
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, wr, MICROS_VFS_RESULT_OK));
+    return true;
+}
+
+static bool named_fifo_rendezvous_and_lifecycle(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    enum micros_vfs_trusted_result trusted;
+    uint32_t fd_rd;
+    uint32_t fd_wr;
+    uint32_t fd_rw;
+    const uint8_t msg[] = "fifo-ok";
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t p1 = context->application_endpoint;
+    CHECK(micros_vfs_attach_console(&context->state, first_writer, 0, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+    CHECK(micros_vfs_attach_console(&context->state, second_writer, 0, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+
+    /* 1. mkfifo + stat sees MICROS_VFS_MODE_FIFO + backend handle. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKFIFO, 200, "/myfifo");
+    req.mode = 0640;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 201, "/myfifo");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_VFS_MODE_FIFO | 0640U) && act.transferred_count == 0
+          && (act.position >> 32) != 0);
+
+    /* 2. O_WRONLY | O_NONBLOCK with no reader -> NO_DEVICE (ENXIO). */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 202, "/myfifo");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_NONBLOCK;
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_NO_DEVICE);
+
+    /* 3. O_RDONLY | O_NONBLOCK succeeds immediately without writer; read returns EOF. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 203, "/myfifo");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_NONBLOCK;
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+    fd_rd = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+    req.descriptor = fd_rd;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_VFS_MODE_FIFO | 0640U) && (act.position >> 32) != 0);
+    req = transfer(context, p1, fd_rd, 204, NULL, 4);
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 0);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_rd, MICROS_VFS_RESULT_OK));
+
+    /* 4. Blocking open rendezvous: p1 and second_writer block in O_RDONLY;
+     * first_writer opens O_WRONLY -> wakes BOTH readers! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 205, "/myfifo");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CLOEXEC;
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    req = path_request(context, second_writer, MICROS_VFS_MESSAGE_OPEN, 206, "/myfifo");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch(context, &req, &act) && !act.active);
+
+    req = path_request(context, first_writer, MICROS_VFS_MESSAGE_OPEN, 207, "/myfifo");
+    req.open_flags = MICROS_VFS_OPEN_WRITE;
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_reply_count == 2
+          && context->fixture.async_replies[0].reply_token == 205
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_replies[1].reply_token == 206
+          && context->fixture.async_replies[1].result == MICROS_VFS_RESULT_OK);
+    fd_wr = act.descriptor;
+    fd_rd = context->fixture.async_replies[0].descriptor;
+    uint32_t fd_rd2 = context->fixture.async_replies[1].descriptor;
+
+    /* Unlink FIFO while open: path gone, existing descriptors still pass bytes! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 208, "/myfifo");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = transfer(context, first_writer, fd_wr, 209, msg, sizeof(msg));
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == sizeof(msg));
+    req = transfer(context, p1, fd_rd, 210, NULL, sizeof(msg));
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == sizeof(msg)
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), msg, sizeof(msg)) == 0);
+    CHECK(fd_call(context, first_writer, MICROS_VFS_MESSAGE_CLOSE, fd_wr, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_rd, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, second_writer, MICROS_VFS_MESSAGE_CLOSE, fd_rd2, MICROS_VFS_RESULT_OK));
+
+    /* 5. O_RDWR opens immediately and loops bytes back; exit while blocked in open reclaims pipe! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKFIFO, 211, "/fifo2");
+    req.mode = 0600;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 212, "/fifo2");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE;
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+    fd_rw = act.descriptor;
+    req = transfer(context, p1, fd_rw, 213, msg, 4);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 4);
+    req = transfer(context, p1, fd_rw, 214, NULL, 4);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 4);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_rw, MICROS_VFS_RESULT_OK));
+
+    /* Exit while sole blocked opener on /fifo2 must cleanly cancel and reclaim pipe & vnode! */
+    req = path_request(context, first_writer, MICROS_VFS_MESSAGE_OPEN, 215, "/fifo2");
+    req.open_flags = MICROS_VFS_OPEN_WRITE;
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    CHECK(exit_process(context, first_writer));
+    CHECK(exit_process(context, second_writer));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 216, "/fifo2");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
         && exit_unlinks_waiter(context, false) && exit_unlinks_waiter(context, true)
         && deferred_read_and_eof(context) && pipe_progress_while_console_waits(context)
-        && pipe_creation_failure_is_atomic(context) && pipe_queue_checks_selected_links(context);
+        && pipe_creation_failure_is_atomic(context) && pipe_queue_checks_selected_links(context)
+        && flags_truncate_mutations_and_fsync(context)
+        && named_fifo_rendezvous_and_lifecycle(context);
 }

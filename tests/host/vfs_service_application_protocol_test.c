@@ -142,5 +142,55 @@ bool vfs_service_application_protocol_run(struct vfs_service_test_context *conte
                 vfs_service_test_read_u32_le(&message.payload[20]) == 4);
     result.mode = 3;
     EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_ERROR_INVARIANT);
+
+    /* Decode ADR-0159 VFS requests: UNLINK, RMDIR, MKFIFO, RENAME, LINK, TRUNCATE, FTRUNCATE, FSYNC. */
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_UNLINK);
+    vfs_service_test_write_u32_le(&message.payload[8], 11);
+    vfs_service_test_write_u32_le(&message.payload[12], 6);
+    vfs_service_test_write_u64_le(&message.payload[16], 2);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.grant == 11 && request.path_length == 6 && request.grant_offset == 2);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_RENAME);
+    vfs_service_test_write_u32_le(&message.payload[8], 12);
+    vfs_service_test_write_u32_le(&message.payload[12], 5);
+    vfs_service_test_write_u64_le(&message.payload[16], 0);
+    vfs_service_test_write_u32_le(&message.payload[24], 7);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.grant == 12 && request.path_length == 5 && request.count == 7);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_MKFIFO);
+    vfs_service_test_write_u32_le(&message.payload[8], 13);
+    vfs_service_test_write_u32_le(&message.payload[12], 9);
+    vfs_service_test_write_u32_le(&message.payload[24], 0640U);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.grant == 13 && request.path_length == 9 && request.mode == 0640U);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_TRUNCATE);
+    vfs_service_test_write_u32_le(&message.payload[8], 14);
+    vfs_service_test_write_u32_le(&message.payload[12], 5);
+    vfs_service_test_write_u64_le(&message.payload[24], 4096);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.grant == 14 && request.path_length == 5 && request.seek_offset == 4096);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_FTRUNCATE);
+    vfs_service_test_write_u32_le(&message.payload[8], 4);
+    vfs_service_test_write_u64_le(&message.payload[16], 1024);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.descriptor == 4 && request.seek_offset == 1024);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_FSYNC);
+    vfs_service_test_write_u32_le(&message.payload[8], 4);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.descriptor == 4);
+
+    /* Named FIFO STAT reply with backend handle (position >> 32 != 0) is canonical. */
+    result = (struct micros_vfs_result_action){
+        .active = true, .reply_token = 1, .request_type = MICROS_VFS_MESSAGE_STAT,
+        .result = MICROS_VFS_RESULT_OK, .mode = MICROS_VFS_MODE_FIFO | 0640U,
+        .position = UINT64_C(0x0000000200000005),
+    };
+    EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_OK);
+
     return application_protocol_is_exact(context);
 }

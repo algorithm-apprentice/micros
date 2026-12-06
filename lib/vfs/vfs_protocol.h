@@ -11,7 +11,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_NOT_SEEKABLE && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_NOT_SUPPORTED && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_success_fields_are_valid(
@@ -25,6 +25,14 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_MKDIR:
     case MICROS_VFS_MESSAGE_CHDIR:
     case MICROS_VFS_MESSAGE_UNMAP_FILE:
+    case MICROS_VFS_MESSAGE_UNLINK:
+    case MICROS_VFS_MESSAGE_RMDIR:
+    case MICROS_VFS_MESSAGE_RENAME:
+    case MICROS_VFS_MESSAGE_TRUNCATE:
+    case MICROS_VFS_MESSAGE_FTRUNCATE:
+    case MICROS_VFS_MESSAGE_LINK:
+    case MICROS_VFS_MESSAGE_MKFIFO:
+    case MICROS_VFS_MESSAGE_FSYNC:
         return descriptor == 0 && mode == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_MAP_FILE:
         return descriptor == 0 && mode == 0 && count == 0 && position == MICROS_VM_FILE_ADDRESS;
@@ -40,7 +48,8 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_DUP2:
         return descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY && mode == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_FCNTL:
-        return (descriptor & ~(MICROS_VFS_ACCESS_DEFINED_MASK | MICROS_VFS_FD_DEFINED_MASK)) == 0
+        return (descriptor & ~(MICROS_VFS_ACCESS_DEFINED_MASK | MICROS_VFS_FD_DEFINED_MASK
+                               | MICROS_VFS_STATUS_SETTABLE_MASK)) == 0
             && mode == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_LSEEK:
         return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
@@ -55,8 +64,12 @@ static inline bool micros_vfs_success_fields_are_valid(
         case MICROS_RAMFS_MODE_DIRECTORY:
             return (position >> 32) != 0 && count == 0;
         case MICROS_VFS_MODE_CHAR:
-        case MICROS_VFS_MODE_FIFO:
             return type == MICROS_VFS_MESSAGE_FSTAT && position != 0 && (position >> 32) == 0 && count == 0;
+        case MICROS_VFS_MODE_FIFO:
+            if (count != 0 || position == 0) {
+                return false;
+            }
+            return type == MICROS_VFS_MESSAGE_FSTAT || (position >> 32) != 0;
         default:
             return false;
         }

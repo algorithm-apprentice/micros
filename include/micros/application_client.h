@@ -126,6 +126,44 @@ enum micros_application_client_error micros_application_fstat(
 enum micros_application_client_error micros_application_stat(
     struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_mkdir(
+    struct micros_application_client *client, const char *path, uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_chdir(
+    struct micros_application_client *client, const char *path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_mkfifo(
+    struct micros_application_client *client, const char *path, uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_unlink(
+    struct micros_application_client *client, const char *path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_rmdir(
+    struct micros_application_client *client, const char *path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_rename(
+    struct micros_application_client *client, const char *old_path, const char *new_path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_link(
+    struct micros_application_client *client, const char *old_path, const char *new_path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_truncate(
+    struct micros_application_client *client, const char *path, int64_t length,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_ftruncate(
+    uint32_t descriptor, int64_t length, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_fsync(
+    uint32_t descriptor, struct micros_application_vfs_result *result
+);
 
 enum micros_application_client_error micros_application_read(
     struct micros_application_client *client,

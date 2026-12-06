@@ -116,6 +116,13 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_WRITE,
     MICROS_VFS_RAMFS_GETDENTS,
     MICROS_VFS_RAMFS_PUTNODE,
+    MICROS_VFS_RAMFS_UNLINK,
+    MICROS_VFS_RAMFS_RMDIR,
+    MICROS_VFS_RAMFS_RENAME,
+    MICROS_VFS_RAMFS_LINK,
+    MICROS_VFS_RAMFS_TRUNCATE,
+    MICROS_VFS_RAMFS_MKFIFO,
+    MICROS_VFS_RAMFS_FSYNC,
 };
 
 enum micros_vfs_tty_operation {
@@ -206,12 +213,16 @@ struct micros_vfs_spawn_transaction {
 };
 
 struct micros_vfs_pipe {
-    uint16_t reader; /* One-based open-file reference. */
-    uint16_t writer;
+    uint16_t vnode; /* 0 for anonymous pipe; one-based VFS vnode ref for named FIFO. */
+    uint16_t reader_count; /* Count of active open_files with READ access on this pipe. */
+    uint16_t writer_count; /* Count of active open_files with WRITE access on this pipe. */
     uint16_t head;
     uint16_t count;
-    uint16_t first_waiter; /* One-based process slot. */
+    uint16_t first_waiter; /* One-based process slot (I/O read/write waiters). */
     uint16_t last_waiter;
+    uint16_t open_waiter_first; /* One-based process slot (FIFO open rendezvous waiters). */
+    uint16_t open_waiter_last;
+    uint16_t reserved;
     uint8_t bytes[MICROS_VFS_PIPE_BUF];
 };
 

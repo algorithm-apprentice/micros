@@ -95,10 +95,10 @@ Extend the 48-byte version-1 VFS IPC envelope with:
   `RENAME`. Creates a hard link to an existing non-directory on MFS
   (`IS_DIRECTORY` on directories); returns `MICROS_VFS_RESULT_NOT_SUPPORTED` on
   single-link RAMFS.
-- `MICROS_VFS_MESSAGE_MKFIFO` (`0x0004001a`): `[8..11] mode` (permission bits
-  only), `[12..15] path_length`, `[16..19] grant`, `[20..23] zero`,
-  `[24..31] grant_offset`, `[32..47] zero`. Creates a named FIFO node
-  (`MICROS_VFS_MODE_FIFO | mode`) on either RAMFS or MFS.
+- `MICROS_VFS_MESSAGE_MKFIFO` (`0x0004001a`): `[8..11] grant`,
+  `[12..15] path_length`, `[16..23] grant_offset`, `[24..27] mode` (permission
+  bits only), `[28..47] zero` (same layout as `MKDIR`). Creates a named FIFO
+  node (`MICROS_VFS_MODE_FIFO | mode`) on either RAMFS or MFS.
 - `MICROS_VFS_MESSAGE_FSYNC` (`0x0004001b`): `[8..11] descriptor`,
   `[12..47] zero`. Flushes a regular-file or directory descriptor (no-op `OK`
   on RAMFS; forwards `MICROS_MFS_MESSAGE_FSYNC` on MFS); rejects console, pipe,

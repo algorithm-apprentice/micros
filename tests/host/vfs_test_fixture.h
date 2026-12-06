@@ -31,6 +31,7 @@ struct vfs_test_backend_grant {
 
 struct vfs_test_node {
     bool live;
+    bool unlinked;
     uint32_t generation;
     uint32_t mode;
     uint32_t backend_references;

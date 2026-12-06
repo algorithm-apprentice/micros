@@ -92,6 +92,7 @@ static bool find_child(
     ) {
         if (
             fixture->nodes[index].live
+            && !fixture->nodes[index].unlinked
             && fixture->nodes[index].parent == parent
             && node_name_equals(
                 &fixture->nodes[index],
@@ -420,11 +421,14 @@ static enum micros_ramfs_result fixture_create(
     if (free_slot == MICROS_RAMFS_NODE_CAPACITY) {
         return MICROS_RAMFS_RESULT_NO_SPACE;
     }
+    uint32_t next_gen = fixture->nodes[free_slot].generation + 1;
+
+    memset(&fixture->nodes[free_slot], 0, sizeof(fixture->nodes[free_slot]));
     fixture->nodes[free_slot].live = true;
-    fixture->nodes[free_slot].generation = 1;
+    fixture->nodes[free_slot].generation = next_gen;
     fixture->nodes[free_slot].mode = request->mode;
     fixture->nodes[free_slot].backend_references =
-        directory ? 0 : 1;
+        request->operation == MICROS_VFS_RAMFS_CREATE ? 1 : 0;
     fixture->nodes[free_slot].parent = (uint16_t)parent_slot;
     fixture->nodes[free_slot].name_length =
         (uint16_t)name_length;
@@ -433,8 +437,9 @@ static enum micros_ramfs_result fixture_create(
         grant->local,
         name_length
     );
-    if (!directory) {
-        response->node = node_handle(free_slot, 1);
+    (void)directory;
+    if (request->operation == MICROS_VFS_RAMFS_CREATE) {
+        response->node = node_handle(free_slot, next_gen);
         response->mode = request->mode;
     }
     return MICROS_RAMFS_RESULT_OK;
@@ -755,6 +760,183 @@ static enum micros_ramfs_result fixture_putnode(
         return MICROS_RAMFS_RESULT_REFERENCE;
     }
     node->backend_references -= request->count;
+    if (node->backend_references == 0 && node->unlinked) {
+        uint32_t saved_gen = node->generation;
+
+        memset(node, 0, sizeof(*node));
+        node->generation = saved_gen;
+    }
+    return MICROS_RAMFS_RESULT_OK;
+}
+
+static bool fixture_has_children(const struct vfs_test_fixture *fixture, size_t dir_slot)
+{
+    for (size_t i = 1; i < MICROS_RAMFS_NODE_CAPACITY; ++i) {
+        if (fixture->nodes[i].live && !fixture->nodes[i].unlinked
+            && fixture->nodes[i].parent == dir_slot) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool fixture_is_ancestor(
+    const struct vfs_test_fixture *fixture, size_t ancestor, size_t slot
+)
+{
+    for (size_t step = 0; step < MICROS_RAMFS_NODE_CAPACITY; ++step) {
+        if (slot == ancestor) {
+            return true;
+        }
+        if (slot == 0) {
+            return false;
+        }
+        slot = fixture->nodes[slot].parent;
+    }
+    return false;
+}
+
+static void fixture_detach_or_reclaim(struct vfs_test_node *node)
+{
+    node->unlinked = true;
+    node->name_length = 0;
+    memset(node->name, 0, sizeof(node->name));
+    if (node->backend_references == 0) {
+        uint32_t saved_gen = node->generation;
+
+        memset(node, 0, sizeof(*node));
+        node->generation = saved_gen;
+    }
+}
+
+static enum micros_ramfs_result fixture_unlink_or_rmdir(
+    struct vfs_test_fixture *fixture,
+    const struct micros_vfs_ramfs_request *request
+)
+{
+    bool is_rmdir = request->operation == MICROS_VFS_RAMFS_RMDIR;
+    struct vfs_test_node *parent = resolve_node(fixture, request->node);
+    struct vfs_test_backend_grant *grant;
+    size_t parent_slot;
+    uint32_t parent_gen;
+    size_t target_slot;
+
+    if (parent == NULL || parent->backend_references == 0
+        || !decode_handle(request->node, &parent_slot, &parent_gen)) {
+        return MICROS_RAMFS_RESULT_NODE;
+    }
+    if (!mode_is_directory(parent->mode)) {
+        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+    }
+    grant = vfs_test_fixture_lookup_backend_grant(
+        fixture, request->grant, fixture->ramfs_endpoint,
+        MICROS_GRANT_PERMISSION_READ, request->length
+    );
+    if (grant == NULL) {
+        return MICROS_RAMFS_RESULT_GRANT;
+    }
+    if (!find_child(fixture, parent_slot, grant->local, request->length - 1, &target_slot)) {
+        return MICROS_RAMFS_RESULT_NOT_FOUND;
+    }
+    if (mode_is_directory(fixture->nodes[target_slot].mode) != is_rmdir) {
+        return is_rmdir ? MICROS_RAMFS_RESULT_NOT_DIRECTORY : MICROS_RAMFS_RESULT_IS_DIRECTORY;
+    }
+    if (is_rmdir && fixture_has_children(fixture, target_slot)) {
+        return MICROS_RAMFS_RESULT_NOT_EMPTY;
+    }
+    fixture_detach_or_reclaim(&fixture->nodes[target_slot]);
+    return MICROS_RAMFS_RESULT_OK;
+}
+
+static enum micros_ramfs_result fixture_rename(
+    struct vfs_test_fixture *fixture,
+    const struct micros_vfs_ramfs_request *request
+)
+{
+    struct vfs_test_node *old_parent = resolve_node(fixture, request->start);
+    struct vfs_test_node *new_parent = resolve_node(fixture, request->root);
+    struct vfs_test_backend_grant *grant;
+    size_t old_parent_slot;
+    size_t new_parent_slot;
+    uint32_t gen;
+    size_t src_slot;
+    size_t dst_slot = 0;
+    bool dst_found;
+    bool src_is_dir;
+
+    if (old_parent == NULL || new_parent == NULL
+        || !decode_handle(request->start, &old_parent_slot, &gen)
+        || !decode_handle(request->root, &new_parent_slot, &gen)) {
+        return MICROS_RAMFS_RESULT_NODE;
+    }
+    grant = vfs_test_fixture_lookup_backend_grant(
+        fixture, request->grant, fixture->ramfs_endpoint,
+        MICROS_GRANT_PERMISSION_READ, request->length + request->count
+    );
+    if (grant == NULL) {
+        return MICROS_RAMFS_RESULT_GRANT;
+    }
+    if (!find_child(fixture, old_parent_slot, grant->local, request->length - 1, &src_slot)) {
+        return MICROS_RAMFS_RESULT_NOT_FOUND;
+    }
+    src_is_dir = mode_is_directory(fixture->nodes[src_slot].mode);
+    dst_found = find_child(
+        fixture, new_parent_slot, grant->local + request->length, request->count - 1, &dst_slot
+    );
+    if (dst_found) {
+        if (dst_slot == src_slot) {
+            return MICROS_RAMFS_RESULT_OK;
+        }
+        if (mode_is_directory(fixture->nodes[dst_slot].mode) != src_is_dir) {
+            return src_is_dir
+                ? MICROS_RAMFS_RESULT_NOT_DIRECTORY : MICROS_RAMFS_RESULT_IS_DIRECTORY;
+        }
+        if (src_is_dir && fixture_has_children(fixture, dst_slot)) {
+            return MICROS_RAMFS_RESULT_NOT_EMPTY;
+        }
+    }
+    if (src_is_dir && old_parent_slot != new_parent_slot
+        && fixture_is_ancestor(fixture, src_slot, new_parent_slot)) {
+        return MICROS_RAMFS_RESULT_RANGE;
+    }
+    if (dst_found) {
+        fixture_detach_or_reclaim(&fixture->nodes[dst_slot]);
+    }
+    fixture->nodes[src_slot].parent = (uint16_t)new_parent_slot;
+    fixture->nodes[src_slot].name_length = (uint16_t)(request->count - 1);
+    memset(fixture->nodes[src_slot].name, 0, sizeof(fixture->nodes[src_slot].name));
+    memcpy(fixture->nodes[src_slot].name, grant->local + request->length, request->count - 1);
+    return MICROS_RAMFS_RESULT_OK;
+}
+
+static enum micros_ramfs_result fixture_truncate(
+    struct vfs_test_fixture *fixture,
+    const struct micros_vfs_ramfs_request *request,
+    struct micros_vfs_ramfs_response *response
+)
+{
+    struct vfs_test_node *node = resolve_node(fixture, request->node);
+
+    if (node == NULL || node->backend_references == 0) {
+        return MICROS_RAMFS_RESULT_NODE;
+    }
+    if (mode_is_directory(node->mode)) {
+        return MICROS_RAMFS_RESULT_IS_DIRECTORY;
+    }
+    if ((node->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR) {
+        return MICROS_RAMFS_RESULT_STATE;
+    }
+    if (request->file_offset > VFS_TEST_NODE_DATA_CAPACITY) {
+        return MICROS_RAMFS_RESULT_RANGE;
+    }
+    if (request->file_offset < node->size) {
+        memset(
+            &node->data[request->file_offset], 0,
+            (size_t)(node->size - request->file_offset)
+        );
+    }
+    node->size = request->file_offset;
+    response->file_size = node->size;
     return MICROS_RAMFS_RESULT_OK;
 }
 
@@ -818,12 +1000,23 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         );
         break;
     case MICROS_VFS_RAMFS_MKDIR:
+    case MICROS_VFS_RAMFS_MKFIFO:
         result = fixture_create(
             fixture,
             request,
             true,
             response
         );
+        break;
+    case MICROS_VFS_RAMFS_UNLINK:
+    case MICROS_VFS_RAMFS_RMDIR:
+        result = fixture_unlink_or_rmdir(fixture, request);
+        break;
+    case MICROS_VFS_RAMFS_RENAME:
+        result = fixture_rename(fixture, request);
+        break;
+    case MICROS_VFS_RAMFS_TRUNCATE:
+        result = fixture_truncate(fixture, request, response);
         break;
     case MICROS_VFS_RAMFS_READ:
         result = fixture_read(fixture, request, response);
