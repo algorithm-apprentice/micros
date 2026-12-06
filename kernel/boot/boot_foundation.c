@@ -1,6 +1,7 @@
 #include "kernel/boot/boot_internal.h"
 
 #include "arch/riscv64/platform.h"
+#include "kernel/blk/blk_control_syscall.h"
 #include "kernel/platform/plic.h"
 #include "micros/bootstrap_memory.h"
 #include "micros/frame_ownership_runtime.h"
@@ -61,6 +62,7 @@ void boot_initialize_objects(struct boot_context *boot)
     if (!micros_trap_install()) {
         MICROS_PANIC(boot->hart_id, "trap-install");
     }
+    micros_blk_control_runtime_reset();
     boot->kernel_objects = micros_kernel_object_runtime_registry();
     boot->boot_hart = micros_kernel_object_runtime_boot_hart();
     if (boot->kernel_objects == NULL || boot->boot_hart == NULL) {

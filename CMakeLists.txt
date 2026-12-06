@@ -1353,6 +1353,13 @@ set(
 )
 
 set(
+    MICROS_BLK_RUNTIME_SOURCES
+    kernel/blk/virtio_blk_mmio.c
+    kernel/blk/blk_control_core.c
+    kernel/blk/blk_control_syscall.c
+)
+
+set(
     MICROS_SCHEDULER_QEMU_TEST_SOURCES
     kernel/tests/scheduler/scheduler_test.c
     kernel/tests/scheduler/scheduler_test_state.c
@@ -3226,6 +3233,15 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/rs/rs_core.c
         tests/host/rs_model_test.c
     )
+    add_executable(
+        blk_control_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/blk/virtio_blk_mmio.c
+        kernel/blk/blk_control_core.c
+        tests/host/blk_control_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3241,6 +3257,7 @@ if(MICROS_BUILD_HOST_TESTS)
             sched_model_test
             rs_core_test
             rs_model_test
+            blk_control_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3276,6 +3293,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME sched-model COMMAND sched_model_test)
     add_test(NAME rs-core COMMAND rs_core_test)
     add_test(NAME rs-model COMMAND rs_model_test)
+    add_test(NAME blk-control COMMAND blk_control_test)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
@@ -5011,6 +5029,7 @@ add_executable(
     ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
     ${MICROS_SCHEDULER_CORE_SOURCES}
     ${MICROS_SCHEDULER_RUNTIME_SOURCES}
+    ${MICROS_BLK_RUNTIME_SOURCES}
     ${MICROS_BOOT_FOUNDATION_SOURCES}
     kernel/diagnostic/panic.c
     kernel/diagnostic/panic_control_core.c

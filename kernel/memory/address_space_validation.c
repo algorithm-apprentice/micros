@@ -480,6 +480,14 @@ fixed_mappings_are_valid(const struct micros_kernel_address_space_private_state 
         range_matches(state, MICROS_RISCV_UART0_BASE,
                       MICROS_RISCV_UART0_BASE + MICROS_SV39_PAGE_SIZE,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
+        range_matches(state, MICROS_RISCV_VIRTIO_MMIO_BASE,
+                      MICROS_RISCV_VIRTIO_MMIO_BASE
+                          + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
+                              * MICROS_RISCV_VIRTIO_MMIO_STRIDE,
+                      MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&
+        mapping_is_absent(state, MICROS_RISCV_VIRTIO_MMIO_BASE
+                          + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
+                              * MICROS_RISCV_VIRTIO_MMIO_STRIDE) &&
         range_matches(state, MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE,
                       MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE + MICROS_SV39_PAGE_SIZE,
                       MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, expected_leaf_count) &&

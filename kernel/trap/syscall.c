@@ -1,6 +1,7 @@
 #include "kernel/trap/syscall_internal.h"
 
 #include "arch/riscv64/trap_context.h"
+#include "kernel/blk/blk_control_syscall.h"
 #include "kernel/boot/bootstrap_syscall.h"
 #include "kernel/grant/grant_syscall.h"
 #include "kernel/ipc/ipc_syscall.h"
@@ -88,6 +89,13 @@ static enum micros_syscall_return syscall_dispatch_operation(
         );
     case MICROS_SYSCALL_ABI_SCHED_CONTROL:
         return micros_sched_control_handle_captured_user_ecall(
+            hart,
+            frame,
+            context,
+            arguments
+        );
+    case MICROS_SYSCALL_ABI_BLK_CONTROL:
+        return micros_blk_control_handle_captured_user_ecall(
             hart,
             frame,
             context,
