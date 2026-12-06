@@ -265,3 +265,35 @@ micros_runtime_result_t micros_pm_control_exec_finish(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_prepare_fork(
+    uint64_t transaction,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    uint32_t parent_endpoint,
+    uint64_t child_pid,
+    struct micros_pm_prepared_result *result
+)
+{
+    if (
+        transaction == 0
+        || load_token == 0
+        || mapping_generation == 0
+        || parent_endpoint == MICROS_ENDPOINT_NONE
+        || parent_endpoint == MICROS_ENDPOINT_ANY
+        || child_pid == 0
+        || result == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_PREPARE_FORK,
+        transaction,
+        load_token,
+        mapping_generation,
+        parent_endpoint,
+        child_pid,
+        (uint64_t)(uintptr_t)result,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

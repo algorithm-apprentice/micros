@@ -124,7 +124,8 @@ static bool owner_is_ownerless_kind(
 
 static bool freeze_action_matches_runtime(
     const struct micros_vm_handoff_state *state,
-    const struct micros_vm_load_freeze_action *action
+    const struct micros_vm_load_freeze_action *action,
+    bool is_fork_clone
 )
 {
     const struct micros_vm_kernel_mapping_record *record;
@@ -137,28 +138,39 @@ static bool freeze_action_matches_runtime(
         return false;
     }
     record = &state->mappings[action->process.slot];
-    return (
-        state->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
-        && state->load.phase == MICROS_VM_LOAD_PHASE_LOADING
-        && state->load.scratch_phase == MICROS_VM_SCRATCH_CLEAR
-        && micros_user_address_space_process_handles_equal(
+    if (
+        state->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || state->load.phase != MICROS_VM_LOAD_PHASE_LOADING
+        || state->load.scratch_phase != MICROS_VM_SCRATCH_CLEAR
+        || !micros_user_address_space_process_handles_equal(
             state->load.process,
             action->process
         )
-        && state->load.load_token == action->load_token
-        && action->mapping_generation != 0
-        && action->root_physical_address
-            == action->table_frames[
+        || state->load.load_token != action->load_token
+        || action->mapping_generation == 0
+        || action->root_physical_address
+            != action->table_frames[
                 MICROS_USER_ADDRESS_SPACE_VM_TABLE_ROOT
             ]
-        && record->phase == MICROS_VM_KERNEL_MAPPING_LOADING
-        && micros_user_address_space_process_handles_equal(
+        || record->phase != MICROS_VM_KERNEL_MAPPING_LOADING
+        || !micros_user_address_space_process_handles_equal(
             record->process,
             action->process
         )
-        && record->load_token == action->load_token
-        && record->entry_count == action->entry_count
-        && action->entry == MICROS_APPLICATION_ENTRY
+        || record->load_token != action->load_token
+        || action->entry != MICROS_APPLICATION_ENTRY
+    ) {
+        return false;
+    }
+    if (is_fork_clone) {
+        return (
+            record->entry_count == 0
+            && action->entry_count >= MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
+            && action->entry_count <= MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        );
+    }
+    return (
+        record->entry_count == action->entry_count
         && bytes_equal(
             record->entries,
             action->entries,
@@ -209,6 +221,7 @@ static enum micros_user_address_space_error
 preflight_vm_freeze(
     struct micros_user_address_space_runtime_view *runtime,
     const struct micros_vm_load_freeze_action *action,
+    bool is_fork_clone,
     struct vm_freeze_context *context
 )
 {
@@ -235,7 +248,7 @@ preflight_vm_freeze(
         state == NULL
         || micros_vm_handoff_validate_selected(state)
             != MICROS_VM_HANDOFF_OK
-        || !freeze_action_matches_runtime(state, action)
+        || !freeze_action_matches_runtime(state, action, is_fork_clone)
         || active_root() != state->root_physical_address
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
@@ -277,7 +290,8 @@ validate_vm_freeze_address_space(
 static enum micros_user_address_space_error
 validate_vm_freeze_data_frames(
     const struct micros_frame_ownership *ledger,
-    const struct micros_vm_load_freeze_action *action
+    const struct micros_vm_load_freeze_action *action,
+    enum micros_frame_owner_kind expected_kind
 )
 {
     struct micros_frame_reference reference;
@@ -298,7 +312,7 @@ validate_vm_freeze_data_frames(
             ) != MICROS_FRAME_OWNERSHIP_OK
             || !owner_is_ownerless_kind(
                 reference.owner,
-                MICROS_FRAME_OWNER_VM_TRANSFERABLE
+                expected_kind
             )
         ) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
@@ -369,9 +383,10 @@ prepare_vm_freeze_candidate(
     return MICROS_USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_freeze(
+static enum micros_user_address_space_error
+prepare_vm_freeze_common(
     const struct micros_vm_load_freeze_action *action,
+    bool is_fork_clone,
     struct micros_user_address_space_vm_freeze_plan *plan
 )
 {
@@ -389,6 +404,7 @@ micros_user_address_space_prepare_vm_freeze(
     error = preflight_vm_freeze(
         &runtime,
         action,
+        is_fork_clone,
         &context
     );
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
@@ -407,7 +423,8 @@ micros_user_address_space_prepare_vm_freeze(
     }
     error = validate_vm_freeze_data_frames(
         context.ledger,
-        action
+        action,
+        is_fork_clone ? MICROS_FRAME_OWNER_FREE : MICROS_FRAME_OWNER_VM_TRANSFERABLE
     );
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done;
@@ -429,6 +446,24 @@ micros_user_address_space_prepare_vm_freeze(
 done:
     micros_user_address_space_runtime_unlock(saved_status);
     return error;
+}
+
+enum micros_user_address_space_error
+micros_user_address_space_prepare_vm_freeze(
+    const struct micros_vm_load_freeze_action *action,
+    struct micros_user_address_space_vm_freeze_plan *plan
+)
+{
+    return prepare_vm_freeze_common(action, false, plan);
+}
+
+enum micros_user_address_space_error
+micros_user_address_space_prepare_vm_fork_clone(
+    const struct micros_vm_load_freeze_action *action,
+    struct micros_user_address_space_vm_freeze_plan *plan
+)
+{
+    return prepare_vm_freeze_common(action, true, plan);
 }
 
 void micros_user_address_space_construct_vm_freeze_prevalidated(

@@ -411,4 +411,10 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
     struct micros_vfs_control_result_action *action
 );
 
+enum micros_vfs_core_error vfs_spawn_fork_process(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+);
+
 #endif

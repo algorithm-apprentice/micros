@@ -1399,3 +1399,113 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
     );
     return MICROS_VFS_CORE_OK;
 }
+
+enum micros_vfs_core_error vfs_spawn_fork_process(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+)
+{
+    size_t parent_slot;
+    size_t child_slot;
+    const struct micros_vfs_process_record *parent;
+    struct micros_vfs_process_record *child;
+    struct micros_vfs_vnode *root_node;
+    struct micros_vfs_vnode *cwd_node;
+    uint32_t descriptor;
+
+    if (
+        request->version != MICROS_VFS_PROTOCOL_VERSION
+        || request->source != state->pm_endpoint
+        || request->reply_token == 0
+        || request->lifecycle_token == 0
+        || request->semantic_pid == 0
+        || request->trusted_init
+        || request->image_token != 0
+        || request->request_grant != 0
+        || request->request_size != 0
+        || request->descriptor_token != 0
+        || !vfs_endpoint_is_canonical(request->parent_endpoint)
+        || !vfs_endpoint_is_canonical(request->child_endpoint)
+        || request->parent_endpoint == request->child_endpoint
+        || request->child_endpoint == state->self_endpoint
+        || request->child_endpoint == state->vm_endpoint
+        || request->child_endpoint == state->pm_endpoint
+        || request->child_endpoint == state->ramfs_endpoint
+        || request->child_endpoint == state->tty_endpoint
+        || state->phase != MICROS_VFS_PHASE_MOUNTED
+        || state->spawn.phase != MICROS_VFS_SPAWN_IDLE
+        || !vfs_find_process(state, request->parent_endpoint, &parent_slot)
+        || vfs_find_process(state, request->child_endpoint, &child_slot)
+        || state->pending.endpoint == request->parent_endpoint
+        || state->pipe_waiters[parent_slot].pipe != 0
+    ) {
+        vfs_prepare_control_result(
+            request, MICROS_VFS_CONTROL_RESULT_STATE, action
+        );
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!vfs_find_free_process(state, &child_slot)) {
+        vfs_prepare_control_result(
+            request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
+        );
+        return MICROS_VFS_CORE_OK;
+    }
+
+    parent = &state->processes[parent_slot];
+    root_node = &state->vnodes[parent->root_vnode - 1];
+    cwd_node = &state->vnodes[parent->working_directory_vnode - 1];
+    if (
+        parent->root_vnode == parent->working_directory_vnode
+            ? root_node->local_reference_count > UINT32_MAX - 2
+            : (root_node->local_reference_count == UINT32_MAX
+                || cwd_node->local_reference_count == UINT32_MAX)
+    ) {
+        vfs_prepare_control_result(
+            request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
+        );
+        return MICROS_VFS_CORE_OK;
+    }
+    for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
+        uint16_t file_ref = parent->descriptors[descriptor];
+        uint32_t occurrences = 0;
+        uint32_t scan;
+
+        if (file_ref == 0) {
+            continue;
+        }
+        for (scan = 0; scan < MICROS_VFS_DESCRIPTOR_CAPACITY; ++scan) {
+            if (parent->descriptors[scan] == file_ref) {
+                ++occurrences;
+            }
+        }
+        if (state->open_files[file_ref - 1].reference_count > UINT32_MAX - occurrences) {
+            vfs_prepare_control_result(
+                request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
+            );
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+
+    child = &state->processes[child_slot];
+    vfs_zero_bytes(child, sizeof(*child));
+    child->state = MICROS_VFS_PROCESS_ACTIVE;
+    child->endpoint = request->child_endpoint;
+    child->root_vnode = parent->root_vnode;
+    child->working_directory_vnode = parent->working_directory_vnode;
+    ++root_node->local_reference_count;
+    ++cwd_node->local_reference_count;
+    for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
+        uint16_t file_ref = parent->descriptors[descriptor];
+
+        child->descriptors[descriptor] = file_ref;
+        child->descriptor_flags[descriptor] = parent->descriptor_flags[descriptor];
+        if (file_ref != 0) {
+            ++state->open_files[file_ref - 1].reference_count;
+        }
+    }
+    vfs_prepare_control_result(
+        request, MICROS_VFS_CONTROL_RESULT_OK, action
+    );
+    return MICROS_VFS_CORE_OK;
+}

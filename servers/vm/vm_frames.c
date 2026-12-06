@@ -294,6 +294,31 @@ enum micros_vm_core_error vm_core_reserve_file_frame(struct micros_vm_state *sta
     return reserve_next_frame(state, physical);
 }
 
+bool vm_core_has_free_frames(const struct micros_vm_state *state, size_t required)
+{
+    size_t available = 0;
+    size_t word_count;
+
+    if (required == 0) {
+        return true;
+    }
+    if (state == NULL || !vm_core_allocator_metadata_is_valid(state)) {
+        return false;
+    }
+    word_count = (size_t)((state->boot_summary.managed_frame_count + 63U) / 64U);
+    for (size_t i = 0; i < word_count && i < MICROS_VM_FREE_BITMAP_WORDS; ++i) {
+        uint64_t w = state->free_bitmap[i];
+        while (w != 0) {
+            w &= w - 1;
+            ++available;
+            if (available >= required) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 static bool order_reserved_frames(
     size_t data_count,
     uint64_t table_frames[MICROS_VM_PAGE_TABLE_FRAME_COUNT],

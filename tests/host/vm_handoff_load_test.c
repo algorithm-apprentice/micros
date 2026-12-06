@@ -419,12 +419,102 @@ bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void)
         && micros_vm_handoff_state_validate(&state) == MICROS_VM_HANDOFF_OK
     );
 
+    /* 4b. Fork static clone preflight and commit from active caller into a loading child. */
+    {
+        struct micros_process_handle child = { .slot = 14, .generation = 4 };
+        struct micros_vm_fork_clone_plan clone_req = {0};
+        struct micros_vm_fork_clone_state_plan clone_plan = {0};
+        struct micros_vm_load_abort_action abort_action = {0};
+        uint64_t fork_pa = base_pa + 16 * MICROS_FRAME_SIZE;
+
+        EXPECT_TRUE(
+            micros_vm_load_begin_preflight(&state, UINT64_C(0xc1), child, true, &begin)
+                == MICROS_VM_HANDOFF_OK
+        );
+        micros_vm_load_begin_commit_prevalidated(&state, &begin);
+
+        clone_req.version = MICROS_VM_FORK_CLONE_PLAN_VERSION;
+        clone_req.size = MICROS_VM_FORK_CLONE_PLAN_SIZE;
+        clone_req.parent_endpoint = UINT32_C(0x00003007);
+        clone_req.entry_count = state.mappings[caller.slot].entry_count;
+        clone_req.parent_load_token = state.mappings[caller.slot].load_token;
+        clone_req.child_load_token = begin.load_token;
+        for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+            clone_req.table_frames[index] = fork_pa + index * MICROS_FRAME_SIZE;
+        }
+        for (index = 0; index < clone_req.entry_count; ++index) {
+            clone_req.data_frames[index] =
+                fork_pa + (MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT + index) * MICROS_FRAME_SIZE;
+        }
+        /* Reject if parent has active legacy file_page. */
+        state.mappings[caller.slot].file_page = fork_pa + 32 * MICROS_FRAME_SIZE;
+        EXPECT_TRUE(
+            micros_vm_fork_clone_preflight(
+                &state, &vm_handoff_test_memory_get()->ownership, caller, &clone_req, &clone_plan
+            ) == MICROS_VM_HANDOFF_ERROR_STATE
+        );
+        state.mappings[caller.slot].file_page = 0;
+
+        /* Reject duplicate frame between table and data. */
+        clone_req.data_frames[0] = clone_req.table_frames[0];
+        EXPECT_TRUE(
+            micros_vm_fork_clone_preflight(
+                &state, &vm_handoff_test_memory_get()->ownership, caller, &clone_req, &clone_plan
+            ) == MICROS_VM_HANDOFF_ERROR_ARGUMENT
+        );
+        clone_req.data_frames[0] = fork_pa + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT * MICROS_FRAME_SIZE;
+
+        /* Valid fork static clone preflight and commit. */
+        EXPECT_TRUE(
+            micros_vm_fork_clone_preflight(
+                &state, &vm_handoff_test_memory_get()->ownership, caller, &clone_req, &clone_plan
+            ) == MICROS_VM_HANDOFF_OK
+            && clone_plan.freeze.action.entry_count == state.mappings[caller.slot].entry_count
+            && clone_plan.parent_source_frames[0]
+                == state.mappings[caller.slot].entries[0].physical_address
+            && clone_plan.freeze.action.entries[0].physical_address == clone_req.data_frames[0]
+            && clone_plan.freeze.action.entries[0].virtual_address
+                == state.mappings[caller.slot].entries[0].virtual_address
+            && clone_plan.freeze.action.entries[0].permissions
+                == state.mappings[caller.slot].entries[0].permissions
+        );
+        micros_vm_fork_clone_commit_prevalidated(&state, &clone_plan);
+        EXPECT_TRUE(
+            state.load.phase == MICROS_VM_LOAD_PHASE_FROZEN
+            && state.mappings[child.slot].phase == MICROS_VM_KERNEL_MAPPING_FROZEN
+            && state.mappings[child.slot].entry_count == state.mappings[caller.slot].entry_count
+            && state.mappings[child.slot].root_physical_address == clone_req.table_frames[0]
+            && state.mappings[child.slot].stack_pointer == state.mappings[caller.slot].stack_pointer
+            && micros_vm_handoff_state_validate(&state) == MICROS_VM_HANDOFF_OK
+            && micros_vm_load_abort_preflight(
+                &state, begin.load_token, clone_plan.freeze.mapping_generation, &abort_action
+            ) == MICROS_VM_HANDOFF_OK
+        );
+        micros_vm_load_abort_commit_prevalidated(&state);
+    }
+
     /* 5. Subsequent exit detach + VM_EXIT_RELEASE resolves caller.slot via final_load_token! */
     EXPECT_TRUE(
         micros_vm_load_mark_exit_detached(
             &state, caller, UINT64_C(0xb1), swap.final_load_token, staging_generation
         ) == MICROS_VM_HANDOFF_OK
-        && micros_vm_exit_release_preflight(
+    );
+    state.mappings[caller.slot].shared_mapped_count = 1;
+    EXPECT_TRUE(
+        micros_vm_exit_release_preflight(
+            &state, UINT64_C(0xb1), swap.final_load_token, staging_generation, &release
+        ) == MICROS_VM_HANDOFF_ERROR_STATE
+    );
+    state.mappings[caller.slot].shared_mapped_count = 0;
+    state.mappings[caller.slot].shared_hidden_count = 1;
+    EXPECT_TRUE(
+        micros_vm_exit_release_preflight(
+            &state, UINT64_C(0xb1), swap.final_load_token, staging_generation, &release
+        ) == MICROS_VM_HANDOFF_ERROR_STATE
+    );
+    state.mappings[caller.slot].shared_hidden_count = 0;
+    EXPECT_TRUE(
+        micros_vm_exit_release_preflight(
             &state, UINT64_C(0xb1), swap.final_load_token, staging_generation, &release
         ) == MICROS_VM_HANDOFF_OK
         && release.process.slot == caller.slot

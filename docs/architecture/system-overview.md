@@ -411,6 +411,18 @@ rebinding the staged frames to the caller with a fresh slot-encoded load token,
 revoking old grants, and resetting the caller's sole thread to the new entry
 point without replying to the old `exec` call.
 
+[ADR-0158](../adr/0158-copy-on-write-fork-and-shared-vm-frames.md) adds
+transactional copy-on-write `fork` (`MICROS_PM_MESSAGE_FORK`). PM reserves a
+child slot, VM clones the parent's static image and stack pages via
+`MICROS_VM_FORK_CLONE_STATIC`, the kernel prepares the child's execution
+context and writes its `pid = 0` reply directly into the child's cloned reply
+buffer via `MICROS_PM_CONTROL_PREPARE_FORK`, VFS clones open descriptor
+references (sharing open-file offsets and pipe ends while preserving
+`FD_CLOEXEC`), and VM clones dynamic regions by sharing resident and hidden
+pages copy-on-write under kernel-refcounted `MICROS_FRAME_OWNER_VM_SHARED`
+frames (always mapped non-writable in Sv39 and split or promoted in place on
+store page faults via `MICROS_VM_DYNAMIC_COW_SPLIT`).
+
 On MFS, VFS walks individual components and releases each temporary inode
 reference as it goes. MFS uses separate grants to BLK and journals each
 mutation before acknowledging it. Applications keep the same descriptor and

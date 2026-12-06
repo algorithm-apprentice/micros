@@ -348,7 +348,142 @@ void micros_pm_control_prepare_commit_prevalidated(
     state->prepared.process = plan->process;
     state->prepared.thread = plan->thread;
     state->prepared.hart = binding->hart;
-    state->prepared.endpoint = plan->endpoint; MICROS_TEST_STACK_ATTACHED(objects, plan->thread);
+    state->prepared.endpoint = plan->endpoint;
+    state->prepared.fork_parent_endpoint = plan->fork_parent_endpoint; MICROS_TEST_STACK_ATTACHED(objects, plan->thread);
+}
+
+static void write_u32_le(uint8_t *bytes, uint32_t value)
+{
+    bytes[0] = (uint8_t)(value & UINT32_C(0xff));
+    bytes[1] = (uint8_t)((value >> 8) & UINT32_C(0xff));
+    bytes[2] = (uint8_t)((value >> 16) & UINT32_C(0xff));
+    bytes[3] = (uint8_t)((value >> 24) & UINT32_C(0xff));
+}
+
+static void write_u64_le(uint8_t *bytes, uint64_t value)
+{
+    write_u32_le(&bytes[0], (uint32_t)value);
+    write_u32_le(&bytes[4], (uint32_t)(value >> 32));
+}
+
+enum micros_pm_control_error micros_pm_control_prepare_fork_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint64_t reservation_token,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    uint32_t parent_endpoint,
+    uint64_t child_pid,
+    struct micros_pm_control_prepare_plan *plan
+)
+{
+    struct micros_pm_control_prepare_plan candidate;
+    enum micros_pm_control_error mapping_error;
+    const struct micros_endpoint_record *parent_ep;
+    const struct micros_process *parent_process;
+    const struct micros_thread *parent_thread;
+    uint32_t flags;
+
+    if (
+        state == NULL
+        || objects == NULL
+        || registry == NULL
+        || vm == NULL
+        || plan == NULL
+        || !micros_pm_control_pointer_is_aligned(
+            plan,
+            _Alignof(struct micros_pm_control_prepare_plan)
+        )
+        || parent_endpoint == MICROS_ENDPOINT_NONE
+        || parent_endpoint == MICROS_ENDPOINT_ANY
+        || child_pid == 0
+    ) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (!prepare_environment_is_valid(state, objects, registry, vm)) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    mapping_error = validate_frozen_mapping(
+        state, objects, vm, reservation_token, load_token, mapping_generation
+    );
+    if (mapping_error != MICROS_PM_CONTROL_OK) {
+        return mapping_error;
+    }
+    if (!prepare_runtime_resources_are_valid(state, objects, registry)) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (
+        micros_endpoint_resolve_active(registry, objects, parent_endpoint, &parent_ep)
+            != MICROS_ENDPOINT_OK
+        || micros_pm_control_process_handles_equal(parent_ep->owner, state->process)
+        || micros_pm_control_process_handles_equal(parent_ep->owner, state->reserved_process)
+        || micros_process_resolve(objects, parent_ep->owner, &parent_process)
+            != MICROS_KERNEL_OBJECT_OK
+        || parent_process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || parent_process->live_thread_count != 1
+        || micros_thread_resolve(objects, parent_process->sole_thread, &parent_thread)
+            != MICROS_KERNEL_OBJECT_OK
+        || !micros_pm_control_process_handles_equal(parent_thread->owner, parent_ep->owner)
+        || !parent_thread->context_attached
+    ) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    flags = parent_thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    if (
+        flags != MICROS_THREAD_RTS_IPC_REPLY
+        || parent_thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+        || parent_thread->ipc_reply_token == 0
+        || parent_thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
+        || parent_thread->ipc_reply_callee != state->endpoint
+        || parent_thread->ipc_delivery_pending
+        || parent_thread->ipc_receive_buffer == 0
+        || parent_thread->ipc_receive_buffer % 8 != 0
+    ) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+
+    micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
+    mapping_error = select_prepare_thread(objects, &candidate.thread);
+    if (mapping_error != MICROS_PM_CONTROL_OK) {
+        return mapping_error;
+    }
+    if (
+        objects->live_thread_count >= MICROS_THREAD_CAPACITY
+        || objects->live_thread_count
+            >= objects->live_process_count * objects->max_threads_per_process
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    build_prepare_candidate(
+        state, vm, reservation_token, load_token, mapping_generation, &candidate
+    );
+    candidate.fork_parent_endpoint = parent_endpoint;
+    candidate.fork_receive_buffer = parent_thread->ipc_receive_buffer;
+    micros_pm_control_copy_bytes(
+        &candidate.initial_context,
+        &parent_thread->user_context,
+        sizeof(candidate.initial_context)
+    );
+    candidate.initial_context.a0 = MICROS_SYSCALL_ABI_OK;
+    candidate.initial_context.sstatus = 0;
+
+    candidate.fork_child_reply.source = state->endpoint;
+    candidate.fork_child_reply.type = MICROS_PM_MESSAGE_RESULT;
+    candidate.fork_child_reply.reply_token = 0;
+    write_u32_le(&candidate.fork_child_reply.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_le(&candidate.fork_child_reply.payload[4], MICROS_PM_MESSAGE_FORK);
+    write_u32_le(&candidate.fork_child_reply.payload[8], (uint32_t)MICROS_PM_RESULT_OK);
+    write_u32_le(&candidate.fork_child_reply.payload[12], 0);
+    write_u64_le(&candidate.fork_child_reply.payload[16], 0);
+    write_u32_le(&candidate.fork_child_reply.payload[24], MICROS_PM_EXIT_NONE);
+    write_u32_le(&candidate.fork_child_reply.payload[28], 0);
+    write_u64_le(&candidate.fork_child_reply.payload[32], child_pid);
+    write_u64_le(&candidate.fork_child_reply.payload[40], 0);
+
+    micros_pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
+    return MICROS_PM_CONTROL_OK;
 }
 
 enum micros_pm_control_error
@@ -390,6 +525,15 @@ micros_pm_control_abort_prepared_preflight(
     );
     if (shape_error != MICROS_PM_CONTROL_OK) {
         return shape_error;
+    }
+    if (
+        vm->mappings[state->prepared.process.slot].dynamic_page_count != 0
+        || vm->mappings[state->prepared.process.slot].dynamic_table_count != 0
+        || vm->mappings[state->prepared.process.slot].hidden_page_count != 0
+        || vm->mappings[state->prepared.process.slot].shared_mapped_count != 0
+        || vm->mappings[state->prepared.process.slot].shared_hidden_count != 0
+    ) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
     }
     generation_error = micros_thread_next_generation(
         state->prepared.thread.generation,

@@ -350,6 +350,14 @@ enum micros_vfs_core_error micros_vfs_handle_control(
             io,
             action
         );
+    } else if (
+        request->command == MICROS_VFS_CONTROL_FORK_PROCESS
+    ) {
+        error = vfs_spawn_fork_process(
+            state,
+            request,
+            action
+        );
     } else {
         vfs_prepare_control_result(
             request,

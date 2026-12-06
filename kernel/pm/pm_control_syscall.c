@@ -42,6 +42,7 @@ static enum micros_syscall_return dispatch_command(
             request
         );
     case MICROS_PM_CONTROL_PREPARE_EXECUTION:
+    case MICROS_PM_CONTROL_PREPARE_FORK:
     case MICROS_PM_CONTROL_ABORT_PREPARED:
         return micros_pm_control_syscall_handle_execution(
             runtime,

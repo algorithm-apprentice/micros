@@ -148,6 +148,8 @@ enum micros_pm_control_error micros_pm_control_exec_begin_preflight(
         || staging_record->dynamic_page_count != 0
         || staging_record->dynamic_table_count != 0
         || staging_record->hidden_page_count != 0
+        || staging_record->shared_mapped_count != 0
+        || staging_record->shared_hidden_count != 0
         || staging_record->exit_token != 0
         || staging->live_thread_count != 0
         || !micros_pm_control_thread_handle_is_zero(staging->sole_thread)
@@ -359,6 +361,8 @@ enum micros_pm_control_error micros_pm_control_exec_finish_preflight(
         || caller_record->dynamic_page_count != 0
         || caller_record->dynamic_table_count != 0
         || caller_record->hidden_page_count != 0
+        || caller_record->shared_mapped_count != 0
+        || caller_record->shared_hidden_count != 0
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }

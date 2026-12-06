@@ -314,12 +314,73 @@ static bool test_randomized_region_model(void)
     return true;
 }
 
+static bool test_cow_shared_blocks_and_replace(void)
+{
+    uint16_t p_parent = MICROS_VM_NODE_NONE;
+    uint16_t p_child = MICROS_VM_NODE_NONE;
+    uint64_t va = MICROS_VM_DYNAMIC_BASE;
+    uint64_t pa_orig = UINT64_C(0x83000000);
+    uint64_t pa_new = UINT64_C(0x83001000);
+    uint64_t freed = 0;
+    bool block_freed = false;
+
+    micros_vm_region_store_init(&store);
+    EXPECT_TRUE(micros_vm_page_insert(
+        &store, 6, va, pa_orig, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, true, &p_parent
+    ));
+    uint16_t blk = store.pages[p_parent].phys_block;
+    /* Must reject inserting shared page with PROT_WRITE. */
+    EXPECT_TRUE(!micros_vm_page_insert_shared(
+        &store, 7, va, blk, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, true, &p_child
+    ));
+    /* Strip write on parent and share read-only with child. */
+    EXPECT_TRUE(micros_vm_page_set_state(&store, 6, p_parent, MICROS_VM_PROT_READ, true));
+    EXPECT_TRUE(micros_vm_page_insert_shared(&store, 7, va, blk, MICROS_VM_PROT_READ, true, &p_child));
+    EXPECT_TRUE(store.phys_blocks[blk].ref_count == 2
+        && (store.phys_blocks[blk].flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) != 0
+        && micros_vm_region_store_validate(&store));
+
+    /* Sole-owner in-place promotion MUST reject while ref_count == 2! */
+    EXPECT_TRUE(!micros_vm_page_cow_replace(
+        &store, 7, p_child, pa_orig, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE
+    ));
+    /* Genuine COW split gives child a private new block and decrements old block to ref_count == 1. */
+    EXPECT_TRUE(micros_vm_page_cow_replace(
+        &store, 7, p_child, pa_new, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE
+    ));
+    EXPECT_TRUE(store.phys_blocks[blk].ref_count == 1
+        && (store.phys_blocks[blk].flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) != 0
+        && store.pages[p_child].phys_block != blk
+        && store.phys_blocks[store.pages[p_child].phys_block].physical_address == pa_new
+        && store.phys_blocks[store.pages[p_child].phys_block].flags == 0
+        && micros_vm_region_store_validate(&store));
+
+    /* Parent is now sole owner (ref_count == 1) -> in-place promotion succeeds! */
+    EXPECT_TRUE(micros_vm_page_cow_replace(
+        &store, 6, p_parent, pa_orig, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE
+    ));
+    EXPECT_TRUE(store.phys_blocks[blk].ref_count == 1
+        && store.phys_blocks[blk].flags == 0
+        && store.pages[p_parent].prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE)
+        && micros_vm_region_store_validate(&store));
+
+    /* Removing both pages frees both blocks cleanly. */
+    EXPECT_TRUE(micros_vm_page_remove(&store, 6, p_parent, &freed, &block_freed)
+        && block_freed && freed == pa_orig);
+    EXPECT_TRUE(micros_vm_page_remove(&store, 7, p_child, &freed, &block_freed)
+        && block_freed && freed == pa_new);
+    EXPECT_TRUE(store.used_blocks == 0 && store.used_pages == 0
+        && micros_vm_region_store_validate(&store));
+    return true;
+}
+
 int main(void)
 {
     if (!test_avl_logarithmic_and_disjoint()
         || !test_split_coverage_and_gap_find()
         || !test_sparse_pages_and_tables()
-        || !test_randomized_region_model()) {
+        || !test_randomized_region_model()
+        || !test_cow_shared_blocks_and_replace()) {
         return 1;
     }
     printf("vm_region_test: PASS\n");

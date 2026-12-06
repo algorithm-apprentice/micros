@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/vm_dynamic.h"
+
 static bool process_is_valid(struct micros_process_handle process) {
     return (process.slot < MICROS_PROCESS_CAPACITY && process.generation != 0 &&
             process.generation <= MICROS_PROCESS_GENERATION_MAX);
@@ -125,6 +127,17 @@ enum micros_user_address_space_error micros_user_address_space_classify_managed_
             return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
         }
         candidate = MICROS_USER_ADDRESS_SPACE_LEAF_VM_SCRATCH;
+    } else if (
+        phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        && owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+        && owner.slot == 0
+        && owner.generation != 0
+        && owner.reserved == 0
+        && virtual_address >= MICROS_VM_DYNAMIC_BASE
+        && virtual_address < MICROS_VM_DYNAMIC_LIMIT
+        && (leaf->permissions & MICROS_SV39_PERMISSION_WRITE) == 0
+    ) {
+        candidate = MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR;
     } else {
         enum micros_user_address_space_error error = micros_user_address_space_validate_frame_owner(
             phase, MICROS_USER_ADDRESS_SPACE_FRAME_USER_LEAF, process, owner);

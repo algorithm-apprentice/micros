@@ -73,6 +73,11 @@ enum micros_application_client_error micros_application_exec(
     struct micros_application_pm_result *result
 );
 
+/* Returns child_pid in parent and pid == 0 (with updated micros_application_pid) in child. */
+enum micros_application_client_error micros_application_fork(
+    struct micros_application_pm_result *result
+);
+
 enum micros_application_client_error micros_application_wait(
     uint64_t pid,
     struct micros_application_pm_result *result

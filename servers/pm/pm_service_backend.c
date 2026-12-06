@@ -23,6 +23,18 @@ static micros_runtime_result_t service_backend_prepare(
     return micros_pm_control_prepare_execution(transaction, load_token, generation, result);
 }
 
+static micros_runtime_result_t service_backend_prepare_fork(
+    void *context, uint64_t transaction, uint64_t load_token, uint64_t generation,
+    micros_endpoint_t parent_endpoint, uint64_t child_pid,
+    struct micros_pm_prepared_result *result
+)
+{
+    (void)context;
+    return micros_pm_control_prepare_fork(
+        transaction, load_token, generation, parent_endpoint, child_pid, result
+    );
+}
+
 static micros_runtime_result_t service_backend_abort_prepared(
     void *context, uint64_t transaction, uint64_t load_token, uint64_t generation, uint64_t prepared
 )
@@ -138,6 +150,7 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .reserve = service_backend_reserve,
         .abort_reserved = service_backend_abort_reserved,
         .prepare_execution = service_backend_prepare,
+        .prepare_fork = service_backend_prepare_fork,
         .abort_prepared = service_backend_abort_prepared,
         .activate = service_backend_activate,
         .exit_begin = service_backend_exit_begin,

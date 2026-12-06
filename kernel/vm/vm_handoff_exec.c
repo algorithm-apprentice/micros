@@ -75,6 +75,8 @@ enum micros_vm_handoff_error micros_vm_exec_swap_preflight(
         || staging_record->dynamic_page_count != 0
         || staging_record->dynamic_table_count != 0
         || staging_record->hidden_page_count != 0
+        || staging_record->shared_mapped_count != 0
+        || staging_record->shared_hidden_count != 0
         || caller_record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !micros_vm_handoff_process_handles_equal(caller_record->process, caller)
         || caller_record->load_token != old_load_token
@@ -88,6 +90,8 @@ enum micros_vm_handoff_error micros_vm_exec_swap_preflight(
         || caller_record->dynamic_page_count != 0
         || caller_record->dynamic_table_count != 0
         || caller_record->hidden_page_count != 0
+        || caller_record->shared_mapped_count != 0
+        || caller_record->shared_hidden_count != 0
     ) {
         return MICROS_VM_HANDOFF_ERROR_STATE;
     }
@@ -158,6 +162,8 @@ void micros_vm_exec_swap_commit_prevalidated(
     caller_record->dynamic_page_count = 0;
     caller_record->dynamic_table_count = 0;
     caller_record->hidden_page_count = 0;
+    caller_record->shared_mapped_count = 0;
+    caller_record->shared_hidden_count = 0;
 
     state->last_load_token = action->final_load_token;
     micros_vm_handoff_clear_bytes(staging_record, sizeof(*staging_record));

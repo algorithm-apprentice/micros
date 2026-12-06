@@ -91,6 +91,21 @@ micros_frame_ownership_runtime_vm_freeze_commit_prevalidated(
 );
 
 enum micros_frame_ownership_error
+micros_frame_ownership_runtime_vm_fork_clone_preflight(
+    struct micros_process_handle process,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_freeze_plan *plan
+);
+
+void
+micros_frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
+    const struct micros_frame_vm_freeze_plan *plan
+);
+
+enum micros_frame_ownership_error
 micros_frame_ownership_runtime_vm_release_process_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
@@ -162,6 +177,43 @@ void micros_frame_ownership_runtime_dynamic_page_commit(
     uint64_t index,
     enum micros_frame_owner_kind from_kind,
     enum micros_frame_owner_kind to_kind
+);
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_share_preflight(
+    struct micros_process_handle parent,
+    uint64_t physical,
+    bool mapped,
+    uint64_t *index,
+    bool *promoted_from_private
+);
+
+void micros_frame_ownership_runtime_shared_share_commit(
+    uint64_t index,
+    bool promoted_from_private,
+    bool was_mapped
+);
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_release_preflight(
+    uint64_t physical,
+    uint64_t *index
+);
+
+void micros_frame_ownership_runtime_shared_release_commit(
+    uint64_t index
+);
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_split_preflight(
+    struct micros_process_handle target,
+    uint64_t old_physical,
+    uint64_t new_physical,
+    uint64_t *old_index,
+    uint64_t *new_index
+);
+
+void micros_frame_ownership_runtime_shared_split_commit(
+    struct micros_process_handle target,
+    uint64_t old_index,
+    uint64_t new_index
 );
 
 #endif

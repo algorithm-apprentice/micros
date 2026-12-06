@@ -58,6 +58,11 @@ static enum micros_syscall_abi_result decode_request(
             arguments,
             &request->exec_swap
         );
+    case MICROS_VM_FORK_CLONE_STATIC:
+        return micros_vm_fork_clone_decode(
+            arguments,
+            &request->fork_clone
+        );
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -272,6 +277,16 @@ static enum micros_syscall_return dispatch_dynamic_command(
             authorities->state,
             micros_pm_control_runtime_authoritative_state(),
             &request->exec_swap
+        );
+    case MICROS_VM_FORK_CLONE_STATIC:
+        return micros_vm_handoff_syscall_handle_fork_clone(
+            hart,
+            frame,
+            context,
+            authorities->state,
+            authorities->registry,
+            authorities->pm,
+            &request->fork_clone
         );
     default:
         return micros_vm_handoff_syscall_return_result(

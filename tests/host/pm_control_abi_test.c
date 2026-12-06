@@ -255,6 +255,39 @@ static bool test_exit_decodes(void)
     arguments.a1 = UINT32_C(0x00123004);
     arguments.a4 = 0;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
+
+    /* PREPARE_FORK decode */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_PREPARE_FORK,
+        .a1 = 11,
+        .a2 = 22,
+        .a3 = 33,
+        .a4 = UINT32_C(0x00123004),
+        .a5 = 7,
+        .a6 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_PREPARE_FORK
+        && request.transaction == 11
+        && request.load_token == 22
+        && request.mapping_generation == 33
+        && request.endpoint == UINT32_C(0x00123004)
+        && request.child_pid == 7
+        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+    );
+    arguments.a5 = 0;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a5 = 7;
+    arguments.a6 += 4;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a6 -= 4;
+    arguments.a4 = MICROS_ENDPOINT_NONE;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a4 = UINT32_C(0x00123004);
+    arguments.a0 = 13;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
     return true;
 }
 

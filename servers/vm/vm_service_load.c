@@ -1,5 +1,6 @@
 #include "servers/vm/vm_service_internal.h"
 #include "servers/vm/vm_admission.h"
+#include "lib/vm/vm_load_token.h"
 
 static enum micros_vm_service_error service_copy_inputs(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
@@ -160,6 +161,65 @@ static enum micros_vm_service_error service_prepare_result(
     return MICROS_VM_SERVICE_OK;
 }
 
+static enum micros_vm_service_error service_fork_static(
+    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    void *backend_context, const struct vm_service_request *request,
+    enum micros_vm_control_result *result, uint64_t outputs[4]
+)
+{
+    uint64_t reservation = request->arguments[0];
+    uint64_t child_pid = request->arguments[1];
+    uint64_t parent_load_token = request->arguments[2];
+    micros_endpoint_t parent_endpoint = (micros_endpoint_t)request->arguments[3];
+    size_t parent_slot = micros_vm_load_token_slot(parent_load_token);
+    struct micros_vm_fork_clone_plan clone_plan = {0};
+    struct micros_vm_load_freeze_result freeze_output = {0};
+    enum micros_vm_service_error error;
+
+    if (
+        state->phase != MICROS_VM_LOADER_IDLE
+        || parent_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+    ) {
+        *result = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    if (!vm_core_record_headers_are_valid(state)) {
+        return MICROS_VM_SERVICE_ERROR_INVARIANT;
+    }
+    if (
+        state->mapping_records[parent_slot].phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || state->mapping_records[parent_slot].load_token != parent_load_token
+        || ((state->mapping_records[parent_slot].process_generation << MICROS_ENDPOINT_SLOT_BITS)
+            | state->mapping_records[parent_slot].process_slot) != parent_endpoint
+    ) {
+        *result = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    error = service_prepare_result(
+        micros_vm_fork_load_prepare(state, reservation, child_pid, parent_load_token),
+        result
+    );
+    if (error != MICROS_VM_SERVICE_OK || *result != MICROS_VM_CONTROL_RESULT_OK) {
+        return error;
+    }
+    if (
+        service_bind_load(state, backend, backend_context) != MICROS_VM_SERVICE_OK
+        || micros_vm_fork_load_plan(state, parent_endpoint, &clone_plan) != MICROS_VM_CORE_OK
+        || backend->fork_clone_static(backend_context, &clone_plan, &freeze_output)
+            != MICROS_SYSCALL_ABI_OK
+        || freeze_output.version != MICROS_VM_LOAD_FREEZE_RESULT_VERSION
+        || freeze_output.size != MICROS_VM_LOAD_FREEZE_RESULT_SIZE
+        || freeze_output.reserved[0] != 0
+        || freeze_output.reserved[1] != 0
+        || micros_vm_fork_load_frozen(state, freeze_output.mapping_generation) != MICROS_VM_CORE_OK
+    ) {
+        return MICROS_VM_SERVICE_ERROR_INVARIANT;
+    }
+    outputs[0] = state->transaction.load_token;
+    outputs[1] = state->transaction.mapping_generation;
+    return MICROS_VM_SERVICE_OK;
+}
+
 enum micros_vm_service_error vm_service_load(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
     void *backend_context, const struct vm_service_request *request,
@@ -176,6 +236,10 @@ enum micros_vm_service_error vm_service_load(
     size_t executable_size = (size_t)(request->arguments[2] >> 32);
     size_t request_size = (size_t)(request->arguments[3] >> 32);
     enum micros_vm_service_error error;
+
+    if (request->command == MICROS_VM_CONTROL_FORK_STATIC) {
+        return service_fork_static(state, backend, backend_context, request, result, outputs);
+    }
 
     if (state->phase != MICROS_VM_LOADER_IDLE) {
         *result = MICROS_VM_CONTROL_RESULT_STATE;

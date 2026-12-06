@@ -221,6 +221,94 @@ enum micros_application_client_error micros_application_exec(
     );
 }
 
+static bool application_client_pm_fork_result_is_valid(
+    const struct micros_ipc_message *message,
+    struct micros_application_pm_result *result,
+    uint64_t *child_self_pid
+)
+{
+    struct micros_application_pm_result candidate;
+    int32_t service_result = (int32_t)application_client_read_u32(
+        &message->payload[8]
+    );
+    uint64_t self_pid = application_client_read_u64(&message->payload[32]);
+
+    if (
+        message->source != micros_application_pm_endpoint
+        || message->type != MICROS_PM_MESSAGE_RESULT
+        || message->reply_token != 0
+        || application_client_read_u32(&message->payload[0])
+            != MICROS_PM_PROTOCOL_VERSION
+        || application_client_read_u32(&message->payload[4])
+            != MICROS_PM_MESSAGE_FORK
+        || service_result < MICROS_PM_RESULT_DESCRIPTOR
+        || service_result > MICROS_PM_RESULT_OK
+        || application_client_read_u32(&message->payload[12]) != 0
+        || !application_client_bytes_zero(&message->payload[40], 8)
+    ) {
+        return false;
+    }
+    candidate.result = (enum micros_pm_result)service_result;
+    candidate.pid = application_client_read_u64(&message->payload[16]);
+    candidate.exit_kind = (enum micros_pm_exit_kind)
+        application_client_read_u32(&message->payload[24]);
+    candidate.exit_code = (int32_t)application_client_read_u32(
+        &message->payload[28]
+    );
+    if (
+        candidate.exit_kind != MICROS_PM_EXIT_NONE
+        || candidate.exit_code != 0
+    ) {
+        return false;
+    }
+    if (candidate.result != MICROS_PM_RESULT_OK) {
+        if (candidate.pid != 0 || self_pid != 0) {
+            return false;
+        }
+    } else if ((candidate.pid == 0) == (self_pid == 0)) {
+        return false;
+    }
+    *result = candidate;
+    *child_self_pid = self_pid;
+    return true;
+}
+
+enum micros_application_client_error micros_application_fork(
+    struct micros_application_pm_result *result
+)
+{
+    struct micros_ipc_message message;
+    struct micros_application_pm_result candidate;
+    uint64_t child_self_pid = 0;
+    enum micros_application_client_error error;
+
+    if (result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_FORK;
+    application_client_write_u32(
+        &message.payload[0],
+        MICROS_PM_PROTOCOL_VERSION
+    );
+    error = application_client_pm_call(&message);
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (!application_client_pm_fork_result_is_valid(
+        &message,
+        &candidate,
+        &child_self_pid
+    )) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    if (candidate.result == MICROS_PM_RESULT_OK && candidate.pid == 0) {
+        micros_application_pid = child_self_pid;
+    }
+    *result = candidate;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
 enum micros_application_client_error micros_application_wait(
     uint64_t pid,
     struct micros_application_pm_result *result

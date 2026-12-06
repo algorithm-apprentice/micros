@@ -19,6 +19,15 @@ micros_runtime_result_t micros_pm_control_prepare_execution(
     struct micros_pm_prepared_result *result
 );
 
+micros_runtime_result_t micros_pm_control_prepare_fork(
+    uint64_t transaction,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    uint32_t parent_endpoint,
+    uint64_t child_pid,
+    struct micros_pm_prepared_result *result
+);
+
 micros_runtime_result_t micros_pm_control_abort_prepared(
     uint64_t transaction,
     uint64_t load_token,

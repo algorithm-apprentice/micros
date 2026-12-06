@@ -580,3 +580,79 @@ enum micros_pm_model_error micros_pm_exec_complete(
     record->command = *command;
     return MICROS_PM_MODEL_OK;
 }
+
+enum micros_pm_model_error micros_pm_fork_complete(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle parent,
+    const struct micros_pm_command_name *command,
+    uint64_t child_pid,
+    micros_endpoint_t child_endpoint,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    struct micros_pm_process_handle *child
+)
+{
+    const struct micros_pm_process_record *parent_record;
+    struct micros_pm_process_record *record;
+    uint16_t slot;
+    enum micros_pm_model_error error;
+
+    if (
+        table == NULL
+        || command == NULL
+        || !micros_pm_command_name_validate(command)
+        || child_pid == 0
+        || !pm_common_endpoint_is_concrete(child_endpoint)
+        || load_token == 0
+        || mapping_generation == 0
+        || child == NULL
+    ) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    error = micros_pm_table_validate_metadata(table);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+    if (
+        !table->runtime_enabled
+        || !pm_common_handle_is_none(table->spawning)
+        || table->pid_exhausted
+        || table->last_pid == UINT64_MAX
+        || child_pid != table->last_pid + 1
+    ) {
+        return MICROS_PM_MODEL_ERROR_STATE;
+    }
+    error = pm_validation_resolve_record(table, parent, &parent_record);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+    if (parent_record->state != MICROS_PM_PROCESS_RUNNING) {
+        return MICROS_PM_MODEL_ERROR_STATE;
+    }
+    error = find_free_slot(table, &slot);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+    error = pm_validation_check_endpoint(table, child_endpoint, slot);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+
+    record = &table->records[slot];
+    ++record->generation;
+    pm_common_clear_record(record, MICROS_PM_PROCESS_RUNNING);
+    record->pid = child_pid;
+    record->parent = parent;
+    record->endpoint = child_endpoint;
+    record->load_token = load_token;
+    record->mapping_generation = mapping_generation;
+    record->command = *command;
+    table->endpoint_owners[child_endpoint & MICROS_PM_ENDPOINT_SLOT_MASK] = slot + 1;
+    table->last_pid = child_pid;
+    if (child_pid == UINT64_MAX) {
+        table->pid_exhausted = true;
+    }
+    table->allocation_origin = (slot + 1) % MICROS_PM_PROCESS_CAPACITY;
+    *child = pm_common_record_handle(slot, record);
+    return MICROS_PM_MODEL_OK;
+}

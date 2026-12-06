@@ -106,6 +106,7 @@ struct micros_vm_service_load_transaction {
     uint64_t semantic_pid;
     uint64_t mapping_generation;
     uint64_t exec_replace_load_token;
+    uint64_t fork_parent_load_token;
     struct micros_process_handle process;
     struct micros_application_stack_values stack_values;
     uint32_t executable_size;
@@ -202,6 +203,29 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     const uint8_t *request_bytes,
     size_t request_size,
     const struct micros_application_stack_values *stack_values
+);
+
+enum micros_vm_core_error micros_vm_fork_load_prepare(
+    struct micros_vm_state *state,
+    uint64_t process_reservation_token,
+    uint64_t semantic_pid,
+    uint64_t parent_load_token
+);
+
+enum micros_vm_core_error micros_vm_fork_load_plan(
+    const struct micros_vm_state *state,
+    uint32_t parent_endpoint,
+    struct micros_vm_fork_clone_plan *plan
+);
+
+enum micros_vm_core_error micros_vm_fork_load_frozen(
+    struct micros_vm_state *state,
+    uint64_t mapping_generation
+);
+
+bool micros_vm_state_is_frozen_fork_child(
+    const struct micros_vm_state *state,
+    uint32_t application
 );
 
 enum micros_vm_core_error micros_vm_load_bind(

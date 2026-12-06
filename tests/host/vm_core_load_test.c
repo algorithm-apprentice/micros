@@ -451,6 +451,112 @@ static bool test_exec_load_rollback_and_commit(
     return true;
 }
 
+static bool test_fork_load_abort_and_commit(
+    struct vm_core_test_context *context
+)
+{
+    struct micros_vm_fork_clone_plan clone_plan;
+    struct micros_vm_exit_action exit_action;
+    uint64_t parent_token = UINT64_C(0x2202);
+    uint64_t child_token_a = UINT64_C(0x6803);
+    uint64_t child_token_b = UINT64_C(0x6903);
+    size_t index;
+
+    /* 1. Prepare and activate parent in slot 2. */
+    EXPECT_TRUE(
+        prepare_and_bind_load(context)
+        && fill_and_commit_pages(context)
+        && freeze_load(context)
+        && commit_and_preserve_active_load(context)
+        && context->state.mapping_records[2].load_token == parent_token
+    );
+
+    /* 2. Reject fork if legacy file_page is active on parent. */
+    context->state.file_pages[2] = UINT64_C(0x82000000);
+    EXPECT_TRUE(
+        micros_vm_fork_load_prepare(&context->state, UINT64_C(0x7001), 8, parent_token)
+            == MICROS_VM_CORE_ERROR_STATE
+    );
+    context->state.file_pages[2] = 0;
+
+    /* 3. Fork static prepare -> bind -> plan -> freeze -> abort leaves parent intact. */
+    {
+        struct micros_vm_load_page_action page_action;
+        struct micros_vm_freeze_plan freeze_plan;
+        uint32_t child_ep_a = (UINT32_C(14) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(3);
+        uint32_t parent_ep = (context->state.mapping_records[2].process_generation
+                              << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2);
+
+        EXPECT_TRUE(
+            micros_vm_fork_load_prepare(&context->state, UINT64_C(0x7001), 8, parent_token)
+                == MICROS_VM_CORE_OK
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+            && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 14}, child_token_a)
+                == MICROS_VM_CORE_OK
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+            /* Non-fork scratch/freeze helpers must reject fork transactions. */
+            && micros_vm_load_next_page(&context->state, &page_action) == MICROS_VM_CORE_ERROR_STATE
+            && micros_vm_load_scratch_mapped(&context->state, 0) == MICROS_VM_CORE_ERROR_STATE
+            && micros_vm_load_freeze_plan(&context->state, &freeze_plan) == MICROS_VM_CORE_ERROR_STATE
+            && micros_vm_load_frozen(&context->state, UINT64_C(0x9001)) == MICROS_VM_CORE_ERROR_STATE
+            && !micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a)
+            && micros_vm_fork_load_plan(&context->state, UINT32_C(0x00007002), &clone_plan)
+                == MICROS_VM_CORE_OK
+            && clone_plan.version == MICROS_VM_FORK_CLONE_PLAN_VERSION
+            && clone_plan.size == MICROS_VM_FORK_CLONE_PLAN_SIZE
+            && clone_plan.parent_load_token == parent_token
+            && clone_plan.child_load_token == child_token_a
+            && clone_plan.entry_count
+                == context->state.mapping_records[2].entry_count - MICROS_VM_PAGE_TABLE_FRAME_COUNT
+            && micros_vm_fork_load_frozen(&context->state, UINT64_C(0x9001)) == MICROS_VM_CORE_OK
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+            /* Frozen fork child predicate accepts exact child and rejects wrong/parent/file-paged. */
+            && micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a)
+            && !micros_vm_state_is_frozen_fork_child(&context->state, parent_ep)
+            && !micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a + (1U << MICROS_ENDPOINT_SLOT_BITS))
+            && micros_vm_load_aborted(&context->state, child_token_a, UINT64_C(0x9001))
+                == MICROS_VM_CORE_OK
+            && !micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a)
+            && context->state.phase == MICROS_VM_LOADER_IDLE
+            && context->state.mapping_records[2].phase == MICROS_VM_MAPPING_RECORD_ACTIVE
+            && vm_core_test_bytes_are_zero(
+                &context->state.mapping_records[3], sizeof(context->state.mapping_records[3])
+            )
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+        );
+    }
+
+    /* 4. Fork static prepare -> bind -> freeze -> commit makes child ACTIVE in slot 3. */
+    EXPECT_TRUE(
+        micros_vm_fork_load_prepare(&context->state, UINT64_C(0x7002), 8, parent_token)
+            == MICROS_VM_CORE_OK
+        && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 15}, child_token_b)
+            == MICROS_VM_CORE_OK
+        && micros_vm_fork_load_frozen(&context->state, UINT64_C(0x9002)) == MICROS_VM_CORE_OK
+        && micros_vm_load_committed(&context->state, child_token_b, UINT64_C(0x9002), 8)
+            == MICROS_VM_CORE_OK
+        && context->state.mapping_records[3].phase == MICROS_VM_MAPPING_RECORD_ACTIVE
+        && context->state.mapping_records[3].semantic_pid == 8
+        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+    );
+
+    /* 5. Exit release both child and parent -> 100% baseline frames free! */
+    EXPECT_TRUE(
+        micros_vm_exit_release_begin(&context->state, child_token_b, UINT64_C(0x9002), 8, &exit_action)
+            == MICROS_VM_CORE_OK
+        && micros_vm_exit_release_complete(&context->state, &exit_action) == MICROS_VM_CORE_OK
+        && micros_vm_exit_release_begin(
+            &context->state, parent_token, context->state.mapping_records[2].mapping_generation, 7, &exit_action
+        ) == MICROS_VM_CORE_OK
+        && micros_vm_exit_release_complete(&context->state, &exit_action) == MICROS_VM_CORE_OK
+        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+    );
+    for (index = TEST_FIRST_FREE_FRAME; index < TEST_MANAGED_FRAME_COUNT; ++index) {
+        EXPECT_TRUE(context->boot_info.frame_states[index] == MICROS_VM_LOCAL_FRAME_FREE);
+    }
+    return true;
+}
+
 bool test_load_lifecycle(
     struct vm_core_test_context *context
 )
@@ -466,5 +572,6 @@ bool test_load_lifecycle(
         && freeze_load(context)
         && commit_and_preserve_active_load(context)
         && test_exec_load_rollback_and_commit(context)
+        && test_fork_load_abort_and_commit(context)
     );
 }

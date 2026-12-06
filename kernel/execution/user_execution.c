@@ -197,12 +197,13 @@ prepare_post_handoff_binding(
     return MICROS_USER_EXECUTION_OK;
 }
 
-enum micros_user_execution_error
-micros_user_execution_preflight_post_handoff(
+static enum micros_user_execution_error
+preflight_post_handoff_common(
     struct micros_process_handle process_handle,
     struct micros_thread_handle thread_handle,
     const struct micros_user_context *initial_context,
     const struct micros_vm_kernel_mapping_record *mapping,
+    bool is_fork,
     struct micros_user_execution_binding *binding
 )
 {
@@ -247,12 +248,19 @@ micros_user_execution_preflight_post_handoff(
     if (error != MICROS_USER_EXECUTION_OK) {
         goto done;
     }
-    error = micros_user_execution_prepare_post_handoff_context(
-        process_handle,
-        initial_context,
-        mapping,
-        &prepared
-    );
+    error = is_fork
+        ? micros_user_execution_prepare_post_handoff_fork_context(
+            process_handle,
+            initial_context,
+            mapping,
+            &prepared
+        )
+        : micros_user_execution_prepare_post_handoff_context(
+            process_handle,
+            initial_context,
+            mapping,
+            &prepared
+        );
     if (error != MICROS_USER_EXECUTION_OK) {
         goto done;
     }
@@ -270,6 +278,34 @@ micros_user_execution_preflight_post_handoff(
 done:
     riscv_irq_restore(saved_status);
     return error;
+}
+
+enum micros_user_execution_error
+micros_user_execution_preflight_post_handoff(
+    struct micros_process_handle process_handle,
+    struct micros_thread_handle thread_handle,
+    const struct micros_user_context *initial_context,
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_user_execution_binding *binding
+)
+{
+    return preflight_post_handoff_common(
+        process_handle, thread_handle, initial_context, mapping, false, binding
+    );
+}
+
+enum micros_user_execution_error
+micros_user_execution_preflight_post_handoff_fork(
+    struct micros_process_handle process_handle,
+    struct micros_thread_handle thread_handle,
+    const struct micros_user_context *parent_context,
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_user_execution_binding *binding
+)
+{
+    return preflight_post_handoff_common(
+        process_handle, thread_handle, parent_context, mapping, true, binding
+    );
 }
 
 void micros_user_execution_commit_post_handoff_prevalidated(

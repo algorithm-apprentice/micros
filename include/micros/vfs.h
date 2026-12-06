@@ -108,6 +108,7 @@ enum micros_vfs_control_command {
     MICROS_VFS_CONTROL_RELEASE_IMAGE = 6,
     MICROS_VFS_CONTROL_EXIT_PROCESS = 7,
     MICROS_VFS_CONTROL_EXEC_COMMIT = 8,
+    MICROS_VFS_CONTROL_FORK_PROCESS = 9,
 };
 
 enum micros_vfs_control_result {

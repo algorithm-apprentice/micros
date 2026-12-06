@@ -173,3 +173,4 @@ to make the project appear more consistent than it was.
 | [0155](0155-dynamic-vm-regions-and-user-page-faults.md) | Dynamic VM regions, user page faults, and demand-zero mappings | Accepted |
 | [0156](0156-vfs-posix-descriptors-and-pipes.md) | VFS POSIX descriptors, pipes, seek, and file metadata | Accepted |
 | [0157](0157-transactional-exec-image-replacement.md) | Transactional `exec` image replacement and `FD_CLOEXEC` enforcement | Accepted |
+| [0158](0158-copy-on-write-fork-and-shared-vm-frames.md) | Copy-on-write `fork` and shared VM frames | Accepted |

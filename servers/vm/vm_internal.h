@@ -70,6 +70,7 @@ enum micros_vm_core_error vm_core_membership_query(
 );
 bool vm_core_membership_end(struct vm_core_membership_view *view);
 enum micros_vm_core_error vm_core_reserve_file_frame(struct micros_vm_state *state, uint64_t *physical);
+bool vm_core_has_free_frames(const struct micros_vm_state *state, size_t required);
 enum micros_vm_core_error vm_core_reserve_frames(
     struct micros_vm_state *state,
     size_t data_count,

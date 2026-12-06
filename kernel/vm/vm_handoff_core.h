@@ -110,6 +110,11 @@ struct micros_vm_exec_swap_request {
     uint64_t output_address;
 };
 
+struct micros_vm_fork_clone_request {
+    uint64_t plan_address;
+    uint64_t output_address;
+};
+
 struct micros_vm_kernel_mapping_entry {
     uint64_t virtual_address;
     uint64_t physical_address;
@@ -132,6 +137,8 @@ struct micros_vm_kernel_mapping_record {
     uint32_t dynamic_page_count;
     uint32_t dynamic_table_count;
     uint32_t hidden_page_count;
+    uint32_t shared_mapped_count;
+    uint32_t shared_hidden_count;
     uint32_t dynamic_reserved;
     struct micros_vm_kernel_mapping_entry
         entries[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
@@ -175,6 +182,11 @@ struct micros_vm_load_freeze_state_plan {
     uint64_t mapping_generation;
     struct micros_vm_load_freeze_action action;
     struct micros_vm_load_freeze_result result;
+};
+
+struct micros_vm_fork_clone_state_plan {
+    struct micros_vm_load_freeze_state_plan freeze;
+    uint64_t parent_source_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 struct micros_vm_load_abort_action {
@@ -334,6 +346,11 @@ enum micros_syscall_abi_result micros_vm_exit_release_decode(
 enum micros_syscall_abi_result micros_vm_exec_swap_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_vm_exec_swap_request *request
+);
+
+enum micros_syscall_abi_result micros_vm_fork_clone_decode(
+    const struct micros_syscall_arguments *arguments,
+    struct micros_vm_fork_clone_request *request
 );
 
 bool micros_vm_tty_mapping_matches(
@@ -512,6 +529,19 @@ enum micros_vm_handoff_error micros_vm_exec_swap_preflight(
 void micros_vm_exec_swap_commit_prevalidated(
     struct micros_vm_handoff_state *state,
     const struct micros_vm_exec_swap_action *action
+);
+
+enum micros_vm_handoff_error micros_vm_fork_clone_preflight(
+    const struct micros_vm_handoff_state *state,
+    const struct micros_frame_ownership *ownership,
+    struct micros_process_handle parent,
+    const struct micros_vm_fork_clone_plan *request,
+    struct micros_vm_fork_clone_state_plan *plan
+);
+
+void micros_vm_fork_clone_commit_prevalidated(
+    struct micros_vm_handoff_state *state,
+    const struct micros_vm_fork_clone_state_plan *plan
 );
 
 bool micros_vm_handoff_pop_pm_fault_exit(
