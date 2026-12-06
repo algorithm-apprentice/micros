@@ -3204,6 +3204,16 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/sched/sched_core.c
         tests/host/sched_model_test.c
     )
+    add_executable(
+        rs_core_test
+        servers/rs/rs_core.c
+        tests/host/rs_core_test.c
+    )
+    add_executable(
+        rs_model_test
+        servers/rs/rs_core.c
+        tests/host/rs_model_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3217,6 +3227,8 @@ if(MICROS_BUILD_HOST_TESTS)
             sched_control_test
             sched_core_test
             sched_model_test
+            rs_core_test
+            rs_model_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3250,6 +3262,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME sched-control COMMAND sched_control_test)
     add_test(NAME sched-core COMMAND sched_core_test)
     add_test(NAME sched-model COMMAND sched_model_test)
+    add_test(NAME rs-core COMMAND rs_core_test)
+    add_test(NAME rs-model COMMAND rs_model_test)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
@@ -3262,6 +3276,8 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_control_test
         sched_core_test
         sched_model_test
+        rs_core_test
+        rs_model_test
     )
     add_dependencies(
         test-unit
@@ -3275,6 +3291,8 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_control_test
         sched_core_test
         sched_model_test
+        rs_core_test
+        rs_model_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")

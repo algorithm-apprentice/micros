@@ -1,0 +1,443 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "micros/ds.h"
+#include "micros/endpoint.h"
+#include "micros/grant.h"
+#include "micros/ipc.h"
+#include "micros/rs.h"
+#include "micros/sched.h"
+#include "servers/rs/rs_core.h"
+
+#define EXPECT_TRUE(expression) \
+    do { \
+        if (!(expression)) { \
+            fprintf( \
+                stderr, \
+                "%s:%d: expected %s\n", \
+                __FILE__, \
+                __LINE__, \
+                #expression \
+            ); \
+            return false; \
+        } \
+    } while (false)
+
+static micros_endpoint_t make_ep(uint16_t slot, uint32_t gen)
+{
+    return (gen << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+}
+
+static uint32_t read_u32(const uint8_t *b)
+{
+    return (uint32_t)b[0]
+        | ((uint32_t)b[1] << 8)
+        | ((uint32_t)b[2] << 16)
+        | ((uint32_t)b[3] << 24);
+}
+
+static uint64_t read_u64(const uint8_t *b)
+{
+    return (uint64_t)read_u32(b) | ((uint64_t)read_u32(b + 4) << 32);
+}
+
+static void write_u32(uint8_t *b, uint32_t v)
+{
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+    b[2] = (uint8_t)(v >> 16);
+    b[3] = (uint8_t)(v >> 24);
+}
+
+static void write_u64(uint8_t *b, uint64_t v)
+{
+    write_u32(b, (uint32_t)v);
+    write_u32(b + 4, (uint32_t)(v >> 32));
+}
+
+struct mock_rs_env {
+    const char *grant_label;
+    bool fail_grant;
+    bool fail_ds_publish_ep;
+    bool fail_ds_publish_u64;
+    bool fail_sched_start;
+    size_t ds_publish_ep_calls;
+    size_t ds_publish_u64_calls;
+    size_t ds_unpublish_calls;
+    size_t ds_purge_calls;
+    size_t sched_start_calls;
+    size_t sched_stop_calls;
+    size_t notify_calls;
+    micros_endpoint_t last_ds_owner;
+    micros_endpoint_t last_ds_value;
+    micros_endpoint_t last_purged_owner;
+    micros_endpoint_t last_sched_start_ep;
+    micros_endpoint_t last_sched_stop_ep;
+    micros_endpoint_t last_notified_sub;
+    uint64_t last_notified_mask;
+    uint64_t last_ds_u64;
+    char last_unpublish_key[MICROS_DS_KEY_BUFFER_SIZE];
+};
+
+static bool mock_copy_label(
+    void *ctx,
+    micros_endpoint_t caller,
+    micros_grant_t grant,
+    uint8_t *dst,
+    size_t len
+)
+{
+    struct mock_rs_env *env = ctx;
+
+    (void)caller;
+    (void)grant;
+    if (env->fail_grant || env->grant_label == NULL || strlen(env->grant_label) < len) {
+        return false;
+    }
+    memcpy(dst, env->grant_label, len);
+    return true;
+}
+
+static bool mock_ds_pub_ep(
+    void *ctx,
+    const char *key,
+    size_t key_len,
+    micros_endpoint_t owner,
+    micros_endpoint_t value,
+    bool replace_owner
+)
+{
+    struct mock_rs_env *env = ctx;
+
+    (void)key;
+    (void)key_len;
+    (void)replace_owner;
+    ++env->ds_publish_ep_calls;
+    if (env->fail_ds_publish_ep) {
+        return false;
+    }
+    env->last_ds_owner = owner;
+    env->last_ds_value = value;
+    return true;
+}
+
+static bool mock_ds_pub_u64(
+    void *ctx,
+    const char *key,
+    size_t key_len,
+    uint64_t value
+)
+{
+    struct mock_rs_env *env = ctx;
+
+    (void)key;
+    (void)key_len;
+    ++env->ds_publish_u64_calls;
+    if (env->fail_ds_publish_u64) {
+        return false;
+    }
+    env->last_ds_u64 = value;
+    return true;
+}
+
+static bool mock_ds_unpub(void *ctx, const char *key, size_t key_len)
+{
+    struct mock_rs_env *env = ctx;
+
+    ++env->ds_unpublish_calls;
+    memset(env->last_unpublish_key, 0, sizeof(env->last_unpublish_key));
+    if (key_len < sizeof(env->last_unpublish_key)) {
+        memcpy(env->last_unpublish_key, key, key_len);
+    }
+    return true;
+}
+
+static bool mock_ds_purge(void *ctx, micros_endpoint_t owner)
+{
+    struct mock_rs_env *env = ctx;
+
+    ++env->ds_purge_calls;
+    env->last_purged_owner = owner;
+    return true;
+}
+
+static bool mock_sched_start(
+    void *ctx,
+    micros_endpoint_t target,
+    uint8_t max_p,
+    uint8_t init_p,
+    uint64_t quantum
+)
+{
+    struct mock_rs_env *env = ctx;
+
+    (void)max_p;
+    (void)init_p;
+    (void)quantum;
+    ++env->sched_start_calls;
+    if (env->fail_sched_start) {
+        return false;
+    }
+    env->last_sched_start_ep = target;
+    return true;
+}
+
+static bool mock_sched_stop(void *ctx, micros_endpoint_t target)
+{
+    struct mock_rs_env *env = ctx;
+
+    ++env->sched_stop_calls;
+    env->last_sched_stop_ep = target;
+    return true;
+}
+
+static void mock_notify(void *ctx, micros_endpoint_t sub, uint64_t mask)
+{
+    struct mock_rs_env *env = ctx;
+
+    ++env->notify_calls;
+    env->last_notified_sub = sub;
+    env->last_notified_mask = mask;
+}
+
+static enum micros_rs_result reply_res(const struct micros_ipc_message *rep)
+{
+    return (enum micros_rs_result)(int32_t)read_u32(&rep->payload[8]);
+}
+
+static struct micros_ipc_message make_up(
+    micros_endpoint_t src,
+    size_t label_len,
+    micros_endpoint_t init_ep,
+    uint8_t policy,
+    uint8_t max_restarts,
+    uint8_t max_p,
+    uint8_t init_p,
+    uint64_t quantum,
+    uint32_t hb_limit
+)
+{
+    struct micros_ipc_message msg;
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = src;
+    msg.type = MICROS_RS_MESSAGE_UP;
+    write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&msg.payload[8], 1);
+    write_u32(&msg.payload[12], (uint32_t)label_len);
+    write_u32(&msg.payload[16], init_ep);
+    msg.payload[20] = policy;
+    msg.payload[21] = max_restarts;
+    msg.payload[22] = max_p;
+    msg.payload[23] = init_p;
+    write_u64(&msg.payload[24], quantum);
+    write_u32(&msg.payload[32], hb_limit);
+    return msg;
+}
+
+static bool test_preserve_and_discard_lifecycle(void)
+{
+    struct micros_rs_state st;
+    struct mock_rs_env env;
+    const struct micros_rs_backend backend = {
+        .context = &env,
+        .copy_label_from_caller = mock_copy_label,
+        .ds_publish_endpoint = mock_ds_pub_ep,
+        .ds_publish_u64 = mock_ds_pub_u64,
+        .ds_unpublish = mock_ds_unpub,
+        .ds_purge_owner = mock_ds_purge,
+        .sched_start = mock_sched_start,
+        .sched_stop = mock_sched_stop,
+        .notify_dependency = mock_notify,
+    };
+    const micros_endpoint_t rs_ep = make_ep(5, 1);
+    const micros_endpoint_t admin_ep = make_ep(2, 1);
+    const micros_endpoint_t dep_ep = make_ep(6, 1);
+    const micros_endpoint_t w1 = make_ep(7, 1);
+    const micros_endpoint_t w2 = make_ep(7, 2);
+    const micros_endpoint_t e1 = make_ep(8, 1);
+    const micros_endpoint_t e2 = make_ep(8, 2);
+    struct micros_ipc_message req;
+    struct micros_ipc_message rep;
+
+    memset(&env, 0, sizeof(env));
+    EXPECT_TRUE(micros_rs_state_initialize(&st, rs_ep, admin_ep));
+
+    /* Subscribe dependency to wildcard "*" */
+    env.grant_label = "*";
+    memset(&req, 0, sizeof(req));
+    req.source = dep_ep;
+    req.type = MICROS_RS_MESSAGE_SUBSCRIBE_DEP;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 1);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    /* Non-admin cannot issue UP */
+    env.grant_label = "worker";
+    req = make_up(dep_ep, 6, w1, MICROS_RS_POLICY_PRESERVE, 2, 6, 6, 20000, 3);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_ACCESS);
+
+    /* Admin issues UP for PRESERVE service "worker" */
+    req = make_up(admin_ep, 6, w1, MICROS_RS_POLICY_PRESERVE, 2, 6, 6, 20000, 3);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_STARTING);
+    EXPECT_TRUE(read_u32(&rep.payload[20]) == 1);
+
+    /* Failure-atomic rollback when SCHED start fails during READY */
+    env.fail_sched_start = true;
+    memset(&req, 0, sizeof(req));
+    req.source = w1;
+    req.type = MICROS_RS_MESSAGE_READY;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u64(&req.payload[16], 0x1111);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_BACKEND);
+    EXPECT_TRUE(env.ds_unpublish_calls == 2); /* service.worker + state.worker rolled back */
+
+    /* READY succeeds -> RUNNING, DS published, SCHED started, dep notified UP */
+    env.fail_sched_start = false;
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_RUNNING);
+    EXPECT_TRUE(env.last_ds_value == w1);
+    EXPECT_TRUE(env.last_sched_start_ep == w1);
+    EXPECT_TRUE(env.last_notified_sub == dep_ep);
+    EXPECT_TRUE(env.last_notified_mask == MICROS_RS_EVENT_UP);
+
+    /* HEARTBEAT updates checkpoint -> 0x2222 */
+    memset(&req, 0, sizeof(req));
+    req.source = w1;
+    req.type = MICROS_RS_MESSAGE_HEARTBEAT;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], MICROS_RS_HEARTBEAT_FLAG_CHECKPOINT);
+    write_u32(&req.payload[8], 1);
+    write_u64(&req.payload[16], 0x2222);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(env.last_ds_u64 == 0x2222);
+
+    /* Stale CRASH_REPORT rejected */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_CRASH_REPORT;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], MICROS_RS_CRASH_FAULT);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 6);
+    write_u32(&req.payload[16], make_ep(7, 9));
+    write_u32(&req.payload[20], w2);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_STALE);
+
+    /* Real CRASH_REPORT rotates w1 -> w2 while preserving checkpoint 0x2222 */
+    write_u32(&req.payload[16], w1);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_RESTARTING);
+    EXPECT_TRUE(rep.payload[14] == 1);
+    EXPECT_TRUE(read_u32(&rep.payload[16]) == w2);
+    EXPECT_TRUE(read_u32(&rep.payload[20]) == 2);
+    EXPECT_TRUE(read_u64(&rep.payload[24]) == 0x2222);
+    EXPECT_TRUE(env.last_purged_owner == w1);
+    EXPECT_TRUE(env.last_sched_stop_ep == w1);
+
+    /* Old instance w1 READY rejected with NOT_FOUND */
+    memset(&req, 0, sizeof(req));
+    req.source = w1;
+    req.type = MICROS_RS_MESSAGE_READY;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 2);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_NOT_FOUND);
+
+    /* Replacement instance w2 READY restores preserved checkpoint 0x2222 & notifies RESTART */
+    req.source = w2;
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_RUNNING);
+    EXPECT_TRUE(read_u64(&rep.payload[24]) == 0x2222);
+    EXPECT_TRUE(env.last_ds_value == w2);
+    EXPECT_TRUE(env.last_sched_start_ep == w2);
+    EXPECT_TRUE(env.last_notified_mask == MICROS_RS_EVENT_RESTART);
+
+    /* DISCARD service "ephemeral" with max_restarts=1 and heartbeat_limit=2 */
+    env.grant_label = "ephemeral";
+    req = make_up(admin_ep, 9, e1, MICROS_RS_POLICY_DISCARD, 1, 0, 0, 0, 2);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    memset(&req, 0, sizeof(req));
+    req.source = e1;
+    req.type = MICROS_RS_MESSAGE_READY;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u64(&req.payload[16], 0xdeadbeef);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(read_u64(&rep.payload[24]) == 0xdeadbeef);
+
+    /* HEARTBEAT_TICK(2) trips ephemeral watchdog and explicitly discards state */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_HEARTBEAT_TICK;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 2);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(read_u32(&rep.payload[32]) == 1);
+    EXPECT_TRUE(strcmp(env.last_unpublish_key, "state.ephemeral") == 0);
+
+    /* Attach replacement e2 after watchdog trip -> checkpoint must be 0 */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_CRASH_REPORT;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], MICROS_RS_CRASH_HANG);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 9);
+    write_u32(&req.payload[16], e1);
+    write_u32(&req.payload[20], e2);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(read_u64(&rep.payload[24]) == 0);
+    EXPECT_TRUE(read_u32(&rep.payload[20]) == 2);
+
+    /* Second crash exceeds max_restarts=1 -> FAILED + MICROS_RS_EVENT_FAILED */
+    write_u32(&req.payload[16], e2);
+    write_u32(&req.payload[20], MICROS_ENDPOINT_NONE);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_FAILED);
+    EXPECT_TRUE(env.last_notified_mask == MICROS_RS_EVENT_FAILED);
+
+    /* Clean DOWN on worker notifies DOWN and clears DS + SCHED */
+    env.grant_label = "worker";
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_DOWN;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 6);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(rep.payload[12] == MICROS_RS_STATE_STOPPED);
+    EXPECT_TRUE(env.last_notified_mask == MICROS_RS_EVENT_DOWN);
+    EXPECT_TRUE(st.active_count == 0);
+    return true;
+}
+
+int main(void)
+{
+    if (!test_preserve_and_discard_lifecycle()) {
+        return 1;
+    }
+    return 0;
+}
