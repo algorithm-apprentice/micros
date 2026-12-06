@@ -41,6 +41,9 @@
 #ifdef MICROS_BUILD_DS_SERVICE_TEST
 #include "kernel/tests/ds/ds_service_test.h"
 #endif
+#ifdef MICROS_BUILD_SCHED_SERVICE_TEST
+#include "kernel/tests/sched/sched_service_test.h"
+#endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
 #include "kernel/tests/spawn/elf_spawn_test.h"
 #endif
@@ -319,6 +322,10 @@ void boot_test_services(const struct boot_context *boot)
 #ifdef MICROS_BUILD_DS_SERVICE_TEST
     micros_ds_service_test_launch();
     MICROS_PANIC(boot->hart_id, "ds-service-test-returned");
+#endif
+#ifdef MICROS_BUILD_SCHED_SERVICE_TEST
+    micros_sched_service_test_launch();
+    MICROS_PANIC(boot->hart_id, "sched-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
     micros_elf_spawn_test_launch();

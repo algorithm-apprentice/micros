@@ -5,6 +5,7 @@
 #include "kernel/grant/grant_syscall.h"
 #include "kernel/ipc/ipc_syscall.h"
 #include "kernel/pm/pm_control_syscall.h"
+#include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/tty/tty_control_syscall.h"
 #include "kernel/vm/vm_handoff_syscall.h"
 #include "tests/qemu/bootstrap_command_work.h"
@@ -80,6 +81,13 @@ static enum micros_syscall_return syscall_dispatch_operation(
         );
     case MICROS_SYSCALL_ABI_TTY_CONTROL:
         return micros_tty_control_handle_captured_user_ecall(
+            hart,
+            frame,
+            context,
+            arguments
+        );
+    case MICROS_SYSCALL_ABI_SCHED_CONTROL:
+        return micros_sched_control_handle_captured_user_ecall(
             hart,
             frame,
             context,

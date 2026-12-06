@@ -1094,6 +1094,7 @@ class ValidationPlanTests(unittest.TestCase):
                 "arch/riscv64/scheduler_test.S"
             ),
             "test-qemu-ds": "kernel/tests/ds/ds_service_test.c",
+            "test-qemu-sched": "kernel/tests/sched/sched_service_test.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),

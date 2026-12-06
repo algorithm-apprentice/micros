@@ -70,7 +70,20 @@ static bool begin_child_exit(
             &begin
         ) == MICROS_PM_CONTROL_ERROR_STATE
         && memcmp(&begin, &sentinel, sizeof(begin)) == 0
-        && micros_pm_control_exit_begin_preflight(
+    );
+    /*
+     * Regression: SCHED-managed child with modified priority/quantum and
+     * RTS_NO_QUANTUM set on EXIT call still exits cleanly via EXIT_BEGIN.
+     */
+    context->objects.threads[scenario->thread.slot].scheduler_priority = 6;
+    context->objects.threads[scenario->thread.slot].quantum_counter_ticks = 20000;
+    context->objects.threads[scenario->thread.slot].remaining_counter_ticks = 0;
+    context->objects.threads[scenario->thread.slot].sched_managed = true;
+    context->objects.threads[scenario->thread.slot].sched_event_queued = true;
+    context->objects.threads[scenario->thread.slot].runtime_flags |=
+        MICROS_THREAD_RTS_NO_QUANTUM;
+    EXPECT_TRUE(
+        micros_pm_control_exit_begin_preflight(
             &context->control,
             &context->objects,
             &context->endpoints,
@@ -95,6 +108,10 @@ static bool begin_child_exit(
         &context->objects,
         &context->endpoints,
         &begin
+    );
+    EXPECT_TRUE(
+        !context->objects.threads[scenario->thread.slot].sched_managed
+        && !context->objects.threads[scenario->thread.slot].sched_event_queued
     );
     EXPECT_TRUE(
         context->control.exit.phase

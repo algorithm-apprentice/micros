@@ -1,0 +1,72 @@
+#ifndef MICROS_SERVERS_SCHED_CORE_H
+#define MICROS_SERVERS_SCHED_CORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "micros/endpoint.h"
+#include "micros/ipc.h"
+#include "micros/kernel_objects.h"
+#include "micros/sched.h"
+
+struct micros_sched_slot {
+    bool active;
+    uint8_t max_priority;
+    uint8_t current_priority;
+    uint8_t reserved0;
+    micros_endpoint_t endpoint;
+    uint16_t active_pos;
+    uint16_t reserved1;
+    uint64_t quantum_ticks;
+    uint64_t no_quantum_count;
+    uint64_t balance_boost_count;
+};
+
+struct micros_sched_state {
+    bool initialized;
+    uint8_t reserved0[3];
+    micros_endpoint_t self_endpoint;
+    micros_endpoint_t controller_endpoint;
+    uint16_t active_count;
+    uint16_t reserved1;
+    uint16_t active_slots[MICROS_PROCESS_CAPACITY];
+    struct micros_sched_slot slots[MICROS_PROCESS_CAPACITY];
+};
+
+struct micros_sched_backend {
+    void *context;
+    int64_t (*set_policy)(
+        void *context,
+        micros_endpoint_t target_endpoint,
+        uint8_t priority,
+        uint64_t quantum_ticks,
+        uint32_t flags
+    );
+};
+
+bool micros_sched_state_initialize(
+    struct micros_sched_state *state,
+    micros_endpoint_t self_endpoint,
+    micros_endpoint_t controller_endpoint
+);
+
+void micros_sched_handle_request(
+    struct micros_sched_state *state,
+    const struct micros_sched_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+);
+
+void micros_sched_handle_no_quantum(
+    struct micros_sched_state *state,
+    const struct micros_sched_backend *backend,
+    const struct micros_sched_quantum_event *event
+);
+
+void micros_sched_balance_queues(
+    struct micros_sched_state *state,
+    const struct micros_sched_backend *backend
+);
+
+#endif

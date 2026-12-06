@@ -360,6 +360,8 @@ static bool kernel_object_validation_thread_slots_match(
                     thread->runtime_flags
                         != MICROS_THREAD_RTS_INACTIVE
                     || thread->scheduler_preemptible
+                    || thread->sched_managed
+                    || thread->sched_event_queued
                     || thread->scheduler_priority != 0
                     || !kernel_object_hart_handle_is_null(thread->scheduler_hart)
                     || thread->quantum_counter_ticks != 0

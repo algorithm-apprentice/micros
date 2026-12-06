@@ -253,10 +253,10 @@ static enum micros_pm_control_error validate_stopped_objects(
         || !thread->scheduler_assigned
         || micros_hart_resolve(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
-        || thread->scheduler_priority
-            != MICROS_APPLICATION_SCHEDULER_PRIORITY
-        || thread->quantum_counter_ticks
-            != MICROS_APPLICATION_SCHEDULER_QUANTUM
+        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->quantum_counter_ticks == 0
+        || thread->sched_managed
+        || thread->sched_event_queued
         || thread->ready_linked
         || !micros_pm_control_thread_handle_is_zero(
             thread->ready_next

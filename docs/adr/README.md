@@ -164,3 +164,4 @@ to make the project appear more consistent than it was.
 | [0146](0146-tty-output-and-request-lifetimes.md) | TTY output and request lifetimes | Accepted |
 | [0147](0147-pragmatic-delivery-and-v0-1-unblocking.md) | Pragmatic delivery, contract-first verification, and v0.1 unblocking | Accepted |
 | [0148](0148-data-store-service-registry.md) | Data Store (DS) service registry and subscription protocol | Accepted |
+| [0149](0149-user-space-scheduler-policy.md) | User-space scheduler policy server (SCHED) and kernel control ABI | Accepted |

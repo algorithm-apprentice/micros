@@ -38,6 +38,8 @@ static bool kernel_object_thread_scheduler_metadata_is_zero(
         thread->runtime_flags == 0
         && !thread->scheduler_assigned
         && !thread->scheduler_preemptible
+        && !thread->sched_managed
+        && !thread->sched_event_queued
         && thread->scheduler_priority == 0
         && kernel_object_hart_handle_is_null(thread->scheduler_hart)
         && thread->quantum_counter_ticks == 0
@@ -54,6 +56,8 @@ void kernel_object_clear_thread_scheduler_metadata(
     thread->runtime_flags = 0;
     thread->scheduler_assigned = false;
     thread->scheduler_preemptible = false;
+    thread->sched_managed = false;
+    thread->sched_event_queued = false;
     thread->scheduler_priority = 0;
     thread->scheduler_hart.slot = 0;
     thread->scheduler_hart.generation = 0;
