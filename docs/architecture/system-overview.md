@@ -401,6 +401,12 @@ shared open files, bytes stay in a resident ring, and only the application-to-VF
 grant is needed. A deferred pipe request retains its one-shot reply token until
 data, space, or final end closure makes it ready.
 
+[ADR-0159](../adr/0159-vfs-namespace-mutations-and-named-fifos.md) extends VFS,
+RAMFS, and MFS with namespace mutations (`unlink`, `rmdir`, `rename`, `link`,
+`mkfifo`), truncation (`truncate`, `ftruncate`, `O_TRUNC`), persistent file
+status flags (`O_APPEND`, `O_NONBLOCK`, `fcntl(F_SETFL)`), `fsync`, unlink-while-open
+lifetime, and named FIFOs with blocking open rendezvous and nonblocking stream I/O.
+
 [ADR-0157](../adr/0157-transactional-exec-image-replacement.md) adds
 transactional `exec` image replacement (`MICROS_PM_MESSAGE_EXEC`). PM stages the
 new executable image and Sv39 page tables into a hidden staging slot before any
