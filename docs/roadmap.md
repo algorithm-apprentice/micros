@@ -30,8 +30,13 @@ Slice 3 adds transactional `exec` image replacement with non-destructive
 staging, `FD_CLOEXEC` enforcement, dynamic/file teardown, atomic Sv39 root swap
 with slot-encoded `final_load_token`, and grant revocation
 ([ADR-0157](adr/0157-transactional-exec-image-replacement.md), `test-qemu-exec`).
-Copy-on-write `fork` builds on these VM and descriptor lifetimes. Additional
-VFS mutations, named FIFOs, signals, and public POSIX headers/libc remain open.
+Slice 4 adds transactional copy-on-write `fork` with kernel-refcounted
+`MICROS_FRAME_OWNER_VM_SHARED` dynamic pages, hardware read-only Sv39 COW
+sharing, store-fault split and sole-owner promotion, shared VFS descriptor
+cloning, and `fork` + `pipe` + `dup2` + `exec` pipelines
+([ADR-0158](adr/0158-copy-on-write-fork-and-shared-vm-frames.md),
+`test-qemu-fork`). Additional VFS mutations, named FIFOs, signals, and public
+POSIX headers/libc remain open.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
