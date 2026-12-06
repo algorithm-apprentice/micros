@@ -225,6 +225,7 @@ enum reservation_check_result micros_vm_handoff_syscall_check_reservation(
     }
     if (
         pm->active_transaction != token
+        || pm->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
         || (
             expected_process != NULL
             && !micros_vm_handoff_syscall_process_handles_equal(

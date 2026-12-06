@@ -550,12 +550,55 @@ static bool test_mprotect_failure_rollback(void)
     return true;
 }
 
+static bool test_exec_dynamic_release(void)
+{
+    struct fake_vm_env env;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    uint64_t base;
+
+    fake_env_init(&env, 16);
+    micros_vm_region_store_init(&store);
+
+    micros_vm_user_encode_mmap(
+        0, 3 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_POPULATE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    base = rep.address;
+
+    /* Hide the middle page so exec teardown exercises BOTH MAPPED and HIDDEN unmap + table remove! */
+    micros_vm_user_encode_mprotect(
+        base + MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_NONE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.free_frames == 12); /* 1 L0 table + 2 mapped + 1 hidden */
+
+    EXPECT_TRUE(micros_vm_dynamic_release_process_exec(
+        &store, &fake_backend, &env, TEST_APP_SLOT, TEST_APP_ENDPOINT
+    ));
+    EXPECT_TRUE(env.free_frames == 16);
+    EXPECT_TRUE(store.used_regions == 0 && store.used_pages == 0
+        && store.used_blocks == 0 && store.used_tables == 0);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].next_hint == MICROS_VM_DYNAMIC_BASE);
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
         || !test_demand_zero_mprotect_prot_none_and_exit()
         || !test_populate_oom_rollback_and_fault_oom()
-        || !test_mprotect_failure_rollback()) {
+        || !test_mprotect_failure_rollback()
+        || !test_exec_dynamic_release()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

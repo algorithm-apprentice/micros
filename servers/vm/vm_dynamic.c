@@ -574,11 +574,13 @@ bool micros_vm_dynamic_handle_page_fault(
         == MICROS_SYSCALL_ABI_OK;
 }
 
-bool micros_vm_dynamic_release_process_exit(
+static bool release_process_dynamic_state(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
+    bool is_exec,
+    micros_endpoint_t caller_endpoint,
     uint64_t exit_token,
     uint64_t load_token,
     uint64_t mapping_generation
@@ -598,10 +600,13 @@ bool micros_vm_dynamic_release_process_exit(
         uint32_t flags = was_mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN;
         uint64_t freed_pa = 0;
         bool block_freed = false;
+        enum micros_syscall_abi_result unmap_status = is_exec
+            ? backend->unmap_page(context, caller_endpoint, va, pa, flags)
+            : backend->exit_unmap_page(
+                context, exit_token, load_token, mapping_generation, va, pa, flags
+            );
 
-        if (backend->exit_unmap_page(
-            context, exit_token, load_token, mapping_generation, va, pa, flags
-        ) != MICROS_SYSCALL_ABI_OK) {
+        if (unmap_status != MICROS_SYSCALL_ABI_OK) {
             return false;
         }
         (void)micros_vm_page_remove(store, process_slot, cur, &freed_pa, &block_freed);
@@ -623,11 +628,17 @@ bool micros_vm_dynamic_release_process_exit(
         uint16_t tbl = micros_vm_table_first(store, process_slot);
         uint16_t mid = store->tables[tbl].middle_index;
         uint64_t pa = store->tables[tbl].physical_address;
+        enum micros_syscall_abi_result remove_status;
 
-        if (store->tables[tbl].leaf_count != 0
-            || backend->exit_remove_table(
+        if (store->tables[tbl].leaf_count != 0) {
+            return false;
+        }
+        remove_status = is_exec
+            ? backend->remove_table(context, caller_endpoint, mid, pa)
+            : backend->exit_remove_table(
                 context, exit_token, load_token, mapping_generation, mid, pa
-            ) != MICROS_SYSCALL_ABI_OK) {
+            );
+        if (remove_status != MICROS_SYSCALL_ABI_OK) {
             return false;
         }
         if (!micros_vm_table_remove(store, process_slot, tbl)) {
@@ -645,4 +656,34 @@ bool micros_vm_dynamic_release_process_exit(
     }
     store->processes[process_slot].next_hint = MICROS_VM_DYNAMIC_BASE;
     return true;
+}
+
+bool micros_vm_dynamic_release_process_exit(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    uint16_t process_slot,
+    uint64_t exit_token,
+    uint64_t load_token,
+    uint64_t mapping_generation
+)
+{
+    return release_process_dynamic_state(
+        store, backend, context, process_slot, false,
+        MICROS_ENDPOINT_NONE, exit_token, load_token, mapping_generation
+    );
+}
+
+bool micros_vm_dynamic_release_process_exec(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    uint16_t process_slot,
+    micros_endpoint_t caller_endpoint
+)
+{
+    return release_process_dynamic_state(
+        store, backend, context, process_slot, true,
+        caller_endpoint, 0, 0, 0
+    );
 }

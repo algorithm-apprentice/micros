@@ -73,8 +73,9 @@ static bool application_client_pm_result_is_valid(
 }
 
 static enum micros_application_client_error
-application_client_spawn_call(
+application_client_pm_image_call(
     struct micros_application_client *client,
+    uint32_t message_type,
     size_t request_size,
     struct micros_application_pm_result *result
 )
@@ -102,7 +103,7 @@ application_client_spawn_call(
         );
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
-    message.type = MICROS_PM_MESSAGE_SPAWN;
+    message.type = message_type;
     application_client_write_u32(
         &message.payload[0],
         MICROS_PM_PROTOCOL_VERSION
@@ -124,10 +125,16 @@ application_client_spawn_call(
     }
     if (!application_client_pm_result_is_valid(
         &message,
-        MICROS_PM_MESSAGE_SPAWN,
+        message_type,
         0,
         &candidate
     )) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    if (
+        message_type == MICROS_PM_MESSAGE_EXEC
+        && candidate.result == MICROS_PM_RESULT_OK
+    ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     *result = candidate;
@@ -167,8 +174,48 @@ enum micros_application_client_error micros_application_spawn(
     if (build_error != MICROS_SPAWN_REQUEST_BUILD_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
-    return application_client_spawn_call(
+    return application_client_pm_image_call(
         client,
+        MICROS_PM_MESSAGE_SPAWN,
+        request_size,
+        result
+    );
+}
+
+enum micros_application_client_error micros_application_exec(
+    struct micros_application_client *client,
+    const char *path,
+    const char *const arguments[],
+    size_t argument_count,
+    const char *const environment[],
+    size_t environment_count,
+    struct micros_application_pm_result *result
+)
+{
+    size_t request_size;
+    enum micros_spawn_request_build_error build_error;
+
+    if (client == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    build_error = micros_spawn_request_build(
+        client->page,
+        sizeof(client->page),
+        path,
+        arguments,
+        argument_count,
+        environment,
+        environment_count,
+        NULL,
+        0,
+        &request_size
+    );
+    if (build_error != MICROS_SPAWN_REQUEST_BUILD_OK) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return application_client_pm_image_call(
+        client,
+        MICROS_PM_MESSAGE_EXEC,
         request_size,
         result
     );

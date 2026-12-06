@@ -752,3 +752,44 @@ enum micros_syscall_abi_result micros_sched_control_pop_event(
     --state->event_count;
     return MICROS_SYSCALL_ABI_OK;
 }
+
+void micros_sched_control_cancel_thread_event(
+    struct micros_sched_control_state *state,
+    struct micros_kernel_objects *objects,
+    micros_endpoint_t target_endpoint
+)
+{
+    struct micros_process_handle owner_handle;
+
+    if (
+        state == NULL
+        || objects == NULL
+        || target_endpoint == MICROS_ENDPOINT_NONE
+        || target_endpoint == MICROS_ENDPOINT_ANY
+    ) {
+        return;
+    }
+    if (state->attached && state->event_count != 0) {
+        remove_queued_event_for_endpoint(state, target_endpoint);
+    }
+    if (
+        micros_endpoint_unpack(target_endpoint, &owner_handle) == MICROS_ENDPOINT_OK
+        && owner_handle.slot < MICROS_PROCESS_CAPACITY
+    ) {
+        const struct micros_process *proc = &objects->processes[owner_handle.slot];
+
+        if (
+            proc->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && proc->generation == owner_handle.generation
+            && proc->live_thread_count == 1
+            && proc->sole_thread.generation != 0
+            && proc->sole_thread.slot < MICROS_THREAD_CAPACITY
+            && objects->threads[proc->sole_thread.slot].slot_state
+                == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && objects->threads[proc->sole_thread.slot].generation
+                == proc->sole_thread.generation
+        ) {
+            objects->threads[proc->sole_thread.slot].sched_event_queued = false;
+        }
+    }
+}

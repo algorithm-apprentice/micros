@@ -429,3 +429,166 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     micros_riscv_publish_page_table();
     clear_bytes(plan, sizeof(*plan));
 }
+
+enum micros_user_address_space_error
+micros_user_address_space_prepare_vm_exec_swap(
+    struct micros_process_handle caller,
+    uint64_t old_root_physical_address,
+    const uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct micros_vm_kernel_mapping_entry *old_entries,
+    size_t old_entry_count,
+    struct micros_process_handle staging,
+    uint64_t new_root_physical_address,
+    const uint64_t new_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct micros_vm_kernel_mapping_entry *new_entries,
+    size_t new_entry_count,
+    struct micros_user_address_space_vm_exec_swap_plan *plan
+)
+{
+    struct micros_user_address_space_vm_exec_swap_plan candidate;
+    struct micros_user_address_space_runtime_view runtime;
+    struct micros_user_address_space_scratch_lease scratch;
+    const struct micros_frame_ownership *ledger;
+    const struct micros_kernel_objects *objects;
+    const struct micros_kernel_address_space_report *kernel_report;
+    const struct micros_vm_handoff_state *state;
+    const struct micros_process *caller_proc;
+    const struct micros_process *staging_proc;
+    enum micros_user_address_space_error error;
+    uintptr_t saved_status;
+    size_t index;
+
+    if (
+        old_table_frames == NULL || old_entries == NULL
+        || new_table_frames == NULL || new_entries == NULL
+        || plan == NULL
+        || old_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || new_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || caller.slot == staging.slot
+    ) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+    }
+    clear_bytes(&candidate, sizeof(candidate));
+    saved_status = micros_user_address_space_runtime_lock();
+    error = require_read_authority(&runtime, &ledger, &objects, &kernel_report);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    if (ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+        goto done;
+    }
+    state = micros_vm_handoff_runtime_state();
+    if (
+        state == NULL
+        || micros_vm_handoff_validate_selected(state) != MICROS_VM_HANDOFF_OK
+        || !micros_vm_handoff_process_is_valid(caller)
+        || !micros_vm_handoff_process_is_valid(staging)
+        || active_root() != state->root_physical_address
+        || active_root() == old_root_physical_address
+        || active_root() == new_root_physical_address
+        || old_root_physical_address == new_root_physical_address
+    ) {
+        error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        goto done;
+    }
+    error = resolve_process_with_root(&runtime, caller, &caller_proc);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    error = resolve_process_with_root(&runtime, staging, &staging_proc);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    if (
+        caller_proc->address_space_root != old_root_physical_address
+        || caller_proc->live_thread_count != 1
+        || caller_proc->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        || caller_proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || staging_proc->address_space_root != new_root_physical_address
+        || staging_proc->live_thread_count != 0
+        || staging_proc->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+        || staging_proc->privilege_profile != 0
+    ) {
+        error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        goto done;
+    }
+    error = acquire_scratch(&runtime, &scratch);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    error = validate_vm_teardown_table_plan(
+        &runtime, &scratch, caller, old_table_frames, old_entries, old_entry_count
+    );
+    release_scratch(&scratch);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    error = acquire_scratch(&runtime, &scratch);
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done;
+    }
+    error = validate_vm_teardown_table_plan(
+        &runtime, &scratch, staging, new_table_frames, new_entries, new_entry_count
+    );
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        goto done_with_scratch;
+    }
+    candidate.active = true;
+    candidate.old_entry_count = (uint32_t)old_entry_count;
+    candidate.caller = caller;
+    candidate.staging = staging;
+    candidate.old_root_physical_address = old_root_physical_address;
+    candidate.new_root_physical_address = new_root_physical_address;
+    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        candidate.old_table_frames[index] = old_table_frames[index];
+    }
+    for (index = 0; index < old_entry_count; ++index) {
+        candidate.old_data_frames[index] = old_entries[index].physical_address;
+    }
+    copy_bytes(plan, &candidate, sizeof(candidate));
+    error = MICROS_USER_ADDRESS_SPACE_OK;
+
+done_with_scratch:
+    release_scratch(&scratch);
+done:
+    micros_user_address_space_runtime_unlock(saved_status);
+    return error;
+}
+
+void micros_user_address_space_commit_vm_exec_swap_prevalidated(
+    struct micros_user_address_space_vm_exec_swap_plan *plan
+)
+{
+    size_t index;
+
+    if (
+        plan == NULL
+        || !plan->active
+        || plan->old_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || plan->caller.slot >= MICROS_PROCESS_CAPACITY
+        || plan->staging.slot >= MICROS_PROCESS_CAPACITY
+        || plan->caller.slot == plan->staging.slot
+        || plan->old_root_physical_address == 0
+        || plan->new_root_physical_address == 0
+        || active_root() == plan->old_root_physical_address
+        || active_root() == plan->new_root_physical_address
+        || micros_kernel_object_runtime_detach_address_space(
+            plan->staging, plan->new_root_physical_address
+        ) != MICROS_KERNEL_OBJECT_OK
+        || micros_kernel_object_runtime_replace_address_space(
+            plan->caller, plan->old_root_physical_address, plan->new_root_physical_address
+        ) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        panic_invariant("vm-exec-swap-commit");
+    }
+    for (index = 0; index < plan->old_entry_count; ++index) {
+        clear_page(plan->old_data_frames[index]);
+    }
+    for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        clear_page(plan->old_table_frames[index]);
+    }
+    micros_riscv_publish_page_table();
+    __asm__ volatile("fence.i" ::: "memory");
+    clear_bytes(plan, sizeof(*plan));
+}

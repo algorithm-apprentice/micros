@@ -26,7 +26,11 @@ anonymous `mmap`/`munmap`/`mprotect` ([ADR-0155](adr/0155-dynamic-vm-regions-and
 `test-qemu-vm-fault`). Slice 2 adds shared descriptor offsets, seek,
 close-on-exec flags, metadata, and blocking anonymous pipes
 ([ADR-0156](adr/0156-vfs-posix-descriptors-and-pipes.md), `test-qemu-vfs-posix`).
-`exec` and copy-on-write `fork` build on these descriptor lifetimes. Additional
+Slice 3 adds transactional `exec` image replacement with non-destructive
+staging, `FD_CLOEXEC` enforcement, dynamic/file teardown, atomic Sv39 root swap
+with slot-encoded `final_load_token`, and grant revocation
+([ADR-0157](adr/0157-transactional-exec-image-replacement.md), `test-qemu-exec`).
+Copy-on-write `fork` builds on these VM and descriptor lifetimes. Additional
 VFS mutations, named FIFOs, signals, and public POSIX headers/libc remain open.
 
 | Area | Current boundary | Detailed owner |

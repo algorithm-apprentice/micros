@@ -102,6 +102,14 @@ struct micros_vm_exit_release_request {
     uint64_t mapping_generation;
 };
 
+struct micros_vm_exec_swap_request {
+    uint32_t caller_endpoint;
+    uint32_t reserved;
+    uint64_t staging_load_token;
+    uint64_t staging_mapping_generation;
+    uint64_t output_address;
+};
+
 struct micros_vm_kernel_mapping_entry {
     uint64_t virtual_address;
     uint64_t physical_address;
@@ -188,6 +196,24 @@ struct micros_vm_exit_release_action {
     uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     struct micros_vm_kernel_mapping_entry
         entries[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+};
+
+struct micros_vm_exec_swap_action {
+    struct micros_process_handle caller;
+    struct micros_process_handle staging;
+    uint64_t old_root_physical_address;
+    uint64_t new_root_physical_address;
+    uint64_t final_load_token;
+    uint64_t staging_mapping_generation;
+    uint32_t old_entry_count;
+    uint32_t new_entry_count;
+    uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t new_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    struct micros_vm_kernel_mapping_entry
+        old_entries[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    struct micros_vm_kernel_mapping_entry
+        new_entries[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    struct micros_vm_exec_swap_result result;
 };
 
 enum micros_vm_fault_slot_state {
@@ -303,6 +329,11 @@ enum micros_syscall_abi_result micros_vm_load_commit_decode(
 enum micros_syscall_abi_result micros_vm_exit_release_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_vm_exit_release_request *request
+);
+
+enum micros_syscall_abi_result micros_vm_exec_swap_decode(
+    const struct micros_syscall_arguments *arguments,
+    struct micros_vm_exec_swap_request *request
 );
 
 bool micros_vm_tty_mapping_matches(
@@ -464,6 +495,23 @@ enum micros_vm_handoff_error micros_vm_exit_release_preflight(
 void micros_vm_exit_release_commit_prevalidated(
     struct micros_vm_handoff_state *state,
     struct micros_process_handle process
+);
+
+enum micros_vm_handoff_error micros_vm_exec_swap_preflight(
+    const struct micros_vm_handoff_state *state,
+    struct micros_process_handle caller,
+    uint64_t old_load_token,
+    uint64_t old_mapping_generation,
+    uint64_t staging_reservation_token,
+    struct micros_process_handle staging,
+    uint64_t staging_load_token,
+    uint64_t staging_mapping_generation,
+    struct micros_vm_exec_swap_action *action
+);
+
+void micros_vm_exec_swap_commit_prevalidated(
+    struct micros_vm_handoff_state *state,
+    const struct micros_vm_exec_swap_action *action
 );
 
 bool micros_vm_handoff_pop_pm_fault_exit(

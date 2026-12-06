@@ -65,7 +65,15 @@ static bool prepared_context_matches(
     );
 }
 
-static bool prepared_status_is_canonical(uint64_t status)
+uint64_t micros_pm_control_derive_user_sstatus(uint64_t status)
+{
+    return (
+        status
+        & ~(MICROS_PM_USER_SSTATUS_CONTROL_MASK | MICROS_PM_USER_SSTATUS_SD)
+    ) | MICROS_RISCV_SSTATUS_SPIE;
+}
+
+bool micros_pm_control_sstatus_is_canonical(uint64_t status)
 {
     return (
         (status & MICROS_PM_USER_SSTATUS_UXL_MASK)
@@ -78,6 +86,11 @@ static bool prepared_status_is_canonical(uint64_t status)
             )
         ) == MICROS_RISCV_SSTATUS_SPIE
     );
+}
+
+static bool prepared_status_is_canonical(uint64_t status)
+{
+    return micros_pm_control_sstatus_is_canonical(status);
 }
 
 static bool prepared_state_is_zero(
@@ -97,6 +110,16 @@ static bool exit_state_is_zero(
     return micros_pm_control_bytes_are_zero(
         &state->exit,
         sizeof(state->exit)
+    );
+}
+
+static bool exec_state_is_zero(
+    const struct micros_pm_control_state *state
+)
+{
+    return micros_pm_control_bytes_are_zero(
+        &state->exec,
+        sizeof(state->exec)
     );
 }
 
@@ -128,6 +151,7 @@ enum micros_pm_control_error micros_pm_control_state_validate(
             state->thread
         )
         || state->exit.phase > MICROS_PM_CONTROL_EXIT_DETACHED
+        || state->exec.phase > MICROS_PM_CONTROL_EXEC_SWAPPED
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
@@ -156,6 +180,33 @@ enum micros_pm_control_error micros_pm_control_state_validate(
             state->exit.endpoint,
             state->exit.process
         )
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (state->exec.phase == MICROS_PM_CONTROL_EXEC_NONE) {
+        if (!exec_state_is_zero(state)) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
+    } else if (
+        state->active_transaction == 0
+        || state->prepared.token != 0
+        || state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || !micros_pm_control_process_handle_is_valid(state->exec.caller)
+        || micros_pm_control_process_handles_equal(state->exec.caller, state->process)
+        || micros_pm_control_process_handles_equal(state->exec.caller, state->reserved_process)
+        || !micros_pm_control_thread_handle_is_valid(state->exec.caller_thread)
+        || !micros_pm_control_endpoint_matches_process(
+            state->exec.caller_endpoint,
+            state->exec.caller
+        )
+        || state->exec.old_load_token == 0
+        || state->exec.old_mapping_generation == 0
+        || state->exec.staging_load_token == 0
+        || state->exec.staging_mapping_generation == 0
+        || (state->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
+            && state->exec.final_load_token != 0)
+        || (state->exec.phase == MICROS_PM_CONTROL_EXEC_SWAPPED
+            && state->exec.final_load_token == 0)
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
@@ -359,6 +410,59 @@ static enum micros_pm_control_error validate_prepared_objects(
     return MICROS_PM_CONTROL_OK;
 }
 
+static enum micros_pm_control_error validate_exec_objects(
+    const struct micros_pm_control_state *state,
+    const struct micros_process *staging,
+    const struct micros_kernel_objects *objects
+)
+{
+    const struct micros_process *caller;
+    const struct micros_thread *thread;
+    const struct micros_hart *hart;
+
+    if (state->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE) {
+        if (
+            staging->live_thread_count != 0
+            || !micros_pm_control_thread_handle_is_zero(staging->sole_thread)
+            || staging->address_space_root == 0
+            || staging->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+            || staging->privilege_profile != 0
+            || staging->endpoint_lifecycle_consumed
+        ) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
+    } else if (!micros_pm_control_process_is_empty(staging)) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (
+        micros_process_resolve(objects, state->exec.caller, &caller) != MICROS_KERNEL_OBJECT_OK
+        || caller->live_thread_count != 1
+        || caller->sole_thread.slot != state->exec.caller_thread.slot
+        || caller->sole_thread.generation != state->exec.caller_thread.generation
+        || caller->address_space_root == 0
+        || caller->primary_endpoint != state->exec.caller_endpoint
+        || caller->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || !caller->endpoint_lifecycle_consumed
+        || micros_thread_resolve(objects, state->exec.caller_thread, &thread)
+            != MICROS_KERNEL_OBJECT_OK
+        || !micros_pm_control_process_handles_equal(thread->owner, state->exec.caller)
+        || !thread->context_attached
+        || !thread->scheduler_assigned
+        || micros_hart_resolve(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
+        || !thread->scheduler_preemptible
+        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->quantum_counter_ticks == 0
+        || thread->sched_event_queued
+        || thread->ready_linked
+        || !micros_pm_control_thread_handle_is_zero(thread->ready_next)
+        || thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+        || !micros_thread_ipc_state_is_clear(thread)
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    return MICROS_PM_CONTROL_OK;
+}
+
 enum micros_pm_control_error micros_pm_control_validate_vm_objects(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects
@@ -413,6 +517,9 @@ enum micros_pm_control_error micros_pm_control_validate_vm_objects(
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
+    if (state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE) {
+        return validate_exec_objects(state, process, objects);
+    }
     if (state->prepared.token == 0) {
         return micros_pm_control_process_is_empty(process)
             ? MICROS_PM_CONTROL_OK
@@ -452,6 +559,7 @@ enum micros_pm_control_error micros_pm_control_validate_selected_objects(
     }
     if (micros_pm_control_state_validate(state) != MICROS_PM_CONTROL_OK
         || (unsigned)state->exit.phase > MICROS_PM_CONTROL_EXIT_DETACHED
+        || (unsigned)state->exec.phase > MICROS_PM_CONTROL_EXEC_SWAPPED
         || scheduler_core_preflight_registry(objects) != MICROS_KERNEL_OBJECT_OK
         || micros_pm_control_validate_vm_objects(state, objects) != MICROS_PM_CONTROL_OK) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
@@ -474,10 +582,17 @@ enum micros_pm_control_error micros_pm_control_validate_selected_objects(
                     && generation_error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED))
             ? MICROS_PM_CONTROL_OK : MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
-    if (state->prepared.token == 0 && state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE) {
+    if (state->prepared.token == 0 && state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE
+        && state->exec.phase == MICROS_PM_CONTROL_EXEC_NONE) {
         return MICROS_PM_CONTROL_OK;
     }
-    handle = state->prepared.token != 0 ? state->prepared.thread : state->exit.thread;
+    if (state->prepared.token != 0) {
+        handle = state->prepared.thread;
+    } else if (state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE) {
+        handle = state->exec.caller_thread;
+    } else {
+        handle = state->exit.thread;
+    }
     if (scheduler_core_preflight_thread(objects, handle, &thread) != MICROS_KERNEL_OBJECT_OK
         || scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
         || objects->registered_hart_count != 1

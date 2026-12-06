@@ -607,6 +607,288 @@ static bool test_fault_killed_exit_path(
     return true;
 }
 
+static bool test_transactional_exec_lifecycle(
+    struct pm_control_execution_test_context *context
+)
+{
+    struct micros_thread_handle thread;
+    struct micros_process_handle caller;
+    struct micros_process_handle staging;
+    struct micros_pm_control_reserve_plan reserve;
+    struct micros_pm_control_abort_plan abort_plan;
+    struct micros_pm_control_prepare_plan prepare_plan;
+    struct micros_pm_control_exec_begin_plan exec_begin;
+    struct micros_pm_control_exec_finish_plan exec_finish;
+    struct micros_vm_load_begin_plan vm_begin;
+    struct micros_vm_scratch_map_request map_req;
+    struct micros_vm_scratch_commit_request commit_req;
+    struct micros_vm_scratch_plan scratch_plan;
+    struct micros_frame_vm_claim_plan claim;
+    struct micros_vm_load_freeze_plan freeze_req;
+    struct micros_vm_load_freeze_state_plan freeze_plan;
+    struct micros_frame_vm_freeze_plan owner_freeze;
+    struct micros_vm_exec_swap_action swap_action;
+    struct micros_frame_vm_process_release_plan old_release;
+    struct micros_frame_vm_process_rebind_plan new_rebind;
+    struct micros_vm_kernel_mapping_entry staged_entries[4];
+    uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t new_data_frames[4];
+    uint64_t new_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint32_t caller_endpoint;
+    uint64_t staging_base = UINT64_C(0x00600000);
+    uint64_t saved_sstatus;
+    uint64_t saved_reply_token;
+    size_t i;
+
+    EXPECT_TRUE(pm_control_execution_test_initialize_fixture(context));
+    EXPECT_TRUE(
+        pm_control_execution_test_activate_child(context, &thread)
+        && pm_control_execution_test_block_child_in_exit_call(context, thread)
+    );
+    caller = context->child;
+    caller_endpoint = pm_control_execution_test_process_endpoint(caller);
+
+    /* Dirty caller registers and simulate SCHED-managed expired quantum before EXEC_BEGIN. */
+    saved_sstatus = context->objects.threads[thread.slot].user_context.sstatus;
+    saved_reply_token = context->objects.threads[thread.slot].ipc_reply_token;
+    context->objects.threads[thread.slot].user_context.a0 = UINT64_C(0xdeadbeef);
+    context->objects.threads[thread.slot].user_context.ra = UINT64_C(0xcafebabe);
+    context->objects.threads[thread.slot].sched_managed = true;
+    context->objects.threads[thread.slot].sched_event_queued = true;
+    context->objects.threads[thread.slot].runtime_flags |= MICROS_THREAD_RTS_NO_QUANTUM;
+
+    /* 1. Reserve staging slot S and freeze a new image into S. */
+    EXPECT_TRUE(
+        micros_pm_control_reserve_preflight(&context->control, &context->objects, &reserve)
+            == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_reserve_commit_prevalidated(&context->control, &context->objects, &reserve);
+    staging = reserve.process;
+    EXPECT_TRUE(staging.slot != caller.slot);
+
+    EXPECT_TRUE(
+        micros_vm_load_begin_preflight(&context->vm, reserve.transaction, staging, true, &vm_begin)
+            == MICROS_VM_HANDOFF_OK
+    );
+    micros_vm_load_begin_commit_prevalidated(&context->vm, &vm_begin);
+
+    staged_entries[0] = (struct micros_vm_kernel_mapping_entry){
+        .virtual_address = MICROS_APPLICATION_ENTRY,
+        .physical_address = staging_base,
+        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE,
+    };
+    staged_entries[1] = (struct micros_vm_kernel_mapping_entry){
+        .virtual_address = MICROS_APPLICATION_ENTRY + MICROS_SV39_PAGE_SIZE,
+        .physical_address = staging_base + MICROS_SV39_PAGE_SIZE,
+        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ,
+    };
+    staged_entries[2] = (struct micros_vm_kernel_mapping_entry){
+        .virtual_address = MICROS_APPLICATION_ENTRY + 2 * MICROS_SV39_PAGE_SIZE,
+        .physical_address = staging_base + 2 * MICROS_SV39_PAGE_SIZE,
+        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
+    };
+    staged_entries[3] = (struct micros_vm_kernel_mapping_entry){
+        .virtual_address = MICROS_APPLICATION_STACK_BASE,
+        .physical_address = staging_base + 3 * MICROS_SV39_PAGE_SIZE,
+        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
+    };
+    for (i = 0; i < 4; ++i) {
+        new_data_frames[i] = staged_entries[i].physical_address;
+        map_req = (struct micros_vm_scratch_map_request){
+            .load_token = vm_begin.load_token,
+            .virtual_address = staged_entries[i].virtual_address,
+            .physical_address = staged_entries[i].physical_address,
+            .permissions = staged_entries[i].permissions,
+        };
+        commit_req = (struct micros_vm_scratch_commit_request){
+            .load_token = vm_begin.load_token,
+            .virtual_address = staged_entries[i].virtual_address,
+            .physical_address = staged_entries[i].physical_address,
+        };
+        EXPECT_TRUE(
+            micros_vm_scratch_map_preflight(&context->vm, &context->ownership, &map_req, &scratch_plan)
+                == MICROS_VM_HANDOFF_OK
+            && micros_frame_ownership_vm_claim_preflight(
+                &context->ownership, staged_entries[i].physical_address, &claim
+            ) == MICROS_FRAME_OWNERSHIP_OK
+        );
+        micros_frame_ownership_vm_claim_commit_prevalidated(&context->ownership, &claim);
+        micros_vm_scratch_map_commit_prevalidated(&context->vm, &scratch_plan);
+        EXPECT_TRUE(
+            micros_vm_scratch_commit_preflight(&context->vm, &commit_req, &scratch_plan)
+                == MICROS_VM_HANDOFF_OK
+        );
+        micros_vm_scratch_commit_commit_prevalidated(&context->vm, &scratch_plan);
+    }
+    memset(&freeze_req, 0, sizeof(freeze_req));
+    freeze_req.version = MICROS_VM_LOAD_FREEZE_PLAN_VERSION;
+    freeze_req.size = MICROS_VM_LOAD_FREEZE_PLAN_SIZE;
+    freeze_req.load_token = vm_begin.load_token;
+    freeze_req.entry = MICROS_APPLICATION_ENTRY;
+    freeze_req.stack_pointer = MICROS_APPLICATION_STACK_TOP - 80;
+    freeze_req.image_page_count = 3;
+    freeze_req.data_page_count = 4;
+    for (i = 0; i < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++i) {
+        new_table_frames[i] = staging_base + (4 + i) * MICROS_SV39_PAGE_SIZE;
+        freeze_req.table_frames[i] = new_table_frames[i];
+    }
+    freeze_req.page_plan_digest = micros_vm_load_page_plan_digest(3, 4, staged_entries);
+    EXPECT_TRUE(
+        micros_vm_load_freeze_preflight(&context->vm, &context->ownership, &freeze_req, &freeze_plan)
+            == MICROS_VM_HANDOFF_OK
+        && micros_frame_ownership_vm_freeze_preflight(
+            &context->ownership, staging, new_data_frames, 4, new_table_frames, &owner_freeze
+        ) == MICROS_FRAME_OWNERSHIP_OK
+    );
+    micros_frame_ownership_vm_freeze_commit_prevalidated(&context->ownership, &owner_freeze);
+    micros_vm_load_freeze_commit_prevalidated(&context->vm, &freeze_plan);
+    EXPECT_TRUE(
+        micros_process_attach_address_space(
+            &context->objects, staging, new_table_frames[0]
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+
+    /* 2. Negative EXEC_BEGIN checks + valid EXEC_BEGIN commit. */
+    EXPECT_TRUE(
+        micros_pm_control_exec_begin_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            pm_control_execution_test_process_endpoint(context->pm_process),
+            reserve.transaction, vm_begin.load_token, freeze_plan.mapping_generation, &exec_begin
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    EXPECT_TRUE(
+        micros_pm_control_exec_begin_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            caller_endpoint, reserve.transaction, vm_begin.load_token,
+            freeze_plan.mapping_generation + 1, &exec_begin
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    EXPECT_TRUE(
+        micros_pm_control_exec_begin_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            caller_endpoint, reserve.transaction, vm_begin.load_token,
+            freeze_plan.mapping_generation, &exec_begin
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_exec_begin_commit_prevalidated(&context->control, &context->objects, &exec_begin);
+    EXPECT_TRUE(
+        saved_reply_token != 0
+        && context->objects.threads[thread.slot].ipc_reply_token == 0
+        && context->objects.threads[thread.slot].ipc_reply_callee == 0
+        && context->objects.threads[thread.slot].ipc_reply_phase == MICROS_IPC_REPLY_PHASE_NONE
+        && context->objects.threads[thread.slot].ipc_receive_buffer == 0
+        && micros_thread_ipc_state_is_clear(&context->objects.threads[thread.slot])
+        && context->control.exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
+        && context->objects.threads[thread.slot].sched_managed
+        && !context->objects.threads[thread.slot].sched_event_queued
+        && context->objects.threads[thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE
+        && micros_pm_control_state_validate_objects(&context->control, &context->objects)
+            == MICROS_PM_CONTROL_OK
+        && micros_pm_control_runtime_validate_reservation(
+            &context->control, &context->objects, &context->ownership, &context->vm
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_runtime_validate_vm_reservation(
+            &context->control, &context->objects, &context->ownership, &context->vm
+        ) == MICROS_PM_CONTROL_OK
+    );
+
+    /* Reject ABORT_RESERVED, PREPARE_EXECUTION, and premature EXEC_FINISH during EXEC_ACTIVE. */
+    EXPECT_TRUE(
+        micros_pm_control_abort_preflight(
+            &context->control, &context->objects, reserve.transaction, &abort_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && micros_pm_control_prepare_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            reserve.transaction, vm_begin.load_token, freeze_plan.mapping_generation, &prepare_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && micros_pm_control_exec_finish_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            caller_endpoint, reserve.transaction, vm_begin.load_token,
+            freeze_plan.mapping_generation, &exec_finish
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+
+    /* 3. Execute VM_EXEC_SWAP + ownership release/rebind + address-space root swap. */
+    EXPECT_TRUE(
+        micros_vm_exec_swap_preflight(
+            &context->vm, caller, exec_begin.old_load_token, exec_begin.old_mapping_generation,
+            reserve.transaction, staging, vm_begin.load_token, freeze_plan.mapping_generation,
+            &swap_action
+        ) == MICROS_VM_HANDOFF_OK
+    );
+    for (i = 0; i < swap_action.old_entry_count; ++i) {
+        old_data_frames[i] = swap_action.old_entries[i].physical_address;
+    }
+    EXPECT_TRUE(
+        micros_frame_ownership_vm_release_process_preflight(
+            &context->ownership, caller, old_data_frames, swap_action.old_entry_count,
+            swap_action.old_table_frames, &old_release
+        ) == MICROS_FRAME_OWNERSHIP_OK
+        && micros_frame_ownership_vm_rebind_process_preflight(
+            &context->ownership, staging, caller,
+            swap_action.old_entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT,
+            new_data_frames, swap_action.new_entry_count, swap_action.new_table_frames, &new_rebind
+        ) == MICROS_FRAME_OWNERSHIP_OK
+        && micros_process_detach_address_space(
+            &context->objects, staging, swap_action.new_root_physical_address
+        ) == MICROS_KERNEL_OBJECT_OK
+        && micros_process_replace_address_space(
+            &context->objects, caller, swap_action.old_root_physical_address,
+            swap_action.new_root_physical_address
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+    micros_frame_ownership_vm_release_process_commit_prevalidated(&context->ownership, &old_release);
+    micros_frame_ownership_vm_rebind_process_commit_prevalidated(&context->ownership, &new_rebind);
+    micros_vm_exec_swap_commit_prevalidated(&context->vm, &swap_action);
+    micros_pm_control_exec_mark_swapped_prevalidated(&context->control, swap_action.final_load_token);
+
+    EXPECT_TRUE(
+        context->control.exec.phase == MICROS_PM_CONTROL_EXEC_SWAPPED
+        && micros_pm_control_state_validate_objects(&context->control, &context->objects)
+            == MICROS_PM_CONTROL_OK
+        && micros_pm_control_runtime_validate_reservation(
+            &context->control, &context->objects, &context->ownership, &context->vm
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_runtime_validate_vm_reservation(
+            &context->control, &context->objects, &context->ownership, &context->vm
+        ) == MICROS_PM_CONTROL_OK
+    );
+
+    /* 4. EXEC_FINISH releases staging slot S, resets caller thread context/IPC, enqueues ready. */
+    EXPECT_TRUE(
+        micros_pm_control_exec_finish_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            caller_endpoint, reserve.transaction, swap_action.final_load_token,
+            freeze_plan.mapping_generation, &exec_finish
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_exec_finish_commit_prevalidated(
+        &context->control, &context->objects, &exec_finish
+    );
+
+    EXPECT_TRUE(
+        context->control.active_transaction == 0
+        && context->control.exec.phase == MICROS_PM_CONTROL_EXEC_NONE
+        && context->objects.processes[staging.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
+        && context->objects.processes[caller.slot].address_space_root == new_table_frames[0]
+        && context->objects.threads[thread.slot].runtime_flags == 0
+        && context->objects.threads[thread.slot].ready_linked
+        && context->objects.threads[thread.slot].user_context.sepc == MICROS_APPLICATION_ENTRY
+        && context->objects.threads[thread.slot].user_context.sp == MICROS_APPLICATION_STACK_TOP - 80
+        && context->objects.threads[thread.slot].user_context.sstatus == saved_sstatus
+        && context->objects.threads[thread.slot].user_context.a0 == 0
+        && context->objects.threads[thread.slot].user_context.ra == 0
+        && context->objects.threads[thread.slot].ipc_reply_token == 0
+        && micros_pm_control_state_validate_objects(&context->control, &context->objects)
+            == MICROS_PM_CONTROL_OK
+        && micros_endpoint_registry_validate_objects(&context->endpoints, &context->objects)
+            == MICROS_ENDPOINT_OK
+        && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
+        && micros_vm_handoff_state_validate(&context->vm) == MICROS_VM_HANDOFF_OK
+    );
+    return true;
+}
+
 bool test_exit_begin_detach_release(
     struct pm_control_execution_test_context *context
 )
@@ -625,5 +907,6 @@ bool test_exit_begin_detach_release(
         && release_count_corruption_preserves_state(&scenario)
         && release_child_process(&scenario)
         && test_fault_killed_exit_path(context)
+        && test_transactional_exec_lifecycle(context)
     );
 }

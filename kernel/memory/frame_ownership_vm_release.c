@@ -216,3 +216,99 @@ void micros_frame_ownership_vm_release_process_commit_prevalidated(
         MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
     ] -= MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 }
+
+enum micros_frame_ownership_error
+micros_frame_ownership_vm_rebind_process_preflight(
+    const struct micros_frame_ownership *ownership,
+    struct micros_process_handle from_process,
+    struct micros_process_handle to_process,
+    uint32_t expected_to_frame_count,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_process_rebind_plan *plan
+)
+{
+    struct micros_frame_vm_process_rebind_plan candidate;
+    enum micros_frame_ownership_error error;
+
+    if (plan == NULL) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+    }
+    if (
+        !micros_frame_process_handle_is_valid(from_process)
+        || !micros_frame_process_handle_is_valid(to_process)
+        || from_process.slot == to_process.slot
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_OWNER;
+    }
+    micros_frame_ownership_clear_bytes(&candidate, sizeof(candidate));
+    error = micros_frame_ownership_vm_process_set_preflight(
+        ownership,
+        from_process,
+        data_physical_addresses,
+        data_physical_address_count,
+        table_physical_addresses,
+        MICROS_FRAME_OWNER_VM_WIRED,
+        MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+        candidate.data_frame_indices,
+        candidate.table_frame_indices
+    );
+    if (error != MICROS_FRAME_OWNERSHIP_OK) {
+        return error;
+    }
+    if (
+        ownership->process_frames[to_process.slot].count
+            != expected_to_frame_count
+        || (expected_to_frame_count == 0
+            ? ownership->process_frames[to_process.slot].head != 0
+            : ownership->process_frames[to_process.slot].head == 0
+                || ownership->process_frames[to_process.slot].head
+                    > ownership->managed_frame_count)
+    ) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
+    }
+    candidate.from_process = from_process;
+    candidate.to_process = to_process;
+    candidate.data_frame_count = (uint32_t)data_physical_address_count;
+    micros_frame_ownership_copy_bytes(plan, &candidate, sizeof(candidate));
+    return MICROS_FRAME_OWNERSHIP_OK;
+}
+
+void micros_frame_ownership_vm_rebind_process_commit_prevalidated(
+    struct micros_frame_ownership *ownership,
+    const struct micros_frame_vm_process_rebind_plan *plan
+)
+{
+    size_t index;
+
+    for (index = 0; index < plan->data_frame_count; ++index) {
+        uint64_t frame_index = plan->data_frame_indices[index];
+
+        micros_frame_ownership_index_remove_prevalidated(ownership, frame_index);
+        ownership->owners[frame_index] = (struct micros_frame_owner){
+            .generation = plan->to_process.generation,
+            .slot = plan->to_process.slot,
+            .kind = MICROS_FRAME_OWNER_VM_WIRED,
+            .reserved = 0,
+        };
+        micros_frame_ownership_index_insert_prevalidated(ownership, frame_index);
+    }
+    for (
+        index = 0;
+        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
+        ++index
+    ) {
+        uint64_t frame_index = plan->table_frame_indices[index];
+
+        micros_frame_ownership_index_remove_prevalidated(ownership, frame_index);
+        ownership->owners[frame_index] = (struct micros_frame_owner){
+            .generation = plan->to_process.generation,
+            .slot = plan->to_process.slot,
+            .kind = MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+            .reserved = 0,
+        };
+        micros_frame_ownership_index_insert_prevalidated(ownership, frame_index);
+    }
+}

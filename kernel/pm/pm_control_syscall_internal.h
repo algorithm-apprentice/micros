@@ -70,4 +70,9 @@ enum micros_syscall_return micros_pm_control_syscall_handle_exit(
     const struct micros_pm_control_request *request
 );
 
+enum micros_syscall_return micros_pm_control_syscall_handle_exec(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+);
+
 #endif

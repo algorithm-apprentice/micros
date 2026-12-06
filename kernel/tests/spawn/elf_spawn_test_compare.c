@@ -290,6 +290,7 @@ static bool same_kernel_pm(
         && SAME(a, b, reserved_process)
         && SAME(a, b, prepared)
         && SAME(a, b, exit)
+        && SAME(a, b, exec)
     );
 }
 

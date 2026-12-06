@@ -89,6 +89,19 @@ static micros_runtime_result_t vm_backend_exit(
     );
 }
 
+static micros_runtime_result_t vm_backend_exec_swap(
+    void *context, micros_endpoint_t caller_endpoint, uint64_t staging_load_token,
+    uint64_t staging_mapping_generation, struct micros_vm_exec_swap_result *result
+)
+{
+    (void)context;
+    return micros_runtime_raw_syscall(
+        MICROS_VM_EXEC_SWAP, caller_endpoint, staging_load_token,
+        staging_mapping_generation, (uintptr_t)result, sizeof(*result),
+        0, MICROS_SYSCALL_ABI_VM_HANDOFF
+    );
+}
+
 const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
 {
     static const struct micros_vm_service_backend backend = {
@@ -101,6 +114,7 @@ const struct micros_vm_service_backend *micros_vm_service_runtime_backend(void)
         .abort_load = vm_backend_abort,
         .commit_load = vm_backend_commit,
         .exit_release = vm_backend_exit,
+        .exec_swap = vm_backend_exec_swap,
     };
 
     return &backend;

@@ -52,8 +52,10 @@ static bool dynamic_middle_index_is_valid(uint64_t middle_index)
 static bool target_thread_allows_vm_mutation(
     const struct micros_vm_handoff_state *vm,
     const struct micros_thread *thread,
+    struct micros_thread_handle thread_handle,
     uint16_t slot,
-    micros_endpoint_t endpoint
+    micros_endpoint_t endpoint,
+    bool allow_exec_teardown
 )
 {
     uint32_t flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
@@ -73,6 +75,22 @@ static bool target_thread_allows_vm_mutation(
     ) {
         return true;
     }
+    if (allow_exec_teardown) {
+        const struct micros_pm_control_state *pm_control = micros_pm_control_runtime_state();
+
+        if (
+            pm_control != NULL
+            && pm_control->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
+            && pm_control->exec.caller_endpoint == endpoint
+            && micros_vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, thread->owner)
+            && pm_control->exec.caller_thread.slot == thread_handle.slot
+            && pm_control->exec.caller_thread.generation == thread_handle.generation
+            && flags == MICROS_THREAD_RTS_INACTIVE
+            && thread->ipc_reply_token == 0
+        ) {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -81,6 +99,7 @@ static bool resolve_active_target(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     micros_endpoint_t endpoint_value,
+    bool allow_exec_teardown,
     struct micros_process_handle *process_out,
     struct micros_vm_kernel_mapping_record **mapping_out
 )
@@ -99,7 +118,8 @@ static bool resolve_active_target(
     ) {
         return false;
     }
-    if (!target_thread_allows_vm_mutation(vm, thread, endpoint->owner.slot, endpoint_value)) {
+    if (!target_thread_allows_vm_mutation(
+            vm, thread, process->sole_thread, endpoint->owner.slot, endpoint_value, allow_exec_teardown)) {
         return false;
     }
     mapping = (struct micros_vm_kernel_mapping_record *)&vm->mappings[endpoint->owner.slot];
@@ -746,7 +766,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
-                                          &target_process, &mapping)) {
+                                          false, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
             result = do_install_table(mapping, target_process, (uint16_t)args->a2, args->a3);
@@ -758,7 +778,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
-                                          &target_process, &mapping)) {
+                                          true, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
             result = do_remove_table(mapping, target_process, (uint16_t)args->a2, args->a3);
@@ -770,7 +790,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
             || args->a4 > UINT32_MAX || args->a5 > UINT32_MAX || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
-                                          &target_process, &mapping)) {
+                                          false, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
             result = do_map_page(
@@ -784,7 +804,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
             || args->a4 > UINT32_MAX || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
-                                          &target_process, &mapping)) {
+                                          false, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
             result = do_protect_page(mapping, target_process, args->a2, args->a3, (uint32_t)args->a4);
@@ -796,7 +816,7 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
             || args->a4 > UINT32_MAX || args->a5 != 0 || args->a6 != 0) {
             result = MICROS_SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
-                                          &target_process, &mapping)) {
+                                          true, &target_process, &mapping)) {
             result = MICROS_SYSCALL_ABI_STATE;
         } else {
             result = do_unmap_page(mapping, target_process, args->a2, args->a3, (uint32_t)args->a4);

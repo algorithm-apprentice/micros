@@ -313,3 +313,18 @@ bool micros_vm_dynamic_runtime_release_exit(
         exit_token, load_token, mapping_generation
     );
 }
+
+bool micros_vm_dynamic_runtime_release_exec(
+    struct micros_vm_service *service,
+    micros_endpoint_t caller_endpoint
+)
+{
+    uint16_t slot = 0;
+
+    if (service == NULL || !rt_resolve_application(service, caller_endpoint, &slot)) {
+        return false;
+    }
+    return micros_vm_dynamic_release_process_exec(
+        &vm_region_store, &runtime_backend, service, slot, caller_endpoint
+    );
+}

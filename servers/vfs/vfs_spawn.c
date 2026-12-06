@@ -1320,3 +1320,82 @@ enum micros_vfs_core_error vfs_spawn_release_image(
     );
     return MICROS_VFS_CORE_OK;
 }
+
+enum micros_vfs_core_error vfs_spawn_exec_commit(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_control_result_action *action
+)
+{
+    size_t process_slot;
+    size_t vnode_slot;
+    uint32_t descriptor;
+
+    if (
+        request->version != MICROS_VFS_PROTOCOL_VERSION
+        || request->source != state->pm_endpoint
+        || request->reply_token == 0
+        || request->lifecycle_token == 0
+        || request->image_token == 0
+        || request->semantic_pid == 0
+        || request->trusted_init
+        || request->parent_endpoint != 0
+        || request->request_grant != 0
+        || request->request_size != 0
+        || request->descriptor_token != 0
+        || !vfs_endpoint_is_canonical(request->child_endpoint)
+        || state->phase != MICROS_VFS_PHASE_MOUNTED
+        || state->spawn.phase != MICROS_VFS_SPAWN_IMAGE_PREPARED
+        || state->spawn.trusted_init
+        || request->lifecycle_token != state->spawn.pm_spawn_token
+        || request->image_token != state->spawn.image_token
+        || request->semantic_pid != state->spawn.semantic_pid
+        || request->child_endpoint != state->spawn.parent_endpoint
+        || !vfs_find_process(state, request->child_endpoint, &process_slot)
+        || state->pending.endpoint == request->child_endpoint
+        || state->pipe_waiters[process_slot].pipe != 0
+    ) {
+        vfs_prepare_control_result(
+            request,
+            MICROS_VFS_CONTROL_RESULT_STATE,
+            action
+        );
+        return MICROS_VFS_CORE_OK;
+    }
+    if (io == NULL || io->ramfs_call == NULL) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    vnode_slot = state->spawn.executable_vnode - 1;
+    if (
+        vfs_revoke_backend_grant(io, state->spawn.request_grant) != MICROS_VFS_CORE_OK
+        || vfs_revoke_backend_grant(io, state->spawn.executable_grant) != MICROS_VFS_CORE_OK
+        || vfs_release_vnode_reference(state, vnode_slot, io) != MICROS_VFS_CORE_OK
+    ) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+    vfs_zero_bytes(state->spawn_executable_bytes, sizeof(state->spawn_executable_bytes));
+    vfs_zero_bytes(&state->spawn, sizeof(state->spawn));
+
+    if (io->file_exit != NULL && !io->file_exit(io->context, request->child_endpoint)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
+        if (
+            state->processes[process_slot].descriptors[descriptor] != 0
+            && (state->processes[process_slot].descriptor_flags[descriptor]
+                & MICROS_VFS_FD_CLOEXEC) != 0
+        ) {
+            if (vfs_close_descriptor(state, process_slot, descriptor, io) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+    }
+    vfs_prepare_control_result(
+        request,
+        MICROS_VFS_CONTROL_RESULT_OK,
+        action
+    );
+    return MICROS_VFS_CORE_OK;
+}

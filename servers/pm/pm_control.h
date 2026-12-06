@@ -51,4 +51,18 @@ micros_runtime_result_t micros_pm_control_fault_dequeue(
     struct micros_pm_fault_exit_info *info
 );
 
+micros_runtime_result_t micros_pm_control_exec_begin(
+    uint32_t caller_endpoint,
+    uint64_t reservation_token,
+    uint64_t staging_load_token,
+    uint64_t staging_mapping_generation
+);
+
+micros_runtime_result_t micros_pm_control_exec_finish(
+    uint32_t caller_endpoint,
+    uint64_t reservation_token,
+    uint64_t final_load_token,
+    uint64_t staging_mapping_generation
+);
+
 #endif

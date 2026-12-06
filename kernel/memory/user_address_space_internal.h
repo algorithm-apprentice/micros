@@ -413,6 +413,37 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     struct micros_user_address_space_vm_teardown_plan *plan
 );
 
+struct micros_user_address_space_vm_exec_swap_plan {
+    bool active;
+    uint8_t reserved0[3];
+    uint32_t old_entry_count;
+    struct micros_process_handle caller;
+    struct micros_process_handle staging;
+    uint64_t old_root_physical_address;
+    uint64_t new_root_physical_address;
+    uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+    uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+};
+
+enum micros_user_address_space_error
+micros_user_address_space_prepare_vm_exec_swap(
+    struct micros_process_handle caller,
+    uint64_t old_root_physical_address,
+    const uint64_t old_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct micros_vm_kernel_mapping_entry *old_entries,
+    size_t old_entry_count,
+    struct micros_process_handle staging,
+    uint64_t new_root_physical_address,
+    const uint64_t new_table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    const struct micros_vm_kernel_mapping_entry *new_entries,
+    size_t new_entry_count,
+    struct micros_user_address_space_vm_exec_swap_plan *plan
+);
+
+void micros_user_address_space_commit_vm_exec_swap_prevalidated(
+    struct micros_user_address_space_vm_exec_swap_plan *plan
+);
+
 struct micros_user_address_space_bindings {
     struct micros_user_address_space_vm_scratch_authority vm;
     struct micros_tty_device_authority tty;

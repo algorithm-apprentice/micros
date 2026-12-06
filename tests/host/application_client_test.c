@@ -13,6 +13,8 @@
 enum fake_operation {
     FAKE_NONE = 0,
     FAKE_SPAWN,
+    FAKE_EXEC_FAIL,
+    FAKE_EXEC_BOGUS_OK,
     FAKE_WAIT,
     FAKE_PROCESS_LIST,
     FAKE_OPEN,
@@ -492,6 +494,26 @@ micros_runtime_result_t micros_runtime_call(
         valid = destination == micros_application_pm_endpoint
             && fake_spawn(message);
         break;
+    case FAKE_EXEC_FAIL:
+    case FAKE_EXEC_BOGUS_OK:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_EXEC
+            && runtime.grantee == micros_application_pm_endpoint
+            && runtime.grant_permissions == MICROS_GRANT_PERMISSION_READ
+            && read_u32(message->payload + 8) == runtime.grant
+            && read_u32(message->payload + 12) == runtime.grant_length;
+        if (valid) {
+            build_pm_result(
+                message,
+                MICROS_PM_MESSAGE_EXEC,
+                runtime.operation == FAKE_EXEC_FAIL
+                    ? MICROS_PM_RESULT_NOT_FOUND : MICROS_PM_RESULT_OK,
+                0,
+                MICROS_PM_EXIT_NONE,
+                0
+            );
+        }
+        break;
     case FAKE_WAIT:
         valid = destination == micros_application_pm_endpoint
             && fake_wait(message);
@@ -616,6 +638,37 @@ static bool test_pm_clients(void)
         && snapshot.records[0].command_length == 4
         && bytes_zero(client.page, sizeof(client.page))
         && !runtime.grant_active
+    );
+
+    fake_reset(FAKE_EXEC_FAIL);
+    EXPECT_TRUE(
+        micros_application_exec(
+            &client,
+            "/bin/missing",
+            arguments,
+            2,
+            environment,
+            1,
+            &result
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_PM_RESULT_NOT_FOUND
+        && result.pid == 0
+        && !runtime.grant_active
+        && bytes_zero(client.page, sizeof(client.page))
+    );
+    fake_reset(FAKE_EXEC_BOGUS_OK);
+    EXPECT_TRUE(
+        micros_application_exec(
+            &client,
+            "/bin/echo",
+            arguments,
+            2,
+            environment,
+            1,
+            &result
+        ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+        && !runtime.grant_active
+        && bytes_zero(client.page, sizeof(client.page))
     );
     return true;
 }

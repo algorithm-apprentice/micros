@@ -49,6 +49,10 @@ struct micros_vm_service_backend {
     micros_runtime_result_t (*exit_release)(
         void *context, uint64_t exit_token, uint64_t load_token, uint64_t generation
     );
+    micros_runtime_result_t (*exec_swap)(
+        void *context, micros_endpoint_t caller_endpoint, uint64_t staging_load_token,
+        uint64_t staging_mapping_generation, struct micros_vm_exec_swap_result *result
+    );
 };
 
 enum micros_vm_service_error micros_vm_service_initialize(

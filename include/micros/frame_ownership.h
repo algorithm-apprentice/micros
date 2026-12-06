@@ -140,6 +140,17 @@ struct micros_frame_vm_process_release_plan {
         table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
 };
 
+struct micros_frame_vm_process_rebind_plan {
+    struct micros_process_handle from_process;
+    struct micros_process_handle to_process;
+    uint32_t data_frame_count;
+    uint32_t reserved;
+    uint64_t
+        data_frame_indices[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t
+        table_frame_indices[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
+};
+
 _Static_assert(
     sizeof(((struct micros_frame_ownership *)0)->handoff_targets[0]) == 1,
     "handoff targets must remain one byte per frame"
@@ -296,6 +307,24 @@ micros_frame_ownership_vm_release_process_preflight(
 void micros_frame_ownership_vm_release_process_commit_prevalidated(
     struct micros_frame_ownership *ownership,
     const struct micros_frame_vm_process_release_plan *plan
+);
+
+enum micros_frame_ownership_error
+micros_frame_ownership_vm_rebind_process_preflight(
+    const struct micros_frame_ownership *ownership,
+    struct micros_process_handle from_process,
+    struct micros_process_handle to_process,
+    uint32_t expected_to_frame_count,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_process_rebind_plan *plan
+);
+
+void micros_frame_ownership_vm_rebind_process_commit_prevalidated(
+    struct micros_frame_ownership *ownership,
+    const struct micros_frame_vm_process_rebind_plan *plan
 );
 
 enum micros_frame_ownership_error

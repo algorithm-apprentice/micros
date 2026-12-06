@@ -53,6 +53,11 @@ static enum micros_syscall_abi_result decode_request(
             arguments,
             &request->exit_release
         );
+    case MICROS_VM_EXEC_SWAP:
+        return micros_vm_exec_swap_decode(
+            arguments,
+            &request->exec_swap
+        );
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -259,6 +264,14 @@ static enum micros_syscall_return dispatch_dynamic_command(
             frame,
             authorities->state,
             &request->exit_release
+        );
+    case MICROS_VM_EXEC_SWAP:
+        return micros_vm_handoff_syscall_handle_exec_swap(
+            hart,
+            frame,
+            authorities->state,
+            micros_pm_control_runtime_authoritative_state(),
+            &request->exec_swap
         );
     default:
         return micros_vm_handoff_syscall_return_result(

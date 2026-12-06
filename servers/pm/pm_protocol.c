@@ -54,6 +54,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_WAIT
         && message->type != MICROS_PM_MESSAGE_SPAWN
         && message->type != MICROS_PM_MESSAGE_PROCESS_LIST
+        && message->type != MICROS_PM_MESSAGE_EXEC
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -77,7 +78,10 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
-    } else if (message->type == MICROS_PM_MESSAGE_SPAWN) {
+    } else if (
+        message->type == MICROS_PM_MESSAGE_SPAWN
+        || message->type == MICROS_PM_MESSAGE_EXEC
+    ) {
         uint32_t request_size = read_u32_le(&message->payload[12]);
 
         if (

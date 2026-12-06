@@ -109,4 +109,10 @@ enum micros_syscall_abi_result micros_sched_control_pop_event(
     struct micros_process_handle caller_process
 );
 
+void micros_sched_control_cancel_thread_event(
+    struct micros_sched_control_state *state,
+    struct micros_kernel_objects *objects,
+    micros_endpoint_t target_endpoint
+);
+
 #endif

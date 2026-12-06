@@ -572,6 +572,104 @@ static bool active_vm_load_matches_reservation(
     );
 }
 
+static bool exec_vm_state_relation_is_valid(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_process *reserved_process,
+    const struct micros_frame_ownership *ownership,
+    const struct micros_vm_handoff_state *vm
+)
+{
+    const struct micros_process *caller;
+    const struct micros_vm_kernel_mapping_record *caller_record;
+    uint64_t frame_count = 0;
+
+    if (
+        state->exec.phase == MICROS_PM_CONTROL_EXEC_NONE
+        || vm == NULL
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || micros_process_resolve(objects, state->exec.caller, &caller) != MICROS_KERNEL_OBJECT_OK
+        || !micros_vm_handoff_selected_record_is_valid(vm, state->exec.caller.slot)
+    ) {
+        return false;
+    }
+    caller_record = &vm->mappings[state->exec.caller.slot];
+    if (state->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE) {
+        return frozen_vm_reservation_relation_is_valid(state, reserved_process, ownership, vm)
+            && vm->load.load_token == state->exec.staging_load_token
+            && vm->mappings[state->reserved_process.slot].mapping_generation
+                == state->exec.staging_mapping_generation
+            && caller_record->phase == MICROS_VM_KERNEL_MAPPING_ACTIVE
+            && process_handles_equal(caller_record->process, state->exec.caller)
+            && caller_record->load_token == state->exec.old_load_token
+            && caller_record->mapping_generation == state->exec.old_mapping_generation
+            && caller_record->exit_token == 0
+            && caller->address_space_root == caller_record->root_physical_address
+            && mapping_frames_match(ownership, caller_record, state->exec.caller);
+    }
+    return process_is_empty(reserved_process)
+        && micros_frame_ownership_count_process(ownership, state->reserved_process, &frame_count)
+            == MICROS_FRAME_OWNERSHIP_OK
+        && frame_count == 0
+        && vm->load.phase == MICROS_VM_LOAD_PHASE_IDLE
+        && bytes_are_zero(
+            &vm->mappings[state->reserved_process.slot],
+            sizeof(vm->mappings[state->reserved_process.slot])
+        )
+        && caller_record->phase == MICROS_VM_KERNEL_MAPPING_ACTIVE
+        && process_handles_equal(caller_record->process, state->exec.caller)
+        && caller_record->load_token == state->exec.final_load_token
+        && caller_record->mapping_generation == state->exec.staging_mapping_generation
+        && caller_record->exit_token == 0
+        && caller_record->file_page == 0
+        && caller_record->dynamic_page_count == 0
+        && caller_record->dynamic_table_count == 0
+        && caller_record->hidden_page_count == 0
+        && caller->address_space_root == caller_record->root_physical_address
+        && mapping_frames_match(ownership, caller_record, state->exec.caller);
+}
+
+static bool exec_vm_state_is_shallow_valid(
+    const struct micros_pm_control_state *state,
+    const struct micros_vm_handoff_state *vm
+)
+{
+    const struct micros_vm_kernel_mapping_record *caller_record;
+
+    if (
+        state->exec.phase == MICROS_PM_CONTROL_EXEC_NONE
+        || vm == NULL
+        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || !micros_vm_handoff_selected_record_is_valid(vm, state->exec.caller.slot)
+    ) {
+        return false;
+    }
+    caller_record = &vm->mappings[state->exec.caller.slot];
+    if (state->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE) {
+        return vm->load.phase == MICROS_VM_LOAD_PHASE_FROZEN
+            && active_vm_load_matches_reservation(state, vm)
+            && vm->load.load_token == state->exec.staging_load_token
+            && vm->mappings[state->reserved_process.slot].mapping_generation
+                == state->exec.staging_mapping_generation
+            && caller_record->phase == MICROS_VM_KERNEL_MAPPING_ACTIVE
+            && process_handles_equal(caller_record->process, state->exec.caller)
+            && caller_record->load_token == state->exec.old_load_token
+            && caller_record->mapping_generation == state->exec.old_mapping_generation
+            && caller_record->exit_token == 0;
+    }
+    return vm->load.phase == MICROS_VM_LOAD_PHASE_IDLE
+        && bytes_are_zero(
+            &vm->mappings[state->reserved_process.slot],
+            sizeof(vm->mappings[state->reserved_process.slot])
+        )
+        && caller_record->phase == MICROS_VM_KERNEL_MAPPING_ACTIVE
+        && process_handles_equal(caller_record->process, state->exec.caller)
+        && caller_record->load_token == state->exec.final_load_token
+        && caller_record->mapping_generation == state->exec.staging_mapping_generation
+        && caller_record->exit_token == 0;
+}
+
 enum micros_pm_control_error
 micros_pm_control_runtime_validate_reservation(
     const struct micros_pm_control_state *state,
@@ -637,6 +735,16 @@ micros_pm_control_runtime_validate_reservation(
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE) {
+        return (
+            vm != NULL
+            && micros_pm_control_state_validate_objects(state, objects)
+                == MICROS_PM_CONTROL_OK
+            && micros_vm_handoff_state_validate(vm) == MICROS_VM_HANDOFF_OK
+            && exec_vm_state_relation_is_valid(state, objects, process, ownership, vm)
+        ) ? MICROS_PM_CONTROL_OK
+          : MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     if (state->prepared.token != 0) {
         return (
@@ -714,6 +822,11 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_vm_reservation(
     if (micros_process_resolve(objects, state->reserved_process, &process) != MICROS_KERNEL_OBJECT_OK) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
+    if (state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE) {
+        return micros_pm_control_validate_vm_objects(state, objects) == MICROS_PM_CONTROL_OK
+            && exec_vm_state_relation_is_valid(state, objects, process, ownership, vm)
+            ? MICROS_PM_CONTROL_OK : MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
     if (state->prepared.token != 0) {
         return micros_pm_control_validate_vm_objects(state, objects) == MICROS_PM_CONTROL_OK
             && prepared_vm_reservation_relation_is_valid(state, process, ownership, vm)
@@ -747,6 +860,11 @@ micros_pm_control_runtime_abort_preflight(
             != MICROS_VM_HANDOFF_OK
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE) {
+        return exec_vm_state_is_shallow_valid(state, vm)
+            ? MICROS_PM_CONTROL_ERROR_STATE
+            : MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     if (vm->load.phase == MICROS_VM_LOAD_PHASE_IDLE) {
         if (state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE) {
@@ -782,6 +900,11 @@ micros_pm_control_runtime_reserve_preflight(
             != MICROS_VM_HANDOFF_OK
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE) {
+        return exec_vm_state_is_shallow_valid(state, vm)
+            ? MICROS_PM_CONTROL_ERROR_STATE
+            : MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     if (state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE) {
         return exit_vm_state_is_shallow_valid(state, vm)

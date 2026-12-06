@@ -264,6 +264,10 @@ static bool initialize_object_and_memory_fixture(
             .base = UINT64_C(0x00500000),
             .size = 4 * MICROS_SV39_PAGE_SIZE,
         },
+        {
+            .base = UINT64_C(0x00600000),
+            .size = 16 * MICROS_SV39_PAGE_SIZE,
+        },
     };
     EXPECT_TRUE(
         micros_kernel_objects_initialize(

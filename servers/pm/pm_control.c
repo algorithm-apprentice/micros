@@ -209,3 +209,59 @@ micros_runtime_result_t micros_pm_control_fault_dequeue(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_exec_begin(
+    uint32_t caller_endpoint,
+    uint64_t reservation_token,
+    uint64_t staging_load_token,
+    uint64_t staging_mapping_generation
+)
+{
+    if (
+        caller_endpoint == MICROS_ENDPOINT_NONE
+        || caller_endpoint == MICROS_ENDPOINT_ANY
+        || reservation_token == 0
+        || staging_load_token == 0
+        || staging_mapping_generation == 0
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_EXEC_BEGIN,
+        caller_endpoint,
+        reservation_token,
+        staging_load_token,
+        staging_mapping_generation,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_exec_finish(
+    uint32_t caller_endpoint,
+    uint64_t reservation_token,
+    uint64_t final_load_token,
+    uint64_t staging_mapping_generation
+)
+{
+    if (
+        caller_endpoint == MICROS_ENDPOINT_NONE
+        || caller_endpoint == MICROS_ENDPOINT_ANY
+        || reservation_token == 0
+        || final_load_token == 0
+        || staging_mapping_generation == 0
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_EXEC_FINISH,
+        caller_endpoint,
+        reservation_token,
+        final_load_token,
+        staging_mapping_generation,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

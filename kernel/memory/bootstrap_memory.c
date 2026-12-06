@@ -867,6 +867,48 @@ micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
     );
 }
 
+enum micros_frame_ownership_error
+micros_frame_ownership_runtime_vm_rebind_process_preflight(
+    struct micros_process_handle from_process,
+    struct micros_process_handle to_process,
+    uint32_t expected_to_frame_count,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_process_rebind_plan *plan
+)
+{
+    if (!ownership_runtime_ready) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
+    }
+    if (!ownership_mutation_is_allowed()) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    return micros_frame_ownership_vm_rebind_process_preflight(
+        &bootstrap_ownership,
+        from_process,
+        to_process,
+        expected_to_frame_count,
+        data_physical_addresses,
+        data_physical_address_count,
+        table_physical_addresses,
+        plan
+    );
+}
+
+void
+micros_frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
+    const struct micros_frame_vm_process_rebind_plan *plan
+)
+{
+    require_vm_ownership_commit("vm-owner-rebind-commit");
+    micros_frame_ownership_vm_rebind_process_commit_prevalidated(
+        &bootstrap_ownership,
+        plan
+    );
+}
+
 enum micros_frame_ownership_error micros_frame_ownership_runtime_file_page_preflight(
     struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
 )

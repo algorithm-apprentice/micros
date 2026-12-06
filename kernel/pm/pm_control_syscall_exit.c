@@ -201,6 +201,7 @@ static enum micros_syscall_return handle_fault_dequeue(
         runtime->state->active_transaction != 0
         || runtime->state->prepared.token != 0
         || runtime->state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || runtime->state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
         || !micros_vm_handoff_pop_pm_fault_exit(runtime->handoff, &info)
     ) {
         return micros_pm_control_syscall_return_result(

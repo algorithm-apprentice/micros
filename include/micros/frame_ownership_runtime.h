@@ -105,6 +105,23 @@ micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
     const struct micros_frame_vm_process_release_plan *plan
 );
 
+enum micros_frame_ownership_error
+micros_frame_ownership_runtime_vm_rebind_process_preflight(
+    struct micros_process_handle from_process,
+    struct micros_process_handle to_process,
+    uint32_t expected_to_frame_count,
+    const uint64_t *data_physical_addresses,
+    size_t data_physical_address_count,
+    const uint64_t
+        table_physical_addresses[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT],
+    struct micros_frame_vm_process_rebind_plan *plan
+);
+
+void
+micros_frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
+    const struct micros_frame_vm_process_rebind_plan *plan
+);
+
 enum micros_kernel_object_error
 micros_frame_ownership_runtime_release_process(
     struct micros_kernel_objects *objects,

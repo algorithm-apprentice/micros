@@ -341,6 +341,15 @@ enum micros_vfs_core_error micros_vfs_handle_control(
             io,
             action
         );
+    } else if (
+        request->command == MICROS_VFS_CONTROL_EXEC_COMMIT
+    ) {
+        error = vfs_spawn_exec_commit(
+            state,
+            request,
+            io,
+            action
+        );
     } else {
         vfs_prepare_control_result(
             request,

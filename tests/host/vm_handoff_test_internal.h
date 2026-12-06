@@ -67,5 +67,6 @@ bool vm_handoff_test_test_load_abort_before_and_after_freeze(void);
 bool vm_handoff_test_test_load_failures_preserve_state(void);
 bool vm_handoff_test_test_freeze_stack_boundaries(void);
 bool vm_handoff_test_test_rejects_oversized_later_mapping_record(void);
+bool vm_handoff_test_test_exec_swap_replaces_mapping_and_slot_token(void);
 
 #endif

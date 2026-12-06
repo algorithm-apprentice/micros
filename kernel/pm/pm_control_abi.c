@@ -134,6 +134,31 @@ static enum micros_syscall_abi_result decode_exit_command(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static enum micros_syscall_abi_result decode_exec_command(
+    const struct micros_syscall_arguments *arguments,
+    struct micros_pm_control_request *candidate
+)
+{
+    if (
+        arguments->a1 > UINT32_MAX
+        || arguments->a1 == MICROS_ENDPOINT_NONE
+        || arguments->a1 == MICROS_ENDPOINT_ANY
+        || arguments->a2 == 0
+        || arguments->a3 == 0
+        || arguments->a4 == 0
+        || arguments->a5 != 0
+        || arguments->a6 != 0
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    candidate->command = (uint32_t)arguments->a0;
+    candidate->endpoint = (uint32_t)arguments->a1;
+    candidate->transaction = arguments->a2;
+    candidate->load_token = arguments->a3;
+    candidate->mapping_generation = arguments->a4;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 enum micros_syscall_abi_result micros_pm_control_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_pm_control_request *request
@@ -186,6 +211,11 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         || arguments->a0 == MICROS_PM_CONTROL_FAULT_DEQUEUE
     ) {
         result = decode_exit_command(arguments, &candidate);
+    } else if (
+        arguments->a0 == MICROS_PM_CONTROL_EXEC_BEGIN
+        || arguments->a0 == MICROS_PM_CONTROL_EXEC_FINISH
+    ) {
+        result = decode_exec_command(arguments, &candidate);
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

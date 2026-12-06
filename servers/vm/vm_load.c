@@ -131,6 +131,7 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     struct micros_vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
+    uint64_t exec_replace_load_token,
     const uint8_t *executable_bytes,
     size_t executable_size,
     const uint8_t *request_bytes,
@@ -166,6 +167,7 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     vm_core_zero_bytes(&candidate, sizeof(candidate));
     candidate.process_reservation_token = process_reservation_token;
     candidate.semantic_pid = semantic_pid;
+    candidate.exec_replace_load_token = exec_replace_load_token;
     candidate.stack_values = *stack_values;
     candidate.executable_size = (uint32_t)executable_size;
     candidate.request_size = (uint32_t)request_size;
@@ -221,13 +223,69 @@ enum micros_vm_core_error micros_vm_load_prepare(
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
     error = vm_load_prepare_transaction(
-        state, process_reservation_token, semantic_pid,
+        state, process_reservation_token, semantic_pid, 0,
         executable_bytes, executable_size, request_bytes, request_size, stack_values
     );
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
     return MICROS_VM_CORE_OK;
+}
+
+enum micros_vm_core_error micros_vm_exec_load_prepare(
+    struct micros_vm_state *state,
+    uint64_t process_reservation_token,
+    uint64_t semantic_pid,
+    uint64_t old_load_token,
+    const uint8_t *executable_bytes,
+    size_t executable_size,
+    const uint8_t *request_bytes,
+    size_t request_size,
+    const struct micros_application_stack_values *stack_values
+)
+{
+    const struct micros_vm_mapping_record *replaced;
+    enum micros_vm_core_error error;
+    size_t replaced_slot;
+
+    if (
+        state == NULL || executable_bytes == NULL
+        || request_bytes == NULL || stack_values == NULL
+    ) {
+        return MICROS_VM_CORE_ERROR_ARGUMENT;
+    }
+    error = vm_core_validate_selected_state(state);
+    if (error != MICROS_VM_CORE_OK) {
+        return error;
+    }
+    if (state->phase != MICROS_VM_LOADER_IDLE || old_load_token == 0) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    if (!prepare_source_shape_is_valid(
+        state, process_reservation_token, semantic_pid,
+        executable_bytes, executable_size, request_bytes, request_size, stack_values
+    )) {
+        return MICROS_VM_CORE_ERROR_ARGUMENT;
+    }
+    replaced_slot = micros_vm_load_token_slot(old_load_token);
+    if (replaced_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    if (!vm_core_record_header_is_valid(state, replaced_slot)) {
+        return MICROS_VM_CORE_ERROR_INVARIANT;
+    }
+    replaced = &state->mapping_records[replaced_slot];
+    if (
+        replaced->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || replaced->load_token != old_load_token
+        || replaced->semantic_pid != semantic_pid
+    ) {
+        return vm_core_prepare_failure(state, MICROS_VM_CORE_ERROR_STATE);
+    }
+    return vm_load_prepare_transaction(
+        state, process_reservation_token, semantic_pid, old_load_token,
+        executable_bytes, executable_size, request_bytes, request_size, stack_values
+    );
 }
 
 static bool load_record_identity_is_available(
@@ -240,14 +298,20 @@ static bool load_record_identity_is_available(
     for (slot = 0; slot < MICROS_VM_MAPPING_RECORD_CAPACITY; ++slot) {
         const struct micros_vm_mapping_record *record = &state->mapping_records[slot];
 
-        if (
-            !vm_core_record_is_zero(record)
-            && (
-                record->load_token == load_token
-                || record->semantic_pid == state->transaction.semantic_pid
-            )
-        ) {
+        if (vm_core_record_is_zero(record)) {
+            continue;
+        }
+        if (record->load_token == load_token) {
             return false;
+        }
+        if (record->semantic_pid == state->transaction.semantic_pid) {
+            if (
+                state->transaction.exec_replace_load_token == 0
+                || record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+                || record->load_token != state->transaction.exec_replace_load_token
+            ) {
+                return false;
+            }
         }
     }
     return true;
@@ -809,6 +873,7 @@ enum micros_vm_core_error micros_vm_load_committed(
     }
     if (
         state->phase != MICROS_VM_LOADER_FROZEN
+        || state->transaction.exec_replace_load_token != 0
         || load_token != state->transaction.load_token
         || mapping_generation
             != state->transaction.mapping_generation
@@ -819,6 +884,88 @@ enum micros_vm_core_error micros_vm_load_committed(
     record =
         &state->mapping_records[state->transaction.process.slot];
     record->phase = MICROS_VM_MAPPING_RECORD_ACTIVE;
+    vm_core_clear_transaction(state);
+    state->phase = MICROS_VM_LOADER_IDLE;
+    return MICROS_VM_CORE_OK;
+}
+
+enum micros_vm_core_error micros_vm_exec_committed(
+    struct micros_vm_state *state,
+    uint64_t old_load_token,
+    uint64_t staging_load_token,
+    uint64_t staging_mapping_generation,
+    uint64_t semantic_pid,
+    uint64_t final_load_token
+)
+{
+    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
+    struct micros_vm_mapping_record *caller_record;
+    struct micros_vm_mapping_record *staging_record;
+    size_t caller_slot;
+    size_t staging_slot;
+    uint32_t caller_generation;
+    size_t entry_index;
+
+    if (error != MICROS_VM_CORE_OK) {
+        return error;
+    }
+    if (
+        state->phase != MICROS_VM_LOADER_FROZEN
+        || old_load_token == 0
+        || final_load_token == 0
+        || state->transaction.exec_replace_load_token != old_load_token
+        || state->transaction.load_token != staging_load_token
+        || state->transaction.mapping_generation != staging_mapping_generation
+        || state->transaction.semantic_pid != semantic_pid
+    ) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    caller_slot = micros_vm_load_token_slot(old_load_token);
+    staging_slot = state->transaction.process.slot;
+    if (
+        caller_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+        || caller_slot == staging_slot
+        || micros_vm_load_token_slot(final_load_token) != caller_slot
+        || state->file_pages[caller_slot] != 0
+    ) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    if (
+        !vm_core_record_header_is_valid(state, caller_slot)
+        || !vm_core_selected_record_is_valid(state, caller_slot)
+        || !vm_core_record_header_is_valid(state, staging_slot)
+        || !vm_core_selected_record_is_valid(state, staging_slot)
+    ) {
+        return MICROS_VM_CORE_ERROR_INVARIANT;
+    }
+    caller_record = &state->mapping_records[caller_slot];
+    staging_record = &state->mapping_records[staging_slot];
+    if (
+        caller_record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || caller_record->load_token != old_load_token
+        || caller_record->semantic_pid != semantic_pid
+        || staging_record->phase != MICROS_VM_MAPPING_RECORD_FROZEN
+        || staging_record->load_token != staging_load_token
+        || staging_record->mapping_generation != staging_mapping_generation
+        || staging_record->semantic_pid != semantic_pid
+    ) {
+        return MICROS_VM_CORE_ERROR_STATE;
+    }
+    for (entry_index = 0; entry_index < caller_record->entry_count; ++entry_index) {
+        uint64_t frame_index;
+
+        (void)vm_core_physical_to_frame_index(
+            state, caller_record->entries[entry_index].physical_address, &frame_index
+        );
+        vm_core_release_frame_prevalidated(state, frame_index);
+    }
+    caller_generation = caller_record->process_generation;
+    vm_core_copy_bytes(caller_record, staging_record, sizeof(*caller_record));
+    caller_record->load_token = final_load_token;
+    caller_record->process_slot = (uint16_t)caller_slot;
+    caller_record->process_generation = caller_generation;
+    caller_record->phase = MICROS_VM_MAPPING_RECORD_ACTIVE;
+    vm_core_zero_bytes(staging_record, sizeof(*staging_record));
     vm_core_clear_transaction(state);
     state->phase = MICROS_VM_LOADER_IDLE;
     return MICROS_VM_CORE_OK;

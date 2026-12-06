@@ -26,4 +26,9 @@ bool micros_sched_control_consume_user_timer_tick(void);
 
 void micros_sched_control_runtime_timer_tick(void);
 
+void micros_sched_control_runtime_cancel_thread_event(
+    struct micros_kernel_objects *objects,
+    micros_endpoint_t target_endpoint
+);
+
 #endif

@@ -25,7 +25,7 @@ enum micros_vm_service_error vm_service_load(
 enum micros_vm_service_error vm_service_release(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
     void *backend_context, const struct vm_service_request *request,
-    enum micros_vm_control_result *result
+    enum micros_vm_control_result *result, uint64_t outputs[4]
 );
 
 #endif

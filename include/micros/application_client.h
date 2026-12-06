@@ -62,6 +62,17 @@ enum micros_application_client_error micros_application_spawn(
     struct micros_application_pm_result *result
 );
 
+/* Only returns on failure; on success the caller image is replaced without replying. */
+enum micros_application_client_error micros_application_exec(
+    struct micros_application_client *client,
+    const char *path,
+    const char *const arguments[],
+    size_t argument_count,
+    const char *const environment[],
+    size_t environment_count,
+    struct micros_application_pm_result *result
+);
+
 enum micros_application_client_error micros_application_wait(
     uint64_t pid,
     struct micros_application_pm_result *result

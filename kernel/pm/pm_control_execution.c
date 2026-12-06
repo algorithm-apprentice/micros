@@ -26,6 +26,7 @@ static enum micros_pm_control_error validate_frozen_mapping(
 
     if (
         state->prepared.token != 0
+        || state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
         || reservation_token == 0
         || load_token == 0
         || mapping_generation == 0

@@ -28,6 +28,7 @@ static enum micros_pm_control_error resolve_running_process(
         state->active_transaction != 0
         || state->prepared.token != 0
         || state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || state->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
         || endpoint_value == MICROS_ENDPOINT_NONE
         || endpoint_value == MICROS_ENDPOINT_ANY
         || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
