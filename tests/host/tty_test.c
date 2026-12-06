@@ -308,7 +308,7 @@ static bool test_canonical_input_and_staged_read(void)
         && receive_expected_echo(&state, 0x7f, "\b \b", 3)
         && receive_expected_echo(&state, 'c', "c", 1)
         && receive_expected_echo(&state, '\r', "\n", 1)
-        && receive_expected_echo(&state, 0x03, NULL, 0)
+        && receive_expected_echo(&state, 0x01, NULL, 0)
         && micros_tty_input_has_line(&state)
         && state.input_count == 3
         && state.completed_line_count == 1
@@ -339,6 +339,27 @@ static bool test_canonical_input_and_staged_read(void)
         && !micros_tty_input_has_line(&state)
         && micros_tty_state_validate(&state) == MICROS_TTY_CORE_OK
     );
+    {
+        struct micros_tty_effects effects;
+
+        EXPECT_TRUE(
+            micros_tty_receive_byte(&state, 'x', &effects) == MICROS_TTY_CORE_OK
+            && state.current_line_length == 1
+            && micros_tty_receive_byte(&state, 0x03, &effects) == MICROS_TTY_CORE_OK
+            && effects.echo_count == 3 && effects.echo[0] == '^' && effects.echo[1] == 'C'
+            && effects.echo[2] == '\n' && effects.signal_event == MICROS_TTY_EVENT_SIGINT
+            && state.current_line_length == 0 && state.input_count == 0
+            && micros_tty_receive_byte(&state, 'y', &effects) == MICROS_TTY_CORE_OK
+            && micros_tty_receive_byte(&state, 0x1c, &effects) == MICROS_TTY_CORE_OK
+            && effects.echo_count == 3 && effects.echo[0] == '^' && effects.echo[1] == '\\'
+            && effects.echo[2] == '\n' && effects.signal_event == MICROS_TTY_EVENT_SIGQUIT
+            && state.current_line_length == 0
+            && micros_tty_receive_byte(&state, 0x1a, &effects) == MICROS_TTY_CORE_OK
+            && effects.echo_count == 3 && effects.echo[0] == '^' && effects.echo[1] == 'Z'
+            && effects.echo[2] == '\n' && effects.signal_event == MICROS_TTY_EVENT_SIGTSTP
+            && micros_tty_state_validate(&state) == MICROS_TTY_CORE_OK
+        );
+    }
     return true;
 }
 

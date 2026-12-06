@@ -141,8 +141,13 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
     }
+    *notification = effects.signal_event;
     if (previous_count < MICROS_TTY_INPUT_CAPACITY && state->terminal.input_count == MICROS_TTY_INPUT_CAPACITY) {
-        return micros_tty_service_complete_read(state, io, notification);
+        uint64_t read_notification = 0;
+
+        error = micros_tty_service_complete_read(state, io, &read_notification);
+        *notification |= read_notification;
+        return error;
     }
     return MICROS_TTY_SERVICE_OK;
 }

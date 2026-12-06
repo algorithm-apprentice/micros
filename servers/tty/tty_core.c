@@ -389,6 +389,30 @@ enum micros_tty_core_error micros_tty_receive_byte(
             committed_effects.echo[1] = ' ';
             committed_effects.echo[2] = '\b';
         }
+    } else if (byte == 0x03 || byte == 0x1c || byte == 0x1a) {
+        while (state->current_line_length != 0) {
+            tail = input_index(state, state->input_count - 1);
+            if (state->input[tail].flags != 0) {
+                return MICROS_TTY_CORE_ERROR_INVARIANT;
+            }
+            --state->input_count;
+            --state->current_line_length;
+            state->input[tail].byte = 0;
+            state->input[tail].flags = 0;
+        }
+        committed_effects.echo_count = 3;
+        committed_effects.echo[0] = '^';
+        committed_effects.echo[2] = '\n';
+        if (byte == 0x03) {
+            committed_effects.echo[1] = 'C';
+            committed_effects.signal_event = (uint8_t)MICROS_TTY_EVENT_SIGINT;
+        } else if (byte == 0x1c) {
+            committed_effects.echo[1] = '\\';
+            committed_effects.signal_event = (uint8_t)MICROS_TTY_EVENT_SIGQUIT;
+        } else {
+            committed_effects.echo[1] = 'Z';
+            committed_effects.signal_event = (uint8_t)MICROS_TTY_EVENT_SIGTSTP;
+        }
     } else if (byte == '\t' || byte >= 0x20) {
         if (
             state->input_count

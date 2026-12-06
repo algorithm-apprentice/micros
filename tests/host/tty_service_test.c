@@ -1048,6 +1048,10 @@ static bool test_input_transfers_at_full_boundary(void)
         && notification == MICROS_TTY_EVENT_COMPLETION && state.terminal.input_count == 192
         && micros_tty_service_receive_byte(&state, &io, 'X', &notification) == MICROS_TTY_SERVICE_OK
         && notification == 0 && state.terminal.input_count == 193 && fixture.remote_length == 64
+        && micros_tty_service_receive_byte(&state, &io, 0x03, &notification) == MICROS_TTY_SERVICE_OK
+        && notification == MICROS_TTY_EVENT_SIGINT && state.terminal.input_count == 192
+        && micros_tty_service_receive_byte(&state, &io, 0x1a, &notification) == MICROS_TTY_SERVICE_OK
+        && notification == MICROS_TTY_EVENT_SIGTSTP && state.terminal.input_count == 192
     );
     return true;
 }

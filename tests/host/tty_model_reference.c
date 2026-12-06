@@ -105,6 +105,19 @@ void tty_model_reference_receive_byte(
         );
         return;
     }
+    if (byte == 0x03 || byte == 0x1c || byte == 0x1a) {
+        uint8_t sig_echo[3] = {'^', byte == 0x03 ? 'C' : (byte == 0x1c ? '\\' : 'Z'), '\n'};
+
+        while (reference->current_line_length != 0) {
+            tail = tty_model_reference_input_index(reference, reference->input_count - 1);
+            --reference->input_count;
+            --reference->current_line_length;
+            reference->input[tail].byte = 0;
+            reference->input[tail].flags = 0;
+        }
+        tty_model_reference_enqueue_echo(reference, sig_echo, sizeof(sig_echo));
+        return;
+    }
     if (byte != '\t' && byte < 0x20) {
         return;
     }

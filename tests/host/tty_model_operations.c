@@ -483,7 +483,17 @@ bool tty_model_input_irq(
         };
         ++model->completed_read_count;
     }
-    MODEL_EXPECT(model, notification == (will_complete || write_complete ? MICROS_TTY_EVENT_COMPLETION : 0));
+    {
+        uint64_t expected_sig = byte == 0x03 ? MICROS_TTY_EVENT_SIGINT
+            : (byte == 0x1c ? MICROS_TTY_EVENT_SIGQUIT
+               : (byte == 0x1a ? MICROS_TTY_EVENT_SIGTSTP : 0));
+
+        MODEL_EXPECT(
+            model,
+            notification == ((will_complete || write_complete ? MICROS_TTY_EVENT_COMPLETION : 0)
+                             | expected_sig)
+        );
+    }
     ++model->input_irq_count;
     return true;
 }

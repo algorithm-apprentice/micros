@@ -296,6 +296,7 @@ static bool notify_vfs(uint64_t events)
                 & ~(
                     MICROS_TTY_EVENT_COMPLETION
                     | MICROS_TTY_EVENT_WRITABLE
+                    | MICROS_TTY_EVENT_SIGNAL_MASK
                 )
             ) == 0
             && micros_runtime_notify(

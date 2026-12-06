@@ -98,10 +98,12 @@ static const struct micros_privilege_profile profiles[] = {
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_CALL
             | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
             | TARGET(TTY)
             | ROOT_FS_TARGETS,
+        .notify_targets = TARGET(PM),
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
