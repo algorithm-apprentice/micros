@@ -23,8 +23,11 @@ read-only file page through the asynchronous VFS/VM interface. Milestone 9
 has begun with dynamic VM regions, kernel-to-VM asynchronous user page faults,
 fault-safe process termination (`MICROS_PM_EXIT_FAULT`), and demand-zero
 anonymous `mmap`/`munmap`/`mprotect` ([ADR-0155](adr/0155-dynamic-vm-regions-and-user-page-faults.md),
-`test-qemu-vm-fault`). Copy-on-write `fork`, `exec`, pipes, signals, and
-public POSIX headers/libc remain later Step 18 slices.
+`test-qemu-vm-fault`). Slice 2 adds shared descriptor offsets, seek,
+close-on-exec flags, metadata, and blocking anonymous pipes
+([ADR-0156](adr/0156-vfs-posix-descriptors-and-pipes.md), `test-qemu-vfs-posix`).
+`exec` and copy-on-write `fork` build on these descriptor lifetimes. Additional
+VFS mutations, named FIFOs, signals, and public POSIX headers/libc remain open.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

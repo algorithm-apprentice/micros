@@ -393,6 +393,18 @@ static enum micros_vfs_backend_status tty_call(
     return MICROS_VFS_BACKEND_OK;
 }
 
+static enum micros_vfs_backend_status reply_application(
+    void *context, const struct micros_vfs_result_action *result
+)
+{
+    struct micros_ipc_message message;
+
+    (void)context;
+    return micros_vfs_service_build_result(result, &message) == MICROS_VFS_SERVICE_OK
+        && micros_runtime_reply(result->reply_token, &message) == MICROS_SYSCALL_ABI_OK
+        ? MICROS_VFS_BACKEND_OK : MICROS_VFS_BACKEND_INVARIANT;
+}
+
 void micros_service_main(void)
 {
     struct vfs_service_runtime runtime;
@@ -407,6 +419,7 @@ void micros_service_main(void)
         .backend_grant_revoke = backend_grant_revoke,
         .ramfs_call = ramfs_call,
         .tty_call = tty_call,
+        .reply_application = reply_application,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
 #endif

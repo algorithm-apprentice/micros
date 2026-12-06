@@ -37,8 +37,10 @@ struct micros_application_process_snapshot {
 
 struct micros_application_vfs_result {
     enum micros_vfs_result result;
+    /* PIPE returns read/write descriptors here and in mode. FCNTL returns its value here. */
     uint32_t descriptor;
     uint32_t mode;
+    /* STAT/FSTAT return size here and object identity in position. */
     uint64_t count;
     uint64_t position;
 };
@@ -82,6 +84,31 @@ enum micros_application_client_error micros_application_open(
 enum micros_application_client_error micros_application_close(
     uint32_t descriptor,
     struct micros_application_vfs_result *result
+);
+
+/* Flags for PIPE, DUP and DUP2 use MICROS_VFS_FD_CLOEXEC. */
+enum micros_application_client_error micros_application_pipe(
+    uint32_t flags, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_dup(
+    uint32_t descriptor, uint32_t minimum, uint32_t flags, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_dup2(
+    uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_fcntl(
+    uint32_t descriptor, enum micros_vfs_fcntl_command command, uint32_t argument,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_lseek(
+    uint32_t descriptor, int64_t offset, enum micros_vfs_seek_whence whence,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_fstat(
+    uint32_t descriptor, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_stat(
+    struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
 );
 
 enum micros_application_client_error micros_application_read(

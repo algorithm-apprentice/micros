@@ -1,0 +1,68 @@
+#ifndef MICROS_LIB_VFS_PROTOCOL_H
+#define MICROS_LIB_VFS_PROTOCOL_H
+
+#include <stdbool.h>
+
+#include "micros/mfs.h"
+#include "micros/ramfs.h"
+#include "micros/spawn.h"
+#include "micros/vfs.h"
+#include "micros/vm_file.h"
+
+static inline bool micros_vfs_result_is_defined(int32_t value)
+{
+    return value >= MICROS_VFS_RESULT_NOT_SEEKABLE && value <= MICROS_VFS_RESULT_OK;
+}
+
+static inline bool micros_vfs_success_fields_are_valid(
+    uint32_t type, uint32_t descriptor, uint32_t mode, uint64_t count, uint64_t position
+)
+{
+    switch (type) {
+    case MICROS_VFS_MESSAGE_OPEN:
+        return descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY && mode != 0 && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_CLOSE:
+    case MICROS_VFS_MESSAGE_MKDIR:
+    case MICROS_VFS_MESSAGE_CHDIR:
+    case MICROS_VFS_MESSAGE_UNMAP_FILE:
+        return descriptor == 0 && mode == 0 && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_MAP_FILE:
+        return descriptor == 0 && mode == 0 && count == 0 && position == MICROS_VM_FILE_ADDRESS;
+    case MICROS_VFS_MESSAGE_READ:
+    case MICROS_VFS_MESSAGE_WRITE:
+        return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX;
+    case MICROS_VFS_MESSAGE_GETDENTS:
+        return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX
+            && count % MICROS_VFS_DIRECTORY_RECORD_SIZE == 0;
+    case MICROS_VFS_MESSAGE_PIPE:
+        return descriptor < mode && mode < MICROS_SPAWN_DESCRIPTOR_CAPACITY && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_DUP:
+    case MICROS_VFS_MESSAGE_DUP2:
+        return descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY && mode == 0 && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_FCNTL:
+        return (descriptor & ~(MICROS_VFS_ACCESS_DEFINED_MASK | MICROS_VFS_FD_DEFINED_MASK)) == 0
+            && mode == 0 && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_LSEEK:
+        return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
+    case MICROS_VFS_MESSAGE_STAT:
+    case MICROS_VFS_MESSAGE_FSTAT:
+        if (descriptor != 0 || (mode & ~(MICROS_RAMFS_MODE_TYPE_MASK | MICROS_RAMFS_MODE_PERMISSIONS)) != 0) {
+            return false;
+        }
+        switch (mode & MICROS_RAMFS_MODE_TYPE_MASK) {
+        case MICROS_RAMFS_MODE_REGULAR:
+            return (position >> 32) != 0 && count <= MICROS_MFS_FILE_SIZE_MAX;
+        case MICROS_RAMFS_MODE_DIRECTORY:
+            return (position >> 32) != 0 && count == 0;
+        case MICROS_VFS_MODE_CHAR:
+        case MICROS_VFS_MODE_FIFO:
+            return type == MICROS_VFS_MESSAGE_FSTAT && position != 0 && (position >> 32) == 0 && count == 0;
+        default:
+            return false;
+        }
+    default:
+        return false;
+    }
+}
+
+#endif

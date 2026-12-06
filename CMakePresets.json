@@ -279,6 +279,15 @@
       }
     },
     {
+      "name": "riscv64-vfs-posix-test",
+      "displayName": "RISC-V 64 descriptor and pipe integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-vfs-posix-test",
+      "cacheVariables": {
+        "MICROS_BUILD_VFS_POSIX_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -803,6 +812,11 @@
       "name": "test-qemu-vm-fault",
       "configurePreset": "riscv64-vm-fault-test",
       "targets": ["test-qemu-vm-fault"]
+    },
+    {
+      "name": "test-qemu-vfs-posix",
+      "configurePreset": "riscv64-vfs-posix-test",
+      "targets": ["test-qemu-vfs-posix"]
     },
     {
       "name": "build-tty-service-image",
@@ -1517,6 +1531,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-vm-fault-test" },
         { "type": "build", "name": "test-qemu-vm-fault" }
+      ]
+    },
+    {
+      "name": "test-qemu-vfs-posix",
+      "steps": [
+        { "type": "configure", "name": "riscv64-vfs-posix-test" },
+        { "type": "build", "name": "test-qemu-vfs-posix" }
       ]
     },
     {

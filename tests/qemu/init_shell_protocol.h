@@ -14,6 +14,8 @@ enum {
     MICROS_INIT_SHELL_REPORT_FILE_CHILD = 4,
 #elif defined(MICROS_BUILD_VM_FAULT_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 9,
+#elif defined(MICROS_BUILD_VFS_POSIX_TEST)
+    MICROS_INIT_SHELL_FINAL_PID = 4,
 #else
     MICROS_INIT_SHELL_FINAL_PID = 6,
 #endif
@@ -30,6 +32,9 @@ enum {
 #elif defined(MICROS_BUILD_VM_FAULT_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_VM_FAULT_TEST_PASS init=production shell=foreground resources=baseline\n"
+#elif defined(MICROS_BUILD_VFS_POSIX_TEST)
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_VFS_POSIX_TEST_PASS init=production shell=foreground resources=baseline\n"
 #else
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_SHELL_TEST_PASS init=production shell=foreground " \

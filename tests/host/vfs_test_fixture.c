@@ -3,6 +3,27 @@
 
 #include <string.h>
 
+static enum micros_vfs_backend_status fixture_reply_application(
+    void *context,
+    const struct micros_vfs_result_action *result
+)
+{
+    struct vfs_test_fixture *fixture = context;
+
+    if (
+        fixture == NULL
+        || result == NULL
+        || !result->active
+        || result->reply_token == 0
+        || fixture->async_reply_count
+            >= sizeof(fixture->async_replies) / sizeof(fixture->async_replies[0])
+    ) {
+        return MICROS_VFS_BACKEND_INVARIANT;
+    }
+    fixture->async_replies[fixture->async_reply_count++] = *result;
+    return MICROS_VFS_BACKEND_OK;
+}
+
 void vfs_test_fixture_initialize(
     struct vfs_test_fixture *fixture,
     micros_endpoint_t vfs_endpoint,
@@ -27,6 +48,7 @@ void vfs_test_fixture_initialize(
         vfs_test_fixture_backend_grant_revoke;
     fixture->io.ramfs_call = vfs_test_fixture_ramfs_call;
     fixture->io.tty_call = vfs_test_fixture_tty_call;
+    fixture->io.reply_application = fixture_reply_application;
     fixture->io.context = fixture;
     vfs_test_fixture_seed_ramfs(fixture);
 }

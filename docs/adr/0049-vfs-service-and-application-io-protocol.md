@@ -21,6 +21,10 @@
 
 ## Context
 
+[ADR-0156](0156-vfs-posix-descriptors-and-pipes.md) extends this initial
+protocol with duplication, descriptor flags, seek, metadata, and anonymous
+pipes that can make progress while the console slot is occupied.
+
 Development-DAG Step 12 is complete:
 
 - launcher, VM, PM, TTY, RAMFS, and the reserved VFS identity form the static

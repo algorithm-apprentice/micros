@@ -35,30 +35,20 @@ static bool spawn_names_process(
 
 static enum micros_vfs_core_error release_process_descriptors(
     struct micros_vfs_state *state,
-    struct micros_vfs_process_record *process,
+    size_t process_slot,
     const struct micros_vfs_io *io
 )
 {
-    size_t descriptor;
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+    uint32_t descriptor;
 
     for (
         descriptor = 0;
         descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY;
         ++descriptor
     ) {
-        uint16_t reference = process->descriptors[descriptor];
-
-        if (reference == 0) {
-            continue;
-        }
-        process->descriptors[descriptor] = 0;
-        if (
-            vfs_release_open_file_reference(
-                state,
-                reference - 1,
-                io
-            ) != MICROS_VFS_CORE_OK
-        ) {
+        if (process->descriptors[descriptor] != 0
+            && vfs_close_descriptor(state, process_slot, descriptor, io) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     }
@@ -99,17 +89,15 @@ static enum micros_vfs_core_error release_process_owned_state(
 {
     struct micros_vfs_process_record *process =
         &state->processes[process_slot];
+    uint16_t pipe;
 
-    if (
-        vfs_console_cleanup_pending_operation(
+    if (vfs_console_cleanup_pending_operation(state, endpoint, io, debt) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    pipe = vfs_pipe_cancel_wait(state, process_slot);
+    if (release_process_descriptors(
             state,
-            endpoint,
-            io,
-            debt
-        ) != MICROS_VFS_CORE_OK
-        || release_process_descriptors(
-            state,
-            process,
+            process_slot,
             io
         ) != MICROS_VFS_CORE_OK
         || release_process_directories(
@@ -121,7 +109,9 @@ static enum micros_vfs_core_error release_process_owned_state(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     vfs_zero_bytes(process, sizeof(*process));
-    return MICROS_VFS_CORE_OK;
+    /* Removing a large waiting write may make the next write ready. Check
+     * after closing descriptors, including any read end owned by the exiter. */
+    return pipe == 0 ? MICROS_VFS_CORE_OK : vfs_pipe_wake(state, pipe, io);
 }
 
 enum micros_vfs_core_error vfs_process_attach_console(

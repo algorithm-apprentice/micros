@@ -3,12 +3,27 @@
 #include <stddef.h>
 #include <stdint.h>
 
-static bool request_type_is_known(uint32_t type)
+bool micros_vfs_application_type_is_known(uint32_t type)
 {
-    return (
-        type >= MICROS_VFS_MESSAGE_OPEN
-        && type <= MICROS_VFS_MESSAGE_CHDIR
-    );
+    switch (type) {
+    case MICROS_VFS_MESSAGE_OPEN:
+    case MICROS_VFS_MESSAGE_CLOSE:
+    case MICROS_VFS_MESSAGE_READ:
+    case MICROS_VFS_MESSAGE_WRITE:
+    case MICROS_VFS_MESSAGE_GETDENTS:
+    case MICROS_VFS_MESSAGE_MKDIR:
+    case MICROS_VFS_MESSAGE_CHDIR:
+    case MICROS_VFS_MESSAGE_PIPE:
+    case MICROS_VFS_MESSAGE_DUP:
+    case MICROS_VFS_MESSAGE_DUP2:
+    case MICROS_VFS_MESSAGE_FCNTL:
+    case MICROS_VFS_MESSAGE_LSEEK:
+    case MICROS_VFS_MESSAGE_FSTAT:
+    case MICROS_VFS_MESSAGE_STAT:
+        return true;
+    default:
+        return false;
+    }
 }
 
 enum micros_vfs_core_error micros_vfs_mount(
@@ -354,7 +369,7 @@ static enum micros_vfs_core_error prepare_application_request(
     if (request->reply_token == 0) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (!request_type_is_known(request->type)) {
+    if (!micros_vfs_application_type_is_known(request->type)) {
         vfs_prepare_result(
             request,
             MICROS_VFS_RESULT_BAD_TYPE,
@@ -400,6 +415,9 @@ static enum micros_vfs_core_error prepare_application_request(
             action
         );
         return MICROS_VFS_CORE_OK;
+    }
+    if (state->pipe_waiters[*process_slot].reply_token != 0) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
     }
     return MICROS_VFS_CORE_OK;
 }
@@ -455,6 +473,16 @@ static enum micros_vfs_core_error dispatch_application_request(
             io,
             action
         );
+    case MICROS_VFS_MESSAGE_STAT:
+        return vfs_namespace_handle_stat(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_PIPE:
+        return vfs_descriptor_handle_pipe(state, process_slot, request, action);
+    case MICROS_VFS_MESSAGE_DUP:
+    case MICROS_VFS_MESSAGE_DUP2:
+    case MICROS_VFS_MESSAGE_FCNTL:
+    case MICROS_VFS_MESSAGE_LSEEK:
+    case MICROS_VFS_MESSAGE_FSTAT:
+        return vfs_descriptor_handle_request(state, process_slot, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

@@ -106,6 +106,8 @@ struct vfs_test_fixture {
     bool inject_tty_result;
     enum micros_vfs_tty_operation injected_tty_operation;
     enum micros_tty_result injected_tty_result;
+    struct micros_vfs_result_action async_replies[32];
+    size_t async_reply_count;
 };
 
 void vfs_test_fixture_initialize(

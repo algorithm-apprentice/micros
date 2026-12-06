@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Also legal in directory records and fstat/stat results. */
+/* Synthetic objects are reported by FSTAT; symlinks can appear in GETDENTS. */
 #define MICROS_VFS_MODE_FIFO UINT32_C(0x00001000)
 #define MICROS_VFS_MODE_CHAR UINT32_C(0x00002000)
 #define MICROS_VFS_MODE_SYMLINK UINT32_C(0x0000a000)
@@ -27,6 +27,7 @@ enum micros_vfs_seek_whence {
 enum {
     MICROS_VFS_PROTOCOL_VERSION = 1,
     MICROS_VFS_TRANSFER_MAX = 4096,
+    MICROS_VFS_PIPE_BUF = MICROS_VFS_TRANSFER_MAX,
     MICROS_VFS_PATH_MAX = 4096,
     MICROS_VFS_NAME_MAX = 60,
     MICROS_VFS_DIRECTORY_RECORD_SIZE = 80,
@@ -45,6 +46,7 @@ enum {
 #define MICROS_VFS_OPEN_CREATE UINT32_C(0x00000004)
 #define MICROS_VFS_OPEN_EXCLUSIVE UINT32_C(0x00000008)
 #define MICROS_VFS_OPEN_DIRECTORY UINT32_C(0x00000010)
+#define MICROS_VFS_OPEN_CLOEXEC UINT32_C(0x00000020)
 #define MICROS_VFS_OPEN_DEFINED_MASK \
     ( \
         MICROS_VFS_OPEN_READ \
@@ -52,6 +54,7 @@ enum {
         | MICROS_VFS_OPEN_CREATE \
         | MICROS_VFS_OPEN_EXCLUSIVE \
         | MICROS_VFS_OPEN_DIRECTORY \
+        | MICROS_VFS_OPEN_CLOEXEC \
     )
 
 #define MICROS_VFS_MESSAGE_OPEN UINT32_C(0x00040001)

@@ -122,6 +122,7 @@ static bool create_data(void)
 static bool read_data(void)
 {
     struct micros_application_vfs_result reply;
+    struct micros_application_vfs_result path;
     uint32_t fd;
 
     if (micros_application_open(&client, "/../persist//data", MICROS_VFS_OPEN_READ, 0, &reply)
@@ -130,7 +131,19 @@ static bool read_data(void)
         return false;
     }
     fd = reply.descriptor;
-    return micros_application_read(&client, fd, sizeof(client.page), &reply) == MICROS_APPLICATION_CLIENT_OK
+    return micros_application_stat(&client, "/persist/data", &path) == MICROS_APPLICATION_CLIENT_OK
+        && path.result == MICROS_VFS_RESULT_OK && path.count == sizeof(expected) - 1
+        && path.mode == (MICROS_RAMFS_MODE_REGULAR | 0640)
+        && micros_application_fstat(fd, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK && reply.mode == path.mode
+        && reply.count == path.count && reply.position == path.position
+        && micros_application_lseek(fd, 1, MICROS_VFS_SEEK_END, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK && reply.position == path.count + 1
+        && micros_application_read(&client, fd, 1, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK && reply.count == 0 && reply.position == path.count + 1
+        && micros_application_lseek(fd, 0, MICROS_VFS_SEEK_SET, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK && reply.position == 0
+        && micros_application_read(&client, fd, sizeof(client.page), &reply) == MICROS_APPLICATION_CLIENT_OK
         && reply.result == MICROS_VFS_RESULT_OK
         && reply.count == sizeof(expected) - 1 && reply.position == sizeof(expected) - 1
         && micros_text_bytes_equal(client.page, expected, sizeof(expected) - 1)

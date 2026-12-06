@@ -282,8 +282,7 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
 )
 {
     struct micros_vfs_open_file *open_file;
-    size_t vnode_slot = 0;
-    bool release_vnode = false;
+    struct micros_vfs_open_file closing;
 
     if (
         open_file_slot >= MICROS_VFS_OPEN_FILE_CAPACITY
@@ -294,38 +293,35 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     open_file = &state->open_files[open_file_slot];
-    --open_file->reference_count;
-    if (open_file->reference_count != 0) {
+    if (open_file->reference_count > 1) {
+        --open_file->reference_count;
         return MICROS_VFS_CORE_OK;
     }
-    if (open_file->kind == MICROS_VFS_OBJECT_RAMFS) {
-        if (
-            !vfs_reference_is_valid(
-                open_file->vnode,
-                MICROS_VFS_VNODE_CAPACITY
-            )
-        ) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
-        }
-        vnode_slot = open_file->vnode - 1;
-        release_vnode = true;
-    }
+    closing = *open_file;
     vfs_zero_bytes(open_file, sizeof(*open_file));
-    if (release_vnode) {
-        return vfs_release_vnode_reference(state, vnode_slot, io);
+    switch (closing.kind) {
+    case MICROS_VFS_OBJECT_RAMFS:
+        return vfs_release_vnode_reference(state, closing.vnode - 1, io);
+    case MICROS_VFS_OBJECT_PIPE:
+        return vfs_pipe_release_end(state, closing.pipe - 1, closing.access, io);
+    case MICROS_VFS_OBJECT_CONSOLE:
+        return MICROS_VFS_CORE_OK;
+    case MICROS_VFS_OBJECT_NONE:
+        break;
     }
-    return MICROS_VFS_CORE_OK;
+    return MICROS_VFS_CORE_ERROR_INVARIANT;
 }
 
 bool vfs_find_free_descriptor(
     const struct micros_vfs_process_record *process,
+    size_t min_descriptor,
     size_t *descriptor
 )
 {
     size_t index;
 
     for (
-        index = 0;
+        index = min_descriptor;
         index < MICROS_VFS_DESCRIPTOR_CAPACITY;
         ++index
     ) {
@@ -335,6 +331,19 @@ bool vfs_find_free_descriptor(
         }
     }
     return false;
+}
+
+enum micros_vfs_core_error vfs_close_descriptor(
+    struct micros_vfs_state *state, size_t process_slot, uint32_t descriptor,
+    const struct micros_vfs_io *io
+)
+{
+    struct micros_vfs_process_record *process = &state->processes[process_slot];
+    uint16_t reference = process->descriptors[descriptor];
+
+    process->descriptors[descriptor] = 0;
+    process->descriptor_flags[descriptor] = 0;
+    return vfs_release_open_file_reference(state, reference - 1, io);
 }
 
 bool vfs_find_free_vnode(

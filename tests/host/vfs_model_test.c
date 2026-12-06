@@ -1,4 +1,5 @@
 #include "tests/host/vfs_model_internal.h"
+#include "tests/host/vfs_test_suites.h"
 
 #include <stdio.h>
 
@@ -22,7 +23,7 @@ int main(void) {
         }
     }
     --model.step;
-    if (!vfs_model_coverage_is_complete(&model)) {
+    if (!vfs_model_coverage_is_complete(&model) || !vfs_pipe_model_run()) {
         return 1;
     }
     printf("VFS_MODEL_TEST_PASS seed=0x%016llx steps=%u\n", (unsigned long long)model.seed,

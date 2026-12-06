@@ -121,5 +121,26 @@ bool vfs_service_public_constants_run(struct vfs_service_test_context *context) 
 }
 
 bool vfs_service_application_protocol_run(struct vfs_service_test_context *context) {
+    struct micros_ipc_message message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_LSEEK);
+    struct micros_vfs_request request;
+
+    vfs_service_test_write_u32_le(&message.payload[8], 6);
+    vfs_service_test_write_u32_le(&message.payload[12], MICROS_VFS_SEEK_END);
+    vfs_service_test_write_u64_le(&message.payload[16], (uint64_t)INT64_MIN);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK &&
+                request.descriptor == 6 && request.command == MICROS_VFS_SEEK_END &&
+                request.seek_offset == INT64_MIN);
+    message.payload[24] = 1;
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_MALFORMED);
+
+    struct micros_vfs_result_action result = {
+        .active = true, .reply_token = 1, .request_type = MICROS_VFS_MESSAGE_PIPE,
+        .result = MICROS_VFS_RESULT_OK, .descriptor = 3, .mode = 4,
+    };
+    EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_OK &&
+                vfs_service_test_read_u32_le(&message.payload[16]) == 3 &&
+                vfs_service_test_read_u32_le(&message.payload[20]) == 4);
+    result.mode = 3;
+    EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_ERROR_INVARIANT);
     return application_protocol_is_exact(context);
 }

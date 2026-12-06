@@ -1,5 +1,5 @@
 #include "lib/application/client_internal.h"
-#include "micros/vm_file.h"
+#include "lib/vfs/vfs_protocol.h"
 
 #include "micros/application_runtime.h"
 #include "micros/runtime.h"
@@ -115,43 +115,6 @@ enum micros_application_client_error application_client_pm_call(
         : MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
 }
 
-static bool application_client_vfs_success_is_valid(
-    uint32_t request_type,
-    const struct micros_application_vfs_result *result
-)
-{
-    switch (request_type) {
-    case MICROS_VFS_MESSAGE_OPEN:
-        return result->descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY
-            && result->mode != 0
-            && result->count == 0
-            && result->position == 0;
-    case MICROS_VFS_MESSAGE_CLOSE:
-    case MICROS_VFS_MESSAGE_MKDIR:
-    case MICROS_VFS_MESSAGE_CHDIR:
-    case MICROS_VFS_MESSAGE_UNMAP_FILE:
-        return result->descriptor == 0
-            && result->mode == 0
-            && result->count == 0
-            && result->position == 0;
-    case MICROS_VFS_MESSAGE_MAP_FILE:
-        return result->descriptor == 0 && result->mode == 0 && result->count == 0
-            && result->position == MICROS_VM_FILE_ADDRESS;
-    case MICROS_VFS_MESSAGE_READ:
-    case MICROS_VFS_MESSAGE_WRITE:
-        return result->descriptor == 0
-            && result->mode == 0
-            && result->count <= MICROS_VFS_TRANSFER_MAX;
-    case MICROS_VFS_MESSAGE_GETDENTS:
-        return result->descriptor == 0
-            && result->mode == 0
-            && result->count <= MICROS_VFS_TRANSFER_MAX
-            && result->count % MICROS_VFS_DIRECTORY_RECORD_SIZE == 0;
-    default:
-        return false;
-    }
-}
-
 enum micros_application_client_error application_client_vfs_call(
     struct micros_ipc_message *message,
     uint32_t request_type,
@@ -184,8 +147,7 @@ enum micros_application_client_error application_client_vfs_call(
             != MICROS_VFS_PROTOCOL_VERSION
         || application_client_read_u32(&message->payload[4])
             != request_type
-        || service_result < MICROS_VFS_RESULT_IO
-        || service_result > MICROS_VFS_RESULT_OK
+        || !micros_vfs_result_is_defined(service_result)
         || application_client_read_u32(&message->payload[12]) != 0
         || !application_client_bytes_zero(&message->payload[40], 8)
     ) {
@@ -217,9 +179,9 @@ enum micros_application_client_error application_client_vfs_call(
         )
         || (
             candidate.result == MICROS_VFS_RESULT_OK
-            && !application_client_vfs_success_is_valid(
+            && !micros_vfs_success_fields_are_valid(
                 request_type,
-                &candidate
+                candidate.descriptor, candidate.mode, candidate.count, candidate.position
             )
         )
     ) {
