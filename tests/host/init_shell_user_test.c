@@ -6,6 +6,7 @@
 
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
+#include "micros/mfs.h"
 #include "micros/ramfs.h"
 #include "user/commands/commands_internal.h"
 #include "user/init/init_internal.h"
@@ -32,6 +33,7 @@ struct fake_userland {
     uint32_t close_calls;
     uint32_t read_calls;
     uint32_t getdents_calls;
+    size_t directory_size;
     uint32_t baseline_checkpoints;
     uint32_t reaped_checkpoints;
     char spawn_path[256];
@@ -365,6 +367,22 @@ enum micros_application_client_error micros_application_getdents(
     }
     memset(result, 0, sizeof(*result));
     result->result = MICROS_VFS_RESULT_OK;
+    if (fake.directory_size != 0) {
+        size_t capacity = count / MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        size_t start = fake.getdents_calls++ * capacity;
+
+        for (index = 0; index < capacity && start + index < fake.directory_size; ++index) {
+            char name[8];
+
+            (void)snprintf(name, sizeof(name), "%03u", (unsigned)(fake.directory_size - start - index - 1));
+            fill_directory_record(
+                (struct micros_vfs_directory_record *)(client->page + index * MICROS_VFS_DIRECTORY_RECORD_SIZE),
+                name, MICROS_RAMFS_MODE_REGULAR
+            );
+        }
+        result->count = index * MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
     if (fake.getdents_calls++ != 0) {
         return MICROS_APPLICATION_CLIENT_OK;
     }
@@ -549,6 +567,19 @@ static bool test_ls(void)
         && output_is("a\nz\n")
         && fake.close_calls == 1
     );
+    static const size_t directory_sizes[] = {65, MICROS_MFS_INODE_CAPACITY - 2};
+    for (size_t test = 0; test < sizeof(directory_sizes) / sizeof(directory_sizes[0]); ++test) {
+        fake_reset(FAKE_LS);
+        fake.directory_size = directory_sizes[test];
+        EXPECT_TRUE(micros_ls_run(2, argv, envp) == 0 && fake.close_calls == 1);
+        EXPECT_TRUE(fake.output_size == fake.directory_size * 4);
+        for (size_t index = 0; index < fake.directory_size; ++index) {
+            char expected[8];
+
+            (void)snprintf(expected, sizeof(expected), "%03u\n", (unsigned)index);
+            EXPECT_TRUE(memcmp(fake.output + index * 4, expected, 4) == 0);
+        }
+    }
     /* Regression: excess user operands return status 1 on fd 2 (no trap) */
     fake_reset(FAKE_LS);
     {

@@ -38,6 +38,8 @@ grants require distinct application-to-VFS and VFS-to-filesystem hops.
   root and open files keep exact references to the mounted server. Each live
   MFS vnode holds one backend reference; a duplicate lookup reference is
   immediately returned so a close never needs a batch of single-node calls.
+  A terminal symlink counts as an existing target for exclusive create and
+  `MKDIR` without resolving its destination.
 - `GETDENTS` translates MFS directory entry types into the existing
   application record, including the symlink type for enumeration. MFS entries
   do not carry permission bits. Regular
@@ -46,6 +48,13 @@ grants require distinct application-to-VFS and VFS-to-filesystem hops.
   A durable MFS write requires no extra application flush in this profile.
   Expected storage errors can return `IO` (-16) in the version-1 result
   message. A failed mandatory reference release remains a fatal invariant.
+- MFS reserves the needed exact-direction BLK grants over its own resident
+  transport buffer before processing a request that can touch the block
+  device. Exhaustion returns `NO_SPACE` before staging edits or submitting
+  disk work. It revokes both grants before replying, including revoking the
+  first if the second cannot be created. Ordinary release of a live inode
+  reference does not need a grant; final reclaim of an open-unlinked inode
+  reserves both directions before changing state.
 - This slice retains one root mount per boot. Symlink traversal, live mount
   changes, application metadata and lock extensions, credentials, and
   asynchronous file-backed VM remain later outcomes. The MFS protocol and
@@ -53,10 +62,11 @@ grants require distinct application-to-VFS and VFS-to-filesystem hops.
 
 ## Verification
 
-Native protocol tests exercise path component boundaries, grant directions,
-reference cleanup and descriptor translation. A dedicated QEMU workflow
-boots the ordinary application stack on MFS, drives the shell over TTY, and
-checks that file contents written through VFS survive a second cold boot.
+Native tests exercise path component boundaries, grant directions, reference
+cleanup, symlink existence checks, and sorted directory listings beyond 64
+names. A dedicated QEMU workflow boots the ordinary application stack on MFS,
+drives the shell over TTY, tests that grant exhaustion leaves a write retryable,
+and checks that directory records, file contents, and mode survive a cold boot.
 The RAMFS shell and existing VFS, MFS and BLK gates remain applicable.
 
 ## References

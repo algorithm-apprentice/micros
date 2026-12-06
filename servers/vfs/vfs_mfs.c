@@ -117,6 +117,9 @@ static bool decode_node(const struct mfs_reply *wire, struct micros_vfs_ramfs_re
         && type != MICROS_MFS_MODE_SYMLINK) {
         return false;
     }
+    if (type == MICROS_MFS_MODE_SYMLINK && (wire->size == 0 || wire->size > MICROS_MFS_SYMLINK_MAX)) {
+        return false;
+    }
     if (type == MICROS_MFS_MODE_DIRECTORY
         && (wire->size == 0 || wire->size % MICROS_MFS_BLOCK_SIZE != 0
             || wire->size > MICROS_MFS_DIRECTORY_BLOCKS_MAX * MICROS_MFS_BLOCK_SIZE)) {
@@ -220,10 +223,20 @@ static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
         }
         current = reply->node;
         held = true;
-        if ((reply->mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_SYMLINK
-            || (position != end && (reply->mode & MICROS_MFS_MODE_TYPE_MASK) != MICROS_MFS_MODE_DIRECTORY)) {
-            bool symlink = (reply->mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_SYMLINK;
+        bool symlink = (reply->mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_SYMLINK;
 
+        if (symlink && request->lookup_final_symlink) {
+            size_t tail = position;
+
+            while (tail < end && path[tail] == '/') {
+                ++tail;
+            }
+            if (tail == end) {
+                return true;
+            }
+        }
+        if (symlink
+            || (position != end && (reply->mode & MICROS_MFS_MODE_TYPE_MASK) != MICROS_MFS_MODE_DIRECTORY)) {
             *reply = (struct micros_vfs_ramfs_response){
                 .result = symlink ? MICROS_RAMFS_RESULT_STATE : MICROS_RAMFS_RESULT_NOT_DIRECTORY,
                 .failure = symlink ? MICROS_VFS_RESULT_ACCESS : MICROS_VFS_RESULT_OK,
@@ -294,6 +307,9 @@ static bool transfer(const struct micros_vfs_mfs *mount,
         return false;
     }
     if (wire.result != MICROS_MFS_RESULT_OK) {
+        if (!write && wire.result == MICROS_MFS_RESULT_NO_SPACE) {
+            reply->failure = MICROS_VFS_RESULT_NO_SPACE;
+        }
         return true;
     }
     if (!zero_bytes(message.payload + 16, 32) || wire.count > request->count
@@ -327,6 +343,9 @@ static bool getdents(const struct micros_vfs_mfs *mount,
         return false;
     }
     if (wire.result != MICROS_MFS_RESULT_OK) {
+        if (wire.result == MICROS_MFS_RESULT_NO_SPACE) {
+            reply->failure = MICROS_VFS_RESULT_NO_SPACE;
+        }
         return true;
     }
     if (!zero_bytes(message.payload + 24, 24) || wire.mode > 1 || wire.count > limit

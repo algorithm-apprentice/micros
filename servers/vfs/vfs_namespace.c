@@ -46,7 +46,10 @@ bool vfs_namespace_response_node_is_valid(
 {
     return (
         vfs_filesystem_node_is_valid(state, response->node)
-        && vfs_mode_is_canonical(response->mode)
+        && (vfs_mode_is_canonical(response->mode)
+            || (state->mfs_root
+                && (response->mode & ~MICROS_RAMFS_MODE_PERMISSIONS) == MICROS_VFS_MODE_SYMLINK
+                && response->file_size != 0 && response->file_size <= MICROS_MFS_SYMLINK_MAX))
         && response->file_size <= vfs_file_size_limit(state)
         && (
             !vfs_mode_is_directory(response->mode)
@@ -135,10 +138,18 @@ static bool map_create_result(
     return false;
 }
 
+static bool open_is_exclusive_create(uint32_t flags)
+{
+    const uint32_t exclusive_create = MICROS_VFS_OPEN_EXCLUSIVE | MICROS_VFS_OPEN_CREATE;
+
+    return (flags & exclusive_create) == exclusive_create;
+}
+
 static enum micros_vfs_core_error lookup_path(
     struct micros_vfs_state *state,
     const struct micros_vfs_request *request,
     const struct micros_vfs_process_record *process,
+    bool lookup_final_symlink,
     const struct micros_vfs_io *io,
     struct micros_vfs_ramfs_response *response,
     enum micros_vfs_result *result
@@ -170,6 +181,7 @@ static enum micros_vfs_core_error lookup_path(
     state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     if (state->mfs_root) {
         ramfs_request.path = state->client_page;
+        ramfs_request.lookup_final_symlink = lookup_final_symlink;
     } else {
         enum micros_vfs_core_error error = vfs_create_backend_grant(
             state,
@@ -200,6 +212,8 @@ static enum micros_vfs_core_error lookup_path(
     if (response->result == MICROS_RAMFS_RESULT_OK) {
         if (
             !vfs_namespace_response_node_is_valid(state, response)
+            || (!lookup_final_symlink
+                && (response->mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_VFS_MODE_SYMLINK)
             || response->position != 0
             || response->count != 0
         ) {
@@ -463,6 +477,7 @@ static enum micros_vfs_core_error create_regular_file(
         state,
         &parent_request,
         process,
+        false,
         io,
         &parent_response,
         result
@@ -695,19 +710,7 @@ static enum micros_vfs_core_error validate_open_target(
     struct micros_vfs_result_action *action
 )
 {
-    if (
-        (
-            request->open_flags
-                & (
-                    MICROS_VFS_OPEN_EXCLUSIVE
-                    | MICROS_VFS_OPEN_CREATE
-                )
-        ) == (
-            MICROS_VFS_OPEN_EXCLUSIVE
-            | MICROS_VFS_OPEN_CREATE
-        )
-        && !created
-    ) {
+    if (open_is_exclusive_create(request->open_flags) && !created) {
         *result = MICROS_VFS_RESULT_EXISTS;
     } else if (vfs_mode_is_directory(response->mode)) {
         if (
@@ -823,6 +826,7 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
         state,
         request,
         process,
+        open_is_exclusive_create(request->open_flags),
         io,
         &response,
         &result
@@ -945,6 +949,7 @@ static enum micros_vfs_core_error require_missing_mkdir_target(
         state,
         request,
         process,
+        true,
         io,
         &response,
         result
@@ -1007,6 +1012,7 @@ static enum micros_vfs_core_error lookup_mkdir_parent(
         state,
         &parent_request,
         process,
+        false,
         io,
         parent_response,
         result
@@ -1224,6 +1230,7 @@ enum micros_vfs_core_error vfs_namespace_handle_chdir(
         state,
         request,
         process,
+        false,
         io,
         &response,
         &result

@@ -23,6 +23,7 @@ static bool fail_second;
 static bool exhaust_second_grant;
 static bool bad_root_stat;
 static uint32_t expected_permission = MICROS_GRANT_PERMISSION_READ;
+static struct micros_vfs_state state;
 
 static enum micros_vfs_backend_grant_result grant_create(
     void *context, micros_endpoint_t grantee, uint8_t *data, size_t length,
@@ -211,9 +212,106 @@ static void test_mount(void)
     CHECK(calls == 2 && grants == 0);
 }
 
+static micros_runtime_result_t exchange_symlink(micros_endpoint_t peer, struct micros_ipc_message *message)
+{
+    CHECK(peer == endpoint && load32(message->payload) == MICROS_MFS_PROTOCOL_VERSION);
+    CHECK(load32(message->payload + 12) == 9);
+    if (calls++ == 0) {
+        CHECK(message->type == MICROS_MFS_MESSAGE_LOOKUP && grants == 1);
+        CHECK(load32(message->payload + 8) == 1 && load32(message->payload + 16) == 1);
+        CHECK(component_size == 4 && memcmp(component, "link", 4) == 0);
+        result_message(message, MICROS_MFS_RESULT_OK);
+        store32(message->payload + 12, 3);
+        store32(message->payload + 16, 9);
+        store32(message->payload + 20, MICROS_MFS_MODE_SYMLINK | 0777);
+        store32(message->payload + 24, 5);
+    } else {
+        CHECK(calls == 2 && message->type == MICROS_MFS_MESSAGE_PUTNODE && grants == 0);
+        CHECK(load32(message->payload + 8) == 3);
+        result_message(message, MICROS_MFS_RESULT_OK);
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_vfs_backend_status test_filesystem_call(
+    void *context, const struct micros_vfs_ramfs_request *request,
+    struct micros_vfs_ramfs_response *reply
+)
+{
+    const struct micros_vfs_mfs mount = {
+        .io = &io,
+        .exchange = request->operation == MICROS_VFS_RAMFS_MOUNT ? exchange_mount : exchange_symlink,
+        .endpoint = endpoint,
+    };
+
+    (void)context;
+    return micros_vfs_mfs_call(&mount, request, reply);
+}
+
+static enum micros_vfs_client_result copy_test_path(
+    void *context, enum micros_vfs_client_direction direction, micros_endpoint_t caller,
+    micros_grant_t grant, uint64_t offset, uint8_t *page, size_t size
+)
+{
+    (void)caller;
+    CHECK(direction == MICROS_VFS_CLIENT_FROM_APPLICATION && grant == 1 && offset == 0);
+    memcpy(page, context, size);
+    return MICROS_VFS_CLIENT_OK;
+}
+
+static void test_symlink_policy(void)
+{
+    static const struct {
+        uint32_t type;
+        uint32_t flags;
+        enum micros_vfs_result result;
+        char path[16];
+    } cases[] = {
+        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE,
+         MICROS_VFS_RESULT_EXISTS, "/link"},
+        {MICROS_VFS_MESSAGE_MKDIR, 0, MICROS_VFS_RESULT_EXISTS, "/link"},
+        {MICROS_VFS_MESSAGE_MKDIR, 0, MICROS_VFS_RESULT_EXISTS, "/link/"},
+        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_READ, MICROS_VFS_RESULT_ACCESS, "/link"},
+        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_READ, MICROS_VFS_RESULT_ACCESS, "/link/leaf"},
+    };
+    const micros_endpoint_t application = UINT32_C(0x1007);
+    enum micros_vfs_trusted_result attached;
+    struct micros_vfs_io backend = io;
+
+    backend.ramfs_call = test_filesystem_call;
+    backend.client_copy = copy_test_path;
+    CHECK(micros_vfs_state_initialize(&state, 0x1005, 0x1001, 0x1002, endpoint, 0x1003)
+        == MICROS_VFS_CORE_OK);
+    state.mfs_root = true;
+    expected_permission = MICROS_GRANT_PERMISSION_WRITE;
+    calls = 0;
+    bad_root_stat = false;
+    CHECK(micros_vfs_mount(&state, &backend) == MICROS_VFS_CORE_OK);
+    CHECK(micros_vfs_attach_console(&state, application, 0, &attached) == MICROS_VFS_CORE_OK
+        && attached == MICROS_VFS_TRUSTED_OK);
+    expected_permission = MICROS_GRANT_PERMISSION_READ;
+    for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        char path[sizeof(cases[index].path)];
+        struct micros_vfs_result_action action;
+        const struct micros_vfs_request request = {
+            .type = cases[index].type, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = application, .reply_token = 1, .grant = 1,
+            .path_length = (uint32_t)strlen(cases[index].path) + 1, .open_flags = cases[index].flags,
+        };
+
+        memcpy(path, cases[index].path, sizeof(path));
+        backend.context = path;
+        calls = 0;
+        CHECK(micros_vfs_handle_request(&state, &request, &backend, &action) == MICROS_VFS_CORE_OK);
+        CHECK(action.active && action.result == cases[index].result && action.descriptor == 0);
+        CHECK(calls == 2 && grants == 0 && micros_vfs_state_validate(&state) == MICROS_VFS_CORE_OK);
+    }
+}
+
 int main(void)
 {
     test_lookup();
     test_mount();
+    test_symlink_policy();
     return EXIT_SUCCESS;
 }

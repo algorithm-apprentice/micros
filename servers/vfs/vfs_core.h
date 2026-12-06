@@ -304,6 +304,7 @@ struct micros_vfs_ramfs_request {
     uint32_t count;
     const uint8_t *path; /* VFS-owned lookup bytes for component lookup. */
     uint64_t file_size; /* Cached vnode size for MFS transfers. */
+    bool lookup_final_symlink; /* Terminal existence check, without traversal. */
 };
 
 struct micros_vfs_ramfs_response {

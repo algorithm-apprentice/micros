@@ -47,7 +47,7 @@ def shell_boot(args, disk, *, write):
         ("echo hello micros", ("hello micros",)),
         (probe, (expected,)),
         ("cat /persist/data", ("mfs descriptor data",)),
-        ("ls /persist", ("data",)),
+        ("ls /listing", tuple(f"n{index:02}" for index in range(65))),
         ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "7 2 RUN ps")),
         ("exit", (PASS,)),
     )

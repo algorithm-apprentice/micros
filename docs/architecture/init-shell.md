@@ -370,14 +370,14 @@ alias-safe when the read bytes and write staging page are the same object.
 ### `ls`
 
 Exact `.` and `..` records are validated and filtered before storage. Other
-names are copied into one fixed 64-by-61-byte name table. A separate 64-entry
-order vector plays the role of FTS's pointer array, avoiding repeated
-whole-name movement. The order vector uses the same project-owned
-Bentley-McIlroy quicksort family as PM. Sorting compares unsigned bytes and
-then length. Adjacent equal names after sorting, or more than 64
-non-synthetic records, are invariant failures. There is no duplicate scan
-during collection. Filtering admits the valid RAMFS maximum of 63 direct
-children plus its two synthetic records.
+names are copied into a fixed table bounded by MFS's 126 possible children
+(two reserved inode slots: zero and root). A separate order vector plays the
+role of FTS's pointer array, avoiding repeated whole-name movement. The order
+vector uses the same bounded Bentley-McIlroy quicksort family as PM. Sorting
+compares unsigned bytes and then length. The sort finishes the smaller
+partition first to bound pending ranges. Adjacent equal names after sorting,
+or more names than the table holds, are invariant failures. RAMFS's maximum
+of 63 direct children fits in the same table.
 
 ### `ps`
 
@@ -454,7 +454,7 @@ raised merely to fit the selected applications.
   multiple partial completions with the source equal to the client page and
   deterministic content/grant-span checks, plus a separate external immutable
   source case whose copied-byte count proves stage-once linear staging;
-- ls malformed records, 64-entry bound, sort order, adjacent duplicate
+- ls malformed records, MFS directory capacity, sort order, adjacent duplicate
   rejection, and reference-sort comparison-count cases;
 - ps malformed rows, binary parent lookup, parent/reaper invariants and exact
   formatting;

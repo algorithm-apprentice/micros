@@ -7,6 +7,7 @@
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
 #include "micros/bounded_sort.h"
+#include "micros/mfs.h"
 #include "micros/ramfs.h"
 #include "user/common/text.h"
 
@@ -15,9 +16,14 @@ struct ls_name {
     uint8_t bytes[MICROS_VFS_NAME_MAX];
 };
 
+enum { LS_NAME_CAPACITY = MICROS_MFS_INODE_CAPACITY - 2 };
+
+_Static_assert(LS_NAME_CAPACITY <= MICROS_BOUNDED_SORT_COUNT_MAX, "ls sort capacity");
+_Static_assert(LS_NAME_CAPACITY >= MICROS_RAMFS_NODE_CAPACITY - 1, "ls RAMFS directory capacity");
+
 static struct micros_application_client ls_client;
-static struct ls_name ls_names[MICROS_BOUNDED_SORT_COUNT_MAX];
-static uint8_t ls_order[MICROS_BOUNDED_SORT_COUNT_MAX];
+static struct ls_name ls_names[LS_NAME_CAPACITY];
+static uint8_t ls_order[LS_NAME_CAPACITY];
 static uint8_t ls_line[MICROS_VFS_NAME_MAX + 1];
 
 static bool ls_startup_valid(

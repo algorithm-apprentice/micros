@@ -2397,9 +2397,11 @@ GATE_INPUTS["test-qemu-mfs"] = (
     )
 )
 MFS_ROOT_INPUTS = (
+    "arch/riscv64/platform.h",
     "kernel/blk/",
     "kernel/boot/init_shell_bootstrap.c",
     "kernel/boot/init_shell_bootstrap.h",
+    "lib/vm/vm_boot_validate.c",
     "servers/blk/",
     "servers/mfs/",
     "tools/generate_init_shell_fixture.py",

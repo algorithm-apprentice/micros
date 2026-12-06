@@ -29,6 +29,15 @@ static void vfs_write_u32_le(uint8_t *bytes, uint32_t value)
     bytes[3] = (uint8_t)(value >> 24);
 }
 
+static bool map_read_failure(const struct micros_vfs_ramfs_response *response)
+{
+    if (!vfs_ramfs_response_fields_are_zero(response)) {
+        return false;
+    }
+    return response->failure == MICROS_VFS_RESULT_IO
+        || response->failure == MICROS_VFS_RESULT_NO_SPACE;
+}
+
 static bool map_write_result(
     const struct micros_vfs_ramfs_response *response,
     enum micros_vfs_result *result
@@ -192,7 +201,7 @@ static enum micros_vfs_core_error call_regular_read_backend(
     }
     if (response->result != MICROS_RAMFS_RESULT_OK) {
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
-        return response->failure == MICROS_VFS_RESULT_IO && vfs_ramfs_response_fields_are_zero(response)
+        return map_read_failure(response)
             ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (
@@ -619,7 +628,7 @@ static enum micros_vfs_core_error call_getdents_backend(
     }
     if (response->result != MICROS_RAMFS_RESULT_OK) {
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
-        return response->failure == MICROS_VFS_RESULT_IO && vfs_ramfs_response_fields_are_zero(response)
+        return map_read_failure(response)
             ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (

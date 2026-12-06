@@ -1136,6 +1136,12 @@ class ValidationPlanTests(unittest.TestCase):
                     validation_plan.affected_workflows([path]),
                 )
 
+    def test_mfs_root_image_and_guest_share_boot_inputs(self):
+        for path in ("arch/riscv64/platform.h", "lib/vm/vm_boot_validate.c"):
+            with self.subTest(path=path):
+                self.assertIn("test-qemu-mfs-root", validation_plan.affected_workflows([path]))
+                self.assertIn("build-mfs-root-image", validation_plan.affected_image_workflows([path]))
+
     def test_diff_checks_cover_index_worktree_and_branch(self):
         commands = validation_plan.plan(["kernel/ipc.c"], "fast", "upstream")
         self.assertEqual(

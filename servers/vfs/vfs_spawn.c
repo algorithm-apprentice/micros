@@ -279,7 +279,8 @@ static enum micros_vfs_core_error read_spawn_executable(
             ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
-            *result = MICROS_VFS_CONTROL_RESULT_IO;
+            *result = response.failure == MICROS_VFS_RESULT_NO_SPACE
+                ? MICROS_VFS_CONTROL_RESULT_NO_SPACE : MICROS_VFS_CONTROL_RESULT_IO;
             return MICROS_VFS_CORE_OK;
         }
         if (

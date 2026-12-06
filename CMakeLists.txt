@@ -3295,7 +3295,12 @@ if(MICROS_BUILD_HOST_TESTS)
         mfs_model_test ${MICROS_MFS_CORE_SOURCES} lib/runtime/memory.c
         tests/host/mfs_test.c tests/host/mfs_model_test.c
     )
-    add_executable(vfs_mfs_test servers/vfs/vfs_mfs.c tests/host/vfs_mfs_test.c)
+    add_executable(vfs_mfs_test
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        servers/vfs/vfs_mfs.c
+        tests/host/vfs_mfs_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
