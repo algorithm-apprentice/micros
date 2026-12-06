@@ -68,6 +68,7 @@ static bool map_write_result(
     case MICROS_RAMFS_RESULT_NOT_DIRECTORY:
     case MICROS_RAMFS_RESULT_IS_DIRECTORY:
     case MICROS_RAMFS_RESULT_GRANT:
+    case MICROS_RAMFS_RESULT_NOT_EMPTY:
     case MICROS_RAMFS_RESULT_REFERENCE:
     case MICROS_RAMFS_RESULT_OK:
         return false;

@@ -99,6 +99,10 @@ enum micros_ramfs_core_error ramfs_handle_read(
         *result = MICROS_RAMFS_RESULT_IS_DIRECTORY;
         return MICROS_RAMFS_CORE_OK;
     }
+    if (!ramfs_node_is_regular(node)) {
+        *result = MICROS_RAMFS_RESULT_STATE;
+        return MICROS_RAMFS_CORE_OK;
+    }
     if (
         request->count == 0
         || request->count > MICROS_RAMFS_TRANSFER_MAX
@@ -207,6 +211,10 @@ enum micros_ramfs_core_error ramfs_handle_write(
         *result = MICROS_RAMFS_RESULT_IS_DIRECTORY;
         return MICROS_RAMFS_CORE_OK;
     }
+    if (!ramfs_node_is_regular(resolved_node)) {
+        *result = MICROS_RAMFS_RESULT_STATE;
+        return MICROS_RAMFS_CORE_OK;
+    }
     if (
         request->count == 0
         || request->count > MICROS_RAMFS_TRANSFER_MAX
@@ -278,4 +286,69 @@ enum micros_ramfs_core_error ramfs_handle_write(
         first_logical,
         last_logical
     );
+}
+
+enum micros_ramfs_core_error ramfs_handle_truncate(
+    struct micros_ramfs_state *state,
+    const struct micros_ramfs_request *request,
+    struct ramfs_result_fields *fields,
+    enum micros_ramfs_result *result
+)
+{
+    const struct micros_ramfs_node *resolved_node;
+    struct micros_ramfs_node *node;
+    uint16_t slot;
+    uint64_t new_size = request->file_offset;
+    size_t logical;
+
+    *result = ramfs_resolve_referenced_node(
+        state,
+        request->node,
+        &slot,
+        &resolved_node
+    );
+    if (*result != MICROS_RAMFS_RESULT_OK) {
+        return MICROS_RAMFS_CORE_OK;
+    }
+    if (ramfs_node_is_directory(resolved_node)) {
+        *result = MICROS_RAMFS_RESULT_IS_DIRECTORY;
+        return MICROS_RAMFS_CORE_OK;
+    }
+    if (!ramfs_node_is_regular(resolved_node)) {
+        *result = MICROS_RAMFS_RESULT_STATE;
+        return MICROS_RAMFS_CORE_OK;
+    }
+    if (new_size > MICROS_RAMFS_FILE_SIZE_MAX) {
+        *result = MICROS_RAMFS_RESULT_RANGE;
+        return MICROS_RAMFS_CORE_OK;
+    }
+    node = &state->nodes[slot];
+    if (new_size < node->size) {
+        for (logical = 0; logical < MICROS_RAMFS_BLOCK_CAPACITY; ++logical) {
+            uint16_t block = node->blocks[logical];
+            uint64_t block_start = (uint64_t)logical * MICROS_RAMFS_BLOCK_SIZE;
+
+            if (block == MICROS_RAMFS_BLOCK_NONE) {
+                continue;
+            }
+            if (block_start >= new_size) {
+                ramfs_zero_bytes(state->data[block], MICROS_RAMFS_BLOCK_SIZE);
+                node->blocks[logical] = MICROS_RAMFS_BLOCK_NONE;
+                state->block_owner[block] = MICROS_RAMFS_NODE_NONE;
+                state->block_logical[block] = MICROS_RAMFS_BLOCK_NONE;
+                --state->allocated_block_count;
+            } else if (new_size - block_start < MICROS_RAMFS_BLOCK_SIZE) {
+                size_t keep = (size_t)(new_size - block_start);
+
+                ramfs_zero_bytes(
+                    &state->data[block][keep],
+                    MICROS_RAMFS_BLOCK_SIZE - keep
+                );
+            }
+        }
+    }
+    node->size = new_size;
+    fields->file_size = node->size;
+    *result = MICROS_RAMFS_RESULT_OK;
+    return MICROS_RAMFS_CORE_OK;
 }

@@ -19,6 +19,7 @@ uint16_t mfs_dirent_type(uint32_t mode)
     case MICROS_MFS_MODE_REGULAR: return MICROS_MFS_DTYPE_REG;
     case MICROS_MFS_MODE_DIRECTORY: return MICROS_MFS_DTYPE_DIR;
     case MICROS_MFS_MODE_SYMLINK: return MICROS_MFS_DTYPE_SYMLINK;
+    case MICROS_MFS_MODE_FIFO: return MICROS_MFS_DTYPE_FIFO;
     default: return MICROS_MFS_DTYPE_UNKNOWN;
     }
 }
@@ -301,9 +302,11 @@ enum micros_mfs_result mfs_create(struct mfs_request *request)
     const uint8_t *payload = request->message->payload;
     bool symlink = request->message->type == MICROS_MFS_MESSAGE_SYMLINK;
     bool directory = request->message->type == MICROS_MFS_MESSAGE_MKDIR;
+    bool fifo = request->message->type == MICROS_MFS_MESSAGE_MKFIFO;
     uint32_t permissions = mfs_read_u32_le(payload + 4);
     uint64_t timestamp = mfs_read_u64_le(payload + (symlink ? 40 : 32));
-    uint32_t mode = directory ? MICROS_MFS_MODE_DIRECTORY : MICROS_MFS_MODE_REGULAR;
+    uint32_t mode = directory ? MICROS_MFS_MODE_DIRECTORY
+        : (fifo ? MICROS_MFS_MODE_FIFO : MICROS_MFS_MODE_REGULAR);
     struct component name;
     struct directory_search search;
     struct micros_mfs_disk_inode *inode;

@@ -112,7 +112,7 @@ static bool vfs_control_result_is_defined(
 static bool ramfs_result_is_defined(enum micros_ramfs_result result)
 {
     return (
-        result >= MICROS_RAMFS_RESULT_REFERENCE
+        result >= MICROS_RAMFS_RESULT_NOT_EMPTY
         && result <= MICROS_RAMFS_RESULT_OK
     );
 }

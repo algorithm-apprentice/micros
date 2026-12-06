@@ -695,6 +695,245 @@ bool ramfs_test_lookup_semantics_and_reference_limits_are_exact(
         && lookup_grant_and_reference_overflow(fixture, &work);
 }
 
+static struct micros_ipc_message ramfs_test_unlink_request(
+    uint32_t type,
+    uint64_t parent,
+    uint32_t length
+)
+{
+    struct micros_ipc_message message = ramfs_test_request(type);
+
+    ramfs_test_write_u64_le(&message.payload[8], parent);
+    ramfs_test_write_u32_le(&message.payload[16], 1);
+    ramfs_test_write_u32_le(&message.payload[20], length);
+    ramfs_test_write_u64_le(&message.payload[24], 0);
+    return message;
+}
+
+static struct micros_ipc_message ramfs_test_rename_request(
+    uint64_t old_parent,
+    uint64_t new_parent,
+    uint32_t old_length,
+    uint32_t new_length
+)
+{
+    struct micros_ipc_message message = ramfs_test_request(MICROS_RAMFS_MESSAGE_RENAME);
+
+    ramfs_test_write_u64_le(&message.payload[8], old_parent);
+    ramfs_test_write_u64_le(&message.payload[16], new_parent);
+    ramfs_test_write_u32_le(&message.payload[24], 1);
+    ramfs_test_write_u32_le(&message.payload[28], old_length);
+    ramfs_test_write_u64_le(&message.payload[32], 0);
+    ramfs_test_write_u32_le(&message.payload[40], new_length);
+    return message;
+}
+
+static struct micros_ipc_message ramfs_test_truncate_request(
+    uint64_t node,
+    uint64_t new_size
+)
+{
+    struct micros_ipc_message message = ramfs_test_request(MICROS_RAMFS_MESSAGE_TRUNCATE);
+
+    ramfs_test_write_u64_le(&message.payload[8], node);
+    ramfs_test_write_u64_le(&message.payload[16], new_size);
+    return message;
+}
+
+static bool mutations_truncate_fifo_and_unlink_while_open(
+    struct ramfs_test_fixture *fixture
+)
+{
+    struct micros_ramfs_reply_action action;
+    struct micros_ipc_message msg;
+    uint64_t root = micros_ramfs_handle(0, 1);
+    uint64_t file_h;
+    uint64_t fifo_h;
+    uint64_t dir_a;
+    uint64_t dir_b;
+    uint64_t sub;
+    uint16_t baseline_nodes;
+    uint16_t baseline_blocks;
+
+    EXPECT_TRUE(ramfs_test_initialize_mounted(fixture));
+    baseline_nodes = fixture->state.node_count;
+    baseline_blocks = fixture->state.allocated_block_count;
+
+    /* 1. Create regular file, write 2 blocks, truncate shrink & sparse extend. */
+    EXPECT_TRUE(ramfs_test_create_node(
+        fixture, MICROS_RAMFS_MESSAGE_CREATE, root,
+        MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644), "tmp", &action
+    ));
+    file_h = ramfs_test_read_u64_le(&action.message.payload[16]);
+    ramfs_test_reset_bus(fixture);
+    memset(fixture->bus.storage, 'A', MICROS_RAMFS_BLOCK_SIZE);
+    msg = ramfs_test_request(MICROS_RAMFS_MESSAGE_WRITE);
+    ramfs_test_write_u64_le(&msg.payload[8], file_h);
+    ramfs_test_write_u64_le(&msg.payload[16], 0);
+    ramfs_test_write_u32_le(&msg.payload[24], 1);
+    ramfs_test_write_u32_le(&msg.payload[28], MICROS_RAMFS_BLOCK_SIZE);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_write_u64_le(&msg.payload[16], MICROS_RAMFS_BLOCK_SIZE);
+    ramfs_test_write_u32_le(&msg.payload[28], 16);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    EXPECT_TRUE(fixture->state.allocated_block_count == baseline_blocks + 2);
+
+    /* Shrink to 10 bytes: drops 2nd block and zeroes tail of 1st block. */
+    msg = ramfs_test_truncate_request(file_h, 10);
+    EXPECT_TRUE(
+        ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+        && ramfs_test_read_u64_le(&action.message.payload[24]) == 10
+        && fixture->state.allocated_block_count == baseline_blocks + 1
+    );
+    /* Extend sparsely to 20 bytes and verify bytes [10..19] read as zero. */
+    msg = ramfs_test_truncate_request(file_h, 20);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memset(fixture->bus.storage, 0xff, 20);
+    msg = ramfs_test_request(MICROS_RAMFS_MESSAGE_READ);
+    ramfs_test_write_u64_le(&msg.payload[8], file_h);
+    ramfs_test_write_u64_le(&msg.payload[16], 0);
+    ramfs_test_write_u32_le(&msg.payload[24], 1);
+    ramfs_test_write_u32_le(&msg.payload[28], 20);
+    EXPECT_TRUE(
+        ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+        && memcmp(fixture->bus.storage, "AAAAAAAAAA", 10) == 0
+        && memcmp(fixture->bus.storage + 10, "\0\0\0\0\0\0\0\0\0\0", 10) == 0
+    );
+
+    /* 2. Unlink while open: path disappears, open handle still readable, PUTNODE reclaims! */
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "tmp", 4);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, root, 4);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_NOT_DIRECTORY));
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 4);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "/tmp", 5);
+    msg = ramfs_test_lookup_request(root, root, 5, 0);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_NOT_FOUND));
+    /* Open handle still readable while detached. */
+    ramfs_test_reset_bus(fixture);
+    msg = ramfs_test_request(MICROS_RAMFS_MESSAGE_READ);
+    ramfs_test_write_u64_le(&msg.payload[8], file_h);
+    ramfs_test_write_u32_le(&msg.payload[24], 1);
+    ramfs_test_write_u32_le(&msg.payload[28], 4);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    /* Final PUTNODE reclaims node & block; re-creating bumps generation so stale handle fails! */
+    msg = ramfs_test_putnode_request(file_h, 1);
+    EXPECT_TRUE(
+        ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+        && fixture->state.node_count == baseline_nodes
+        && fixture->state.allocated_block_count == baseline_blocks
+    );
+    EXPECT_TRUE(ramfs_test_create_node(
+        fixture, MICROS_RAMFS_MESSAGE_CREATE, root,
+        MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644), "reused", &action
+    ));
+    EXPECT_TRUE(ramfs_test_read_u64_le(&action.message.payload[16]) == micros_ramfs_handle(3, 2));
+    msg = ramfs_test_truncate_request(file_h, 0);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_NODE));
+    msg = ramfs_test_putnode_request(micros_ramfs_handle(3, 2), 1);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "reused", 7);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 7);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+
+    /* 3. MKFIFO: lookup sees FIFO mode; read/write/truncate rejected; unlink reclaims. */
+    EXPECT_TRUE(ramfs_test_create_node(
+        fixture, MICROS_RAMFS_MESSAGE_MKFIFO, root,
+        MICROS_RAMFS_MODE_FIFO | UINT32_C(0640), "pipe0", &action
+    ));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "/pipe0", 7);
+    msg = ramfs_test_lookup_request(root, root, 7, 0);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    fifo_h = ramfs_test_read_u64_le(&action.message.payload[16]);
+    EXPECT_TRUE(
+        ramfs_test_read_u32_le(&action.message.payload[44])
+            == (MICROS_RAMFS_MODE_FIFO | UINT32_C(0640))
+    );
+    msg = ramfs_test_truncate_request(fifo_h, 0);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_STATE));
+    msg = ramfs_test_putnode_request(fifo_h, 1);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "pipe0", 6);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 6);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+
+    /* 4. Directory rename, cycle rejection, non-empty rmdir rejection, clean teardown. */
+    EXPECT_TRUE(ramfs_test_create_node(
+        fixture, MICROS_RAMFS_MESSAGE_MKDIR, root,
+        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), "da", &action
+    ));
+    EXPECT_TRUE(ramfs_test_create_node(
+        fixture, MICROS_RAMFS_MESSAGE_MKDIR, root,
+        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), "db", &action
+    ));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "/da", 4);
+    msg = ramfs_test_lookup_request(root, root, 4, 0);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    dir_a = ramfs_test_read_u64_le(&action.message.payload[16]);
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "/db", 4);
+    msg = ramfs_test_lookup_request(root, root, 4, 0);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    dir_b = ramfs_test_read_u64_le(&action.message.payload[16]);
+
+    EXPECT_TRUE(ramfs_test_create_node(
+        fixture, MICROS_RAMFS_MESSAGE_MKDIR, dir_a,
+        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), "sub", &action
+    ));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "/da/sub", 8);
+    msg = ramfs_test_lookup_request(root, root, 8, 0);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    sub = ramfs_test_read_u64_le(&action.message.payload[16]);
+
+    /* Non-empty rmdir fails with NOT_EMPTY; moving da inside da/sub fails with RANGE. */
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "da", 3);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, root, 3);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_NOT_EMPTY));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "da\0bad", 7);
+    msg = ramfs_test_rename_request(root, sub, 3, 4);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_RANGE));
+
+    /* Move da/sub -> db/moved (child slot > parent slot and across dirs), then rmdir all. */
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "sub\0moved", 10);
+    msg = ramfs_test_rename_request(dir_a, dir_b, 4, 6);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    msg = ramfs_test_putnode_request(sub, 1);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "moved", 6);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, dir_b, 6);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    msg = ramfs_test_putnode_request(dir_a, 1);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    msg = ramfs_test_putnode_request(dir_b, 1);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "da", 3);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, root, 3);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "db", 3);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, root, 3);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    EXPECT_TRUE(
+        fixture->state.node_count == baseline_nodes
+        && fixture->state.allocated_block_count == baseline_blocks
+        && micros_ramfs_state_validate(&fixture->state) == MICROS_RAMFS_CORE_OK
+    );
+    return true;
+}
+
 bool ramfs_test_handles_create_mkdir_and_capacity_are_exact(
     struct ramfs_test_fixture *fixture
 )
@@ -710,7 +949,8 @@ bool ramfs_test_handles_create_mkdir_and_capacity_are_exact(
         && creation_mkdir_and_parent_authority(fixture, &work)
         && creation_mode_and_range_rejections(fixture, &work)
         && creation_name_and_copy_rejections(fixture, &work)
-        && creation_node_capacity(fixture, &work);
+        && creation_node_capacity(fixture, &work)
+        && mutations_truncate_fifo_and_unlink_while_open(fixture);
 }
 
 bool ramfs_test_putnode_and_handle_validation_are_exact(
