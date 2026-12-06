@@ -85,6 +85,7 @@ struct micros_vm_region_store {
     uint32_t used_pages;
     uint32_t used_tables;
     uint64_t last_lookup_steps;
+    uint64_t fork_staging_tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2];
 };
 
 void micros_vm_region_store_init(struct micros_vm_region_store *store);

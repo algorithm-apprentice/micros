@@ -1428,6 +1428,11 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         || !vfs_endpoint_is_canonical(request->parent_endpoint)
         || !vfs_endpoint_is_canonical(request->child_endpoint)
         || request->parent_endpoint == request->child_endpoint
+        || request->child_endpoint == state->self_endpoint
+        || request->child_endpoint == state->vm_endpoint
+        || request->child_endpoint == state->pm_endpoint
+        || request->child_endpoint == state->ramfs_endpoint
+        || request->child_endpoint == state->tty_endpoint
         || state->phase != MICROS_VFS_PHASE_MOUNTED
         || state->spawn.phase != MICROS_VFS_SPAWN_IDLE
         || !vfs_find_process(state, request->parent_endpoint, &parent_slot)

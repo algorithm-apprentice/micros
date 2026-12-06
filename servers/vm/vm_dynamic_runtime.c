@@ -412,26 +412,32 @@ bool micros_vm_dynamic_runtime_release_exec(
     );
 }
 
-enum micros_vm_control_result micros_vm_dynamic_runtime_fork_clone(
+enum micros_vm_service_error micros_vm_dynamic_runtime_fork_clone(
     struct micros_vm_service *service,
     micros_endpoint_t parent_endpoint,
     uint64_t child_load_token,
-    uint64_t child_mapping_generation
+    uint64_t child_mapping_generation,
+    enum micros_vm_control_result *result_out
 )
 {
     uint16_t parent_slot = 0;
     size_t child_slot = micros_vm_load_token_slot(child_load_token);
 
+    if (result_out == NULL) {
+        return MICROS_VM_SERVICE_ERROR_ARGUMENT;
+    }
     if (
         service == NULL
         || !rt_resolve_application(service, parent_endpoint, &parent_slot)
         || child_slot >= MICROS_PROCESS_CAPACITY
     ) {
-        return MICROS_VM_CONTROL_RESULT_STATE;
+        *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
     }
     return micros_vm_dynamic_clone_fork(
         &vm_region_store, &runtime_backend, service,
         parent_slot, (uint16_t)child_slot,
-        parent_endpoint, child_load_token, child_mapping_generation
-    );
+        parent_endpoint, child_load_token, child_mapping_generation,
+        result_out
+    ) ? MICROS_VM_SERVICE_OK : MICROS_VM_SERVICE_ERROR_INVARIANT;
 }

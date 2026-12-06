@@ -46,6 +46,8 @@ struct fake_vm_env {
     uint64_t fail_alloc_after;
     uint64_t alloc_count;
     uint32_t fail_protect_on_call;
+    uint32_t fail_fork_install_on_call;
+    uint32_t fail_fork_share_on_call;
 };
 
 static uint64_t frame_pa(size_t index)
@@ -249,6 +251,10 @@ static enum micros_syscall_abi_result fake_fork_install_table(
     (void)middle_index;
     (void)pa;
     ++env->fork_install_table_calls;
+    if (env->fail_fork_install_on_call != 0
+        && env->fork_install_table_calls == env->fail_fork_install_on_call) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -265,6 +271,10 @@ static enum micros_syscall_abi_result fake_fork_share_page(
     (void)pa;
     (void)flags;
     ++env->fork_share_page_calls;
+    if (env->fail_fork_share_on_call != 0
+        && env->fork_share_page_calls == env->fail_fork_share_on_call) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -695,12 +705,17 @@ static bool test_cow_fork_split_promote_and_teardown(void)
     EXPECT_TRUE(env.free_frames == 12); /* 1 L0 table + 3 data pages */
 
     /* Fork dynamic COW clone: allocates 1 L0 table for child, shares all 3 blocks COW! */
-    EXPECT_TRUE(
-        micros_vm_dynamic_clone_fork(
-            &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
-            TEST_APP_ENDPOINT, UINT64_C(0x407), UINT64_C(0x11)
-        ) == MICROS_VM_CONTROL_RESULT_OK
-    );
+    {
+        enum micros_vm_control_result clone_result = MICROS_VM_CONTROL_RESULT_STATE;
+
+        EXPECT_TRUE(
+            micros_vm_dynamic_clone_fork(
+                &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+                TEST_APP_ENDPOINT, UINT64_C(0x407), UINT64_C(0x11), &clone_result
+            )
+            && clone_result == MICROS_VM_CONTROL_RESULT_OK
+        );
+    }
     EXPECT_TRUE(
         env.free_frames == 11 /* +1 child L0 table, 0 new data frames! */
         && env.fork_install_table_calls == 1
@@ -786,6 +801,121 @@ static bool test_cow_fork_split_promote_and_teardown(void)
     return true;
 }
 
+static bool test_cow_fork_failure_preflight_and_invariants(void)
+{
+    struct fake_vm_env env;
+    struct micros_vm_dynamic_backend no_preflight_backend = fake_backend;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    enum micros_vm_control_result clone_result = MICROS_VM_CONTROL_RESULT_OK;
+    uint64_t va0;
+    uint64_t va1;
+    uint16_t page0;
+    uint16_t block0;
+    uint32_t saved_free;
+
+    no_preflight_backend.has_free_frames = NULL;
+    micros_vm_region_store_init(&store);
+    fake_env_init(&env, 16);
+    env.child_active = true;
+
+    /* Create two mapped pages in distinct 2 MiB L0 tables (2 L0 tables + 2 data pages = 4 frames). */
+    va0 = MICROS_VM_DYNAMIC_BASE;
+    va1 = MICROS_VM_DYNAMIC_BASE + UINT64_C(0x00200000);
+    micros_vm_user_encode_mmap(
+        va0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_FIXED | MICROS_VM_MAP_POPULATE,
+        &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_mmap(
+        va1, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_FIXED | MICROS_VM_MAP_POPULATE,
+        &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.free_frames == 12 && store.processes[TEST_APP_SLOT].table_count == 2);
+
+    /* 1. ref_count saturation (UINT32_MAX) is rejected cleanly in preflight with zero mutations. */
+    page0 = micros_vm_page_find(&store, TEST_APP_SLOT, va0);
+    EXPECT_TRUE(page0 != MICROS_VM_NODE_NONE);
+    block0 = store.pages[page0].phys_block;
+    store.phys_blocks[block0].ref_count = UINT32_MAX;
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0x507), UINT64_C(0x21), &clone_result
+        )
+        && clone_result == MICROS_VM_CONTROL_RESULT_NO_SPACE
+        && env.free_frames == 12
+        && env.fork_install_table_calls == 0
+        && env.fork_share_page_calls == 0
+        && store.processes[TEST_CHILD_SLOT].table_count == 0
+        && store.processes[TEST_CHILD_SLOT].region_count == 0
+    );
+    store.phys_blocks[block0].ref_count = 1;
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+
+    /* 2. Mid-table pre-allocation OOM (has_free_frames == NULL, fails on 2nd alloc_frame)
+     * releases the 1st frame cleanly with zero kernel/store mutations. */
+    env.fail_alloc_after = env.alloc_count + 1;
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &no_preflight_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0x507), UINT64_C(0x21), &clone_result
+        )
+        && clone_result == MICROS_VM_CONTROL_RESULT_NO_SPACE
+        && env.free_frames == 12
+        && env.fork_install_table_calls == 0
+        && env.fork_share_page_calls == 0
+        && store.processes[TEST_CHILD_SLOT].table_count == 0
+        && store.processes[TEST_CHILD_SLOT].region_count == 0
+        && micros_vm_region_store_validate(&store)
+    );
+    env.fail_alloc_after = UINT64_MAX;
+
+    /* 3. First kernel fork_install_table failure (k == 0) releases all pre-allocated frames
+     * cleanly and returns recoverable STATE with zero mutations. */
+    env.fail_fork_install_on_call = 1;
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0x507), UINT64_C(0x21), &clone_result
+        )
+        && clone_result == MICROS_VM_CONTROL_RESULT_STATE
+        && env.free_frames == 12
+        && env.fork_install_table_calls == 1
+        && env.fork_share_page_calls == 0
+        && store.processes[TEST_CHILD_SLOT].table_count == 0
+        && store.processes[TEST_CHILD_SLOT].region_count == 0
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* 4. Post-mutation kernel failure (fork_install_table fails on 2nd table after 1st succeeded)
+     * returns false (invariant error) and releases the unused 2nd pre-allocated staging frame! */
+    env.fork_install_table_calls = 0;
+    env.fail_fork_install_on_call = 2;
+    saved_free = env.free_frames;
+    EXPECT_TRUE(
+        !micros_vm_dynamic_clone_fork(
+            &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0x507), UINT64_C(0x21), &clone_result
+        )
+        && env.fork_install_table_calls == 2
+        /* 1 frame committed to table 0, 2nd staging frame freed! */
+        && env.free_frames == saved_free - 1
+    );
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -793,7 +923,8 @@ int main(void)
         || !test_populate_oom_rollback_and_fault_oom()
         || !test_mprotect_failure_rollback()
         || !test_exec_dynamic_release()
-        || !test_cow_fork_split_promote_and_teardown()) {
+        || !test_cow_fork_split_promote_and_teardown()
+        || !test_cow_fork_failure_preflight_and_invariants()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

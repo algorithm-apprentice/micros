@@ -801,7 +801,8 @@ validate_owned_frame_set(
         struct micros_frame_owner owner =
             context->ledger->owners[frame_index];
         bool exact_process = (
-            owner.slot == context->process.slot
+            owner.kind != MICROS_FRAME_OWNER_VM_SHARED
+            && owner.slot == context->process.slot
             && owner.generation == context->process.generation
         );
 

@@ -145,6 +145,118 @@ static bool init_shell_live_roots_valid(
             return false;
         }
     }
+#ifdef MICROS_BUILD_FORK_TEST
+    /* Regression check: validating live process slot 0 succeeds while a live
+     * VM_SHARED frame's refcount (owner.generation) collides with slot 0's generation. */
+    {
+        const struct micros_frame_ownership *ledger = micros_frame_ownership_runtime_ledger();
+        const struct micros_process *slot0 = &objects->processes[0];
+        struct micros_process_handle handle0 = {0, slot0->generation};
+        uint64_t free_physical = 0;
+        uint64_t shared_index = 0;
+        bool promoted = false;
+        size_t range_index;
+
+        if (
+            ledger == NULL
+            || ledger->allocator == NULL
+            || slot0->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            || slot0->generation == 0
+        ) {
+            return false;
+        }
+        for (
+            range_index = 0;
+            range_index < ledger->allocator->managed_range_count && free_physical == 0;
+            ++range_index
+        ) {
+            const struct micros_managed_frame_range *range =
+                &ledger->allocator->managed_ranges[range_index];
+            uint64_t offset;
+
+            for (offset = 0; offset < range->frame_count; ++offset) {
+                if (ledger->owners[range->bitmap_offset + offset].kind == MICROS_FRAME_OWNER_FREE) {
+                    free_physical = range->base + offset * MICROS_FRAME_SIZE;
+                    break;
+                }
+            }
+        }
+        if (
+            free_physical == 0
+            || micros_frame_ownership_runtime_dynamic_page_preflight(
+                handle0, free_physical, MICROS_FRAME_OWNER_FREE,
+                MICROS_FRAME_OWNER_VM_WIRED, &shared_index
+            ) != MICROS_FRAME_OWNERSHIP_OK
+        ) {
+            return false;
+        }
+        micros_frame_ownership_runtime_dynamic_page_commit(
+            handle0, shared_index, MICROS_FRAME_OWNER_FREE, MICROS_FRAME_OWNER_VM_WIRED
+        );
+        if (
+            micros_frame_ownership_runtime_shared_share_preflight(
+                handle0, free_physical, true, &shared_index, &promoted
+            ) != MICROS_FRAME_OWNERSHIP_OK
+            || !promoted
+        ) {
+            return false;
+        }
+        micros_frame_ownership_runtime_shared_share_commit(shared_index, true, true);
+        if (handle0.generation == 1) {
+            if (
+                micros_frame_ownership_runtime_shared_release_preflight(
+                    free_physical, &shared_index
+                ) != MICROS_FRAME_OWNERSHIP_OK
+            ) {
+                return false;
+            }
+            micros_frame_ownership_runtime_shared_release_commit(shared_index);
+        } else {
+            uint32_t extra;
+
+            for (extra = 2; extra < handle0.generation; ++extra) {
+                if (
+                    micros_frame_ownership_runtime_shared_share_preflight(
+                        handle0, free_physical, true, &shared_index, &promoted
+                    ) != MICROS_FRAME_OWNERSHIP_OK
+                    || promoted
+                ) {
+                    return false;
+                }
+                micros_frame_ownership_runtime_shared_share_commit(shared_index, false, true);
+            }
+        }
+        if (
+            ledger->owners[shared_index].kind != MICROS_FRAME_OWNER_VM_SHARED
+            || ledger->owners[shared_index].slot != handle0.slot
+            || ledger->owners[shared_index].generation != handle0.generation
+            || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
+            || micros_user_address_space_validate(handle0) != MICROS_USER_ADDRESS_SPACE_OK
+        ) {
+            return false;
+        }
+        {
+            uint32_t release_count;
+
+            for (release_count = 0; release_count < handle0.generation; ++release_count) {
+                if (
+                    micros_frame_ownership_runtime_shared_release_preflight(
+                        free_physical, &shared_index
+                    ) != MICROS_FRAME_OWNERSHIP_OK
+                ) {
+                    return false;
+                }
+                micros_frame_ownership_runtime_shared_release_commit(shared_index);
+            }
+        }
+        if (
+            ledger->owners[shared_index].kind != MICROS_FRAME_OWNER_FREE
+            || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
+        ) {
+            return false;
+        }
+    }
+#endif
     return true;
 }
 

@@ -764,7 +764,25 @@ bool micros_vm_dynamic_release_process_exec(
     );
 }
 
-enum micros_vm_control_result micros_vm_dynamic_clone_fork(
+static void release_fork_staging_tables(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    size_t start_index,
+    size_t count
+)
+{
+    size_t index;
+
+    for (index = start_index; index < count; ++index) {
+        if (store->fork_staging_tables[index] != 0) {
+            backend->free_frame(context, store->fork_staging_tables[index]);
+            store->fork_staging_tables[index] = 0;
+        }
+    }
+}
+
+bool micros_vm_dynamic_clone_fork(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
     void *context,
@@ -772,14 +790,23 @@ enum micros_vm_control_result micros_vm_dynamic_clone_fork(
     uint16_t child_slot,
     micros_endpoint_t parent_endpoint,
     uint64_t child_load_token,
-    uint64_t child_mapping_generation
+    uint64_t child_mapping_generation,
+    enum micros_vm_control_result *result_out
 )
 {
     const struct micros_vm_process_dynamic *parent;
     const struct micros_vm_process_dynamic *child;
     uint32_t needed_pages;
+    uint32_t table_count;
+    size_t alloc_count;
+    size_t table_index = 0;
+    size_t page_index = 0;
     uint16_t cur;
 
+    if (result_out == NULL) {
+        return false;
+    }
+    *result_out = MICROS_VM_CONTROL_RESULT_STATE;
     if (
         store == NULL
         || backend == NULL
@@ -793,7 +820,7 @@ enum micros_vm_control_result micros_vm_dynamic_clone_fork(
         || child_load_token == 0
         || child_mapping_generation == 0
     ) {
-        return MICROS_VM_CONTROL_RESULT_STATE;
+        return true;
     }
     parent = &store->processes[parent_slot];
     child = &store->processes[child_slot];
@@ -803,21 +830,59 @@ enum micros_vm_control_result micros_vm_dynamic_clone_fork(
         || child->hidden_page_count != 0
         || child->table_count != 0
     ) {
-        return MICROS_VM_CONTROL_RESULT_STATE;
+        return true;
     }
     needed_pages = parent->mapped_page_count + parent->hidden_page_count;
-    if (parent->region_count == 0 && needed_pages == 0 && parent->table_count == 0) {
+    table_count = parent->table_count;
+    if (parent->region_count == 0 && needed_pages == 0 && table_count == 0) {
         store->processes[child_slot].next_hint = parent->next_hint;
-        return MICROS_VM_CONTROL_RESULT_OK;
+        *result_out = MICROS_VM_CONTROL_RESULT_OK;
+        return true;
     }
     if (
         parent->region_count > micros_vm_region_free_count(store)
         || needed_pages > micros_vm_page_free_count(store)
-        || parent->table_count > micros_vm_table_free_count(store)
+        || table_count > micros_vm_table_free_count(store)
+        || table_count > MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2
         || (backend->has_free_frames != NULL
-            && !backend->has_free_frames(context, parent->table_count))
+            && !backend->has_free_frames(context, table_count))
     ) {
-        return MICROS_VM_CONTROL_RESULT_NO_SPACE;
+        *result_out = MICROS_VM_CONTROL_RESULT_NO_SPACE;
+        return true;
+    }
+
+    /* Preflight all parent dynamic pages for refcount saturation and store integrity
+     * before performing any allocation or mutation. */
+    cur = micros_vm_page_lower_bound(store, parent_slot, MICROS_VM_DYNAMIC_BASE);
+    while (cur != MICROS_VM_NODE_NONE) {
+        uint16_t next = micros_vm_page_next(store, cur);
+        uint16_t phys_block = store->pages[cur].phys_block;
+
+        if (
+            phys_block >= MICROS_VM_PHYS_BLOCK_CAPACITY
+            || store->phys_blocks[phys_block].ref_count == 0
+            || (store->pages[cur].mapped != 0
+                && micros_vm_table_find(
+                       store, parent_slot, va_middle_index(store->pages[cur].virtual_address)
+                   ) == MICROS_VM_NODE_NONE)
+        ) {
+            return false;
+        }
+        if (store->phys_blocks[phys_block].ref_count == UINT32_MAX) {
+            *result_out = MICROS_VM_CONTROL_RESULT_NO_SPACE;
+            return true;
+        }
+        cur = next;
+    }
+
+    /* Pre-allocate all dynamic L0 table frames up front so OOM cannot occur mid-clone. */
+    for (alloc_count = 0; alloc_count < table_count; ++alloc_count) {
+        store->fork_staging_tables[alloc_count] = 0;
+        if (!backend->alloc_frame(context, &store->fork_staging_tables[alloc_count])) {
+            release_fork_staging_tables(store, backend, context, 0, alloc_count);
+            *result_out = MICROS_VM_CONTROL_RESULT_NO_SPACE;
+            return true;
+        }
     }
 
     /* 1. Install matching empty dynamic L0 tables in child. */
@@ -825,43 +890,39 @@ enum micros_vm_control_result micros_vm_dynamic_clone_fork(
     while (cur != MICROS_VM_NODE_NONE) {
         uint16_t next = micros_vm_table_next(store, cur);
         uint16_t mid = store->tables[cur].middle_index;
-        uint64_t table_pa = 0;
+        uint64_t table_pa;
 
-        if (!backend->alloc_frame(context, &table_pa)) {
-            return MICROS_VM_CONTROL_RESULT_NO_SPACE;
+        if (table_index >= table_count) {
+            release_fork_staging_tables(store, backend, context, table_index, table_count);
+            return false;
         }
+        table_pa = store->fork_staging_tables[table_index];
         if (
             backend->fork_install_table(
                 context, child_load_token, child_mapping_generation, mid, table_pa
             ) != MICROS_SYSCALL_ABI_OK
         ) {
-            backend->free_frame(context, table_pa);
-            return MICROS_VM_CONTROL_RESULT_STATE;
+            release_fork_staging_tables(store, backend, context, table_index, table_count);
+            if (table_index == 0) {
+                *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+                return true;
+            }
+            return false;
         }
+        store->fork_staging_tables[table_index] = 0;
         if (!micros_vm_table_insert(store, child_slot, mid, table_pa, NULL)) {
-            return MICROS_VM_CONTROL_RESULT_STATE;
+            release_fork_staging_tables(store, backend, context, table_index + 1, table_count);
+            return false;
         }
+        ++table_index;
         cur = next;
     }
-
-    /* 2. Clone all dynamic region descriptors. */
-    cur = micros_vm_region_first_overlapping(
-        store, parent_slot, MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_LIMIT
-    );
-    while (cur != MICROS_VM_NODE_NONE) {
-        uint16_t next = micros_vm_region_next(store, cur);
-        const struct micros_vm_region_node *reg = &store->regions[cur];
-
-        if (!micros_vm_region_insert(
-            store, child_slot, reg->base, reg->page_count, reg->prot, reg->flags, NULL
-        )) {
-            return MICROS_VM_CONTROL_RESULT_STATE;
-        }
-        cur = next;
+    if (table_index != table_count) {
+        release_fork_staging_tables(store, backend, context, table_index, table_count);
+        return false;
     }
-    store->processes[child_slot].next_hint = parent->next_hint;
 
-    /* 3. Share every resident and hidden dynamic page COW under VM_SHARED. */
+    /* 2. Share every resident and hidden dynamic page COW under VM_SHARED. */
     cur = micros_vm_page_lower_bound(store, parent_slot, MICROS_VM_DYNAMIC_BASE);
     while (cur != MICROS_VM_NODE_NONE) {
         uint16_t next = micros_vm_page_next(store, cur);
@@ -880,7 +941,11 @@ enum micros_vm_control_result micros_vm_dynamic_clone_fork(
                 va, pa, share_flags
             ) != MICROS_SYSCALL_ABI_OK
         ) {
-            return MICROS_VM_CONTROL_RESULT_STATE;
+            if (page_index == 0 && table_count == 0) {
+                *result_out = MICROS_VM_CONTROL_RESULT_STATE;
+                return true;
+            }
+            return false;
         }
         if (was_mapped) {
             store->pages[cur].prot = (uint8_t)child_prot;
@@ -888,16 +953,35 @@ enum micros_vm_control_result micros_vm_dynamic_clone_fork(
         if (!micros_vm_page_insert_shared(
             store, child_slot, va, phys_block, child_prot, was_mapped, NULL
         )) {
-            return MICROS_VM_CONTROL_RESULT_STATE;
+            return false;
         }
         if (was_mapped) {
             uint16_t tbl = micros_vm_table_find(store, child_slot, va_middle_index(va));
             if (tbl == MICROS_VM_NODE_NONE) {
-                return MICROS_VM_CONTROL_RESULT_STATE;
+                return false;
             }
             ++store->tables[tbl].leaf_count;
         }
+        ++page_index;
         cur = next;
     }
-    return MICROS_VM_CONTROL_RESULT_OK;
+
+    /* 3. Clone all dynamic region descriptors (pure in-memory, pre-validated capacity). */
+    cur = micros_vm_region_first_overlapping(
+        store, parent_slot, MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_LIMIT
+    );
+    while (cur != MICROS_VM_NODE_NONE) {
+        uint16_t next = micros_vm_region_next(store, cur);
+        const struct micros_vm_region_node *reg = &store->regions[cur];
+
+        if (!micros_vm_region_insert(
+            store, child_slot, reg->base, reg->page_count, reg->prot, reg->flags, NULL
+        )) {
+            return false;
+        }
+        cur = next;
+    }
+    store->processes[child_slot].next_hint = parent->next_hint;
+    *result_out = MICROS_VM_CONTROL_RESULT_OK;
+    return true;
 }

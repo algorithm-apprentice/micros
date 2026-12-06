@@ -30,11 +30,12 @@ bool micros_vm_dynamic_runtime_release_exec(
     micros_endpoint_t caller_endpoint
 );
 
-enum micros_vm_control_result micros_vm_dynamic_runtime_fork_clone(
+enum micros_vm_service_error micros_vm_dynamic_runtime_fork_clone(
     struct micros_vm_service *service,
     micros_endpoint_t parent_endpoint,
     uint64_t child_load_token,
-    uint64_t child_mapping_generation
+    uint64_t child_mapping_generation,
+    enum micros_vm_control_result *result_out
 );
 
 #endif

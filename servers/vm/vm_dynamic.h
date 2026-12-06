@@ -142,7 +142,7 @@ bool micros_vm_dynamic_release_process_exec(
     micros_endpoint_t caller_endpoint
 );
 
-enum micros_vm_control_result micros_vm_dynamic_clone_fork(
+bool micros_vm_dynamic_clone_fork(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
     void *context,
@@ -150,7 +150,8 @@ enum micros_vm_control_result micros_vm_dynamic_clone_fork(
     uint16_t child_slot,
     micros_endpoint_t parent_endpoint,
     uint64_t child_load_token,
-    uint64_t child_mapping_generation
+    uint64_t child_mapping_generation,
+    enum micros_vm_control_result *result_out
 );
 
 #endif

@@ -450,6 +450,30 @@ enum micros_vm_core_error micros_vm_fork_load_frozen(
     return MICROS_VM_CORE_OK;
 }
 
+bool micros_vm_state_is_frozen_fork_child(
+    const struct micros_vm_state *state,
+    uint32_t application
+)
+{
+    size_t slot;
+    const struct micros_vm_mapping_record *mapping;
+
+    if (state == NULL) {
+        return false;
+    }
+    slot = application & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    if (slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+        return false;
+    }
+    mapping = &state->mapping_records[slot];
+    return state->phase == MICROS_VM_LOADER_FROZEN
+        && state->transaction.fork_parent_load_token != 0
+        && slot == state->transaction.process.slot
+        && mapping->phase == MICROS_VM_MAPPING_RECORD_FROZEN
+        && mapping->process_generation == (application >> MICROS_ENDPOINT_SLOT_BITS)
+        && state->file_pages[slot] == 0;
+}
+
 static bool load_record_identity_is_available(
     const struct micros_vm_state *state,
     uint64_t load_token
@@ -652,6 +676,7 @@ enum micros_vm_core_error micros_vm_load_next_page(
     }
     if (
         state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token != 0
         || state->transaction.scratch_page != 0
         || state->transaction.completed_page_count
             >= state->transaction.page_count
@@ -695,6 +720,7 @@ enum micros_vm_core_error micros_vm_load_scratch_mapped(
     }
     if (
         state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token != 0
         || state->transaction.scratch_page != 0
         || page_index != state->transaction.completed_page_count
         || page_index >= state->transaction.page_count
@@ -743,6 +769,7 @@ enum micros_vm_core_error micros_vm_load_fill_scratch(
     }
     if (
         state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token != 0
         || state->transaction.scratch_page != page_index + 1
         || state->transaction.scratch_filled != 0
         || page_index != state->transaction.completed_page_count
@@ -817,6 +844,7 @@ enum micros_vm_core_error micros_vm_load_scratch_committed(
     }
     if (
         state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token != 0
         || state->transaction.scratch_page != page_index + 1
         || state->transaction.scratch_filled != 1
         || page_index != state->transaction.completed_page_count
@@ -852,6 +880,7 @@ enum micros_vm_core_error micros_vm_load_freeze_plan(
     }
     if (
         state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token != 0
         || state->transaction.scratch_page != 0
         || state->transaction.scratch_filled != 0
         || state->transaction.completed_page_count
@@ -891,6 +920,7 @@ enum micros_vm_core_error micros_vm_load_frozen(
     }
     if (
         state->phase != MICROS_VM_LOADER_LOADING
+        || state->transaction.fork_parent_load_token != 0
         || mapping_generation == 0
         || state->transaction.scratch_page != 0
         || state->transaction.completed_page_count

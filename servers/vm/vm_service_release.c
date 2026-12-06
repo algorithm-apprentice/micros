@@ -133,10 +133,9 @@ static enum micros_vm_service_error service_fork_dynamic(
         *result = MICROS_VM_CONTROL_RESULT_STATE;
         return MICROS_VM_SERVICE_OK;
     }
-    *result = backend->fork_clone_dynamic(
-        context, parent_endpoint, child_load_token, child_mapping_generation
+    return backend->fork_clone_dynamic(
+        context, parent_endpoint, child_load_token, child_mapping_generation, result
     );
-    return MICROS_VM_SERVICE_OK;
 }
 
 enum micros_vm_service_error vm_service_release(

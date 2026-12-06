@@ -30,15 +30,16 @@ static micros_runtime_result_t vm_server_exec_swap_wrapper(
     );
 }
 
-static enum micros_vm_control_result vm_server_fork_dynamic_wrapper(
+static enum micros_vm_service_error vm_server_fork_dynamic_wrapper(
     void *context, micros_endpoint_t parent_endpoint,
-    uint64_t child_load_token, uint64_t child_mapping_generation
+    uint64_t child_load_token, uint64_t child_mapping_generation,
+    enum micros_vm_control_result *result
 )
 {
     struct micros_vm_service *service = context;
 
     return micros_vm_dynamic_runtime_fork_clone(
-        service, parent_endpoint, child_load_token, child_mapping_generation
+        service, parent_endpoint, child_load_token, child_mapping_generation, result
     );
 }
 

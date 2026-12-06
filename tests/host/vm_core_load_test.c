@@ -480,32 +480,51 @@ static bool test_fork_load_abort_and_commit(
     context->state.file_pages[2] = 0;
 
     /* 3. Fork static prepare -> bind -> plan -> freeze -> abort leaves parent intact. */
-    EXPECT_TRUE(
-        micros_vm_fork_load_prepare(&context->state, UINT64_C(0x7001), 8, parent_token)
-            == MICROS_VM_CORE_OK
-        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
-        && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 14}, child_token_a)
-            == MICROS_VM_CORE_OK
-        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
-        && micros_vm_fork_load_plan(&context->state, UINT32_C(0x00007002), &clone_plan)
-            == MICROS_VM_CORE_OK
-        && clone_plan.version == MICROS_VM_FORK_CLONE_PLAN_VERSION
-        && clone_plan.size == MICROS_VM_FORK_CLONE_PLAN_SIZE
-        && clone_plan.parent_load_token == parent_token
-        && clone_plan.child_load_token == child_token_a
-        && clone_plan.entry_count
-            == context->state.mapping_records[2].entry_count - MICROS_VM_PAGE_TABLE_FRAME_COUNT
-        && micros_vm_fork_load_frozen(&context->state, UINT64_C(0x9001)) == MICROS_VM_CORE_OK
-        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
-        && micros_vm_load_aborted(&context->state, child_token_a, UINT64_C(0x9001))
-            == MICROS_VM_CORE_OK
-        && context->state.phase == MICROS_VM_LOADER_IDLE
-        && context->state.mapping_records[2].phase == MICROS_VM_MAPPING_RECORD_ACTIVE
-        && vm_core_test_bytes_are_zero(
-            &context->state.mapping_records[3], sizeof(context->state.mapping_records[3])
-        )
-        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
-    );
+    {
+        struct micros_vm_load_page_action page_action;
+        struct micros_vm_freeze_plan freeze_plan;
+        uint32_t child_ep_a = (UINT32_C(14) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(3);
+        uint32_t parent_ep = (context->state.mapping_records[2].process_generation
+                              << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2);
+
+        EXPECT_TRUE(
+            micros_vm_fork_load_prepare(&context->state, UINT64_C(0x7001), 8, parent_token)
+                == MICROS_VM_CORE_OK
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+            && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 14}, child_token_a)
+                == MICROS_VM_CORE_OK
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+            /* Non-fork scratch/freeze helpers must reject fork transactions. */
+            && micros_vm_load_next_page(&context->state, &page_action) == MICROS_VM_CORE_ERROR_STATE
+            && micros_vm_load_scratch_mapped(&context->state, 0) == MICROS_VM_CORE_ERROR_STATE
+            && micros_vm_load_freeze_plan(&context->state, &freeze_plan) == MICROS_VM_CORE_ERROR_STATE
+            && micros_vm_load_frozen(&context->state, UINT64_C(0x9001)) == MICROS_VM_CORE_ERROR_STATE
+            && !micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a)
+            && micros_vm_fork_load_plan(&context->state, UINT32_C(0x00007002), &clone_plan)
+                == MICROS_VM_CORE_OK
+            && clone_plan.version == MICROS_VM_FORK_CLONE_PLAN_VERSION
+            && clone_plan.size == MICROS_VM_FORK_CLONE_PLAN_SIZE
+            && clone_plan.parent_load_token == parent_token
+            && clone_plan.child_load_token == child_token_a
+            && clone_plan.entry_count
+                == context->state.mapping_records[2].entry_count - MICROS_VM_PAGE_TABLE_FRAME_COUNT
+            && micros_vm_fork_load_frozen(&context->state, UINT64_C(0x9001)) == MICROS_VM_CORE_OK
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+            /* Frozen fork child predicate accepts exact child and rejects wrong/parent/file-paged. */
+            && micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a)
+            && !micros_vm_state_is_frozen_fork_child(&context->state, parent_ep)
+            && !micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a + (1U << MICROS_ENDPOINT_SLOT_BITS))
+            && micros_vm_load_aborted(&context->state, child_token_a, UINT64_C(0x9001))
+                == MICROS_VM_CORE_OK
+            && !micros_vm_state_is_frozen_fork_child(&context->state, child_ep_a)
+            && context->state.phase == MICROS_VM_LOADER_IDLE
+            && context->state.mapping_records[2].phase == MICROS_VM_MAPPING_RECORD_ACTIVE
+            && vm_core_test_bytes_are_zero(
+                &context->state.mapping_records[3], sizeof(context->state.mapping_records[3])
+            )
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+        );
+    }
 
     /* 4. Fork static prepare -> bind -> freeze -> commit makes child ACTIVE in slot 3. */
     EXPECT_TRUE(

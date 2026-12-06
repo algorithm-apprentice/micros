@@ -223,6 +223,11 @@ enum micros_vm_core_error micros_vm_fork_load_frozen(
     uint64_t mapping_generation
 );
 
+bool micros_vm_state_is_frozen_fork_child(
+    const struct micros_vm_state *state,
+    uint32_t application
+);
+
 enum micros_vm_core_error micros_vm_load_bind(
     struct micros_vm_state *state,
     struct micros_process_handle process,

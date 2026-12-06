@@ -91,6 +91,9 @@ static enum micros_vm_file_result unmap_file(void *opaque, micros_endpoint_t app
     micros_runtime_result_t status;
     uint64_t frame;
 
+    if (exiting && micros_vm_state_is_frozen_fork_child(state, application)) {
+        return MICROS_VM_FILE_OK;
+    }
     if (!file_record_matches_application(state, application)) {
         return MICROS_VM_FILE_STATE;
     }

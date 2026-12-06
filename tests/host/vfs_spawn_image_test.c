@@ -1037,6 +1037,30 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
             ) == 0
         );
 
+        /* Static service endpoints must be rejected cleanly without mutating state. */
+        {
+            const micros_endpoint_t static_eps[5] = {
+                context->state.self_endpoint,
+                context->state.vm_endpoint,
+                context->state.pm_endpoint,
+                context->state.ramfs_endpoint,
+                context->state.tty_endpoint,
+            };
+            size_t i;
+
+            for (i = 0; i < 5; ++i) {
+                fork_req.child_endpoint = static_eps[i];
+                EXPECT_TRUE(
+                    micros_vfs_handle_control(
+                        &context->state, &fork_req, &context->fixture.io, &action
+                    ) == MICROS_VFS_CORE_OK
+                    && action.result == MICROS_VFS_CONTROL_RESULT_STATE
+                    && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
+                );
+            }
+            fork_req.child_endpoint = child_ep;
+        }
+
         /* Child exit releases child references cleanly while parent open_file ref_count returns to 1. */
         exit_req = (struct micros_vfs_control_request){
             .version = MICROS_VFS_PROTOCOL_VERSION,

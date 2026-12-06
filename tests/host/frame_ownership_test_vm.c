@@ -521,6 +521,36 @@ static bool selected_reference_checks_its_index(
     memset(&sentinel, 0xa5, sizeof(sentinel));
     EXPECT_ERROR(MICROS_FRAME_OWNERSHIP_OK,
         micros_frame_ownership_validate_metadata(&context->ownership));
+    /* Bootstrap phase rejects VM_SHARED in both metadata header and selected_record. */
+    {
+        enum micros_frame_ownership_phase saved_phase = context->ownership.phase;
+        struct micros_frame_owner saved_owner = context->ownership.owners[0];
+        uint64_t saved_transferable =
+            context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE];
+
+        context->ownership.phase = MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] =
+            saved_transferable - 1;
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_SHARED] = 1;
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
+            micros_frame_ownership_validate_metadata(&context->ownership)
+        );
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_SHARED] = 0;
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] =
+            saved_transferable;
+        context->ownership.owners[0] = (struct micros_frame_owner){
+            .generation = 1, .slot = 0, .kind = MICROS_FRAME_OWNER_VM_SHARED, .reserved = 0
+        };
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
+            micros_frame_ownership_lookup_prevalidated(
+                &context->ownership, fixture->data_frames[0], &reference
+            )
+        );
+        context->ownership.owners[0] = saved_owner;
+        context->ownership.phase = saved_phase;
+    }
     EXPECT_ERROR(MICROS_FRAME_OWNERSHIP_OK,
         micros_frame_ownership_lookup_prevalidated(&context->ownership, fixture->data_frames[0], &reference));
     EXPECT_TRUE(reference.frame_index == 0 && reference.owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE);

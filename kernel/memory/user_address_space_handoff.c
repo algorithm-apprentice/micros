@@ -66,7 +66,11 @@ static bool build_handoff_summary(
     }
     for (frame_index = 0; frame_index < ledger->managed_frame_count; ++frame_index) {
         owner = ledger->owners[frame_index];
-        if (owner.kind == MICROS_FRAME_OWNER_FREE || owner.slot >= MICROS_PROCESS_CAPACITY) {
+        if (
+            owner.kind == MICROS_FRAME_OWNER_FREE
+            || owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+            || owner.slot >= MICROS_PROCESS_CAPACITY
+        ) {
             continue;
         }
         process = &objects->processes[owner.slot];

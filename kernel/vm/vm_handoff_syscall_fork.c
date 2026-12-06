@@ -180,6 +180,15 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_fork_clone(
             frame, MICROS_SYSCALL_ABI_MEMORY_FAULT
         );
     }
+    if (
+        plans->request.version != MICROS_VM_FORK_CLONE_PLAN_VERSION
+        || plans->request.size != MICROS_VM_FORK_CLONE_PLAN_SIZE
+        || plans->request.parent_endpoint == MICROS_ENDPOINT_NONE
+        || plans->request.parent_endpoint == MICROS_ENDPOINT_ANY
+    ) {
+        micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
+        return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
     if (!resolve_fork_parent(registry, context->objects, pm, plans->request.parent_endpoint, &parent)) {
         micros_vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
