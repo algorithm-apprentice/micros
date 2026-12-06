@@ -1023,15 +1023,27 @@ static bool test_fork_prepare_activate_and_abort(
         ) == MICROS_PM_CONTROL_OK
     );
 
-    /* ABORT_PREPARED must reject non-zero dynamic/shared counters on fork child. */
+    /* ABORT_PREPARED must reject non-zero dynamic/shared counters on fork child,
+     * while prepared_vm_reservation_relation_is_valid allows shared counts on fork child
+     * and rejects them on non-fork spawn child. */
     context->vm.mappings[child.slot].shared_mapped_count = 1;
     EXPECT_TRUE(
-        micros_pm_control_abort_prepared_preflight(
+        micros_pm_control_runtime_validate_vm_reservation(
+            &context->control, &context->objects, &context->ownership, &context->vm
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_abort_prepared_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
             reserve.transaction, vm_begin.load_token, clone_plan.freeze.mapping_generation,
             fork_prepare.prepared_token, &abort_plan
         ) == MICROS_PM_CONTROL_ERROR_STATE
     );
+    context->control.prepared.fork_parent_endpoint = 0;
+    EXPECT_TRUE(
+        micros_pm_control_runtime_validate_vm_reservation(
+            &context->control, &context->objects, &context->ownership, &context->vm
+        ) != MICROS_PM_CONTROL_OK
+    );
+    context->control.prepared.fork_parent_endpoint = parent_endpoint;
     context->vm.mappings[child.slot].shared_mapped_count = 0;
 
     /* Activate forked child cleanly. */

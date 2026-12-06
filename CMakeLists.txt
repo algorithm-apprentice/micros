@@ -163,6 +163,7 @@ option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OF
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
 option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integration image" OFF)
 option(MICROS_BUILD_EXEC_TEST "Build the transactional exec integration image" OFF)
+option(MICROS_BUILD_FORK_TEST "Build the copy-on-write fork integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -310,11 +311,14 @@ endif()
 if(MICROS_BUILD_VM_FAULT_TEST AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
     message(FATAL_ERROR "The VM fault test may only be combined with the shell test")
 endif()
-if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST))
+if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST))
     message(FATAL_ERROR "The VFS POSIX probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST))
+if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_FORK_TEST))
     message(FATAL_ERROR "The exec probe requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_FORK_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST))
+    message(FATAL_ERROR "The fork probe requires the RAMFS shell test image")
 endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
@@ -3676,6 +3680,12 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --exec-probe-elf "$<TARGET_FILE:micros_exec_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_exec_probe)
         endif()
+        if(MICROS_BUILD_FORK_TEST)
+            micros_add_application(micros_fork_probe forktest
+                ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/fork_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --fork-probe-elf "$<TARGET_FILE:micros_fork_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_fork_probe)
+        endif()
         if(MICROS_BUILD_SHELL_TEST)
             target_sources(
                 micros_init
@@ -5846,6 +5856,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_EXEC_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_EXEC_TEST=1)
     endif()
+    if(MICROS_BUILD_FORK_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_FORK_TEST=1)
+    endif()
 endif()
 
 if(MICROS_BUILD_SHELL_TEST)
@@ -6790,6 +6803,47 @@ elseif(MICROS_BUILD_EXEC_TEST)
             --exact-transcript-line "MICROS_EXEC_PROBE_PASS"
             --exact-transcript-line "micros$$ exit"
             --exact-transcript-line "MICROS_EXEC_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+elseif(MICROS_BUILD_FORK_TEST)
+    add_custom_target(
+        test-qemu-fork
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_FORK_COW_PASS"
+            --marker "MICROS_FORK_EXEC_PIPE_PASS"
+            --marker "MICROS_FORK_NESTED_PASS"
+            --marker "MICROS_FORK_FAULT_PASS"
+            --marker "MICROS_FORK_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "2f7362696e2f666f726b746573740d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ /sbin/forktest"
+            --exact-transcript-line "MICROS_FORK_COW_PASS"
+            --exact-transcript-line "MICROS_FORK_EXEC_PIPE_PASS"
+            --exact-transcript-line "MICROS_FORK_NESTED_PASS"
+            --exact-transcript-line "MICROS_FORK_FAULT_PASS"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line "MICROS_FORK_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

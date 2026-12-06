@@ -281,6 +281,13 @@ static bool prepared_vm_reservation_relation_is_valid(
             state->prepared.process
         )
         || record->root_physical_address == 0
+        || record->file_page != 0
+        || record->dynamic_page_count != 0
+        || record->hidden_page_count != 0
+        || (state->prepared.fork_parent_endpoint == 0
+            && (record->dynamic_table_count != 0
+                || record->shared_mapped_count != 0
+                || record->shared_hidden_count != 0))
         || process->address_space_root
             != record->root_physical_address
         || micros_frame_ownership_count_process(
@@ -291,6 +298,7 @@ static bool prepared_vm_reservation_relation_is_valid(
         || frame_count
             != record->entry_count
                 + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+                + record->dynamic_table_count
     ) {
         return false;
     }
