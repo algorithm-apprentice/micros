@@ -8,6 +8,59 @@ static bool ready(const struct micros_vfs_pipe *pipe, uint32_t type, uint32_t co
     return pipe->reader == 0 || count <= MICROS_VFS_PIPE_BUF - (uint32_t)pipe->count;
 }
 
+static bool pipe_shape_is_valid(const struct micros_vfs_pipe *pipe)
+{
+    return pipe->count <= MICROS_VFS_PIPE_BUF && pipe->head < MICROS_VFS_PIPE_BUF
+        && (pipe->first_waiter == 0) == (pipe->last_waiter == 0)
+        && pipe->first_waiter <= MICROS_VFS_PROCESS_CAPACITY
+        && pipe->last_waiter <= MICROS_VFS_PROCESS_CAPACITY;
+}
+
+static bool waiter_owner_is_valid(
+    const struct micros_vfs_state *state, uint16_t reference, size_t process_slot
+)
+{
+    const struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
+    const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+    bool read = waiter->type == MICROS_VFS_MESSAGE_READ;
+    uint16_t end = read ? pipe->reader : pipe->writer;
+
+    return (read || waiter->type == MICROS_VFS_MESSAGE_WRITE) && waiter->pipe == reference
+        && waiter->count != 0 && waiter->count <= MICROS_VFS_PIPE_BUF
+        && waiter->reply_token != 0 && waiter->grant != 0 && waiter->grant != MICROS_GRANT_NONE
+        && UINT64_MAX - waiter->grant_offset >= waiter->count
+        && process->state == MICROS_VFS_PROCESS_ACTIVE && process->endpoint == waiter->endpoint
+        && waiter->descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY
+        && end != 0 && process->descriptors[waiter->descriptor] == end
+        && (state->pending.state == MICROS_VFS_PENDING_NONE || state->pending.endpoint != waiter->endpoint);
+}
+
+static bool waiter_links_are_valid(
+    const struct micros_vfs_state *state, uint16_t reference, size_t process_slot
+)
+{
+    const struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
+    const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+    uint16_t self = (uint16_t)(process_slot + 1);
+    uint16_t previous = waiter->previous;
+    uint16_t next = waiter->next;
+
+    if (previous == self || next == self || previous > MICROS_VFS_PROCESS_CAPACITY
+        || next > MICROS_VFS_PROCESS_CAPACITY || (previous == next && next != 0)) {
+        return false;
+    }
+    const struct micros_vfs_pipe_waiter *before = previous == 0 ? NULL : &state->pipe_waiters[previous - 1];
+    const struct micros_vfs_pipe_waiter *after = next == 0 ? NULL : &state->pipe_waiters[next - 1];
+
+    return (before == NULL ? pipe->first_waiter == self
+            : (pipe->first_waiter != self && before->next == self && before->pipe == reference
+                && before->type == waiter->type))
+        && (after == NULL ? pipe->last_waiter == self
+            : (pipe->last_waiter != self && after->previous == self && after->pipe == reference
+                && after->type == waiter->type));
+}
+
 static void enqueue(
     struct micros_vfs_state *state, uint16_t reference, size_t process_slot,
     const struct micros_vfs_request *request
@@ -35,15 +88,10 @@ static void enqueue(
     pipe->last_waiter = waiter_ref;
 }
 
-uint16_t vfs_pipe_cancel_wait(struct micros_vfs_state *state, size_t process_slot)
+static void unlink_waiter(struct micros_vfs_state *state, size_t process_slot)
 {
     struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
-    uint16_t reference = waiter->pipe;
-
-    if (reference == 0) {
-        return 0;
-    }
-    struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
+    struct micros_vfs_pipe *pipe = &state->pipes[waiter->pipe - 1];
 
     if (waiter->previous == 0) {
         pipe->first_waiter = waiter->next;
@@ -56,7 +104,26 @@ uint16_t vfs_pipe_cancel_wait(struct micros_vfs_state *state, size_t process_slo
         state->pipe_waiters[waiter->next - 1].previous = waiter->previous;
     }
     vfs_zero_bytes(waiter, sizeof(*waiter));
-    return reference;
+}
+
+enum micros_vfs_core_error vfs_pipe_cancel_wait(
+    struct micros_vfs_state *state, size_t process_slot, uint16_t *reference
+)
+{
+    const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+
+    *reference = waiter->pipe;
+    if (*reference == 0) {
+        return vfs_bytes_are_zero(waiter, sizeof(*waiter)) ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (!vfs_reference_is_valid(*reference, MICROS_VFS_PIPE_CAPACITY)
+        || !pipe_shape_is_valid(&state->pipes[*reference - 1])
+        || !waiter_owner_is_valid(state, *reference, process_slot)
+        || !waiter_links_are_valid(state, *reference, process_slot)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    unlink_waiter(state, process_slot);
+    return MICROS_VFS_CORE_OK;
 }
 
 /* Perform one checked copy. A wrapped span uses the VFS-owned client page.
@@ -131,13 +198,23 @@ enum micros_vfs_core_error vfs_pipe_wake(
     struct micros_vfs_state *state, uint16_t reference, const struct micros_vfs_io *io
 )
 {
+    if (!vfs_reference_is_valid(reference, MICROS_VFS_PIPE_CAPACITY)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
 
+    if (!pipe_shape_is_valid(pipe)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     while (pipe->first_waiter != 0) {
         size_t process_slot = pipe->first_waiter - 1;
         const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
         struct micros_vfs_result_action action;
 
+        if (waiter->previous != 0 || !waiter_owner_is_valid(state, reference, process_slot)
+            || !waiter_links_are_valid(state, reference, process_slot)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
         if (!ready(pipe, waiter->type, waiter->count)) {
             break;
         }
@@ -151,7 +228,7 @@ enum micros_vfs_core_error vfs_pipe_wake(
         if (transfer_ready(state, pipe, &request, io, &action) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        vfs_pipe_cancel_wait(state, process_slot);
+        unlink_waiter(state, process_slot);
         if (io->reply_application(io->context, &action) != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -171,6 +248,18 @@ enum micros_vfs_core_error vfs_pipe_handle_transfer(
     enum micros_vfs_result result;
     enum micros_vfs_core_error error;
 
+    if (!pipe_shape_is_valid(pipe)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (pipe->first_waiter != 0) {
+        size_t first = pipe->first_waiter - 1;
+
+        if (state->pipe_waiters[first].previous != 0 || !waiter_owner_is_valid(state, reference, first)
+            || !waiter_links_are_valid(state, reference, first)
+            || ready(pipe, state->pipe_waiters[first].type, state->pipe_waiters[first].count)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    }
     if ((read && pipe->writer == 0 && pipe->count == 0) || (!read && pipe->reader == 0)) {
         return transfer_ready(state, pipe, request, io, action);
     }
@@ -191,8 +280,17 @@ enum micros_vfs_core_error vfs_pipe_handle_transfer(
     if (!ready(pipe, request->type, request->count)
         || (pipe->first_waiter != 0
             && state->pipe_waiters[pipe->first_waiter - 1].type == request->type)) {
-        if (io->reply_application == NULL) {
+        if (io->reply_application == NULL
+            || !vfs_bytes_are_zero(&state->pipe_waiters[process_slot], sizeof(state->pipe_waiters[process_slot]))) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (pipe->last_waiter != 0) {
+            size_t last = pipe->last_waiter - 1;
+
+            if (!waiter_owner_is_valid(state, reference, last) || !waiter_links_are_valid(state, reference, last)
+                || state->pipe_waiters[last].next != 0 || state->pipe_waiters[last].type != request->type) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
         }
         enqueue(state, reference, process_slot, request);
         return MICROS_VFS_CORE_OK;
@@ -207,6 +305,9 @@ enum micros_vfs_core_error vfs_pipe_release_end(
 {
     struct micros_vfs_pipe *pipe = &state->pipes[slot];
 
+    if (!pipe_shape_is_valid(pipe)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     if (access == MICROS_VFS_ACCESS_READ) {
         pipe->reader = 0;
     } else {
@@ -238,8 +339,7 @@ bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state)
             }
             continue;
         }
-        if (state->phase != MICROS_VFS_PHASE_MOUNTED
-            || pipe->count > MICROS_VFS_PIPE_BUF || pipe->head >= MICROS_VFS_PIPE_BUF) {
+        if (state->phase != MICROS_VFS_PHASE_MOUNTED || !pipe_shape_is_valid(pipe)) {
             return false;
         }
         for (size_t end = 0; end < 2; ++end) {
@@ -262,21 +362,10 @@ bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state)
                 return false;
             }
             const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[ref - 1];
-            const struct micros_vfs_process_record *process = &state->processes[ref - 1];
-            bool read = waiter->type == MICROS_VFS_MESSAGE_READ;
-            uint16_t end = read ? pipe->reader : pipe->writer;
 
-            if ((!read && waiter->type != MICROS_VFS_MESSAGE_WRITE)
-                || (previous != 0 && waiter->type != type)
-                || waiter->previous != previous || waiter->pipe != slot + 1
-                || waiter->count == 0 || waiter->count > MICROS_VFS_PIPE_BUF
-                || (previous == 0 && ready(pipe, waiter->type, waiter->count))
-                || waiter->reply_token == 0 || waiter->grant == 0 || waiter->grant == MICROS_GRANT_NONE
-                || UINT64_MAX - waiter->grant_offset < waiter->count
-                || process->state != MICROS_VFS_PROCESS_ACTIVE || process->endpoint != waiter->endpoint
-                || waiter->descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY
-                || end == 0 || process->descriptors[waiter->descriptor] != end
-                || state->pending.endpoint == waiter->endpoint) {
+            if (!waiter_owner_is_valid(state, (uint16_t)(slot + 1), ref - 1)
+                || (previous != 0 && waiter->type != type) || waiter->previous != previous
+                || (previous == 0 && ready(pipe, waiter->type, waiter->count))) {
                 return false;
             }
             queued[ref - 1] = true;

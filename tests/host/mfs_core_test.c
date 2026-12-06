@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "micros/blk.h"
+
 #define CHECK(condition) do { \
     if (!(condition)) { \
         fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
@@ -337,11 +339,67 @@ static void test_duplicate_names_across_directory_blocks(void)
     }
 }
 
+static void test_sparse_growth_clears_imported_tail(uint64_t write_offset)
+{
+    uint8_t first = 'a';
+    uint8_t last = 'z';
+    uint8_t bytes[MICROS_MFS_BLOCK_SIZE];
+
+    memset(&disk, 0, sizeof(disk));
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    struct mfs_test_node root = mfs_test_reply_node(&reply);
+
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "tail") == MICROS_MFS_RESULT_OK);
+    struct mfs_test_node file = mfs_test_reply_node(&reply);
+
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, 0, &first, 1,
+        MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+
+    /* An imported clean volume may carry arbitrary bytes past the logical EOF. */
+    const uint8_t *inode = disk.stable[MICROS_MFS_INODE_TABLE_BLOCK]
+        + file.ino * sizeof(struct micros_mfs_disk_inode);
+    uint32_t allocated = mfs_test_get32(inode + offsetof(struct micros_mfs_disk_inode, direct));
+
+    CHECK(allocated >= MICROS_MFS_FIRST_DATA_BLOCK && allocated < MFS_TEST_BLOCKS);
+    memset(disk.stable[allocated] + 1, 0xa5, MICROS_MFS_BLOCK_SIZE - 1);
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "tail") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, write_offset, &last, 1,
+        MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    struct micros_mfs_stat info = stat_node(file);
+
+    unsigned data_blocks = write_offset < MICROS_MFS_BLOCK_SIZE ? 1U : 2U;
+    CHECK(info.size == write_offset + 1 && info.blocks == data_blocks * (MICROS_MFS_BLOCK_SIZE / MICROS_BLK_SECTOR_SIZE));
+    for (uint64_t offset = 0; offset <= write_offset; offset += sizeof(bytes)) {
+        uint32_t length = (uint32_t)(write_offset + 1 - offset);
+        if (length > sizeof(bytes)) {
+            length = sizeof(bytes);
+        }
+        CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, offset, bytes, length,
+            MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+        for (uint32_t i = 0; i < length; ++i) {
+            uint64_t position = offset + i;
+            CHECK(bytes[i] == (position == 0 ? first : position == write_offset ? last : 0));
+        }
+    }
+}
+
 int main(void)
 {
     test_orphan_recovery_and_sparse_io();
     test_metadata_and_links();
     test_mount_refuses_invalid_ownership();
     test_duplicate_names_across_directory_blocks();
+    test_sparse_growth_clears_imported_tail(200);
+    test_sparse_growth_clears_imported_tail(2 * MICROS_MFS_BLOCK_SIZE + 200);
     return EXIT_SUCCESS;
 }

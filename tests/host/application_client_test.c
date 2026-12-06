@@ -789,6 +789,21 @@ static bool test_vfs_clients(void)
     return true;
 }
 
+static bool test_open_publishes_after_staging_cleanup(void)
+{
+    union {
+        struct micros_application_client client;
+        struct micros_application_vfs_result result;
+    } storage;
+
+    fake_reset(FAKE_OPEN);
+    EXPECT_TRUE(micros_application_open(&storage.client, "/etc/motd", MICROS_VFS_OPEN_READ, 0,
+        &storage.result) == MICROS_APPLICATION_CLIENT_OK && storage.result.result == MICROS_VFS_RESULT_OK
+        && storage.result.descriptor == 3 && storage.result.mode == (UINT32_C(0x8000) | 0444U)
+        && !runtime.grant_active);
+    return true;
+}
+
 static bool test_failure_publication(void)
 {
     struct micros_application_client client;
@@ -868,6 +883,7 @@ int main(void)
     if (
         !test_pm_clients()
         || !test_vfs_clients()
+        || !test_open_publishes_after_staging_cleanup()
         || !test_vm_clients()
         || !test_failure_publication()
     ) {

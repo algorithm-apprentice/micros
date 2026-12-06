@@ -94,6 +94,7 @@ static enum micros_application_client_error path_call(
 )
 {
     struct micros_ipc_message message = {.type = type};
+    struct micros_application_vfs_result candidate;
     size_t path_size;
 
     if (
@@ -121,8 +122,11 @@ static enum micros_application_client_error path_call(
     application_client_write_u32(&message.payload[24], flags);
     application_client_write_u32(&message.payload[28], mode);
     enum micros_application_client_error error = application_client_vfs_grant_call(
-        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, result);
+        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate);
     application_client_clear(client->page, path_size);
+    if (error == MICROS_APPLICATION_CLIENT_OK) {
+        *result = candidate;
+    }
     return error;
 }
 

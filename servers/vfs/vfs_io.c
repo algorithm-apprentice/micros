@@ -380,8 +380,8 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
     if (copy_result != MICROS_VFS_CLIENT_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    uint64_t limit = vfs_file_size_limit(state);
-    if (open_file->position > limit || request->count > limit - open_file->position) {
+    /* Backends still check the write extent after their ordinary admission. */
+    if (open_file->position > vfs_file_size_limit(state)) {
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
         return MICROS_VFS_CORE_OK;

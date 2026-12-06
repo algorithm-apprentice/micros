@@ -238,13 +238,16 @@ enum micros_vfs_core_error vfs_pipe_release_end(
     const struct micros_vfs_io *io
 );
 
-uint16_t vfs_pipe_cancel_wait(struct micros_vfs_state *state, size_t process_slot);
+enum micros_vfs_core_error vfs_pipe_cancel_wait(
+    struct micros_vfs_state *state, size_t process_slot, uint16_t *reference
+);
 
 enum micros_vfs_core_error vfs_pipe_wake(
     struct micros_vfs_state *state, uint16_t reference, const struct micros_vfs_io *io
 );
 
 bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state);
+enum micros_vfs_core_error vfs_state_validate_runtime(const struct micros_vfs_state *state);
 
 enum micros_vfs_core_error vfs_namespace_mount(
     struct micros_vfs_state *state,

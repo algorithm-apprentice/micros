@@ -411,6 +411,14 @@ enum micros_mfs_result mfs_write_file(
     if (inode == NULL) {
         return MICROS_MFS_RESULT_IO;
     }
+    if (offset > inode->size) {
+        /* Imported files may have nonzero data between EOF and the block end. */
+        enum micros_mfs_result result = zero_tail(request, ino, inode->size);
+
+        if (result != MICROS_MFS_RESULT_OK) {
+            return result;
+        }
+    }
     for (size_t copied = 0; copied < length;) {
         size_t within = (size_t)(offset % MICROS_MFS_BLOCK_SIZE);
         size_t chunk = MICROS_MFS_BLOCK_SIZE - within;

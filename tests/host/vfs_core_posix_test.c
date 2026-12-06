@@ -133,6 +133,34 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     request.command = MICROS_VFS_SEEK_CUR;
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
           && action.position == INT64_MAX);
+    request.command = MICROS_VFS_SEEK_SET;
+    request.seek_offset = MICROS_RAMFS_FILE_SIZE_MAX - 1;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+    static const uint8_t excess[] = {'x', 'y'};
+    request.descriptor = writable;
+    request.count = sizeof(excess);
+    request.grant = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint,
+        MICROS_GRANT_PERMISSION_READ, excess, sizeof(excess));
+    context->fixture.force_backend_grant_capacity = true;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_NO_SPACE);
+    context->fixture.force_backend_grant_capacity = false;
+    context->fixture.inject_ramfs_result = true;
+    context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_WRITE;
+    context->fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_RANGE;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_RANGE);
+
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    request.descriptor = MICROS_VFS_DESCRIPTOR_CAPACITY;
+    request.command = 3;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+    request.type = MICROS_VFS_MESSAGE_FCNTL;
+    request.command = MICROS_VFS_FCNTL_SETFD;
+    request.argument = 2;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+    request.type = MICROS_VFS_MESSAGE_DUP;
+    request.command = 0;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
     return true;
 }
 
@@ -346,6 +374,14 @@ static bool pipe_progress_while_console_waits(struct vfs_core_test_context *cont
     CHECK(share_end(context, rd, first_writer));
     request = transfer(context, first_writer, 0, 28, NULL, 1);
     CHECK(dispatch(context, &request, &action) && !action.active);
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+    request.descriptor = wr;
+    request.target_descriptor = 1;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK && action.descriptor == 1);
+    request.source = first_writer;
+    request.descriptor = rd;
+    request.target_descriptor = 0;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_BUSY);
     request = transfer(context, owner, wr, 29, &byte, 1);
     CHECK(dispatch(context, &request, &action) && action.active
           && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 1);
@@ -353,6 +389,7 @@ static bool pipe_progress_while_console_waits(struct vfs_core_test_context *cont
     CHECK(dispatch(context, &request, &action) && action.active && action.transferred_count == 1
           && vfs_test_fixture_application_bytes(&context->fixture, request.grant)[0] == byte);
     CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, wr, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, 1, MICROS_VFS_RESULT_OK));
     request = transfer(context, owner, rd, 31, NULL, 1);
     CHECK(dispatch(context, &request, &action) && action.active && action.result == MICROS_VFS_RESULT_OK
           && action.transferred_count == 0);
@@ -383,10 +420,53 @@ static bool pipe_creation_failure_is_atomic(struct vfs_core_test_context *contex
     return true;
 }
 
+static bool pipe_queue_checks_selected_links(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request request;
+    struct micros_vfs_result_action action;
+    const uint8_t byte = 'v';
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t owner = context->application_endpoint;
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    uint32_t rd = action.descriptor;
+    uint32_t wr = action.mode;
+
+    CHECK(share_end(context, rd, first_writer));
+    request = transfer(context, first_writer, rd, 1, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+
+    size_t waiting_slot = 0;
+    while (context->state.processes[waiting_slot].endpoint != first_writer) {
+        ++waiting_slot;
+        CHECK(waiting_slot < MICROS_VFS_PROCESS_CAPACITY);
+    }
+    struct micros_vfs_pipe_waiter *waiter = &context->state.pipe_waiters[waiting_slot];
+    waiter->previous = (uint16_t)(waiting_slot + 1);
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+
+    /* A request for another pipe must not walk this queue. A selected
+     * transfer still rejects the invalid neighbor before copying any data. */
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request = transfer(context, owner, action.mode, 2, &byte, 1);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request = transfer(context, owner, wr, 3, &byte, 1);
+    size_t copies = context->fixture.client_copy_calls;
+    CHECK(micros_vfs_handle_request(&context->state, &request, &context->fixture.io, &action)
+          == MICROS_VFS_CORE_ERROR_INVARIANT && context->fixture.client_copy_calls == copies);
+    waiter->previous = 0;
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_reply_count == 1 && context->fixture.async_replies[0].reply_token == 1);
+    return true;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
         && exit_unlinks_waiter(context, false) && exit_unlinks_waiter(context, true)
         && deferred_read_and_eof(context) && pipe_progress_while_console_waits(context)
-        && pipe_creation_failure_is_atomic(context);
+        && pipe_creation_failure_is_atomic(context) && pipe_queue_checks_selected_links(context);
 }

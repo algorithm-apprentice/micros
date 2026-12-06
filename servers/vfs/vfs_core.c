@@ -193,7 +193,7 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
                     | MICROS_TTY_EVENT_WRITABLE
                 )
         ) != 0
-        || micros_vfs_state_validate(state)
+        || vfs_state_validate_runtime(state)
             != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
@@ -206,7 +206,7 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
     );
     if (
         error == MICROS_VFS_CORE_OK
-        && micros_vfs_state_validate(state)
+        && vfs_state_validate_runtime(state)
             != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -270,7 +270,7 @@ enum micros_vfs_core_error micros_vfs_handle_control(
         state == NULL
         || request == NULL
         || action == NULL
-        || micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK
+        || vfs_state_validate_runtime(state) != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
@@ -351,8 +351,8 @@ enum micros_vfs_core_error micros_vfs_handle_control(
     }
     if (
         error == MICROS_VFS_CORE_OK
-        && micros_vfs_state_validate(state)
-            != MICROS_VFS_CORE_OK
+        && vfs_state_validate_runtime(state)
+        != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -502,7 +502,7 @@ enum micros_vfs_core_error micros_vfs_handle_request(
         state == NULL
         || request == NULL
         || action == NULL
-        || micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK
+        || vfs_state_validate_runtime(state) != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
@@ -528,7 +528,7 @@ enum micros_vfs_core_error micros_vfs_handle_request(
     );
     if (
         error == MICROS_VFS_CORE_OK
-        && micros_vfs_state_validate(state)
+        && vfs_state_validate_runtime(state)
             != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;

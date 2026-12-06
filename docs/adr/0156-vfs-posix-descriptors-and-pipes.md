@@ -74,8 +74,10 @@ head write to fit. An empty ring with a live read end can fit any admitted write
   a grant offset is never a pointer. `SIGPIPE` delivery is staged under `SOM-09`.
 - Closing a descriptor (`CLOSE`), overwriting an active target descriptor
   (`DUP2`), or process termination (`VFS_CONTROL_EXIT_PROCESS`) decrements the
-  open file's `reference_count`. When `reference_count` reaches zero, the pipe
-  drops the corresponding end. The last writer wakes waiting readers with EOF
+  open file's `reference_count`. `DUP2` may replace a console descriptor while
+  another descriptor owns an outstanding TTY request. The pipe drops the
+  corresponding end when the reference count reaches zero. The last writer
+  wakes waiting readers with EOF
   (or readers drain remaining data before observing EOF). The last reader
   wakes waiting writers with `BROKEN_PIPE`. Closing both ends reclaims the pipe.
 - Process exit removes the exiting process's waiter before releasing its
@@ -94,7 +96,9 @@ write and handles EOF and broken pipes when the opposite end is absent.
 `micros` keeps the same ownership roles and combines PipeFS's bounded buffer
 with VFS. In place of MINIX's scan of blocked processes, enqueue, cancellation,
 and end lookup take constant work; wakeup visits the released prefix and at
-most one ineligible head. Data copies take time proportional to bytes moved.
+most one ineligible head. These paths validate only the selected pipe and
+touched waiter links; complete waiter-table validation is an explicit audit.
+Data copies take time proportional to bytes moved.
 The eight rings and the per-process waiter slots are resident, within the
 existing 80-page VFS image limit. No buffer is allocated per waiter.
 
@@ -106,12 +110,12 @@ Extend the existing version-1 48-byte VFS message envelope with:
   or zero). Reply sets
   `descriptor = read_fd`, `mode = write_fd`.
 - `MICROS_VFS_MESSAGE_DUP` (`0x0004000e`): `[8..11] old_fd`, `[12..15] min_fd`,
-  `[16..19] flags` (`FD_CLOEXEC` or zero). Allocates lowest free fd `>= min_fd` (covering `dup` and
-  `F_DUPFD`). Reply sets `descriptor = new_fd`.
+  `[16..19] flags` (`FD_CLOEXEC` or zero). Allocates the lowest free fd
+  `>= min_fd` (covering `dup` and `F_DUPFD`). Reply sets `descriptor = new_fd`.
 - `MICROS_VFS_MESSAGE_DUP2` (`0x0004000f`): `[8..11] old_fd`, `[12..15] new_fd`,
-  `[16..19] flags` (`FD_CLOEXEC` or zero). Returns `new_fd` unchanged when `old_fd == new_fd` and
-  valid; otherwise closes `new_fd` if open and duplicates `old_fd` into
-  `new_fd`. Reply sets `descriptor = new_fd`.
+  `[16..19] flags` (`FD_CLOEXEC` or zero). Returns `new_fd` unchanged when
+  `old_fd == new_fd` and valid; otherwise closes `new_fd` if open and duplicates
+  `old_fd` into `new_fd`. Reply sets `descriptor = new_fd`.
 - `MICROS_VFS_MESSAGE_FCNTL` (`0x00040010`): `[8..11] fd`, `[12..15] cmd`
   (`GETFD = 1`, `SETFD = 2`, `GETFL = 3`), `[16..19] arg`. Reply sets
   `descriptor = value`.
@@ -119,8 +123,9 @@ Extend the existing version-1 48-byte VFS message envelope with:
   (`SET = 0`, `CUR = 1`, `END = 2`), `[16..23] signed int64 offset`. Rejects
   pipes and console with `MICROS_VFS_RESULT_NOT_SEEKABLE` (`-18`), directories
   with `IS_DIRECTORY`, and targets outside `[0, INT64_MAX]` with `RANGE`.
-  Seek past EOF is permitted without growing the file. Reply sets
-  `position = new_offset`.
+  Seek past EOF is permitted without growing the file. A later sparse write
+  exposes zeros in the gap, including the previously unused tail of an
+  allocated MFS block. Reply sets `position = new_offset`.
 - `MICROS_VFS_MESSAGE_FSTAT` (`0x00040012`): `[8..11] fd`. Reply sets
   `mode`, `transferred_count = size`, `position = node_id`.
 - `MICROS_VFS_MESSAGE_STAT` (`0x00040013`): `[8..11] grant`,

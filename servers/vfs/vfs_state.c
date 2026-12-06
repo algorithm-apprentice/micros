@@ -1237,7 +1237,7 @@ enum micros_vfs_core_error micros_vfs_state_initialize(
     return MICROS_VFS_CORE_OK;
 }
 
-enum micros_vfs_core_error micros_vfs_state_validate(
+enum micros_vfs_core_error vfs_state_validate_runtime(
     const struct micros_vfs_state *state
 )
 {
@@ -1284,7 +1284,6 @@ enum micros_vfs_core_error micros_vfs_state_validate(
                 state->vnodes,
                 sizeof(state->vnodes)
             )
-            || !vfs_pipe_state_is_valid(state)
             || !vfs_bytes_are_zero(
                 &state->pending,
                 sizeof(state->pending)
@@ -1315,10 +1314,19 @@ enum micros_vfs_core_error micros_vfs_state_validate(
         || validate_open_files(state) != MICROS_VFS_CORE_OK
         || validate_vnodes(state) != MICROS_VFS_CORE_OK
         || validate_pending(state) != MICROS_VFS_CORE_OK
-        || !vfs_pipe_state_is_valid(state)
         || validate_spawn(state) != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_state *state)
+{
+    enum micros_vfs_core_error error = vfs_state_validate_runtime(state);
+
+    if (error == MICROS_VFS_CORE_OK && !vfs_pipe_state_is_valid(state)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    return error;
 }

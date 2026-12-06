@@ -1806,6 +1806,7 @@ VFS_CORE_TEST_INPUTS = (
     "tests/host/vfs_core_io_test.c",
     "tests/host/vfs_core_directory_test.c",
     "tests/host/vfs_core_console_test.c",
+    "tests/host/vfs_core_posix_test.c",
 )
 
 VFS_SPAWN_TEST_INPUTS = (
@@ -1831,6 +1832,10 @@ VFS_SERVICE_TEST_INPUTS = (
 
 VFS_MODEL_TEST_INPUTS = (
     "tests/host/vfs_model_test.c",
+    "tests/host/vfs_pipe_model_test.c",
+    "tests/host/vfs_core_test_fixture.c",
+    "tests/host/vfs_core_test_fixture.h",
+    "tests/host/vfs_test_suites.h",
     "tests/host/vfs_model_internal.h",
     "tests/host/vfs_model_context.c",
     "tests/host/vfs_model_reference.c",
@@ -2561,6 +2566,7 @@ SLOW_MODEL_INPUTS = {
         "CMakePresets.json",
         "include/micros/",
         "lib/spawn/",
+        "lib/vfs/",
         "lib/vm/",
         "servers/pm/",
         "servers/vm/",

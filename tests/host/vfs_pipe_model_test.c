@@ -228,6 +228,9 @@ static bool replay(unsigned length, struct model *model)
         if (wake) {
             model->processes[peer].waiting = 0;
         }
+        if (micros_vfs_state_validate(&fixture.state) != MICROS_VFS_CORE_OK) {
+            return fail(i + 1, "core state invariant failed");
+        }
     }
     return true;
 }

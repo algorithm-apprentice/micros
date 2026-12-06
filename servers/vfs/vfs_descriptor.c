@@ -29,6 +29,10 @@ enum micros_vfs_core_error vfs_descriptor_handle_pipe(
         vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
         return MICROS_VFS_CORE_OK;
     }
+    if (state->pipes[slot].head != 0 || state->pipes[slot].count != 0
+        || state->pipes[slot].first_waiter != 0 || state->pipes[slot].last_waiter != 0) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     for (size_t end = 0; end < 2; ++end) {
         uint32_t access = end == 0 ? MICROS_VFS_ACCESS_READ : MICROS_VFS_ACCESS_WRITE;
 
@@ -62,18 +66,10 @@ static enum micros_vfs_result duplicate(
     uint16_t reference = (uint16_t)(source_slot + 1);
     size_t target = request->target_descriptor;
 
-    if ((request->argument & ~MICROS_VFS_FD_DEFINED_MASK) != 0) {
-        return MICROS_VFS_RESULT_MALFORMED;
-    }
     if (request->type == MICROS_VFS_MESSAGE_DUP) {
-        if (target >= MICROS_VFS_DESCRIPTOR_CAPACITY) {
-            return MICROS_VFS_RESULT_RANGE;
-        }
         if (!vfs_find_free_descriptor(process, target, &target)) {
             return MICROS_VFS_RESULT_NO_SPACE;
         }
-    } else if (target >= MICROS_VFS_DESCRIPTOR_CAPACITY) {
-        return MICROS_VFS_RESULT_DESCRIPTOR;
     }
     if (target == request->descriptor) {
         action->descriptor = (uint32_t)target;
@@ -85,8 +81,7 @@ static enum micros_vfs_result duplicate(
             return MICROS_VFS_RESULT_NO_SPACE;
         }
         if (prior != 0) {
-            if (state->open_files[prior - 1].kind != MICROS_VFS_OBJECT_PIPE
-                && state->pending.state != MICROS_VFS_PENDING_NONE) {
+            if (state->pending.endpoint == request->source && state->pending.descriptor == target) {
                 return MICROS_VFS_RESULT_BUSY;
             }
             *error = vfs_close_descriptor(state, process_slot, (uint32_t)target, io);
@@ -102,6 +97,57 @@ static enum micros_vfs_result duplicate(
     return MICROS_VFS_RESULT_OK;
 }
 
+static bool fcntl_argument_is_valid(uint32_t command, uint32_t argument)
+{
+    switch ((enum micros_vfs_fcntl_command)command) {
+    case MICROS_VFS_FCNTL_GETFD:
+    case MICROS_VFS_FCNTL_GETFL:
+        return argument == 0;
+    case MICROS_VFS_FCNTL_SETFD:
+        return (argument & ~MICROS_VFS_FD_DEFINED_MASK) == 0;
+    }
+    return false;
+}
+
+static enum micros_vfs_result validate_descriptor_request(const struct micros_vfs_request *request)
+{
+    if (request->grant != 0 || request->grant_offset != 0 || request->path_length != 0
+        || request->count != 0 || request->open_flags != 0 || request->mode != 0) {
+        return MICROS_VFS_RESULT_MALFORMED;
+    }
+    switch (request->type) {
+    case MICROS_VFS_MESSAGE_DUP:
+    case MICROS_VFS_MESSAGE_DUP2:
+        if (request->command != 0 || request->seek_offset != 0
+            || (request->argument & ~MICROS_VFS_FD_DEFINED_MASK) != 0) {
+            break;
+        }
+        if (request->target_descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY) {
+            return request->type == MICROS_VFS_MESSAGE_DUP ? MICROS_VFS_RESULT_RANGE : MICROS_VFS_RESULT_DESCRIPTOR;
+        }
+        return MICROS_VFS_RESULT_OK;
+    case MICROS_VFS_MESSAGE_FCNTL:
+        if (request->target_descriptor == 0 && request->seek_offset == 0
+            && fcntl_argument_is_valid(request->command, request->argument)) {
+            return MICROS_VFS_RESULT_OK;
+        }
+        break;
+    case MICROS_VFS_MESSAGE_LSEEK:
+        if (request->target_descriptor == 0 && request->argument == 0
+            && request->command <= MICROS_VFS_SEEK_END) {
+            return MICROS_VFS_RESULT_OK;
+        }
+        break;
+    case MICROS_VFS_MESSAGE_FSTAT:
+        if (request->target_descriptor == 0 && request->command == 0
+            && request->argument == 0 && request->seek_offset == 0) {
+            return MICROS_VFS_RESULT_OK;
+        }
+        break;
+    }
+    return MICROS_VFS_RESULT_MALFORMED;
+}
+
 static enum micros_vfs_result fcntl_descriptor(
     struct micros_vfs_process_record *process, const struct micros_vfs_open_file *file,
     const struct micros_vfs_request *request, struct micros_vfs_result_action *action
@@ -109,23 +155,14 @@ static enum micros_vfs_result fcntl_descriptor(
 {
     switch ((enum micros_vfs_fcntl_command)request->command) {
     case MICROS_VFS_FCNTL_GETFD:
-        if (request->argument == 0) {
-            action->descriptor = process->descriptor_flags[request->descriptor];
-            return MICROS_VFS_RESULT_OK;
-        }
-        break;
+        action->descriptor = process->descriptor_flags[request->descriptor];
+        return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_FCNTL_SETFD:
-        if ((request->argument & ~MICROS_VFS_FD_DEFINED_MASK) == 0) {
-            process->descriptor_flags[request->descriptor] = (uint8_t)request->argument;
-            return MICROS_VFS_RESULT_OK;
-        }
-        break;
+        process->descriptor_flags[request->descriptor] = (uint8_t)request->argument;
+        return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_FCNTL_GETFL:
-        if (request->argument == 0) {
-            action->descriptor = file->access;
-            return MICROS_VFS_RESULT_OK;
-        }
-        break;
+        action->descriptor = file->access;
+        return MICROS_VFS_RESULT_OK;
     }
     return MICROS_VFS_RESULT_MALFORMED;
 }
@@ -138,9 +175,6 @@ static enum micros_vfs_result seek_file(
     int64_t base;
     const struct micros_vfs_vnode *node = NULL;
 
-    if (request->command > MICROS_VFS_SEEK_END) {
-        return MICROS_VFS_RESULT_MALFORMED;
-    }
     switch (file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PIPE:
@@ -214,14 +248,11 @@ enum micros_vfs_core_error vfs_descriptor_handle_request(
     struct micros_vfs_open_file *file;
     size_t slot;
     enum micros_vfs_core_error error = MICROS_VFS_CORE_OK;
-    enum micros_vfs_result result;
+    enum micros_vfs_result result = validate_descriptor_request(request);
 
-    if (request->grant != 0 || request->grant_offset != 0 || request->path_length != 0
-        || request->count != 0 || request->open_flags != 0 || request->mode != 0) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
-        return MICROS_VFS_CORE_OK;
+    if (result == MICROS_VFS_RESULT_OK) {
+        result = vfs_resolve_descriptor(state, process_slot, request->descriptor, &slot, &file);
     }
-    result = vfs_resolve_descriptor(state, process_slot, request->descriptor, &slot, &file);
     vfs_prepare_result(request, result, action);
     if (result != MICROS_VFS_RESULT_OK) {
         return MICROS_VFS_CORE_OK;
@@ -229,23 +260,16 @@ enum micros_vfs_core_error vfs_descriptor_handle_request(
     switch (request->type) {
     case MICROS_VFS_MESSAGE_DUP:
     case MICROS_VFS_MESSAGE_DUP2:
-        result = request->command == 0 && request->seek_offset == 0
-            ? duplicate(state, process_slot, slot, request, io, action, &error)
-            : MICROS_VFS_RESULT_MALFORMED;
+        result = duplicate(state, process_slot, slot, request, io, action, &error);
         break;
     case MICROS_VFS_MESSAGE_FCNTL:
-        result = request->target_descriptor == 0 && request->seek_offset == 0
-            ? fcntl_descriptor(&state->processes[process_slot], file, request, action)
-            : MICROS_VFS_RESULT_MALFORMED;
+        result = fcntl_descriptor(&state->processes[process_slot], file, request, action);
         break;
     case MICROS_VFS_MESSAGE_LSEEK:
-        result = request->target_descriptor == 0 && request->argument == 0
-            ? seek_file(state, file, request, action) : MICROS_VFS_RESULT_MALFORMED;
+        result = seek_file(state, file, request, action);
         break;
     case MICROS_VFS_MESSAGE_FSTAT:
-        result = request->target_descriptor == 0 && request->command == 0
-                && request->argument == 0 && request->seek_offset == 0
-            ? stat_file(state, file, action) : MICROS_VFS_RESULT_MALFORMED;
+        result = stat_file(state, file, action);
         break;
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
