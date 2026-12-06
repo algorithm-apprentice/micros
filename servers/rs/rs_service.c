@@ -379,8 +379,8 @@ static bool rs_backend_ds_publish_u64(
         key,
         key_len,
         MICROS_DS_TYPE_U64,
-        MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE,
-        MICROS_ENDPOINT_NONE,
+        MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_REPLACE_OWNER,
+        micros_bootstrap_service_config.self_endpoint,
         value
     );
 }
@@ -422,6 +422,7 @@ static bool rs_backend_ds_unpublish(
     rs_svc_clear_bytes(&message, sizeof(message));
     message.type = MICROS_DS_MESSAGE_UNPUBLISH;
     rs_svc_write_u32_le(&message.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    rs_svc_write_u32_le(&message.payload[4], MICROS_DS_FLAG_REPLACE_OWNER);
     rs_svc_write_u32_le(&message.payload[8], key_grant);
     rs_svc_write_u32_le(&message.payload[12], (uint32_t)key_len);
 

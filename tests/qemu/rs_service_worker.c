@@ -146,6 +146,47 @@ static bool rw_ds_retrieve_u64(
     return ok;
 }
 
+static bool rw_rs_subscribe_label(
+    micros_endpoint_t rs_ep,
+    const char *label,
+    size_t label_len
+)
+{
+    micros_grant_t lg = MICROS_GRANT_NONE;
+    struct micros_ipc_message msg;
+    size_t i;
+    bool ok;
+
+    rw_clear(worker_ds_key_buf, sizeof(worker_ds_key_buf));
+    for (i = 0; i < label_len; ++i) {
+        worker_ds_key_buf[i] = (uint8_t)label[i];
+    }
+    if (
+        micros_runtime_grant_create(
+            rs_ep,
+            (uintptr_t)worker_ds_key_buf,
+            label_len,
+            MICROS_GRANT_PERMISSION_READ,
+            &lg
+        ) != MICROS_SYSCALL_ABI_OK
+    ) {
+        return false;
+    }
+    rw_clear(&msg, sizeof(msg));
+    msg.type = MICROS_RS_MESSAGE_SUBSCRIBE_DEP;
+    rw_write_u32(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    rw_write_u32(&msg.payload[8], lg);
+    rw_write_u32(&msg.payload[12], (uint32_t)label_len);
+    ok = micros_runtime_call(rs_ep, &msg) == MICROS_SYSCALL_ABI_OK
+        && msg.source == rs_ep
+        && msg.type == MICROS_RS_MESSAGE_RESULT
+        && (int32_t)rw_read_u32(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+    if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
+        ok = false;
+    }
+    return ok;
+}
+
 static bool rw_sync_controller(uint32_t msg_type)
 {
     struct micros_ipc_message msg;
@@ -190,10 +231,13 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     rs_ep = (micros_endpoint_t)rw_read_u32(&cfg.payload[8]);
 
     if (mode == MICROS_RS_TEST_MODE_W1) {
+        static const char dep_label[] = "worker";
+
         if (
             !rw_rs_ready(rs_ep, 1, UINT64_C(0x1111), &cp)
             || cp != UINT64_C(0x1111)
             || !rw_rs_heartbeat(rs_ep, 1, UINT64_C(0x2222))
+            || !rw_rs_subscribe_label(rs_ep, dep_label, sizeof(dep_label) - 1)
             || !rw_sync_controller(MICROS_RS_TEST_MSG_WORKER_WAIT_PHASE)
         ) {
             return 91;
@@ -218,9 +262,15 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         return 0;
     }
     if (mode == MICROS_RS_TEST_MODE_E1) {
+        static const char key[] = "state.ephemeral";
+
         if (
             !rw_rs_ready(rs_ep, 1, UINT64_C(0xdeadbeef), &cp)
             || cp != UINT64_C(0xdeadbeef)
+            /* Verify RS reclaimed squatted DS key via REPLACE_OWNER */
+            || !rw_ds_retrieve_u64(ds_ep, key, sizeof(key) - 1, &ds_res, &ds_val)
+            || ds_res != MICROS_DS_RESULT_OK
+            || ds_val != UINT64_C(0xdeadbeef)
             /* Block inside controller call while RS heartbeat watchdog trips */
             || !rw_sync_controller(MICROS_RS_TEST_MSG_WORKER_WAIT_PHASE)
         ) {

@@ -14,6 +14,7 @@
 
 #define MODEL_STEPS 16384
 #define LABEL_POOL 10
+#define MODEL_DS_CAPACITY 64
 
 static const char *const k_labels[LABEL_POOL] = {
     "svc0", "svc1", "svc2", "svc3", "svc4",
@@ -36,9 +37,19 @@ struct ref_service {
     micros_endpoint_t last_crashed;
 };
 
+struct model_ds_entry {
+    bool in_use;
+    char key[MICROS_DS_KEY_BUFFER_SIZE];
+    micros_endpoint_t owner;
+    uint64_t value;
+};
+
 struct model_ctx {
     const char *grant_label;
-    bool fail_backend;
+    uint8_t fail_mode; /* 0=none, 1=ds_pub_ep, 2=ds_pub_u64, 3=sched_start */
+    micros_endpoint_t rs_ep;
+    struct model_ds_entry ds[MODEL_DS_CAPACITY];
+    micros_endpoint_t sched_ep[MICROS_PROCESS_CAPACITY];
 };
 
 static uint64_t rng_next(uint64_t *s)
@@ -65,11 +76,6 @@ static uint32_t read_u32(const uint8_t *b)
         | ((uint32_t)b[3] << 24);
 }
 
-static uint64_t read_u64(const uint8_t *b)
-{
-    return (uint64_t)read_u32(b) | ((uint64_t)read_u32(b + 4) << 32);
-}
-
 static void write_u32(uint8_t *b, uint32_t v)
 {
     b[0] = (uint8_t)v;
@@ -82,6 +88,59 @@ static void write_u64(uint8_t *b, uint64_t v)
 {
     write_u32(b, (uint32_t)v);
     write_u32(b + 4, (uint32_t)(v >> 32));
+}
+
+static uint64_t read_u64(const uint8_t *b)
+{
+    return (uint64_t)read_u32(b) | ((uint64_t)read_u32(b + 4) << 32);
+}
+
+static struct model_ds_entry *model_ds_find(
+    struct model_ctx *m,
+    const char *key,
+    size_t len
+)
+{
+    size_t i;
+
+    for (i = 0; i < MODEL_DS_CAPACITY; ++i) {
+        if (
+            m->ds[i].in_use
+            && strlen(m->ds[i].key) == len
+            && memcmp(m->ds[i].key, key, len) == 0
+        ) {
+            return &m->ds[i];
+        }
+    }
+    return NULL;
+}
+
+static void model_ds_put(
+    struct model_ctx *m,
+    const char *key,
+    size_t len,
+    micros_endpoint_t owner,
+    uint64_t value
+)
+{
+    struct model_ds_entry *slot = model_ds_find(m, key, len);
+    size_t i;
+
+    if (slot == NULL) {
+        for (i = 0; i < MODEL_DS_CAPACITY; ++i) {
+            if (!m->ds[i].in_use) {
+                slot = &m->ds[i];
+                break;
+            }
+        }
+    }
+    if (slot != NULL && len < sizeof(slot->key)) {
+        memset(slot, 0, sizeof(*slot));
+        slot->in_use = true;
+        memcpy(slot->key, key, len);
+        slot->owner = owner;
+        slot->value = value;
+    }
 }
 
 static bool m_copy_label(
@@ -111,36 +170,45 @@ static bool m_ds_pub_ep(
 {
     struct model_ctx *m = ctx;
 
-    (void)k;
-    (void)kl;
-    (void)owner;
-    (void)val;
-    (void)rep;
-    return !m->fail_backend;
+    if (!rep || m->fail_mode == 1) {
+        return false;
+    }
+    model_ds_put(m, k, kl, owner, (uint64_t)val);
+    return true;
 }
 
 static bool m_ds_pub_u64(void *ctx, const char *k, size_t kl, uint64_t v)
 {
     struct model_ctx *m = ctx;
 
-    (void)k;
-    (void)kl;
-    (void)v;
-    return !m->fail_backend;
+    if (m->fail_mode == 2) {
+        return false;
+    }
+    model_ds_put(m, k, kl, m->rs_ep, v);
+    return true;
 }
 
 static bool m_ds_unpub(void *ctx, const char *k, size_t kl)
 {
-    (void)ctx;
-    (void)k;
-    (void)kl;
+    struct model_ctx *m = ctx;
+    struct model_ds_entry *slot = model_ds_find(m, k, kl);
+
+    if (slot != NULL) {
+        memset(slot, 0, sizeof(*slot));
+    }
     return true;
 }
 
 static bool m_ds_purge(void *ctx, micros_endpoint_t owner)
 {
-    (void)ctx;
-    (void)owner;
+    struct model_ctx *m = ctx;
+    size_t i;
+
+    for (i = 0; i < MODEL_DS_CAPACITY; ++i) {
+        if (m->ds[i].in_use && m->ds[i].owner == owner) {
+            memset(&m->ds[i], 0, sizeof(m->ds[i]));
+        }
+    }
     return true;
 }
 
@@ -153,18 +221,28 @@ static bool m_sched_start(
 )
 {
     struct model_ctx *m = ctx;
+    uint16_t slot = (uint16_t)(t & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u));
 
-    (void)t;
     (void)mp;
     (void)ip;
     (void)q;
-    return !m->fail_backend;
+    if (m->fail_mode == 3) {
+        return false;
+    }
+    if (slot < MICROS_PROCESS_CAPACITY) {
+        m->sched_ep[slot] = t;
+    }
+    return true;
 }
 
 static bool m_sched_stop(void *ctx, micros_endpoint_t t)
 {
-    (void)ctx;
-    (void)t;
+    struct model_ctx *m = ctx;
+    uint16_t slot = (uint16_t)(t & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u));
+
+    if (slot < MICROS_PROCESS_CAPACITY && m->sched_ep[slot] == t) {
+        m->sched_ep[slot] = MICROS_ENDPOINT_NONE;
+    }
     return true;
 }
 
@@ -177,6 +255,7 @@ static void m_notify(void *ctx, micros_endpoint_t s, uint64_t mask)
 
 static bool check_invariants(
     const struct micros_rs_state *sut,
+    struct model_ctx *ctx,
     const struct ref_service ref[LABEL_POOL],
     uint64_t seed,
     size_t step
@@ -185,6 +264,7 @@ static bool check_invariants(
     size_t active_expected = 0;
     size_t i;
 
+    /* 1. Active list bijection */
     for (i = 0; i < sut->active_count; ++i) {
         uint16_t idx = sut->active_services[i];
 
@@ -205,8 +285,89 @@ static bool check_invariants(
         }
     }
 
+    /* 2. Endpoint reverse-index bijection across all 64 slots */
+    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        int16_t mapped = sut->endpoint_index[i];
+
+        if (mapped >= 0) {
+            uint16_t ep_slot;
+
+            if (
+                mapped >= MICROS_RS_SERVICE_CAPACITY
+                || !sut->services[mapped].in_use
+                || sut->services[mapped].endpoint == MICROS_ENDPOINT_NONE
+            ) {
+                fprintf(
+                    stderr,
+                    "seed=%llu step=%zu dangling endpoint_index[%zu]=%d\n",
+                    (unsigned long long)seed,
+                    step,
+                    i,
+                    (int)mapped
+                );
+                return false;
+            }
+            ep_slot = (uint16_t)(
+                sut->services[mapped].endpoint
+                & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u)
+            );
+            if (ep_slot != i) {
+                fprintf(
+                    stderr,
+                    "seed=%llu step=%zu mismatched endpoint_index[%zu]\n",
+                    (unsigned long long)seed,
+                    step,
+                    i
+                );
+                return false;
+            }
+        }
+    }
+
+    /* 3. Dense dependency packing invariant + zero dead managed subscribers */
+    for (i = 0; i < MICROS_RS_DEPENDENCY_CAPACITY; ++i) {
+        bool expected_used = (i < sut->dependency_count);
+
+        if (sut->dependencies[i].in_use != expected_used) {
+            fprintf(
+                stderr,
+                "seed=%llu step=%zu non-dense dependency slot %zu (count=%u)\n",
+                (unsigned long long)seed,
+                step,
+                i,
+                (unsigned)sut->dependency_count
+            );
+            return false;
+        }
+        if (expected_used) {
+            micros_endpoint_t sub = sut->dependencies[i].subscriber;
+            uint16_t sub_slot = (uint16_t)(sub & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u));
+
+            if (sub_slot >= 10 && sub_slot < 10 + LABEL_POOL) {
+                size_t svc_i = (size_t)(sub_slot - 10);
+
+                if (!ref[svc_i].exists || ref[svc_i].endpoint != sub) {
+                    fprintf(
+                        stderr,
+                        "seed=%llu step=%zu leaked dead subscriber 0x%x\n",
+                        (unsigned long long)seed,
+                        step,
+                        (unsigned)sub
+                    );
+                    return false;
+                }
+            }
+        }
+    }
+
+    /* 4. Per-service state + DS key consistency + SCHED consistency */
     for (i = 0; i < LABEL_POOL; ++i) {
         const struct micros_rs_service *found = NULL;
+        char svc_key[32];
+        char state_key[32];
+        struct model_ds_entry *ds_svc;
+        struct model_ds_entry *ds_state;
+        uint16_t proc_slot = (uint16_t)(10 + i);
         size_t j;
 
         for (j = 0; j < MICROS_RS_SERVICE_CAPACITY; ++j) {
@@ -246,10 +407,11 @@ static bool check_invariants(
             || found->instance_id != ref[i].instance_id
             || found->endpoint != ref[i].endpoint
             || found->checkpoint != ref[i].checkpoint
+            || found->has_checkpoint != ref[i].has_checkpoint
         ) {
             fprintf(
                 stderr,
-                "seed=%llu step=%zu label=%s state mismatch sut=(%u,rc=%u,hb=%u,id=%u,ep=0x%x,cp=%llu) ref=(%u,rc=%u,hb=%u,id=%u,ep=0x%x,cp=%llu)\n",
+                "seed=%llu step=%zu label=%s state mismatch sut=(%u,rc=%u,hb=%u,id=%u,ep=0x%x,cp=%llu,hc=%u) ref=(%u,rc=%u,hb=%u,id=%u,ep=0x%x,cp=%llu,hc=%u)\n",
                 (unsigned long long)seed,
                 step,
                 k_labels[i],
@@ -259,12 +421,91 @@ static bool check_invariants(
                 (unsigned)found->instance_id,
                 (unsigned)found->endpoint,
                 (unsigned long long)found->checkpoint,
+                (unsigned)found->has_checkpoint,
                 (unsigned)ref[i].state,
                 (unsigned)ref[i].restart_count,
                 (unsigned)ref[i].missed,
                 (unsigned)ref[i].instance_id,
                 (unsigned)ref[i].endpoint,
-                (unsigned long long)ref[i].checkpoint
+                (unsigned long long)ref[i].checkpoint,
+                (unsigned)ref[i].has_checkpoint
+            );
+            return false;
+        }
+
+        snprintf(svc_key, sizeof(svc_key), "service.%s", k_labels[i]);
+        snprintf(state_key, sizeof(state_key), "state.%s", k_labels[i]);
+        ds_svc = model_ds_find(ctx, svc_key, strlen(svc_key));
+        ds_state = model_ds_find(ctx, state_key, strlen(state_key));
+
+        if (ref[i].state == MICROS_RS_STATE_RUNNING) {
+            if (
+                ds_svc == NULL
+                || (micros_endpoint_t)ds_svc->value != ref[i].endpoint
+                || ds_svc->owner != ref[i].endpoint
+            ) {
+                fprintf(
+                    stderr,
+                    "seed=%llu step=%zu label=%s missing/wrong DS service entry\n",
+                    (unsigned long long)seed,
+                    step,
+                    k_labels[i]
+                );
+                return false;
+            }
+            if (ctx->sched_ep[proc_slot] != ref[i].endpoint) {
+                fprintf(
+                    stderr,
+                    "seed=%llu step=%zu label=%s missing/wrong SCHED entry\n",
+                    (unsigned long long)seed,
+                    step,
+                    k_labels[i]
+                );
+                return false;
+            }
+        } else {
+            if (ds_svc != NULL) {
+                fprintf(
+                    stderr,
+                    "seed=%llu step=%zu label=%s leaked DS service entry in state %u\n",
+                    (unsigned long long)seed,
+                    step,
+                    k_labels[i],
+                    (unsigned)ref[i].state
+                );
+                return false;
+            }
+            if (ctx->sched_ep[proc_slot] != MICROS_ENDPOINT_NONE) {
+                fprintf(
+                    stderr,
+                    "seed=%llu step=%zu label=%s leaked SCHED entry in state %u\n",
+                    (unsigned long long)seed,
+                    step,
+                    k_labels[i],
+                    (unsigned)ref[i].state
+                );
+                return false;
+            }
+        }
+
+        if (ref[i].has_checkpoint) {
+            if (ds_state == NULL || ds_state->value != ref[i].checkpoint) {
+                fprintf(
+                    stderr,
+                    "seed=%llu step=%zu label=%s missing/wrong DS state entry\n",
+                    (unsigned long long)seed,
+                    step,
+                    k_labels[i]
+                );
+                return false;
+            }
+        } else if (ds_state != NULL) {
+            fprintf(
+                stderr,
+                "seed=%llu step=%zu label=%s leaked DS state entry\n",
+                (unsigned long long)seed,
+                step,
+                k_labels[i]
             );
             return false;
         }
@@ -309,6 +550,10 @@ int main(void)
     size_t i;
 
     memset(&ctx, 0, sizeof(ctx));
+    ctx.rs_ep = self_ep;
+    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        ctx.sched_ep[i] = MICROS_ENDPOINT_NONE;
+    }
     memset(ref, 0, sizeof(ref));
     for (i = 0; i < LABEL_POOL; ++i) {
         ref[i].endpoint = MICROS_ENDPOINT_NONE;
@@ -320,15 +565,16 @@ int main(void)
     }
 
     for (step = 0; step < MODEL_STEPS; ++step) {
-        uint64_t op = rng_next(&rng) % 7;
+        uint64_t op = rng_next(&rng) % 8;
         size_t idx = (size_t)(rng_next(&rng) % LABEL_POOL);
         uint16_t slot = (uint16_t)(10 + idx);
+        uint64_t fault_roll = rng_next(&rng) % 16;
         struct micros_ipc_message req;
         struct micros_ipc_message rep;
         int32_t actual_res;
 
         ctx.grant_label = k_labels[idx];
-        ctx.fail_backend = (rng_next(&rng) % 16) == 0;
+        ctx.fail_mode = (fault_roll >= 1 && fault_roll <= 3) ? (uint8_t)fault_roll : 0;
         memset(&req, 0, sizeof(req));
         write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
 
@@ -409,19 +655,30 @@ int main(void)
                 exp_res = MICROS_RS_RESULT_STATE;
             } else if (stale_id) {
                 exp_res = MICROS_RS_RESULT_STALE;
-            } else if (ctx.fail_backend) {
-                exp_res = MICROS_RS_RESULT_BACKEND;
             } else {
                 bool is_restart = ref[idx].state == MICROS_RS_STATE_RESTARTING;
+                bool reuse_preserved =
+                    is_restart
+                    && ref[idx].policy == MICROS_RS_POLICY_PRESERVE
+                    && ref[idx].has_checkpoint;
+                bool will_publish_u64 = !reuse_preserved && (cp != 0);
+                bool backend_failed =
+                    (ctx.fail_mode == 1)
+                    || (ctx.fail_mode == 2 && will_publish_u64)
+                    || (ctx.fail_mode == 3 && ref[idx].sched_max != 0);
 
-                if (!(is_restart && ref[idx].policy == MICROS_RS_POLICY_PRESERVE && ref[idx].has_checkpoint)) {
-                    ref[idx].checkpoint = cp;
-                    ref[idx].has_checkpoint = (cp != 0);
+                if (backend_failed) {
+                    exp_res = MICROS_RS_RESULT_BACKEND;
+                } else {
+                    if (!reuse_preserved) {
+                        ref[idx].checkpoint = cp;
+                        ref[idx].has_checkpoint = (cp != 0);
+                    }
+                    ref[idx].state = MICROS_RS_STATE_RUNNING;
+                    ref[idx].missed = 0;
+                    ref[idx].last_crashed = MICROS_ENDPOINT_NONE;
+                    exp_res = MICROS_RS_RESULT_OK;
                 }
-                ref[idx].state = MICROS_RS_STATE_RUNNING;
-                ref[idx].missed = 0;
-                ref[idx].last_crashed = MICROS_ENDPOINT_NONE;
-                exp_res = MICROS_RS_RESULT_OK;
             }
             if (actual_res != exp_res) {
                 fprintf(stderr, "seed=%llu step=%zu READY res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
@@ -447,7 +704,7 @@ int main(void)
                 exp_res = MICROS_RS_RESULT_NOT_FOUND;
             } else if (ref[idx].state != MICROS_RS_STATE_RUNNING) {
                 exp_res = MICROS_RS_RESULT_STATE;
-            } else if (has_cp && ctx.fail_backend) {
+            } else if (has_cp && ctx.fail_mode == 2) {
                 exp_res = MICROS_RS_RESULT_BACKEND;
             } else {
                 if (has_cp) {
@@ -519,6 +776,8 @@ int main(void)
                 if (ref[idx].restart_count > ref[idx].max_restarts) {
                     ref[idx].state = MICROS_RS_STATE_FAILED;
                     ref[idx].missed = 0;
+                    ref[idx].checkpoint = 0;
+                    ref[idx].has_checkpoint = false;
                 } else {
                     ref[idx].state = MICROS_RS_STATE_RESTARTING;
                     ref[idx].missed = 0;
@@ -570,6 +829,9 @@ int main(void)
                     ++exp_triggered;
                     if (ref[i].restart_count > ref[i].max_restarts) {
                         ref[i].state = MICROS_RS_STATE_FAILED;
+                        ref[i].missed = 0;
+                        ref[i].checkpoint = 0;
+                        ref[i].has_checkpoint = false;
                     } else {
                         ref[i].state = MICROS_RS_STATE_RESTARTING;
                         ++ref[i].instance_id;
@@ -610,6 +872,23 @@ int main(void)
                 fprintf(stderr, "seed=%llu step=%zu DOWN res=%d exp=%d\n", (unsigned long long)seed, step, actual_res, exp_res);
                 return 1;
             }
+        } else if (op == 6) {
+            /* SUBSCRIBE_DEP from either dep_ep or a live managed service */
+            bool use_live_svc = (rng_next(&rng) % 2) == 0 && ref[idx].endpoint != MICROS_ENDPOINT_NONE;
+            size_t target_idx = (size_t)(rng_next(&rng) % LABEL_POOL);
+            bool wildcard = (rng_next(&rng) % 3) == 0;
+
+            ctx.grant_label = wildcard ? "*" : k_labels[target_idx];
+            req.source = use_live_svc ? ref[idx].endpoint : dep_ep;
+            req.type = MICROS_RS_MESSAGE_SUBSCRIBE_DEP;
+            write_u32(&req.payload[8], 1);
+            write_u32(&req.payload[12], wildcard ? 1u : 4u);
+            micros_rs_handle_request(&sut, &backend, &req, &rep);
+            actual_res = (int32_t)read_u32(&rep.payload[8]);
+            if (actual_res != MICROS_RS_RESULT_OK && actual_res != MICROS_RS_RESULT_NO_SPACE) {
+                fprintf(stderr, "seed=%llu step=%zu SUBSCRIBE_DEP unexpected res=%d\n", (unsigned long long)seed, step, actual_res);
+                return 1;
+            }
         } else {
             /* QUERY */
             req.source = dep_ep;
@@ -635,7 +914,7 @@ int main(void)
             }
         }
 
-        if (!check_invariants(&sut, ref, seed, step)) {
+        if (!check_invariants(&sut, &ctx, ref, seed, step)) {
             return 1;
         }
     }

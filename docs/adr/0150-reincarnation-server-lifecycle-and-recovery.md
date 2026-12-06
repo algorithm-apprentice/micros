@@ -49,11 +49,13 @@ dependency restart notifications. Under `docs/roadmap.md`, `RS` must deliver:
 
 ### 2. Service lifecycle model and state recovery contracts
 
-`RS` manages up to `MICROS_RS_SERVICE_CAPACITY = 32` named services (labels
-`1..31` ASCII bytes `[A-Za-z0-9._-]`) indexed in `O(1)` by open-addressed hash
-table on label, `O(1)` reverse lookup by process slot, and an `O(N_active)`
-dense active list for heartbeat sweeps, plus up to
-`MICROS_RS_DEPENDENCY_CAPACITY = 64` dependency subscriptions.
+- `RS` manages up to `MICROS_RS_SERVICE_CAPACITY = 32` named services (labels
+  `1..31` ASCII bytes `[A-Za-z0-9._-]`) indexed in `O(1)` by open-addressed hash
+  table on label, `O(1)` reverse lookup by process slot, and an `O(N_active)`
+  dense active list for heartbeat sweeps, plus up to
+  `MICROS_RS_DEPENDENCY_CAPACITY = 64` densely packed dependency subscriptions
+  (automatically purged when a managed subscriber endpoint crashes or goes
+  `DOWN`).
 
 Each managed service slot tracks:
 
@@ -99,7 +101,25 @@ typed IPC messages:
 
 Label strings are passed via non-transitive exact-direction `READ` grants
 validated and copied through `micros_runtime_grant_copy_from()` before any
-state mutation.
+state mutation. All unused/reserved trailing payload bytes must be zero.
+
+| Message | Exact 48-byte little-endian payload layout |
+| --- | --- |
+| `MICROS_RS_MESSAGE_UP` | `[0..3] version=1`, `[4..7] flags=0`, `[8..11] label_grant`, `[12..15] label_len`, `[16..19] initial_endpoint`, `[20] state_policy`, `[21] max_restarts`, `[22] sched_max_prio`, `[23] sched_init_prio`, `[24..31] sched_quantum`, `[32..35] heartbeat_limit`, `[36..47] zero` |
+| `MICROS_RS_MESSAGE_READY` | `[0..3] version=1`, `[4..7] flags=0`, `[8..11] instance_id`, `[12..15] init_status`, `[16..23] initial_checkpoint`, `[24..47] zero` |
+| `MICROS_RS_MESSAGE_HEARTBEAT` | `[0..3] version=1`, `[4..7] flags` (`0` or `MICROS_RS_HEARTBEAT_FLAG_CHECKPOINT`), `[8..11] instance_id`, `[12..15] zero`, `[16..23] checkpoint`, `[24..47] zero` |
+| `MICROS_RS_MESSAGE_CRASH_REPORT` | `[0..3] version=1`, `[4..7] reason` (`1..3`), `[8..11] label_grant`, `[12..15] label_len`, `[16..19] crashed_endpoint`, `[20..23] replacement_endpoint`, `[24..47] zero` |
+| `MICROS_RS_MESSAGE_HEARTBEAT_TICK` | `[0..3] version=1`, `[4..7] flags=0`, `[8..11] ticks` (`1..64`), `[12..47] zero` |
+| `MICROS_RS_MESSAGE_DOWN` | `[0..3] version=1`, `[4..7] flags=0`, `[8..11] label_grant`, `[12..15] label_len`, `[16..47] zero` |
+| `MICROS_RS_MESSAGE_SUBSCRIBE_DEP` | `[0..3] version=1`, `[4..7] flags=0`, `[8..11] label_grant`, `[12..15] label_len` (`"*"` or service label), `[16..47] zero` |
+| `MICROS_RS_MESSAGE_QUERY` | `[0..3] version=1`, `[4..7] flags=0`, `[8..11] label_grant`, `[12..15] label_len`, `[16..47] zero` |
+| `MICROS_RS_MESSAGE_RESULT` | `[0..3] version=1`, `[4..7] request_type`, `[8..11] result` (`int32_t`), `[12] state`, `[13] state_policy`, `[14] restart_count`, `[15] missed_heartbeats`, `[16..19] endpoint`, `[20..23] instance_id`, `[24..31] checkpoint`, `[32..35] aux0` (restart flag / triggered count / dependency count), `[36..47] zero` |
+
+To prevent cross-process DS key squatting on `"state.<label>"` and guarantee
+authoritative rollback of `"service.<label>"` (which is published with owner
+`svc->endpoint`), `RS` issues `DS_PUBLISH` for `"state.<label>"` with
+`MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_REPLACE_OWNER` (`target_owner = RS`)
+and issues `DS_UNPUBLISH` with `MICROS_DS_FLAG_REPLACE_OWNER`.
 
 ### 4. Recovery and failure atomicity
 

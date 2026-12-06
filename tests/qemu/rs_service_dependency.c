@@ -66,7 +66,8 @@ static bool dep_rs_query(
     uint8_t *state_out,
     micros_endpoint_t *ep_out,
     uint32_t *instance_out,
-    uint64_t *checkpoint_out
+    uint64_t *checkpoint_out,
+    uint32_t *dep_count_out
 )
 {
     size_t len = ds_test_strlen(label);
@@ -101,6 +102,7 @@ static bool dep_rs_query(
         *ep_out = (micros_endpoint_t)ds_test_read_u32(&msg.payload[16]);
         *instance_out = ds_test_read_u32(&msg.payload[20]);
         *checkpoint_out = ds_test_read_u64(&msg.payload[24]);
+        *dep_count_out = ds_test_read_u32(&msg.payload[32]);
     }
     if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
         ok = false;
@@ -216,25 +218,27 @@ static bool dep_handle_verify(
     micros_endpoint_t ep = MICROS_ENDPOINT_NONE;
     uint32_t inst = 0;
     uint64_t cp = 0;
+    uint32_t dep_count = 0;
     int32_t sched_res = 0;
 
     if (msg_type == MICROS_RS_TEST_MSG_VERIFY_PHASE1) {
-        /* worker_v1 RUNNING: DS published, SCHED started, RS UP notified */
+        /* worker_v1 RUNNING: DS published, SCHED started, RS UP notified, w1 subscribed */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
             && ds_rep.result == MICROS_DS_RESULT_OK
             && (micros_endpoint_t)ds_rep.scalar_value == ep0
             && dep_sched_query(ep0, &sched_res)
             && sched_res == MICROS_SCHED_RESULT_OK
-            && dep_rs_query("worker", &state, &ep, &inst, &cp)
+            && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
             && state == MICROS_RS_STATE_RUNNING
             && ep == ep0
             && inst == 1
             && cp == UINT64_C(0x2222)
+            && dep_count == 2
             && (seen_rs_events & MICROS_RS_EVENT_UP) != 0
             && (seen_ds_events & MICROS_DS_NOTIFY_EVENT) != 0;
     }
     if (msg_type == MICROS_RS_TEST_MSG_VERIFY_PHASE2) {
-        /* worker_v2 RUNNING: stale ep0 invalidated, state 0x2223 preserved, RESTART notified */
+        /* worker_v2 RUNNING: stale ep0 invalidated, dead sub purged, squat state.ephemeral for Phase 3 */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
             && ds_rep.result == MICROS_DS_RESULT_OK
             && (micros_endpoint_t)ds_rep.scalar_value == ep1
@@ -243,12 +247,25 @@ static bool dep_handle_verify(
             && sched_res == MICROS_SCHED_RESULT_NOT_FOUND
             && dep_sched_query(ep1, &sched_res)
             && sched_res == MICROS_SCHED_RESULT_OK
-            && dep_rs_query("worker", &state, &ep, &inst, &cp)
+            && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
             && state == MICROS_RS_STATE_RUNNING
             && ep == ep1
             && inst == 2
             && cp == UINT64_C(0x2223)
-            && (seen_rs_events & MICROS_RS_EVENT_RESTART) != 0;
+            && dep_count == 1
+            && (seen_rs_events & MICROS_RS_EVENT_RESTART) != 0
+            && ds_test_publish(
+                &dep_ds_client,
+                "state.ephemeral",
+                MICROS_DS_TYPE_U64,
+                MICROS_DS_FLAG_PUBLIC,
+                MICROS_ENDPOINT_NONE,
+                UINT64_C(0xbad0bad0),
+                NULL,
+                0,
+                &ds_rep
+            )
+            && ds_rep.result == MICROS_DS_RESULT_OK;
     }
     if (msg_type == MICROS_RS_TEST_MSG_VERIFY_PHASE3) {
         /* ephemeral failed after max_restarts=1 -> FAILED notified, state discarded */
@@ -256,7 +273,7 @@ static bool dep_handle_verify(
             && ds_rep.result == MICROS_DS_RESULT_NOT_FOUND
             && ds_test_retrieve(&dep_ds_client, "state.ephemeral", 0, &ds_rep)
             && ds_rep.result == MICROS_DS_RESULT_NOT_FOUND
-            && dep_rs_query("ephemeral", &state, &ep, &inst, &cp)
+            && dep_rs_query("ephemeral", &state, &ep, &inst, &cp, &dep_count)
             && state == MICROS_RS_STATE_FAILED
             && ep == MICROS_ENDPOINT_NONE
             && cp == 0
@@ -266,7 +283,7 @@ static bool dep_handle_verify(
         /* worker cleanly brought DOWN -> DS unpublished, DOWN notified */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
             && ds_rep.result == MICROS_DS_RESULT_NOT_FOUND
-            && dep_rs_query("worker", &state, &ep, &inst, &cp)
+            && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
             && state == MICROS_RS_STATE_STOPPED
             && ep == MICROS_ENDPOINT_NONE
             && (seen_rs_events & MICROS_RS_EVENT_DOWN) != 0;
