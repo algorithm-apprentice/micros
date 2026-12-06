@@ -1323,6 +1323,8 @@ set(
     kernel/scheduler/scheduler_return.c
     kernel/scheduler/scheduler_interrupt.c
     kernel/scheduler/scheduler_idle.c
+    kernel/scheduler/sched_control_core.c
+    kernel/scheduler/sched_control_syscall.c
     kernel/tests/scheduler/scheduler_test_support.c
 )
 
@@ -3172,6 +3174,14 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/ds/ds_validate.c
         tests/host/ds_model_test.c
     )
+    add_executable(
+        sched_control_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/scheduler/sched_control_core.c
+        tests/host/sched_control_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3182,6 +3192,7 @@ if(MICROS_BUILD_HOST_TESTS)
             shell_resource_test
             ds_core_test
             ds_model_test
+            sched_control_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3212,6 +3223,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME shell-resource COMMAND shell_resource_test)
     add_test(NAME ds-core COMMAND ds_core_test)
     add_test(NAME ds-model COMMAND ds_model_test)
+    add_test(NAME sched-control COMMAND sched_control_test)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
@@ -3221,6 +3233,7 @@ if(MICROS_BUILD_HOST_TESTS)
         shell_resource_test
         ds_core_test
         ds_model_test
+        sched_control_test
     )
     add_dependencies(
         test-unit
@@ -3231,6 +3244,7 @@ if(MICROS_BUILD_HOST_TESTS)
         shell_resource_test
         ds_core_test
         ds_model_test
+        sched_control_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")

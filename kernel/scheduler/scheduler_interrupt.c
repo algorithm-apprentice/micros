@@ -3,6 +3,7 @@
 #include "arch/riscv64/platform.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/boot/bootstrap_runtime.h"
+#include "kernel/scheduler/sched_control_syscall.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/timer.h"
 
@@ -64,16 +65,19 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
+    enum micros_timer_interrupt_result timer_result;
     enum micros_scheduler_error error;
 
     if (!runtime->scheduler_initialized || hart == NULL) {
         return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
     }
-    error = handle_timer_result(
-        micros_timer_handle_interrupt(hart)
-    );
+    timer_result = micros_timer_handle_interrupt(hart);
+    error = handle_timer_result(timer_result);
     if (error == MICROS_SCHEDULER_OK) {
         micros_bootstrap_runtime_check_deadline(riscv_read_time());
+    }
+    if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
+        micros_sched_control_runtime_timer_tick();
     }
     return error;
 }
@@ -135,6 +139,7 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
     }
     if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
         hart->reschedule_pending = true;
+        micros_sched_control_runtime_timer_tick();
 #ifdef MICROS_BUILD_SCHEDULER_TEST
         if (
             hart->current_thread.generation == 0

@@ -176,6 +176,8 @@ enum micros_kernel_object_error micros_thread_scheduler_remove(
     }
     thread->scheduler_assigned = false;
     thread->scheduler_preemptible = false;
+    thread->sched_managed = false;
+    thread->sched_event_queued = false;
     thread->scheduler_priority = 0;
     thread->scheduler_hart.slot = 0;
     thread->scheduler_hart.generation = 0;

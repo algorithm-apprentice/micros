@@ -6,6 +6,7 @@
 #include "micros/timer.h"
 #include "micros/user_execution.h"
 #include "kernel/diagnostic/diagnostic_history.h"
+#include "kernel/scheduler/sched_control_syscall.h"
 
 static _Noreturn void panic_invalid_context(
     struct micros_hart *hart,
@@ -169,6 +170,7 @@ static enum micros_scheduler_error select_user_return(
         return scheduler_error;
     }
     micros_diagnostic_notify_pending(hart, frame);
+    micros_sched_control_check_outgoing_quantum(objects, hart_handle);
     error = micros_hart_plan_user_return(
         objects,
         hart_handle,

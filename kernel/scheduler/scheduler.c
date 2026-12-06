@@ -3,6 +3,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/scheduler/sched_control_syscall.h"
 #include "micros/kernel_address_space.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
@@ -56,6 +57,7 @@ enum micros_scheduler_error micros_scheduler_initialize(
     runtime->scheduler_kernel_root = kernel_report->root_physical_address;
     runtime->scheduler_timer_enabled = true;
     runtime->scheduler_initialized = true;
+    micros_sched_control_runtime_reset();
     riscv_irq_restore(saved_status);
     return MICROS_SCHEDULER_OK;
 }

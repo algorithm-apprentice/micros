@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/trap_context.h"
 #include "kernel/pm/pm_control_core.h"
+#include "kernel/scheduler/sched_control_core.h"
 #include "kernel/tty/tty_control_core.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "micros/bootstrap_control.h"
@@ -88,6 +89,7 @@ bool syscall_decode_controls(
     union micros_vm_handoff_decoded_request vm_handoff_request;
     struct micros_pm_control_request pm_control_request;
     struct micros_tty_control_request tty_control_request;
+    struct micros_sched_control_request sched_control_request;
 
     if (
         arguments->a7 == MICROS_SYSCALL_ABI_BOOTSTRAP_CONTROL
@@ -128,6 +130,17 @@ bool syscall_decode_controls(
         && micros_tty_control_decode(
             arguments,
             &tty_control_request
+        ) != MICROS_SYSCALL_ABI_OK
+    ) {
+        frame->a0 =
+            (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+        return false;
+    }
+    if (
+        arguments->a7 == MICROS_SYSCALL_ABI_SCHED_CONTROL
+        && micros_sched_control_decode(
+            arguments,
+            &sched_control_request
         ) != MICROS_SYSCALL_ABI_OK
     ) {
         frame->a0 =
