@@ -78,9 +78,9 @@ enum micros_pm_model_error pm_validation_child_scope(
 );
 void pm_common_release_record(struct micros_pm_process_record *record);
 void pm_common_clear_wait(struct micros_pm_wait_state *wait);
-bool pm_common_wait_matches_pid(
+bool pm_common_wait_matches_child(
     const struct micros_pm_wait_state *wait,
-    uint64_t pid
+    const struct micros_pm_process_record *child
 );
 bool pm_common_record_is_child_of(
     const struct micros_pm_process_record *record,
@@ -89,7 +89,8 @@ bool pm_common_record_is_child_of(
 bool pm_common_has_matching_child(
     const struct micros_pm_table *table,
     struct micros_pm_process_handle parent,
-    uint64_t selector
+    uint64_t selector,
+    uint32_t flags
 );
 bool pm_wait_stage_result(
     struct micros_pm_table *table,

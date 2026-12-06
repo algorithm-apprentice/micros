@@ -237,7 +237,7 @@ void micros_service_main(void)
         )
         || !call_pm(
             MICROS_PM_PROTOCOL_VERSION,
-            UINT32_C(0x8),
+            UINT32_C(0x10),
             MICROS_PM_RESULT_MALFORMED
         )
         || !call_pm(

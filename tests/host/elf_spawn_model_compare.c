@@ -21,6 +21,9 @@ static void expected_pm_record(
         return;
     }
     record->pid = process->pid;
+    record->pgid = 1;
+    record->sid = 1;
+    record->has_ctty = true;
     record->command.length = 3;
     record->command.bytes[0] = 'a';
     record->command.bytes[1] = 'p';

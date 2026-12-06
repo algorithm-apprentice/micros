@@ -1133,6 +1133,7 @@ set(
     servers/pm/pm_coordinator_exec.c
     servers/pm/pm_coordinator_fork.c
     servers/pm/pm_coordinator_signal.c
+    servers/pm/pm_coordinator_job.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c
@@ -4087,6 +4088,7 @@ if(
         )
         set(user_elf_budget "")
         if("${target}" STREQUAL "micros_pm_service")
+            target_compile_options("${target}" PRIVATE -Os)
             set(
                 user_elf_budget
                 --resident-page-limit

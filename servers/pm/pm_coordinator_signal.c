@@ -500,6 +500,17 @@ static bool will_self_action_need_pre_reply_stop(
         && micros_signal_default_action(signo) == MICROS_SIGNAL_DEFAULT_STOP;
 }
 
+bool pm_coordinator_self_post_will_stop(
+    const struct micros_pm_process_record *record,
+    uint32_t signo
+)
+{
+    uint64_t bit = MICROS_SIGNAL_BIT(signo);
+
+    return !signal_is_discarded_on_post(record, signo)
+        && will_self_action_need_pre_reply_stop(record, record->signals.pending | bit);
+}
+
 static enum micros_pm_coordinator_error handle_kill(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
@@ -509,14 +520,146 @@ static enum micros_pm_coordinator_error handle_kill(
     struct micros_pm_coordinator_response *response
 )
 {
+    struct micros_pm_table *table = coordinator->table;
     struct micros_pm_process_handle target = caller;
     bool self_target = false;
     bool died = false;
     enum micros_pm_coordinator_error err;
 
+    if (request->target_scope == MICROS_PM_KILL_TARGET_PGID) {
+        uint64_t target_pgid = request->child_pid == 0
+            ? table->records[caller.slot].pgid : request->child_pid;
+        struct micros_ipc_message ok_reply;
+        bool consumed = false;
+        uint32_t matched = 0;
+
+        if (
+            micros_pm_build_result(
+                MICROS_PM_MESSAGE_KILL, MICROS_PM_RESULT_OK,
+                0, MICROS_PM_EXIT_NONE, 0, &ok_reply
+            ) != MICROS_PM_MODEL_OK
+        ) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        err = pm_job_post_signal_to_pgrp(
+            coordinator, backend, backend_context, target_pgid, 0,
+            request->signal_number, caller, request->reply_token, &ok_reply,
+            &consumed, &matched
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (matched == 0) {
+            return pm_coordinator_reply_response(
+                MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
+                0, MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
+        if (consumed) {
+            pm_coordinator_no_reply_response(
+                MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_OK,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+    if (request->target_scope == MICROS_PM_KILL_TARGET_ALL) {
+        uint16_t slots[MICROS_PM_PROCESS_CAPACITY];
+        uint32_t gens[MICROS_PM_PROCESS_CAPACITY];
+        size_t count = 0;
+        bool caller_included = false;
+        uint32_t total = 0;
+
+        for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+            const struct micros_pm_process_record *rec = &table->records[i];
+
+            if (rec->reaper || (rec->state != MICROS_PM_PROCESS_RUNNING
+                && rec->state != MICROS_PM_PROCESS_EXITING
+                && rec->state != MICROS_PM_PROCESS_ZOMBIE)) {
+                continue;
+            }
+            ++total;
+            if (rec->state != MICROS_PM_PROCESS_RUNNING) {
+                continue;
+            }
+            if (caller.slot == i && caller.generation == rec->generation) {
+                caller_included = true;
+                continue;
+            }
+            slots[count] = i;
+            gens[count] = rec->generation;
+            ++count;
+        }
+        if (total == 0) {
+            return pm_coordinator_reply_response(
+                MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
+                0, MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
+        if (request->signal_number != 0) {
+            for (size_t k = 0; k < count; ++k) {
+                struct micros_pm_process_record *rec = &table->records[slots[k]];
+                struct micros_pm_process_handle h = {.slot = slots[k], .generation = gens[k]};
+
+                if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->generation != gens[k]) {
+                    continue;
+                }
+                err = pm_coordinator_post_signal(
+                    coordinator, backend, backend_context, h, request->signal_number, false, &died
+                );
+                if (err != MICROS_PM_COORDINATOR_OK) {
+                    return err;
+                }
+            }
+            if (caller_included) {
+                struct micros_pm_process_record *rec = &table->records[caller.slot];
+                bool consumed = false;
+
+                if (pm_coordinator_self_post_will_stop(rec, request->signal_number)) {
+                    struct micros_ipc_message ok_reply;
+                    micros_runtime_result_t rep_status;
+
+                    if (
+                        micros_pm_build_result(
+                            MICROS_PM_MESSAGE_KILL, MICROS_PM_RESULT_OK,
+                            0, MICROS_PM_EXIT_NONE, 0, &ok_reply
+                        ) != MICROS_PM_MODEL_OK
+                    ) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                    rep_status = backend->reply(backend_context, request->reply_token, &ok_reply);
+                    if (rep_status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                    consumed = true;
+                }
+                err = pm_coordinator_post_signal(
+                    coordinator, backend, backend_context, caller,
+                    request->signal_number, true, &died
+                );
+                if (err != MICROS_PM_COORDINATOR_OK) {
+                    return err;
+                }
+                if (consumed || died) {
+                    pm_coordinator_no_reply_response(
+                        MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+                    );
+                    return MICROS_PM_COORDINATOR_OK;
+                }
+            }
+        }
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_OK,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+
     if (request->child_pid == 0) {
         self_target = true;
-    } else if (!pm_signal_find_running_by_pid(coordinator->table, request->child_pid, &target)) {
+    } else if (!pm_signal_find_running_by_pid(table, request->child_pid, &target)) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
             0, MICROS_PM_EXIT_NONE, 0, response

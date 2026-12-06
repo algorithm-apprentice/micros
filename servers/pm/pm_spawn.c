@@ -513,7 +513,21 @@ void pm_spawn_commit_activation(
     pm_common_zero_bytes(&plan->table->spawning, sizeof(plan->table->spawning));
     if (plan->init_candidate) {
         record->reaper = true;
+        record->pgid = 1;
+        record->sid = 1;
+        record->has_ctty = true;
+        record->has_execd = false;
         plan->table->reaper = plan->child;
+        plan->table->ctty_sid = 1;
+        plan->table->ctty_fg_pgid = 1;
+    } else {
+        const struct micros_pm_process_record *parent =
+            &plan->table->records[record->parent.slot];
+
+        record->pgid = parent->pgid;
+        record->sid = parent->sid;
+        record->has_ctty = parent->has_ctty;
+        record->has_execd = false;
     }
     *reply_token = plan->parent_reply_token;
 }
@@ -578,6 +592,7 @@ enum micros_pm_model_error micros_pm_exec_complete(
     record->load_token = final_load_token;
     record->mapping_generation = mapping_generation;
     record->command = *command;
+    record->has_execd = true;
     pm_signal_reset_on_exec(table, process.slot);
     return MICROS_PM_MODEL_OK;
 }
@@ -651,6 +666,10 @@ enum micros_pm_model_error micros_pm_fork_complete(
     record->load_token = load_token;
     record->mapping_generation = mapping_generation;
     record->command = *command;
+    record->pgid = parent_record->pgid;
+    record->sid = parent_record->sid;
+    record->has_ctty = parent_record->has_ctty;
+    record->has_execd = false;
     pm_signal_inherit_on_fork(table, parent.slot, slot);
     table->endpoint_owners[child_endpoint & MICROS_PM_ENDPOINT_SLOT_MASK] = slot + 1;
     table->last_pid = child_pid;

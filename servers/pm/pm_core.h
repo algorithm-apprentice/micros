@@ -91,10 +91,11 @@ struct micros_pm_request {
     uint32_t request_size;
     uint32_t signal_number;
     uint32_t signal_disposition;
-    uint32_t reserved1;
+    uint32_t target_scope;
     uint64_t signal_mask;
     uint64_t signal_handler_pc;
     uint64_t signal_restorer_pc;
+    uint64_t secondary_id;
 };
 
 struct micros_pm_command_name {
@@ -227,7 +228,11 @@ struct micros_pm_process_record {
     struct micros_pm_wait_state wait;
     struct micros_pm_command_name command;
     bool reap_pending;
-    uint8_t reserved2[7];
+    bool has_execd;
+    bool has_ctty;
+    uint8_t reserved2[5];
+    uint64_t pgid;
+    uint64_t sid;
     struct micros_pm_signal_state signals;
 };
 
@@ -238,6 +243,8 @@ struct micros_pm_table {
     bool pid_exhausted;
     uint8_t reserved0[5];
     uint64_t last_pid;
+    uint64_t ctty_sid;
+    uint64_t ctty_fg_pgid;
     struct micros_pm_process_handle reaper;
     uint64_t allocation_origin;
     struct micros_pm_process_handle spawning;

@@ -8,10 +8,40 @@ struct coordinator_exit_transaction {
     struct micros_pm_process_handle process;
     micros_endpoint_t endpoint;
     uint64_t pid;
+    uint64_t pgid;
+    uint64_t sid;
+    uint64_t child_slot_mask;
+    bool had_ctty;
+    bool self_was_orphaned;
     uint64_t exit_token;
     uint64_t load_token;
     uint64_t mapping_generation;
 };
+
+static void capture_exit_job_context(struct coordinator_exit_transaction *exit)
+{
+    const struct micros_pm_table *table = exit->coordinator->table;
+    const struct micros_pm_process_record *rec = &table->records[exit->process.slot];
+    uint64_t mask = 0;
+
+    exit->pgid = rec->pgid;
+    exit->sid = rec->sid;
+    exit->had_ctty = rec->has_ctty;
+    exit->self_was_orphaned = pm_job_is_pgrp_orphaned(table, rec->pgid, rec->sid);
+    for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+        const struct micros_pm_process_record *child = &table->records[i];
+
+        if (
+            child->state == MICROS_PM_PROCESS_RUNNING
+            && pm_common_handles_equal(child->parent, exit->process)
+            && child->sid == rec->sid
+            && child->pgid != rec->pgid
+        ) {
+            mask |= UINT64_C(1) << i;
+        }
+    }
+    exit->child_slot_mask = mask;
+}
 
 static enum micros_pm_coordinator_error release_vfs_process(
     struct coordinator_exit_transaction *exit
@@ -113,12 +143,19 @@ static enum micros_pm_coordinator_error run_stopped_exit(
     if (!pm_common_handle_is_none(parent)) {
         bool ignored_died = false;
 
-        return pm_coordinator_post_signal(
+        error = pm_coordinator_post_signal(
             exit->coordinator, exit->backend, exit->context, parent,
             MICROS_SIGCHLD, false, &ignored_died
         );
+        if (error != MICROS_PM_COORDINATOR_OK) {
+            return error;
+        }
     }
-    return MICROS_PM_COORDINATOR_OK;
+    return pm_job_on_process_exit(
+        exit->coordinator, exit->backend, exit->context,
+        exit->pid, exit->pgid, exit->sid, exit->had_ctty,
+        exit->self_was_orphaned, exit->child_slot_mask
+    );
 }
 
 static bool exit_backend_is_complete(const struct micros_pm_coordinator_backend *backend)
@@ -151,6 +188,7 @@ static enum micros_pm_coordinator_error stop_and_commit_exit(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     exit->exit_token = result.exit_token;
+    capture_exit_job_context(exit);
     pm_exit_commit_begin(plan, result.exit_token, &effects);
     return MICROS_PM_COORDINATOR_OK;
 }
@@ -353,6 +391,7 @@ enum micros_pm_coordinator_error pm_coordinator_kill_process(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     exit.exit_token = result.exit_token;
+    capture_exit_job_context(&exit);
     pm_exit_commit_begin(&plan, result.exit_token, &effects);
     return run_stopped_exit(&exit);
 }

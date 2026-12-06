@@ -22,7 +22,7 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 static bool vfs_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_INTERRUPT_PROCESS;
+        && command <= MICROS_VFS_CONTROL_POP_BG_TTIN;
 }
 
 static bool vm_command_is_defined(uint32_t command)
@@ -37,6 +37,26 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
         return arguments[0] == 0
             && endpoint_word_is_valid(arguments[1])
             && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
+    }
+    if (command == MICROS_VFS_CONTROL_CHECK_TTY) {
+        return arguments[0] == 0
+            && endpoint_word_is_valid(arguments[1])
+            && arguments[2] <= UINT32_MAX
+            && arguments[3] == 0 && arguments[4] == 0;
+    }
+    if (command == MICROS_VFS_CONTROL_SYNC_JOB_STATE) {
+        uint32_t ep = (uint32_t)arguments[1];
+        uint32_t flags = (uint32_t)(arguments[1] >> 32);
+
+        return (ep == 0 || endpoint_word_is_valid(ep)) && (flags & ~UINT32_C(0x3)) == 0;
+    }
+    if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
+        return (
+            (arguments[0] == MICROS_VFS_BG_TTIN_PEEK && arguments[1] == 0)
+            || ((arguments[0] == MICROS_VFS_BG_TTIN_REPLY_IO
+                 || arguments[0] == MICROS_VFS_BG_TTIN_REPLY_EINTR)
+                && endpoint_word_is_valid(arguments[1]))
+        ) && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
     if (arguments[0] == 0) {
         return false;
@@ -237,6 +257,9 @@ static bool vfs_success_output_is_valid(
     }
     if (command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS) {
         return result->output[0] != 0 && outputs_are_zero(result->output, 1);
+    }
+    if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
+        return outputs_are_zero(result->output, 1);
     }
     return outputs_are_zero(result->output, 0);
 }
