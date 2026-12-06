@@ -47,7 +47,8 @@ static bool exec_caller_thread_is_valid(
     ) {
         return false;
     }
-    flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    flags = thread->runtime_flags
+        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
     return flags == MICROS_THREAD_RTS_IPC_REPLY
         && thread->ipc_receive_buffer != 0
         && thread->ipc_receive_buffer % 8 == 0

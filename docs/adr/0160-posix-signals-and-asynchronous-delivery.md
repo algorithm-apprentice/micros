@@ -77,23 +77,34 @@ application exceptions to PM.
   - `MICROS_PM_CONTROL_SIGNAL_STAGE` (`13`): stage one `struct micros_pm_signal_delivery`
     on an active application thread (also allowed to clear a `PM_CLAIMED` fault
     record and wake `PAGEFAULT | INACTIVE` when delivering a caught fault signal
-    such as `SIGSEGV` or `SIGILL`).
+    such as `SIGSEGV` or `SIGILL`). Rejects threads currently queued in
+    `IPC_SEND` to PM or mid-flight in an unclaimed VM page fault with
+    `MICROS_SYSCALL_ABI_STATE` so async signals stay pending until safe delivery.
+    Deferred signal-frame push requires a resident private writable stack page
+    (the static stack page is always eagerly copied as private writable on
+    `fork`); if `[frame_sp, frame_sp + 304)` is unmapped or non-writable, the
+    kernel enqueues `MICROS_FAULT_CAUSE_SIGNAL_STACK` onto PM's fault-exit queue
+    and PM unconditionally terminates the process with `MICROS_SIGSEGV` so a
+    corrupt stack with `SA_NODEFER` cannot livelock.
   - `MICROS_PM_CONTROL_SIGNAL_RETURN` (`14`): validate a caller blocked in
     `IPC_REPLY` to PM, read and validate `struct micros_signal_frame` from
     `frame_sp` in the caller's Sv39 address space, force canonical user
     `sstatus`, restore `user_context`, clear `IPC_REPLY` to make the thread
     runnable, and write `saved_mask` to PM's output buffer. Rejecting a bad
     frame returns `MICROS_SYSCALL_ABI_MEMORY_FAULT` or `ARGUMENT` so PM
-    terminates the caller with `SIGSEGV`.
+    terminates non-init callers with `SIGSEGV` (or replies
+    `MICROS_PM_RESULT_MALFORMED` to PID 1).
   - `MICROS_PM_CONTROL_SIGNAL_STOP` (`15`): set (`1`) or clear (`0`)
     `MICROS_THREAD_RTS_SIGNAL_STOP` on an active application thread.
   - `MICROS_PM_CONTROL_KILL_BEGIN` (`16`): asynchronously stop an active
-    application thread (whether runnable, stopped, in `IPC_SEND`, in
-    `IPC_REPLY`, or `PM_CLAIMED` fault; rejecting only threads mid-flight in an
-    unclaimed VM page fault or with a staged server request) into the existing
-    `MICROS_PM_CONTROL_EXIT_STOPPED` teardown transaction so `EXIT_PROCESS`,
-    `EXIT_DETACH`, `EXIT_RELEASE`, and `RELEASE_EXITED_PROCESS` execute
-    unchanged.
+    application thread (whether runnable, stopped, in `IPC_REPLY` to a non-VM
+    service, or `PM_CLAIMED` fault; rejecting threads queued in `IPC_SEND` or
+    `IPC_RECEIVE`, waiting on VM, or mid-flight in a VM page fault with
+    `MICROS_SYSCALL_ABI_STATE`, and marking in-flight VM page faults
+    `MICROS_VM_FAULT_FLAG_KILL_PENDING` so `FAULT_RESUME` routes directly to PM
+    fault-exit teardown) into the existing `MICROS_PM_CONTROL_EXIT_STOPPED`
+    teardown transaction so `EXIT_PROCESS`, `EXIT_DETACH`, `EXIT_RELEASE`, and
+    `RELEASE_EXITED_PROCESS` execute unchanged.
 - **Non-page-fault application exceptions**: Application traps for
   `ILLEGAL_INSTRUCTION`, `BREAKPOINT`, and misaligned/access faults enqueue
   directly onto the PM fault-exit queue instead of triggering a kernel panic.

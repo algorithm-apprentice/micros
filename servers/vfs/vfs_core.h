@@ -435,6 +435,7 @@ struct micros_vfs_io {
     micros_vfs_ramfs_call_fn ramfs_call;
     micros_vfs_tty_call_fn tty_call;
     bool (*file_exit)(void *context, micros_endpoint_t application);
+    bool (*file_pending)(void *context, micros_endpoint_t application);
     enum micros_vfs_backend_status (*reply_application)(
         void *context, const struct micros_vfs_result_action *result
     );

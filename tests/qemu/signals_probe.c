@@ -683,6 +683,138 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
     ) {
         return false;
     }
+
+    /* 4. Finding 3 regression: unwritable signal stack + caught SIGSEGV with SA_NODEFER must
+     * terminate cleanly with EXIT_SIGNALED + SIGSEGV (no infinite livelock!). */
+    if (
+        micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+    ) {
+        return false;
+    }
+    if (pm.pid == 0) {
+        if (
+            micros_application_sigaction(
+                MICROS_SIGSEGV, MICROS_SIG_CATCH, handle_sigsegv, 0, MICROS_SA_NODEFER, &sa
+            ) != MICROS_APPLICATION_CLIENT_OK
+            || sa.result != MICROS_PM_RESULT_OK
+        ) {
+            micros_application_exit(61);
+        }
+#if defined(__riscv)
+        __asm__ volatile(
+            "li sp, 0x1000\n"
+            "ld zero, 0(zero)\n"
+            ::: "memory"
+        );
+#endif
+        micros_application_exit(62);
+    }
+    child_pid = pm.pid;
+    if (
+        micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+        || pm.exit_code != MICROS_SIGSEGV
+    ) {
+        return false;
+    }
+
+    /* 5. Forged/unmapped sigreturn frame terminates caller with EXIT_SIGNALED + SIGSEGV. */
+    if (
+        micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+    ) {
+        return false;
+    }
+    if (pm.pid == 0) {
+        micros_application_sigreturn(UINT64_C(0x1000));
+    }
+    child_pid = pm.pid;
+    if (
+        micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+        || pm.exit_code != MICROS_SIGSEGV
+    ) {
+        return false;
+    }
+
+    /* 6. Findings 7 & 9 regression: self-stop via kill(0, SIGSTOP), SIGTERM deferred while
+     * stopped until SIGCONT, and kill(zombie_pid, 0) returning OK before wait() reaps it. */
+    if (
+        micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+    ) {
+        return false;
+    }
+    if (pm.pid == 0) {
+        (void)micros_application_kill(0, MICROS_SIGSTOP, &pm);
+        micros_application_exit(71);
+    }
+    child_pid = pm.pid;
+    if (
+        micros_application_wait_flags(child_pid, MICROS_PM_WAIT_UNTRACED, &pm)
+            != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || pm.exit_kind != MICROS_PM_EXIT_STOPPED
+        || pm.exit_code != MICROS_SIGSTOP
+        || micros_application_kill(child_pid, MICROS_SIGTERM, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || micros_application_wait_flags(child_pid, MICROS_PM_WAIT_NOHANG, &pm)
+            != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || pm.pid != 0
+        || micros_application_kill(child_pid, MICROS_SIGCONT, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || pm.exit_kind != MICROS_PM_EXIT_SIGNALED
+        || pm.exit_code != MICROS_SIGTERM
+    ) {
+        return false;
+    }
+    {
+        struct micros_application_vfs_result vr;
+        uint32_t zr;
+        uint32_t zw;
+
+        if (
+            micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
+            || vr.result != MICROS_VFS_RESULT_OK
+        ) {
+            return false;
+        }
+        zr = vr.descriptor;
+        zw = vr.mode;
+        if (
+            micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
+            || pm.result != MICROS_PM_RESULT_OK
+        ) {
+            return false;
+        }
+        if (pm.pid == 0) {
+            (void)micros_application_close(zr, &vr);
+            micros_application_exit(0);
+        }
+        child_pid = pm.pid;
+        (void)micros_application_close(zw, &vr);
+        /* Pipe EOF confirms child exited and is now exiting/zombie before wait() reaps it. */
+        if (
+            micros_application_read(&client, zr, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
+            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.count != 0
+            || micros_application_close(zr, &vr) != MICROS_APPLICATION_CLIENT_OK
+            || micros_application_kill(child_pid, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
+            || pm.result != MICROS_PM_RESULT_OK
+            || micros_application_wait(child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
+            || pm.result != MICROS_PM_RESULT_OK
+            || pm.exit_kind != MICROS_PM_EXIT_NORMAL
+            || pm.exit_code != 0
+        ) {
+            return false;
+        }
+    }
     return write_line("MICROS_SIGNALS_FORK_EXEC_FAULT_PASS\n");
 }
 

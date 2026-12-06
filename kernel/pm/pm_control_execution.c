@@ -430,7 +430,8 @@ enum micros_pm_control_error micros_pm_control_prepare_fork_preflight(
     ) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
-    flags = parent_thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    flags = parent_thread->runtime_flags
+        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
     if (
         flags != MICROS_THREAD_RTS_IPC_REPLY
         || parent_thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE

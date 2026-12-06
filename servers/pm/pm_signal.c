@@ -54,11 +54,12 @@ void pm_signal_reset_on_exec(struct micros_pm_table *table, uint16_t slot)
 {
     struct micros_pm_signal_state *signals = &table->records[slot].signals;
     uint16_t owner = (uint16_t)(slot + 1U);
+    bool reset_chld = (signals->caught & MICROS_SIGNAL_BIT(MICROS_SIGCHLD)) != 0;
 
     signals->caught = 0;
     signals->sigsuspend_saved_mask = 0;
     signals->sigsuspend_reply_token = 0;
-    signals->flags &= MICROS_PM_SIGNAL_FLAG_NOCLDSTOP;
+    signals->flags = reset_chld ? 0 : (uint8_t)(signals->flags & MICROS_PM_SIGNAL_FLAG_NOCLDSTOP);
     signals->stop_signal = 0;
     for (size_t i = 0; i < MICROS_PM_SIGNAL_HANDLER_CAPACITY; ++i) {
         if (table->signal_handlers[i].owner_slot == owner) {
@@ -139,6 +140,9 @@ void pm_signal_reset_handler_to_default(
 
     table->records[slot].signals.caught &= ~bit;
     table->records[slot].signals.ignored &= ~bit;
+    if (signo == MICROS_SIGCHLD) {
+        table->records[slot].signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_NOCLDSTOP;
+    }
     if (entry != NULL) {
         pm_common_zero_bytes(entry, sizeof(*entry));
     }
@@ -182,7 +186,7 @@ enum micros_pm_result pm_signal_apply_sigaction(
     if (query_only) {
         return MICROS_PM_RESULT_OK;
     }
-    if (micros_signal_is_uncatchable(signo) && request->signal_disposition != MICROS_SIG_DFL) {
+    if (micros_signal_is_uncatchable(signo)) {
         return MICROS_PM_RESULT_MALFORMED;
     }
     if (request->signal_disposition == MICROS_SIG_CATCH) {
@@ -279,7 +283,12 @@ bool pm_signal_find_running_by_pid(
     for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
         const struct micros_pm_process_record *record = &table->records[i];
 
-        if (record->state == MICROS_PM_PROCESS_RUNNING && record->pid == pid) {
+        if (
+            (record->state == MICROS_PM_PROCESS_RUNNING
+                || record->state == MICROS_PM_PROCESS_EXITING
+                || record->state == MICROS_PM_PROCESS_ZOMBIE)
+            && record->pid == pid
+        ) {
             *handle = pm_common_record_handle(i, record);
             return true;
         }

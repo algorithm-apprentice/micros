@@ -123,7 +123,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
                     || restorer_pc == 0 || (restorer_pc % 2U) != 0))
             || (!query_only && disp != MICROS_SIG_CATCH
                 && (handler_pc != 0 || restorer_pc != 0 || sa_mask != 0))
-            || (!query_only && micros_signal_is_uncatchable(flags) && disp != MICROS_SIG_DFL)
+            || (!query_only && micros_signal_is_uncatchable(flags))
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }

@@ -195,6 +195,22 @@ static enum micros_syscall_return handle_kill_begin(
         request->endpoint, &begin
     );
     if (control_error == MICROS_PM_CONTROL_ERROR_STATE) {
+        const struct micros_endpoint_record *endpoint;
+
+        if (
+            micros_endpoint_resolve_active(
+                runtime->registry, runtime->objects, request->endpoint, &endpoint
+            ) == MICROS_ENDPOINT_OK
+            && endpoint->owner.slot < MICROS_PROCESS_CAPACITY
+            && runtime->handoff->faults[endpoint->owner.slot].endpoint == request->endpoint
+            && (runtime->handoff->faults[endpoint->owner.slot].state
+                    == MICROS_VM_FAULT_STATE_PENDING
+                || runtime->handoff->faults[endpoint->owner.slot].state
+                    == MICROS_VM_FAULT_STATE_CLAIMED)
+        ) {
+            runtime->handoff->faults[endpoint->owner.slot].flags |=
+                MICROS_VM_FAULT_FLAG_KILL_PENDING;
+        }
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
     if (control_error != MICROS_PM_CONTROL_OK) {

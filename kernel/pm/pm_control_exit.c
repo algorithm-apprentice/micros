@@ -111,7 +111,8 @@ static bool blocked_exit_thread_is_valid(
     ) {
         return false;
     }
-    flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    flags = thread->runtime_flags
+        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
     if (flags == (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) {
         return thread->ipc_receive_buffer == 0
             && thread->ipc_reply_token == 0

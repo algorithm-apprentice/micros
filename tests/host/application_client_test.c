@@ -611,7 +611,9 @@ micros_runtime_result_t micros_runtime_call(
             write_u32(message->payload, MICROS_PM_PROTOCOL_VERSION);
             write_u32(message->payload + 4, MICROS_PM_MESSAGE_SIGACTION);
             write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
-            write_u32(message->payload + 12, (MICROS_SIG_IGN << 16) | MICROS_SA_NODEFER);
+            write_u32(message->payload + 12, (MICROS_SIG_CATCH << 16) | MICROS_SA_NODEFER);
+            write_u64(message->payload + 16, UINT64_C(0x40001000));
+            write_u64(message->payload + 24, UINT64_C(0x40001040));
             write_u64(message->payload + 32, MICROS_SIGNAL_BIT(MICROS_SIGUSR2));
         }
         break;
@@ -857,11 +859,18 @@ static bool test_pm_clients(void)
                 MICROS_SIGUSR1, MICROS_SIG_CATCH, dummy_signal_handler, 0, 0, &sa_res
             ) == MICROS_APPLICATION_CLIENT_OK
             && sa_res.result == MICROS_PM_RESULT_OK
-            && sa_res.disposition == MICROS_SIG_IGN
+            && sa_res.disposition == MICROS_SIG_CATCH
             && sa_res.flags == MICROS_SA_NODEFER
             && sa_res.mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
             && micros_application_sigaction(
                 MICROS_SIGUSR1, MICROS_SIG_CATCH, NULL, 0, 0, &sa_res
+            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && micros_application_sigaction(
+                MICROS_SIGUSR1, MICROS_SIG_DFL, dummy_signal_handler, 0, 0, &sa_res
+            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && micros_application_sigaction(
+                MICROS_SIGUSR1, 0, NULL, MICROS_SIGNAL_BIT(MICROS_SIGUSR2),
+                MICROS_PM_SIGACTION_QUERY_ONLY, &sa_res
             ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGPROCMASK);

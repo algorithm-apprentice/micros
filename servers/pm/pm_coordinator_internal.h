@@ -127,5 +127,14 @@ bool pm_coordinator_try_deliver_fault_signal(
     int32_t cause_code,
     enum micros_pm_coordinator_error *error_out
 );
+enum micros_pm_coordinator_error pm_coordinator_flush_caller_signals(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle caller,
+    uint64_t reply_token,
+    const struct micros_ipc_message *reply_message,
+    bool *reply_consumed
+);
 
 #endif

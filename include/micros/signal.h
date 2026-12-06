@@ -70,6 +70,7 @@ enum micros_sigmask_how {
 
 #define MICROS_SIGNAL_FRAME_MAGIC UINT64_C(0x5349474652414d45)
 #define MICROS_SIGNAL_FRAME_VERSION UINT32_C(1)
+#define MICROS_FAULT_CAUSE_SIGNAL_STACK UINT32_C(0x1000000f)
 
 struct micros_pm_signal_delivery {
     uint32_t signo;

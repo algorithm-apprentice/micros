@@ -137,7 +137,7 @@ static _Noreturn void publish_idle_return(
     micros_scheduler_idle_pivot(hart);
 }
 
-static bool deliver_staged_signal_if_pending(
+bool scheduler_runtime_deliver_staged_signal(
     struct scheduler_runtime_context *runtime,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle selected,
@@ -206,7 +206,7 @@ static bool deliver_staged_signal_if_pending(
         scheduler_runtime_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
         if (
             !micros_vm_dynamic_enqueue_pm_fault(
-                thread->owner, selected, MICROS_EXCEPTION_STORE_PAGE_FAULT
+                thread->owner, selected, MICROS_FAULT_CAUSE_SIGNAL_STACK
             )
         ) {
             scheduler_runtime_panic_scheduler_invariant(hart, "signal-stack-fault", frame);
@@ -338,7 +338,7 @@ static enum micros_scheduler_error select_user_return(
             }
         }
         scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, frame);
-        if (!deliver_staged_signal_if_pending(runtime, objects, plan.selected, hart, frame)) {
+        if (!scheduler_runtime_deliver_staged_signal(runtime, objects, plan.selected, hart, frame)) {
             continue;
         }
         break;

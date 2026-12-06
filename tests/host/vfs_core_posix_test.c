@@ -775,6 +775,13 @@ static bool named_fifo_rendezvous_and_lifecycle(struct vfs_core_test_context *co
     return true;
 }
 
+static bool fake_file_pending_true(void *context, micros_endpoint_t application)
+{
+    (void)context;
+    (void)application;
+    return true;
+}
+
 static bool fifo_session_reset_and_edge_cases(struct vfs_core_test_context *context)
 {
     struct micros_vfs_request req;
@@ -961,6 +968,66 @@ static bool fifo_session_reset_and_edge_cases(struct vfs_core_test_context *cont
     return true;
 }
 
+static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    struct micros_vfs_control_result_action ctrl_act;
+    micros_endpoint_t p1;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    p1 = context->application_endpoint;
+    struct micros_vfs_control_request ctrl = {
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS,
+        .source = context->state.pm_endpoint,
+        .reply_token = 903,
+        .child_endpoint = p1,
+    };
+
+    /* Finding 6: interrupt a pending TTY console read when TTY cleanly cancels -> EINTR;
+     * when TTY already completed (TTY_RESULT_REQUEST) -> collect and deliver OK + bytes! */
+    req = transfer(context, p1, 0, 255, NULL, 4);
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    context->fixture.async_reply_count = 0;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &ctrl_act)
+              == MICROS_VFS_CORE_OK
+          && ctrl_act.active && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 255
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
+
+    req = transfer(context, p1, 0, 256, NULL, 4);
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    CHECK(vfs_test_fixture_complete_read(&context->fixture, (const uint8_t *)"HI!", 3));
+    context->fixture.async_reply_count = 0;
+    ctrl.reply_token = 904;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &ctrl_act)
+              == MICROS_VFS_CORE_OK
+          && ctrl_act.active && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 256
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_replies[0].transferred_count == 3
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "HI!", 3)
+              == 0);
+    /* Drain the completion-notice debt cleanly. */
+    CHECK(micros_vfs_handle_tty_notification(
+              &context->state, MICROS_TTY_EVENT_COMPLETION, &context->fixture.io, &act
+          ) == MICROS_VFS_CORE_OK && !act.active);
+
+    /* Finding 1 (VFS): active MAP_FILE for target makes INTERRUPT_PROCESS return STATE. */
+    context->fixture.io.file_pending = fake_file_pending_true;
+    ctrl.reply_token = 905;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &ctrl_act)
+              == MICROS_VFS_CORE_OK
+          && ctrl_act.active && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_STATE);
+    context->fixture.io.file_pending = NULL;
+
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -969,5 +1036,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && pipe_creation_failure_is_atomic(context) && pipe_queue_checks_selected_links(context)
         && flags_truncate_mutations_and_fsync(context)
         && named_fifo_rendezvous_and_lifecycle(context)
-        && fifo_session_reset_and_edge_cases(context);
+        && fifo_session_reset_and_edge_cases(context)
+        && console_interrupt_and_file_pending_test(context);
 }

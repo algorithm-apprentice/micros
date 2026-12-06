@@ -630,6 +630,9 @@ enum micros_pm_model_error micros_pm_fork_complete(
     if (parent_record->state != MICROS_PM_PROCESS_RUNNING) {
         return MICROS_PM_MODEL_ERROR_STATE;
     }
+    if (!pm_signal_can_fork(table, parent.slot)) {
+        return MICROS_PM_MODEL_ERROR_CAPACITY;
+    }
     error = find_free_slot(table, &slot);
     if (error != MICROS_PM_MODEL_OK) {
         return error;

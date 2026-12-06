@@ -658,7 +658,8 @@ static bool resolve_fork_prepared_child(
         ) {
             return false;
         }
-        flags = parent_thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+        flags = parent_thread->runtime_flags
+            & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
         if (
             flags != MICROS_THREAD_RTS_IPC_REPLY
             || parent_thread->ipc_reply_callee != pm_control->endpoint
@@ -929,7 +930,7 @@ bool micros_vm_dynamic_handle_user_page_fault(
         .state = MICROS_VM_FAULT_STATE_PENDING,
         .cause = (uint32_t)cause_code,
         .endpoint = process->primary_endpoint,
-        .reserved = 0,
+        .flags = 0,
         .fault_token = vm->last_fault_token,
         .fault_address = frame->stval,
         .fault_pc = frame->sepc,
@@ -1093,9 +1094,18 @@ static enum micros_syscall_abi_result handle_fault_dequeue(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static enum micros_syscall_abi_result handle_fault_kill(
+    struct micros_vm_handoff_state *vm,
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    micros_endpoint_t endpoint_value,
+    uint64_t fault_token,
+    uint32_t cause
+);
+
 static enum micros_syscall_abi_result handle_fault_resume(
     struct micros_vm_handoff_state *vm,
-    const struct micros_endpoint_registry *registry,
+    struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     micros_endpoint_t endpoint_value,
     uint64_t fault_token
@@ -1127,6 +1137,9 @@ static enum micros_syscall_abi_result handle_fault_resume(
             != MICROS_THREAD_RTS_PAGEFAULT
     ) {
         return MICROS_SYSCALL_ABI_STATE;
+    }
+    if ((vm->faults[slot].flags & MICROS_VM_FAULT_FLAG_KILL_PENDING) != 0) {
+        return handle_fault_kill(vm, registry, objects, endpoint_value, fault_token, 0);
     }
     if (
         micros_thread_runtime_flags_unset(objects, process->sole_thread, MICROS_THREAD_RTS_PAGEFAULT)

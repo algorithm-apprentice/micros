@@ -46,6 +46,14 @@ static bool file_exit(void *context, micros_endpoint_t application)
 
     return micros_vfs_file_release_process(&vfs_state, &runtime->file, application);
 }
+
+static bool file_pending(void *context, micros_endpoint_t application)
+{
+    struct vfs_service_runtime *runtime = context;
+
+    return runtime->file.application.reply_token != 0
+        && runtime->file.application.source == application;
+}
 #endif
 
 static void runtime_clear_bytes(void *storage, size_t size)
@@ -422,6 +430,7 @@ void micros_service_main(void)
         .reply_application = reply_application,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
+        .file_pending = file_pending,
 #endif
         .context = &runtime,
     };

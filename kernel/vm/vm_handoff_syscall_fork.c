@@ -89,7 +89,8 @@ static bool resolve_fork_parent(
     ) {
         return false;
     }
-    flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    flags = thread->runtime_flags
+        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
     if (
         flags != MICROS_THREAD_RTS_IPC_REPLY
         || thread->ipc_reply_callee != pm->endpoint

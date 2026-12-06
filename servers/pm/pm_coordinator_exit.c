@@ -256,17 +256,29 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
     if (model_error != MICROS_PM_MODEL_OK) {
         return MICROS_PM_COORDINATOR_ERROR_STATE;
     }
-    if (
-        coordinator->table->records[exit.process.slot].signals.deferred_kill_signal == 0
-        && pm_coordinator_try_deliver_fault_signal(
-            coordinator, backend, backend_context, exit.process, exit_code, &error
-        )
-    ) {
-        return error;
+    {
+        struct micros_pm_process_record *rec = &coordinator->table->records[exit.process.slot];
+        enum micros_pm_exit_kind kind = MICROS_PM_EXIT_FAULT;
+        int32_t final_code = exit_code;
+
+        if (rec->signals.deferred_kill_signal != 0) {
+            kind = MICROS_PM_EXIT_SIGNALED;
+            final_code = (int32_t)rec->signals.deferred_kill_signal;
+            rec->signals.deferred_kill_signal = 0;
+        } else if (exit_code == (int32_t)MICROS_FAULT_CAUSE_SIGNAL_STACK) {
+            kind = MICROS_PM_EXIT_SIGNALED;
+            final_code = (int32_t)MICROS_SIGSEGV;
+        } else if (
+            pm_coordinator_try_deliver_fault_signal(
+                coordinator, backend, backend_context, exit.process, exit_code, &error
+            )
+        ) {
+            return error;
+        }
+        model_error = pm_exit_prepare_begin(
+            coordinator->table, exit.process, kind, final_code, &plan
+        );
     }
-    model_error = pm_exit_prepare_begin(
-        coordinator->table, exit.process, MICROS_PM_EXIT_FAULT, exit_code, &plan
-    );
     if (model_error != MICROS_PM_MODEL_OK) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }

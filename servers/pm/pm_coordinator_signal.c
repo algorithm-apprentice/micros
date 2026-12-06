@@ -25,19 +25,27 @@ static enum micros_pm_coordinator_error interrupt_vfs_waiter(
     const struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t target_endpoint
+    micros_endpoint_t target_endpoint,
+    bool *busy
 )
 {
     uint64_t arguments[5] = {0, target_endpoint, 0, 0, 0};
     struct micros_pm_coordinator_control_result result;
 
+    *busy = false;
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
             MICROS_VFS_CONTROL_INTERRUPT_PROCESS, arguments, &result
         ) != MICROS_PM_COORDINATOR_OK
-        || result.result != MICROS_VFS_CONTROL_RESULT_OK
     ) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    if (result.result == MICROS_VFS_CONTROL_RESULT_STATE) {
+        *busy = true;
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    if (result.result != MICROS_VFS_CONTROL_RESULT_OK) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     return MICROS_PM_COORDINATOR_OK;
@@ -141,7 +149,10 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
     struct micros_pm_process_record *target = &table->records[target_handle.slot];
 
     *target_died = false;
-    if (target->state != MICROS_PM_PROCESS_RUNNING) {
+    if (
+        target->state != MICROS_PM_PROCESS_RUNNING
+        || target->signals.deferred_kill_signal != 0
+    ) {
         return MICROS_PM_COORDINATOR_OK;
     }
     for (;;) {
@@ -156,6 +167,8 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
         }
         if ((target->signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGKILL)) != 0) {
             signo = MICROS_SIGKILL;
+        } else if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
+            return MICROS_PM_COORDINATOR_OK;
         } else {
             deliverable = target->signals.pending & ~target->signals.mask;
             signo = lowest_signal_bit(deliverable);
@@ -245,12 +258,14 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
             } else if (!target_is_pm_caller) {
+                bool vfs_busy = false;
                 enum micros_pm_coordinator_error err = interrupt_vfs_waiter(
-                    coordinator, backend, backend_context, target->endpoint
+                    coordinator, backend, backend_context, target->endpoint, &vfs_busy
                 );
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
                 }
+                (void)vfs_busy;
             }
             return MICROS_PM_COORDINATOR_OK;
         }
@@ -290,14 +305,19 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
         /* Default action: terminate target with MICROS_PM_EXIT_SIGNALED + signo. */
         {
             bool deferred = false;
+            bool vfs_busy = false;
             enum micros_pm_coordinator_error err;
 
             if (!target_is_pm_caller) {
                 err = interrupt_vfs_waiter(
-                    coordinator, backend, backend_context, target->endpoint
+                    coordinator, backend, backend_context, target->endpoint, &vfs_busy
                 );
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
+                }
+                if (vfs_busy) {
+                    target->signals.deferred_kill_signal = (uint8_t)signo;
+                    return MICROS_PM_COORDINATOR_OK;
                 }
             }
             err = pm_coordinator_kill_process(
@@ -730,6 +750,12 @@ static enum micros_pm_coordinator_error handle_sigreturn(
     if (status == MICROS_SYSCALL_ABI_MEMORY_FAULT || status == MICROS_SYSCALL_ABI_ARGUMENT) {
         bool deferred = false;
 
+        if (rec->reaper) {
+            return pm_coordinator_reply_response(
+                MICROS_PM_MESSAGE_SIGRETURN, request->reply_token, MICROS_PM_RESULT_MALFORMED,
+                0, MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
         err = pm_coordinator_kill_process(
             coordinator, backend, backend_context, caller, MICROS_SIGSEGV, &deferred
         );
@@ -757,6 +783,53 @@ static enum micros_pm_coordinator_error handle_sigreturn(
         return err;
     }
     pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
+    return MICROS_PM_COORDINATOR_OK;
+}
+
+enum micros_pm_coordinator_error pm_coordinator_flush_caller_signals(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle caller,
+    uint64_t reply_token,
+    const struct micros_ipc_message *reply_message,
+    bool *reply_consumed
+)
+{
+    struct micros_pm_process_record *rec = &coordinator->table->records[caller.slot];
+    bool died = false;
+    enum micros_pm_coordinator_error err;
+
+    *reply_consumed = false;
+    if (
+        rec->state != MICROS_PM_PROCESS_RUNNING
+        || rec->signals.pending == 0
+        || rec->signals.deferred_kill_signal != 0
+        || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+    ) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    if (will_self_action_need_pre_reply_stop(rec, rec->signals.pending)) {
+        micros_runtime_result_t rep_status =
+            backend->reply(backend_context, reply_token, reply_message);
+
+        if (rep_status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        *reply_consumed = true;
+        return pm_coordinator_deliver_pending_signals(
+            coordinator, backend, backend_context, caller, true, &died
+        );
+    }
+    err = pm_coordinator_deliver_pending_signals(
+        coordinator, backend, backend_context, caller, true, &died
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    if (died) {
+        *reply_consumed = true;
+    }
     return MICROS_PM_COORDINATOR_OK;
 }
 

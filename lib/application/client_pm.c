@@ -575,9 +575,11 @@ enum micros_application_client_error micros_application_sigaction(
 )
 {
     struct micros_ipc_message message;
+    struct micros_application_sigaction_result candidate;
     enum micros_application_client_error error;
     int32_t service_result;
     uint32_t packed;
+    bool query_only = (sa_flags & MICROS_PM_SIGACTION_QUERY_ONLY) != 0;
 
     if (
         result == NULL
@@ -588,11 +590,20 @@ enum micros_application_client_error micros_application_sigaction(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
-    if (
-        (sa_flags & MICROS_PM_SIGACTION_QUERY_ONLY) == 0
-        && disposition == MICROS_SIG_CATCH
-        && handler == NULL
-    ) {
+    if (query_only) {
+        if (
+            (sa_flags & MICROS_SA_DEFINED_MASK) != 0
+            || disposition != 0
+            || handler != NULL
+            || sa_mask != 0
+        ) {
+            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        }
+    } else if (disposition == MICROS_SIG_CATCH) {
+        if (handler == NULL) {
+            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        }
+    } else if (handler != NULL || sa_mask != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -601,7 +612,7 @@ enum micros_application_client_error micros_application_sigaction(
     application_client_write_u32(&message.payload[4], signo);
     application_client_write_u32(&message.payload[8], sa_flags);
     application_client_write_u32(&message.payload[12], disposition);
-    if ((sa_flags & MICROS_PM_SIGACTION_QUERY_ONLY) == 0 && disposition == MICROS_SIG_CATCH) {
+    if (!query_only && disposition == MICROS_SIG_CATCH) {
         application_client_write_u64(&message.payload[16], (uint64_t)(uintptr_t)handler);
         application_client_write_u64(
             &message.payload[24], (uint64_t)(uintptr_t)micros_application_sigreturn_trampoline
@@ -626,15 +637,34 @@ enum micros_application_client_error micros_application_sigaction(
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     packed = application_client_read_u32(&message.payload[12]);
-    application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
-    if (service_result == MICROS_PM_RESULT_OK) {
-        result->flags = packed & UINT32_C(0xffff);
-        result->disposition = packed >> 16;
-        result->handler_pc = application_client_read_u64(&message.payload[16]);
-        result->restorer_pc = application_client_read_u64(&message.payload[24]);
-        result->mask = application_client_read_u64(&message.payload[32]);
+    application_client_clear(&candidate, sizeof(candidate));
+    candidate.result = (enum micros_pm_result)service_result;
+    candidate.flags = packed & UINT32_C(0xffff);
+    candidate.disposition = packed >> 16;
+    candidate.handler_pc = application_client_read_u64(&message.payload[16]);
+    candidate.restorer_pc = application_client_read_u64(&message.payload[24]);
+    candidate.mask = application_client_read_u64(&message.payload[32]);
+    if (service_result != MICROS_PM_RESULT_OK) {
+        if (
+            packed != 0
+            || candidate.handler_pc != 0
+            || candidate.restorer_pc != 0
+            || candidate.mask != 0
+        ) {
+            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        }
+    } else if (
+        (candidate.flags & ~MICROS_SA_DEFINED_MASK) != 0
+        || candidate.disposition > MICROS_SIG_CATCH
+        || (candidate.mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        || (candidate.disposition != MICROS_SIG_CATCH
+            && (candidate.handler_pc != 0
+                || candidate.restorer_pc != 0
+                || candidate.mask != 0))
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
+    *result = candidate;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -645,6 +675,7 @@ enum micros_application_client_error micros_application_sigprocmask(
 )
 {
     struct micros_ipc_message message;
+    struct micros_application_sigprocmask_result candidate;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -679,12 +710,21 @@ enum micros_application_client_error micros_application_sigprocmask(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
-    application_client_clear(result, sizeof(*result));
-    result->result = (enum micros_pm_result)service_result;
-    if (service_result == MICROS_PM_RESULT_OK) {
-        result->old_mask = application_client_read_u64(&message.payload[16]);
-        result->pending_mask = application_client_read_u64(&message.payload[24]);
+    application_client_clear(&candidate, sizeof(candidate));
+    candidate.result = (enum micros_pm_result)service_result;
+    candidate.old_mask = application_client_read_u64(&message.payload[16]);
+    candidate.pending_mask = application_client_read_u64(&message.payload[24]);
+    if (service_result != MICROS_PM_RESULT_OK) {
+        if (candidate.old_mask != 0 || candidate.pending_mask != 0) {
+            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        }
+    } else if (
+        (candidate.old_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        || (candidate.pending_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
+    *result = candidate;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 

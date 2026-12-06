@@ -236,11 +236,13 @@ enum micros_vm_fault_slot_state {
     MICROS_VM_FAULT_STATE_PM_CLAIMED,
 };
 
+#define MICROS_VM_FAULT_FLAG_KILL_PENDING UINT32_C(0x1)
+
 struct micros_vm_fault_record {
     uint32_t state;
     uint32_t cause;
     uint32_t endpoint;
-    uint32_t reserved;
+    uint32_t flags;
     uint64_t fault_token;
     uint64_t fault_address;
     uint64_t fault_pc;

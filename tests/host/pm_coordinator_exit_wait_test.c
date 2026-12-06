@@ -687,8 +687,10 @@ static bool coordinator_signal_full_lifecycle(void)
         && fixture.table.records[child3.slot].signals.caught == 0
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );
+    fixture.table.records[1].signals.pending = 0;
 
-    /* 7. Async SIGKILL terminates child3 with MICROS_PM_EXIT_SIGNALED + SIGKILL. */
+    /* 7. Async SIGKILL terminates child3 with MICROS_PM_EXIT_SIGNALED + SIGKILL,
+     * and kill(zombie_pid, 0) / kill(zombie_pid, SIGTERM) succeed as no-ops (Finding 9). */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = MICROS_PM_MESSAGE_KILL;
@@ -704,6 +706,155 @@ static bool coordinator_signal_full_lifecycle(void)
         && fixture.table.records[child3.slot].state == MICROS_PM_PROCESS_ZOMBIE
         && fixture.table.records[child3.slot].exit_kind == MICROS_PM_EXIT_SIGNALED
         && fixture.table.records[child3.slot].exit_code == MICROS_SIGKILL
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    write_u32_sig(&msg.payload[4], 0);
+    msg.reply_token = 1013;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+    );
+    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    msg.reply_token = 1014;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+    );
+
+    /* 8. Regression checks for Findings 3, 4, 5, 7, 8, 10 + Optional #1/#2:
+     * - SIGACTION(SIGKILL, SIG_DFL) rejected as MALFORMED;
+     * - PID 1 bad SIGRETURN returns MALFORMED without crashing PM;
+     * - Signals (SIGTERM / caught SIGUSR1) sent to STOPPED child wait until SIGCONT;
+     * - SA_NOCLDSTOP cleared on exec when SIGCHLD caught;
+     * - MICROS_FAULT_CAUSE_SIGNAL_STACK bypasses SA_NODEFER SIGSEGV handler and kills cleanly. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 1015;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_DFL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_MALFORMED
+    );
+
+    /* PID 1 bad SIGRETURN replies MALFORMED instead of invariant trap! */
+    ctx.next_return_status = MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_SIGRETURN;
+    msg.reply_token = 1016;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u64_sig(&msg.payload[8], UINT64_C(0x7ffffe00));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_MALFORMED
+        && fixture.table.records[0].state == MICROS_PM_PROCESS_RUNNING
+    );
+    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+
+    /* Stopped child defers SIGTERM until SIGCONT! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_KILL;
+    msg.reply_token = 1017;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGSTOP);
+    write_u64_sig(&msg.payload[8], 2);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+    );
+    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    msg.reply_token = 1018;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_RUNNING
+        && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGTERM)) != 0
+    );
+    /* Clear pending SIGTERM and resume ep2 to verify SA_NOCLDSTOP reset + SIGNAL_STACK kill. */
+    fixture.table.records[1].signals.pending &= ~MICROS_SIGNAL_BIT(MICROS_SIGTERM);
+    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
+    msg.reply_token = 1019;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+    );
+
+    /* WAIT while caller already has a caught pending signal immediately delivers EINTR! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 1020;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], handler_pc);
+    write_u64_sig(&msg.payload[24], restorer_pc);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    fixture.table.records[0].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    msg = exit_wait_test_message(ep1, MICROS_PM_MESSAGE_WAIT, 1021, 2);
+    {
+        uint32_t before_replies = ctx.reply_count;
+
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
+            && ctx.reply_count == before_replies + 1
+            && ctx.last_reply_token == 1021
+            && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == MICROS_PM_RESULT_INTERRUPTED
+            && !fixture.table.records[0].wait.active
+        );
+    }
+
+    /* Caught SIGCHLD with SA_NOCLDSTOP cleared by exec; MICROS_FAULT_CAUSE_SIGNAL_STACK
+     * bypasses SA_NODEFER SIGSEGV handler and kills ep2 cleanly with EXIT_SIGNALED + SIGSEGV. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 1022;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGCHLD);
+    write_u32_sig(&msg.payload[8], MICROS_SA_NOCLDSTOP);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], handler_pc);
+    write_u64_sig(&msg.payload[24], restorer_pc);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_NOCLDSTOP) != 0
+        && micros_pm_exec_complete(
+            &fixture.table,
+            (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation},
+            101, 79, &fixture.table.records[1].command
+        ) == MICROS_PM_MODEL_OK
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_NOCLDSTOP) == 0
+    );
+    write_u32_sig(&msg.payload[4], MICROS_SIGSEGV);
+    write_u32_sig(&msg.payload[8], MICROS_SA_NODEFER);
+    msg.reply_token = 1023;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && micros_pm_coordinator_fault_exit(
+            &fixture.coordinator, &backend, &ctx, ep2, (int32_t)MICROS_FAULT_CAUSE_SIGNAL_STACK
+        ) == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[1].exit_kind == MICROS_PM_EXIT_SIGNALED
+        && fixture.table.records[1].exit_code == MICROS_SIGSEGV
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );
     return true;

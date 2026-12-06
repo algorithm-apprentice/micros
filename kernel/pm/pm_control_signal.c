@@ -188,7 +188,13 @@ enum micros_pm_control_error micros_pm_control_signal_stage_preflight(
     if (thread->signal_frame_pending) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
-    if ((thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0) {
+    if (
+        thread->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+        && thread->ipc_send_destination == state->endpoint
+    ) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    if ((thread->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) != 0) {
         if (!pm_claimed_fault_matches(vm, candidate.process.slot, endpoint, thread)) {
             return MICROS_PM_CONTROL_ERROR_STATE;
         }

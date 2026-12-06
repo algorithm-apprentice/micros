@@ -1217,12 +1217,86 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         && context->objects.threads[child_thread.slot].signal_frame_pending
     );
 
-    /* 5. KILL_BEGIN asynchronously stops a runnable thread (even with staged signal + delivery)
-     * into EXIT_STOPPED so standard EXIT_DETACH -> ipc_close succeeds cleanly. */
-    context->objects.threads[child_thread.slot].ipc_delivery_pending = true;
-    context->objects.threads[child_thread.slot].ipc_receive_buffer = MICROS_APPLICATION_STACK_TOP - 64;
-    context->objects.threads[child_thread.slot].ipc_inbound_message.source = context->control.endpoint;
-    context->objects.threads[child_thread.slot].ipc_inbound_message.type = MICROS_PM_MESSAGE_RESULT;
+    /* 4b. Finding 5: SIGNAL_STAGE rejects threads in IPC_SEND to PM or unclaimed VM page fault. */
+    EXPECT_TRUE(
+        micros_thread_runtime_flags_set(
+            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+    context->objects.threads[child_thread.slot].signal_frame_pending = false;
+    context->vm.faults[child.slot] = (struct micros_vm_fault_record){
+        .state = MICROS_VM_FAULT_STATE_CLAIMED,
+        .cause = 13,
+        .endpoint = child_endpoint,
+        .fault_token = 55,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_signal_stage_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &delivery, &stage_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    context->vm.faults[child.slot] = (struct micros_vm_fault_record){0};
+    EXPECT_TRUE(
+        micros_thread_runtime_flags_unset(
+            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+
+    /* 4c. Finding 2: EXIT_BEGIN accepts PM_CLAIMED fault combined with RTS_SIGNAL_STOP. */
+    {
+        struct micros_pm_control_exit_begin_plan stopped_fault_begin;
+
+        EXPECT_TRUE(
+            micros_thread_runtime_flags_set(
+                &context->objects, child_thread,
+                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+                    | MICROS_THREAD_RTS_SIGNAL_STOP
+            ) == MICROS_KERNEL_OBJECT_OK
+        );
+        context->vm.faults[child.slot] = (struct micros_vm_fault_record){
+            .state = MICROS_VM_FAULT_STATE_PM_CLAIMED,
+            .cause = 15,
+            .endpoint = child_endpoint,
+        };
+        EXPECT_TRUE(
+            micros_pm_control_exit_begin_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                child_endpoint, &stopped_fault_begin
+            ) == MICROS_PM_CONTROL_OK
+        );
+        context->vm.faults[child.slot] = (struct micros_vm_fault_record){0};
+        EXPECT_TRUE(
+            micros_thread_runtime_flags_unset(
+                &context->objects, child_thread,
+                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+                    | MICROS_THREAD_RTS_SIGNAL_STOP
+            ) == MICROS_KERNEL_OBJECT_OK
+        );
+    }
+
+    /* 5. Finding 1: KILL_BEGIN -> EXIT_DETACH on thread blocked in IPC_REPLY to a non-PM service
+     * (VFS) succeeds cleanly without tripping validate_stopped_objects! */
+    {
+        struct micros_process_handle vfs_proc = {0, context->objects.processes[0].generation};
+        uint32_t vfs_endpoint = 0;
+
+        EXPECT_TRUE(
+            micros_endpoint_reserve(
+                &context->endpoints, &context->objects, vfs_proc, &vfs_endpoint
+            ) == MICROS_ENDPOINT_OK
+            && micros_endpoint_install_profile(
+                &context->endpoints, &context->objects, vfs_proc, MICROS_PRIVILEGE_PROFILE_VFS
+            ) == MICROS_ENDPOINT_OK
+            && micros_endpoint_activate(
+                &context->endpoints, &context->objects, vfs_endpoint
+            ) == MICROS_ENDPOINT_OK
+            && pm_control_execution_test_block_child_in_exit_call(context, child_thread)
+        );
+        context->objects.threads[child_thread.slot].ipc_reply_phase =
+            MICROS_IPC_REPLY_PHASE_RETURNED;
+        context->objects.threads[child_thread.slot].ipc_reply_callee = vfs_endpoint;
+    }
     EXPECT_TRUE(
         micros_pm_control_kill_begin_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1237,7 +1311,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         && !context->objects.threads[child_thread.slot].ready_linked
         && !context->objects.threads[child_thread.slot].signal_frame_pending
         && !context->objects.threads[child_thread.slot].ipc_delivery_pending
-        && context->objects.threads[child_thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE
+        && context->objects.threads[child_thread.slot].runtime_flags
+            == (MICROS_THREAD_RTS_INACTIVE | MICROS_THREAD_RTS_IPC_REPLY)
         && micros_pm_control_exit_detach_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
             kill_plan.exit_token, child_endpoint, &detach_plan

@@ -86,6 +86,16 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     if (outcome.action == MICROS_PM_WAIT_ACTION_BLOCKED) {
+        bool died = false;
+
+        if (coordinator->table->records[caller.slot].signals.pending != 0) {
+            error = pm_coordinator_deliver_pending_signals(
+                coordinator, backend, backend_context, caller, true, &died
+            );
+            if (error != MICROS_PM_COORDINATOR_OK) {
+                return error;
+            }
+        }
         pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED, response);
         return MICROS_PM_COORDINATOR_OK;
     }

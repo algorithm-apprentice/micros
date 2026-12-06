@@ -117,4 +117,12 @@ void scheduler_runtime_enter_selected_thread(
     struct micros_trap_frame *frame
 );
 
+bool scheduler_runtime_deliver_staged_signal(
+    struct scheduler_runtime_context *runtime,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle selected,
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame
+);
+
 #endif
