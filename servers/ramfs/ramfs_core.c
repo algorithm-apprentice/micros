@@ -43,10 +43,36 @@ static enum micros_ramfs_core_error dispatch_request(
         break;
     case MICROS_RAMFS_MESSAGE_CREATE:
     case MICROS_RAMFS_MESSAGE_MKDIR:
+    case MICROS_RAMFS_MESSAGE_MKFIFO:
         error = ramfs_handle_create_or_mkdir(
             state,
             request,
             io,
+            fields,
+            result
+        );
+        break;
+    case MICROS_RAMFS_MESSAGE_UNLINK:
+    case MICROS_RAMFS_MESSAGE_RMDIR:
+        error = ramfs_handle_unlink_or_rmdir(
+            state,
+            request,
+            io,
+            result
+        );
+        break;
+    case MICROS_RAMFS_MESSAGE_RENAME:
+        error = ramfs_handle_rename(
+            state,
+            request,
+            io,
+            result
+        );
+        break;
+    case MICROS_RAMFS_MESSAGE_TRUNCATE:
+        error = ramfs_handle_truncate(
+            state,
+            request,
             fields,
             result
         );

@@ -12,8 +12,7 @@ static bool empty_node_is_canonical(
     size_t logical;
 
     if (
-        node->generation != 0
-        || node->mode != 0
+        node->mode != 0
         || node->link_count != 0
         || node->reference_count != 0
         || node->name_length != 0
@@ -40,6 +39,40 @@ static bool empty_node_is_canonical(
     return true;
 }
 
+static bool node_reaches_root_without_cycle(
+    const struct micros_ramfs_state *state,
+    size_t start_index
+)
+{
+    size_t current = start_index;
+    size_t step;
+
+    for (step = 0; step < MICROS_RAMFS_NODE_CAPACITY; ++step) {
+        uint16_t parent_slot;
+        uint32_t parent_generation;
+
+        if (current == 0) {
+            return true;
+        }
+        if (
+            !ramfs_decode_handle(
+                state->nodes[current].parent,
+                &parent_slot,
+                &parent_generation
+            )
+            || parent_slot == current
+            || !state->nodes[parent_slot].live
+            || state->nodes[parent_slot].generation != parent_generation
+            || state->nodes[parent_slot].link_count == 0
+            || !ramfs_node_is_directory(&state->nodes[parent_slot])
+        ) {
+            return false;
+        }
+        current = parent_slot;
+    }
+    return false;
+}
+
 static bool node_namespace_is_canonical(
     const struct micros_ramfs_state *state,
     const struct micros_ramfs_node *node,
@@ -58,6 +91,15 @@ static bool node_namespace_is_canonical(
         ) {
             return false;
         }
+    } else if (node->link_count == 0) {
+        if (
+            node->reference_count == 0
+            || node->parent != 0
+            || node->name_length != 0
+            || !ramfs_bytes_are_zero(node->name, sizeof(node->name))
+        ) {
+            return false;
+        }
     } else {
         uint16_t parent_slot;
         uint32_t parent_generation;
@@ -70,11 +112,13 @@ static bool node_namespace_is_canonical(
                 &parent_slot,
                 &parent_generation
             )
-            || parent_slot >= index
+            || parent_slot == index
             || !state->nodes[parent_slot].live
             || state->nodes[parent_slot].generation
                 != parent_generation
+            || state->nodes[parent_slot].link_count == 0
             || !ramfs_node_is_directory(&state->nodes[parent_slot])
+            || !node_reaches_root_without_cycle(state, index)
         ) {
             return false;
         }
@@ -109,6 +153,7 @@ static bool node_namespace_is_canonical(
 
             if (
                 candidate->live
+                && candidate->link_count != 0
                 && candidate->parent == node->parent
                 && ramfs_names_equal(candidate, node)
             ) {
@@ -128,7 +173,7 @@ static bool node_blocks_are_canonical(
 {
     size_t logical;
 
-    if (ramfs_node_is_directory(node)) {
+    if (ramfs_node_is_directory(node) || ramfs_node_is_fifo(node)) {
         if (node->size != 0) {
             return false;
         }
@@ -188,11 +233,30 @@ static bool node_links_are_canonical(
         if (!node->live) {
             continue;
         }
+        if (node->link_count == 0) {
+            if (index == 0 || node->reference_count == 0) {
+                return false;
+            }
+            if (ramfs_node_is_directory(node)) {
+                uint64_t self_handle = ramfs_node_handle((uint16_t)index, node);
+
+                for (child = 1; child < MICROS_RAMFS_NODE_CAPACITY; ++child) {
+                    if (
+                        state->nodes[child].live
+                        && state->nodes[child].parent == self_handle
+                    ) {
+                        return false;
+                    }
+                }
+            }
+            continue;
+        }
         expected_links = ramfs_node_is_directory(node) ? 2 : 1;
         if (ramfs_node_is_directory(node)) {
             for (child = 1; child < MICROS_RAMFS_NODE_CAPACITY; ++child) {
                 if (
                     state->nodes[child].live
+                    && state->nodes[child].link_count != 0
                     && ramfs_node_is_directory(&state->nodes[child])
                     && state->nodes[child].parent
                         == ramfs_node_handle((uint16_t)index, node)

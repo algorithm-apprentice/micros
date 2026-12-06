@@ -18,7 +18,9 @@ enum micros_vfs_core_error vfs_descriptor_handle_pipe(
         return MICROS_VFS_CORE_OK;
     }
     for (slot = 0; slot < MICROS_VFS_PIPE_CAPACITY; ++slot) {
-        if (state->pipes[slot].reader == 0 && state->pipes[slot].writer == 0) {
+        if (state->pipes[slot].reader_count == 0
+            && state->pipes[slot].writer_count == 0
+            && state->pipes[slot].open_waiter_first == 0) {
             break;
         }
     }
@@ -29,8 +31,9 @@ enum micros_vfs_core_error vfs_descriptor_handle_pipe(
         vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (state->pipes[slot].head != 0 || state->pipes[slot].count != 0
-        || state->pipes[slot].first_waiter != 0 || state->pipes[slot].last_waiter != 0) {
+    if (state->pipes[slot].vnode != 0 || state->pipes[slot].head != 0
+        || state->pipes[slot].count != 0 || state->pipes[slot].first_waiter != 0
+        || state->pipes[slot].last_waiter != 0 || state->pipes[slot].open_waiter_last != 0) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     for (size_t end = 0; end < 2; ++end) {
@@ -47,8 +50,8 @@ enum micros_vfs_core_error vfs_descriptor_handle_pipe(
         process->descriptors[descriptors[end]] = (uint16_t)(files[end] + 1);
         process->descriptor_flags[descriptors[end]] = (uint8_t)request->argument;
     }
-    state->pipes[slot].reader = (uint16_t)(files[0] + 1);
-    state->pipes[slot].writer = (uint16_t)(files[1] + 1);
+    state->pipes[slot].reader_count = 1;
+    state->pipes[slot].writer_count = 1;
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
     action->descriptor = (uint32_t)descriptors[0];
     action->mode = (uint32_t)descriptors[1];
@@ -105,6 +108,8 @@ static bool fcntl_argument_is_valid(uint32_t command, uint32_t argument)
         return argument == 0;
     case MICROS_VFS_FCNTL_SETFD:
         return (argument & ~MICROS_VFS_FD_DEFINED_MASK) == 0;
+    case MICROS_VFS_FCNTL_SETFL:
+        return (argument & ~(MICROS_VFS_ACCESS_DEFINED_MASK | MICROS_VFS_STATUS_SETTABLE_MASK)) == 0;
     }
     return false;
 }
@@ -139,8 +144,14 @@ static enum micros_vfs_result validate_descriptor_request(const struct micros_vf
         }
         break;
     case MICROS_VFS_MESSAGE_FSTAT:
+    case MICROS_VFS_MESSAGE_FSYNC:
         if (request->target_descriptor == 0 && request->command == 0
             && request->argument == 0 && request->seek_offset == 0) {
+            return MICROS_VFS_RESULT_OK;
+        }
+        break;
+    case MICROS_VFS_MESSAGE_FTRUNCATE:
+        if (request->target_descriptor == 0 && request->command == 0 && request->argument == 0) {
             return MICROS_VFS_RESULT_OK;
         }
         break;
@@ -149,7 +160,7 @@ static enum micros_vfs_result validate_descriptor_request(const struct micros_vf
 }
 
 static enum micros_vfs_result fcntl_descriptor(
-    struct micros_vfs_process_record *process, const struct micros_vfs_open_file *file,
+    struct micros_vfs_process_record *process, struct micros_vfs_open_file *file,
     const struct micros_vfs_request *request, struct micros_vfs_result_action *action
 )
 {
@@ -161,7 +172,11 @@ static enum micros_vfs_result fcntl_descriptor(
         process->descriptor_flags[request->descriptor] = (uint8_t)request->argument;
         return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_FCNTL_GETFL:
-        action->descriptor = file->access;
+        action->descriptor = file->access | (file->open_flags & MICROS_VFS_STATUS_SETTABLE_MASK);
+        return MICROS_VFS_RESULT_OK;
+    case MICROS_VFS_FCNTL_SETFL:
+        file->open_flags = (file->open_flags & ~MICROS_VFS_STATUS_SETTABLE_MASK)
+            | (request->argument & MICROS_VFS_STATUS_SETTABLE_MASK);
         return MICROS_VFS_RESULT_OK;
     }
     return MICROS_VFS_RESULT_MALFORMED;
@@ -230,13 +245,114 @@ static enum micros_vfs_result stat_file(
         action->mode = MICROS_VFS_MODE_CHAR | 0600;
         action->position = 1;
         return MICROS_VFS_RESULT_OK;
-    case MICROS_VFS_OBJECT_PIPE:
-        action->mode = MICROS_VFS_MODE_FIFO | 0600;
-        action->position = file->pipe + 1U;
+    case MICROS_VFS_OBJECT_PIPE: {
+        const struct micros_vfs_pipe *pipe = &state->pipes[file->pipe - 1];
+
+        if (pipe->vnode != 0) {
+            const struct micros_vfs_vnode *node = &state->vnodes[pipe->vnode - 1];
+
+            action->mode = node->mode;
+            action->position = node->node;
+        } else {
+            action->mode = MICROS_VFS_MODE_FIFO | 0600;
+            action->position = file->pipe + 1U;
+        }
         return MICROS_VFS_RESULT_OK;
+    }
     case MICROS_VFS_OBJECT_NONE:
         break;
     }
+    return MICROS_VFS_RESULT_STATE;
+}
+
+static enum micros_vfs_result ftruncate_file(
+    struct micros_vfs_state *state, const struct micros_vfs_open_file *file,
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io,
+    enum micros_vfs_core_error *error
+)
+{
+    const struct micros_vfs_vnode *node;
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        return MICROS_VFS_RESULT_BUSY;
+    }
+    if ((file->access & MICROS_VFS_ACCESS_WRITE) == 0) {
+        return MICROS_VFS_RESULT_ACCESS;
+    }
+    switch (file->kind) {
+    case MICROS_VFS_OBJECT_CONSOLE:
+    case MICROS_VFS_OBJECT_PIPE:
+        return MICROS_VFS_RESULT_NOT_SEEKABLE;
+    case MICROS_VFS_OBJECT_RAMFS:
+        node = &state->vnodes[file->vnode - 1];
+        break;
+    case MICROS_VFS_OBJECT_NONE:
+    default:
+        return MICROS_VFS_RESULT_STATE;
+    }
+    if (vfs_mode_is_directory(node->mode)) {
+        return MICROS_VFS_RESULT_IS_DIRECTORY;
+    }
+    if (request->seek_offset < 0 || (uint64_t)request->seek_offset > vfs_file_size_limit(state)) {
+        return MICROS_VFS_RESULT_RANGE;
+    }
+    *error = vfs_namespace_truncate_node(
+        state, node->node, (uint64_t)request->seek_offset, io, &result
+    );
+    return result;
+}
+
+static enum micros_vfs_result fsync_file(
+    const struct micros_vfs_state *state, const struct micros_vfs_open_file *file,
+    const struct micros_vfs_io *io, enum micros_vfs_core_error *error
+)
+{
+    struct micros_vfs_ramfs_request req;
+    struct micros_vfs_ramfs_response resp = {0};
+
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        return MICROS_VFS_RESULT_BUSY;
+    }
+    switch (file->kind) {
+    case MICROS_VFS_OBJECT_CONSOLE:
+    case MICROS_VFS_OBJECT_PIPE:
+        return MICROS_VFS_RESULT_NOT_SEEKABLE;
+    case MICROS_VFS_OBJECT_RAMFS:
+        break;
+    case MICROS_VFS_OBJECT_NONE:
+    default:
+        return MICROS_VFS_RESULT_STATE;
+    }
+    if (!state->mfs_root) {
+        return MICROS_VFS_RESULT_OK;
+    }
+    req = (struct micros_vfs_ramfs_request){
+        .operation = MICROS_VFS_RAMFS_FSYNC,
+        .node = state->vnodes[file->vnode - 1].node,
+    };
+    if (io == NULL || io->ramfs_call == NULL
+        || io->ramfs_call(io->context, &req, &resp) != MICROS_VFS_BACKEND_OK) {
+        *error = MICROS_VFS_CORE_ERROR_INVARIANT;
+        return MICROS_VFS_RESULT_STATE;
+    }
+    if (!vfs_ramfs_response_fields_are_zero(&resp)) {
+        *error = MICROS_VFS_CORE_ERROR_INVARIANT;
+        return MICROS_VFS_RESULT_STATE;
+    }
+    if (resp.result == MICROS_RAMFS_RESULT_OK) {
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (resp.failure == MICROS_VFS_RESULT_IO) {
+        return MICROS_VFS_RESULT_IO;
+    }
+    if (resp.result == MICROS_RAMFS_RESULT_NO_SPACE) {
+        return MICROS_VFS_RESULT_NO_SPACE;
+    }
+    if (resp.result == MICROS_RAMFS_RESULT_RANGE) {
+        return MICROS_VFS_RESULT_RANGE;
+    }
+    *error = MICROS_VFS_CORE_ERROR_INVARIANT;
     return MICROS_VFS_RESULT_STATE;
 }
 
@@ -270,6 +386,12 @@ enum micros_vfs_core_error vfs_descriptor_handle_request(
         break;
     case MICROS_VFS_MESSAGE_FSTAT:
         result = stat_file(state, file, action);
+        break;
+    case MICROS_VFS_MESSAGE_FTRUNCATE:
+        result = ftruncate_file(state, file, request, io, &error);
+        break;
+    case MICROS_VFS_MESSAGE_FSYNC:
+        result = fsync_file(state, file, io, &error);
         break;
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;

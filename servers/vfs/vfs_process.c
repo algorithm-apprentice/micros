@@ -94,7 +94,7 @@ static enum micros_vfs_core_error release_process_owned_state(
     if (vfs_console_cleanup_pending_operation(state, endpoint, io, debt) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (vfs_pipe_cancel_wait(state, process_slot, &pipe) != MICROS_VFS_CORE_OK
+    if (vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != MICROS_VFS_CORE_OK
         || release_process_descriptors(
             state,
             process_slot,

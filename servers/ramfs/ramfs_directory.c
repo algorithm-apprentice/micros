@@ -33,6 +33,9 @@ static bool directory_entry_for_cursor(
     const struct micros_ramfs_node *directory =
         &state->nodes[directory_slot];
 
+    if (directory->link_count == 0) {
+        return false;
+    }
     if (cursor == 0) {
         *handle = ramfs_node_handle(directory_slot, directory);
         *mode = directory->mode;

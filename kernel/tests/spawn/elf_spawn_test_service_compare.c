@@ -234,6 +234,44 @@ static bool same_vm(
             (const uint8_t *)&a->vm + suffix, (const uint8_t *)&b->vm + suffix, sizeof(a->vm) - suffix);
 }
 
+static bool same_ramfs(
+    const struct micros_ramfs_state *a, const struct micros_ramfs_state *b
+)
+{
+    size_t index;
+
+    if (
+        a->initialization_magic != b->initialization_magic
+        || a->vfs_endpoint != b->vfs_endpoint
+        || a->phase != b->phase
+        || a->node_count != b->node_count
+        || a->allocated_block_count != b->allocated_block_count
+        || a->reserved != b->reserved
+        || !SAME(a, b, block_owner)
+        || !SAME(a, b, block_logical)
+        || !SAME(a, b, data)
+    ) {
+        return false;
+    }
+    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+        struct micros_ramfs_node current;
+
+        micros_elf_spawn_resource_copy(&current, &b->nodes[index], sizeof(current));
+        if (!current.live) {
+            if (current.generation < a->nodes[index].generation) {
+                return false;
+            }
+            current.generation = a->nodes[index].generation;
+        }
+        if (!micros_elf_spawn_resource_bytes_equal(
+            &a->nodes[index], &current, sizeof(current)
+        )) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool same_service_resources(
     const struct micros_elf_spawn_service_resources *baseline,
     const struct micros_elf_spawn_service_resources *current,
@@ -247,10 +285,7 @@ static bool same_service_resources(
         && same_vm(baseline, current)
         && SAME(baseline, current, boot_info)
         && same_vfs(&baseline->vfs, &current->vfs)
-        && micros_elf_spawn_resource_bytes_equal(
-            &baseline->ramfs, &current->ramfs,
-            offsetof(struct micros_ramfs_state, scratch)
-        )
+        && same_ramfs(&baseline->ramfs, &current->ramfs)
         && same_tty(&baseline->tty, &current->tty, normalize_empty_heads)
         && same_uart(&baseline->uart, &current->uart, normalize_empty_heads)
     );

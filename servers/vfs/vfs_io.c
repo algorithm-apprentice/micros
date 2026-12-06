@@ -68,6 +68,7 @@ static bool map_write_result(
     case MICROS_RAMFS_RESULT_NOT_DIRECTORY:
     case MICROS_RAMFS_RESULT_IS_DIRECTORY:
     case MICROS_RAMFS_RESULT_GRANT:
+    case MICROS_RAMFS_RESULT_NOT_EMPTY:
     case MICROS_RAMFS_RESULT_REFERENCE:
     case MICROS_RAMFS_RESULT_OK:
         return false;
@@ -338,10 +339,12 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
 {
     struct micros_vfs_vnode *vnode =
         &state->vnodes[open_file->vnode - 1];
+    uint64_t write_offset = (open_file->open_flags & MICROS_VFS_OPEN_APPEND) != 0
+        ? vnode->size : open_file->position;
     struct micros_vfs_ramfs_request ramfs_request = {
         .operation = MICROS_VFS_RAMFS_WRITE,
         .node = vnode->node,
-        .file_offset = open_file->position,
+        .file_offset = write_offset,
         .count = request->count,
         .file_size = vnode->size,
     };
@@ -381,7 +384,7 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     /* Backends still check the write extent after their ordinary admission. */
-    if (open_file->position > vfs_file_size_limit(state)) {
+    if (write_offset > vfs_file_size_limit(state)) {
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
         return MICROS_VFS_CORE_OK;
@@ -420,11 +423,11 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
         return MICROS_VFS_CORE_OK;
     }
     if (
-        UINT64_MAX - open_file->position < request->count
+        UINT64_MAX - write_offset < request->count
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    expected_position = open_file->position + request->count;
+    expected_position = write_offset + request->count;
     expected_size = vnode->size < expected_position
         ? expected_position
         : vnode->size;
@@ -465,6 +468,7 @@ static uint32_t mfs_directory_mode(uint32_t type)
     case MICROS_MFS_DTYPE_REG: return MICROS_MFS_MODE_REGULAR;
     case MICROS_MFS_DTYPE_DIR: return MICROS_MFS_MODE_DIRECTORY;
     case MICROS_MFS_DTYPE_SYMLINK: return MICROS_VFS_MODE_SYMLINK;
+    case MICROS_MFS_DTYPE_FIFO: return MICROS_VFS_MODE_FIFO;
     default: return 0;
     }
 }

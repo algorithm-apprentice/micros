@@ -3339,6 +3339,9 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_VFS_PORTABLE_SOURCES}
         ${MICROS_SPAWN_REQUEST_SOURCES}
         servers/vfs/vfs_mfs.c
+        servers/vfs/vfs_file.c
+        servers/vfs/vfs_service_core.c
+        lib/vm/vm_file_protocol.c
         tests/host/vfs_mfs_test.c
     )
     add_executable(vm_file_test

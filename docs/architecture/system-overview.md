@@ -401,6 +401,12 @@ shared open files, bytes stay in a resident ring, and only the application-to-VF
 grant is needed. A deferred pipe request retains its one-shot reply token until
 data, space, or final end closure makes it ready.
 
+[ADR-0159](../adr/0159-vfs-namespace-mutations-and-named-fifos.md) extends VFS,
+RAMFS, and MFS with namespace mutations (`unlink`, `rmdir`, `rename`, `link`,
+`mkfifo`), truncation (`truncate`, `ftruncate`, `O_TRUNC`), persistent file
+status flags (`O_APPEND`, `O_NONBLOCK`, `fcntl(F_SETFL)`), `fsync`, unlink-while-open
+lifetime, and named FIFOs with blocking open rendezvous and nonblocking stream I/O.
+
 [ADR-0157](../adr/0157-transactional-exec-image-replacement.md) adds
 transactional `exec` image replacement (`MICROS_PM_MESSAGE_EXEC`). PM stages the
 new executable image and Sv39 page tables into a hidden staging slot before any
@@ -566,7 +572,7 @@ before replaying diagnostic history; it never follows user or older trap epochs.
 - Exact VFS is the sole RAMFS client, and RAMFS accepts exactly one mount.
 - A RAMFS node handle resolves only when its slot and nonzero generation
   match one live node.
-- Every non-root RAMFS node has one live directory parent and one unique
+- Every linked non-root RAMFS node has one live directory parent and one unique
   sibling name; directory link counts equal two plus live child directories.
 - RAMFS reference counts never underflow, the root retains its mount pin, and
   directory records do not acquire references.

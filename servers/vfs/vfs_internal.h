@@ -28,6 +28,8 @@ bool vfs_mode_is_canonical(uint32_t mode);
 
 bool vfs_mode_is_directory(uint32_t mode);
 
+bool vfs_mode_is_fifo(uint32_t mode);
+
 bool vfs_reference_is_valid(
     uint16_t reference,
     size_t capacity
@@ -207,6 +209,54 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
     struct micros_vfs_result_action *action
 );
 
+enum micros_vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_rename(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_link(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_truncate(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_mkfifo(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_truncate_node(
+    struct micros_vfs_state *state,
+    uint64_t node,
+    uint64_t new_size,
+    const struct micros_vfs_io *io,
+    enum micros_vfs_result *result
+);
+
 enum micros_vfs_core_error vfs_descriptor_handle_request(
     struct micros_vfs_state *state,
     size_t process_slot,
@@ -219,6 +269,15 @@ enum micros_vfs_core_error vfs_descriptor_handle_pipe(
     struct micros_vfs_state *state,
     size_t process_slot,
     const struct micros_vfs_request *request,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    size_t vnode_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
 );
 
@@ -239,7 +298,10 @@ enum micros_vfs_core_error vfs_pipe_release_end(
 );
 
 enum micros_vfs_core_error vfs_pipe_cancel_wait(
-    struct micros_vfs_state *state, size_t process_slot, uint16_t *reference
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_io *io,
+    uint16_t *reference
 );
 
 enum micros_vfs_core_error vfs_pipe_wake(

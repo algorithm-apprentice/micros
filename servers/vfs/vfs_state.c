@@ -84,6 +84,7 @@ bool vfs_mode_is_canonical(uint32_t mode)
         (
             type == MICROS_RAMFS_MODE_DIRECTORY
             || type == MICROS_RAMFS_MODE_REGULAR
+            || type == MICROS_RAMFS_MODE_FIFO
         )
         && (
             mode
@@ -100,6 +101,13 @@ bool vfs_mode_is_directory(uint32_t mode)
     return (
         mode & MICROS_RAMFS_MODE_TYPE_MASK
     ) == MICROS_RAMFS_MODE_DIRECTORY;
+}
+
+bool vfs_mode_is_fifo(uint32_t mode)
+{
+    return (
+        mode & MICROS_RAMFS_MODE_TYPE_MASK
+    ) == MICROS_RAMFS_MODE_FIFO;
 }
 
 bool vfs_reference_is_valid(
@@ -320,18 +328,28 @@ static enum micros_vfs_core_error validate_open_file_shape(
     switch (open_file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
         return open_file->vnode == 0 && open_file->pipe == 0
-            && open_file->open_flags == open_file->access && open_file->position == 0
+            && (open_file->open_flags & ~MICROS_VFS_STATUS_SETTABLE_MASK) == open_file->access
+            && open_file->position == 0
             ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
     case MICROS_VFS_OBJECT_PIPE: {
-        if (open_file->vnode != 0 || open_file->open_flags != open_file->access
-            || open_file->position != 0 || !vfs_reference_is_valid(open_file->pipe, MICROS_VFS_PIPE_CAPACITY)) {
+        if (open_file->vnode != 0
+            || (open_file->open_flags & ~MICROS_VFS_STATUS_SETTABLE_MASK) != open_file->access
+            || open_file->position != 0
+            || !vfs_reference_is_valid(open_file->pipe, MICROS_VFS_PIPE_CAPACITY)) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         const struct micros_vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
 
-        return ((open_file->access == MICROS_VFS_ACCESS_READ && pipe->reader == open_file_slot + 1)
-                || (open_file->access == MICROS_VFS_ACCESS_WRITE && pipe->writer == open_file_slot + 1))
-            ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (pipe->vnode == 0 && open_file->access == (MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if ((open_file->access & MICROS_VFS_ACCESS_READ) != 0 && pipe->reader_count == 0) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if ((open_file->access & MICROS_VFS_ACCESS_WRITE) != 0 && pipe->writer_count == 0) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        return MICROS_VFS_CORE_OK;
     }
     case MICROS_VFS_OBJECT_NONE:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -351,6 +369,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
     vnode = &state->vnodes[open_file->vnode - 1];
     if (
         vnode->state != MICROS_VFS_VNODE_ACTIVE
+        || vfs_mode_is_fifo(vnode->mode)
         || (
             vfs_mode_is_directory(vnode->mode)
             && (
@@ -548,7 +567,7 @@ static enum micros_vfs_core_error validate_vnodes(
                 >= MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
             || vnode->reserved1 != 0
             || (
-                vfs_mode_is_directory(vnode->mode)
+                (vfs_mode_is_directory(vnode->mode) || vfs_mode_is_fifo(vnode->mode))
                 && vnode->size != 0
             )
             || vnode->size > vfs_file_size_limit(state)

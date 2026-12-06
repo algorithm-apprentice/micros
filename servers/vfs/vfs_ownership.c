@@ -122,6 +122,15 @@ size_t vfs_vnode_user_count(
             ++count;
         }
     }
+    for (
+        size_t pipe_slot = 0;
+        pipe_slot < MICROS_VFS_PIPE_CAPACITY;
+        ++pipe_slot
+    ) {
+        if (state->pipes[pipe_slot].vnode == vnode_slot + 1) {
+            ++count;
+        }
+    }
     return count;
 }
 

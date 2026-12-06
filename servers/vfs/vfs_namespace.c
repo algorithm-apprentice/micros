@@ -52,7 +52,7 @@ bool vfs_namespace_response_node_is_valid(
                 && response->file_size != 0 && response->file_size <= MICROS_MFS_SYMLINK_MAX))
         && response->file_size <= vfs_file_size_limit(state)
         && (
-            !vfs_mode_is_directory(response->mode)
+            !(vfs_mode_is_directory(response->mode) || vfs_mode_is_fifo(response->mode))
             || response->file_size == 0
         )
     );
@@ -92,6 +92,7 @@ static bool map_lookup_result(
     case MICROS_RAMFS_RESULT_STATE:
     case MICROS_RAMFS_RESULT_NODE:
     case MICROS_RAMFS_RESULT_GRANT:
+    case MICROS_RAMFS_RESULT_NOT_EMPTY:
     case MICROS_RAMFS_RESULT_REFERENCE:
     case MICROS_RAMFS_RESULT_EXISTS:
     case MICROS_RAMFS_RESULT_IS_DIRECTORY:
@@ -120,17 +121,22 @@ static bool map_create_result(
     case MICROS_RAMFS_RESULT_NO_SPACE:
         *result = MICROS_VFS_RESULT_NO_SPACE;
         return true;
+    case MICROS_RAMFS_RESULT_NOT_FOUND:
+        *result = MICROS_VFS_RESULT_NOT_FOUND;
+        return true;
+    case MICROS_RAMFS_RESULT_RANGE:
+        *result = MICROS_VFS_RESULT_RANGE;
+        return true;
     case MICROS_RAMFS_RESULT_BAD_TYPE:
     case MICROS_RAMFS_RESULT_BAD_VERSION:
     case MICROS_RAMFS_RESULT_MALFORMED:
     case MICROS_RAMFS_RESULT_CALLER:
     case MICROS_RAMFS_RESULT_STATE:
     case MICROS_RAMFS_RESULT_NODE:
-    case MICROS_RAMFS_RESULT_NOT_FOUND:
     case MICROS_RAMFS_RESULT_NOT_DIRECTORY:
     case MICROS_RAMFS_RESULT_IS_DIRECTORY:
     case MICROS_RAMFS_RESULT_GRANT:
-    case MICROS_RAMFS_RESULT_RANGE:
+    case MICROS_RAMFS_RESULT_NOT_EMPTY:
     case MICROS_RAMFS_RESULT_REFERENCE:
     case MICROS_RAMFS_RESULT_OK:
         return false;
@@ -295,7 +301,14 @@ enum micros_vfs_core_error vfs_namespace_integrate_vnode(
     return MICROS_VFS_CORE_OK;
 }
 
-static bool extract_final_component(
+enum extract_component_status {
+    EXTRACT_COMPONENT_OK = 0,
+    EXTRACT_COMPONENT_ROOT_ONLY,
+    EXTRACT_COMPONENT_TRAILING_SLASH,
+    EXTRACT_COMPONENT_TOO_LONG,
+};
+
+static enum extract_component_status extract_final_component(
     struct micros_vfs_state *state,
     size_t path_length,
     bool strip_trailing_separators,
@@ -315,10 +328,13 @@ static bool extract_final_component(
         end != 0
         && state->client_page[end - 1] == '/'
     ) {
-        return false;
+        while (end != 0 && state->client_page[end - 1] == '/') {
+            --end;
+        }
+        return end == 0 ? EXTRACT_COMPONENT_ROOT_ONLY : EXTRACT_COMPONENT_TRAILING_SLASH;
     }
     if (end == 0) {
-        return false;
+        return EXTRACT_COMPONENT_ROOT_ONLY;
     }
     start = end;
     while (
@@ -328,11 +344,11 @@ static bool extract_final_component(
         --start;
     }
     *name_length = end - start;
-    if (
-        *name_length == 0
-        || *name_length > MICROS_VFS_NAME_MAX
-    ) {
-        return false;
+    if (*name_length == 0) {
+        return EXTRACT_COMPONENT_ROOT_ONLY;
+    }
+    if (*name_length > MICROS_VFS_NAME_MAX) {
+        return EXTRACT_COMPONENT_TOO_LONG;
     }
     while (end != start) {
         --end;
@@ -347,7 +363,7 @@ static bool extract_final_component(
         state->client_page[start] = 0;
         *parent_length = start + 1;
     }
-    return true;
+    return EXTRACT_COMPONENT_OK;
 }
 
 static bool create_name_is_valid(
@@ -459,17 +475,20 @@ static enum micros_vfs_core_error create_regular_file(
     size_t parent_length;
     enum micros_vfs_core_error error;
 
-    if (
-        !extract_final_component(
-            state,
-            request->path_length,
-            false,
-            name,
-            &name_length,
-            &parent_length
-        )
-    ) {
-        *result = MICROS_VFS_RESULT_NOT_DIRECTORY;
+    enum extract_component_status extracted;
+
+    extracted = extract_final_component(
+        state,
+        request->path_length,
+        false,
+        name,
+        &name_length,
+        &parent_length
+    );
+    if (extracted != EXTRACT_COMPONENT_OK) {
+        *result = extracted == EXTRACT_COMPONENT_TOO_LONG
+            ? MICROS_VFS_RESULT_RANGE
+            : MICROS_VFS_RESULT_NOT_DIRECTORY;
         return MICROS_VFS_CORE_OK;
     }
     parent_request.path_length = (uint32_t)parent_length;
@@ -674,6 +693,15 @@ static enum micros_vfs_core_error create_missing_open_target(
         vfs_prepare_result(request, *result, action);
         return MICROS_VFS_CORE_OK;
     }
+    if (
+        (request->open_flags & MICROS_VFS_OPEN_TRUNC) != 0
+        && (request->open_flags & MICROS_VFS_OPEN_WRITE) == 0
+    ) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        *result = MICROS_VFS_RESULT_ACCESS;
+        vfs_prepare_result(request, *result, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (vfs_free_vnode_count(state) < 2) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         *result = MICROS_VFS_RESULT_NO_SPACE;
@@ -715,9 +743,8 @@ static enum micros_vfs_core_error validate_open_target(
     } else if (vfs_mode_is_directory(response->mode)) {
         if (
             (request->open_flags & MICROS_VFS_OPEN_WRITE) != 0
-            || (
-                request->open_flags & MICROS_VFS_OPEN_CREATE
-            ) != 0
+            || (request->open_flags & MICROS_VFS_OPEN_CREATE) != 0
+            || (request->open_flags & MICROS_VFS_OPEN_TRUNC) != 0
         ) {
             *result = MICROS_VFS_RESULT_IS_DIRECTORY;
         }
@@ -727,6 +754,12 @@ static enum micros_vfs_core_error validate_open_target(
         ) != 0
     ) {
         *result = MICROS_VFS_RESULT_NOT_DIRECTORY;
+    } else if (
+        !vfs_mode_is_fifo(response->mode)
+        && (request->open_flags & MICROS_VFS_OPEN_TRUNC) != 0
+        && (request->open_flags & MICROS_VFS_OPEN_WRITE) == 0
+    ) {
+        *result = MICROS_VFS_RESULT_ACCESS;
     }
     if (*result == MICROS_VFS_RESULT_OK) {
         return MICROS_VFS_CORE_OK;
@@ -743,7 +776,7 @@ static enum micros_vfs_core_error validate_open_target(
 
 static enum micros_vfs_core_error publish_open_target(
     struct micros_vfs_state *state,
-    struct micros_vfs_process_record *process,
+    size_t process_slot,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
     const struct micros_vfs_ramfs_response *response,
@@ -751,9 +784,11 @@ static enum micros_vfs_core_error publish_open_target(
     size_t open_file_slot,
     size_t vnode_scratch,
     uint32_t access,
+    bool created,
     struct micros_vfs_result_action *action
 )
 {
+    struct micros_vfs_process_record *process = &state->processes[process_slot];
     size_t vnode_slot;
 
     if (
@@ -767,12 +802,39 @@ static enum micros_vfs_core_error publish_open_target(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    if (vfs_mode_is_fifo(response->mode)) {
+        return vfs_pipe_handle_fifo_open(
+            state, process_slot, vnode_slot, request, io, action
+        );
+    }
+    if (
+        !created
+        && (request->open_flags & MICROS_VFS_OPEN_TRUNC) != 0
+        && state->vnodes[vnode_slot].size != 0
+    ) {
+        enum micros_vfs_result trunc_result = MICROS_VFS_RESULT_OK;
+        enum micros_vfs_core_error trunc_error = vfs_namespace_truncate_node(
+            state, state->vnodes[vnode_slot].node, 0, io, &trunc_result
+        );
+
+        if (trunc_error != MICROS_VFS_CORE_OK || trunc_result != MICROS_VFS_RESULT_OK) {
+            if (vfs_release_vnode_reference(state, vnode_slot, io) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            if (trunc_error != MICROS_VFS_CORE_OK) {
+                return trunc_error;
+            }
+            vfs_prepare_result(request, trunc_result, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
     state->open_files[open_file_slot] =
         (struct micros_vfs_open_file){
             .state = MICROS_VFS_OPEN_FILE_ACTIVE,
             .kind = MICROS_VFS_OBJECT_RAMFS,
             .access = access,
-            .open_flags = request->open_flags & ~MICROS_VFS_OPEN_CLOEXEC,
+            .open_flags = request->open_flags
+                & ~(MICROS_VFS_OPEN_CLOEXEC | MICROS_VFS_OPEN_TRUNC),
             .reference_count = 1,
             .vnode = (uint16_t)(vnode_slot + 1),
         };
@@ -868,7 +930,7 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
     }
     return publish_open_target(
         state,
-        process,
+        process_slot,
         request,
         io,
         &response,
@@ -876,6 +938,7 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
         open_file_slot,
         vnode_scratch,
         access,
+        created,
         action
     );
 }
@@ -994,18 +1057,19 @@ static enum micros_vfs_core_error lookup_mkdir_parent(
     size_t parent_length;
     enum micros_vfs_core_error error;
 
-    if (
-        !extract_final_component(
-            state,
-            request->path_length,
-            true,
-            name,
-            name_length,
-            &parent_length
-        )
-    ) {
+    enum extract_component_status extracted = extract_final_component(
+        state,
+        request->path_length,
+        true,
+        name,
+        name_length,
+        &parent_length
+    );
+    if (extracted != EXTRACT_COMPONENT_OK) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
-        *result = MICROS_VFS_RESULT_MALFORMED;
+        *result = extracted == EXTRACT_COMPONENT_TOO_LONG
+            ? MICROS_VFS_RESULT_RANGE
+            : MICROS_VFS_RESULT_MALFORMED;
         vfs_prepare_result(request, *result, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -1323,4 +1387,717 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
         action->position = response.node;
     }
     return error;
+}
+
+static bool map_mutation_result(
+    const struct micros_vfs_ramfs_response *response,
+    enum micros_vfs_result *result
+)
+{
+    if (!vfs_ramfs_response_fields_are_zero(response)) {
+        return false;
+    }
+    if (response->failure != MICROS_VFS_RESULT_OK) {
+        *result = response->failure;
+        return true;
+    }
+    switch (response->result) {
+    case MICROS_RAMFS_RESULT_NOT_FOUND:
+        *result = MICROS_VFS_RESULT_NOT_FOUND;
+        return true;
+    case MICROS_RAMFS_RESULT_EXISTS:
+        *result = MICROS_VFS_RESULT_EXISTS;
+        return true;
+    case MICROS_RAMFS_RESULT_NOT_DIRECTORY:
+        *result = MICROS_VFS_RESULT_NOT_DIRECTORY;
+        return true;
+    case MICROS_RAMFS_RESULT_IS_DIRECTORY:
+        *result = MICROS_VFS_RESULT_IS_DIRECTORY;
+        return true;
+    case MICROS_RAMFS_RESULT_NOT_EMPTY:
+        *result = MICROS_VFS_RESULT_NOT_EMPTY;
+        return true;
+    case MICROS_RAMFS_RESULT_NO_SPACE:
+        *result = MICROS_VFS_RESULT_NO_SPACE;
+        return true;
+    case MICROS_RAMFS_RESULT_RANGE:
+        *result = MICROS_VFS_RESULT_RANGE;
+        return true;
+    case MICROS_RAMFS_RESULT_MALFORMED:
+        *result = MICROS_VFS_RESULT_MALFORMED;
+        return true;
+    case MICROS_RAMFS_RESULT_BAD_TYPE:
+    case MICROS_RAMFS_RESULT_BAD_VERSION:
+    case MICROS_RAMFS_RESULT_CALLER:
+    case MICROS_RAMFS_RESULT_STATE:
+    case MICROS_RAMFS_RESULT_NODE:
+    case MICROS_RAMFS_RESULT_GRANT:
+    case MICROS_RAMFS_RESULT_REFERENCE:
+    case MICROS_RAMFS_RESULT_OK:
+        return false;
+    }
+    return false;
+}
+
+enum micros_vfs_core_error vfs_namespace_truncate_node(
+    struct micros_vfs_state *state,
+    uint64_t node,
+    uint64_t new_size,
+    const struct micros_vfs_io *io,
+    enum micros_vfs_result *result
+)
+{
+    struct micros_vfs_ramfs_request ramfs_request = {
+        .operation = MICROS_VFS_RAMFS_TRUNCATE,
+        .node = node,
+        .file_offset = new_size,
+    };
+    struct micros_vfs_ramfs_response response = {0};
+    size_t vnode_slot;
+
+    if (io == NULL || io->ramfs_call == NULL
+        || io->ramfs_call(io->context, &ramfs_request, &response) != MICROS_VFS_BACKEND_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (response.result == MICROS_RAMFS_RESULT_OK) {
+        if (response.node != 0 || response.file_size != new_size
+            || response.position != 0 || response.count != 0 || response.mode != 0) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (vfs_find_vnode_by_node(state, node, &vnode_slot)) {
+            state->vnodes[vnode_slot].size = new_size;
+        }
+        *result = MICROS_VFS_RESULT_OK;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!map_mutation_result(&response, result)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    return MICROS_VFS_CORE_OK;
+}
+
+static enum micros_vfs_core_error copy_path_slice(
+    struct micros_vfs_state *state,
+    micros_endpoint_t source,
+    micros_grant_t grant,
+    uint64_t offset,
+    uint32_t length,
+    const struct micros_vfs_io *io,
+    enum micros_vfs_result *result
+)
+{
+    struct micros_vfs_request slice = {
+        .source = source,
+        .grant = grant,
+        .grant_offset = offset,
+        .path_length = length,
+    };
+
+    return vfs_copy_application_path(state, &slice, io, result);
+}
+
+static enum micros_vfs_core_error resolve_parent_and_name(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_process_record *process,
+    const struct micros_vfs_request *request,
+    bool strip_trailing_separators,
+    const struct micros_vfs_io *io,
+    uint8_t name[MICROS_VFS_NAME_MAX + 1],
+    size_t *name_length,
+    uint64_t *parent_node,
+    enum micros_vfs_result *result
+)
+{
+    struct micros_vfs_request parent_request = *request;
+    struct micros_vfs_ramfs_response parent_response = {0};
+    size_t parent_length;
+    enum micros_vfs_core_error error;
+
+    enum extract_component_status extracted = extract_final_component(
+        state, request->path_length, strip_trailing_separators,
+        name, name_length, &parent_length
+    );
+
+    if (extracted != EXTRACT_COMPONENT_OK) {
+        if (extracted == EXTRACT_COMPONENT_TOO_LONG) {
+            *result = MICROS_VFS_RESULT_RANGE;
+        } else if (extracted == EXTRACT_COMPONENT_ROOT_ONLY) {
+            *result = strip_trailing_separators
+                ? MICROS_VFS_RESULT_BUSY : MICROS_VFS_RESULT_IS_DIRECTORY;
+        } else {
+            *result = MICROS_VFS_RESULT_NOT_DIRECTORY;
+        }
+        return MICROS_VFS_CORE_OK;
+    }
+    parent_request.path_length = (uint32_t)parent_length;
+    error = lookup_path(state, &parent_request, process, false, io, &parent_response, result);
+    if (error != MICROS_VFS_CORE_OK || *result != MICROS_VFS_RESULT_OK) {
+        return error;
+    }
+    if (!vfs_mode_is_directory(parent_response.mode) || !create_name_is_valid(name, *name_length)) {
+        if (vfs_putnode(io, parent_response.node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        *result = vfs_mode_is_directory(parent_response.mode)
+            ? MICROS_VFS_RESULT_MALFORMED : MICROS_VFS_RESULT_NOT_DIRECTORY;
+        return MICROS_VFS_CORE_OK;
+    }
+    *parent_node = parent_response.node;
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_namespace_handle_mkfifo(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    struct micros_vfs_process_record *process = &state->processes[process_slot];
+    struct micros_vfs_ramfs_response response = {0};
+    uint8_t name[MICROS_VFS_NAME_MAX + 1] = {0};
+    size_t name_length = 0;
+    uint64_t parent_node = 0;
+    enum micros_vfs_result result;
+    enum micros_vfs_core_error error;
+
+    error = prepare_mkdir_request(state, request, io, &result, action);
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        return error;
+    }
+    error = require_missing_mkdir_target(state, process, request, io, &result, action);
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_NOT_FOUND) {
+        return error;
+    }
+    error = resolve_parent_and_name(
+        state, process, request, false, io, name, &name_length, &parent_node, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    error = call_create(
+        state, MICROS_VFS_RAMFS_MKFIFO, parent_node, name, name_length,
+        MICROS_RAMFS_MODE_FIFO | request->mode, io, &response, &result
+    );
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (vfs_putnode(io, parent_node, 1) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (error != MICROS_VFS_CORE_OK) {
+        return error;
+    }
+    if (result != MICROS_VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!vfs_ramfs_response_fields_are_zero(&response)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+    bool is_rmdir = request->type == MICROS_VFS_MESSAGE_RMDIR;
+    uint8_t name[MICROS_VFS_NAME_MAX + 1] = {0};
+    size_t name_length = 0;
+    uint64_t parent_node = 0;
+    struct micros_vfs_ramfs_request ramfs_request;
+    struct micros_vfs_ramfs_response response = {0};
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    enum micros_vfs_result result;
+    enum micros_vfs_core_error error;
+    bool called;
+
+    if (request->descriptor != 0 || request->count != 0 || request->open_flags != 0
+        || request->mode != 0 || request->target_descriptor != 0 || request->command != 0
+        || request->argument != 0 || request->seek_offset != 0
+        || request->path_length < 2 || request->path_length > MICROS_VFS_PATH_MAX) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = vfs_copy_application_path(state, request, io, &result);
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    error = resolve_parent_and_name(
+        state, process, request, is_rmdir, io, name, &name_length, &parent_node, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    vfs_zero_bytes(state->client_page, name_length + 1);
+    for (size_t i = 0; i < name_length; ++i) {
+        state->client_page[i] = name[i];
+    }
+    state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+    error = vfs_create_backend_grant(
+        state, io, state->ramfs_endpoint, state->client_page, name_length + 1,
+        MICROS_GRANT_PERMISSION_READ, &grant, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (vfs_putnode(io, parent_node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    ramfs_request = (struct micros_vfs_ramfs_request){
+        .operation = is_rmdir ? MICROS_VFS_RAMFS_RMDIR : MICROS_VFS_RAMFS_UNLINK,
+        .node = parent_node,
+        .grant = grant,
+        .length = (uint32_t)(name_length + 1),
+    };
+    called = io->ramfs_call != NULL
+        && io->ramfs_call(io->context, &ramfs_request, &response) == MICROS_VFS_BACKEND_OK;
+    if (vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK
+        || vfs_putnode(io, parent_node, 1) != MICROS_VFS_CORE_OK
+        || !called) {
+        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (response.result == MICROS_RAMFS_RESULT_OK) {
+        if (!vfs_ramfs_response_fields_are_zero(&response)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!map_mutation_result(&response, &result)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    vfs_prepare_result(request, result, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_namespace_handle_rename(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+    uint8_t old_name[MICROS_VFS_NAME_MAX + 1] = {0};
+    uint8_t new_name[MICROS_VFS_NAME_MAX + 1] = {0};
+    size_t old_name_len = 0;
+    size_t new_name_len = 0;
+    uint64_t old_parent = 0;
+    uint64_t new_parent = 0;
+    struct micros_vfs_request slice;
+    struct micros_vfs_ramfs_request ramfs_request;
+    struct micros_vfs_ramfs_response response = {0};
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    enum micros_vfs_result result;
+    enum micros_vfs_core_error error;
+    size_t total_names;
+    bool old_has_trailing_slash;
+    bool new_has_trailing_slash;
+    bool called;
+
+    if (request->descriptor != 0 || request->open_flags != 0 || request->mode != 0
+        || request->target_descriptor != 0 || request->command != 0
+        || request->argument != 0 || request->seek_offset != 0
+        || request->path_length < 2 || request->count < 2
+        || request->path_length > MICROS_VFS_TRANSFER_MAX
+        || request->count > MICROS_VFS_TRANSFER_MAX - request->path_length
+        || UINT64_MAX - request->grant_offset < request->path_length + request->count) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = copy_path_slice(
+        state, request->source, request->grant, request->grant_offset,
+        request->path_length, io, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    old_has_trailing_slash = state->client_page[request->path_length - 2] == '/';
+    slice = *request;
+    error = resolve_parent_and_name(
+        state, process, &slice, true, io, old_name, &old_name_len, &old_parent, &result
+    );
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    error = copy_path_slice(
+        state, request->source, request->grant, request->grant_offset + request->path_length,
+        request->count, io, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (vfs_putnode(io, old_parent, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    new_has_trailing_slash = state->client_page[request->count - 2] == '/';
+    slice.path_length = request->count;
+    error = resolve_parent_and_name(
+        state, process, &slice, true, io, new_name, &new_name_len, &new_parent, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (vfs_putnode(io, old_parent, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (old_has_trailing_slash || new_has_trailing_slash) {
+        struct micros_vfs_ramfs_response old_target = {0};
+
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        error = copy_path_slice(
+            state, request->source, request->grant, request->grant_offset,
+            request->path_length, io, &result
+        );
+        if (error == MICROS_VFS_CORE_OK && result == MICROS_VFS_RESULT_OK) {
+            error = lookup_path(state, request, process, true, io, &old_target, &result);
+        }
+        if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            if (vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK
+                || vfs_putnode(io, old_parent, 1) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            if (error == MICROS_VFS_CORE_OK) {
+                vfs_prepare_result(request, result, action);
+            }
+            return error;
+        }
+        if (vfs_putnode(io, old_target.node, 1) != MICROS_VFS_CORE_OK) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (!vfs_mode_is_directory(old_target.mode)) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            if (vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK
+                || vfs_putnode(io, old_parent, 1) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_DIRECTORY, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+    total_names = old_name_len + 1 + new_name_len + 1;
+    vfs_zero_bytes(state->client_page, total_names);
+    for (size_t i = 0; i < old_name_len; ++i) {
+        state->client_page[i] = old_name[i];
+    }
+    for (size_t i = 0; i < new_name_len; ++i) {
+        state->client_page[old_name_len + 1 + i] = new_name[i];
+    }
+    state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+    if (!state->mfs_root) {
+        error = vfs_create_backend_grant(
+            state, io, state->ramfs_endpoint, state->client_page, total_names,
+            MICROS_GRANT_PERMISSION_READ, &grant, &result
+        );
+        if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            if (vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK
+                || vfs_putnode(io, old_parent, 1) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            if (error == MICROS_VFS_CORE_OK) {
+                vfs_prepare_result(request, result, action);
+            }
+            return error;
+        }
+    }
+    ramfs_request = (struct micros_vfs_ramfs_request){
+        .operation = MICROS_VFS_RAMFS_RENAME,
+        .start = old_parent,
+        .root = new_parent,
+        .grant = grant,
+        .length = (uint32_t)(old_name_len + 1),
+        .count = (uint32_t)(new_name_len + 1),
+        .path = state->mfs_root ? state->client_page : NULL,
+    };
+    called = io->ramfs_call != NULL
+        && io->ramfs_call(io->context, &ramfs_request, &response) == MICROS_VFS_BACKEND_OK;
+    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK)
+        || vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK
+        || vfs_putnode(io, old_parent, 1) != MICROS_VFS_CORE_OK
+        || !called) {
+        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (response.result == MICROS_RAMFS_RESULT_OK) {
+        if (!vfs_ramfs_response_fields_are_zero(&response)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!map_mutation_result(&response, &result)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    vfs_prepare_result(request, result, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_namespace_handle_link(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+    uint8_t new_name[MICROS_VFS_NAME_MAX + 1] = {0};
+    size_t new_name_len = 0;
+    uint64_t new_parent = 0;
+    struct micros_vfs_request slice;
+    struct micros_vfs_ramfs_request ramfs_request;
+    struct micros_vfs_ramfs_response target_response = {0};
+    struct micros_vfs_ramfs_response response = {0};
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    enum micros_vfs_result result;
+    enum micros_vfs_core_error error;
+    bool called;
+
+    if (request->descriptor != 0 || request->open_flags != 0 || request->mode != 0
+        || request->target_descriptor != 0 || request->command != 0
+        || request->argument != 0 || request->seek_offset != 0
+        || request->path_length < 2 || request->count < 2
+        || request->path_length > MICROS_VFS_TRANSFER_MAX
+        || request->count > MICROS_VFS_TRANSFER_MAX - request->path_length
+        || UINT64_MAX - request->grant_offset < request->path_length + request->count) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = copy_path_slice(
+        state, request->source, request->grant, request->grant_offset,
+        request->path_length, io, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    slice = *request;
+    error = lookup_path(state, &slice, process, false, io, &target_response, &result);
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (vfs_mode_is_directory(target_response.mode)) {
+        if (vfs_putnode(io, target_response.node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_IS_DIRECTORY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = copy_path_slice(
+        state, request->source, request->grant, request->grant_offset + request->path_length,
+        request->count, io, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (vfs_putnode(io, target_response.node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    slice.path_length = request->count;
+    error = resolve_parent_and_name(
+        state, process, &slice, false, io, new_name, &new_name_len, &new_parent, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (vfs_putnode(io, target_response.node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (!state->mfs_root) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK
+            || vfs_putnode(io, target_response.node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    vfs_zero_bytes(state->client_page, new_name_len + 1);
+    for (size_t i = 0; i < new_name_len; ++i) {
+        state->client_page[i] = new_name[i];
+    }
+    state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+    error = vfs_create_backend_grant(
+        state, io, state->ramfs_endpoint, state->client_page, new_name_len + 1,
+        MICROS_GRANT_PERMISSION_READ, &grant, &result
+    );
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK
+            || vfs_putnode(io, target_response.node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    ramfs_request = (struct micros_vfs_ramfs_request){
+        .operation = MICROS_VFS_RAMFS_LINK,
+        .node = new_parent,
+        .start = target_response.node,
+        .grant = grant,
+        .length = (uint32_t)(new_name_len + 1),
+    };
+    called = io->ramfs_call != NULL
+        && io->ramfs_call(io->context, &ramfs_request, &response) == MICROS_VFS_BACKEND_OK;
+    if (vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK
+        || vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK
+        || vfs_putnode(io, target_response.node, 1) != MICROS_VFS_CORE_OK
+        || !called) {
+        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (response.result == MICROS_RAMFS_RESULT_OK) {
+        if (!vfs_ramfs_response_fields_are_zero(&response)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!map_mutation_result(&response, &result)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    vfs_prepare_result(request, result, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_namespace_handle_truncate(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+    struct micros_vfs_ramfs_response response = {0};
+    enum micros_vfs_result result;
+    enum micros_vfs_core_error error;
+
+    if (request->descriptor != 0 || request->count != 0 || request->open_flags != 0
+        || request->mode != 0 || request->target_descriptor != 0 || request->command != 0
+        || request->argument != 0
+        || request->path_length < 2 || request->path_length > MICROS_VFS_PATH_MAX) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->seek_offset < 0 || (uint64_t)request->seek_offset > vfs_file_size_limit(state)) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = vfs_copy_application_path(state, request, io, &result);
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    error = lookup_path(state, request, process, false, io, &response, &result);
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (vfs_mode_is_directory(response.mode)) {
+        result = MICROS_VFS_RESULT_IS_DIRECTORY;
+    } else if (vfs_mode_is_fifo(response.mode)) {
+        result = MICROS_VFS_RESULT_NOT_SEEKABLE;
+    } else {
+        error = vfs_namespace_truncate_node(
+            state, response.node, (uint64_t)request->seek_offset, io, &result
+        );
+    }
+    if (vfs_putnode(io, response.node, 1) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (error != MICROS_VFS_CORE_OK) {
+        return error;
+    }
+    vfs_prepare_result(request, result, action);
+    return MICROS_VFS_CORE_OK;
 }

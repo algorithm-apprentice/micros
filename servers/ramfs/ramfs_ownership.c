@@ -18,7 +18,8 @@ bool ramfs_mode_is_canonical(uint32_t mode)
 
     return (
         (type == MICROS_RAMFS_MODE_DIRECTORY
-            || type == MICROS_RAMFS_MODE_REGULAR)
+            || type == MICROS_RAMFS_MODE_REGULAR
+            || type == MICROS_RAMFS_MODE_FIFO)
         && (
             mode
             & ~(
@@ -41,6 +42,34 @@ bool ramfs_node_is_regular(const struct micros_ramfs_node *node)
     return (
         node->mode & MICROS_RAMFS_MODE_TYPE_MASK
     ) == MICROS_RAMFS_MODE_REGULAR;
+}
+
+bool ramfs_node_is_fifo(const struct micros_ramfs_node *node)
+{
+    return (
+        node->mode & MICROS_RAMFS_MODE_TYPE_MASK
+    ) == MICROS_RAMFS_MODE_FIFO;
+}
+
+void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot)
+{
+    struct micros_ramfs_node *node = &state->nodes[slot];
+    uint32_t saved_generation = node->generation;
+    size_t logical;
+
+    for (logical = 0; logical < MICROS_RAMFS_BLOCK_CAPACITY; ++logical) {
+        uint16_t block = node->blocks[logical];
+
+        if (block != MICROS_RAMFS_BLOCK_NONE) {
+            ramfs_zero_bytes(state->data[block], MICROS_RAMFS_BLOCK_SIZE);
+            state->block_owner[block] = MICROS_RAMFS_NODE_NONE;
+            state->block_logical[block] = MICROS_RAMFS_BLOCK_NONE;
+            --state->allocated_block_count;
+        }
+    }
+    ramfs_initialize_empty_node(node);
+    node->generation = saved_generation;
+    --state->node_count;
 }
 
 uint64_t micros_ramfs_handle(uint16_t slot, uint32_t generation)
@@ -259,5 +288,8 @@ enum micros_ramfs_result ramfs_handle_putnode(
     }
     node = &state->nodes[slot];
     node->reference_count -= request->count;
+    if (node->reference_count == 0 && node->link_count == 0) {
+        ramfs_reclaim_node(state, slot);
+    }
     return MICROS_RAMFS_RESULT_OK;
 }

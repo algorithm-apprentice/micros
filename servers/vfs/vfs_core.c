@@ -20,6 +20,14 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_LSEEK:
     case MICROS_VFS_MESSAGE_FSTAT:
     case MICROS_VFS_MESSAGE_STAT:
+    case MICROS_VFS_MESSAGE_UNLINK:
+    case MICROS_VFS_MESSAGE_RMDIR:
+    case MICROS_VFS_MESSAGE_RENAME:
+    case MICROS_VFS_MESSAGE_TRUNCATE:
+    case MICROS_VFS_MESSAGE_FTRUNCATE:
+    case MICROS_VFS_MESSAGE_LINK:
+    case MICROS_VFS_MESSAGE_MKFIFO:
+    case MICROS_VFS_MESSAGE_FSYNC:
         return true;
     default:
         return false;
@@ -492,6 +500,17 @@ static enum micros_vfs_core_error dispatch_application_request(
         );
     case MICROS_VFS_MESSAGE_STAT:
         return vfs_namespace_handle_stat(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_UNLINK:
+    case MICROS_VFS_MESSAGE_RMDIR:
+        return vfs_namespace_handle_unlink_or_rmdir(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_RENAME:
+        return vfs_namespace_handle_rename(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_LINK:
+        return vfs_namespace_handle_link(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_TRUNCATE:
+        return vfs_namespace_handle_truncate(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_MKFIFO:
+        return vfs_namespace_handle_mkfifo(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_PIPE:
         return vfs_descriptor_handle_pipe(state, process_slot, request, action);
     case MICROS_VFS_MESSAGE_DUP:
@@ -499,6 +518,8 @@ static enum micros_vfs_core_error dispatch_application_request(
     case MICROS_VFS_MESSAGE_FCNTL:
     case MICROS_VFS_MESSAGE_LSEEK:
     case MICROS_VFS_MESSAGE_FSTAT:
+    case MICROS_VFS_MESSAGE_FTRUNCATE:
+    case MICROS_VFS_MESSAGE_FSYNC:
         return vfs_descriptor_handle_request(state, process_slot, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;

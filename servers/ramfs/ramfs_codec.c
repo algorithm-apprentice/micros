@@ -71,15 +71,17 @@ void ramfs_write_u64_le(uint8_t *bytes, uint64_t value)
 static bool request_type_is_known(uint32_t type)
 {
     return (
-        type >= MICROS_RAMFS_MESSAGE_MOUNT
-        && type <= MICROS_RAMFS_MESSAGE_PUTNODE
+        (type >= MICROS_RAMFS_MESSAGE_MOUNT
+            && type <= MICROS_RAMFS_MESSAGE_PUTNODE)
+        || (type >= MICROS_RAMFS_MESSAGE_UNLINK
+            && type <= MICROS_RAMFS_MESSAGE_MKFIFO)
     );
 }
 
 static bool result_is_defined(enum micros_ramfs_result result)
 {
     return (
-        result >= MICROS_RAMFS_RESULT_REFERENCE
+        result >= MICROS_RAMFS_RESULT_NOT_EMPTY
         && result <= MICROS_RAMFS_RESULT_OK
     );
 }
@@ -135,6 +137,7 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         break;
     case MICROS_RAMFS_MESSAGE_CREATE:
     case MICROS_RAMFS_MESSAGE_MKDIR:
+    case MICROS_RAMFS_MESSAGE_MKFIFO:
         if (!ramfs_bytes_are_zero(&message->payload[36], 12)) {
             return MICROS_RAMFS_PROTOCOL_MALFORMED;
         }
@@ -143,6 +146,34 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.grant = ramfs_read_u32_le(&message->payload[20]);
         decoded.grant_offset = read_u64_le(&message->payload[24]);
         decoded.length = ramfs_read_u32_le(&message->payload[32]);
+        break;
+    case MICROS_RAMFS_MESSAGE_UNLINK:
+    case MICROS_RAMFS_MESSAGE_RMDIR:
+        if (!ramfs_bytes_are_zero(&message->payload[32], 16)) {
+            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+        }
+        decoded.node = read_u64_le(&message->payload[8]);
+        decoded.grant = ramfs_read_u32_le(&message->payload[16]);
+        decoded.length = ramfs_read_u32_le(&message->payload[20]);
+        decoded.grant_offset = read_u64_le(&message->payload[24]);
+        break;
+    case MICROS_RAMFS_MESSAGE_RENAME:
+        if (!ramfs_bytes_are_zero(&message->payload[44], 4)) {
+            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+        }
+        decoded.start = read_u64_le(&message->payload[8]);
+        decoded.root = read_u64_le(&message->payload[16]);
+        decoded.grant = ramfs_read_u32_le(&message->payload[24]);
+        decoded.length = ramfs_read_u32_le(&message->payload[28]);
+        decoded.grant_offset = read_u64_le(&message->payload[32]);
+        decoded.count = ramfs_read_u32_le(&message->payload[40]);
+        break;
+    case MICROS_RAMFS_MESSAGE_TRUNCATE:
+        if (!ramfs_bytes_are_zero(&message->payload[24], 24)) {
+            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+        }
+        decoded.node = read_u64_le(&message->payload[8]);
+        decoded.file_offset = read_u64_le(&message->payload[16]);
         break;
     case MICROS_RAMFS_MESSAGE_READ:
     case MICROS_RAMFS_MESSAGE_WRITE:
