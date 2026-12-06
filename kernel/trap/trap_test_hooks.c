@@ -48,6 +48,9 @@
 #ifdef MICROS_BUILD_RS_SERVICE_TEST
 #include "kernel/tests/rs/rs_service_test.h"
 #endif
+#ifdef MICROS_BUILD_BLK_SERVICE_TEST
+#include "kernel/tests/blk/blk_service_test.h"
+#endif
 #if defined(MICROS_BUILD_VM_HANDOFF_TEST) \
     || defined(MICROS_BUILD_VM_SELF_FAULT_TEST) \
     || defined(MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST)
@@ -289,6 +292,14 @@ bool trap_test_hooks_user_faults(
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
         micros_rs_service_test_handle_trap(hart, frame);
+    }
+#endif
+#ifdef MICROS_BUILD_BLK_SERVICE_TEST
+    if (
+        !user_timer
+        && cause_code != MICROS_EXCEPTION_USER_ECALL
+    ) {
+        micros_blk_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST

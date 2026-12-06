@@ -296,6 +296,21 @@ static bool mapping_leaf_domain(
             return true;
         }
     }
+    if (
+        mapping_domain_match(
+            MICROS_RISCV_VIRTIO_MMIO_BASE,
+            MICROS_RISCV_VIRTIO_MMIO_BASE
+                + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
+                    * MICROS_RISCV_VIRTIO_MMIO_STRIDE,
+            rw,
+            address,
+            size,
+            entry.permissions,
+            &observation->largest
+        )
+    ) {
+        return true;
+    }
     return false;
 }
 
@@ -467,6 +482,18 @@ static bool mapping_complete_cover(uint64_t root)
         if (!mapping_lookup_page(root, devices[index], rw)) {
             return false;
         }
+    }
+    if (
+        !mapping_range_covered(
+            root,
+            MICROS_RISCV_VIRTIO_MMIO_BASE,
+            MICROS_RISCV_VIRTIO_MMIO_BASE
+                + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
+                    * MICROS_RISCV_VIRTIO_MMIO_STRIDE,
+            rw
+        )
+    ) {
+        return false;
     }
     return true;
 }

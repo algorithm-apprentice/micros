@@ -1101,6 +1101,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-ds": "kernel/tests/ds/ds_service_test.c",
             "test-qemu-sched": "kernel/tests/sched/sched_service_test.c",
             "test-qemu-rs": "kernel/tests/rs/rs_service_test.c",
+            "test-qemu-blk": "kernel/tests/blk/blk_service_test.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),

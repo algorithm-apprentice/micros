@@ -484,6 +484,17 @@ micros_kernel_address_space_initialize(void)
         return error;
     }
     error = map_identity_range(
+        MICROS_RISCV_VIRTIO_MMIO_BASE,
+        MICROS_RISCV_VIRTIO_MMIO_BASE
+            + (uint64_t)MICROS_RISCV_VIRTIO_MMIO_SLOT_COUNT
+                * MICROS_RISCV_VIRTIO_MMIO_STRIDE,
+        MICROS_SV39_PERMISSION_READ
+            | MICROS_SV39_PERMISSION_WRITE
+    );
+    if (error != MICROS_KERNEL_ADDRESS_SPACE_OK) {
+        return error;
+    }
+    error = map_identity_range(
         MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE,
         MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE
             + MICROS_SV39_PAGE_SIZE,

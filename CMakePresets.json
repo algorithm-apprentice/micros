@@ -279,6 +279,15 @@
       }
     },
     {
+      "name": "riscv64-blk-service-test",
+      "displayName": "RISC-V 64 VirtIO-blk two-boot persistence integration test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-blk-service-test",
+      "cacheVariables": {
+        "MICROS_BUILD_BLK_SERVICE_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-tty-service-image",
       "displayName": "RISC-V 64 standalone TTY service image",
       "inherits": "riscv64-debug",
@@ -330,6 +339,15 @@
       "binaryDir": "${sourceDir}/build/riscv64-rs-service-image",
       "cacheVariables": {
         "MICROS_BUILD_RS_SERVICE_IMAGE": "ON"
+      }
+    },
+    {
+      "name": "riscv64-blk-service-image",
+      "displayName": "RISC-V 64 standalone BLK VirtIO block service image",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-blk-service-image",
+      "cacheVariables": {
+        "MICROS_BUILD_BLK_SERVICE_IMAGE": "ON"
       }
     },
     {
@@ -717,6 +735,13 @@
       ]
     },
     {
+      "name": "test-qemu-blk",
+      "configurePreset": "riscv64-blk-service-test",
+      "targets": [
+        "test-qemu-blk"
+      ]
+    },
+    {
       "name": "build-tty-service-image",
       "configurePreset": "riscv64-tty-service-image",
       "targets": [
@@ -756,6 +781,13 @@
       "configurePreset": "riscv64-rs-service-image",
       "targets": [
         "micros_rs_service"
+      ]
+    },
+    {
+      "name": "build-blk-service-image",
+      "configurePreset": "riscv64-blk-service-image",
+      "targets": [
+        "micros_blk_service"
       ]
     },
     {
@@ -1377,6 +1409,20 @@
       ]
     },
     {
+      "name": "test-qemu-blk",
+      "displayName": "Build and run the QEMU VirtIO-blk two-boot persistence integration test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-blk-service-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-blk"
+        }
+      ]
+    },
+    {
       "name": "build-tty-service-image",
       "displayName": "Build and validate the standalone TTY service image",
       "steps": [
@@ -1457,6 +1503,20 @@
         {
           "type": "build",
           "name": "build-rs-service-image"
+        }
+      ]
+    },
+    {
+      "name": "build-blk-service-image",
+      "displayName": "Build and validate the standalone BLK VirtIO block service image",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-blk-service-image"
+        },
+        {
+          "type": "build",
+          "name": "build-blk-service-image"
         }
       ]
     },

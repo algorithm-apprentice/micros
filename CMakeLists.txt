@@ -148,6 +148,16 @@ option(
     OFF
 )
 option(
+    MICROS_BUILD_BLK_SERVICE_IMAGE
+    "Build the standalone real BLK VirtIO block service ELF"
+    OFF
+)
+option(
+    MICROS_BUILD_BLK_SERVICE_TEST
+    "Build the real two-boot VirtIO-blk persistence integration image"
+    OFF
+)
+option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
     OFF
@@ -259,6 +269,8 @@ set(
     MICROS_BUILD_SCHED_SERVICE_TEST
     MICROS_BUILD_RS_SERVICE_IMAGE
     MICROS_BUILD_RS_SERVICE_TEST
+    MICROS_BUILD_BLK_SERVICE_IMAGE
+    MICROS_BUILD_BLK_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
@@ -1350,6 +1362,13 @@ set(
     kernel/scheduler/sched_control_core.c
     kernel/scheduler/sched_control_syscall.c
     kernel/tests/scheduler/scheduler_test_support.c
+)
+
+set(
+    MICROS_BLK_RUNTIME_SOURCES
+    kernel/blk/virtio_blk_mmio.c
+    kernel/blk/blk_control_core.c
+    kernel/blk/blk_control_syscall.c
 )
 
 set(
@@ -3226,6 +3245,25 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/rs/rs_core.c
         tests/host/rs_model_test.c
     )
+    add_executable(
+        blk_control_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/blk/virtio_blk_mmio.c
+        kernel/blk/blk_control_core.c
+        tests/host/blk_control_test.c
+    )
+    add_executable(
+        blk_core_test
+        servers/blk/blk_core.c
+        tests/host/blk_core_test.c
+    )
+    add_executable(
+        blk_model_test
+        servers/blk/blk_core.c
+        tests/host/blk_model_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3241,6 +3279,9 @@ if(MICROS_BUILD_HOST_TESTS)
             sched_model_test
             rs_core_test
             rs_model_test
+            blk_control_test
+            blk_core_test
+            blk_model_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3276,6 +3317,9 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME sched-model COMMAND sched_model_test)
     add_test(NAME rs-core COMMAND rs_core_test)
     add_test(NAME rs-model COMMAND rs_model_test)
+    add_test(NAME blk-control COMMAND blk_control_test)
+    add_test(NAME blk-core COMMAND blk_core_test)
+    add_test(NAME blk-model COMMAND blk_model_test)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
@@ -3290,6 +3334,9 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        blk_control_test
+        blk_core_test
+        blk_model_test
     )
     add_dependencies(
         test-unit
@@ -3305,6 +3352,9 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        blk_control_test
+        blk_core_test
+        blk_model_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
@@ -3768,6 +3818,8 @@ if(
     OR MICROS_BUILD_SCHED_SERVICE_TEST
     OR MICROS_BUILD_RS_SERVICE_IMAGE
     OR MICROS_BUILD_RS_SERVICE_TEST
+    OR MICROS_BUILD_BLK_SERVICE_IMAGE
+    OR MICROS_BUILD_BLK_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
@@ -4025,6 +4077,7 @@ if(
         OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_RS_SERVICE_TEST
+        OR MICROS_BUILD_BLK_SERVICE_TEST
     )
         micros_add_bootstrap_user(
             micros_ds_service
@@ -4054,6 +4107,13 @@ if(
                 PRIVATE
                     MICROS_DS_CONFIGURED_SERVICE_ID=4
                     MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=7
+            )
+        elseif(MICROS_BUILD_BLK_SERVICE_TEST)
+            target_compile_definitions(
+                micros_ds_service
+                PRIVATE
+                    MICROS_DS_CONFIGURED_SERVICE_ID=4
+                    MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=3
             )
         endif()
         add_custom_command(
@@ -4159,6 +4219,40 @@ if(
         )
     endif()
 
+    if(MICROS_BUILD_BLK_SERVICE_IMAGE OR MICROS_BUILD_BLK_SERVICE_TEST)
+        micros_add_bootstrap_user(
+            micros_blk_service
+            micros-blk-service
+            servers/blk/blk_control.c
+            servers/blk/blk_core.c
+            servers/blk/blk_service.c
+        )
+        if(MICROS_BUILD_BLK_SERVICE_TEST)
+            target_compile_definitions(
+                micros_blk_service
+                PRIVATE
+                    MICROS_BLK_CONFIGURED_SERVICE_ID=5
+                    MICROS_BLK_CONFIGURED_DS_SERVICE_ID=4
+            )
+        endif()
+        add_custom_command(
+            TARGET micros_blk_service
+            POST_BUILD
+            COMMAND
+                "${MICROS_PYTHON}"
+                ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
+                --elf
+                "$<TARGET_FILE:micros_blk_service>"
+                --resident-page-limit
+                48
+                --stack-page-count
+                1
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+    endif()
+
     micros_add_bootstrap_user(
         micros_bootstrap_launcher
         micros-bootstrap-launcher
@@ -4176,6 +4270,7 @@ if(
         OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_RS_SERVICE_TEST
+        OR MICROS_BUILD_BLK_SERVICE_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -4259,6 +4354,12 @@ if(
                 micros_vm_server
                 PRIVATE
                     MICROS_RS_SERVICE_TEST=1
+            )
+        elseif(MICROS_BUILD_BLK_SERVICE_TEST)
+            target_compile_definitions(
+                micros_vm_server
+                PRIVATE
+                    MICROS_BLK_SERVICE_TEST=1
             )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             target_compile_definitions(
@@ -4828,6 +4929,46 @@ if(
                 "${MICROS_RS_SERVICE_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
+        elseif(MICROS_BUILD_BLK_SERVICE_TEST)
+            micros_add_bootstrap_user(
+                micros_blk_service_client
+                micros-blk-service-client
+                tests/qemu/blk_service_report.S
+                tests/qemu/ds_service_client.c
+                tests/qemu/blk_service_client.c
+            )
+            set(
+                MICROS_BLK_SERVICE_FIXTURE_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/blk_service_fixture.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_BLK_SERVICE_FIXTURE_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}"
+                    ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_blk_service_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --client-elf "$<TARGET_FILE:micros_blk_service_client>"
+                    --ds-elf "$<TARGET_FILE:micros_ds_service>"
+                    --blk-elf "$<TARGET_FILE:micros_blk_service>"
+                    --output "${MICROS_BLK_SERVICE_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher
+                    micros_vm_server
+                    micros_blk_service_client
+                    micros_ds_service
+                    micros_blk_service
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_blk_service_fixture.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_BLK_SERVICE_FIXTURE_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             micros_add_bootstrap_user(
                 micros_pm_service
@@ -5011,6 +5152,7 @@ add_executable(
     ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
     ${MICROS_SCHEDULER_CORE_SOURCES}
     ${MICROS_SCHEDULER_RUNTIME_SOURCES}
+    ${MICROS_BLK_RUNTIME_SOURCES}
     ${MICROS_BOOT_FOUNDATION_SOURCES}
     kernel/diagnostic/panic.c
     kernel/diagnostic/panic_control_core.c
@@ -5328,6 +5470,30 @@ if(MICROS_BUILD_RS_SERVICE_TEST)
             kernel/tests/rs/rs_service_test.c
             kernel/tests/rs/rs_service_test_fixture.c
             kernel/tests/rs/rs_service_test_report.c
+    )
+endif()
+
+if(MICROS_BUILD_BLK_SERVICE_TEST)
+    add_dependencies(
+        micros
+        micros_bootstrap_launcher
+        micros_vm_server
+        micros_blk_service_client
+        micros_ds_service
+        micros_blk_service
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_BLK_SERVICE_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_BLK_SERVICE_FIXTURE_SOURCE}"
+            kernel/tests/blk/blk_service_test.c
+            kernel/tests/blk/blk_service_test_fixture.c
+            kernel/tests/blk/blk_service_test_report.c
     )
 endif()
 
@@ -6052,6 +6218,37 @@ if(MICROS_BUILD_RS_SERVICE_TEST)
             --require-mmu-ready
             --require-frame-ownership-ready
             --require-objects-ready
+            --timeout
+            180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_BLK_SERVICE_TEST)
+    add_custom_target(
+        test-qemu-blk
+        COMMAND
+            "${MICROS_PYTHON}"
+            ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_blk_reboot.py"
+            --qemu
+            "${MICROS_QEMU}"
+            --kernel
+            "$<TARGET_FILE:micros>"
+            --disk-bytes
+            262144
+            --marker
+            "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker
+            "MICROS_FDT_READY"
+            --marker
+            "MICROS_TRAP_READY"
+            --boot1-marker
+            "MICROS_BLK_TEST_BOOT1_PASS discovery=ds auth=enforced virtio=modern eviction=ok fua=ok flush=ok bootstrap=sealed"
+            --boot2-marker
+            "MICROS_BLK_TEST_BOOT2_PASS discovery=ds reboot=durable verify=exact cache=hit bounds=enforced grants=exact bootstrap=sealed"
             --timeout
             180
         DEPENDS micros

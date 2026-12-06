@@ -35,8 +35,8 @@ def resolve_symbol_address(nm, kernel, symbol):
     return parse_nm_symbol_address(completed.stdout, symbol)
 
 
-def build_qemu_command(*, qemu, kernel, memory="128M"):
-    return [
+def build_qemu_command(*, qemu, kernel, memory="128M", virtio_blk_drive=None):
+    command = [
         qemu,
         "-machine",
         "virt,aia=none",
@@ -60,3 +60,15 @@ def build_qemu_command(*, qemu, kernel, memory="128M"):
         kernel,
         "-no-reboot",
     ]
+    if virtio_blk_drive is not None:
+        command.extend(
+            [
+                "-global",
+                "virtio-mmio.force-legacy=false",
+                "-drive",
+                f"file={virtio_blk_drive},if=none,format=raw,id=hd0",
+                "-device",
+                "virtio-blk-device,drive=hd0",
+            ]
+        )
+    return command

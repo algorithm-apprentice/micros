@@ -56,6 +56,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-ds",
     "test-qemu-sched",
     "test-qemu-rs",
+    "test-qemu-blk",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -82,6 +83,7 @@ IMAGE_WORKFLOWS = (
     "build-ds-service-image",
     "build-sched-service-image",
     "build-rs-service-image",
+    "build-blk-service-image",
     "build-application-images",
 )
 
@@ -141,6 +143,15 @@ IMAGE_INPUTS = {
         "include/micros/",
         "lib/runtime/",
         "servers/rs/",
+        "tools/check_user_elf.py",
+    ),
+    "build-blk-service-image": (
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "cmake/",
+        "include/micros/",
+        "lib/runtime/",
+        "servers/blk/",
         "tools/check_user_elf.py",
     ),
     "build-application-images": (
@@ -1509,7 +1520,12 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/test_generate_sched_service_fixture.py',
  'tests/host/rs_core_test.c',
  'tests/host/rs_model_test.c',
- 'tests/host/test_generate_rs_service_fixture.py')
+ 'tests/host/test_generate_rs_service_fixture.py',
+ 'tests/host/blk_control_test.c',
+ 'tests/host/blk_core_test.c',
+ 'tests/host/blk_model_test.c',
+ 'tests/host/test_generate_blk_service_fixture.py',
+ 'tests/host/test_run_qemu_blk_reboot.py')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1559,6 +1575,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-ds",
     "test-qemu-sched",
     "test-qemu-rs",
+    "test-qemu-blk",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1842,6 +1859,7 @@ GATE_INPUTS = {
         "arch/riscv64/trap_test.S",
     ),
     "test-qemu-mmu": (
+        "arch/riscv64/platform.h",
         "kernel/sv39.c",
         "kernel/mmu_test.c",
         "arch/riscv64/mmu.S",
@@ -2317,6 +2335,25 @@ GATE_INPUTS["test-qemu-rs"] = (
         "tools/generate_rs_service_fixture.py",
         "tools/check_application_elf.py",
         "tools/application_elf_policy.py",
+    )
+)
+GATE_INPUTS["test-qemu-blk"] = (
+    GATE_INPUTS["test-qemu-pm-service"]
+    + (
+        "arch/riscv64/platform.h",
+        "include/micros/ds.h",
+        "include/micros/blk.h",
+        "kernel/blk/",
+        "servers/ds/",
+        "servers/blk/",
+        "kernel/tests/blk/",
+        "tests/qemu/ds_service_client.h",
+        "tests/qemu/ds_service_client.c",
+        "tests/qemu/blk_service_protocol.h",
+        "tests/qemu/blk_service_client.c",
+        "tests/qemu/blk_service_report.S",
+        "tools/generate_blk_service_fixture.py",
+        "tools/run_qemu_blk_reboot.py",
     )
 )
 

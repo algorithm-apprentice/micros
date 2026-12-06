@@ -276,6 +276,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-ds` | Dynamic endpoint/memory publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
 | `cmake --workflow --preset test-qemu-sched` | User-space `SCHED` policy server: DS `"service.sched"` discovery, policy takeover (`START`), real `NO_QUANTUM` decay/renewal, `SET_NICE`, periodic `BALANCE` promotion, `STOP` release, and syscall/IPC authorization enforcement |
 | `cmake --workflow --preset test-qemu-rs` | Reincarnation Server (`RS`) lifecycle and recovery: DS discovery, dynamic `PM_CONTROL`/`VM_CONTROL` worker spawn/reap and endpoint rotation, `PRESERVE` and `DISCARD` state contracts, heartbeat watchdog, `max_restarts` `FAILED` bounds, async DS/RS notifications, and zero RS kernel authority |
+| `cmake --workflow --preset test-qemu-blk` | VirtIO-blk two-boot persistence gate: modern v2 VirtIO-MMIO discovery, `BLK_CONTROL` authorization enforcement, DS `"service.blk"` discovery, 16-block LRU dirty eviction, unaligned multi-block FUA/FLUSH, byte-exact cold-reboot durability across two QEMU runs on one disk image, and range/grant checks |
 | `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
 | `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
 | `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |
@@ -369,6 +370,16 @@ processes through `PM_CONTROL` + `VM_CONTROL` to verify DS `"service.sched"` /
 contracts, heartbeat watchdog timeout detection, bounded crash-loop `FAILED`
 transitions, asynchronous DS + RS kernel notifications, zero RS kernel
 operations, zero leaked grants or dynamic processes, and clean SBI shutdown.
+
+The Milestone 8 VirtIO block persistence gate
+(`cmake --workflow --preset test-qemu-blk`) boots a five-service image
+(`bootstrap-launcher`, `vm`, `pm` client, `ds`, `blk`) twice against the same
+256 KiB raw VirtIO-MMIO v2 backing disk image: Boot 1 verifies DS discovery,
+`BLK_CONTROL` authorization enforcement, 20-block dirty LRU eviction, unaligned
+multi-block FUA writes, and explicit `FLUSH` barriers; Boot 2 cold-boots a
+fresh QEMU VM on the same disk file and verifies byte-exact reboot durability,
+cache hits, out-of-range LBA rejection, exact-direction grant enforcement,
+sealed bootstrap integrity, zero leaked grants, and clean SBI shutdown.
 
 Later POSIX work may use differential tests against MINIX or another reference
 system. Differential tests compare documented results, return values, and
