@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "arch/riscv64/interrupt.h"
+#include "kernel/memory/frame_ownership_internal.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
@@ -863,6 +864,73 @@ micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
         &bootstrap_ownership,
         plan
     );
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_file_page_preflight(
+    struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
+)
+{
+    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct micros_frame_owner owner;
+    uint64_t frame;
+    enum micros_frame_ownership_error result;
+
+    if (!ownership_runtime_ready || !ownership_mutation_is_allowed()
+        || !micros_frame_process_handle_is_valid(process) || index == NULL) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    result = micros_frame_ownership_vm_transition_preflight(ownership);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (install) {
+        if (owner.kind != MICROS_FRAME_OWNER_FREE || ownership->allocator->free_frame_count == 0
+            || !micros_frame_ownership_index_can_insert(ownership, process.slot, frame, 1)) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        }
+    } else if (owner.kind != MICROS_FRAME_OWNER_VM_WIRED || owner.slot != process.slot
+        || owner.generation != process.generation || ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED] == 0
+        || !micros_frame_ownership_index_can_remove(ownership, frame)) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+    }
+    *index = frame;
+    return MICROS_FRAME_OWNERSHIP_OK;
+}
+
+void micros_frame_ownership_runtime_file_page_commit(
+    struct micros_process_handle process, uint64_t index, bool install
+)
+{
+    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+
+    require_vm_ownership_commit("vm-file-page-owner");
+    if (install) {
+        micros_frame_ownership_allocator_mark_allocated(ownership->allocator, index);
+        ownership->owners[index] = (struct micros_frame_owner){
+            process.generation, process.slot, MICROS_FRAME_OWNER_VM_WIRED, 0,
+        };
+        ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        micros_frame_ownership_index_insert_prevalidated(ownership, index);
+        --ownership->allocator->free_frame_count;
+        ++ownership->owned_frame_count;
+        ++ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+    } else {
+        micros_frame_ownership_index_remove_prevalidated(ownership, index);
+        micros_frame_ownership_allocator_mark_free(ownership->allocator, index);
+        ownership->owners[index] = (struct micros_frame_owner){0};
+        ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        ++ownership->allocator->free_frame_count;
+        --ownership->owned_frame_count;
+        --ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+    }
 }
 
 enum micros_kernel_object_error

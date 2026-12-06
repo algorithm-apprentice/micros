@@ -370,6 +370,9 @@ enum micros_vfs_core_error vfs_process_exit(
     if (io == NULL || io->ramfs_call == NULL) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    if (io->file_exit != NULL && !io->file_exit(io->context, request->child_endpoint)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     if (
         release_process_owned_state(
             state,

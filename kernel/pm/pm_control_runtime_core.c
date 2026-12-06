@@ -109,6 +109,7 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_active_mapping(
     const struct micros_process *process;
     const struct micros_vm_kernel_mapping_record *record;
     uint64_t count;
+    uint64_t expected;
 
     if (objects == NULL || ownership == NULL || vm == NULL
         || !micros_pm_control_process_handle_is_valid(handle)) {
@@ -123,13 +124,15 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_active_mapping(
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     record = &vm->mappings[handle.slot];
+    expected = record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT + (record->file_page != 0);
     if (record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !process_handles_equal(record->process, handle)
         || record->root_physical_address != process->address_space_root
-        || ownership->process_frames[handle.slot].count
-            != record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
-        || micros_frame_ownership_count_process(ownership, handle, &count) != MICROS_FRAME_OWNERSHIP_OK
-        || count != record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT) {
+         || ownership->process_frames[handle.slot].count != expected
+         || micros_frame_ownership_count_process(ownership, handle, &count) != MICROS_FRAME_OWNERSHIP_OK
+         || count != expected
+         || (record->file_page != 0 && !frame_has_process_owner(ownership, record->file_page,
+                MICROS_FRAME_OWNER_VM_WIRED, handle))) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     for (size_t index = 0; index < record->entry_count; ++index) {

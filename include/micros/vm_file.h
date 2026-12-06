@@ -1,0 +1,35 @@
+#ifndef MICROS_VM_FILE_H
+#define MICROS_VM_FILE_H
+
+#include <stdint.h>
+
+#define MICROS_VM_FILE_ADDRESS UINT64_C(0x40010000)
+#define MICROS_VM_FILE_PAGE_SIZE 4096
+#define MICROS_VM_FILE_NOTIFY_VFS (UINT64_C(1) << 0)
+
+#define MICROS_VM_FILE_MESSAGE_CONTROL UINT32_C(0x00050003)
+#define MICROS_VM_FILE_MESSAGE_RESULT UINT32_C(0x00050004)
+
+enum micros_vm_file_operation {
+    MICROS_VM_FILE_INSTALL_PAGE = 1,
+    MICROS_VM_FILE_REMOVE_PAGE,
+};
+
+enum micros_vm_file_command {
+    MICROS_VM_FILE_PREPARE = 1,
+    MICROS_VM_FILE_COMPLETE,
+    MICROS_VM_FILE_UNMAP,
+    MICROS_VM_FILE_EXIT,
+};
+
+enum micros_vm_file_result {
+    MICROS_VM_FILE_OK = 0,
+    MICROS_VM_FILE_MALFORMED = -1,
+    MICROS_VM_FILE_CALLER = -2,
+    MICROS_VM_FILE_STATE = -3,
+    MICROS_VM_FILE_BUSY = -4,
+    MICROS_VM_FILE_NO_SPACE = -5,
+    MICROS_VM_FILE_IO = -6,
+};
+
+#endif

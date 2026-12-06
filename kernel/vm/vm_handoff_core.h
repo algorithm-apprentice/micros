@@ -119,6 +119,7 @@ struct micros_vm_kernel_mapping_record {
     uint64_t table_frames[MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint64_t entry;
     uint64_t stack_pointer;
+    uint64_t file_page;
     struct micros_vm_kernel_mapping_entry
         entries[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };

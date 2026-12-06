@@ -34,6 +34,7 @@ enum micros_vm_core_error micros_vm_exit_release_begin(
     }
     record = &state->mapping_records[slot];
     if (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || state->file_pages[slot] != 0
         || record->load_token != load_token
         || record->mapping_generation != mapping_generation
         || record->semantic_pid != semantic_pid) {

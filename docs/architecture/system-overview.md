@@ -394,6 +394,15 @@ mutation before acknowledging it. Applications keep the same descriptor and
 directory-record formats and do not hold authority over the filesystem or
 block endpoints.
 
+The MFS profile can also map one private file page into an active application
+from a readable descriptor. VFS sends a short admission request to VM, then
+services VM's notification from its receive loop. VM stays available to PM
+while VFS reads the page. Separate grants carry the bytes into VM, which
+selects the frame and asks the kernel to install a read-only, non-executable
+leaf. `UNMAP_FILE` or normal exit releases it. See
+[ADR-0154](../adr/0154-asynchronous-file-backed-vm.md) for the retained
+identity, page budget, and cleanup rules.
+
 ### Interrupts
 
 The boot hart timer uses OpenSBI TIME absolute deadlines. The kernel owns

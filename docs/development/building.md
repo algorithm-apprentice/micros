@@ -692,7 +692,7 @@ artifact checks.
 | `cmake --workflow --preset build-mfs-service-image` | Standalone `micros-mfs-service.elf`; complete footprint and external stack within 64 pages |
 | `cmake --workflow --preset test-qemu-mfs` | Stops the first RISC-V64 QEMU instance at the guest's durable dirty-volume marker; boots a second on the same image to check data and metadata, orphan recovery, and clean unmount/remount |
 | `cmake --workflow --preset build-mfs-root-image` | Builds the bootable seven-service kernel, checked service and application ELFs, and the initial MFS disk |
-| `cmake --workflow --preset test-qemu-mfs-root` | Rejects a blank disk without formatting it, runs the production shell on the MFS root, checks pathname and descriptor I/O and inode reference balance, then reads the data and mode from a second guest on the same disk |
+| `cmake --workflow --preset test-qemu-mfs-root` | Rejects a blank disk without formatting it, checks descriptor I/O and private file mappings through VFS, and verifies persistence and ownership balance across two cold boots |
 | `cmake --workflow --preset build-application-images` | Checked standalone ELFs for production `init`, `sh`, `echo`, `cat`, `ls`, `ps`, runtime probes, and `userland-seed.bin` / `application-seed.bin` / `elf-spawn-seed.bin` |
 | `cmake --workflow --preset test-qemu-shell` | Boots the full six-service v0.1 system into production `/sbin/init` and `/bin/sh`, executes `echo`, `cat /etc/motd`, `ls /bin`, `ps`, and `exit`, verifies baseline resource equality, and shuts down cleanly |
 

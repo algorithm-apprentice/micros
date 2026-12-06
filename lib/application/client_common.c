@@ -1,4 +1,5 @@
 #include "lib/application/client_internal.h"
+#include "micros/vm_file.h"
 
 #include "micros/application_runtime.h"
 #include "micros/runtime.h"
@@ -128,10 +129,14 @@ static bool application_client_vfs_success_is_valid(
     case MICROS_VFS_MESSAGE_CLOSE:
     case MICROS_VFS_MESSAGE_MKDIR:
     case MICROS_VFS_MESSAGE_CHDIR:
+    case MICROS_VFS_MESSAGE_UNMAP_FILE:
         return result->descriptor == 0
             && result->mode == 0
             && result->count == 0
             && result->position == 0;
+    case MICROS_VFS_MESSAGE_MAP_FILE:
+        return result->descriptor == 0 && result->mode == 0 && result->count == 0
+            && result->position == MICROS_VM_FILE_ADDRESS;
     case MICROS_VFS_MESSAGE_READ:
     case MICROS_VFS_MESSAGE_WRITE:
         return result->descriptor == 0
