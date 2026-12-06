@@ -832,6 +832,118 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         &fixture->plan
                     ) == MICROS_BOOTSTRAP_ERROR_PROFILE
                 );
+                /* Verify canonical BLK profile acceptance and invalid BLK rejection */
+                {
+                    struct micros_bootstrap_manifest blk_manifest = rs_manifest;
+                    struct micros_bootstrap_expected_service blk_expected[7];
+                    struct micros_bootstrap_image_info blk_images[7];
+                    struct micros_privilege_profile blk_profiles[11];
+
+                    rs_profiles[9].call_targets =
+                        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+                        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED);
+                    rs_expected[5].call_targets = rs_profiles[9].call_targets;
+                    memcpy(blk_expected, rs_expected, sizeof(rs_expected));
+                    memcpy(blk_images, rs_images, sizeof(rs_images));
+                    memcpy(blk_profiles, rs_profiles, sizeof(rs_profiles));
+                    blk_manifest.header.entry_count = 7;
+                    blk_manifest.header.total_user_page_limit = 22;
+                    blk_manifest.entries[6] = rs_manifest.entries[5];
+                    blk_manifest.entries[6].service_id = 7;
+                    blk_manifest.entries[6].image_id = 107;
+                    blk_manifest.entries[6].process_slot = 6;
+                    blk_manifest.entries[6].profile_id = MICROS_PRIVILEGE_PROFILE_BLK;
+                    blk_manifest.entries[6].prerequisites = UINT64_C(1) << 4;
+                    bootstrap_manifest_test_set_name(
+                        blk_manifest.entries[6].service_name,
+                        "blk"
+                    );
+                    bootstrap_manifest_test_set_name(
+                        blk_manifest.entries[6].profile_name,
+                        "BLK"
+                    );
+                    blk_expected[6] = rs_expected[5];
+                    blk_expected[6].service_id = 7;
+                    blk_expected[6].image_id = 107;
+                    blk_expected[6].process_slot = 6;
+                    blk_expected[6].profile_id = MICROS_PRIVILEGE_PROFILE_BLK;
+                    blk_expected[6].prerequisites = UINT64_C(1) << 4;
+                    blk_expected[6].call_targets =
+                        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS);
+                    bootstrap_manifest_test_set_name(
+                        blk_expected[6].service_name,
+                        "blk"
+                    );
+                    bootstrap_manifest_test_set_name(
+                        blk_expected[6].profile_name,
+                        "BLK"
+                    );
+                    blk_images[6] = rs_images[5];
+                    blk_images[6].image_id = 107;
+                    blk_profiles[10] = (struct micros_privilege_profile){
+                        .id = MICROS_PRIVILEGE_PROFILE_BLK,
+                        .operations =
+                            MICROS_PRIVILEGE_OPERATION_RECEIVE
+                            | MICROS_PRIVILEGE_OPERATION_CALL
+                            | MICROS_PRIVILEGE_OPERATION_REPLY
+                            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                        .call_targets = blk_expected[6].call_targets,
+                        .notify_targets = 0,
+                        .kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL,
+                    };
+                    bootstrap_manifest_test_set_name(blk_profiles[10].name, "BLK");
+                    /* VFS may target installed BLK */
+                    blk_profiles[5].call_targets |=
+                        UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
+                    EXPECT_TRUE(
+                        micros_bootstrap_manifest_validate(
+                            &blk_manifest,
+                            blk_expected,
+                            7,
+                            blk_images,
+                            7,
+                            blk_profiles,
+                            11,
+                            48,
+                            &fixture->plan
+                        ) == MICROS_BOOTSTRAP_OK
+                    );
+                    /* Reject APPLICATION attempting to call BLK directly */
+                    blk_profiles[6].call_targets |=
+                        UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
+                    EXPECT_TRUE(
+                        micros_bootstrap_manifest_validate(
+                            &blk_manifest,
+                            blk_expected,
+                            7,
+                            blk_images,
+                            7,
+                            blk_profiles,
+                            11,
+                            48,
+                            &fixture->plan
+                        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                    );
+                    /* Reject BLK missing BLK_CONTROL kernel operation */
+                    blk_profiles[6].call_targets &=
+                        ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
+                    blk_profiles[10].kernel_operations = 0;
+                    EXPECT_TRUE(
+                        micros_bootstrap_manifest_validate(
+                            &blk_manifest,
+                            blk_expected,
+                            7,
+                            blk_images,
+                            7,
+                            blk_profiles,
+                            11,
+                            48,
+                            &fixture->plan
+                        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                    );
+                }
             }
         }
     }
