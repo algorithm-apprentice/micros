@@ -11,7 +11,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_NOT_SUPPORTED && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_INTERRUPTED && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_success_fields_are_valid(

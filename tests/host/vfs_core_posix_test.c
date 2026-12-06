@@ -901,6 +901,62 @@ static bool fifo_session_reset_and_edge_cases(struct vfs_core_test_context *cont
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
     }
 
+    /* ADR-0160: VFS_CONTROL_INTERRUPT_PROCESS cancels blocked pipe read & FIFO open with EINTR. */
+    {
+        struct micros_vfs_control_request ctrl = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS,
+            .source = context->state.pm_endpoint,
+            .reply_token = 900,
+            .child_endpoint = p1,
+        };
+        struct micros_vfs_control_result_action ctrl_act;
+        uint32_t pr;
+        uint32_t pw;
+
+        /* No-op when process is not blocked in VFS. */
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.active && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+        /* Interrupt blocked pipe read. */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+        req.source = p1;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        pr = act.descriptor;
+        pw = (uint32_t)act.position;
+        req = transfer(context, p1, pr, 251, NULL, 8);
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        context->fixture.async_reply_count = 0;
+        ctrl.reply_token = 901;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.active && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 251
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pr, MICROS_VFS_RESULT_OK)
+              && fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pw, MICROS_VFS_RESULT_OK));
+
+        /* Interrupt blocked FIFO open and verify pipe + vnode are reclaimed cleanly. */
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_MKFIFO, 252, "/eintr_fifo");
+        req.mode = 0600;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 253, "/eintr_fifo");
+        req.open_flags = MICROS_VFS_OPEN_READ;
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        context->fixture.async_reply_count = 0;
+        ctrl.reply_token = 902;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.active && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 253
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 254, "/eintr_fifo");
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+
     CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
     return true;
 }
