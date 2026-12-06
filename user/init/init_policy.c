@@ -61,6 +61,22 @@ bool micros_init_run_session(
     ) {
         return false;
     }
+    for (;;) {
+        struct micros_application_pm_result orphan_result;
+
+        if (
+            micros_application_wait_flags(0, MICROS_PM_WAIT_NOHANG, &orphan_result)
+                != MICROS_APPLICATION_CLIENT_OK
+        ) {
+            return false;
+        }
+        if (orphan_result.result == MICROS_PM_RESULT_NO_CHILD || orphan_result.pid == 0) {
+            break;
+        }
+        if (orphan_result.result != MICROS_PM_RESULT_OK) {
+            return false;
+        }
+    }
     micros_init_checkpoint_reaped(client);
     return true;
 }

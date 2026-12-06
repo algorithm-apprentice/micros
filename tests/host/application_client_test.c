@@ -25,6 +25,7 @@ enum fake_operation {
     FAKE_SIGACTION,
     FAKE_SIGPROCMASK,
     FAKE_SIGSUSPEND,
+    FAKE_JOB_CONTROL,
     FAKE_PROCESS_LIST,
     FAKE_OPEN,
     FAKE_CLOSE,
@@ -646,6 +647,72 @@ micros_runtime_result_t micros_runtime_call(
             );
         }
         break;
+    case FAKE_JOB_CONTROL:
+        valid = destination == micros_application_pm_endpoint
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION;
+        if (valid && message->type == MICROS_PM_MESSAGE_SETPGID) {
+            valid = read_u64(message->payload + 8) == 5 && read_u64(message->payload + 16) == 5;
+            if (valid) {
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_SETPGID, MICROS_PM_RESULT_OK,
+                    0, MICROS_PM_EXIT_NONE, 0
+                );
+            }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_GETPGID) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_GETPGID, MICROS_PM_RESULT_OK,
+                5, MICROS_PM_EXIT_NONE, 0
+            );
+        } else if (valid && message->type == MICROS_PM_MESSAGE_SETSID) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_SETSID, MICROS_PM_RESULT_OK,
+                7, MICROS_PM_EXIT_NONE, 0
+            );
+        } else if (valid && message->type == MICROS_PM_MESSAGE_GETSID) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_GETSID, MICROS_PM_RESULT_OK,
+                7, MICROS_PM_EXIT_NONE, 0
+            );
+        } else if (valid && message->type == MICROS_PM_MESSAGE_TCGETPGRP) {
+            valid = read_u32(message->payload + 4) == 0;
+            if (valid) {
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_TCGETPGRP, MICROS_PM_RESULT_OK,
+                    5, MICROS_PM_EXIT_NONE, 0
+                );
+            }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_TCSETPGRP) {
+            valid = read_u32(message->payload + 4) == 0 && read_u64(message->payload + 8) == 5;
+            if (valid) {
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_TCSETPGRP, MICROS_PM_RESULT_OK,
+                    0, MICROS_PM_EXIT_NONE, 0
+                );
+            }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_KILL) {
+            uint32_t scope = read_u32(message->payload + 16);
+
+            valid = (scope == MICROS_PM_KILL_TARGET_PGID && read_u64(message->payload + 8) == 5)
+                || (scope == MICROS_PM_KILL_TARGET_ALL && read_u64(message->payload + 8) == 0);
+            if (valid) {
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_KILL, MICROS_PM_RESULT_OK,
+                    0, MICROS_PM_EXIT_NONE, 0
+                );
+            }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_WAIT) {
+            valid = (read_u32(message->payload + 4) & MICROS_PM_WAIT_PGID) != 0
+                && read_u64(message->payload + 8) == 5;
+            if (valid) {
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_WAIT, MICROS_PM_RESULT_OK,
+                    8, MICROS_PM_EXIT_SIGNALED, MICROS_SIGKILL
+                );
+            }
+        } else {
+            valid = false;
+        }
+        break;
     case FAKE_PROCESS_LIST:
         valid = destination == micros_application_pm_endpoint
             && fake_process_list(message);
@@ -890,6 +957,31 @@ static bool test_pm_clients(void)
             && result.result == MICROS_PM_RESULT_INTERRUPTED
             && micros_application_sigsuspend(~MICROS_SIGNAL_ALL_MASK, &result)
                 == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        );
+        fake_reset(FAKE_JOB_CONTROL);
+        EXPECT_TRUE(
+            micros_application_setpgid(5, 5, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK
+            && micros_application_getpgid(5, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK && result.pid == 5
+            && micros_application_setsid(&result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK && result.pid == 7
+            && micros_application_getsid(0, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK && result.pid == 7
+            && micros_application_tcgetpgrp(0, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK && result.pid == 5
+            && micros_application_tcsetpgrp(0, 5, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK
+            && micros_application_kill_group(5, MICROS_SIGTERM, &result)
+                == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK
+            && micros_application_kill_all(MICROS_SIGTERM, &result)
+                == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK
+            && micros_application_wait_pgid(5, 0, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK
+            && result.pid == 8 && result.exit_kind == MICROS_PM_EXIT_SIGNALED
+            && result.exit_code == MICROS_SIGKILL
         );
     }
     return true;

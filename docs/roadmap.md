@@ -44,8 +44,14 @@ deferred signal-frame delivery, `sigreturn`, `EINTR` cancellation of PM and VFS
 waits, `SIGSTOP`/`SIGCONT` job-control wait reporting, `SIGCHLD`, async
 `SIGKILL`, and caught hardware fault signals
 ([ADR-0160](adr/0160-posix-signals-and-asynchronous-delivery.md),
-`test-qemu-signals`). Process groups/sessions, credentials, clocks/timers, and
-public POSIX headers/libc remain open.
+`test-qemu-signals`). Slice 7 adds POSIX process groups, sessions, controlling
+terminal foreground groups (`setpgid`, `getpgid`, `setsid`, `getsid`,
+`tcgetpgrp`, `tcsetpgrp`), process-group `kill`/`wait`, orphaned process group
+`SIGHUP`/`SIGCONT`, background `SIGTTIN`/`SIGTTOU`, and hardware UART
+`Ctrl-C`/`Ctrl-\`/`Ctrl-Z` foreground signaling
+([ADR-0161](adr/0161-process-groups-sessions-and-job-control.md),
+`test-qemu-job-control`). Credentials, clocks/timers, and public POSIX
+headers/libc remain open.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

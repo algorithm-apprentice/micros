@@ -345,6 +345,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-exec",
                         "test-qemu-fork",
                         "test-qemu-signals",
+                        "test-qemu-job-control",
                     ]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
@@ -1125,6 +1126,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-exec": "tests/qemu/exec_probe.c",
             "test-qemu-fork": "tests/qemu/fork_probe.c",
             "test-qemu-signals": "tests/qemu/signals_probe.c",
+            "test-qemu-job-control": "tests/qemu/job_control_probe.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),

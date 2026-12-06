@@ -283,4 +283,52 @@ enum micros_application_client_error micros_application_sigsuspend(
 void micros_application_sigreturn(uintptr_t frame_sp);
 void micros_application_sigreturn_trampoline(void);
 
+enum micros_application_client_error micros_application_setpgid(
+    uint64_t pid,
+    uint64_t pgid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_getpgid(
+    uint64_t pid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setsid(
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_getsid(
+    uint64_t pid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_tcgetpgrp(
+    uint32_t descriptor,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_tcsetpgrp(
+    uint32_t descriptor,
+    uint64_t pgid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_kill_group(
+    uint64_t pgid,
+    uint32_t signo,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_kill_all(
+    uint32_t signo,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_wait_pgid(
+    uint64_t pgid,
+    uint32_t flags,
+    struct micros_application_pm_result *result
+);
+
 #endif
