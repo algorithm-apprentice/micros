@@ -3306,6 +3306,17 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/vm/vm_file_protocol.c
         tests/host/vm_file_test.c
     )
+    add_executable(vm_region_test
+        servers/vm/vm_region.c
+        lib/vm/vm_dynamic_protocol.c
+        tests/host/vm_region_test.c
+    )
+    add_executable(vm_dynamic_test
+        servers/vm/vm_region.c
+        servers/vm/vm_dynamic.c
+        lib/vm/vm_dynamic_protocol.c
+        tests/host/vm_dynamic_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3328,6 +3339,8 @@ if(MICROS_BUILD_HOST_TESTS)
             mfs_model_test
             vfs_mfs_test
             vm_file_test
+            vm_region_test
+            vm_dynamic_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3370,6 +3383,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME mfs-model COMMAND mfs_model_test)
     add_test(NAME vfs-mfs COMMAND vfs_mfs_test)
     add_test(NAME vm-file COMMAND vm_file_test)
+    add_test(NAME vm-region COMMAND vm_region_test)
+    add_test(NAME vm-dynamic COMMAND vm_dynamic_test)
     set_tests_properties(mfs-model PROPERTIES LABELS slow)
     add_dependencies(
         test-unit-fast
@@ -3391,6 +3406,8 @@ if(MICROS_BUILD_HOST_TESTS)
         mfs_core_test
         vfs_mfs_test
         vm_file_test
+        vm_region_test
+        vm_dynamic_test
     )
     add_dependencies(
         test-unit
@@ -3413,6 +3430,8 @@ if(MICROS_BUILD_HOST_TESTS)
         mfs_model_test
         vfs_mfs_test
         vm_file_test
+        vm_region_test
+        vm_dynamic_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")

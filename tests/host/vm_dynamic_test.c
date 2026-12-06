@@ -1,0 +1,495 @@
+#include "servers/vm/vm_dynamic.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define EXPECT_TRUE(cond) \
+    do { \
+        if (!(cond)) { \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            return false; \
+        } \
+    } while (0)
+
+enum {
+    TEST_FRAME_POOL_CAPACITY = 64,
+    TEST_APP_SLOT = 6,
+    TEST_APP_ENDPOINT = (1U << MICROS_ENDPOINT_SLOT_BITS) | TEST_APP_SLOT,
+};
+
+struct fake_vm_env {
+    bool frame_used[TEST_FRAME_POOL_CAPACITY];
+    uint32_t free_frames;
+    bool app_active;
+    uint32_t install_table_calls;
+    uint32_t remove_table_calls;
+    uint32_t map_page_calls;
+    uint32_t restore_page_calls;
+    uint32_t protect_page_calls;
+    uint32_t hide_page_calls;
+    uint32_t unmap_page_calls;
+    uint32_t resume_calls;
+    uint32_t kill_calls;
+    uint32_t last_kill_cause;
+    uint64_t last_mapped_pa;
+    uint64_t last_restored_pa;
+    uint64_t last_fault_token;
+    uint64_t fail_alloc_after;
+    uint64_t alloc_count;
+};
+
+static uint64_t frame_pa(size_t index)
+{
+    return UINT64_C(0x82000000) + (uint64_t)index * MICROS_VM_DYNAMIC_PAGE_SIZE;
+}
+
+static void fake_env_init(struct fake_vm_env *env, uint32_t frame_count)
+{
+    memset(env, 0, sizeof(*env));
+    env->app_active = true;
+    env->free_frames = frame_count;
+    for (size_t i = frame_count; i < TEST_FRAME_POOL_CAPACITY; ++i) {
+        env->frame_used[i] = true;
+    }
+    env->fail_alloc_after = UINT64_MAX;
+}
+
+static bool fake_alloc_frame(void *ctx, uint64_t *pa_out)
+{
+    struct fake_vm_env *env = ctx;
+    if (env->alloc_count >= env->fail_alloc_after) {
+        return false;
+    }
+    for (size_t i = 0; i < TEST_FRAME_POOL_CAPACITY; ++i) {
+        if (!env->frame_used[i]) {
+            env->frame_used[i] = true;
+            --env->free_frames;
+            ++env->alloc_count;
+            *pa_out = frame_pa(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void fake_free_frame(void *ctx, uint64_t pa)
+{
+    struct fake_vm_env *env = ctx;
+    size_t idx = (size_t)((pa - UINT64_C(0x82000000)) / MICROS_VM_DYNAMIC_PAGE_SIZE);
+    if (idx < TEST_FRAME_POOL_CAPACITY && env->frame_used[idx]) {
+        env->frame_used[idx] = false;
+        ++env->free_frames;
+    }
+}
+
+static bool fake_resolve_app(void *ctx, micros_endpoint_t ep, uint16_t *slot)
+{
+    struct fake_vm_env *env = ctx;
+    if (!env->app_active || ep != TEST_APP_ENDPOINT) {
+        return false;
+    }
+    *slot = TEST_APP_SLOT;
+    return true;
+}
+
+static enum micros_syscall_abi_result fake_install_table(
+    void *ctx, micros_endpoint_t ep, uint16_t middle_index, uint64_t pa
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)middle_index;
+    (void)pa;
+    ++env->install_table_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_remove_table(
+    void *ctx, micros_endpoint_t ep, uint16_t middle_index, uint64_t pa
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)middle_index;
+    (void)pa;
+    ++env->remove_table_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_map_page(
+    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)va;
+    (void)prot;
+    ++env->map_page_calls;
+    env->last_mapped_pa = pa;
+    if (flags == MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN) {
+        ++env->restore_page_calls;
+        env->last_restored_pa = pa;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_protect_page(
+    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)va;
+    (void)pa;
+    ++env->protect_page_calls;
+    if (prot == MICROS_VM_PROT_NONE) {
+        ++env->hide_page_calls;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_unmap_page(
+    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t flags
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)va;
+    (void)pa;
+    (void)flags;
+    ++env->unmap_page_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_fault_resume(
+    void *ctx, micros_endpoint_t ep, uint64_t token
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    ++env->resume_calls;
+    env->last_fault_token = token;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_fault_kill(
+    void *ctx, micros_endpoint_t ep, uint64_t token, uint32_t cause
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    ++env->kill_calls;
+    env->last_fault_token = token;
+    env->last_kill_cause = cause;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_exit_unmap_page(
+    void *ctx, uint64_t exit_token, uint64_t load_token, uint64_t mapping_generation,
+    uint64_t va, uint64_t pa, uint32_t flags
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)exit_token;
+    (void)load_token;
+    (void)mapping_generation;
+    (void)va;
+    (void)pa;
+    (void)flags;
+    ++env->unmap_page_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_exit_remove_table(
+    void *ctx, uint64_t exit_token, uint64_t load_token, uint64_t mapping_generation,
+    uint16_t middle_index, uint64_t pa
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)exit_token;
+    (void)load_token;
+    (void)mapping_generation;
+    (void)middle_index;
+    (void)pa;
+    ++env->remove_table_calls;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static const struct micros_vm_dynamic_backend fake_backend = {
+    .alloc_frame = fake_alloc_frame,
+    .free_frame = fake_free_frame,
+    .resolve_application = fake_resolve_app,
+    .install_table = fake_install_table,
+    .remove_table = fake_remove_table,
+    .map_page = fake_map_page,
+    .protect_page = fake_protect_page,
+    .unmap_page = fake_unmap_page,
+    .fault_resume = fake_fault_resume,
+    .fault_kill = fake_fault_kill,
+    .exit_unmap_page = fake_exit_unmap_page,
+    .exit_remove_table = fake_exit_remove_table,
+};
+
+static struct micros_vm_region_store store;
+
+static bool test_protocol_codec(void)
+{
+    struct micros_ipc_message msg = {0};
+    struct micros_vm_user_request req = {0};
+    struct micros_vm_user_reply rep = {0};
+
+    micros_vm_user_encode_mmap(
+        MICROS_VM_DYNAMIC_BASE, 8192, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &msg
+    );
+    EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(req.type == MICROS_VM_MESSAGE_MMAP);
+    EXPECT_TRUE(req.address == MICROS_VM_DYNAMIC_BASE && req.length == 8192);
+    EXPECT_TRUE(req.prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE));
+
+    /* Non-zero tail rejected as malformed. */
+    msg.payload[47] = 1;
+    EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_MALFORMED);
+
+    /* Bad version rejected. */
+    msg.payload[47] = 0;
+    msg.payload[0] = 2;
+    EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_BAD_VERSION);
+
+    micros_vm_user_encode_reply(
+        MICROS_VM_MESSAGE_MMAP, MICROS_VM_USER_RESULT_OK, MICROS_VM_DYNAMIC_BASE, &msg
+    );
+    EXPECT_TRUE(micros_vm_user_decode_reply(&msg, &rep));
+    EXPECT_TRUE(rep.command == MICROS_VM_MESSAGE_MMAP);
+    EXPECT_TRUE(rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(rep.address == MICROS_VM_DYNAMIC_BASE);
+
+    /* W^X and write-only checks. */
+    EXPECT_TRUE(micros_vm_prot_is_valid(MICROS_VM_PROT_NONE));
+    EXPECT_TRUE(micros_vm_prot_is_valid(MICROS_VM_PROT_READ));
+    EXPECT_TRUE(micros_vm_prot_is_valid(MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE));
+    EXPECT_TRUE(micros_vm_prot_is_valid(MICROS_VM_PROT_EXEC));
+    EXPECT_TRUE(micros_vm_prot_is_valid(MICROS_VM_PROT_READ | MICROS_VM_PROT_EXEC));
+    EXPECT_TRUE(!micros_vm_prot_is_valid(MICROS_VM_PROT_WRITE));
+    EXPECT_TRUE(!micros_vm_prot_is_valid(MICROS_VM_PROT_WRITE | MICROS_VM_PROT_EXEC));
+    EXPECT_TRUE(!micros_vm_prot_is_valid(MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE | MICROS_VM_PROT_EXEC));
+    return true;
+}
+
+static bool test_demand_zero_mprotect_prot_none_and_exit(void)
+{
+    struct fake_vm_env env;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    struct micros_vm_page_fault_info fault = {0};
+    uint64_t mapped_base = 0;
+    uint64_t original_pa = 0;
+
+    fake_env_init(&env, 16);
+    micros_vm_region_store_init(&store);
+
+    /* 1. Demand-zero MMAP of 4 pages allocates 0 physical frames up front. */
+    micros_vm_user_encode_mmap(
+        0, 4 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep));
+    EXPECT_TRUE(rep.result == MICROS_VM_USER_RESULT_OK);
+    mapped_base = rep.address;
+    EXPECT_TRUE(mapped_base == MICROS_VM_DYNAMIC_BASE);
+    EXPECT_TRUE(env.free_frames == 16);
+
+    /* Reject W^X and FIXED overlap. */
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE | MICROS_VM_PROT_EXEC,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    micros_vm_user_encode_mmap(
+        mapped_base, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_FIXED, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_EXISTS);
+
+    /* 2. Store page fault (cause=15) on page 1 allocates 1 L0 table + 1 data frame and resumes. */
+    fault = (struct micros_vm_page_fault_info){
+        .version = MICROS_VM_PAGE_FAULT_INFO_VERSION,
+        .size = MICROS_VM_PAGE_FAULT_INFO_SIZE,
+        .endpoint = TEST_APP_ENDPOINT,
+        .cause = 15,
+        .fault_token = 101,
+        .fault_address = mapped_base + MICROS_VM_DYNAMIC_PAGE_SIZE + 64,
+        .fault_pc = UINT64_C(0x40000100),
+    };
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(env.install_table_calls == 1);
+    EXPECT_TRUE(env.map_page_calls == 1);
+    EXPECT_TRUE(env.resume_calls == 1 && env.last_fault_token == 101);
+    EXPECT_TRUE(env.free_frames == 14);
+    original_pa = env.last_mapped_pa;
+
+    /* 3. Partial mprotect of middle 2 pages [1..3) to PROT_NONE hides page 1 and frees empty L0 table! */
+    micros_vm_user_encode_mprotect(
+        mapped_base + MICROS_VM_DYNAMIC_PAGE_SIZE, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_NONE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.hide_page_calls == 1);
+    EXPECT_TRUE(env.remove_table_calls == 1);
+    EXPECT_TRUE(env.free_frames == 15); /* L0 table freed, hidden data frame preserved! */
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].region_count == 3);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].hidden_page_count == 1);
+    EXPECT_TRUE(store.processes[TEST_APP_SLOT].mapped_page_count == 0);
+
+    /* Faulting on PROT_NONE page kills process cleanly. */
+    fault.fault_token = 102;
+    fault.cause = 13;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(env.kill_calls == 1 && env.last_fault_token == 102 && env.last_kill_cause == 13);
+
+    /* 4. mprotect back to PROT_READ and fault restores the EXACT SAME original_pa without allocating a new data frame! */
+    micros_vm_user_encode_mprotect(
+        mapped_base + MICROS_VM_DYNAMIC_PAGE_SIZE, 2 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.free_frames == 15); /* lazy restore! */
+
+    /* Store fault on PROT_READ must kill! */
+    fault.fault_token = 103;
+    fault.cause = 15;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(env.kill_calls == 2 && env.last_kill_cause == 15);
+
+    /* Load fault on PROT_READ restores exact original_pa! */
+    fault.fault_token = 104;
+    fault.cause = 13;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(env.restore_page_calls == 1 && env.last_restored_pa == original_pa);
+    EXPECT_TRUE(env.resume_calls == 2 && env.last_fault_token == 104);
+    EXPECT_TRUE(env.free_frames == 14); /* L0 table + preserved original_pa */
+
+    /* 5. Unmapped address fault kills cleanly. */
+    fault.fault_token = 105;
+    fault.fault_address = UINT64_C(0x0000000000000010);
+    fault.cause = 13;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(env.kill_calls == 3);
+
+    /* 6. Partial munmap of [1..2) unmaps page 1 and frees L0 table, leaving pages 0, 2, 3 regions. */
+    micros_vm_user_encode_munmap(mapped_base + MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.free_frames == 16);
+
+    /* Coverage check rejects mprotect spanning the hole. */
+    micros_vm_user_encode_mprotect(mapped_base, 4 * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_NOT_MAPPED);
+
+    /* Fault in page 0 and page 3, hide page 3, then run exit teardown -> 100% frames returned! */
+    fault.fault_token = 106;
+    fault.fault_address = mapped_base;
+    fault.cause = 15;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    fault.fault_token = 107;
+    fault.fault_address = mapped_base + 3 * MICROS_VM_DYNAMIC_PAGE_SIZE;
+    fault.cause = 15;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    micros_vm_user_encode_mprotect(
+        mapped_base + 3 * MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_NONE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(env.free_frames == 13); /* 1 L0 table + 1 mapped + 1 hidden */
+
+    EXPECT_TRUE(micros_vm_dynamic_release_process_exit(&store, &fake_backend, &env, TEST_APP_SLOT, 1, 2, 3));
+    EXPECT_TRUE(env.free_frames == 16);
+    EXPECT_TRUE(store.used_regions == 0 && store.used_pages == 0
+        && store.used_blocks == 0 && store.used_tables == 0);
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+    return true;
+}
+
+static bool test_populate_oom_rollback_and_fault_oom(void)
+{
+    struct fake_vm_env env;
+    struct micros_ipc_message req = {0};
+    struct micros_ipc_message reply = {0};
+    struct micros_vm_user_reply rep = {0};
+    struct micros_vm_page_fault_info fault = {0};
+
+    /* Only 3 frames available: POPULATE 4 pages needs 1 table + 4 data = 5 frames -> must roll back cleanly! */
+    fake_env_init(&env, 3);
+    micros_vm_region_store_init(&store);
+
+    micros_vm_user_encode_mmap(
+        0, 4 * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_POPULATE, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_NO_SPACE);
+    EXPECT_TRUE(env.free_frames == 3);
+    EXPECT_TRUE(store.used_regions == 0 && store.used_pages == 0 && store.used_tables == 0);
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+
+    /* Demand-zero succeeds with 1 frame left, but faulting needs 1 table + 1 page = 2 -> OOM kills cleanly with 0 leaks! */
+    fake_env_init(&env, 1);
+    micros_vm_user_encode_mmap(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    fault = (struct micros_vm_page_fault_info){
+        .version = MICROS_VM_PAGE_FAULT_INFO_VERSION,
+        .size = MICROS_VM_PAGE_FAULT_INFO_SIZE,
+        .endpoint = TEST_APP_ENDPOINT,
+        .cause = 15,
+        .fault_token = 200,
+        .fault_address = rep.address,
+        .fault_pc = UINT64_C(0x40000100),
+    };
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(env.kill_calls == 1 && env.last_fault_token == 200);
+    EXPECT_TRUE(env.free_frames == 1);
+    EXPECT_TRUE(store.used_pages == 0 && store.used_tables == 0);
+    EXPECT_TRUE(micros_vm_region_store_validate(&store));
+    return true;
+}
+
+int main(void)
+{
+    if (!test_protocol_codec()
+        || !test_demand_zero_mprotect_prot_none_and_exit()
+        || !test_populate_oom_rollback_and_fault_oom()) {
+        return 1;
+    }
+    printf("vm_dynamic_test: PASS\n");
+    return 0;
+}

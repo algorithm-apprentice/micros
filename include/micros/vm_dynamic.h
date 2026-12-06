@@ -1,0 +1,160 @@
+#ifndef MICROS_VM_DYNAMIC_H
+#define MICROS_VM_DYNAMIC_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "micros/endpoint.h"
+#include "micros/ipc.h"
+
+enum {
+    MICROS_VM_DYNAMIC_PROTOCOL_VERSION = 1,
+    MICROS_VM_DYNAMIC_PAGE_SIZE = 4096,
+    MICROS_VM_DYNAMIC_MIDDLE_INDEX_MIN = 1,
+    MICROS_VM_DYNAMIC_MIDDLE_INDEX_MAX = 510,
+    MICROS_VM_PAGE_FAULT_INFO_VERSION = 1,
+    MICROS_VM_PAGE_FAULT_INFO_SIZE = 40,
+};
+
+#define MICROS_VM_DYNAMIC_BASE UINT64_C(0x0000000040200000)
+#define MICROS_VM_DYNAMIC_LIMIT UINT64_C(0x000000007fe00000)
+
+#define MICROS_VM_PROT_NONE UINT32_C(0x00000000)
+#define MICROS_VM_PROT_READ UINT32_C(0x00000001)
+#define MICROS_VM_PROT_WRITE UINT32_C(0x00000002)
+#define MICROS_VM_PROT_EXEC UINT32_C(0x00000004)
+#define MICROS_VM_PROT_DEFINED_MASK \
+    (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE | MICROS_VM_PROT_EXEC)
+
+#define MICROS_VM_MAP_PRIVATE UINT32_C(0x00000001)
+#define MICROS_VM_MAP_ANONYMOUS UINT32_C(0x00000002)
+#define MICROS_VM_MAP_FIXED UINT32_C(0x00000004)
+#define MICROS_VM_MAP_POPULATE UINT32_C(0x00000008)
+#define MICROS_VM_MAP_DEFINED_MASK \
+    ( \
+        MICROS_VM_MAP_PRIVATE \
+        | MICROS_VM_MAP_ANONYMOUS \
+        | MICROS_VM_MAP_FIXED \
+        | MICROS_VM_MAP_POPULATE \
+    )
+
+#define MICROS_VM_DYNAMIC_MAP_ZERO_NEW UINT32_C(0)
+#define MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN UINT32_C(1)
+
+#define MICROS_VM_DYNAMIC_UNMAP_MAPPED UINT32_C(0)
+#define MICROS_VM_DYNAMIC_UNMAP_HIDDEN UINT32_C(1)
+
+#define MICROS_VM_MESSAGE_MMAP UINT32_C(0x00050010)
+#define MICROS_VM_MESSAGE_MUNMAP UINT32_C(0x00050011)
+#define MICROS_VM_MESSAGE_MPROTECT UINT32_C(0x00050012)
+#define MICROS_VM_MESSAGE_USER_RESULT UINT32_C(0x00050013)
+
+enum micros_vm_dynamic_kernel_command {
+    MICROS_VM_DYNAMIC_FAULT_DEQUEUE = 1,
+    MICROS_VM_DYNAMIC_FAULT_RESUME = 2,
+    MICROS_VM_DYNAMIC_FAULT_KILL = 3,
+    MICROS_VM_DYNAMIC_INSTALL_TABLE = 4,
+    MICROS_VM_DYNAMIC_REMOVE_TABLE = 5,
+    MICROS_VM_DYNAMIC_MAP_PAGE = 6,
+    MICROS_VM_DYNAMIC_PROTECT_PAGE = 7,
+    MICROS_VM_DYNAMIC_UNMAP_PAGE = 8,
+    MICROS_VM_DYNAMIC_EXIT_UNMAP_PAGE = 9,
+    MICROS_VM_DYNAMIC_EXIT_REMOVE_TABLE = 10,
+};
+
+enum micros_vm_user_result {
+    MICROS_VM_USER_RESULT_OK = 0,
+    MICROS_VM_USER_RESULT_BAD_TYPE = -1,
+    MICROS_VM_USER_RESULT_BAD_VERSION = -2,
+    MICROS_VM_USER_RESULT_MALFORMED = -3,
+    MICROS_VM_USER_RESULT_CALLER = -4,
+    MICROS_VM_USER_RESULT_STATE = -5,
+    MICROS_VM_USER_RESULT_RANGE = -6,
+    MICROS_VM_USER_RESULT_ACCESS = -7,
+    MICROS_VM_USER_RESULT_NO_SPACE = -8,
+    MICROS_VM_USER_RESULT_EXISTS = -9,
+    MICROS_VM_USER_RESULT_NOT_MAPPED = -10,
+};
+
+struct micros_vm_page_fault_info {
+    uint32_t version;
+    uint32_t size;
+    micros_endpoint_t endpoint;
+    uint32_t cause;
+    uint64_t fault_token;
+    uint64_t fault_address;
+    uint64_t fault_pc;
+};
+
+_Static_assert(
+    sizeof(struct micros_vm_page_fault_info) == MICROS_VM_PAGE_FAULT_INFO_SIZE,
+    "VM page-fault info ABI changed"
+);
+_Static_assert(
+    offsetof(struct micros_vm_page_fault_info, version) == 0
+        && offsetof(struct micros_vm_page_fault_info, size) == 4
+        && offsetof(struct micros_vm_page_fault_info, endpoint) == 8
+        && offsetof(struct micros_vm_page_fault_info, cause) == 12
+        && offsetof(struct micros_vm_page_fault_info, fault_token) == 16
+        && offsetof(struct micros_vm_page_fault_info, fault_address) == 24
+        && offsetof(struct micros_vm_page_fault_info, fault_pc) == 32,
+    "VM page-fault info field offsets changed"
+);
+
+struct micros_vm_user_request {
+    uint32_t type;
+    uint32_t prot;
+    uint32_t flags;
+    uint32_t reserved;
+    uint64_t address;
+    uint64_t length;
+};
+
+struct micros_vm_user_reply {
+    uint32_t command;
+    enum micros_vm_user_result result;
+    uint64_t address;
+};
+
+bool micros_vm_prot_is_valid(uint32_t prot);
+
+void micros_vm_user_encode_mmap(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    uint32_t flags,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_munmap(
+    uint64_t address,
+    uint64_t length,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_mprotect(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    struct micros_ipc_message *message
+);
+
+enum micros_vm_user_result micros_vm_user_decode_request(
+    const struct micros_ipc_message *message,
+    struct micros_vm_user_request *request
+);
+
+void micros_vm_user_encode_reply(
+    uint32_t command,
+    enum micros_vm_user_result result,
+    uint64_t address,
+    struct micros_ipc_message *message
+);
+
+bool micros_vm_user_decode_reply(
+    const struct micros_ipc_message *message,
+    struct micros_vm_user_reply *reply
+);
+
+#endif

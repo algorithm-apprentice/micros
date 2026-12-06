@@ -1,0 +1,110 @@
+#ifndef MICROS_SERVERS_VM_DYNAMIC_H
+#define MICROS_SERVERS_VM_DYNAMIC_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "micros/endpoint.h"
+#include "micros/ipc.h"
+#include "micros/syscall_abi.h"
+#include "micros/vm_dynamic.h"
+#include "servers/vm/vm_region.h"
+
+struct micros_vm_dynamic_backend {
+    bool (*alloc_frame)(void *context, uint64_t *physical_address);
+    void (*free_frame)(void *context, uint64_t physical_address);
+    bool (*resolve_application)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint16_t *process_slot
+    );
+    enum micros_syscall_abi_result (*install_table)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint16_t middle_index,
+        uint64_t physical_address
+    );
+    enum micros_syscall_abi_result (*remove_table)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint16_t middle_index,
+        uint64_t physical_address
+    );
+    enum micros_syscall_abi_result (*map_page)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t virtual_address,
+        uint64_t physical_address,
+        uint32_t prot,
+        uint32_t flags
+    );
+    enum micros_syscall_abi_result (*protect_page)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t virtual_address,
+        uint64_t physical_address,
+        uint32_t prot
+    );
+    enum micros_syscall_abi_result (*unmap_page)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t virtual_address,
+        uint64_t physical_address,
+        uint32_t flags
+    );
+    enum micros_syscall_abi_result (*fault_resume)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t fault_token
+    );
+    enum micros_syscall_abi_result (*fault_kill)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t fault_token,
+        uint32_t cause
+    );
+    enum micros_syscall_abi_result (*exit_unmap_page)(
+        void *context,
+        uint64_t exit_token,
+        uint64_t load_token,
+        uint64_t mapping_generation,
+        uint64_t virtual_address,
+        uint64_t physical_address,
+        uint32_t flags
+    );
+    enum micros_syscall_abi_result (*exit_remove_table)(
+        void *context,
+        uint64_t exit_token,
+        uint64_t load_token,
+        uint64_t mapping_generation,
+        uint16_t middle_index,
+        uint64_t physical_address
+    );
+};
+
+void micros_vm_dynamic_handle_user_message(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *reply
+);
+
+bool micros_vm_dynamic_handle_page_fault(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    const struct micros_vm_page_fault_info *fault
+);
+
+bool micros_vm_dynamic_release_process_exit(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    uint16_t process_slot,
+    uint64_t exit_token,
+    uint64_t load_token,
+    uint64_t mapping_generation
+);
+
+#endif
