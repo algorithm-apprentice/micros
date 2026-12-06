@@ -167,6 +167,7 @@ enum micros_vm_service_error vm_service_load(
     struct micros_application_stack_values values = {
         .pm_endpoint = service->bindings.pm,
         .vfs_endpoint = service->bindings.vfs,
+        .vm_endpoint = service->bindings.self,
         .pid = request->arguments[1],
     };
     size_t executable_size = (size_t)(request->arguments[2] >> 32);

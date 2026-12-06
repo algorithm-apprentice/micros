@@ -160,6 +160,7 @@ option(
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
+option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -304,7 +305,10 @@ endif()
 if(MICROS_BUILD_MFS_ROOT AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
     message(FATAL_ERROR "The MFS root may only be combined with the shell test")
 endif()
-if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT)
+if(MICROS_BUILD_VM_FAULT_TEST AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
+    message(FATAL_ERROR "The VM fault test may only be combined with the shell test")
+endif()
+if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
 endif()
 
@@ -1115,6 +1119,8 @@ set(
     lib/application/client_common.c
     lib/application/client_pm.c
     lib/application/client_vfs.c
+    lib/application/client_vm.c
+    lib/vm/vm_dynamic_protocol.c
 )
 
 set(
@@ -1250,6 +1256,10 @@ set(
 
 set(
     MICROS_VM_SERVICE_QEMU_SOURCES
+    lib/vm/vm_dynamic_protocol.c
+    servers/vm/vm_region.c
+    servers/vm/vm_dynamic.c
+    servers/vm/vm_dynamic_runtime.c
     tests/qemu/vm_server.c
     tests/qemu/vm_server_fixture.c
     tests/qemu/vm_server_handoff.c
@@ -3619,6 +3629,15 @@ if(
                 list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_mfs_root_probe)
             endif()
         endif()
+        if(MICROS_BUILD_VM_FAULT_TEST AND MICROS_BUILD_SHELL_TEST)
+            micros_add_application(
+                micros_vm_fault_probe vmfault
+                ${MICROS_USERLAND_APPLICATION_SOURCES}
+                tests/qemu/vm_fault_probe.c
+            )
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --vm-fault-probe-elf "$<TARGET_FILE:micros_vm_fault_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_vm_fault_probe)
+        endif()
         if(MICROS_BUILD_SHELL_TEST)
             target_sources(
                 micros_init
@@ -4459,7 +4478,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vm_server>"
                 --resident-page-limit
-                160
+                200
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -5780,6 +5799,9 @@ if(MICROS_BUILD_INIT_SHELL)
         target_sources(micros PRIVATE kernel/vm/vm_file_syscall.c)
         add_dependencies(micros micros_mfs_root_seed)
     endif()
+    if(MICROS_BUILD_VM_FAULT_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_VM_FAULT_TEST=1)
+    endif()
 endif()
 
 if(MICROS_BUILD_SHELL_TEST)
@@ -6619,6 +6641,48 @@ if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_MFS_ROOT)
             --kernel "$<TARGET_FILE:micros>"
             --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+elseif(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_VM_FAULT_TEST)
+    add_custom_target(
+        test-qemu-vm-fault
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_TRAP_READY"
+            --marker "MICROS_VM_FAULT_DEMAND_PASS"
+            --marker "MICROS_VM_FAULT_GRANT_PASS"
+            --marker "MICROS_VM_FAULT_MPROTECT_PASS"
+            --marker "MICROS_VM_FAULT_CONTAINMENT_PASS"
+            --marker "MICROS_VM_FAULT_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "2f7362696e2f766d6661756c740d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ /sbin/vmfault"
+            --exact-transcript-line "MICROS_VM_FAULT_DEMAND_PASS"
+            --exact-transcript-line "MICROS_VM_FAULT_GRANT_PASS"
+            --exact-transcript-line "MICROS_VM_FAULT_MPROTECT_PASS"
+            --exact-transcript-line "MICROS_VM_FAULT_CONTAINMENT_PASS"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line "MICROS_VM_FAULT_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL

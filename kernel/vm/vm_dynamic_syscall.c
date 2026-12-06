@@ -534,7 +534,7 @@ bool micros_vm_dynamic_handle_user_page_fault(
     ++vm->vm_fault_count;
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
 
-    if (micros_scheduler_select_captured_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
+    if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
         MICROS_TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
     }
     return true;

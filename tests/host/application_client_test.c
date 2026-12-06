@@ -20,6 +20,7 @@ enum fake_operation {
     FAKE_READ,
     FAKE_WRITE,
     FAKE_GETDENTS,
+    FAKE_VM_USER,
     FAKE_CORRUPT_REPLY,
 };
 
@@ -42,6 +43,7 @@ struct fake_runtime {
 
 micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
 micros_endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
+micros_endpoint_t micros_application_vm_endpoint = UINT32_C(0x00001001);
 uint64_t micros_application_pid = 1;
 uint64_t micros_application_page_size = 4096;
 
@@ -523,6 +525,17 @@ micros_runtime_result_t micros_runtime_call(
         valid = destination == micros_application_vfs_endpoint
             && fake_transfer(message);
         break;
+    case FAKE_VM_USER: {
+        struct micros_vm_user_request req;
+        valid = destination == micros_application_vm_endpoint
+            && micros_vm_user_decode_request(message, &req) == MICROS_VM_USER_RESULT_OK;
+        if (valid) {
+            uint64_t addr = req.type == MICROS_VM_MESSAGE_MMAP ? MICROS_VM_DYNAMIC_BASE : 0;
+            micros_vm_user_encode_reply(req.type, MICROS_VM_USER_RESULT_OK, addr, message);
+            message->source = micros_application_vm_endpoint;
+        }
+        break;
+    }
     case FAKE_CORRUPT_REPLY:
         valid = destination == micros_application_pm_endpoint;
         if (valid) {
@@ -816,11 +829,46 @@ static bool test_failure_publication(void)
     return true;
 }
 
+static bool test_vm_clients(void)
+{
+    struct micros_application_vm_result res = {0};
+
+    fake_reset(FAKE_VM_USER);
+    EXPECT_TRUE(
+        micros_application_mmap(
+            0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+        && res.address == MICROS_VM_DYNAMIC_BASE
+    );
+    EXPECT_TRUE(
+        micros_application_mprotect(
+            MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+        && res.address == 0
+    );
+    EXPECT_TRUE(
+        micros_application_munmap(
+            MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_PAGE_SIZE, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+    );
+    EXPECT_TRUE(
+        micros_application_mmap(0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ, 0, NULL)
+            == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+    );
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_pm_clients()
         || !test_vfs_clients()
+        || !test_vm_clients()
         || !test_failure_publication()
     ) {
         return 1;

@@ -1,0 +1,315 @@
+#include "servers/vm/vm_dynamic_runtime.h"
+
+#include "lib/runtime/raw_syscall.h"
+#include "lib/vm/vm_load_token.h"
+#include "micros/runtime.h"
+#include "micros/vm_dynamic.h"
+#include "servers/vm/vm_dynamic.h"
+#include "servers/vm/vm_internal.h"
+
+static struct micros_vm_region_store vm_region_store;
+
+static size_t application_slot(micros_endpoint_t endpoint)
+{
+    return endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+}
+
+static bool rt_alloc_frame(void *context, uint64_t *physical_address)
+{
+    struct micros_vm_service *service = context;
+
+    return vm_core_reserve_file_frame(service->state, physical_address) == MICROS_VM_CORE_OK;
+}
+
+static void rt_free_frame(void *context, uint64_t physical_address)
+{
+    struct micros_vm_service *service = context;
+    struct micros_vm_state *state = service->state;
+    uint64_t frame = 0;
+
+    if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
+        __builtin_trap();
+    }
+    uint8_t local = state->boot_info->frame_states[frame];
+    if (local == MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE) {
+        if (state->dynamic_table_count == 0) {
+            __builtin_trap();
+        }
+        --state->dynamic_table_count;
+    } else if (local == MICROS_VM_LOCAL_FRAME_PROCESS_WIRED) {
+        if (state->dynamic_wired_count == 0) {
+            __builtin_trap();
+        }
+        --state->dynamic_wired_count;
+    } else if (local != MICROS_VM_LOCAL_FRAME_LOAD_RESERVED) {
+        __builtin_trap();
+    }
+    vm_core_release_frame_prevalidated(state, frame);
+}
+
+static bool rt_resolve_application(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t *process_slot
+)
+{
+    const struct micros_vm_service *service = context;
+    const struct micros_vm_state *state = service->state;
+    size_t slot = application_slot(endpoint);
+    const struct micros_vm_mapping_record *record;
+
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+    ) {
+        return false;
+    }
+    record = &state->mapping_records[slot];
+    if (
+        record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || record->process_generation != (endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+    ) {
+        return false;
+    }
+    *process_slot = (uint16_t)slot;
+    return true;
+}
+
+static enum micros_syscall_abi_result rt_install_table(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t middle_index,
+    uint64_t physical_address
+)
+{
+    struct micros_vm_service *service = context;
+    struct micros_vm_state *state = service->state;
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_INSTALL_TABLE, endpoint, middle_index, physical_address,
+        0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    if (result == MICROS_SYSCALL_ABI_OK) {
+        uint64_t frame = 0;
+        if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
+            __builtin_trap();
+        }
+        state->boot_info->frame_states[frame] = MICROS_VM_LOCAL_FRAME_PROCESS_PAGE_TABLE;
+        ++state->dynamic_table_count;
+    }
+    return (enum micros_syscall_abi_result)result;
+}
+
+static enum micros_syscall_abi_result rt_remove_table(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t middle_index,
+    uint64_t physical_address
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_REMOVE_TABLE, endpoint, middle_index, physical_address,
+        0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_map_page(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t prot,
+    uint32_t flags
+)
+{
+    struct micros_vm_service *service = context;
+    struct micros_vm_state *state = service->state;
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_MAP_PAGE, endpoint, virtual_address, physical_address,
+        prot, flags, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    if (result == MICROS_SYSCALL_ABI_OK && flags == MICROS_VM_DYNAMIC_MAP_ZERO_NEW) {
+        uint64_t frame = 0;
+        if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
+            __builtin_trap();
+        }
+        state->boot_info->frame_states[frame] = MICROS_VM_LOCAL_FRAME_PROCESS_WIRED;
+        ++state->dynamic_wired_count;
+    }
+    return (enum micros_syscall_abi_result)result;
+}
+
+static enum micros_syscall_abi_result rt_protect_page(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t prot
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_PROTECT_PAGE, endpoint, virtual_address, physical_address,
+        prot, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_unmap_page(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t flags
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_UNMAP_PAGE, endpoint, virtual_address, physical_address,
+        flags, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_fault_resume(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t fault_token
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_FAULT_RESUME, endpoint, fault_token,
+        0, 0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_fault_kill(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t fault_token,
+    uint32_t cause
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_FAULT_KILL, endpoint, fault_token, cause,
+        0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_exit_unmap_page(
+    void *context,
+    uint64_t exit_token,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t flags
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_EXIT_UNMAP_PAGE, exit_token, load_token,
+        virtual_address, physical_address, flags, mapping_generation,
+        MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static enum micros_syscall_abi_result rt_exit_remove_table(
+    void *context,
+    uint64_t exit_token,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    uint16_t middle_index,
+    uint64_t physical_address
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_EXIT_REMOVE_TABLE, exit_token, load_token,
+        middle_index, physical_address, 0, mapping_generation,
+        MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
+static const struct micros_vm_dynamic_backend runtime_backend = {
+    .alloc_frame = rt_alloc_frame,
+    .free_frame = rt_free_frame,
+    .resolve_application = rt_resolve_application,
+    .install_table = rt_install_table,
+    .remove_table = rt_remove_table,
+    .map_page = rt_map_page,
+    .protect_page = rt_protect_page,
+    .unmap_page = rt_unmap_page,
+    .fault_resume = rt_fault_resume,
+    .fault_kill = rt_fault_kill,
+    .exit_unmap_page = rt_exit_unmap_page,
+    .exit_remove_table = rt_exit_remove_table,
+};
+
+void micros_vm_dynamic_runtime_init(void)
+{
+    micros_vm_region_store_init(&vm_region_store);
+}
+
+bool micros_vm_dynamic_runtime_serve_user(
+    struct micros_vm_service *service,
+    const struct micros_ipc_message *request
+)
+{
+    struct micros_ipc_message reply;
+
+    if (service == NULL || request == NULL || request->reply_token == 0) {
+        return false;
+    }
+    micros_vm_dynamic_handle_user_message(
+        &vm_region_store, &runtime_backend, service, request, &reply
+    );
+    return micros_runtime_reply(request->reply_token, &reply) == MICROS_SYSCALL_ABI_OK;
+}
+
+bool micros_vm_dynamic_runtime_drain_faults(
+    struct micros_vm_service *service
+)
+{
+    if (service == NULL) {
+        return false;
+    }
+    for (;;) {
+        struct micros_vm_page_fault_info info = {0};
+        micros_runtime_result_t status = micros_runtime_raw_syscall(
+            MICROS_VM_DYNAMIC_FAULT_DEQUEUE, (uintptr_t)&info,
+            0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+        );
+
+        if (status == MICROS_SYSCALL_ABI_STATE) {
+            return true;
+        }
+        if (status != MICROS_SYSCALL_ABI_OK) {
+            return false;
+        }
+        if (!micros_vm_dynamic_handle_page_fault(&vm_region_store, &runtime_backend, service, &info)) {
+            return false;
+        }
+    }
+}
+
+bool micros_vm_dynamic_runtime_release_exit(
+    struct micros_vm_service *service,
+    uint64_t exit_token,
+    uint64_t load_token,
+    uint64_t mapping_generation
+)
+{
+    size_t slot = micros_vm_load_token_slot(load_token);
+
+    if (service == NULL || slot >= MICROS_PROCESS_CAPACITY) {
+        return false;
+    }
+    return micros_vm_dynamic_release_process_exit(
+        &vm_region_store, &runtime_backend, service, (uint16_t)slot,
+        exit_token, load_token, mapping_generation
+    );
+}

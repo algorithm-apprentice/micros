@@ -351,12 +351,18 @@ independently accepted/restored status each.
 
 Dynamic applications use a separate startup ABI from static services. Their
 single initial stack page contains `argc`, `argv`, `envp`, and a bounded auxv
-carrying kernel- and service-derived PM endpoint, VFS endpoint, PID, and page
-size values. The aligned initial frame may occupy at most the upper 2,048
-bytes, preserving at least 2,048 bytes below initial `sp` for the
+carrying kernel- and service-derived PM endpoint, VFS endpoint, PID, page
+size, and VM endpoint values. The aligned initial frame may occupy at most the
+upper 2,048 bytes, preserving at least 2,048 bytes below initial `sp` for the
 downward-growing runtime stack. A normal `micros_application_main` return
 becomes a PM `EXIT` call. Applications receive no bootstrap
-service-configuration mapping and retain authority only to PM and VFS.
+service-configuration mapping and retain authority only to PM, VFS, and VM.
+Under [ADR-0155](../adr/0155-dynamic-vm-regions-and-user-page-faults.md),
+applications request anonymous `mmap`/`munmap`/`mprotect` regions from VM in
+`0x40200000..0x7fdfffff`; U-mode Sv39 page faults are forwarded asynchronously
+to VM, which either maps/restores pages and resumes execution or kills the
+offending process through PM (`MICROS_PM_EXIT_FAULT`) without panicking the
+kernel. Static service faults remain fatal.
 
 The v0.1 application thread is fixed to hart 0, priority 9, a
 1,000,000-counter-tick quantum, and preemptible scheduling. Static services

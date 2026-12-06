@@ -593,6 +593,11 @@ static bool test_fault_killed_exit_path(
         &context->control, &context->objects, &context->endpoints, &begin
     );
     EXPECT_TRUE(context->objects.threads[thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE);
+    EXPECT_TRUE(micros_pm_control_state_validate_objects(&context->control, &context->objects)
+        == MICROS_PM_CONTROL_OK);
+    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+        &context->control, &context->objects, &context->ownership, &context->vm
+    ) == MICROS_PM_CONTROL_OK);
     return true;
 }
 

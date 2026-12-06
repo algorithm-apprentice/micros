@@ -362,6 +362,7 @@ struct micros_application_stack_values vm_core_test_stack_values(
     const struct micros_application_stack_values values = {
         .pm_endpoint = UINT32_C(0x00001003),
         .vfs_endpoint = UINT32_C(0x00001004),
+        .vm_endpoint = UINT32_C(0x00001001),
         .pid = pid,
     };
 

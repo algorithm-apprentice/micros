@@ -27,6 +27,7 @@ enum micros_vm_elf_error {
 struct micros_application_stack_values {
     micros_endpoint_t pm_endpoint;
     micros_endpoint_t vfs_endpoint;
+    micros_endpoint_t vm_endpoint;
     uint64_t pid;
 };
 

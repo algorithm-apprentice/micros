@@ -157,6 +157,8 @@ struct micros_vm_state {
     struct micros_vm_mapping_record
         mapping_records[MICROS_VM_MAPPING_RECORD_CAPACITY];
     uint64_t file_pages[MICROS_VM_MAPPING_RECORD_CAPACITY];
+    uint32_t dynamic_wired_count;
+    uint32_t dynamic_table_count;
     uint64_t
         free_bitmap[MICROS_VM_FREE_BITMAP_WORDS];
     uint32_t allocation_origin;

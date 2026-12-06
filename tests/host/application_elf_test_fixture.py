@@ -30,8 +30,9 @@ def _application_symbols(image):
     for name, offset, size in (
         ("micros_application_pm_endpoint", 8, 4),
         ("micros_application_vfs_endpoint", 12, 4),
-        ("micros_application_pid", 16, 8),
-        ("micros_application_page_size", 24, 8),
+        ("micros_application_vm_endpoint", 16, 4),
+        ("micros_application_pid", 24, 8),
+        ("micros_application_page_size", 32, 8),
     ):
         symbols.append(
             ElfSymbol(name, SYMBOL_BIND_GLOBAL, 1, 4, USER_BASE + 0x2000 + offset, size)

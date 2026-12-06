@@ -258,9 +258,41 @@ static bool coordinator_nested_reply_case(uint64_t failed_token)
     return true;
 }
 
+static bool coordinator_fault_exit_wakes_waiter(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    struct micros_ipc_message wait_msg;
+    struct micros_pm_coordinator_response response;
+
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    wait_msg = exit_wait_test_message(
+        fixture.table.records[0].endpoint, MICROS_PM_MESSAGE_WAIT, 910, 2
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(
+            &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
+            &wait_msg, &response
+        ) == MICROS_PM_COORDINATOR_OK
+        && response.kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_fault_exit(
+            &fixture.coordinator, coordinator_spawn_fixture_backend(), &fixture,
+            fixture.table.records[1].endpoint, 15
+        ) == MICROS_PM_COORDINATOR_OK
+        && fixture.reply_count == 1
+        && fixture.replies[0] == 910
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_FREE
+        && coordinator_spawn_fixture_resources_are_empty(&fixture)
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
         && coordinator_nested_reply_case(902)
-        && coordinator_nested_reply_case(901);
+        && coordinator_nested_reply_case(901)
+        && coordinator_fault_exit_wakes_waiter();
 }

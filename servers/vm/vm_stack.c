@@ -111,6 +111,7 @@ enum micros_application_stack_error micros_application_stack_build(
         MICROS_AT_VFS_ENDPOINT,
         MICROS_AT_PID,
         MICROS_AT_PAGE_SIZE,
+        MICROS_AT_VM_ENDPOINT,
         MICROS_AT_NULL,
     };
     struct micros_spawn_request request;
@@ -130,6 +131,8 @@ enum micros_application_stack_error micros_application_stack_build(
         || values->pm_endpoint == MICROS_ENDPOINT_ANY
         || values->vfs_endpoint == MICROS_ENDPOINT_NONE
         || values->vfs_endpoint == MICROS_ENDPOINT_ANY
+        || values->vm_endpoint == MICROS_ENDPOINT_NONE
+        || values->vm_endpoint == MICROS_ENDPOINT_ANY
         || values->pid == 0
         || vm_image_ranges_overlap(
             request_bytes,
@@ -154,7 +157,8 @@ enum micros_application_stack_error micros_application_stack_build(
     auxiliary_values[1] = values->vfs_endpoint;
     auxiliary_values[2] = values->pid;
     auxiliary_values[3] = MICROS_APPLICATION_STACK_PAGE_SIZE;
-    auxiliary_values[4] = 0;
+    auxiliary_values[4] = values->vm_endpoint;
+    auxiliary_values[5] = 0;
 
     vm_image_zero_bytes(stack_page, stack_page_size);
     vm_image_write_u64_le(

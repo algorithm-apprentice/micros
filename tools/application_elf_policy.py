@@ -51,6 +51,7 @@ FUNCTION_SYMBOLS = (
 STARTUP_GLOBALS = (
     ("micros_application_pm_endpoint", 4),
     ("micros_application_vfs_endpoint", 4),
+    ("micros_application_vm_endpoint", 4),
     ("micros_application_pid", 8),
     ("micros_application_page_size", 8),
 )

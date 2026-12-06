@@ -7,6 +7,7 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
     struct micros_application_stack_values values = {
         .pm_endpoint = UINT32_C(0x00001004),
         .vfs_endpoint = UINT32_C(0x00001006),
+        .vm_endpoint = UINT32_C(0x00001001),
         .pid = 7,
     };
     uint8_t stack_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
@@ -171,8 +172,12 @@ static bool check_stack_auxiliary_values(struct application_stack_case *scenario
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 56])
             == MICROS_APPLICATION_STACK_PAGE_SIZE
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 64])
+            == MICROS_AT_VM_ENDPOINT
+        && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 72])
+            == scenario->values.vm_endpoint
+        && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 80])
             == MICROS_AT_NULL
-        && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 72]) == 0
+        && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.auxiliary_offset + 88]) == 0
     );
     return true;
 }
@@ -256,6 +261,7 @@ bool test_application_stack(struct spawn_abi_test_context *context)
         .values = {
             .pm_endpoint = UINT32_C(0x00001004),
             .vfs_endpoint = UINT32_C(0x00001006),
+            .vm_endpoint = UINT32_C(0x00001001),
             .pid = UINT64_C(0x0102030405060708),
         },
     };

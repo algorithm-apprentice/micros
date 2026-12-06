@@ -18,6 +18,7 @@
 
 micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x1002);
 micros_endpoint_t micros_application_vfs_endpoint = UINT32_C(0x1005);
+micros_endpoint_t micros_application_vm_endpoint = UINT32_C(0x1001);
 uint64_t micros_application_pid = MICROS_ELF_SPAWN_INIT_PID;
 uint64_t micros_application_page_size = 4096;
 
