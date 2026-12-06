@@ -80,9 +80,9 @@ static bool blk_svc_validate_config(void)
     if (
         blk_service_data != MICROS_BLK_SERVICE_DATA_MAGIC
         || micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_SERVICE_CONFIG_VERSION
-        || micros_bootstrap_service_config.size
-            != MICROS_BOOTSTRAP_SERVICE_CONFIG_SIZE
+            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        || micros_bootstrap_service_config.manifest_version
+            != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != MICROS_BLK_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.launcher_endpoint == 0
@@ -111,9 +111,13 @@ static bool blk_svc_send_ready(void)
 
     blk_svc_clear(&message, sizeof(message));
     message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
-    blk_svc_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_PROTOCOL_VERSION);
+    blk_svc_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     blk_svc_write_u32_le(&message.payload[4], MICROS_BLK_CONFIGURED_SERVICE_ID);
-    blk_svc_write_u32_le(&message.payload[8], 0);
+    blk_svc_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    blk_svc_write_u32_le(
+        &message.payload[16],
+        micros_bootstrap_service_config.self_endpoint
+    );
     return micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
@@ -122,11 +126,15 @@ static bool blk_svc_send_ready(void)
         && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && blk_svc_read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_PROTOCOL_VERSION
+            == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && blk_svc_read_u32_le(&message.payload[4])
             == MICROS_BLK_CONFIGURED_SERVICE_ID
-        && blk_svc_read_u32_le(&message.payload[8]) == 0
-        && blk_svc_bytes_zero(&message.payload[12], 36);
+        && blk_svc_read_u32_le(&message.payload[8])
+            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+        && blk_svc_read_u32_le(&message.payload[12]) == 0
+        && blk_svc_read_u32_le(&message.payload[16])
+            == micros_bootstrap_service_config.self_endpoint
+        && blk_svc_bytes_zero(&message.payload[20], 28);
 }
 
 static bool blk_svc_publish_ds(micros_endpoint_t ds_endpoint)
@@ -192,8 +200,13 @@ static bool blk_backend_copy_from_caller(
 )
 {
     (void)context;
-    return micros_runtime_grant_copy_from(caller, grant, 0, dst, length)
-        == MICROS_SYSCALL_ABI_OK;
+    return micros_runtime_grant_copy_from(
+            caller,
+            grant,
+            0,
+            (uintptr_t)dst,
+            length
+        ) == MICROS_SYSCALL_ABI_OK;
 }
 
 static bool blk_backend_copy_to_caller(
@@ -205,8 +218,13 @@ static bool blk_backend_copy_to_caller(
 )
 {
     (void)context;
-    return micros_runtime_grant_copy_to(caller, grant, 0, src, length)
-        == MICROS_SYSCALL_ABI_OK;
+    return micros_runtime_grant_copy_to(
+            caller,
+            grant,
+            0,
+            (uintptr_t)src,
+            length
+        ) == MICROS_SYSCALL_ABI_OK;
 }
 
 static bool blk_backend_hw_read(

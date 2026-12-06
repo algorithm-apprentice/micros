@@ -148,6 +148,11 @@ def main(argv=None):
             qemu=arguments.qemu,
             kernel=str(arguments.kernel.resolve()),
             memory=memory,
+            virtio_blk_drive=(
+                str(arguments.virtio_blk_drive.resolve())
+                if arguments.virtio_blk_drive is not None
+                else None
+            ),
         )
         try:
             result = run_qemu(

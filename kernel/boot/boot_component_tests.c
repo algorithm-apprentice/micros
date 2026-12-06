@@ -47,6 +47,9 @@
 #ifdef MICROS_BUILD_RS_SERVICE_TEST
 #include "kernel/tests/rs/rs_service_test.h"
 #endif
+#ifdef MICROS_BUILD_BLK_SERVICE_TEST
+#include "kernel/tests/blk/blk_service_test.h"
+#endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
 #include "kernel/tests/spawn/elf_spawn_test.h"
 #endif
@@ -333,6 +336,10 @@ void boot_test_services(const struct boot_context *boot)
 #ifdef MICROS_BUILD_RS_SERVICE_TEST
     micros_rs_service_test_launch();
     MICROS_PANIC(boot->hart_id, "rs-service-test-returned");
+#endif
+#ifdef MICROS_BUILD_BLK_SERVICE_TEST
+    micros_blk_service_test_run(boot->hart_id);
+    MICROS_PANIC(boot->hart_id, "blk-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
     micros_elf_spawn_test_launch();

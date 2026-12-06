@@ -108,6 +108,7 @@ service recovery.
 | DS server | User | Dynamic service name, typed key-value/endpoint publication, and async change notifications ([ADR-0148](../adr/0148-data-store-service-registry.md)) |
 | Scheduler server | User | Scheduling policy (`START`/`STOP`/`SET_NICE`/`QUERY`, `NO_QUANTUM` decay/renewal, periodic priority balancing) decoupled from the kernel scheduler mechanism ([ADR-0149](../adr/0149-user-space-scheduler-policy.md)) |
 | RS server | User | Service lifecycle (`UP`/`READY`/`HEARTBEAT`/`CRASH_REPORT`/`DOWN`/`QUERY`/`SUBSCRIBE`), crash-loop bounds, `PRESERVE`/`DISCARD` state recovery, and async dependency notifications with zero kernel operations ([ADR-0150](../adr/0150-reincarnation-server-lifecycle-and-recovery.md)) |
+| BLK server | User | User-space block service with `O(1)` LRU write-back cache, exact-direction grant I/O, FUA/FLUSH barriers, DS publication, and bounded VirtIO-MMIO v2 transport via `BLK_CONTROL` syscall 17 ([ADR-0151](../adr/0151-virtio-block-layer-and-user-block-service.md)) |
 
 The kernel represents processes, schedulable threads, endpoints, and harts as
 distinct objects. PM represents semantic process relationships. VM represents

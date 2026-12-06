@@ -97,6 +97,11 @@ def _add_execution_arguments(
         action="store_true",
         help="Print the accepted single-run decoded transcript as TAP diagnostics",
     )
+    parser.add_argument(
+        "--virtio-blk-drive",
+        type=Path,
+        help="Optional raw disk image path attached as a QEMU virtio-blk-device",
+    )
 
 
 def _add_platform_report_arguments(

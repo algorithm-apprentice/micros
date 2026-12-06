@@ -41,7 +41,7 @@ void micros_service_main(void)
     }
 #elif defined(MICROS_VM_SCRATCH_PREEMPTION_TEST)
     vm_server_run_scratch_preemption(context);
-#elif !defined(MICROS_PM_SERVICE_TEST) && !defined(MICROS_RS_SERVICE_TEST)
+#elif !defined(MICROS_PM_SERVICE_TEST) && !defined(MICROS_RS_SERVICE_TEST) && !defined(MICROS_BLK_SERVICE_TEST)
     if (!vm_server_serve_probe(context)) {
         __builtin_trap();
     }
