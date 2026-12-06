@@ -3182,6 +3182,16 @@ if(MICROS_BUILD_HOST_TESTS)
         kernel/scheduler/sched_control_core.c
         tests/host/sched_control_test.c
     )
+    add_executable(
+        sched_core_test
+        servers/sched/sched_core.c
+        tests/host/sched_core_test.c
+    )
+    add_executable(
+        sched_model_test
+        servers/sched/sched_core.c
+        tests/host/sched_model_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3193,6 +3203,8 @@ if(MICROS_BUILD_HOST_TESTS)
             ds_core_test
             ds_model_test
             sched_control_test
+            sched_core_test
+            sched_model_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3224,6 +3236,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME ds-core COMMAND ds_core_test)
     add_test(NAME ds-model COMMAND ds_model_test)
     add_test(NAME sched-control COMMAND sched_control_test)
+    add_test(NAME sched-core COMMAND sched_core_test)
+    add_test(NAME sched-model COMMAND sched_model_test)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
@@ -3234,6 +3248,8 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_core_test
         ds_model_test
         sched_control_test
+        sched_core_test
+        sched_model_test
     )
     add_dependencies(
         test-unit
@@ -3245,6 +3261,8 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_core_test
         ds_model_test
         sched_control_test
+        sched_core_test
+        sched_model_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
