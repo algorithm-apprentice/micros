@@ -85,10 +85,8 @@ static bool target_thread_allows_vm_mutation(
             && micros_vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, thread->owner)
             && pm_control->exec.caller_thread.slot == thread_handle.slot
             && pm_control->exec.caller_thread.generation == thread_handle.generation
-            && flags == (MICROS_THREAD_RTS_INACTIVE | MICROS_THREAD_RTS_IPC_REPLY)
-            && thread->ipc_reply_callee == pm_control->endpoint
-            && thread->ipc_reply_token != 0
-            && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
+            && flags == MICROS_THREAD_RTS_INACTIVE
+            && thread->ipc_reply_token == 0
         ) {
             return true;
         }

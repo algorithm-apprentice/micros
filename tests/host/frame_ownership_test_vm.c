@@ -585,6 +585,22 @@ static bool rebind_vm_process_frames(
             &rebind
         )
     );
+    /* Corrupt target.head while count==0 must be rejected. */
+    context->ownership.process_frames[target.slot].head = 1;
+    EXPECT_ERROR(
+        MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION,
+        micros_frame_ownership_vm_rebind_process_preflight(
+            &context->ownership,
+            fixture->process,
+            target,
+            0,
+            fixture->data_frames,
+            sizeof(fixture->data_frames) / sizeof(fixture->data_frames[0]),
+            fixture->table_frames,
+            &rebind
+        )
+    );
+    context->ownership.process_frames[target.slot].head = 0;
     EXPECT_TRUE(frame_ownership_test_snapshot_matches(context));
 
     /* Rebind from fixture->process to target (which owns 0 frames). */

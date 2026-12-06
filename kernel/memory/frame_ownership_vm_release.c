@@ -261,6 +261,11 @@ micros_frame_ownership_vm_rebind_process_preflight(
     if (
         ownership->process_frames[to_process.slot].count
             != expected_to_frame_count
+        || (expected_to_frame_count == 0
+            ? ownership->process_frames[to_process.slot].head != 0
+            : ownership->process_frames[to_process.slot].head == 0
+                || ownership->process_frames[to_process.slot].head
+                    > ownership->managed_frame_count)
     ) {
         return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
     }

@@ -72,9 +72,16 @@ blocked in `MICROS_THREAD_RTS_IPC_REPLY` calling PM:
    `MICROS_PM_CONTROL_EXEC_ACTIVE`, binding `(caller, caller_thread,
    caller_endpoint, old_load_token, old_mapping_generation,
    staging_transaction, staging_process, staging_load_token,
-   staging_mapping_generation)`. This explicitly authorizes kernel teardown of
-   the caller's old MFS file page (`VM_FILE` syscall 18) and dynamic VM
-   pages/tables (`VM_DYNAMIC` syscall 19 `UNMAP_PAGE` and `REMOVE_TABLE` only).
+   staging_mapping_generation)`. The kernel immediately revokes all grants
+   incident to `caller_endpoint` (so no old-image grant can access the address
+   space during teardown or across the root swap), cancels any queued
+   `SCHED_CONTROL` quantum event for `caller_endpoint` while preserving
+   `sched_managed`, clears `caller_thread`'s old IPC reply state (invalidating
+   the old `exec` reply token so no stale reply can stage onto the replaced
+   thread), and marks `caller_thread` `MICROS_THREAD_RTS_INACTIVE`.
+   This explicitly authorizes kernel teardown of the caller's old MFS file page
+   (`VM_FILE` syscall 18) and dynamic VM pages/tables (`VM_DYNAMIC` syscall 19
+   `UNMAP_PAGE` and `REMOVE_TABLE` only).
 6. **Close `FD_CLOEXEC` and release image in VFS
    (`MICROS_VFS_CONTROL_EXEC_COMMIT`, command `8`)**: VFS releases any MFS
    mapped file page (`VM_FILE_EXIT`), closes every caller descriptor carrying
@@ -97,12 +104,13 @@ blocked in `MICROS_THREAD_RTS_IPC_REPLY` calling PM:
    `struct micros_vm_exec_swap_result`. VM releases the caller's old static
    frames locally and publishes the caller's updated active mapping record.
 8. **Finish and resume (`MICROS_PM_CONTROL_EXEC_FINISH`, command `11`)**: PM
-   asks the kernel to cancel all grants incident to `caller_endpoint`, release
-   the now-empty staging process `S`, reset the caller's sole thread execution
-   context and IPC reply state, mark the caller's mapping record `ACTIVE`,
-   enqueue the caller thread onto the ready queue, and clear `pm_control->exec`
-   back to `NONE`. PM updates the caller's command name, `load_token`, and
-   `mapping_generation`, and returns directly to `receive`.
+   asks the kernel to cancel any remaining grants incident to `caller_endpoint`
+   (such as grants naming `caller_endpoint` as grantee created during commit),
+   verify the caller's swapped `ACTIVE` mapping record, release the now-empty
+   staging process `S`, reset the caller's sole thread execution context and
+   IPC reply state, enqueue the caller thread onto the ready queue, and clear
+   `pm_control->exec` back to `NONE`. PM updates the caller's command name,
+   `load_token`, and `mapping_generation`, and returns directly to `receive`.
 
 ### 3. Authority and invariant preservation
 
@@ -113,8 +121,10 @@ blocked in `MICROS_THREAD_RTS_IPC_REPLY` calling PM:
   committed; failed `exec` never closes a descriptor or signals premature pipe
   EOF.
 - Old grants created by the caller's previous image (including the `EXEC`
-  request grant) are revoked atomically during `EXEC_FINISH`, preventing stale
-  grants from referencing unmapped virtual addresses in the new image.
+  request grant) are revoked atomically during `EXEC_BEGIN` before any address
+  space teardown or root swap, with a final incident-grant sweep in
+  `EXEC_FINISH`, preventing stale grants from referencing unmapped or replaced
+  virtual addresses.
 - No new application privilege is added; applications continue calling only PM,
   VFS, and VM.
 
@@ -133,8 +143,9 @@ blocked in `MICROS_THREAD_RTS_IPC_REPLY` calling PM:
    `init` and `sh`, runs `/sbin/exectest` spawning a child that verifies failed
    `exec` preserves dynamic mappings and `FD_CLOEXEC` pipes, succeeds across
    `exec` with dynamic `mmap` + `PROT_NONE` teardown, `FD_CLOEXEC` pipe EOF,
-   inherited pipe continuity, preserved PID, updated `ps` command name, chained
-   `exec -> /bin/echo`, and exact `resources=baseline` restoration.
+   inherited pipe continuity, preserved PID, chained `exec -> /bin/ps`
+   verifying the updated `ps` command name, and exact `resources=baseline`
+   restoration.
 
 ## References
 

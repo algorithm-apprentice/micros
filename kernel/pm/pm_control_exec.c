@@ -244,9 +244,9 @@ void micros_pm_control_exec_begin_commit_prevalidated(
 {
     struct micros_thread *thread = &objects->threads[plan->caller_thread.slot];
 
-    thread->runtime_flags =
-        (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM)
-        | MICROS_THREAD_RTS_INACTIVE;
+    kernel_object_clear_thread_ipc_state(thread);
+    thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
+    thread->sched_event_queued = false;
     micros_pm_control_clear_bytes(&state->exec, sizeof(state->exec));
     state->exec.phase = MICROS_PM_CONTROL_EXEC_ACTIVE;
     state->exec.caller_endpoint = plan->caller_endpoint;

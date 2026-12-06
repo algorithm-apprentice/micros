@@ -575,6 +575,48 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         .child_endpoint = context->parent_endpoint,
         .semantic_pid = request.semantic_pid,
     };
+    /* Regression (ADR-0157): reject EXEC_COMMIT atomically if target owns pending console/pipe op. */
+    {
+        struct micros_vfs_request blocked_console_read = {
+            .type = MICROS_VFS_MESSAGE_READ,
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->parent_endpoint,
+            .reply_token = UINT64_C(0x709),
+            .descriptor = 0,
+            .grant = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, 8
+            ),
+            .count = 8,
+        };
+        static const uint8_t done_byte[] = "z";
+        struct micros_vfs_control_result_action rejected_action;
+
+        EXPECT_TRUE(
+            blocked_console_read.grant != MICROS_GRANT_NONE
+            && micros_vfs_handle_request(
+                &context->state, &blocked_console_read, &context->fixture.io, &app_action
+            ) == MICROS_VFS_CORE_OK
+            && !app_action.active
+            && context->state.pending.endpoint == context->parent_endpoint
+        );
+        EXPECT_TRUE(
+            micros_vfs_handle_control(
+                &context->state, &commit, &context->fixture.io, &rejected_action
+            ) == MICROS_VFS_CORE_OK
+            && rejected_action.result == MICROS_VFS_CONTROL_RESULT_STATE
+            && context->state.spawn.phase == MICROS_VFS_SPAWN_IMAGE_PREPARED
+            && context->state.processes[parent_slot].descriptors[pipe_w_cloexec] != 0
+            && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
+        );
+        EXPECT_TRUE(
+            vfs_test_fixture_complete_read(&context->fixture, done_byte, 1)
+            && micros_vfs_handle_tty_notification(
+                &context->state, MICROS_TTY_EVENT_COMPLETION, &context->fixture.io, &app_action
+            ) == MICROS_VFS_CORE_OK
+            && app_action.active
+            && app_action.result == MICROS_VFS_RESULT_OK
+        );
+    }
     EXPECT_TRUE(
         micros_vfs_handle_control(&context->state, &commit, &context->fixture.io, &control_action)
             == MICROS_VFS_CORE_OK

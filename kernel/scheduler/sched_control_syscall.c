@@ -30,6 +30,18 @@ void micros_sched_control_runtime_reset(void)
     pending_user_timer_tick = false;
 }
 
+void micros_sched_control_runtime_cancel_thread_event(
+    struct micros_kernel_objects *objects,
+    micros_endpoint_t target_endpoint
+)
+{
+    micros_sched_control_cancel_thread_event(
+        &sched_control_state,
+        objects,
+        target_endpoint
+    );
+}
+
 void micros_sched_control_note_user_timer_tick(void)
 {
     if (sched_control_state.attached) {

@@ -637,6 +637,7 @@ static bool test_transactional_exec_lifecycle(
     uint32_t caller_endpoint;
     uint64_t staging_base = UINT64_C(0x00600000);
     uint64_t saved_sstatus;
+    uint64_t saved_reply_token;
     size_t i;
 
     EXPECT_TRUE(pm_control_execution_test_initialize_fixture(context));
@@ -647,10 +648,14 @@ static bool test_transactional_exec_lifecycle(
     caller = context->child;
     caller_endpoint = pm_control_execution_test_process_endpoint(caller);
 
-    /* Dirty caller registers so we can assert EXEC_FINISH zeroes all GPRs. */
+    /* Dirty caller registers and simulate SCHED-managed expired quantum before EXEC_BEGIN. */
     saved_sstatus = context->objects.threads[thread.slot].user_context.sstatus;
+    saved_reply_token = context->objects.threads[thread.slot].ipc_reply_token;
     context->objects.threads[thread.slot].user_context.a0 = UINT64_C(0xdeadbeef);
     context->objects.threads[thread.slot].user_context.ra = UINT64_C(0xcafebabe);
+    context->objects.threads[thread.slot].sched_managed = true;
+    context->objects.threads[thread.slot].sched_event_queued = true;
+    context->objects.threads[thread.slot].runtime_flags |= MICROS_THREAD_RTS_NO_QUANTUM;
 
     /* 1. Reserve staging slot S and freeze a new image into S. */
     EXPECT_TRUE(
@@ -767,9 +772,16 @@ static bool test_transactional_exec_lifecycle(
     );
     micros_pm_control_exec_begin_commit_prevalidated(&context->control, &context->objects, &exec_begin);
     EXPECT_TRUE(
-        context->control.exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
-        && context->objects.threads[thread.slot].runtime_flags
-            == (MICROS_THREAD_RTS_INACTIVE | MICROS_THREAD_RTS_IPC_REPLY)
+        saved_reply_token != 0
+        && context->objects.threads[thread.slot].ipc_reply_token == 0
+        && context->objects.threads[thread.slot].ipc_reply_callee == 0
+        && context->objects.threads[thread.slot].ipc_reply_phase == MICROS_IPC_REPLY_PHASE_NONE
+        && context->objects.threads[thread.slot].ipc_receive_buffer == 0
+        && micros_thread_ipc_state_is_clear(&context->objects.threads[thread.slot])
+        && context->control.exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
+        && context->objects.threads[thread.slot].sched_managed
+        && !context->objects.threads[thread.slot].sched_event_queued
+        && context->objects.threads[thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE
         && micros_pm_control_state_validate_objects(&context->control, &context->objects)
             == MICROS_PM_CONTROL_OK
         && micros_pm_control_runtime_validate_reservation(

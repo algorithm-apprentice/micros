@@ -452,28 +452,11 @@ static enum micros_pm_control_error validate_exec_objects(
         || !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
         || thread->quantum_counter_ticks == 0
+        || thread->sched_event_queued
         || thread->ready_linked
         || !micros_pm_control_thread_handle_is_zero(thread->ready_next)
-        || thread->runtime_flags
-            != (MICROS_THREAD_RTS_INACTIVE | MICROS_THREAD_RTS_IPC_REPLY)
-        || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
-        || !micros_pm_control_thread_handle_is_zero(thread->ipc_next)
-        || !micros_pm_control_bytes_are_zero(
-            &thread->ipc_outbound_message, sizeof(thread->ipc_outbound_message)
-        )
-        || thread->ipc_send_destination != 0
-        || thread->ipc_receive_source != 0
-        || thread->ipc_delivery_pending
-        || !micros_pm_control_bytes_are_zero(
-            &thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message)
-        )
-        || thread->ipc_staged_result != MICROS_IPC_OK
-        || thread->ipc_reply_token == 0
-        || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
-        || !micros_pm_control_thread_handle_is_zero(thread->ipc_request_receiver)
-        || thread->ipc_reply_callee != state->endpoint
-        || thread->ipc_receive_buffer == 0
-        || thread->ipc_receive_buffer % 8 != 0
+        || thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+        || !micros_thread_ipc_state_is_clear(thread)
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }

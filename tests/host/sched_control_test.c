@@ -543,6 +543,32 @@ static bool test_quantum_exhaustion_and_fallback(void)
         EXPECT_TRUE(balance == ((tick % 3) == 0));
     }
 
+    /* Regression (ADR-0157): exec cancels queued quantum event while preserving sched_managed. */
+    set_current_thread(f, f->worker_a_thread);
+    f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
+    notify = false;
+    EXPECT_TRUE(
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread, &notify
+        ) == MICROS_SYSCALL_ABI_OK
+        && notify
+        && f->state.event_count == 1
+        && f->objects.threads[f->worker_a_thread.slot].sched_event_queued
+    );
+    micros_sched_control_cancel_thread_event(&f->state, &f->objects, f->worker_a_ep);
+    EXPECT_TRUE(
+        f->state.event_count == 0
+        && !f->objects.threads[f->worker_a_thread.slot].sched_event_queued
+        && f->objects.threads[f->worker_a_thread.slot].sched_managed
+    );
+    /* Subsequent renewal + quantum expiry re-queues cleanly without hanging. */
+    set_current_thread(f, f->sched_thread);
+    EXPECT_TRUE(
+        micros_thread_runtime_flags_unset(
+            &f->objects, f->worker_a_thread, MICROS_THREAD_RTS_NO_QUANTUM
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+
     /* Failure agreement: block worker A on NO_QUANTUM, then force_fallback detach */
     set_current_thread(f, f->worker_a_thread);
     f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
