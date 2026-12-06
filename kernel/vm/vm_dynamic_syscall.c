@@ -1,0 +1,830 @@
+#include "kernel/vm/vm_dynamic_syscall.h"
+
+#include "arch/riscv64/mmu.h"
+#include "arch/riscv64/platform.h"
+#include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/trap/trap_internal.h"
+#include "kernel/vm/vm_handoff_internal.h"
+#include "kernel/vm/vm_handoff_syscall_internal.h"
+#include "lib/vm/vm_load_token.h"
+#include "micros/ipc_core.h"
+#include "micros/kernel_object_runtime.h"
+#include "micros/panic.h"
+#include "micros/scheduler.h"
+#include "micros/scheduler_core.h"
+#include "micros/sv39.h"
+#include "micros/trap.h"
+#include "micros/vm_dynamic.h"
+
+static bool prot_to_sv39(uint32_t prot, uint32_t *permissions_out)
+{
+    uint32_t perms = MICROS_SV39_PERMISSION_USER;
+
+    if (!micros_vm_prot_is_valid(prot) || prot == MICROS_VM_PROT_NONE) {
+        return false;
+    }
+    if ((prot & MICROS_VM_PROT_READ) != 0) {
+        perms |= MICROS_SV39_PERMISSION_READ;
+    }
+    if ((prot & MICROS_VM_PROT_WRITE) != 0) {
+        perms |= MICROS_SV39_PERMISSION_WRITE;
+    }
+    if ((prot & MICROS_VM_PROT_EXEC) != 0) {
+        perms |= MICROS_SV39_PERMISSION_EXECUTE;
+    }
+    *permissions_out = perms;
+    return true;
+}
+
+static bool dynamic_va_is_valid(uint64_t va)
+{
+    return va >= MICROS_VM_DYNAMIC_BASE
+        && va < MICROS_VM_DYNAMIC_LIMIT
+        && (va & (MICROS_SV39_PAGE_SIZE - 1U)) == 0;
+}
+
+static bool dynamic_middle_index_is_valid(uint64_t middle_index)
+{
+    return middle_index >= MICROS_VM_DYNAMIC_MIDDLE_INDEX_MIN
+        && middle_index <= MICROS_VM_DYNAMIC_MIDDLE_INDEX_MAX;
+}
+
+static bool target_thread_allows_vm_mutation(
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_thread *thread,
+    uint16_t slot,
+    micros_endpoint_t endpoint
+)
+{
+    uint32_t flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+
+    if (
+        flags == MICROS_THREAD_RTS_IPC_REPLY
+        && thread->ipc_reply_callee == vm->endpoint
+        && thread->ipc_reply_token != 0
+        && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
+    ) {
+        return true;
+    }
+    if (
+        flags == MICROS_THREAD_RTS_PAGEFAULT
+        && vm->faults[slot].state == MICROS_VM_FAULT_STATE_CLAIMED
+        && vm->faults[slot].endpoint == endpoint
+    ) {
+        return true;
+    }
+    return false;
+}
+
+static bool resolve_active_target(
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_t endpoint_value,
+    struct micros_process_handle *process_out,
+    struct micros_vm_kernel_mapping_record **mapping_out
+)
+{
+    const struct micros_endpoint_record *endpoint;
+    const struct micros_process *process;
+    const struct micros_thread *thread;
+    struct micros_vm_kernel_mapping_record *mapping;
+
+    if (
+        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || micros_thread_resolve(objects, process->sole_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
+    ) {
+        return false;
+    }
+    if (!target_thread_allows_vm_mutation(vm, thread, endpoint->owner.slot, endpoint_value)) {
+        return false;
+    }
+    mapping = (struct micros_vm_kernel_mapping_record *)&vm->mappings[endpoint->owner.slot];
+    if (
+        mapping->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || !micros_vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
+        || !micros_vm_handoff_selected_record_is_valid(vm, endpoint->owner.slot)
+        || process->address_space_root != mapping->root_physical_address
+        || micros_user_address_space_active_root() != vm->root_physical_address
+        || process->address_space_root == vm->root_physical_address
+    ) {
+        return false;
+    }
+    *process_out = endpoint->owner;
+    *mapping_out = mapping;
+    return true;
+}
+
+static bool resolve_exit_target(
+    struct micros_vm_handoff_state *vm,
+    uint64_t exit_token,
+    uint64_t load_token,
+    uint64_t mapping_generation,
+    struct micros_process_handle *process_out,
+    struct micros_vm_kernel_mapping_record **mapping_out
+)
+{
+    const struct micros_pm_control_state *pm_control = micros_pm_control_runtime_state();
+    size_t slot;
+    struct micros_vm_kernel_mapping_record *mapping;
+
+    if (
+        pm_control == NULL
+        || exit_token == 0
+        || load_token == 0
+        || mapping_generation == 0
+        || pm_control->exit.phase != MICROS_PM_CONTROL_EXIT_DETACHED
+        || pm_control->exit.token != exit_token
+        || pm_control->exit.load_token != load_token
+        || pm_control->exit.mapping_generation != mapping_generation
+        || micros_user_address_space_active_root() != vm->root_physical_address
+    ) {
+        return false;
+    }
+    slot = micros_vm_load_token_slot(load_token);
+    if (slot >= MICROS_PROCESS_CAPACITY || slot != pm_control->exit.process.slot) {
+        return false;
+    }
+    mapping = &vm->mappings[slot];
+    if (
+        mapping->phase != MICROS_VM_KERNEL_MAPPING_EXIT_DETACHED
+        || !micros_vm_handoff_syscall_process_handles_equal(mapping->process, pm_control->exit.process)
+        || mapping->exit_token != exit_token
+        || mapping->load_token != load_token
+        || mapping->mapping_generation != mapping_generation
+        || !micros_vm_handoff_selected_record_is_valid(vm, slot)
+    ) {
+        return false;
+    }
+    *process_out = mapping->process;
+    *mapping_out = mapping;
+    return true;
+}
+
+static bool verify_dynamic_l0_table(
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint16_t middle_index,
+    uint64_t **l0_entries_out
+)
+{
+    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    const uint64_t *middle_entries =
+        (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+    struct micros_sv39_decoded_pte decoded;
+    struct micros_frame_owner owner;
+
+    if (
+        ownership == NULL
+        || !dynamic_middle_index_is_valid(middle_index)
+        || micros_sv39_decode_pte(middle_entries[middle_index], &decoded) != MICROS_SV39_OK
+        || decoded.kind != MICROS_SV39_PTE_TABLE
+        || micros_frame_ownership_lookup(ownership, decoded.physical_address, &owner)
+            != MICROS_FRAME_OWNERSHIP_OK
+        || owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+        || owner.slot != process.slot
+        || owner.generation != process.generation
+    ) {
+        return false;
+    }
+    *l0_entries_out = (uint64_t *)(uintptr_t)decoded.physical_address;
+    return true;
+}
+
+static enum micros_syscall_abi_result do_install_table(
+    struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint16_t middle_index,
+    uint64_t table_pa
+)
+{
+    uint64_t *middle_entries =
+        (uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+    uint64_t table_pte = 0;
+    uint64_t frame_index = 0;
+
+    if (
+        !dynamic_middle_index_is_valid(middle_index)
+        || middle_entries[middle_index] != 0
+        || micros_sv39_make_table_pte(table_pa, &table_pte) != MICROS_SV39_OK
+        || micros_frame_ownership_runtime_dynamic_table_preflight(process, table_pa, true, &frame_index)
+            != MICROS_FRAME_OWNERSHIP_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)table_pa, MICROS_SV39_PAGE_SIZE);
+    micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, true);
+    middle_entries[middle_index] = table_pte;
+    ++mapping->dynamic_table_count;
+    micros_riscv_publish_page_table();
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result do_remove_table(
+    struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint16_t middle_index,
+    uint64_t expected_table_pa
+)
+{
+    uint64_t *middle_entries =
+        (uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+    struct micros_sv39_decoded_pte decoded;
+    const uint64_t *l0_entries;
+    uint64_t frame_index = 0;
+
+    if (
+        !dynamic_middle_index_is_valid(middle_index)
+        || mapping->dynamic_table_count == 0
+        || micros_sv39_decode_pte(middle_entries[middle_index], &decoded) != MICROS_SV39_OK
+        || decoded.kind != MICROS_SV39_PTE_TABLE
+        || decoded.physical_address != expected_table_pa
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    l0_entries = (const uint64_t *)(uintptr_t)expected_table_pa;
+    for (size_t i = 0; i < MICROS_SV39_TABLE_ENTRY_COUNT; ++i) {
+        if (l0_entries[i] != 0) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+    }
+    if (
+        micros_frame_ownership_runtime_dynamic_table_preflight(process, expected_table_pa, false, &frame_index)
+            != MICROS_FRAME_OWNERSHIP_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    middle_entries[middle_index] = 0;
+    micros_riscv_publish_page_table();
+    micros_frame_ownership_runtime_dynamic_table_commit(process, frame_index, false);
+    --mapping->dynamic_table_count;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result do_map_page(
+    struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint64_t va,
+    uint64_t pa,
+    uint32_t prot,
+    uint32_t flags
+)
+{
+    uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
+    uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
+    uint64_t *l0_entries = NULL;
+    uint32_t sv39_perms = 0;
+    uint64_t leaf_pte = 0;
+    uint64_t frame_index = 0;
+    bool restore = flags == MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN;
+    enum micros_frame_owner_kind from_kind =
+        restore ? MICROS_FRAME_OWNER_VM_HIDDEN : MICROS_FRAME_OWNER_FREE;
+
+    if (
+        !dynamic_va_is_valid(va)
+        || !prot_to_sv39(prot, &sv39_perms)
+        || (flags != MICROS_VM_DYNAMIC_MAP_ZERO_NEW && flags != MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN)
+        || (restore && mapping->hidden_page_count == 0)
+        || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || l0_entries[leaf_index] != 0
+        || micros_sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+        || micros_frame_ownership_runtime_dynamic_page_preflight(
+               process, pa, from_kind, MICROS_FRAME_OWNER_VM_WIRED, &frame_index
+           ) != MICROS_FRAME_OWNERSHIP_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (!restore) {
+        micros_vm_handoff_syscall_clear_bytes((void *)(uintptr_t)pa, MICROS_SV39_PAGE_SIZE);
+    }
+    micros_frame_ownership_runtime_dynamic_page_commit(
+        process, frame_index, from_kind, MICROS_FRAME_OWNER_VM_WIRED
+    );
+    l0_entries[leaf_index] = leaf_pte;
+    if (restore) {
+        --mapping->hidden_page_count;
+    }
+    ++mapping->dynamic_page_count;
+    micros_riscv_publish_page_table();
+    if ((prot & MICROS_VM_PROT_EXEC) != 0) {
+        __asm__ volatile("fence.i" ::: "memory");
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result do_protect_page(
+    struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint64_t va,
+    uint64_t expected_pa,
+    uint32_t new_prot
+)
+{
+    uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
+    uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
+    uint64_t *l0_entries = NULL;
+    struct micros_sv39_decoded_pte current;
+
+    if (
+        !dynamic_va_is_valid(va)
+        || !micros_vm_prot_is_valid(new_prot)
+        || mapping->dynamic_page_count == 0
+        || !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
+        || current.kind != MICROS_SV39_PTE_LEAF
+        || current.physical_address != expected_pa
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (new_prot == MICROS_VM_PROT_NONE) {
+        uint64_t frame_index = 0;
+
+        if (
+            micros_frame_ownership_runtime_dynamic_page_preflight(
+                process, expected_pa, MICROS_FRAME_OWNER_VM_WIRED,
+                MICROS_FRAME_OWNER_VM_HIDDEN, &frame_index
+            ) != MICROS_FRAME_OWNERSHIP_OK
+        ) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        l0_entries[leaf_index] = 0;
+        micros_riscv_publish_page_table();
+        micros_frame_ownership_runtime_dynamic_page_commit(
+            process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_VM_HIDDEN
+        );
+        --mapping->dynamic_page_count;
+        ++mapping->hidden_page_count;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+
+    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    struct micros_frame_owner owner;
+    uint32_t sv39_perms = 0;
+    uint64_t leaf_pte = 0;
+
+    if (
+        ownership == NULL
+        || !prot_to_sv39(new_prot, &sv39_perms)
+        || micros_frame_ownership_lookup(ownership, expected_pa, &owner) != MICROS_FRAME_OWNERSHIP_OK
+        || owner.kind != MICROS_FRAME_OWNER_VM_WIRED
+        || owner.slot != process.slot
+        || owner.generation != process.generation
+        || micros_sv39_make_leaf_pte(expected_pa, sv39_perms, &leaf_pte) != MICROS_SV39_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    l0_entries[leaf_index] = leaf_pte;
+    micros_riscv_publish_page_table();
+    if ((new_prot & MICROS_VM_PROT_EXEC) != 0) {
+        __asm__ volatile("fence.i" ::: "memory");
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result do_unmap_page(
+    struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process,
+    uint64_t va,
+    uint64_t expected_pa,
+    uint32_t flags
+)
+{
+    uint16_t middle_index = (uint16_t)((va >> 21) & UINT64_C(0x1ff));
+    uint16_t leaf_index = (uint16_t)((va >> 12) & UINT64_C(0x1ff));
+    uint64_t frame_index = 0;
+
+    if (!dynamic_va_is_valid(va)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (flags == MICROS_VM_DYNAMIC_UNMAP_HIDDEN) {
+        const uint64_t *middle_entries =
+            (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];
+        if (mapping->hidden_page_count == 0) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        if (middle_entries[middle_index] != 0) {
+            uint64_t *l0_entries = NULL;
+            if (!verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+                || l0_entries[leaf_index] != 0) {
+                return MICROS_SYSCALL_ABI_STATE;
+            }
+        }
+        if (
+            micros_frame_ownership_runtime_dynamic_page_preflight(
+                process, expected_pa, MICROS_FRAME_OWNER_VM_HIDDEN,
+                MICROS_FRAME_OWNER_FREE, &frame_index
+            ) != MICROS_FRAME_OWNERSHIP_OK
+        ) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        micros_frame_ownership_runtime_dynamic_page_commit(
+            process, frame_index, MICROS_FRAME_OWNER_VM_HIDDEN, MICROS_FRAME_OWNER_FREE
+        );
+        --mapping->hidden_page_count;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (flags != MICROS_VM_DYNAMIC_UNMAP_MAPPED || mapping->dynamic_page_count == 0) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    uint64_t *l0_entries = NULL;
+    struct micros_sv39_decoded_pte current;
+    if (
+        !verify_dynamic_l0_table(mapping, process, middle_index, &l0_entries)
+        || micros_sv39_decode_pte(l0_entries[leaf_index], &current) != MICROS_SV39_OK
+        || current.kind != MICROS_SV39_PTE_LEAF
+        || current.physical_address != expected_pa
+        || micros_frame_ownership_runtime_dynamic_page_preflight(
+               process, expected_pa, MICROS_FRAME_OWNER_VM_WIRED,
+               MICROS_FRAME_OWNER_FREE, &frame_index
+           ) != MICROS_FRAME_OWNERSHIP_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    l0_entries[leaf_index] = 0;
+    micros_riscv_publish_page_table();
+    micros_frame_ownership_runtime_dynamic_page_commit(
+        process, frame_index, MICROS_FRAME_OWNER_VM_WIRED, MICROS_FRAME_OWNER_FREE
+    );
+    --mapping->dynamic_page_count;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+bool micros_vm_dynamic_handle_user_page_fault(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    uint64_t cause_code
+)
+{
+    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
+    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    struct micros_thread_handle current_thread;
+    const struct micros_thread *thread;
+    const struct micros_process *process;
+    struct micros_ipc_kernel_notification_plan notify_plan;
+    uint16_t slot;
+    uint16_t tail;
+
+    if (
+        cause_code != MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
+        && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
+        && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
+    ) {
+        return false;
+    }
+    if (
+        bootstrap == NULL
+        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || vm == NULL
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || objects == NULL
+        || registry == NULL
+        || micros_hart_current_thread(
+               objects, micros_kernel_object_runtime_boot_hart_handle(), &current_thread
+           ) != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+    ) {
+        return false;
+    }
+
+    slot = thread->owner.slot;
+    if (
+        slot >= MICROS_PROCESS_CAPACITY
+        || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, thread->owner)
+        || vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE
+        || vm->vm_fault_count >= MICROS_PROCESS_CAPACITY
+        || vm->last_fault_token == UINT64_MAX
+        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+    ) {
+        return false;
+    }
+    if (
+        micros_ipc_prepare_kernel_notification(
+            registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
+        ) != MICROS_IPC_OK
+    ) {
+        return false;
+    }
+    if (
+        micros_thread_runtime_flags_set(objects, current_thread, MICROS_THREAD_RTS_PAGEFAULT)
+            != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return false;
+    }
+
+    ++vm->last_fault_token;
+    vm->faults[slot] = (struct micros_vm_fault_record){
+        .state = MICROS_VM_FAULT_STATE_PENDING,
+        .cause = (uint32_t)cause_code,
+        .endpoint = process->primary_endpoint,
+        .reserved = 0,
+        .fault_token = vm->last_fault_token,
+        .fault_address = frame->stval,
+        .fault_pc = frame->sepc,
+    };
+    tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
+    vm->vm_fault_queue[tail] = slot;
+    ++vm->vm_fault_count;
+    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+
+    if (micros_scheduler_select_captured_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
+        MICROS_TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
+    }
+    return true;
+}
+
+static enum micros_syscall_abi_result handle_fault_dequeue(
+    struct micros_vm_handoff_state *vm,
+    uint64_t output_address
+)
+{
+    struct vm_fixed_object_plan output_plan;
+    struct micros_vm_page_fault_info info;
+    uint16_t slot;
+    struct micros_vm_fault_record *fault;
+
+    if (output_address == 0 || (output_address % 8) != 0) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (
+        micros_vm_handoff_syscall_prepare_fixed_object(
+            vm->process, output_address, MICROS_VM_PAGE_FAULT_INFO_SIZE,
+            MICROS_SV39_PERMISSION_WRITE, &output_plan
+        ) != VM_FIXED_OBJECT_OK
+    ) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    if (vm->vm_fault_count == 0) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    slot = vm->vm_fault_queue[vm->vm_fault_head];
+    if (slot >= MICROS_PROCESS_CAPACITY || vm->faults[slot].state != MICROS_VM_FAULT_STATE_PENDING) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    vm->vm_fault_head = (uint16_t)((vm->vm_fault_head + 1U) % MICROS_PROCESS_CAPACITY);
+    --vm->vm_fault_count;
+    fault = &vm->faults[slot];
+    fault->state = MICROS_VM_FAULT_STATE_CLAIMED;
+    info = (struct micros_vm_page_fault_info){
+        .version = MICROS_VM_PAGE_FAULT_INFO_VERSION,
+        .size = MICROS_VM_PAGE_FAULT_INFO_SIZE,
+        .endpoint = fault->endpoint,
+        .cause = fault->cause,
+        .fault_token = fault->fault_token,
+        .fault_address = fault->fault_address,
+        .fault_pc = fault->fault_pc,
+    };
+    micros_vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &info);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result handle_fault_resume(
+    struct micros_vm_handoff_state *vm,
+    const struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    micros_endpoint_t endpoint_value,
+    uint64_t fault_token
+)
+{
+    const struct micros_endpoint_record *endpoint;
+    const struct micros_process *process;
+    const struct micros_thread *thread;
+    uint16_t slot;
+
+    if (fault_token == 0) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (
+        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || micros_thread_resolve(objects, process->sole_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    slot = endpoint->owner.slot;
+    if (
+        vm->faults[slot].state != MICROS_VM_FAULT_STATE_CLAIMED
+        || vm->faults[slot].endpoint != endpoint_value
+        || vm->faults[slot].fault_token != fault_token
+        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != MICROS_THREAD_RTS_PAGEFAULT
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (
+        micros_thread_runtime_flags_unset(objects, process->sole_thread, MICROS_THREAD_RTS_PAGEFAULT)
+            != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    micros_vm_handoff_syscall_clear_bytes(&vm->faults[slot], sizeof(vm->faults[slot]));
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result handle_fault_kill(
+    struct micros_vm_handoff_state *vm,
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    micros_endpoint_t endpoint_value,
+    uint64_t fault_token,
+    uint32_t cause
+)
+{
+    const struct micros_pm_control_state *pm_control = micros_pm_control_runtime_state();
+    const struct micros_endpoint_record *endpoint;
+    const struct micros_process *process;
+    const struct micros_thread *thread;
+    struct micros_ipc_kernel_notification_plan notify_plan;
+    uint16_t slot;
+    uint16_t tail;
+
+    if (fault_token == 0 || pm_control == NULL || vm->pm_fault_count >= MICROS_PROCESS_CAPACITY) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (
+        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
+        || micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || micros_thread_resolve(objects, process->sole_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    slot = endpoint->owner.slot;
+    if (
+        vm->faults[slot].state != MICROS_VM_FAULT_STATE_CLAIMED
+        || vm->faults[slot].endpoint != endpoint_value
+        || vm->faults[slot].fault_token != fault_token
+        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != MICROS_THREAD_RTS_PAGEFAULT
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (
+        micros_ipc_prepare_kernel_notification(
+            registry, objects, pm_control->endpoint, MICROS_KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
+        ) != MICROS_IPC_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (
+        micros_thread_runtime_flags_set(objects, process->sole_thread, MICROS_THREAD_RTS_INACTIVE)
+            != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    vm->faults[slot].state = MICROS_VM_FAULT_STATE_KILLED;
+    vm->faults[slot].cause = cause != 0 ? cause : vm->faults[slot].cause;
+    tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
+    vm->pm_fault_queue[tail] = slot;
+    ++vm->pm_fault_count;
+    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_return micros_vm_dynamic_syscall_handle(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const struct micros_syscall_arguments *args,
+    const struct micros_syscall_context *context
+)
+{
+    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
+    struct micros_process_handle target_process;
+    struct micros_vm_kernel_mapping_record *mapping = NULL;
+    enum micros_syscall_abi_result result = MICROS_SYSCALL_ABI_ARGUMENT;
+
+    (void)hart;
+    if (
+        !micros_vm_handoff_syscall_vm_is_authorized(vm, registry, context->objects, context)
+    ) {
+        return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    }
+    if (
+        bootstrap == NULL
+        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || vm->load.phase != MICROS_VM_LOAD_PHASE_IDLE
+    ) {
+        return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+    }
+
+    switch (args->a0) {
+    case MICROS_VM_DYNAMIC_FAULT_DEQUEUE:
+        if (args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else {
+            result = handle_fault_dequeue(vm, args->a1);
+        }
+        break;
+    case MICROS_VM_DYNAMIC_FAULT_RESUME:
+        if (args->a1 > UINT32_MAX || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else {
+            result = handle_fault_resume(vm, registry, context->objects, (micros_endpoint_t)args->a1, args->a2);
+        }
+        break;
+    case MICROS_VM_DYNAMIC_FAULT_KILL:
+        if (args->a1 > UINT32_MAX || args->a3 > UINT32_MAX || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else {
+            result = handle_fault_kill(
+                vm, registry, context->objects, (micros_endpoint_t)args->a1, args->a2, (uint32_t)args->a3
+            );
+        }
+        break;
+    case MICROS_VM_DYNAMIC_INSTALL_TABLE:
+        if (args->a1 > UINT32_MAX || !dynamic_middle_index_is_valid(args->a2)
+            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                          &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_install_table(mapping, target_process, (uint16_t)args->a2, args->a3);
+        }
+        break;
+    case MICROS_VM_DYNAMIC_REMOVE_TABLE:
+        if (args->a1 > UINT32_MAX || !dynamic_middle_index_is_valid(args->a2)
+            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                          &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_remove_table(mapping, target_process, (uint16_t)args->a2, args->a3);
+        }
+        break;
+    case MICROS_VM_DYNAMIC_MAP_PAGE:
+        if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
+            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a4 > UINT32_MAX || args->a5 > UINT32_MAX || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                          &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_map_page(
+                mapping, target_process, args->a2, args->a3, (uint32_t)args->a4, (uint32_t)args->a5
+            );
+        }
+        break;
+    case MICROS_VM_DYNAMIC_PROTECT_PAGE:
+        if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
+            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a4 > UINT32_MAX || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                          &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_protect_page(mapping, target_process, args->a2, args->a3, (uint32_t)args->a4);
+        }
+        break;
+    case MICROS_VM_DYNAMIC_UNMAP_PAGE:
+        if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
+            || args->a3 == 0 || (args->a3 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a4 > UINT32_MAX || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                                          &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_unmap_page(mapping, target_process, args->a2, args->a3, (uint32_t)args->a4);
+        }
+        break;
+    case MICROS_VM_DYNAMIC_EXIT_UNMAP_PAGE:
+        if (!dynamic_va_is_valid(args->a3) || args->a4 == 0
+            || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0 || args->a5 > UINT32_MAX) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_exit_target(vm, args->a1, args->a2, args->a6, &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_unmap_page(mapping, target_process, args->a3, args->a4, (uint32_t)args->a5);
+        }
+        break;
+    case MICROS_VM_DYNAMIC_EXIT_REMOVE_TABLE:
+        if (!dynamic_middle_index_is_valid(args->a3) || args->a4 == 0
+            || (args->a4 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0 || args->a5 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_exit_target(vm, args->a1, args->a2, args->a6, &target_process, &mapping)) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            result = do_remove_table(mapping, target_process, (uint16_t)args->a3, args->a4);
+        }
+        break;
+    default:
+        result = MICROS_SYSCALL_ABI_ARGUMENT;
+        break;
+    }
+    return micros_vm_handoff_syscall_return_result(frame, result);
+}

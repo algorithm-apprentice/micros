@@ -75,50 +75,54 @@ static enum micros_pm_control_error resolve_running_process(
 static bool blocked_exit_thread_is_valid(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects,
+    const struct micros_vm_handoff_state *vm,
+    uint16_t process_slot,
+    uint32_t endpoint_value,
     const struct micros_thread *thread
 )
 {
-    return (
-        thread != NULL
-        && thread->context_attached
-        && thread->scheduler_assigned
-        && thread->scheduler_preemptible
-        && thread->scheduler_priority
-            < MICROS_SCHEDULER_PRIORITY_COUNT
-        && thread->scheduler_hart.slot
-            == MICROS_APPLICATION_SCHEDULER_HART
-        && thread->scheduler_hart.generation
-            == objects->harts[
-                MICROS_APPLICATION_SCHEDULER_HART
-            ].generation
-        && thread->quantum_counter_ticks != 0
-        && (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM)
-            == MICROS_THREAD_RTS_IPC_REPLY
-        && !thread->ready_linked
-        && micros_pm_control_thread_handle_is_zero(
-            thread->ready_next
+    uint32_t flags;
+
+    if (
+        thread == NULL
+        || !thread->context_attached
+        || !thread->scheduler_assigned
+        || !thread->scheduler_preemptible
+        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->scheduler_hart.slot != MICROS_APPLICATION_SCHEDULER_HART
+        || thread->scheduler_hart.generation
+            != objects->harts[MICROS_APPLICATION_SCHEDULER_HART].generation
+        || thread->quantum_counter_ticks == 0
+        || thread->ready_linked
+        || !micros_pm_control_thread_handle_is_zero(thread->ready_next)
+        || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+        || !micros_pm_control_thread_handle_is_zero(thread->ipc_next)
+        || !micros_pm_control_bytes_are_zero(
+            &thread->ipc_outbound_message, sizeof(thread->ipc_outbound_message)
         )
-        && thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
-        && micros_pm_control_thread_handle_is_zero(
-            thread->ipc_next
+        || thread->ipc_send_destination != 0
+        || thread->ipc_receive_source != 0
+        || thread->ipc_delivery_pending
+        || !micros_pm_control_bytes_are_zero(
+            &thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message)
         )
-        && micros_pm_control_bytes_are_zero(
-            &thread->ipc_outbound_message,
-            sizeof(thread->ipc_outbound_message)
-        )
-        && thread->ipc_send_destination == 0
-        && thread->ipc_receive_source == 0
+        || thread->ipc_staged_result != MICROS_IPC_OK
+    ) {
+        return false;
+    }
+    flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    if (flags == (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) {
+        return thread->ipc_receive_buffer == 0
+            && thread->ipc_reply_token == 0
+            && thread->ipc_reply_callee == 0
+            && vm->faults[process_slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED
+            && vm->faults[process_slot].endpoint == endpoint_value;
+    }
+    return flags == MICROS_THREAD_RTS_IPC_REPLY
         && thread->ipc_receive_buffer != 0
         && thread->ipc_receive_buffer % 8 == 0
-        && !thread->ipc_delivery_pending
-        && micros_pm_control_bytes_are_zero(
-            &thread->ipc_inbound_message,
-            sizeof(thread->ipc_inbound_message)
-        )
-        && thread->ipc_staged_result == MICROS_IPC_OK
         && thread->ipc_reply_token != 0
-        && thread->ipc_reply_callee == state->endpoint
-    );
+        && thread->ipc_reply_callee == state->endpoint;
 }
 
 static enum micros_pm_control_error running_application_resolve(
@@ -152,7 +156,7 @@ static enum micros_pm_control_error running_application_resolve(
         || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, *thread_handle)) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
-    if (!blocked_exit_thread_is_valid(state, objects, thread)) {
+    if (!blocked_exit_thread_is_valid(state, objects, vm, endpoint->owner.slot, endpoint_value, thread)) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
     if (scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
@@ -249,7 +253,7 @@ void micros_pm_control_exit_begin_commit_prevalidated(
         plan->endpoint
     );
     thread->runtime_flags =
-        (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM)
+        (thread->runtime_flags & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_PAGEFAULT))
         | MICROS_THREAD_RTS_INACTIVE;
     thread->sched_managed = false;
     thread->sched_event_queued = false;

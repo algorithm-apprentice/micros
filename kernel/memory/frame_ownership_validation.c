@@ -436,7 +436,8 @@ enum micros_frame_ownership_error micros_frame_ownership_validate(
     if (!index_storage_is_valid(ownership,
         observed_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE]
             + observed_counts[MICROS_FRAME_OWNER_PROCESS_USER]
-            + observed_counts[MICROS_FRAME_OWNER_VM_WIRED], true)) {
+            + observed_counts[MICROS_FRAME_OWNER_VM_WIRED]
+            + observed_counts[MICROS_FRAME_OWNER_VM_HIDDEN], true)) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     return MICROS_FRAME_OWNERSHIP_OK;
@@ -850,11 +851,13 @@ enum micros_frame_ownership_error micros_frame_ownership_validate_active(
     const struct micros_frame_ownership *ownership
 )
 {
-    uint64_t observed_counts[MICROS_FRAME_OWNER_KIND_COUNT] = {0};
+    uint64_t observed_counts[MICROS_FRAME_OWNER_KIND_COUNT];
     uint64_t observed_owned_count = 0;
     uint64_t observed_allocated_count = 0;
     size_t kind_index;
     enum micros_frame_ownership_error error = micros_frame_ownership_validate_metadata(ownership);
+
+    micros_frame_ownership_clear_bytes(observed_counts, sizeof(observed_counts));
 
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
@@ -880,7 +883,8 @@ enum micros_frame_ownership_error micros_frame_ownership_validate_active(
     if (!index_storage_is_valid(ownership,
         observed_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE]
             + observed_counts[MICROS_FRAME_OWNER_PROCESS_USER]
-            + observed_counts[MICROS_FRAME_OWNER_VM_WIRED], false)) {
+            + observed_counts[MICROS_FRAME_OWNER_VM_WIRED]
+            + observed_counts[MICROS_FRAME_OWNER_VM_HIDDEN], false)) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     return MICROS_FRAME_OWNERSHIP_OK;

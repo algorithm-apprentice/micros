@@ -273,6 +273,64 @@ static bool validate_stopped_file_page(struct pm_control_exit_scenario *scenario
     return true;
 }
 
+static bool validate_stopped_dynamic_and_hidden_pages(struct pm_control_exit_scenario *scenario)
+{
+    struct pm_control_execution_test_context *context = scenario->context;
+    struct micros_frame_ownership *ownership = &context->ownership;
+    struct micros_vm_kernel_mapping_record *record = &context->vm.mappings[scenario->child.slot];
+    const uint64_t phys_table = UINT64_C(0x00405000);
+    const uint64_t phys_data = UINT64_C(0x00406000);
+    const uint64_t phys_hidden = UINT64_C(0x00407000);
+    struct micros_frame_vm_claim_plan claims[3];
+    const uint64_t addrs[3] = {phys_table, phys_data, phys_hidden};
+    const enum micros_frame_owner_kind kinds[3] = {
+        MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+        MICROS_FRAME_OWNER_VM_WIRED,
+        MICROS_FRAME_OWNER_VM_HIDDEN,
+    };
+
+    for (size_t i = 0; i < 3; ++i) {
+        EXPECT_TRUE(micros_frame_ownership_vm_claim_preflight(ownership, addrs[i], &claims[i])
+            == MICROS_FRAME_OWNERSHIP_OK);
+        micros_frame_ownership_vm_claim_commit_prevalidated(ownership, &claims[i]);
+        ownership->owners[claims[i].frame_index] = (struct micros_frame_owner){
+            .generation = scenario->child.generation, .slot = scenario->child.slot, .kind = (uint8_t)kinds[i],
+        };
+        --ownership->owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE];
+        ++ownership->owner_counts[kinds[i]];
+        micros_frame_ownership_index_insert_prevalidated(ownership, claims[i].frame_index);
+    }
+    record->dynamic_table_count = 1;
+    record->dynamic_page_count = 1;
+    record->hidden_page_count = 1;
+
+    EXPECT_TRUE(micros_pm_control_runtime_validate_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_OK);
+    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_OK);
+    EXPECT_TRUE(micros_frame_ownership_validate(ownership) == MICROS_FRAME_OWNERSHIP_OK);
+
+    /* Corrupt hidden count -> must fail validation. */
+    record->hidden_page_count = 0;
+    EXPECT_TRUE(micros_pm_control_runtime_validate_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+    record->hidden_page_count = 1;
+
+    /* Clean up dynamic frames before detach & static release. */
+    record->dynamic_table_count = 0;
+    record->dynamic_page_count = 0;
+    record->hidden_page_count = 0;
+    for (size_t i = 0; i < 3; ++i) {
+        micros_frame_ownership_index_remove_prevalidated(ownership, claims[i].frame_index);
+        micros_frame_ownership_allocator_mark_free(ownership->allocator, claims[i].frame_index);
+        ownership->owners[claims[i].frame_index] = (struct micros_frame_owner){0};
+        ++ownership->allocator->free_frame_count;
+        --ownership->owned_frame_count;
+        --ownership->owner_counts[kinds[i]];
+    }
+    return true;
+}
+
 static bool detached_ownership_corruption_is_rejected(
     struct pm_control_exit_scenario *scenario
 )
@@ -321,6 +379,23 @@ static bool release_child_vm(
             &vm_release
         ) == MICROS_VM_HANDOFF_OK
     );
+    /* Nonzero dynamic counts must reject static VM exit release. */
+    context->vm.mappings[scenario->child.slot].dynamic_page_count = 1;
+    EXPECT_TRUE(
+        micros_vm_exit_release_preflight(
+            &context->vm, scenario->exit_token, context->load_token,
+            context->mapping_generation, &vm_release
+        ) == MICROS_VM_HANDOFF_ERROR_STATE
+    );
+    context->vm.mappings[scenario->child.slot].dynamic_page_count = 0;
+    context->vm.mappings[scenario->child.slot].hidden_page_count = 1;
+    EXPECT_TRUE(
+        micros_vm_exit_release_preflight(
+            &context->vm, scenario->exit_token, context->load_token,
+            context->mapping_generation, &vm_release
+        ) == MICROS_VM_HANDOFF_ERROR_STATE
+    );
+    context->vm.mappings[scenario->child.slot].hidden_page_count = 0;
     for (index = 0; index < vm_release.entry_count; ++index) {
         data_frames[index] =
             vm_release.entries[index].physical_address;
@@ -454,6 +529,73 @@ static bool release_child_process(
     return true;
 }
 
+static bool test_fault_killed_exit_path(
+    struct pm_control_execution_test_context *context
+)
+{
+    struct micros_thread_handle thread;
+    struct micros_pm_fault_exit_info info = {0};
+    struct micros_pm_control_exit_begin_plan begin;
+    struct micros_syscall_arguments args = {
+        .a0 = MICROS_PM_CONTROL_FAULT_DEQUEUE,
+        .a1 = UINT64_C(0x40008000),
+        .a2 = MICROS_PM_FAULT_EXIT_INFO_SIZE,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    struct micros_pm_control_request decoded;
+    uint32_t child_endpoint;
+
+    EXPECT_TRUE(micros_pm_control_decode(&args, &decoded) == MICROS_SYSCALL_ABI_OK
+        && decoded.command == MICROS_PM_CONTROL_FAULT_DEQUEUE
+        && decoded.output_address == args.a1);
+    args.a2 = MICROS_PM_FAULT_EXIT_INFO_SIZE - 8;
+    EXPECT_TRUE(micros_pm_control_decode(&args, &decoded) == MICROS_SYSCALL_ABI_ARGUMENT);
+
+    EXPECT_TRUE(pm_control_execution_test_initialize_fixture(context));
+    EXPECT_TRUE(pm_control_execution_test_activate_child(context, &thread));
+    child_endpoint = pm_control_execution_test_process_endpoint(context->child);
+
+    /* Park child in RTS_PAGEFAULT | RTS_INACTIVE with IPC clear, but NOT yet PM_CLAIMED. */
+    EXPECT_TRUE(micros_thread_runtime_flags_set(
+        &context->objects, thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+    ) == MICROS_KERNEL_OBJECT_OK);
+    EXPECT_TRUE(micros_pm_control_exit_begin_preflight(
+        &context->control, &context->objects, &context->endpoints, &context->vm,
+        child_endpoint, &begin
+    ) == MICROS_PM_CONTROL_ERROR_STATE);
+
+    /* Enqueue fault kill -> pop via PM -> now EXIT_BEGIN succeeds and clears RTS_PAGEFAULT! */
+    context->vm.faults[context->child.slot] = (struct micros_vm_fault_record){
+        .state = MICROS_VM_FAULT_STATE_KILLED,
+        .cause = 15,
+        .endpoint = child_endpoint,
+        .fault_token = 77,
+        .fault_address = UINT64_C(0x40200000),
+        .fault_pc = UINT64_C(0x40000100),
+    };
+    context->vm.pm_fault_queue[0] = context->child.slot;
+    context->vm.pm_fault_head = 0;
+    context->vm.pm_fault_count = 1;
+    EXPECT_TRUE(micros_vm_handoff_pop_pm_fault_exit(&context->vm, &info));
+    EXPECT_TRUE(info.version == MICROS_PM_FAULT_EXIT_INFO_VERSION
+        && info.size == MICROS_PM_FAULT_EXIT_INFO_SIZE
+        && info.endpoint == child_endpoint
+        && info.cause == 15
+        && context->vm.pm_fault_count == 0
+        && context->vm.faults[context->child.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED);
+    EXPECT_TRUE(!micros_vm_handoff_pop_pm_fault_exit(&context->vm, &info));
+
+    EXPECT_TRUE(micros_pm_control_exit_begin_preflight(
+        &context->control, &context->objects, &context->endpoints, &context->vm,
+        child_endpoint, &begin
+    ) == MICROS_PM_CONTROL_OK);
+    micros_pm_control_exit_begin_commit_prevalidated(
+        &context->control, &context->objects, &context->endpoints, &begin
+    );
+    EXPECT_TRUE(context->objects.threads[thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE);
+    return true;
+}
+
 bool test_exit_begin_detach_release(
     struct pm_control_execution_test_context *context
 )
@@ -465,10 +607,12 @@ bool test_exit_begin_detach_release(
     return (
         begin_child_exit(&scenario)
         && validate_stopped_file_page(&scenario)
+        && validate_stopped_dynamic_and_hidden_pages(&scenario)
         && detach_child_execution(&scenario)
         && detached_ownership_corruption_is_rejected(&scenario)
         && release_child_vm(&scenario)
         && release_count_corruption_preserves_state(&scenario)
         && release_child_process(&scenario)
+        && test_fault_killed_exit_path(context)
     );
 }

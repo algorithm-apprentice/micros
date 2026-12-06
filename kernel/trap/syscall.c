@@ -8,6 +8,7 @@
 #include "kernel/pm/pm_control_syscall.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/tty/tty_control_syscall.h"
+#include "kernel/vm/vm_dynamic_syscall.h"
 #include "kernel/vm/vm_handoff_syscall.h"
 #ifdef MICROS_BUILD_MFS_ROOT
 #include "kernel/vm/vm_file_syscall.h"
@@ -108,6 +109,8 @@ static enum micros_syscall_return syscall_dispatch_operation(
     case MICROS_SYSCALL_ABI_VM_FILE:
         return micros_vm_file_syscall_handle(hart, frame, arguments, context);
 #endif
+    case MICROS_SYSCALL_ABI_VM_DYNAMIC:
+        return micros_vm_dynamic_syscall_handle(hart, frame, arguments, context);
     default:
         frame->a0 =
             (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;

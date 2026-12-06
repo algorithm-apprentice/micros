@@ -167,6 +167,9 @@ enum micros_vm_handoff_error micros_vm_exit_release_preflight(
         || record->exit_token != exit_token
         || record->load_token != load_token
         || record->mapping_generation != mapping_generation
+        || record->dynamic_page_count != 0
+        || record->dynamic_table_count != 0
+        || record->hidden_page_count != 0
     ) {
         return MICROS_VM_HANDOFF_ERROR_STATE;
     }
@@ -197,4 +200,36 @@ void micros_vm_exit_release_commit_prevalidated(
         &state->mappings[process.slot],
         sizeof(state->mappings[process.slot])
     );
+}
+
+bool micros_vm_handoff_pop_pm_fault_exit(
+    struct micros_vm_handoff_state *state,
+    struct micros_pm_fault_exit_info *info
+)
+{
+    uint16_t slot;
+    struct micros_vm_fault_record *fault;
+
+    if (state == NULL || info == NULL || state->pm_fault_count == 0) {
+        return false;
+    }
+    slot = state->pm_fault_queue[state->pm_fault_head];
+    state->pm_fault_head = (uint16_t)((state->pm_fault_head + 1U) % MICROS_PROCESS_CAPACITY);
+    --state->pm_fault_count;
+    if (slot >= MICROS_PROCESS_CAPACITY) {
+        return false;
+    }
+    fault = &state->faults[slot];
+    if (fault->state != MICROS_VM_FAULT_STATE_KILLED) {
+        return false;
+    }
+    fault->state = MICROS_VM_FAULT_STATE_PM_CLAIMED;
+    *info = (struct micros_pm_fault_exit_info){
+        .version = MICROS_PM_FAULT_EXIT_INFO_VERSION,
+        .size = MICROS_PM_FAULT_EXIT_INFO_SIZE,
+        .endpoint = fault->endpoint,
+        .cause = fault->cause,
+        .reserved = {0, 0},
+    };
+    return true;
 }

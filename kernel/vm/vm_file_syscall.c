@@ -19,9 +19,14 @@ static bool file_page_target_is_stopped(
     const struct micros_thread *thread, micros_endpoint_t callee, bool exiting
 )
 {
+    uint32_t flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+
+    if (exiting && flags == MICROS_THREAD_RTS_INACTIVE && thread->ipc_reply_token == 0) {
+        return true;
+    }
     uint32_t expected = MICROS_THREAD_RTS_IPC_REPLY | (exiting ? MICROS_THREAD_RTS_INACTIVE : 0);
 
-    return (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) == expected
+    return flags == expected
         && thread->ipc_reply_callee == callee && thread->ipc_reply_token != 0
         && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED;
 }

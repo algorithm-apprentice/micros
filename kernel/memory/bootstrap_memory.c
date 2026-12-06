@@ -426,6 +426,7 @@ static bool owner_is_process_bound(struct micros_frame_owner owner)
         owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
         || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
         || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
+        || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
     );
 }
 
@@ -930,6 +931,173 @@ void micros_frame_ownership_runtime_file_page_commit(
         ++ownership->allocator->free_frame_count;
         --ownership->owned_frame_count;
         --ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+    }
+}
+
+static bool dynamic_page_transition_is_allowed(
+    enum micros_frame_owner_kind from_kind,
+    enum micros_frame_owner_kind to_kind
+)
+{
+    return (from_kind == MICROS_FRAME_OWNER_FREE && to_kind == MICROS_FRAME_OWNER_VM_WIRED)
+        || (from_kind == MICROS_FRAME_OWNER_VM_WIRED && to_kind == MICROS_FRAME_OWNER_VM_HIDDEN)
+        || (from_kind == MICROS_FRAME_OWNER_VM_HIDDEN && to_kind == MICROS_FRAME_OWNER_VM_WIRED)
+        || (from_kind == MICROS_FRAME_OWNER_VM_WIRED && to_kind == MICROS_FRAME_OWNER_FREE)
+        || (from_kind == MICROS_FRAME_OWNER_VM_HIDDEN && to_kind == MICROS_FRAME_OWNER_FREE);
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_dynamic_table_preflight(
+    struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
+)
+{
+    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct micros_frame_owner owner;
+    uint64_t frame;
+    enum micros_frame_ownership_error result;
+
+    if (!ownership_runtime_ready || !ownership_mutation_is_allowed()
+        || !micros_frame_process_handle_is_valid(process) || index == NULL) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    result = micros_frame_ownership_vm_transition_preflight(ownership);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (install) {
+        if (owner.kind != MICROS_FRAME_OWNER_FREE || ownership->allocator->free_frame_count == 0
+            || !micros_frame_ownership_index_can_insert(ownership, process.slot, frame, 1)) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        }
+    } else if (owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE || owner.slot != process.slot
+        || owner.generation != process.generation
+        || ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE] == 0
+        || !micros_frame_ownership_index_can_remove(ownership, frame)) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+    }
+    *index = frame;
+    return MICROS_FRAME_OWNERSHIP_OK;
+}
+
+void micros_frame_ownership_runtime_dynamic_table_commit(
+    struct micros_process_handle process, uint64_t index, bool install
+)
+{
+    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+
+    require_vm_ownership_commit("vm-dynamic-table-owner");
+    if (install) {
+        micros_frame_ownership_allocator_mark_allocated(ownership->allocator, index);
+        ownership->owners[index] = (struct micros_frame_owner){
+            process.generation, process.slot, MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE, 0,
+        };
+        ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        micros_frame_ownership_index_insert_prevalidated(ownership, index);
+        --ownership->allocator->free_frame_count;
+        ++ownership->owned_frame_count;
+        ++ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE];
+    } else {
+        micros_frame_ownership_index_remove_prevalidated(ownership, index);
+        micros_frame_ownership_allocator_mark_free(ownership->allocator, index);
+        ownership->owners[index] = (struct micros_frame_owner){0};
+        ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        ++ownership->allocator->free_frame_count;
+        --ownership->owned_frame_count;
+        --ownership->owner_counts[MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE];
+    }
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_dynamic_page_preflight(
+    struct micros_process_handle process,
+    uint64_t physical,
+    enum micros_frame_owner_kind from_kind,
+    enum micros_frame_owner_kind to_kind,
+    uint64_t *index
+)
+{
+    const struct micros_frame_ownership *ownership = &bootstrap_ownership;
+    struct micros_frame_owner owner;
+    uint64_t frame;
+    enum micros_frame_ownership_error result;
+
+    if (!ownership_runtime_ready || !ownership_mutation_is_allowed()
+        || !micros_frame_process_handle_is_valid(process)
+        || !dynamic_page_transition_is_allowed(from_kind, to_kind)
+        || index == NULL) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+    }
+    result = micros_frame_ownership_vm_transition_preflight(ownership);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    if (result != MICROS_FRAME_OWNERSHIP_OK) {
+        return result;
+    }
+    if (from_kind == MICROS_FRAME_OWNER_FREE) {
+        if (owner.kind != MICROS_FRAME_OWNER_FREE || ownership->allocator->free_frame_count == 0
+            || !micros_frame_ownership_index_can_insert(ownership, process.slot, frame, 1)) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        }
+    } else {
+        if (owner.kind != (uint8_t)from_kind || owner.slot != process.slot
+            || owner.generation != process.generation
+            || ownership->owner_counts[from_kind] == 0) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        }
+        if (to_kind == MICROS_FRAME_OWNER_FREE
+            && !micros_frame_ownership_index_can_remove(ownership, frame)) {
+            return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        }
+    }
+    *index = frame;
+    return MICROS_FRAME_OWNERSHIP_OK;
+}
+
+void micros_frame_ownership_runtime_dynamic_page_commit(
+    struct micros_process_handle process,
+    uint64_t index,
+    enum micros_frame_owner_kind from_kind,
+    enum micros_frame_owner_kind to_kind
+)
+{
+    struct micros_frame_ownership *ownership = &bootstrap_ownership;
+
+    require_vm_ownership_commit("vm-dynamic-page-owner");
+    if (from_kind == MICROS_FRAME_OWNER_FREE) {
+        micros_frame_ownership_allocator_mark_allocated(ownership->allocator, index);
+        ownership->owners[index] = (struct micros_frame_owner){
+            process.generation, process.slot, (uint8_t)to_kind, 0,
+        };
+        ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        micros_frame_ownership_index_insert_prevalidated(ownership, index);
+        --ownership->allocator->free_frame_count;
+        ++ownership->owned_frame_count;
+        ++ownership->owner_counts[to_kind];
+    } else if (to_kind == MICROS_FRAME_OWNER_FREE) {
+        micros_frame_ownership_index_remove_prevalidated(ownership, index);
+        micros_frame_ownership_allocator_mark_free(ownership->allocator, index);
+        ownership->owners[index] = (struct micros_frame_owner){0};
+        ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        ++ownership->allocator->free_frame_count;
+        --ownership->owned_frame_count;
+        --ownership->owner_counts[from_kind];
+    } else {
+        /* Same process owner, only kind changes (VM_WIRED <-> VM_HIDDEN). */
+        ownership->owners[index].kind = (uint8_t)to_kind;
+        --ownership->owner_counts[from_kind];
+        ++ownership->owner_counts[to_kind];
     }
 }
 

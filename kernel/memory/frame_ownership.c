@@ -70,6 +70,7 @@ bool micros_frame_owner_kind_is_process_bound(uint8_t kind)
         kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
         || kind == MICROS_FRAME_OWNER_PROCESS_USER
         || kind == MICROS_FRAME_OWNER_VM_WIRED
+        || kind == MICROS_FRAME_OWNER_VM_HIDDEN
     );
 }
 
@@ -422,6 +423,7 @@ enum micros_frame_ownership_error micros_frame_owner_make_process(
             kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
             && kind != MICROS_FRAME_OWNER_PROCESS_USER
             && kind != MICROS_FRAME_OWNER_VM_WIRED
+            && kind != MICROS_FRAME_OWNER_VM_HIDDEN
         )
         || !micros_frame_process_handle_is_valid(process)
     ) {

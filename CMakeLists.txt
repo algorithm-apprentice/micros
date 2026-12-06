@@ -5400,6 +5400,8 @@ add_executable(
     ${MICROS_VM_HANDOFF_CORE_SOURCES}
     kernel/vm/vm_handoff_runtime.c
     ${MICROS_VM_HANDOFF_SYSCALL_SOURCES}
+    kernel/vm/vm_dynamic_syscall.c
+    lib/vm/vm_dynamic_protocol.c
     ${MICROS_VM_SNAPSHOT_SOURCES}
     ${MICROS_VM_BOOT_VALIDATION_SOURCES}
 )

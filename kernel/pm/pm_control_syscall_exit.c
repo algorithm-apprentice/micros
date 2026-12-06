@@ -58,6 +58,9 @@ static enum micros_syscall_return handle_exit_begin(
         runtime->registry,
         &begin
     );
+    if (runtime->handoff->faults[begin.process.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED) {
+        runtime->handoff->faults[begin.process.slot] = (struct micros_vm_fault_record){0};
+    }
     micros_pm_control_output_commit_prevalidated(
         &output,
         &begin.result
@@ -171,6 +174,47 @@ static enum micros_syscall_return handle_release_exited_process(
     );
 }
 
+static enum micros_syscall_return handle_fault_dequeue(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_pm_control_output_plan output;
+    struct micros_pm_fault_exit_info info;
+    enum micros_pm_control_output_error output_error;
+
+    output_error = micros_pm_control_syscall_prepare_output(
+        runtime,
+        request->output_address,
+        &output
+    );
+    if (output_error == MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
+        return micros_pm_control_syscall_return_result(
+            runtime,
+            MICROS_SYSCALL_ABI_MEMORY_FAULT
+        );
+    }
+    if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (
+        runtime->state->active_transaction != 0
+        || runtime->state->prepared.token != 0
+        || runtime->state->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+        || !micros_vm_handoff_pop_pm_fault_exit(runtime->handoff, &info)
+    ) {
+        return micros_pm_control_syscall_return_result(
+            runtime,
+            MICROS_SYSCALL_ABI_STATE
+        );
+    }
+    micros_pm_control_output_commit_prevalidated(&output, &info);
+    return micros_pm_control_syscall_return_result(
+        runtime,
+        MICROS_SYSCALL_ABI_OK
+    );
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_exit(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -187,6 +231,9 @@ enum micros_syscall_return micros_pm_control_syscall_handle_exit(
             == MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS
     ) {
         return handle_release_exited_process(runtime, request);
+    }
+    if (request->command == MICROS_PM_CONTROL_FAULT_DEQUEUE) {
+        return handle_fault_dequeue(runtime, request);
     }
     micros_pm_control_syscall_fail(runtime);
 }

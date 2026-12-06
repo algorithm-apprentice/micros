@@ -15,6 +15,8 @@ enum {
     MICROS_PM_PREPARED_SIZE = 32,
     MICROS_PM_EXIT_BEGIN_VERSION = 1,
     MICROS_PM_EXIT_BEGIN_SIZE = 32,
+    MICROS_PM_FAULT_EXIT_INFO_VERSION = 1,
+    MICROS_PM_FAULT_EXIT_INFO_SIZE = 32,
     MICROS_PM_PROCESS_LIST_BUFFER_SIZE = 4096,
     MICROS_PM_PROCESS_RECORD_VERSION = 1,
     MICROS_PM_PROCESS_RECORD_SIZE = 64,
@@ -69,6 +71,7 @@ enum micros_pm_control_command {
     MICROS_PM_CONTROL_EXIT_BEGIN = 6,
     MICROS_PM_CONTROL_EXIT_DETACH = 7,
     MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS = 8,
+    MICROS_PM_CONTROL_FAULT_DEQUEUE = 9,
 };
 
 struct micros_pm_process_handle {
@@ -99,6 +102,27 @@ struct micros_pm_exit_begin_result {
     uint64_t exit_token;
     uint64_t reserved[2];
 };
+
+struct micros_pm_fault_exit_info {
+    uint32_t version;
+    uint32_t size;
+    uint32_t endpoint;
+    uint32_t cause;
+    uint64_t reserved[2];
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_fault_exit_info) == MICROS_PM_FAULT_EXIT_INFO_SIZE,
+    "PM fault-exit info ABI changed"
+);
+_Static_assert(
+    offsetof(struct micros_pm_fault_exit_info, version) == 0
+        && offsetof(struct micros_pm_fault_exit_info, size) == 4
+        && offsetof(struct micros_pm_fault_exit_info, endpoint) == 8
+        && offsetof(struct micros_pm_fault_exit_info, cause) == 12
+        && offsetof(struct micros_pm_fault_exit_info, reserved) == 16,
+    "PM fault-exit info offsets changed"
+);
 
 struct micros_pm_process_snapshot_record {
     uint32_t version;

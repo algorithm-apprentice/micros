@@ -488,7 +488,8 @@ enum micros_vm_handoff_error micros_vm_handoff_frame_membership_prevalidated(
     if (reference.owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE) {
         slot = state->load.process.slot;
     } else if (reference.owner.kind == MICROS_FRAME_OWNER_VM_WIRED
-               || reference.owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE) {
+               || reference.owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+               || reference.owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN) {
         slot = reference.owner.slot;
     } else {
         *present = false;
@@ -502,6 +503,10 @@ enum micros_vm_handoff_error micros_vm_handoff_frame_membership_prevalidated(
         *present = false;
         return MICROS_VM_HANDOFF_OK;
     }
+    bool dynamic_match =
+        (reference.owner.kind == MICROS_FRAME_OWNER_VM_WIRED && record->dynamic_page_count > 0)
+        || (reference.owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE && record->dynamic_table_count > 0)
+        || (reference.owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN && record->hidden_page_count > 0);
     if (!micros_vm_handoff_selected_record_is_valid(state, slot)
         || (reference.owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE
             ? record->phase != MICROS_VM_KERNEL_MAPPING_LOADING
@@ -509,7 +514,7 @@ enum micros_vm_handoff_error micros_vm_handoff_frame_membership_prevalidated(
                 || record->load_token != state->load.load_token
             : record->phase == MICROS_VM_KERNEL_MAPPING_LOADING
                 || record->process.generation != reference.owner.generation)
-        || !micros_vm_handoff_record_contains_physical_address(record, physical_address)) {
+        || (!dynamic_match && !micros_vm_handoff_record_contains_physical_address(record, physical_address))) {
         return MICROS_VM_HANDOFF_ERROR_INVARIANT;
     }
     *present = true;
@@ -635,6 +640,10 @@ bool micros_vm_handoff_record_header_is_valid(
         || (record->file_page != 0 && (record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
             || record->entry_count >= MICROS_APPLICATION_RESIDENT_PAGE_MAX
             || !micros_vm_handoff_address_is_page_aligned(record->file_page)))
+        || record->dynamic_reserved != 0
+        || ((record->dynamic_page_count != 0 || record->dynamic_table_count != 0 || record->hidden_page_count != 0)
+            && record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+            && record->phase != MICROS_VM_KERNEL_MAPPING_EXIT_DETACHED)
     ) {
         return false;
     }

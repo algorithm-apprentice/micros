@@ -37,7 +37,10 @@ static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *reso
         && resources->kernel.pm.exit.phase == MICROS_PM_CONTROL_EXIT_NONE
         && resources->kernel.vm.load.phase == MICROS_VM_LOAD_PHASE_IDLE
         && resources->kernel.vm.load.scratch_phase == MICROS_VM_SCRATCH_CLEAR
-        && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] == 0;
+        && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] == 0
+        && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_HIDDEN] == 0
+        && resources->kernel.vm.vm_fault_count == 0
+        && resources->kernel.vm.pm_fault_count == 0;
 }
 
 static bool elf_spawn_uart_empty(void)

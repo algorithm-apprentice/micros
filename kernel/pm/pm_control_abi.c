@@ -103,6 +103,20 @@ static enum micros_syscall_abi_result decode_exit_command(
         candidate->command = MICROS_PM_CONTROL_EXIT_DETACH;
         candidate->transaction = arguments->a1;
         candidate->endpoint = (uint32_t)arguments->a2;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_FAULT_DEQUEUE) {
+        if (
+            arguments->a1 == 0
+            || arguments->a1 % 8 != 0
+            || arguments->a2 != MICROS_PM_FAULT_EXIT_INFO_SIZE
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->command = MICROS_PM_CONTROL_FAULT_DEQUEUE;
+        candidate->output_address = arguments->a1;
     } else {
         if (
             arguments->a2 != 0
@@ -169,6 +183,7 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         || arguments->a0 == MICROS_PM_CONTROL_EXIT_DETACH
         || arguments->a0
             == MICROS_PM_CONTROL_RELEASE_EXITED_PROCESS
+        || arguments->a0 == MICROS_PM_CONTROL_FAULT_DEQUEUE
     ) {
         result = decode_exit_command(arguments, &candidate);
     } else {
