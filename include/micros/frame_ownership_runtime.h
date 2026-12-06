@@ -116,4 +116,12 @@ micros_frame_ownership_runtime_validate_metadata(
     const struct micros_kernel_objects *objects
 );
 
+enum micros_frame_ownership_error micros_frame_ownership_runtime_file_page_preflight(
+    struct micros_process_handle process, uint64_t physical, bool install, uint64_t *index
+);
+
+void micros_frame_ownership_runtime_file_page_commit(
+    struct micros_process_handle process, uint64_t index, bool install
+);
+
 #endif

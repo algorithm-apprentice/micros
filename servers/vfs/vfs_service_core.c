@@ -8,6 +8,7 @@
 
 #include "micros/init_shell_bootstrap.h"
 #include "micros/spawn.h"
+#include "micros/vm_file.h"
 
 enum {
     VFS_VM_SERVICE_ID = 2,
@@ -835,10 +836,18 @@ enum micros_vfs_service_error micros_vfs_service_build_result(
                     && result->request_type != MICROS_VFS_MESSAGE_WRITE
                     && result->request_type
                         != MICROS_VFS_MESSAGE_GETDENTS
+                    && result->request_type != MICROS_VFS_MESSAGE_MAP_FILE
                     && !result_fields_are_zero(result)
                 )
                 || (
+                    result->request_type == MICROS_VFS_MESSAGE_MAP_FILE
+                    && (result->descriptor != 0 || result->mode != 0 || result->transferred_count != 0
+                        || result->position != MICROS_VM_FILE_ADDRESS)
+                )
+                || (
                     !application_type_is_known(result->request_type)
+                    && result->request_type != MICROS_VFS_MESSAGE_MAP_FILE
+                    && result->request_type != MICROS_VFS_MESSAGE_UNMAP_FILE
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
                     && result->request_type
                         != MICROS_VFS_TEST_MESSAGE_DRAIN

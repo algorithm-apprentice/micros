@@ -3301,6 +3301,11 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/vfs/vfs_mfs.c
         tests/host/vfs_mfs_test.c
     )
+    add_executable(vm_file_test
+        servers/vm/vm_file.c
+        lib/vm/vm_file_protocol.c
+        tests/host/vm_file_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3322,6 +3327,7 @@ if(MICROS_BUILD_HOST_TESTS)
             mfs_core_test
             mfs_model_test
             vfs_mfs_test
+            vm_file_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3363,6 +3369,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME mfs-core COMMAND mfs_core_test)
     add_test(NAME mfs-model COMMAND mfs_model_test)
     add_test(NAME vfs-mfs COMMAND vfs_mfs_test)
+    add_test(NAME vm-file COMMAND vm_file_test)
     set_tests_properties(mfs-model PROPERTIES LABELS slow)
     add_dependencies(
         test-unit-fast
@@ -3383,6 +3390,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_model_test
         mfs_core_test
         vfs_mfs_test
+        vm_file_test
     )
     add_dependencies(
         test-unit
@@ -3404,6 +3412,7 @@ if(MICROS_BUILD_HOST_TESTS)
         mfs_core_test
         mfs_model_test
         vfs_mfs_test
+        vm_file_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
@@ -3584,7 +3593,9 @@ if(
                     micros_mfs_root_probe persist
                     ${MICROS_USERLAND_APPLICATION_SOURCES}
                     tests/qemu/mfs_root_probe.c
+                    tests/qemu/init_shell_report.S
                 )
+                target_compile_definitions(micros_mfs_root_probe PRIVATE MICROS_BUILD_MFS_ROOT=1)
                 list(APPEND MICROS_USERLAND_SEED_OPTIONS --mfs-probe-elf "$<TARGET_FILE:micros_mfs_root_probe>")
                 list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_mfs_root_probe)
             endif()
@@ -4155,7 +4166,11 @@ if(
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_SHELL_TEST=1)
         endif()
         if(MICROS_BUILD_MFS_ROOT)
-            target_sources(micros_vfs_service PRIVATE servers/vfs/vfs_mfs.c)
+            target_sources(micros_vfs_service PRIVATE
+                lib/vm/vm_file_protocol.c
+                servers/vfs/vfs_file.c
+                servers/vfs/vfs_mfs.c
+            )
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_VFS_MFS_ROOT=1)
         endif()
     endif()
@@ -4444,6 +4459,11 @@ if(
             )
             if(MICROS_BUILD_MFS_ROOT)
                 target_compile_definitions(micros_vm_server PRIVATE MICROS_BUILD_MFS_ROOT=1)
+                target_sources(micros_vm_server PRIVATE
+                    lib/vm/vm_file_protocol.c
+                    servers/vm/vm_file.c
+                    servers/vm/vm_file_runtime.c
+                )
             endif()
         elseif(MICROS_BUILD_ELF_SPAWN_TEST)
             target_compile_definitions(
@@ -4730,8 +4750,13 @@ if(
                 set(MICROS_INIT_SHELL_ROOT_TARGETS micros_ramfs_service)
             endif()
             set(MICROS_INIT_SHELL_REPORT_ELF)
+            set(MICROS_INIT_SHELL_REPORT_DEPENDENCIES)
             if(MICROS_BUILD_SHELL_TEST)
                 set(MICROS_INIT_SHELL_REPORT_ELF --init-elf "$<TARGET_FILE:micros_init>")
+                if(MICROS_BUILD_MFS_ROOT)
+                    list(APPEND MICROS_INIT_SHELL_REPORT_ELF --mfs-probe-elf "$<TARGET_FILE:micros_mfs_root_probe>")
+                    list(APPEND MICROS_INIT_SHELL_REPORT_DEPENDENCIES micros_mfs_root_probe)
+                endif()
             endif()
             add_custom_command(
                 OUTPUT "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
@@ -4754,6 +4779,7 @@ if(
                     ${MICROS_INIT_SHELL_ROOT_TARGETS}
                     micros_vfs_service
                     micros_init
+                    ${MICROS_INIT_SHELL_REPORT_DEPENDENCIES}
                     ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                     ${MICROS_USER_ELF_CHECKER_SOURCES}
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_init_shell_fixture.py"
@@ -5730,6 +5756,7 @@ if(MICROS_BUILD_INIT_SHELL)
     )
     if(MICROS_BUILD_MFS_ROOT)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_MFS_ROOT=1)
+        target_sources(micros PRIVATE kernel/vm/vm_file_syscall.c)
         add_dependencies(micros micros_mfs_root_seed)
     endif()
 endif()

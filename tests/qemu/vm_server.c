@@ -1,8 +1,14 @@
 #include "tests/qemu/vm_server_internal.h"
+#ifdef MICROS_BUILD_MFS_ROOT
+#include "servers/vm/vm_file_runtime.h"
+#endif
 
 void micros_service_main(void)
 {
     struct vm_server_context *context = vm_server_context_get();
+#ifdef MICROS_BUILD_MFS_ROOT
+    struct micros_vm_file_pending file = {0};
+#endif
 
     if (
         context->vm_data != UINT64_C(0x564d44415441564d)
@@ -60,6 +66,14 @@ void micros_service_main(void)
         ) {
             __builtin_trap();
         }
+#ifdef MICROS_BUILD_MFS_ROOT
+        if (message.type == MICROS_VM_FILE_MESSAGE_CONTROL) {
+            if (!micros_vm_file_serve(&context->control, &file, &message)) {
+                __builtin_trap();
+            }
+            continue;
+        }
+#endif
 #ifdef MICROS_PM_SERVICE_TEST
         if (!pm_test_serve_request(context, &message)) {
             __builtin_trap();

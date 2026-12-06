@@ -9,6 +9,9 @@
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/tty/tty_control_syscall.h"
 #include "kernel/vm/vm_handoff_syscall.h"
+#ifdef MICROS_BUILD_MFS_ROOT
+#include "kernel/vm/vm_file_syscall.h"
+#endif
 #include "tests/qemu/bootstrap_command_work.h"
 #include "tests/qemu/vm_command_work.h"
 
@@ -101,6 +104,10 @@ static enum micros_syscall_return syscall_dispatch_operation(
             context,
             arguments
         );
+#ifdef MICROS_BUILD_MFS_ROOT
+    case MICROS_SYSCALL_ABI_VM_FILE:
+        return micros_vm_file_syscall_handle(hart, frame, arguments, context);
+#endif
     default:
         frame->a0 =
             (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;

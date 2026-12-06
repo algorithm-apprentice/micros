@@ -8,6 +8,7 @@
 #include "micros/bootstrap_control.h"
 #include "servers/vfs/vfs_service_core.h"
 #ifdef MICROS_VFS_MFS_ROOT
+#include "servers/vfs/vfs_file.h"
 #include "servers/vfs/vfs_mfs.h"
 #endif
 
@@ -21,6 +22,9 @@ volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct micros_vfs_state vfs_state;
+#ifdef MICROS_VFS_MFS_ROOT
+static _Alignas(MICROS_VM_FILE_PAGE_SIZE) uint8_t file_page[MICROS_VM_FILE_PAGE_SIZE];
+#endif
 /* Close initialized data before the page-aligned VFS state BSS. */
 static volatile uint64_t
     vfs_service_data[MICROS_VFS_SERVICE_DATA_WORDS] = {
@@ -31,8 +35,18 @@ struct vfs_service_runtime {
     struct micros_vfs_service_endpoints endpoints;
 #ifdef MICROS_VFS_MFS_ROOT
     struct micros_vfs_mfs mfs;
+    struct micros_vfs_file_pending file;
 #endif
 };
+
+#ifdef MICROS_VFS_MFS_ROOT
+static bool file_exit(void *context, micros_endpoint_t application)
+{
+    struct vfs_service_runtime *runtime = context;
+
+    return micros_vfs_file_release_process(&vfs_state, &runtime->file, application);
+}
+#endif
 
 static void runtime_clear_bytes(void *storage, size_t size)
 {
@@ -393,6 +407,9 @@ void micros_service_main(void)
         .backend_grant_revoke = backend_grant_revoke,
         .ramfs_call = ramfs_call,
         .tty_call = tty_call,
+#ifdef MICROS_VFS_MFS_ROOT
+        .file_exit = file_exit,
+#endif
         .context = &runtime,
     };
     struct micros_ipc_message message;
@@ -437,6 +454,7 @@ void micros_service_main(void)
         .exchange = micros_runtime_call,
         .endpoint = runtime.endpoints.ramfs,
     };
+    runtime.file = (struct micros_vfs_file_pending){0};
     vfs_state.mfs_root = true;
 #endif
     if (
@@ -472,8 +490,15 @@ void micros_service_main(void)
         struct micros_ipc_message next;
         micros_runtime_result_t result;
 
-        if (
-            micros_vfs_service_handle_message(
+#ifdef MICROS_VFS_MFS_ROOT
+        if (message.type == MICROS_VFS_MESSAGE_MAP_FILE || message.type == MICROS_VFS_MESSAGE_UNMAP_FILE
+            || (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION && message.source == runtime.endpoints.vm)) {
+            if (!micros_vfs_file_handle(&vfs_state, &runtime.file, &io, file_page, &message, &action)) {
+                __builtin_trap();
+            }
+        } else
+#endif
+        if (micros_vfs_service_handle_message(
                 &vfs_state,
                 &message,
                 &io,

@@ -24,6 +24,7 @@ enum micros_syscall_abi_operation {
     MICROS_SYSCALL_ABI_GRANT_VALIDATE = 15,
     MICROS_SYSCALL_ABI_SCHED_CONTROL = 16,
     MICROS_SYSCALL_ABI_BLK_CONTROL = 17,
+    MICROS_SYSCALL_ABI_VM_FILE = 18,
 };
 
 enum micros_vm_handoff_command {

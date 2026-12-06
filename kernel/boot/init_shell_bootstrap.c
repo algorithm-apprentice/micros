@@ -6,11 +6,15 @@
     (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_##profile)
 
 #ifdef MICROS_BUILD_MFS_ROOT
-#define ROOT_FS_TARGET TARGET(MFS)
+#define ROOT_FS_TARGETS (TARGET(MFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
+#define VM_FILE_OPERATION MICROS_KERNEL_OPERATION_VM_FILE
+#define VM_FILE_NOTIFY MICROS_PRIVILEGE_OPERATION_NOTIFY
 #else
-#define ROOT_FS_TARGET TARGET(RAMFS)
+#define ROOT_FS_TARGETS TARGET(RAMFS)
 #define ROOT_FS_PREREQUISITE UINT64_C(16)
+#define VM_FILE_OPERATION UINT64_C(0)
+#define VM_FILE_NOTIFY UINT32_C(0)
 #endif
 
 static const struct micros_privilege_profile profiles[] = {
@@ -27,9 +31,12 @@ static const struct micros_privilege_profile profiles[] = {
         .name = "VM",
         .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY,
+            | MICROS_PRIVILEGE_OPERATION_REPLY | VM_FILE_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF,
+#ifdef MICROS_BUILD_MFS_ROOT
+        .notify_targets = TARGET(VFS),
+#endif
+        .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF | VM_FILE_OPERATION,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -94,7 +101,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
             | TARGET(TTY)
-            | ROOT_FS_TARGET,
+            | ROOT_FS_TARGETS,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
@@ -180,7 +187,7 @@ static const struct micros_bootstrap_expected_service
             .prerequisites = ROOT_FS_PREREQUISITE,
             .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
                 | TARGET(TTY)
-                | ROOT_FS_TARGET,
+                | ROOT_FS_TARGETS,
         },
 #ifdef MICROS_BUILD_MFS_ROOT
         {

@@ -671,6 +671,9 @@ static bool mapping_keys_are_unique(const struct micros_vm_state *state)
                         goto invalid;
                     }
                 }
+                if (state->file_pages[slot] != 0 && !micros_vm_keys_append64(&keys, state->file_pages[slot])) {
+                    goto invalid;
+                }
             } else if (!micros_vm_keys_append64(
                 &keys, record->semantic_pid
             )) {
@@ -697,6 +700,17 @@ static bool validate_mapping_records(
     for (slot = 0; slot < MICROS_VM_MAPPING_RECORD_CAPACITY; ++slot) {
         const struct micros_vm_mapping_record *record =
             &state->mapping_records[slot];
+        uint64_t file_frame;
+
+        if (state->file_pages[slot] != 0) {
+            if (record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+                || record->entry_count >= MICROS_VM_MAPPING_ENTRY_CAPACITY
+                || !vm_core_physical_to_frame_index(state, state->file_pages[slot], &file_frame)
+                || state->boot_info->frame_states[file_frame] != MICROS_VM_LOCAL_FRAME_PROCESS_WIRED) {
+                return false;
+            }
+            ++counts->record_process_wired;
+        }
 
         if (vm_core_record_is_zero(record)) {
             continue;

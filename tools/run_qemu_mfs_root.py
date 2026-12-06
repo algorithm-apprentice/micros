@@ -98,12 +98,12 @@ def shell_boot(args, disk, *, write):
     argv.extend(("--forbid-marker", PERSISTED if write else WRITTEN, "--report-transcript"))
     commands = (
         ("echo hello micros", ("hello micros",)),
-        (probe, (expected,)),
+        (probe, ("MICROS_VM_FILE_PAGE_PASS", expected)),
         ("cat /persist/data", ("mfs descriptor data",)),
         ("ls /listing", tuple(f"n{index:02}" for index in range(65))),
         ("ls /hardlinks", tuple(f"h{index:03}" for index in range(HARD_LINK_COUNT))),
-        ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "8 2 RUN ps")),
-        ("exit", (PASS,)),
+        ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "9 2 RUN ps")),
+        ("exit", (PASS, "MICROS_VM_FILE_LEAVES_PASS private=distinct permissions=read-only,nx")),
     )
     for line in ("MICROS_INIT_TEST_READY pid=1", "micros shell 0.1.0"):
         argv.extend(("--exact-transcript-line", line))

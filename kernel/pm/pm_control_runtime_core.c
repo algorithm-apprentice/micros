@@ -99,6 +99,36 @@ bool micros_pm_control_runtime_slot_is_empty(
         && ownership->process_frames[slot].head == 0 && ownership->process_frames[slot].count == 0;
 }
 
+static bool mapping_frames_match(
+    const struct micros_frame_ownership *ownership,
+    const struct micros_vm_kernel_mapping_record *record,
+    struct micros_process_handle process
+)
+{
+    const uint64_t expected = record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT + (record->file_page != 0);
+    uint64_t count;
+
+    if (ownership->process_frames[process.slot].count != expected
+        || micros_frame_ownership_count_process(ownership, process, &count) != MICROS_FRAME_OWNERSHIP_OK
+        || count != expected) {
+        return false;
+    }
+    for (size_t index = 0; index < record->entry_count; ++index) {
+        if (!frame_has_process_owner(ownership, record->entries[index].physical_address,
+                                     MICROS_FRAME_OWNER_VM_WIRED, process)) {
+            return false;
+        }
+    }
+    for (size_t index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
+        if (!frame_has_process_owner(ownership, record->table_frames[index],
+                                     MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE, process)) {
+            return false;
+        }
+    }
+    return record->file_page == 0
+        || frame_has_process_owner(ownership, record->file_page, MICROS_FRAME_OWNER_VM_WIRED, process);
+}
+
 enum micros_pm_control_error micros_pm_control_runtime_validate_active_mapping(
     const struct micros_kernel_objects *objects,
     const struct micros_frame_ownership *ownership,
@@ -108,7 +138,6 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_active_mapping(
 {
     const struct micros_process *process;
     const struct micros_vm_kernel_mapping_record *record;
-    uint64_t count;
 
     if (objects == NULL || ownership == NULL || vm == NULL
         || !micros_pm_control_process_handle_is_valid(handle)) {
@@ -123,28 +152,11 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_active_mapping(
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     record = &vm->mappings[handle.slot];
-    if (record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
-        || !process_handles_equal(record->process, handle)
-        || record->root_physical_address != process->address_space_root
-        || ownership->process_frames[handle.slot].count
-            != record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
-        || micros_frame_ownership_count_process(ownership, handle, &count) != MICROS_FRAME_OWNERSHIP_OK
-        || count != record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
-    }
-    for (size_t index = 0; index < record->entry_count; ++index) {
-        if (!frame_has_process_owner(ownership, record->entries[index].physical_address,
-                                     MICROS_FRAME_OWNER_VM_WIRED, handle)) {
-            return MICROS_PM_CONTROL_ERROR_INVARIANT;
-        }
-    }
-    for (size_t index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
-        if (!frame_has_process_owner(ownership, record->table_frames[index],
-                                     MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE, handle)) {
-            return MICROS_PM_CONTROL_ERROR_INVARIANT;
-        }
-    }
-    return MICROS_PM_CONTROL_OK;
+    return record->phase == MICROS_VM_KERNEL_MAPPING_ACTIVE
+        && process_handles_equal(record->process, handle)
+        && record->root_physical_address == process->address_space_root
+        && mapping_frames_match(ownership, record, handle)
+        ? MICROS_PM_CONTROL_OK : MICROS_PM_CONTROL_ERROR_INVARIANT;
 }
 
 static bool frozen_vm_reservation_relation_is_valid(
@@ -382,7 +394,6 @@ static bool exit_vm_state_relation_is_valid(
 {
     const struct micros_vm_kernel_mapping_record *record;
     uint64_t frame_count = 0;
-    size_t index;
 
     if (
         state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE
@@ -407,67 +418,16 @@ static bool exit_vm_state_relation_is_valid(
             && frame_count == 0
         );
     }
-    if (
-        record->phase
-            != (
-                state->exit.phase == MICROS_PM_CONTROL_EXIT_STOPPED
-                ? MICROS_VM_KERNEL_MAPPING_ACTIVE
-                : MICROS_VM_KERNEL_MAPPING_EXIT_DETACHED
-            )
-        || !process_handles_equal(
-            record->process,
-            state->exit.process
-        )
-        || record->load_token != state->exit.load_token
-        || record->mapping_generation
-            != state->exit.mapping_generation
-        || (
-            state->exit.phase == MICROS_PM_CONTROL_EXIT_STOPPED
-            ? record->exit_token != 0
-            : record->exit_token != state->exit.token
-        )
-        || process->address_space_root
-            != record->root_physical_address
-        || micros_frame_ownership_count_process(
-            ownership,
-            state->exit.process,
-            &frame_count
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || frame_count
-            != record->entry_count
-                + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
-    ) {
-        return false;
-    }
-    for (index = 0; index < record->entry_count; ++index) {
-        if (
-            !frame_has_process_owner(
-                ownership,
-                record->entries[index].physical_address,
-                MICROS_FRAME_OWNER_VM_WIRED,
-                state->exit.process
-            )
-        ) {
-            return false;
-        }
-    }
-    for (
-        index = 0;
-        index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT;
-        ++index
-    ) {
-        if (
-            !frame_has_process_owner(
-                ownership,
-                record->table_frames[index],
-                MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
-                state->exit.process
-            )
-        ) {
-            return false;
-        }
-    }
-    return true;
+    const bool stopped = state->exit.phase == MICROS_PM_CONTROL_EXIT_STOPPED;
+
+    return record->phase == (stopped ? MICROS_VM_KERNEL_MAPPING_ACTIVE : MICROS_VM_KERNEL_MAPPING_EXIT_DETACHED)
+        && process_handles_equal(record->process, state->exit.process)
+        && record->load_token == state->exit.load_token
+        && record->mapping_generation == state->exit.mapping_generation
+        && record->exit_token == (stopped ? 0 : state->exit.token)
+        && (stopped || record->file_page == 0)
+        && process->address_space_root == record->root_physical_address
+        && mapping_frames_match(ownership, record, state->exit.process);
 }
 
 static bool frozen_vm_reservation_is_valid(

@@ -318,6 +318,7 @@ struct micros_vfs_ramfs_response {
     enum micros_vfs_result failure;
 };
 
+
 struct micros_vfs_tty_request {
     enum micros_vfs_tty_operation operation;
     micros_grant_t grant;
@@ -389,6 +390,7 @@ struct micros_vfs_io {
     micros_vfs_backend_grant_revoke_fn backend_grant_revoke;
     micros_vfs_ramfs_call_fn ramfs_call;
     micros_vfs_tty_call_fn tty_call;
+    bool (*file_exit)(void *context, micros_endpoint_t application);
     void *context;
 };
 

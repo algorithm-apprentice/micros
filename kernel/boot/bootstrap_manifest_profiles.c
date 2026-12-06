@@ -118,11 +118,12 @@ static bool core_service_profiles_match(
             ),
             MICROS_PRIVILEGE_PROFILE_VM,
             "VM",
-            bootstrap_service_operations
-                | MICROS_PRIVILEGE_OPERATION_REPLY,
-            launcher_target,
-            0,
-            MICROS_KERNEL_OPERATION_VM_HANDOFF
+             bootstrap_service_operations
+                 | MICROS_PRIVILEGE_OPERATION_REPLY
+                 | (mfs_root ? MICROS_PRIVILEGE_OPERATION_NOTIFY : 0),
+             launcher_target,
+             mfs_root ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS) : 0,
+             MICROS_KERNEL_OPERATION_VM_HANDOFF | (mfs_root ? MICROS_KERNEL_OPERATION_VM_FILE : 0)
         )
         && profile_matches_optional_targets(
             bootstrap_manifest_find_profile(
@@ -227,7 +228,7 @@ static bool io_service_profiles_match(
                 | (
                     UINT32_C(1)
                     << MICROS_PRIVILEGE_PROFILE_TTY
-                ) | root_target,
+                 ) | root_target | (mfs_root ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM) : 0),
             optional_vfs,
             0,
             0
@@ -695,6 +696,9 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
 )
 {
     size_t index;
+    bool mfs_root = roles->pm_profile_id != 0
+        && bootstrap_manifest_find_profile(profiles, profile_count, MICROS_PRIVILEGE_PROFILE_MFS) != NULL
+        && bootstrap_manifest_find_profile(profiles, profile_count, MICROS_PRIVILEGE_PROFILE_RAMFS) == NULL;
 
     if (
         roles->pm_profile_id != 0
@@ -717,7 +721,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
             ? MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL
             : (
                 profiles[index].id == roles->vm_profile_id
-                ? MICROS_KERNEL_OPERATION_VM_HANDOFF
+                 ? MICROS_KERNEL_OPERATION_VM_HANDOFF | (mfs_root ? MICROS_KERNEL_OPERATION_VM_FILE : 0)
                 : (
                     profiles[index].id == roles->pm_profile_id
                     ? MICROS_KERNEL_OPERATION_PM_CONTROL
@@ -826,6 +830,10 @@ static enum micros_bootstrap_error validate_service_profile_operations(
     uint32_t installed_profile_targets
 )
 {
+    const bool file_vm = entry->profile_id == MICROS_PRIVILEGE_PROFILE_VM
+        && (installed_profile_targets & (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS)) != 0
+        && (installed_profile_targets & (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS)) == 0;
+
     if (
         profile == NULL
         || profile->operations
@@ -837,7 +845,7 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                         entry->role_flags
                         & MICROS_BOOTSTRAP_ROLE_VM
                     ) != 0
-                    ? MICROS_PRIVILEGE_OPERATION_REPLY
+                     ? MICROS_PRIVILEGE_OPERATION_REPLY | (file_vm ? MICROS_PRIVILEGE_OPERATION_NOTIFY : 0)
                     : 0
                 )
                 | (
@@ -1015,7 +1023,7 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                     )
                 ) != 0
             )
-            : profile->notify_targets != 0
+             : profile->notify_targets != (file_vm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS) : 0)
         )
     ) {
         return MICROS_BOOTSTRAP_ERROR_PROFILE;

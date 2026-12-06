@@ -314,6 +314,7 @@ static enum micros_pm_control_error validate_stopped_exit(
     return (
         vm->load.phase == MICROS_VM_LOAD_PHASE_IDLE
         && record->phase == MICROS_VM_KERNEL_MAPPING_ACTIVE
+        && record->file_page == 0
         && record->load_token == state->exit.load_token
         && record->mapping_generation
             == state->exit.mapping_generation

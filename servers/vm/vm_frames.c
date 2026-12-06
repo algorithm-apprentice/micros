@@ -126,6 +126,11 @@ enum micros_vm_core_error vm_core_membership_begin(
                 return MICROS_VM_CORE_ERROR_INVARIANT;
             }
         }
+        if (state->file_pages[slot] != 0
+            && !micros_vm_keys_append_page(&view->keys, state->file_pages[slot], slot)) {
+            (void)vm_core_membership_end(view);
+            return MICROS_VM_CORE_ERROR_INVARIANT;
+        }
     }
     if (!micros_vm_keys_sort(&view->keys)) {
         (void)vm_core_membership_end(view);
@@ -279,6 +284,14 @@ static enum micros_vm_core_error reserve_next_frame(struct micros_vm_state *stat
         }
     }
     return error;
+}
+
+enum micros_vm_core_error vm_core_reserve_file_frame(struct micros_vm_state *state, uint64_t *physical)
+{
+    if (!vm_core_allocator_metadata_is_valid(state)) {
+        return MICROS_VM_CORE_ERROR_INVARIANT;
+    }
+    return reserve_next_frame(state, physical);
 }
 
 static bool order_reserved_frames(

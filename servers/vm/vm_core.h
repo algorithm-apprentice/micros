@@ -156,6 +156,7 @@ struct micros_vm_state {
     struct micros_vm_service_load_transaction transaction;
     struct micros_vm_mapping_record
         mapping_records[MICROS_VM_MAPPING_RECORD_CAPACITY];
+    uint64_t file_pages[MICROS_VM_MAPPING_RECORD_CAPACITY];
     uint64_t
         free_bitmap[MICROS_VM_FREE_BITMAP_WORDS];
     uint32_t allocation_origin;

@@ -148,6 +148,9 @@ static _Noreturn void init_shell_finish(
         );
     }
     uart_write(MICROS_INIT_SHELL_PASS);
+#ifdef MICROS_BUILD_MFS_ROOT
+    uart_write(MICROS_INIT_SHELL_FILE_PAGES_PASS);
+#endif
     uart_flush();
     (void)sbi_system_reset(
         SBI_RESET_TYPE_SHUTDOWN,
@@ -209,7 +212,11 @@ bool init_shell_test_process_report(
         return true;
     }
     if (frame->a0 == MICROS_INIT_SHELL_REPORT_FINAL) {
-        if (!init_shell_final(context, process)) {
+        if (!init_shell_final(context, process)
+#ifdef MICROS_BUILD_MFS_ROOT
+            || !context->file_leaves_checked
+#endif
+        ) {
             init_shell_report_failure(
                 hart,
                 frame,

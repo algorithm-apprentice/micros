@@ -454,6 +454,9 @@ bool micros_vm_handoff_record_contains_physical_address(
     if (record->phase == MICROS_VM_KERNEL_MAPPING_LOADING) {
         return false;
     }
+    if (physical_address != 0 && record->file_page == physical_address) {
+        return true;
+    }
     for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         if (record->table_frames[index] == physical_address) {
             return true;
@@ -549,6 +552,10 @@ static bool record_frames_are_unique(
             return false;
         }
     }
+    if (record->file_page != 0 && !micros_vm_keys_append64(&keys, record->file_page)) {
+        (void)micros_vm_keys_end(&keys);
+        return false;
+    }
     return finish_mapping_key_check(&keys);
 }
 
@@ -579,6 +586,9 @@ static bool mapping_keys_are_unique(const struct micros_vm_handoff_state *state)
                     if (!micros_vm_keys_append64(&keys, physical)) {
                         goto invalid;
                     }
+                }
+                if (record->file_page != 0 && !micros_vm_keys_append64(&keys, record->file_page)) {
+                    goto invalid;
                 }
             } else {
                 uint64_t token = domain == 1 ? record->mapping_generation : record->exit_token;
@@ -622,6 +632,9 @@ bool micros_vm_handoff_record_header_is_valid(
         || record->load_token == 0
         || micros_vm_load_token_slot(record->load_token) != slot
         || record->load_token > state->last_load_token
+        || (record->file_page != 0 && (record->phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+            || record->entry_count >= MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            || !micros_vm_handoff_address_is_page_aligned(record->file_page)))
     ) {
         return false;
     }

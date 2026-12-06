@@ -1,13 +1,18 @@
 #include "lib/application/client_internal.h"
+#include "lib/runtime/raw_syscall.h"
 #include "micros/application_runtime.h"
 #include "micros/ramfs.h"
 #include "micros/runtime.h"
+#include "micros/vm_file.h"
+#include "tests/qemu/init_shell_protocol.h"
 #include "user/common/text.h"
 
 static struct micros_application_client client;
 static const uint8_t first[] = "mfs descriptor ";
 static const uint8_t second[] = "data\n";
 static const uint8_t expected[] = "mfs descriptor data\n";
+static const uint8_t second_page[] = "page two";
+static const uint8_t full_page[MICROS_VM_FILE_PAGE_SIZE] = {1, 2, 3};
 static const struct {
     const char *name;
     uint32_t mode;
@@ -135,6 +140,202 @@ static bool read_data(void)
         && reply.result == MICROS_VFS_RESULT_OK;
 }
 
+static bool check_mapping_grant_pressure(uint32_t descriptor, enum micros_vfs_result expected_result)
+{
+    micros_grant_t held[MICROS_GRANT_CAPACITY];
+    size_t count = 0;
+    bool passed = true;
+    struct micros_application_vfs_result reply;
+
+    for (; count < MICROS_GRANT_CAPACITY; ++count) {
+        if (micros_runtime_grant_create(micros_application_vfs_endpoint, (uintptr_t)client.page,
+                1, MICROS_GRANT_PERMISSION_READ, &held[count]) != MICROS_SYSCALL_ABI_OK) {
+            passed = false;
+            break;
+        }
+    }
+    if (passed) {
+        passed = micros_application_map_file(descriptor, 0, &reply) == MICROS_APPLICATION_CLIENT_OK
+            && reply.result == expected_result;
+    }
+    while (count != 0) {
+        if (micros_runtime_grant_revoke(held[--count]) != MICROS_SYSCALL_ABI_OK) {
+            passed = false;
+        }
+    }
+    return passed;
+}
+
+static bool mapped_page_matches(const volatile uint8_t *page, const uint8_t *data, size_t length)
+{
+    for (size_t i = 0; i < length; ++i) {
+        if (page[i] != data[i]) {
+            return false;
+        }
+    }
+    for (size_t i = length; i < MICROS_VM_FILE_PAGE_SIZE; ++i) {
+        if (page[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool wait_for_mapped_child(void)
+{
+    const char *argv[] = {"persist", "map-child"};
+    const char *envp[] = {"PATH=/bin"};
+    struct micros_application_pm_result result;
+
+    if (micros_application_spawn(&client, "/sbin/persist", argv, 2, envp, 1, NULL, 0, &result)
+            != MICROS_APPLICATION_CLIENT_OK || result.result != MICROS_PM_RESULT_OK) {
+        return false;
+    }
+    uint64_t child = result.pid;
+
+    return micros_application_wait(child, &result) == MICROS_APPLICATION_CLIENT_OK
+        && result.result == MICROS_PM_RESULT_OK && result.pid == child
+        && result.exit_kind == MICROS_PM_EXIT_NORMAL && result.exit_code == 0;
+}
+
+static bool check_child_mapping(void)
+{
+    struct micros_application_vfs_result reply;
+    uint32_t descriptor;
+
+    if (micros_application_open(&client, "/mapped", MICROS_VFS_OPEN_READ, 0, &reply)
+            != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    descriptor = reply.descriptor;
+    if (micros_application_map_file(descriptor, MICROS_VM_FILE_PAGE_SIZE, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK || reply.position != MICROS_VM_FILE_ADDRESS) {
+        return false;
+    }
+    const volatile uint8_t *page = (const volatile uint8_t *)(uintptr_t)reply.position;
+
+    if (!mapped_page_matches(page, second_page, sizeof(second_page) - 1)
+        || micros_application_close(descriptor, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    micros_init_shell_report(MICROS_INIT_SHELL_REPORT_FILE_CHILD, micros_application_pid);
+    return true;
+}
+
+static bool check_file_mapping(void)
+{
+    struct micros_application_vfs_result reply;
+    uint32_t descriptor;
+    const volatile uint8_t *mapped;
+
+    if (micros_application_open(&client, "/persist/data", MICROS_VFS_OPEN_READ, 0, &reply)
+            != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    descriptor = reply.descriptor;
+    if (micros_runtime_raw_syscall(MICROS_VM_FILE_REMOVE_PAGE, micros_application_vfs_endpoint, MICROS_VM_FILE_PAGE_SIZE, 0,
+            0, 0, 0, MICROS_SYSCALL_ABI_VM_FILE) != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+        return false;
+    }
+    if (micros_application_map_file(descriptor, 0, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK || reply.position != MICROS_VM_FILE_ADDRESS) {
+        return false;
+    }
+    mapped = (const volatile uint8_t *)(uintptr_t)reply.position;
+    micros_grant_t grant = MICROS_GRANT_NONE;
+
+    if (micros_runtime_grant_create(micros_application_vfs_endpoint, (uintptr_t)mapped, 1,
+            MICROS_GRANT_PERMISSION_WRITE, &grant) != MICROS_SYSCALL_ABI_OK) {
+        return false;
+    }
+    struct micros_ipc_message read = {.type = MICROS_VFS_MESSAGE_READ};
+    struct micros_application_vfs_result denied;
+
+    application_client_write_u32(read.payload, MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(read.payload + 8, descriptor);
+    application_client_write_u32(read.payload + 12, grant);
+    application_client_write_u32(read.payload + 24, 1);
+    enum micros_application_client_error status = application_client_vfs_call(&read, read.type, &denied);
+
+    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK
+        || status != MICROS_APPLICATION_CLIENT_OK || denied.result != MICROS_VFS_RESULT_GRANT) {
+        return false;
+    }
+    if (!check_mapping_grant_pressure(descriptor, MICROS_VFS_RESULT_STATE)
+        || micros_application_read(&client, descriptor, 1, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK || reply.position != 1 || client.page[0] != expected[0]
+        || micros_application_close(descriptor, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    if (!mapped_page_matches(mapped, expected, sizeof(expected) - 1)
+        || !wait_for_mapped_child() || !mapped_page_matches(mapped, expected, sizeof(expected) - 1)) {
+        return false;
+    }
+    if (micros_application_unmap_file(&reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK
+        || micros_application_unmap_file(&reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_STATE
+        || micros_application_open(&client, "/persist/data", MICROS_VFS_OPEN_READ, 0, &reply)
+            != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    descriptor = reply.descriptor;
+    if (micros_application_map_file(descriptor, MICROS_VM_FILE_PAGE_SIZE, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_RANGE) {
+        return false;
+    }
+    /* Leave the new mapping for PM-ordered exit cleanup. */
+    return micros_application_map_file(descriptor, 0, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK
+        && micros_application_close(descriptor, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK;
+}
+
+static bool check_second_page(bool write)
+{
+    struct micros_application_vfs_result reply;
+    uint32_t descriptor;
+    uint32_t flags = MICROS_VFS_OPEN_READ;
+
+    if (write) {
+        flags |= MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE;
+    }
+    if (micros_application_open(&client, "/mapped", flags, write ? 0600 : 0, &reply)
+            != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    descriptor = reply.descriptor;
+    if (write && (micros_application_write(&client, descriptor, full_page, sizeof(full_page), &reply)
+            != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+        || micros_application_write(&client, descriptor, second_page, sizeof(second_page) - 1, &reply)
+            != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK)) {
+        return false;
+    }
+    if (!check_mapping_grant_pressure(descriptor, MICROS_VFS_RESULT_NO_SPACE)
+        || micros_application_map_file(descriptor, MICROS_VM_FILE_PAGE_SIZE, &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK) {
+        return false;
+    }
+    const volatile uint8_t *mapped = (const volatile uint8_t *)(uintptr_t)reply.position;
+
+    return mapped_page_matches(mapped, second_page, sizeof(second_page) - 1)
+        && micros_application_unmap_file(&reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK
+        && micros_application_close(descriptor, &reply) == MICROS_APPLICATION_CLIENT_OK
+        && reply.result == MICROS_VFS_RESULT_OK;
+}
+
+static bool report_file_mapping(void)
+{
+    static const uint8_t marker[] = "MICROS_VM_FILE_PAGE_PASS\n";
+    enum micros_vfs_result result;
+
+    return micros_application_write_all(&client, 1, marker, sizeof(marker) - 1, &result)
+            == MICROS_APPLICATION_CLIENT_OK && result == MICROS_VFS_RESULT_OK;
+}
+
 static bool read_directory(void)
 {
     struct micros_application_vfs_result reply;
@@ -211,9 +412,14 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     if (argc != 2) {
         return 1;
     }
+    if (micros_text_equal(argv[1], "map-child")) {
+        return check_child_mapping() ? 0 : 1;
+    }
     write = micros_text_equal(argv[1], "write");
     if ((!write && !micros_text_equal(argv[1], "verify")) || (write && !create_data())
-        || !read_data() || !read_directory() || (write && !populate_listing())) {
+        || !read_data() || !read_directory() || !check_second_page(write) || !check_file_mapping()
+        || !report_file_mapping()
+        || (write && !populate_listing())) {
         return 1;
     }
     return micros_application_write_all(

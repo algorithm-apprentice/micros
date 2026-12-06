@@ -1543,7 +1543,8 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/mfs_model_test.c',
  'tests/host/mfs_test.c',
  'tests/host/mfs_test.h',
- 'tests/host/vfs_mfs_test.c')
+ 'tests/host/vfs_mfs_test.c',
+ 'tests/host/vm_file_test.c')
 
 
 def with_path_classification_equivalents(inputs):
@@ -2399,6 +2400,8 @@ GATE_INPUTS["test-qemu-mfs"] = (
 MFS_ROOT_INPUTS = (
     "arch/riscv64/platform.h",
     "kernel/blk/",
+    "kernel/vm/vm_file_syscall.c",
+    "kernel/vm/vm_file_syscall.h",
     "kernel/boot/init_shell_bootstrap.c",
     "kernel/boot/init_shell_bootstrap.h",
     "lib/vm/",

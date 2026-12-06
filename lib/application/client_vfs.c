@@ -4,6 +4,33 @@
 #include "micros/grant.h"
 #include "micros/runtime.h"
 #include "micros/spawn.h"
+#include "micros/vm_file.h"
+
+enum micros_application_client_error micros_application_map_file(
+    uint32_t descriptor, uint64_t offset, struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_MAP_FILE};
+
+    if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || offset % MICROS_VM_FILE_PAGE_SIZE != 0) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_write_u32(message.payload, MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(message.payload + 8, descriptor);
+    application_client_write_u64(message.payload + 16, offset);
+    return application_client_vfs_call(&message, MICROS_VFS_MESSAGE_MAP_FILE, result);
+}
+
+enum micros_application_client_error micros_application_unmap_file(
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_UNMAP_FILE};
+
+    application_client_write_u32(message.payload, MICROS_VFS_PROTOCOL_VERSION);
+    return application_client_vfs_call(&message, MICROS_VFS_MESSAGE_UNMAP_FILE, result);
+}
 
 static enum micros_application_client_error application_client_vfs_grant_call(
     struct micros_application_client *client,
