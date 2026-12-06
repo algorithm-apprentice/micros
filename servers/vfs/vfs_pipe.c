@@ -694,6 +694,15 @@ enum micros_vfs_core_error vfs_pipe_release_end(
     if (error != MICROS_VFS_CORE_OK || reclaimed) {
         return error;
     }
+    if (pipe->reader_count == 0 && pipe->writer_count == 0) {
+        if (pipe->first_waiter != 0 || pipe->last_waiter != 0) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_zero_bytes(pipe->bytes, sizeof(pipe->bytes));
+        pipe->head = 0;
+        pipe->count = 0;
+        return MICROS_VFS_CORE_OK;
+    }
     return vfs_pipe_wake(state, (uint16_t)(slot + 1), io);
 }
 
@@ -750,6 +759,11 @@ bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state)
             return false;
         }
         if (pipe->vnode == 0 && (observed_readers > 1 || observed_writers > 1)) {
+            return false;
+        }
+        if (pipe->reader_count == 0 && pipe->writer_count == 0
+            && (pipe->head != 0 || pipe->count != 0
+                || pipe->first_waiter != 0 || pipe->last_waiter != 0)) {
             return false;
         }
         for (uint16_t ref = pipe->first_waiter; ref != 0; ref = state->pipe_waiters[ref - 1].next) {

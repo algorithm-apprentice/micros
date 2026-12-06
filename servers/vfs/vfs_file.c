@@ -222,8 +222,9 @@ static bool complete_file_mapping(
     }
     open_file = resolved;
     node = &state->vnodes[open_file->vnode - 1];
-    if (pending->file_offset >= node->size
-        || !read_file_page(state, io, page, node, pending->file_offset, &complete.result)) {
+    if (pending->file_offset >= node->size) {
+        complete.result = MICROS_VM_FILE_IO;
+    } else if (!read_file_page(state, io, page, node, pending->file_offset, &complete.result)) {
         return false;
     }
     if (complete.result == MICROS_VM_FILE_OK) {

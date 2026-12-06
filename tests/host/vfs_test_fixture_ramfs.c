@@ -199,7 +199,7 @@ static enum micros_ramfs_result lookup_walk_component(
     size_t child_slot;
 
     if (component_length > MICROS_RAMFS_NAME_MAX) {
-        return MICROS_RAMFS_RESULT_MALFORMED;
+        return MICROS_RAMFS_RESULT_RANGE;
     }
     if (!mode_is_directory(fixture->nodes[*current_slot].mode)) {
         return MICROS_RAMFS_RESULT_NOT_DIRECTORY;

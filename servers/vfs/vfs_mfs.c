@@ -513,6 +513,13 @@ static bool getdents(const struct micros_vfs_mfs *mount,
         return false;
     }
     if (wire.result != MICROS_MFS_RESULT_OK) {
+        if (wire.result == MICROS_MFS_RESULT_NOT_FOUND) {
+            *reply = (struct micros_vfs_ramfs_response){
+                .result = MICROS_RAMFS_RESULT_OK,
+                .position = MICROS_MFS_DIRECTORY_SLOTS_MAX,
+            };
+            return true;
+        }
         if (wire.result == MICROS_MFS_RESULT_NO_SPACE) {
             reply->failure = MICROS_VFS_RESULT_NO_SPACE;
         }

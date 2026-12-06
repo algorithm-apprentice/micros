@@ -572,7 +572,7 @@ before replaying diagnostic history; it never follows user or older trap epochs.
 - Exact VFS is the sole RAMFS client, and RAMFS accepts exactly one mount.
 - A RAMFS node handle resolves only when its slot and nonzero generation
   match one live node.
-- Every non-root RAMFS node has one live directory parent and one unique
+- Every linked non-root RAMFS node has one live directory parent and one unique
   sibling name; directory link counts equal two plus live child directories.
 - RAMFS reference counts never underflow, the root retains its mount pin, and
   directory records do not acquire references.

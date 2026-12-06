@@ -775,6 +775,136 @@ static bool named_fifo_rendezvous_and_lifecycle(struct vfs_core_test_context *co
     return true;
 }
 
+static bool fifo_session_reset_and_edge_cases(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    enum micros_vfs_trusted_result trusted;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t p1 = context->application_endpoint;
+
+    /* Finding 4: closing all active FIFO ends while a new opener is parked clears stale bytes. */
+    {
+        const micros_endpoint_t w2 = p1 + 0x10U;
+        const micros_endpoint_t w3 = p1 + 0x20U;
+        const micros_endpoint_t r4 = p1 + 0x30U;
+        uint32_t fd_r1;
+        uint32_t fd_w2;
+        uint32_t fd_w3;
+        uint32_t fd_r4;
+
+        CHECK(micros_vfs_attach_console(&context->state, w2, 0, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK
+              && micros_vfs_attach_console(&context->state, w3, 0, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK
+              && micros_vfs_attach_console(&context->state, r4, 0, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_MKFIFO, 225, "/fifo3");
+        req.mode = 0600;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 226, "/fifo3");
+        req.open_flags = MICROS_VFS_OPEN_READ;
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        context->fixture.async_reply_count = 0;
+        req = path_request(context, w2, MICROS_VFS_MESSAGE_OPEN, 227, "/fifo3");
+        req.open_flags = MICROS_VFS_OPEN_WRITE;
+        CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK
+              && context->fixture.async_reply_count == 1);
+        fd_w2 = act.descriptor;
+        fd_r1 = context->fixture.async_replies[0].descriptor;
+        req = transfer(context, w2, fd_w2, 228, (const uint8_t *)"STALE", 5);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == 5);
+        /* Close reader; w3 blocks on open(O_WRONLY); then w2 closes -> session ends, bytes cleared. */
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_r1, MICROS_VFS_RESULT_OK));
+        req = path_request(context, w3, MICROS_VFS_MESSAGE_OPEN, 229, "/fifo3");
+        req.open_flags = MICROS_VFS_OPEN_WRITE;
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        CHECK(fd_call(context, w2, MICROS_VFS_MESSAGE_CLOSE, fd_w2, MICROS_VFS_RESULT_OK));
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+        /* New session: r4 opens O_RDONLY, wakes w3; w3 writes "NEW", r4 must read "NEW" not "STALE". */
+        context->fixture.async_reply_count = 0;
+        req = path_request(context, r4, MICROS_VFS_MESSAGE_OPEN, 230, "/fifo3");
+        req.open_flags = MICROS_VFS_OPEN_READ;
+        CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_OK
+              && context->fixture.async_reply_count == 1);
+        fd_r4 = act.descriptor;
+        fd_w3 = context->fixture.async_replies[0].descriptor;
+        req = transfer(context, w3, fd_w3, 231, (const uint8_t *)"NEW", 3);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == 3);
+        req = transfer(context, r4, fd_r4, 232, NULL, 5);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == 3
+              && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "NEW", 3) == 0);
+        CHECK(fd_call(context, w3, MICROS_VFS_MESSAGE_CLOSE, fd_w3, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, r4, MICROS_VFS_MESSAGE_CLOSE, fd_r4, MICROS_VFS_RESULT_OK));
+        CHECK(exit_process(context, w2) && exit_process(context, w3) && exit_process(context, r4));
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 233, "/fifo3");
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Finding 5: O_RDONLY | O_CREAT | O_TRUNC on missing path fails ACCESS without creating file. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 234, "/no_orphan");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_TRUNC;
+    req.mode = 0600;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 235, "/no_orphan");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+
+    /* Finding 6: rename with trailing slash on non-directory fails NOT_DIRECTORY; dir succeeds. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 236, "/rf");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE;
+    req.mode = 0600;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 237, "/rf/", "/rf2");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 238, "/rf", "/rf2/");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 239, "/rf");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 240, "/rd1");
+    req.mode = 0755;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 241, "/rd1/", "/rd2/");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_RMDIR, 242, "/rd2");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Finding 7: > MICROS_VFS_NAME_MAX component returns RANGE; multi-slash root returns exact error. */
+    {
+        char overlong[MICROS_VFS_NAME_MAX + 3];
+
+        overlong[0] = '/';
+        memset(overlong + 1, 'x', MICROS_VFS_NAME_MAX + 1);
+        overlong[MICROS_VFS_NAME_MAX + 2] = 0;
+
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 243, overlong);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_RMDIR, 244, overlong);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_MKFIFO, 245, overlong);
+        req.mode = 0600;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 246, overlong);
+        req.mode = 0755;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 247, overlong, "/y");
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 248, "///");
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_IS_DIRECTORY);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_RMDIR, 249, "///");
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+        req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 250, "///", "/y");
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_BUSY);
+    }
+
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -782,5 +912,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && deferred_read_and_eof(context) && pipe_progress_while_console_waits(context)
         && pipe_creation_failure_is_atomic(context) && pipe_queue_checks_selected_links(context)
         && flags_truncate_mutations_and_fsync(context)
-        && named_fifo_rendezvous_and_lifecycle(context);
+        && named_fifo_rendezvous_and_lifecycle(context)
+        && fifo_session_reset_and_edge_cases(context);
 }

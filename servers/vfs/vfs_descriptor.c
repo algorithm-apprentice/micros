@@ -336,11 +336,21 @@ static enum micros_vfs_result fsync_file(
         *error = MICROS_VFS_CORE_ERROR_INVARIANT;
         return MICROS_VFS_RESULT_STATE;
     }
+    if (!vfs_ramfs_response_fields_are_zero(&resp)) {
+        *error = MICROS_VFS_CORE_ERROR_INVARIANT;
+        return MICROS_VFS_RESULT_STATE;
+    }
     if (resp.result == MICROS_RAMFS_RESULT_OK) {
         return MICROS_VFS_RESULT_OK;
     }
     if (resp.failure == MICROS_VFS_RESULT_IO) {
         return MICROS_VFS_RESULT_IO;
+    }
+    if (resp.result == MICROS_RAMFS_RESULT_NO_SPACE) {
+        return MICROS_VFS_RESULT_NO_SPACE;
+    }
+    if (resp.result == MICROS_RAMFS_RESULT_RANGE) {
+        return MICROS_VFS_RESULT_RANGE;
     }
     *error = MICROS_VFS_CORE_ERROR_INVARIANT;
     return MICROS_VFS_RESULT_STATE;
