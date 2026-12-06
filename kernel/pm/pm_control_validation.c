@@ -485,23 +485,45 @@ bool micros_pm_control_application_profile_is_exact(
 )
 {
     const struct micros_privilege_profile *profile;
+    const struct micros_privilege_profile *ds_profile = NULL;
+    const struct micros_privilege_profile *rs_profile = NULL;
+    const uint32_t base_targets =
+        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM)
+        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS);
+    uint32_t optional_targets = 0;
 
-    return (
+    if (
         micros_privilege_profile_resolve(
             registry,
             MICROS_PRIVILEGE_PROFILE_APPLICATION,
             &profile
+        ) != MICROS_ENDPOINT_OK
+    ) {
+        return false;
+    }
+    if (
+        micros_privilege_profile_resolve(
+            registry,
+            MICROS_PRIVILEGE_PROFILE_DS,
+            &ds_profile
         ) == MICROS_ENDPOINT_OK
-        && profile->id == MICROS_PRIVILEGE_PROFILE_APPLICATION
+    ) {
+        optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
+    }
+    if (
+        micros_privilege_profile_resolve(
+            registry,
+            MICROS_PRIVILEGE_PROFILE_RS,
+            &rs_profile
+        ) == MICROS_ENDPOINT_OK
+    ) {
+        optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
+    }
+    return (
+        profile->id == MICROS_PRIVILEGE_PROFILE_APPLICATION
         && profile->operations == MICROS_PRIVILEGE_OPERATION_CALL
-        && profile->call_targets
-            == (
-                (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM
-                ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
-                )
-            )
+        && (profile->call_targets & base_targets) == base_targets
+        && (profile->call_targets & ~(base_targets | optional_targets)) == 0
         && profile->send_targets == 0
         && profile->notify_targets == 0
         && profile->kernel_operations == 0

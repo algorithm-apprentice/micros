@@ -55,6 +55,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-shell",
     "test-qemu-ds",
     "test-qemu-sched",
+    "test-qemu-rs",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -80,6 +81,7 @@ IMAGE_WORKFLOWS = (
     "build-vfs-service-image",
     "build-ds-service-image",
     "build-sched-service-image",
+    "build-rs-service-image",
     "build-application-images",
 )
 
@@ -130,6 +132,15 @@ IMAGE_INPUTS = {
         "include/micros/",
         "lib/runtime/",
         "servers/sched/",
+        "tools/check_user_elf.py",
+    ),
+    "build-rs-service-image": (
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "cmake/",
+        "include/micros/",
+        "lib/runtime/",
+        "servers/rs/",
         "tools/check_user_elf.py",
     ),
     "build-application-images": (
@@ -1495,7 +1506,10 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/sched_control_test.c',
  'tests/host/sched_core_test.c',
  'tests/host/sched_model_test.c',
- 'tests/host/test_generate_sched_service_fixture.py')
+ 'tests/host/test_generate_sched_service_fixture.py',
+ 'tests/host/rs_core_test.c',
+ 'tests/host/rs_model_test.c',
+ 'tests/host/test_generate_rs_service_fixture.py')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1544,6 +1558,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-shell",
     "test-qemu-ds",
     "test-qemu-sched",
+    "test-qemu-rs",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2273,6 +2288,35 @@ GATE_INPUTS["test-qemu-sched"] = (
         "tests/qemu/sched_service_worker.c",
         "tests/qemu/sched_service_report.S",
         "tools/generate_sched_service_fixture.py",
+    )
+)
+GATE_INPUTS["test-qemu-rs"] = (
+    GATE_INPUTS["test-qemu-pm-service"]
+    + (
+        "include/micros/ds.h",
+        "include/micros/sched.h",
+        "include/micros/rs.h",
+        "include/micros/application_runtime.h",
+        "servers/ds/",
+        "servers/sched/",
+        "servers/rs/",
+        "lib/spawn/",
+        "lib/runtime/application.c",
+        "lib/runtime/application_stack.c",
+        "lib/runtime/application_start.S",
+        "lib/runtime/application.ld",
+        "lib/runtime/application_internal.h",
+        "kernel/tests/rs/",
+        "tests/qemu/ds_service_client.h",
+        "tests/qemu/ds_service_client.c",
+        "tests/qemu/rs_service_protocol.h",
+        "tests/qemu/rs_service_controller.c",
+        "tests/qemu/rs_service_dependency.c",
+        "tests/qemu/rs_service_worker.c",
+        "tests/qemu/rs_service_report.S",
+        "tools/generate_rs_service_fixture.py",
+        "tools/check_application_elf.py",
+        "tools/application_elf_policy.py",
     )
 )
 

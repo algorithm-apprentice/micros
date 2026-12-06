@@ -13,11 +13,12 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) is implemented and passing on
-RISC-V64 QEMU `virt` through OpenSBI (`cmake --workflow --preset test-qemu-shell`),
+v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) and Milestone 7 (`DS`, `SCHED`,
+and `RS`) are implemented and passing on RISC-V64 QEMU `virt` through OpenSBI
+(`test-qemu-shell`, `test-qemu-ds`, `test-qemu-sched`, `test-qemu-rs`),
 alongside native unit tests, persistent randomized models, standalone ELF checks,
-and QEMU component/integration gates. Work next moves to build modularization
-and Milestone 7 (DS, user-space scheduler policy, and RS) under
+and QEMU component/integration gates. Work next moves to Milestone 8 (VirtIO
+block layer, persistent filesystem, and file-backed VM) under
 [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
 
 | Area | Current boundary | Detailed owner |
@@ -27,7 +28,7 @@ and Milestone 7 (DS, user-space scheduler policy, and RS) under
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestone 7 Node R (DS: [ADR-0148](adr/0148-data-store-service-registry.md), `test-qemu-ds`) and Node S (SCHED user-space scheduler policy: [ADR-0149](adr/0149-user-space-scheduler-policy.md), `sched-control`, `sched-core`, `sched-model`, `build-sched-service-image`, `test-qemu-sched`) implemented; next: Node T (RS lifecycle and recovery) and Milestones 8-11 | [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestone 7 complete: Node R (DS: [ADR-0148](adr/0148-data-store-service-registry.md), `test-qemu-ds`), Node S (SCHED: [ADR-0149](adr/0149-user-space-scheduler-policy.md), `test-qemu-sched`), and Node T (RS lifecycle and recovery: [ADR-0150](adr/0150-reincarnation-server-lifecycle-and-recovery.md), `rs-core`, `rs-model`, `build-rs-service-image`, `test-qemu-rs`) implemented and verified; next: Milestone 8 (VirtIO block layer, persistent filesystem, file-backed VM) and Milestones 9-11 | [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

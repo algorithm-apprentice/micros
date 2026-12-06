@@ -275,6 +275,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-shell` | Production `init`, interactive `sh`, foreground `echo`, `cat`, `ls`, `ps`, `exit`, and resource-baseline proof |
 | `cmake --workflow --preset test-qemu-ds` | Dynamic endpoint/memory publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
 | `cmake --workflow --preset test-qemu-sched` | User-space `SCHED` policy server: DS `"service.sched"` discovery, policy takeover (`START`), real `NO_QUANTUM` decay/renewal, `SET_NICE`, periodic `BALANCE` promotion, `STOP` release, and syscall/IPC authorization enforcement |
+| `cmake --workflow --preset test-qemu-rs` | Reincarnation Server (`RS`) lifecycle and recovery: DS discovery, dynamic `PM_CONTROL`/`VM_CONTROL` worker spawn/reap and endpoint rotation, `PRESERVE` and `DISCARD` state contracts, heartbeat watchdog, `max_restarts` `FAILED` bounds, async DS/RS notifications, and zero RS kernel authority |
 | `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
 | `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
 | `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |
@@ -356,6 +357,18 @@ real timer-driven `RTS_NO_QUANTUM` notification with priority decay and quantum
 renewal, `SET_NICE`, periodic `BALANCE` priority promotion, `STOP` release back
 to kernel round-robin, scheduler/IPC/grant/bootstrap validation, and clean SBI
 shutdown.
+
+The Milestone 7 Node-T RS integration gate
+(`cmake --workflow --preset test-qemu-rs`) boots a seven-service image with
+production `micros-ds-service.elf`, `micros-sched-service.elf`, and
+`micros-rs-service.elf` alongside controller (`PM`) and dependency (`VFS`) peers,
+dynamically spawning and reaping four real RISC-V64 `APPLICATION` worker
+processes through `PM_CONTROL` + `VM_CONTROL` to verify DS `"service.sched"` /
+`"service.rs"` discovery, real endpoint rotation and stale-endpoint rejection,
+`SCHED` policy transfer across crashes, `PRESERVE` vs `DISCARD` recovery
+contracts, heartbeat watchdog timeout detection, bounded crash-loop `FAILED`
+transitions, asynchronous DS + RS kernel notifications, zero RS kernel
+operations, zero leaked grants or dynamic processes, and clean SBI shutdown.
 
 Later POSIX work may use differential tests against MINIX or another reference
 system. Differential tests compare documented results, return values, and

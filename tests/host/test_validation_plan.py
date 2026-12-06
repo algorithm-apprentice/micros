@@ -334,7 +334,12 @@ class ValidationPlanTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(validation_plan.requires_full_tier([path]))
                 self.assertEqual(
-                    ["test-qemu-pm-service", "test-qemu-elf-spawn", "test-qemu-shell"]
+                    [
+                        "test-qemu-pm-service",
+                        "test-qemu-elf-spawn",
+                        "test-qemu-shell",
+                        "test-qemu-rs",
+                    ]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
                 )
@@ -1095,6 +1100,7 @@ class ValidationPlanTests(unittest.TestCase):
             ),
             "test-qemu-ds": "kernel/tests/ds/ds_service_test.c",
             "test-qemu-sched": "kernel/tests/sched/sched_service_test.c",
+            "test-qemu-rs": "kernel/tests/rs/rs_service_test.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),
