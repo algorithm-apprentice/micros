@@ -192,18 +192,13 @@ three-way quicksort family used by the fixed MINIX/NetBSD `qsort`:
 5. the pivot moves to the first element;
 6. four cursors perform the reference three-way partition, moving keys equal
    to the pivot to both ends before vector-swapping them beside the middle;
-7. the logical left partition is completed before the right partition; and
-8. the right partition uses the reference tail-iteration order.
+7. the smaller partition is completed first, deferring the larger partition.
 
-To retain that order without placing worst-case recursive C frames on the
-2 KiB application stack, the bounded implementation uses an explicit
-pending-right range stack. Count is limited to 64; each range uses one-byte
-start and count fields, so the maximum range storage is 128 bytes. The
-algorithm has expected `O(n log n)` and worst `O(n^2)` comparison work,
-expected `O(log n)` and worst `O(n)` pending ranges, and no alignment or
-null-pointer arithmetic. This is an independent standard-defined
-implementation, not copied source. Selection sort and whole-range insertion
-sort are forbidden.
+The shared implementation accepts at most 128 entries, while PM supplies at
+most 64 records. The smaller-partition order bounds the explicit stack to
+eight ranges, each using one byte for the start and one for the count. It
+keeps the reference partitioning and expected `O(n log n)` and worst
+`O(n^2)` comparison work without recursive C frames on the application stack.
 
 The general PM validator used on this path replaces nested identity and wait
 searches with one bounded workspace:
@@ -370,14 +365,19 @@ alias-safe when the read bytes and write staging page are the same object.
 ### `ls`
 
 Exact `.` and `..` records are validated and filtered before storage. Other
-names are copied into a fixed table bounded by MFS's 126 possible children
-(two reserved inode slots: zero and root). A separate order vector plays the
-role of FTS's pointer array, avoiding repeated whole-name movement. The order
-vector uses the same bounded Bentley-McIlroy quicksort family as PM. Sorting
-compares unsigned bytes and then length. The sort finishes the smaller
-partition first to bound pending ranges. Adjacent equal names after sorting,
-or more names than the table holds, are invariant failures. RAMFS's maximum
-of 63 direct children fits in the same table.
+names are stored in a 128-name batch. A separate order vector plays the role
+of FTS's pointer array, avoiding repeated whole-name movement. Names are
+ordered by unsigned bytes and then length with the same bounded quicksort
+family as PM. All RAMFS directories and small MFS directories fit in one pass.
+
+MFS permits up to 2,046 non-dot entries because hard links are separate names.
+For a larger directory, `ls` keeps the smallest 128 names greater than the
+last printed name. It uses binary insertion into the compact order vector
+once the batch is full. After printing that batch it reopens the directory
+and repeats, using bounded memory and at most 16 passes over an unchanged
+directory. Each pass validates the returned records and is bounded by the
+maximum MFS directory extent. Listings are not snapshots of concurrent
+directory changes.
 
 ### `ps`
 

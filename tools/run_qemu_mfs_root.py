@@ -6,6 +6,7 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 
@@ -13,12 +14,64 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools import qemu_smoke_cli
+from tools import generate_mfs_root_image as mfs_image
 from tools.run_qemu_blk_reboot import build_smoke_argv
 
 
 PASS = "MICROS_MFS_ROOT_TEST_PASS init=production shell=foreground resources=baseline"
 WRITTEN = "MICROS_MFS_ROOT_DATA_WRITTEN"
 PERSISTED = "MICROS_MFS_ROOT_DATA_PERSISTED"
+HARD_LINK_COUNT = 130
+
+
+def seed_hard_link_directory(disk):
+    # Add a directory of names for one inode to the test's disposable disk only.
+    block_size = mfs_image.BLOCK_SIZE
+    entry_size = mfs_image.DIRENT.size
+    image = bytearray(disk.read_bytes())
+    inode_table = mfs_image.INODE_TABLE * block_size
+    inode_map = mfs_image.INODE_MAP * block_size
+    zone_map = mfs_image.ZONE_MAP * block_size
+    directory, file = mfs_image.INODE_COUNT - 2, mfs_image.INODE_COUNT - 1
+    if image[inode_map + directory // 8] & (3 << (directory % 8)):
+        raise ValueError("hard-link fixture inode slots are already allocated")
+
+    free_blocks = [block for block in range(mfs_image.FIRST_DATA, mfs_image.DISK_BLOCKS - mfs_image.JOURNAL_BLOCKS)
+                   if not image[zone_map + block // 8] & (1 << (block % 8))]
+    entries = ((directory, b".", 2), (1, b"..", 2), *(
+        (file, f"h{index:03}".encode("ascii"), 1) for index in reversed(range(HARD_LINK_COUNT))
+    ))
+    data = b"".join(mfs_image.DIRENT.pack(inode, len(name), kind, name) for inode, name, kind in entries)
+    blocks_needed = (len(data) + block_size - 1) // block_size
+    if len(free_blocks) < blocks_needed or blocks_needed > mfs_image.DIRECT_COUNT:
+        raise ValueError("hard-link fixture does not fit the seed volume")
+    blocks = free_blocks[:blocks_needed]
+    for index, block in enumerate(blocks):
+        chunk = data[index * block_size:(index + 1) * block_size]
+        image[zone_map + block // 8] |= 1 << (block % 8)
+        image[block * block_size:block * block_size + block_size] = chunk.ljust(block_size, b"\0")
+
+    direct = blocks + [0] * (mfs_image.DIRECT_COUNT - blocks_needed)
+    mfs_image.INODE.pack_into(image, inode_table + directory * mfs_image.INODE.size,
+                             0o40755, 1, 0, 0, 2, 0, blocks_needed * block_size,
+                             0, 0, 0, *direct, 0, *([0] * 9))
+    mfs_image.INODE.pack_into(image, inode_table + file * mfs_image.INODE.size,
+                             0o100444, 1, 0, 0, HARD_LINK_COUNT, 0, 0,
+                             0, 0, 0, *([0] * 18))
+    image[inode_map + directory // 8] |= 3 << (directory % 8)
+
+    root_inode = inode_table + mfs_image.INODE.size
+    root_block = mfs_image.INODE.unpack_from(image, root_inode)[10] * block_size
+    for offset in range(root_block + 2 * entry_size, root_block + block_size, entry_size):
+        if not any(image[offset:offset + entry_size]):
+            mfs_image.DIRENT.pack_into(image, offset, directory, len(b"hardlinks"), 2, b"hardlinks")
+            break
+    else:
+        raise ValueError("root directory has no free hard-link fixture slot")
+    root_links_offset = root_inode + 16
+    root_links = struct.unpack_from("<I", image, root_links_offset)[0]
+    struct.pack_into("<I", image, root_links_offset, root_links + 1)
+    disk.write_bytes(image)
 
 
 def reject_unformatted_disk(args, disk):
@@ -48,7 +101,8 @@ def shell_boot(args, disk, *, write):
         (probe, (expected,)),
         ("cat /persist/data", ("mfs descriptor data",)),
         ("ls /listing", tuple(f"n{index:02}" for index in range(65))),
-        ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "7 2 RUN ps")),
+        ("ls /hardlinks", tuple(f"h{index:03}" for index in range(HARD_LINK_COUNT))),
+        ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "8 2 RUN ps")),
         ("exit", (PASS,)),
     )
     for line in ("MICROS_INIT_TEST_READY pid=1", "micros shell 0.1.0"):
@@ -77,6 +131,7 @@ def main(argv=None):
             return blank_status
         disk = Path(temporary) / "mfs-root.img"
         shutil.copyfile(args.seed_image, disk)
+        seed_hard_link_directory(disk)
         first = shell_boot(args, disk, write=True)
         if first != 0:
             return first

@@ -29,8 +29,9 @@ struct mfs_block_transport {
     micros_endpoint_t endpoint;
     micros_grant_t read_grant;
     micros_grant_t write_grant;
-    /* The trusted BLK peer sees only transport bytes, never live inode state. */
-    uint8_t page[MICROS_MFS_BLOCK_SIZE];
+    /* Disjoint spans keep BLK's read and write authority separate. */
+    uint8_t read_page[MICROS_MFS_BLOCK_SIZE];
+    uint8_t write_page[MICROS_MFS_BLOCK_SIZE];
 };
 
 static struct mfs_block_transport block_transport;
@@ -150,7 +151,7 @@ static bool service_read_block(void *context, uint32_t block, uint8_t *output)
     if (!blk_transfer(transport->endpoint, block, transport->read_grant, MICROS_BLK_MESSAGE_READ, false)) {
         return false;
     }
-    micros_runtime_memcpy(output, transport->page, sizeof(transport->page));
+    micros_runtime_memcpy(output, transport->read_page, sizeof(transport->read_page));
     return true;
 }
 
@@ -158,7 +159,7 @@ static bool service_write_block(void *context, uint32_t block, const uint8_t *in
 {
     struct mfs_block_transport *transport = context;
 
-    micros_runtime_memcpy(transport->page, input, sizeof(transport->page));
+    micros_runtime_memcpy(transport->write_page, input, sizeof(transport->write_page));
     return blk_transfer(transport->endpoint, block, transport->write_grant, MICROS_BLK_MESSAGE_WRITE, fua);
 }
 
@@ -200,13 +201,13 @@ static void release_block_grant(micros_grant_t *grant)
 static micros_runtime_result_t reserve_block_grants(struct mfs_block_transport *transport, bool writable)
 {
     micros_runtime_result_t status = micros_runtime_grant_create(
-        transport->endpoint, (uintptr_t)transport->page, sizeof(transport->page),
+        transport->endpoint, (uintptr_t)transport->read_page, sizeof(transport->read_page),
         MICROS_GRANT_PERMISSION_WRITE, &transport->read_grant
     );
 
     if (status == MICROS_SYSCALL_ABI_OK && writable) {
         status = micros_runtime_grant_create(
-            transport->endpoint, (uintptr_t)transport->page, sizeof(transport->page),
+            transport->endpoint, (uintptr_t)transport->write_page, sizeof(transport->write_page),
             MICROS_GRANT_PERMISSION_READ, &transport->write_grant
         );
         if (status != MICROS_SYSCALL_ABI_OK) {

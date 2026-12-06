@@ -2401,9 +2401,11 @@ MFS_ROOT_INPUTS = (
     "kernel/blk/",
     "kernel/boot/init_shell_bootstrap.c",
     "kernel/boot/init_shell_bootstrap.h",
-    "lib/vm/vm_boot_validate.c",
+    "lib/vm/",
     "servers/blk/",
     "servers/mfs/",
+    "tests/qemu/bootstrap_launcher.c",
+    "tests/qemu/vm_server.c",
     "tools/generate_init_shell_fixture.py",
     "tools/generate_mfs_root_image.py",
 )

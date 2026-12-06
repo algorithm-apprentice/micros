@@ -1137,7 +1137,11 @@ class ValidationPlanTests(unittest.TestCase):
                 )
 
     def test_mfs_root_image_and_guest_share_boot_inputs(self):
-        for path in ("arch/riscv64/platform.h", "lib/vm/vm_boot_validate.c"):
+        for path in (
+            "arch/riscv64/platform.h", "lib/vm/vm_boot_validate.c", "lib/vm/vm_boot_internal.h",
+            "lib/vm/vm_keys.c", "lib/vm/vm_load_token.c",
+            "tests/qemu/bootstrap_launcher_control.c", "tests/qemu/vm_server.c",
+        ):
             with self.subTest(path=path):
                 self.assertIn("test-qemu-mfs-root", validation_plan.affected_workflows([path]))
                 self.assertIn("build-mfs-root-image", validation_plan.affected_image_workflows([path]))

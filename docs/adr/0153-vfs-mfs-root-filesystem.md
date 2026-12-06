@@ -48,8 +48,8 @@ grants require distinct application-to-VFS and VFS-to-filesystem hops.
   A durable MFS write requires no extra application flush in this profile.
   Expected storage errors can return `IO` (-16) in the version-1 result
   message. A failed mandatory reference release remains a fatal invariant.
-- MFS reserves the needed exact-direction BLK grants over its own resident
-  transport buffer before processing a request that can touch the block
+- MFS reserves the needed exact-direction BLK grants over disjoint resident
+  read and write buffers before processing a request that can touch the block
   device. Exhaustion returns `NO_SPACE` before staging edits or submitting
   disk work. It revokes both grants before replying, including revoking the
   first if the second cannot be created. Ordinary release of a live inode
@@ -63,10 +63,11 @@ grants require distinct application-to-VFS and VFS-to-filesystem hops.
 ## Verification
 
 Native tests exercise path component boundaries, grant directions, reference
-cleanup, symlink existence checks, and sorted directory listings beyond 64
-names. A dedicated QEMU workflow boots the ordinary application stack on MFS,
+cleanup, symlink existence checks, and sorted directory listings up to the
+MFS directory limit. A dedicated QEMU workflow boots the ordinary application stack on MFS,
 drives the shell over TTY, tests that grant exhaustion leaves a write retryable,
 and checks that directory records, file contents, and mode survive a cold boot.
+It also lists a preformatted directory whose hard-link names exceed one sort batch.
 The RAMFS shell and existing VFS, MFS and BLK gates remain applicable.
 
 ## References

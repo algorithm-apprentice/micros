@@ -42,7 +42,7 @@ struct fake_userland {
     const char *input_lines[8];
     size_t input_count;
     size_t input_index;
-    uint8_t output[8192];
+    uint8_t output[16384];
     size_t output_size;
     uint32_t last_write_descriptor;
     bool fail_stdout_write;
@@ -234,6 +234,9 @@ enum micros_application_client_error micros_application_open(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     ++fake.open_calls;
+    if (fake.scenario == FAKE_LS) {
+        fake.getdents_calls = 0;
+    }
     memset(result, 0, sizeof(*result));
     result->result = MICROS_VFS_RESULT_OK;
     result->descriptor = 3;
@@ -374,7 +377,7 @@ enum micros_application_client_error micros_application_getdents(
         for (index = 0; index < capacity && start + index < fake.directory_size; ++index) {
             char name[8];
 
-            (void)snprintf(name, sizeof(name), "%03u", (unsigned)(fake.directory_size - start - index - 1));
+            (void)snprintf(name, sizeof(name), "%04u", (unsigned)(fake.directory_size - start - index - 1));
             fill_directory_record(
                 (struct micros_vfs_directory_record *)(client->page + index * MICROS_VFS_DIRECTORY_RECORD_SIZE),
                 name, MICROS_RAMFS_MODE_REGULAR
@@ -558,6 +561,7 @@ static bool test_cat(void)
 
 static bool test_ls(void)
 {
+    static const size_t directory_sizes[] = {65, MICROS_MFS_INODE_CAPACITY - 2, MICROS_MFS_DIRECTORY_SLOTS_MAX - 2};
     char *argv[] = {"ls", "/bin", NULL};
     char *envp[] = {"PATH=/bin", NULL};
 
@@ -567,17 +571,16 @@ static bool test_ls(void)
         && output_is("a\nz\n")
         && fake.close_calls == 1
     );
-    static const size_t directory_sizes[] = {65, MICROS_MFS_INODE_CAPACITY - 2};
     for (size_t test = 0; test < sizeof(directory_sizes) / sizeof(directory_sizes[0]); ++test) {
         fake_reset(FAKE_LS);
         fake.directory_size = directory_sizes[test];
-        EXPECT_TRUE(micros_ls_run(2, argv, envp) == 0 && fake.close_calls == 1);
-        EXPECT_TRUE(fake.output_size == fake.directory_size * 4);
+        EXPECT_TRUE(micros_ls_run(2, argv, envp) == 0 && fake.close_calls == fake.open_calls);
+        EXPECT_TRUE(fake.output_size == fake.directory_size * 5);
         for (size_t index = 0; index < fake.directory_size; ++index) {
             char expected[8];
 
-            (void)snprintf(expected, sizeof(expected), "%03u\n", (unsigned)index);
-            EXPECT_TRUE(memcmp(fake.output + index * 4, expected, 4) == 0);
+            (void)snprintf(expected, sizeof(expected), "%04u\n", (unsigned)index);
+            EXPECT_TRUE(memcmp(fake.output + index * 5, expected, 5) == 0);
         }
     }
     /* Regression: excess user operands return status 1 on fd 2 (no trap) */
