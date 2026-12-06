@@ -3242,6 +3242,16 @@ if(MICROS_BUILD_HOST_TESTS)
         kernel/blk/blk_control_core.c
         tests/host/blk_control_test.c
     )
+    add_executable(
+        blk_core_test
+        servers/blk/blk_core.c
+        tests/host/blk_core_test.c
+    )
+    add_executable(
+        blk_model_test
+        servers/blk/blk_core.c
+        tests/host/blk_model_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3258,6 +3268,8 @@ if(MICROS_BUILD_HOST_TESTS)
             rs_core_test
             rs_model_test
             blk_control_test
+            blk_core_test
+            blk_model_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3294,6 +3306,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME rs-core COMMAND rs_core_test)
     add_test(NAME rs-model COMMAND rs_model_test)
     add_test(NAME blk-control COMMAND blk_control_test)
+    add_test(NAME blk-core COMMAND blk_core_test)
+    add_test(NAME blk-model COMMAND blk_model_test)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
