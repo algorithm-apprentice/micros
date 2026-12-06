@@ -73,7 +73,8 @@ static bool core_service_profiles_match(
     bool ds_present,
     bool sched_present,
     bool rs_present,
-    bool blk_present
+    bool blk_present,
+    bool mfs_present
 )
 {
     const uint32_t launcher_target =
@@ -90,7 +91,8 @@ static bool core_service_profiles_match(
                 : 0
         )
         | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
-        | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0);
+        | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0)
+        | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0);
 
     return profile_matches(
         bootstrap_manifest_find_profile(
@@ -151,7 +153,8 @@ static bool io_service_profiles_match(
     bool ds_present,
     bool sched_present,
     bool rs_present,
-    bool blk_present
+    bool blk_present,
+    bool mfs_present
 )
 {
     const uint32_t launcher_target =
@@ -170,7 +173,8 @@ static bool io_service_profiles_match(
                 : 0
         )
         | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
-        | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0);
+        | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0)
+        | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0);
 
     return profile_matches_optional_targets(
         bootstrap_manifest_find_profile(
@@ -394,6 +398,39 @@ static bool blk_profile_matches(
     );
 }
 
+static bool mfs_profile_matches(
+    const struct micros_privilege_profile *mfs,
+    bool ds_present,
+    bool rs_present,
+    bool blk_present
+)
+{
+    const uint32_t blk_target = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
+    const uint32_t launcher_target =
+        UINT32_C(1)
+        << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
+    const uint32_t optional_calls =
+        (ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0)
+        | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0);
+
+    if (mfs == NULL) {
+        return true;
+    }
+    return blk_present && profile_matches_optional_targets(
+        mfs,
+        MICROS_PRIVILEGE_PROFILE_MFS,
+        "MFS",
+        MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        launcher_target | blk_target,
+        optional_calls,
+        0,
+        0
+    );
+}
+
 static bool stable_service_profiles_match(
     const struct micros_privilege_profile *profiles,
     size_t profile_count
@@ -423,22 +460,31 @@ static bool stable_service_profiles_match(
             profile_count,
             MICROS_PRIVILEGE_PROFILE_BLK
         );
+    const struct micros_privilege_profile *mfs =
+        bootstrap_manifest_find_profile(
+            profiles,
+            profile_count,
+            MICROS_PRIVILEGE_PROFILE_MFS
+        );
     bool ds_present = ds != NULL;
     bool sched_present = sched != NULL;
     bool rs_present = rs != NULL;
     bool blk_present = blk != NULL;
+    bool mfs_present = mfs != NULL;
 
     return ds_profile_matches(ds)
         && sched_profile_matches(sched, ds_present)
         && rs_profile_matches(rs, ds_present, sched_present)
         && blk_profile_matches(blk, ds_present, rs_present)
+        && mfs_profile_matches(mfs, ds_present, rs_present, blk_present)
         && core_service_profiles_match(
             profiles,
             profile_count,
             ds_present,
             sched_present,
             rs_present,
-            blk_present
+            blk_present,
+            mfs_present
         )
         && io_service_profiles_match(
             profiles,
@@ -446,7 +492,8 @@ static bool stable_service_profiles_match(
             ds_present,
             sched_present,
             rs_present,
-            blk_present
+            blk_present,
+            mfs_present
         )
         && application_profile_matches(
             profiles,
@@ -853,6 +900,15 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                     )
                     : 0
                 )
+                | (
+                    entry->profile_id
+                        == MICROS_PRIVILEGE_PROFILE_MFS
+                    ? (
+                        MICROS_PRIVILEGE_OPERATION_REPLY
+                        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                    )
+                    : 0
+                )
             )
         || (profile->call_targets & controller_target) == 0
         || (
@@ -914,6 +970,26 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                     )
                 )
             ) != 0
+        )
+        || (
+            entry->profile_id == MICROS_PRIVILEGE_PROFILE_MFS
+            && (
+                (profile->call_targets & (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK)) == 0
+                || (
+                    profile->call_targets
+                    & ~(
+                        controller_target
+                        | (
+                            installed_profile_targets
+                            & (
+                                (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+                                | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+                                | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK)
+                            )
+                        )
+                    )
+                ) != 0
+            )
         )
         || profile->send_targets != 0
         || (

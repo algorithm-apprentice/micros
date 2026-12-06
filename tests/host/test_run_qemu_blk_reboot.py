@@ -1,9 +1,10 @@
-import tempfile
+import signal
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from tools import qemu_smoke_command, run_qemu_blk_reboot
+from tools.python_host_runtime import python_command, selected_executable
 
 
 class BlkRebootRunnerTests(unittest.TestCase):
@@ -74,3 +75,35 @@ class BlkRebootRunnerTests(unittest.TestCase):
             ]
         )
         self.assertEqual(2, status)
+
+    def test_power_cut_requires_an_exact_terminated_line(self):
+        command = python_command(
+            selected_executable(), "-c",
+            "import sys; sys.stdout.write('prefix CUT\\nCUT'); sys.stdout.flush()",
+        )
+        result, cut = run_qemu_blk_reboot.run_until_cut(command, 5, "CUT")
+        self.assertFalse(cut)
+        self.assertFalse(result.timed_out)
+        self.assertEqual(0, result.return_code)
+
+    def test_power_cut_terminates_the_process_at_the_marker(self):
+        command = python_command(
+            selected_executable(), "-c", "import signal; print('CUT', flush=True); signal.pause()",
+        )
+        result, cut = run_qemu_blk_reboot.run_until_cut(command, 5, "CUT")
+        self.assertTrue(cut)
+        self.assertFalse(result.timed_out)
+        self.assertEqual(-signal.SIGKILL, result.return_code)
+        self.assertEqual("CUT\n", result.output)
+
+    @mock.patch("tools.run_qemu_blk_reboot.qemu_smoke_cli.main")
+    @mock.patch("tools.run_qemu_blk_reboot.run_crash_boot", return_value=0)
+    def test_recovery_requires_exact_success_record(self, crash_boot, smoke_main):
+        smoke_main.return_value = 0
+        self.assertEqual(0, run_qemu_blk_reboot.main([
+            "--kernel", "/tmp/kernel.elf", "--cut-at-boot1-marker",
+            "--boot1-marker", "CUT", "--boot2-marker", "RECOVERED",
+        ]))
+        crash_boot.assert_called_once()
+        (arguments,), _ = smoke_main.call_args
+        self.assertEqual("RECOVERED", arguments[arguments.index("--exact-transcript-line") + 1])

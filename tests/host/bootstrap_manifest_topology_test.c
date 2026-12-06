@@ -943,6 +943,121 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             &fixture->plan
                         ) == MICROS_BOOTSTRAP_ERROR_PROFILE
                     );
+                    /* Verify canonical MFS profile acceptance and invalid MFS rejection */
+                    {
+                        struct micros_bootstrap_manifest mfs_manifest = blk_manifest;
+                        struct micros_bootstrap_expected_service mfs_expected[7];
+                        struct micros_bootstrap_image_info mfs_images[7];
+                        struct micros_privilege_profile mfs_profiles[12];
+
+                        blk_profiles[10].kernel_operations =
+                            MICROS_KERNEL_OPERATION_BLK_CONTROL;
+                        memcpy(mfs_expected, blk_expected, sizeof(blk_expected));
+                        memcpy(mfs_images, blk_images, sizeof(blk_images));
+                        memcpy(mfs_profiles, blk_profiles, sizeof(blk_profiles));
+                        /* Replace slot 5 (RS) with MFS so 7-entry manifest stays within capacity */
+                        mfs_manifest.entries[5].profile_id = MICROS_PRIVILEGE_PROFILE_MFS;
+                        mfs_manifest.entries[5].prerequisites = UINT64_C(1) << 6;
+                        bootstrap_manifest_test_set_name(
+                            mfs_manifest.entries[5].service_name,
+                            "mfs"
+                        );
+                        bootstrap_manifest_test_set_name(
+                            mfs_manifest.entries[5].profile_name,
+                            "MFS"
+                        );
+                        mfs_expected[5].profile_id = MICROS_PRIVILEGE_PROFILE_MFS;
+                        mfs_expected[5].prerequisites = UINT64_C(1) << 6;
+                        mfs_expected[5].call_targets =
+                            (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+                            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
+                        bootstrap_manifest_test_set_name(
+                            mfs_expected[5].service_name,
+                            "mfs"
+                        );
+                        bootstrap_manifest_test_set_name(
+                            mfs_expected[5].profile_name,
+                            "MFS"
+                        );
+                        mfs_profiles[11] = (struct micros_privilege_profile){
+                            .id = MICROS_PRIVILEGE_PROFILE_MFS,
+                            .operations =
+                                MICROS_PRIVILEGE_OPERATION_RECEIVE
+                                | MICROS_PRIVILEGE_OPERATION_CALL
+                                | MICROS_PRIVILEGE_OPERATION_REPLY
+                                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                            .call_targets = mfs_expected[5].call_targets,
+                            .notify_targets = 0,
+                            .kernel_operations = 0,
+                        };
+                        bootstrap_manifest_test_set_name(mfs_profiles[11].name, "MFS");
+                        /* VFS may target installed MFS */
+                        mfs_profiles[5].call_targets |=
+                            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
+                        EXPECT_TRUE(
+                            micros_bootstrap_manifest_validate(
+                                &mfs_manifest,
+                                mfs_expected,
+                                7,
+                                mfs_images,
+                                7,
+                                mfs_profiles,
+                                12,
+                                48,
+                                &fixture->plan
+                            ) == MICROS_BOOTSTRAP_OK
+                        );
+                        /* Reject APPLICATION targeting MFS directly */
+                        mfs_profiles[6].call_targets |=
+                            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
+                        EXPECT_TRUE(
+                            micros_bootstrap_manifest_validate(
+                                &mfs_manifest,
+                                mfs_expected,
+                                7,
+                                mfs_images,
+                                7,
+                                mfs_profiles,
+                                12,
+                                48,
+                                &fixture->plan
+                            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                        );
+                        /* Reject MFS claiming kernel privilege */
+                        mfs_profiles[6].call_targets &=
+                            ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS);
+                        {
+                            uint32_t calls = mfs_profiles[11].call_targets;
+
+                            mfs_profiles[11].call_targets &=
+                                ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
+                            mfs_expected[5].call_targets = mfs_profiles[11].call_targets;
+                            EXPECT_TRUE(
+                                micros_bootstrap_manifest_validate(
+                                    &mfs_manifest, mfs_expected, 7, mfs_images, 7,
+                                    mfs_profiles, 12, 48, &fixture->plan
+                                ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                            );
+                            mfs_expected[5].call_targets = calls;
+                            mfs_profiles[11].call_targets = calls;
+                        }
+                        mfs_profiles[11].kernel_operations =
+                            MICROS_KERNEL_OPERATION_BLK_CONTROL;
+                        EXPECT_TRUE(
+                            micros_bootstrap_manifest_validate(
+                                &mfs_manifest,
+                                mfs_expected,
+                                7,
+                                mfs_images,
+                                7,
+                                mfs_profiles,
+                                12,
+                                48,
+                                &fixture->plan
+                            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                        );
+                    }
                 }
             }
         }

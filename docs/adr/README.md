@@ -167,3 +167,4 @@ to make the project appear more consistent than it was.
 | [0149](0149-user-space-scheduler-policy.md) | User-space scheduler policy server (SCHED) and kernel control ABI | Accepted |
 | [0150](0150-reincarnation-server-lifecycle-and-recovery.md) | Reincarnation Server (RS) service lifecycle, heartbeat, and recovery control plane | Accepted |
 | [0151](0151-virtio-block-layer-and-user-block-service.md) | VirtIO block layer and user-space block service (BLK) | Accepted |
+| [0152](0152-persistent-minix-filesystem-and-durable-recovery.md) | Persistent MINIX-style filesystem server (MFS) and durable recovery boundaries | Accepted |

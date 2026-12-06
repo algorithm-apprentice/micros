@@ -157,6 +157,8 @@ option(
     "Build the real two-boot VirtIO-blk persistence integration image"
     OFF
 )
+option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
+option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -271,6 +273,8 @@ set(
     MICROS_BUILD_RS_SERVICE_TEST
     MICROS_BUILD_BLK_SERVICE_IMAGE
     MICROS_BUILD_BLK_SERVICE_TEST
+    MICROS_BUILD_MFS_SERVICE_IMAGE
+    MICROS_BUILD_MFS_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
@@ -1369,6 +1373,18 @@ set(
     kernel/blk/virtio_blk_mmio.c
     kernel/blk/blk_control_core.c
     kernel/blk/blk_control_syscall.c
+)
+
+set(
+    MICROS_MFS_CORE_SOURCES
+    servers/mfs/mfs_core.c
+    servers/mfs/mfs_inode.c
+    servers/mfs/mfs_io.c
+    servers/mfs/mfs_lock.c
+    servers/mfs/mfs_mount.c
+    servers/mfs/mfs_namespace.c
+    servers/mfs/mfs_recovery.c
+    servers/mfs/mfs_storage.c
 )
 
 set(
@@ -3264,6 +3280,14 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/blk/blk_core.c
         tests/host/blk_model_test.c
     )
+    add_executable(
+        mfs_core_test ${MICROS_MFS_CORE_SOURCES} lib/runtime/memory.c
+        tests/host/mfs_test.c tests/host/mfs_core_test.c
+    )
+    add_executable(
+        mfs_model_test ${MICROS_MFS_CORE_SOURCES} lib/runtime/memory.c
+        tests/host/mfs_test.c tests/host/mfs_model_test.c
+    )
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3282,6 +3306,8 @@ if(MICROS_BUILD_HOST_TESTS)
             blk_control_test
             blk_core_test
             blk_model_test
+            mfs_core_test
+            mfs_model_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3320,6 +3346,9 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
+    add_test(NAME mfs-core COMMAND mfs_core_test)
+    add_test(NAME mfs-model COMMAND mfs_model_test)
+    set_tests_properties(mfs-model PROPERTIES LABELS slow)
     add_dependencies(
         test-unit-fast
         bounded_sort_test
@@ -3337,6 +3366,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_control_test
         blk_core_test
         blk_model_test
+        mfs_core_test
     )
     add_dependencies(
         test-unit
@@ -3355,6 +3385,8 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_control_test
         blk_core_test
         blk_model_test
+        mfs_core_test
+        mfs_model_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
@@ -3820,6 +3852,8 @@ if(
     OR MICROS_BUILD_RS_SERVICE_TEST
     OR MICROS_BUILD_BLK_SERVICE_IMAGE
     OR MICROS_BUILD_BLK_SERVICE_TEST
+    OR MICROS_BUILD_MFS_SERVICE_IMAGE
+    OR MICROS_BUILD_MFS_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
@@ -4078,6 +4112,7 @@ if(
         OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_RS_SERVICE_TEST
         OR MICROS_BUILD_BLK_SERVICE_TEST
+        OR MICROS_BUILD_MFS_SERVICE_TEST
     )
         micros_add_bootstrap_user(
             micros_ds_service
@@ -4108,7 +4143,7 @@ if(
                     MICROS_DS_CONFIGURED_SERVICE_ID=4
                     MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=7
             )
-        elseif(MICROS_BUILD_BLK_SERVICE_TEST)
+        elseif(MICROS_BUILD_BLK_SERVICE_TEST OR MICROS_BUILD_MFS_SERVICE_TEST)
             target_compile_definitions(
                 micros_ds_service
                 PRIVATE
@@ -4219,7 +4254,7 @@ if(
         )
     endif()
 
-    if(MICROS_BUILD_BLK_SERVICE_IMAGE OR MICROS_BUILD_BLK_SERVICE_TEST)
+    if(MICROS_BUILD_BLK_SERVICE_IMAGE OR MICROS_BUILD_BLK_SERVICE_TEST OR MICROS_BUILD_MFS_SERVICE_TEST)
         micros_add_bootstrap_user(
             micros_blk_service
             micros-blk-service
@@ -4227,7 +4262,7 @@ if(
             servers/blk/blk_core.c
             servers/blk/blk_service.c
         )
-        if(MICROS_BUILD_BLK_SERVICE_TEST)
+        if(MICROS_BUILD_BLK_SERVICE_TEST OR MICROS_BUILD_MFS_SERVICE_TEST)
             target_compile_definitions(
                 micros_blk_service
                 PRIVATE
@@ -4253,6 +4288,28 @@ if(
         )
     endif()
 
+    if(MICROS_BUILD_MFS_SERVICE_IMAGE OR MICROS_BUILD_MFS_SERVICE_TEST)
+        micros_add_bootstrap_user(
+            micros_mfs_service micros-mfs-service
+            ${MICROS_MFS_CORE_SOURCES} servers/mfs/mfs_service.c
+        )
+        if(MICROS_BUILD_MFS_SERVICE_TEST)
+            target_compile_definitions(
+                micros_mfs_service PRIVATE
+                MICROS_MFS_CONFIGURED_CLIENT_SERVICE_ID=3
+                MICROS_MFS_CONFIGURED_DS_SERVICE_ID=4
+            )
+        endif()
+        add_custom_command(
+            TARGET micros_mfs_service POST_BUILD
+            COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
+                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 64 --stack-page-count 1
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+    endif()
+
     micros_add_bootstrap_user(
         micros_bootstrap_launcher
         micros-bootstrap-launcher
@@ -4271,6 +4328,7 @@ if(
         OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_RS_SERVICE_TEST
         OR MICROS_BUILD_BLK_SERVICE_TEST
+        OR MICROS_BUILD_MFS_SERVICE_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -4361,6 +4419,8 @@ if(
                 PRIVATE
                     MICROS_BLK_SERVICE_TEST=1
             )
+        elseif(MICROS_BUILD_MFS_SERVICE_TEST)
+            target_compile_definitions(micros_vm_server PRIVATE MICROS_MFS_SERVICE_TEST=1)
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             target_compile_definitions(
                 micros_vm_server
@@ -4969,6 +5029,33 @@ if(
                 "${MICROS_BLK_SERVICE_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
+        elseif(MICROS_BUILD_MFS_SERVICE_TEST)
+            micros_add_bootstrap_user(
+                micros_mfs_service_client micros-mfs-service-client
+                tests/qemu/mfs_service_client.c tests/qemu/mfs_service_report.S
+                tests/qemu/ds_service_client.c
+            )
+            set(MICROS_MFS_SERVICE_FIXTURE_SOURCE "${CMAKE_BINARY_DIR}/generated/mfs_service_fixture.c")
+            add_custom_command(
+                OUTPUT "${MICROS_MFS_SERVICE_FIXTURE_SOURCE}"
+                COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_service_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --client-elf "$<TARGET_FILE:micros_mfs_service_client>"
+                    --ds-elf "$<TARGET_FILE:micros_ds_service>"
+                    --blk-elf "$<TARGET_FILE:micros_blk_service>"
+                    --mfs-elf "$<TARGET_FILE:micros_mfs_service>"
+                    --output "${MICROS_MFS_SERVICE_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher micros_vm_server micros_mfs_service_client
+                    micros_ds_service micros_blk_service micros_mfs_service
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_service_fixture.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             micros_add_bootstrap_user(
                 micros_pm_service
@@ -5494,6 +5581,15 @@ if(MICROS_BUILD_BLK_SERVICE_TEST)
             kernel/tests/blk/blk_service_test.c
             kernel/tests/blk/blk_service_test_fixture.c
             kernel/tests/blk/blk_service_test_report.c
+    )
+endif()
+
+if(MICROS_BUILD_MFS_SERVICE_TEST)
+    target_compile_definitions(micros PRIVATE MICROS_BUILD_MFS_SERVICE_TEST=1)
+    target_sources(
+        micros PRIVATE
+        "${MICROS_MFS_SERVICE_FIXTURE_SOURCE}"
+        kernel/tests/mfs/mfs_service_test.c
     )
 endif()
 
@@ -6254,6 +6350,25 @@ if(MICROS_BUILD_BLK_SERVICE_TEST)
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_MFS_SERVICE_TEST)
+    add_custom_target(
+        test-qemu-mfs
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_blk_reboot.py"
+            --qemu "${MICROS_QEMU}" --kernel "$<TARGET_FILE:micros>" --disk-bytes 262144
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY" --marker "MICROS_TRAP_READY"
+            --cut-at-boot1-marker
+            --boot1-marker "MICROS_MFS_TEST_CUT dirty=durable grants=balanced bootstrap=sealed"
+            --boot2-marker "MICROS_MFS_TEST_PASS data=durable orphans=reclaimed unmount=clean"
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
     )
 endif()
 

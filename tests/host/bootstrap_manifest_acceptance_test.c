@@ -36,6 +36,7 @@ bool test_manifest_contract(void)
         && MICROS_PRIVILEGE_PROFILE_SCHED == 9
         && MICROS_PRIVILEGE_PROFILE_RS == 10
         && MICROS_PRIVILEGE_PROFILE_BLK == 11
+        && MICROS_PRIVILEGE_PROFILE_MFS == 12
         && MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED == UINT64_C(0x1)
         && sizeof(struct micros_bootstrap_manifest_header) == 64
         && sizeof(struct micros_bootstrap_manifest_entry) == 192

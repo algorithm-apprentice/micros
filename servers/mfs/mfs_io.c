@@ -1,0 +1,227 @@
+#include "servers/mfs/mfs_internal.h"
+
+#include "micros/blk.h"
+
+struct file_transfer {
+    uint32_t ino;
+    uint32_t length;
+    uint64_t offset;
+    uint64_t timestamp;
+    micros_grant_t grant;
+};
+
+static enum micros_mfs_result decode_transfer(struct mfs_request *request, struct file_transfer *transfer)
+{
+    const uint8_t *payload = request->message->payload;
+    enum micros_mfs_result result;
+
+    transfer->offset = mfs_read_u64_le(payload + 16);
+    transfer->length = mfs_read_u32_le(payload + 24);
+    transfer->grant = mfs_read_u32_le(payload + 28);
+    transfer->timestamp = mfs_read_u64_le(payload + 32);
+    if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 40, 8)
+        || transfer->grant == MICROS_GRANT_NONE || transfer->length == 0
+        || transfer->length > MICROS_MFS_TRANSFER_MAX) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    result = mfs_get_node(request, 8, &transfer->ino);
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    switch (mfs_dirent_type(mfs_inode(request, transfer->ino)->mode)) {
+    case MICROS_MFS_DTYPE_REG: return MICROS_MFS_RESULT_OK;
+    case MICROS_MFS_DTYPE_DIR: return MICROS_MFS_RESULT_IS_DIRECTORY;
+    default: return MICROS_MFS_RESULT_INVALID_OP;
+    }
+}
+
+static enum micros_mfs_result read_to_grant(
+    struct mfs_request *request, uint32_t ino, uint64_t offset, uint32_t length, micros_grant_t grant
+)
+{
+    enum micros_mfs_result result = mfs_read_file(request, ino, offset, length);
+
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    if (!request->backend->copy_to_caller(request->backend->context, request->message->source,
+                                        grant, request->state->bounce, length)) {
+        return MICROS_MFS_RESULT_GRANT;
+    }
+    request->reply.aux[0] = length;
+    return MICROS_MFS_RESULT_OK;
+}
+
+enum micros_mfs_result mfs_read(struct mfs_request *request)
+{
+    struct file_transfer transfer;
+    enum micros_mfs_result result = decode_transfer(request, &transfer);
+    uint64_t size;
+    uint64_t remaining;
+
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    size = mfs_inode(request, transfer.ino)->size;
+    if (transfer.offset >= size) {
+        return MICROS_MFS_RESULT_OK;
+    }
+    remaining = size - transfer.offset;
+    if (transfer.length > remaining) {
+        transfer.length = (uint32_t)remaining;
+    }
+    result = read_to_grant(request, transfer.ino, transfer.offset, transfer.length, transfer.grant);
+    if (result == MICROS_MFS_RESULT_OK) {
+        mfs_note_access(request->state, transfer.ino, transfer.timestamp);
+    }
+    return result;
+}
+
+enum micros_mfs_result mfs_write(struct mfs_request *request)
+{
+    struct file_transfer transfer;
+    enum micros_mfs_result result = decode_transfer(request, &transfer);
+
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    if (transfer.offset > MICROS_MFS_FILE_SIZE_MAX - transfer.length) {
+        return MICROS_MFS_RESULT_RANGE;
+    }
+    if (!request->backend->copy_from_caller(request->backend->context, request->message->source,
+            transfer.grant, request->state->bounce, transfer.length)) {
+        return MICROS_MFS_RESULT_GRANT;
+    }
+    result = mfs_write_file(request, transfer.ino, transfer.offset, transfer.length, transfer.timestamp);
+    request->reply.aux[0] = transfer.length;
+    return result;
+}
+
+enum micros_mfs_result mfs_readlink(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    micros_grant_t grant = mfs_read_u32_le(payload + 16);
+    uint32_t length = mfs_read_u32_le(payload + 20);
+    uint32_t ino;
+    uint64_t size;
+    enum micros_mfs_result result;
+
+    if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 24, 24)
+        || grant == MICROS_GRANT_NONE || length == 0 || length > MICROS_MFS_TRANSFER_MAX) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    result = mfs_get_node(request, 8, &ino);
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    if (mfs_dirent_type(mfs_inode(request, ino)->mode) != MICROS_MFS_DTYPE_SYMLINK) {
+        return MICROS_MFS_RESULT_INVALID_OP;
+    }
+    size = mfs_inode(request, ino)->size;
+    return read_to_grant(request, ino, 0, size < length ? (uint32_t)size : length, grant);
+}
+
+enum micros_mfs_result mfs_truncate(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    uint64_t size = mfs_read_u64_le(payload + 16);
+    uint64_t timestamp = mfs_read_u64_le(payload + 24);
+    uint32_t ino;
+    enum micros_mfs_result result;
+    struct micros_mfs_disk_inode *inode;
+
+    if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 32, 16)) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    if (size > MICROS_MFS_FILE_SIZE_MAX) {
+        return MICROS_MFS_RESULT_RANGE;
+    }
+    result = mfs_get_node(request, 8, &ino);
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    switch (mfs_dirent_type(mfs_inode(request, ino)->mode)) {
+    case MICROS_MFS_DTYPE_REG: break;
+    case MICROS_MFS_DTYPE_DIR: return MICROS_MFS_RESULT_IS_DIRECTORY;
+    default: return MICROS_MFS_RESULT_INVALID_OP;
+    }
+    result = mfs_trim_file(request, ino, size);
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    inode = mfs_edit_inode(request, ino);
+    inode->mtime = timestamp;
+    inode->ctime = timestamp;
+    return MICROS_MFS_RESULT_OK;
+}
+
+enum micros_mfs_result mfs_stat(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    micros_grant_t grant = mfs_read_u32_le(payload + 16);
+    uint32_t ino;
+    uint64_t blocks;
+    struct micros_mfs_stat stat;
+    const struct micros_mfs_disk_inode *inode;
+    enum micros_mfs_result result;
+
+    if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 24, 24)
+        || grant == MICROS_GRANT_NONE || mfs_read_u32_le(payload + 20) != sizeof(stat)) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    result = mfs_get_node(request, 8, &ino);
+    if (result == MICROS_MFS_RESULT_OK) {
+        result = mfs_count_inode_blocks(request, ino, &blocks);
+    }
+    if (result != MICROS_MFS_RESULT_OK) {
+        return result;
+    }
+    inode = mfs_inode(request, ino);
+    stat = (struct micros_mfs_stat){
+        .ino = ino, .generation = inode->generation, .mode = inode->mode, .nlink = inode->nlink,
+        .uid = inode->uid, .gid = inode->gid, .size = inode->size,
+        .blocks = blocks * (MICROS_MFS_BLOCK_SIZE / MICROS_BLK_SECTOR_SIZE),
+        .atime = inode->atime, .mtime = inode->mtime, .ctime = inode->ctime,
+    };
+    return request->backend->copy_to_caller(request->backend->context, request->message->source,
+            grant, (const uint8_t *)&stat, sizeof(stat)) ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_GRANT;
+}
+
+enum micros_mfs_result mfs_setattr(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    uint32_t mask = mfs_read_u32_le(payload + 4);
+    uint32_t mode = mfs_read_u32_le(payload + 16);
+    uint32_t ino;
+    struct micros_mfs_disk_inode *inode;
+    enum micros_mfs_result result;
+
+    if ((mask & ~MICROS_MFS_SETATTR_ALL_MASK) != 0 || !mfs_bytes_are_zero(payload + 28, 4)
+        || ((mask & MICROS_MFS_SETATTR_MODE) && (mode & ~MICROS_MFS_MODE_PERMISSIONS))) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    result = mfs_get_node(request, 8, &ino);
+    if (result != MICROS_MFS_RESULT_OK || mask == 0) {
+        return result;
+    }
+    inode = mfs_edit_inode(request, ino);
+    if (inode == NULL) {
+        return MICROS_MFS_RESULT_IO;
+    }
+    if (mask & MICROS_MFS_SETATTR_MODE) {
+        inode->mode = (inode->mode & MICROS_MFS_MODE_TYPE_MASK) | mode;
+    }
+    if (mask & MICROS_MFS_SETATTR_UID) {
+        inode->uid = mfs_read_u32_le(payload + 20);
+    }
+    if (mask & MICROS_MFS_SETATTR_GID) {
+        inode->gid = mfs_read_u32_le(payload + 24);
+    }
+    if (mask & MICROS_MFS_SETATTR_ATIME) {
+        inode->atime = mfs_read_u64_le(payload + 32);
+    }
+    if (mask & MICROS_MFS_SETATTR_MTIME) {
+        inode->mtime = mfs_read_u64_le(payload + 40);
+    }
+    return MICROS_MFS_RESULT_OK;
+}
