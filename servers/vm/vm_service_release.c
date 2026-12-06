@@ -1,4 +1,5 @@
 #include "servers/vm/vm_service_internal.h"
+#include "lib/vm/vm_load_token.h"
 
 static enum micros_vm_service_error service_release_frozen(
     struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
@@ -17,6 +18,8 @@ static enum micros_vm_service_error service_release_frozen(
         || state->transaction.load_token != token
         || state->transaction.mapping_generation != generation
         || state->transaction.semantic_pid != pid
+        || (request->command == MICROS_VM_CONTROL_COMMIT_LOAD
+            && state->transaction.exec_replace_load_token != 0)
     ) {
         *result = MICROS_VM_CONTROL_RESULT_STATE;
         return MICROS_VM_SERVICE_OK;
@@ -34,15 +37,82 @@ static enum micros_vm_service_error service_release_frozen(
         ? MICROS_VM_SERVICE_OK : MICROS_VM_SERVICE_ERROR_INVARIANT;
 }
 
+static enum micros_vm_service_error service_exec_commit(
+    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    void *context, const struct vm_service_request *request,
+    enum micros_vm_control_result *result, uint64_t outputs[4]
+)
+{
+    micros_endpoint_t caller_endpoint = (micros_endpoint_t)request->arguments[0];
+    uint64_t staging_load_token = request->arguments[1];
+    uint64_t staging_mapping_generation = request->arguments[2];
+    uint64_t semantic_pid = request->arguments[3];
+    uint64_t old_load_token = request->arguments[4];
+    size_t caller_slot = micros_vm_load_token_slot(old_load_token);
+    const struct micros_vm_mapping_record *caller_record;
+    struct micros_vm_exec_swap_result swap_result = {0};
+
+    if (
+        state->phase != MICROS_VM_LOADER_FROZEN
+        || state->transaction.exec_replace_load_token != old_load_token
+        || state->transaction.load_token != staging_load_token
+        || state->transaction.mapping_generation != staging_mapping_generation
+        || state->transaction.semantic_pid != semantic_pid
+        || caller_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
+        || caller_slot == state->transaction.process.slot
+        || state->file_pages[caller_slot] != 0
+    ) {
+        *result = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    caller_record = &state->mapping_records[caller_slot];
+    if (
+        caller_record->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+        || caller_record->load_token != old_load_token
+        || caller_record->semantic_pid != semantic_pid
+        || ((caller_record->process_generation << MICROS_ENDPOINT_SLOT_BITS)
+            | caller_record->process_slot) != caller_endpoint
+    ) {
+        *result = MICROS_VM_CONTROL_RESULT_STATE;
+        return MICROS_VM_SERVICE_OK;
+    }
+    if (
+        backend->exec_swap(
+            context, caller_endpoint, staging_load_token,
+            staging_mapping_generation, &swap_result
+        ) != MICROS_SYSCALL_ABI_OK
+        || swap_result.version != MICROS_VM_EXEC_SWAP_RESULT_VERSION
+        || swap_result.size != MICROS_VM_EXEC_SWAP_RESULT_SIZE
+        || swap_result.final_load_token == 0
+        || swap_result.reserved[0] != 0
+        || swap_result.reserved[1] != 0
+        || micros_vm_load_token_slot(swap_result.final_load_token) != caller_slot
+        || micros_vm_exec_committed(
+            state, old_load_token, staging_load_token,
+            staging_mapping_generation, semantic_pid, swap_result.final_load_token
+        ) != MICROS_VM_CORE_OK
+    ) {
+        return MICROS_VM_SERVICE_ERROR_INVARIANT;
+    }
+    outputs[0] = swap_result.final_load_token;
+    outputs[1] = staging_mapping_generation;
+    return MICROS_VM_SERVICE_OK;
+}
+
 enum micros_vm_service_error vm_service_release(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
     void *backend_context, const struct vm_service_request *request,
-    enum micros_vm_control_result *result
+    enum micros_vm_control_result *result, uint64_t outputs[4]
 )
 {
     struct micros_vm_exit_action action;
     enum micros_vm_core_error error;
 
+    if (request->command == MICROS_VM_CONTROL_EXEC_COMMIT) {
+        return service_exec_commit(
+            service->state, backend, backend_context, request, result, outputs
+        );
+    }
     if (request->command != MICROS_VM_CONTROL_EXIT_RELEASE) {
         return service_release_frozen(service->state, backend, backend_context, request, result);
     }

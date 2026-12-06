@@ -151,6 +151,9 @@ static enum micros_vm_service_error service_prepare_result(
     case MICROS_VM_CORE_ERROR_REQUEST:
         *result = MICROS_VM_CONTROL_RESULT_MALFORMED;
         break;
+    case MICROS_VM_CORE_ERROR_STATE:
+        *result = MICROS_VM_CONTROL_RESULT_STATE;
+        break;
     default:
         return MICROS_VM_SERVICE_ERROR_INVARIANT;
     }
@@ -193,9 +196,14 @@ enum micros_vm_service_error vm_service_load(
         return error;
     }
     error = service_prepare_result(
-        micros_vm_load_prepare(state, request->arguments[0], request->arguments[1],
-                               state->executable_bytes, executable_size,
-                               state->request_bytes, request_size, &values),
+        request->command == MICROS_VM_CONTROL_EXEC_LOAD
+            ? micros_vm_exec_load_prepare(state, request->arguments[0], request->arguments[1],
+                                          request->arguments[4],
+                                          state->executable_bytes, executable_size,
+                                          state->request_bytes, request_size, &values)
+            : micros_vm_load_prepare(state, request->arguments[0], request->arguments[1],
+                                     state->executable_bytes, executable_size,
+                                     state->request_bytes, request_size, &values),
         result
     );
     if (error != MICROS_VM_SERVICE_OK || *result != MICROS_VM_CONTROL_RESULT_OK) {

@@ -334,6 +334,14 @@ enum micros_pm_model_error micros_pm_spawn_activate(
     uint64_t *reply_token
 );
 
+enum micros_pm_model_error micros_pm_exec_complete(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle process,
+    uint64_t final_load_token,
+    uint64_t mapping_generation,
+    const struct micros_pm_command_name *command
+);
+
 enum micros_pm_model_error micros_pm_spawn_rollback_begin(
     struct micros_pm_table *table,
     struct micros_pm_process_handle child,

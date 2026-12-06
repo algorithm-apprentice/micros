@@ -30,19 +30,30 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
 {
     const uint64_t *arguments = request->arguments;
 
-    if (arguments[0] == 0 || arguments[1] == 0 || arguments[4] != 0) {
+    if (arguments[0] == 0 || arguments[1] == 0) {
         return false;
     }
     switch (request->command) {
     case MICROS_VM_CONTROL_LOAD:
         return (uint32_t)arguments[2] != 0 && (arguments[2] >> 32) != 0
             && (uint32_t)arguments[3] != 0
-            && (arguments[3] >> 32) >= MICROS_SPAWN_REQUEST_SIZE_MIN;
+            && (arguments[3] >> 32) >= MICROS_SPAWN_REQUEST_SIZE_MIN
+            && arguments[4] == 0;
+    case MICROS_VM_CONTROL_EXEC_LOAD:
+        return (uint32_t)arguments[2] != 0 && (arguments[2] >> 32) != 0
+            && (uint32_t)arguments[3] != 0
+            && (arguments[3] >> 32) >= MICROS_SPAWN_REQUEST_SIZE_MIN
+            && arguments[4] != 0;
     case MICROS_VM_CONTROL_ABORT_LOAD:
     case MICROS_VM_CONTROL_COMMIT_LOAD:
-        return arguments[2] != 0 && arguments[3] == 0;
+        return arguments[2] != 0 && arguments[3] == 0 && arguments[4] == 0;
     case MICROS_VM_CONTROL_EXIT_RELEASE:
-        return arguments[2] != 0 && arguments[3] != 0;
+        return arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
+    case MICROS_VM_CONTROL_EXEC_COMMIT:
+        return arguments[0] <= UINT32_MAX
+            && arguments[0] != MICROS_ENDPOINT_NONE
+            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[2] != 0 && arguments[3] != 0 && arguments[4] != 0;
     default:
         return false;
     }

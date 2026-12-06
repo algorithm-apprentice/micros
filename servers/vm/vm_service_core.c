@@ -63,6 +63,7 @@ static bool service_backend_is_complete(
 {
     switch (command) {
     case MICROS_VM_CONTROL_LOAD:
+    case MICROS_VM_CONTROL_EXEC_LOAD:
         return backend->copy_from != NULL && backend->load_begin != NULL
             && backend->scratch_map != NULL && backend->scratch_page != NULL
             && backend->scratch_commit != NULL && backend->freeze != NULL;
@@ -72,6 +73,8 @@ static bool service_backend_is_complete(
         return backend->commit_load != NULL;
     case MICROS_VM_CONTROL_EXIT_RELEASE:
         return backend->exit_release != NULL;
+    case MICROS_VM_CONTROL_EXEC_COMMIT:
+        return backend->exec_swap != NULL;
     default:
         return false;
     }
@@ -99,9 +102,10 @@ enum micros_vm_service_error micros_vm_service_handle_message(
         if (!service_backend_is_complete(backend, decoded.command)) {
             return MICROS_VM_SERVICE_ERROR_ARGUMENT;
         }
-        error = decoded.command == MICROS_VM_CONTROL_LOAD
+        error = (decoded.command == MICROS_VM_CONTROL_LOAD
+                || decoded.command == MICROS_VM_CONTROL_EXEC_LOAD)
             ? vm_service_load(service, backend, backend_context, &decoded, &result, outputs)
-            : vm_service_release(service, backend, backend_context, &decoded, &result);
+            : vm_service_release(service, backend, backend_context, &decoded, &result, outputs);
         if (error != MICROS_VM_SERVICE_OK) {
             return error;
         }

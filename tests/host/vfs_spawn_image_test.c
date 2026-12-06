@@ -458,6 +458,143 @@ bool vfs_spawn_image_trusted_input_failures_run(struct vfs_spawn_test_context *c
     return true;
 }
 
+static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
+    struct vfs_spawn_test_context *context
+)
+{
+    struct micros_vfs_control_request request;
+    struct micros_vfs_control_request commit;
+    struct micros_vfs_control_result_action control_action;
+    struct micros_vfs_request app_req;
+    struct micros_vfs_result_action app_action;
+    enum micros_vfs_trusted_result trusted_result;
+    micros_endpoint_t peer_endpoint = UINT32_C(0x00001012);
+    micros_grant_t peer_grant;
+    uint32_t pipe_r;
+    uint32_t pipe_w_cloexec;
+    uint32_t pipe_w_keep;
+    size_t request_size;
+    size_t parent_slot = 0;
+
+    EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
+    vfs_spawn_test_fill_executable(context, 64);
+    EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
+        &context->fixture, "child", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+        context->executable_bytes, 64
+    ));
+    /* Attach a peer process to hold the pipe read end and block on READ. */
+    EXPECT_TRUE(
+        micros_vfs_attach_console(
+            &context->state, peer_endpoint, 0, &trusted_result
+        ) == MICROS_VFS_CORE_OK
+        && trusted_result == MICROS_VFS_TRUSTED_OK
+    );
+    /* Parent creates a pipe with CLOEXEC on both ends, shares read end with peer, closes own read end. */
+    app_req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_PIPE,
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = context->parent_endpoint,
+        .reply_token = UINT64_C(0x701),
+        .argument = MICROS_VFS_FD_CLOEXEC,
+    };
+    EXPECT_TRUE(
+        micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_action)
+            == MICROS_VFS_CORE_OK
+        && app_action.active && app_action.result == MICROS_VFS_RESULT_OK
+    );
+    pipe_r = app_action.descriptor;
+    pipe_w_cloexec = app_action.mode;
+    EXPECT_TRUE(
+        micros_vfs_share_descriptor(
+            &context->state, context->parent_endpoint, pipe_r, peer_endpoint, 3, &trusted_result
+        ) == MICROS_VFS_CORE_OK
+        && trusted_result == MICROS_VFS_TRUSTED_OK
+    );
+    app_req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_CLOSE,
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = context->parent_endpoint,
+        .reply_token = UINT64_C(0x702),
+        .descriptor = pipe_r,
+    };
+    EXPECT_TRUE(
+        micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_action)
+            == MICROS_VFS_CORE_OK
+        && app_action.active && app_action.result == MICROS_VFS_RESULT_OK
+    );
+    /* Parent also creates a second pipe WITHOUT CLOEXEC to verify it survives exec. */
+    app_req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_PIPE,
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = context->parent_endpoint,
+        .reply_token = UINT64_C(0x703),
+        .argument = 0,
+    };
+    EXPECT_TRUE(
+        micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_action)
+            == MICROS_VFS_CORE_OK
+        && app_action.active && app_action.result == MICROS_VFS_RESULT_OK
+    );
+    pipe_w_keep = app_action.mode;
+
+    /* Peer blocks reading from its pipe read end (fd 3). */
+    peer_grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, peer_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, 16
+    );
+    app_req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_READ,
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = peer_endpoint,
+        .reply_token = UINT64_C(0x704),
+        .descriptor = 3,
+        .grant = peer_grant,
+        .count = 16,
+    };
+    EXPECT_TRUE(
+        peer_grant != MICROS_GRANT_NONE
+        && micros_vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_action)
+            == MICROS_VFS_CORE_OK
+        && !app_action.active
+    );
+
+    /* Prepare image for parent's exec, then run EXEC_COMMIT. */
+    request_size = vfs_spawn_test_build_request(context, "/child");
+    request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x705));
+    EXPECT_TRUE(
+        micros_vfs_handle_control(&context->state, &request, &context->fixture.io, &control_action)
+            == MICROS_VFS_CORE_OK
+        && control_action.result == MICROS_VFS_CONTROL_RESULT_OK
+    );
+    commit = (struct micros_vfs_control_request){
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .command = MICROS_VFS_CONTROL_EXEC_COMMIT,
+        .source = context->fixture.pm_endpoint,
+        .reply_token = UINT64_C(0x706),
+        .lifecycle_token = UINT64_C(0x705),
+        .image_token = control_action.image_token,
+        .child_endpoint = context->parent_endpoint,
+        .semantic_pid = request.semantic_pid,
+    };
+    EXPECT_TRUE(
+        micros_vfs_handle_control(&context->state, &commit, &context->fixture.io, &control_action)
+            == MICROS_VFS_CORE_OK
+        && control_action.result == MICROS_VFS_CONTROL_RESULT_OK
+        && context->state.spawn.phase == MICROS_VFS_SPAWN_IDLE
+        && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
+    );
+    /* Verify CLOEXEC fd closed, non-CLOEXEC fd kept, and peer woke with EOF (count == 0)! */
+    EXPECT_TRUE(
+        context->state.processes[parent_slot].descriptors[pipe_w_cloexec] == 0
+        && context->state.processes[parent_slot].descriptor_flags[pipe_w_cloexec] == 0
+        && context->state.processes[parent_slot].descriptors[pipe_w_keep] != 0
+        && context->fixture.async_reply_count == 1
+        && context->fixture.async_replies[0].reply_token == UINT64_C(0x704)
+        && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+        && context->fixture.async_replies[0].transferred_count == 0
+    );
+    return true;
+}
+
 bool vfs_spawn_image_capacity_tokens_run(struct vfs_spawn_test_context *context) {
     struct micros_vfs_control_request request;
     struct micros_vfs_control_request release;
@@ -509,7 +646,7 @@ bool vfs_spawn_image_capacity_tokens_run(struct vfs_spawn_test_context *context)
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &release, &context->fixture.io,
                                           &action) == MICROS_VFS_CORE_OK &&
                 action.result == MICROS_VFS_CONTROL_RESULT_OK);
-    return true;
+    return exec_commit_closes_cloexec_and_wakes_pipe_reader(context);
 }
 
 struct prepared_snapshot_case {

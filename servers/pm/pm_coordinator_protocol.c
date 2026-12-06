@@ -22,13 +22,13 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 static bool vfs_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_EXIT_PROCESS;
+        && command <= MICROS_VFS_CONTROL_EXEC_COMMIT;
 }
 
 static bool vm_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VM_CONTROL_LOAD
-        && command <= MICROS_VM_CONTROL_EXIT_RELEASE;
+        && command <= MICROS_VM_CONTROL_EXEC_COMMIT;
 }
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
@@ -63,6 +63,9 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
     case MICROS_VFS_CONTROL_EXIT_PROCESS:
         return endpoint_word_is_valid(arguments[1]) && arguments[2] != 0
             && arguments[3] == 0 && arguments[4] == 0;
+    case MICROS_VFS_CONTROL_EXEC_COMMIT:
+        return arguments[1] != 0 && endpoint_word_is_valid(arguments[2])
+            && arguments[3] != 0 && arguments[4] == 0;
     default:
         return false;
     }
@@ -81,11 +84,21 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
                                    MICROS_SPAWN_REQUEST_SIZE_MAX)
             && arguments[4] == 0
         );
+    case MICROS_VM_CONTROL_EXEC_LOAD:
+        return (
+            grant_pair_is_valid(arguments[2], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
+            && grant_pair_is_valid(arguments[3], MICROS_SPAWN_REQUEST_SIZE_MIN,
+                                   MICROS_SPAWN_REQUEST_SIZE_MAX)
+            && arguments[4] != 0
+        );
     case MICROS_VM_CONTROL_ABORT_LOAD:
     case MICROS_VM_CONTROL_COMMIT_LOAD:
         return arguments[2] != 0 && arguments[3] == 0 && arguments[4] == 0;
     case MICROS_VM_CONTROL_EXIT_RELEASE:
         return arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
+    case MICROS_VM_CONTROL_EXEC_COMMIT:
+        return endpoint_word_is_valid(arguments[0])
+            && arguments[2] != 0 && arguments[3] != 0 && arguments[4] != 0;
     default:
         return false;
     }
@@ -219,7 +232,7 @@ static bool vm_success_output_is_valid(
     if (result->result != 0) {
         return true;
     }
-    if (command == MICROS_VM_CONTROL_LOAD) {
+    if (command == MICROS_VM_CONTROL_LOAD || command == MICROS_VM_CONTROL_EXEC_LOAD) {
         return (
             result->output[0] != 0 && result->output[1] != 0
             && result->output[2] == MICROS_APPLICATION_ENTRY
@@ -228,6 +241,10 @@ static bool vm_success_output_is_valid(
             && result->output[3] < MICROS_APPLICATION_STACK_TOP
             && (result->output[3] & UINT64_C(15)) == 0
         );
+    }
+    if (command == MICROS_VM_CONTROL_EXEC_COMMIT) {
+        return result->output[0] != 0 && result->output[1] != 0
+            && outputs_are_zero(result->output, 2);
     }
     return outputs_are_zero(result->output, 0);
 }

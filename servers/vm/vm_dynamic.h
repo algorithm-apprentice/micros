@@ -107,4 +107,12 @@ bool micros_vm_dynamic_release_process_exit(
     uint64_t mapping_generation
 );
 
+bool micros_vm_dynamic_release_process_exec(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    uint16_t process_slot,
+    micros_endpoint_t caller_endpoint
+);
+
 #endif

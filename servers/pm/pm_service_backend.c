@@ -61,6 +61,28 @@ static micros_runtime_result_t service_backend_release(void *context, uint64_t t
     return micros_pm_control_release_exited_process(transaction);
 }
 
+static micros_runtime_result_t service_backend_exec_begin(
+    void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
+    uint64_t staging_load_token, uint64_t staging_mapping_generation
+)
+{
+    (void)context;
+    return micros_pm_control_exec_begin(
+        caller_endpoint, reservation_token, staging_load_token, staging_mapping_generation
+    );
+}
+
+static micros_runtime_result_t service_backend_exec_finish(
+    void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
+    uint64_t final_load_token, uint64_t staging_mapping_generation
+)
+{
+    (void)context;
+    return micros_pm_control_exec_finish(
+        caller_endpoint, reservation_token, final_load_token, staging_mapping_generation
+    );
+}
+
 static micros_runtime_result_t service_backend_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
     uint32_t permissions, micros_grant_t *grant
@@ -121,6 +143,8 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .exit_begin = service_backend_exit_begin,
         .exit_detach = service_backend_exit_detach,
         .release_exited_process = service_backend_release,
+        .exec_begin = service_backend_exec_begin,
+        .exec_finish = service_backend_exec_finish,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

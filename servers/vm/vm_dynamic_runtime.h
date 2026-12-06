@@ -25,4 +25,9 @@ bool micros_vm_dynamic_runtime_release_exit(
     uint64_t mapping_generation
 );
 
+bool micros_vm_dynamic_runtime_release_exec(
+    struct micros_vm_service *service,
+    micros_endpoint_t caller_endpoint
+);
+
 #endif

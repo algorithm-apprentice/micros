@@ -105,6 +105,7 @@ struct micros_vm_service_load_transaction {
     uint64_t load_token;
     uint64_t semantic_pid;
     uint64_t mapping_generation;
+    uint64_t exec_replace_load_token;
     struct micros_process_handle process;
     struct micros_application_stack_values stack_values;
     uint32_t executable_size;
@@ -191,6 +192,18 @@ enum micros_vm_core_error micros_vm_load_prepare(
     const struct micros_application_stack_values *stack_values
 );
 
+enum micros_vm_core_error micros_vm_exec_load_prepare(
+    struct micros_vm_state *state,
+    uint64_t process_reservation_token,
+    uint64_t semantic_pid,
+    uint64_t old_load_token,
+    const uint8_t *executable_bytes,
+    size_t executable_size,
+    const uint8_t *request_bytes,
+    size_t request_size,
+    const struct micros_application_stack_values *stack_values
+);
+
 enum micros_vm_core_error micros_vm_load_bind(
     struct micros_vm_state *state,
     struct micros_process_handle process,
@@ -240,6 +253,15 @@ enum micros_vm_core_error micros_vm_load_committed(
     uint64_t load_token,
     uint64_t mapping_generation,
     uint64_t semantic_pid
+);
+
+enum micros_vm_core_error micros_vm_exec_committed(
+    struct micros_vm_state *state,
+    uint64_t old_load_token,
+    uint64_t staging_load_token,
+    uint64_t staging_mapping_generation,
+    uint64_t semantic_pid,
+    uint64_t final_load_token
 );
 
 enum micros_vm_core_error micros_vm_exit_release_begin(

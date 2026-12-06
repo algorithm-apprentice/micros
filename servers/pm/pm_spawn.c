@@ -538,3 +538,45 @@ enum micros_pm_model_error micros_pm_spawn_activate(
     pm_spawn_commit_activation(&plan, reply_token);
     return MICROS_PM_MODEL_OK;
 }
+
+enum micros_pm_model_error micros_pm_exec_complete(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle process,
+    uint64_t final_load_token,
+    uint64_t mapping_generation,
+    const struct micros_pm_command_name *command
+)
+{
+    const struct micros_pm_process_record *resolved;
+    struct micros_pm_process_record *record;
+    enum micros_pm_model_error error;
+
+    if (
+        table == NULL
+        || final_load_token == 0
+        || mapping_generation == 0
+        || command == NULL
+        || !micros_pm_command_name_validate(command)
+    ) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    error = micros_pm_table_validate_metadata(table);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+    error = pm_validation_resolve_record(table, process, &resolved);
+    if (error != MICROS_PM_MODEL_OK) {
+        return error;
+    }
+    record = &table->records[process.slot];
+    if (
+        record->state != MICROS_PM_PROCESS_RUNNING
+        || !pm_common_handle_is_none(table->spawning)
+    ) {
+        return MICROS_PM_MODEL_ERROR_STATE;
+    }
+    record->load_token = final_load_token;
+    record->mapping_generation = mapping_generation;
+    record->command = *command;
+    return MICROS_PM_MODEL_OK;
+}

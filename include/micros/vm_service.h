@@ -15,6 +15,8 @@ enum micros_vm_control_command {
     MICROS_VM_CONTROL_ABORT_LOAD = 2,
     MICROS_VM_CONTROL_COMMIT_LOAD = 3,
     MICROS_VM_CONTROL_EXIT_RELEASE = 4,
+    MICROS_VM_CONTROL_EXEC_LOAD = 5,
+    MICROS_VM_CONTROL_EXEC_COMMIT = 6,
 };
 
 enum micros_vm_control_result {

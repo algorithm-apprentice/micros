@@ -1,6 +1,7 @@
 #include "servers/vm/vm_internal.h"
 #include "lib/vm/vm_boot_internal.h"
 #include "lib/vm/vm_keys.h"
+#include "lib/vm/vm_load_token.h"
 #include "tests/qemu/vm_validation_work.h"
 
 #include "micros/endpoint.h"
@@ -301,6 +302,30 @@ static bool vm_core_transaction_header_is_canonical(
         )
     ) {
         return false;
+    }
+    if (transaction->exec_replace_load_token != 0) {
+        size_t replaced_slot =
+            micros_vm_load_token_slot(transaction->exec_replace_load_token);
+        const struct micros_vm_mapping_record *replaced;
+
+        if (replaced_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY) {
+            return false;
+        }
+        replaced = &state->mapping_records[replaced_slot];
+        if (
+            replaced->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
+            || replaced->load_token != transaction->exec_replace_load_token
+            || replaced->semantic_pid != transaction->semantic_pid
+        ) {
+            return false;
+        }
+        if (
+            (state->phase == MICROS_VM_LOADER_LOADING
+                || state->phase == MICROS_VM_LOADER_FROZEN)
+            && replaced_slot == transaction->process.slot
+        ) {
+            return false;
+        }
     }
     return true;
 }
@@ -677,6 +702,15 @@ static bool mapping_keys_are_unique(const struct micros_vm_state *state)
                 if (state->file_pages[slot] != 0 && !micros_vm_keys_append64(&keys, state->file_pages[slot])) {
                     goto invalid;
                 }
+            } else if (
+                state->transaction.exec_replace_load_token != 0
+                && (record->phase == MICROS_VM_MAPPING_RECORD_LOADING
+                    || record->phase == MICROS_VM_MAPPING_RECORD_FROZEN)
+                && slot == state->transaction.process.slot
+                && record->load_token == state->transaction.load_token
+                && record->semantic_pid == state->transaction.semantic_pid
+            ) {
+                continue;
             } else if (!micros_vm_keys_append64(
                 &keys, record->semantic_pid
             )) {

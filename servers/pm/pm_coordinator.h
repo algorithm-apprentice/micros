@@ -67,6 +67,14 @@ struct micros_pm_coordinator_backend {
         void *context, uint64_t exit_token, micros_endpoint_t endpoint
     );
     micros_runtime_result_t (*release_exited_process)(void *context, uint64_t exit_token);
+    micros_runtime_result_t (*exec_begin)(
+        void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
+        uint64_t staging_load_token, uint64_t staging_mapping_generation
+    );
+    micros_runtime_result_t (*exec_finish)(
+        void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
+        uint64_t final_load_token, uint64_t staging_mapping_generation
+    );
     micros_runtime_result_t (*grant_create)(
         void *context, micros_endpoint_t grantee, uintptr_t base,
         size_t length, uint32_t permissions, micros_grant_t *grant
@@ -101,6 +109,7 @@ enum micros_pm_coordinator_response_kind {
     MICROS_PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED,
     MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED,
     MICROS_PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED,
+    MICROS_PM_COORDINATOR_RESPONSE_EXEC_COMMITTED,
 };
 
 struct micros_pm_coordinator_response {
@@ -178,6 +187,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
     int32_t exit_code
 );
 enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
+enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,

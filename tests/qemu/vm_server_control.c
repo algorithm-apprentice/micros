@@ -15,6 +15,21 @@ static micros_runtime_result_t vm_server_exit_release_wrapper(
     );
 }
 
+static micros_runtime_result_t vm_server_exec_swap_wrapper(
+    void *context, micros_endpoint_t caller_endpoint, uint64_t staging_load_token,
+    uint64_t staging_mapping_generation, struct micros_vm_exec_swap_result *result
+)
+{
+    struct micros_vm_service *service = context;
+
+    if (!micros_vm_dynamic_runtime_release_exec(service, caller_endpoint)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    return micros_vm_service_runtime_backend()->exec_swap(
+        NULL, caller_endpoint, staging_load_token, staging_mapping_generation, result
+    );
+}
+
 bool vm_server_configure_control(struct vm_server_context *context)
 {
     struct micros_vm_service_bindings bindings = {0};
@@ -61,6 +76,7 @@ bool vm_server_serve_control(
 
     struct micros_vm_service_backend backend = *micros_vm_service_runtime_backend();
     backend.exit_release = vm_server_exit_release_wrapper;
+    backend.exec_swap = vm_server_exec_swap_wrapper;
 
     if (
         context->control_mode != VM_SERVER_CONTROL_READY

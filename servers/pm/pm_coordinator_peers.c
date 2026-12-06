@@ -116,7 +116,7 @@ enum pm_coordinator_step pm_coordinator_vm_call(
     if (result->result == MICROS_VM_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ADVANCED;
     }
-    if (command != MICROS_VM_CONTROL_LOAD) {
+    if (command != MICROS_VM_CONTROL_LOAD && command != MICROS_VM_CONTROL_EXEC_LOAD) {
         return PM_COORDINATOR_CORRUPT;
     }
     switch (result->result) {

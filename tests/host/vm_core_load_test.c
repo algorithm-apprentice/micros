@@ -348,6 +348,109 @@ static bool release_active_load(
     return true;
 }
 
+static bool test_exec_load_rollback_and_commit(
+    struct vm_core_test_context *context
+)
+{
+    struct micros_application_stack_values values = vm_core_test_stack_values(7);
+    struct micros_vm_freeze_plan freeze;
+    struct micros_vm_exit_action exit_action;
+    size_t executable_size = vm_core_test_build_elf(context, 1, 1, 1);
+    size_t request_size = vm_core_test_build_request(context);
+    uint64_t final_token = UINT64_C(0x9902);
+    uint8_t scratch[MICROS_FRAME_SIZE];
+    size_t index;
+
+    /* 1. Reject EXEC_LOAD for unknown old_load_token. */
+    EXPECT_TRUE(
+        micros_vm_exec_load_prepare(
+            &context->state, UINT64_C(0x5001), 7, UINT64_C(0x2203),
+            context->executable, executable_size, context->request, request_size, &values
+        ) == MICROS_VM_CORE_ERROR_STATE
+    );
+
+    /* 2. Stage EXEC_LOAD sharing semantic_pid=7 with active slot 2, freeze, reject spawn commit, then abort. */
+    EXPECT_TRUE(
+        micros_vm_exec_load_prepare(
+            &context->state, UINT64_C(0x5002), 7, UINT64_C(0x2202),
+            context->executable, executable_size, context->request, request_size, &values
+        ) == MICROS_VM_CORE_OK
+        && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 11}, UINT64_C(0x6603))
+            == MICROS_VM_CORE_OK
+        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+    );
+    for (index = 0; index < context->state.transaction.page_count; ++index) {
+        struct micros_vm_load_page_action page;
+        EXPECT_TRUE(
+            micros_vm_load_next_page(&context->state, &page) == MICROS_VM_CORE_OK
+            && micros_vm_load_scratch_mapped(&context->state, page.page_index) == MICROS_VM_CORE_OK
+            && micros_vm_load_fill_scratch(&context->state, page.page_index, scratch, sizeof(scratch))
+                == MICROS_VM_CORE_OK
+            && micros_vm_load_scratch_committed(&context->state, page.page_index) == MICROS_VM_CORE_OK
+        );
+    }
+    EXPECT_TRUE(
+        micros_vm_load_freeze_plan(&context->state, &freeze) == MICROS_VM_CORE_OK
+        && micros_vm_load_frozen(&context->state, UINT64_C(0x7777)) == MICROS_VM_CORE_OK
+        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+        && micros_vm_load_committed(&context->state, UINT64_C(0x6603), UINT64_C(0x7777), 7)
+            == MICROS_VM_CORE_ERROR_STATE
+        && micros_vm_load_aborted(&context->state, UINT64_C(0x6603), UINT64_C(0x7777))
+            == MICROS_VM_CORE_OK
+        && context->state.mapping_records[2].phase == MICROS_VM_MAPPING_RECORD_ACTIVE
+        && vm_core_test_bytes_are_zero(&context->state.mapping_records[3], sizeof(context->state.mapping_records[3]))
+        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+    );
+
+    /* 3. Stage EXEC_LOAD again, freeze, then EXEC_COMMIT replacing slot 2 with final_token encoding slot 2. */
+    EXPECT_TRUE(
+        micros_vm_exec_load_prepare(
+            &context->state, UINT64_C(0x5003), 7, UINT64_C(0x2202),
+            context->executable, executable_size, context->request, request_size, &values
+        ) == MICROS_VM_CORE_OK
+        && micros_vm_load_bind(&context->state, (struct micros_process_handle){3, 12}, UINT64_C(0x6703))
+            == MICROS_VM_CORE_OK
+    );
+    for (index = 0; index < context->state.transaction.page_count; ++index) {
+        struct micros_vm_load_page_action page;
+        EXPECT_TRUE(
+            micros_vm_load_next_page(&context->state, &page) == MICROS_VM_CORE_OK
+            && micros_vm_load_scratch_mapped(&context->state, page.page_index) == MICROS_VM_CORE_OK
+            && micros_vm_load_fill_scratch(&context->state, page.page_index, scratch, sizeof(scratch))
+                == MICROS_VM_CORE_OK
+            && micros_vm_load_scratch_committed(&context->state, page.page_index) == MICROS_VM_CORE_OK
+        );
+    }
+    EXPECT_TRUE(
+        micros_vm_load_freeze_plan(&context->state, &freeze) == MICROS_VM_CORE_OK
+        && micros_vm_load_frozen(&context->state, UINT64_C(0x8888)) == MICROS_VM_CORE_OK
+        && micros_vm_exec_committed(
+            &context->state, UINT64_C(0x2202), UINT64_C(0x6703), UINT64_C(0x8888), 7, final_token
+        ) == MICROS_VM_CORE_OK
+        && context->state.phase == MICROS_VM_LOADER_IDLE
+        && context->state.mapping_records[2].phase == MICROS_VM_MAPPING_RECORD_ACTIVE
+        && context->state.mapping_records[2].load_token == final_token
+        && context->state.mapping_records[2].mapping_generation == UINT64_C(0x8888)
+        && context->state.mapping_records[2].semantic_pid == 7
+        && context->state.mapping_records[2].process_slot == 2
+        && context->state.mapping_records[2].process_generation == 7
+        && vm_core_test_bytes_are_zero(&context->state.mapping_records[3], sizeof(context->state.mapping_records[3]))
+        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+    );
+
+    /* 4. Exit release with final_token frees all remaining frames back to baseline! */
+    EXPECT_TRUE(
+        micros_vm_exit_release_begin(&context->state, final_token, UINT64_C(0x8888), 7, &exit_action)
+            == MICROS_VM_CORE_OK
+        && micros_vm_exit_release_complete(&context->state, &exit_action) == MICROS_VM_CORE_OK
+        && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+    );
+    for (index = TEST_FIRST_FREE_FRAME; index < TEST_MANAGED_FRAME_COUNT; ++index) {
+        EXPECT_TRUE(context->boot_info.frame_states[index] == MICROS_VM_LOCAL_FRAME_FREE);
+    }
+    return true;
+}
+
 bool test_load_lifecycle(
     struct vm_core_test_context *context
 )
@@ -358,5 +461,10 @@ bool test_load_lifecycle(
         && freeze_load(context)
         && commit_and_preserve_active_load(context)
         && release_active_load(context)
+        && prepare_and_bind_load(context)
+        && fill_and_commit_pages(context)
+        && freeze_load(context)
+        && commit_and_preserve_active_load(context)
+        && test_exec_load_rollback_and_commit(context)
     );
 }
