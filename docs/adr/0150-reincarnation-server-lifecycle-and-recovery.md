@@ -130,10 +130,11 @@ state mutation.
   coherent, zero-kernel-privilege user-space resilient control plane.
 - Real RISC-V64 QEMU gate (`test-qemu-rs`) proves dynamic process spawning and
   destruction through `PM_CONTROL` + `VM_CONTROL` with real kernel endpoint
-  generation rotation (`gen 1 -> 2 -> 3 -> 4`), real `DS` publication/purge/
-  notification, real `SCHED` policy transfer, both `PRESERVE` and `DISCARD`
-  restart contracts, heartbeat watchdog detection, crash-loop `FAILED` bounds,
-  and sealed bootstrap integrity.
+  rotation across 4 distinct dynamically spawned and reaped worker processes
+  plus stale-endpoint rejection, real `DS` publication/purge/notification, real
+  `SCHED` policy transfer, both `PRESERVE` and `DISCARD` restart contracts,
+  heartbeat watchdog detection, crash-loop `FAILED` bounds, and sealed
+  bootstrap integrity.
 - Later milestones (`SOM-05` storage drivers, `SOM-27` production shutdown) can
   plug directly into `RS`, `DS`, and `SCHED` without adding bootstrap privileges.
 

@@ -685,6 +685,8 @@ artifact checks.
 | `cmake --workflow --preset test-qemu-ds` | Boots seven-service RISC-V64 system with real DS, controller, and subscriber peers; verifies dynamic endpoint/MEM publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
 | `cmake --workflow --preset build-sched-service-image` | Real SCHED (user-space scheduler policy) ELF; complete footprint and external stack within 32 pages |
 | `cmake --workflow --preset test-qemu-sched` | Boots seven-service RISC-V64 system with real DS and SCHED servers; verifies DS `"service.sched"` discovery, policy takeover, real `NO_QUANTUM` priority decay/renewal, `SET_NICE`, periodic `BALANCE` promotion, `STOP` release, and authorization enforcement |
+| `cmake --workflow --preset build-rs-service-image` | Real RS (Reincarnation Server) ELF; complete footprint and external stack within 48 pages |
+| `cmake --workflow --preset test-qemu-rs` | Boots seven-service RISC-V64 system with real DS, SCHED, and RS servers; dynamically spawns and reaps four real `APPLICATION` workers to verify endpoint rotation, `PRESERVE`/`DISCARD` recovery, heartbeat watchdog, `max_restarts` `FAILED` bounds, async DS/RS notifications, and zero RS kernel privilege |
 | `cmake --workflow --preset build-application-images` | Checked standalone ELFs for production `init`, `sh`, `echo`, `cat`, `ls`, `ps`, runtime probes, and `userland-seed.bin` / `application-seed.bin` / `elf-spawn-seed.bin` |
 | `cmake --workflow --preset test-qemu-shell` | Boots the full six-service v0.1 system into production `/sbin/init` and `/bin/sh`, executes `echo`, `cat /etc/motd`, `ls /bin`, `ps`, and `exit`, verifies baseline resource equality, and shuts down cleanly |
 

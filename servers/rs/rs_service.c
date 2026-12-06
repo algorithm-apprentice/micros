@@ -299,7 +299,7 @@ static bool rs_backend_ds_publish_scalar(
     if (env->ds_endpoint == MICROS_ENDPOINT_NONE) {
         return true;
     }
-    if (key_len == 0 || key_len > MICROS_DS_KEY_MAX_LENGTH) {
+    if (key_len == 0 || key_len >= MICROS_DS_KEY_BUFFER_SIZE) {
         return false;
     }
     rs_svc_clear_bytes(rs_ds_key_buffer, sizeof(rs_ds_key_buffer));
@@ -379,7 +379,7 @@ static bool rs_backend_ds_publish_u64(
         key,
         key_len,
         MICROS_DS_TYPE_U64,
-        MICROS_DS_FLAG_PUBLIC,
+        MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE,
         MICROS_ENDPOINT_NONE,
         value
     );
@@ -401,7 +401,7 @@ static bool rs_backend_ds_unpublish(
     if (env->ds_endpoint == MICROS_ENDPOINT_NONE) {
         return true;
     }
-    if (key_len == 0 || key_len > MICROS_DS_KEY_MAX_LENGTH) {
+    if (key_len == 0 || key_len >= MICROS_DS_KEY_BUFFER_SIZE) {
         return false;
     }
     rs_svc_clear_bytes(rs_ds_key_buffer, sizeof(rs_ds_key_buffer));

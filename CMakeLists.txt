@@ -138,6 +138,16 @@ option(
     OFF
 )
 option(
+    MICROS_BUILD_RS_SERVICE_IMAGE
+    "Build the standalone real RS service ELF"
+    OFF
+)
+option(
+    MICROS_BUILD_RS_SERVICE_TEST
+    "Build the real RS lifecycle and recovery integration image"
+    OFF
+)
+option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
     OFF
@@ -247,6 +257,8 @@ set(
     MICROS_BUILD_DS_SERVICE_TEST
     MICROS_BUILD_SCHED_SERVICE_IMAGE
     MICROS_BUILD_SCHED_SERVICE_TEST
+    MICROS_BUILD_RS_SERVICE_IMAGE
+    MICROS_BUILD_RS_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
@@ -3326,6 +3338,7 @@ if(
     OR MICROS_BUILD_APPLICATION_IMAGES
     OR MICROS_BUILD_ELF_SPAWN_TEST
     OR MICROS_BUILD_SHELL_TEST
+    OR MICROS_BUILD_RS_SERVICE_TEST
 )
     function(micros_add_application target output_name)
         add_executable(
@@ -3403,6 +3416,13 @@ if(
         micros-application-runtime-probe
         tests/qemu/application_runtime_probe.c
     )
+    if(MICROS_BUILD_RS_SERVICE_TEST)
+        micros_add_application(
+            micros_rs_test_worker
+            micros-rs-test-worker
+            tests/qemu/rs_service_worker.c
+        )
+    endif()
     if(MICROS_BUILD_APPLICATION_IMAGES)
         micros_add_application(
             micros_application_minimal_probe
@@ -3746,6 +3766,8 @@ if(
     OR MICROS_BUILD_DS_SERVICE_TEST
     OR MICROS_BUILD_SCHED_SERVICE_IMAGE
     OR MICROS_BUILD_SCHED_SERVICE_TEST
+    OR MICROS_BUILD_RS_SERVICE_IMAGE
+    OR MICROS_BUILD_RS_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
@@ -4002,6 +4024,7 @@ if(
         MICROS_BUILD_DS_SERVICE_IMAGE
         OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_SCHED_SERVICE_TEST
+        OR MICROS_BUILD_RS_SERVICE_TEST
     )
         micros_add_bootstrap_user(
             micros_ds_service
@@ -4025,6 +4048,13 @@ if(
                     MICROS_DS_CONFIGURED_SERVICE_ID=5
                     MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=3
             )
+        elseif(MICROS_BUILD_RS_SERVICE_TEST)
+            target_compile_definitions(
+                micros_ds_service
+                PRIVATE
+                    MICROS_DS_CONFIGURED_SERVICE_ID=4
+                    MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=7
+            )
         endif()
         add_custom_command(
             TARGET micros_ds_service
@@ -4044,7 +4074,11 @@ if(
         )
     endif()
 
-    if(MICROS_BUILD_SCHED_SERVICE_IMAGE OR MICROS_BUILD_SCHED_SERVICE_TEST)
+    if(
+        MICROS_BUILD_SCHED_SERVICE_IMAGE
+        OR MICROS_BUILD_SCHED_SERVICE_TEST
+        OR MICROS_BUILD_RS_SERVICE_TEST
+    )
         micros_add_bootstrap_user(
             micros_sched_service
             micros-sched-service
@@ -4062,6 +4096,15 @@ if(
                     MICROS_SCHED_CONFIGURED_DS_SERVICE_ID=5
                     MICROS_SCHED_CONFIGURED_BALANCE_TICKS=4
             )
+        elseif(MICROS_BUILD_RS_SERVICE_TEST)
+            target_compile_definitions(
+                micros_sched_service
+                PRIVATE
+                    MICROS_SCHED_CONFIGURED_SERVICE_ID=5
+                    MICROS_SCHED_CONFIGURED_CONTROLLER_SERVICE_ID=7
+                    MICROS_SCHED_CONFIGURED_DS_SERVICE_ID=4
+                    MICROS_SCHED_CONFIGURED_BALANCE_TICKS=16
+            )
         endif()
         add_custom_command(
             TARGET micros_sched_service
@@ -4074,6 +4117,41 @@ if(
                 "$<TARGET_FILE:micros_sched_service>"
                 --resident-page-limit
                 32
+                --stack-page-count
+                1
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+    endif()
+
+    if(MICROS_BUILD_RS_SERVICE_IMAGE OR MICROS_BUILD_RS_SERVICE_TEST)
+        micros_add_bootstrap_user(
+            micros_rs_service
+            micros-rs-service
+            servers/rs/rs_core.c
+            servers/rs/rs_service.c
+        )
+        if(MICROS_BUILD_RS_SERVICE_TEST)
+            target_compile_definitions(
+                micros_rs_service
+                PRIVATE
+                    MICROS_RS_CONFIGURED_SERVICE_ID=7
+                    MICROS_RS_CONFIGURED_ADMIN_SERVICE_ID=3
+                    MICROS_RS_CONFIGURED_DS_SERVICE_ID=4
+                    MICROS_RS_CONFIGURED_SCHED_SERVICE_ID=5
+            )
+        endif()
+        add_custom_command(
+            TARGET micros_rs_service
+            POST_BUILD
+            COMMAND
+                "${MICROS_PYTHON}"
+                ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
+                --elf
+                "$<TARGET_FILE:micros_rs_service>"
+                --resident-page-limit
+                48
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -4097,6 +4175,7 @@ if(
         OR MICROS_BUILD_SHELL_TEST
         OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_SCHED_SERVICE_TEST
+        OR MICROS_BUILD_RS_SERVICE_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -4174,6 +4253,12 @@ if(
                 micros_vm_server
                 PRIVATE
                     MICROS_SCHED_SERVICE_TEST=1
+            )
+        elseif(MICROS_BUILD_RS_SERVICE_TEST)
+            target_compile_definitions(
+                micros_vm_server
+                PRIVATE
+                    MICROS_RS_SERVICE_TEST=1
             )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             target_compile_definitions(
@@ -4668,6 +4753,81 @@ if(
                 "${MICROS_SCHED_SERVICE_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
+        elseif(MICROS_BUILD_RS_SERVICE_TEST)
+            set(
+                MICROS_RS_WORKER_EMBEDDED_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/rs_worker_embedded.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_RS_WORKER_EMBEDDED_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}"
+                    ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_rs_service_fixture.py"
+                    --embed-worker-elf "$<TARGET_FILE:micros_rs_test_worker>"
+                    --output "${MICROS_RS_WORKER_EMBEDDED_SOURCE}"
+                DEPENDS
+                    micros_rs_test_worker
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_rs_service_fixture.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_RS_WORKER_EMBEDDED_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
+            micros_add_bootstrap_user(
+                micros_rs_service_controller
+                micros-rs-service-controller
+                tests/qemu/rs_service_report.S
+                servers/pm/pm_control.c
+                tests/qemu/ds_service_client.c
+                tests/qemu/rs_service_controller.c
+            )
+            micros_add_bootstrap_user(
+                micros_rs_service_dependency
+                micros-rs-service-dependency
+                lib/spawn/spawn_request_build.c
+                tests/qemu/ds_service_client.c
+                tests/qemu/rs_service_dependency.c
+                "${MICROS_RS_WORKER_EMBEDDED_SOURCE}"
+            )
+            set(
+                MICROS_RS_SERVICE_FIXTURE_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/rs_service_fixture.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_RS_SERVICE_FIXTURE_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}"
+                    ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_rs_service_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --controller-elf "$<TARGET_FILE:micros_rs_service_controller>"
+                    --ds-elf "$<TARGET_FILE:micros_ds_service>"
+                    --sched-elf "$<TARGET_FILE:micros_sched_service>"
+                    --dependency-elf "$<TARGET_FILE:micros_rs_service_dependency>"
+                    --rs-elf "$<TARGET_FILE:micros_rs_service>"
+                    --output "${MICROS_RS_SERVICE_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher
+                    micros_vm_server
+                    micros_rs_service_controller
+                    micros_ds_service
+                    micros_sched_service
+                    micros_rs_service_dependency
+                    micros_rs_service
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_rs_service_fixture.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_RS_SERVICE_FIXTURE_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             micros_add_bootstrap_user(
                 micros_pm_service
@@ -5142,6 +5302,32 @@ if(MICROS_BUILD_SCHED_SERVICE_TEST)
             kernel/tests/sched/sched_service_test.c
             kernel/tests/sched/sched_service_test_fixture.c
             kernel/tests/sched/sched_service_test_report.c
+    )
+endif()
+
+if(MICROS_BUILD_RS_SERVICE_TEST)
+    add_dependencies(
+        micros
+        micros_bootstrap_launcher
+        micros_vm_server
+        micros_rs_service_controller
+        micros_ds_service
+        micros_sched_service
+        micros_rs_service_dependency
+        micros_rs_service
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_RS_SERVICE_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_RS_SERVICE_FIXTURE_SOURCE}"
+            kernel/tests/rs/rs_service_test.c
+            kernel/tests/rs/rs_service_test_fixture.c
+            kernel/tests/rs/rs_service_test_report.c
     )
 endif()
 
@@ -5825,6 +6011,40 @@ if(MICROS_BUILD_SCHED_SERVICE_TEST)
             "MICROS_TRAP_READY"
             --marker
             "MICROS_SCHED_TEST_PASS discovery=ds takeover=managed decay=noquantum balance=promoted nice=ok stop=released auth=enforced"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout
+            180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_RS_SERVICE_TEST)
+    add_custom_target(
+        test-qemu-rs
+        COMMAND
+            "${MICROS_PYTHON}"
+            ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu
+            "${MICROS_QEMU}"
+            --kernel
+            "$<TARGET_FILE:micros>"
+            --marker
+            "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker
+            "MICROS_FDT_READY"
+            --marker
+            "MICROS_TRAP_READY"
+            --marker
+            "MICROS_RS_TEST_PASS discovery=ds spawn=dynamic endpoint=rotated preserve=ok discard=ok watchdog=ok failbound=ok notify=async bootstrap=sealed"
             --require-fdt-events
             --require-fdt-reservations
             --require-trap-ready
