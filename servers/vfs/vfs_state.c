@@ -234,6 +234,8 @@ static enum micros_vfs_core_error validate_processes(
                 process->working_directory_vnode,
                 MICROS_VFS_VNODE_CAPACITY
             )
+            || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
+            || !vfs_bytes_are_zero(process->job_reserved, sizeof(process->job_reserved))
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }

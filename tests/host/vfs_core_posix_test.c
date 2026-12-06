@@ -775,6 +775,14 @@ static bool named_fifo_rendezvous_and_lifecycle(struct vfs_core_test_context *co
     return true;
 }
 
+static uint64_t recorded_pm_notifications;
+
+static void fake_notify_pm(void *context, uint64_t events)
+{
+    (void)context;
+    recorded_pm_notifications |= events;
+}
+
 static bool fake_file_pending_true(void *context, micros_endpoint_t application)
 {
     (void)context;
@@ -931,7 +939,7 @@ static bool fifo_session_reset_and_edge_cases(struct vfs_core_test_context *cont
         req.source = p1;
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
         pr = act.descriptor;
-        pw = (uint32_t)act.position;
+        pw = act.mode;
         req = transfer(context, p1, pr, 251, NULL, 8);
         CHECK(dispatch(context, &req, &act) && !act.active);
         context->fixture.async_reply_count = 0;
@@ -1023,6 +1031,98 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
               == MICROS_VFS_CORE_OK
           && ctrl_act.active && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_STATE);
     context->fixture.io.file_pending = NULL;
+
+    /* ADR-0161: CHECK_TTY, SYNC_JOB_STATE, background console read SIGTTIN + POP_BG_TTIN,
+     * and TTY signal notification forwarding to PM. */
+    {
+        uint32_t pr;
+        uint32_t pw;
+        struct micros_vfs_control_request jctrl = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->state.pm_endpoint,
+            .child_endpoint = p1,
+        };
+
+        /* CHECK_TTY: fd 0 (console) -> OK, fd 9 (closed) -> DESCRIPTOR, pipe -> STATE. */
+        jctrl.command = MICROS_VFS_CONTROL_CHECK_TTY;
+        jctrl.reply_token = 910;
+        jctrl.request_size = 0;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK);
+        jctrl.request_size = 9;
+        jctrl.reply_token = 911;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR);
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+        req.source = p1;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        pr = act.descriptor;
+        pw = act.mode;
+        jctrl.request_size = pr;
+        jctrl.reply_token = 912;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_STATE);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pr, MICROS_VFS_RESULT_OK)
+              && fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pw, MICROS_VFS_RESULT_OK));
+
+        /* TTY signal events forward non-blockingly to PM without disturbing pending I/O. */
+        recorded_pm_notifications = 0;
+        context->fixture.io.notify_pm = fake_notify_pm;
+        CHECK(micros_vfs_handle_tty_notification(
+                  &context->state,
+                  MICROS_TTY_EVENT_SIGINT | MICROS_TTY_EVENT_SIGTSTP,
+                  &context->fixture.io, &act
+              ) == MICROS_VFS_CORE_OK
+              && !act.active
+              && recorded_pm_notifications
+                  == (MICROS_VFS_PM_EVENT_SIGINT | MICROS_VFS_PM_EVENT_SIGTSTP));
+
+        /* Move p1 into background pgid=7 while foreground is pgid=1 -> console read parks
+         * and notifies PM; POP_BG_TTIN peeks p1 and replies IO/EINTR cleanly! */
+        jctrl.command = MICROS_VFS_CONTROL_SYNC_JOB_STATE;
+        jctrl.reply_token = 913;
+        jctrl.lifecycle_token = 1; /* ctty_sid */
+        jctrl.descriptor_token = 1; /* ctty_fg_pgid */
+        jctrl.semantic_pid = 7; /* target pgid */
+        jctrl.image_token = 1; /* target sid */
+        jctrl.request_size = 1; /* has_ctty = true */
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+        recorded_pm_notifications = 0;
+        req = transfer(context, p1, 0, 260, NULL, 4);
+        CHECK(dispatch(context, &req, &act) && !act.active
+              && recorded_pm_notifications == MICROS_VFS_PM_EVENT_BG_TTIN);
+
+        jctrl.command = MICROS_VFS_CONTROL_POP_BG_TTIN;
+        jctrl.reply_token = 914;
+        jctrl.lifecycle_token = MICROS_VFS_BG_TTIN_PEEK;
+        jctrl.child_endpoint = 0;
+        jctrl.descriptor_token = 0;
+        jctrl.semantic_pid = 0;
+        jctrl.image_token = 0;
+        jctrl.request_size = 0;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+              && ctrl_act.descriptor_token == p1);
+
+        context->fixture.async_reply_count = 0;
+        jctrl.reply_token = 915;
+        jctrl.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_IO;
+        jctrl.child_endpoint = p1;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 260
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_IO);
+        context->fixture.io.notify_pm = NULL;
+    }
 
     CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
     return true;

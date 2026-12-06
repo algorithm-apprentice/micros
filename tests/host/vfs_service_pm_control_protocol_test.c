@@ -308,10 +308,18 @@ static bool invalid_pm_control_results_preserve_output(void) {
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
     result.result = MICROS_VFS_CONTROL_RESULT_OK;
-    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_INTERRUPT_PROCESS + 1);
+    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_POP_BG_TTIN + 1);
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
+    result.command = MICROS_VFS_CONTROL_POP_BG_TTIN;
+    result.descriptor_token = UINT64_C(0x2009);
+    EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
+                    MICROS_VFS_SERVICE_OK &&
+                vfs_service_test_read_u32_le(&message.payload[4]) ==
+                    MICROS_VFS_CONTROL_POP_BG_TTIN &&
+                vfs_service_test_read_u64_le(&message.payload[16]) == UINT64_C(0x2009));
+    result.descriptor_token = 0;
     result.command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS;
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
                     MICROS_VFS_SERVICE_OK &&

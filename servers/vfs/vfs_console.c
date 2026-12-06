@@ -57,8 +57,30 @@ enum micros_vfs_core_error vfs_console_handle_read(
         .count = request->count,
     };
     struct micros_vfs_tty_response response = {0};
+    struct micros_vfs_process_record *proc = &state->processes[process_slot];
     enum micros_vfs_result result;
     micros_grant_t grant = MICROS_GRANT_NONE;
+
+    if (
+        proc->has_ctty
+        && state->ctty_sid != 0
+        && proc->sid == state->ctty_sid
+        && proc->pgid != state->ctty_fg_pgid
+    ) {
+        if (proc->bg_ttin_pending) {
+            *immediate_result = MICROS_VFS_RESULT_BUSY;
+            return MICROS_VFS_CORE_OK;
+        }
+        if (io == NULL || io->notify_pm == NULL) {
+            *immediate_result = MICROS_VFS_RESULT_IO;
+            return MICROS_VFS_CORE_OK;
+        }
+        proc->bg_ttin_pending = true;
+        proc->bg_ttin_reply_token = request->reply_token;
+        io->notify_pm(io->context, MICROS_VFS_PM_EVENT_BG_TTIN);
+        *immediate_result = MICROS_VFS_RESULT_OK;
+        return MICROS_VFS_CORE_OK;
+    }
 
     if (
         vfs_validate_application_range(
@@ -551,11 +573,35 @@ enum micros_vfs_core_error vfs_console_handle_notification(
     struct micros_vfs_result_action *action
 )
 {
-    if (events != expected_tty_event(state->pending.state)) {
+    uint64_t signal_events = events & MICROS_TTY_EVENT_SIGNAL_MASK;
+    uint64_t io_events = events & ~MICROS_TTY_EVENT_SIGNAL_MASK;
+
+    if (
+        events == 0
+        || (events & ~(MICROS_TTY_EVENT_COMPLETION | MICROS_TTY_EVENT_WRITABLE
+                       | MICROS_TTY_EVENT_SIGNAL_MASK)) != 0
+        || (io_events != 0 && io_events != expected_tty_event(state->pending.state))
+    ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     vfs_zero_bytes(action, sizeof(*action));
-    if ((events & MICROS_TTY_EVENT_COMPLETION) != 0) {
+    if (signal_events != 0 && io != NULL && io->notify_pm != NULL) {
+        uint64_t pm_events = 0;
+
+        if ((signal_events & MICROS_TTY_EVENT_SIGINT) != 0) {
+            pm_events |= MICROS_VFS_PM_EVENT_SIGINT;
+        }
+        if ((signal_events & MICROS_TTY_EVENT_SIGQUIT) != 0) {
+            pm_events |= MICROS_VFS_PM_EVENT_SIGQUIT;
+        }
+        if ((signal_events & MICROS_TTY_EVENT_SIGTSTP) != 0) {
+            pm_events |= MICROS_VFS_PM_EVENT_SIGTSTP;
+        }
+        if (pm_events != 0) {
+            io->notify_pm(io->context, pm_events);
+        }
+    }
+    if ((io_events & MICROS_TTY_EVENT_COMPLETION) != 0) {
         if (
             state->pending.state
                 == MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
@@ -577,7 +623,7 @@ enum micros_vfs_core_error vfs_console_handle_notification(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     }
-    if ((events & MICROS_TTY_EVENT_WRITABLE) != 0) {
+    if ((io_events & MICROS_TTY_EVENT_WRITABLE) != 0) {
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
         if (
             state->pending.state

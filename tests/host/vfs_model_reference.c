@@ -241,6 +241,9 @@ bool reference_attach(struct reference_state *reference, micros_endpoint_t endpo
         .endpoint = endpoint,
         .root_vnode = 1,
         .working_directory_vnode = 1,
+        .pgid = 1,
+        .sid = 1,
+        .has_ctty = true,
     };
     for (index = 0; index < 3; ++index) {
         reference->processes[process_slot].descriptors[index] =

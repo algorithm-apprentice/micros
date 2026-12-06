@@ -224,6 +224,9 @@ static size_t expected_vfs_process(
             record->endpoint = reference_endpoint(process);
             record->root_vnode = 1;
             record->working_directory_vnode = 1;
+            record->pgid = 1;
+            record->sid = 1;
+            record->has_ctty = true;
             record->descriptors[0] = 1;
             record->descriptors[1] = 2;
             record->descriptors[2] = 3;

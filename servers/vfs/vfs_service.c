@@ -401,6 +401,15 @@ static enum micros_vfs_backend_status tty_call(
     return MICROS_VFS_BACKEND_OK;
 }
 
+static void notify_pm(void *context, uint64_t events)
+{
+    const struct vfs_service_runtime *runtime = context;
+
+    if (runtime != NULL && runtime->endpoints.pm != MICROS_ENDPOINT_NONE && events != 0) {
+        (void)micros_runtime_notify(runtime->endpoints.pm, events);
+    }
+}
+
 static enum micros_vfs_backend_status reply_application(
     void *context, const struct micros_vfs_result_action *result
 )
@@ -427,6 +436,7 @@ void micros_service_main(void)
         .backend_grant_revoke = backend_grant_revoke,
         .ramfs_call = ramfs_call,
         .tty_call = tty_call,
+        .notify_pm = notify_pm,
         .reply_application = reply_application,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,

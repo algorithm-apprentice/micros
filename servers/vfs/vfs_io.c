@@ -878,7 +878,20 @@ static enum micros_vfs_core_error resolve_transfer_target(
     if (
         *result == MICROS_VFS_RESULT_OK
         && state->pending.state != MICROS_VFS_PENDING_NONE
-        && ((*open_file)->kind != MICROS_VFS_OBJECT_PIPE || state->pending.endpoint == request->source)
+        && (
+            state->pending.endpoint == request->source
+            || (
+                (*open_file)->kind != MICROS_VFS_OBJECT_PIPE
+                && !(
+                    (*open_file)->kind == MICROS_VFS_OBJECT_CONSOLE
+                    && request->type == MICROS_VFS_MESSAGE_READ
+                    && state->processes[process_slot].has_ctty
+                    && state->ctty_sid != 0
+                    && state->processes[process_slot].sid == state->ctty_sid
+                    && state->processes[process_slot].pgid != state->ctty_fg_pgid
+                )
+            )
+        )
     ) {
         *result = MICROS_VFS_RESULT_BUSY;
     }

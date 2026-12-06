@@ -109,6 +109,9 @@ static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
     selected->expected.endpoint = child_endpoint;
     selected->expected.root_vnode = context->state.spawn.child_root_vnode;
     selected->expected.working_directory_vnode = context->state.spawn.child_working_directory_vnode;
+    selected->expected.pgid = 1;
+    selected->expected.sid = 1;
+    selected->expected.has_ctty = true;
     memcpy(selected->expected.descriptors, context->state.spawn.child_descriptors,
            sizeof(selected->expected.descriptors));
     selected->commit =

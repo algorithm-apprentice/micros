@@ -442,6 +442,25 @@ enum micros_vfs_core_error vfs_process_interrupt(
     struct micros_vfs_control_result_action *action
 );
 
+enum micros_vfs_core_error vfs_process_check_tty(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+);
+
+enum micros_vfs_core_error vfs_process_sync_job_state(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+);
+
+enum micros_vfs_core_error vfs_process_pop_bg_ttin(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_control_result_action *action
+);
+
 enum micros_vfs_core_error vfs_spawn_prepare_image(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,
