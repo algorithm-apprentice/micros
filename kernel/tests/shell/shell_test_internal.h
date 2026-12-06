@@ -15,6 +15,9 @@ struct init_shell_test_context {
     enum init_shell_test_phase phase;
     struct micros_process_handle init_process;
     micros_endpoint_t init_endpoint;
+#ifdef MICROS_BUILD_MFS_ROOT
+    bool file_leaves_checked;
+#endif
     struct micros_elf_spawn_resources baseline;
     struct micros_elf_spawn_resources current;
 };
@@ -46,5 +49,9 @@ bool init_shell_test_process_report(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 );
+
+#ifdef MICROS_BUILD_MFS_ROOT
+bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_trap_frame *frame);
+#endif
 
 #endif

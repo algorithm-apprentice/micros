@@ -1,9 +1,16 @@
 #include "kernel/tests/shell/shell_test_internal.h"
 
 #include "micros/sv39.h"
+#include "micros/user_address_space.h"
 #include "servers/pm/pm_service_internal.h"
 #include "tests/qemu/vm_server_internal.h"
 #ifdef MICROS_BUILD_MFS_ROOT
+#include "kernel/vm/vm_handoff_runtime.h"
+#include "micros/frame_ownership_runtime.h"
+#include "micros/ipc_runtime.h"
+#include "micros/kernel_object_runtime.h"
+#include "micros/panic.h"
+#include "micros/vm_file.h"
 #include "servers/mfs/mfs_core.h"
 #endif
 
@@ -59,6 +66,80 @@ static bool init_shell_read_vm_boot_info(
 }
 
 #ifdef MICROS_BUILD_MFS_ROOT
+static bool test_private_file_leaf(struct micros_process_handle process, uint64_t *physical)
+{
+    const struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_state();
+    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    struct micros_frame_owner owner;
+    uint32_t permissions;
+
+    return vm != NULL && ownership != NULL
+        && micros_user_address_space_lookup(process, MICROS_VM_FILE_ADDRESS, physical, &permissions)
+            == MICROS_USER_ADDRESS_SPACE_OK
+        /* Successful user lookup already requires the U bit. */
+        && permissions == MICROS_SV39_PERMISSION_READ
+        && vm->mappings[process.slot].file_page == *physical
+        && micros_frame_ownership_lookup(ownership, *physical, &owner) == MICROS_FRAME_OWNERSHIP_OK
+        && owner.kind == MICROS_FRAME_OWNER_VM_WIRED && owner.slot == process.slot
+        && owner.generation == process.generation;
+}
+
+static bool test_file_child_parent(
+    micros_endpoint_t child, uint64_t pid, micros_endpoint_t *parent
+)
+{
+    const size_t table = offsetof(struct pm_service_context, process_table);
+    const size_t slot = child & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1);
+    struct micros_pm_process_record child_record;
+    struct micros_pm_process_record parent_record;
+    uint16_t child_ref;
+
+    if (slot >= MICROS_PROCESS_CAPACITY
+        || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+            table + offsetof(struct micros_pm_table, endpoint_owners) + slot * sizeof(child_ref),
+            &child_ref, sizeof(child_ref))
+        || child_ref == 0 || child_ref > MICROS_PM_PROCESS_CAPACITY
+        || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+            table + offsetof(struct micros_pm_table, records) + (child_ref - 1) * sizeof(child_record),
+            &child_record, sizeof(child_record))
+        || child_record.state != MICROS_PM_PROCESS_RUNNING || child_record.endpoint != child
+        || child_record.pid != pid || child_record.parent.slot >= MICROS_PM_PROCESS_CAPACITY
+        || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+            table + offsetof(struct micros_pm_table, records) + child_record.parent.slot * sizeof(parent_record),
+            &parent_record, sizeof(parent_record))
+        || parent_record.state != MICROS_PM_PROCESS_RUNNING
+        || parent_record.generation != child_record.parent.generation || parent_record.endpoint == child) {
+        return false;
+    }
+    *parent = parent_record.endpoint;
+    return true;
+}
+
+bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_trap_frame *frame)
+{
+    const struct micros_kernel_objects *objects = micros_kernel_object_runtime_registry();
+    const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
+    const struct micros_endpoint_record *parent;
+    struct micros_process_handle child;
+    micros_endpoint_t child_endpoint;
+    micros_endpoint_t parent_endpoint;
+    uint64_t child_page;
+    uint64_t parent_page;
+
+    if (init_shell_test_context_get()->file_leaves_checked
+        || objects == NULL || registry == NULL || !init_shell_test_current_process(&child, &child_endpoint)
+        || !test_file_child_parent(child_endpoint, frame->a1, &parent_endpoint)
+        || micros_endpoint_resolve_active(registry, objects, parent_endpoint, &parent)
+            != MICROS_ENDPOINT_OK
+        || !test_private_file_leaf(child, &child_page) || !test_private_file_leaf(parent->owner, &parent_page)
+        || child_page == parent_page) {
+        MICROS_TRAP_PANIC(hart->hardware_id, "mfs-root-file-leaves", frame);
+    }
+    init_shell_test_context_get()->file_leaves_checked = true;
+    frame->sepc += 4;
+    return true;
+}
+
 static bool init_shell_mfs_refs_idle(void)
 {
     uint32_t references[MICROS_MFS_INODE_CAPACITY];

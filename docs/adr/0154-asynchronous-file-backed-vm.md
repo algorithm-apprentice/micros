@@ -37,16 +37,18 @@ ordinary address-space teardown. RAMFS boot keeps its current authority.
    `PREPARE` call naming the exact application endpoint and a monotonic
    request identity. It then returns to its receive loop without replying
    to the application.
-2. VM admits one request, acknowledges it, and notifies exact VFS that the
-   request needs its page. VM does not retain a VFS reply token or make any
-   synchronous call back to VFS. It keeps serving its normal PM protocol.
+2. VM admits one request after checking the exact active application record,
+   an empty file slot, and the resident page budget. It acknowledges admission
+   and notifies exact VFS that the request needs its page. VM does not retain
+   a VFS reply token or make any synchronous call back to VFS. It keeps
+   serving its normal PM protocol.
 3. VFS receives the event, reads up to one page through its filesystem
    transport into a resident bounce buffer, and zero-fills the rest. It
    revokes the MFS write grant before creating a separate read grant for VM.
    VFS sends `COMPLETE` with the same serial and application endpoint and
    either the exact grant or a terminal error. VM copies the data into its
-   separate wired buffer, then installs a private page through its checked kernel
-   operation. It clears the pending request before returning. VFS revokes
+   separate wired buffer, then installs a private page through its checked
+   kernel operation. It clears the pending request before returning. VFS revokes
    its grant and completes the original application call.
 4. An already mapped application or a second in-flight map receives an
    explicit state/busy result. Expected capacity and disk failures leave
@@ -84,13 +86,15 @@ a typed status at `[16..19]` and a zero tail.
 Only kernel-authenticated source endpoints and reply/notification metadata
 convey identity. Wire scalars are little-endian.
 
-VM-only kernel operation 18 uses `a0` for install (1) or remove (2), `a1`
-for the application endpoint, and `a2` and `a3` for the VM-selected frame
-and VM-wired source address on install. These two arguments are zero on
-remove; `a4..a6` are always zero. Install requires a live application call
-blocked on VFS. Removal requires that same blocked-call authority or the
-exact PM exit-stop transaction. The source address is resolved in VM's own
-root before any frame or page-table mutation.
+VM-only kernel operation 18 uses `a0` for install (1), ordinary remove (2),
+or exit release (3), and `a1` for the application endpoint. Install uses
+`a2` for the VM-selected frame and `a3` for the VM-wired source address.
+Ordinary remove and exit release take the expected frame in `a2`, with `a3`
+zero. Exit release may pass an expected frame of zero and succeeds only if
+the reserved PTE is also empty. `a4..a6` are always zero. Install and ordinary
+remove require a live application blocked on VFS. Exit release requires the
+exact PM exit-stop transaction, endpoint generation, and thread. The source
+address is resolved in VM's own root before any frame or page-table mutation.
 
 ## Scope and verification
 
@@ -103,7 +107,10 @@ There is no live endpoint restart in this static profile.
 Native tests exercise request identity, handoff and failure completion. The MFS
 root QEMU gate exercises actual private page contents, EOF zero-fill,
 descriptor independence, unmap/reuse, capacity and exit teardown with the
-real RISC-V64 page tables and VFS/MFS path.
+real RISC-V64 page tables and VFS/MFS path. Parent and child simultaneously
+map different bytes at the same virtual address. The kernel test inspects
+both leaves for exact user/read permissions and distinct generation-owned
+frames; the parent verifies its bytes again after the child exits.
 
 ## References
 

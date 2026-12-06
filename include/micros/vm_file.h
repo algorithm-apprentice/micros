@@ -13,6 +13,7 @@
 enum micros_vm_file_operation {
     MICROS_VM_FILE_INSTALL_PAGE = 1,
     MICROS_VM_FILE_REMOVE_PAGE,
+    MICROS_VM_FILE_RELEASE_EXIT_PAGE,
 };
 
 enum micros_vm_file_command {

@@ -11,18 +11,25 @@ enum micros_vm_file_result micros_vm_file_handle(
         return MICROS_VM_FILE_CALLER;
     }
     switch (request->command) {
-    case MICROS_VM_FILE_PREPARE:
+    case MICROS_VM_FILE_PREPARE: {
+        enum micros_vm_file_result result;
+
         if (pending->serial != 0) {
             return MICROS_VM_FILE_BUSY;
         }
         if (request->serial <= pending->last_serial) {
             return MICROS_VM_FILE_STATE;
         }
+        result = backend->prepare(context, request->application);
+        if (result != MICROS_VM_FILE_OK) {
+            return result;
+        }
         pending->last_serial = request->serial;
         pending->serial = request->serial;
         pending->application = request->application;
         *notify = true;
         return MICROS_VM_FILE_OK;
+    }
     case MICROS_VM_FILE_COMPLETE: {
         enum micros_vm_file_result result = request->result;
 
@@ -38,15 +45,11 @@ enum micros_vm_file_result micros_vm_file_handle(
         return result;
     }
     case MICROS_VM_FILE_UNMAP:
-    case MICROS_VM_FILE_EXIT: {
+    case MICROS_VM_FILE_EXIT:
         if (pending->serial != 0 && pending->application == request->application) {
             return MICROS_VM_FILE_BUSY;
         }
-        enum micros_vm_file_result result = backend->unmap(context, request->application);
-
-        return request->command == MICROS_VM_FILE_EXIT && result == MICROS_VM_FILE_STATE
-            ? MICROS_VM_FILE_OK : result;
-    }
+        return backend->unmap(context, request->application, request->command == MICROS_VM_FILE_EXIT);
     default:
         return MICROS_VM_FILE_MALFORMED;
     }

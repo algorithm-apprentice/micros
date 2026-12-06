@@ -3593,7 +3593,9 @@ if(
                     micros_mfs_root_probe persist
                     ${MICROS_USERLAND_APPLICATION_SOURCES}
                     tests/qemu/mfs_root_probe.c
+                    tests/qemu/init_shell_report.S
                 )
+                target_compile_definitions(micros_mfs_root_probe PRIVATE MICROS_BUILD_MFS_ROOT=1)
                 list(APPEND MICROS_USERLAND_SEED_OPTIONS --mfs-probe-elf "$<TARGET_FILE:micros_mfs_root_probe>")
                 list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_mfs_root_probe)
             endif()
@@ -4748,8 +4750,13 @@ if(
                 set(MICROS_INIT_SHELL_ROOT_TARGETS micros_ramfs_service)
             endif()
             set(MICROS_INIT_SHELL_REPORT_ELF)
+            set(MICROS_INIT_SHELL_REPORT_DEPENDENCIES)
             if(MICROS_BUILD_SHELL_TEST)
                 set(MICROS_INIT_SHELL_REPORT_ELF --init-elf "$<TARGET_FILE:micros_init>")
+                if(MICROS_BUILD_MFS_ROOT)
+                    list(APPEND MICROS_INIT_SHELL_REPORT_ELF --mfs-probe-elf "$<TARGET_FILE:micros_mfs_root_probe>")
+                    list(APPEND MICROS_INIT_SHELL_REPORT_DEPENDENCIES micros_mfs_root_probe)
+                endif()
             endif()
             add_custom_command(
                 OUTPUT "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
@@ -4772,6 +4779,7 @@ if(
                     ${MICROS_INIT_SHELL_ROOT_TARGETS}
                     micros_vfs_service
                     micros_init
+                    ${MICROS_INIT_SHELL_REPORT_DEPENDENCIES}
                     ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                     ${MICROS_USER_ELF_CHECKER_SOURCES}
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_init_shell_fixture.py"

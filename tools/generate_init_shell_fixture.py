@@ -88,10 +88,10 @@ def _writable_object(descriptor, role, name):
     return symbol
 
 
-def _application_report(image):
+def _application_report(image, role):
     errors = check_application_elf.validate_elf(image)
     if errors:
-        raise ElfFormatError("init application: " + "; ".join(errors))
+        raise ElfFormatError(f"{role} application: " + "; ".join(errors))
     symbol = check_user_elf.defined_symbols(image).get(REPORT_SYMBOL)
     if (
         symbol is None
@@ -224,8 +224,10 @@ def _render_objects(descriptors, services):
 def render_fixture(images):
     services = MFS_SERVICES if "mfs" in images else RAMFS_SERVICES
     roles = {service[0] for service in services}
-    if set(images) - {"init"} != roles:
+    if set(images) - {"init", "mfs_probe"} != roles:
         raise ElfFormatError("expected exactly one RAMFS or MFS root topology")
+    if "mfs_probe" in images and ("init" not in images or "mfs" not in images):
+        raise ElfFormatError("MFS probe reporting needs the MFS shell test image")
     descriptors, limits = _service_descriptors(images, services)
     output = [
         '#include "kernel/boot/init_shell_bootstrap.h"',
@@ -235,11 +237,18 @@ def render_fixture(images):
     output.extend(_render_images(descriptors, services))
     output.extend(_render_manifest(limits, services))
     if "init" in images:
-        report = _application_report(images["init"])
+        report = _application_report(images["init"], "init")
         output.extend(('#include "kernel/tests/shell/shell_test_fixture.h"', ""))
         output.extend(_render_objects(descriptors, services))
         output.extend((
             "const uint64_t micros_init_shell_report_address =",
+            f"    UINT64_C(0x{report:016x});",
+            "",
+        ))
+    if "mfs_probe" in images:
+        report = _application_report(images["mfs_probe"], "mfs probe")
+        output.extend((
+            "const uint64_t micros_mfs_probe_report_address =",
             f"    UINT64_C(0x{report:016x});",
             "",
         ))
@@ -251,9 +260,9 @@ def main(argv=None):
         description="Generate the checked init and shell boot images and manifest.",
     )
     common = (*[service[0] for service in CORE_SERVICES], "vfs")
-    optional = ("ramfs", "blk", "mfs", "init")
+    optional = ("ramfs", "blk", "mfs", "init", "mfs_probe")
     for role in (*common, *optional):
-        parser.add_argument(f"--{role}-elf", required=role in common, type=Path)
+        parser.add_argument(f"--{role.replace('_', '-')}-elf", required=role in common, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:

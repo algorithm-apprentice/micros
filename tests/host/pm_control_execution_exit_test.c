@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "kernel/memory/frame_ownership_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "micros/ipc_core.h"
 #include "micros/spawn.h"
@@ -227,6 +228,51 @@ static bool detach_child_execution(
     return true;
 }
 
+static bool validate_stopped_file_page(struct pm_control_exit_scenario *scenario)
+{
+    struct pm_control_execution_test_context *context = scenario->context;
+    struct micros_frame_ownership *ownership = &context->ownership;
+    struct micros_vm_kernel_mapping_record *record = &context->vm.mappings[scenario->child.slot];
+    const uint64_t physical = UINT64_C(0x00404000);
+    struct micros_frame_vm_claim_plan claim;
+    struct micros_pm_control_exit_detach_plan detach;
+
+    /* Model the already-installed leaf's ledger and VM record, not its PTE. */
+    EXPECT_TRUE(micros_frame_ownership_vm_claim_preflight(ownership, physical, &claim)
+        == MICROS_FRAME_OWNERSHIP_OK);
+    micros_frame_ownership_vm_claim_commit_prevalidated(ownership, &claim);
+    ownership->owners[claim.frame_index] = (struct micros_frame_owner){
+        .generation = scenario->child.generation, .slot = scenario->child.slot, .kind = MICROS_FRAME_OWNER_VM_WIRED,
+    };
+    --ownership->owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE];
+    ++ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+    micros_frame_ownership_index_insert_prevalidated(ownership, claim.frame_index);
+    record->file_page = physical;
+
+    EXPECT_TRUE(micros_pm_control_runtime_validate_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_OK);
+    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_OK);
+    EXPECT_TRUE(micros_pm_control_exit_detach_preflight(&context->control, &context->objects,
+        &context->endpoints, &context->vm, scenario->exit_token,
+        pm_control_execution_test_process_endpoint(scenario->child), &detach) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+
+    record->file_page = context->vm.mappings[scenario->child.slot].table_frames[0];
+    EXPECT_TRUE(micros_pm_control_runtime_validate_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+    EXPECT_TRUE(micros_pm_control_runtime_validate_vm_reservation(
+        &context->control, &context->objects, ownership, &context->vm) == MICROS_PM_CONTROL_ERROR_INVARIANT);
+
+    record->file_page = 0;
+    micros_frame_ownership_index_remove_prevalidated(ownership, claim.frame_index);
+    micros_frame_ownership_allocator_mark_free(ownership->allocator, claim.frame_index);
+    ownership->owners[claim.frame_index] = (struct micros_frame_owner){0};
+    ++ownership->allocator->free_frame_count;
+    --ownership->owned_frame_count;
+    --ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+    return true;
+}
+
 static bool detached_ownership_corruption_is_rejected(
     struct pm_control_exit_scenario *scenario
 )
@@ -418,6 +464,7 @@ bool test_exit_begin_detach_release(
 
     return (
         begin_child_exit(&scenario)
+        && validate_stopped_file_page(&scenario)
         && detach_child_execution(&scenario)
         && detached_ownership_corruption_is_rejected(&scenario)
         && release_child_vm(&scenario)

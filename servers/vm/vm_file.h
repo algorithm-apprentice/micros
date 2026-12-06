@@ -10,10 +10,11 @@ struct micros_vm_file_pending {
 };
 
 struct micros_vm_file_backend {
+    enum micros_vm_file_result (*prepare)(void *context, micros_endpoint_t application);
     enum micros_vm_file_result (*install)(
         void *context, micros_endpoint_t application, micros_grant_t grant
     );
-    enum micros_vm_file_result (*unmap)(void *context, micros_endpoint_t application);
+    enum micros_vm_file_result (*unmap)(void *context, micros_endpoint_t application, bool exiting);
 };
 
 enum micros_vm_file_result micros_vm_file_handle(

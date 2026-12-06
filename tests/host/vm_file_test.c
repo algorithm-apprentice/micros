@@ -17,7 +17,16 @@ struct test_context {
     size_t installs;
     size_t unmaps;
     bool capacity;
+    bool mapped;
+    bool stopped;
 };
+
+static enum micros_vm_file_result prepare(void *opaque, micros_endpoint_t endpoint)
+{
+    struct test_context *context = opaque;
+
+    return endpoint == application && !context->mapped ? MICROS_VM_FILE_OK : MICROS_VM_FILE_STATE;
+}
 
 static enum micros_vm_file_result install(void *opaque, micros_endpoint_t endpoint, micros_grant_t grant)
 {
@@ -25,15 +34,22 @@ static enum micros_vm_file_result install(void *opaque, micros_endpoint_t endpoi
 
     CHECK(endpoint == application && grant == 64);
     ++context->installs;
-    return context->capacity ? MICROS_VM_FILE_NO_SPACE : MICROS_VM_FILE_OK;
+    if (context->capacity) {
+        return MICROS_VM_FILE_NO_SPACE;
+    }
+    context->mapped = true;
+    return MICROS_VM_FILE_OK;
 }
 
-static enum micros_vm_file_result unmap(void *opaque, micros_endpoint_t endpoint)
+static enum micros_vm_file_result unmap(void *opaque, micros_endpoint_t endpoint, bool exiting)
 {
     struct test_context *context = opaque;
 
-    CHECK(endpoint == application);
     ++context->unmaps;
+    if (endpoint != application || (exiting ? !context->stopped : !context->mapped)) {
+        return MICROS_VM_FILE_STATE;
+    }
+    context->mapped = false;
     return MICROS_VM_FILE_OK;
 }
 
@@ -65,7 +81,7 @@ static void test_file_wire(void)
 
 int main(void)
 {
-    const struct micros_vm_file_backend backend = {.install = install, .unmap = unmap};
+    const struct micros_vm_file_backend backend = {.prepare = prepare, .install = install, .unmap = unmap};
     struct micros_vm_file_pending pending = {0};
     struct test_context context = {0};
     struct micros_vm_file_request request = {
@@ -99,6 +115,11 @@ int main(void)
         .command = MICROS_VM_FILE_PREPARE, .serial = 2, .application = application,
     };
     CHECK(micros_vm_file_handle(&pending, vfs, vfs, &request, &backend, &context, &notify)
+        == MICROS_VM_FILE_STATE && !notify && context.installs == 1);
+    const struct micros_vm_file_request remove = {.command = MICROS_VM_FILE_UNMAP, .application = application};
+    CHECK(micros_vm_file_handle(&pending, vfs, vfs, &remove, &backend, &context, &notify)
+        == MICROS_VM_FILE_OK && context.unmaps == 1);
+    CHECK(micros_vm_file_handle(&pending, vfs, vfs, &request, &backend, &context, &notify)
         == MICROS_VM_FILE_OK && notify);
     request.command = MICROS_VM_FILE_COMPLETE;
     request.result = MICROS_VM_FILE_IO;
@@ -120,6 +141,12 @@ int main(void)
         .command = MICROS_VM_FILE_EXIT, .application = application,
     };
     CHECK(micros_vm_file_handle(&pending, vfs, vfs, &request, &backend, &context, &notify)
-        == MICROS_VM_FILE_OK && context.unmaps == 1);
+        == MICROS_VM_FILE_STATE);
+    context.stopped = true;
+    CHECK(micros_vm_file_handle(&pending, vfs, vfs, &request, &backend, &context, &notify)
+        == MICROS_VM_FILE_OK && !context.mapped);
+    request.application = 0x3007;
+    CHECK(micros_vm_file_handle(&pending, vfs, vfs, &request, &backend, &context, &notify)
+        == MICROS_VM_FILE_STATE);
     return EXIT_SUCCESS;
 }

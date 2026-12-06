@@ -17,24 +17,44 @@ static micros_runtime_result_t file_page_syscall(enum micros_vm_file_operation o
         MICROS_SYSCALL_ABI_VM_FILE);
 }
 
+static bool file_record_matches_application(const struct micros_vm_state *state, micros_endpoint_t application)
+{
+    const struct micros_vm_mapping_record *mapping = &state->mapping_records[file_application_slot(application)];
+
+    return mapping->phase == MICROS_VM_MAPPING_RECORD_ACTIVE
+        && mapping->process_generation == application >> MICROS_ENDPOINT_SLOT_BITS;
+}
+
+static enum micros_vm_file_result prepare_file(void *opaque, micros_endpoint_t application)
+{
+    const struct micros_vm_service *service = opaque;
+    const struct micros_vm_state *state = service->state;
+    size_t slot = file_application_slot(application);
+
+    if (!file_record_matches_application(state, application) || state->file_pages[slot] != 0) {
+        return MICROS_VM_FILE_STATE;
+    }
+    return state->mapping_records[slot].entry_count == MICROS_VM_MAPPING_ENTRY_CAPACITY
+        ? MICROS_VM_FILE_NO_SPACE : MICROS_VM_FILE_OK;
+}
+
 static enum micros_vm_file_result install_file(void *opaque, micros_endpoint_t application, micros_grant_t grant)
 {
     struct micros_vm_service *service = opaque;
     struct micros_vm_state *state = service->state;
     size_t slot = file_application_slot(application);
-    const struct micros_vm_mapping_record *mapping = &state->mapping_records[slot];
     enum micros_vm_core_error allocated;
+    enum micros_vm_file_result admission;
     micros_runtime_result_t status;
     uint64_t physical;
     uint64_t frame;
 
-    if (state->phase != MICROS_VM_LOADER_IDLE || mapping->phase != MICROS_VM_MAPPING_RECORD_ACTIVE
-        || state->file_pages[slot] != 0
-        || mapping->process_generation != application >> MICROS_ENDPOINT_SLOT_BITS) {
+    if (state->phase != MICROS_VM_LOADER_IDLE) {
         return MICROS_VM_FILE_STATE;
     }
-    if (mapping->entry_count == MICROS_VM_MAPPING_ENTRY_CAPACITY) {
-        return MICROS_VM_FILE_NO_SPACE;
+    admission = prepare_file(service, application);
+    if (admission != MICROS_VM_FILE_OK) {
+        return admission;
     }
     status = micros_runtime_grant_copy_from(service->bindings.vfs, grant, 0,
         (uintptr_t)file_page, sizeof(file_page));
@@ -62,24 +82,37 @@ static enum micros_vm_file_result install_file(void *opaque, micros_endpoint_t a
     return MICROS_VM_FILE_OK;
 }
 
-static enum micros_vm_file_result unmap_file(void *opaque, micros_endpoint_t application)
+static enum micros_vm_file_result unmap_file(void *opaque, micros_endpoint_t application, bool exiting)
 {
     struct micros_vm_service *service = opaque;
     struct micros_vm_state *state = service->state;
     size_t slot = file_application_slot(application);
+    uint64_t physical = state->file_pages[slot];
+    micros_runtime_result_t status;
     uint64_t frame;
 
-    if (state->file_pages[slot] == 0
-        || state->mapping_records[slot].process_generation != application >> MICROS_ENDPOINT_SLOT_BITS) {
+    if (!file_record_matches_application(state, application)) {
         return MICROS_VM_FILE_STATE;
     }
-    if (!vm_core_physical_to_frame_index(state, state->file_pages[slot], &frame)
-        || state->boot_info->frame_states[frame] != MICROS_VM_LOCAL_FRAME_PROCESS_WIRED
-        || file_page_syscall(MICROS_VM_FILE_REMOVE_PAGE, application, 0, 0) != MICROS_SYSCALL_ABI_OK) {
+    if (physical == 0 && !exiting) {
+        return MICROS_VM_FILE_STATE;
+    }
+    if (physical != 0 && (!vm_core_physical_to_frame_index(state, physical, &frame)
+        || state->boot_info->frame_states[frame] != MICROS_VM_LOCAL_FRAME_PROCESS_WIRED)) {
         __builtin_trap();
     }
-    state->file_pages[slot] = 0;
-    vm_core_release_frame_prevalidated(state, frame);
+    status = file_page_syscall(exiting ? MICROS_VM_FILE_RELEASE_EXIT_PAGE : MICROS_VM_FILE_REMOVE_PAGE,
+        application, physical, 0);
+    if (status == MICROS_SYSCALL_ABI_STATE) {
+        return MICROS_VM_FILE_STATE;
+    }
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        __builtin_trap();
+    }
+    if (physical != 0) {
+        state->file_pages[slot] = 0;
+        vm_core_release_frame_prevalidated(state, frame);
+    }
     return MICROS_VM_FILE_OK;
 }
 
@@ -88,7 +121,9 @@ bool micros_vm_file_serve(
     const struct micros_ipc_message *message
 )
 {
-    const struct micros_vm_file_backend backend = {.install = install_file, .unmap = unmap_file};
+    const struct micros_vm_file_backend backend = {
+        .prepare = prepare_file, .install = install_file, .unmap = unmap_file,
+    };
     struct micros_vm_file_request request = {0};
     enum micros_vm_file_result result = MICROS_VM_FILE_MALFORMED;
     struct micros_ipc_message reply;
