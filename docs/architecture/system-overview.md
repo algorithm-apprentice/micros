@@ -139,7 +139,7 @@ blob. A bitmap allocator and typed ledger own every managed frame.
 [Bootstrap allocation](bootstrap-allocation.md) uses retained search progress;
 [kernel mapping](kernel-mapping-topology.md) selects the largest legal Sv39
 leaf while preserving exact supervisor RX, R and RW/NX domains.
-Only the required UART and PLIC pages are mapped.
+Only the required UART, PLIC, and VirtIO-MMIO device pages are mapped.
 
 Selected memory/object/scheduler/PM-control operations retain operation-local checks;
 complete diagnostics remain at their explicit owning boundaries. The exact

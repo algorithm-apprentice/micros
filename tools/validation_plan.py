@@ -1859,6 +1859,7 @@ GATE_INPUTS = {
         "arch/riscv64/trap_test.S",
     ),
     "test-qemu-mmu": (
+        "arch/riscv64/platform.h",
         "kernel/sv39.c",
         "kernel/mmu_test.c",
         "arch/riscv64/mmu.S",
@@ -2339,6 +2340,7 @@ GATE_INPUTS["test-qemu-rs"] = (
 GATE_INPUTS["test-qemu-blk"] = (
     GATE_INPUTS["test-qemu-pm-service"]
     + (
+        "arch/riscv64/platform.h",
         "include/micros/ds.h",
         "include/micros/blk.h",
         "kernel/blk/",

@@ -13,12 +13,14 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`) and Milestone 7 (`DS`, `SCHED`,
-and `RS`) are implemented and passing on RISC-V64 QEMU `virt` through OpenSBI
-(`test-qemu-shell`, `test-qemu-ds`, `test-qemu-sched`, `test-qemu-rs`),
-alongside native unit tests, persistent randomized models, standalone ELF checks,
-and QEMU component/integration gates. Work next moves to Milestone 8 (VirtIO
-block layer, persistent filesystem, and file-backed VM) under
+v0.1 (`init`, `sh`, `echo`, `cat`, `ls`, `ps`), Milestone 7 (`DS`, `SCHED`,
+and `RS`), and Milestone 8 part 1 (VirtIO block layer and `BLK`) are
+implemented and passing on RISC-V64 QEMU `virt` through OpenSBI
+(`test-qemu-shell`, `test-qemu-ds`, `test-qemu-sched`, `test-qemu-rs`,
+`test-qemu-blk`), alongside native unit tests, persistent randomized models,
+standalone ELF checks, and QEMU component/integration gates. Work next moves to
+the remaining Milestone 8 deliverables (persistent POSIX filesystem `MFS`,
+durable mount/recovery boundaries, and file-backed VM) under
 [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md).
 
 | Area | Current boundary | Detailed owner |

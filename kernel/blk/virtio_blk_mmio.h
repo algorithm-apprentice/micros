@@ -13,6 +13,8 @@ enum {
     MICROS_VIRTIO_DEVICE_ID_BLOCK = 2,
     MICROS_VIRTIO_BLK_QUEUE_SIZE = 8,
     MICROS_VIRTIO_BLK_POLL_LIMIT = 10000000,
+    MICROS_VIRTIO_BLK_RESET_POLL_LIMIT = 100000,
+    MICROS_VIRTIO_BLK_CONFIG_RETRIES = 16,
 };
 
 enum {
@@ -38,6 +40,7 @@ enum {
     MICROS_VIRTIO_MMIO_REG_QUEUE_DRIVER_HIGH = 0x094,
     MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_LOW = 0x0a0,
     MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_HIGH = 0x0a4,
+    MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION = 0x0fc,
     MICROS_VIRTIO_MMIO_REG_CONFIG = 0x100,
 };
 
@@ -108,7 +111,7 @@ struct micros_virtio_blk_dma {
     _Alignas(2) struct micros_virtq_avail avail;
     _Alignas(4) struct micros_virtq_used used;
     _Alignas(8) struct micros_virtio_blk_req_header header;
-    uint8_t status;
+    volatile uint8_t status;
 };
 
 struct micros_virtio_blk_device {

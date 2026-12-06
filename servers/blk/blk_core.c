@@ -453,8 +453,7 @@ bool micros_blk_state_initialize(
         || info->version != MICROS_BLK_DEVICE_INFO_VERSION
         || info->capacity_sectors == 0
         || info->sector_size != MICROS_BLK_SECTOR_SIZE
-        || info->max_transfer_sectors == 0
-        || info->max_transfer_sectors > MICROS_BLK_MAX_TRANSFER_SECTORS
+        || info->max_transfer_sectors != MICROS_BLK_MAX_TRANSFER_SECTORS
     ) {
         return false;
     }

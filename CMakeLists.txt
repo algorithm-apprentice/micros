@@ -3334,6 +3334,9 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        blk_control_test
+        blk_core_test
+        blk_model_test
     )
     add_dependencies(
         test-unit
@@ -3349,6 +3352,9 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        blk_control_test
+        blk_core_test
+        blk_model_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")

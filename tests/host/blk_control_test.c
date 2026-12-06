@@ -30,6 +30,11 @@ struct sim_virtio_blk {
     bool read_only;
     bool has_flush;
     bool fail_next_io;
+    bool bump_config_gen_once;
+    bool capacity_zero;
+    bool corrupt_used_id;
+    bool drop_notify;
+    uint32_t config_gen;
     uint32_t dev_features_sel;
     uint32_t drv_features_sel;
     uint32_t drv_features_lo;
@@ -75,8 +80,15 @@ static uint32_t sim_read32(void *ctx, uintptr_t base, uint32_t offset)
         return sim->isr;
     case MICROS_VIRTIO_MMIO_REG_STATUS:
         return sim->status;
+    case MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION:
+        return sim->config_gen;
     case MICROS_VIRTIO_MMIO_REG_CONFIG:
-        return (uint32_t)SIM_DISK_SECTORS;
+        if (sim->bump_config_gen_once) {
+            sim->bump_config_gen_once = false;
+            ++sim->config_gen;
+            return 0xdeadbeefu;
+        }
+        return sim->capacity_zero ? 0u : (uint32_t)SIM_DISK_SECTORS;
     case MICROS_VIRTIO_MMIO_REG_CONFIG + 4:
         return 0;
     default:
@@ -93,6 +105,10 @@ static void sim_handle_notify(struct sim_virtio_blk *sim)
     struct micros_virtq_used *used =
         (struct micros_virtq_used *)(uintptr_t)sim->used_addr;
 
+    if (sim->drop_notify) {
+        sim->drop_notify = false;
+        return;
+    }
     while (sim->last_avail_idx != avail->idx) {
         uint16_t head = avail->ring[sim->last_avail_idx % MICROS_VIRTIO_BLK_QUEUE_SIZE];
         const struct micros_virtio_blk_req_header *hdr =
@@ -141,7 +157,9 @@ static void sim_handle_notify(struct sim_virtio_blk *sim)
             *status_ptr = status_val;
         }
 
-        used->ring[used->idx % MICROS_VIRTIO_BLK_QUEUE_SIZE].id = head;
+        used->ring[used->idx % MICROS_VIRTIO_BLK_QUEUE_SIZE].id =
+            sim->corrupt_used_id ? (uint32_t)(head + 1u) : head;
+        sim->corrupt_used_id = false;
         used->ring[used->idx % MICROS_VIRTIO_BLK_QUEUE_SIZE].len = 1;
         ++used->idx;
         sim->isr = 1;
@@ -313,10 +331,23 @@ static bool test_virtio_probe_rw_flush_and_auth(void)
         ) == MICROS_SYSCALL_ABI_STATE
     );
 
-    /* Present device at slot 7 (0x10008000, matching QEMU default) */
+    /* Zero-capacity slot fails BEFORE programming QUEUE_READY and resets cleanly */
     sim.present = true;
     sim.active_slot_base = (uintptr_t)(SIM_MMIO_BASE + 7 * SIM_MMIO_STRIDE);
     sim.has_flush = true;
+    sim.capacity_zero = true;
+    EXPECT_TRUE(
+        micros_blk_control_identify(
+            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
+            &registry, &objects, blk_proc, &info
+        ) == MICROS_SYSCALL_ABI_STATE
+    );
+    EXPECT_TRUE(sim.queue_ready == 0);
+    EXPECT_TRUE(sim.status == 0);
+    sim.capacity_zero = false;
+
+    /* Present device at slot 7 with transient ConfigGeneration tear retries cleanly */
+    sim.bump_config_gen_once = true;
     EXPECT_TRUE(
         micros_blk_control_identify(
             &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
@@ -378,11 +409,39 @@ static bool test_virtio_probe_rw_flush_and_auth(void)
         ) == MICROS_SYSCALL_ABI_RANGE
     );
 
-    /* Device IO error reported cleanly */
+    /* Device IO error reported cleanly (device stays initialized) */
     sim.fail_next_io = true;
     EXPECT_TRUE(
         !micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_READ, 0, 1)
     );
+    EXPECT_TRUE(state.device.initialized);
+
+    /* Corrupted used descriptor ID fails closed (resets device + deinitializes) */
+    sim.corrupt_used_id = true;
+    EXPECT_TRUE(
+        !micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_READ, 0, 1)
+    );
+    EXPECT_TRUE(!state.device.initialized);
+    EXPECT_TRUE(sim.status == 0);
+    EXPECT_TRUE(
+        micros_blk_control_validate_transfer(
+            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, 0, 1
+        ) == MICROS_SYSCALL_ABI_STATE
+    );
+
+    /* Re-identify and verify timeout also fails closed */
+    EXPECT_TRUE(
+        micros_blk_control_identify(
+            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
+            &registry, &objects, blk_proc, &info
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    sim.drop_notify = true;
+    EXPECT_TRUE(
+        !micros_virtio_blk_transfer(&state.device, &ops, MICROS_BLK_TRANSFER_READ, 0, 1)
+    );
+    EXPECT_TRUE(!state.device.initialized);
+    EXPECT_TRUE(sim.status == 0);
 
     /* Read-only device rejects writes */
     micros_blk_control_reset(&state);

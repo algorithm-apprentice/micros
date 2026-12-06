@@ -10,6 +10,73 @@ static void virtio_clear_bytes(void *dst, size_t len)
     }
 }
 
+static bool virtio_reset_slot(
+    const struct micros_virtio_mmio_ops *ops,
+    uintptr_t base
+)
+{
+    uint32_t poll;
+
+    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, 0);
+    ops->fence(ops->context);
+    for (poll = 0; poll < MICROS_VIRTIO_BLK_RESET_POLL_LIMIT; ++poll) {
+        if (ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS) == 0) {
+            return true;
+        }
+        ops->fence(ops->context);
+    }
+    return false;
+}
+
+static bool virtio_read_capacity(
+    const struct micros_virtio_mmio_ops *ops,
+    uintptr_t base,
+    uint64_t *capacity_out
+)
+{
+    uint32_t attempt;
+
+    for (attempt = 0; attempt < MICROS_VIRTIO_BLK_CONFIG_RETRIES; ++attempt) {
+        uint32_t gen0 = ops->read32(
+            ops->context,
+            base,
+            MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION
+        );
+        uint64_t cap_lo;
+        uint64_t cap_hi;
+        uint32_t gen1;
+
+        ops->fence(ops->context);
+        cap_lo = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG);
+        cap_hi = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG + 4);
+        ops->fence(ops->context);
+        gen1 = ops->read32(
+            ops->context,
+            base,
+            MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION
+        );
+        if (gen0 == gen1) {
+            uint64_t cap = cap_lo | (cap_hi << 32);
+
+            if (cap == 0) {
+                return false;
+            }
+            *capacity_out = cap;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void virtio_fail_closed(
+    struct micros_virtio_blk_device *device,
+    const struct micros_virtio_mmio_ops *ops
+)
+{
+    (void)virtio_reset_slot(ops, device->mmio_base);
+    device->initialized = false;
+}
+
 static bool virtio_submit_and_wait(
     struct micros_virtio_blk_device *device,
     const struct micros_virtio_mmio_ops *ops,
@@ -18,9 +85,9 @@ static bool virtio_submit_and_wait(
 {
     struct micros_virtio_blk_dma *dma = device->dma;
     volatile const struct micros_virtq_used *used = &dma->used;
-    uint16_t expected_used = (uint16_t)(device->last_used_idx + 1u);
+    uint16_t prev_used = device->last_used_idx;
+    uint16_t expected_used = (uint16_t)(prev_used + 1u);
     uint32_t poll;
-    uint32_t isr;
 
     dma->avail.ring[device->avail_idx % MICROS_VIRTIO_BLK_QUEUE_SIZE] = head_desc;
     ops->fence(ops->context);
@@ -31,9 +98,15 @@ static bool virtio_submit_and_wait(
     ops->write32(ops->context, device->mmio_base, MICROS_VIRTIO_MMIO_REG_QUEUE_NOTIFY, 0);
 
     for (poll = 0; poll < MICROS_VIRTIO_BLK_POLL_LIMIT; ++poll) {
-        ops->fence(ops->context);
         if (used->idx == expected_used) {
-            device->last_used_idx = expected_used;
+            uint32_t used_id;
+            uint8_t status_val;
+            uint32_t isr;
+
+            /* Acquire fence after observing used->idx before reading DMA outputs */
+            ops->fence(ops->context);
+            used_id = used->ring[prev_used % MICROS_VIRTIO_BLK_QUEUE_SIZE].id;
+            status_val = *(const volatile uint8_t *)&dma->status;
             isr = ops->read32(
                 ops->context,
                 device->mmio_base,
@@ -47,9 +120,16 @@ static bool virtio_submit_and_wait(
                     isr
                 );
             }
-            return dma->status == MICROS_VIRTIO_BLK_S_OK;
+            if (used_id != (uint32_t)head_desc) {
+                virtio_fail_closed(device, ops);
+                return false;
+            }
+            device->last_used_idx = expected_used;
+            return status_val == MICROS_VIRTIO_BLK_S_OK;
         }
+        ops->fence(ops->context);
     }
+    virtio_fail_closed(device, ops);
     return false;
 }
 
@@ -68,8 +148,7 @@ static bool virtio_init_slot(
     uint32_t driver_lo;
     uint32_t queue_max;
     uint32_t status;
-    uint64_t cap_lo;
-    uint64_t cap_hi;
+    uint64_t capacity = 0;
     uint64_t desc_pa;
     uint64_t avail_pa;
     uint64_t used_pa;
@@ -87,9 +166,10 @@ static bool virtio_init_slot(
         return false;
     }
 
-    /* Reset device */
-    ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, 0);
-    ops->fence(ops->context);
+    /* Reset device and verify STATUS readback clears to 0 */
+    if (!virtio_reset_slot(ops, base)) {
+        return false;
+    }
 
     /* Acknowledge + Driver */
     status = MICROS_VIRTIO_STATUS_ACKNOWLEDGE;
@@ -103,7 +183,7 @@ static bool virtio_init_slot(
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES_SEL, 1);
     features_hi = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES);
     if ((features_hi & MICROS_VIRTIO_F_VERSION_1_HI) == 0) {
-        ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, MICROS_VIRTIO_STATUS_FAILED);
+        (void)virtio_reset_slot(ops, base);
         return false;
     }
 
@@ -127,19 +207,25 @@ static bool virtio_init_slot(
             & MICROS_VIRTIO_STATUS_FEATURES_OK
         ) == 0
     ) {
-        ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, MICROS_VIRTIO_STATUS_FAILED);
+        (void)virtio_reset_slot(ops, base);
+        return false;
+    }
+
+    /* Validate 64-bit capacity via ConfigGeneration BEFORE programming queue 0 */
+    if (!virtio_read_capacity(ops, base, &capacity)) {
+        (void)virtio_reset_slot(ops, base);
         return false;
     }
 
     /* Configure queue 0 */
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_SEL, 0);
     if (ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY) != 0) {
-        ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, MICROS_VIRTIO_STATUS_FAILED);
+        (void)virtio_reset_slot(ops, base);
         return false;
     }
     queue_max = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_NUM_MAX);
     if (queue_max < MICROS_VIRTIO_BLK_QUEUE_SIZE) {
-        ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, MICROS_VIRTIO_STATUS_FAILED);
+        (void)virtio_reset_slot(ops, base);
         return false;
     }
 
@@ -163,14 +249,6 @@ static bool virtio_init_slot(
     ops->fence(ops->context);
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_QUEUE_READY, 1);
 
-    /* Read capacity (sectors) from device config space */
-    cap_lo = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG);
-    cap_hi = ops->read32(ops->context, base, MICROS_VIRTIO_MMIO_REG_CONFIG + 4);
-    if ((cap_lo | cap_hi) == 0) {
-        ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, MICROS_VIRTIO_STATUS_FAILED);
-        return false;
-    }
-
     status |= MICROS_VIRTIO_STATUS_DRIVER_OK;
     ops->write32(ops->context, base, MICROS_VIRTIO_MMIO_REG_STATUS, status);
     ops->fence(ops->context);
@@ -183,7 +261,7 @@ static bool virtio_init_slot(
     device->info.flags =
         ((driver_lo & MICROS_VIRTIO_BLK_F_RO) != 0 ? MICROS_BLK_INFO_FLAG_READ_ONLY : 0)
         | ((driver_lo & MICROS_VIRTIO_BLK_F_FLUSH) != 0 ? MICROS_BLK_INFO_FLAG_FLUSH : 0);
-    device->info.capacity_sectors = cap_lo | (cap_hi << 32);
+    device->info.capacity_sectors = capacity;
     device->info.sector_size = MICROS_BLK_SECTOR_SIZE;
     device->info.max_transfer_sectors = MICROS_BLK_MAX_TRANSFER_SECTORS;
     device->info.reserved = 0;
@@ -287,7 +365,7 @@ bool micros_virtio_blk_transfer(
         | (direction == MICROS_BLK_TRANSFER_READ ? MICROS_VIRTQ_DESC_F_WRITE : 0);
     dma->desc[1].next = 2;
 
-    dma->desc[2].addr = ops->virt_to_phys(ops->context, &dma->status);
+    dma->desc[2].addr = ops->virt_to_phys(ops->context, (const void *)&dma->status);
     dma->desc[2].len = sizeof(dma->status);
     dma->desc[2].flags = MICROS_VIRTQ_DESC_F_WRITE;
     dma->desc[2].next = 0;
@@ -319,7 +397,7 @@ bool micros_virtio_blk_flush(
     dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
     dma->desc[0].next = 1;
 
-    dma->desc[1].addr = ops->virt_to_phys(ops->context, &dma->status);
+    dma->desc[1].addr = ops->virt_to_phys(ops->context, (const void *)&dma->status);
     dma->desc[1].len = sizeof(dma->status);
     dma->desc[1].flags = MICROS_VIRTQ_DESC_F_WRITE;
     dma->desc[1].next = 0;
