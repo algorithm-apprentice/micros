@@ -903,16 +903,21 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
     msg = ramfs_test_rename_request(root, sub, 3, 4);
     EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_RANGE));
 
-    /* Move da/sub -> db/moved (child slot > parent slot and across dirs), then rmdir all. */
+    /* Move da/sub -> db/moved (child slot > parent slot and across dirs), then rmdir while referenced. */
     ramfs_test_reset_bus(fixture);
     memcpy(fixture->bus.storage, "sub\0moved", 10);
     msg = ramfs_test_rename_request(dir_a, dir_b, 4, 6);
     EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
-    msg = ramfs_test_putnode_request(sub, 1);
-    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
     ramfs_test_reset_bus(fixture);
     memcpy(fixture->bus.storage, "moved", 6);
     msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, dir_b, 6);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    /* Lookup of ".." from an unlinked open directory must return NOT_FOUND, never root. */
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "..", 3);
+    msg = ramfs_test_lookup_request(sub, root, 3, 0);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_NOT_FOUND));
+    msg = ramfs_test_putnode_request(sub, 1);
     EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
     msg = ramfs_test_putnode_request(dir_a, 1);
     EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));

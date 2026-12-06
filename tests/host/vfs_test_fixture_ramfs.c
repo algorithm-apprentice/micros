@@ -215,6 +215,9 @@ static enum micros_ramfs_result lookup_walk_component(
         && selected->path[component_start] == '.'
         && selected->path[component_start + 1] == '.'
     ) {
+        if (fixture->nodes[*current_slot].unlinked) {
+            return MICROS_RAMFS_RESULT_NOT_FOUND;
+        }
         if (*current_slot != selected->root_slot) {
             *current_slot = fixture->nodes[*current_slot].parent;
         }
@@ -371,6 +374,9 @@ static enum micros_ramfs_result fixture_create(
             return MICROS_RAMFS_RESULT_NODE;
         }
         return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+    }
+    if (parent->unlinked) {
+        return MICROS_RAMFS_RESULT_NOT_FOUND;
     }
     name_length = request->length - 1;
     if (

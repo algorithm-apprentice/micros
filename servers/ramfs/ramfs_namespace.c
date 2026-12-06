@@ -186,6 +186,10 @@ static enum micros_ramfs_core_error walk_staged_lookup(
             && state->scratch[component_start] == '.'
             && state->scratch[component_start + 1] == '.'
         ) {
+            if (state->nodes[current_slot].link_count == 0) {
+                *result = MICROS_RAMFS_RESULT_NOT_FOUND;
+                goto lookup_done;
+            }
             if (current_slot != root_slot) {
                 current_slot =
                     (uint16_t)state->nodes[current_slot].parent;

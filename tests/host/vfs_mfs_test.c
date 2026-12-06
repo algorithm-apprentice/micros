@@ -356,6 +356,7 @@ static micros_runtime_result_t exchange_mutations(
         CHECK(type == MICROS_MFS_MESSAGE_FSYNC
               && load32(message->payload + 8) == 5 && load32(message->payload + 12) == 2);
         result_message(message, MICROS_MFS_RESULT_OK);
+        store32(message->payload + 24, 7); /* commit_seq returned in value[0] */
         return MICROS_SYSCALL_ABI_OK;
     case 7:
         CHECK(type == MICROS_MFS_MESSAGE_UNLINK
@@ -464,6 +465,37 @@ static void test_mfs_mutations_and_fifo(void)
               && reply.result == MICROS_RAMFS_RESULT_NOT_EMPTY);
     }
     CHECK(calls == 8 && grants == 0);
+    {
+        /* Component lengths in (MICROS_MFS_NAME_MAX, MICROS_VFS_NAME_MAX] map cleanly to RANGE. */
+        static const uint8_t long_rename[MICROS_VFS_NAME_MAX + 8] = {0};
+        const struct micros_vfs_ramfs_request over_mfs[] = {
+            {.operation = MICROS_VFS_RAMFS_CREATE, .node = root, .mode = MICROS_RAMFS_MODE_REGULAR | 0600U,
+             .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+            {.operation = MICROS_VFS_RAMFS_MKDIR, .node = root, .mode = MICROS_RAMFS_MODE_DIRECTORY | 0755U,
+             .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+            {.operation = MICROS_VFS_RAMFS_MKFIFO, .node = root, .mode = MICROS_RAMFS_MODE_FIFO | 0640U,
+             .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+            {.operation = MICROS_VFS_RAMFS_UNLINK, .node = root, .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+            {.operation = MICROS_VFS_RAMFS_RMDIR, .node = root, .grant = 1, .length = MICROS_MFS_NAME_MAX + 2},
+            {.operation = MICROS_VFS_RAMFS_LINK, .node = root, .start = node5, .grant = 1,
+             .length = MICROS_MFS_NAME_MAX + 2},
+            {.operation = MICROS_VFS_RAMFS_RENAME, .start = root, .root = root, .path = long_rename,
+             .length = MICROS_MFS_NAME_MAX + 2, .count = 5},
+            {.operation = MICROS_VFS_RAMFS_RENAME, .start = root, .root = root, .path = long_rename,
+             .length = 5, .count = MICROS_MFS_NAME_MAX + 2},
+        };
+        const struct micros_vfs_ramfs_request over_vfs = {
+            .operation = MICROS_VFS_RAMFS_UNLINK, .node = root, .grant = 1,
+            .length = MICROS_VFS_NAME_MAX + 2,
+        };
+
+        for (size_t i = 0; i < sizeof(over_mfs) / sizeof(over_mfs[0]); ++i) {
+            CHECK(micros_vfs_mfs_call(&mount, &over_mfs[i], &reply) == MICROS_VFS_BACKEND_OK
+                  && reply.result == MICROS_RAMFS_RESULT_RANGE);
+        }
+        CHECK(micros_vfs_mfs_call(&mount, &over_vfs, &reply) == MICROS_VFS_BACKEND_INVARIANT);
+        CHECK(calls == 8 && grants == 0);
+    }
 }
 
 int main(void)

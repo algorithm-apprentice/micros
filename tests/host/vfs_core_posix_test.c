@@ -747,6 +747,30 @@ static bool named_fifo_rendezvous_and_lifecycle(struct vfs_core_test_context *co
     CHECK(exit_process(context, second_writer));
     req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 216, "/fifo2");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Creating or traversing ".." inside an unlinked cwd fails cleanly with NOT_FOUND. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 217, "/gone");
+    req.mode = 0755;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHDIR, 218, "/gone");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_RMDIR, 219, "/gone");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 220, "sub");
+    req.mode = 0755;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKFIFO, 221, "p");
+    req.mode = 0600;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 222, "f");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0600;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 223, "..");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHDIR, 224, "/");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
     CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
     return true;
 }

@@ -263,7 +263,8 @@ static void serve_request(
     /* The core rejects these requests before dispatch, without block I/O. */
     if (request->source != service_state.client || service_state.failed
         || mfs_read_u32_le(request->payload) != MICROS_MFS_PROTOCOL_VERSION
-        || request->type < MICROS_MFS_MESSAGE_MKFS || request->type >= MICROS_MFS_MESSAGE_RESULT
+        || ((request->type < MICROS_MFS_MESSAGE_MKFS || request->type >= MICROS_MFS_MESSAGE_RESULT)
+            && request->type != MICROS_MFS_MESSAGE_MKFIFO)
         || (!service_state.mounted && request->type != MICROS_MFS_MESSAGE_MKFS
             && request->type != MICROS_MFS_MESSAGE_MOUNT)) {
         micros_mfs_handle_request(&service_state, backend, request, reply);
