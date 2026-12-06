@@ -3,23 +3,30 @@
 
 #include <stdint.h>
 
+#include "micros/init_shell_bootstrap.h"
+
 enum {
-    MICROS_INIT_SHELL_SERVICE_COUNT = 6,
-    MICROS_INIT_SHELL_LAUNCHER_SERVICE_ID = 1,
-    MICROS_INIT_SHELL_VM_SERVICE_ID = 2,
-    MICROS_INIT_SHELL_TTY_SERVICE_ID = 4,
     MICROS_INIT_SHELL_REPORT_BASELINE = 1,
     MICROS_INIT_SHELL_REPORT_FINAL = 2,
     MICROS_INIT_SHELL_REPORT_FAILURE = 3,
+#ifdef MICROS_BUILD_MFS_ROOT
+    MICROS_INIT_SHELL_FINAL_PID = 7,
+#else
+    MICROS_INIT_SHELL_FINAL_PID = 6,
+#endif
 };
 
-#define MICROS_INIT_SHELL_READY_TIMEOUT UINT64_C(100000000)
 #define MICROS_INIT_SHELL_VFS_DRAIN_TYPE UINT32_C(0x0004ff01)
 #define MICROS_INIT_SHELL_READY \
     "MICROS_INIT_TEST_READY pid=1\n"
+#ifdef MICROS_BUILD_MFS_ROOT
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_MFS_ROOT_TEST_PASS init=production shell=foreground resources=baseline\n"
+#else
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_SHELL_TEST_PASS init=production shell=foreground " \
     "commands=echo,cat,ls,ps resources=baseline\n"
+#endif
 
 void micros_init_shell_report(uint64_t stage, uint64_t detail);
 

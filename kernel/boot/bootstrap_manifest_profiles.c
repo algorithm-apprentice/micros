@@ -74,7 +74,8 @@ static bool core_service_profiles_match(
     bool sched_present,
     bool rs_present,
     bool blk_present,
-    bool mfs_present
+    bool mfs_present,
+    bool mfs_root
 )
 {
     const uint32_t launcher_target =
@@ -83,7 +84,7 @@ static bool core_service_profiles_match(
     const uint32_t bootstrap_service_operations =
         MICROS_PRIVILEGE_OPERATION_RECEIVE
         | MICROS_PRIVILEGE_OPERATION_CALL;
-    const uint32_t optional_pm =
+    const uint32_t optional_pm = mfs_root ? 0 : (
         (ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0)
         | (
             sched_present
@@ -92,7 +93,8 @@ static bool core_service_profiles_match(
         )
         | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
         | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0)
-        | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0);
+        | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0)
+    );
 
     return profile_matches(
         bootstrap_manifest_find_profile(
@@ -154,7 +156,9 @@ static bool io_service_profiles_match(
     bool sched_present,
     bool rs_present,
     bool blk_present,
-    bool mfs_present
+    bool mfs_present,
+    const struct micros_privilege_profile *ramfs,
+    bool mfs_root
 )
 {
     const uint32_t launcher_target =
@@ -165,7 +169,10 @@ static bool io_service_profiles_match(
         | MICROS_PRIVILEGE_OPERATION_CALL;
     const uint32_t optional_ds =
         ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0;
-    const uint32_t optional_vfs =
+    const uint32_t root_target = UINT32_C(1) << (
+        mfs_root ? MICROS_PRIVILEGE_PROFILE_MFS : MICROS_PRIVILEGE_PROFILE_RAMFS
+    );
+    const uint32_t optional_vfs = mfs_root ? 0 : (
         optional_ds
         | (
             sched_present
@@ -174,7 +181,8 @@ static bool io_service_profiles_match(
         )
         | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0)
         | (blk_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0)
-        | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0);
+        | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0)
+    );
 
     return profile_matches_optional_targets(
         bootstrap_manifest_find_profile(
@@ -192,12 +200,8 @@ static bool io_service_profiles_match(
         UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
         MICROS_KERNEL_OPERATION_TTY_CONTROL
     )
-        && profile_matches_optional_targets(
-            bootstrap_manifest_find_profile(
-                profiles,
-                profile_count,
-                MICROS_PRIVILEGE_PROFILE_RAMFS
-            ),
+        && (mfs_root || profile_matches_optional_targets(
+            ramfs,
             MICROS_PRIVILEGE_PROFILE_RAMFS,
             "RAMFS",
             bootstrap_service_operations
@@ -207,7 +211,7 @@ static bool io_service_profiles_match(
             optional_ds,
             0,
             0
-        )
+        ))
         && profile_matches_optional_targets(
             bootstrap_manifest_find_profile(
                 profiles,
@@ -223,10 +227,7 @@ static bool io_service_profiles_match(
                 | (
                     UINT32_C(1)
                     << MICROS_PRIVILEGE_PROFILE_TTY
-                ) | (
-                    UINT32_C(1)
-                    << MICROS_PRIVILEGE_PROFILE_RAMFS
-                ),
+                ) | root_target,
             optional_vfs,
             0,
             0
@@ -466,11 +467,14 @@ static bool stable_service_profiles_match(
             profile_count,
             MICROS_PRIVILEGE_PROFILE_MFS
         );
+    const struct micros_privilege_profile *ramfs =
+        bootstrap_manifest_find_profile(profiles, profile_count, MICROS_PRIVILEGE_PROFILE_RAMFS);
     bool ds_present = ds != NULL;
     bool sched_present = sched != NULL;
     bool rs_present = rs != NULL;
     bool blk_present = blk != NULL;
     bool mfs_present = mfs != NULL;
+    bool mfs_root = mfs_present && ramfs == NULL;
 
     return ds_profile_matches(ds)
         && sched_profile_matches(sched, ds_present)
@@ -484,7 +488,8 @@ static bool stable_service_profiles_match(
             sched_present,
             rs_present,
             blk_present,
-            mfs_present
+            mfs_present,
+            mfs_root
         )
         && io_service_profiles_match(
             profiles,
@@ -493,7 +498,9 @@ static bool stable_service_profiles_match(
             sched_present,
             rs_present,
             blk_present,
-            mfs_present
+            mfs_present,
+            ramfs,
+            mfs_root
         )
         && application_profile_matches(
             profiles,

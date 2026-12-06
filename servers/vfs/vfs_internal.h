@@ -2,6 +2,7 @@
 #define MICROS_SERVERS_VFS_INTERNAL_H
 
 #include "servers/vfs/vfs_core.h"
+#include "micros/mfs.h"
 
 #define MICROS_VFS_RAMFS_ROOT_NODE \
     UINT64_C(0x0000000100000000)
@@ -18,6 +19,10 @@ bool vfs_endpoint_is_canonical(
 );
 
 bool vfs_ramfs_handle_is_canonical(uint64_t node);
+bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t node);
+
+uint64_t vfs_file_size_limit(const struct micros_vfs_state *state);
+uint64_t vfs_directory_end(const struct micros_vfs_state *state);
 
 bool vfs_mode_is_canonical(uint32_t mode);
 
@@ -152,6 +157,7 @@ enum micros_vfs_core_error vfs_validate_application_range(
 );
 
 bool vfs_namespace_response_node_is_valid(
+    const struct micros_vfs_state *state,
     const struct micros_vfs_ramfs_response *response
 );
 

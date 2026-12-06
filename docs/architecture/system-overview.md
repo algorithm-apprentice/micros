@@ -164,10 +164,11 @@ It prepares every static process/root/image/stack/thread/context/endpoint
 before VM handoff. Only the launcher starts active and runnable; other
 endpoints remain reserved, profiles uninstalled and threads held.
 
-The production manifest contains launcher, VM, PM, TTY, RAMFS and VFS.
-Its seventh storage slot is for dependency-closed fixtures, not a seventh
-production service. Readiness uses exact endpoint generations and one-shot
-reply tokens; see [ADR-0043](../adr/0043-static-bootstrap-launcher.md).
+The RAMFS boot manifest contains launcher, VM, PM, TTY, RAMFS and VFS.
+The [persistent root manifest](../adr/0153-vfs-mfs-root-filesystem.md) uses
+the same seven-entry capacity and selects BLK and MFS in place of RAMFS.
+Readiness uses exact endpoint generations and one-shot reply tokens; see
+[ADR-0043](../adr/0043-static-bootstrap-launcher.md).
 
 ### Phase 4: VM handoff
 
@@ -190,7 +191,8 @@ and [ADR-0050](../adr/0050-post-handoff-elf-spawn.md).
 
 ### Phase 5: core user services
 
-The launcher releases PM, TTY, RAMFS and VFS sequentially. Release publishes
+The launcher releases PM and TTY, then the filesystem dependencies, then
+VFS. Release publishes
 the exact profile, endpoint, guest-owned deadline and runnable state together.
 Ready acknowledgment is generation- and token-bound. Malformed, foreign,
 early, duplicate, missing or expired readiness is fatal, not recoverable
@@ -198,8 +200,10 @@ through a skipped dependency or alternative profile.
 
 TTY release follows console begin and VM's exact UART mapping; readiness
 follows console commit. One unextended deadline covers that whole sequence.
-RAMFS validates its seed before readiness; VFS mounts it once and binds the
-synthetic console. After the final acknowledgment the launcher is held,
+RAMFS validates its seed before readiness. In the persistent root image BLK
+and MFS start in that order, and VFS mounts the preformatted disk before
+readiness. VFS binds the synthetic console in both topologies. After the
+final acknowledgment the launcher is held,
 its controller binding is cleared and bootstrap authority is irreversibly
 sealed. The retained launcher endpoint/profile do not restore authority.
 
@@ -366,7 +370,8 @@ rollback, and normal-exit ordering are fixed by
 
 ### File I/O
 
-Applications call VFS. VFS owns descriptors and routes requests to RAMFS.
+Applications call VFS. VFS owns descriptors and routes requests to the
+configured root filesystem, RAMFS or MFS.
 Because direct grants cannot be forwarded, each transfer uses two checked
 grant hops through a resident VFS bounce buffer. A VFS-owned synthetic console
 object routes descriptors 0, 1, and 2 to TTY without adding RAMFS device nodes
@@ -382,6 +387,12 @@ sparse holes read as zero, writes commit one complete page-bounded request,
 and directory enumeration returns complete fixed backend records plus a
 continuation cursor. VFS later translates those records and owns every
 application-visible file position and descriptor.
+
+On MFS, VFS walks individual components and releases each temporary inode
+reference as it goes. MFS uses separate grants to BLK and journals each
+mutation before acknowledging it. Applications keep the same descriptor and
+directory-record formats and do not hold authority over the filesystem or
+block endpoints.
 
 ### Interrupts
 
@@ -521,9 +532,9 @@ before replaying diagnostic history; it never follows user or older trap epochs.
   the exact path, name, read, write, or getdents data flow.
 - Every VFS descriptor belongs to one exact application process record and
   names one live shared open-file description.
-- VFS local vnode references and accumulated RAMFS references remain separate;
-  final local release balances the exact backend count while the root keeps
-  its mount pin.
+- VFS local vnode references and backend references remain separate; final
+  local release balances the exact backend count while the root keeps its
+  mount pin.
 - Absolute application paths start at the process root, relative paths start
   at its working directory, and both remain confined to that root.
 - Application file and terminal data cross two separately authorized grant
@@ -546,7 +557,8 @@ before replaying diagnostic history; it never follows user or older trap epochs.
 - Bootstrap-only privileges become unavailable after their transition point.
 - The immutable bootstrap manifest is versioned, pointer-free, stores at most
   seven entries, and is completely validated before manifest-directed service
-  mutation; the production manifest has exactly six active entries.
+  mutation; the RAMFS and MFS boot manifests have six and seven active entries,
+  respectively.
 - Service IDs, process slots, thread handles, image IDs, profile IDs, and
   endpoint generations remain distinct identities.
 - Every static service image, stack, and execution context exists before the

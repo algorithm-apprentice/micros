@@ -326,14 +326,15 @@ enum micros_application_client_error micros_application_write_all(
 
 static void fill_directory_record(
     struct micros_vfs_directory_record *record,
-    const char *name
+    const char *name,
+    uint32_t mode
 )
 {
     size_t length = strlen(name);
 
     memset(record, 0, sizeof(*record));
     record->size = MICROS_VFS_DIRECTORY_RECORD_SIZE;
-    record->mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0555);
+    record->mode = mode;
     record->name_length = (uint32_t)length;
     memcpy(record->name, name, length);
 }
@@ -373,7 +374,8 @@ enum micros_application_client_error micros_application_getdents(
                 &client->page[
                     index * MICROS_VFS_DIRECTORY_RECORD_SIZE
                 ],
-            names[index]
+            names[index],
+            index == 1 ? MICROS_VFS_MODE_SYMLINK : MICROS_RAMFS_MODE_REGULAR | UINT32_C(0555)
         );
     }
     result->count = sizeof(names) / sizeof(names[0])

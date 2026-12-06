@@ -7,6 +7,9 @@
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
 #include "servers/vfs/vfs_service_core.h"
+#ifdef MICROS_VFS_MFS_ROOT
+#include "servers/vfs/vfs_mfs.h"
+#endif
 
 #define MICROS_VFS_SERVICE_DATA_MAGIC \
     UINT64_C(0x5646535345525643)
@@ -26,6 +29,9 @@ static volatile uint64_t
 
 struct vfs_service_runtime {
     struct micros_vfs_service_endpoints endpoints;
+#ifdef MICROS_VFS_MFS_ROOT
+    struct micros_vfs_mfs mfs;
+#endif
 };
 
 static void runtime_clear_bytes(void *storage, size_t size)
@@ -310,6 +316,9 @@ static enum micros_vfs_backend_status ramfs_call(
 )
 {
     const struct vfs_service_runtime *runtime = context;
+#ifdef MICROS_VFS_MFS_ROOT
+    return micros_vfs_mfs_call(runtime == NULL ? NULL : &runtime->mfs, request, response);
+#else
     struct micros_ipc_message message;
 
     if (
@@ -334,6 +343,7 @@ static enum micros_vfs_backend_status ramfs_call(
         return MICROS_VFS_BACKEND_INVARIANT;
     }
     return MICROS_VFS_BACKEND_OK;
+#endif
 }
 
 static enum micros_vfs_backend_status tty_call(
@@ -395,6 +405,10 @@ void micros_service_main(void)
             &runtime.endpoints,
             &application_endpoint
         );
+#elif defined(MICROS_VFS_MFS_ROOT)
+    configuration_is_valid = micros_vfs_service_validate_mfs_configuration(
+        &micros_bootstrap_service_config, &runtime.endpoints
+    );
 #else
     configuration_is_valid =
         micros_vfs_service_validate_configuration(
@@ -414,7 +428,19 @@ void micros_service_main(void)
             runtime.endpoints.ramfs,
             runtime.endpoints.tty
         ) != MICROS_VFS_CORE_OK
-        || micros_vfs_mount(&vfs_state, &io)
+    ) {
+        __builtin_trap();
+    }
+#ifdef MICROS_VFS_MFS_ROOT
+    runtime.mfs = (struct micros_vfs_mfs){
+        .io = &io,
+        .exchange = micros_runtime_call,
+        .endpoint = runtime.endpoints.ramfs,
+    };
+    vfs_state.mfs_root = true;
+#endif
+    if (
+        micros_vfs_mount(&vfs_state, &io)
             != MICROS_VFS_CORE_OK
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
         || micros_vfs_attach_console(

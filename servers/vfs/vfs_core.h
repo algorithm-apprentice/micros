@@ -208,9 +208,11 @@ struct micros_vfs_state {
     micros_endpoint_t self_endpoint;
     micros_endpoint_t vm_endpoint;
     micros_endpoint_t pm_endpoint;
-    micros_endpoint_t ramfs_endpoint;
+    micros_endpoint_t ramfs_endpoint; /* Selected root filesystem endpoint. */
     micros_endpoint_t tty_endpoint;
-    uint32_t reserved;
+    bool mfs_root;
+    uint8_t reserved_padding;
+    uint16_t reserved;
     uint64_t next_tty_request_id;
     uint64_t last_image_token;
     uint64_t last_descriptor_token;
@@ -300,6 +302,8 @@ struct micros_vfs_ramfs_request {
     micros_grant_t grant;
     uint32_t length;
     uint32_t count;
+    const uint8_t *path; /* VFS-owned lookup bytes for component lookup. */
+    uint64_t file_size; /* Cached vnode size for MFS transfers. */
 };
 
 struct micros_vfs_ramfs_response {
@@ -309,6 +313,8 @@ struct micros_vfs_ramfs_response {
     uint64_t position;
     uint32_t count;
     uint32_t mode;
+    /* MFS errors with no RAMFS equivalent use STATE plus this result. */
+    enum micros_vfs_result failure;
 };
 
 struct micros_vfs_tty_request {

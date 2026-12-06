@@ -2,6 +2,7 @@
 #include "tests/host/vfs_service_test_suites.h"
 
 #include "micros/spawn.h"
+#include "micros/init_shell_bootstrap.h"
 #include "micros/vfs.h"
 #include "servers/vfs/vfs_service_core.h"
 
@@ -75,6 +76,25 @@ static bool test_configuration_is_exact(struct vfs_service_test_context *context
     return true;
 }
 
+static bool mfs_configuration_is_exact(void) {
+    struct micros_bootstrap_service_config config = vfs_service_test_production_config();
+    struct micros_vfs_service_endpoints endpoints;
+
+    EXPECT_TRUE(!micros_vfs_service_validate_mfs_configuration(&config, &endpoints));
+    config.service_count = MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+    config.services[6] = (struct micros_bootstrap_service_endpoint){
+        .service_id = MICROS_INIT_SHELL_MFS_SERVICE_ID, .endpoint = UINT32_C(0x00002006),
+    };
+    EXPECT_TRUE(micros_vfs_service_validate_mfs_configuration(&config, &endpoints) &&
+                endpoints.ramfs == UINT32_C(0x00002006) && endpoints.self == config.self_endpoint);
+    config.services[6].endpoint = config.services[4].endpoint;
+    EXPECT_TRUE(!micros_vfs_service_validate_mfs_configuration(&config, &endpoints));
+    config.services[6].endpoint = 6; /* Generation zero. */
+    EXPECT_TRUE(!micros_vfs_service_validate_mfs_configuration(&config, &endpoints));
+    return true;
+}
+
 bool vfs_service_configuration_run(struct vfs_service_test_context *context) {
-    return (production_configuration_is_exact() && test_configuration_is_exact(context));
+    return production_configuration_is_exact() && test_configuration_is_exact(context)
+        && mfs_configuration_is_exact();
 }

@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Also legal in directory records when the root filesystem supports symlinks. */
+#define MICROS_VFS_MODE_SYMLINK UINT32_C(0x0000a000)
+
 enum {
     MICROS_VFS_PROTOCOL_VERSION = 1,
     MICROS_VFS_TRANSFER_MAX = 4096,
@@ -46,6 +49,7 @@ enum {
 #define MICROS_VFS_MESSAGE_PM_CONTROL_RESULT UINT32_C(0x0004000a)
 
 enum micros_vfs_result {
+    MICROS_VFS_RESULT_IO = -16,
     MICROS_VFS_RESULT_RANGE = -15,
     MICROS_VFS_RESULT_GRANT = -14,
     MICROS_VFS_RESULT_NO_SPACE = -13,

@@ -159,6 +159,7 @@ option(
 )
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
+option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -299,6 +300,12 @@ foreach(option_name IN LISTS MICROS_TARGET_TEST_OPTIONS)
 endforeach()
 if(MICROS_TARGET_TEST_COUNT GREATER 1)
     message(FATAL_ERROR "Select at most one target test image")
+endif()
+if(MICROS_BUILD_MFS_ROOT AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
+    message(FATAL_ERROR "The MFS root may only be combined with the shell test")
+endif()
+if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT)
+    set(MICROS_BUILD_INIT_SHELL ON)
 endif()
 
 set(MICROS_PYTHON_ARGS -E -S -B)
@@ -3288,6 +3295,7 @@ if(MICROS_BUILD_HOST_TESTS)
         mfs_model_test ${MICROS_MFS_CORE_SOURCES} lib/runtime/memory.c
         tests/host/mfs_test.c tests/host/mfs_model_test.c
     )
+    add_executable(vfs_mfs_test servers/vfs/vfs_mfs.c tests/host/vfs_mfs_test.c)
     foreach(
         nodeq_lib_target
         IN ITEMS
@@ -3308,6 +3316,7 @@ if(MICROS_BUILD_HOST_TESTS)
             blk_model_test
             mfs_core_test
             mfs_model_test
+            vfs_mfs_test
     )
         target_include_directories(
             "${nodeq_lib_target}"
@@ -3348,6 +3357,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
     add_test(NAME mfs-model COMMAND mfs_model_test)
+    add_test(NAME vfs-mfs COMMAND vfs_mfs_test)
     set_tests_properties(mfs-model PROPERTIES LABELS slow)
     add_dependencies(
         test-unit-fast
@@ -3367,6 +3377,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_core_test
         blk_model_test
         mfs_core_test
+        vfs_mfs_test
     )
     add_dependencies(
         test-unit
@@ -3387,6 +3398,7 @@ if(MICROS_BUILD_HOST_TESTS)
         blk_model_test
         mfs_core_test
         mfs_model_test
+        vfs_mfs_test
     )
 
     include("${CMAKE_CURRENT_SOURCE_DIR}/tests/work/WorkCounts.cmake")
@@ -3419,7 +3431,7 @@ if(
     MICROS_BUILD_PM_SERVICE_TEST
     OR MICROS_BUILD_APPLICATION_IMAGES
     OR MICROS_BUILD_ELF_SPAWN_TEST
-    OR MICROS_BUILD_SHELL_TEST
+    OR MICROS_BUILD_INIT_SHELL
     OR MICROS_BUILD_RS_SERVICE_TEST
 )
     function(micros_add_application target output_name)
@@ -3512,7 +3524,7 @@ if(
             tests/qemu/application_minimal_probe.c
         )
     endif()
-    if(MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUILD_SHELL_TEST)
+    if(MICROS_BUILD_APPLICATION_IMAGES OR MICROS_BUILD_INIT_SHELL)
         set(
             MICROS_USERLAND_APPLICATION_SOURCES
             ${MICROS_APPLICATION_CLIENT_SOURCES}
@@ -3558,6 +3570,20 @@ if(
             ${MICROS_USERLAND_APPLICATION_SOURCES}
             user/commands/ps.c
         )
+        set(MICROS_USERLAND_SEED_OPTIONS)
+        set(MICROS_USERLAND_SEED_DEPENDENCIES)
+        if(MICROS_BUILD_MFS_ROOT)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --mfs-root)
+            if(MICROS_BUILD_SHELL_TEST)
+                micros_add_application(
+                    micros_mfs_root_probe persist
+                    ${MICROS_USERLAND_APPLICATION_SOURCES}
+                    tests/qemu/mfs_root_probe.c
+                )
+                list(APPEND MICROS_USERLAND_SEED_OPTIONS --mfs-probe-elf "$<TARGET_FILE:micros_mfs_root_probe>")
+                list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_mfs_root_probe)
+            endif()
+        endif()
         if(MICROS_BUILD_SHELL_TEST)
             target_sources(
                 micros_init
@@ -3585,6 +3611,7 @@ if(
                 --cat-elf "$<TARGET_FILE:micros_cat>"
                 --ls-elf "$<TARGET_FILE:micros_ls>"
                 --ps-elf "$<TARGET_FILE:micros_ps>"
+                ${MICROS_USERLAND_SEED_OPTIONS}
                 --output "${MICROS_USERLAND_SEED_IMAGE}"
             DEPENDS
                 micros_init
@@ -3593,12 +3620,30 @@ if(
                 micros_cat
                 micros_ls
                 micros_ps
+                ${MICROS_USERLAND_SEED_DEPENDENCIES}
                 ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_userland_seed.py"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )
+        if(MICROS_BUILD_MFS_ROOT)
+            set(MICROS_MFS_ROOT_SEED_IMAGE "${CMAKE_BINARY_DIR}/mfs-root.seed.img")
+            add_custom_command(
+                OUTPUT "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
+                    --seed "${MICROS_USERLAND_SEED_IMAGE}"
+                    --output "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                DEPENDS
+                    "${MICROS_USERLAND_SEED_IMAGE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            add_custom_target(micros_mfs_root_seed DEPENDS "${MICROS_MFS_ROOT_SEED_IMAGE}")
+        endif()
     endif()
     if(MICROS_BUILD_ELF_SPAWN_TEST OR MICROS_BUILD_APPLICATION_IMAGES)
         micros_add_application(
@@ -3857,7 +3902,7 @@ if(
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
-    OR MICROS_BUILD_SHELL_TEST
+    OR MICROS_BUILD_INIT_SHELL
     OR MICROS_BUILD_VM_READY_EARLY_TEST
     OR MICROS_BUILD_VM_SELF_FAULT_TEST
     OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -3952,7 +3997,7 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
-        OR MICROS_BUILD_SHELL_TEST
+        OR MICROS_BUILD_INIT_SHELL
         OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_SCHED_SERVICE_TEST
     )
@@ -4003,7 +4048,7 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
-        OR MICROS_BUILD_SHELL_TEST
+        OR (MICROS_BUILD_SHELL_TEST AND NOT MICROS_BUILD_MFS_ROOT)
     )
         set(MICROS_RAMFS_SERVICE_SEED_IMAGE "${MICROS_RAMFS_SEED_IMAGE}")
         if(MICROS_BUILD_ELF_SPAWN_TEST)
@@ -4066,7 +4111,7 @@ if(
         MICROS_BUILD_VFS_SERVICE_IMAGE
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
-        OR MICROS_BUILD_SHELL_TEST
+        OR MICROS_BUILD_INIT_SHELL
     )
         micros_add_bootstrap_user(
             micros_vfs_service
@@ -4103,6 +4148,10 @@ if(
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_ELF_SPAWN_TEST=1)
         elseif(MICROS_BUILD_SHELL_TEST)
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_SHELL_TEST=1)
+        endif()
+        if(MICROS_BUILD_MFS_ROOT)
+            target_sources(micros_vfs_service PRIVATE servers/vfs/vfs_mfs.c)
+            target_compile_definitions(micros_vfs_service PRIVATE MICROS_VFS_MFS_ROOT=1)
         endif()
     endif()
 
@@ -4254,7 +4303,8 @@ if(
         )
     endif()
 
-    if(MICROS_BUILD_BLK_SERVICE_IMAGE OR MICROS_BUILD_BLK_SERVICE_TEST OR MICROS_BUILD_MFS_SERVICE_TEST)
+    if(MICROS_BUILD_BLK_SERVICE_IMAGE OR MICROS_BUILD_BLK_SERVICE_TEST
+        OR MICROS_BUILD_MFS_SERVICE_TEST OR MICROS_BUILD_MFS_ROOT)
         micros_add_bootstrap_user(
             micros_blk_service
             micros-blk-service
@@ -4262,7 +4312,9 @@ if(
             servers/blk/blk_core.c
             servers/blk/blk_service.c
         )
-        if(MICROS_BUILD_BLK_SERVICE_TEST OR MICROS_BUILD_MFS_SERVICE_TEST)
+        if(MICROS_BUILD_MFS_ROOT)
+            target_compile_definitions(micros_blk_service PRIVATE MICROS_BLK_CONFIGURED_DS_SERVICE_ID=0)
+        elseif(MICROS_BUILD_BLK_SERVICE_TEST OR MICROS_BUILD_MFS_SERVICE_TEST)
             target_compile_definitions(
                 micros_blk_service
                 PRIVATE
@@ -4288,12 +4340,18 @@ if(
         )
     endif()
 
-    if(MICROS_BUILD_MFS_SERVICE_IMAGE OR MICROS_BUILD_MFS_SERVICE_TEST)
+    if(MICROS_BUILD_MFS_SERVICE_IMAGE OR MICROS_BUILD_MFS_SERVICE_TEST OR MICROS_BUILD_MFS_ROOT)
         micros_add_bootstrap_user(
             micros_mfs_service micros-mfs-service
             ${MICROS_MFS_CORE_SOURCES} servers/mfs/mfs_service.c
         )
-        if(MICROS_BUILD_MFS_SERVICE_TEST)
+        if(MICROS_BUILD_MFS_ROOT)
+            target_compile_definitions(
+                micros_mfs_service PRIVATE
+                    MICROS_MFS_CONFIGURED_SERVICE_ID=7
+                    MICROS_MFS_CONFIGURED_CLIENT_SERVICE_ID=6
+            )
+        elseif(MICROS_BUILD_MFS_SERVICE_TEST)
             target_compile_definitions(
                 micros_mfs_service PRIVATE
                 MICROS_MFS_CONFIGURED_CLIENT_SERVICE_ID=3
@@ -4323,7 +4381,7 @@ if(
         OR MICROS_BUILD_RAMFS_SERVICE_TEST
         OR MICROS_BUILD_VFS_SERVICE_TEST
         OR MICROS_BUILD_ELF_SPAWN_TEST
-        OR MICROS_BUILD_SHELL_TEST
+        OR MICROS_BUILD_INIT_SHELL
         OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_RS_SERVICE_TEST
@@ -4374,12 +4432,14 @@ if(
                 PRIVATE
                     MICROS_VM_SCRATCH_PREEMPTION_TEST=1
             )
-        elseif(MICROS_BUILD_SHELL_TEST)
+        elseif(MICROS_BUILD_INIT_SHELL)
             target_compile_definitions(
                 micros_vm_server
-                PRIVATE
-                    MICROS_BUILD_SHELL_TEST=1
+                PRIVATE MICROS_BUILD_INIT_SHELL=1
             )
+            if(MICROS_BUILD_MFS_ROOT)
+                target_compile_definitions(micros_vm_server PRIVATE MICROS_BUILD_MFS_ROOT=1)
+            endif()
         elseif(MICROS_BUILD_ELF_SPAWN_TEST)
             target_compile_definitions(
                 micros_vm_server
@@ -4634,7 +4694,7 @@ if(
                 "${MICROS_TTY_SERVICE_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
-        elseif(MICROS_BUILD_SHELL_TEST)
+        elseif(MICROS_BUILD_INIT_SHELL)
             micros_add_bootstrap_user(
                 micros_pm_service
                 micros-pm-service
@@ -4654,6 +4714,20 @@ if(
                 MICROS_INIT_SHELL_FIXTURE_SOURCE
                 "${CMAKE_BINARY_DIR}/generated/init_shell_fixture.c"
             )
+            if(MICROS_BUILD_MFS_ROOT)
+                set(MICROS_INIT_SHELL_ROOT_ELFS
+                    --blk-elf "$<TARGET_FILE:micros_blk_service>"
+                    --mfs-elf "$<TARGET_FILE:micros_mfs_service>"
+                )
+                set(MICROS_INIT_SHELL_ROOT_TARGETS micros_blk_service micros_mfs_service)
+            else()
+                set(MICROS_INIT_SHELL_ROOT_ELFS --ramfs-elf "$<TARGET_FILE:micros_ramfs_service>")
+                set(MICROS_INIT_SHELL_ROOT_TARGETS micros_ramfs_service)
+            endif()
+            set(MICROS_INIT_SHELL_REPORT_ELF)
+            if(MICROS_BUILD_SHELL_TEST)
+                set(MICROS_INIT_SHELL_REPORT_ELF --init-elf "$<TARGET_FILE:micros_init>")
+            endif()
             add_custom_command(
                 OUTPUT "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
                 COMMAND
@@ -4663,16 +4737,16 @@ if(
                     --vm-elf "$<TARGET_FILE:micros_vm_server>"
                     --pm-elf "$<TARGET_FILE:micros_pm_service>"
                     --tty-elf "$<TARGET_FILE:micros_tty_service>"
-                    --ramfs-elf "$<TARGET_FILE:micros_ramfs_service>"
                     --vfs-elf "$<TARGET_FILE:micros_vfs_service>"
-                    --init-elf "$<TARGET_FILE:micros_init>"
+                    ${MICROS_INIT_SHELL_ROOT_ELFS}
+                    ${MICROS_INIT_SHELL_REPORT_ELF}
                     --output "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
                 DEPENDS
                     micros_bootstrap_launcher
                     micros_vm_server
                     micros_pm_service
                     micros_tty_service
-                    micros_ramfs_service
+                    ${MICROS_INIT_SHELL_ROOT_TARGETS}
                     micros_vfs_service
                     micros_init
                     ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
@@ -4680,6 +4754,7 @@ if(
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_init_shell_fixture.py"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
                     "${CMAKE_CURRENT_SOURCE_DIR}/kernel/tests/shell/shell_test_fixture.h"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/kernel/boot/init_shell_bootstrap.h"
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
                 VERBATIM
             )
@@ -5627,14 +5702,14 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
     )
 endif()
 
-if(MICROS_BUILD_SHELL_TEST)
+if(MICROS_BUILD_INIT_SHELL)
     add_dependencies(
         micros
         micros_bootstrap_launcher
         micros_vm_server
         micros_pm_service
         micros_tty_service
-        micros_ramfs_service
+        ${MICROS_INIT_SHELL_ROOT_TARGETS}
         micros_vfs_service
         micros_init
         micros_shell
@@ -5643,6 +5718,18 @@ if(MICROS_BUILD_SHELL_TEST)
         micros_ls
         micros_ps
     )
+    target_compile_definitions(micros PRIVATE MICROS_BUILD_INIT_SHELL=1)
+    target_sources(micros PRIVATE
+        "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
+        kernel/boot/init_shell_bootstrap.c
+    )
+    if(MICROS_BUILD_MFS_ROOT)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_MFS_ROOT=1)
+        add_dependencies(micros micros_mfs_root_seed)
+    endif()
+endif()
+
+if(MICROS_BUILD_SHELL_TEST)
     target_compile_definitions(
         micros
         PRIVATE MICROS_BUILD_SHELL_TEST=1
@@ -5650,9 +5737,7 @@ if(MICROS_BUILD_SHELL_TEST)
     target_sources(
         micros
         PRIVATE
-            "${MICROS_INIT_SHELL_FIXTURE_SOURCE}"
             kernel/tests/shell/shell_test.c
-            kernel/tests/shell/shell_test_fixture.c
             kernel/tests/shell/shell_test_runtime.c
             kernel/tests/shell/shell_test_capture.c
             kernel/tests/shell/shell_test_services.c
@@ -6472,7 +6557,20 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
     )
 endif()
 
-if(MICROS_BUILD_SHELL_TEST)
+if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_MFS_ROOT)
+    add_custom_target(
+        test-qemu-mfs-root
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_mfs_root.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+elseif(MICROS_BUILD_SHELL_TEST)
     add_custom_target(
         test-qemu-shell
         COMMAND

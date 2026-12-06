@@ -58,6 +58,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-rs",
     "test-qemu-blk",
     "test-qemu-mfs",
+    "test-qemu-mfs-root",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -87,6 +88,7 @@ IMAGE_WORKFLOWS = (
     "build-blk-service-image",
     "build-mfs-service-image",
     "build-application-images",
+    "build-mfs-root-image",
 )
 
 IMAGE_INPUTS = {
@@ -1540,7 +1542,8 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/mfs_core_test.c',
  'tests/host/mfs_model_test.c',
  'tests/host/mfs_test.c',
- 'tests/host/mfs_test.h')
+ 'tests/host/mfs_test.h',
+ 'tests/host/vfs_mfs_test.c')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1592,6 +1595,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-rs",
     "test-qemu-blk",
     "test-qemu-mfs",
+    "test-qemu-mfs-root",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2271,6 +2275,8 @@ GATE_INPUTS["test-qemu-shell"] = (
     GATE_INPUTS["test-qemu-vfs"]
     + (
         "kernel/tests/shell/",
+        "kernel/boot/init_shell_bootstrap.c",
+        "kernel/boot/init_shell_bootstrap.h",
         "kernel/elf_spawn_test_compare.c",
         "kernel/elf_spawn_test_service_compare.c",
         "tests/qemu/elf_spawn_resources.h",
@@ -2389,6 +2395,42 @@ GATE_INPUTS["test-qemu-mfs"] = (
         "tools/generate_mfs_service_fixture.py",
         "tools/run_qemu_blk_reboot.py",
     )
+)
+MFS_ROOT_INPUTS = (
+    "kernel/blk/",
+    "kernel/boot/init_shell_bootstrap.c",
+    "kernel/boot/init_shell_bootstrap.h",
+    "servers/blk/",
+    "servers/mfs/",
+    "tools/generate_init_shell_fixture.py",
+    "tools/generate_mfs_root_image.py",
+)
+GATE_INPUTS["test-qemu-mfs-root"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INPUTS + (
+    "tests/qemu/mfs_root_probe.c",
+    "tools/run_qemu_blk_reboot.py",
+    "tools/run_qemu_mfs_root.py",
+)
+IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
+    "CMakeLists.txt",
+    "CMakePresets.json",
+    "cmake/",
+    "include/micros/",
+    "kernel/main.c",
+    "lib/algorithm/",
+    "lib/application/",
+    "lib/runtime/",
+    "lib/spawn/",
+    "servers/pm/",
+    "servers/tty/",
+    "servers/vfs/",
+    "servers/vm/",
+    "tools/check_application_elf.py",
+    "tools/check_user_elf.py",
+    "tools/application_elf_policy.py",
+    "tools/generate_bootstrap_fixture.py",
+    "tools/generate_ramfs_seed.py",
+    "tools/generate_userland_seed.py",
+    "user/",
 )
 
 for bootstrap_workflow in BOOTSTRAP_CROSS_GATE_WORKFLOWS:

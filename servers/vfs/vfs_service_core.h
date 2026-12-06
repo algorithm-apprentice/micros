@@ -51,6 +51,11 @@ bool micros_vfs_service_validate_configuration(
     struct micros_vfs_service_endpoints *endpoints
 );
 
+bool micros_vfs_service_validate_mfs_configuration(
+    const volatile struct micros_bootstrap_service_config *config,
+    struct micros_vfs_service_endpoints *endpoints
+);
+
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
 bool micros_vfs_service_validate_test_configuration(
     const volatile struct micros_bootstrap_service_config *config,

@@ -52,6 +52,7 @@ static bool ls_mode_is_canonical(uint32_t mode)
     return (
         type == MICROS_RAMFS_MODE_REGULAR
         || type == MICROS_RAMFS_MODE_DIRECTORY
+        || type == MICROS_VFS_MODE_SYMLINK
     ) && (
         mode
         & ~(

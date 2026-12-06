@@ -252,6 +252,23 @@
       }
     },
     {
+      "name": "riscv64-mfs-root",
+      "displayName": "RISC-V 64 system with a persistent MFS root",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-mfs-root",
+      "cacheVariables": {
+        "MICROS_BUILD_MFS_ROOT": "ON"
+      }
+    },
+    {
+      "name": "riscv64-mfs-root-test",
+      "inherits": "riscv64-mfs-root",
+      "binaryDir": "${sourceDir}/build/riscv64-mfs-root-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SHELL_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -761,6 +778,16 @@
       "name": "test-qemu-mfs",
       "configurePreset": "riscv64-mfs-service-test",
       "targets": ["test-qemu-mfs"]
+    },
+    {
+      "name": "build-mfs-root-image",
+      "configurePreset": "riscv64-mfs-root",
+      "targets": ["micros"]
+    },
+    {
+      "name": "test-qemu-mfs-root",
+      "configurePreset": "riscv64-mfs-root-test",
+      "targets": ["test-qemu-mfs-root"]
     },
     {
       "name": "build-tty-service-image",
@@ -1454,6 +1481,20 @@
       "steps": [
         { "type": "configure", "name": "riscv64-mfs-service-test" },
         { "type": "build", "name": "test-qemu-mfs" }
+      ]
+    },
+    {
+      "name": "build-mfs-root-image",
+      "steps": [
+        { "type": "configure", "name": "riscv64-mfs-root" },
+        { "type": "build", "name": "build-mfs-root-image" }
+      ]
+    },
+    {
+      "name": "test-qemu-mfs-root",
+      "steps": [
+        { "type": "configure", "name": "riscv64-mfs-root-test" },
+        { "type": "build", "name": "test-qemu-mfs-root" }
       ]
     },
     {
