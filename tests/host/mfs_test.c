@@ -73,8 +73,11 @@ static bool write_block(void *context, uint32_t block, const uint8_t *bytes, boo
     memcpy(disk->live[block], bytes, MICROS_MFS_BLOCK_SIZE);
     if (fua) {
         if (block == disk->failed_fua_block) {
-            disk->failed_fua_block = SIZE_MAX;
-            return false;
+            if (disk->fua_writes_to_skip == 0) {
+                disk->failed_fua_block = SIZE_MAX;
+                return false;
+            }
+            --disk->fua_writes_to_skip;
         }
         memcpy(disk->stable, disk->live, sizeof(disk->stable));
     } else if (disk->write_through) {

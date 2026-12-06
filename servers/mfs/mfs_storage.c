@@ -248,13 +248,17 @@ enum micros_mfs_result mfs_replay(struct mfs_request *request)
 
 enum micros_mfs_result mfs_finish_replay(struct mfs_request *request)
 {
+    struct micros_mfs_state *state = request->state;
     const struct micros_mfs_backend *backend = request->backend;
 
-    /* On a service restart the header may still be in BLK's cache after a
-       failed FUA. It must survive a power cut before any home block changes. */
-    if (request->state->edit_count != 0
-        && (!backend->flush(backend->context) || !install_edits(request))) {
-        return write_failed(request->state);
+    /* A failed header FUA may leave the committed header or its clear only
+       in BLK's cache. On a dirty mount make the observed header durable
+       before writing home blocks or reusing the journal for repairs. */
+    if (state->sb.mount_state == MICROS_MFS_STATE_DIRTY && !backend->flush(backend->context)) {
+        return write_failed(state);
+    }
+    if (state->edit_count != 0 && !install_edits(request)) {
+        return write_failed(state);
     }
     return MICROS_MFS_RESULT_OK;
 }

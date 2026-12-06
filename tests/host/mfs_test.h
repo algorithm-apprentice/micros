@@ -20,6 +20,7 @@ struct mfs_test_disk {
     size_t writes_until_cut;
     size_t read_error_block;
     size_t failed_fua_block;
+    size_t fua_writes_to_skip;
     bool cut;
     bool write_through;
 };

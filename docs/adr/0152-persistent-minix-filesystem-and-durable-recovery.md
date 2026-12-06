@@ -77,9 +77,10 @@ blocks (`24 <= total_blocks <= 32768`):
   FUA. A committed rename, including a new `..`, and its reference accounting
   are replayed together. No home block from an uncommitted request is written.
   An I/O failure during commit takes the instance out of service; a restarted
-  instance resolves the durable outcome through mount and replay. Replay
-  flushes the verified header before writing home blocks, including when it
-  observed a previously failed FUA still visible through the BLK cache.
+  instance resolves the durable outcome through mount and replay. A dirty
+  mount flushes the verified header before writing home blocks or reusing
+  journal slots for repairs. An empty header also requires this barrier:
+  a failed header-clear FUA can leave the clear visible only in the BLK cache.
 - **Device contract**: a writable device must advertise `FLUSH`. The recovery
   guarantee assumes atomic updates to the 4 KiB superblock and commit header
   and a device honoring flush ordering. Checksums reject torn or corrupt

@@ -139,6 +139,40 @@ static void test_replay_of_cached_header(void)
     assert_cut_tree(true);
 }
 
+static void test_repair_after_cached_header_clear(void)
+{
+    const uint32_t journal = MFS_TEST_BLOCKS - MICROS_MFS_JOURNAL_BLOCKS;
+    const uint8_t empty_header[MICROS_MFS_BLOCK_SIZE] = {0};
+    uint8_t data[] = {42};
+    struct mfs_test_node orphan;
+
+    CHECK(named(MICROS_MFS_MESSAGE_CREATE, root, "orphan") == MICROS_MFS_RESULT_OK);
+    orphan = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, orphan, data, sizeof(data)) == MICROS_MFS_RESULT_OK);
+
+    /* The unlink commits; only its final header clear fails, after BLK
+       cached the empty header. Keep the inode referenced for mount repair. */
+    disk.failed_fua_block = journal;
+    disk.fua_writes_to_skip = 1;
+    CHECK(named(MICROS_MFS_MESSAGE_UNLINK, root, "orphan") == MICROS_MFS_RESULT_IO);
+    CHECK(memcmp(disk.live[journal], empty_header, sizeof(empty_header)) == 0);
+    CHECK(memcmp(disk.stable[journal], empty_header, sizeof(empty_header)) != 0);
+
+    /* Restart MFS against the same cache and allow only one persistence step.
+       A journal image write here would invalidate the still-durable header. */
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    disk.writes_until_cut = 1;
+    CHECK(call(mfs_test_request(MICROS_MFS_MESSAGE_MOUNT, no_node)) == MICROS_MFS_RESULT_IO);
+    mfs_test_reboot(&disk);
+    CHECK(memcmp(disk.stable[journal], empty_header, sizeof(empty_header)) == 0);
+    mount_volume();
+    CHECK(mfs_test_get64(reply.payload + 24) == 1);
+    CHECK(mfs_test_get64(reply.payload + 32) == 1);
+    CHECK(named(MICROS_MFS_MESSAGE_LOOKUP, root, "orphan") == MICROS_MFS_RESULT_NOT_FOUND);
+    lookup_parents();
+    assert_cut_tree(true);
+}
+
 static void test_rename_cutpoints(void)
 {
     bool saw_before = false;
@@ -257,6 +291,7 @@ int main(void)
     put(mfs_test_reply_node(&reply));
     lookup_parents();
     test_rename_cutpoints();
+    test_repair_after_cached_header_clear();
     mixed_model();
     return EXIT_SUCCESS;
 }
