@@ -1,4 +1,5 @@
 #include "servers/pm/pm_service_internal.h"
+#include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_internal.h"
 
 #ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST
@@ -190,6 +191,29 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
     struct micros_pm_coordinator_response response;
     enum micros_pm_coordinator_error error;
 
+    {
+        struct micros_pm_process_handle caller;
+        uint64_t caller_pid = 0;
+
+        if (
+            micros_pm_find_running_by_endpoint(
+                &context->process_table, request->source, &caller, &caller_pid
+            ) == MICROS_PM_MODEL_OK
+            && context->process_table.records[caller.slot].signals.deferred_kill_signal != 0
+        ) {
+            uint32_t sig = context->process_table.records[caller.slot].signals.deferred_kill_signal;
+            bool still_deferred = false;
+
+            context->process_table.records[caller.slot].signals.deferred_kill_signal = 0;
+            error = pm_coordinator_kill_process(
+                &context->coordinator, backend, context, caller, sig, &still_deferred
+            );
+            if (error != MICROS_PM_COORDINATOR_OK || still_deferred) {
+                __builtin_trap();
+            }
+            return MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED;
+        }
+    }
     switch (request->type) {
     case MICROS_PM_MESSAGE_EXIT:
         error = micros_pm_coordinator_exit_request(
@@ -208,6 +232,15 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
         break;
     case MICROS_PM_MESSAGE_FORK:
         error = micros_pm_coordinator_fork_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
+    case MICROS_PM_MESSAGE_KILL:
+    case MICROS_PM_MESSAGE_SIGACTION:
+    case MICROS_PM_MESSAGE_SIGPROCMASK:
+    case MICROS_PM_MESSAGE_SIGSUSPEND:
+    case MICROS_PM_MESSAGE_SIGRETURN:
+        error = micros_pm_coordinator_signal_request(
             &context->coordinator, backend, context, request, &response
         );
         break;

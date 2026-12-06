@@ -1,10 +1,12 @@
 #ifndef MICROS_SERVERS_PM_CONTROL_H
 #define MICROS_SERVERS_PM_CONTROL_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "micros/pm.h"
 #include "micros/runtime.h"
+#include "micros/signal.h"
 
 micros_runtime_result_t micros_pm_control_reserve(
     struct micros_pm_reservation_result *result
@@ -72,6 +74,27 @@ micros_runtime_result_t micros_pm_control_exec_finish(
     uint64_t reservation_token,
     uint64_t final_load_token,
     uint64_t staging_mapping_generation
+);
+
+micros_runtime_result_t micros_pm_control_signal_stage(
+    uint32_t endpoint,
+    const struct micros_pm_signal_delivery *delivery
+);
+
+micros_runtime_result_t micros_pm_control_signal_return(
+    uint32_t endpoint,
+    uint64_t frame_sp,
+    struct micros_pm_signal_return_result *result
+);
+
+micros_runtime_result_t micros_pm_control_signal_stop(
+    uint32_t endpoint,
+    bool stop
+);
+
+micros_runtime_result_t micros_pm_control_kill_begin(
+    uint32_t endpoint,
+    struct micros_pm_exit_begin_result *result
 );
 
 #endif

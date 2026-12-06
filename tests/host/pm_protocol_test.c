@@ -80,7 +80,7 @@ static bool check_rejected_requests(struct pm_protocol_case *context)
             == MICROS_PM_PROTOCOL_BAD_VERSION
         && memcmp(&context->request, &context->sentinel, sizeof(context->request)) == 0
     );
-    context->message = pm_test_wait_request(UINT32_C(0x2), 0);
+    context->message = pm_test_wait_request(UINT32_C(0x8), 0);
     context->request = context->sentinel;
     EXPECT_TRUE(
         micros_pm_decode_request(&context->message, &context->request)

@@ -23,6 +23,7 @@ enum micros_pm_model_error pm_exit_prepare_begin(
         || (
             exit_kind != MICROS_PM_EXIT_NORMAL
             && exit_kind != MICROS_PM_EXIT_FAULT
+            && exit_kind != MICROS_PM_EXIT_SIGNALED
         )
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
@@ -80,6 +81,7 @@ void pm_exit_commit_begin(
         ].reap_pending = false;
     }
     pm_common_clear_wait(&record->wait);
+    pm_signal_clear_process(table, plan->process.slot);
 
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         struct micros_pm_process_record *child

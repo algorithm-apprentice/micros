@@ -102,6 +102,61 @@ bool pm_wait_stage_child(
     struct micros_pm_process_handle child,
     struct micros_pm_wait_outcome *outcome
 );
+bool pm_wait_notify_status_change(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle child,
+    enum micros_pm_exit_kind kind,
+    int32_t signal_code,
+    struct micros_pm_wait_outcome *outcome
+);
+void pm_signal_clear_process(struct micros_pm_table *table, uint16_t slot);
+void pm_signal_reset_on_exec(struct micros_pm_table *table, uint16_t slot);
+bool pm_signal_can_fork(const struct micros_pm_table *table, uint16_t parent_slot);
+void pm_signal_inherit_on_fork(
+    struct micros_pm_table *table,
+    uint16_t parent_slot,
+    uint16_t child_slot
+);
+const struct micros_pm_sigaction_entry *pm_signal_find_handler(
+    const struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo
+);
+void pm_signal_reset_handler_to_default(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo
+);
+enum micros_pm_result pm_signal_apply_sigaction(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    const struct micros_pm_request *request,
+    uint32_t *old_flags,
+    uint32_t *old_disposition,
+    uint64_t *old_handler_pc,
+    uint64_t *old_restorer_pc,
+    uint64_t *old_mask
+);
+void pm_signal_apply_sigprocmask(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t how,
+    uint64_t mask,
+    uint64_t *old_mask,
+    uint64_t *pending_mask
+);
+bool pm_signal_find_running_by_pid(
+    const struct micros_pm_table *table,
+    uint64_t pid,
+    struct micros_pm_process_handle *handle
+);
+bool pm_signal_state_is_clear(const struct micros_pm_signal_state *signals);
+bool pm_signal_record_is_valid(
+    const struct micros_pm_table *table,
+    uint16_t slot,
+    const struct micros_pm_process_record *record
+);
+bool pm_signal_pool_is_valid(const struct micros_pm_table *table);
 enum micros_pm_model_error pm_spawn_prepare_activation(
     struct micros_pm_table *table,
     struct micros_pm_process_handle child,

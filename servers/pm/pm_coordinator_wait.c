@@ -92,9 +92,14 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
     if (outcome.action != MICROS_PM_WAIT_ACTION_REPLY) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    if (outcome.child_pid == 0) {
+    if (
+        outcome.child_pid == 0
+        || outcome.exit_kind == MICROS_PM_EXIT_STOPPED
+        || outcome.exit_kind == MICROS_PM_EXIT_CONTINUED
+    ) {
         return pm_coordinator_reply_response(
-            request.type, outcome.reply_token, outcome.result, 0, MICROS_PM_EXIT_NONE, 0, response
+            request.type, outcome.reply_token, outcome.result,
+            outcome.child_pid, outcome.exit_kind, outcome.exit_code, response
         );
     }
     pm_common_zero_bytes(&outcomes, sizeof(outcomes));

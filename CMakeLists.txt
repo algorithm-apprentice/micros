@@ -1117,6 +1117,7 @@ set(
     servers/pm/pm_rollback.c
     servers/pm/pm_exit.c
     servers/pm/pm_wait.c
+    servers/pm/pm_signal.c
 )
 
 set(
@@ -1127,6 +1128,7 @@ set(
     servers/pm/pm_coordinator_spawn.c
     servers/pm/pm_coordinator_exec.c
     servers/pm/pm_coordinator_fork.c
+    servers/pm/pm_coordinator_signal.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c

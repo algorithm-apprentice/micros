@@ -95,6 +95,39 @@ static micros_runtime_result_t service_backend_exec_finish(
     );
 }
 
+static micros_runtime_result_t service_backend_signal_stage(
+    void *context, micros_endpoint_t endpoint, const struct micros_pm_signal_delivery *delivery
+)
+{
+    (void)context;
+    return micros_pm_control_signal_stage(endpoint, delivery);
+}
+
+static micros_runtime_result_t service_backend_signal_return(
+    void *context, micros_endpoint_t endpoint, uint64_t frame_sp,
+    struct micros_pm_signal_return_result *result
+)
+{
+    (void)context;
+    return micros_pm_control_signal_return(endpoint, frame_sp, result);
+}
+
+static micros_runtime_result_t service_backend_signal_stop(
+    void *context, micros_endpoint_t endpoint, bool stop
+)
+{
+    (void)context;
+    return micros_pm_control_signal_stop(endpoint, stop);
+}
+
+static micros_runtime_result_t service_backend_kill_begin(
+    void *context, micros_endpoint_t endpoint, struct micros_pm_exit_begin_result *result
+)
+{
+    (void)context;
+    return micros_pm_control_kill_begin(endpoint, result);
+}
+
 static micros_runtime_result_t service_backend_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
     uint32_t permissions, micros_grant_t *grant
@@ -158,6 +191,10 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .release_exited_process = service_backend_release,
         .exec_begin = service_backend_exec_begin,
         .exec_finish = service_backend_exec_finish,
+        .signal_stage = service_backend_signal_stage,
+        .signal_return = service_backend_signal_return,
+        .signal_stop = service_backend_signal_stop,
+        .kill_begin = service_backend_kill_begin,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

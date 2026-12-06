@@ -91,6 +91,8 @@ static enum micros_pm_coordinator_error run_stopped_exit(
     struct coordinator_exit_transaction *exit
 )
 {
+    struct micros_pm_process_handle parent =
+        exit->coordinator->table->records[exit->process.slot].parent;
     enum micros_pm_coordinator_error error = release_vfs_process(exit);
 
     if (error != MICROS_PM_COORDINATOR_OK) {
@@ -104,7 +106,19 @@ static enum micros_pm_coordinator_error run_stopped_exit(
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;
     }
-    return release_process_and_complete_waits(exit);
+    error = release_process_and_complete_waits(exit);
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
+    if (!pm_common_handle_is_none(parent)) {
+        bool ignored_died = false;
+
+        return pm_coordinator_post_signal(
+            exit->coordinator, exit->backend, exit->context, parent,
+            MICROS_SIGCHLD, false, &ignored_died
+        );
+    }
+    return MICROS_PM_COORDINATOR_OK;
 }
 
 static bool exit_backend_is_complete(const struct micros_pm_coordinator_backend *backend)
@@ -242,6 +256,14 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
     if (model_error != MICROS_PM_MODEL_OK) {
         return MICROS_PM_COORDINATOR_ERROR_STATE;
     }
+    if (
+        coordinator->table->records[exit.process.slot].signals.deferred_kill_signal == 0
+        && pm_coordinator_try_deliver_fault_signal(
+            coordinator, backend, backend_context, exit.process, exit_code, &error
+        )
+    ) {
+        return error;
+    }
     model_error = pm_exit_prepare_begin(
         coordinator->table, exit.process, MICROS_PM_EXIT_FAULT, exit_code, &plan
     );
@@ -259,5 +281,66 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
     if (error != MICROS_PM_COORDINATOR_OK || rejected) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
+    return run_stopped_exit(&exit);
+}
+
+enum micros_pm_coordinator_error pm_coordinator_kill_process(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target,
+    uint32_t signo,
+    bool *deferred
+)
+{
+    struct coordinator_exit_transaction exit;
+    struct pm_exit_begin_plan plan;
+    struct micros_pm_exit_begin_result result;
+    struct micros_pm_exit_effects effects;
+    enum micros_pm_model_error model_error;
+    micros_runtime_result_t status;
+
+    *deferred = false;
+    if (
+        coordinator == NULL || backend == NULL || backend->kill_begin == NULL
+        || backend->exit_detach == NULL || backend->release_exited_process == NULL
+        || backend->call == NULL || backend->reply == NULL
+    ) {
+        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+    }
+    pm_common_zero_bytes(&exit, sizeof(exit));
+    exit.process = target;
+    model_error = pm_exit_prepare_begin(
+        coordinator->table, target, MICROS_PM_EXIT_SIGNALED, (int32_t)signo, &plan
+    );
+    if (model_error == MICROS_PM_MODEL_ERROR_BUSY) {
+        *deferred = true;
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    if (model_error != MICROS_PM_MODEL_OK) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    exit.coordinator = coordinator;
+    exit.backend = backend;
+    exit.context = backend_context;
+    exit.endpoint = plan.record->endpoint;
+    exit.pid = plan.record->pid;
+    exit.load_token = plan.record->load_token;
+    exit.mapping_generation = plan.record->mapping_generation;
+    pm_common_zero_bytes(&result, sizeof(result));
+    status = backend->kill_begin(backend_context, exit.endpoint, &result);
+    if (status == MICROS_SYSCALL_ABI_STATE) {
+        *deferred = true;
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    if (
+        status != MICROS_SYSCALL_ABI_OK || result.version != MICROS_PM_EXIT_BEGIN_VERSION
+        || result.size != MICROS_PM_EXIT_BEGIN_SIZE || result.exit_token == 0
+        || result.reserved[0] != 0 || result.reserved[1] != 0
+    ) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    exit.exit_token = result.exit_token;
+    pm_exit_commit_begin(&plan, result.exit_token, &effects);
     return run_stopped_exit(&exit);
 }

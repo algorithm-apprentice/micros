@@ -126,32 +126,20 @@ _Static_assert(
     "signal frame offsets changed"
 );
 
-static inline bool micros_signal_is_valid(uint32_t signo)
-{
-    return signo >= MICROS_SIGNAL_MIN && signo <= MICROS_SIGNAL_MAX;
-}
+#define micros_signal_is_valid(signo) \
+    ((uint32_t)(signo) >= MICROS_SIGNAL_MIN && (uint32_t)(signo) <= MICROS_SIGNAL_MAX)
 
-static inline bool micros_signal_is_uncatchable(uint32_t signo)
-{
-    return signo == MICROS_SIGKILL || signo == MICROS_SIGSTOP;
-}
+#define micros_signal_is_uncatchable(signo) \
+    ((uint32_t)(signo) == MICROS_SIGKILL || (uint32_t)(signo) == MICROS_SIGSTOP)
 
-static inline enum micros_signal_default_action micros_signal_default_action(uint32_t signo)
-{
-    switch (signo) {
-    case MICROS_SIGCHLD:
-    case MICROS_SIGURG:
-        return MICROS_SIGNAL_DEFAULT_IGNORE;
-    case MICROS_SIGSTOP:
-    case MICROS_SIGTSTP:
-    case MICROS_SIGTTIN:
-    case MICROS_SIGTTOU:
-        return MICROS_SIGNAL_DEFAULT_STOP;
-    case MICROS_SIGCONT:
-        return MICROS_SIGNAL_DEFAULT_CONTINUE;
-    default:
-        return MICROS_SIGNAL_DEFAULT_TERMINATE;
-    }
-}
+#define micros_signal_default_action(signo) \
+    (((uint32_t)(signo) == MICROS_SIGCHLD || (uint32_t)(signo) == MICROS_SIGURG) \
+         ? MICROS_SIGNAL_DEFAULT_IGNORE \
+         : (((uint32_t)(signo) == MICROS_SIGSTOP || (uint32_t)(signo) == MICROS_SIGTSTP \
+             || (uint32_t)(signo) == MICROS_SIGTTIN || (uint32_t)(signo) == MICROS_SIGTTOU) \
+                ? MICROS_SIGNAL_DEFAULT_STOP \
+                : ((uint32_t)(signo) == MICROS_SIGCONT \
+                       ? MICROS_SIGNAL_DEFAULT_CONTINUE \
+                       : MICROS_SIGNAL_DEFAULT_TERMINATE)))
 
 #endif
