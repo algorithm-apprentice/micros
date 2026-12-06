@@ -378,8 +378,8 @@ rollback, and normal-exit ordering are fixed by
 
 Applications call VFS. VFS owns descriptors and routes requests to the
 configured root filesystem, RAMFS or MFS.
-Because direct grants cannot be forwarded, each transfer uses two checked
-grant hops through a resident VFS bounce buffer. A VFS-owned synthetic console
+Backend transfers use two checked grant hops through resident VFS storage.
+A VFS-owned synthetic console
 object routes descriptors 0, 1, and 2 to TTY without adding RAMFS device nodes
 or dynamic driver discovery. RAMFS does not communicate with block drivers in
 the shell MVP.
@@ -393,6 +393,13 @@ sparse holes read as zero, writes commit one complete page-bounded request,
 and directory enumeration returns complete fixed backend records plus a
 continuation cursor. VFS later translates those records and owns every
 application-visible file position and descriptor.
+
+[ADR-0156](../adr/0156-vfs-posix-descriptors-and-pipes.md) adds shared-offset
+duplication and seek, per-descriptor close-on-exec flags, and metadata queries
+for both roots. Anonymous pipes are VFS-owned stream objects: the two ends are
+shared open files, bytes stay in a resident ring, and only the application-to-VFS
+grant is needed. A deferred pipe request retains its one-shot reply token until
+data, space, or final end closure makes it ready.
 
 On MFS, VFS walks individual components and releases each temporary inode
 reference as it goes. MFS uses separate grants to BLK and journals each

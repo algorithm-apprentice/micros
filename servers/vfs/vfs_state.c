@@ -280,10 +280,6 @@ static enum micros_vfs_core_error validate_open_file_shape(
     }
     if (
         open_file->state != MICROS_VFS_OPEN_FILE_ACTIVE
-        || (
-            open_file->kind != MICROS_VFS_OBJECT_RAMFS
-            && open_file->kind != MICROS_VFS_OBJECT_CONSOLE
-        )
         || open_file->access == 0
         || (
             open_file->access
@@ -291,7 +287,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
         ) != 0
         || (
             open_file->open_flags
-                & ~MICROS_VFS_OPEN_DEFINED_MASK
+                & ~(MICROS_VFS_OPEN_DEFINED_MASK & ~MICROS_VFS_OPEN_CLOEXEC)
         ) != 0
         || open_file->access
             != (
@@ -318,21 +314,34 @@ static enum micros_vfs_core_error validate_open_file_shape(
             MICROS_VFS_OPEN_CREATE
             | MICROS_VFS_OPEN_DIRECTORY
         )
-        || open_file->reserved != 0
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (open_file->kind == MICROS_VFS_OBJECT_CONSOLE) {
-        return (
-            open_file->vnode == 0
-            && open_file->open_flags == open_file->access
-            && open_file->position == 0
-        )
-            ? MICROS_VFS_CORE_OK
-            : MICROS_VFS_CORE_ERROR_INVARIANT;
+    switch (open_file->kind) {
+    case MICROS_VFS_OBJECT_CONSOLE:
+        return open_file->vnode == 0 && open_file->pipe == 0
+            && open_file->open_flags == open_file->access && open_file->position == 0
+            ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
+    case MICROS_VFS_OBJECT_PIPE: {
+        if (open_file->vnode != 0 || open_file->open_flags != open_file->access
+            || open_file->position != 0 || !vfs_reference_is_valid(open_file->pipe, MICROS_VFS_PIPE_CAPACITY)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        const struct micros_vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
+
+        return ((open_file->access == MICROS_VFS_ACCESS_READ && pipe->reader == open_file_slot + 1)
+                || (open_file->access == MICROS_VFS_ACCESS_WRITE && pipe->writer == open_file_slot + 1))
+            ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    case MICROS_VFS_OBJECT_NONE:
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    case MICROS_VFS_OBJECT_RAMFS:
+        break;
     }
     if (
-        !vfs_reference_is_valid(
+        open_file->kind != MICROS_VFS_OBJECT_RAMFS
+        || open_file->pipe != 0
+        || !vfs_reference_is_valid(
             open_file->vnode,
             MICROS_VFS_VNODE_CAPACITY
         )
@@ -368,7 +377,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
         || (
             !vfs_mode_is_directory(vnode->mode)
             && open_file->position
-                 > vfs_file_size_limit(state)
+                 > INT64_MAX
         )
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -401,17 +410,19 @@ static enum micros_vfs_core_error validate_descriptor_references(
         ) {
             uint16_t reference =
                 process->descriptors[descriptor];
+            uint8_t flags = process->descriptor_flags[descriptor];
 
             if (
-                reference != 0
-                && (
+                (flags & ~MICROS_VFS_FD_DEFINED_MASK) != 0
+                || (reference == 0 && flags != 0)
+                || (reference != 0 && (
                     !vfs_reference_is_valid(
                         reference,
                         MICROS_VFS_OPEN_FILE_CAPACITY
                     )
                     || state->open_files[reference - 1].state
                         != MICROS_VFS_OPEN_FILE_ACTIVE
-                )
+                ))
             ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
@@ -735,9 +746,14 @@ static enum micros_vfs_core_error validate_pending_resources(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         return MICROS_VFS_CORE_OK;
-    default:
+    case MICROS_VFS_PENDING_NONE:
+    case MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT:
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
+    case MICROS_VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE:
+#endif
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    return MICROS_VFS_CORE_ERROR_INVARIANT;
 }
 
 static enum micros_vfs_core_error validate_pending(
@@ -905,6 +921,7 @@ validate_hidden_spawn_process(
         if (
             child->descriptors[descriptor]
                 != spawn->child_descriptors[descriptor]
+            || child->descriptor_flags[descriptor] != 0
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -1220,7 +1237,7 @@ enum micros_vfs_core_error micros_vfs_state_initialize(
     return MICROS_VFS_CORE_OK;
 }
 
-enum micros_vfs_core_error micros_vfs_state_validate(
+enum micros_vfs_core_error vfs_state_validate_runtime(
     const struct micros_vfs_state *state
 )
 {
@@ -1302,4 +1319,14 @@ enum micros_vfs_core_error micros_vfs_state_validate(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_state *state)
+{
+    enum micros_vfs_core_error error = vfs_state_validate_runtime(state);
+
+    if (error == MICROS_VFS_CORE_OK && !vfs_pipe_state_is_valid(state)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    return error;
 }

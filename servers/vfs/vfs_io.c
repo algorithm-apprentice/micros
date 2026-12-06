@@ -113,19 +113,12 @@ enum micros_vfs_core_error vfs_io_handle_close(
         vfs_prepare_result(request, result, action);
         return MICROS_VFS_CORE_OK;
     }
-    (void)open_file;
-    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+    if (open_file->kind != MICROS_VFS_OBJECT_PIPE && state->pending.state != MICROS_VFS_PENDING_NONE) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
         return MICROS_VFS_CORE_OK;
     }
-    state->processes[process_slot]
-        .descriptors[request->descriptor] = 0;
     if (
-        vfs_release_open_file_reference(
-            state,
-            open_file_slot,
-            io
-        ) != MICROS_VFS_CORE_OK
+        vfs_close_descriptor(state, process_slot, request->descriptor, io) != MICROS_VFS_CORE_OK
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -358,7 +351,6 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
     micros_grant_t grant = MICROS_GRANT_NONE;
     uint64_t expected_position;
     uint64_t expected_size;
-
     if (
         io == NULL
         || io->client_copy == NULL
@@ -387,6 +379,12 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
     }
     if (copy_result != MICROS_VFS_CLIENT_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    /* Backends still check the write extent after their ordinary admission. */
+    if (open_file->position > vfs_file_size_limit(state)) {
+        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
+        return MICROS_VFS_CORE_OK;
     }
     if (
         vfs_create_backend_grant(
@@ -876,6 +874,7 @@ static enum micros_vfs_core_error resolve_transfer_target(
     if (
         *result == MICROS_VFS_RESULT_OK
         && state->pending.state != MICROS_VFS_PENDING_NONE
+        && ((*open_file)->kind != MICROS_VFS_OBJECT_PIPE || state->pending.endpoint == request->source)
     ) {
         *result = MICROS_VFS_RESULT_BUSY;
     }
@@ -1012,7 +1011,8 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
         action->position = open_file->position;
         return MICROS_VFS_CORE_OK;
     }
-    if (open_file->kind == MICROS_VFS_OBJECT_CONSOLE) {
+    switch (open_file->kind) {
+    case MICROS_VFS_OBJECT_CONSOLE:
         return route_console_transfer(
             state,
             process_slot,
@@ -1022,12 +1022,12 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
             &result,
             action
         );
+    case MICROS_VFS_OBJECT_RAMFS:
+        return route_regular_transfer(state, open_file, request, io, action);
+    case MICROS_VFS_OBJECT_PIPE:
+        return vfs_pipe_handle_transfer(state, process_slot, open_file, request, io, action);
+    case MICROS_VFS_OBJECT_NONE:
+        break;
     }
-    return route_regular_transfer(
-        state,
-        open_file,
-        request,
-        io,
-        action
-    );
+    return MICROS_VFS_CORE_ERROR_INVARIANT;
 }

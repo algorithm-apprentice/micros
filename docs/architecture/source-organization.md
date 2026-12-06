@@ -94,8 +94,9 @@ token consumption.
 The first migration target is the portable VFS core. Its accepted runtime
 behavior remains defined by
 [ADR-0049](../adr/0049-vfs-service-and-application-io-protocol.md),
-[ADR-0050](../adr/0050-post-handoff-elf-spawn.md), and
-[ADR-0153](../adr/0153-vfs-mfs-root-filesystem.md). The organizational baseline
+[ADR-0050](../adr/0050-post-handoff-elf-spawn.md),
+[ADR-0153](../adr/0153-vfs-mfs-root-filesystem.md), and
+[ADR-0156](../adr/0156-vfs-posix-descriptors-and-pipes.md). The organizational baseline
 is [the MINIX VFS source-organization note](../research/minix-vfs-source-organization.md).
 
 The target production layout is:
@@ -106,8 +107,10 @@ The target production layout is:
 | `vfs_state.c` | Initialization, canonical whole-state validation, and validation-only helpers |
 | `vfs_ownership.c` | Fixed-table lookup, slot reservation, descriptor/open-file/vnode reference primitives, and reference release |
 | `vfs_transfer.c` | Checked client access plus VFS-owned direct-grant and bounce-page transfer primitives |
-| `vfs_namespace.c` | One-time root mount, path lookup dispatch, vnode integration, open/create, mkdir, and chdir |
+| `vfs_namespace.c` | One-time root mount, path lookup dispatch, vnode integration, open/create, mkdir, chdir, and stat |
 | `vfs_io.c` | Close, regular-file read/write, getdents, and common application transfer routing |
+| `vfs_descriptor.c` | Pipe descriptor publication, descriptor duplication and flags, seek, and fstat |
+| `vfs_pipe.c` | Pipe buffer, deferred direct-grant transfers, waiter lifecycle, and end closure |
 | `vfs_console.c` | TTY submission, collection, retry, cancellation, pending-operation state, notification handling, and test drain |
 | `vfs_process.c` | Process attach, trusted descriptor sharing, detach orchestration, and process-owned cleanup |
 | `vfs_spawn.c` | Image and descriptor preparation, hidden commit/revert, abort, release, and spawn-token helpers |
@@ -120,18 +123,22 @@ The target production layout is:
 
 The private dependency direction is:
 
-- `vfs_ownership.c` and `vfs_transfer.c` are low-level leaves;
+- `vfs_transfer.c` is a low-level leaf;
+- `vfs_pipe.c` uses transfer and state helpers; `vfs_ownership.c` calls pipe
+  end release when it drops the last reference to a pipe open file;
+- `vfs_descriptor.c` uses the ownership primitives to reserve and replace
+  descriptors;
 - `vfs_namespace.c` depends only on ownership and transfer primitives;
 - `vfs_console.c` depends only on ownership and transfer primitives;
-- `vfs_io.c` may depend on ownership, transfer, namespace, and console
+- `vfs_io.c` may depend on ownership, transfer, namespace, pipe, and console
   primitives;
-- `vfs_process.c` may depend on ownership and console cleanup primitives;
+- `vfs_process.c` may depend on ownership, pipe and console cleanup primitives;
 - `vfs_spawn.c` may depend on ownership, transfer, and namespace primitives;
 - `vfs_state.c` may use read-only ownership queries but invokes no operation
   handler;
 - `vfs_core.c` depends on state validation and the responsibility handlers;
-- `vfs_service_core.c` depends only on `vfs_core.h` and the public portable
-  facade;
+- `vfs_service_core.c` depends on the public portable facade and shares the
+  reply field rules in `lib/vfs/vfs_protocol.h` with the application client;
 - `vfs_service.c` depends on `vfs_service_core.h` plus target runtime and IPC
   adapters.
 

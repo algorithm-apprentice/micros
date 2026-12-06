@@ -60,6 +60,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-mfs",
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
+    "test-qemu-vfs-posix",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -120,6 +121,7 @@ IMAGE_INPUTS = {
         "include/micros/",
         "lib/runtime/",
         "lib/spawn/",
+        "lib/vfs/",
         "servers/vfs/",
         "tools/check_user_elf.py",
     ),
@@ -187,6 +189,7 @@ IMAGE_INPUTS = {
         "lib/algorithm/",
         "lib/application/",
         "lib/spawn/",
+        "lib/vfs/",
         "user/",
         "tests/qemu/elf_spawn_init.c",
         "tests/qemu/elf_spawn_child.c",
@@ -1599,6 +1602,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-mfs",
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
+    "test-qemu-vfs-posix",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1802,6 +1806,7 @@ VFS_CORE_TEST_INPUTS = (
     "tests/host/vfs_core_io_test.c",
     "tests/host/vfs_core_directory_test.c",
     "tests/host/vfs_core_console_test.c",
+    "tests/host/vfs_core_posix_test.c",
 )
 
 VFS_SPAWN_TEST_INPUTS = (
@@ -1827,6 +1832,10 @@ VFS_SERVICE_TEST_INPUTS = (
 
 VFS_MODEL_TEST_INPUTS = (
     "tests/host/vfs_model_test.c",
+    "tests/host/vfs_pipe_model_test.c",
+    "tests/host/vfs_core_test_fixture.c",
+    "tests/host/vfs_core_test_fixture.h",
+    "tests/host/vfs_test_suites.h",
     "tests/host/vfs_model_internal.h",
     "tests/host/vfs_model_context.c",
     "tests/host/vfs_model_reference.c",
@@ -2212,6 +2221,7 @@ GATE_INPUTS["test-qemu-vfs"] = GATE_INPUTS[
     "test-qemu-ramfs"
 ] + VFS_QEMU_TEST_INPUTS + (
     "include/micros/vfs.h",
+    "lib/vfs/",
     "kernel/vfs_service_test.c",
     "kernel/vfs_service_test.h",
     "kernel/vfs_service_test_fixture.h",
@@ -2432,6 +2442,9 @@ GATE_INPUTS["test-qemu-vm-fault"] = GATE_INPUTS["test-qemu-shell"] + (
     "servers/vm/vm_dynamic_runtime.h",
     "tests/qemu/vm_fault_probe.c",
 )
+GATE_INPUTS["test-qemu-vfs-posix"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/vfs_posix_probe.c",
+)
 IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
     "CMakeLists.txt",
     "CMakePresets.json",
@@ -2442,6 +2455,7 @@ IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_IN
     "lib/application/",
     "lib/runtime/",
     "lib/spawn/",
+    "lib/vfs/",
     "servers/pm/",
     "servers/tty/",
     "servers/vfs/",
@@ -2552,6 +2566,7 @@ SLOW_MODEL_INPUTS = {
         "CMakePresets.json",
         "include/micros/",
         "lib/spawn/",
+        "lib/vfs/",
         "lib/vm/",
         "servers/pm/",
         "servers/vm/",

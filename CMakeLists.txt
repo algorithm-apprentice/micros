@@ -161,6 +161,7 @@ option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
+option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -307,6 +308,9 @@ if(MICROS_BUILD_MFS_ROOT AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_B
 endif()
 if(MICROS_BUILD_VM_FAULT_TEST AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
     message(FATAL_ERROR "The VM fault test may only be combined with the shell test")
+endif()
+if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST))
+    message(FATAL_ERROR "The VFS POSIX probe requires the RAMFS shell test image")
 endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
@@ -683,9 +687,16 @@ set(
     servers/vfs/vfs_transfer.c
     servers/vfs/vfs_namespace.c
     servers/vfs/vfs_io.c
+    servers/vfs/vfs_descriptor.c
+    servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_process.c
     servers/vfs/vfs_spawn.c
+)
+set_source_files_properties(
+    servers/vfs/vfs_descriptor.c servers/vfs/vfs_io.c
+    servers/vfs/vfs_ownership.c servers/vfs/vfs_state.c
+    PROPERTIES COMPILE_OPTIONS -Wswitch-enum
 )
 
 set(
@@ -706,6 +717,7 @@ set(
     tests/host/vfs_core_io_test.c
     tests/host/vfs_core_directory_test.c
     tests/host/vfs_core_console_test.c
+    tests/host/vfs_core_posix_test.c
 )
 
 set(
@@ -728,6 +740,8 @@ set(
     tests/host/vfs_model_console_operations.c
     tests/host/vfs_model_pressure.c
     tests/host/vfs_model_trace.c
+    tests/host/vfs_core_test_fixture.c
+    tests/host/vfs_pipe_model_test.c
 )
 
 set(
@@ -3638,6 +3652,12 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --vm-fault-probe-elf "$<TARGET_FILE:micros_vm_fault_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_vm_fault_probe)
         endif()
+        if(MICROS_BUILD_VFS_POSIX_TEST)
+            micros_add_application(micros_vfs_posix_probe vfsposix
+                ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/vfs_posix_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --vfs-posix-probe-elf "$<TARGET_FILE:micros_vfs_posix_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_vfs_posix_probe)
+        endif()
         if(MICROS_BUILD_SHELL_TEST)
             target_sources(
                 micros_init
@@ -5802,6 +5822,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_VM_FAULT_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_VM_FAULT_TEST=1)
     endif()
+    if(MICROS_BUILD_VFS_POSIX_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_VFS_POSIX_TEST=1)
+    endif()
 endif()
 
 if(MICROS_BUILD_SHELL_TEST)
@@ -6676,6 +6699,41 @@ elseif(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_VM_FAULT_TEST)
             --exact-transcript-line "MICROS_VM_FAULT_CONTAINMENT_PASS"
             --exact-transcript-line "micros$$ exit"
             --exact-transcript-line "MICROS_VM_FAULT_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+elseif(MICROS_BUILD_VFS_POSIX_TEST)
+    add_custom_target(
+        test-qemu-vfs-posix
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_VFS_POSIX_PROBE_PASS"
+            --marker "MICROS_VFS_POSIX_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "2f7362696e2f766673706f7369780d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ /sbin/vfsposix"
+            --exact-transcript-line "MICROS_VFS_POSIX_PROBE_PASS"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line "MICROS_VFS_POSIX_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

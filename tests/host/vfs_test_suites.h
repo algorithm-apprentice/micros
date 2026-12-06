@@ -63,5 +63,7 @@ bool vfs_core_console_test_drain_run(
     struct vfs_core_test_context *context
 );
 bool micros_vfs_spawn_test_run(void);
+bool vfs_core_posix_run(struct vfs_core_test_context *context);
+bool vfs_pipe_model_run(void);
 
 #endif

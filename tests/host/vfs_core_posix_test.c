@@ -1,0 +1,472 @@
+#include "tests/host/vfs_core_test_fixture.h"
+#include "tests/host/vfs_test_suites.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(expression) \
+    do { \
+        if (!(expression)) { \
+            fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+            return false; \
+        } \
+    } while (false)
+
+static bool dispatch(
+    struct vfs_core_test_context *context, const struct micros_vfs_request *request,
+    struct micros_vfs_result_action *action
+)
+{
+    return micros_vfs_handle_request(&context->state, request, &context->fixture.io, action)
+        == MICROS_VFS_CORE_OK;
+}
+
+static bool fd_call(
+    struct vfs_core_test_context *context, micros_endpoint_t endpoint,
+    uint32_t type, uint32_t fd, enum micros_vfs_result result
+)
+{
+    struct micros_vfs_request request = vfs_core_test_request(context, type);
+    struct micros_vfs_result_action action;
+
+    request.source = endpoint;
+    request.descriptor = fd;
+    return dispatch(context, &request, &action) && action.active && action.result == result;
+}
+
+static bool shared_offset_and_flags(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_result_action action;
+    struct micros_vfs_request request;
+    uint32_t original;
+    uint32_t duplicate;
+    uint32_t writable;
+    uint64_t node;
+    uint64_t size;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    request = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/etc/motd",
+                                         MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CLOEXEC, 0);
+    CHECK(dispatch(context, &request, &action) && action.active
+          && action.result == MICROS_VFS_RESULT_OK);
+    original = action.descriptor;
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, request.grant));
+
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP);
+    request.descriptor = original;
+    request.target_descriptor = 6;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.descriptor == 6);
+    duplicate = action.descriptor;
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCNTL);
+    request.descriptor = original;
+    request.command = MICROS_VFS_FCNTL_GETFD;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.descriptor == MICROS_VFS_FD_CLOEXEC);
+    request.descriptor = duplicate;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.descriptor == 0);
+    request.command = MICROS_VFS_FCNTL_SETFD;
+    request.argument = MICROS_VFS_FD_CLOEXEC;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request.command = MICROS_VFS_FCNTL_GETFL;
+    request.argument = 0;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.descriptor == MICROS_VFS_OPEN_READ);
+
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+    request.descriptor = duplicate;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.mode == (MICROS_RAMFS_MODE_REGULAR | 0644)
+          && action.transferred_count == sizeof("micros test fixture\n") - 1);
+    size = action.transferred_count;
+    node = action.position;
+    uint64_t old_put_count = context->fixture.putnode_count;
+    request = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/etc/motd", 0, 0);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.position == node && action.transferred_count == size
+          && context->fixture.putnode_count == old_put_count + 1);
+
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    request.descriptor = original;
+    request.command = MICROS_VFS_SEEK_END;
+    request.seek_offset = -2;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.position == size - 2);
+    request.descriptor = duplicate;
+    request.command = MICROS_VFS_SEEK_CUR;
+    request.seek_offset = INT64_MIN;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_RANGE);
+    request.seek_offset = INT64_MAX;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_RANGE);
+    request.seek_offset = 3;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.position == size + 1);
+    request.descriptor = original;
+    request.seek_offset = 0;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.position == size + 1);
+    request.descriptor = 0;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_NOT_SEEKABLE);
+
+    request = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/etc/motd", MICROS_VFS_OPEN_WRITE, 0);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    writable = action.descriptor;
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, request.grant));
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    request.descriptor = writable;
+    request.command = MICROS_VFS_SEEK_SET;
+    request.seek_offset = INT64_MAX;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.position == INT64_MAX);
+    const uint8_t byte = 'x';
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+    request.descriptor = writable;
+    request.count = 1;
+    request.grant = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint,
+        MICROS_GRANT_PERMISSION_READ, &byte, sizeof(byte));
+    size_t backend_calls = context->fixture.ramfs_calls;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_RANGE
+          && context->fixture.ramfs_calls == backend_calls);
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    request.descriptor = writable;
+    request.command = MICROS_VFS_SEEK_CUR;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.position == INT64_MAX);
+    request.command = MICROS_VFS_SEEK_SET;
+    request.seek_offset = MICROS_RAMFS_FILE_SIZE_MAX - 1;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+    static const uint8_t excess[] = {'x', 'y'};
+    request.descriptor = writable;
+    request.count = sizeof(excess);
+    request.grant = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint,
+        MICROS_GRANT_PERMISSION_READ, excess, sizeof(excess));
+    context->fixture.force_backend_grant_capacity = true;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_NO_SPACE);
+    context->fixture.force_backend_grant_capacity = false;
+    context->fixture.inject_ramfs_result = true;
+    context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_WRITE;
+    context->fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_RANGE;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_RANGE);
+
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    request.descriptor = MICROS_VFS_DESCRIPTOR_CAPACITY;
+    request.command = 3;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+    request.type = MICROS_VFS_MESSAGE_FCNTL;
+    request.command = MICROS_VFS_FCNTL_SETFD;
+    request.argument = 2;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+    request.type = MICROS_VFS_MESSAGE_DUP;
+    request.command = 0;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+    return true;
+}
+
+static const micros_endpoint_t first_writer = UINT32_C(0x2008);
+static const micros_endpoint_t second_writer = UINT32_C(0x2009);
+
+static bool share_end(
+    struct vfs_core_test_context *context, uint32_t fd, micros_endpoint_t endpoint
+)
+{
+    enum micros_vfs_trusted_result result;
+
+    return micros_vfs_attach_console(&context->state, endpoint, 0, &result) == MICROS_VFS_CORE_OK
+        && result == MICROS_VFS_TRUSTED_OK
+        && micros_vfs_share_descriptor(&context->state, context->application_endpoint, fd,
+                                       endpoint, fd, &result) == MICROS_VFS_CORE_OK
+        && result == MICROS_VFS_TRUSTED_OK;
+}
+
+static struct micros_vfs_request transfer(
+    struct vfs_core_test_context *context, micros_endpoint_t endpoint, uint32_t fd,
+    uint64_t token, const uint8_t *data, uint32_t count
+)
+{
+    struct micros_vfs_request request = vfs_core_test_request(context,
+        data == NULL ? MICROS_VFS_MESSAGE_READ : MICROS_VFS_MESSAGE_WRITE);
+
+    request.source = endpoint;
+    request.descriptor = fd;
+    request.reply_token = token;
+    request.count = count;
+    request.grant = vfs_test_fixture_add_application_grant(&context->fixture, endpoint,
+        data == NULL ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ, data, count);
+    return request;
+}
+
+static bool exit_process(struct vfs_core_test_context *context, micros_endpoint_t endpoint)
+{
+    struct micros_vfs_control_request request = vfs_core_test_exit_request(context, endpoint);
+    struct micros_vfs_control_result_action action;
+
+    return micros_vfs_handle_control(&context->state, &request, &context->fixture.io, &action)
+        == MICROS_VFS_CORE_OK && action.active && action.result == MICROS_VFS_CONTROL_RESULT_OK;
+}
+
+static bool write_fifo_and_last_reader(struct vfs_core_test_context *context)
+{
+    uint8_t initial[MICROS_VFS_PIPE_BUF - 1];
+    const uint8_t first[] = {'a', 'b'};
+    const uint8_t second[] = {'c'};
+    struct micros_vfs_result_action action;
+    struct micros_vfs_request request;
+    uint32_t rd;
+    uint32_t wr;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t owner = context->application_endpoint;
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    request.argument = MICROS_VFS_FD_CLOEXEC;
+    CHECK(dispatch(context, &request, &action) && action.active
+          && action.result == MICROS_VFS_RESULT_OK && action.descriptor == 3 && action.mode == 4);
+    rd = action.descriptor;
+    wr = action.mode;
+    CHECK(share_end(context, wr, first_writer) && share_end(context, wr, second_writer));
+    memset(initial, 'x', sizeof(initial));
+    request = transfer(context, owner, wr, 10, initial, sizeof(initial));
+    CHECK(dispatch(context, &request, &action) && action.active
+          && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == sizeof(initial));
+    request = transfer(context, first_writer, wr, 11, first, sizeof(first));
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    request = transfer(context, second_writer, wr, 12, second, sizeof(second));
+    CHECK(dispatch(context, &request, &action) && !action.active);
+
+    request = transfer(context, owner, rd, 13, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && action.active && action.transferred_count == 1
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 11
+          && context->fixture.async_replies[0].transferred_count == 2);
+    request = transfer(context, owner, rd, 14, NULL, MICROS_VFS_PIPE_BUF);
+    CHECK(dispatch(context, &request, &action) && action.active
+          && action.transferred_count == MICROS_VFS_PIPE_BUF
+          && context->fixture.async_reply_count == 2
+          && context->fixture.async_replies[1].reply_token == 12);
+    const uint8_t *bytes = vfs_test_fixture_application_bytes(&context->fixture, request.grant);
+    CHECK(bytes != NULL && memcmp(bytes, initial, sizeof(initial) - 1) == 0
+          && memcmp(bytes + sizeof(initial) - 1, first, sizeof(first)) == 0);
+    request = transfer(context, owner, rd, 15, NULL, 4);
+    CHECK(dispatch(context, &request, &action) && action.active && action.transferred_count == 1
+          && vfs_test_fixture_application_bytes(&context->fixture, request.grant)[0] == 'c');
+
+    request = transfer(context, first_writer, wr, 16, initial, sizeof(initial));
+    CHECK(dispatch(context, &request, &action) && action.active && action.result == MICROS_VFS_RESULT_OK);
+    request = transfer(context, second_writer, wr, 17, first, sizeof(first));
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+    request.descriptor = 15; /* A bad source must leave the last read end intact. */
+    request.target_descriptor = rd;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_DESCRIPTOR
+          && context->fixture.async_reply_count == 2);
+    request.descriptor = wr;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.descriptor == rd && context->fixture.async_reply_count == 3
+          && context->fixture.async_replies[2].reply_token == 17
+          && context->fixture.async_replies[2].result == MICROS_VFS_RESULT_BROKEN_PIPE
+          && context->fixture.async_replies[2].transferred_count == 0);
+    request = transfer(context, owner, wr, 18, second, sizeof(second));
+    CHECK(dispatch(context, &request, &action) && action.active
+          && action.result == MICROS_VFS_RESULT_BROKEN_PIPE);
+    CHECK(exit_process(context, first_writer) && exit_process(context, second_writer));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, rd, MICROS_VFS_RESULT_OK)
+          && fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, wr, MICROS_VFS_RESULT_OK));
+    return true;
+}
+
+static bool exit_unlinks_waiter(struct vfs_core_test_context *context, bool owns_last_reader)
+{
+    uint8_t bytes[MICROS_VFS_PIPE_BUF - 1] = {0};
+    const uint8_t large[] = {1, 2};
+    const uint8_t small = 3;
+    struct micros_vfs_result_action action;
+    struct micros_vfs_request request;
+    enum micros_vfs_trusted_result trusted;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t owner = context->application_endpoint;
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    uint32_t rd = action.descriptor;
+    uint32_t wr = action.mode;
+
+    CHECK(share_end(context, wr, first_writer) && share_end(context, wr, second_writer));
+    if (owns_last_reader) {
+        CHECK(micros_vfs_share_descriptor(&context->state, owner, rd, first_writer, rd, &trusted)
+              == MICROS_VFS_CORE_OK && trusted == MICROS_VFS_TRUSTED_OK);
+        CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, rd, MICROS_VFS_RESULT_OK));
+    }
+    request = transfer(context, owner, wr, 1, bytes, sizeof(bytes));
+    CHECK(dispatch(context, &request, &action) && action.active && action.result == MICROS_VFS_RESULT_OK);
+    request = transfer(context, first_writer, wr, 2, large, sizeof(large));
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    request = transfer(context, second_writer, wr, 3, &small, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    CHECK(exit_process(context, first_writer) && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 3);
+    CHECK(context->fixture.async_replies[0].result == (owns_last_reader
+          ? MICROS_VFS_RESULT_BROKEN_PIPE : MICROS_VFS_RESULT_OK));
+    CHECK(context->fixture.async_replies[0].transferred_count == (owns_last_reader ? 0U : 1U));
+    /* Reuse the process slot with a new endpoint generation. */
+    CHECK(share_end(context, wr, first_writer + UINT32_C(0x1000)));
+    CHECK(exit_process(context, first_writer + UINT32_C(0x1000)));
+    return true;
+}
+
+static bool deferred_read_and_eof(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_result_action action;
+    struct micros_vfs_request request;
+    const uint8_t byte = 'q';
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t owner = context->application_endpoint;
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    uint32_t rd = action.descriptor;
+    uint32_t wr = action.mode;
+
+    CHECK(share_end(context, rd, first_writer) && share_end(context, rd, second_writer));
+    request = transfer(context, first_writer, rd, 1, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, request.grant));
+    request = transfer(context, second_writer, rd, 2, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    micros_grant_t read_grant = request.grant;
+    request = transfer(context, owner, wr, 3, &byte, 1);
+    CHECK(dispatch(context, &request, &action) && action.active && action.transferred_count == 1
+          && context->fixture.async_reply_count == 2
+          && context->fixture.async_replies[0].reply_token == 1
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_GRANT
+          && context->fixture.async_replies[1].reply_token == 2
+          && context->fixture.async_replies[1].result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_replies[1].transferred_count == 1
+          && vfs_test_fixture_application_bytes(&context->fixture, read_grant)[0] == byte);
+    request = transfer(context, first_writer, rd, 4, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    request = transfer(context, second_writer, rd, 5, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    CHECK(exit_process(context, owner) && context->fixture.async_reply_count == 4);
+    for (size_t index = 2; index < 4; ++index) {
+        const struct micros_vfs_result_action *reply = &context->fixture.async_replies[index];
+
+        CHECK(reply->reply_token == index + 2 && reply->result == MICROS_VFS_RESULT_OK
+              && reply->transferred_count == 0);
+    }
+    CHECK(exit_process(context, second_writer) && exit_process(context, first_writer));
+    return true;
+}
+
+static bool pipe_progress_while_console_waits(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_result_action action;
+    struct micros_vfs_request request;
+    const uint8_t byte = 't';
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t owner = context->application_endpoint;
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    uint32_t rd = action.descriptor;
+    uint32_t wr = action.mode;
+
+    CHECK(share_end(context, rd, first_writer));
+    request = transfer(context, first_writer, 0, 28, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+    request.descriptor = wr;
+    request.target_descriptor = 1;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK && action.descriptor == 1);
+    request.source = first_writer;
+    request.descriptor = rd;
+    request.target_descriptor = 0;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_BUSY);
+    request = transfer(context, owner, wr, 29, &byte, 1);
+    CHECK(dispatch(context, &request, &action) && action.active
+          && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 1);
+    request = transfer(context, owner, rd, 30, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && action.active && action.transferred_count == 1
+          && vfs_test_fixture_application_bytes(&context->fixture, request.grant)[0] == byte);
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, wr, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, 1, MICROS_VFS_RESULT_OK));
+    request = transfer(context, owner, rd, 31, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && action.active && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == 0);
+    CHECK(vfs_test_fixture_complete_read(&context->fixture, &byte, 1));
+    CHECK(micros_vfs_handle_tty_notification(&context->state, MICROS_TTY_EVENT_COMPLETION,
+          &context->fixture.io, &action) == MICROS_VFS_CORE_OK && action.active
+          && action.reply_token == 28 && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 1);
+    return true;
+}
+
+static bool pipe_creation_failure_is_atomic(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request request;
+    struct micros_vfs_result_action action;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP);
+    request.descriptor = 1;
+    for (uint32_t fd = 3; fd < MICROS_VFS_DESCRIPTOR_CAPACITY - 1; ++fd) {
+        CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+              && action.descriptor == fd);
+    }
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_NO_SPACE);
+    CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, 6, MICROS_VFS_RESULT_OK));
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.descriptor == 6 && action.mode == MICROS_VFS_DESCRIPTOR_CAPACITY - 1);
+    return true;
+}
+
+static bool pipe_queue_checks_selected_links(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request request;
+    struct micros_vfs_result_action action;
+    const uint8_t byte = 'v';
+
+    CHECK(vfs_core_test_initialize_full(context));
+    micros_endpoint_t owner = context->application_endpoint;
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    uint32_t rd = action.descriptor;
+    uint32_t wr = action.mode;
+
+    CHECK(share_end(context, rd, first_writer));
+    request = transfer(context, first_writer, rd, 1, NULL, 1);
+    CHECK(dispatch(context, &request, &action) && !action.active);
+
+    size_t waiting_slot = 0;
+    while (context->state.processes[waiting_slot].endpoint != first_writer) {
+        ++waiting_slot;
+        CHECK(waiting_slot < MICROS_VFS_PROCESS_CAPACITY);
+    }
+    struct micros_vfs_pipe_waiter *waiter = &context->state.pipe_waiters[waiting_slot];
+    waiter->previous = (uint16_t)(waiting_slot + 1);
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+
+    /* A request for another pipe must not walk this queue. A selected
+     * transfer still rejects the invalid neighbor before copying any data. */
+    request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request = transfer(context, owner, action.mode, 2, &byte, 1);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request = transfer(context, owner, wr, 3, &byte, 1);
+    size_t copies = context->fixture.client_copy_calls;
+    CHECK(micros_vfs_handle_request(&context->state, &request, &context->fixture.io, &action)
+          == MICROS_VFS_CORE_ERROR_INVARIANT && context->fixture.client_copy_calls == copies);
+    waiter->previous = 0;
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_reply_count == 1 && context->fixture.async_replies[0].reply_token == 1);
+    return true;
+}
+
+bool vfs_core_posix_run(struct vfs_core_test_context *context)
+{
+    return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
+        && exit_unlinks_waiter(context, false) && exit_unlinks_waiter(context, true)
+        && deferred_read_and_eof(context) && pipe_progress_while_console_waits(context)
+        && pipe_creation_failure_is_atomic(context) && pipe_queue_checks_selected_links(context);
+}

@@ -31,5 +31,6 @@ int main(void)
         && vfs_core_io_backend_reference_cleanup_run(&context)
         && vfs_core_console_test_drain_run(&context)
         && micros_vfs_spawn_test_run()
+        && vfs_core_posix_run(&context)
     ) ? 0 : 1;
 }

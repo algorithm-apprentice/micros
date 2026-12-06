@@ -100,7 +100,13 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
 
 bool vfs_find_free_descriptor(
     const struct micros_vfs_process_record *process,
+    size_t min_descriptor,
     size_t *descriptor
+);
+
+enum micros_vfs_core_error vfs_close_descriptor(
+    struct micros_vfs_state *state, size_t process_slot, uint32_t descriptor,
+    const struct micros_vfs_io *io
 );
 
 bool vfs_find_free_vnode(
@@ -192,6 +198,56 @@ enum micros_vfs_core_error vfs_namespace_handle_chdir(
     const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
 );
+
+enum micros_vfs_core_error vfs_namespace_handle_stat(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_descriptor_handle_request(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_descriptor_handle_pipe(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_pipe_handle_transfer(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_open_file *open_file,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_pipe_release_end(
+    struct micros_vfs_state *state,
+    size_t pipe_slot,
+    uint32_t access,
+    const struct micros_vfs_io *io
+);
+
+enum micros_vfs_core_error vfs_pipe_cancel_wait(
+    struct micros_vfs_state *state, size_t process_slot, uint16_t *reference
+);
+
+enum micros_vfs_core_error vfs_pipe_wake(
+    struct micros_vfs_state *state, uint16_t reference, const struct micros_vfs_io *io
+);
+
+bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state);
+enum micros_vfs_core_error vfs_state_validate_runtime(const struct micros_vfs_state *state);
 
 enum micros_vfs_core_error vfs_namespace_mount(
     struct micros_vfs_state *state,

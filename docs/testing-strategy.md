@@ -13,8 +13,11 @@ No test suite can prove that a general-purpose kernel is free of defects. The
 - assertions and ownership invariants;
 - deterministic stress and fuzz testing.
 
-Formal models may later be used for small critical protocols. Full-system
-formal verification is outside the MVP.
+For a small protocol with order-sensitive transitions, a bounded state model
+can replay reachable transitions against production code. The pipe model
+uses ordinary C and the native sanitizer build. Its evidence is bounded by
+the modeled participants and requests; target IPC and end-to-end behavior
+still require QEMU.
 
 ## Test-first development protocol
 
@@ -280,6 +283,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-mfs` | A marker-driven QEMU power cut and cold boot with real MFS/BLK verify sparse data, persisted metadata and rename, open-unlinked inode and block reclamation, balanced grants, and clean unmount/remount |
 | `cmake --workflow --preset test-qemu-mfs-root` | Two cold boots of the production shell on a shared disk copy verify MFS pathname and descriptor I/O, persistence of bytes and mode, and asynchronous read-only file mappings with correct offsets, zero-fill, grant-capacity recovery, unmap, and exit cleanup |
 | `cmake --workflow --preset test-qemu-vm-fault` | Boots the production shell and verifies multi-L0 demand-zero `mmap`, direct grants over dynamically mapped pages, `mprotect` (`RW -> PROT_NONE -> R` byte preservation, W^X rejection), partial `munmap`, fault containment (`NULL`, `RO` write, `PROT_NONE` read, `NX` execute terminating children via `MICROS_PM_EXIT_FAULT` without kernel panic), normal exit cleanup, and zero resource leaks |
+| `cmake --workflow --preset test-qemu-vfs-posix` | Verifies descriptor and pipe semantics across production spawn, direct grants, reply tokens, and process exit; compares the post-init resource baseline |
 | `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
 | `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
 | `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |

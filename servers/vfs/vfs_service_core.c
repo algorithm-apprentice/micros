@@ -6,9 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/vfs/vfs_protocol.h"
 #include "micros/init_shell_bootstrap.h"
-#include "micros/spawn.h"
-#include "micros/vm_file.h"
 
 enum {
     VFS_VM_SERVICE_ID = 2,
@@ -87,30 +86,6 @@ static bool endpoint_is_canonical(micros_endpoint_t endpoint)
         && (endpoint & slot_mask) < MICROS_PROCESS_CAPACITY
         && generation != 0
         && generation <= MICROS_ENDPOINT_GENERATION_MAX
-    );
-}
-
-static bool application_type_is_known(uint32_t type)
-{
-    switch (type) {
-    case MICROS_VFS_MESSAGE_OPEN:
-    case MICROS_VFS_MESSAGE_CLOSE:
-    case MICROS_VFS_MESSAGE_READ:
-    case MICROS_VFS_MESSAGE_WRITE:
-    case MICROS_VFS_MESSAGE_GETDENTS:
-    case MICROS_VFS_MESSAGE_MKDIR:
-    case MICROS_VFS_MESSAGE_CHDIR:
-        return true;
-    default:
-        return false;
-    }
-}
-
-static bool vfs_result_is_defined(enum micros_vfs_result result)
-{
-    return (
-        result >= MICROS_VFS_RESULT_IO
-        && result <= MICROS_VFS_RESULT_OK
     );
 }
 
@@ -590,7 +565,7 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
     if ((message->type & MICROS_IPC_TYPE_KERNEL_MASK) != 0) {
         return MICROS_VFS_PROTOCOL_INVARIANT;
     }
-    if (!application_type_is_known(message->type)) {
+    if (!micros_vfs_application_type_is_known(message->type)) {
         return MICROS_VFS_PROTOCOL_BAD_TYPE;
     }
     version = read_u32_le(&message->payload[0]);
@@ -620,6 +595,7 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.mode = read_u32_le(&message->payload[28]);
         break;
     case MICROS_VFS_MESSAGE_CLOSE:
+    case MICROS_VFS_MESSAGE_FSTAT:
         if (!bytes_are_zero(&message->payload[12], 36)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
@@ -646,6 +622,7 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.mode = read_u32_le(&message->payload[24]);
         break;
     case MICROS_VFS_MESSAGE_CHDIR:
+    case MICROS_VFS_MESSAGE_STAT:
         if (!bytes_are_zero(&message->payload[24], 24)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
@@ -653,6 +630,38 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.path_length = read_u32_le(&message->payload[12]);
         decoded.grant_offset = read_u64_le(&message->payload[16]);
         break;
+    case MICROS_VFS_MESSAGE_PIPE:
+        if (!bytes_are_zero(&message->payload[12], 36)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.argument = read_u32_le(&message->payload[8]);
+        break;
+    case MICROS_VFS_MESSAGE_DUP:
+    case MICROS_VFS_MESSAGE_DUP2:
+    case MICROS_VFS_MESSAGE_FCNTL:
+        if (!bytes_are_zero(&message->payload[20], 28)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.descriptor = read_u32_le(&message->payload[8]);
+        if (message->type == MICROS_VFS_MESSAGE_FCNTL) {
+            decoded.command = read_u32_le(&message->payload[12]);
+        } else {
+            decoded.target_descriptor = read_u32_le(&message->payload[12]);
+        }
+        decoded.argument = read_u32_le(&message->payload[16]);
+        break;
+    case MICROS_VFS_MESSAGE_LSEEK: {
+        if (!bytes_are_zero(&message->payload[24], 24)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.descriptor = read_u32_le(&message->payload[8]);
+        decoded.command = read_u32_le(&message->payload[12]);
+        uint64_t offset = read_u64_le(&message->payload[16]);
+
+        decoded.seek_offset = offset <= INT64_MAX
+            ? (int64_t)offset : -1 - (int64_t)(UINT64_MAX - offset);
+        break;
+    }
     default:
         return MICROS_VFS_PROTOCOL_INVARIANT;
     }
@@ -796,66 +805,20 @@ enum micros_vfs_service_error micros_vfs_service_build_result(
         || (
             result->request_type & MICROS_IPC_TYPE_KERNEL_MASK
         ) != 0
-        || !vfs_result_is_defined(result->result)
+        || !micros_vfs_result_is_defined(result->result)
     ) {
         return MICROS_VFS_SERVICE_ERROR_ARGUMENT;
     }
-    if (
-        (
-            result->result != MICROS_VFS_RESULT_OK
-            && !result_fields_are_zero(result)
-        )
-        || (
-            result->result == MICROS_VFS_RESULT_OK
-            && (
-                (
-                    result->request_type == MICROS_VFS_MESSAGE_OPEN
-                    && (
-                        result->transferred_count != 0
-                        || result->position != 0
-                    )
-                )
-                || (
-                    (
-                        result->request_type == MICROS_VFS_MESSAGE_READ
-                        || result->request_type
-                            == MICROS_VFS_MESSAGE_WRITE
-                        || result->request_type
-                            == MICROS_VFS_MESSAGE_GETDENTS
-                    )
-                    && (
-                        result->descriptor != 0
-                        || result->mode != 0
-                        || result->transferred_count
-                            > MICROS_VFS_TRANSFER_MAX
-                    )
-                )
-                || (
-                    result->request_type != MICROS_VFS_MESSAGE_OPEN
-                    && result->request_type != MICROS_VFS_MESSAGE_READ
-                    && result->request_type != MICROS_VFS_MESSAGE_WRITE
-                    && result->request_type
-                        != MICROS_VFS_MESSAGE_GETDENTS
-                    && result->request_type != MICROS_VFS_MESSAGE_MAP_FILE
-                    && !result_fields_are_zero(result)
-                )
-                || (
-                    result->request_type == MICROS_VFS_MESSAGE_MAP_FILE
-                    && (result->descriptor != 0 || result->mode != 0 || result->transferred_count != 0
-                        || result->position != MICROS_VM_FILE_ADDRESS)
-                )
-                || (
-                    !application_type_is_known(result->request_type)
-                    && result->request_type != MICROS_VFS_MESSAGE_MAP_FILE
-                    && result->request_type != MICROS_VFS_MESSAGE_UNMAP_FILE
+    if (result->result != MICROS_VFS_RESULT_OK
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
-                    && result->request_type
-                        != MICROS_VFS_TEST_MESSAGE_DRAIN
+        || result->request_type == MICROS_VFS_TEST_MESSAGE_DRAIN
 #endif
-                )
-            )
-        )
     ) {
+        if (!result_fields_are_zero(result)) {
+            return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+        }
+    } else if (!micros_vfs_success_fields_are_valid(result->request_type, result->descriptor,
+            result->mode, result->transferred_count, result->position)) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
     clear_bytes(&built, sizeof(built));

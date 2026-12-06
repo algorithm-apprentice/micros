@@ -48,6 +48,10 @@
 
 ## Context
 
+[ADR-0156](0156-vfs-posix-descriptors-and-pipes.md) extends the open-file kinds
+that explicit spawn descriptor actions can share and specifies their child
+flags.
+
 Development-DAG Step 13 is complete:
 
 - the static launcher, VM, PM, TTY, RAMFS, and VFS services start in

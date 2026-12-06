@@ -171,3 +171,4 @@ to make the project appear more consistent than it was.
 | [0153](0153-vfs-mfs-root-filesystem.md) | Static MFS root filesystem through VFS | Accepted |
 | [0154](0154-asynchronous-file-backed-vm.md) | Asynchronous file-backed VM page | Accepted |
 | [0155](0155-dynamic-vm-regions-and-user-page-faults.md) | Dynamic VM regions, user page faults, and demand-zero mappings | Accepted |
+| [0156](0156-vfs-posix-descriptors-and-pipes.md) | VFS POSIX descriptors, pipes, seek, and file metadata | Accepted |

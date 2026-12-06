@@ -341,6 +341,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-rs",
                         "test-qemu-mfs-root",
                         "test-qemu-vm-fault",
+                        "test-qemu-vfs-posix",
                     ]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
@@ -1050,6 +1051,16 @@ class ValidationPlanTests(unittest.TestCase):
                     validation_plan.affected_slow_models([path]),
                 )
 
+    def test_pipe_model_and_shared_fixture_select_vfs_model(self):
+        for path in (
+            "tests/host/vfs_pipe_model_test.c",
+            "tests/host/vfs_core_test_fixture.c",
+            "tests/host/vfs_core_test_fixture.h",
+            "tests/host/vfs_test_suites.h",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(validation_plan.VFS_MODEL, validation_plan.plan([path], "fast"))
+
     def test_each_gate_has_target_specific_input(self):
         representatives = {
             "test-qemu-smoke": "kernel/fdt.c",
@@ -1107,6 +1118,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-mfs": "kernel/tests/mfs/mfs_service_test.c",
             "test-qemu-mfs-root": "tests/qemu/mfs_root_probe.c",
             "test-qemu-vm-fault": "tests/qemu/vm_fault_probe.c",
+            "test-qemu-vfs-posix": "tests/qemu/vfs_posix_probe.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),

@@ -35,7 +35,7 @@ enum micros_application_client_error micros_application_unmap_file(
 static enum micros_application_client_error application_client_vfs_grant_call(
     struct micros_application_client *client,
     struct micros_ipc_message *message,
-    uint32_t request_type,
+    size_t grant_field,
     size_t page_offset,
     size_t grant_length,
     uint32_t permissions,
@@ -46,6 +46,7 @@ static enum micros_application_client_error application_client_vfs_grant_call(
     micros_grant_t grant = MICROS_GRANT_NONE;
     enum micros_application_client_error error;
     bool revoked;
+    uint32_t request_type = message->type;
 
     if (
         page_offset > sizeof(client->page)
@@ -65,7 +66,7 @@ static enum micros_application_client_error application_client_vfs_grant_call(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
-    application_client_write_u32(&message->payload[12], grant);
+    application_client_write_u32(message->payload + grant_field, grant);
     error = application_client_vfs_call(
         message,
         request_type,
@@ -83,20 +84,18 @@ static enum micros_application_client_error application_client_vfs_grant_call(
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
-enum micros_application_client_error micros_application_open(
+static enum micros_application_client_error path_call(
     struct micros_application_client *client,
     const char *path,
+    uint32_t type,
     uint32_t flags,
     uint32_t mode,
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct micros_ipc_message message = {.type = type};
     struct micros_application_vfs_result candidate;
-    micros_grant_t grant = MICROS_GRANT_NONE;
-    enum micros_application_client_error error;
     size_t path_size;
-    bool revoked;
 
     if (
         client == NULL
@@ -112,48 +111,38 @@ enum micros_application_client_error micros_application_open(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_copy(client->page, path, path_size);
-    if (
-        micros_runtime_grant_create(
-            micros_application_vfs_endpoint,
-            (uintptr_t)client->page,
-            path_size,
-            MICROS_GRANT_PERMISSION_READ,
-            &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
-    ) {
-        application_client_clear(client->page, path_size);
-        return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
-    }
-    application_client_clear(&message, sizeof(message));
-    message.type = MICROS_VFS_MESSAGE_OPEN;
     application_client_write_u32(
         &message.payload[0],
         MICROS_VFS_PROTOCOL_VERSION
     );
-    application_client_write_u32(&message.payload[8], grant);
     application_client_write_u32(
         &message.payload[12],
         (uint32_t)path_size
     );
     application_client_write_u32(&message.payload[24], flags);
     application_client_write_u32(&message.payload[28], mode);
-    error = application_client_vfs_call(
-        &message,
-        MICROS_VFS_MESSAGE_OPEN,
-        &candidate
-    );
-    revoked = micros_runtime_grant_revoke(grant)
-        == MICROS_SYSCALL_ABI_OK;
+    enum micros_application_client_error error = application_client_vfs_grant_call(
+        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate);
     application_client_clear(client->page, path_size);
-    if (!revoked) {
-        return MICROS_APPLICATION_CLIENT_ERROR_INVARIANT;
+    if (error == MICROS_APPLICATION_CLIENT_OK) {
+        *result = candidate;
     }
-    if (error != MICROS_APPLICATION_CLIENT_OK) {
-        return error;
-    }
-    *result = candidate;
-    return MICROS_APPLICATION_CLIENT_OK;
+    return error;
+}
+
+enum micros_application_client_error micros_application_open(
+    struct micros_application_client *client, const char *path, uint32_t flags, uint32_t mode,
+    struct micros_application_vfs_result *result
+)
+{
+    return path_call(client, path, MICROS_VFS_MESSAGE_OPEN, flags, mode, result);
+}
+
+enum micros_application_client_error micros_application_stat(
+    struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
+)
+{
+    return path_call(client, path, MICROS_VFS_MESSAGE_STAT, 0, 0, result);
 }
 
 enum micros_application_client_error micros_application_close(
@@ -184,6 +173,96 @@ enum micros_application_client_error micros_application_close(
         MICROS_VFS_MESSAGE_CLOSE,
         result
     );
+}
+
+static enum micros_application_client_error descriptor_call(
+    uint32_t type, uint32_t descriptor, uint32_t selector, uint64_t argument,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = type};
+
+    application_client_write_u32(message.payload, MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(message.payload + 8, descriptor);
+    application_client_write_u32(message.payload + 12, selector);
+    application_client_write_u64(message.payload + 16, argument);
+    return application_client_vfs_call(&message, type, result);
+}
+
+enum micros_application_client_error micros_application_pipe(
+    uint32_t flags, struct micros_application_vfs_result *result
+)
+{
+    return descriptor_call(MICROS_VFS_MESSAGE_PIPE, flags, 0, 0, result);
+}
+
+enum micros_application_client_error micros_application_dup(
+    uint32_t descriptor, uint32_t minimum, uint32_t flags, struct micros_application_vfs_result *result
+)
+{
+    return descriptor_call(MICROS_VFS_MESSAGE_DUP, descriptor, minimum, flags, result);
+}
+
+enum micros_application_client_error micros_application_dup2(
+    uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
+)
+{
+    return descriptor_call(MICROS_VFS_MESSAGE_DUP2, descriptor, target, flags, result);
+}
+
+enum micros_application_client_error micros_application_fcntl(
+    uint32_t descriptor, enum micros_vfs_fcntl_command command, uint32_t argument,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_application_vfs_result reply;
+
+    if (result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    enum micros_application_client_error error = descriptor_call(
+        MICROS_VFS_MESSAGE_FCNTL, descriptor, command, argument, &reply);
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (reply.result == MICROS_VFS_RESULT_OK) {
+        switch (command) {
+        case MICROS_VFS_FCNTL_GETFD:
+            if ((reply.descriptor & ~MICROS_VFS_FD_DEFINED_MASK) != 0) {
+                return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+            }
+            break;
+        case MICROS_VFS_FCNTL_SETFD:
+            if (reply.descriptor != 0) {
+                return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+            }
+            break;
+        case MICROS_VFS_FCNTL_GETFL:
+            if (reply.descriptor == 0 || (reply.descriptor & ~MICROS_VFS_ACCESS_DEFINED_MASK) != 0) {
+                return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+            }
+            break;
+        default:
+            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        }
+    }
+    *result = reply;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_lseek(
+    uint32_t descriptor, int64_t offset, enum micros_vfs_seek_whence whence,
+    struct micros_application_vfs_result *result
+)
+{
+    return descriptor_call(MICROS_VFS_MESSAGE_LSEEK, descriptor, whence, (uint64_t)offset, result);
+}
+
+enum micros_application_client_error micros_application_fstat(
+    uint32_t descriptor, struct micros_application_vfs_result *result
+)
+{
+    return descriptor_call(MICROS_VFS_MESSAGE_FSTAT, descriptor, 0, 0, result);
 }
 
 static enum micros_application_client_error application_client_transfer(
@@ -227,7 +306,7 @@ static enum micros_application_client_error application_client_transfer(
     error = application_client_vfs_grant_call(
         client,
         &message,
-        request_type,
+        12,
         page_offset,
         count,
         permissions,

@@ -21,6 +21,7 @@ enum {
     MICROS_VFS_VNODE_CAPACITY = MICROS_RAMFS_NODE_CAPACITY,
     MICROS_VFS_BACKEND_REFERENCE_THRESHOLD = 256,
     MICROS_VFS_PENDING_OPERATION_CAPACITY = 1,
+    MICROS_VFS_PIPE_CAPACITY = 8,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #define MICROS_VFS_TEST_MESSAGE_DRAIN UINT32_C(0x0004ff01)
@@ -57,6 +58,7 @@ enum micros_vfs_object_kind {
     MICROS_VFS_OBJECT_NONE = 0,
     MICROS_VFS_OBJECT_RAMFS,
     MICROS_VFS_OBJECT_CONSOLE,
+    MICROS_VFS_OBJECT_PIPE,
 };
 
 enum micros_vfs_pending_state {
@@ -141,6 +143,7 @@ struct micros_vfs_process_record {
     uint16_t root_vnode;
     uint16_t working_directory_vnode;
     uint16_t descriptors[MICROS_VFS_DESCRIPTOR_CAPACITY];
+    uint8_t descriptor_flags[MICROS_VFS_DESCRIPTOR_CAPACITY];
 };
 
 struct micros_vfs_open_file {
@@ -150,7 +153,7 @@ struct micros_vfs_open_file {
     uint32_t open_flags;
     uint32_t reference_count;
     uint16_t vnode;
-    uint16_t reserved;
+    uint16_t pipe;
     uint64_t position;
 };
 
@@ -202,6 +205,29 @@ struct micros_vfs_spawn_transaction {
     micros_endpoint_t child_endpoint;
 };
 
+struct micros_vfs_pipe {
+    uint16_t reader; /* One-based open-file reference. */
+    uint16_t writer;
+    uint16_t head;
+    uint16_t count;
+    uint16_t first_waiter; /* One-based process slot. */
+    uint16_t last_waiter;
+    uint8_t bytes[MICROS_VFS_PIPE_BUF];
+};
+
+struct micros_vfs_pipe_waiter {
+    uint64_t reply_token;
+    uint64_t grant_offset;
+    micros_endpoint_t endpoint;
+    micros_grant_t grant;
+    uint32_t count;
+    uint32_t type;
+    uint16_t pipe;
+    uint16_t descriptor;
+    uint16_t previous;
+    uint16_t next;
+};
+
 struct micros_vfs_state {
     uint64_t initialization_magic;
     enum micros_vfs_phase phase;
@@ -225,6 +251,9 @@ struct micros_vfs_state {
     struct micros_vfs_open_file
         open_files[MICROS_VFS_OPEN_FILE_CAPACITY];
     struct micros_vfs_vnode vnodes[MICROS_VFS_VNODE_CAPACITY];
+    struct micros_vfs_pipe_waiter
+        pipe_waiters[MICROS_VFS_PROCESS_CAPACITY];
+    struct micros_vfs_pipe pipes[MICROS_VFS_PIPE_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t
@@ -242,8 +271,12 @@ struct micros_vfs_request {
     micros_endpoint_t source;
     uint64_t reply_token;
     uint32_t descriptor;
+    uint32_t target_descriptor;
+    uint32_t command;
+    uint32_t argument;
     micros_grant_t grant;
     uint64_t grant_offset;
+    int64_t seek_offset;
     uint32_t count;
     uint32_t path_length;
     uint32_t open_flags;
@@ -391,6 +424,9 @@ struct micros_vfs_io {
     micros_vfs_ramfs_call_fn ramfs_call;
     micros_vfs_tty_call_fn tty_call;
     bool (*file_exit)(void *context, micros_endpoint_t application);
+    enum micros_vfs_backend_status (*reply_application)(
+        void *context, const struct micros_vfs_result_action *result
+    );
     void *context;
 };
 
@@ -402,6 +438,9 @@ enum micros_vfs_core_error micros_vfs_state_initialize(
     micros_endpoint_t ramfs_endpoint,
     micros_endpoint_t tty_endpoint
 );
+
+/* Application calls handled by the portable core. */
+bool micros_vfs_application_type_is_known(uint32_t type);
 
 enum micros_vfs_core_error micros_vfs_state_validate(
     const struct micros_vfs_state *state
