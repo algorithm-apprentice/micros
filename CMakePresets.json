@@ -306,6 +306,15 @@
       }
     },
     {
+      "name": "riscv64-signals-test",
+      "displayName": "RISC-V 64 POSIX signals integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-signals-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SIGNALS_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -845,6 +854,11 @@
       "name": "test-qemu-fork",
       "configurePreset": "riscv64-fork-test",
       "targets": ["test-qemu-fork"]
+    },
+    {
+      "name": "test-qemu-signals",
+      "configurePreset": "riscv64-signals-test",
+      "targets": ["test-qemu-signals"]
     },
     {
       "name": "build-tty-service-image",
@@ -1580,6 +1594,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-fork-test" },
         { "type": "build", "name": "test-qemu-fork" }
+      ]
+    },
+    {
+      "name": "test-qemu-signals",
+      "steps": [
+        { "type": "configure", "name": "riscv64-signals-test" },
+        { "type": "build", "name": "test-qemu-signals" }
       ]
     },
     {

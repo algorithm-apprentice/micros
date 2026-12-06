@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "micros/pm.h"
+#include "micros/signal.h"
 #include "micros/spawn.h"
 #include "micros/vfs.h"
 #include "micros/vm_dynamic.h"
@@ -26,6 +27,28 @@ struct micros_application_pm_result {
     enum micros_pm_exit_kind exit_kind;
     int32_t exit_code;
     uint64_t pid;
+};
+
+typedef void (*micros_signal_handler_t)(
+    uint32_t signo,
+    struct micros_signal_frame *frame
+);
+
+struct micros_application_sigaction_result {
+    enum micros_pm_result result;
+    uint32_t flags;
+    uint32_t disposition;
+    uint32_t reserved;
+    uint64_t handler_pc;
+    uint64_t restorer_pc;
+    uint64_t mask;
+};
+
+struct micros_application_sigprocmask_result {
+    enum micros_pm_result result;
+    uint32_t reserved;
+    uint64_t old_mask;
+    uint64_t pending_mask;
 };
 
 struct micros_application_process_snapshot {
@@ -224,5 +247,40 @@ enum micros_application_client_error micros_application_mprotect(
     uint32_t prot,
     struct micros_application_vm_result *result
 );
+
+enum micros_application_client_error micros_application_wait_flags(
+    uint64_t pid,
+    uint32_t flags,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_kill(
+    uint64_t target_pid,
+    uint32_t signo,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_sigaction(
+    uint32_t signo,
+    uint32_t disposition,
+    micros_signal_handler_t handler,
+    uint64_t sa_mask,
+    uint32_t sa_flags,
+    struct micros_application_sigaction_result *result
+);
+
+enum micros_application_client_error micros_application_sigprocmask(
+    uint32_t how,
+    uint64_t mask,
+    struct micros_application_sigprocmask_result *result
+);
+
+enum micros_application_client_error micros_application_sigsuspend(
+    uint64_t mask,
+    struct micros_application_pm_result *result
+);
+
+void micros_application_sigreturn(uintptr_t frame_sp);
+void micros_application_sigreturn_trampoline(void);
 
 #endif

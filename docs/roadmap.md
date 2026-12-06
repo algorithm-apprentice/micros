@@ -35,8 +35,17 @@ Slice 4 adds transactional copy-on-write `fork` with kernel-refcounted
 sharing, store-fault split and sole-owner promotion, shared VFS descriptor
 cloning, and `fork` + `pipe` + `dup2` + `exec` pipelines
 ([ADR-0158](adr/0158-copy-on-write-fork-and-shared-vm-frames.md),
-`test-qemu-fork`). Additional VFS mutations, named FIFOs, signals, and public
-POSIX headers/libc remain open.
+`test-qemu-fork`). Slice 5 adds VFS namespace mutations (`mkdir`, `rmdir`,
+`unlink`, `rename`, `mkfifo`, `access`, `stat`, `lstat`, `chmod`, `truncate`,
+`ftruncate`) and named FIFOs with blocking open/I/O semantics
+([ADR-0159](adr/0159-vfs-namespace-mutations-and-named-fifos.md),
+`test-qemu-vfs-posix`, `test-qemu-mfs-root`). Slice 6 adds POSIX signals,
+deferred signal-frame delivery, `sigreturn`, `EINTR` cancellation of PM and VFS
+waits, `SIGSTOP`/`SIGCONT` job-control wait reporting, `SIGCHLD`, async
+`SIGKILL`, and caught hardware fault signals
+([ADR-0160](adr/0160-posix-signals-and-asynchronous-delivery.md),
+`test-qemu-signals`). Process groups/sessions, credentials, clocks/timers, and
+public POSIX headers/libc remain open.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

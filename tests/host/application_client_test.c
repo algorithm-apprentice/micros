@@ -20,6 +20,11 @@ enum fake_operation {
     FAKE_FORK_FAIL,
     FAKE_FORK_BOGUS,
     FAKE_WAIT,
+    FAKE_WAIT_FLAGS,
+    FAKE_KILL,
+    FAKE_SIGACTION,
+    FAKE_SIGPROCMASK,
+    FAKE_SIGSUSPEND,
     FAKE_PROCESS_LIST,
     FAKE_OPEN,
     FAKE_CLOSE,
@@ -565,6 +570,80 @@ micros_runtime_result_t micros_runtime_call(
         valid = destination == micros_application_pm_endpoint
             && fake_wait(message);
         break;
+    case FAKE_WAIT_FLAGS:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_WAIT
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION
+            && read_u32(message->payload + 4) == MICROS_PM_WAIT_UNTRACED
+            && read_u64(message->payload + 8) == 9;
+        if (valid) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_WAIT, MICROS_PM_RESULT_OK,
+                9, MICROS_PM_EXIT_STOPPED, MICROS_SIGSTOP
+            );
+        }
+        break;
+    case FAKE_KILL:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_KILL
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION
+            && read_u32(message->payload + 4) == MICROS_SIGUSR1
+            && read_u64(message->payload + 8) == 9;
+        if (valid) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_KILL, MICROS_PM_RESULT_OK,
+                0, MICROS_PM_EXIT_NONE, 0
+            );
+        }
+        break;
+    case FAKE_SIGACTION:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_SIGACTION
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION
+            && read_u32(message->payload + 4) == MICROS_SIGUSR1
+            && read_u32(message->payload + 12) == MICROS_SIG_CATCH
+            && read_u64(message->payload + 24)
+                == (uint64_t)(uintptr_t)micros_application_sigreturn_trampoline;
+        if (valid) {
+            clear_bytes(message, sizeof(*message));
+            message->source = micros_application_pm_endpoint;
+            message->type = MICROS_PM_MESSAGE_RESULT;
+            write_u32(message->payload, MICROS_PM_PROTOCOL_VERSION);
+            write_u32(message->payload + 4, MICROS_PM_MESSAGE_SIGACTION);
+            write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
+            write_u32(message->payload + 12, (MICROS_SIG_IGN << 16) | MICROS_SA_NODEFER);
+            write_u64(message->payload + 32, MICROS_SIGNAL_BIT(MICROS_SIGUSR2));
+        }
+        break;
+    case FAKE_SIGPROCMASK:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_SIGPROCMASK
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION
+            && read_u32(message->payload + 4) == MICROS_SIG_BLOCK
+            && read_u64(message->payload + 8) == MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+        if (valid) {
+            clear_bytes(message, sizeof(*message));
+            message->source = micros_application_pm_endpoint;
+            message->type = MICROS_PM_MESSAGE_RESULT;
+            write_u32(message->payload, MICROS_PM_PROTOCOL_VERSION);
+            write_u32(message->payload + 4, MICROS_PM_MESSAGE_SIGPROCMASK);
+            write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
+            write_u64(message->payload + 16, MICROS_SIGNAL_BIT(MICROS_SIGUSR2));
+            write_u64(message->payload + 24, MICROS_SIGNAL_BIT(MICROS_SIGTERM));
+        }
+        break;
+    case FAKE_SIGSUSPEND:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_SIGSUSPEND
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION
+            && read_u64(message->payload + 8) == 0;
+        if (valid) {
+            build_pm_result(
+                message, MICROS_PM_MESSAGE_SIGSUSPEND, MICROS_PM_RESULT_INTERRUPTED,
+                0, MICROS_PM_EXIT_NONE, 0
+            );
+        }
+        break;
     case FAKE_PROCESS_LIST:
         valid = destination == micros_application_pm_endpoint
             && fake_process_list(message);
@@ -625,6 +704,12 @@ micros_runtime_result_t micros_runtime_call(
     return valid
         ? MICROS_SYSCALL_ABI_OK
         : MICROS_SYSCALL_ABI_ARGUMENT;
+}
+
+static void dummy_signal_handler(uint32_t signo, struct micros_signal_frame *frame)
+{
+    (void)signo;
+    (void)frame;
 }
 
 static bool test_pm_clients(void)
@@ -744,6 +829,60 @@ static bool test_pm_clients(void)
     EXPECT_TRUE(
         micros_application_fork(&result) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
     );
+
+    {
+        struct micros_application_sigaction_result sa_res;
+        struct micros_application_sigprocmask_result sm_res;
+
+        fake_reset(FAKE_WAIT_FLAGS);
+        EXPECT_TRUE(
+            micros_application_wait_flags(9, MICROS_PM_WAIT_UNTRACED, &result)
+                == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK
+            && result.pid == 9
+            && result.exit_kind == MICROS_PM_EXIT_STOPPED
+            && result.exit_code == MICROS_SIGSTOP
+            && micros_application_wait_flags(9, UINT32_C(0x10), &result)
+                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        );
+        fake_reset(FAKE_KILL);
+        EXPECT_TRUE(
+            micros_application_kill(9, MICROS_SIGUSR1, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_OK
+            && micros_application_kill(9, 99, &result) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        );
+        fake_reset(FAKE_SIGACTION);
+        EXPECT_TRUE(
+            micros_application_sigaction(
+                MICROS_SIGUSR1, MICROS_SIG_CATCH, dummy_signal_handler, 0, 0, &sa_res
+            ) == MICROS_APPLICATION_CLIENT_OK
+            && sa_res.result == MICROS_PM_RESULT_OK
+            && sa_res.disposition == MICROS_SIG_IGN
+            && sa_res.flags == MICROS_SA_NODEFER
+            && sa_res.mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
+            && micros_application_sigaction(
+                MICROS_SIGUSR1, MICROS_SIG_CATCH, NULL, 0, 0, &sa_res
+            ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        );
+        fake_reset(FAKE_SIGPROCMASK);
+        EXPECT_TRUE(
+            micros_application_sigprocmask(
+                MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR1), &sm_res
+            ) == MICROS_APPLICATION_CLIENT_OK
+            && sm_res.result == MICROS_PM_RESULT_OK
+            && sm_res.old_mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
+            && sm_res.pending_mask == MICROS_SIGNAL_BIT(MICROS_SIGTERM)
+            && micros_application_sigprocmask(MICROS_SIG_QUERY, 1, &sm_res)
+                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        );
+        fake_reset(FAKE_SIGSUSPEND);
+        EXPECT_TRUE(
+            micros_application_sigsuspend(0, &result) == MICROS_APPLICATION_CLIENT_OK
+            && result.result == MICROS_PM_RESULT_INTERRUPTED
+            && micros_application_sigsuspend(~MICROS_SIGNAL_ALL_MASK, &result)
+                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+        );
+    }
     return true;
 }
 
