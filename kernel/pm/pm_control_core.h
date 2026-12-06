@@ -33,6 +33,14 @@ struct micros_pm_control_request {
     uint64_t mapping_generation;
     uint64_t prepared_token;
     uint64_t child_pid;
+    uint32_t signal_signo;
+    uint32_t signal_flags;
+    uint64_t signal_handler_pc;
+    uint64_t signal_restorer_pc;
+    uint64_t signal_saved_mask;
+    uint64_t signal_frame_sp;
+    uint32_t signal_stop;
+    uint32_t signal_reserved;
 };
 
 struct micros_pm_control_state {
@@ -403,6 +411,89 @@ void micros_pm_control_exec_finish_commit_prevalidated(
     struct micros_pm_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_pm_control_exec_finish_plan *plan
+);
+
+struct micros_pm_control_signal_stage_plan {
+    struct micros_process_handle process;
+    struct micros_thread_handle thread;
+    struct micros_pm_signal_delivery delivery;
+    bool clear_fault;
+};
+
+struct micros_pm_control_signal_stop_plan {
+    struct micros_process_handle process;
+    struct micros_thread_handle thread;
+    bool stop;
+};
+
+struct micros_pm_control_signal_return_plan {
+    struct micros_process_handle process;
+    struct micros_thread_handle thread;
+    struct micros_user_context restored_context;
+    struct micros_pm_signal_return_result result;
+};
+
+enum micros_pm_control_error micros_pm_control_signal_stage_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    const struct micros_pm_signal_delivery *delivery,
+    struct micros_pm_control_signal_stage_plan *plan
+);
+
+void micros_pm_control_signal_stage_commit_prevalidated(
+    struct micros_kernel_objects *objects,
+    struct micros_vm_handoff_state *vm,
+    const struct micros_pm_control_signal_stage_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_signal_stop_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    bool stop,
+    struct micros_pm_control_signal_stop_plan *plan
+);
+
+void micros_pm_control_signal_stop_commit_prevalidated(
+    struct micros_kernel_objects *objects,
+    const struct micros_pm_control_signal_stop_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_signal_return_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    const struct micros_signal_frame *frame,
+    struct micros_pm_control_signal_return_plan *plan
+);
+
+void micros_pm_control_signal_return_commit_prevalidated(
+    struct micros_kernel_objects *objects,
+    const struct micros_pm_control_signal_return_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_kill_begin_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    struct micros_pm_control_exit_begin_plan *plan
+);
+
+void micros_pm_control_kill_begin_commit_prevalidated(
+    struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_vm_handoff_state *vm,
+    const struct micros_pm_control_exit_begin_plan *plan
 );
 
 #endif

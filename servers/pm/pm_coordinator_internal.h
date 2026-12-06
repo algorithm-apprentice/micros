@@ -94,5 +94,47 @@ enum pm_coordinator_step pm_coordinator_run_spawn(struct pm_coordinator_spawn *s
 enum micros_pm_coordinator_error pm_coordinator_rollback_spawn(
     struct pm_coordinator_spawn *spawn
 );
+enum micros_pm_coordinator_error pm_coordinator_kill_process(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target,
+    uint32_t signo,
+    bool *deferred
+);
+enum micros_pm_coordinator_error pm_coordinator_post_signal(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target,
+    uint32_t signo,
+    bool target_is_pm_caller,
+    bool *target_died
+);
+enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target,
+    bool target_is_pm_caller,
+    bool *target_died
+);
+bool pm_coordinator_try_deliver_fault_signal(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target,
+    int32_t cause_code,
+    enum micros_pm_coordinator_error *error_out
+);
+enum micros_pm_coordinator_error pm_coordinator_flush_caller_signals(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle caller,
+    uint64_t reply_token,
+    const struct micros_ipc_message *reply_message,
+    bool *reply_consumed
+);
 
 #endif

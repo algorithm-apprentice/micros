@@ -399,11 +399,12 @@ static enum micros_vfs_core_error collect_tty_completion(
     return MICROS_VFS_CORE_ERROR_INVARIANT;
 }
 
-enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
+enum micros_vfs_core_error vfs_console_cleanup_pending_operation_with_count(
     struct micros_vfs_state *state,
     micros_endpoint_t endpoint,
     const struct micros_vfs_io *io,
-    bool *debt
+    bool *debt,
+    uint32_t *collected_count
 )
 {
     struct micros_vfs_pending_operation pending =
@@ -414,6 +415,9 @@ enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
     struct micros_vfs_tty_response response = {0};
 
     *debt = false;
+    if (collected_count != NULL) {
+        *collected_count = 0;
+    }
     if (
         pending.state == MICROS_VFS_PENDING_NONE
         || pending.endpoint != endpoint
@@ -444,6 +448,9 @@ enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             *debt = true;
+            if (collected_count != NULL) {
+                *collected_count = response.transferred_count;
+            }
         } else if (response.result != MICROS_TTY_RESULT_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -482,6 +489,9 @@ enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             *debt = true;
+            if (collected_count != NULL) {
+                *collected_count = response.transferred_count;
+            }
         } else if (response.result != MICROS_TTY_RESULT_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -503,6 +513,16 @@ enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return MICROS_VFS_CORE_ERROR_INVARIANT;
+}
+
+enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
+    struct micros_vfs_state *state,
+    micros_endpoint_t endpoint,
+    const struct micros_vfs_io *io,
+    bool *debt
+)
+{
+    return vfs_console_cleanup_pending_operation_with_count(state, endpoint, io, debt, NULL);
 }
 
 static uint64_t expected_tty_event(

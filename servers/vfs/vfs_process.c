@@ -386,3 +386,132 @@ enum micros_vfs_core_error vfs_process_exit(
     );
     return MICROS_VFS_CORE_OK;
 }
+
+static bool interrupt_request_is_canonical(
+    const struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request
+)
+{
+    return (
+        request->version == MICROS_VFS_PROTOCOL_VERSION
+        && request->command == MICROS_VFS_CONTROL_INTERRUPT_PROCESS
+        && request->source == state->pm_endpoint
+        && request->reply_token != 0
+        && request->lifecycle_token == 0
+        && request->image_token == 0
+        && request->descriptor_token == 0
+        && request->semantic_pid == 0
+        && request->parent_endpoint == 0
+        && request->request_grant == 0
+        && request->request_size == 0
+        && !request->trusted_init
+        && vfs_endpoint_is_canonical(request->child_endpoint)
+        && request->child_endpoint != state->self_endpoint
+        && request->child_endpoint != state->vm_endpoint
+        && request->child_endpoint != state->pm_endpoint
+        && request->child_endpoint != state->ramfs_endpoint
+        && request->child_endpoint != state->tty_endpoint
+        && state->phase == MICROS_VFS_PHASE_MOUNTED
+    );
+}
+
+enum micros_vfs_core_error vfs_process_interrupt(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_control_result_action *action
+)
+{
+    size_t process_slot;
+    uint16_t pipe = 0;
+
+    if (!interrupt_request_is_canonical(state, request)) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (!vfs_find_process(state, request->child_endpoint, &process_slot)) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (io != NULL && io->file_pending != NULL
+        && io->file_pending(io->context, request->child_endpoint)) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pipe_waiters[process_slot].pipe != 0) {
+        const struct micros_vfs_pipe_waiter waiter = state->pipe_waiters[process_slot];
+        struct micros_vfs_request req = {
+            .type = waiter.type,
+            .source = waiter.endpoint,
+            .reply_token = waiter.reply_token,
+        };
+        struct micros_vfs_result_action reply;
+
+        if (io == NULL || io->reply_application == NULL
+            || vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        vfs_prepare_result(&req, MICROS_VFS_RESULT_INTERRUPTED, &reply);
+        if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (pipe != 0 && vfs_pipe_wake(state, pipe, io) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    } else if (
+        state->pending.endpoint == request->child_endpoint
+        && (state->pending.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION
+            || state->pending.state == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION)
+    ) {
+        struct micros_vfs_pending_operation saved = state->pending;
+        struct micros_vfs_request req = {
+            .type = saved.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION
+                ? MICROS_VFS_MESSAGE_READ : MICROS_VFS_MESSAGE_WRITE,
+            .source = saved.endpoint,
+            .reply_token = saved.reply_token,
+        };
+        struct micros_vfs_result_action reply;
+        bool debt = false;
+        uint32_t collected = 0;
+
+        if (io == NULL || io->reply_application == NULL
+            || vfs_console_cleanup_pending_operation_with_count(
+                state, request->child_endpoint, io, &debt, &collected
+            ) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (debt) {
+            if (saved.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION) {
+                enum micros_vfs_client_result copy_result;
+
+                if (io->client_copy == NULL) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                copy_result = io->client_copy(
+                    io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
+                    saved.endpoint, saved.application_grant, saved.application_offset,
+                    state->backend_page, collected
+                );
+                if (copy_result == MICROS_VFS_CLIENT_INVARIANT) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                if (copy_result == MICROS_VFS_CLIENT_OK) {
+                    vfs_prepare_result(&req, MICROS_VFS_RESULT_OK, &reply);
+                    reply.transferred_count = collected;
+                } else {
+                    vfs_prepare_result(&req, MICROS_VFS_RESULT_GRANT, &reply);
+                }
+            } else {
+                vfs_prepare_result(&req, MICROS_VFS_RESULT_OK, &reply);
+                reply.transferred_count = collected;
+            }
+        } else {
+            vfs_prepare_result(&req, MICROS_VFS_RESULT_INTERRUPTED, &reply);
+        }
+        if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    }
+    vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+    return MICROS_VFS_CORE_OK;
+}

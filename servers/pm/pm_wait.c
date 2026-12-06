@@ -108,6 +108,94 @@ bool pm_wait_stage_result(
     return true;
 }
 
+static bool find_first_matching_status_child(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle parent,
+    uint64_t selector,
+    uint32_t flags,
+    uint16_t *slot,
+    enum micros_pm_exit_kind *kind,
+    int32_t *code
+)
+{
+    for (uint16_t index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+        struct micros_pm_process_record *record = &table->records[index];
+
+        if (
+            record->state != MICROS_PM_PROCESS_RUNNING
+            || !pm_common_record_is_child_of(record, parent)
+            || (selector != 0 && selector != record->pid)
+        ) {
+            continue;
+        }
+        if (
+            (flags & MICROS_PM_WAIT_UNTRACED) != 0
+            && (record->signals.flags & MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED) != 0
+        ) {
+            record->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED;
+            *slot = index;
+            *kind = MICROS_PM_EXIT_STOPPED;
+            *code = (int32_t)record->signals.stop_signal;
+            return true;
+        }
+        if (
+            (flags & MICROS_PM_WAIT_CONTINUED) != 0
+            && (record->signals.flags & MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED) != 0
+        ) {
+            record->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+            *slot = index;
+            *kind = MICROS_PM_EXIT_CONTINUED;
+            *code = MICROS_SIGCONT;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool pm_wait_notify_status_change(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle child_handle,
+    enum micros_pm_exit_kind kind,
+    int32_t signal_code,
+    struct micros_pm_wait_outcome *outcome
+)
+{
+    struct micros_pm_process_record *child = &table->records[child_handle.slot];
+    struct micros_pm_process_handle parent_handle = child->parent;
+    struct micros_pm_process_record *parent;
+    uint32_t needed_flag = kind == MICROS_PM_EXIT_STOPPED
+        ? MICROS_PM_WAIT_UNTRACED : MICROS_PM_WAIT_CONTINUED;
+
+    if (pm_common_handle_is_none(parent_handle)) {
+        return false;
+    }
+    parent = &table->records[parent_handle.slot];
+    if (
+        parent->state != MICROS_PM_PROCESS_RUNNING
+        || !parent->wait.active
+        || parent->wait.result_ready
+        || (parent->wait.flags & needed_flag) == 0
+        || !pm_common_wait_matches_pid(&parent->wait, child->pid)
+    ) {
+        return false;
+    }
+    clear_wait_outcome(outcome);
+    outcome->action = MICROS_PM_WAIT_ACTION_REPLY;
+    outcome->reply_token = parent->wait.reply_token;
+    outcome->child_pid = child->pid;
+    outcome->exit_kind = kind;
+    outcome->exit_code = signal_code;
+    outcome->parent = parent_handle;
+    outcome->child = child_handle;
+    pm_common_clear_wait(&parent->wait);
+    if (kind == MICROS_PM_EXIT_STOPPED) {
+        child->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED;
+    } else {
+        child->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+    }
+    return true;
+}
+
 enum micros_pm_model_error micros_pm_wait_begin(
     struct micros_pm_table *table,
     struct micros_pm_process_handle parent,
@@ -129,7 +217,7 @@ enum micros_pm_model_error micros_pm_wait_begin(
         table == NULL
         || outcome == NULL
         || reply_token == 0
-        || (flags & ~MICROS_PM_WAIT_NOHANG) != 0
+        || (flags & ~MICROS_PM_WAIT_DEFINED_MASK) != 0
     ) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
     }
@@ -181,6 +269,17 @@ enum micros_pm_model_error micros_pm_wait_begin(
             child_handle,
             &committed
         );
+    } else if (
+        (flags & (MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_CONTINUED)) != 0
+        && find_first_matching_status_child(
+            table, parent, selector, flags, &child_slot,
+            &committed.exit_kind, &committed.exit_code
+        )
+    ) {
+        child_record = &table->records[child_slot];
+        committed.action = MICROS_PM_WAIT_ACTION_REPLY;
+        committed.child_pid = child_record->pid;
+        committed.child = pm_common_record_handle(child_slot, child_record);
     } else if (!pm_common_has_matching_child(table, parent, selector)) {
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;
         committed.result = MICROS_PM_RESULT_NO_CHILD;

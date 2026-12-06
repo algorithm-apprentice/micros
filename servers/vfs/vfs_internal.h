@@ -381,6 +381,14 @@ enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
     bool *debt
 );
 
+enum micros_vfs_core_error vfs_console_cleanup_pending_operation_with_count(
+    struct micros_vfs_state *state,
+    micros_endpoint_t endpoint,
+    const struct micros_vfs_io *io,
+    bool *debt,
+    uint32_t *collected_count
+);
+
 enum micros_vfs_core_error vfs_console_handle_notification(
     struct micros_vfs_state *state,
     uint64_t events,
@@ -421,6 +429,13 @@ enum micros_vfs_core_error vfs_process_detach(
 );
 
 enum micros_vfs_core_error vfs_process_exit(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_control_result_action *action
+);
+
+enum micros_vfs_core_error vfs_process_interrupt(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,
     const struct micros_vfs_io *io,

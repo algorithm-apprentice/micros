@@ -47,7 +47,8 @@ static bool exec_caller_thread_is_valid(
     ) {
         return false;
     }
-    flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    flags = thread->runtime_flags
+        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
     return flags == MICROS_THREAD_RTS_IPC_REPLY
         && thread->ipc_receive_buffer != 0
         && thread->ipc_receive_buffer % 8 == 0
@@ -247,6 +248,8 @@ void micros_pm_control_exec_begin_commit_prevalidated(
     struct micros_thread *thread = &objects->threads[plan->caller_thread.slot];
 
     kernel_object_clear_thread_ipc_state(thread);
+    thread->signal_frame_pending = false;
+    micros_pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
     thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
     thread->sched_event_queued = false;
     micros_pm_control_clear_bytes(&state->exec, sizeof(state->exec));

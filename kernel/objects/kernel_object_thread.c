@@ -164,6 +164,7 @@ enum micros_kernel_object_error micros_thread_release(
         || thread->scheduler_assigned
         || thread->context_attached
         || !micros_thread_ipc_state_is_clear(thread)
+        || thread->signal_frame_pending
     ) {
         return MICROS_KERNEL_OBJECT_ERROR_STATE;
     }

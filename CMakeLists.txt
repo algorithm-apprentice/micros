@@ -164,6 +164,7 @@ option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault inte
 option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integration image" OFF)
 option(MICROS_BUILD_EXEC_TEST "Build the transactional exec integration image" OFF)
 option(MICROS_BUILD_FORK_TEST "Build the copy-on-write fork integration image" OFF)
+option(MICROS_BUILD_SIGNALS_TEST "Build the POSIX signals integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -311,14 +312,17 @@ endif()
 if(MICROS_BUILD_VM_FAULT_TEST AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
     message(FATAL_ERROR "The VM fault test may only be combined with the shell test")
 endif()
-if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST))
+if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST))
     message(FATAL_ERROR "The VFS POSIX probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_FORK_TEST))
+if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST))
     message(FATAL_ERROR "The exec probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_FORK_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST))
+if(MICROS_BUILD_FORK_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_SIGNALS_TEST))
     message(FATAL_ERROR "The fork probe requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_SIGNALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST))
+    message(FATAL_ERROR "The signals probe requires the RAMFS shell test image")
 endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
@@ -1068,6 +1072,7 @@ set(
     kernel/pm/pm_control_activation.c
     kernel/pm/pm_control_exit.c
     kernel/pm/pm_control_exec.c
+    kernel/pm/pm_control_signal.c
     kernel/pm/pm_control_runtime_core.c
     kernel/pm/pm_control_syscall_core.c
 )
@@ -1082,6 +1087,7 @@ set(
     kernel/pm/pm_control_syscall_activation.c
     kernel/pm/pm_control_syscall_exit.c
     kernel/pm/pm_control_syscall_exec.c
+    kernel/pm/pm_control_syscall_signal.c
 )
 
 set(
@@ -1115,6 +1121,7 @@ set(
     servers/pm/pm_rollback.c
     servers/pm/pm_exit.c
     servers/pm/pm_wait.c
+    servers/pm/pm_signal.c
 )
 
 set(
@@ -1125,6 +1132,7 @@ set(
     servers/pm/pm_coordinator_spawn.c
     servers/pm/pm_coordinator_exec.c
     servers/pm/pm_coordinator_fork.c
+    servers/pm/pm_coordinator_signal.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c
@@ -3689,6 +3697,12 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --fork-probe-elf "$<TARGET_FILE:micros_fork_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_fork_probe)
         endif()
+        if(MICROS_BUILD_SIGNALS_TEST)
+            micros_add_application(micros_signals_probe signals
+                ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/signals_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --signals-probe-elf "$<TARGET_FILE:micros_signals_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_signals_probe)
+        endif()
         if(MICROS_BUILD_SHELL_TEST)
             target_sources(
                 micros_init
@@ -5862,6 +5876,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_FORK_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_FORK_TEST=1)
     endif()
+    if(MICROS_BUILD_SIGNALS_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_SIGNALS_TEST=1)
+    endif()
 endif()
 
 if(MICROS_BUILD_SHELL_TEST)
@@ -6847,6 +6864,48 @@ elseif(MICROS_BUILD_FORK_TEST)
             --exact-transcript-line "MICROS_FORK_FAULT_PASS"
             --exact-transcript-line "micros$$ exit"
             --exact-transcript-line "MICROS_FORK_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+elseif(MICROS_BUILD_SIGNALS_TEST)
+    add_custom_target(
+        test-qemu-signals
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_SIGNALS_BASIC_PASS"
+            --marker "MICROS_SIGNALS_IPC_EINTR_PASS"
+            --marker "MICROS_SIGNALS_JOB_KILL_PASS"
+            --marker "MICROS_SIGNALS_FORK_EXEC_FAULT_PASS"
+            --marker "MICROS_SIGNALS_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "2f7362696e2f7369676e616c730d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ /sbin/signals"
+            --exact-transcript-line "MICROS_SIGNALS_BASIC_PASS"
+            --exact-transcript-line "MICROS_SIGNALS_IPC_EINTR_PASS"
+            --exact-transcript-line "MICROS_SIGNALS_JOB_KILL_PASS"
+            --exact-transcript-line "sigexec-ok"
+            --exact-transcript-line "MICROS_SIGNALS_FORK_EXEC_FAULT_PASS"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line "MICROS_SIGNALS_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

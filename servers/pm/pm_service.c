@@ -150,6 +150,7 @@ void micros_service_main(void)
                 || kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
                 || kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED
                 || kind == MICROS_PM_COORDINATOR_RESPONSE_EXEC_COMMITTED
+                || kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
             ) {
                 if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
                     != MICROS_SYSCALL_ABI_OK) {

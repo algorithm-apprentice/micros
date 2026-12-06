@@ -61,6 +61,11 @@ static enum micros_syscall_return dispatch_command(
     case MICROS_PM_CONTROL_EXEC_BEGIN:
     case MICROS_PM_CONTROL_EXEC_FINISH:
         return micros_pm_control_syscall_handle_exec(runtime, request);
+    case MICROS_PM_CONTROL_SIGNAL_STAGE:
+    case MICROS_PM_CONTROL_SIGNAL_RETURN:
+    case MICROS_PM_CONTROL_SIGNAL_STOP:
+    case MICROS_PM_CONTROL_KILL_BEGIN:
+        return micros_pm_control_syscall_handle_signal(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);
     }

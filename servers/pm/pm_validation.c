@@ -278,7 +278,7 @@ static bool validation_wait_is_valid(
     }
     if (
         record->wait.reply_token == 0
-        || (record->wait.flags & ~MICROS_PM_WAIT_NOHANG) != 0
+        || (record->wait.flags & ~MICROS_PM_WAIT_DEFINED_MASK) != 0
     ) {
         return false;
     }
@@ -318,6 +318,7 @@ static bool validation_exiting_record_is_valid(
         && (
             record->exit_kind == MICROS_PM_EXIT_NORMAL
             || record->exit_kind == MICROS_PM_EXIT_FAULT
+            || record->exit_kind == MICROS_PM_EXIT_SIGNALED
         )
         && (
             record->exit_stage != MICROS_PM_EXIT_STAGE_STOPPED
@@ -349,6 +350,7 @@ static bool validation_zombie_record_is_valid(
         && (
             record->exit_kind == MICROS_PM_EXIT_NORMAL
             || record->exit_kind == MICROS_PM_EXIT_FAULT
+            || record->exit_kind == MICROS_PM_EXIT_SIGNALED
         )
         && record->reserved1 == 0
         && record->exit_transaction == 0
@@ -361,7 +363,7 @@ static bool validation_wait_shape_is_valid(const struct micros_pm_wait_state *wa
     if (!wait->active) {
         return wait_is_clear(wait);
     }
-    return wait->reply_token != 0 && (wait->flags & ~MICROS_PM_WAIT_NOHANG) == 0
+    return wait->reply_token != 0 && (wait->flags & ~MICROS_PM_WAIT_DEFINED_MASK) == 0
         && (wait->result_ready
             ? wait->pending_child.slot < MICROS_PM_PROCESS_CAPACITY
                 && wait->pending_child.reserved == 0 && wait->pending_child.generation != 0
@@ -377,7 +379,8 @@ bool pm_validation_record_is_valid(
     struct micros_pm_process_handle handle = pm_common_record_handle(slot, record);
 
     if (!validation_reserved_fields_are_clear(record)
-        || !validation_mapping_identity_is_valid(record)) {
+        || !validation_mapping_identity_is_valid(record)
+        || !pm_signal_record_is_valid(table, slot, record)) {
         return false;
     }
     if (record->state == MICROS_PM_PROCESS_FREE || record->state == MICROS_PM_PROCESS_QUARANTINED) {
@@ -688,7 +691,8 @@ enum micros_pm_model_error micros_pm_table_validate(
     struct pm_validation_counts counts = {0};
     size_t index;
 
-    if (micros_pm_table_validate_metadata(table) != MICROS_PM_MODEL_OK) {
+    if (micros_pm_table_validate_metadata(table) != MICROS_PM_MODEL_OK
+        || !pm_signal_pool_is_valid(table)) {
         return MICROS_PM_MODEL_ERROR_INVARIANT;
     }
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {

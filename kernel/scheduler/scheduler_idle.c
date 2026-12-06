@@ -70,46 +70,52 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
     preflight_idle_selection(objects, hart);
     MICROS_OBJ02_RETURN_BEGIN(MICROS_OBJ02_RETURN_IDLE, hart->current_thread);
     micros_diagnostic_notify_pending(hart, NULL);
-    error = micros_hart_plan_user_return(
-        objects,
-        hart_handle,
-        &plan
-    );
-    if (error != MICROS_KERNEL_OBJECT_OK) {
-        micros_scheduler_idle_accounting_panic(hart);
-    }
-    if (plan.action == MICROS_SCHEDULER_RETURN_ENTER_IDLE) {
-        MICROS_OBJ02_RETURN_END(plan.selected);
-        prepare_idle_timer_accounting(runtime, hart, &accounting);
-        micros_scheduler_apply_return_plan(objects, &plan);
-        commit_idle_accounting(hart, &accounting);
-        return;
-    }
-    if (
-        scheduler_runtime_validate_selected_thread(
-            runtime,
+    for (;;) {
+        error = micros_hart_plan_user_return(
             objects,
-            plan.selected
-        ) != MICROS_SCHEDULER_OK
-    ) {
-        micros_scheduler_idle_accounting_panic(hart);
-    }
-    scheduler_runtime_preflight_completion_or_panic(
-        objects,
-        plan.selected,
-        &completion,
-        hart,
-        NULL
-    );
-    if (
-        scheduler_runtime_load_selected_context(runtime, plan.selected)
-            != MICROS_SCHEDULER_OK
-    ) {
-        micros_scheduler_idle_accounting_panic(hart);
+            hart_handle,
+            &plan
+        );
+        if (error != MICROS_KERNEL_OBJECT_OK) {
+            micros_scheduler_idle_accounting_panic(hart);
+        }
+        if (plan.action == MICROS_SCHEDULER_RETURN_ENTER_IDLE) {
+            MICROS_OBJ02_RETURN_END(plan.selected);
+            prepare_idle_timer_accounting(runtime, hart, &accounting);
+            micros_scheduler_apply_return_plan(objects, &plan);
+            commit_idle_accounting(hart, &accounting);
+            return;
+        }
+        if (
+            scheduler_runtime_validate_selected_thread(
+                runtime,
+                objects,
+                plan.selected
+            ) != MICROS_SCHEDULER_OK
+        ) {
+            micros_scheduler_idle_accounting_panic(hart);
+        }
+        scheduler_runtime_preflight_completion_or_panic(
+            objects,
+            plan.selected,
+            &completion,
+            hart,
+            NULL
+        );
+        if (
+            scheduler_runtime_load_selected_context(runtime, plan.selected)
+                != MICROS_SCHEDULER_OK
+        ) {
+            micros_scheduler_idle_accounting_panic(hart);
+        }
+        scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, NULL);
+        if (!scheduler_runtime_deliver_staged_signal(runtime, objects, plan.selected, hart, NULL)) {
+            continue;
+        }
+        break;
     }
     MICROS_OBJ02_RETURN_END(plan.selected);
     prepare_idle_timer_accounting(runtime, hart, &accounting);
-    scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, NULL);
     micros_scheduler_apply_return_plan(objects, &plan);
     scheduler_runtime_enter_selected_thread(
         runtime,

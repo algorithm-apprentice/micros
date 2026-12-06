@@ -214,7 +214,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     capacity_error = pm_spawn_check_capacity(coordinator->table);
-    if (capacity_error == MICROS_PM_MODEL_ERROR_CAPACITY) {
+    if (
+        capacity_error == MICROS_PM_MODEL_ERROR_CAPACITY
+        || !pm_signal_can_fork(coordinator->table, parent.slot)
+    ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_FORK, request.reply_token, MICROS_PM_RESULT_NO_SPACE, 0,
             MICROS_PM_EXIT_NONE, 0, response

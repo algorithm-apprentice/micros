@@ -297,3 +297,97 @@ micros_runtime_result_t micros_pm_control_prepare_fork(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_signal_stage(
+    uint32_t endpoint,
+    const struct micros_pm_signal_delivery *delivery
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || delivery == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SIGNAL_STAGE,
+        endpoint,
+        (uint64_t)delivery->signo | ((uint64_t)delivery->flags << 32),
+        delivery->handler_pc,
+        delivery->restorer_pc,
+        delivery->saved_mask,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_signal_return(
+    uint32_t endpoint,
+    uint64_t frame_sp,
+    struct micros_pm_signal_return_result *result
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || frame_sp == 0
+        || result == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SIGNAL_RETURN,
+        endpoint,
+        frame_sp,
+        (uint64_t)(uintptr_t)result,
+        MICROS_PM_SIGNAL_RETURN_SIZE,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_signal_stop(
+    uint32_t endpoint,
+    bool stop
+)
+{
+    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SIGNAL_STOP,
+        endpoint,
+        stop ? 1 : 0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_kill_begin(
+    uint32_t endpoint,
+    struct micros_pm_exit_begin_result *result
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || result == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_KILL_BEGIN,
+        endpoint,
+        (uint64_t)(uintptr_t)result,
+        MICROS_PM_EXIT_BEGIN_SIZE,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

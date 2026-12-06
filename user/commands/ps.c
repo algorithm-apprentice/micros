@@ -131,6 +131,8 @@ static bool ps_snapshot_valid(void)
                     != MICROS_PM_PROCESS_PUBLIC_RUNNING
                 && record->state
                     != MICROS_PM_PROCESS_PUBLIC_ZOMBIE
+                && record->state
+                    != MICROS_PM_PROCESS_PUBLIC_STOPPED
             )
             || (record->flags & ~MICROS_PM_PROCESS_FLAG_REAPER) != 0
             || record->pid == 0
@@ -173,7 +175,8 @@ static int ps_write_record(
 {
     const char *state =
         record->state == MICROS_PM_PROCESS_PUBLIC_RUNNING
-            ? "RUN" : "ZOMBIE";
+            ? "RUN"
+            : (record->state == MICROS_PM_PROCESS_PUBLIC_STOPPED ? "STOP" : "ZOMBIE");
     size_t length = 0;
 
     if (

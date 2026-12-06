@@ -80,6 +80,19 @@ struct micros_pm_coordinator_backend {
         void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
         uint64_t final_load_token, uint64_t staging_mapping_generation
     );
+    micros_runtime_result_t (*signal_stage)(
+        void *context, micros_endpoint_t endpoint, const struct micros_pm_signal_delivery *delivery
+    );
+    micros_runtime_result_t (*signal_return)(
+        void *context, micros_endpoint_t endpoint, uint64_t frame_sp,
+        struct micros_pm_signal_return_result *result
+    );
+    micros_runtime_result_t (*signal_stop)(
+        void *context, micros_endpoint_t endpoint, bool stop
+    );
+    micros_runtime_result_t (*kill_begin)(
+        void *context, micros_endpoint_t endpoint, struct micros_pm_exit_begin_result *result
+    );
     micros_runtime_result_t (*grant_create)(
         void *context, micros_endpoint_t grantee, uintptr_t base,
         size_t length, uint32_t permissions, micros_grant_t *grant
@@ -115,6 +128,7 @@ enum micros_pm_coordinator_response_kind {
     MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED,
     MICROS_PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED,
     MICROS_PM_COORDINATOR_RESPONSE_EXEC_COMMITTED,
+    MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED,
 };
 
 struct micros_pm_coordinator_response {
@@ -206,6 +220,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
     struct micros_pm_coordinator_response *response
 );
 enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
+enum micros_pm_coordinator_error micros_pm_coordinator_signal_request(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,

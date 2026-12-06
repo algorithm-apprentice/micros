@@ -66,6 +66,8 @@ void kernel_object_clear_thread_scheduler_metadata(
     thread->ready_linked = false;
     thread->ready_next.slot = 0;
     thread->ready_next.generation = 0;
+    thread->signal_frame_pending = false;
+    clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
 }
 
 bool micros_thread_ipc_state_is_clear(
@@ -106,7 +108,9 @@ bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread
         && thread->kernel_stack_bottom == 0 && thread->kernel_stack_top == 0
         && kernel_object_user_context_is_zero(&thread->user_context)
         && kernel_object_thread_scheduler_metadata_is_zero(thread)
-        && micros_thread_ipc_state_is_clear(thread);
+        && micros_thread_ipc_state_is_clear(thread)
+        && !thread->signal_frame_pending
+        && bytes_are_zero(&thread->signal_delivery, sizeof(thread->signal_delivery));
 }
 
 void kernel_object_clear_thread_ipc_state(struct micros_thread *thread)

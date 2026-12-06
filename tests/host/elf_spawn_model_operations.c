@@ -161,7 +161,7 @@ static bool run_malformed_pm(struct elf_spawn_model_context *context)
         message.payload[0] = 2;
         result = MICROS_PM_RESULT_BAD_VERSION;
         break;
-    case 1: message.payload[4] = 2; break;
+    case 1: message.payload[4] = 8; break;
     case 2:
         message.source += UINT32_C(0x1000);
         result = MICROS_PM_RESULT_CALLER;

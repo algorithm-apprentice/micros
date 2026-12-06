@@ -1,4 +1,5 @@
 #include "servers/pm/pm_service_internal.h"
+#include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_internal.h"
 
 #ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST
@@ -211,6 +212,15 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_KILL:
+    case MICROS_PM_MESSAGE_SIGACTION:
+    case MICROS_PM_MESSAGE_SIGPROCMASK:
+    case MICROS_PM_MESSAGE_SIGSUSPEND:
+    case MICROS_PM_MESSAGE_SIGRETURN:
+        error = micros_pm_coordinator_signal_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     default:
         error = micros_pm_coordinator_spawn_request(
             &context->coordinator, backend, context, request, &response
@@ -248,6 +258,30 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
         __builtin_trap();
     }
 #endif
+    if (context->coordinator_mode == PM_SERVICE_COORDINATOR_READY) {
+        struct micros_pm_process_handle caller;
+        uint64_t caller_pid = 0;
+
+        if (
+            micros_pm_find_running_by_endpoint(
+                &context->process_table, request->source, &caller, &caller_pid
+            ) == MICROS_PM_MODEL_OK
+            && context->process_table.records[caller.slot].signals.deferred_kill_signal != 0
+        ) {
+            uint32_t sig = context->process_table.records[caller.slot].signals.deferred_kill_signal;
+            bool still_deferred = false;
+            enum micros_pm_coordinator_error kill_err;
+
+            context->process_table.records[caller.slot].signals.deferred_kill_signal = 0;
+            kill_err = pm_coordinator_kill_process(
+                &context->coordinator, backend, context, caller, sig, &still_deferred
+            );
+            if (kill_err != MICROS_PM_COORDINATOR_OK || still_deferred) {
+                __builtin_trap();
+            }
+            return MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED;
+        }
+    }
     if (request->type == MICROS_PM_MESSAGE_PROCESS_LIST) {
         if (
             context->coordinator_mode != PM_SERVICE_COORDINATOR_STATIC_ONLY
@@ -277,6 +311,33 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
             break;
         default:
             __builtin_trap();
+        }
+    }
+    if (
+        context->coordinator_mode == PM_SERVICE_COORDINATOR_READY
+        && kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+    ) {
+        struct micros_pm_process_handle caller;
+        uint64_t caller_pid = 0;
+
+        if (
+            micros_pm_find_running_by_endpoint(
+                &context->process_table, request->source, &caller, &caller_pid
+            ) == MICROS_PM_MODEL_OK
+            && context->process_table.records[caller.slot].signals.pending != 0
+        ) {
+            bool reply_consumed = false;
+            enum micros_pm_coordinator_error flush_err = pm_coordinator_flush_caller_signals(
+                &context->coordinator, backend, context, caller,
+                request->reply_token, reply, &reply_consumed
+            );
+
+            if (flush_err != MICROS_PM_COORDINATOR_OK) {
+                __builtin_trap();
+            }
+            if (reply_consumed) {
+                kind = MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED;
+            }
         }
     }
     if (micros_pm_table_validate_metadata(&context->process_table) != MICROS_PM_MODEL_OK) {

@@ -177,6 +177,82 @@ static enum micros_syscall_abi_result decode_exec_command(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static enum micros_syscall_abi_result decode_signal_command(
+    const struct micros_syscall_arguments *arguments,
+    struct micros_pm_control_request *candidate
+)
+{
+    if (
+        arguments->a1 > UINT32_MAX
+        || arguments->a1 == MICROS_ENDPOINT_NONE
+        || arguments->a1 == MICROS_ENDPOINT_ANY
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    candidate->command = (uint32_t)arguments->a0;
+    candidate->endpoint = (uint32_t)arguments->a1;
+    if (arguments->a0 == MICROS_PM_CONTROL_SIGNAL_STAGE) {
+        uint32_t signo = (uint32_t)arguments->a2;
+        uint32_t flags = (uint32_t)(arguments->a2 >> 32);
+
+        if (
+            !micros_signal_is_valid(signo)
+            || (flags & ~MICROS_SA_DEFINED_MASK) != 0
+            || arguments->a3 == 0
+            || (arguments->a3 % 2) != 0
+            || arguments->a4 == 0
+            || (arguments->a4 % 2) != 0
+            || (arguments->a5 & ~MICROS_SIGNAL_ALL_MASK) != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->signal_signo = signo;
+        candidate->signal_flags = flags;
+        candidate->signal_handler_pc = arguments->a3;
+        candidate->signal_restorer_pc = arguments->a4;
+        candidate->signal_saved_mask = arguments->a5;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_SIGNAL_RETURN) {
+        if (
+            arguments->a2 == 0
+            || (arguments->a2 % 16) != 0
+            || arguments->a3 == 0
+            || (arguments->a3 % 8) != 0
+            || arguments->a4 != MICROS_PM_SIGNAL_RETURN_SIZE
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->signal_frame_sp = arguments->a2;
+        candidate->output_address = arguments->a3;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_SIGNAL_STOP) {
+        if (
+            arguments->a2 > 1
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->signal_stop = (uint32_t)arguments->a2;
+    } else {
+        if (
+            arguments->a2 == 0
+            || (arguments->a2 % 8) != 0
+            || arguments->a3 != MICROS_PM_EXIT_BEGIN_SIZE
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->output_address = arguments->a2;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 enum micros_syscall_abi_result micros_pm_control_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_pm_control_request *request
@@ -235,6 +311,13 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         || arguments->a0 == MICROS_PM_CONTROL_EXEC_FINISH
     ) {
         result = decode_exec_command(arguments, &candidate);
+    } else if (
+        arguments->a0 == MICROS_PM_CONTROL_SIGNAL_STAGE
+        || arguments->a0 == MICROS_PM_CONTROL_SIGNAL_RETURN
+        || arguments->a0 == MICROS_PM_CONTROL_SIGNAL_STOP
+        || arguments->a0 == MICROS_PM_CONTROL_KILL_BEGIN
+    ) {
+        result = decode_signal_command(arguments, &candidate);
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

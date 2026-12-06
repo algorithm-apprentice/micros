@@ -179,7 +179,9 @@ static void pm_snapshot_write_record(
     pm_snapshot_write_u32(
         &bytes[8],
         record->state == MICROS_PM_PROCESS_RUNNING
-            ? MICROS_PM_PROCESS_PUBLIC_RUNNING
+            ? ((record->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+                ? MICROS_PM_PROCESS_PUBLIC_STOPPED
+                : MICROS_PM_PROCESS_PUBLIC_RUNNING)
             : MICROS_PM_PROCESS_PUBLIC_ZOMBIE
     );
     pm_snapshot_write_u32(

@@ -8,6 +8,7 @@
 #include "micros/endpoint.h"
 #include "micros/ipc.h"
 #include "micros/pm.h"
+#include "micros/signal.h"
 
 #define MICROS_PM_RESOURCE_KERNEL_PROCESS UINT32_C(0x00000001)
 #define MICROS_PM_RESOURCE_VFS_IMAGE UINT32_C(0x00000002)
@@ -88,7 +89,12 @@ struct micros_pm_request {
     int32_t exit_code;
     uint32_t grant;
     uint32_t request_size;
+    uint32_t signal_number;
+    uint32_t signal_disposition;
     uint32_t reserved1;
+    uint64_t signal_mask;
+    uint64_t signal_handler_pc;
+    uint64_t signal_restorer_pc;
 };
 
 struct micros_pm_command_name {
@@ -167,6 +173,39 @@ struct micros_pm_exit_effects {
     uint32_t reserved1;
 };
 
+enum {
+    MICROS_PM_SIGNAL_HANDLER_CAPACITY = 128,
+};
+
+#define MICROS_PM_SIGNAL_FLAG_STOPPED UINT8_C(0x01)
+#define MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED UINT8_C(0x02)
+#define MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED UINT8_C(0x04)
+#define MICROS_PM_SIGNAL_FLAG_SIGSUSPEND UINT8_C(0x08)
+#define MICROS_PM_SIGNAL_FLAG_NOCLDSTOP UINT8_C(0x10)
+#define MICROS_PM_SIGNAL_FLAG_DEFINED_MASK UINT8_C(0x1f)
+
+struct micros_pm_sigaction_entry {
+    uint16_t owner_slot;
+    uint8_t signo;
+    uint8_t flags;
+    uint32_t sa_mask;
+    uint64_t handler_pc;
+    uint64_t restorer_pc;
+};
+
+struct micros_pm_signal_state {
+    uint64_t mask;
+    uint64_t pending;
+    uint64_t ignored;
+    uint64_t caught;
+    uint64_t sigsuspend_saved_mask;
+    uint64_t sigsuspend_reply_token;
+    uint8_t flags;
+    uint8_t stop_signal;
+    uint8_t deferred_kill_signal;
+    uint8_t reserved[5];
+};
+
 struct micros_pm_process_record {
     enum micros_pm_process_state state;
     uint32_t generation;
@@ -189,6 +228,7 @@ struct micros_pm_process_record {
     struct micros_pm_command_name command;
     bool reap_pending;
     uint8_t reserved2[7];
+    struct micros_pm_signal_state signals;
 };
 
 struct micros_pm_table {
@@ -204,6 +244,8 @@ struct micros_pm_table {
     uint16_t endpoint_owners[MICROS_PROCESS_CAPACITY];
     struct micros_pm_process_record
         records[MICROS_PM_PROCESS_CAPACITY];
+    struct micros_pm_sigaction_entry
+        signal_handlers[MICROS_PM_SIGNAL_HANDLER_CAPACITY];
 };
 
 enum micros_pm_protocol_status micros_pm_decode_request(
@@ -239,6 +281,23 @@ enum micros_pm_model_error micros_pm_build_result(
 enum micros_pm_model_error micros_pm_build_process_list_result(
     enum micros_pm_result result,
     uint32_t record_count,
+    struct micros_ipc_message *message
+);
+
+enum micros_pm_model_error micros_pm_build_sigaction_result(
+    enum micros_pm_result result,
+    uint32_t old_flags,
+    uint32_t old_disposition,
+    uint64_t old_handler_pc,
+    uint64_t old_restorer_pc,
+    uint64_t old_mask,
+    struct micros_ipc_message *message
+);
+
+enum micros_pm_model_error micros_pm_build_sigprocmask_result(
+    enum micros_pm_result result,
+    uint64_t old_mask,
+    uint64_t pending_mask,
     struct micros_ipc_message *message
 );
 

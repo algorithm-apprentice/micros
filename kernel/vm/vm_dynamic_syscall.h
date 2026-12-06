@@ -15,6 +15,18 @@ bool micros_vm_dynamic_handle_user_page_fault(
     uint64_t cause_code
 );
 
+bool micros_vm_dynamic_handle_user_exception(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    uint64_t cause_code
+);
+
+bool micros_vm_dynamic_enqueue_pm_fault(
+    struct micros_process_handle owner,
+    struct micros_thread_handle thread_handle,
+    uint32_t cause_code
+);
+
 enum micros_syscall_return micros_vm_dynamic_syscall_handle(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
