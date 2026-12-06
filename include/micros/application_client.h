@@ -7,6 +7,7 @@
 #include "micros/pm.h"
 #include "micros/spawn.h"
 #include "micros/vfs.h"
+#include "micros/vm_dynamic.h"
 
 enum micros_application_client_error {
     MICROS_APPLICATION_CLIENT_OK = 0,
@@ -40,6 +41,11 @@ struct micros_application_vfs_result {
     uint32_t mode;
     uint64_t count;
     uint64_t position;
+};
+
+struct micros_application_vm_result {
+    enum micros_vm_user_result result;
+    uint64_t address;
 };
 
 enum micros_application_client_error micros_application_spawn(
@@ -115,6 +121,27 @@ enum micros_application_client_error micros_application_map_file(
 
 enum micros_application_client_error micros_application_unmap_file(
     struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_mmap(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    uint32_t flags,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_munmap(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_mprotect(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    struct micros_application_vm_result *result
 );
 
 #endif

@@ -824,6 +824,19 @@ validate_owned_frame_set(
             }
         } else if (
             exact_process
+            && owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
+        ) {
+            if (
+                scratch_bitmap_contains(
+                    context->lease,
+                    context->lease->reachable_bitmap,
+                    frame_index
+                )
+            ) {
+                return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
+            }
+        } else if (
+            exact_process
             && owner.kind != MICROS_FRAME_OWNER_FREE
         ) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;

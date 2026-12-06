@@ -1,4 +1,6 @@
 #include "tests/qemu/vm_server_internal.h"
+#include "micros/vm_dynamic.h"
+#include "servers/vm/vm_dynamic_runtime.h"
 #ifdef MICROS_BUILD_MFS_ROOT
 #include "servers/vm/vm_file_runtime.h"
 #endif
@@ -9,6 +11,8 @@ void micros_service_main(void)
 #ifdef MICROS_BUILD_MFS_ROOT
     struct micros_vm_file_pending file = {0};
 #endif
+
+    micros_vm_dynamic_runtime_init();
 
     if (
         context->vm_data != UINT64_C(0x564d44415441564d)
@@ -65,6 +69,31 @@ void micros_service_main(void)
                 != MICROS_SYSCALL_ABI_OK
         ) {
             __builtin_trap();
+        }
+        if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+            uint64_t events = vm_server_read_u64_le(message.payload);
+            if (
+                context->control_mode != VM_SERVER_CONTROL_READY
+                || message.source != MICROS_ENDPOINT_NONE
+                || events != MICROS_KERNEL_EVENT_VM_PAGEFAULT
+                || !micros_vm_dynamic_runtime_drain_faults(&context->control)
+            ) {
+                __builtin_trap();
+            }
+            continue;
+        }
+        if (
+            message.type == MICROS_VM_MESSAGE_MMAP
+            || message.type == MICROS_VM_MESSAGE_MUNMAP
+            || message.type == MICROS_VM_MESSAGE_MPROTECT
+        ) {
+            if (
+                context->control_mode != VM_SERVER_CONTROL_READY
+                || !micros_vm_dynamic_runtime_serve_user(&context->control, &message)
+            ) {
+                __builtin_trap();
+            }
+            continue;
         }
 #ifdef MICROS_BUILD_MFS_ROOT
         if (message.type == MICROS_VM_FILE_MESSAGE_CONTROL) {

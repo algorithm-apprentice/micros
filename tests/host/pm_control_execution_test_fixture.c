@@ -258,7 +258,7 @@ static bool initialize_object_and_memory_fixture(
     const struct micros_physical_range ranges[] = {
         {
             .base = UINT64_C(0x00400000),
-            .size = 5 * MICROS_SV39_PAGE_SIZE,
+            .size = 8 * MICROS_SV39_PAGE_SIZE,
         },
         {
             .base = UINT64_C(0x00500000),

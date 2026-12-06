@@ -170,3 +170,4 @@ to make the project appear more consistent than it was.
 | [0152](0152-persistent-minix-filesystem-and-durable-recovery.md) | Persistent MINIX-style filesystem server (MFS) and durable recovery boundaries | Accepted |
 | [0153](0153-vfs-mfs-root-filesystem.md) | Static MFS root filesystem through VFS | Accepted |
 | [0154](0154-asynchronous-file-backed-vm.md) | Asynchronous file-backed VM page | Accepted |
+| [0155](0155-dynamic-vm-regions-and-user-page-faults.md) | Dynamic VM regions, user page faults, and demand-zero mappings | Accepted |

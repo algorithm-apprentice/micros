@@ -105,7 +105,9 @@ static bool mapping_frames_match(
     struct micros_process_handle process
 )
 {
-    const uint64_t expected = record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT + (record->file_page != 0);
+    const uint64_t expected = record->entry_count + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        + (record->file_page != 0) + record->dynamic_page_count
+        + record->dynamic_table_count + record->hidden_page_count;
     uint64_t count;
 
     if (ownership->process_frames[process.slot].count != expected

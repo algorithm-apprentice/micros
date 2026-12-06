@@ -77,6 +77,7 @@ static bool constructs_valid_process_owners(void)
         MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
         MICROS_FRAME_OWNER_PROCESS_USER,
         MICROS_FRAME_OWNER_VM_WIRED,
+        MICROS_FRAME_OWNER_VM_HIDDEN,
     };
     static const struct micros_process_handle valid_processes[] = {
         {0, 1},
@@ -131,6 +132,7 @@ static bool rejects_invalid_kernel_owners(void)
         MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
         MICROS_FRAME_OWNER_PROCESS_USER,
         MICROS_FRAME_OWNER_VM_WIRED,
+        MICROS_FRAME_OWNER_VM_HIDDEN,
         (enum micros_frame_owner_kind)MICROS_FRAME_OWNER_KIND_COUNT,
         (enum micros_frame_owner_kind)UINT8_MAX,
     };

@@ -243,7 +243,8 @@ static bool application_profile_matches(
 )
 {
     const uint32_t optional_app =
-        (ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0)
+        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM)
+        | (ds_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS) : 0)
         | (rs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) : 0);
 
     return profile_matches_optional_targets(

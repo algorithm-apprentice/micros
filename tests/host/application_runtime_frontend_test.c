@@ -54,6 +54,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         && (uint64_t)(uintptr_t)envp == frontend.environment_address
         && micros_application_pm_endpoint == frontend.values.pm_endpoint
         && micros_application_vfs_endpoint == frontend.values.vfs_endpoint
+        && micros_application_vm_endpoint == frontend.values.vm_endpoint
         && micros_application_pid == frontend.values.pid
         && micros_application_page_size == MICROS_APPLICATION_STACK_PAGE_SIZE
     );

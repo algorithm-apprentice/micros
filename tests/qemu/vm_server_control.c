@@ -1,4 +1,19 @@
 #include "tests/qemu/vm_server_internal.h"
+#include "servers/vm/vm_dynamic_runtime.h"
+
+static micros_runtime_result_t vm_server_exit_release_wrapper(
+    void *context, uint64_t exit_token, uint64_t load_token, uint64_t mapping_generation
+)
+{
+    struct micros_vm_service *service = context;
+
+    if (!micros_vm_dynamic_runtime_release_exit(service, exit_token, load_token, mapping_generation)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    return micros_vm_service_runtime_backend()->exit_release(
+        NULL, exit_token, load_token, mapping_generation
+    );
+}
 
 bool vm_server_configure_control(struct vm_server_context *context)
 {
@@ -44,10 +59,13 @@ bool vm_server_serve_control(
     }
 #endif
 
+    struct micros_vm_service_backend backend = *micros_vm_service_runtime_backend();
+    backend.exit_release = vm_server_exit_release_wrapper;
+
     if (
         context->control_mode != VM_SERVER_CONTROL_READY
         || micros_vm_service_handle_message(&context->control,
-                                            micros_vm_service_runtime_backend(), NULL,
+                                            &backend, &context->control,
                                             request, &reply) != MICROS_VM_SERVICE_OK
     ) {
         return false;

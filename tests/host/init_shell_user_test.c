@@ -51,6 +51,7 @@ struct fake_userland {
 
 micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
 micros_endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
+micros_endpoint_t micros_application_vm_endpoint = UINT32_C(0x00001001);
 uint64_t micros_application_pid = 1;
 uint64_t micros_application_page_size = 4096;
 

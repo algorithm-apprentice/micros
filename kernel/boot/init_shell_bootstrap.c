@@ -107,7 +107,7 @@ static const struct micros_privilege_profile profiles[] = {
         .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
         .name = "APPLICATION",
         .operations = MICROS_PRIVILEGE_OPERATION_CALL,
-        .call_targets = TARGET(PM) | TARGET(VFS),
+        .call_targets = TARGET(PM) | TARGET(VFS) | TARGET(VM),
     },
 };
 

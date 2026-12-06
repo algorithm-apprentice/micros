@@ -12,6 +12,8 @@ enum {
 #ifdef MICROS_BUILD_MFS_ROOT
     MICROS_INIT_SHELL_FINAL_PID = 9,
     MICROS_INIT_SHELL_REPORT_FILE_CHILD = 4,
+#elif defined(MICROS_BUILD_VM_FAULT_TEST)
+    MICROS_INIT_SHELL_FINAL_PID = 9,
 #else
     MICROS_INIT_SHELL_FINAL_PID = 6,
 #endif
@@ -25,6 +27,9 @@ enum {
     "MICROS_MFS_ROOT_TEST_PASS init=production shell=foreground resources=baseline\n"
 #define MICROS_INIT_SHELL_FILE_PAGES_PASS \
     "MICROS_VM_FILE_LEAVES_PASS private=distinct permissions=read-only,nx\n"
+#elif defined(MICROS_BUILD_VM_FAULT_TEST)
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_VM_FAULT_TEST_PASS init=production shell=foreground resources=baseline\n"
 #else
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_SHELL_TEST_PASS init=production shell=foreground " \

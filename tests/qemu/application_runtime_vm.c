@@ -7,7 +7,8 @@ bool vm_application_test_fill_page(
     size_t page_index,
     uint8_t *page,
     micros_endpoint_t pm_endpoint,
-    micros_endpoint_t metadata_peer
+    micros_endpoint_t metadata_peer,
+    micros_endpoint_t vm_endpoint
 )
 {
     static const uint32_t flags[MICROS_APPLICATION_ELF_SEGMENT_COUNT] = {5, 4, 6};
@@ -25,6 +26,7 @@ bool vm_application_test_fill_page(
         struct micros_application_stack_values values = {
             .pm_endpoint = pm_endpoint,
             .vfs_endpoint = metadata_peer,
+            .vm_endpoint = vm_endpoint,
             .pid = MICROS_PM_TEST_APPLICATION_PID,
         };
         struct micros_application_stack_plan plan;

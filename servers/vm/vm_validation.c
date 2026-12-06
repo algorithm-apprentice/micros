@@ -267,6 +267,9 @@ static bool vm_core_transaction_header_is_canonical(
         || !vm_core_endpoint_is_canonical(
             transaction->stack_values.vfs_endpoint
         )
+        || !vm_core_endpoint_is_canonical(
+            transaction->stack_values.vm_endpoint
+        )
         || transaction->stack_values.pid
             != transaction->semantic_pid
         || transaction->executable_size == 0
@@ -740,6 +743,8 @@ static bool validate_mapping_records(
             return false;
         }
     }
+    counts->record_process_wired += state->dynamic_wired_count;
+    counts->record_process_table += state->dynamic_table_count;
     return mapping_keys_are_unique(state);
 }
 

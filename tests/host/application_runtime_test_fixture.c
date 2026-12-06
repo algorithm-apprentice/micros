@@ -34,6 +34,7 @@ bool application_test_prepare_stack(
     fixture->values = (struct micros_application_stack_values){
         .pm_endpoint = UINT32_C(0x00001002),
         .vfs_endpoint = UINT32_C(0x00001003),
+        .vm_endpoint = UINT32_C(0x00001001),
         .pid = UINT64_C(0x0000000100000007),
     };
     request_size = spawn_abi_test_build_spawn_request(

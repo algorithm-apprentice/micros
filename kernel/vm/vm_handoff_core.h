@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "micros/kernel_objects.h"
+#include "micros/pm.h"
 #include "micros/spawn.h"
 #include "micros/syscall_abi.h"
 #include "micros/tty.h"
@@ -120,6 +121,10 @@ struct micros_vm_kernel_mapping_record {
     uint64_t entry;
     uint64_t stack_pointer;
     uint64_t file_page;
+    uint32_t dynamic_page_count;
+    uint32_t dynamic_table_count;
+    uint32_t hidden_page_count;
+    uint32_t dynamic_reserved;
     struct micros_vm_kernel_mapping_entry
         entries[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };
@@ -185,6 +190,24 @@ struct micros_vm_exit_release_action {
         entries[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };
 
+enum micros_vm_fault_slot_state {
+    MICROS_VM_FAULT_STATE_NONE = 0,
+    MICROS_VM_FAULT_STATE_PENDING,
+    MICROS_VM_FAULT_STATE_CLAIMED,
+    MICROS_VM_FAULT_STATE_KILLED,
+    MICROS_VM_FAULT_STATE_PM_CLAIMED,
+};
+
+struct micros_vm_fault_record {
+    uint32_t state;
+    uint32_t cause;
+    uint32_t endpoint;
+    uint32_t reserved;
+    uint64_t fault_token;
+    uint64_t fault_address;
+    uint64_t fault_pc;
+};
+
 struct micros_vm_handoff_state {
     uint64_t initialization_magic;
     enum micros_vm_handoff_phase phase;
@@ -201,6 +224,14 @@ struct micros_vm_handoff_state {
     struct micros_vm_boot_summary summary;
     uint64_t last_load_token;
     uint64_t last_mapping_generation;
+    uint64_t last_fault_token;
+    uint16_t vm_fault_head;
+    uint16_t vm_fault_count;
+    uint16_t pm_fault_head;
+    uint16_t pm_fault_count;
+    uint16_t vm_fault_queue[MICROS_PROCESS_CAPACITY];
+    uint16_t pm_fault_queue[MICROS_PROCESS_CAPACITY];
+    struct micros_vm_fault_record faults[MICROS_PROCESS_CAPACITY];
     struct micros_vm_load_transaction load;
     struct micros_vm_kernel_mapping_record mappings[MICROS_PROCESS_CAPACITY];
 };
@@ -433,6 +464,11 @@ enum micros_vm_handoff_error micros_vm_exit_release_preflight(
 void micros_vm_exit_release_commit_prevalidated(
     struct micros_vm_handoff_state *state,
     struct micros_process_handle process
+);
+
+bool micros_vm_handoff_pop_pm_fault_exit(
+    struct micros_vm_handoff_state *state,
+    struct micros_pm_fault_exit_info *info
 );
 
 enum micros_vm_self_fault_action micros_vm_self_fault_classify(

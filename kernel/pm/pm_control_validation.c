@@ -245,11 +245,6 @@ static enum micros_pm_control_error validate_stopped_objects(
             state->exit.process
         )
         || !thread->context_attached
-        || thread->runtime_flags
-            != (
-                MICROS_THREAD_RTS_INACTIVE
-                | MICROS_THREAD_RTS_IPC_REPLY
-            )
         || !thread->scheduler_assigned
         || micros_hart_resolve(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
@@ -261,6 +256,20 @@ static enum micros_pm_control_error validate_stopped_objects(
         || !micros_pm_control_thread_handle_is_zero(
             thread->ready_next
         )
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (thread->runtime_flags == MICROS_THREAD_RTS_INACTIVE) {
+        return micros_thread_ipc_state_is_clear(thread)
+            ? MICROS_PM_CONTROL_OK
+            : MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (
+        thread->runtime_flags
+            != (
+                MICROS_THREAD_RTS_INACTIVE
+                | MICROS_THREAD_RTS_IPC_REPLY
+            )
         || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
         || thread->ipc_reply_token == 0
         || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
@@ -500,6 +509,15 @@ bool micros_pm_control_application_profile_is_exact(
         ) != MICROS_ENDPOINT_OK
     ) {
         return false;
+    }
+    if (
+        micros_privilege_profile_resolve(
+            registry,
+            MICROS_PRIVILEGE_PROFILE_VM,
+            &ds_profile
+        ) == MICROS_ENDPOINT_OK
+    ) {
+        optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM;
     }
     if (
         micros_privilege_profile_resolve(

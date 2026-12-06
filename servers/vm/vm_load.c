@@ -51,6 +51,7 @@ static bool prepare_source_shape_is_valid(
         && stack_values->pid == semantic_pid
         && vm_core_endpoint_is_canonical(stack_values->pm_endpoint)
         && vm_core_endpoint_is_canonical(stack_values->vfs_endpoint)
+        && vm_core_endpoint_is_canonical(stack_values->vm_endpoint)
         && executable_size != 0
         && request_size >= MICROS_SPAWN_REQUEST_SIZE_MIN
         && (!executable_is_staged || executable_size <= sizeof(state->executable_bytes))

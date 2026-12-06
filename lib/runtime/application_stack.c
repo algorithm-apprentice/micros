@@ -115,6 +115,7 @@ static bool decode_auxiliary(
         MICROS_AT_VFS_ENDPOINT,
         MICROS_AT_PID,
         MICROS_AT_PAGE_SIZE,
+        MICROS_AT_VM_ENDPOINT,
         MICROS_AT_NULL,
     };
     uint64_t values[MICROS_APPLICATION_AUXV_COUNT];
@@ -137,7 +138,8 @@ static bool decode_auxiliary(
         || !endpoint_value_is_valid(values[1])
         || values[2] == 0
         || values[3] != MICROS_APPLICATION_STACK_PAGE_SIZE
-        || values[4] != 0
+        || !endpoint_value_is_valid(values[4])
+        || values[5] != 0
     ) {
         return false;
     }
@@ -145,6 +147,7 @@ static bool decode_auxiliary(
     startup->vfs_endpoint = (micros_endpoint_t)values[1];
     startup->pid = values[2];
     startup->page_size = values[3];
+    startup->vm_endpoint = (micros_endpoint_t)values[4];
     return true;
 }
 

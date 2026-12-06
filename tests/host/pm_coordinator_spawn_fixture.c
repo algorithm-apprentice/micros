@@ -348,7 +348,7 @@ static micros_runtime_result_t spawn_fixture_vm_call(
         spawn_fixture_write_word(&message->payload[16], 201);
         spawn_fixture_write_word(&message->payload[24], 301);
         spawn_fixture_write_word(&message->payload[32], MICROS_APPLICATION_ENTRY);
-        spawn_fixture_write_word(&message->payload[40], MICROS_APPLICATION_STACK_TOP - 128);
+        spawn_fixture_write_word(&message->payload[40], MICROS_APPLICATION_STACK_TOP - 144);
     } else if (step == COORDINATOR_MOCK_COMMIT_LOAD) {
         fixture->mappings_frozen = false;
         fixture->vm_committed = true;

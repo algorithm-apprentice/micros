@@ -79,6 +79,7 @@ static struct micros_frame_owner model_different_valid_owner(
         owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
         || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
         || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
+        || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
     ) {
         owner.generation = owner.generation
                 == MICROS_PROCESS_GENERATION_MAX
@@ -254,7 +255,9 @@ struct model_frame_order {
 static bool model_owner_is_indexed(struct micros_frame_owner owner)
 {
     return owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-        || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER || owner.kind == MICROS_FRAME_OWNER_VM_WIRED;
+        || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
+        || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
+        || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN;
 }
 
 static int compare_model_ordinals(const void *left, const void *right)
@@ -978,6 +981,7 @@ static bool run_model_process_count(
                 owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
                 || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
                 || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
+                || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
             )
             && owner.slot == process.slot
             && owner.generation == process.generation

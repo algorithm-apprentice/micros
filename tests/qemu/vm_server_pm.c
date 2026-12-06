@@ -142,7 +142,8 @@ static bool pm_test_write_child_page(
         pm_endpoint,
         micros_bootstrap_service_config.services[
             MICROS_PM_TEST_PROBE_SERVICE_ID - 1
-        ].endpoint
+        ].endpoint,
+        micros_bootstrap_service_config.self_endpoint
     );
 }
 

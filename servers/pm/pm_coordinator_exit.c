@@ -210,3 +210,54 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exit_request(
     pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_EXIT_ACCEPTED, response);
     return MICROS_PM_COORDINATOR_OK;
 }
+
+enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    micros_endpoint_t endpoint,
+    int32_t exit_code
+)
+{
+    struct coordinator_exit_transaction exit;
+    struct pm_exit_begin_plan plan;
+    enum micros_pm_model_error model_error;
+    enum micros_pm_coordinator_error error;
+    uint64_t pid = 0;
+    bool rejected = false;
+
+    if (coordinator == NULL || !exit_backend_is_complete(backend)) {
+        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+    }
+    if (
+        pm_coordinator_validate_instance(coordinator) != MICROS_PM_COORDINATOR_OK
+        || !coordinator->table->runtime_enabled
+    ) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    pm_common_zero_bytes(&exit, sizeof(exit));
+    model_error = micros_pm_find_running_by_endpoint(
+        coordinator->table, endpoint, &exit.process, &pid
+    );
+    if (model_error != MICROS_PM_MODEL_OK) {
+        return MICROS_PM_COORDINATOR_ERROR_STATE;
+    }
+    model_error = pm_exit_prepare_begin(
+        coordinator->table, exit.process, MICROS_PM_EXIT_FAULT, exit_code, &plan
+    );
+    if (model_error != MICROS_PM_MODEL_OK) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    exit.coordinator = coordinator;
+    exit.backend = backend;
+    exit.context = backend_context;
+    exit.endpoint = endpoint;
+    exit.pid = pid;
+    exit.load_token = plan.record->load_token;
+    exit.mapping_generation = plan.record->mapping_generation;
+    error = stop_and_commit_exit(&exit, &plan, &rejected);
+    if (error != MICROS_PM_COORDINATOR_OK || rejected) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    return run_stopped_exit(&exit);
+}

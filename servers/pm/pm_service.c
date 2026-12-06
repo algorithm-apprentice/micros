@@ -1,4 +1,45 @@
 #include "servers/pm/pm_service_internal.h"
+#include "micros/bootstrap.h"
+
+static uint64_t pm_read_event_mask(const uint8_t payload[48])
+{
+    uint64_t mask = 0;
+
+    for (size_t i = 0; i < 8; ++i) {
+        mask |= (uint64_t)payload[i] << (i * 8);
+    }
+    return mask;
+}
+
+static bool pm_drain_fault_exits(struct pm_service_context *context)
+{
+    if (context->coordinator_mode != PM_SERVICE_COORDINATOR_READY) {
+        return false;
+    }
+    for (;;) {
+        struct micros_pm_fault_exit_info info;
+        micros_runtime_result_t status;
+
+        pm_service_clear_bytes(&info, sizeof(info));
+        status = micros_pm_control_fault_dequeue(&info);
+        if (status == MICROS_SYSCALL_ABI_STATE) {
+            return true;
+        }
+        if (
+            status != MICROS_SYSCALL_ABI_OK
+            || info.version != MICROS_PM_FAULT_EXIT_INFO_VERSION
+            || info.size != MICROS_PM_FAULT_EXIT_INFO_SIZE
+            || info.reserved[0] != 0
+            || info.reserved[1] != 0
+            || micros_pm_coordinator_fault_exit(
+                &context->coordinator, pm_service_backend_get(), NULL,
+                info.endpoint, (int32_t)info.cause
+            ) != MICROS_PM_COORDINATOR_OK
+        ) {
+            return false;
+        }
+    }
+}
 
 void micros_service_main(void)
 {
@@ -35,32 +76,46 @@ void micros_service_main(void)
     }
     for (;;) {
         if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
-#ifdef MICROS_PM_SERVICE_TEST
-            if (
-                !pm_service_bytes_equal(
-                    &context->process_table,
-                    &context->initial_table,
-                    sizeof(context->process_table)
-                )
-            ) {
+            uint64_t events = pm_read_event_mask(message.payload);
+            if (message.source != MICROS_ENDPOINT_NONE
+                || events == 0
+                || (events & ~(MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+                               | MICROS_KERNEL_EVENT_PM_FAULT_EXIT)) != 0) {
                 __builtin_trap();
             }
+            if ((events & MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED) != 0) {
+#ifdef MICROS_PM_SERVICE_TEST
+                if (
+                    !pm_service_bytes_equal(
+                        &context->process_table,
+                        &context->initial_table,
+                        sizeof(context->process_table)
+                    )
+                ) {
+                    __builtin_trap();
+                }
 #endif
-            if (
-                micros_pm_enable_runtime(&context->process_table, &message)
-                    != MICROS_PM_MODEL_OK
-            ) {
-                __builtin_trap();
-            }
+                if (
+                    micros_pm_enable_runtime(&context->process_table, &message)
+                        != MICROS_PM_MODEL_OK
+                ) {
+                    __builtin_trap();
+                }
 #ifdef MICROS_PM_SERVICE_TEST
-            pm_service_run_self_test(context);
+                pm_service_run_self_test(context);
 #endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
-            pm_service_start_elf_spawn_init(context);
+                pm_service_start_elf_spawn_init(context);
 #endif
 #ifdef MICROS_BUILD_INIT_SHELL
-            pm_service_start_production_init(context);
+                pm_service_start_production_init(context);
 #endif
+            }
+            if ((events & MICROS_KERNEL_EVENT_PM_FAULT_EXIT) != 0) {
+                if (!pm_drain_fault_exits(context)) {
+                    __builtin_trap();
+                }
+            }
             pm_service_clear_bytes(&message, sizeof(message));
             if (
                 micros_runtime_receive(

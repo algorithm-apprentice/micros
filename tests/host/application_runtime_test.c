@@ -151,7 +151,7 @@ static bool test_auxiliary_shape_and_values(void)
         memcpy(fixture.page, preserved, sizeof(preserved));
         spawn_abi_test_write_u64_le(
             &fixture.page[fixture.plan.auxiliary_offset + role * 16 + 8],
-            role == 4 ? 1 : 0
+            role == 5 ? 1 : 0
         );
         EXPECT_TRUE(application_test_expect_rejection(
             fixture.page, sizeof(fixture.page), fixture.plan.stack_pointer,
@@ -240,6 +240,7 @@ static bool test_maximum_string_and_occupancy(void)
     fixture.values = (struct micros_application_stack_values){
         .pm_endpoint = UINT32_C(0x00001002),
         .vfs_endpoint = UINT32_C(0x00001003),
+        .vm_endpoint = UINT32_C(0x00001001),
         .pid = UINT64_MAX,
     };
     spawn_abi_test_fill_plain_string(

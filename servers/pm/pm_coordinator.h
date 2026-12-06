@@ -170,6 +170,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exit_request(
     const struct micros_ipc_message *message,
     struct micros_pm_coordinator_response *response
 );
+enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    micros_endpoint_t endpoint,
+    int32_t exit_code
+);
 enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

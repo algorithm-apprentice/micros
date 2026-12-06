@@ -1,0 +1,28 @@
+#ifndef MICROS_SERVERS_VM_DYNAMIC_RUNTIME_H
+#define MICROS_SERVERS_VM_DYNAMIC_RUNTIME_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "micros/ipc.h"
+#include "servers/vm/vm_service_core.h"
+
+void micros_vm_dynamic_runtime_init(void);
+
+bool micros_vm_dynamic_runtime_serve_user(
+    struct micros_vm_service *service,
+    const struct micros_ipc_message *request
+);
+
+bool micros_vm_dynamic_runtime_drain_faults(
+    struct micros_vm_service *service
+);
+
+bool micros_vm_dynamic_runtime_release_exit(
+    struct micros_vm_service *service,
+    uint64_t exit_token,
+    uint64_t load_token,
+    uint64_t mapping_generation
+);
+
+#endif

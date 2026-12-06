@@ -193,7 +193,7 @@ static micros_runtime_result_t model_vm_freeze(
     if (!elf_model_kernel_require(context, process != NULL && process->phase == ELF_KERNEL_LOADING
         && !process->scratch_mapped && process->page_count == 4 && plan->version == 1
         && plan->size == 96 && plan->entry == MICROS_APPLICATION_ENTRY
-        && plan->stack_pointer == UINT64_C(0x7fffff70) && plan->image_page_count == 3
+        && plan->stack_pointer == UINT64_C(0x7fffff60) && plan->image_page_count == 3
         && plan->data_page_count == 4 && plan->reserved[0] == 0 && plan->reserved[1] == 0
         && kernel_table_plan_is_valid(context, plan) && plan->page_plan_digest == kernel_page_digest(process))) {
         return MICROS_SYSCALL_ABI_STATE;

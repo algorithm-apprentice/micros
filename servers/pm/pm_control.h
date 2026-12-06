@@ -47,4 +47,8 @@ micros_runtime_result_t micros_pm_control_release_exited_process(
     uint64_t exit_token
 );
 
+micros_runtime_result_t micros_pm_control_fault_dequeue(
+    struct micros_pm_fault_exit_info *info
+);
+
 #endif

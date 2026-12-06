@@ -20,6 +20,7 @@ struct micros_application_startup {
     uint64_t page_size;
     micros_endpoint_t pm_endpoint;
     micros_endpoint_t vfs_endpoint;
+    micros_endpoint_t vm_endpoint;
     uint32_t argument_count;
     uint32_t environment_count;
 };

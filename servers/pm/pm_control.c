@@ -190,3 +190,22 @@ micros_runtime_result_t micros_pm_control_release_exited_process(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_fault_dequeue(
+    struct micros_pm_fault_exit_info *info
+)
+{
+    if (info == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_FAULT_DEQUEUE,
+        (uint64_t)(uintptr_t)info,
+        MICROS_PM_FAULT_EXIT_INFO_SIZE,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

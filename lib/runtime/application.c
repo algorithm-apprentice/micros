@@ -7,6 +7,7 @@ _Static_assert(sizeof(int) == sizeof(int32_t), "application main returns a 32-bi
 
 micros_endpoint_t micros_application_pm_endpoint;
 micros_endpoint_t micros_application_vfs_endpoint;
+micros_endpoint_t micros_application_vm_endpoint;
 uint64_t micros_application_pid;
 /* Preserve writable file-backed data even when the application defines none. */
 uint64_t micros_application_page_size
@@ -42,6 +43,7 @@ _Noreturn void micros_application_start_from_page(
     }
     micros_application_pm_endpoint = startup.pm_endpoint;
     micros_application_vfs_endpoint = startup.vfs_endpoint;
+    micros_application_vm_endpoint = startup.vm_endpoint;
     micros_application_pid = startup.pid;
     micros_application_page_size = startup.page_size;
     code = micros_application_main(

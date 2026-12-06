@@ -141,14 +141,14 @@ static bool service_test_page_is_correct(const struct vm_service_test_fixture *f
     const uint8_t *page = fixture->context->scratch_page;
     size_t index = fixture->commits;
     size_t size;
-    const uint8_t *frame = &page[4096 - 144];
+    const uint8_t *frame = &page[4096 - 160];
 
     if (index < 3) {
         size = index == 2 ? 1024 : 4096;
         return memcmp(page, &fixture->context->executable[index * 4096], size) == 0
             && vm_core_test_bytes_are_zero(&page[size], 4096 - size);
     }
-    return vm_core_test_bytes_are_zero(page, 4096 - 144)
+    return vm_core_test_bytes_are_zero(page, 4096 - 160)
         && vm_service_test_read_word(&frame[0]) == 1
         && vm_service_test_read_word(&frame[8]) == UINT64_C(0x7ffffff0)
         && vm_service_test_read_word(&frame[16]) == 0
@@ -163,10 +163,12 @@ static bool service_test_page_is_correct(const struct vm_service_test_fixture *f
         && vm_service_test_read_word(&frame[88]) == 2
         && vm_service_test_read_word(&frame[96]) == 4
         && vm_service_test_read_word(&frame[104]) == 4096
-        && vm_service_test_read_word(&frame[112]) == 0
-        && vm_service_test_read_word(&frame[120]) == 0
-        && memcmp(&frame[128], "app\0A=B", 8) == 0
-        && vm_core_test_bytes_are_zero(&frame[136], 8);
+        && vm_service_test_read_word(&frame[112]) == MICROS_AT_VM_ENDPOINT
+        && vm_service_test_read_word(&frame[120]) == TEST_VM_ENDPOINT
+        && vm_service_test_read_word(&frame[128]) == 0
+        && vm_service_test_read_word(&frame[136]) == 0
+        && memcmp(&frame[144], "app\0A=B", 8) == 0
+        && vm_core_test_bytes_are_zero(&frame[152], 8);
 }
 
 static micros_runtime_result_t service_test_scratch_commit(
@@ -202,7 +204,7 @@ static micros_runtime_result_t service_test_freeze(
     if (fixture->mapped || fixture->commits != 4 || plan->version != 1 || plan->size != 96
         || plan->load_token != 195 || plan->image_page_count != 3 || plan->data_page_count != 4
         || plan->entry != MICROS_APPLICATION_ENTRY
-        || plan->stack_pointer != UINT64_C(0x7fffff70)
+        || plan->stack_pointer != UINT64_C(0x7fffff60)
         || plan->reserved[0] != 0 || plan->reserved[1] != 0
         || plan->page_plan_digest != vm_core_test_expected_page_digest(fixture->context)) {
         fixture->violation = true;
@@ -371,7 +373,7 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
         && vm_service_test_read_word(&reply.payload[8]) == 0
         && vm_service_test_read_word(&reply.payload[24]) == 301
         && vm_service_test_read_word(&reply.payload[32]) == MICROS_APPLICATION_ENTRY
-        && vm_service_test_read_word(&reply.payload[40]) == UINT64_C(0x7fffff70)
+        && vm_service_test_read_word(&reply.payload[40]) == UINT64_C(0x7fffff60)
         && micros_vm_state_validate(&fixture->context->state) == MICROS_VM_CORE_OK
     );
     return true;

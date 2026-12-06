@@ -194,7 +194,7 @@ bool spawn_abi_test_build_occupancy_request(
         256, 256, 256, 256, 256, 256, 1, 1,
     };
     static const uint16_t environment_sizes[8] = {
-        249, 3, 3, 3, 3, 3, 3, 3,
+        233, 3, 3, 3, 3, 3, 3, 3,
     };
     struct test_string path = spawn_abi_test_literal_string("/x");
     struct test_string arguments[8];

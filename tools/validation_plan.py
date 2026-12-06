@@ -59,6 +59,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-blk",
     "test-qemu-mfs",
     "test-qemu-mfs-root",
+    "test-qemu-vm-fault",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1597,6 +1598,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-blk",
     "test-qemu-mfs",
     "test-qemu-mfs-root",
+    "test-qemu-vm-fault",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2416,6 +2418,19 @@ GATE_INPUTS["test-qemu-mfs-root"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_IN
     "tests/qemu/mfs_root_probe.c",
     "tools/run_qemu_blk_reboot.py",
     "tools/run_qemu_mfs_root.py",
+)
+GATE_INPUTS["test-qemu-vm-fault"] = GATE_INPUTS["test-qemu-shell"] + (
+    "kernel/vm/vm_dynamic_syscall.c",
+    "kernel/vm/vm_dynamic_syscall.h",
+    "lib/vm/vm_dynamic_protocol.c",
+    "lib/application/client_vm.c",
+    "servers/vm/vm_region.c",
+    "servers/vm/vm_region.h",
+    "servers/vm/vm_dynamic.c",
+    "servers/vm/vm_dynamic.h",
+    "servers/vm/vm_dynamic_runtime.c",
+    "servers/vm/vm_dynamic_runtime.h",
+    "tests/qemu/vm_fault_probe.c",
 )
 IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
     "CMakeLists.txt",

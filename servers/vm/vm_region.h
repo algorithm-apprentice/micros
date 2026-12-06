@@ -1,0 +1,221 @@
+#ifndef MICROS_SERVERS_VM_REGION_H
+#define MICROS_SERVERS_VM_REGION_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "micros/kernel_objects.h"
+#include "micros/vm_dynamic.h"
+
+enum {
+    MICROS_VM_REGION_CAPACITY = 256,
+    MICROS_VM_PHYS_BLOCK_CAPACITY = 2048,
+    MICROS_VM_RESIDENT_PAGE_CAPACITY = 2048,
+    MICROS_VM_DYNAMIC_TABLE_CAPACITY = 256,
+    MICROS_VM_NODE_NONE = UINT16_MAX,
+};
+
+struct micros_vm_region_node {
+    uint64_t base;
+    uint32_t page_count;
+    uint32_t prot;
+    uint32_t flags;
+    uint16_t left;
+    uint16_t right;
+    uint16_t parent;
+    int8_t height;
+    uint8_t in_use;
+};
+
+struct micros_vm_phys_block {
+    uint64_t physical_address;
+    uint32_t ref_count;
+    uint32_t flags;
+};
+
+struct micros_vm_resident_page_node {
+    uint64_t virtual_address;
+    uint16_t phys_block;
+    uint16_t left;
+    uint16_t right;
+    uint16_t parent;
+    int8_t height;
+    uint8_t prot;
+    uint8_t mapped;
+    uint8_t in_use;
+};
+
+struct micros_vm_dynamic_table_node {
+    uint64_t physical_address;
+    uint16_t middle_index;
+    uint16_t leaf_count;
+    uint16_t left;
+    uint16_t right;
+    uint16_t parent;
+    int8_t height;
+    uint8_t in_use;
+};
+
+struct micros_vm_process_dynamic {
+    uint16_t region_root;
+    uint16_t page_root;
+    uint16_t table_root;
+    uint16_t region_count;
+    uint32_t mapped_page_count;
+    uint32_t hidden_page_count;
+    uint32_t table_count;
+    uint64_t next_hint;
+};
+
+struct micros_vm_region_store {
+    struct micros_vm_process_dynamic processes[MICROS_PROCESS_CAPACITY];
+    struct micros_vm_region_node regions[MICROS_VM_REGION_CAPACITY];
+    struct micros_vm_phys_block phys_blocks[MICROS_VM_PHYS_BLOCK_CAPACITY];
+    struct micros_vm_resident_page_node pages[MICROS_VM_RESIDENT_PAGE_CAPACITY];
+    struct micros_vm_dynamic_table_node tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY];
+    uint16_t free_region_head;
+    uint16_t free_block_head;
+    uint16_t free_page_head;
+    uint16_t free_table_head;
+    uint32_t used_regions;
+    uint32_t used_blocks;
+    uint32_t used_pages;
+    uint32_t used_tables;
+    uint64_t last_lookup_steps;
+};
+
+void micros_vm_region_store_init(struct micros_vm_region_store *store);
+bool micros_vm_region_store_validate(const struct micros_vm_region_store *store);
+
+uint16_t micros_vm_region_find_containing(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address
+);
+
+uint16_t micros_vm_region_first_overlapping(
+    const struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t start,
+    uint64_t end
+);
+
+uint16_t micros_vm_region_next(
+    const struct micros_vm_region_store *store,
+    uint16_t node
+);
+
+bool micros_vm_region_range_is_covered(
+    const struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t start,
+    uint64_t end
+);
+
+bool micros_vm_region_find_gap(
+    const struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t hint,
+    uint32_t page_count,
+    uint64_t *base_out
+);
+
+bool micros_vm_region_insert(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t base,
+    uint32_t page_count,
+    uint32_t prot,
+    uint32_t flags,
+    uint16_t *node_out
+);
+
+bool micros_vm_region_remove(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node
+);
+
+bool micros_vm_region_split(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint64_t split_address,
+    uint16_t *right_out
+);
+
+uint16_t micros_vm_page_find(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address
+);
+
+uint16_t micros_vm_page_lower_bound(
+    const struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address
+);
+
+uint16_t micros_vm_page_next(
+    const struct micros_vm_region_store *store,
+    uint16_t node
+);
+
+bool micros_vm_page_insert(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t prot,
+    bool mapped,
+    uint16_t *node_out
+);
+
+bool micros_vm_page_set_state(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint32_t prot,
+    bool mapped
+);
+
+bool micros_vm_page_remove(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node,
+    uint64_t *freed_physical_out,
+    bool *phys_block_freed_out
+);
+
+uint16_t micros_vm_table_find(
+    const struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t middle_index
+);
+
+uint16_t micros_vm_table_first(
+    const struct micros_vm_region_store *store,
+    uint16_t process_slot
+);
+
+bool micros_vm_table_insert(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t middle_index,
+    uint64_t physical_address,
+    uint16_t *node_out
+);
+
+bool micros_vm_table_remove(
+    struct micros_vm_region_store *store,
+    uint16_t process_slot,
+    uint16_t node
+);
+
+uint16_t micros_vm_region_free_count(const struct micros_vm_region_store *store);
+uint16_t micros_vm_page_free_count(const struct micros_vm_region_store *store);
+uint16_t micros_vm_block_free_count(const struct micros_vm_region_store *store);
+uint16_t micros_vm_table_free_count(const struct micros_vm_region_store *store);
+
+#endif
