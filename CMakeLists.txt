@@ -128,6 +128,16 @@ option(
     OFF
 )
 option(
+    MICROS_BUILD_SCHED_SERVICE_IMAGE
+    "Build the standalone real SCHED service ELF"
+    OFF
+)
+option(
+    MICROS_BUILD_SCHED_SERVICE_TEST
+    "Build the real SCHED policy server integration image"
+    OFF
+)
+option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
     OFF
@@ -235,6 +245,8 @@ set(
     MICROS_BUILD_VFS_SERVICE_IMAGE
     MICROS_BUILD_DS_SERVICE_IMAGE
     MICROS_BUILD_DS_SERVICE_TEST
+    MICROS_BUILD_SCHED_SERVICE_IMAGE
+    MICROS_BUILD_SCHED_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
     MICROS_BUILD_VFS_SERVICE_TEST
     MICROS_BUILD_ELF_SPAWN_TEST
@@ -3714,6 +3726,8 @@ if(
     OR MICROS_BUILD_VFS_SERVICE_IMAGE
     OR MICROS_BUILD_DS_SERVICE_IMAGE
     OR MICROS_BUILD_DS_SERVICE_TEST
+    OR MICROS_BUILD_SCHED_SERVICE_IMAGE
+    OR MICROS_BUILD_SCHED_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
     OR MICROS_BUILD_VFS_SERVICE_TEST
     OR MICROS_BUILD_ELF_SPAWN_TEST
@@ -3814,6 +3828,7 @@ if(
         OR MICROS_BUILD_ELF_SPAWN_TEST
         OR MICROS_BUILD_SHELL_TEST
         OR MICROS_BUILD_DS_SERVICE_TEST
+        OR MICROS_BUILD_SCHED_SERVICE_TEST
     )
         micros_add_bootstrap_user(
             micros_tty_service
@@ -3829,9 +3844,17 @@ if(
             MICROS_BUILD_TTY_SERVICE_TEST OR MICROS_BUILD_RAMFS_SERVICE_TEST
             OR MICROS_BUILD_VFS_SERVICE_TEST OR MICROS_BUILD_ELF_SPAWN_TEST
             OR MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_DS_SERVICE_TEST
+            OR MICROS_BUILD_SCHED_SERVICE_TEST
         )
             target_sources(micros_tty_service PRIVATE tests/qemu/tty_output_drain.c)
             target_compile_definitions(micros_tty_service PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
+        endif()
+        if(MICROS_BUILD_SCHED_SERVICE_TEST)
+            target_compile_definitions(
+                micros_tty_service
+                PRIVATE
+                    MICROS_TTY_CONFIGURED_VFS_SERVICE_ID=7
+            )
         endif()
         if(MICROS_BUILD_TTY_SERVICE_TEST)
             target_sources(
@@ -3957,7 +3980,11 @@ if(
         endif()
     endif()
 
-    if(MICROS_BUILD_DS_SERVICE_IMAGE OR MICROS_BUILD_DS_SERVICE_TEST)
+    if(
+        MICROS_BUILD_DS_SERVICE_IMAGE
+        OR MICROS_BUILD_DS_SERVICE_TEST
+        OR MICROS_BUILD_SCHED_SERVICE_TEST
+    )
         micros_add_bootstrap_user(
             micros_ds_service
             micros-ds-service
@@ -3973,6 +4000,13 @@ if(
                     MICROS_DS_CONFIGURED_SERVICE_ID=5
                     MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=6
             )
+        elseif(MICROS_BUILD_SCHED_SERVICE_TEST)
+            target_compile_definitions(
+                micros_ds_service
+                PRIVATE
+                    MICROS_DS_CONFIGURED_SERVICE_ID=5
+                    MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=3
+            )
         endif()
         add_custom_command(
             TARGET micros_ds_service
@@ -3985,6 +4019,42 @@ if(
                 "$<TARGET_FILE:micros_ds_service>"
                 --resident-page-limit
                 64
+                --stack-page-count
+                1
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+    endif()
+
+    if(MICROS_BUILD_SCHED_SERVICE_IMAGE OR MICROS_BUILD_SCHED_SERVICE_TEST)
+        micros_add_bootstrap_user(
+            micros_sched_service
+            micros-sched-service
+            servers/sched/sched_control.c
+            servers/sched/sched_core.c
+            servers/sched/sched_service.c
+        )
+        if(MICROS_BUILD_SCHED_SERVICE_TEST)
+            target_compile_definitions(
+                micros_sched_service
+                PRIVATE
+                    MICROS_SCHED_CONFIGURED_SERVICE_ID=6
+                    MICROS_SCHED_CONFIGURED_CONTROLLER_SERVICE_ID=3
+                    MICROS_SCHED_CONFIGURED_DS_SERVICE_ID=5
+                    MICROS_SCHED_CONFIGURED_BALANCE_TICKS=4
+            )
+        endif()
+        add_custom_command(
+            TARGET micros_sched_service
+            POST_BUILD
+            COMMAND
+                "${MICROS_PYTHON}"
+                ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
+                --elf
+                "$<TARGET_FILE:micros_sched_service>"
+                --resident-page-limit
+                32
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -4007,6 +4077,7 @@ if(
         OR MICROS_BUILD_ELF_SPAWN_TEST
         OR MICROS_BUILD_SHELL_TEST
         OR MICROS_BUILD_DS_SERVICE_TEST
+        OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_SEALED_TEST
@@ -4078,6 +4149,12 @@ if(
                 micros_vm_server
                 PRIVATE
                     MICROS_DS_SERVICE_TEST=1
+            )
+        elseif(MICROS_BUILD_SCHED_SERVICE_TEST)
+            target_compile_definitions(
+                micros_vm_server
+                PRIVATE
+                    MICROS_SCHED_SERVICE_TEST=1
             )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
             target_compile_definitions(
@@ -4520,6 +4597,56 @@ if(
             )
             set_source_files_properties(
                 "${MICROS_DS_SERVICE_FIXTURE_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
+        elseif(MICROS_BUILD_SCHED_SERVICE_TEST)
+            micros_add_bootstrap_user(
+                micros_sched_service_controller
+                micros-sched-service-controller
+                tests/qemu/sched_service_report.S
+                tests/qemu/ds_service_client.c
+                tests/qemu/sched_service_controller.c
+            )
+            micros_add_bootstrap_user(
+                micros_sched_service_worker
+                micros-sched-service-worker
+                tests/qemu/ds_service_client.c
+                tests/qemu/sched_service_worker.c
+            )
+            set(
+                MICROS_SCHED_SERVICE_FIXTURE_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/sched_service_fixture.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_SCHED_SERVICE_FIXTURE_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}"
+                    ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_sched_service_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --controller-elf "$<TARGET_FILE:micros_sched_service_controller>"
+                    --tty-elf "$<TARGET_FILE:micros_tty_service>"
+                    --ds-elf "$<TARGET_FILE:micros_ds_service>"
+                    --sched-elf "$<TARGET_FILE:micros_sched_service>"
+                    --worker-elf "$<TARGET_FILE:micros_sched_service_worker>"
+                    --output "${MICROS_SCHED_SERVICE_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher
+                    micros_vm_server
+                    micros_sched_service_controller
+                    micros_tty_service
+                    micros_ds_service
+                    micros_sched_service
+                    micros_sched_service_worker
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_sched_service_fixture.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_SCHED_SERVICE_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
         elseif(MICROS_BUILD_RAMFS_SERVICE_TEST)
@@ -4970,6 +5097,32 @@ if(MICROS_BUILD_DS_SERVICE_TEST)
             kernel/tests/ds/ds_service_test.c
             kernel/tests/ds/ds_service_test_fixture.c
             kernel/tests/ds/ds_service_test_report.c
+    )
+endif()
+
+if(MICROS_BUILD_SCHED_SERVICE_TEST)
+    add_dependencies(
+        micros
+        micros_bootstrap_launcher
+        micros_vm_server
+        micros_sched_service_controller
+        micros_tty_service
+        micros_ds_service
+        micros_sched_service
+        micros_sched_service_worker
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_SCHED_SERVICE_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_SCHED_SERVICE_FIXTURE_SOURCE}"
+            kernel/tests/sched/sched_service_test.c
+            kernel/tests/sched/sched_service_test_fixture.c
+            kernel/tests/sched/sched_service_test_report.c
     )
 endif()
 
@@ -5619,6 +5772,40 @@ if(MICROS_BUILD_DS_SERVICE_TEST)
             "MICROS_TRAP_READY"
             --marker
             "MICROS_DS_TEST_PASS registry=dynamic grants=exact notify=async replace=invalidated purge=clean"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout
+            180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_SCHED_SERVICE_TEST)
+    add_custom_target(
+        test-qemu-sched
+        COMMAND
+            "${MICROS_PYTHON}"
+            ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu
+            "${MICROS_QEMU}"
+            --kernel
+            "$<TARGET_FILE:micros>"
+            --marker
+            "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker
+            "MICROS_FDT_READY"
+            --marker
+            "MICROS_TRAP_READY"
+            --marker
+            "MICROS_SCHED_TEST_PASS discovery=ds takeover=managed decay=noquantum balance=promoted nice=ok stop=released auth=enforced"
             --require-fdt-events
             --require-fdt-reservations
             --require-trap-ready

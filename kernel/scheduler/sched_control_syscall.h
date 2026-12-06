@@ -13,9 +13,9 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
     const struct micros_syscall_arguments *arguments
 );
 
-void micros_sched_control_check_outgoing_quantum(
+void micros_sched_control_check_thread_quantum(
     struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle
+    struct micros_thread_handle thread_handle
 );
 
 void micros_sched_control_runtime_timer_tick(void);

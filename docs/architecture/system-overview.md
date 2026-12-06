@@ -106,7 +106,7 @@ service recovery.
 | Init | User | Start the initial user environment |
 | Shell | User | Interactive command parsing and process launch |
 | DS server | User | Dynamic service name, typed key-value/endpoint publication, and async change notifications ([ADR-0148](../adr/0148-data-store-service-registry.md)) |
-| Scheduler server | User | Scheduling policy after the kernel scheduler is stable |
+| Scheduler server | User | Scheduling policy (`START`/`STOP`/`SET_NICE`/`QUERY`, `NO_QUANTUM` decay/renewal, periodic priority balancing) decoupled from the kernel scheduler mechanism ([ADR-0149](../adr/0149-user-space-scheduler-policy.md)) |
 | RS server | User | Service lifecycle, restart, and recovery after stable bootstrap |
 
 The kernel represents processes, schedulable threads, endpoints, and harts as

@@ -1,6 +1,7 @@
 #include "tests/qemu/common_scheduler_return_work.h"
 #include "kernel/scheduler/scheduler_runtime_internal.h"
 
+#include "arch/riscv64/platform.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/timer.h"
@@ -170,7 +171,17 @@ static enum micros_scheduler_error select_user_return(
         return scheduler_error;
     }
     micros_diagnostic_notify_pending(hart, frame);
-    micros_sched_control_check_outgoing_quantum(objects, hart_handle);
+    if (store_outgoing) {
+        micros_sched_control_check_thread_quantum(objects, outgoing.thread);
+    }
+    if (
+        runtime->scheduler_timer_enabled
+        && hart->timer.initialized
+        && hart->timer.active
+        && riscv_read_time() >= hart->timer.deadline
+    ) {
+        micros_sched_control_runtime_timer_tick();
+    }
     error = micros_hart_plan_user_return(
         objects,
         hart_handle,

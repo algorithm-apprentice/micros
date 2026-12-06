@@ -58,7 +58,7 @@ static bool bytes_are_zero(const uint8_t *bytes, size_t size)
     return true;
 }
 
-static uint32_t read_u32_le(const uint8_t *bytes)
+static uint32_t service_read_u32_le(const uint8_t *bytes)
 {
     return (uint32_t)bytes[0]
         | ((uint32_t)bytes[1] << 8)
@@ -66,13 +66,13 @@ static uint32_t read_u32_le(const uint8_t *bytes)
         | ((uint32_t)bytes[3] << 24);
 }
 
-static uint64_t read_u64_le(const uint8_t *bytes)
+static uint64_t service_read_u64_le(const uint8_t *bytes)
 {
-    return (uint64_t)read_u32_le(bytes)
-        | ((uint64_t)read_u32_le(bytes + 4) << 32);
+    return (uint64_t)service_read_u32_le(bytes)
+        | ((uint64_t)service_read_u32_le(bytes + 4) << 32);
 }
 
-static void write_u32_le(uint8_t *bytes, uint32_t value)
+static void service_write_u32_le(uint8_t *bytes, uint32_t value)
 {
     bytes[0] = (uint8_t)value;
     bytes[1] = (uint8_t)(value >> 8);
@@ -80,10 +80,10 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
     bytes[3] = (uint8_t)(value >> 24);
 }
 
-static void write_u64_le(uint8_t *bytes, uint64_t value)
+static void service_write_u64_le(uint8_t *bytes, uint64_t value)
 {
-    write_u32_le(bytes, (uint32_t)value);
-    write_u32_le(bytes + 4, (uint32_t)(value >> 32));
+    service_write_u32_le(bytes, (uint32_t)value);
+    service_write_u32_le(bytes + 4, (uint32_t)(value >> 32));
 }
 
 static bool endpoint_is_canonical(micros_endpoint_t endpoint)
@@ -241,22 +241,22 @@ static bool publish_endpoint_to_ds(
     }
     clear_bytes(&message, sizeof(message));
     message.type = MICROS_DS_MESSAGE_PUBLISH;
-    write_u32_le(&message.payload[0], MICROS_DS_PROTOCOL_VERSION);
-    write_u32_le(&message.payload[4], MICROS_DS_TYPE_ENDPOINT);
-    write_u32_le(&message.payload[8], MICROS_DS_FLAG_PUBLIC);
-    write_u32_le(&message.payload[12], key_grant);
-    write_u32_le(&message.payload[16], (uint32_t)key_len);
-    write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
-    write_u32_le(&message.payload[24], 0);
-    write_u32_le(&message.payload[28], MICROS_ENDPOINT_NONE);
-    write_u64_le(&message.payload[32], (uint64_t)self_endpoint);
+    service_write_u32_le(&message.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    service_write_u32_le(&message.payload[4], MICROS_DS_TYPE_ENDPOINT);
+    service_write_u32_le(&message.payload[8], MICROS_DS_FLAG_PUBLIC);
+    service_write_u32_le(&message.payload[12], key_grant);
+    service_write_u32_le(&message.payload[16], (uint32_t)key_len);
+    service_write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
+    service_write_u32_le(&message.payload[24], 0);
+    service_write_u32_le(&message.payload[28], MICROS_ENDPOINT_NONE);
+    service_write_u64_le(&message.payload[32], (uint64_t)self_endpoint);
 
     ok = micros_runtime_call(ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
         && message.source == ds_endpoint
         && message.type == MICROS_DS_MESSAGE_RESULT
-        && read_u32_le(&message.payload[0]) == MICROS_DS_PROTOCOL_VERSION
-        && read_u32_le(&message.payload[4]) == MICROS_DS_MESSAGE_PUBLISH
-        && (int32_t)read_u32_le(&message.payload[8]) == MICROS_DS_RESULT_OK;
+        && service_read_u32_le(&message.payload[0]) == MICROS_DS_PROTOCOL_VERSION
+        && service_read_u32_le(&message.payload[4]) == MICROS_DS_MESSAGE_PUBLISH
+        && (int32_t)service_read_u32_le(&message.payload[8]) == MICROS_DS_RESULT_OK;
     if (micros_runtime_grant_revoke(key_grant) != MICROS_SYSCALL_ABI_OK) {
         ok = false;
     }
@@ -269,13 +269,13 @@ static bool send_ready(void)
 
     clear_bytes(&message, sizeof(message));
     message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
-    write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
-    write_u32_le(
+    service_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    service_write_u32_le(
         &message.payload[4],
         micros_bootstrap_service_config.service_id
     );
-    write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
-    write_u32_le(
+    service_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    service_write_u32_le(
         &message.payload[16],
         micros_bootstrap_service_config.self_endpoint
     );
@@ -290,12 +290,14 @@ static bool send_ready(void)
     return message.source == micros_bootstrap_service_config.launcher_endpoint
         && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
-        && read_u32_le(&message.payload[0]) == MICROS_BOOTSTRAP_MANIFEST_VERSION
-        && read_u32_le(&message.payload[4])
+        && service_read_u32_le(&message.payload[0])
+            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+        && service_read_u32_le(&message.payload[4])
             == micros_bootstrap_service_config.service_id
-        && read_u32_le(&message.payload[8]) == MICROS_BOOTSTRAP_MANIFEST_VERSION
-        && read_u32_le(&message.payload[12]) == 0
-        && read_u32_le(&message.payload[16])
+        && service_read_u32_le(&message.payload[8])
+            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+        && service_read_u32_le(&message.payload[12]) == 0
+        && service_read_u32_le(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint
         && bytes_are_zero(&message.payload[20], sizeof(message.payload) - 20);
 }
@@ -376,7 +378,7 @@ void micros_service_main(void)
         uint64_t reply_token;
 
         if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
-            uint64_t events = read_u64_le(&message.payload[0]);
+            uint64_t events = service_read_u64_le(&message.payload[0]);
 
             /* Always drain NO_QUANTUM before running BALANCE */
             if ((events & MICROS_KERNEL_EVENT_SCHED_NO_QUANTUM) != 0) {

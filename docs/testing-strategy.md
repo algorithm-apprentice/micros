@@ -274,6 +274,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-elf-spawn` | Real dynamic test PID 1/child, post-freeze rollback, argv/env/I/O, exit/wait, resource equality, selected VM work, linked PM/kernel command closure and shared transfers |
 | `cmake --workflow --preset test-qemu-shell` | Production `init`, interactive `sh`, foreground `echo`, `cat`, `ls`, `ps`, `exit`, and resource-baseline proof |
 | `cmake --workflow --preset test-qemu-ds` | Dynamic endpoint/memory publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
+| `cmake --workflow --preset test-qemu-sched` | User-space `SCHED` policy server: DS `"service.sched"` discovery, policy takeover (`START`), real `NO_QUANTUM` decay/renewal, `SET_NICE`, periodic `BALANCE` promotion, `STOP` release, and syscall/IPC authorization enforcement |
 | `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
 | `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
 | `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |
@@ -345,6 +346,16 @@ peers, verifying dynamic endpoint/memory publication, exact-direction grants,
 ownership isolation, asynchronous kernel notification delivery, `REPLACE_OWNER`
 stale-endpoint invalidation, `PURGE_OWNER` cleanup, zero leaked grants, and
 clean SBI shutdown.
+
+The Milestone 7 Node-S SCHED integration gate
+(`cmake --workflow --preset test-qemu-sched`) boots a seven-service image with
+production `micros-ds-service.elf` and `micros-sched-service.elf`, verifying
+dynamic `"service.sched"` publication and discovery through DS, kernel
+`SCHED_CONTROL` and IPC authorization enforcement, policy takeover (`START`),
+real timer-driven `RTS_NO_QUANTUM` notification with priority decay and quantum
+renewal, `SET_NICE`, periodic `BALANCE` priority promotion, `STOP` release back
+to kernel round-robin, scheduler/IPC/grant/bootstrap validation, and clean SBI
+shutdown.
 
 Later POSIX work may use differential tests against MINIX or another reference
 system. Differential tests compare documented results, return values, and

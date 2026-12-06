@@ -120,9 +120,9 @@ static enum micros_syscall_abi_result copy_event_to_user(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-void micros_sched_control_check_outgoing_quantum(
+void micros_sched_control_check_thread_quantum(
     struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle
+    struct micros_thread_handle thread_handle
 )
 {
     struct micros_endpoint_registry *registry;
@@ -130,13 +130,16 @@ void micros_sched_control_check_outgoing_quantum(
     bool should_notify = false;
     enum micros_ipc_error ipc_error;
 
+    if (objects == NULL) {
+        objects = micros_kernel_object_runtime_authoritative_registry();
+    }
     if (
         !sched_control_state.attached
         || objects == NULL
-        || !micros_sched_control_outgoing_needs_quantum(
+        || !micros_sched_control_thread_needs_quantum(
             &sched_control_state,
             objects,
-            hart_handle
+            thread_handle
         )
     ) {
         return;
@@ -168,10 +171,10 @@ void micros_sched_control_check_outgoing_quantum(
         objects,
         &plan
     );
-    (void)micros_sched_control_on_outgoing_quantum(
+    (void)micros_sched_control_on_thread_quantum(
         &sched_control_state,
         objects,
-        hart_handle,
+        thread_handle,
         &should_notify
     );
 }

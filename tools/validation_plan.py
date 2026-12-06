@@ -54,6 +54,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-elf-spawn",
     "test-qemu-shell",
     "test-qemu-ds",
+    "test-qemu-sched",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -78,6 +79,7 @@ IMAGE_WORKFLOWS = (
     "build-tty-service-image",
     "build-vfs-service-image",
     "build-ds-service-image",
+    "build-sched-service-image",
     "build-application-images",
 )
 
@@ -119,6 +121,15 @@ IMAGE_INPUTS = {
         "include/micros/",
         "lib/runtime/",
         "servers/ds/",
+        "tools/check_user_elf.py",
+    ),
+    "build-sched-service-image": (
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "cmake/",
+        "include/micros/",
+        "lib/runtime/",
+        "servers/sched/",
         "tools/check_user_elf.py",
     ),
     "build-application-images": (
@@ -989,6 +1000,10 @@ PATH_CLASSIFICATION_EQUIVALENTS = (('tools/run_qemu_smoke.py',
    'kernel/scheduler/scheduler_return.c',
    'kernel/scheduler/scheduler_interrupt.c',
    'kernel/scheduler/scheduler_idle.c',
+   'kernel/scheduler/sched_control_core.h',
+   'kernel/scheduler/sched_control_core.c',
+   'kernel/scheduler/sched_control_syscall.h',
+   'kernel/scheduler/sched_control_syscall.c',
    'kernel/tests/scheduler/scheduler_test_support.c',
    'kernel/scheduler/scheduler_runtime_internal.h')),
  ('kernel/scheduler_test.c',
@@ -1476,7 +1491,11 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/test_init_shell_qemu_runner.py',
  'tests/host/ds_core_test.c',
  'tests/host/ds_model_test.c',
- 'tests/host/test_generate_ds_service_fixture.py')
+ 'tests/host/test_generate_ds_service_fixture.py',
+ 'tests/host/sched_control_test.c',
+ 'tests/host/sched_core_test.c',
+ 'tests/host/sched_model_test.c',
+ 'tests/host/test_generate_sched_service_fixture.py')
 
 
 def with_path_classification_equivalents(inputs):
@@ -1524,6 +1543,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-elf-spawn",
     "test-qemu-shell",
     "test-qemu-ds",
+    "test-qemu-sched",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2236,6 +2256,23 @@ GATE_INPUTS["test-qemu-ds"] = (
         "tests/qemu/ds_service_subscriber.c",
         "tests/qemu/ds_service_report.S",
         "tools/generate_ds_service_fixture.py",
+    )
+)
+GATE_INPUTS["test-qemu-sched"] = (
+    GATE_INPUTS["test-qemu-tty"]
+    + (
+        "include/micros/ds.h",
+        "include/micros/sched.h",
+        "servers/ds/",
+        "servers/sched/",
+        "kernel/tests/sched/",
+        "tests/qemu/ds_service_client.h",
+        "tests/qemu/ds_service_client.c",
+        "tests/qemu/sched_service_protocol.h",
+        "tests/qemu/sched_service_controller.c",
+        "tests/qemu/sched_service_worker.c",
+        "tests/qemu/sched_service_report.S",
+        "tools/generate_sched_service_fixture.py",
     )
 )
 

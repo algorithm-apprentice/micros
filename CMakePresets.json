@@ -261,6 +261,15 @@
       }
     },
     {
+      "name": "riscv64-sched-service-test",
+      "displayName": "RISC-V 64 SCHED user-space policy server integration test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-sched-service-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SCHED_SERVICE_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-tty-service-image",
       "displayName": "RISC-V 64 standalone TTY service image",
       "inherits": "riscv64-debug",
@@ -294,6 +303,15 @@
       "binaryDir": "${sourceDir}/build/riscv64-ds-service-image",
       "cacheVariables": {
         "MICROS_BUILD_DS_SERVICE_IMAGE": "ON"
+      }
+    },
+    {
+      "name": "riscv64-sched-service-image",
+      "displayName": "RISC-V 64 standalone SCHED service image",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-sched-service-image",
+      "cacheVariables": {
+        "MICROS_BUILD_SCHED_SERVICE_IMAGE": "ON"
       }
     },
     {
@@ -667,6 +685,13 @@
       ]
     },
     {
+      "name": "test-qemu-sched",
+      "configurePreset": "riscv64-sched-service-test",
+      "targets": [
+        "test-qemu-sched"
+      ]
+    },
+    {
       "name": "build-tty-service-image",
       "configurePreset": "riscv64-tty-service-image",
       "targets": [
@@ -692,6 +717,13 @@
       "configurePreset": "riscv64-ds-service-image",
       "targets": [
         "micros_ds_service"
+      ]
+    },
+    {
+      "name": "build-sched-service-image",
+      "configurePreset": "riscv64-sched-service-image",
+      "targets": [
+        "micros_sched_service"
       ]
     },
     {
@@ -1285,6 +1317,20 @@
       ]
     },
     {
+      "name": "test-qemu-sched",
+      "displayName": "Build and run the QEMU SCHED user-space policy server integration test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-sched-service-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-sched"
+        }
+      ]
+    },
+    {
       "name": "build-tty-service-image",
       "displayName": "Build and validate the standalone TTY service image",
       "steps": [
@@ -1337,6 +1383,20 @@
         {
           "type": "build",
           "name": "build-ds-service-image"
+        }
+      ]
+    },
+    {
+      "name": "build-sched-service-image",
+      "displayName": "Build and validate the standalone SCHED service image",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-sched-service-image"
+        },
+        {
+          "type": "build",
+          "name": "build-sched-service-image"
         }
       ]
     },

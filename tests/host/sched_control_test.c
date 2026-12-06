@@ -451,29 +451,29 @@ static bool test_quantum_exhaustion_and_fallback(void)
     set_current_thread(f, f->worker_b_thread);
     f->objects.threads[f->worker_b_thread.slot].remaining_counter_ticks = 0;
     EXPECT_TRUE(
-        !micros_sched_control_outgoing_needs_quantum(
-            &f->state, &f->objects, f->hart
+        !micros_sched_control_thread_needs_quantum(
+            &f->state, &f->objects, f->worker_b_thread
         )
     );
 
     /* Managed worker A with remaining > 0 does NOT notify SCHED */
     set_current_thread(f, f->worker_a_thread);
     EXPECT_TRUE(
-        !micros_sched_control_outgoing_needs_quantum(
-            &f->state, &f->objects, f->hart
+        !micros_sched_control_thread_needs_quantum(
+            &f->state, &f->objects, f->worker_a_thread
         )
     );
 
     /* Managed worker A exhausts quantum -> RTS_NO_QUANTUM + event queued */
     f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
     EXPECT_TRUE(
-        micros_sched_control_outgoing_needs_quantum(
-            &f->state, &f->objects, f->hart
+        micros_sched_control_thread_needs_quantum(
+            &f->state, &f->objects, f->worker_a_thread
         )
     );
     EXPECT_TRUE(
-        micros_sched_control_on_outgoing_quantum(
-            &f->state, &f->objects, f->hart, &notify
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread, &notify
         ) == MICROS_SYSCALL_ABI_OK
     );
     EXPECT_TRUE(notify);
@@ -490,8 +490,8 @@ static bool test_quantum_exhaustion_and_fallback(void)
     /* Duplicate check is a no-op */
     notify = true;
     EXPECT_TRUE(
-        micros_sched_control_on_outgoing_quantum(
-            &f->state, &f->objects, f->hart, &notify
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread, &notify
         ) == MICROS_SYSCALL_ABI_OK
     );
     EXPECT_TRUE(!notify);
@@ -547,8 +547,8 @@ static bool test_quantum_exhaustion_and_fallback(void)
     set_current_thread(f, f->worker_a_thread);
     f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
     EXPECT_TRUE(
-        micros_sched_control_on_outgoing_quantum(
-            &f->state, &f->objects, f->hart, &notify
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread, &notify
         ) == MICROS_SYSCALL_ABI_OK
     );
     EXPECT_TRUE(notify);
@@ -607,8 +607,8 @@ static bool test_preempted_outgoing_quantum(void)
     set_current_thread(f, f->worker_a_thread);
 
     EXPECT_TRUE(
-        micros_sched_control_on_outgoing_quantum(
-            &f->state, &f->objects, f->hart, &notify
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_a_thread, &notify
         ) == MICROS_SYSCALL_ABI_OK
     );
     EXPECT_TRUE(notify);
@@ -634,6 +634,41 @@ static bool test_preempted_outgoing_quantum(void)
     EXPECT_TRUE(
         micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
     );
+
+    /*
+     * Regression: managed thread exhausting its quantum on a captured IPC
+     * syscall (hart->current_thread already cleared, thread blocked on
+     * RTS_IPC_REPLY) still receives RTS_NO_QUANTUM and enqueues an event.
+     */
+    EXPECT_TRUE(
+        micros_sched_control_set_policy(
+            &f->state, &f->objects, &f->registry, f->sched_proc,
+            f->worker_b_ep, 6, 20000, MICROS_SCHED_CONTROL_FLAG_MANAGE
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    EXPECT_TRUE(
+        micros_thread_runtime_flags_set(
+            &f->objects,
+            f->worker_b_thread,
+            MICROS_THREAD_RTS_INACTIVE
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+    f->objects.threads[f->worker_b_thread.slot].runtime_flags =
+        MICROS_THREAD_RTS_IPC_REPLY;
+    f->objects.threads[f->worker_b_thread.slot].remaining_counter_ticks = 0;
+    set_current_thread(f, (struct micros_thread_handle){0, 0});
+    notify = false;
+    EXPECT_TRUE(
+        micros_sched_control_on_thread_quantum(
+            &f->state, &f->objects, f->worker_b_thread, &notify
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    EXPECT_TRUE(notify);
+    EXPECT_TRUE(
+        f->objects.threads[f->worker_b_thread.slot].runtime_flags
+            == (MICROS_THREAD_RTS_IPC_REPLY | MICROS_THREAD_RTS_NO_QUANTUM)
+    );
+    EXPECT_TRUE(f->objects.threads[f->worker_b_thread.slot].sched_event_queued);
     return true;
 }
 

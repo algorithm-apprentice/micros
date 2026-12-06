@@ -70,16 +70,16 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
     uint32_t flags
 );
 
-bool micros_sched_control_outgoing_needs_quantum(
+bool micros_sched_control_thread_needs_quantum(
     const struct micros_sched_control_state *state,
     const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle
+    struct micros_thread_handle thread_handle
 );
 
-enum micros_syscall_abi_result micros_sched_control_on_outgoing_quantum(
+enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
+    struct micros_thread_handle thread_handle,
     bool *should_notify
 );
 

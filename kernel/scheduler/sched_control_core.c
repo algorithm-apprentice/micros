@@ -348,37 +348,26 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-bool micros_sched_control_outgoing_needs_quantum(
+bool micros_sched_control_thread_needs_quantum(
     const struct micros_sched_control_state *state,
     const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle
+    struct micros_thread_handle thread_handle
 )
 {
-    const struct micros_hart *hart;
-    struct micros_thread_handle current;
     const struct micros_thread *thread;
 
     if (
         state == NULL
         || objects == NULL
         || !state->attached
-        || hart_handle.slot >= MICROS_HART_CAPACITY
+        || thread_handle.generation == 0
+        || thread_handle.slot >= MICROS_THREAD_CAPACITY
     ) {
         return false;
     }
-    hart = &objects->harts[hart_handle.slot];
-    if (
-        hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-        || hart->generation != hart_handle.generation
-        || hart->current_thread.generation == 0
-        || hart->current_thread.slot >= MICROS_THREAD_CAPACITY
-    ) {
-        return false;
-    }
-    current = hart->current_thread;
-    thread = &objects->threads[current.slot];
+    thread = &objects->threads[thread_handle.slot];
     return thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-        && thread->generation == current.generation
+        && thread->generation == thread_handle.generation
         && thread->scheduler_assigned
         && thread->sched_managed
         && thread->remaining_counter_ticks == 0
@@ -388,15 +377,13 @@ bool micros_sched_control_outgoing_needs_quantum(
         ) == 0;
 }
 
-enum micros_syscall_abi_result micros_sched_control_on_outgoing_quantum(
+enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
+    struct micros_thread_handle thread_handle,
     bool *should_notify
 )
 {
-    const struct micros_hart *hart;
-    struct micros_thread_handle current;
     struct micros_thread *thread;
     const struct micros_process *owner;
     enum micros_kernel_object_error error;
@@ -405,12 +392,10 @@ enum micros_syscall_abi_result micros_sched_control_on_outgoing_quantum(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     *should_notify = false;
-    if (!micros_sched_control_outgoing_needs_quantum(state, objects, hart_handle)) {
+    if (!micros_sched_control_thread_needs_quantum(state, objects, thread_handle)) {
         return MICROS_SYSCALL_ABI_OK;
     }
-    hart = &objects->harts[hart_handle.slot];
-    current = hart->current_thread;
-    thread = &objects->threads[current.slot];
+    thread = &objects->threads[thread_handle.slot];
     if (
         thread->owner.slot >= MICROS_PROCESS_CAPACITY
         || objects->processes[thread->owner.slot].slot_state
@@ -423,7 +408,7 @@ enum micros_syscall_abi_result micros_sched_control_on_outgoing_quantum(
     owner = &objects->processes[thread->owner.slot];
     error = micros_thread_runtime_flags_set(
         objects,
-        current,
+        thread_handle,
         MICROS_THREAD_RTS_NO_QUANTUM
     );
     if (error != MICROS_KERNEL_OBJECT_OK) {

@@ -215,11 +215,18 @@ static bool binding_matches_objects(
     if (
         process->privilege_profile != manifest_entry->profile_id
         || !thread->scheduler_assigned
-        || thread->scheduler_priority != binding->scheduler_priority
         || thread->scheduler_preemptible
             != binding->scheduler_preemptible
-        || thread->quantum_counter_ticks
-            != binding->scheduler_quantum_counter_ticks
+        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->quantum_counter_ticks == 0
+        || (
+            state->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+            && (
+                thread->scheduler_priority != binding->scheduler_priority
+                || thread->quantum_counter_ticks
+                    != binding->scheduler_quantum_counter_ticks
+            )
+        )
     ) {
         return false;
     }
