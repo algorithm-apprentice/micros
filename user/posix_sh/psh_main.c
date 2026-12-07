@@ -8,20 +8,24 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static char *psh_read_fd_all(int fd)
+char *psh_read_fd_all(int fd)
 {
     char *buf = NULL;
     size_t len = 0;
     size_t cap = 0;
-    char chunk[256];
+    char *chunk = (char *)malloc(256);
 
+    if (chunk == NULL) {
+        return NULL;
+    }
     for (;;) {
-        ssize_t n = read(fd, chunk, sizeof(chunk));
+        ssize_t n = read(fd, chunk, 256);
 
         if (n < 0) {
             if (errno == EINTR) {
                 continue;
             }
+            free(chunk);
             free(buf);
             return NULL;
         }
@@ -38,6 +42,7 @@ static char *psh_read_fd_all(int fd)
                 char *grown = (char *)realloc(buf, ncap);
 
                 if (grown == NULL) {
+                    free(chunk);
                     free(buf);
                     return NULL;
                 }
@@ -48,6 +53,7 @@ static char *psh_read_fd_all(int fd)
         memcpy(buf + len, chunk, (size_t)n);
         len += (size_t)n;
     }
+    free(chunk);
     if (buf == NULL) {
         buf = (char *)calloc(1, 1);
     } else {
@@ -84,6 +90,21 @@ static int psh_read_interactive_line(char *buf, size_t cap)
     return (int)len;
 }
 
+static int psh_finish(struct psh_shell *sh, int exit_rc)
+{
+    if (sh->exit_requested) {
+        exit_rc = sh->exit_code;
+    }
+    psh_trap_run_exit(sh);
+    if (sh->exit_requested) {
+        exit_rc = sh->exit_code;
+    }
+    psh_jobs_free(sh);
+    psh_vars_free(sh);
+    free(sh);
+    return exit_rc;
+}
+
 int main(int argc, char *argv[])
 {
     struct psh_shell *sh = (struct psh_shell *)calloc(1, sizeof(*sh));
@@ -92,11 +113,18 @@ int main(int argc, char *argv[])
     if (sh == NULL) {
         return 1;
     }
+    sh->root_pid = getpid();
     sh->arg0 = strdup((argc > 0 && argv[0] != NULL) ? argv[0] : "sh");
     psh_vars_init(sh);
 
     /* Mode 1: sh -c command_string [command_name [args...]] */
-    if (argc >= 3 && strcmp(argv[1], "-c") == 0) {
+    if (argc >= 2 && strcmp(argv[1], "-c") == 0) {
+        if (argc < 3) {
+            (void)fprintf(stderr, "sh: -c: option requires an argument\n");
+            psh_vars_free(sh);
+            free(sh);
+            return 2;
+        }
         sh->interactive = false;
         psh_jobs_init(sh);
         if (argc >= 4) {
@@ -105,14 +133,7 @@ int main(int argc, char *argv[])
             psh_set_positional(sh, argv + 4, argc - 4);
         }
         exit_rc = psh_eval_string(sh, argv[2]);
-        if (sh->exit_requested) {
-            exit_rc = sh->exit_code;
-        }
-        psh_trap_run_exit(sh);
-        psh_jobs_free(sh);
-        psh_vars_free(sh);
-        free(sh);
-        return exit_rc;
+        return psh_finish(sh, exit_rc);
     }
 
     /* Mode 2: sh script_file [args...] */
@@ -139,14 +160,7 @@ int main(int argc, char *argv[])
         } else {
             exit_rc = 1;
         }
-        if (sh->exit_requested) {
-            exit_rc = sh->exit_code;
-        }
-        psh_trap_run_exit(sh);
-        psh_jobs_free(sh);
-        psh_vars_free(sh);
-        free(sh);
-        return exit_rc;
+        return psh_finish(sh, exit_rc);
     }
 
     /* Mode 3: Interactive TTY shell or non-interactive stdin */
@@ -190,9 +204,5 @@ int main(int argc, char *argv[])
         free(line);
         exit_rc = sh->exit_requested ? sh->exit_code : sh->last_status;
     }
-    psh_trap_run_exit(sh);
-    psh_jobs_free(sh);
-    psh_vars_free(sh);
-    free(sh);
-    return exit_rc;
+    return psh_finish(sh, exit_rc);
 }

@@ -29,40 +29,35 @@ static bool blt_parse_long(const char *s, long *out)
     return true;
 }
 
+static bool blt_is_binary_test_op(const char *op)
+{
+    return strcmp(op, "=") == 0 || strcmp(op, "!=") == 0
+        || strcmp(op, "-eq") == 0 || strcmp(op, "-ne") == 0
+        || strcmp(op, "-lt") == 0 || strcmp(op, "-le") == 0
+        || strcmp(op, "-gt") == 0 || strcmp(op, "-ge") == 0;
+}
+
 static int blt_test_primary(int argc, char **argv, int *pos)
 {
     const char *tok;
     struct stat st;
 
     if (*pos >= argc) {
-        return 1;
+        return 2;
     }
     tok = argv[*pos];
-    if (strcmp(tok, "!") == 0 && *pos + 1 < argc) {
-        ++(*pos);
-        return blt_test_primary(argc, argv, pos) == 0 ? 1 : 0;
-    }
-    if (*pos + 2 < argc) {
+    /* Check 3-argument binary operator first so '[ ! = ! ]' evaluates '=' cleanly. */
+    if (*pos + 2 < argc && blt_is_binary_test_op(argv[*pos + 1])) {
         const char *op = argv[*pos + 1];
         const char *rhs = argv[*pos + 2];
 
-        if (strcmp(op, "=") == 0) {
-            *pos += 3;
-            return strcmp(tok, rhs) == 0 ? 0 : 1;
-        }
-        if (strcmp(op, "!=") == 0) {
-            *pos += 3;
-            return strcmp(tok, rhs) != 0 ? 0 : 1;
-        }
-        if (
-            strcmp(op, "-eq") == 0 || strcmp(op, "-ne") == 0
-            || strcmp(op, "-lt") == 0 || strcmp(op, "-le") == 0
-            || strcmp(op, "-gt") == 0 || strcmp(op, "-ge") == 0
-        ) {
+        *pos += 3;
+        if (strcmp(op, "=") == 0) return strcmp(tok, rhs) == 0 ? 0 : 1;
+        if (strcmp(op, "!=") == 0) return strcmp(tok, rhs) != 0 ? 0 : 1;
+        {
             long a = 0;
             long b = 0;
 
-            *pos += 3;
             if (!blt_parse_long(tok, &a) || !blt_parse_long(rhs, &b)) {
                 return 2;
             }
@@ -73,6 +68,16 @@ static int blt_test_primary(int argc, char **argv, int *pos)
             if (strcmp(op, "-gt") == 0) return a > b ? 0 : 1;
             return a >= b ? 0 : 1;
         }
+    }
+    if (strcmp(tok, "!") == 0 && *pos + 1 < argc) {
+        int inner;
+
+        ++(*pos);
+        inner = blt_test_primary(argc, argv, pos);
+        if (inner > 1) {
+            return inner;
+        }
+        return inner == 0 ? 1 : 0;
     }
     if (*pos + 1 < argc && tok[0] == '-' && tok[1] != '\0' && tok[2] == '\0') {
         const char *arg = argv[*pos + 1];
@@ -100,17 +105,23 @@ static int blt_test_and(int argc, char **argv, int *pos)
 {
     int res = blt_test_primary(argc, argv, pos);
 
+    if (res > 1) {
+        return res;
+    }
     while (*pos < argc && strcmp(argv[*pos], "-a") == 0) {
         int rhs;
 
         ++(*pos);
         rhs = blt_test_primary(argc, argv, pos);
+        if (rhs > 1) {
+            return rhs;
+        }
         res = (res == 0 && rhs == 0) ? 0 : 1;
     }
     return res;
 }
 
-static int blt_test(int argc, char **argv)
+static __attribute__((noinline)) int blt_test(int argc, char **argv)
 {
     int end = argc;
     int pos = 1;
@@ -127,22 +138,32 @@ static int blt_test(int argc, char **argv)
         return 1;
     }
     res = blt_test_and(end, argv, &pos);
+    if (res > 1) {
+        return res;
+    }
     while (pos < end && strcmp(argv[pos], "-o") == 0) {
         int rhs;
 
         ++pos;
         rhs = blt_test_and(end, argv, &pos);
+        if (rhs > 1) {
+            return rhs;
+        }
         res = (res == 0 || rhs == 0) ? 0 : 1;
+    }
+    if (pos != end) {
+        (void)fprintf(stderr, "sh: %s: unexpected operand '%s'\n", argv[0], argv[pos]);
+        return 2;
     }
     return res;
 }
 
-static int blt_cd(struct psh_shell *sh, int argc, char **argv)
+static __attribute__((noinline)) int blt_cd(struct psh_shell *sh, int argc, char **argv)
 {
     const char *target = NULL;
     bool print_dir = false;
-    char old_cwd[PATH_MAX];
-    char new_cwd[PATH_MAX];
+    char *old_cwd;
+    char *new_cwd;
 
     if (argc < 2) {
         target = psh_var_get(sh, "HOME");
@@ -159,26 +180,45 @@ static int blt_cd(struct psh_shell *sh, int argc, char **argv)
     } else {
         target = argv[1];
     }
-    if (getcwd(old_cwd, sizeof(old_cwd)) == NULL) {
+    old_cwd = (char *)malloc(PATH_MAX);
+    new_cwd = (char *)malloc(PATH_MAX);
+    if (old_cwd != NULL && getcwd(old_cwd, PATH_MAX) == NULL) {
         old_cwd[0] = '\0';
     }
     if (chdir(target) != 0) {
         (void)fprintf(stderr, "sh: cd: %s: %s\n", target, strerror(errno));
+        free(old_cwd);
+        free(new_cwd);
         return 1;
     }
-    if (old_cwd[0] != '\0') {
+    if (old_cwd != NULL && old_cwd[0] != '\0') {
         (void)psh_var_set(sh, "OLDPWD", old_cwd, false);
     }
-    if (getcwd(new_cwd, sizeof(new_cwd)) != NULL) {
+    if (new_cwd != NULL && getcwd(new_cwd, PATH_MAX) != NULL) {
         (void)psh_var_set(sh, "PWD", new_cwd, false);
         if (print_dir) {
             (void)printf("%s\n", new_cwd);
         }
     }
+    free(old_cwd);
+    free(new_cwd);
     return 0;
 }
 
-static int blt_echo(int argc, char **argv)
+static __attribute__((noinline)) int blt_pwd(void)
+{
+    char *cwd = (char *)malloc(PATH_MAX);
+
+    if (cwd == NULL || getcwd(cwd, PATH_MAX) == NULL) {
+        free(cwd);
+        return 1;
+    }
+    (void)printf("%s\n", cwd);
+    free(cwd);
+    return fflush(stdout) == 0 ? 0 : 1;
+}
+
+static __attribute__((noinline)) int blt_echo(int argc, char **argv)
 {
     int i = 1;
     bool nl = true;
@@ -203,13 +243,13 @@ static int blt_echo(int argc, char **argv)
     return fflush(stdout) == 0 ? 0 : 1;
 }
 
-static int blt_export(struct psh_shell *sh, int argc, char **argv)
+static __attribute__((noinline)) int blt_export(struct psh_shell *sh, int argc, char **argv)
 {
     int rc = 0;
 
     if (argc == 1) {
         for (size_t i = 0; i < sh->var_count; ++i) {
-            if (sh->vars[i].exported) {
+            if (sh->vars[i].exported && sh->vars[i].value != NULL) {
                 (void)printf("export %s=%s\n", sh->vars[i].name, sh->vars[i].value);
             }
         }
@@ -232,24 +272,24 @@ static int blt_export(struct psh_shell *sh, int argc, char **argv)
                 rc = 1;
             }
             free(name);
-        } else if (!psh_is_valid_name(argv[i], strlen(argv[i]))) {
+        } else if (!psh_var_export(sh, argv[i])) {
             (void)fprintf(stderr, "sh: export: %s: bad variable name\n", argv[i]);
             rc = 1;
-        } else {
-            (void)psh_var_export(sh, argv[i]);
         }
     }
     return rc;
 }
 
-static int blt_set(struct psh_shell *sh, int argc, char **argv)
+static __attribute__((noinline)) int blt_set(struct psh_shell *sh, int argc, char **argv)
 {
     int i = 1;
     bool set_pos = false;
 
     if (argc == 1) {
         for (size_t k = 0; k < sh->var_count; ++k) {
-            (void)printf("%s=%s\n", sh->vars[k].name, sh->vars[k].value);
+            if (sh->vars[k].value != NULL) {
+                (void)printf("%s=%s\n", sh->vars[k].name, sh->vars[k].value);
+            }
         }
         return 0;
     }
@@ -285,7 +325,24 @@ static int blt_set(struct psh_shell *sh, int argc, char **argv)
     return 0;
 }
 
-static int blt_read(struct psh_shell *sh, int argc, char **argv)
+static ssize_t blt_read_char_eintr(char *ch_out)
+{
+    for (;;) {
+        ssize_t n = read(STDIN_FILENO, ch_out, 1);
+
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        return n;
+    }
+}
+
+static bool blt_is_ifs_ws(char c, const char *ifs)
+{
+    return (c == ' ' || c == '\t' || c == '\n') && strchr(ifs, (unsigned char)c) != NULL;
+}
+
+static __attribute__((noinline)) int blt_read(struct psh_shell *sh, int argc, char **argv)
 {
     int argi = 1;
     bool raw_mode = false;
@@ -300,16 +357,9 @@ static int blt_read(struct psh_shell *sh, int argc, char **argv)
     }
     for (;;) {
         char ch = 0;
-        ssize_t n = read(STDIN_FILENO, &ch, 1);
+        ssize_t n = blt_read_char_eintr(&ch);
 
-        if (n < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            eof_hit = true;
-            break;
-        }
-        if (n == 0) {
+        if (n <= 0) {
             eof_hit = true;
             break;
         }
@@ -318,7 +368,7 @@ static int blt_read(struct psh_shell *sh, int argc, char **argv)
         }
         if (!raw_mode && ch == '\\') {
             char next = 0;
-            ssize_t n2 = read(STDIN_FILENO, &next, 1);
+            ssize_t n2 = blt_read_char_eintr(&next);
 
             if (n2 <= 0) {
                 eof_hit = true;
@@ -360,13 +410,13 @@ static int blt_read(struct psh_shell *sh, int argc, char **argv)
             ifs = " \t\n";
         }
         for (int k = argi; k < argc; ++k) {
-            while (*p != '\0' && strchr(ifs, (unsigned char)*p) != NULL && (*p == ' ' || *p == '\t')) {
+            while (*p != '\0' && blt_is_ifs_ws(*p, ifs)) {
                 ++p;
             }
             if (k + 1 == argc) {
                 size_t rlen = strlen(p);
 
-                while (rlen > 0 && (p[rlen - 1] == ' ' || p[rlen - 1] == '\t') && strchr(ifs, (unsigned char)p[rlen - 1]) != NULL) {
+                while (rlen > 0 && blt_is_ifs_ws(p[rlen - 1], ifs)) {
                     --rlen;
                 }
                 {
@@ -391,7 +441,10 @@ static int blt_read(struct psh_shell *sh, int argc, char **argv)
                         free(val);
                     }
                 }
-                if (*p != '\0') {
+                while (*p != '\0' && blt_is_ifs_ws(*p, ifs)) {
+                    ++p;
+                }
+                if (*p != '\0' && strchr(ifs, (unsigned char)*p) != NULL && !blt_is_ifs_ws(*p, ifs)) {
                     ++p;
                 }
             }
@@ -401,44 +454,37 @@ static int blt_read(struct psh_shell *sh, int argc, char **argv)
     return eof_hit ? 1 : 0;
 }
 
-static int blt_dot(struct psh_shell *sh, int argc, char **argv)
+static __attribute__((noinline)) int blt_dot(struct psh_shell *sh, int argc, char **argv)
 {
     int fd;
     struct stat st;
     char *buf;
-    size_t got = 0;
     int rc;
 
     if (argc < 2) {
         return 1;
     }
     fd = open(argv[1], O_RDONLY);
-    if (fd < 0 || fstat(fd, &st) != 0) {
-        if (fd >= 0) (void)close(fd);
+    if (fd < 0) {
         (void)fprintf(stderr, "sh: .: %s: %s\n", argv[1], strerror(errno));
         return 1;
     }
-    buf = (char *)malloc((size_t)st.st_size + 1U);
-    if (buf == NULL) {
+    if (fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
         (void)close(fd);
+        (void)fprintf(stderr, "sh: .: %s: Is a directory\n", argv[1]);
         return 1;
     }
-    while (got < (size_t)st.st_size) {
-        ssize_t n = read(fd, buf + got, (size_t)st.st_size - got);
-
-        if (n <= 0) {
-            break;
-        }
-        got += (size_t)n;
-    }
+    buf = psh_read_fd_all(fd);
     (void)close(fd);
-    buf[got] = '\0';
+    if (buf == NULL) {
+        return 1;
+    }
     rc = psh_eval_string(sh, buf);
     free(buf);
     return rc;
 }
 
-static int blt_kill(struct psh_shell *sh, int argc, char **argv)
+static __attribute__((noinline)) int blt_kill(struct psh_shell *sh, int argc, char **argv)
 {
     int sig = SIGTERM;
     int i = 1;
@@ -447,15 +493,24 @@ static int blt_kill(struct psh_shell *sh, int argc, char **argv)
     if (argc < 2) {
         return 1;
     }
-    if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "--") == 0) {
+        ++i;
+    } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
         sig = psh_parse_signal_spec(argv[i + 1]);
         i += 2;
+        if (i < argc && strcmp(argv[i], "--") == 0) {
+            ++i;
+        }
     } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
         sig = psh_parse_signal_spec(argv[i] + 1);
         ++i;
     }
     if (sig < 0) {
         (void)fprintf(stderr, "sh: kill: invalid signal\n");
+        return 1;
+    }
+    if (i >= argc) {
+        (void)fprintf(stderr, "sh: kill: missing pid\n");
         return 1;
     }
     for (; i < argc; ++i) {
@@ -486,7 +541,7 @@ static int blt_kill(struct psh_shell *sh, int argc, char **argv)
     return rc;
 }
 
-static int blt_fg_bg(struct psh_shell *sh, int argc, char **argv, bool foreground)
+static __attribute__((noinline)) int blt_fg_bg(struct psh_shell *sh, int argc, char **argv, bool foreground)
 {
     struct psh_job *j = psh_job_find(sh, argc > 1 ? argv[1] : NULL);
 
@@ -494,8 +549,14 @@ static int blt_fg_bg(struct psh_shell *sh, int argc, char **argv, bool foregroun
         (void)fprintf(stderr, "sh: %s: no such job\n", argv[0]);
         return 1;
     }
+    if (j->done) {
+        int st = j->status;
+
+        free(j->command);
+        memset(j, 0, sizeof(*j));
+        return st;
+    }
     j->stopped = false;
-    (void)killpg(j->pgid, SIGCONT);
     if (foreground) {
         pid_t pgid = j->pgid;
         pid_t pid = j->pid;
@@ -504,14 +565,19 @@ static int blt_fg_bg(struct psh_shell *sh, int argc, char **argv, bool foregroun
 
         free(j->command);
         memset(j, 0, sizeof(*j));
+        if (sh->interactive && isatty(STDIN_FILENO) && pgid > 0) {
+            (void)tcsetpgrp(STDIN_FILENO, pgid);
+        }
+        (void)killpg(pgid, SIGCONT);
         rc = psh_job_wait_foreground(sh, pgid, pid, cmd);
         free(cmd);
         return rc;
     }
+    (void)killpg(j->pgid, SIGCONT);
     return 0;
 }
 
-static int blt_wait(struct psh_shell *sh, int argc, char **argv)
+static __attribute__((noinline)) int blt_wait(struct psh_shell *sh, int argc, char **argv)
 {
     int rc = 0;
 
@@ -548,24 +614,30 @@ static int blt_wait(struct psh_shell *sh, int argc, char **argv)
     return rc;
 }
 
-static int blt_trap(struct psh_shell *sh, int argc, char **argv)
+static __attribute__((noinline)) int blt_trap(struct psh_shell *sh, int argc, char **argv)
 {
-    if (argc == 1) {
-        for (int i = 0; i < NSIG; ++i) {
-            if (sh->traps[i] != NULL) {
-                (void)printf("trap -- '%s' %d\n", sh->traps[i], i);
+    int i = 1;
+
+    if (i < argc && strcmp(argv[i], "--") == 0) {
+        ++i;
+    }
+    if (i >= argc) {
+        for (int s = 0; s < NSIG; ++s) {
+            if (sh->traps[s] != NULL) {
+                (void)printf("trap -- '%s' %d\n", sh->traps[s], s);
             }
         }
         return 0;
     }
-    if (argc == 2) {
-        return psh_trap_set(sh, argv[1], "-");
+    if (i + 1 == argc) {
+        return psh_trap_set(sh, argv[i], "-");
     }
     {
+        const char *action = argv[i++];
         int rc = 0;
 
-        for (int i = 2; i < argc; ++i) {
-            if (psh_trap_set(sh, argv[i], argv[1]) != 0) {
+        for (; i < argc; ++i) {
+            if (psh_trap_set(sh, argv[i], action) != 0) {
                 rc = 1;
             }
         }
@@ -609,15 +681,7 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
         return sh->exit_code;
     }
     if (strcmp(cmd, "cd") == 0) return blt_cd(sh, argc, argv);
-    if (strcmp(cmd, "pwd") == 0) {
-        char cwd[PATH_MAX];
-
-        if (getcwd(cwd, sizeof(cwd)) == NULL) {
-            return 1;
-        }
-        (void)printf("%s\n", cwd);
-        return fflush(stdout) == 0 ? 0 : 1;
-    }
+    if (strcmp(cmd, "pwd") == 0) return blt_pwd();
     if (strcmp(cmd, "echo") == 0) return blt_echo(argc, argv);
     if (strcmp(cmd, "export") == 0) return blt_export(sh, argc, argv);
     if (strcmp(cmd, "unset") == 0) {
@@ -637,6 +701,9 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
         }
         if (n > sh->pos_argc) {
             return 1;
+        }
+        if (n == 0) {
+            return 0;
         }
         psh_set_positional(sh, sh->pos_argv + n, sh->pos_argc - (int)n);
         return 0;
@@ -679,6 +746,7 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
         size_t total = 1U;
         char *joined;
         size_t pos = 0;
+        bool has_non_ws = false;
         int rc;
 
         if (argc < 2) {
@@ -697,11 +765,16 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
             if (i > 1) {
                 joined[pos++] = ' ';
             }
+            for (size_t k = 0; k < len; ++k) {
+                if (argv[i][k] != ' ' && argv[i][k] != '\t' && argv[i][k] != '\n') {
+                    has_non_ws = true;
+                }
+            }
             memcpy(joined + pos, argv[i], len);
             pos += len;
         }
         joined[pos] = '\0';
-        rc = psh_eval_string(sh, joined);
+        rc = has_non_ws ? psh_eval_string(sh, joined) : 0;
         free(joined);
         return rc;
     }
@@ -715,8 +788,10 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
             int rc = psh_exec_file_direct(sh, argc - 1, argv + 1, envp);
 
             psh_vars_free_envp(envp);
-            sh->exit_requested = true;
-            sh->exit_code = rc;
+            if (!sh->interactive) {
+                sh->exit_requested = true;
+                sh->exit_code = rc;
+            }
             return rc;
         }
     }

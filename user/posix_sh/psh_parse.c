@@ -223,62 +223,70 @@ static bool prs_parse_trailing_redirs(struct prs_state *st, struct psh_node *nod
 static struct psh_node *prs_parse_compound_list(struct prs_state *st);
 static struct psh_node *prs_parse_command(struct prs_state *st);
 
-static struct psh_node *prs_parse_if(struct prs_state *st, bool is_elif)
+static struct psh_node *prs_parse_if(struct prs_state *st)
 {
-    struct psh_node *node;
+    struct psh_node *root = NULL;
+    struct psh_node *tail = NULL;
 
-    (void)prs_advance(st); /* consume 'if' or 'elif' */
-    node = prs_new_node(st, PSH_NODE_IF);
-    if (node == NULL) {
-        return NULL;
-    }
-    node->u.if_cmd.cond = prs_parse_compound_list(st);
-    if (node->u.if_cmd.cond == NULL || !prs_is_word(st, "then")) {
-        if (st->err == PSH_PARSE_OK) {
-            st->err = PSH_PARSE_SYNTAX;
-        }
-        psh_node_free(node);
-        return NULL;
-    }
-    (void)prs_advance(st); /* consume 'then' */
-    node->u.if_cmd.then_body = prs_parse_compound_list(st);
-    if (node->u.if_cmd.then_body == NULL) {
-        if (st->err == PSH_PARSE_OK) {
-            st->err = PSH_PARSE_SYNTAX;
-        }
-        psh_node_free(node);
-        return NULL;
-    }
-    if (prs_is_word(st, "elif")) {
-        node->u.if_cmd.else_body = prs_parse_if(st, true);
-        if (node->u.if_cmd.else_body == NULL) {
-            psh_node_free(node);
+    for (;;) {
+        struct psh_node *node;
+
+        (void)prs_advance(st); /* consume 'if' or 'elif' */
+        node = prs_new_node(st, PSH_NODE_IF);
+        if (node == NULL) {
+            psh_node_free(root);
             return NULL;
         }
-    } else if (prs_is_word(st, "else")) {
-        (void)prs_advance(st);
-        node->u.if_cmd.else_body = prs_parse_compound_list(st);
-        if (node->u.if_cmd.else_body == NULL) {
+        if (root == NULL) {
+            root = node;
+        } else {
+            tail->u.if_cmd.else_body = node;
+        }
+        tail = node;
+        node->u.if_cmd.cond = prs_parse_compound_list(st);
+        if (node->u.if_cmd.cond == NULL || !prs_is_word(st, "then")) {
             if (st->err == PSH_PARSE_OK) {
                 st->err = PSH_PARSE_SYNTAX;
             }
-            psh_node_free(node);
+            psh_node_free(root);
             return NULL;
         }
+        (void)prs_advance(st); /* consume 'then' */
+        node->u.if_cmd.then_body = prs_parse_compound_list(st);
+        if (node->u.if_cmd.then_body == NULL) {
+            if (st->err == PSH_PARSE_OK) {
+                st->err = PSH_PARSE_SYNTAX;
+            }
+            psh_node_free(root);
+            return NULL;
+        }
+        if (prs_is_word(st, "elif")) {
+            continue;
+        }
+        if (prs_is_word(st, "else")) {
+            (void)prs_advance(st);
+            node->u.if_cmd.else_body = prs_parse_compound_list(st);
+            if (node->u.if_cmd.else_body == NULL) {
+                if (st->err == PSH_PARSE_OK) {
+                    st->err = PSH_PARSE_SYNTAX;
+                }
+                psh_node_free(root);
+                return NULL;
+            }
+        }
+        break;
     }
-    if (!is_elif) {
-        if (!prs_is_word(st, "fi")) {
-            st->err = PSH_PARSE_SYNTAX;
-            psh_node_free(node);
-            return NULL;
-        }
-        (void)prs_advance(st); /* consume 'fi' */
-        if (!prs_parse_trailing_redirs(st, node)) {
-            psh_node_free(node);
-            return NULL;
-        }
+    if (!prs_is_word(st, "fi")) {
+        st->err = PSH_PARSE_SYNTAX;
+        psh_node_free(root);
+        return NULL;
     }
-    return node;
+    (void)prs_advance(st); /* consume 'fi' */
+    if (!prs_parse_trailing_redirs(st, root)) {
+        psh_node_free(root);
+        return NULL;
+    }
+    return root;
 }
 
 static struct psh_node *prs_parse_while(struct prs_state *st, bool until)
@@ -461,7 +469,7 @@ static struct psh_node *prs_parse_command(struct prs_state *st)
     if (prs_peek(st)->kind == PSH_TOK_LPAREN) {
         res = prs_parse_subshell(st);
     } else if (prs_is_word(st, "if")) {
-        res = prs_parse_if(st, false);
+        res = prs_parse_if(st);
     } else if (prs_is_word(st, "while")) {
         res = prs_parse_while(st, false);
     } else if (prs_is_word(st, "until")) {
@@ -586,72 +594,80 @@ static bool prs_starts_command(const struct prs_state *st)
 
 static struct psh_node *prs_parse_compound_list(struct prs_state *st)
 {
-    struct psh_node *left;
+    struct psh_list_item *items = NULL;
+    size_t count = 0;
+    size_t cap = 0;
 
     prs_skip_newlines(st);
     if (!prs_starts_command(st)) {
         return NULL;
     }
-    left = prs_parse_and_or(st);
-    if (left == NULL) {
-        return NULL;
-    }
     for (;;) {
-        enum psh_tok_kind sep = prs_peek(st)->kind;
-        bool async_left = false;
+        struct psh_node *cmd = prs_parse_and_or(st);
+        enum psh_tok_kind sep;
+        bool async = false;
 
+        if (cmd == NULL) {
+            for (size_t i = 0; i < count; ++i) {
+                psh_node_free(items[i].cmd);
+            }
+            free(items);
+            return NULL;
+        }
+        sep = prs_peek(st)->kind;
         if (sep == PSH_TOK_SEMI || sep == PSH_TOK_AMP || sep == PSH_TOK_NEWLINE) {
-            async_left = (sep == PSH_TOK_AMP);
+            async = (sep == PSH_TOK_AMP);
             (void)prs_advance(st);
             prs_skip_newlines(st);
-        } else {
-            break;
         }
-        if (async_left) {
-            struct psh_node *bg = prs_new_node(st, PSH_NODE_LIST);
+        if (count == cap) {
+            size_t ncap = cap == 0 ? 4U : cap * 2U;
+            struct psh_list_item *grown = (struct psh_list_item *)realloc(
+                items, ncap * sizeof(*grown)
+            );
 
-            if (bg == NULL) {
-                psh_node_free(left);
+            if (grown == NULL) {
+                st->err = PSH_PARSE_OOM;
+                psh_node_free(cmd);
+                for (size_t i = 0; i < count; ++i) {
+                    psh_node_free(items[i].cmd);
+                }
+                free(items);
                 return NULL;
             }
-            bg->u.pair.left = left;
-            bg->u.pair.async_left = true;
-            if (prs_starts_command(st)) {
-                bg->u.pair.right = prs_parse_and_or(st);
-                if (bg->u.pair.right == NULL) {
-                    psh_node_free(bg);
-                    return NULL;
-                }
-            }
-            left = bg;
-            if (bg->u.pair.right == NULL) {
-                break;
-            }
-            continue;
+            items = grown;
+            cap = ncap;
+        }
+        items[count].cmd = cmd;
+        items[count].async = async;
+        ++count;
+        if (sep != PSH_TOK_SEMI && sep != PSH_TOK_AMP && sep != PSH_TOK_NEWLINE) {
+            break;
         }
         if (!prs_starts_command(st)) {
             break;
         }
-        {
-            struct psh_node *right = prs_parse_and_or(st);
-            struct psh_node *list;
-
-            if (right == NULL) {
-                psh_node_free(left);
-                return NULL;
-            }
-            list = prs_new_node(st, PSH_NODE_LIST);
-            if (list == NULL) {
-                psh_node_free(left);
-                psh_node_free(right);
-                return NULL;
-            }
-            list->u.pair.left = left;
-            list->u.pair.right = right;
-            left = list;
-        }
     }
-    return left;
+    if (count == 1 && !items[0].async) {
+        struct psh_node *only = items[0].cmd;
+
+        free(items);
+        return only;
+    }
+    {
+        struct psh_node *list = prs_new_node(st, PSH_NODE_LIST);
+
+        if (list == NULL) {
+            for (size_t i = 0; i < count; ++i) {
+                psh_node_free(items[i].cmd);
+            }
+            free(items);
+            return NULL;
+        }
+        list->u.list.items = items;
+        list->u.list.count = count;
+        return list;
+    }
 }
 
 enum psh_parse_status psh_parse_string(const char *input, struct psh_node **root_out)
@@ -718,9 +734,14 @@ void psh_node_free(struct psh_node *node)
         break;
     case PSH_NODE_AND:
     case PSH_NODE_OR:
-    case PSH_NODE_LIST:
         psh_node_free(node->u.pair.left);
         psh_node_free(node->u.pair.right);
+        break;
+    case PSH_NODE_LIST:
+        for (size_t i = 0; i < node->u.list.count; ++i) {
+            psh_node_free(node->u.list.items[i].cmd);
+        }
+        free(node->u.list.items);
         break;
     case PSH_NODE_SUBSHELL:
         psh_node_free(node->u.subshell.body);

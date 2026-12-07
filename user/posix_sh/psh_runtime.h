@@ -15,7 +15,7 @@ enum {
 
 struct psh_var {
     char *name;
-    char *value;
+    char *value; /* NULL allowed when exported before assignment */
     bool exported;
 };
 
@@ -46,6 +46,7 @@ struct psh_shell {
     int pos_argc;
 
     int last_status;
+    pid_t root_pid;
     pid_t last_bg_pid;
     pid_t shell_pgid;
     pid_t orig_fg_pgid;
@@ -82,7 +83,7 @@ void psh_set_positional(struct psh_shell *sh, char *const *argv, int argc);
 /* Jobs and traps (psh_jobs.c) */
 void psh_jobs_init(struct psh_shell *sh);
 void psh_jobs_free(struct psh_shell *sh);
-void psh_jobs_reset_child_signals(const struct psh_shell *sh);
+void psh_jobs_prepare_child(struct psh_shell *sh, bool is_bg_non_interactive);
 int psh_job_add(struct psh_shell *sh, pid_t pgid, pid_t pid, const char *cmd);
 void psh_jobs_reap_nonblocking(struct psh_shell *sh, bool print_done);
 int psh_job_wait_foreground(struct psh_shell *sh, pid_t pgid, pid_t last_pid, const char *cmd);
@@ -98,9 +99,10 @@ int psh_status_from_wait(int wstatus);
 bool psh_is_builtin(const char *name);
 int psh_run_builtin(struct psh_shell *sh, int argc, char **argv);
 
-/* Execution (psh_exec.c) */
+/* Execution & I/O (psh_exec.c, psh_main.c) */
 int psh_exec_node(struct psh_shell *sh, const struct psh_node *node);
 int psh_eval_string(struct psh_shell *sh, const char *script);
 int psh_exec_file_direct(struct psh_shell *sh, int argc, char **argv, char **envp);
+char *psh_read_fd_all(int fd);
 
 #endif

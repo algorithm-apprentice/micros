@@ -3272,6 +3272,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_sh/psh_lexer.c
         user/posix_sh/psh_parse.c
         user/posix_sh/psh_expand.c
+        user/posix_sh/psh_vars.c
     )
     add_executable(
         pm_service_request_test
@@ -7244,44 +7245,57 @@ elseif(MICROS_BUILD_POSIX_SHELL_TEST)
             --marker "pipe_ok"
             --marker "G:/etc/motd"
             --marker "SC:2:a:b:envok"
+            --marker "F:p2"
             --marker "R:beta:alpha"
+            --marker "NEG:exval"
+            --marker "US:1"
             --marker "TRAP_USR1"
-            --marker "TRAP_EXIT"
-            --marker "BG_OK"
+            --marker "MAIN_Z:main"
+            --marker "SUB_EXIT"
             --marker "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
             --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "583d2768656c6c6f20776f726c64273b206563686f202224582220247b553a2d6465667d20247b23587d20262620212066616c7365202626206563686f20515f504153530d"
+            --serial-input-step-hex "6e3d313b6e3d323b6e3d333b6e3d343b6e3d353b6e3d363b6e3d373b6e3d383b6e3d393b6e3d31303b6e3d31313b6e3d31323b6e3d31333b6e3d31343b6e3d31353b6e3d31363b583d2768656c6c6f20776f726c64273b413d3120423d24413b6563686f202224582220247b553a2d6465667d20247b23587d20244220246e20262620212066616c7365202626205b2021203d2021205d202626206563686f20515f504153530d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "6563686f20706970655f6f6b207c20636174207c20636174203e202f6574632f73685f6f7574202626206563686f206c696e6532203e3e202f6574632f73685f6f7574202626205b202d66202f6574632f73685f6f7574205d20262620636174203c202f6574632f73685f6f75740d"
             --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "666f72206620696e202f6574632f2a3b20646f206966205b202d662022246622205d3b207468656e206563686f2022473a2466223b2066693b20646f6e653b2028583d7375623b206563686f2022533a245822293b206563686f2022503a2458220d"
+            --serial-input-step-hex "666f72206620696e202f6574632f2a3b20646f206966205b202d662022246622205d3b207468656e206563686f2022473a2466223b2066693b20646f6e653b2028583d7375623b206563686f2022533a24583a242422293b206563686f2022503a24583a2424220d"
             --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "6563686f20276563686f2053433a24233a24313a24323a24455827203e202f6574632f742e73682026262045583d656e766f6b202f62696e2f7368202f6574632f742e736820612062202626202f62696e2f7368202d63202773686966743b206563686f20433a24233a243127207368207031207032202626206563686f2022616c706861206265746122207c207768696c652072656164206120623b20646f206563686f2022523a24623a2461223b20646f6e650d"
+            --serial-input-step-hex "6563686f20276563686f2053433a24233a24313a24323a24455827203e202f6574632f742e73682026262045583d656e766f6b202f62696e2f7368202f6574632f742e736820612062202626202f62696e2f7368202d632027666f7220783b20646f2073686966743b206563686f20463a24783b20646f6e6527207368207031207032202626206563686f2022616c706861206265746122207c207768696c652072656164206120623b20646f206563686f2022523a24623a2461223b20646f6e650d"
             --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "7472617020276563686f20545241505f555352312720555352313b206b696c6c202d555352312024243b20287472617020276563686f20545241505f45584954272045584954293b206563686f2042475f4f4b202620776169742024213b206364202f65746320262620707764202626202f7362696e2f726d746d70202f6574632f73685f6f7574202f6574632f742e73680d"
+            --serial-input-step-hex "6578706f72742045313b2045313d657876616c3b202f62696e2f7368202d632027736574202d653b20212066616c73653b206563686f204e45473a2445313b202866616c7365293b206563686f20424144273b206563686f2053543a243f3b202f62696e2f7368202d632027736574202d753b206563686f20244e4f50453b206563686f204241442720323e2f6574632f755f6572723b206563686f2055533a243f3b20756e7365742045313b206576616c2027756d61736b20303032323b20756d61736b270d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "7472617020276563686f20545241505f555352312720555352313b206b696c6c202d555352312024243b205a3d6d61696e3b206563686f2042475f4f4b202620776169742024213b206563686f204d41494e5f5a3a245a3b20287472617020276563686f205355425f45584954272045584954293b202e202f6574632f742e73683b206364202f65746320262620707764202626202f7362696e2f726d746d70202f6574632f73685f6f7574202f6574632f742e7368202f6574632f755f6572720d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "657869740d"
             --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
             --exact-transcript-line "micros posix shell 0.1.0"
-            --exact-transcript-line [=[micros$ X='hello world'; echo "$X" ${U:-def} ${#X} && ! false && echo Q_PASS]=]
-            --exact-transcript-line "hello world def 11"
+            --exact-transcript-line [=[micros$ n=1;n=2;n=3;n=4;n=5;n=6;n=7;n=8;n=9;n=10;n=11;n=12;n=13;n=14;n=15;n=16;X='hello world';A=1 B=$A;echo "$X" ${U:-def} ${#X} $B $n && ! false && [ ! = ! ] && echo Q_PASS]=]
+            --exact-transcript-line "hello world def 11 1 16"
             --exact-transcript-line "Q_PASS"
             --exact-transcript-line [=[micros$ echo pipe_ok | cat | cat > /etc/sh_out && echo line2 >> /etc/sh_out && [ -f /etc/sh_out ] && cat < /etc/sh_out]=]
             --exact-transcript-line "pipe_ok"
             --exact-transcript-line "line2"
-            --exact-transcript-line [=[micros$ for f in /etc/*; do if [ -f "$f" ]; then echo "G:$f"; fi; done; (X=sub; echo "S:$X"); echo "P:$X"]=]
+            --exact-transcript-line [=[micros$ for f in /etc/*; do if [ -f "$f" ]; then echo "G:$f"; fi; done; (X=sub; echo "S:$X:$$"); echo "P:$X:$$"]=]
             --exact-transcript-line "G:/etc/motd"
             --exact-transcript-line "G:/etc/sh_out"
-            --exact-transcript-line "S:sub"
-            --exact-transcript-line "P:hello world"
-            --exact-transcript-line [=[micros$ echo 'echo SC:$#:$1:$2:$EX' > /etc/t.sh && EX=envok /bin/sh /etc/t.sh a b && /bin/sh -c 'shift; echo C:$#:$1' sh p1 p2 && echo "alpha beta" | while read a b; do echo "R:$b:$a"; done]=]
+            --exact-transcript-line "S:sub:2"
+            --exact-transcript-line "P:hello world:2"
+            --exact-transcript-line [=[micros$ echo 'echo SC:$#:$1:$2:$EX' > /etc/t.sh && EX=envok /bin/sh /etc/t.sh a b && /bin/sh -c 'for x; do shift; echo F:$x; done' sh p1 p2 && echo "alpha beta" | while read a b; do echo "R:$b:$a"; done]=]
             --exact-transcript-line "SC:2:a:b:envok"
-            --exact-transcript-line "C:1:p2"
+            --exact-transcript-line "F:p1"
+            --exact-transcript-line "F:p2"
             --exact-transcript-line "R:beta:alpha"
-            --exact-transcript-line [=[micros$ trap 'echo TRAP_USR1' USR1; kill -USR1 $$; (trap 'echo TRAP_EXIT' EXIT); echo BG_OK & wait $!; cd /etc && pwd && /sbin/rmtmp /etc/sh_out /etc/t.sh]=]
+            --exact-transcript-line [=[micros$ export E1; E1=exval; /bin/sh -c 'set -e; ! false; echo NEG:$E1; (false); echo BAD'; echo ST:$?; /bin/sh -c 'set -u; echo $NOPE; echo BAD' 2>/etc/u_err; echo US:$?; unset E1; eval 'umask 0022; umask']=]
+            --exact-transcript-line "NEG:exval"
+            --exact-transcript-line "ST:1"
+            --exact-transcript-line "US:1"
+            --exact-transcript-line "0022"
+            --exact-transcript-line [=[micros$ trap 'echo TRAP_USR1' USR1; kill -USR1 $$; Z=main; echo BG_OK & wait $!; echo MAIN_Z:$Z; (trap 'echo SUB_EXIT' EXIT); . /etc/t.sh; cd /etc && pwd && /sbin/rmtmp /etc/sh_out /etc/t.sh /etc/u_err]=]
             --exact-transcript-line "TRAP_USR1"
-            --exact-transcript-line "TRAP_EXIT"
             --exact-transcript-line "BG_OK"
+            --exact-transcript-line "MAIN_Z:main"
+            --exact-transcript-line "SUB_EXIT"
+            --exact-transcript-line "SC:0:::"
             --exact-transcript-line "/etc"
             --exact-transcript-line [=[micros$ exit]=]
             --exact-transcript-line "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"

@@ -211,12 +211,14 @@ enum psh_lex_status psh_tokenize(const char *input, struct psh_tokens *out)
                     continue;
                 }
                 if (*p == '"') {
+                    int dq_brace = 0;
+
                     if (!lex_buf_append(&buf, &len, &cap, '"')) {
                         st = PSH_LEX_OOM;
                         break;
                     }
                     ++p;
-                    while (*p != '\0' && *p != '"') {
+                    while (*p != '\0' && (*p != '"' || dq_brace > 0)) {
                         if (*p == '\\') {
                             if (p[1] == '\n') {
                                 p += 2;
@@ -233,6 +235,18 @@ enum psh_lex_status psh_tokenize(const char *input, struct psh_tokens *out)
                             p += 2;
                             continue;
                         }
+                        if (*p == '$' && p[1] == '{') {
+                            ++dq_brace;
+                            if (!lex_buf_append(&buf, &len, &cap, '$') || !lex_buf_append(&buf, &len, &cap, '{')) {
+                                st = PSH_LEX_OOM;
+                                break;
+                            }
+                            p += 2;
+                            continue;
+                        }
+                        if (*p == '}' && dq_brace > 0) {
+                            --dq_brace;
+                        }
                         if (!lex_buf_append(&buf, &len, &cap, *p)) {
                             st = PSH_LEX_OOM;
                             break;
@@ -242,7 +256,7 @@ enum psh_lex_status psh_tokenize(const char *input, struct psh_tokens *out)
                     if (st != PSH_LEX_OK) {
                         break;
                     }
-                    if (*p != '"') {
+                    if (*p != '"' || dq_brace != 0) {
                         st = PSH_LEX_SYNTAX;
                         break;
                     }

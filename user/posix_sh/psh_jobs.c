@@ -62,7 +62,12 @@ void psh_jobs_init(struct psh_shell *sh)
 
 void psh_jobs_free(struct psh_shell *sh)
 {
-    if (sh->interactive && sh->orig_fg_pgid > 0 && sh->orig_fg_pgid != sh->shell_pgid && isatty(STDIN_FILENO)) {
+    if (
+        sh->interactive
+        && sh->orig_fg_pgid > 0
+        && sh->orig_fg_pgid != sh->shell_pgid
+        && isatty(STDIN_FILENO)
+    ) {
         (void)tcsetpgrp(STDIN_FILENO, sh->orig_fg_pgid);
     }
     for (size_t i = 0; i < PSH_JOB_CAP; ++i) {
@@ -76,7 +81,7 @@ void psh_jobs_free(struct psh_shell *sh)
     }
 }
 
-void psh_jobs_reset_child_signals(const struct psh_shell *sh)
+void psh_jobs_prepare_child(struct psh_shell *sh, bool is_bg_non_interactive)
 {
     if (sh->interactive) {
         job_set_sig(SIGINT, SIG_DFL);
@@ -84,12 +89,29 @@ void psh_jobs_reset_child_signals(const struct psh_shell *sh)
         job_set_sig(SIGTSTP, SIG_DFL);
         job_set_sig(SIGTTIN, SIG_DFL);
         job_set_sig(SIGTTOU, SIG_DFL);
+    } else if (is_bg_non_interactive) {
+        job_set_sig(SIGINT, SIG_IGN);
+        job_set_sig(SIGQUIT, SIG_IGN);
     }
+    /* POSIX 2.12: subshells clear EXIT trap and caught (non-ignored) signal traps. */
+    free(sh->traps[0]);
+    sh->traps[0] = NULL;
     for (int i = 1; i < NSIG; ++i) {
+        job_pending_traps[i] = 0;
         if (sh->traps[i] != NULL && sh->traps[i][0] != '\0') {
-            job_set_sig(i, SIG_DFL);
+            if (i != SIGKILL && i != SIGSTOP) {
+                job_set_sig(i, SIG_DFL);
+            }
+            free(sh->traps[i]);
+            sh->traps[i] = NULL;
         }
     }
+    for (size_t i = 0; i < PSH_JOB_CAP; ++i) {
+        free(sh->jobs[i].command);
+        memset(&sh->jobs[i], 0, sizeof(sh->jobs[i]));
+    }
+    sh->interactive = false;
+    sh->orig_fg_pgid = 0;
 }
 
 int psh_status_from_wait(int wstatus)
@@ -140,7 +162,7 @@ void psh_jobs_reap_nonblocking(struct psh_shell *sh, bool print_done)
             break;
         }
         for (size_t i = 0; i < PSH_JOB_CAP; ++i) {
-            if (sh->jobs[i].active && (sh->jobs[i].pid == pid || sh->jobs[i].pgid == pid)) {
+            if (sh->jobs[i].active && sh->jobs[i].pid == pid) {
                 if (WIFSTOPPED(st)) {
                     sh->jobs[i].stopped = true;
                     sh->jobs[i].status = psh_status_from_wait(st);

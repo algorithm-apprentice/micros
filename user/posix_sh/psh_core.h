@@ -76,6 +76,11 @@ enum psh_node_kind {
     PSH_NODE_FOR,
 };
 
+struct psh_list_item {
+    struct psh_node *cmd;
+    bool async;
+};
+
 struct psh_node {
     enum psh_node_kind kind;
     struct psh_redir *redirs;
@@ -95,8 +100,11 @@ struct psh_node {
         struct {
             struct psh_node *left;
             struct psh_node *right;
-            bool async_left;
         } pair;
+        struct {
+            struct psh_list_item *items;
+            size_t count;
+        } list;
         struct {
             struct psh_node *body;
         } subshell;

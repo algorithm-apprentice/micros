@@ -5,9 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define EXP_FLAG_QUOTED ((unsigned char)0x01)
+#define EXP_FLAG_FROM_EXPAND ((unsigned char)0x02)
+
 struct exp_word {
     char *chars;
-    unsigned char *quoted; /* 1 if char was protected by quotes/backslash */
+    unsigned char *flags;
     size_t len;
     size_t cap;
     bool had_quote;
@@ -19,38 +22,38 @@ struct exp_list {
     size_t cap;
 };
 
-static bool exp_word_push(struct exp_word *w, char c, bool is_quoted)
+static bool exp_word_push(struct exp_word *w, char c, unsigned char fl)
 {
     if (w->len + 1U >= w->cap) {
         size_t next_cap = w->cap == 0 ? 64U : w->cap * 2U;
         char *nc = (char *)realloc(w->chars, next_cap);
-        unsigned char *nq;
+        unsigned char *nf;
 
         if (nc == NULL) {
             return false;
         }
         w->chars = nc;
-        nq = (unsigned char *)realloc(w->quoted, next_cap);
-        if (nq == NULL) {
+        nf = (unsigned char *)realloc(w->flags, next_cap);
+        if (nf == NULL) {
             return false;
         }
-        w->quoted = nq;
+        w->flags = nf;
         w->cap = next_cap;
     }
     w->chars[w->len] = c;
-    w->quoted[w->len] = is_quoted ? 1U : 0U;
+    w->flags[w->len] = fl;
     ++w->len;
     w->chars[w->len] = '\0';
     return true;
 }
 
-static bool exp_word_push_str(struct exp_word *w, const char *s, bool is_quoted)
+static bool exp_word_push_str(struct exp_word *w, const char *s, unsigned char fl)
 {
     if (s == NULL) {
         return true;
     }
     for (size_t i = 0; s[i] != '\0'; ++i) {
-        if (!exp_word_push(w, s[i], is_quoted)) {
+        if (!exp_word_push(w, s[i], fl)) {
             return false;
         }
     }
@@ -60,9 +63,9 @@ static bool exp_word_push_str(struct exp_word *w, const char *s, bool is_quoted)
 static void exp_word_free(struct exp_word *w)
 {
     free(w->chars);
-    free(w->quoted);
+    free(w->flags);
     w->chars = NULL;
-    w->quoted = NULL;
+    w->flags = NULL;
     w->len = 0;
     w->cap = 0;
 }
@@ -118,46 +121,65 @@ static bool exp_expand_raw(
     const struct psh_expand_env *env,
     int depth,
     bool in_dquote_outer,
+    bool mark_from_expand,
     struct exp_word *out,
     bool *unbound_error
 );
 
+static bool exp_special_defined(char ch, const struct psh_expand_env *env)
+{
+    if (ch == '!') {
+        return env != NULL && env->last_bg_pid > 0;
+    }
+    if (ch >= '1' && ch <= '9') {
+        int idx = ch - '1';
+
+        return env != NULL && idx < env->argc && env->argv != NULL && env->argv[idx] != NULL;
+    }
+    return true;
+}
+
 static bool exp_append_special(
     char ch,
     const struct psh_expand_env *env,
-    bool quoted,
-    struct exp_word *out
+    unsigned char fl,
+    struct exp_word *out,
+    bool *unbound_error
 )
 {
     char nbuf[32];
 
     if (ch == '?') {
         (void)snprintf(nbuf, sizeof(nbuf), "%d", env != NULL ? env->last_status : 0);
-        return exp_word_push_str(out, nbuf, quoted);
+        return exp_word_push_str(out, nbuf, fl);
     }
     if (ch == '$') {
         (void)snprintf(nbuf, sizeof(nbuf), "%ld", env != NULL ? env->self_pid : 0L);
-        return exp_word_push_str(out, nbuf, quoted);
+        return exp_word_push_str(out, nbuf, fl);
     }
     if (ch == '!') {
         if (env != NULL && env->last_bg_pid > 0) {
             (void)snprintf(nbuf, sizeof(nbuf), "%ld", env->last_bg_pid);
-            return exp_word_push_str(out, nbuf, quoted);
+            return exp_word_push_str(out, nbuf, fl);
         }
         return true;
     }
     if (ch == '#') {
         (void)snprintf(nbuf, sizeof(nbuf), "%d", env != NULL ? env->argc : 0);
-        return exp_word_push_str(out, nbuf, quoted);
+        return exp_word_push_str(out, nbuf, fl);
     }
     if (ch == '0') {
-        return exp_word_push_str(out, (env != NULL && env->arg0 != NULL) ? env->arg0 : "sh", quoted);
+        return exp_word_push_str(out, (env != NULL && env->arg0 != NULL) ? env->arg0 : "sh", fl);
     }
     if (ch >= '1' && ch <= '9') {
         int idx = (ch - '1');
 
         if (env != NULL && idx < env->argc && env->argv != NULL) {
-            return exp_word_push_str(out, env->argv[idx], quoted);
+            return exp_word_push_str(out, env->argv[idx], fl);
+        }
+        if (env != NULL && env->nounset && unbound_error != NULL) {
+            *unbound_error = true;
+            return false;
         }
         return true;
     }
@@ -170,17 +192,80 @@ static bool exp_append_special(
         }
         for (int i = 0; i < env->argc; ++i) {
             if (i > 0 && sep != '\0') {
-                if (!exp_word_push(out, sep, quoted)) {
+                if (!exp_word_push(out, sep, fl)) {
                     return false;
                 }
             }
-            if (!exp_word_push_str(out, env->argv[i], quoted)) {
+            if (!exp_word_push_str(out, env->argv[i], fl)) {
                 return false;
             }
         }
         return true;
     }
     return false;
+}
+
+static bool exp_apply_modifier(
+    bool is_defined,
+    const char *val,
+    const char *op_pos,
+    const char *end,
+    const struct psh_expand_env *env,
+    int depth,
+    bool quoted,
+    struct exp_word *out,
+    bool *unbound_error
+)
+{
+    bool colon = (*op_pos == ':');
+    char op = colon ? (op_pos + 1 < end ? op_pos[1] : '\0') : *op_pos;
+    const char *word_start = op_pos + (colon ? 2 : 1);
+    bool is_set = is_defined && (!colon || (val != NULL && val[0] != '\0'));
+    unsigned char fl = (unsigned char)(EXP_FLAG_FROM_EXPAND | (quoted ? EXP_FLAG_QUOTED : 0));
+
+    if (op == '-') {
+        if (is_set) {
+            return exp_word_push_str(out, val != NULL ? val : "", fl);
+        }
+        {
+            size_t wlen = (size_t)(end - word_start);
+            char *sub = (char *)malloc(wlen + 1U);
+            bool ok;
+
+            if (sub == NULL) {
+                return false;
+            }
+            if (wlen > 0) {
+                memcpy(sub, word_start, wlen);
+            }
+            sub[wlen] = '\0';
+            ok = exp_expand_raw(sub, env, depth + 1, quoted, !quoted, out, unbound_error);
+            free(sub);
+            return ok;
+        }
+    }
+    if (op == '+') {
+        if (!is_set) {
+            return true;
+        }
+        {
+            size_t wlen = (size_t)(end - word_start);
+            char *sub = (char *)malloc(wlen + 1U);
+            bool ok;
+
+            if (sub == NULL) {
+                return false;
+            }
+            if (wlen > 0) {
+                memcpy(sub, word_start, wlen);
+            }
+            sub[wlen] = '\0';
+            ok = exp_expand_raw(sub, env, depth + 1, quoted, !quoted, out, unbound_error);
+            free(sub);
+            return ok;
+        }
+    }
+    return true;
 }
 
 static bool exp_handle_braced(
@@ -197,10 +282,11 @@ static bool exp_handle_braced(
     bool length_op = false;
     const char *p = start;
     const char *name_end;
-    char name_buf[64];
+    char *name_buf;
     size_t nlen;
     const char *val = NULL;
     char num_val[32];
+    unsigned char fl = (unsigned char)(EXP_FLAG_FROM_EXPAND | (quoted ? EXP_FLAG_QUOTED : 0));
 
     if (len == 0) {
         return true;
@@ -215,67 +301,44 @@ static bool exp_handle_braced(
             || isdigit((unsigned char)*p))
         && (p + 1 == end || p[1] == ':' || p[1] == '-' || p[1] == '+')
     ) {
-        struct exp_word tmp = {0};
-
-        if (!exp_append_special(*p, env, true, &tmp)) {
-            exp_word_free(&tmp);
-            return false;
+        if (length_op && (*p == '@' || *p == '*')) {
+            (void)snprintf(num_val, sizeof(num_val), "%d", env != NULL ? env->argc : 0);
+            return exp_word_push_str(out, num_val, fl);
         }
-        if (length_op) {
-            (void)snprintf(num_val, sizeof(num_val), "%zu", tmp.len);
-            exp_word_free(&tmp);
-            return exp_word_push_str(out, num_val, quoted);
-        }
-        if (p + 1 == end) {
-            bool ok = exp_word_push_str(out, tmp.chars != NULL ? tmp.chars : "", quoted);
-
-            exp_word_free(&tmp);
-            return ok;
-        }
-        val = tmp.chars;
-        name_end = p + 1;
-        /* Special params with modifiers handled via tmp below. */
         {
-            bool colon = (*name_end == ':');
-            char op = colon ? (name_end + 1 < end ? name_end[1] : '\0') : *name_end;
-            const char *word_start = name_end + (colon ? 2 : 1);
-            bool is_set = (val != NULL && (!colon || val[0] != '\0'));
-            bool ok = true;
+            struct exp_word tmp = {0};
+            bool is_def = exp_special_defined(*p, env);
+            bool ok;
 
-            if (op == '-') {
-                if (is_set) {
-                    ok = exp_word_push_str(out, val, quoted);
-                } else {
-                    size_t wlen = (size_t)(end - word_start);
-                    char *sub = (char *)malloc(wlen + 1U);
-
-                    if (sub == NULL) {
-                        exp_word_free(&tmp);
-                        return false;
-                    }
-                    if (wlen > 0) {
-                        memcpy(sub, word_start, wlen);
-                    }
-                    sub[wlen] = '\0';
-                    ok = exp_expand_raw(sub, env, depth + 1, quoted, out, unbound_error);
-                    free(sub);
+            if (p + 1 == end && !length_op && !is_def && *p >= '1' && *p <= '9' && env != NULL && env->nounset) {
+                if (unbound_error != NULL) {
+                    *unbound_error = true;
                 }
-            } else if (op == '+') {
-                if (is_set) {
-                    size_t wlen = (size_t)(end - word_start);
-                    char *sub = (char *)malloc(wlen + 1U);
-
-                    if (sub == NULL) {
-                        exp_word_free(&tmp);
-                        return false;
+                return false;
+            }
+            if (!exp_append_special(*p, env, EXP_FLAG_QUOTED, &tmp, NULL)) {
+                exp_word_free(&tmp);
+                return false;
+            }
+            if (length_op) {
+                if (!is_def && *p >= '1' && *p <= '9' && env != NULL && env->nounset) {
+                    exp_word_free(&tmp);
+                    if (unbound_error != NULL) {
+                        *unbound_error = true;
                     }
-                    if (wlen > 0) {
-                        memcpy(sub, word_start, wlen);
-                    }
-                    sub[wlen] = '\0';
-                    ok = exp_expand_raw(sub, env, depth + 1, quoted, out, unbound_error);
-                    free(sub);
+                    return false;
                 }
+                (void)snprintf(num_val, sizeof(num_val), "%zu", tmp.len);
+                exp_word_free(&tmp);
+                return exp_word_push_str(out, num_val, fl);
+            }
+            if (p + 1 == end) {
+                ok = exp_word_push_str(out, tmp.chars != NULL ? tmp.chars : "", fl);
+            } else {
+                ok = exp_apply_modifier(
+                    is_def, tmp.chars != NULL ? tmp.chars : "",
+                    p + 1, end, env, depth, quoted, out, unbound_error
+                );
             }
             exp_word_free(&tmp);
             return ok;
@@ -287,12 +350,17 @@ static bool exp_handle_braced(
         ++name_end;
     }
     nlen = (size_t)(name_end - p);
-    if (nlen == 0 || nlen >= sizeof(name_buf)) {
+    if (nlen == 0) {
         return true;
+    }
+    name_buf = (char *)malloc(nlen + 1U);
+    if (name_buf == NULL) {
+        return false;
     }
     memcpy(name_buf, p, nlen);
     name_buf[nlen] = '\0';
     val = exp_lookup(env, name_buf);
+    free(name_buf);
 
     if (length_op) {
         if (val == NULL && env != NULL && env->nounset) {
@@ -302,7 +370,7 @@ static bool exp_handle_braced(
             return false;
         }
         (void)snprintf(num_val, sizeof(num_val), "%zu", val != NULL ? strlen(val) : 0U);
-        return exp_word_push_str(out, num_val, quoted);
+        return exp_word_push_str(out, num_val, fl);
     }
     if (name_end == end) {
         if (val == NULL) {
@@ -314,58 +382,9 @@ static bool exp_handle_braced(
             }
             return true;
         }
-        return exp_word_push_str(out, val, quoted);
+        return exp_word_push_str(out, val, fl);
     }
-    {
-        bool colon = (*name_end == ':');
-        char op = colon ? (name_end + 1 < end ? name_end[1] : '\0') : *name_end;
-        const char *word_start = name_end + (colon ? 2 : 1);
-        bool is_set = (val != NULL && (!colon || val[0] != '\0'));
-
-        if (op == '-') {
-            if (is_set) {
-                return exp_word_push_str(out, val, quoted);
-            }
-            {
-                size_t wlen = (size_t)(end - word_start);
-                char *sub = (char *)malloc(wlen + 1U);
-                bool ok;
-
-                if (sub == NULL) {
-                    return false;
-                }
-                if (wlen > 0) {
-                    memcpy(sub, word_start, wlen);
-                }
-                sub[wlen] = '\0';
-                ok = exp_expand_raw(sub, env, depth + 1, quoted, out, unbound_error);
-                free(sub);
-                return ok;
-            }
-        }
-        if (op == '+') {
-            if (!is_set) {
-                return true;
-            }
-            {
-                size_t wlen = (size_t)(end - word_start);
-                char *sub = (char *)malloc(wlen + 1U);
-                bool ok;
-
-                if (sub == NULL) {
-                    return false;
-                }
-                if (wlen > 0) {
-                    memcpy(sub, word_start, wlen);
-                }
-                sub[wlen] = '\0';
-                ok = exp_expand_raw(sub, env, depth + 1, quoted, out, unbound_error);
-                free(sub);
-                return ok;
-            }
-        }
-    }
-    return true;
+    return exp_apply_modifier(val != NULL, val, name_end, end, env, depth, quoted, out, unbound_error);
 }
 
 static bool exp_expand_dollar(
@@ -378,23 +397,36 @@ static bool exp_expand_dollar(
 )
 {
     const char *p = *pp + 1;
+    unsigned char fl = (unsigned char)(EXP_FLAG_FROM_EXPAND | (quoted ? EXP_FLAG_QUOTED : 0));
 
     if (*p == '{') {
         const char *start = p + 1;
         const char *cur = start;
         int nest = 1;
+        bool in_sq = false;
+        bool in_dq = false;
 
         while (*cur != '\0' && nest > 0) {
-            if (*cur == '\\' && cur[1] != '\0') {
+            if (!in_sq && *cur == '\\' && cur[1] != '\0') {
                 cur += 2;
                 continue;
             }
-            if (*cur == '$' && cur[1] == '{') {
+            if (!in_dq && *cur == '\'') {
+                in_sq = !in_sq;
+                ++cur;
+                continue;
+            }
+            if (!in_sq && *cur == '"') {
+                in_dq = !in_dq;
+                ++cur;
+                continue;
+            }
+            if (!in_sq && *cur == '$' && cur[1] == '{') {
                 ++nest;
                 cur += 2;
                 continue;
             }
-            if (*cur == '}') {
+            if (!in_sq && !in_dq && *cur == '}') {
                 --nest;
                 if (nest == 0) {
                     break;
@@ -410,11 +442,11 @@ static bool exp_expand_dollar(
         || *p == '*' || *p == '@' || isdigit((unsigned char)*p)
     ) {
         *pp = p + 1;
-        return exp_append_special(*p, env, quoted, out);
+        return exp_append_special(*p, env, fl, out, unbound_error);
     }
     if (isalpha((unsigned char)*p) || *p == '_') {
         const char *start = p;
-        char name_buf[64];
+        char *name_buf;
         size_t nlen;
         const char *val;
 
@@ -423,12 +455,14 @@ static bool exp_expand_dollar(
         }
         nlen = (size_t)(p - start);
         *pp = p;
-        if (nlen >= sizeof(name_buf)) {
-            return true;
+        name_buf = (char *)malloc(nlen + 1U);
+        if (name_buf == NULL) {
+            return false;
         }
         memcpy(name_buf, start, nlen);
         name_buf[nlen] = '\0';
         val = exp_lookup(env, name_buf);
+        free(name_buf);
         if (val == NULL) {
             if (env != NULL && env->nounset) {
                 if (unbound_error != NULL) {
@@ -438,10 +472,10 @@ static bool exp_expand_dollar(
             }
             return true;
         }
-        return exp_word_push_str(out, val, quoted);
+        return exp_word_push_str(out, val, fl);
     }
     *pp = p;
-    return exp_word_push(out, '$', quoted);
+    return exp_word_push(out, '$', quoted ? EXP_FLAG_QUOTED : 0);
 }
 
 static bool exp_expand_raw(
@@ -449,12 +483,14 @@ static bool exp_expand_raw(
     const struct psh_expand_env *env,
     int depth,
     bool in_dquote_outer,
+    bool mark_from_expand,
     struct exp_word *out,
     bool *unbound_error
 )
 {
     const char *p = raw;
     bool in_dquote = in_dquote_outer;
+    unsigned char lit_base = mark_from_expand ? EXP_FLAG_FROM_EXPAND : 0;
 
     if (depth > PSH_MAX_EXPAND_DEPTH) {
         return false;
@@ -463,7 +499,7 @@ static bool exp_expand_raw(
         const char *home = exp_lookup(env, "HOME");
 
         if (home != NULL) {
-            if (!exp_word_push_str(out, home, true)) {
+            if (!exp_word_push_str(out, home, EXP_FLAG_QUOTED)) {
                 return false;
             }
             ++p;
@@ -474,7 +510,7 @@ static bool exp_expand_raw(
             out->had_quote = true;
             ++p;
             while (*p != '\0' && *p != '\'') {
-                if (!exp_word_push(out, *p, true)) {
+                if (!exp_word_push(out, *p, EXP_FLAG_QUOTED)) {
                     return false;
                 }
                 ++p;
@@ -497,13 +533,13 @@ static bool exp_expand_raw(
             }
             if (!in_dquote || p[1] == '$' || p[1] == '"' || p[1] == '\\' || p[1] == '`') {
                 out->had_quote = true;
-                if (!exp_word_push(out, p[1], true)) {
+                if (!exp_word_push(out, p[1], EXP_FLAG_QUOTED)) {
                     return false;
                 }
                 p += 2;
                 continue;
             }
-            if (!exp_word_push(out, '\\', true)) {
+            if (!exp_word_push(out, '\\', EXP_FLAG_QUOTED)) {
                 return false;
             }
             ++p;
@@ -515,7 +551,7 @@ static bool exp_expand_raw(
             }
             continue;
         }
-        if (!exp_word_push(out, *p, in_dquote)) {
+        if (!exp_word_push(out, *p, (unsigned char)(in_dquote ? EXP_FLAG_QUOTED : lit_base))) {
             return false;
         }
         ++p;
@@ -539,7 +575,7 @@ bool psh_expand_single(
         return false;
     }
     *out_str = NULL;
-    if (!exp_expand_raw(raw, env, 0, false, &w, unbound_error)) {
+    if (!exp_expand_raw(raw, env, 0, false, false, &w, unbound_error)) {
         exp_word_free(&w);
         return false;
     }
@@ -549,7 +585,7 @@ bool psh_expand_single(
         return *out_str != NULL;
     }
     *out_str = w.chars;
-    free(w.quoted);
+    free(w.flags);
     return true;
 }
 
@@ -586,27 +622,20 @@ static bool exp_glob_class(const char **pat_p, unsigned char ch)
     return negate ? !matched : matched;
 }
 
+/* Iterative O(N*M) glob matcher (no exponential recursion on repeated '*'). */
 static bool exp_glob_match_inner(const char *pat, const char *txt)
 {
-    while (*pat != '\0') {
+    const char *star_pat = NULL;
+    const char *star_txt = NULL;
+
+    while (*txt != '\0') {
         if (*pat == '*') {
             while (*pat == '*') {
                 ++pat;
             }
-            if (*pat == '\0') {
-                return true;
-            }
-            for (const char *t = txt; ; ++t) {
-                if (exp_glob_match_inner(pat, t)) {
-                    return true;
-                }
-                if (*t == '\0') {
-                    return false;
-                }
-            }
-        }
-        if (*txt == '\0') {
-            return false;
+            star_pat = pat;
+            star_txt = txt;
+            continue;
         }
         if (*pat == '?') {
             ++pat;
@@ -614,26 +643,41 @@ static bool exp_glob_match_inner(const char *pat, const char *txt)
             continue;
         }
         if (*pat == '[') {
-            const char *saved = pat;
+            const char *next_pat = pat;
 
-            if (exp_glob_class(&pat, (unsigned char)*txt)) {
+            if (exp_glob_class(&next_pat, (unsigned char)*txt)) {
+                pat = next_pat;
                 ++txt;
                 continue;
             }
-            if (pat != saved) {
-                return false;
+            if (next_pat != pat) {
+                goto backtrack;
             }
         }
-        if (*pat == '\\' && pat[1] != '\0') {
-            ++pat;
+        {
+            const char *p_char = pat;
+
+            if (*p_char == '\\' && p_char[1] != '\0') {
+                ++p_char;
+            }
+            if (*p_char != '\0' && *p_char == *txt) {
+                pat = p_char + 1;
+                ++txt;
+                continue;
+            }
         }
-        if (*pat != *txt) {
-            return false;
+backtrack:
+        if (star_pat != NULL) {
+            pat = star_pat;
+            txt = ++star_txt;
+            continue;
         }
-        ++pat;
-        ++txt;
+        return false;
     }
-    return *txt == '\0';
+    while (*pat == '*') {
+        ++pat;
+    }
+    return *pat == '\0';
 }
 
 bool psh_glob_match(const char *pattern, const char *text)
@@ -655,10 +699,10 @@ static int exp_cmp_str_ptr(const void *a, const void *b)
     return strcmp(sa, sb);
 }
 
-static bool exp_has_unquoted_glob(const char *s, const unsigned char *q, size_t len)
+static bool exp_has_unquoted_glob(const char *s, const unsigned char *fl, size_t len)
 {
     for (size_t i = 0; i < len; ++i) {
-        if (q[i] != 0) {
+        if ((fl[i] & EXP_FLAG_QUOTED) != 0) {
             continue;
         }
         if (s[i] == '*' || s[i] == '?') {
@@ -671,10 +715,10 @@ static bool exp_has_unquoted_glob(const char *s, const unsigned char *q, size_t 
                 ++j;
             }
             if (j < len) {
-                ++j; /* bracket expression must contain at least one char before ']' */
+                ++j;
             }
             while (j < len) {
-                if (s[j] == ']' && q[j] == 0) {
+                if (s[j] == ']' && (fl[j] & EXP_FLAG_QUOTED) == 0) {
                     return true;
                 }
                 ++j;
@@ -686,7 +730,7 @@ static bool exp_has_unquoted_glob(const char *s, const unsigned char *q, size_t 
 
 static bool exp_emit_field_with_glob(
     const char *field,
-    const unsigned char *q,
+    const unsigned char *fl,
     size_t len,
     const struct psh_expand_env *env,
     struct exp_list *out
@@ -702,7 +746,7 @@ static bool exp_emit_field_with_glob(
     char **matches = NULL;
     size_t match_count = 0;
 
-    if (env == NULL || env->list_dir == NULL || !exp_has_unquoted_glob(field, q, len)) {
+    if (env == NULL || env->list_dir == NULL || !exp_has_unquoted_glob(field, fl, len)) {
         return exp_list_push(out, field, len);
     }
     for (size_t i = 0; i < len; ++i) {
@@ -711,8 +755,7 @@ static bool exp_emit_field_with_glob(
             has_slash = true;
         }
     }
-    /* Only glob basename component if directory prefix itself contains no unquoted wildcard. */
-    if (has_slash && exp_has_unquoted_glob(field, q, slash_pos)) {
+    if (has_slash && exp_has_unquoted_glob(field, fl, slash_pos)) {
         return exp_list_push(out, field, len);
     }
     {
@@ -737,7 +780,10 @@ static bool exp_emit_field_with_glob(
             dir_str[slash_pos] = '\0';
         }
         for (size_t i = base_start; i < len; ++i) {
-            if (q[i] != 0 && (field[i] == '*' || field[i] == '?' || field[i] == '[' || field[i] == '\\')) {
+            if (
+                (fl[i] & EXP_FLAG_QUOTED) != 0
+                && (field[i] == '*' || field[i] == '?' || field[i] == '[' || field[i] == '\\')
+            ) {
                 pat_str[pat_len++] = '\\';
             }
             pat_str[pat_len++] = field[i];
@@ -814,6 +860,11 @@ static bool exp_emit_field_with_glob(
     return true;
 }
 
+static bool exp_is_splittable(unsigned char fl)
+{
+    return (fl & (EXP_FLAG_FROM_EXPAND | EXP_FLAG_QUOTED)) == EXP_FLAG_FROM_EXPAND;
+}
+
 static bool exp_is_ifs_ws(char c, const char *ifs)
 {
     return (c == ' ' || c == '\t' || c == '\n') && strchr(ifs, (unsigned char)c) != NULL;
@@ -840,10 +891,9 @@ static bool exp_split_word(
         return w->had_quote ? exp_list_push(out, "", 0) : true;
     }
     if (ifs[0] == '\0') {
-        return exp_emit_field_with_glob(w->chars, w->quoted, w->len, env, out);
+        return exp_emit_field_with_glob(w->chars, w->flags, w->len, env, out);
     }
-    /* Skip leading unquoted IFS whitespace. */
-    while (i < w->len && w->quoted[i] == 0 && exp_is_ifs_ws(w->chars[i], ifs)) {
+    while (i < w->len && exp_is_splittable(w->flags[i]) && exp_is_ifs_ws(w->chars[i], ifs)) {
         ++i;
     }
     if (i == w->len) {
@@ -852,18 +902,21 @@ static bool exp_split_word(
     while (i < w->len) {
         size_t start = i;
 
-        while (i < w->len && (w->quoted[i] != 0 || strchr(ifs, (unsigned char)w->chars[i]) == NULL)) {
+        while (
+            i < w->len
+            && (!exp_is_splittable(w->flags[i]) || strchr(ifs, (unsigned char)w->chars[i]) == NULL)
+        ) {
             ++i;
         }
-        if (!exp_emit_field_with_glob(w->chars + start, w->quoted + start, i - start, env, out)) {
+        if (!exp_emit_field_with_glob(w->chars + start, w->flags + start, i - start, env, out)) {
             return false;
         }
-        while (i < w->len && w->quoted[i] == 0 && exp_is_ifs_ws(w->chars[i], ifs)) {
+        while (i < w->len && exp_is_splittable(w->flags[i]) && exp_is_ifs_ws(w->chars[i], ifs)) {
             ++i;
         }
-        if (i < w->len && w->quoted[i] == 0 && exp_is_ifs_nonws(w->chars[i], ifs)) {
+        if (i < w->len && exp_is_splittable(w->flags[i]) && exp_is_ifs_nonws(w->chars[i], ifs)) {
             ++i;
-            while (i < w->len && w->quoted[i] == 0 && exp_is_ifs_ws(w->chars[i], ifs)) {
+            while (i < w->len && exp_is_splittable(w->flags[i]) && exp_is_ifs_ws(w->chars[i], ifs)) {
                 ++i;
             }
         }
@@ -892,7 +945,6 @@ bool psh_expand_words(
     *out_argc = 0;
 
     for (size_t i = 0; i < raw_count; ++i) {
-        /* Special POSIX case: exact "$@" splits positional params (0 fields if $# == 0). */
         if (strcmp(raw_words[i], "\"$@\"") == 0) {
             if (env != NULL && env->argv != NULL) {
                 for (int j = 0; j < env->argc; ++j) {
@@ -908,7 +960,7 @@ bool psh_expand_words(
             struct exp_word w = {0};
 
             if (
-                !exp_expand_raw(raw_words[i], env, 0, false, &w, unbound_error)
+                !exp_expand_raw(raw_words[i], env, 0, false, false, &w, unbound_error)
                 || !exp_split_word(&w, env, &list)
             ) {
                 exp_word_free(&w);

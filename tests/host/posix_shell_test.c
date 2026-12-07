@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "user/posix_sh/psh_core.h"
+#include "user/posix_sh/psh_runtime.h"
 
 #define EXPECT_TRUE(cond) \
     do { \
@@ -47,7 +48,6 @@ static bool mock_list_dir(void *ctx, const char *dir_path, char ***names_out, si
     char **arr;
 
     ++m->list_dir_calls;
-
     if (m->expected_dir != NULL && strcmp(dir_path, m->expected_dir) != 0) {
         return false;
     }
@@ -104,6 +104,7 @@ static bool test_lexer(void)
 
     EXPECT_TRUE(psh_tokenize("echo 'unterminated", &toks) == PSH_LEX_SYNTAX);
     EXPECT_TRUE(psh_tokenize("echo \"unterminated", &toks) == PSH_LEX_SYNTAX);
+    EXPECT_TRUE(psh_tokenize("echo \"${unterminated\"", &toks) == PSH_LEX_SYNTAX);
     EXPECT_TRUE(psh_tokenize("echo ${unterminated", &toks) == PSH_LEX_SYNTAX);
     EXPECT_TRUE(psh_tokenize("echo \\", &toks) == PSH_LEX_SYNTAX);
     return true;
@@ -115,18 +116,38 @@ static bool test_parser_ast(void)
 
     EXPECT_TRUE(psh_parse_string("   # only comment\n\n", &root) == PSH_PARSE_EMPTY && root == NULL);
 
-    /* Mixed assignments, redirections, pipeline negation, and-or, background list */
+    /* Flat list: '&' binds ONLY to its immediately preceding and_or (not earlier list items). */
+    EXPECT_TRUE(
+        psh_parse_string("X=1; echo bg & echo fg", &root) == PSH_PARSE_OK
+        && root->kind == PSH_NODE_LIST
+        && root->u.list.count == 3
+        && !root->u.list.items[0].async
+        && root->u.list.items[1].async
+        && !root->u.list.items[2].async
+    );
+    psh_node_free(root);
+
+    EXPECT_TRUE(
+        psh_parse_string("a & b &", &root) == PSH_PARSE_OK
+        && root->kind == PSH_NODE_LIST
+        && root->u.list.count == 2
+        && root->u.list.items[0].async
+        && root->u.list.items[1].async
+    );
+    psh_node_free(root);
+
+    /* Mixed assignments, redirections, pipeline negation, and-or, background item */
     EXPECT_TRUE(
         psh_parse_string("A=1 >out echo hi && ! cat <in | wc -l || (echo fallback) &", &root)
             == PSH_PARSE_OK
         && root != NULL
         && root->kind == PSH_NODE_LIST
-        && root->u.pair.async_left
-        && root->u.pair.right == NULL
-        && root->u.pair.left->kind == PSH_NODE_OR
+        && root->u.list.count == 1
+        && root->u.list.items[0].async
+        && root->u.list.items[0].cmd->kind == PSH_NODE_OR
     );
     {
-        const struct psh_node *or_n = root->u.pair.left;
+        const struct psh_node *or_n = root->u.list.items[0].cmd;
         const struct psh_node *and_n = or_n->u.pair.left;
         const struct psh_node *simp = and_n->u.pair.left;
         const struct psh_node *pipe_n = and_n->u.pair.right;
@@ -143,6 +164,22 @@ static bool test_parser_ast(void)
         );
     }
     psh_node_free(root);
+
+    /* Flat list parses 30 statements in O(1) depth without recursion. */
+    {
+        char big[512];
+        size_t pos = 0;
+
+        for (int i = 0; i < 30; ++i) {
+            pos += (size_t)snprintf(big + pos, sizeof(big) - pos, "x=%d;", i);
+        }
+        EXPECT_TRUE(
+            psh_parse_string(big, &root) == PSH_PARSE_OK
+            && root->kind == PSH_NODE_LIST
+            && root->u.list.count == 30
+        );
+        psh_node_free(root);
+    }
 
     /* if / elif / else / fi with trailing redirection */
     EXPECT_TRUE(
@@ -216,16 +253,59 @@ static bool test_expander_and_glob(void)
     char *single = NULL;
     bool unbound = false;
 
-    /* Tilde, parameter forms, specials, quoting */
+    /* Tilde, parameter forms, specials, quoting, ${#@} */
     EXPECT_TRUE(psh_expand_single("~/sub", &env, &single, &unbound) && strcmp(single, "/root/sub") == 0);
     free(single);
     EXPECT_TRUE(psh_expand_single("'$FOO'", &env, &single, &unbound) && strcmp(single, "$FOO") == 0);
     free(single);
     EXPECT_TRUE(
-        psh_expand_single("${EMPTY:-def}|${EMPTY-def}|${FOO:+yes}|${#FOO}|$?|$#|$$|$!", &env, &single, &unbound)
-        && strcmp(single, "def||yes|11|42|2|123|456") == 0
+        psh_expand_single("${EMPTY:-def}|${EMPTY-def}|${FOO:+yes}|${#FOO}|${#@}|$?|$#|$$|$!", &env, &single, &unbound)
+        && strcmp(single, "def||yes|11|2|42|2|123|456") == 0
     );
     free(single);
+
+    /* Special parameter set to empty string: ${1-def} must be "", ${1:-def} must be "def", ${1+alt} must be "alt". */
+    {
+        char *empty_pos[] = {""};
+        struct psh_expand_env e2 = env;
+
+        e2.argc = 1;
+        e2.argv = empty_pos;
+        EXPECT_TRUE(
+            psh_expand_single("${1-def}|${1:-def}|${1+alt}|${1:+alt}", &e2, &single, &unbound)
+            && strcmp(single, "|def|alt|") == 0
+        );
+        free(single);
+    }
+
+    /* Custom IFS splits expanded values ONLY, never literal unquoted characters! */
+    {
+        static const struct mock_kv ifs_vars[] = {
+            {"IFS", ":/"},
+            {"VAL", "a:b::c"},
+        };
+        struct mock_env_ctx ifs_ctx = {
+            .vars = ifs_vars,
+            .var_count = 2,
+        };
+        struct psh_expand_env ifs_env = env;
+        char *raw[] = {"/etc/motd", "$VAL"};
+        char **argv = NULL;
+        size_t argc = 0;
+
+        ifs_env.ctx = &ifs_ctx;
+        ifs_env.list_dir = NULL;
+        EXPECT_TRUE(psh_expand_words(raw, 2, &ifs_env, &argv, &argc, &unbound));
+        EXPECT_TRUE(
+            argc == 5
+            && strcmp(argv[0], "/etc/motd") == 0
+            && strcmp(argv[1], "a") == 0
+            && strcmp(argv[2], "b") == 0
+            && strcmp(argv[3], "") == 0
+            && strcmp(argv[4], "c") == 0
+        );
+        psh_free_strv(argv, argc);
+    }
 
     /* Unquoted IFS splitting vs double-quoted preservation vs "$@" vs globbing */
     {
@@ -249,10 +329,13 @@ static bool test_expander_and_glob(void)
         psh_free_strv(argv, argc);
     }
 
-    /* set -u (nounset) rejects unset named variables outside default modifiers */
+    /* set -u (nounset) rejects unset named variables AND unset positional parameters ($3). */
     env.nounset = true;
     EXPECT_TRUE(!psh_expand_single("$NO_SUCH_VAR", &env, &single, &unbound) && unbound && single == NULL);
+    EXPECT_TRUE(!psh_expand_single("$3", &env, &single, &unbound) && unbound && single == NULL);
     EXPECT_TRUE(psh_expand_single("${NO_SUCH_VAR:-ok}", &env, &single, &unbound) && !unbound && strcmp(single, "ok") == 0);
+    free(single);
+    EXPECT_TRUE(psh_expand_single("${3:-p3}", &env, &single, &unbound) && !unbound && strcmp(single, "p3") == 0);
     free(single);
 
     /* Regression: lone '[' (as in '[ -f x ]') is not a glob and must not call list_dir. */
@@ -268,7 +351,7 @@ static bool test_expander_and_glob(void)
         psh_free_strv(argv, argc);
     }
 
-    /* Glob matcher edge cases */
+    /* Glob matcher edge cases including multi-'*' pathological pattern (must run fast iteratively). */
     EXPECT_TRUE(psh_glob_match("*.txt", "hello.txt"));
     EXPECT_TRUE(!psh_glob_match("*.txt", ".hidden.txt"));
     EXPECT_TRUE(psh_glob_match(".*.txt", ".hidden.txt"));
@@ -276,6 +359,35 @@ static bool test_expander_and_glob(void)
     EXPECT_TRUE(!psh_glob_match("a?c[0-9][!a-z]", "aXc5m"));
     EXPECT_TRUE(psh_glob_match("foo\\*bar", "foo*bar"));
     EXPECT_TRUE(!psh_glob_match("foo\\*bar", "fooXXbar"));
+    EXPECT_TRUE(!psh_glob_match("*a*a*a*a*a*a*b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaac"));
+    return true;
+}
+
+static bool test_vars_export_unset(void)
+{
+    struct psh_shell sh = {0};
+    char **envp;
+    bool found_e1 = false;
+
+    /* Export before assignment must persist exported flag when variable is later set. */
+    EXPECT_TRUE(psh_var_export(&sh, "E1"));
+    EXPECT_TRUE(psh_var_get(&sh, "E1") == NULL);
+    envp = psh_vars_build_envp(&sh, NULL, NULL, 0, 8);
+    EXPECT_TRUE(envp != NULL && envp[0] == NULL);
+    psh_vars_free_envp(envp);
+
+    EXPECT_TRUE(psh_var_set(&sh, "E1", "hello", false));
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "E1"), "hello") == 0);
+    envp = psh_vars_build_envp(&sh, NULL, NULL, 0, 8);
+    EXPECT_TRUE(envp != NULL);
+    for (size_t i = 0; envp[i] != NULL; ++i) {
+        if (strcmp(envp[i], "E1=hello") == 0) {
+            found_e1 = true;
+        }
+    }
+    EXPECT_TRUE(found_e1);
+    psh_vars_free_envp(envp);
+    psh_vars_free(&sh);
     return true;
 }
 
@@ -315,10 +427,15 @@ static bool test_randomized_parser_fuzz(void)
         line[pos] = '\0';
         st = psh_parse_string(line, &root);
         if (st == PSH_PARSE_OK) {
-            EXPECT_TRUE(root != NULL);
+            if (root == NULL) {
+                fprintf(stderr, "FUZZ FAIL seed=0x%" PRIx64 " iter=%zu line=[%s]\n", seed, iter, line);
+                return false;
+            }
             psh_node_free(root);
-        } else {
-            EXPECT_TRUE(root == NULL);
+        } else if (root != NULL) {
+            fprintf(stderr, "FUZZ FAIL seed=0x%" PRIx64 " iter=%zu line=[%s]\n", seed, iter, line);
+            psh_node_free(root);
+            return false;
         }
     }
     return true;
@@ -326,7 +443,13 @@ static bool test_randomized_parser_fuzz(void)
 
 int main(void)
 {
-    if (!test_lexer() || !test_parser_ast() || !test_expander_and_glob() || !test_randomized_parser_fuzz()) {
+    if (
+        !test_lexer()
+        || !test_parser_ast()
+        || !test_expander_and_glob()
+        || !test_vars_export_unset()
+        || !test_randomized_parser_fuzz()
+    ) {
         return 1;
     }
     puts("POSIX shell frontend tests passed");

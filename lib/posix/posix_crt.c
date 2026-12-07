@@ -44,7 +44,7 @@ struct micros_application_client *micros_posix_acquire_client(int *slot_out)
         if (crt_client_busy[i] == 0) {
             crt_client_busy[i] = 1;
             __asm__ volatile("" ::: "memory");
-            crt_clients[i].page[0] = 0;
+            *(volatile uint8_t *)&crt_clients[i].page[0] = 0;
             *slot_out = i;
             return &crt_clients[i];
         }
@@ -191,8 +191,8 @@ int micros_application_main(int argc, char *argv[], char *envp[])
         _exit(127);
     }
     crt_clients = (struct micros_application_client *)mapped;
-    crt_clients[0].page[0] = 0;
-    crt_clients[1].page[0] = 0;
+    *(volatile uint8_t *)&crt_clients[0].page[0] = 0;
+    *(volatile uint8_t *)&crt_clients[1].page[0] = 0;
     micros_posix_heap_init();
     micros_posix_env_init(envp);
     micros_posix_stdio_init();

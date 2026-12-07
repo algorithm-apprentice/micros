@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 
+extern char **environ;
+
 static char *var_dup_str(const char *s)
 {
     size_t len = strlen(s);
@@ -25,6 +27,31 @@ static struct psh_var *var_find(const struct psh_shell *sh, const char *name)
         }
     }
     return NULL;
+}
+
+static struct psh_var *var_insert_slot(struct psh_shell *sh, const char *name)
+{
+    if (sh->var_count == sh->var_cap) {
+        size_t next_cap = sh->var_cap == 0 ? 16U : sh->var_cap * 2U;
+        struct psh_var *grown = (struct psh_var *)realloc(sh->vars, next_cap * sizeof(*grown));
+
+        if (grown == NULL) {
+            return NULL;
+        }
+        sh->vars = grown;
+        sh->var_cap = next_cap;
+    }
+    {
+        char *ndup = var_dup_str(name);
+
+        if (ndup == NULL) {
+            return NULL;
+        }
+        sh->vars[sh->var_count].name = ndup;
+        sh->vars[sh->var_count].value = NULL;
+        sh->vars[sh->var_count].exported = false;
+        return &sh->vars[sh->var_count++];
+    }
 }
 
 void psh_vars_init(struct psh_shell *sh)
@@ -97,42 +124,23 @@ bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool
     if (name == NULL || value == NULL || !psh_is_valid_name(name, strlen(name))) {
         return false;
     }
+    vdup = var_dup_str(value);
+    if (vdup == NULL) {
+        return false;
+    }
     v = var_find(sh, name);
-    if (v != NULL) {
-        vdup = var_dup_str(value);
-        if (vdup == NULL) {
-            return false;
-        }
-        free(v->value);
-        v->value = vdup;
-        if (mark_export) {
-            v->exported = true;
-        }
-        return true;
-    }
-    if (sh->var_count == sh->var_cap) {
-        size_t next_cap = sh->var_cap == 0 ? 16U : sh->var_cap * 2U;
-        struct psh_var *grown = (struct psh_var *)realloc(sh->vars, next_cap * sizeof(*grown));
-
-        if (grown == NULL) {
-            return false;
-        }
-        sh->vars = grown;
-        sh->var_cap = next_cap;
-    }
-    {
-        char *ndup = var_dup_str(name);
-
-        vdup = var_dup_str(value);
-        if (ndup == NULL || vdup == NULL) {
-            free(ndup);
+    if (v == NULL) {
+        v = var_insert_slot(sh, name);
+        if (v == NULL) {
             free(vdup);
             return false;
         }
-        sh->vars[sh->var_count].name = ndup;
-        sh->vars[sh->var_count].value = vdup;
-        sh->vars[sh->var_count].exported = mark_export;
-        ++sh->var_count;
+    } else {
+        free(v->value);
+    }
+    v->value = vdup;
+    if (mark_export) {
+        v->exported = true;
     }
     return true;
 }
@@ -155,12 +163,19 @@ bool psh_var_unset(struct psh_shell *sh, const char *name)
 
 bool psh_var_export(struct psh_shell *sh, const char *name)
 {
-    struct psh_var *v = var_find(sh, name);
+    struct psh_var *v;
 
-    if (v != NULL) {
-        v->exported = true;
-        return true;
+    if (name == NULL || !psh_is_valid_name(name, strlen(name))) {
+        return false;
     }
+    v = var_find(sh, name);
+    if (v == NULL) {
+        v = var_insert_slot(sh, name);
+        if (v == NULL) {
+            return false;
+        }
+    }
+    v->exported = true;
     return true;
 }
 
@@ -206,7 +221,6 @@ char **psh_vars_build_envp(
     if (envp == NULL) {
         return NULL;
     }
-    /* 1. Temporary prefix bindings take priority (last binding for a name wins). */
     for (size_t i = extra_count; i > 0 && count < max_entries; --i) {
         size_t idx = i - 1U;
 
@@ -220,7 +234,6 @@ char **psh_vars_build_envp(
             envp[count++] = kv;
         }
     }
-    /* 2. Ensure PATH is always included if exported and not overridden. */
     path_val = psh_var_get(sh, "PATH");
     if (path_val != NULL && count < max_entries && !var_env_has_name(envp, count, "PATH")) {
         const struct psh_var *pv = var_find(sh, "PATH");
@@ -235,9 +248,12 @@ char **psh_vars_build_envp(
             envp[count++] = kv;
         }
     }
-    /* 3. Include remaining exported variables up to max_entries. */
     for (size_t i = 0; i < sh->var_count && count < max_entries; ++i) {
-        if (!sh->vars[i].exported || var_env_has_name(envp, count, sh->vars[i].name)) {
+        if (
+            !sh->vars[i].exported
+            || sh->vars[i].value == NULL
+            || var_env_has_name(envp, count, sh->vars[i].name)
+        ) {
             continue;
         }
         {
