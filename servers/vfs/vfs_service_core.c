@@ -1212,7 +1212,8 @@ static bool pm_control_result_is_canonical(
         );
     }
     if (result->command == MICROS_VFS_CONTROL_PTY_JOB || result->command == MICROS_VFS_CONTROL_CHECK_TTY) {
-        return (result->descriptor_token == 0) == (result->image_token == 0)
+        return (result->descriptor_token != 0 || result->image_token == 0)
+            && (result->command != MICROS_VFS_CONTROL_CHECK_TTY || result->descriptor_token == 0 || result->image_token != 0)
             && result->executable_grant == 0 && result->executable_size == 0
             && result->request_grant == 0 && result->request_size == 0;
     }

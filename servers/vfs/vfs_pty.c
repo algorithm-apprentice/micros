@@ -229,7 +229,9 @@ void vfs_pty_path_metadata(
     }
 }
 
-enum micros_vfs_core_error vfs_pty_detach_session(struct micros_vfs_pty *pair, const struct micros_vfs_io *io)
+enum micros_vfs_core_error vfs_pty_detach_session(
+    struct micros_vfs_pty *pair, const struct micros_vfs_io *io, bool manager_closed
+)
 {
     if (pair->session == 0) {
         return MICROS_VFS_CORE_OK;
@@ -238,12 +240,14 @@ enum micros_vfs_core_error vfs_pty_detach_session(struct micros_vfs_pty *pair, c
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     pair->hangup_session = pair->session;
-    pair->hangup_group = pair->foreground;
+    pair->hangup_group = manager_closed ? 0 : pair->foreground;
+    uint64_t foreground = pair->foreground;
+
     pair->session = 0;
     pair->foreground = 0;
     if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_PTY_HANGUP)) {
         pair->session = pair->hangup_session;
-        pair->foreground = pair->hangup_group;
+        pair->foreground = foreground;
         pair->hangup_session = 0;
         pair->hangup_group = 0;
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -314,7 +318,8 @@ enum micros_vfs_core_error vfs_pty_job(
         return MICROS_VFS_CORE_OK;
     }
     if (request->lifecycle_token == MICROS_VFS_PTY_ATTACH) {
-        if (pair->session != 0 || pair->hangup_session != 0 || vfs_has_console(state, process)
+        if ((file->access & MICROS_VFS_ACCESS_READ) == 0 || pair->session != 0 || pair->hangup_session != 0
+            || vfs_has_console(state, process)
             || vfs_pty_for_session(state, process->sid) != 0 || process->pgid != process->sid
             || request->image_token != process->pgid) {
             action->result = MICROS_VFS_CONTROL_RESULT_ACCESS;
@@ -339,7 +344,7 @@ enum micros_vfs_core_error vfs_pty_release(
     struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
 
     if (pty_endpoint_is_master(file)) {
-        if (vfs_pty_detach_session(pair, io) != MICROS_VFS_CORE_OK) {
+        if (vfs_pty_detach_session(pair, io, true) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         pair->master_open = false;

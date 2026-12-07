@@ -192,7 +192,7 @@ bool vfs_ctty_path_is_selected(const uint8_t *path, uint32_t length);
 uint16_t vfs_pty_for_session(const struct micros_vfs_state *state, uint64_t session);
 bool vfs_has_console(const struct micros_vfs_state *state, const struct micros_vfs_process_record *process);
 enum micros_vfs_core_error vfs_pty_detach_session(
-    struct micros_vfs_pty *pair, const struct micros_vfs_io *io
+    struct micros_vfs_pty *pair, const struct micros_vfs_io *io, bool manager_closed
 );
 enum micros_vfs_core_error vfs_pty_job(
     struct micros_vfs_state *state, const struct micros_vfs_control_request *request,

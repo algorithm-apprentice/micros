@@ -379,7 +379,7 @@ enum micros_vfs_core_error vfs_process_exit(
     uint16_t controlling_pty = vfs_pty_for_session(state, request->semantic_pid);
 
     if (controlling_pty != 0 && state->processes[process_slot].sid == request->semantic_pid
-        && vfs_pty_detach_session(&state->ptys[controlling_pty - 1], io) != MICROS_VFS_CORE_OK) {
+        && vfs_pty_detach_session(&state->ptys[controlling_pty - 1], io, false) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (

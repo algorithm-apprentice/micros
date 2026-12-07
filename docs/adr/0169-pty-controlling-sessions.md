@@ -22,11 +22,12 @@ gates acquisition by session ownership. `minix/drivers/tty/pty/tty.c`
 
 ## Decision
 
-- A session leader obtains a live PTY slave explicitly with
+- A session leader obtains a live, readable PTY slave explicitly with
   `ioctl(slave, TIOCSCTTY, 0)`. Opening a terminal never attaches it, regardless
   of `O_NOCTTY`. An existing controlling terminal in the caller's session,
   another session's binding, and attempting to attach as a non-leader are
-  rejected. The initial foreground group is the leader's group. The console
+  rejected. A write-only descriptor cannot acquire a readable session alias.
+  The initial foreground group is the leader's group. The console
   keeps its existing boot-time session assignment.
 - The libc attach request goes to PM with a descriptor, not an endpoint,
   process-group ID, or PTY index. PM resolves its exact caller and authorizes
@@ -41,8 +42,9 @@ gates acquisition by session ownership. `minix/drivers/tty/pty/tty.c`
   foreground 2, pop hangup 3), word 2 as endpoint and descriptor (low/high
   halves), word 3 as session, word 4 as foreground group, and word 5 as zero.
   A pop has zero inputs after word 1. Successful `CHECK_TTY` for a bound
-  slave or a nonempty pop returns `(sid, fg_pgid)` in words 2 and 3; a console
-  check, empty pop, or successful update has zero output words.
+  slave returns `(sid, fg_pgid)` in words 2 and 3. A nonempty pop uses those
+  fields for `(sid, target_group)`, where group zero selects the leader.
+  A console check, empty pop, or successful update has zero output words.
 - `/dev/tty` resolves through the authenticated caller's current session at
   open, stat, or access; an unattached caller receives `ENXIO`. The resulting
   descriptor names the underlying console or slave. It needs no new grants.
@@ -50,13 +52,14 @@ gates acquisition by session ownership. `minix/drivers/tty/pty/tty.c`
   even if direct pathname DAC would deny them. `fork` and `exec` preserve
   session membership; `setsid` changes the membership only for its caller.
 - The last manager close or the controlling session leader's exit detaches
-  the binding. VFS retains the former `(sid, fg_pgid)` in a per-pair hangup
-  record and signals PM with the existing notify-only authority. PM pulls and
-  consumes the record, then sends `SIGHUP` scoped to that exact session and
-  group. A pair cannot be rebound or recycled while a hangup record remains
-  uncollected. PID/session IDs are not reused. A detach leaves ordinary slave
-  descriptors owned by their existing processes and preserves peer close I/O
-  semantics. Last slave close alone does not detach a pair with a live manager.
+  the binding. VFS retains the exact former session and optional foreground
+  group and signals PM with the existing notify-only authority. PM sends
+  `SIGHUP` to the live session leader on last manager close (POSIX.1-2024
+  `close()`, XSI), or to the former foreground group within the session on
+  leader exit (`_Exit()`). A pair cannot be rebound or recycled while a hangup
+  record remains uncollected. PID/session IDs are not reused. A detach leaves
+  ordinary slave descriptors owned by their existing processes and preserves
+  peer close I/O semantics. Last slave close does not detach a live pair.
 - Paths and descriptors select a single terminal; session lookup and pending
   hangup selection scan only the PTY table (`O(PTY capacity)`), never all VFS
   processes or open files. Binding, detach of a selected pair, and hangup
@@ -72,6 +75,7 @@ under `SOM-13`.
 Native ASan/UBSan tests exercise exact descriptor and session authorization,
 foreground changes, alias selection, detach, hangup collection and slot reuse.
 `test-qemu-termios` exercises a public C application using `setsid`,
-`TIOCSCTTY`, `/dev/tty`, foreground group queries/changes and a guest PTY
-manager-side close against the new session. It checks signal delivery, peer
-EOF, and exact post-init `resources=baseline` restoration.
+`TIOCSCTTY`, `/dev/tty`, and foreground group queries and changes. It checks
+hangup to the leader on last manager close and to a distinct foreground
+group when the leader exits with the manager still open. Peer EOF and exact
+post-init `resources=baseline` restoration are verified as well.

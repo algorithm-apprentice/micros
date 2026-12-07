@@ -1960,6 +1960,14 @@ static bool pty_session_lifetime(struct vfs_core_test_context *context, bool clo
     control.request_size = master;
     CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
           == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_STATE);
+    struct micros_vfs_request writer = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/dev/pts/0", MICROS_VFS_OPEN_WRITE, 0
+    );
+    CHECK(dispatch(context, &writer, &action) && action.result == MICROS_VFS_RESULT_OK);
+    control.request_size = action.descriptor;
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, control.request_size, MICROS_VFS_RESULT_OK));
     control.request_size = slave;
     CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
           == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK);
@@ -2019,7 +2027,7 @@ static bool pty_session_lifetime(struct vfs_core_test_context *context, bool clo
     control.request_size = 0;
     CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
           == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK
-          && control_action.descriptor_token == 42 && control_action.image_token == 43);
+          && control_action.descriptor_token == 42 && control_action.image_token == (close_manager ? 0 : 43));
     CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
           == MICROS_VFS_CORE_OK && control_action.descriptor_token == 0 && control_action.image_token == 0);
     CHECK(dispatch(context, &clone, &action) && action.result == MICROS_VFS_RESULT_OK);

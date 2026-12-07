@@ -506,7 +506,7 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
             return false;
         }
         if ((pair->session == 0) != (pair->foreground == 0)
-            || (pair->hangup_session == 0) != (pair->hangup_group == 0)
+            || (pair->hangup_session == 0 && pair->hangup_group != 0)
             || (pair->session != 0 && (!pair->master_open || !pair->unlocked || pair->hangup_session != 0))) {
             return false;
         }

@@ -974,10 +974,21 @@ static enum micros_pm_coordinator_error drain_pty_hangups(
         if (result.output[0] == 0) {
             return MICROS_PM_COORDINATOR_OK;
         }
-        enum micros_pm_coordinator_error error = pm_job_post_signal_to_pgrp(
-            coordinator, backend, backend_context, result.output[1], result.output[0],
-            MICROS_SIGHUP, none, 0, NULL, false, NULL, NULL, NULL
-        );
+        enum micros_pm_coordinator_error error;
+
+        if (result.output[1] == 0) {
+            struct micros_pm_process_handle leader;
+            bool died;
+
+            if (!pm_signal_find_running_by_pid(coordinator->table, result.output[0], &leader)
+                || coordinator->table->records[leader.slot].sid != result.output[0]) {
+                continue;
+            }
+            error = pm_coordinator_post_signal(coordinator, backend, backend_context, leader, MICROS_SIGHUP, false, &died);
+        } else {
+            error = pm_job_post_signal_to_pgrp(coordinator, backend, backend_context, result.output[1], result.output[0],
+                                              MICROS_SIGHUP, none, 0, NULL, false, NULL, NULL, NULL);
+        }
 
         if (error != MICROS_PM_COORDINATOR_OK) {
             return error;

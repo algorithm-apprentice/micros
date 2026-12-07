@@ -301,23 +301,17 @@ static void record_hangup(int signo)
     hangup_received = signo;
 }
 
-static int pty_foreground_wait(int tty, const sigset_t *original)
+static int wait_for_hangup(const sigset_t *original)
 {
-    char byte;
-
     while (hangup_received == 0) {
         if (sigsuspend(original) != -1 || errno != EINTR) {
             return 43;
         }
     }
-    if (hangup_received != SIGHUP || read(tty, &byte, 1) != 0
-        || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO || close(tty) != 0) {
-        return 44;
-    }
-    return 0;
+    return hangup_received == SIGHUP ? 0 : 44;
 }
 
-static int pty_session_child(int master, int slave, int ready)
+static int pty_session_child(int master, int slave, int ready, int outcome, int close_manager)
 {
     sigset_t blocked;
     sigset_t original;
@@ -337,17 +331,45 @@ static int pty_session_child(int master, int slave, int ready)
         return 41;
     }
     struct sigaction action = {.sa_handler = record_hangup};
-    if (sigemptyset(&action.sa_mask) != 0 || sigaction(SIGHUP, &action, NULL) != 0 || sigemptyset(&blocked) != 0
+    if (sigemptyset(&action.sa_mask) != 0 || sigaction(SIGHUP, &action, NULL) != 0
+        || signal(SIGALRM, record_alarm) == SIG_ERR || sigemptyset(&blocked) != 0
         || sigaddset(&blocked, SIGHUP) != 0 || sigprocmask(SIG_BLOCK, &blocked, &original) != 0) {
         return 42;
     }
     pid_t foreground = fork();
     if (foreground == 0) {
-        _exit(close(ready) == 0 ? pty_foreground_wait(tty, &original) : 45);
+        int status = close(ready) == 0 ? 0 : 45;
+        char byte;
+
+        if (status == 0 && close_manager) {
+            if (read(tty, &byte, 1) != 0 || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO) {
+                status = 44;
+            }
+        } else if (status == 0) {
+            status = wait_for_hangup(&original);
+            if (status == 0 && (open("/dev/tty", O_RDWR) != -1 || errno != ENXIO)) {
+                status = 44;
+            }
+        }
+        byte = (char)status;
+        _exit(write(outcome, &byte, 1) == 1 ? status : 45);
     }
-    if (foreground < 0 || setpgid(foreground, foreground) != 0 || tcsetpgrp(tty, foreground) != 0
+    if (foreground < 0 || close(outcome) != 0 || setpgid(foreground, foreground) != 0 || tcsetpgrp(tty, foreground) != 0
         || tcgetpgrp(tty) != foreground || write(ready, "r", 1) != 1 || close(ready) != 0) {
         return 46;
+    }
+    if (!close_manager) {
+        return 0;
+    }
+    (void)alarm(2);
+    int hangup = wait_for_hangup(&original);
+    (void)alarm(0);
+    if (hangup != 0) {
+        return hangup;
+    }
+    char byte;
+    if (read(tty, &byte, 1) != 0 || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO) {
+        return 48;
     }
     int status;
     if (waitpid(foreground, &status, 0) != foreground || !WIFEXITED(status)) {
@@ -356,20 +378,21 @@ static int pty_session_child(int master, int slave, int ready)
     if (WEXITSTATUS(status) != 0) {
         return WEXITSTATUS(status);
     }
-    if (sigprocmask(SIG_SETMASK, &original, NULL) != 0 || close(tty) != 0 || hangup_received != 0) {
+    if (close(tty) != 0) {
         return 48;
     }
     return 0;
 }
 
-static int check_pty_session(void)
+static int check_pty_session(int close_manager)
 {
     int ready[2];
+    int outcome[2];
     int status;
     char byte;
     int master = posix_openpt(O_RDWR | O_NOCTTY);
 
-    if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0 || pipe(ready) != 0) {
+    if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0 || pipe(ready) != 0 || pipe(outcome) != 0) {
         return 34;
     }
     int slave = open("/dev/pts/0", O_RDWR | O_NOCTTY);
@@ -378,16 +401,17 @@ static int check_pty_session(void)
     }
     pid_t child = fork();
     if (child == 0) {
-        if (close(ready[0]) != 0) {
+        if (close(ready[0]) != 0 || close(outcome[0]) != 0) {
             _exit(45);
         }
-        _exit(pty_session_child(master, slave, ready[1]));
+        _exit(pty_session_child(master, slave, ready[1], outcome[1], close_manager));
     }
-    if (child < 0 || close(ready[1]) != 0 || close(slave) != 0) {
+    if (child < 0 || close(ready[1]) != 0 || close(outcome[1]) != 0 || close(slave) != 0) {
         return 36;
     }
     ssize_t received = read(ready[0], &byte, 1);
-    if (close(ready[0]) != 0 || close(master) != 0 || waitpid(child, &status, 0) != child || !WIFEXITED(status)) {
+    if (close(ready[0]) != 0 || (close_manager && close(master) != 0)
+        || waitpid(child, &status, 0) != child || !WIFEXITED(status)) {
         return 37;
     }
     if (WEXITSTATUS(status) != 0) {
@@ -396,11 +420,10 @@ static int check_pty_session(void)
     if (received != 1 || byte != 'r') {
         return 38;
     }
-    int tty = open("/dev/tty", O_RDWR);
-    if (tty < 0 || tcgetsid(tty) != getsid(0) || close(tty) != 0) {
+    if (read(outcome[0], &byte, 1) != 1 || byte != 0 || close(outcome[0]) != 0
+        || (!close_manager && close(master) != 0)) {
         return 39;
     }
-    puts("MICROS_TERMIOS_PTY_SESSION_PASS");
     return 0;
 }
 
@@ -439,7 +462,19 @@ int main(void)
         status = check_pty();
     }
     if (status == 0) {
-        status = check_pty_session();
+        status = check_pty_session(1);
+    }
+    if (status == 0) {
+        status = check_pty_session(0);
+    }
+    if (status == 0) {
+        int tty = open("/dev/tty", O_RDWR);
+
+        if (tty < 0 || tcgetsid(tty) != getsid(0) || close(tty) != 0) {
+            status = 39;
+        } else {
+            puts("MICROS_TERMIOS_PTY_SESSION_PASS");
+        }
     }
     if (status != 0) {
         fprintf(stderr, "MICROS_TERMIOS_FAIL step=%d errno=%d\n", status, errno);

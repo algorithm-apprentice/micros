@@ -281,7 +281,9 @@ static bool vfs_success_output_is_valid(
         return outputs_are_zero(result->output, 1);
     }
     if (command == MICROS_VFS_CONTROL_PTY_JOB || command == MICROS_VFS_CONTROL_CHECK_TTY) {
-        return (result->output[0] == 0) == (result->output[1] == 0) && outputs_are_zero(result->output, 2);
+        return (result->output[0] != 0 || result->output[1] == 0)
+            && (command != MICROS_VFS_CONTROL_CHECK_TTY || result->output[0] == 0 || result->output[1] != 0)
+            && outputs_are_zero(result->output, 2);
     }
     if (
         command == MICROS_VFS_CONTROL_EXEC_COMMIT
