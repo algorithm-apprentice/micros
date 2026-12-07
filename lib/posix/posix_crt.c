@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 extern int main(int argc, char *argv[]);
@@ -20,9 +21,10 @@ _Static_assert(EPIPE == MICROS_POSIX_EPIPE, "errno mismatch");
 _Static_assert(ERANGE == MICROS_POSIX_ERANGE, "errno mismatch");
 _Static_assert(ENOTSUP == MICROS_POSIX_ENOTSUP, "errno mismatch");
 _Static_assert(ATEXIT_MAX >= 32, "C17 requires ATEXIT_MAX >= 32");
+_Static_assert(sizeof(struct micros_application_client) == 4096, "client must be one page");
 
-/* Two bounce clients: slot 0 for normal execution, slot 1 for async signal handlers. */
-static struct micros_application_client crt_clients[2];
+/* Two dynamically mapped bounce clients: slot 0 for normal execution, slot 1 for signals. */
+static struct micros_application_client *crt_clients;
 static volatile sig_atomic_t crt_client_busy[2];
 char micros_posix_cwd[256] = "/";
 char **environ;
@@ -33,10 +35,16 @@ static size_t crt_atexit_count;
 
 struct micros_application_client *micros_posix_acquire_client(int *slot_out)
 {
+    if (crt_clients == NULL) {
+        *slot_out = -1;
+        errno = ENOMEM;
+        return NULL;
+    }
     for (int i = 0; i < 2; ++i) {
         if (crt_client_busy[i] == 0) {
             crt_client_busy[i] = 1;
             __asm__ volatile("" ::: "memory");
+            *(volatile uint8_t *)&crt_clients[i].page[0] = 0;
             *slot_out = i;
             return &crt_clients[i];
         }
@@ -169,11 +177,22 @@ _Noreturn void __micros_assert_fail(const char *expr, const char *file, int line
 
 int micros_application_main(int argc, char *argv[], char *envp[])
 {
+    void *mapped;
     int status;
 
     crt_errno_value = 0;
     crt_client_busy[0] = 0;
     crt_client_busy[1] = 0;
+    mapped = mmap(
+        NULL, 2U * sizeof(*crt_clients), PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
+    );
+    if (mapped == MAP_FAILED) {
+        _exit(127);
+    }
+    crt_clients = (struct micros_application_client *)mapped;
+    *(volatile uint8_t *)&crt_clients[0].page[0] = 0;
+    *(volatile uint8_t *)&crt_clients[1].page[0] = 0;
     micros_posix_heap_init();
     micros_posix_env_init(envp);
     micros_posix_stdio_init();

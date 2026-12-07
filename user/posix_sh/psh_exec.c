@@ -1,0 +1,920 @@
+#include "user/posix_sh/psh_runtime.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+struct exe_saved_fd {
+    int orig_fd;
+    int saved_fd; /* -1 means orig_fd was closed prior to redir */
+};
+
+struct exe_redir_save {
+    struct exe_saved_fd items[PSH_REDIR_SAVE_CAP];
+    size_t count;
+};
+
+static const char *exe_get_var_cb(void *ctx, const char *name)
+{
+    return psh_var_get((const struct psh_shell *)ctx, name);
+}
+
+static bool exe_list_dir_cb(void *ctx, const char *dir_path, char ***names_out, size_t *count_out)
+{
+    DIR *dir;
+    struct dirent *ent;
+    char **items = NULL;
+    size_t count = 0;
+
+    (void)ctx;
+    dir = opendir(dir_path);
+    if (dir == NULL) {
+        return false;
+    }
+    while ((ent = readdir(dir)) != NULL) {
+        char **grown = (char **)realloc(items, (count + 1U) * sizeof(*grown));
+        char *dup;
+
+        if (grown == NULL) {
+            psh_free_strv(items, count);
+            (void)closedir(dir);
+            return false;
+        }
+        items = grown;
+        dup = strdup(ent->d_name);
+        if (dup == NULL) {
+            psh_free_strv(items, count);
+            (void)closedir(dir);
+            return false;
+        }
+        items[count++] = dup;
+    }
+    (void)closedir(dir);
+    *names_out = items;
+    *count_out = count;
+    return true;
+}
+
+static struct psh_expand_env exe_make_env(struct psh_shell *sh)
+{
+    struct psh_expand_env env = {
+        .get_var = exe_get_var_cb,
+        .list_dir = exe_list_dir_cb,
+        .ctx = sh,
+        .last_status = sh->last_status,
+        .self_pid = (long)sh->root_pid,
+        .last_bg_pid = (long)sh->last_bg_pid,
+        .arg0 = sh->arg0,
+        .argc = sh->pos_argc,
+        .argv = sh->pos_argv,
+        .nounset = sh->opt_nounset,
+    };
+
+    return env;
+}
+
+static void exe_handle_unbound(struct psh_shell *sh)
+{
+    (void)fprintf(stderr, "sh: unbound variable\n");
+    if (!sh->interactive) {
+        sh->exit_requested = true;
+        sh->exit_code = 1;
+    }
+}
+
+static int exe_save_fd(struct exe_redir_save *save, int fd)
+{
+    int dupfd;
+
+    if (save == NULL) {
+        return 0;
+    }
+    for (size_t i = 0; i < save->count; ++i) {
+        if (save->items[i].orig_fd == fd) {
+            return 0;
+        }
+    }
+    if (save->count >= PSH_REDIR_SAVE_CAP) {
+        return -1;
+    }
+    if (fcntl(fd, F_GETFD) < 0) {
+        dupfd = -1;
+    } else {
+        dupfd = fcntl(fd, F_DUPFD_CLOEXEC, 10);
+        if (dupfd < 0) {
+            dupfd = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+        }
+        if (dupfd < 0) {
+            return -1;
+        }
+    }
+    save->items[save->count].orig_fd = fd;
+    save->items[save->count].saved_fd = dupfd;
+    ++save->count;
+    return 0;
+}
+
+static void exe_restore_redirs(struct exe_redir_save *save)
+{
+    if (save == NULL) {
+        return;
+    }
+    (void)fflush(stdout);
+    (void)fflush(stderr);
+    for (size_t i = save->count; i > 0; --i) {
+        struct exe_saved_fd s = save->items[i - 1U];
+
+        if (s.saved_fd < 0) {
+            (void)close(s.orig_fd);
+        } else {
+            (void)dup2(s.saved_fd, s.orig_fd);
+            (void)close(s.saved_fd);
+        }
+    }
+    save->count = 0;
+}
+
+static __attribute__((noinline)) bool exe_apply_redirs(
+    struct psh_shell *sh,
+    const struct psh_redir *redirs,
+    size_t count,
+    struct exe_redir_save *save
+)
+{
+    struct psh_expand_env env = exe_make_env(sh);
+
+    if (save != NULL) {
+        save->count = 0;
+    }
+    if (count > 0) {
+        (void)fflush(stdout);
+        (void)fflush(stderr);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        char *target = NULL;
+        bool unbound = false;
+        int target_fd = redirs[i].fd;
+
+        if (!psh_expand_single(redirs[i].target, &env, &target, &unbound)) {
+            if (unbound) {
+                exe_handle_unbound(sh);
+            }
+            exe_restore_redirs(save);
+            return false;
+        }
+        if (exe_save_fd(save, target_fd) != 0) {
+            free(target);
+            exe_restore_redirs(save);
+            return false;
+        }
+        if (redirs[i].kind == PSH_REDIR_DUP_IN || redirs[i].kind == PSH_REDIR_DUP_OUT) {
+            if (strcmp(target, "-") == 0) {
+                (void)close(target_fd);
+            } else {
+                char *end = NULL;
+                long src_fd;
+
+                errno = 0;
+                src_fd = strtol(target, &end, 10);
+                if (
+                    errno != 0
+                    || end == target
+                    || *end != '\0'
+                    || src_fd < 0
+                    || src_fd > INT_MAX
+                    || dup2((int)src_fd, target_fd) < 0
+                ) {
+                    (void)fprintf(stderr, "sh: %s: bad file descriptor\n", target);
+                    free(target);
+                    exe_restore_redirs(save);
+                    return false;
+                }
+            }
+        } else {
+            int oflags = O_RDONLY;
+            int fd;
+
+            if (redirs[i].kind == PSH_REDIR_OUT || redirs[i].kind == PSH_REDIR_CLOBBER) {
+                oflags = O_WRONLY | O_CREAT | O_TRUNC;
+            } else if (redirs[i].kind == PSH_REDIR_APPEND) {
+                oflags = O_WRONLY | O_CREAT | O_APPEND;
+            }
+            fd = open(target, oflags, 0666);
+            if (fd < 0) {
+                (void)fprintf(stderr, "sh: %s: %s\n", target, strerror(errno));
+                free(target);
+                exe_restore_redirs(save);
+                return false;
+            }
+            if (fd != target_fd) {
+                if (dup2(fd, target_fd) < 0) {
+                    (void)close(fd);
+                    free(target);
+                    exe_restore_redirs(save);
+                    return false;
+                }
+                (void)close(fd);
+            }
+        }
+        free(target);
+    }
+    return true;
+}
+
+__attribute__((noinline)) int psh_exec_file_direct(struct psh_shell *sh, int argc, char **argv, char **envp)
+{
+    const char *cmd;
+    const char *path_env;
+    const char *p;
+    int saved_err = ENOENT;
+    char *candidate;
+
+    (void)argc;
+    if (argv == NULL || argv[0] == NULL || argv[0][0] == '\0') {
+        return 127;
+    }
+    cmd = argv[0];
+    if (strchr(cmd, '/') != NULL) {
+        int exec_err;
+
+        (void)execve(cmd, argv, envp);
+        exec_err = errno;
+        (void)fprintf(stderr, "sh: %s: %s\n", cmd, strerror(exec_err));
+        return exec_err == ENOENT ? 127 : 126;
+    }
+    candidate = (char *)malloc(PATH_MAX);
+    if (candidate == NULL) {
+        return 126;
+    }
+    path_env = psh_var_get(sh, "PATH");
+    if (path_env == NULL || path_env[0] == '\0') {
+        path_env = "/bin:/sbin";
+    }
+    p = path_env;
+    for (;;) {
+        const char *colon = strchr(p, ':');
+        size_t dir_len = colon != NULL ? (size_t)(colon - p) : strlen(p);
+        size_t cmd_len = strlen(cmd);
+        size_t pos = 0;
+
+        if (dir_len == 0) {
+            candidate[pos++] = '.';
+        } else if (dir_len + 1U + cmd_len < PATH_MAX) {
+            memcpy(candidate, p, dir_len);
+            pos = dir_len;
+        } else {
+            goto next_entry;
+        }
+        if (pos > 0 && candidate[pos - 1] != '/') {
+            if (pos + 1U >= PATH_MAX) {
+                goto next_entry;
+            }
+            candidate[pos++] = '/';
+        }
+        if (pos + cmd_len < PATH_MAX) {
+            int exec_err;
+
+            memcpy(candidate + pos, cmd, cmd_len + 1U);
+            (void)execve(candidate, argv, envp);
+            exec_err = errno;
+            if (exec_err == EACCES || exec_err == EPERM) {
+                saved_err = EACCES;
+            } else if (exec_err != ENOENT && exec_err != ENOTDIR) {
+                free(candidate);
+                (void)fprintf(stderr, "sh: %s: %s\n", cmd, strerror(exec_err));
+                return 126;
+            }
+        }
+next_entry:
+        if (colon == NULL) {
+            break;
+        }
+        p = colon + 1;
+    }
+    free(candidate);
+    (void)fprintf(stderr, "sh: %s: %s\n", cmd, saved_err == ENOENT ? "not found" : strerror(saved_err));
+    return saved_err == ENOENT ? 127 : 126;
+}
+
+static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const struct psh_node *node, bool in_child)
+{
+    struct psh_expand_env env = exe_make_env(sh);
+    char **argv = NULL;
+    size_t argc = 0;
+    bool unbound = false;
+    char **as_names = NULL;
+    char **as_vals = NULL;
+    size_t as_count = node->u.simple.assign_count;
+    int status = 0;
+
+    if (!psh_expand_words(node->u.simple.words, node->u.simple.word_count, &env, &argv, &argc, &unbound)) {
+        if (unbound) {
+            exe_handle_unbound(sh);
+        }
+        return 1;
+    }
+
+    /* Assignment-only or redirection-only command: expand & apply left-to-right! */
+    if (argc == 0) {
+        for (size_t i = 0; i < as_count; ++i) {
+            const char *eq = strchr(node->u.simple.assigns[i], '=');
+            size_t nlen = (size_t)(eq - node->u.simple.assigns[i]);
+            char *name = strndup(node->u.simple.assigns[i], nlen);
+            char *val = NULL;
+
+            env = exe_make_env(sh);
+            if (name == NULL || !psh_expand_single(eq + 1, &env, &val, &unbound)) {
+                if (unbound) {
+                    exe_handle_unbound(sh);
+                }
+                free(name);
+                free(val);
+                psh_free_strv(argv, argc);
+                return 1;
+            }
+            (void)psh_var_set(sh, name, val, false);
+            free(name);
+            free(val);
+        }
+        if (node->redir_count > 0) {
+            struct exe_redir_save *save = (struct exe_redir_save *)calloc(1, sizeof(*save));
+
+            if (save == NULL || !exe_apply_redirs(sh, node->redirs, node->redir_count, save)) {
+                status = 1;
+            } else {
+                exe_restore_redirs(save);
+            }
+            free(save);
+        }
+        psh_free_strv(argv, argc);
+        return status;
+    }
+
+    if (as_count > 0) {
+        as_names = (char **)calloc(as_count, sizeof(char *));
+        as_vals = (char **)calloc(as_count, sizeof(char *));
+        if (as_names == NULL || as_vals == NULL) {
+            free(as_names);
+            free(as_vals);
+            psh_free_strv(argv, argc);
+            return 1;
+        }
+        for (size_t i = 0; i < as_count; ++i) {
+            const char *eq = strchr(node->u.simple.assigns[i], '=');
+            size_t nlen = (size_t)(eq - node->u.simple.assigns[i]);
+
+            as_names[i] = strndup(node->u.simple.assigns[i], nlen);
+            if (as_names[i] == NULL || !psh_expand_single(eq + 1, &env, &as_vals[i], &unbound)) {
+                if (unbound) {
+                    exe_handle_unbound(sh);
+                }
+                psh_free_strv(as_names, i + 1U);
+                psh_free_strv(as_vals, i + 1U);
+                psh_free_strv(argv, argc);
+                return 1;
+            }
+        }
+    }
+
+    if (sh->opt_xtrace) {
+        (void)fprintf(stderr, "+");
+        for (size_t i = 0; i < argc; ++i) {
+            (void)fprintf(stderr, " %s", argv[i]);
+        }
+        (void)fprintf(stderr, "\n");
+    }
+
+    /* Builtin command */
+    if (psh_is_builtin(argv[0])) {
+        bool is_exec = (strcmp(argv[0], "exec") == 0);
+        struct exe_redir_save *save = NULL;
+        char **old_vals = NULL;
+        bool *had_old = NULL;
+
+        if (node->redir_count > 0) {
+            if (!is_exec) {
+                save = (struct exe_redir_save *)calloc(1, sizeof(*save));
+                if (save == NULL) {
+                    psh_free_strv(as_names, as_count);
+                    psh_free_strv(as_vals, as_count);
+                    psh_free_strv(argv, argc);
+                    return 1;
+                }
+            }
+            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, save)) {
+                free(save);
+                psh_free_strv(as_names, as_count);
+                psh_free_strv(as_vals, as_count);
+                psh_free_strv(argv, argc);
+                return 1;
+            }
+        }
+        if (as_count > 0) {
+            old_vals = (char **)calloc(as_count, sizeof(char *));
+            had_old = (bool *)calloc(as_count, sizeof(bool));
+            if (old_vals != NULL && had_old != NULL) {
+                for (size_t i = 0; i < as_count; ++i) {
+                    const char *cur = psh_var_get(sh, as_names[i]);
+
+                    if (cur != NULL) {
+                        had_old[i] = true;
+                        old_vals[i] = strdup(cur);
+                    }
+                    (void)psh_var_set(sh, as_names[i], as_vals[i], is_exec);
+                }
+            }
+        }
+        status = psh_run_builtin(sh, (int)argc, argv);
+        if (as_count > 0 && old_vals != NULL && had_old != NULL) {
+            for (size_t i = as_count; i > 0; --i) {
+                size_t idx = i - 1U;
+
+                if (had_old[idx] && old_vals[idx] != NULL) {
+                    (void)psh_var_set(sh, as_names[idx], old_vals[idx], false);
+                } else {
+                    (void)psh_var_unset(sh, as_names[idx]);
+                }
+                free(old_vals[idx]);
+            }
+        }
+        free(old_vals);
+        free(had_old);
+        if (save != NULL) {
+            exe_restore_redirs(save);
+            free(save);
+        }
+        psh_free_strv(as_names, as_count);
+        psh_free_strv(as_vals, as_count);
+        psh_free_strv(argv, argc);
+        return status;
+    }
+
+    /* External command */
+    {
+        char **envp = psh_vars_build_envp(sh, as_names, as_vals, as_count, 8);
+        pid_t pid;
+
+        if (in_child) {
+            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL)) {
+                _exit(1);
+            }
+            _exit(psh_exec_file_direct(sh, (int)argc, argv, envp));
+        }
+        (void)fflush(stdout);
+        (void)fflush(stderr);
+        pid = fork();
+        if (pid < 0) {
+            (void)fprintf(stderr, "sh: fork: %s\n", strerror(errno));
+            psh_vars_free_envp(envp);
+            psh_free_strv(as_names, as_count);
+            psh_free_strv(as_vals, as_count);
+            psh_free_strv(argv, argc);
+            return 1;
+        }
+        if (pid == 0) {
+            if (sh->interactive) {
+                pid_t self = getpid();
+
+                (void)setpgid(0, 0);
+                if (isatty(STDIN_FILENO)) {
+                    (void)tcsetpgrp(STDIN_FILENO, self);
+                }
+            }
+            psh_jobs_prepare_child(sh, false);
+            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL)) {
+                _exit(1);
+            }
+            _exit(psh_exec_file_direct(sh, (int)argc, argv, envp));
+        }
+        if (sh->interactive) {
+            (void)setpgid(pid, pid);
+        }
+        status = psh_job_wait_foreground(sh, sh->interactive ? pid : 0, pid, argv[0]);
+        psh_vars_free_envp(envp);
+    }
+    psh_free_strv(as_names, as_count);
+    psh_free_strv(as_vals, as_count);
+    psh_free_strv(argv, argc);
+    return status;
+}
+
+static void exe_wire_pipe_fds(int prev_read, int pfd0, int pfd1)
+{
+    if (prev_read >= 0 && prev_read == STDOUT_FILENO && pfd1 >= 0) {
+        int moved = fcntl(prev_read, F_DUPFD, 3);
+
+        if (moved >= 0) {
+            (void)close(prev_read);
+            prev_read = moved;
+        }
+    }
+    if (prev_read >= 0 && prev_read != STDIN_FILENO) {
+        (void)dup2(prev_read, STDIN_FILENO);
+        (void)close(prev_read);
+    }
+    if (pfd1 >= 0) {
+        if (pfd0 >= 0 && pfd0 != STDOUT_FILENO && pfd0 != STDIN_FILENO) {
+            (void)close(pfd0);
+        }
+        if (pfd1 != STDOUT_FILENO) {
+            (void)dup2(pfd1, STDOUT_FILENO);
+            (void)close(pfd1);
+        }
+        if (pfd0 == STDOUT_FILENO && pfd1 != STDOUT_FILENO) {
+            /* pfd0 was already replaced by dup2 onto STDOUT_FILENO */
+        } else if (pfd0 == STDIN_FILENO && prev_read < 0) {
+            (void)close(pfd0);
+        }
+    }
+}
+
+static __attribute__((noinline)) int exe_run_pipe(struct psh_shell *sh, const struct psh_node *node)
+{
+    size_t n = node->u.pipe.stage_count;
+    bool prev_cond = sh->in_condition;
+    int status = 0;
+
+    if (node->u.pipe.negated) {
+        sh->in_condition = true;
+    }
+    if (n == 1) {
+        status = psh_exec_node(sh, node->u.pipe.stages[0]);
+        sh->in_condition = prev_cond;
+        return node->u.pipe.negated ? (status == 0 ? 1 : 0) : status;
+    }
+    {
+        pid_t *pids = (pid_t *)calloc(n, sizeof(pid_t));
+        size_t spawned = 0;
+        int prev_read = -1;
+        pid_t pgid = 0;
+        pid_t last_pid = -1;
+        bool failed = false;
+
+        if (pids == NULL) {
+            sh->in_condition = prev_cond;
+            return 1;
+        }
+        (void)fflush(stdout);
+        (void)fflush(stderr);
+        for (size_t i = 0; i < n; ++i) {
+            int pfd[2] = {-1, -1};
+            pid_t pid;
+
+            if (i + 1U < n && pipe(pfd) != 0) {
+                failed = true;
+                break;
+            }
+            pid = fork();
+            if (pid < 0) {
+                if (pfd[0] >= 0) (void)close(pfd[0]);
+                if (pfd[1] >= 0) (void)close(pfd[1]);
+                failed = true;
+                break;
+            }
+            if (pid == 0) {
+                if (sh->interactive) {
+                    pid_t target_pgid = pgid > 0 ? pgid : getpid();
+
+                    (void)setpgid(0, target_pgid);
+                    if (i == 0 && isatty(STDIN_FILENO)) {
+                        (void)tcsetpgrp(STDIN_FILENO, target_pgid);
+                    }
+                }
+                psh_jobs_prepare_child(sh, false);
+                exe_wire_pipe_fds(prev_read, pfd[0], pfd[1]);
+                if (node->u.pipe.stages[i]->kind == PSH_NODE_SIMPLE) {
+                    _exit(exe_run_simple(sh, node->u.pipe.stages[i], true));
+                }
+                _exit(psh_exec_node(sh, node->u.pipe.stages[i]));
+            }
+            pids[spawned++] = pid;
+            if (pgid == 0) {
+                pgid = pid;
+            }
+            if (sh->interactive) {
+                (void)setpgid(pid, pgid);
+            }
+            if (prev_read >= 0) {
+                (void)close(prev_read);
+            }
+            if (pfd[1] >= 0) {
+                (void)close(pfd[1]);
+            }
+            prev_read = pfd[0];
+            last_pid = pid;
+        }
+        if (failed && prev_read >= 0) {
+            (void)close(prev_read);
+        }
+        if (!failed && sh->interactive) {
+            status = psh_job_wait_foreground(sh, pgid, last_pid, "pipeline");
+        } else {
+            for (size_t k = 0; k < spawned; ++k) {
+                int st = 0;
+                pid_t r;
+
+                do {
+                    r = waitpid(pids[k], &st, 0);
+                } while (r < 0 && errno == EINTR);
+                if (!failed && r == last_pid) {
+                    status = psh_status_from_wait(st);
+                }
+            }
+            if (failed) {
+                status = 1;
+            }
+        }
+        free(pids);
+    }
+    sh->in_condition = prev_cond;
+    return node->u.pipe.negated ? (status == 0 ? 1 : 0) : status;
+}
+
+static __attribute__((noinline)) int exe_run_background(struct psh_shell *sh, const struct psh_node *node)
+{
+    bool was_interactive = sh->interactive;
+    pid_t pid;
+
+    (void)fflush(stdout);
+    (void)fflush(stderr);
+    pid = fork();
+    if (pid < 0) {
+        return 1;
+    }
+    if (pid == 0) {
+        if (was_interactive) {
+            (void)setpgid(0, 0);
+        }
+        psh_jobs_prepare_child(sh, !was_interactive);
+        if (node->kind == PSH_NODE_SIMPLE) {
+            _exit(exe_run_simple(sh, node, true));
+        }
+        _exit(psh_exec_node(sh, node));
+    }
+    if (was_interactive) {
+        (void)setpgid(pid, pid);
+    }
+    sh->last_bg_pid = pid;
+    (void)psh_job_add(sh, was_interactive ? pid : sh->shell_pgid, pid, "bg");
+    return 0;
+}
+
+int psh_exec_node(struct psh_shell *sh, const struct psh_node *node)
+{
+    int status = 0;
+    struct exe_redir_save *save = NULL;
+
+    if (node == NULL || sh->exit_requested || sh->break_count > 0 || sh->continue_count > 0) {
+        return sh->last_status;
+    }
+    if (node->kind != PSH_NODE_SIMPLE && node->kind != PSH_NODE_SUBSHELL && node->redir_count > 0) {
+        save = (struct exe_redir_save *)calloc(1, sizeof(*save));
+        if (save == NULL || !exe_apply_redirs(sh, node->redirs, node->redir_count, save)) {
+            free(save);
+            sh->last_status = 1;
+            if (sh->opt_errexit && !sh->in_condition && !sh->exit_requested) {
+                sh->exit_requested = true;
+                sh->exit_code = 1;
+            }
+            return 1;
+        }
+    }
+
+    switch (node->kind) {
+    case PSH_NODE_SIMPLE:
+        status = exe_run_simple(sh, node, false);
+        sh->last_status = status;
+        if (sh->opt_errexit && !sh->in_condition && status != 0 && !sh->exit_requested) {
+            sh->exit_requested = true;
+            sh->exit_code = status;
+        }
+        break;
+    case PSH_NODE_PIPE:
+        status = exe_run_pipe(sh, node);
+        sh->last_status = status;
+        if (sh->opt_errexit && !sh->in_condition && status != 0 && !sh->exit_requested && !node->u.pipe.negated) {
+            sh->exit_requested = true;
+            sh->exit_code = status;
+        }
+        break;
+    case PSH_NODE_AND: {
+        bool prev_cond = sh->in_condition;
+
+        sh->in_condition = true;
+        status = psh_exec_node(sh, node->u.pair.left);
+        sh->in_condition = prev_cond;
+        if (status == 0 && !sh->exit_requested && sh->break_count == 0 && sh->continue_count == 0) {
+            status = psh_exec_node(sh, node->u.pair.right);
+        }
+        sh->last_status = status;
+        break;
+    }
+    case PSH_NODE_OR: {
+        bool prev_cond = sh->in_condition;
+
+        sh->in_condition = true;
+        status = psh_exec_node(sh, node->u.pair.left);
+        sh->in_condition = prev_cond;
+        if (status != 0 && !sh->exit_requested && sh->break_count == 0 && sh->continue_count == 0) {
+            status = psh_exec_node(sh, node->u.pair.right);
+        }
+        sh->last_status = status;
+        break;
+    }
+    case PSH_NODE_LIST:
+        for (size_t i = 0; i < node->u.list.count; ++i) {
+            if (sh->exit_requested || sh->break_count > 0 || sh->continue_count > 0) {
+                break;
+            }
+            if (node->u.list.items[i].async) {
+                status = exe_run_background(sh, node->u.list.items[i].cmd);
+                sh->last_status = status;
+            } else {
+                status = psh_exec_node(sh, node->u.list.items[i].cmd);
+                psh_trap_run_pending(sh);
+            }
+        }
+        break;
+    case PSH_NODE_SUBSHELL: {
+        pid_t pid;
+
+        (void)fflush(stdout);
+        (void)fflush(stderr);
+        pid = fork();
+        if (pid < 0) {
+            status = 1;
+        } else if (pid == 0) {
+            if (sh->interactive) {
+                pid_t self = getpid();
+
+                (void)setpgid(0, 0);
+                if (isatty(STDIN_FILENO)) {
+                    (void)tcsetpgrp(STDIN_FILENO, self);
+                }
+            }
+            psh_jobs_prepare_child(sh, false);
+            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL)) {
+                _exit(1);
+            }
+            status = psh_exec_node(sh, node->u.subshell.body);
+            if (sh->exit_requested) {
+                status = sh->exit_code;
+            }
+            psh_trap_run_exit(sh);
+            _exit(sh->exit_requested ? sh->exit_code : status);
+        } else {
+            if (sh->interactive) {
+                (void)setpgid(pid, pid);
+            }
+            status = psh_job_wait_foreground(sh, sh->interactive ? pid : 0, pid, "subshell");
+        }
+        sh->last_status = status;
+        if (sh->opt_errexit && !sh->in_condition && status != 0 && !sh->exit_requested) {
+            sh->exit_requested = true;
+            sh->exit_code = status;
+        }
+        break;
+    }
+    case PSH_NODE_IF: {
+        bool prev_cond = sh->in_condition;
+        int cond_st;
+
+        sh->in_condition = true;
+        cond_st = psh_exec_node(sh, node->u.if_cmd.cond);
+        sh->in_condition = prev_cond;
+        if (cond_st == 0) {
+            status = psh_exec_node(sh, node->u.if_cmd.then_body);
+        } else if (node->u.if_cmd.else_body != NULL) {
+            status = psh_exec_node(sh, node->u.if_cmd.else_body);
+        } else {
+            status = 0;
+        }
+        sh->last_status = status;
+        break;
+    }
+    case PSH_NODE_WHILE: {
+        bool prev_cond = sh->in_condition;
+
+        ++sh->loop_depth;
+        status = 0;
+        while (!sh->exit_requested) {
+            int cond_st;
+
+            sh->in_condition = true;
+            cond_st = psh_exec_node(sh, node->u.while_cmd.cond);
+            sh->in_condition = prev_cond;
+            if (node->u.while_cmd.until ? (cond_st == 0) : (cond_st != 0)) {
+                break;
+            }
+            status = psh_exec_node(sh, node->u.while_cmd.body);
+            if (sh->break_count > 0) {
+                --sh->break_count;
+                break;
+            }
+            if (sh->continue_count > 0) {
+                --sh->continue_count;
+                if (sh->continue_count > 0) {
+                    break;
+                }
+            }
+            psh_trap_run_pending(sh);
+        }
+        --sh->loop_depth;
+        sh->last_status = status;
+        break;
+    }
+    case PSH_NODE_FOR: {
+        struct psh_expand_env env = exe_make_env(sh);
+        char **items = NULL;
+        size_t count = 0;
+        bool unbound = false;
+
+        if (node->u.for_cmd.has_in) {
+            if (!psh_expand_words(node->u.for_cmd.words, node->u.for_cmd.word_count, &env, &items, &count, &unbound)) {
+                if (unbound) {
+                    exe_handle_unbound(sh);
+                }
+                status = 1;
+                sh->last_status = status;
+                break;
+            }
+        } else if (sh->pos_argc > 0) {
+            /* Snapshot positional params so shift/set -- inside loop never causes UAF. */
+            items = (char **)calloc((size_t)sh->pos_argc + 1U, sizeof(char *));
+            if (items == NULL) {
+                status = 1;
+                sh->last_status = status;
+                break;
+            }
+            for (int k = 0; k < sh->pos_argc; ++k) {
+                items[k] = strdup(sh->pos_argv[k]);
+                if (items[k] == NULL) {
+                    psh_free_strv(items, (size_t)k);
+                    items = NULL;
+                    status = 1;
+                    sh->last_status = status;
+                    break;
+                }
+            }
+            if (items == NULL) {
+                break;
+            }
+            count = (size_t)sh->pos_argc;
+        }
+        ++sh->loop_depth;
+        status = 0;
+        for (size_t i = 0; i < count && !sh->exit_requested; ++i) {
+            (void)psh_var_set(sh, node->u.for_cmd.var_name, items[i], false);
+            status = psh_exec_node(sh, node->u.for_cmd.body);
+            if (sh->break_count > 0) {
+                --sh->break_count;
+                break;
+            }
+            if (sh->continue_count > 0) {
+                --sh->continue_count;
+                if (sh->continue_count > 0) {
+                    break;
+                }
+            }
+            psh_trap_run_pending(sh);
+        }
+        --sh->loop_depth;
+        psh_free_strv(items, count);
+        sh->last_status = status;
+        break;
+    }
+    }
+
+    if (save != NULL) {
+        exe_restore_redirs(save);
+        free(save);
+    }
+    return status;
+}
+
+int psh_eval_string(struct psh_shell *sh, const char *script)
+{
+    struct psh_node *root = NULL;
+    enum psh_parse_status st = psh_parse_string(script, &root);
+    int rc;
+
+    if (st == PSH_PARSE_EMPTY) {
+        return sh->last_status;
+    }
+    if (st != PSH_PARSE_OK) {
+        (void)fprintf(stderr, "sh: syntax error\n");
+        sh->last_status = 2;
+        return 2;
+    }
+    rc = psh_exec_node(sh, root);
+    psh_node_free(root);
+    psh_trap_run_pending(sh);
+    return rc;
+}

@@ -1,0 +1,108 @@
+#ifndef MICROS_USER_POSIX_SH_RUNTIME_H
+#define MICROS_USER_POSIX_SH_RUNTIME_H
+
+#include <signal.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <sys/types.h>
+
+#include "user/posix_sh/psh_core.h"
+
+enum {
+    PSH_JOB_CAP = 16,
+    PSH_REDIR_SAVE_CAP = 16,
+};
+
+struct psh_var {
+    char *name;
+    char *value; /* NULL allowed when exported before assignment */
+    bool exported;
+};
+
+struct psh_job {
+    bool active;
+    int id;
+    pid_t pgid;
+    pid_t pid;
+    bool stopped;
+    bool done;
+    int status;
+    char *command;
+};
+
+struct psh_shell {
+    struct psh_var *vars;
+    size_t var_count;
+    size_t var_cap;
+
+    struct psh_job jobs[PSH_JOB_CAP];
+    int next_job_id;
+
+    char *traps[NSIG];
+    bool in_trap;
+
+    char *arg0;
+    char **pos_argv;
+    int pos_argc;
+
+    int last_status;
+    pid_t root_pid;
+    pid_t last_bg_pid;
+    pid_t shell_pgid;
+    pid_t orig_fg_pgid;
+    bool interactive;
+    bool opt_errexit;
+    bool opt_nounset;
+    bool opt_xtrace;
+    bool in_condition;
+
+    int loop_depth;
+    int break_count;
+    int continue_count;
+    bool exit_requested;
+    int exit_code;
+};
+
+/* Variables (psh_vars.c) */
+void psh_vars_init(struct psh_shell *sh);
+void psh_vars_free(struct psh_shell *sh);
+const char *psh_var_get(const struct psh_shell *sh, const char *name);
+bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool mark_export);
+bool psh_var_unset(struct psh_shell *sh, const char *name);
+bool psh_var_export(struct psh_shell *sh, const char *name);
+char **psh_vars_build_envp(
+    const struct psh_shell *sh,
+    char *const *extra_names,
+    char *const *extra_vals,
+    size_t extra_count,
+    size_t max_entries
+);
+void psh_vars_free_envp(char **envp);
+void psh_set_positional(struct psh_shell *sh, char *const *argv, int argc);
+
+/* Jobs and traps (psh_jobs.c) */
+void psh_jobs_init(struct psh_shell *sh);
+void psh_jobs_free(struct psh_shell *sh);
+void psh_jobs_prepare_child(struct psh_shell *sh, bool is_bg_non_interactive);
+int psh_job_add(struct psh_shell *sh, pid_t pgid, pid_t pid, const char *cmd);
+void psh_jobs_reap_nonblocking(struct psh_shell *sh, bool print_done);
+int psh_job_wait_foreground(struct psh_shell *sh, pid_t pgid, pid_t last_pid, const char *cmd);
+int psh_job_wait_pid(struct psh_shell *sh, pid_t target_pid);
+struct psh_job *psh_job_find(struct psh_shell *sh, const char *spec);
+int psh_parse_signal_spec(const char *spec);
+int psh_trap_set(struct psh_shell *sh, const char *sig_spec, const char *action);
+void psh_trap_run_pending(struct psh_shell *sh);
+void psh_trap_run_exit(struct psh_shell *sh);
+int psh_status_from_wait(int wstatus);
+
+/* Builtins (psh_builtins.c) */
+bool psh_is_builtin(const char *name);
+int psh_run_builtin(struct psh_shell *sh, int argc, char **argv);
+
+/* Execution & I/O (psh_exec.c, psh_main.c) */
+int psh_exec_node(struct psh_shell *sh, const struct psh_node *node);
+int psh_eval_string(struct psh_shell *sh, const char *script);
+int psh_exec_file_direct(struct psh_shell *sh, int argc, char **argv, char **envp);
+char *psh_read_fd_all(int fd);
+
+#endif

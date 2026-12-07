@@ -180,3 +180,4 @@ to make the project appear more consistent than it was.
 | [0162](0162-posix-credentials-permissions-and-access-control.md) | POSIX credentials, permissions, and access control | Accepted |
 | [0163](0163-posix-clocks-sleeps-and-interval-timers.md) | POSIX clocks, sleeps, interval timers, and process CPU clocks | Accepted |
 | [0164](0164-public-posix-headers-and-freestanding-libc.md) | Public POSIX headers and freestanding POSIX libc | Accepted |
+| [0165](0165-posix-shell-language-and-job-control.md) | POSIX shell language and interactive job-control shell | Accepted |
