@@ -169,6 +169,7 @@ option(MICROS_BUILD_JOB_CONTROL_TEST "Build the POSIX job control integration im
 option(MICROS_BUILD_CREDENTIALS_TEST "Build the POSIX credentials and permissions integration image" OFF)
 option(MICROS_BUILD_TIMERS_TEST "Build the POSIX clocks, sleeps, and timers integration image" OFF)
 option(MICROS_BUILD_POSIX_LIBC_TEST "Build the public POSIX headers and libc integration image" OFF)
+option(MICROS_BUILD_POSIX_SHELL_TEST "Build the POSIX shell language integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -316,29 +317,32 @@ endif()
 if(MICROS_BUILD_VM_FAULT_TEST AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
     message(FATAL_ERROR "The VM fault test may only be combined with the shell test")
 endif()
-if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The VFS POSIX probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The exec probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_FORK_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+if(MICROS_BUILD_FORK_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The fork probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_SIGNALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+if(MICROS_BUILD_SIGNALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The signals probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_JOB_CONTROL_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+if(MICROS_BUILD_JOB_CONTROL_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The job control probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_CREDENTIALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+if(MICROS_BUILD_CREDENTIALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The credentials probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_TIMERS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+if(MICROS_BUILD_TIMERS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The timers probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_POSIX_LIBC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST))
+if(MICROS_BUILD_POSIX_LIBC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_SHELL_TEST))
     message(FATAL_ERROR "The POSIX libc probe requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_POSIX_SHELL_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST))
+    message(FATAL_ERROR "The POSIX shell test requires the RAMFS shell test image")
 endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
@@ -3659,6 +3663,39 @@ if(
             ${MICROS_SPAWN_REQUEST_SOURCES}
             user/common/text.c
         )
+        set(
+            MICROS_POSIX_LIBC_SOURCES
+            lib/posix/posix_err.c
+            lib/posix/posix_alloc.c
+            lib/posix/posix_fmt.c
+            lib/posix/posix_str.c
+            lib/posix/posix_crt.c
+            lib/posix/posix_libc_symbols.c
+            lib/posix/posix_mman.c
+            lib/posix/posix_fcntl.c
+            lib/posix/posix_stat.c
+            lib/posix/posix_wait.c
+            lib/posix/posix_signal.c
+            lib/posix/posix_time.c
+            lib/posix/posix_unistd.c
+            lib/posix/posix_dirent.c
+            lib/posix/posix_stdio.c
+        )
+        function(micros_add_posix_application target output_name)
+            micros_add_application(
+                "${target}"
+                "${output_name}"
+                ${MICROS_USERLAND_APPLICATION_SOURCES}
+                ${MICROS_POSIX_LIBC_SOURCES}
+                ${ARGN}
+            )
+            target_include_directories(
+                "${target}"
+                SYSTEM PRIVATE
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
+            )
+            target_link_options("${target}" PRIVATE -Wl,--discard-all)
+        endfunction()
         micros_add_application(
             micros_init
             init
@@ -3666,13 +3703,28 @@ if(
             user/init/init.c
             user/init/init_policy.c
         )
-        micros_add_application(
-            micros_shell
-            sh
-            ${MICROS_USERLAND_APPLICATION_SOURCES}
-            user/shell/shell.c
-            user/shell/shell_parse.c
-        )
+        if(MICROS_BUILD_POSIX_SHELL_TEST)
+            micros_add_posix_application(
+                micros_shell
+                sh
+                user/posix_sh/psh_lexer.c
+                user/posix_sh/psh_parse.c
+                user/posix_sh/psh_expand.c
+                user/posix_sh/psh_vars.c
+                user/posix_sh/psh_jobs.c
+                user/posix_sh/psh_builtins.c
+                user/posix_sh/psh_exec.c
+                user/posix_sh/psh_main.c
+            )
+        else()
+            micros_add_application(
+                micros_shell
+                sh
+                ${MICROS_USERLAND_APPLICATION_SOURCES}
+                user/shell/shell.c
+                user/shell/shell_parse.c
+            )
+        endif()
         micros_add_application(
             micros_echo
             echo
@@ -3759,39 +3811,6 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --credentials-probe-elf "$<TARGET_FILE:micros_credentials_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_credentials_probe)
         endif()
-        set(
-            MICROS_POSIX_LIBC_SOURCES
-            lib/posix/posix_err.c
-            lib/posix/posix_alloc.c
-            lib/posix/posix_fmt.c
-            lib/posix/posix_str.c
-            lib/posix/posix_crt.c
-            lib/posix/posix_libc_symbols.c
-            lib/posix/posix_mman.c
-            lib/posix/posix_fcntl.c
-            lib/posix/posix_stat.c
-            lib/posix/posix_wait.c
-            lib/posix/posix_signal.c
-            lib/posix/posix_time.c
-            lib/posix/posix_unistd.c
-            lib/posix/posix_dirent.c
-            lib/posix/posix_stdio.c
-        )
-        function(micros_add_posix_application target output_name)
-            micros_add_application(
-                "${target}"
-                "${output_name}"
-                ${MICROS_USERLAND_APPLICATION_SOURCES}
-                ${MICROS_POSIX_LIBC_SOURCES}
-                ${ARGN}
-            )
-            target_include_directories(
-                "${target}"
-                SYSTEM PRIVATE
-                    "${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
-            )
-            target_link_options("${target}" PRIVATE -Wl,--discard-all)
-        endfunction()
         if(MICROS_BUILD_TIMERS_TEST)
             micros_add_application(micros_timers_probe timertest
                 ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/timers_probe.c)
@@ -3803,6 +3822,13 @@ if(
                 tests/qemu/posix_libc_probe.c)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_libc_probe)
+        endif()
+        if(MICROS_BUILD_POSIX_SHELL_TEST)
+            micros_add_application(micros_posix_shell_unlink rmtmp
+                ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/posix_shell_unlink.c)
+            target_link_options(micros_posix_shell_unlink PRIVATE -Wl,--discard-all)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-shell-unlink-elf "$<TARGET_FILE:micros_posix_shell_unlink>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_shell_unlink)
         endif()
         if(MICROS_BUILD_SHELL_TEST)
             target_sources(
@@ -5994,6 +6020,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_POSIX_LIBC_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_LIBC_TEST=1)
     endif()
+    if(MICROS_BUILD_POSIX_SHELL_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
+    endif()
 endif()
 
 if(MICROS_BUILD_SHELL_TEST)
@@ -7200,6 +7229,75 @@ elseif(MICROS_BUILD_POSIX_LIBC_TEST)
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
+    )
+elseif(MICROS_BUILD_POSIX_SHELL_TEST)
+    add_custom_target(
+        test-qemu-posix-shell
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "Q_PASS"
+            --marker "pipe_ok"
+            --marker "G:/etc/motd"
+            --marker "SC:2:a:b:envok"
+            --marker "R:beta:alpha"
+            --marker "TRAP_USR1"
+            --marker "TRAP_EXIT"
+            --marker "BG_OK"
+            --marker "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "583d2768656c6c6f20776f726c64273b206563686f202224582220247b553a2d6465667d20247b23587d20262620212066616c7365202626206563686f20515f504153530d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "6563686f20706970655f6f6b207c20636174207c20636174203e202f6574632f73685f6f7574202626206563686f206c696e6532203e3e202f6574632f73685f6f7574202626205b202d66202f6574632f73685f6f7574205d20262620636174203c202f6574632f73685f6f75740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "666f72206620696e202f6574632f2a3b20646f206966205b202d662022246622205d3b207468656e206563686f2022473a2466223b2066693b20646f6e653b2028583d7375623b206563686f2022533a245822293b206563686f2022503a2458220d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "6563686f20276563686f2053433a24233a24313a24323a24455827203e202f6574632f742e73682026262045583d656e766f6b202f62696e2f7368202f6574632f742e736820612062202626202f62696e2f7368202d63202773686966743b206563686f20433a24233a243127207368207031207032202626206563686f2022616c706861206265746122207c207768696c652072656164206120623b20646f206563686f2022523a24623a2461223b20646f6e650d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "7472617020276563686f20545241505f555352312720555352313b206b696c6c202d555352312024243b20287472617020276563686f20545241505f45584954272045584954293b206563686f2042475f4f4b202620776169742024213b206364202f65746320262620707764202626202f7362696e2f726d746d70202f6574632f73685f6f7574202f6574632f742e73680d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros posix shell 0.1.0"
+            --exact-transcript-line [=[micros$ X='hello world'; echo "$X" ${U:-def} ${#X} && ! false && echo Q_PASS]=]
+            --exact-transcript-line "hello world def 11"
+            --exact-transcript-line "Q_PASS"
+            --exact-transcript-line [=[micros$ echo pipe_ok | cat | cat > /etc/sh_out && echo line2 >> /etc/sh_out && [ -f /etc/sh_out ] && cat < /etc/sh_out]=]
+            --exact-transcript-line "pipe_ok"
+            --exact-transcript-line "line2"
+            --exact-transcript-line [=[micros$ for f in /etc/*; do if [ -f "$f" ]; then echo "G:$f"; fi; done; (X=sub; echo "S:$X"); echo "P:$X"]=]
+            --exact-transcript-line "G:/etc/motd"
+            --exact-transcript-line "G:/etc/sh_out"
+            --exact-transcript-line "S:sub"
+            --exact-transcript-line "P:hello world"
+            --exact-transcript-line [=[micros$ echo 'echo SC:$#:$1:$2:$EX' > /etc/t.sh && EX=envok /bin/sh /etc/t.sh a b && /bin/sh -c 'shift; echo C:$#:$1' sh p1 p2 && echo "alpha beta" | while read a b; do echo "R:$b:$a"; done]=]
+            --exact-transcript-line "SC:2:a:b:envok"
+            --exact-transcript-line "C:1:p2"
+            --exact-transcript-line "R:beta:alpha"
+            --exact-transcript-line [=[micros$ trap 'echo TRAP_USR1' USR1; kill -USR1 $$; (trap 'echo TRAP_EXIT' EXIT); echo BG_OK & wait $!; cd /etc && pwd && /sbin/rmtmp /etc/sh_out /etc/t.sh]=]
+            --exact-transcript-line "TRAP_USR1"
+            --exact-transcript-line "TRAP_EXIT"
+            --exact-transcript-line "BG_OK"
+            --exact-transcript-line "/etc"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
     )
 elseif(MICROS_BUILD_SHELL_TEST)
     add_custom_target(

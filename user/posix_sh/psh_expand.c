@@ -658,8 +658,27 @@ static int exp_cmp_str_ptr(const void *a, const void *b)
 static bool exp_has_unquoted_glob(const char *s, const unsigned char *q, size_t len)
 {
     for (size_t i = 0; i < len; ++i) {
-        if (q[i] == 0 && (s[i] == '*' || s[i] == '?' || s[i] == '[')) {
+        if (q[i] != 0) {
+            continue;
+        }
+        if (s[i] == '*' || s[i] == '?') {
             return true;
+        }
+        if (s[i] == '[') {
+            size_t j = i + 1U;
+
+            if (j < len && (s[j] == '!' || s[j] == '^')) {
+                ++j;
+            }
+            if (j < len) {
+                ++j; /* bracket expression must contain at least one char before ']' */
+            }
+            while (j < len) {
+                if (s[j] == ']' && q[j] == 0) {
+                    return true;
+                }
+                ++j;
+            }
         }
     }
     return false;

@@ -66,8 +66,11 @@ relative and absolute `nanosleep`/`clock_nanosleep` with `EINTR` remainder,
 `malloc`/`mmap`, `unistd`, `fcntl`, `stat`, `wait`, `signal`, `time`, `dirent`,
 `string`/`stdlib`/`ctype`, `main` CRT) proven with an unchanged standard POSIX
 C program ([ADR-0164](adr/0164-public-posix-headers-and-freestanding-libc.md),
-`test-qemu-posix-libc`). Remaining deferred system interfaces and Milestone 10
-shell/utilities follow.
+`test-qemu-posix-libc`). Milestone 10 Slice 1 (`SOM-18`) delivers a pure
+standard POSIX C command-language and interactive job-control shell
+(`user/posix_sh/`, [ADR-0165](adr/0165-posix-shell-language-and-job-control.md),
+`posix-shell`, `test-qemu-posix-shell`). Remaining Milestone 10 utilities
+(`SOM-19`) and deferred system interfaces follow.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

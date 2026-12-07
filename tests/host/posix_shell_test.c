@@ -26,6 +26,7 @@ struct mock_env_ctx {
     const char *const *dir_entries;
     size_t dir_count;
     const char *expected_dir;
+    size_t list_dir_calls;
 };
 
 static const char *mock_get_var(void *ctx, const char *name)
@@ -42,8 +43,10 @@ static const char *mock_get_var(void *ctx, const char *name)
 
 static bool mock_list_dir(void *ctx, const char *dir_path, char ***names_out, size_t *count_out)
 {
-    const struct mock_env_ctx *m = (const struct mock_env_ctx *)ctx;
+    struct mock_env_ctx *m = (struct mock_env_ctx *)ctx;
     char **arr;
+
+    ++m->list_dir_calls;
 
     if (m->expected_dir != NULL && strcmp(dir_path, m->expected_dir) != 0) {
         return false;
@@ -251,6 +254,19 @@ static bool test_expander_and_glob(void)
     EXPECT_TRUE(!psh_expand_single("$NO_SUCH_VAR", &env, &single, &unbound) && unbound && single == NULL);
     EXPECT_TRUE(psh_expand_single("${NO_SUCH_VAR:-ok}", &env, &single, &unbound) && !unbound && strcmp(single, "ok") == 0);
     free(single);
+
+    /* Regression: lone '[' (as in '[ -f x ]') is not a glob and must not call list_dir. */
+    {
+        char *bracket_raw[] = {"[", "-f", "x", "]"};
+        char **argv = NULL;
+        size_t argc = 0;
+        size_t before = ctx.list_dir_calls;
+
+        env.nounset = false;
+        EXPECT_TRUE(psh_expand_words(bracket_raw, 4, &env, &argv, &argc, &unbound));
+        EXPECT_TRUE(argc == 4 && strcmp(argv[0], "[") == 0 && ctx.list_dir_calls == before);
+        psh_free_strv(argv, argc);
+    }
 
     /* Glob matcher edge cases */
     EXPECT_TRUE(psh_glob_match("*.txt", "hello.txt"));

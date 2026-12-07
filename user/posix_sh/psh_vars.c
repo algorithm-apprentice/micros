@@ -1,0 +1,288 @@
+#include "user/posix_sh/psh_runtime.h"
+
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static char *var_dup_str(const char *s)
+{
+    size_t len = strlen(s);
+    char *copy = (char *)malloc(len + 1U);
+
+    if (copy != NULL) {
+        memcpy(copy, s, len + 1U);
+    }
+    return copy;
+}
+
+static struct psh_var *var_find(const struct psh_shell *sh, const char *name)
+{
+    for (size_t i = 0; i < sh->var_count; ++i) {
+        if (strcmp(sh->vars[i].name, name) == 0) {
+            return &sh->vars[i];
+        }
+    }
+    return NULL;
+}
+
+void psh_vars_init(struct psh_shell *sh)
+{
+    char cwd[PATH_MAX];
+
+    sh->vars = NULL;
+    sh->var_count = 0;
+    sh->var_cap = 0;
+    if (environ != NULL) {
+        for (size_t i = 0; environ[i] != NULL; ++i) {
+            const char *eq = strchr(environ[i], '=');
+
+            if (eq != NULL && eq > environ[i]) {
+                size_t nlen = (size_t)(eq - environ[i]);
+                char *name = (char *)malloc(nlen + 1U);
+
+                if (name != NULL) {
+                    memcpy(name, environ[i], nlen);
+                    name[nlen] = '\0';
+                    (void)psh_var_set(sh, name, eq + 1, true);
+                    free(name);
+                }
+            }
+        }
+    }
+    if (psh_var_get(sh, "PATH") == NULL) {
+        (void)psh_var_set(sh, "PATH", "/bin:/sbin", true);
+    }
+    if (psh_var_get(sh, "PS1") == NULL) {
+        (void)psh_var_set(sh, "PS1", "micros$ ", false);
+    }
+    if (psh_var_get(sh, "HOME") == NULL) {
+        (void)psh_var_set(sh, "HOME", "/", false);
+    }
+    if (getcwd(cwd, sizeof(cwd)) != NULL) {
+        (void)psh_var_set(sh, "PWD", cwd, false);
+    }
+}
+
+void psh_vars_free(struct psh_shell *sh)
+{
+    for (size_t i = 0; i < sh->var_count; ++i) {
+        free(sh->vars[i].name);
+        free(sh->vars[i].value);
+    }
+    free(sh->vars);
+    sh->vars = NULL;
+    sh->var_count = 0;
+    sh->var_cap = 0;
+    psh_free_strv(sh->pos_argv, (size_t)sh->pos_argc);
+    sh->pos_argv = NULL;
+    sh->pos_argc = 0;
+    free(sh->arg0);
+    sh->arg0 = NULL;
+}
+
+const char *psh_var_get(const struct psh_shell *sh, const char *name)
+{
+    const struct psh_var *v = var_find(sh, name);
+
+    return v != NULL ? v->value : NULL;
+}
+
+bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool mark_export)
+{
+    struct psh_var *v;
+    char *vdup;
+
+    if (name == NULL || value == NULL || !psh_is_valid_name(name, strlen(name))) {
+        return false;
+    }
+    v = var_find(sh, name);
+    if (v != NULL) {
+        vdup = var_dup_str(value);
+        if (vdup == NULL) {
+            return false;
+        }
+        free(v->value);
+        v->value = vdup;
+        if (mark_export) {
+            v->exported = true;
+        }
+        return true;
+    }
+    if (sh->var_count == sh->var_cap) {
+        size_t next_cap = sh->var_cap == 0 ? 16U : sh->var_cap * 2U;
+        struct psh_var *grown = (struct psh_var *)realloc(sh->vars, next_cap * sizeof(*grown));
+
+        if (grown == NULL) {
+            return false;
+        }
+        sh->vars = grown;
+        sh->var_cap = next_cap;
+    }
+    {
+        char *ndup = var_dup_str(name);
+
+        vdup = var_dup_str(value);
+        if (ndup == NULL || vdup == NULL) {
+            free(ndup);
+            free(vdup);
+            return false;
+        }
+        sh->vars[sh->var_count].name = ndup;
+        sh->vars[sh->var_count].value = vdup;
+        sh->vars[sh->var_count].exported = mark_export;
+        ++sh->var_count;
+    }
+    return true;
+}
+
+bool psh_var_unset(struct psh_shell *sh, const char *name)
+{
+    for (size_t i = 0; i < sh->var_count; ++i) {
+        if (strcmp(sh->vars[i].name, name) == 0) {
+            free(sh->vars[i].name);
+            free(sh->vars[i].value);
+            for (size_t j = i + 1U; j < sh->var_count; ++j) {
+                sh->vars[j - 1U] = sh->vars[j];
+            }
+            --sh->var_count;
+            return true;
+        }
+    }
+    return true;
+}
+
+bool psh_var_export(struct psh_shell *sh, const char *name)
+{
+    struct psh_var *v = var_find(sh, name);
+
+    if (v != NULL) {
+        v->exported = true;
+        return true;
+    }
+    return true;
+}
+
+static char *var_make_kv(const char *name, const char *value)
+{
+    size_t nlen = strlen(name);
+    size_t vlen = strlen(value);
+    char *kv = (char *)malloc(nlen + vlen + 2U);
+
+    if (kv == NULL) {
+        return NULL;
+    }
+    memcpy(kv, name, nlen);
+    kv[nlen] = '=';
+    memcpy(kv + nlen + 1U, value, vlen + 1U);
+    return kv;
+}
+
+static bool var_env_has_name(char *const *envp, size_t count, const char *name)
+{
+    size_t nlen = strlen(name);
+
+    for (size_t i = 0; i < count; ++i) {
+        if (strncmp(envp[i], name, nlen) == 0 && envp[i][nlen] == '=') {
+            return true;
+        }
+    }
+    return false;
+}
+
+char **psh_vars_build_envp(
+    const struct psh_shell *sh,
+    char *const *extra_names,
+    char *const *extra_vals,
+    size_t extra_count,
+    size_t max_entries
+)
+{
+    char **envp = (char **)calloc(max_entries + 1U, sizeof(char *));
+    size_t count = 0;
+    const char *path_val;
+
+    if (envp == NULL) {
+        return NULL;
+    }
+    /* 1. Temporary prefix bindings take priority (last binding for a name wins). */
+    for (size_t i = extra_count; i > 0 && count < max_entries; --i) {
+        size_t idx = i - 1U;
+
+        if (!var_env_has_name(envp, count, extra_names[idx])) {
+            char *kv = var_make_kv(extra_names[idx], extra_vals[idx]);
+
+            if (kv == NULL) {
+                psh_vars_free_envp(envp);
+                return NULL;
+            }
+            envp[count++] = kv;
+        }
+    }
+    /* 2. Ensure PATH is always included if exported and not overridden. */
+    path_val = psh_var_get(sh, "PATH");
+    if (path_val != NULL && count < max_entries && !var_env_has_name(envp, count, "PATH")) {
+        const struct psh_var *pv = var_find(sh, "PATH");
+
+        if (pv != NULL && pv->exported) {
+            char *kv = var_make_kv("PATH", path_val);
+
+            if (kv == NULL) {
+                psh_vars_free_envp(envp);
+                return NULL;
+            }
+            envp[count++] = kv;
+        }
+    }
+    /* 3. Include remaining exported variables up to max_entries. */
+    for (size_t i = 0; i < sh->var_count && count < max_entries; ++i) {
+        if (!sh->vars[i].exported || var_env_has_name(envp, count, sh->vars[i].name)) {
+            continue;
+        }
+        {
+            char *kv = var_make_kv(sh->vars[i].name, sh->vars[i].value);
+
+            if (kv == NULL) {
+                psh_vars_free_envp(envp);
+                return NULL;
+            }
+            envp[count++] = kv;
+        }
+    }
+    envp[count] = NULL;
+    return envp;
+}
+
+void psh_vars_free_envp(char **envp)
+{
+    if (envp == NULL) {
+        return;
+    }
+    for (size_t i = 0; envp[i] != NULL; ++i) {
+        free(envp[i]);
+    }
+    free(envp);
+}
+
+void psh_set_positional(struct psh_shell *sh, char *const *argv, int argc)
+{
+    char **next = NULL;
+
+    if (argc > 0) {
+        next = (char **)calloc((size_t)argc + 1U, sizeof(char *));
+        if (next == NULL) {
+            return;
+        }
+        for (int i = 0; i < argc; ++i) {
+            next[i] = var_dup_str(argv[i]);
+            if (next[i] == NULL) {
+                psh_free_strv(next, (size_t)i);
+                return;
+            }
+        }
+    }
+    psh_free_strv(sh->pos_argv, (size_t)sh->pos_argc);
+    sh->pos_argv = next;
+    sh->pos_argc = argc;
+}
