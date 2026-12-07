@@ -191,8 +191,13 @@ static int pty_data(int master, int slave, struct termios *settings)
     }
     if (fcntl(master, F_SETFL, O_NONBLOCK) != 0 || write(master, "s", 1) != 1 || write(slave, "m", 1) != 1
         || tcflush(master, TCIFLUSH) != 0 || read(master, bytes, sizeof(bytes)) != -1 || errno != EAGAIN
-        || read(slave, bytes, 1) != 1 || bytes[0] != 's' || fcntl(master, F_SETFL, 0) != 0) {
+        || read(slave, bytes, 1) != 1 || bytes[0] != 's') {
         return 32;
+    }
+    if (write(master, "t", 1) != 1 || write(slave, "n", 1) != 1 || tcdrain(master) != 0
+        || tcsetattr(master, TCSAFLUSH, settings) != 0 || read(master, bytes, sizeof(bytes)) != -1 || errno != EAGAIN
+        || read(slave, bytes, 1) != 1 || bytes[0] != 't' || fcntl(master, F_SETFL, 0) != 0) {
+        return 33;
     }
     return 0;
 }

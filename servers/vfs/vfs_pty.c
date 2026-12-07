@@ -246,8 +246,29 @@ static enum micros_vfs_core_error pty_name(
     return error;
 }
 
+static bool pty_output_drained(const struct micros_vfs_pty *pair, bool master)
+{
+    /* Manager bytes in the line discipline have reached the slave. Only
+     * a retained write has manager output still waiting to be transmitted. */
+    return master ? pair->first_waiter[MICROS_VFS_PTY_MASTER_WRITE] == 0
+        : pair->output_count == 0 && pair->first_waiter[MICROS_VFS_PTY_SLAVE_WRITE] == 0;
+}
+
+static void pty_flush_queues(struct micros_vfs_pty *pair, bool master, uint64_t selector)
+{
+    bool flush_input = selector != MICROS_TERMIOS_TCOFLUSH;
+    bool flush_output = selector != MICROS_TERMIOS_TCIFLUSH;
+
+    if (master ? flush_input : flush_output) {
+        pair->output_head = pair->output_count = 0;
+    }
+    if (master ? flush_output : flush_input) {
+        micros_tty_ldisc_flush_input(&pair->line);
+    }
+}
+
 static enum micros_vfs_core_error pty_set_attributes(
-    struct micros_vfs_pty *pair, const struct micros_vfs_request *request, const struct micros_vfs_io *io,
+    struct micros_vfs_pty *pair, bool master, const struct micros_vfs_request *request, const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
 )
 {
@@ -263,10 +284,13 @@ static enum micros_vfs_core_error pty_set_attributes(
         action->result = MICROS_VFS_RESULT_MALFORMED;
     } else if ((attributes.c_lflag & MICROS_TERMIOS_ICANON) == 0 && attributes.c_cc[MICROS_TERMIOS_VTIME] != 0) {
         action->result = MICROS_VFS_RESULT_NOT_SUPPORTED;
-    } else if (request->command != MICROS_VFS_TTY_IOCTL_TCSETS && pair->output_count != 0) {
+    } else if (request->command != MICROS_VFS_TTY_IOCTL_TCSETS && !pty_output_drained(pair, master)) {
         action->result = MICROS_VFS_RESULT_TRY_DRAIN;
     } else {
-        micros_tty_ldisc_set_termios(&pair->line, &attributes, request->command == MICROS_VFS_TTY_IOCTL_TCSETSF);
+        if (request->command == MICROS_VFS_TTY_IOCTL_TCSETSF) {
+            pty_flush_queues(pair, master, MICROS_TERMIOS_TCIFLUSH);
+        }
+        micros_tty_ldisc_set_termios(&pair->line, &attributes, false);
     }
     return MICROS_VFS_CORE_OK;
 }
@@ -299,24 +323,14 @@ static enum micros_vfs_result pty_scalar_ioctl(
         pair->unlocked = true;
         return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_TTY_IOCTL_TCDRAIN:
-        return pair->output_count == 0 ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_TRY_DRAIN;
-    case MICROS_VFS_TTY_IOCTL_TCFLSH: {
-        uint64_t selector = request->grant_offset;
-
-        if (selector > MICROS_TERMIOS_TCIOFLUSH) {
+        return pty_output_drained(pair, pty_endpoint_is_master(file))
+            ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_TRY_DRAIN;
+    case MICROS_VFS_TTY_IOCTL_TCFLSH:
+        if (request->grant_offset > MICROS_TERMIOS_TCIOFLUSH) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if (pty_endpoint_is_master(file) && selector != MICROS_TERMIOS_TCIOFLUSH) {
-            selector = selector == MICROS_TERMIOS_TCIFLUSH ? MICROS_TERMIOS_TCOFLUSH : MICROS_TERMIOS_TCIFLUSH;
-        }
-        if (selector != MICROS_TERMIOS_TCIFLUSH) {
-            pair->output_head = pair->output_count = 0;
-        }
-        if (selector != MICROS_TERMIOS_TCOFLUSH) {
-            micros_tty_ldisc_flush_input(&pair->line);
-        }
+        pty_flush_queues(pair, pty_endpoint_is_master(file), request->grant_offset);
         return MICROS_VFS_RESULT_OK;
-    }
     case MICROS_VFS_TTY_IOCTL_TCGETSID:
         return MICROS_VFS_RESULT_NOT_TTY;
     default:
@@ -346,7 +360,7 @@ enum micros_vfs_core_error vfs_pty_ioctl(
     case MICROS_VFS_TTY_IOCTL_TCSETS:
     case MICROS_VFS_TTY_IOCTL_TCSETSW:
     case MICROS_VFS_TTY_IOCTL_TCSETSF:
-        error = pty_set_attributes(pair, request, io, action);
+        error = pty_set_attributes(pair, pty_endpoint_is_master(file), request, io, action);
         wake = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TIOCGWINSZ:
