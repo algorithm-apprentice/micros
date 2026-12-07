@@ -11,6 +11,11 @@
 #include <strings.h>
 #include <unistd.h>
 
+static bool ptx_stdout_ok(void)
+{
+    return fflush(stdout) == 0 && !ferror(stdout);
+}
+
 static bool ptx_write_all(int fd, const char *buf, size_t len)
 {
     size_t off = 0;
@@ -23,6 +28,7 @@ static bool ptx_write_all(int fd, const char *buf, size_t len)
             return false;
         }
         if (w == 0) {
+            errno = EIO;
             return false;
         }
         off += (size_t)w;
@@ -30,16 +36,22 @@ static bool ptx_write_all(int fd, const char *buf, size_t len)
     return true;
 }
 
-static char *ptx_read_line(FILE *fp, size_t *len_out)
+static char *ptx_read_line(FILE *fp, size_t *len_out, int *err_out)
 {
     char *buf = NULL;
     size_t len = 0;
     size_t cap = 0;
     int ch;
 
+    *err_out = 0;
     for (;;) {
         ch = fgetc(fp);
         if (ch == EOF) {
+            if (ferror(fp)) {
+                *err_out = 1;
+                free(buf);
+                return NULL;
+            }
             if (len == 0) {
                 free(buf);
                 return NULL;
@@ -51,6 +63,7 @@ static char *ptx_read_line(FILE *fp, size_t *len_out)
             char *grown = (char *)realloc(buf, ncap);
 
             if (grown == NULL) {
+                *err_out = 1;
                 free(buf);
                 return NULL;
             }
@@ -93,7 +106,7 @@ static bool ptx_parse_nonneg(const char *s, long *out)
     char *end = NULL;
     long v;
 
-    if (s == NULL || s[0] == '\0') {
+    if (s == NULL || !isdigit((unsigned char)s[0])) {
         return false;
     }
     errno = 0;
@@ -160,6 +173,7 @@ int pu_cmd_wc(int argc, char **argv)
         unsigned long lines = 0, words = 0, bytes = 0;
         bool in_word = false;
         int ch;
+        bool read_err = false;
 
         if (fp == NULL) {
             rc = 1;
@@ -177,16 +191,23 @@ int pu_cmd_wc(int argc, char **argv)
                 ++words;
             }
         }
+        if (ferror(fp)) {
+            (void)fprintf(stderr, "wc: %s: read error\n", name != NULL ? name : "-");
+            read_err = true;
+            rc = 1;
+        }
         if (need_close) (void)fclose(fp);
-        ptx_wc_print(opt_l, opt_w, opt_c, lines, words, bytes, name);
-        tot_l += lines;
-        tot_w += words;
-        tot_c += bytes;
+        if (!read_err) {
+            ptx_wc_print(opt_l, opt_w, opt_c, lines, words, bytes, name);
+            tot_l += lines;
+            tot_w += words;
+            tot_c += bytes;
+        }
     }
     if (nfiles > 1) {
         ptx_wc_print(opt_l, opt_w, opt_c, tot_l, tot_w, tot_c, "total");
     }
-    return fflush(stdout) == 0 ? rc : 1;
+    return ptx_stdout_ok() ? rc : 1;
 }
 
 int pu_cmd_head(int argc, char **argv)
@@ -209,11 +230,13 @@ int pu_cmd_head(int argc, char **argv)
             argi += 2;
         } else if (argv[argi][1] == 'n' && argv[argi][2] != '\0') {
             if (!ptx_parse_nonneg(argv[argi] + 2, &count)) {
+                (void)fprintf(stderr, "head: invalid line count '%s'\n", argv[argi] + 2);
                 return 1;
             }
             ++argi;
         } else if (isdigit((unsigned char)argv[argi][1])) {
             if (!ptx_parse_nonneg(argv[argi] + 1, &count)) {
+                (void)fprintf(stderr, "head: invalid line count '%s'\n", argv[argi] + 1);
                 return 1;
             }
             ++argi;
@@ -228,6 +251,7 @@ int pu_cmd_head(int argc, char **argv)
         bool need_close = false;
         FILE *fp = ptx_open_input(name, "head", &need_close);
         long printed = 0;
+        int io_err = 0;
 
         if (fp == NULL) {
             rc = 1;
@@ -238,16 +262,20 @@ int pu_cmd_head(int argc, char **argv)
         }
         while (printed < count) {
             size_t len = 0;
-            char *line = ptx_read_line(fp, &len);
+            char *line = ptx_read_line(fp, &len, &io_err);
 
             if (line == NULL) break;
             (void)fwrite(line, 1, len, stdout);
             free(line);
             ++printed;
         }
+        if (io_err != 0) {
+            (void)fprintf(stderr, "head: %s: read error\n", name != NULL ? name : "-");
+            rc = 1;
+        }
         if (need_close) (void)fclose(fp);
     }
-    return fflush(stdout) == 0 ? rc : 1;
+    return ptx_stdout_ok() ? rc : 1;
 }
 
 int pu_cmd_tail(int argc, char **argv)
@@ -278,8 +306,11 @@ int pu_cmd_tail(int argc, char **argv)
             (void)fprintf(stderr, "tail: invalid option '%s'\n", argv[argi]);
             return 1;
         }
+        from_start = false;
         if (num[0] == '+') {
             from_start = true;
+            ++num;
+        } else if (num[0] == '-') {
             ++num;
         }
         if (!ptx_parse_nonneg(num, &count)) {
@@ -292,6 +323,7 @@ int pu_cmd_tail(int argc, char **argv)
         const char *name = nfiles > 0 ? argv[argi + idx] : NULL;
         bool need_close = false;
         FILE *fp = ptx_open_input(name, "tail", &need_close);
+        int io_err = 0;
 
         if (fp == NULL) {
             rc = 1;
@@ -305,39 +337,74 @@ int pu_cmd_tail(int argc, char **argv)
             size_t len = 0;
             char *line;
 
-            while ((line = ptx_read_line(fp, &len)) != NULL) {
+            while ((line = ptx_read_line(fp, &len, &io_err)) != NULL) {
                 ++line_no;
                 if (line_no >= count) {
                     (void)fwrite(line, 1, len, stdout);
                 }
                 free(line);
             }
-        } else if (count > 0) {
-            char **ring = (char **)calloc((size_t)count, sizeof(char *));
-            size_t *lens = (size_t *)calloc((size_t)count, sizeof(size_t));
-            size_t total = 0;
-
-            if (ring == NULL || lens == NULL) {
-                (void)fprintf(stderr, "tail: out of memory\n");
+            if (io_err != 0) {
+                (void)fprintf(stderr, "tail: %s: read error\n", name != NULL ? name : "-");
                 rc = 1;
-            } else {
-                size_t len = 0;
-                char *line;
+            }
+        } else if (count > 0) {
+            size_t limit = (size_t)count;
+            char **ring = NULL;
+            size_t *lens = NULL;
+            size_t cap = 0;
+            size_t total = 0;
+            size_t len = 0;
+            char *line;
 
-                while ((line = ptx_read_line(fp, &len)) != NULL) {
-                    size_t slot = total % (size_t)count;
+            while ((line = ptx_read_line(fp, &len, &io_err)) != NULL) {
+                if (total < limit) {
+                    if (total == cap) {
+                        size_t ncap = cap == 0 ? 16U : cap * 2U;
+                        char **gr;
+                        size_t *gl;
+
+                        if (ncap > limit) {
+                            ncap = limit;
+                        }
+                        gr = (char **)realloc(ring, ncap * sizeof(*gr));
+                        gl = (size_t *)realloc(lens, ncap * sizeof(*gl));
+                        if (gr == NULL || gl == NULL) {
+                            if (gr != NULL) ring = gr;
+                            if (gl != NULL) lens = gl;
+                            free(line);
+                            io_err = 1;
+                            break;
+                        }
+                        ring = gr;
+                        lens = gl;
+                        cap = ncap;
+                    }
+                    ring[total] = line;
+                    lens[total] = len;
+                    ++total;
+                } else {
+                    size_t slot = total % limit;
 
                     free(ring[slot]);
                     ring[slot] = line;
                     lens[slot] = len;
                     ++total;
                 }
-                {
-                    size_t kept = total < (size_t)count ? total : (size_t)count;
-                    size_t first = total < (size_t)count ? 0 : (total % (size_t)count);
+            }
+            {
+                size_t kept = total < limit ? total : limit;
+                size_t first = total < limit ? 0 : (total % limit);
 
+                if (io_err != 0) {
+                    (void)fprintf(stderr, "tail: %s: read error\n", name != NULL ? name : "-");
+                    rc = 1;
                     for (size_t k = 0; k < kept; ++k) {
-                        size_t slot = (first + k) % (size_t)count;
+                        free(ring[k]);
+                    }
+                } else {
+                    for (size_t k = 0; k < kept; ++k) {
+                        size_t slot = (first + k) % limit;
 
                         (void)fwrite(ring[slot], 1, lens[slot], stdout);
                         free(ring[slot]);
@@ -349,7 +416,7 @@ int pu_cmd_tail(int argc, char **argv)
         }
         if (need_close) (void)fclose(fp);
     }
-    return fflush(stdout) == 0 ? rc : 1;
+    return ptx_stdout_ok() ? rc : 1;
 }
 
 static bool ptx_fixed_match(const char *pat, const char *line, bool icase)
@@ -369,12 +436,34 @@ static bool ptx_fixed_match(const char *pat, const char *line, bool icase)
     return false;
 }
 
+static int ptx_grep_match_any(
+    const char *const *patterns,
+    size_t npats,
+    const char *line,
+    bool fixed,
+    bool icase
+)
+{
+    for (size_t i = 0; i < npats; ++i) {
+        int m = fixed
+            ? (ptx_fixed_match(patterns[i], line, icase) ? 1 : 0)
+            : pu_bre_match(patterns[i], line, icase);
+
+        if (m != 0) {
+            return m;
+        }
+    }
+    return 0;
+}
+
 int pu_cmd_grep(int argc, char **argv)
 {
     bool icase = false, invert = false, line_nums = false, count_only = false;
     bool quiet = false, fixed = false, list_files = false;
     int opt;
-    const char *pattern = NULL;
+    const char **patterns = NULL;
+    size_t npats = 0;
+    size_t pcap = 0;
     int nfiles;
     bool any_match = false;
     bool had_error = false;
@@ -389,22 +478,48 @@ int pu_cmd_grep(int argc, char **argv)
         else if (opt == 'q') quiet = true;
         else if (opt == 'F') fixed = true;
         else if (opt == 'l') list_files = true;
-        else if (opt == 'e') pattern = optarg;
-        else {
+        else if (opt == 'e') {
+            if (npats == pcap) {
+                size_t ncap = pcap == 0 ? 4U : pcap * 2U;
+                const char **grown = (const char **)realloc(
+                    (void *)patterns, ncap * sizeof(*grown)
+                );
+
+                if (grown == NULL) {
+                    free((void *)patterns);
+                    return 2;
+                }
+                patterns = grown;
+                pcap = ncap;
+            }
+            patterns[npats++] = optarg;
+        } else {
             (void)fprintf(stderr, "grep: invalid option -%c\n", optopt);
+            free((void *)patterns);
             return 2;
         }
     }
-    if (pattern == NULL) {
+    if (npats == 0) {
         if (optind >= argc) {
             (void)fprintf(stderr, "grep: missing pattern\n");
+            free((void *)patterns);
             return 2;
         }
-        pattern = argv[optind++];
+        patterns = (const char **)malloc(sizeof(*patterns));
+        if (patterns == NULL) {
+            return 2;
+        }
+        patterns[0] = argv[optind++];
+        npats = 1;
     }
-    if (!fixed && pu_bre_match(pattern, "", icase) < 0) {
-        (void)fprintf(stderr, "grep: invalid regular expression\n");
-        return 2;
+    if (!fixed) {
+        for (size_t i = 0; i < npats; ++i) {
+            if (pu_bre_match(patterns[i], "", icase) < 0) {
+                (void)fprintf(stderr, "grep: invalid regular expression\n");
+                free((void *)patterns);
+                return 2;
+            }
+        }
     }
     nfiles = argc - optind;
     for (int idx = 0; idx < (nfiles > 0 ? nfiles : 1); ++idx) {
@@ -414,13 +529,14 @@ int pu_cmd_grep(int argc, char **argv)
         unsigned long lno = 0;
         unsigned long matches = 0;
         size_t len = 0;
+        int io_err = 0;
         char *line;
 
         if (fp == NULL) {
             had_error = true;
             continue;
         }
-        while ((line = ptx_read_line(fp, &len)) != NULL) {
+        while ((line = ptx_read_line(fp, &len, &io_err)) != NULL) {
             bool had_nl = len > 0 && line[len - 1U] == '\n';
             int m;
 
@@ -428,11 +544,11 @@ int pu_cmd_grep(int argc, char **argv)
             if (had_nl) {
                 line[len - 1U] = '\0';
             }
-            m = fixed ? (ptx_fixed_match(pattern, line, icase) ? 1 : 0)
-                      : pu_bre_match(pattern, line, icase);
+            m = ptx_grep_match_any(patterns, npats, line, fixed, icase);
             if (m < 0) {
                 free(line);
                 if (need_close) (void)fclose(fp);
+                free((void *)patterns);
                 return 2;
             }
             if (invert ? (m == 0) : (m == 1)) {
@@ -441,6 +557,7 @@ int pu_cmd_grep(int argc, char **argv)
                 if (quiet) {
                     free(line);
                     if (need_close) (void)fclose(fp);
+                    free((void *)patterns);
                     return 0;
                 }
                 if (list_files) {
@@ -456,17 +573,18 @@ int pu_cmd_grep(int argc, char **argv)
             }
             free(line);
         }
-        if (ferror(fp)) {
+        if (io_err != 0 || ferror(fp)) {
+            (void)fprintf(stderr, "grep: %s: read error\n", name != NULL ? name : "-");
             had_error = true;
         }
-        if (count_only && !quiet && !list_files) {
+        if (count_only && !quiet && !list_files && io_err == 0) {
             if (nfiles > 1 && name != NULL) (void)printf("%s:", name);
             (void)printf("%lu\n", matches);
         }
         if (need_close) (void)fclose(fp);
     }
-    (void)fflush(stdout);
-    if (had_error) return 2;
+    free((void *)patterns);
+    if (!ptx_stdout_ok() || had_error) return 2;
     return any_match ? 0 : 1;
 }
 
@@ -505,18 +623,19 @@ int pu_cmd_sort(int argc, char **argv)
         }
     }
     nfiles = argc - optind;
-    for (int idx = 0; idx < (nfiles > 0 ? nfiles : 1); ++idx) {
+    for (int idx = 0; idx < (nfiles > 0 ? nfiles : 1) && rc == 0; ++idx) {
         const char *name = nfiles > 0 ? argv[optind + idx] : NULL;
         bool need_close = false;
         FILE *fp = ptx_open_input(name, "sort", &need_close);
         size_t len = 0;
+        int io_err = 0;
         char *line;
 
         if (fp == NULL) {
             rc = 2;
-            continue;
+            break;
         }
-        while ((line = ptx_read_line(fp, &len)) != NULL) {
+        while ((line = ptx_read_line(fp, &len, &io_err)) != NULL) {
             if (len > 0 && line[len - 1U] == '\n') {
                 line[len - 1U] = '\0';
             }
@@ -534,28 +653,35 @@ int pu_cmd_sort(int argc, char **argv)
             }
             lines[count++] = line;
         }
+        if (io_err != 0) {
+            (void)fprintf(stderr, "sort: %s: read error\n", name != NULL ? name : "-");
+            rc = 2;
+        }
         if (need_close) (void)fclose(fp);
     }
-    if (count > 1) {
-        ptx_sort_numeric = opt_n;
-        ptx_sort_icase = opt_f;
-        ptx_sort_reverse = opt_r;
-        qsort(lines, count, sizeof(lines[0]), ptx_sort_cmp);
-    }
-    for (size_t i = 0; i < count; ++i) {
-        if (
-            opt_u && i > 0
-            && pu_compare_lines(lines[i - 1U], lines[i], opt_n, opt_f, false) == 0
-        ) {
-            continue;
+    if (rc == 0) {
+        if (count > 1) {
+            ptx_sort_numeric = opt_n;
+            ptx_sort_icase = opt_f;
+            ptx_sort_reverse = opt_r;
+            qsort(lines, count, sizeof(lines[0]), ptx_sort_cmp);
         }
-        (void)printf("%s\n", lines[i]);
+        for (size_t i = 0; i < count; ++i) {
+            if (
+                opt_u && i > 0
+                && pu_compare_lines(lines[i - 1U], lines[i], opt_n, opt_f, false) == 0
+            ) {
+                continue;
+            }
+            (void)printf("%s\n", lines[i]);
+        }
     }
     for (size_t i = 0; i < count; ++i) {
         free(lines[i]);
     }
     free(lines);
-    return fflush(stdout) == 0 ? rc : 2;
+    if (rc != 0) return rc;
+    return ptx_stdout_ok() ? 0 : 2;
 }
 
 static void ptx_uniq_emit(
@@ -584,6 +710,8 @@ int pu_cmd_uniq(int argc, char **argv)
     char *prev = NULL;
     unsigned long run = 0;
     size_t len = 0;
+    int io_err = 0;
+    int rc = 0;
     char *line;
 
     optind = 1;
@@ -598,6 +726,10 @@ int pu_cmd_uniq(int argc, char **argv)
             return 1;
         }
     }
+    if (argc - optind > 2) {
+        (void)fprintf(stderr, "uniq: extra operand '%s'\n", argv[optind + 2]);
+        return 1;
+    }
     in_fp = ptx_open_input(optind < argc ? argv[optind] : NULL, "uniq", &close_in);
     if (in_fp == NULL) {
         return 1;
@@ -611,7 +743,7 @@ int pu_cmd_uniq(int argc, char **argv)
         }
         close_out = true;
     }
-    while ((line = ptx_read_line(in_fp, &len)) != NULL) {
+    while ((line = ptx_read_line(in_fp, &len, &io_err)) != NULL) {
         bool same;
 
         if (len > 0 && line[len - 1U] == '\n') {
@@ -633,13 +765,21 @@ int pu_cmd_uniq(int argc, char **argv)
             run = 1;
         }
     }
-    if (prev != NULL) {
+    if (io_err != 0) {
+        (void)fprintf(stderr, "uniq: read error\n");
+        rc = 1;
+    } else if (prev != NULL) {
         ptx_uniq_emit(out_fp, prev, run, opt_c, opt_d, opt_u);
-        free(prev);
     }
+    free(prev);
     if (close_in) (void)fclose(in_fp);
-    if (close_out) return fclose(out_fp) == 0 ? 0 : 1;
-    return fflush(out_fp) == 0 ? 0 : 1;
+    if (fflush(out_fp) != 0 || ferror(out_fp)) {
+        rc = 1;
+    }
+    if (close_out && fclose(out_fp) != 0) {
+        rc = 1;
+    }
+    return rc;
 }
 
 int pu_cmd_cut(int argc, char **argv)
@@ -649,7 +789,7 @@ int pu_cmd_cut(int argc, char **argv)
     bool by_char = false;
     bool suppress = false;
     const char *list_spec = NULL;
-    struct pu_range ranges[PU_CUT_RANGE_MAX];
+    struct pu_range *ranges;
     size_t rcount = 0;
     int opt;
     int nfiles;
@@ -677,11 +817,16 @@ int pu_cmd_cut(int argc, char **argv)
             return 1;
         }
     }
+    ranges = (struct pu_range *)malloc(PU_CUT_RANGE_MAX * sizeof(*ranges));
+    if (ranges == NULL) {
+        return 1;
+    }
     if (
         (by_field == by_char)
         || !pu_parse_cut_ranges(list_spec, ranges, PU_CUT_RANGE_MAX, &rcount)
     ) {
         (void)fprintf(stderr, "cut: invalid range specification\n");
+        free(ranges);
         return 1;
     }
     nfiles = argc - optind;
@@ -690,13 +835,14 @@ int pu_cmd_cut(int argc, char **argv)
         bool need_close = false;
         FILE *fp = ptx_open_input(name, "cut", &need_close);
         size_t len = 0;
+        int io_err = 0;
         char *line;
 
         if (fp == NULL) {
             rc = 1;
             continue;
         }
-        while ((line = ptx_read_line(fp, &len)) != NULL) {
+        while ((line = ptx_read_line(fp, &len, &io_err)) != NULL) {
             if (len > 0 && line[len - 1U] == '\n') {
                 line[--len] = '\0';
             }
@@ -737,9 +883,14 @@ int pu_cmd_cut(int argc, char **argv)
             }
             free(line);
         }
+        if (io_err != 0) {
+            (void)fprintf(stderr, "cut: %s: read error\n", name != NULL ? name : "-");
+            rc = 1;
+        }
         if (need_close) (void)fclose(fp);
     }
-    return fflush(stdout) == 0 ? rc : 1;
+    free(ranges);
+    return ptx_stdout_ok() ? rc : 1;
 }
 
 int pu_cmd_tr(int argc, char **argv)
@@ -747,6 +898,8 @@ int pu_cmd_tr(int argc, char **argv)
     bool del = false;
     bool squeeze = false;
     int opt;
+    int nops;
+    int expected_ops;
     unsigned char *set1;
     unsigned char *set2;
     size_t len1 = 0;
@@ -757,6 +910,7 @@ int pu_cmd_tr(int argc, char **argv)
     uint8_t *sq_mask;
     int prev = -1;
     int ch;
+    int rc = 0;
 
     optind = 1;
     opterr = 0;
@@ -768,8 +922,10 @@ int pu_cmd_tr(int argc, char **argv)
             return 1;
         }
     }
-    if (optind >= argc || (((!del && !squeeze) || (del && squeeze)) && optind + 1 >= argc)) {
-        (void)fprintf(stderr, "tr: missing operand\n");
+    nops = argc - optind;
+    expected_ops = (del != squeeze) ? 1 : 2;
+    if (nops != expected_ops) {
+        (void)fprintf(stderr, "tr: invalid operand count\n");
         return 1;
     }
     set1 = (unsigned char *)malloc(256);
@@ -791,7 +947,7 @@ int pu_cmd_tr(int argc, char **argv)
         free(tables);
         return 1;
     }
-    if (optind + 1 < argc) {
+    if (expected_ops == 2) {
         if (!pu_expand_tr_set(argv[optind + 1], set2, 256, &len2)) {
             (void)fprintf(stderr, "tr: invalid set2\n");
             free(set1);
@@ -815,7 +971,7 @@ int pu_cmd_tr(int argc, char **argv)
         if (squeeze) {
             for (size_t i = 0; i < len2; ++i) sq_mask[set2[i]] = 1;
         }
-    } else if (len2 > 0) {
+    } else if (expected_ops == 2) {
         for (size_t i = 0; i < len1; ++i) {
             map[set1[i]] = set2[i < len2 ? i : (len2 - 1U)];
         }
@@ -840,12 +996,16 @@ int pu_cmd_tr(int argc, char **argv)
         }
         prev = (int)c;
         if (putchar((int)c) == EOF) {
-            free(tables);
-            return 1;
+            rc = 1;
+            break;
         }
     }
+    if (ferror(stdin)) {
+        (void)fprintf(stderr, "tr: read error\n");
+        rc = 1;
+    }
     free(tables);
-    return fflush(stdout) == 0 ? 0 : 1;
+    return (rc == 0 && ptx_stdout_ok()) ? 0 : 1;
 }
 
 int pu_cmd_tee(int argc, char **argv)
@@ -943,6 +1103,9 @@ int pu_cmd_cmp(int argc, char **argv)
         (void)fprintf(stderr, "cmp: usage: cmp [-s] file1 file2\n");
         return 2;
     }
+    if (strcmp(argv[optind], "-") == 0 && strcmp(argv[optind + 1], "-") == 0) {
+        return 0;
+    }
     f1 = ptx_open_input(argv[optind], "cmp", &c1);
     f2 = ptx_open_input(argv[optind + 1], "cmp", &c2);
     if (f1 == NULL || f2 == NULL) {
@@ -954,6 +1117,11 @@ int pu_cmd_cmp(int argc, char **argv)
         int a = fgetc(f1);
         int b = fgetc(f2);
 
+        if (ferror(f1) || ferror(f2)) {
+            (void)fprintf(stderr, "cmp: read error\n");
+            rc = 2;
+            break;
+        }
         if (a == EOF && b == EOF) {
             break;
         }
@@ -980,10 +1148,8 @@ int pu_cmd_cmp(int argc, char **argv)
             ++line_no;
         }
     }
-    if (ferror(f1) || ferror(f2)) {
-        rc = 2;
-    }
     if (c1) (void)fclose(f1);
     if (c2) (void)fclose(f2);
+    if (!ptx_stdout_ok()) return 2;
     return rc;
 }

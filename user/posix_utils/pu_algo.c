@@ -157,32 +157,36 @@ int pu_bre_match(const char *pattern, const char *line, bool icase)
     line_len = strlen(line);
     {
         uint64_t accept = UINT64_C(1) << count;
-        size_t max_start = anchor_start ? 0 : line_len;
+        uint64_t states = pua_epsilon_closure(UINT64_C(1), atoms, count);
 
-        for (size_t start = 0; start <= max_start; ++start) {
-            uint64_t states = pua_epsilon_closure(UINT64_C(1), atoms, count);
+        if ((states & accept) != 0 && (!anchor_end || line_len == 0)) {
+            matched = 1;
+        }
+        for (
+            size_t pos = 0;
+            !matched && pos < line_len && (states != 0 || !anchor_start);
+            ++pos
+        ) {
+            unsigned char ch = (unsigned char)line[pos];
+            uint64_t next = 0;
 
-            if ((states & accept) != 0 && (!anchor_end || start == line_len)) {
+            if (!anchor_start) {
+                states |= pua_epsilon_closure(UINT64_C(1), atoms, count);
+            }
+            for (size_t i = 0; i < count; ++i) {
+                if ((states & (UINT64_C(1) << i)) != 0 && pua_atom_matches(&atoms[i], ch, icase)) {
+                    next |= atoms[i].star ? (UINT64_C(1) << i) : (UINT64_C(1) << (i + 1U));
+                }
+            }
+            states = pua_epsilon_closure(next, atoms, count);
+            if ((states & accept) != 0 && (!anchor_end || pos + 1U == line_len)) {
                 matched = 1;
-                break;
             }
-            for (size_t pos = start; pos < line_len && states != 0; ++pos) {
-                unsigned char ch = (unsigned char)line[pos];
-                uint64_t next = 0;
-
-                for (size_t i = 0; i < count; ++i) {
-                    if ((states & (UINT64_C(1) << i)) != 0 && pua_atom_matches(&atoms[i], ch, icase)) {
-                        next |= atoms[i].star ? (UINT64_C(1) << i) : (UINT64_C(1) << (i + 1U));
-                    }
-                }
-                states = pua_epsilon_closure(next, atoms, count);
-                if ((states & accept) != 0 && (!anchor_end || pos + 1U == line_len)) {
-                    matched = 1;
-                    break;
-                }
-            }
-            if (matched) {
-                break;
+        }
+        if (!matched && !anchor_start) {
+            states = pua_epsilon_closure(UINT64_C(1), atoms, count);
+            if ((states & accept) != 0) {
+                matched = 1;
             }
         }
     }
@@ -190,7 +194,12 @@ int pu_bre_match(const char *pattern, const char *line, bool icase)
     return matched;
 }
 
-bool pu_parse_mode(const char *spec, unsigned int cur_mode, unsigned int *out_mode)
+bool pu_parse_mode(
+    const char *spec,
+    unsigned int cur_mode,
+    unsigned int umask_val,
+    unsigned int *out_mode
+)
 {
     const char *p = spec;
     unsigned int mode;
@@ -220,17 +229,21 @@ bool pu_parse_mode(const char *spec, unsigned int cur_mode, unsigned int *out_mo
     mode = cur_mode & 07777U;
     for (;;) {
         unsigned int who = 0;
+        bool who_specified = false;
+        unsigned int eff_mask = 0;
         bool had_op = false;
 
         while (*p == 'u' || *p == 'g' || *p == 'o' || *p == 'a') {
+            who_specified = true;
             if (*p == 'u') who |= 1U;
             else if (*p == 'g') who |= 2U;
             else if (*p == 'o') who |= 4U;
             else who |= 7U;
             ++p;
         }
-        if (who == 0) {
+        if (!who_specified) {
             who = 7U;
+            eff_mask = umask_val & 0777U;
         }
         while (*p == '+' || *p == '-' || *p == '=') {
             char op = *p++;
@@ -260,9 +273,11 @@ bool pu_parse_mode(const char *spec, unsigned int cur_mode, unsigned int *out_mo
                     bits |= 01000U;
                 }
             }
+            bits &= ~eff_mask;
             if ((who & 1U) != 0) clear_mask |= 04700U;
             if ((who & 2U) != 0) clear_mask |= 02070U;
-            if ((who & 4U) != 0) clear_mask |= 01007U;
+            if ((who & 4U) != 0) clear_mask |= 00007U;
+            if (who == 7U) clear_mask |= 01000U;
             if (op == '+') {
                 mode |= bits;
             } else if (op == '-') {

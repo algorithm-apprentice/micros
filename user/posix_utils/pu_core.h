@@ -18,8 +18,13 @@ struct pu_range {
 /* Returns 1 on match, 0 on no match, -1 on invalid BRE syntax/overflow. */
 int pu_bre_match(const char *pattern, const char *line, bool icase);
 
-/* Parses octal or symbolic chmod spec against cur_mode. */
-bool pu_parse_mode(const char *spec, unsigned int cur_mode, unsigned int *out_mode);
+/* Parses octal or symbolic chmod spec against cur_mode and umask_val. */
+bool pu_parse_mode(
+    const char *spec,
+    unsigned int cur_mode,
+    unsigned int umask_val,
+    unsigned int *out_mode
+);
 
 bool pu_basename(const char *path, const char *suffix, char *out, size_t cap);
 bool pu_dirname(const char *path, char *out, size_t cap);

@@ -11,6 +11,11 @@
 
 extern char **environ;
 
+static bool pus_stdout_ok(void)
+{
+    return fflush(stdout) == 0 && !ferror(stdout);
+}
+
 int pu_cmd_basename(int argc, char **argv)
 {
     int argi = 1;
@@ -33,7 +38,7 @@ int pu_cmd_basename(int argc, char **argv)
     }
     (void)printf("%s\n", out);
     free(out);
-    return fflush(stdout) == 0 ? 0 : 1;
+    return pus_stdout_ok() ? 0 : 1;
 }
 
 int pu_cmd_dirname(int argc, char **argv)
@@ -58,7 +63,7 @@ int pu_cmd_dirname(int argc, char **argv)
     }
     (void)printf("%s\n", out);
     free(out);
-    return fflush(stdout) == 0 ? 0 : 1;
+    return pus_stdout_ok() ? 0 : 1;
 }
 
 int pu_cmd_id(int argc, char **argv)
@@ -87,6 +92,10 @@ int pu_cmd_id(int argc, char **argv)
         (void)fprintf(stderr, "id: -r requires -u or -g\n");
         return 1;
     }
+    if (optind < argc) {
+        (void)fprintf(stderr, "id: user lookup '%s' not supported\n", argv[optind]);
+        return 1;
+    }
     if (opt_u) {
         (void)printf("%u\n", (unsigned int)(opt_r ? getuid() : geteuid()));
     } else if (opt_g) {
@@ -94,7 +103,7 @@ int pu_cmd_id(int argc, char **argv)
     } else {
         (void)printf("uid=%u gid=%u\n", (unsigned int)getuid(), (unsigned int)getgid());
     }
-    return fflush(stdout) == 0 ? 0 : 1;
+    return pus_stdout_ok() ? 0 : 1;
 }
 
 int pu_cmd_env(int argc, char **argv)
@@ -102,9 +111,18 @@ int pu_cmd_env(int argc, char **argv)
     static char *empty_env[1] = {NULL};
     int i = 1;
 
-    if (i < argc && (strcmp(argv[i], "-i") == 0 || strcmp(argv[i], "-") == 0)) {
-        environ = empty_env;
-        ++i;
+    while (i < argc && argv[i][0] == '-') {
+        if (strcmp(argv[i], "--") == 0) {
+            ++i;
+            break;
+        }
+        if (strcmp(argv[i], "-i") == 0 || strcmp(argv[i], "-") == 0) {
+            environ = empty_env;
+            ++i;
+        } else {
+            (void)fprintf(stderr, "env: invalid option '%s'\n", argv[i]);
+            return 125;
+        }
     }
     while (i < argc && strchr(argv[i], '=') != NULL) {
         const char *eq = strchr(argv[i], '=');
@@ -124,7 +142,7 @@ int pu_cmd_env(int argc, char **argv)
                 (void)printf("%s\n", environ[k]);
             }
         }
-        return fflush(stdout) == 0 ? 0 : 1;
+        return pus_stdout_ok() ? 0 : 125;
     }
     (void)execvp(argv[i], argv + i);
     {
@@ -199,15 +217,26 @@ int pu_cmd_echo(int argc, char **argv)
     if (nl) {
         (void)putchar('\n');
     }
-    return fflush(stdout) == 0 ? 0 : 1;
+    return pus_stdout_ok() ? 0 : 1;
 }
 
 int pu_cmd_pwd(int argc, char **argv)
 {
+    int opt;
     char *cwd;
 
-    (void)argc;
-    (void)argv;
+    optind = 1;
+    opterr = 0;
+    while ((opt = getopt(argc, argv, "LP")) != -1) {
+        if (opt != 'L' && opt != 'P') {
+            (void)fprintf(stderr, "pwd: invalid option -%c\n", optopt);
+            return 1;
+        }
+    }
+    if (optind < argc) {
+        (void)fprintf(stderr, "pwd: extra operand '%s'\n", argv[optind]);
+        return 1;
+    }
     cwd = (char *)malloc(PATH_MAX);
     if (cwd == NULL || getcwd(cwd, PATH_MAX) == NULL) {
         free(cwd);
@@ -215,7 +244,7 @@ int pu_cmd_pwd(int argc, char **argv)
     }
     (void)printf("%s\n", cwd);
     free(cwd);
-    return fflush(stdout) == 0 ? 0 : 1;
+    return pus_stdout_ok() ? 0 : 1;
 }
 
 int pu_cmd_true(int argc, char **argv)

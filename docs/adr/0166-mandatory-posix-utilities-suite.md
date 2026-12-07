@@ -49,14 +49,14 @@ policy (`MICROS_APPLICATION_IMAGE_PAGE_MAX = 15`):
   - `ls` mode formatter (`pu_format_ls_mode`) and `sort` line comparator
     (`pu_compare_lines`: lexical, numeric `-n`, fold-case `-f`, reverse `-r`).
 - **Filesystem utilities (`pu_fs.c`)**:
-  `mkdir` (`-p`, `-m`), `rmdir` (`-p`), `rm` (`-f`, `-r`/`-R`), `cp` (`-r`/`-R`),
-  `mv` (`-f`), `ln` (`-f`), `touch` (`-c`), `chmod` (octal + symbolic), `ls`
-  (`-a`, `-l`, `-1`, `-d`), `cat` (`-u`).
+  `mkdir` (`-p`, `-m`), `rmdir` (`-p`), `rm` (`-f`, `-r`/`-R`), `cp` (`-r`/`-R`,
+  `-p`), `mv` (`-f`), `ln` (`-f`), `touch` (`-c`), `chmod` (octal + symbolic),
+  `ls` (`-a`, `-l`, `-1`, `-d`), `cat` (`-u`).
 - **Text-processing utilities (`pu_text.c`)**:
-  `wc` (`-l`, `-w`, `-c`), `head` (`-n`, `-N`), `tail` (`-n`, `-n +N`), `grep`
-  (`-i`, `-v`, `-n`, `-c`, `-q`, `-F`, `-l`), `sort` (`-r`, `-n`, `-u`, `-f`),
-  `uniq` (`-c`, `-d`, `-u`, `-i`), `cut` (`-d`, `-f`, `-c`), `tr` (`-d`, `-s`),
-  `tee` (`-a`), `cmp` (`-s`).
+  `wc` (`-l`, `-w`, `-c`), `head` (`-n`, `-N`), `tail` (`-n`, `-n +N`, `-n -N`),
+  `grep` (`-i`, `-v`, `-n`, `-c`, `-q`, `-F`, `-l`, `-e`), `sort` (`-r`, `-n`,
+  `-u`, `-f`), `uniq` (`-c`, `-d`, `-u`, `-i`), `cut` (`-d`, `-f`, `-c`, `-b`,
+  `-s`), `tr` (`-d`, `-s`), `tee` (`-a`, `-i`), `cmp` (`-s`).
 - **Path, identity, and process utilities (`pu_sys.c`)**:
   `basename`, `dirname`, `id` (`-u`, `-g`, `-r`), `env` (`-i`, `NAME=VAL`),
   `sleep` (integer and fractional seconds via `nanosleep`), `echo` (`-n`),
@@ -74,10 +74,11 @@ copied MINIX or NetBSD source text).
 
 - Keep all existing v0.1 and Milestone 9-10 Slice 1 presets untouched.
 - Add `MICROS_BUILD_POSIX_UTILS_TEST` (`riscv64-posix-utils-test` /
-  `test-qemu-posix-utils`), which combines the POSIX shell (`user/posix_sh/` as
-  `/bin/sh`) with `/bin/putils` in the RAMFS seed (passing `-Wl,--discard-all`
-  on `MICROS_BUILD_POSIX_UTILS_TEST` application targets so both the POSIX shell
-  and the full utility suite fit comfortably inside the 64-block RAMFS seed).
+  `test-qemu-posix-utils`), which seeds `/sbin/init`, `/bin/sh`
+  (`user/posix_sh/`), and `/bin/putils` (`user/posix_utils/`) in place of the
+  four standalone v0.1 binaries (`echo`, `cat`, `ls`, `ps`) so both the POSIX
+  shell and the full utility suite (plus runtime copy space) fit comfortably
+  inside the 64-block RAMFS seed.
 - Verify portable algorithms under host ASan/UBSan (`posix-utils` CTest,
   including randomized BRE/sort/tr/cut/chmod stress testing with replayable
   seed) and verify real multi-utility shell pipelines, `argv[0]` basename

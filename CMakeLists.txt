@@ -3282,6 +3282,9 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_utils_test
         tests/host/posix_utils_test.c
         user/posix_utils/pu_algo.c
+        user/posix_utils/pu_fs.c
+        user/posix_utils/pu_text.c
+        user/posix_utils/pu_sys.c
     )
     add_executable(
         pm_service_request_test
@@ -3845,9 +3848,7 @@ if(
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_shell_unlink)
         endif()
         if(MICROS_BUILD_POSIX_UTILS_TEST)
-            foreach(_app micros_init micros_shell micros_echo micros_cat micros_ls micros_ps)
-                target_link_options("${_app}" PRIVATE -Wl,--discard-all)
-            endforeach()
+            target_link_options(micros_init PRIVATE -Wl,--discard-all)
             micros_add_posix_application(
                 micros_posix_utils
                 putils
@@ -3857,7 +3858,6 @@ if(
                 user/posix_utils/pu_sys.c
                 user/posix_utils/pu_main.c
             )
-            target_link_options(micros_posix_utils PRIVATE -Wl,--discard-all)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-utils-elf "$<TARGET_FILE:micros_posix_utils>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_utils)
         endif()
@@ -7381,7 +7381,7 @@ elseif(MICROS_BUILD_POSIX_UTILS_TEST)
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "245020637574202d643a202d6632202f6574632f772f64617461207c20245020747220612d7a20412d5a207c2024502068656164202d6e2033207c202450207461696c202d6e2032202626202450207763202d6c202d77202f6574632f772f646174612026262024502067726570202d6e20275e353a27202f6574632f772f64757020262620245020636d70202d73202f6574632f772f64617461202f6574632f772f647570202626206563686f2054585f504153530d"
             --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "2450206370202d70202f62696e2f707574696c73202f6574632f772f7763202626202f6574632f772f7763202d6c202f6574632f772f6461746120262620245020726d202f6574632f772f7763202626202450207472756520262620212024502066616c736520262620245020707764202626202450206563686f202d6e2044495350415443485f4f4b202626206563686f205f444f4e450d"
+            --serial-input-step-hex "245020726d202d7266202f6574632f772f61202f6574632f772f63202f6574632f772f647570202626202450206370202d70202f62696e2f707574696c73202f6574632f772f7763202626202f6574632f772f7763202d6c202f6574632f772f6461746120262620245020726d202f6574632f772f7763202626202450207472756520262620212024502066616c736520262620245020707764202626202450206563686f202d6e2044495350415443485f4f4b202626206563686f205f444f4e450d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "245020626173656e616d65202f6574632f772f646174612e747874202e747874202626202450206469726e616d65202f6574632f772f646174612e747874202626202450206964202d7520262620245020656e76202d69204b3d393920245020656e7620262620245020736c65657020302e303220262620245020726d202d7266202f6574632f772026262021205b202d65202f6574632f77205d202626206563686f205359535f504153530d"
             --serial-input-step-trigger [=[micros$ ]=]
@@ -7404,7 +7404,7 @@ elseif(MICROS_BUILD_POSIX_UTILS_TEST)
             --exact-transcript-line "4 4 /etc/w/data"
             --exact-transcript-line "4:5:gamma"
             --exact-transcript-line "TX_PASS"
-            --exact-transcript-line [=[micros$ $P cp -p /bin/putils /etc/w/wc && /etc/w/wc -l /etc/w/data && $P rm /etc/w/wc && $P true && ! $P false && $P pwd && $P echo -n DISPATCH_OK && echo _DONE]=]
+            --exact-transcript-line [=[micros$ $P rm -rf /etc/w/a /etc/w/c /etc/w/dup && $P cp -p /bin/putils /etc/w/wc && /etc/w/wc -l /etc/w/data && $P rm /etc/w/wc && $P true && ! $P false && $P pwd && $P echo -n DISPATCH_OK && echo _DONE]=]
             --exact-transcript-line "4 /etc/w/data"
             --exact-transcript-line "/"
             --exact-transcript-line "DISPATCH_OK_DONE"
