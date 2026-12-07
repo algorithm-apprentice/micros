@@ -239,7 +239,20 @@ static bool protocol_reserved_payloads(
         2,
         0
     );
-    work->message.payload[36] = 1;
+    work->message.payload[44] = 1;
+    EXPECT_TRUE(
+        ramfs_test_failure_preserves_state(
+            fixture,
+            &work->message,
+            MICROS_RAMFS_RESULT_MALFORMED
+        )
+    );
+    memset(&work->message, 0, sizeof(work->message));
+    work->message.source = fixture->state.vfs_endpoint;
+    work->message.type = MICROS_RAMFS_MESSAGE_SETATTR;
+    work->message.reply_token = 99;
+    ramfs_test_write_u32_le(&work->message.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
+    work->message.payload[32] = 1;
     EXPECT_TRUE(
         ramfs_test_failure_preserves_state(
             fixture,

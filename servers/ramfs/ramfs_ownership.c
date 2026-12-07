@@ -252,6 +252,7 @@ enum micros_ramfs_result ramfs_handle_mount(
     state->phase = MICROS_RAMFS_PHASE_MOUNTED;
     fields->node = ramfs_node_handle(0, root);
     fields->mode = root->mode;
+    fields->position = (uint64_t)root->uid | ((uint64_t)root->gid << 32);
     return MICROS_RAMFS_RESULT_OK;
 }
 

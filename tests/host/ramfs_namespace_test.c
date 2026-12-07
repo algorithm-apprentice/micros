@@ -931,6 +931,55 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
     memcpy(fixture->bus.storage, "db", 3);
     msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, root, 3);
     EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+
+    /* 5. CREATE with uid/gid + SETATTR (mode with SUID/SGID/ISVTX, uid, gid) + malformed check. */
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "cred", 5);
+    msg = ramfs_test_create_request(
+        MICROS_RAMFS_MESSAGE_CREATE, root, MICROS_RAMFS_MODE_REGULAR | UINT32_C(0640), 5, 0
+    );
+    ramfs_test_write_u32_le(&msg.payload[36], 1000);
+    ramfs_test_write_u32_le(&msg.payload[40], 2000);
+    EXPECT_TRUE(
+        ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+        && ramfs_test_read_u64_le(&action.message.payload[32])
+            == (UINT64_C(1000) | (UINT64_C(2000) << 32))
+    );
+    {
+        uint64_t cred_h = ramfs_test_read_u64_le(&action.message.payload[16]);
+
+        memset(&msg, 0, sizeof(msg));
+        msg.source = fixture->state.vfs_endpoint;
+        msg.type = MICROS_RAMFS_MESSAGE_SETATTR;
+        msg.reply_token = 555;
+        ramfs_test_write_u32_le(&msg.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
+        ramfs_test_write_u64_le(&msg.payload[8], cred_h);
+        ramfs_test_write_u32_le(
+            &msg.payload[16],
+            MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID | MICROS_RAMFS_SETATTR_GID
+        );
+        ramfs_test_write_u32_le(&msg.payload[20], UINT32_C(04755));
+        ramfs_test_write_u32_le(&msg.payload[24], 500);
+        ramfs_test_write_u32_le(&msg.payload[28], 600);
+        EXPECT_TRUE(
+            ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+            && ramfs_test_read_u32_le(&action.message.payload[44])
+                == (MICROS_RAMFS_MODE_REGULAR | UINT32_C(04755))
+            && ramfs_test_read_u64_le(&action.message.payload[32])
+                == (UINT64_C(500) | (UINT64_C(600) << 32))
+        );
+        /* Invalid mode bit outside 0x0fff rejected. */
+        ramfs_test_write_u32_le(&msg.payload[20], UINT32_C(0x1000));
+        EXPECT_TRUE(
+            ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_MALFORMED)
+        );
+        msg = ramfs_test_putnode_request(cred_h, 1);
+        EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+        ramfs_test_reset_bus(fixture);
+        memcpy(fixture->bus.storage, "cred", 5);
+        msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 5);
+        EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    }
     EXPECT_TRUE(
         fixture->state.node_count == baseline_nodes
         && fixture->state.allocated_block_count == baseline_blocks

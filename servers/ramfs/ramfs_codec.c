@@ -74,7 +74,7 @@ static bool request_type_is_known(uint32_t type)
         (type >= MICROS_RAMFS_MESSAGE_MOUNT
             && type <= MICROS_RAMFS_MESSAGE_PUTNODE)
         || (type >= MICROS_RAMFS_MESSAGE_UNLINK
-            && type <= MICROS_RAMFS_MESSAGE_MKFIFO)
+            && type <= MICROS_RAMFS_MESSAGE_SETATTR)
     );
 }
 
@@ -138,7 +138,7 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
     case MICROS_RAMFS_MESSAGE_CREATE:
     case MICROS_RAMFS_MESSAGE_MKDIR:
     case MICROS_RAMFS_MESSAGE_MKFIFO:
-        if (!ramfs_bytes_are_zero(&message->payload[36], 12)) {
+        if (!ramfs_bytes_are_zero(&message->payload[44], 4)) {
             return MICROS_RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
@@ -146,6 +146,18 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.grant = ramfs_read_u32_le(&message->payload[20]);
         decoded.grant_offset = read_u64_le(&message->payload[24]);
         decoded.length = ramfs_read_u32_le(&message->payload[32]);
+        decoded.uid = ramfs_read_u32_le(&message->payload[36]);
+        decoded.gid = ramfs_read_u32_le(&message->payload[40]);
+        break;
+    case MICROS_RAMFS_MESSAGE_SETATTR:
+        if (!ramfs_bytes_are_zero(&message->payload[32], 16)) {
+            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+        }
+        decoded.node = read_u64_le(&message->payload[8]);
+        decoded.attr_mask = ramfs_read_u32_le(&message->payload[16]);
+        decoded.mode = ramfs_read_u32_le(&message->payload[20]);
+        decoded.uid = ramfs_read_u32_le(&message->payload[24]);
+        decoded.gid = ramfs_read_u32_le(&message->payload[28]);
         break;
     case MICROS_RAMFS_MESSAGE_UNLINK:
     case MICROS_RAMFS_MESSAGE_RMDIR:

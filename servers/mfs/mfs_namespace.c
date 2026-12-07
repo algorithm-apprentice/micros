@@ -236,6 +236,7 @@ static void reply_with_node(struct mfs_request *request, uint32_t ino)
     request->reply.aux[1] = inode->generation;
     request->reply.aux[2] = inode->mode;
     request->reply.value[0] = inode->size;
+    request->reply.value[1] = (uint64_t)inode->uid | ((uint64_t)inode->gid << 32);
 }
 
 enum micros_mfs_result mfs_lookup(struct mfs_request *request)
