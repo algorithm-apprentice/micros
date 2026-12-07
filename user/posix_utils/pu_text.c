@@ -899,7 +899,6 @@ int pu_cmd_tr(int argc, char **argv)
     bool squeeze = false;
     int opt;
     int nops;
-    int expected_ops;
     unsigned char *set1;
     unsigned char *set2;
     size_t len1 = 0;
@@ -923,8 +922,12 @@ int pu_cmd_tr(int argc, char **argv)
         }
     }
     nops = argc - optind;
-    expected_ops = (del != squeeze) ? 1 : 2;
-    if (nops != expected_ops) {
+    if (
+        (del && !squeeze && nops != 1)
+        || (!del && squeeze && nops != 1 && nops != 2)
+        || ((!del && !squeeze) && nops != 2)
+        || ((del && squeeze) && nops != 2)
+    ) {
         (void)fprintf(stderr, "tr: invalid operand count\n");
         return 1;
     }
@@ -947,7 +950,7 @@ int pu_cmd_tr(int argc, char **argv)
         free(tables);
         return 1;
     }
-    if (expected_ops == 2) {
+    if (nops == 2) {
         if (!pu_expand_tr_set(argv[optind + 1], set2, 256, &len2)) {
             (void)fprintf(stderr, "tr: invalid set2\n");
             free(set1);
@@ -971,7 +974,7 @@ int pu_cmd_tr(int argc, char **argv)
         if (squeeze) {
             for (size_t i = 0; i < len2; ++i) sq_mask[set2[i]] = 1;
         }
-    } else if (expected_ops == 2) {
+    } else if (nops == 2) {
         for (size_t i = 0; i < len1; ++i) {
             map[set1[i]] = set2[i < len2 ? i : (len2 - 1U)];
         }

@@ -519,6 +519,41 @@ static bool test_applet_regressions(void)
             if (pu_cmd_touch(3, av_touch_c) == 0) goto fail_log;
         }
 
+        /* tr -s with 2 operands (translate + squeeze) must work; excess operands rejected. */
+        {
+            char *av_tr_s2[] = {"tr", "-s", "a-z", "A-Z", NULL};
+            char *av_tr_s3[] = {"tr", "-s", "a", "b", "c", NULL};
+            int saved_in = dup(STDIN_FILENO);
+            int in_fd;
+
+            (void)snprintf(p3, sizeof(p3), "%s/tr_in", root);
+            if (!write_text_file(p3, "aaabbb\n")) {
+                if (saved_in >= 0) (void)close(saved_in);
+                goto fail_log;
+            }
+            in_fd = open(p3, O_RDONLY);
+            if (saved_in < 0 || in_fd < 0) {
+                if (saved_in >= 0) (void)close(saved_in);
+                if (in_fd >= 0) (void)close(in_fd);
+                goto fail_log;
+            }
+            (void)dup2(in_fd, STDIN_FILENO);
+            (void)close(in_fd);
+            clearerr(stdin);
+            if (
+                run_capturing_stdout(pu_cmd_tr, 4, av_tr_s2, out_file, captured, sizeof(captured)) != 0
+                || strcmp(captured, "AB\n") != 0
+            ) {
+                (void)dup2(saved_in, STDIN_FILENO);
+                (void)close(saved_in);
+                goto fail_log;
+            }
+            (void)dup2(saved_in, STDIN_FILENO);
+            (void)close(saved_in);
+            reset_getopt();
+            if (pu_cmd_tr(5, av_tr_s3) == 0) goto fail_log;
+        }
+
         if (
             run_capturing_stdout(pu_cmd_tail, 4, av_tail_neg, out_file, captured, sizeof(captured)) != 0
             || strcmp(captured, "beta\ngamma\n") != 0
