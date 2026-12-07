@@ -185,6 +185,23 @@ enum micros_application_client_error micros_application_wait(
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
+enum micros_application_client_error micros_application_wait_flags(
+    uint64_t pid,
+    uint32_t flags,
+    struct micros_application_pm_result *result
+)
+{
+    if (result == NULL || (flags & ~MICROS_PM_WAIT_DEFINED_MASK) != 0) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    memset(result, 0, sizeof(*result));
+    if (pid == 0 && flags == MICROS_PM_WAIT_NOHANG) {
+        result->result = MICROS_PM_RESULT_NO_CHILD;
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
+    return micros_application_wait(pid, result);
+}
+
 enum micros_application_client_error micros_application_process_list(
     struct micros_application_client *client,
     struct micros_application_process_snapshot *snapshot,

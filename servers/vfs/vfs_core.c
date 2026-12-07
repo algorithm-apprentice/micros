@@ -199,6 +199,7 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
                 & ~(
                     MICROS_TTY_EVENT_COMPLETION
                     | MICROS_TTY_EVENT_WRITABLE
+                    | MICROS_TTY_EVENT_SIGNAL_MASK
                 )
         ) != 0
         || vfs_state_validate_runtime(state)
@@ -375,6 +376,31 @@ enum micros_vfs_core_error micros_vfs_handle_control(
             io,
             action
         );
+    } else if (
+        request->command == MICROS_VFS_CONTROL_CHECK_TTY
+    ) {
+        error = vfs_process_check_tty(
+            state,
+            request,
+            action
+        );
+    } else if (
+        request->command == MICROS_VFS_CONTROL_SYNC_JOB_STATE
+    ) {
+        error = vfs_process_sync_job_state(
+            state,
+            request,
+            action
+        );
+    } else if (
+        request->command == MICROS_VFS_CONTROL_POP_BG_TTIN
+    ) {
+        error = vfs_process_pop_bg_ttin(
+            state,
+            request,
+            io,
+            action
+        );
     } else {
         vfs_prepare_control_result(
             request,
@@ -450,7 +476,10 @@ static enum micros_vfs_core_error prepare_application_request(
         );
         return MICROS_VFS_CORE_OK;
     }
-    if (state->pipe_waiters[*process_slot].reply_token != 0) {
+    if (
+        state->pipe_waiters[*process_slot].reply_token != 0
+        || state->processes[*process_slot].bg_ttin_pending
+    ) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
     }
     return MICROS_VFS_CORE_OK;

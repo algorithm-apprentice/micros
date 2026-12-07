@@ -248,6 +248,75 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->profiles[5] = bootstrap_manifest_test_profile(6, "VFS");
+    /* Optional VFS -> NOTIFY -> PM is accepted when PM is present, rejected otherwise. */
+    fixture->profiles[5].operations |= MICROS_PRIVILEGE_OPERATION_NOTIFY;
+    fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &fixture->manifest,
+            fixture->expected,
+            4,
+            fixture->images,
+            4,
+            fixture->profiles,
+            7,
+            32,
+            &fixture->plan
+        ) == MICROS_BOOTSTRAP_OK
+    );
+    /* VFS NOTIFY to non-PM target (TTY) rejected. */
+    fixture->plan = fixture->sentinel;
+    fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY;
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &fixture->manifest,
+            fixture->expected,
+            4,
+            fixture->images,
+            4,
+            fixture->profiles,
+            7,
+            32,
+            &fixture->plan
+        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
+    );
+    /* VFS NOTIFY without notify_targets rejected. */
+    fixture->plan = fixture->sentinel;
+    fixture->profiles[5].notify_targets = 0;
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &fixture->manifest,
+            fixture->expected,
+            4,
+            fixture->images,
+            4,
+            fixture->profiles,
+            7,
+            32,
+            &fixture->plan
+        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
+    );
+    /* VFS notify_targets without NOTIFY op rejected. */
+    fixture->plan = fixture->sentinel;
+    fixture->profiles[5].operations &= ~MICROS_PRIVILEGE_OPERATION_NOTIFY;
+    fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+    EXPECT_TRUE(
+        micros_bootstrap_manifest_validate(
+            &fixture->manifest,
+            fixture->expected,
+            4,
+            fixture->images,
+            4,
+            fixture->profiles,
+            7,
+            32,
+            &fixture->plan
+        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
+    );
+    fixture->profiles[5] = bootstrap_manifest_test_profile(6, "VFS");
     return true;
 }
 

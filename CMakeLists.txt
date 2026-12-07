@@ -165,6 +165,7 @@ option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integratio
 option(MICROS_BUILD_EXEC_TEST "Build the transactional exec integration image" OFF)
 option(MICROS_BUILD_FORK_TEST "Build the copy-on-write fork integration image" OFF)
 option(MICROS_BUILD_SIGNALS_TEST "Build the POSIX signals integration image" OFF)
+option(MICROS_BUILD_JOB_CONTROL_TEST "Build the POSIX job control integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -312,17 +313,20 @@ endif()
 if(MICROS_BUILD_VM_FAULT_TEST AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
     message(FATAL_ERROR "The VM fault test may only be combined with the shell test")
 endif()
-if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST))
+if(MICROS_BUILD_VFS_POSIX_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST))
     message(FATAL_ERROR "The VFS POSIX probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST))
+if(MICROS_BUILD_EXEC_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST))
     message(FATAL_ERROR "The exec probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_FORK_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_SIGNALS_TEST))
+if(MICROS_BUILD_FORK_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST))
     message(FATAL_ERROR "The fork probe requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_SIGNALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST))
+if(MICROS_BUILD_SIGNALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_JOB_CONTROL_TEST))
     message(FATAL_ERROR "The signals probe requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_JOB_CONTROL_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST))
+    message(FATAL_ERROR "The job control probe requires the RAMFS shell test image")
 endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
@@ -1133,6 +1137,7 @@ set(
     servers/pm/pm_coordinator_exec.c
     servers/pm/pm_coordinator_fork.c
     servers/pm/pm_coordinator_signal.c
+    servers/pm/pm_coordinator_job.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c
@@ -3703,6 +3708,12 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --signals-probe-elf "$<TARGET_FILE:micros_signals_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_signals_probe)
         endif()
+        if(MICROS_BUILD_JOB_CONTROL_TEST)
+            micros_add_application(micros_job_control_probe jobtest
+                ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/job_control_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --job-control-probe-elf "$<TARGET_FILE:micros_job_control_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_job_control_probe)
+        endif()
         if(MICROS_BUILD_SHELL_TEST)
             target_sources(
                 micros_init
@@ -4087,6 +4098,7 @@ if(
         )
         set(user_elf_budget "")
         if("${target}" STREQUAL "micros_pm_service")
+            target_compile_options("${target}" PRIVATE -Os)
             set(
                 user_elf_budget
                 --resident-page-limit
@@ -5879,6 +5891,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_SIGNALS_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_SIGNALS_TEST=1)
     endif()
+    if(MICROS_BUILD_JOB_CONTROL_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_JOB_CONTROL_TEST=1)
+    endif()
 endif()
 
 if(MICROS_BUILD_SHELL_TEST)
@@ -6906,6 +6921,56 @@ elseif(MICROS_BUILD_SIGNALS_TEST)
             --exact-transcript-line "MICROS_SIGNALS_FORK_EXEC_FAULT_PASS"
             --exact-transcript-line "micros$$ exit"
             --exact-transcript-line "MICROS_SIGNALS_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+elseif(MICROS_BUILD_JOB_CONTROL_TEST)
+    add_custom_target(
+        test-qemu-job-control
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_JOB_PGID_SID_PASS"
+            --marker "MICROS_JOB_TC_AND_PGID_WAIT_KILL_PASS"
+            --marker "MICROS_JOB_TTIN_AND_ORPHAN_PASS"
+            --marker "MICROS_JOB_UART_CTRL_C_Z_PASS"
+            --marker "MICROS_JOB_CONTROL_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "2f7362696e2f6a6f62746573740d"
+            --serial-input-step-trigger "MICROS_JOB_SEND_CTRL_Z"
+            --serial-input-step-hex "1a"
+            --serial-input-step-trigger "MICROS_JOB_SEND_CTRL_C"
+            --serial-input-step-hex "03"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line "micros$$ /sbin/jobtest"
+            --exact-transcript-line "MICROS_JOB_PGID_SID_PASS"
+            --exact-transcript-line "MICROS_JOB_TC_AND_PGID_WAIT_KILL_PASS"
+            --exact-transcript-line "MICROS_JOB_TTIN_AND_ORPHAN_PASS"
+            --exact-transcript-line "MICROS_JOB_CONSOLE_UNLOCKED"
+            --exact-transcript-line "MICROS_JOB_SEND_CTRL_Z"
+            --exact-transcript-line "^Z"
+            --exact-transcript-line "MICROS_JOB_SEND_CTRL_C"
+            --exact-transcript-line "^C"
+            --exact-transcript-line "MICROS_JOB_UART_CTRL_C_Z_PASS"
+            --exact-transcript-line "micros$$ exit"
+            --exact-transcript-line "MICROS_JOB_CONTROL_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

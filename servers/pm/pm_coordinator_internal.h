@@ -136,5 +136,38 @@ enum micros_pm_coordinator_error pm_coordinator_flush_caller_signals(
     const struct micros_ipc_message *reply_message,
     bool *reply_consumed
 );
+bool pm_coordinator_self_post_will_stop(
+    const struct micros_pm_process_record *record,
+    uint32_t signo
+);
+bool pm_job_is_pgrp_orphaned(
+    const struct micros_pm_table *table,
+    uint64_t pgid,
+    uint64_t sid
+);
+enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint64_t pgid,
+    uint64_t sid_filter,
+    uint32_t signo,
+    struct micros_pm_process_handle caller_handle,
+    uint64_t caller_reply_token,
+    const struct micros_ipc_message *caller_reply_msg,
+    bool *caller_reply_consumed,
+    uint32_t *matched_count
+);
+enum micros_pm_coordinator_error pm_job_on_process_exit(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint64_t exiting_pid,
+    uint64_t exiting_pgid,
+    uint64_t exiting_sid,
+    bool exiting_had_ctty,
+    bool self_was_orphaned,
+    uint64_t child_slot_mask
+);
 
 #endif

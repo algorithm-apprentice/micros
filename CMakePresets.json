@@ -315,6 +315,15 @@
       }
     },
     {
+      "name": "riscv64-job-control-test",
+      "displayName": "RISC-V 64 POSIX job control integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-job-control-test",
+      "cacheVariables": {
+        "MICROS_BUILD_JOB_CONTROL_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -859,6 +868,11 @@
       "name": "test-qemu-signals",
       "configurePreset": "riscv64-signals-test",
       "targets": ["test-qemu-signals"]
+    },
+    {
+      "name": "test-qemu-job-control",
+      "configurePreset": "riscv64-job-control-test",
+      "targets": ["test-qemu-job-control"]
     },
     {
       "name": "build-tty-service-image",
@@ -1601,6 +1615,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-signals-test" },
         { "type": "build", "name": "test-qemu-signals" }
+      ]
+    },
+    {
+      "name": "test-qemu-job-control",
+      "steps": [
+        { "type": "configure", "name": "riscv64-job-control-test" },
+        { "type": "build", "name": "test-qemu-job-control" }
       ]
     },
     {

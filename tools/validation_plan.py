@@ -64,6 +64,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-exec",
     "test-qemu-fork",
     "test-qemu-signals",
+    "test-qemu-job-control",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -726,6 +727,7 @@ PATH_CLASSIFICATION_EQUIVALENTS = (('tools/run_qemu_smoke.py',
    'servers/pm/pm_coordinator_exit.c',
    'servers/pm/pm_coordinator_wait.c',
    'servers/pm/pm_coordinator_signal.c',
+   'servers/pm/pm_coordinator_job.c',
    'servers/pm/pm_coordinator_internal.h',
    'servers/pm/pm_coordinator.h',
    'servers/pm/pm_init.c',
@@ -1616,6 +1618,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-exec",
     "test-qemu-fork",
     "test-qemu-signals",
+    "test-qemu-job-control",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2466,6 +2469,9 @@ GATE_INPUTS["test-qemu-fork"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-signals"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/signals_probe.c",
+)
+GATE_INPUTS["test-qemu-job-control"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/job_control_probe.c",
 )
 IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
     "CMakeLists.txt",

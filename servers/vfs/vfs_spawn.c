@@ -1185,6 +1185,21 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
     child->root_vnode = state->spawn.child_root_vnode;
     child->working_directory_vnode =
         state->spawn.child_working_directory_vnode;
+    if (state->spawn.trusted_init) {
+        child->pgid = 1;
+        child->sid = 1;
+        child->has_ctty = true;
+        state->ctty_sid = 1;
+        state->ctty_fg_pgid = 1;
+    } else {
+        size_t parent_slot;
+
+        if (vfs_find_process(state, state->spawn.parent_endpoint, &parent_slot)) {
+            child->pgid = state->processes[parent_slot].pgid;
+            child->sid = state->processes[parent_slot].sid;
+            child->has_ctty = state->processes[parent_slot].has_ctty;
+        }
+    }
     for (
         descriptor = 0;
         descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY;
@@ -1439,6 +1454,7 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         || vfs_find_process(state, request->child_endpoint, &child_slot)
         || state->pending.endpoint == request->parent_endpoint
         || state->pipe_waiters[parent_slot].pipe != 0
+        || state->processes[parent_slot].bg_ttin_pending
     ) {
         vfs_prepare_control_result(
             request, MICROS_VFS_CONTROL_RESULT_STATE, action
@@ -1493,6 +1509,9 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     child->endpoint = request->child_endpoint;
     child->root_vnode = parent->root_vnode;
     child->working_directory_vnode = parent->working_directory_vnode;
+    child->pgid = parent->pgid;
+    child->sid = parent->sid;
+    child->has_ctty = parent->has_ctty;
     ++root_node->local_reference_count;
     ++cwd_node->local_reference_count;
     for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {

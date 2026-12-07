@@ -185,6 +185,15 @@ static bool io_service_profiles_match(
         | (mfs_present ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS) : 0)
     );
 
+    const struct micros_privilege_profile *vfs =
+        bootstrap_manifest_find_profile(
+            profiles,
+            profile_count,
+            MICROS_PRIVILEGE_PROFILE_VFS
+        );
+    const bool vfs_notifies_pm =
+        vfs != NULL && (vfs->operations & MICROS_PRIVILEGE_OPERATION_NOTIFY) != 0;
+
     return profile_matches_optional_targets(
         bootstrap_manifest_find_profile(
             profiles,
@@ -214,23 +223,20 @@ static bool io_service_profiles_match(
             0
         ))
         && profile_matches_optional_targets(
-            bootstrap_manifest_find_profile(
-                profiles,
-                profile_count,
-                MICROS_PRIVILEGE_PROFILE_VFS
-            ),
+            vfs,
             MICROS_PRIVILEGE_PROFILE_VFS,
             "VFS",
             bootstrap_service_operations
                 | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                | (vfs_notifies_pm ? MICROS_PRIVILEGE_OPERATION_NOTIFY : 0),
             launcher_target
                 | (
                     UINT32_C(1)
                     << MICROS_PRIVILEGE_PROFILE_TTY
                  ) | root_target | (mfs_root ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM) : 0),
             optional_vfs,
-            0,
+            vfs_notifies_pm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM) : 0,
             0
         );
 }
@@ -834,6 +840,10 @@ static enum micros_bootstrap_error validate_service_profile_operations(
     const bool file_vm = entry->profile_id == MICROS_PRIVILEGE_PROFILE_VM
         && (installed_profile_targets & (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS)) != 0
         && (installed_profile_targets & (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS)) == 0;
+    const bool vfs_notifies_pm = profile != NULL
+        && entry->profile_id == MICROS_PRIVILEGE_PROFILE_VFS
+        && (profile->operations & MICROS_PRIVILEGE_OPERATION_NOTIFY) != 0
+        && (installed_profile_targets & (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM)) != 0;
 
     if (
         profile == NULL
@@ -875,6 +885,7 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                     ? (
                         MICROS_PRIVILEGE_OPERATION_REPLY
                         | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                        | (vfs_notifies_pm ? MICROS_PRIVILEGE_OPERATION_NOTIFY : 0)
                     )
                     : 0
                 )
@@ -1024,7 +1035,10 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                     )
                 ) != 0
             )
-             : profile->notify_targets != (file_vm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS) : 0)
+             : profile->notify_targets != (
+                 file_vm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS)
+                 : (vfs_notifies_pm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM) : 0)
+             )
         )
     ) {
         return MICROS_BOOTSTRAP_ERROR_PROFILE;

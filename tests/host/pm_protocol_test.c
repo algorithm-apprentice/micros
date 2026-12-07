@@ -80,7 +80,7 @@ static bool check_rejected_requests(struct pm_protocol_case *context)
             == MICROS_PM_PROTOCOL_BAD_VERSION
         && memcmp(&context->request, &context->sentinel, sizeof(context->request)) == 0
     );
-    context->message = pm_test_wait_request(UINT32_C(0x8), 0);
+    context->message = pm_test_wait_request(UINT32_C(0x10), 0);
     context->request = context->sentinel;
     EXPECT_TRUE(
         micros_pm_decode_request(&context->message, &context->request)
@@ -267,6 +267,149 @@ static bool check_spawn_results(struct pm_protocol_case *context)
     return true;
 }
 
+static bool check_job_control_protocol(struct pm_protocol_case *context)
+{
+    struct micros_ipc_message msg;
+
+    /* SETPGID valid & malformed trailing byte. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_SETPGID;
+    msg.reply_token = 701;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u64_le(&msg.payload[8], 4);
+    pm_test_write_u64_le(&msg.payload[16], 4);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.type == MICROS_PM_MESSAGE_SETPGID
+        && context->request.child_pid == 4
+        && context->request.secondary_id == 4
+    );
+    msg.payload[24] = 1;
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED
+    );
+
+    /* GETPGID and GETSID valid & malformed flags. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_GETPGID;
+    msg.reply_token = 702;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u64_le(&msg.payload[8], 9);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.child_pid == 9
+    );
+    msg.type = MICROS_PM_MESSAGE_GETSID;
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.child_pid == 9
+    );
+    msg.payload[4] = 1;
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED
+    );
+
+    /* SETSID valid & non-zero payload rejected. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_SETSID;
+    msg.reply_token = 703;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+    );
+    msg.payload[8] = 1;
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED
+    );
+
+    /* TCGETPGRP and TCSETPGRP valid & malformed. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_TCGETPGRP;
+    msg.reply_token = 704;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], 2);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == 2
+    );
+    msg.payload[8] = 1;
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED
+    );
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_TCSETPGRP;
+    msg.reply_token = 705;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], 0);
+    pm_test_write_u64_le(&msg.payload[8], 5);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == 0
+        && context->request.child_pid == 5
+    );
+    msg.payload[16] = 1;
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED
+    );
+
+    /* KILL target_scope: PID, PGID, ALL valid; invalid scope or non-zero pid on ALL rejected. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_KILL;
+    msg.reply_token = 706;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_SIGTERM);
+    pm_test_write_u64_le(&msg.payload[8], 5);
+    pm_test_write_u32_le(&msg.payload[16], MICROS_PM_KILL_TARGET_PGID);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.target_scope == MICROS_PM_KILL_TARGET_PGID
+        && context->request.child_pid == 5
+    );
+    pm_test_write_u32_le(&msg.payload[16], MICROS_PM_KILL_TARGET_ALL);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED
+    );
+    pm_test_write_u64_le(&msg.payload[8], 0);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.target_scope == MICROS_PM_KILL_TARGET_ALL
+    );
+    pm_test_write_u32_le(&msg.payload[16], 99);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED
+    );
+
+    /* Result encoding for GETPGID/SETSID/TCGETPGRP/SETPGID/TCSETPGRP + NOT_TTY error. */
+    EXPECT_TRUE(
+        micros_pm_build_result(
+            MICROS_PM_MESSAGE_TCGETPGRP, MICROS_PM_RESULT_OK,
+            5, MICROS_PM_EXIT_NONE, 0, &context->result
+        ) == MICROS_PM_MODEL_OK
+        && pm_test_read_u64_le(&context->result.payload[16]) == 5
+        && micros_pm_build_result(
+            MICROS_PM_MESSAGE_TCGETPGRP, MICROS_PM_RESULT_NOT_TTY,
+            0, MICROS_PM_EXIT_NONE, 0, &context->result
+        ) == MICROS_PM_MODEL_OK
+        && (int32_t)pm_test_read_u32_le(&context->result.payload[8]) == MICROS_PM_RESULT_NOT_TTY
+        && micros_pm_build_result(
+            MICROS_PM_MESSAGE_SETPGID, MICROS_PM_RESULT_OK,
+            0, MICROS_PM_EXIT_NONE, 0, &context->result
+        ) == MICROS_PM_MODEL_OK
+        && micros_pm_build_result(
+            MICROS_PM_MESSAGE_SETPGID, MICROS_PM_RESULT_OK,
+            5, MICROS_PM_EXIT_NONE, 0, &context->result
+        ) == MICROS_PM_MODEL_ERROR_ARGUMENT
+    );
+    return true;
+}
+
 bool test_protocol_contract(void)
 {
     struct pm_protocol_case context;
@@ -277,5 +420,6 @@ bool test_protocol_contract(void)
         && check_rejected_requests(&context)
         && check_wait_and_error_results(&context)
         && check_spawn_results(&context)
+        && check_job_control_protocol(&context)
     );
 }

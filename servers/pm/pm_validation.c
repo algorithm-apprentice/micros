@@ -223,6 +223,10 @@ static bool validation_spawning_record_is_valid(
         && exit_is_clear(record)
         && wait_is_clear(&record->wait)
         && !record->reap_pending
+        && !record->has_execd
+        && !record->has_ctty
+        && record->pgid == 0
+        && record->sid == 0
         && spawn_resources_are_valid(record->spawn_stage, &record->spawn)
         && (
             !record->init_candidate
@@ -256,6 +260,8 @@ static bool validation_running_record_is_valid(
         && spawn_is_clear(record)
         && exit_is_clear(record)
         && !record->reap_pending
+        && record->pgid != 0
+        && record->sid != 0
         && (
             !record->reaper
             || (record->pid == 1 && pm_common_handle_is_none(record->parent))
@@ -291,14 +297,14 @@ static bool validation_wait_is_valid(
             && pm_common_handles_equal(
                 pending->parent, pm_common_record_handle((uint16_t)index, record)
             )
-            && pm_common_wait_matches_pid(&record->wait, pending->pid)
+            && pm_common_wait_matches_child(&record->wait, pending)
         );
     }
     return (
         pm_common_handle_is_none(record->wait.pending_child)
         && pm_common_has_matching_child(
             table, pm_common_record_handle((uint16_t)index, record),
-            record->wait.selector
+            record->wait.selector, record->wait.flags
         )
     );
 }
@@ -314,6 +320,8 @@ static bool validation_exiting_record_is_valid(
         && spawn_is_clear(record)
         && wait_is_clear(&record->wait)
         && !record->reap_pending
+        && record->pgid != 0
+        && record->sid != 0
         && record->exit_transaction != 0
         && (
             record->exit_kind == MICROS_PM_EXIT_NORMAL
@@ -354,6 +362,8 @@ static bool validation_zombie_record_is_valid(
         )
         && record->reserved1 == 0
         && record->exit_transaction == 0
+        && record->pgid != 0
+        && record->sid != 0
         && wait_is_clear(&record->wait)
     );
 }
@@ -462,13 +472,13 @@ static bool validation_selected_relations_are_valid(
             || !pm_validation_record_is_valid(table, record->wait.pending_child.slot, pending)
             || pending->state != MICROS_PM_PROCESS_ZOMBIE || !pending->reap_pending
             || !pm_common_handles_equal(pending->parent, handle)
-            || !pm_common_wait_matches_pid(&record->wait, pending->pid))) {
+            || !pm_common_wait_matches_child(&record->wait, pending))) {
         return false;
     }
     return !record->reap_pending
         || (parent != NULL && parent->wait.active && parent->wait.result_ready
             && pm_common_handles_equal(parent->wait.pending_child, handle)
-            && pm_common_wait_matches_pid(&parent->wait, record->pid));
+            && pm_common_wait_matches_child(&parent->wait, record));
 }
 
 enum micros_pm_model_error pm_validation_resolve_record(
@@ -569,7 +579,7 @@ enum micros_pm_model_error pm_validation_child_scope(
             return MICROS_PM_MODEL_ERROR_INVARIANT;
         }
         if (pm_common_handles_equal(child->parent, parent_handle)
-            && pm_common_wait_matches_pid(&parent->wait, child->pid)) {
+            && pm_common_wait_matches_child(&parent->wait, child)) {
             matching = true;
         }
     }

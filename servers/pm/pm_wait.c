@@ -10,9 +10,14 @@ static bool find_first_matching_zombie(
     const struct micros_pm_table *table,
     struct micros_pm_process_handle parent,
     uint64_t selector,
+    uint32_t flags,
     uint16_t *slot
 )
 {
+    struct micros_pm_wait_state probe = {
+        .flags = flags,
+        .selector = selector,
+    };
     uint16_t index;
 
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
@@ -23,7 +28,7 @@ static bool find_first_matching_zombie(
             record->state == MICROS_PM_PROCESS_ZOMBIE
             && !record->reap_pending
             && pm_common_record_is_child_of(record, parent)
-            && (selector == 0 || selector == record->pid)
+            && pm_common_wait_matches_child(&probe, record)
         ) {
             *slot = index;
             return true;
@@ -64,7 +69,7 @@ bool pm_wait_stage_child(
     struct micros_pm_process_record *child = &table->records[child_handle.slot];
 
     if (!parent->wait.active || parent->wait.result_ready
-        || !pm_common_wait_matches_pid(&parent->wait, child->pid)) {
+        || !pm_common_wait_matches_child(&parent->wait, child)) {
         return false;
     }
     stage_wait_outcome(parent_handle, parent, child, child_handle, outcome);
@@ -90,6 +95,7 @@ bool pm_wait_stage_result(
             table,
             parent_handle,
             parent->wait.selector,
+            parent->wait.flags,
             &child_slot
         )
     ) {
@@ -118,13 +124,18 @@ static bool find_first_matching_status_child(
     int32_t *code
 )
 {
+    struct micros_pm_wait_state probe = {
+        .flags = flags,
+        .selector = selector,
+    };
+
     for (uint16_t index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         struct micros_pm_process_record *record = &table->records[index];
 
         if (
             record->state != MICROS_PM_PROCESS_RUNNING
             || !pm_common_record_is_child_of(record, parent)
-            || (selector != 0 && selector != record->pid)
+            || !pm_common_wait_matches_child(&probe, record)
         ) {
             continue;
         }
@@ -175,7 +186,7 @@ bool pm_wait_notify_status_change(
         || !parent->wait.active
         || parent->wait.result_ready
         || (parent->wait.flags & needed_flag) == 0
-        || !pm_common_wait_matches_pid(&parent->wait, child->pid)
+        || !pm_common_wait_matches_child(&parent->wait, child)
     ) {
         return false;
     }
@@ -248,11 +259,15 @@ enum micros_pm_model_error micros_pm_wait_begin(
         return error;
     }
     parent_record = &table->records[parent.slot];
+    if ((flags & MICROS_PM_WAIT_PGID) != 0 && selector == 0) {
+        selector = parent_record->pgid;
+    }
     if (
         find_first_matching_zombie(
             table,
             parent,
             selector,
+            flags,
             &child_slot
         )
     ) {
@@ -280,7 +295,7 @@ enum micros_pm_model_error micros_pm_wait_begin(
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;
         committed.child_pid = child_record->pid;
         committed.child = pm_common_record_handle(child_slot, child_record);
-    } else if (!pm_common_has_matching_child(table, parent, selector)) {
+    } else if (!pm_common_has_matching_child(table, parent, selector, flags)) {
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;
         committed.result = MICROS_PM_RESULT_NO_CHILD;
     } else if ((flags & MICROS_PM_WAIT_NOHANG) != 0) {

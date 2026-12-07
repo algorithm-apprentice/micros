@@ -95,7 +95,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_INTERRUPT_PROCESS
+        && command <= MICROS_VFS_CONTROL_POP_BG_TTIN
     );
 }
 
@@ -929,8 +929,37 @@ micros_vfs_service_decode_pm_control(
         break;
     case MICROS_VFS_CONTROL_INTERRUPT_PROCESS:
         if (
+            (decoded.lifecycle_token != MICROS_VFS_INTERRUPT_ALL
+                && decoded.lifecycle_token != MICROS_VFS_INTERRUPT_CONSOLE_ONLY)
+            || read_u32_le(&message->payload[20]) != 0
+            || !bytes_are_zero(&message->payload[24], 24)
+        ) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        decoded.child_endpoint = read_u32_le(&message->payload[16]);
+        break;
+    case MICROS_VFS_CONTROL_CHECK_TTY:
+        if (
             decoded.lifecycle_token != 0
             || read_u32_le(&message->payload[20]) != 0
+            || read_u32_le(&message->payload[28]) != 0
+            || !bytes_are_zero(&message->payload[32], 16)
+        ) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        decoded.child_endpoint = read_u32_le(&message->payload[16]);
+        decoded.request_size = read_u32_le(&message->payload[24]);
+        break;
+    case MICROS_VFS_CONTROL_SYNC_JOB_STATE:
+        decoded.child_endpoint = read_u32_le(&message->payload[16]);
+        decoded.request_size = read_u32_le(&message->payload[20]);
+        decoded.semantic_pid = read_u64_le(&message->payload[24]);
+        decoded.image_token = read_u64_le(&message->payload[32]);
+        decoded.descriptor_token = read_u64_le(&message->payload[40]);
+        break;
+    case MICROS_VFS_CONTROL_POP_BG_TTIN:
+        if (
+            read_u32_le(&message->payload[20]) != 0
             || !bytes_are_zero(&message->payload[24], 24)
         ) {
             return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
@@ -1048,6 +1077,15 @@ static bool pm_control_result_is_canonical(
             && result->request_size == 0
         );
     }
+    if (result->command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
+        return (
+            result->image_token == 0
+            && result->executable_grant == 0
+            && result->executable_size == 0
+            && result->request_grant == 0
+            && result->request_size == 0
+        );
+    }
     return pm_control_result_fields_are_zero(result);
 }
 
@@ -1078,8 +1116,8 @@ static void encode_pm_control_result_payload(
             result->request_size
         );
     } else if (
-        result->command
-            == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
+        result->command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
+        || result->command == MICROS_VFS_CONTROL_POP_BG_TTIN
     ) {
         write_u64_le(
             &message->payload[16],
@@ -1521,6 +1559,7 @@ static enum micros_vfs_service_error dispatch_tty_notification(
             & ~(
                 MICROS_TTY_EVENT_COMPLETION
                 | MICROS_TTY_EVENT_WRITABLE
+                | MICROS_TTY_EVENT_SIGNAL_MASK
             )
         ) != 0
         || !bytes_are_zero(&message->payload[8], 40)

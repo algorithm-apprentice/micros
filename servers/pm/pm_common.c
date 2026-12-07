@@ -147,12 +147,15 @@ void pm_common_clear_wait(struct micros_pm_wait_state *wait)
     pm_common_zero_bytes(wait, sizeof(*wait));
 }
 
-bool pm_common_wait_matches_pid(
+bool pm_common_wait_matches_child(
     const struct micros_pm_wait_state *wait,
-    uint64_t pid
+    const struct micros_pm_process_record *child
 )
 {
-    return wait->selector == 0 || wait->selector == pid;
+    if ((wait->flags & MICROS_PM_WAIT_PGID) != 0) {
+        return wait->selector != 0 && wait->selector == child->pgid;
+    }
+    return wait->selector == 0 || wait->selector == child->pid;
 }
 
 bool pm_common_record_is_child_of(
@@ -170,9 +173,14 @@ bool pm_common_record_is_child_of(
 bool pm_common_has_matching_child(
     const struct micros_pm_table *table,
     struct micros_pm_process_handle parent,
-    uint64_t selector
+    uint64_t selector,
+    uint32_t flags
 )
 {
+    struct micros_pm_wait_state probe = {
+        .flags = flags,
+        .selector = selector,
+    };
     size_t index;
 
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
@@ -181,7 +189,7 @@ bool pm_common_has_matching_child(
 
         if (
             pm_common_record_is_child_of(record, parent)
-            && (selector == 0 || selector == record->pid)
+            && pm_common_wait_matches_child(&probe, record)
         ) {
             return true;
         }

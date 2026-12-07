@@ -221,6 +221,16 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_SETPGID:
+    case MICROS_PM_MESSAGE_GETPGID:
+    case MICROS_PM_MESSAGE_SETSID:
+    case MICROS_PM_MESSAGE_GETSID:
+    case MICROS_PM_MESSAGE_TCGETPGRP:
+    case MICROS_PM_MESSAGE_TCSETPGRP:
+        error = micros_pm_coordinator_job_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     default:
         error = micros_pm_coordinator_spawn_request(
             &context->coordinator, backend, context, request, &response

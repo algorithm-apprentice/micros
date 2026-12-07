@@ -43,6 +43,7 @@ struct micros_tty_request {
 struct micros_tty_effects {
     uint8_t echo_count;
     uint8_t echo[3];
+    uint8_t signal_event;
 };
 
 struct micros_tty_input_entry {

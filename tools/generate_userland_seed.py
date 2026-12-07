@@ -49,6 +49,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("fork_probe", "/sbin/forktest"),)
     if "signals_probe" in images:
         paths += (("signals_probe", "/sbin/signals"),)
+    if "job_control_probe" in images:
+        paths += (("job_control_probe", "/sbin/jobtest"),)
     if set(images) != {role for role, _ in paths}:
         raise ElfFormatError("userland application set is incomplete")
     snapshots = {
@@ -107,6 +109,7 @@ def main(argv=None):
     parser.add_argument("--exec-probe-elf", type=Path)
     parser.add_argument("--fork-probe-elf", type=Path)
     parser.add_argument("--signals-probe-elf", type=Path)
+    parser.add_argument("--job-control-probe-elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
@@ -128,6 +131,8 @@ def main(argv=None):
             images["fork_probe"] = check_application_elf.load_validated_elf(arguments.fork_probe_elf)
         if arguments.signals_probe_elf is not None:
             images["signals_probe"] = check_application_elf.load_validated_elf(arguments.signals_probe_elf)
+        if arguments.job_control_probe_elf is not None:
+            images["job_control_probe"] = check_application_elf.load_validated_elf(arguments.job_control_probe_elf)
         seed = build_userland_seed(images, mfs_root=arguments.mfs_root)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)

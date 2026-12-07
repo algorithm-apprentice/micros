@@ -23,7 +23,7 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
 static bool result_is_defined(enum micros_pm_result result)
 {
     return (
-        result >= MICROS_PM_RESULT_INTERRUPTED
+        result >= MICROS_PM_RESULT_NOT_TTY
         && result <= MICROS_PM_RESULT_OK
     );
 }
@@ -64,6 +64,12 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_SIGPROCMASK
         && message->type != MICROS_PM_MESSAGE_SIGSUSPEND
         && message->type != MICROS_PM_MESSAGE_SIGRETURN
+        && message->type != MICROS_PM_MESSAGE_SETPGID
+        && message->type != MICROS_PM_MESSAGE_GETPGID
+        && message->type != MICROS_PM_MESSAGE_SETSID
+        && message->type != MICROS_PM_MESSAGE_GETSID
+        && message->type != MICROS_PM_MESSAGE_TCGETPGRP
+        && message->type != MICROS_PM_MESSAGE_TCSETPGRP
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -95,10 +101,38 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
     } else if (message->type == MICROS_PM_MESSAGE_KILL) {
+        uint32_t scope = read_u32_le(&message->payload[16]);
+        uint64_t target_id = pm_common_read_u64_le(&message->payload[8]);
+
         if (
             flags > MICROS_SIGNAL_MAX
-            || !pm_common_bytes_are_zero(&message->payload[16], 32)
+            || scope > MICROS_PM_KILL_TARGET_ALL
+            || (scope == MICROS_PM_KILL_TARGET_ALL && target_id != 0)
+            || !pm_common_bytes_are_zero(&message->payload[20], 28)
         ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_SETPGID) {
+        if (flags != 0 || !pm_common_bytes_are_zero(&message->payload[24], 24)) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (
+        message->type == MICROS_PM_MESSAGE_GETPGID
+        || message->type == MICROS_PM_MESSAGE_GETSID
+    ) {
+        if (flags != 0 || !pm_common_bytes_are_zero(&message->payload[16], 32)) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_SETSID) {
+        if (flags != 0 || !pm_common_bytes_are_zero(&message->payload[8], 40)) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_TCGETPGRP) {
+        if (!pm_common_bytes_are_zero(&message->payload[8], 40)) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_TCSETPGRP) {
+        if (!pm_common_bytes_are_zero(&message->payload[16], 32)) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
     } else if (message->type == MICROS_PM_MESSAGE_SIGACTION) {
@@ -201,6 +235,21 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         decoded.flags = 0;
         decoded.signal_number = flags;
         decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
+        decoded.target_scope = read_u32_le(&message->payload[16]);
+    } else if (message->type == MICROS_PM_MESSAGE_SETPGID) {
+        decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
+        decoded.secondary_id = pm_common_read_u64_le(&message->payload[16]);
+    } else if (
+        message->type == MICROS_PM_MESSAGE_GETPGID
+        || message->type == MICROS_PM_MESSAGE_GETSID
+        || message->type == MICROS_PM_MESSAGE_TCSETPGRP
+    ) {
+        decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
+    } else if (
+        message->type == MICROS_PM_MESSAGE_SETSID
+        || message->type == MICROS_PM_MESSAGE_TCGETPGRP
+    ) {
+        /* flags carries fd for TCGETPGRP and 0 for SETSID. */
     } else if (message->type == MICROS_PM_MESSAGE_SIGACTION) {
         decoded.signal_number = flags;
         decoded.flags = read_u32_le(&message->payload[8]);
@@ -264,13 +313,21 @@ enum micros_pm_model_error micros_pm_build_result(
             ) {
                 return MICROS_PM_MODEL_ERROR_ARGUMENT;
             }
-        } else if (request_type == MICROS_PM_MESSAGE_KILL) {
+        } else if (
+            request_type == MICROS_PM_MESSAGE_KILL
+            || request_type == MICROS_PM_MESSAGE_SETPGID
+            || request_type == MICROS_PM_MESSAGE_TCSETPGRP
+        ) {
             if (child_pid != 0 || exit_kind != MICROS_PM_EXIT_NONE || exit_code != 0) {
                 return MICROS_PM_MODEL_ERROR_ARGUMENT;
             }
         } else if (
             (request_type != MICROS_PM_MESSAGE_SPAWN
-                && request_type != MICROS_PM_MESSAGE_FORK)
+                && request_type != MICROS_PM_MESSAGE_FORK
+                && request_type != MICROS_PM_MESSAGE_GETPGID
+                && request_type != MICROS_PM_MESSAGE_SETSID
+                && request_type != MICROS_PM_MESSAGE_GETSID
+                && request_type != MICROS_PM_MESSAGE_TCGETPGRP)
             || child_pid == 0
             || exit_kind != MICROS_PM_EXIT_NONE
             || exit_code != 0

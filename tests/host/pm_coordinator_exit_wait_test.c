@@ -298,6 +298,7 @@ struct signal_mock_ctx {
     bool last_stop_value;
     uint32_t vfs_interrupt_count;
     micros_endpoint_t last_vfs_interrupt_ep;
+    uint64_t last_vfs_interrupt_mode;
     uint32_t reply_count;
     uint64_t last_reply_token;
     struct micros_ipc_message last_reply;
@@ -305,6 +306,11 @@ struct signal_mock_ctx {
     uint64_t return_saved_mask;
     micros_runtime_result_t next_return_status;
     bool stage_busy;
+    int32_t check_tty_result;
+    micros_endpoint_t pending_bg_ttin_ep;
+    uint32_t bg_ttin_reply_io_count;
+    uint32_t bg_ttin_reply_eintr_count;
+    uint32_t vfs_sync_count;
 };
 
 static micros_runtime_result_t sig_mock_stage(
@@ -395,18 +401,53 @@ static micros_runtime_result_t sig_mock_call(
     uint32_t rep_type = peer == ctx->coordinator->bindings.vfs
         ? MICROS_VFS_MESSAGE_PM_CONTROL_RESULT : MICROS_VM_MESSAGE_PM_CONTROL_RESULT;
 
-    if (peer == ctx->coordinator->bindings.vfs && cmd == MICROS_VFS_CONTROL_INTERRUPT_PROCESS) {
-        ++ctx->vfs_interrupt_count;
-        ctx->last_vfs_interrupt_ep = (uint32_t)msg->payload[16]
-            | ((uint32_t)msg->payload[17] << 8)
-            | ((uint32_t)msg->payload[18] << 16)
-            | ((uint32_t)msg->payload[19] << 24);
+    int32_t status_code = 0;
+    uint64_t out0 = 0;
+
+    if (peer == ctx->coordinator->bindings.vfs) {
+        if (cmd == MICROS_VFS_CONTROL_INTERRUPT_PROCESS) {
+            ++ctx->vfs_interrupt_count;
+            ctx->last_vfs_interrupt_mode = (uint32_t)msg->payload[8]
+                | ((uint32_t)msg->payload[9] << 8)
+                | ((uint32_t)msg->payload[10] << 16)
+                | ((uint32_t)msg->payload[11] << 24);
+            ctx->last_vfs_interrupt_ep = (uint32_t)msg->payload[16]
+                | ((uint32_t)msg->payload[17] << 8)
+                | ((uint32_t)msg->payload[18] << 16)
+                | ((uint32_t)msg->payload[19] << 24);
+        } else if (cmd == MICROS_VFS_CONTROL_CHECK_TTY) {
+            status_code = ctx->check_tty_result;
+        } else if (cmd == MICROS_VFS_CONTROL_SYNC_JOB_STATE) {
+            ++ctx->vfs_sync_count;
+        } else if (cmd == MICROS_VFS_CONTROL_POP_BG_TTIN) {
+            uint64_t action = (uint32_t)msg->payload[8] | ((uint32_t)msg->payload[9] << 8);
+
+            if (action == MICROS_VFS_BG_TTIN_PEEK) {
+                out0 = ctx->pending_bg_ttin_ep;
+            } else if (action == MICROS_VFS_BG_TTIN_REPLY_IO) {
+                ++ctx->bg_ttin_reply_io_count;
+                ctx->pending_bg_ttin_ep = 0;
+            } else if (action == MICROS_VFS_BG_TTIN_REPLY_EINTR) {
+                ++ctx->bg_ttin_reply_eintr_count;
+                ctx->pending_bg_ttin_ep = 0;
+            }
+        }
     }
     memset(msg, 0, sizeof(*msg));
     msg->source = peer;
     msg->type = rep_type;
     msg->payload[0] = (uint8_t)version;
     msg->payload[4] = (uint8_t)cmd;
+    msg->payload[8] = (uint8_t)(uint32_t)status_code;
+    msg->payload[9] = (uint8_t)((uint32_t)status_code >> 8);
+    msg->payload[10] = (uint8_t)((uint32_t)status_code >> 16);
+    msg->payload[11] = (uint8_t)((uint32_t)status_code >> 24);
+    if (out0 != 0) {
+        msg->payload[16] = (uint8_t)out0;
+        msg->payload[17] = (uint8_t)(out0 >> 8);
+        msg->payload[18] = (uint8_t)(out0 >> 16);
+        msg->payload[19] = (uint8_t)(out0 >> 24);
+    }
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -691,6 +732,7 @@ static bool coordinator_signal_full_lifecycle(void)
 
     /* 7. Async SIGKILL terminates child3 with MICROS_PM_EXIT_SIGNALED + SIGKILL,
      * and kill(zombie_pid, 0) / kill(zombie_pid, SIGTERM) succeed as no-ops (Finding 9). */
+    ctx.vfs_interrupt_count = 0;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = MICROS_PM_MESSAGE_KILL;
@@ -702,6 +744,7 @@ static bool coordinator_signal_full_lifecycle(void)
         micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && ctx.vfs_interrupt_count == 1
+        && ctx.last_vfs_interrupt_mode == MICROS_VFS_INTERRUPT_ALL
         && ctx.kill_count == 1
         && fixture.table.records[child3.slot].state == MICROS_PM_PROCESS_ZOMBIE
         && fixture.table.records[child3.slot].exit_kind == MICROS_PM_EXIT_SIGNALED
@@ -860,11 +903,533 @@ static bool coordinator_signal_full_lifecycle(void)
     return true;
 }
 
+static bool coordinator_job_control_lifecycle(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    struct signal_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin,
+        .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release,
+        .signal_stage = sig_mock_stage,
+        .signal_return = sig_mock_return,
+        .signal_stop = sig_mock_stop,
+        .kill_begin = sig_mock_kill_begin,
+        .call = sig_mock_call,
+        .reply = sig_mock_reply,
+    };
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    struct micros_pm_process_handle c3;
+    struct micros_pm_process_handle c4;
+    micros_endpoint_t ep1;
+    micros_endpoint_t ep2;
+    micros_endpoint_t ep3;
+    micros_endpoint_t ep4;
+
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.coordinator = &fixture.coordinator;
+    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    ep1 = fixture.table.records[0].endpoint;
+    ep2 = fixture.table.records[1].endpoint;
+
+    /* Fork c3 (pid=3, parent=ep2) and c4 (pid=4, parent=c3). */
+    ep3 = ep2 + 0x10U;
+    ep4 = ep2 + 0x20U;
+    COORDINATOR_EXPECT(
+        micros_pm_fork_complete(
+            &fixture.table,
+            (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation},
+            &fixture.table.records[1].command, 3, ep3, 99, 77, &c3
+        ) == MICROS_PM_MODEL_OK
+        && micros_pm_fork_complete(
+            &fixture.table, c3, &fixture.table.records[1].command, 4, ep4, 100, 78, &c4
+        ) == MICROS_PM_MODEL_OK
+        && fixture.table.records[0].pgid == 1 && fixture.table.records[0].sid == 1
+        && fixture.table.records[c3.slot].pgid == 1 && fixture.table.records[c4.slot].pgid == 1
+    );
+
+    /* 1. setpgid(0, 0) on ep2 -> pgid=2; setpgid(3, 3) from ep2 -> pgid=3; getpgid/getsid verify. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SETPGID;
+    msg.reply_token = 2001;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].pgid == 2
+        && ctx.vfs_sync_count == 1
+    );
+    msg.reply_token = 2002;
+    write_u64_sig(&msg.payload[8], 3);
+    write_u64_sig(&msg.payload[16], 3);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[c3.slot].pgid == 3
+    );
+    /* setpgid(4, 4) from c3, then exec on c4 -> subsequent setpgid from c3 returns ACCESS! */
+    msg.source = ep3;
+    msg.reply_token = 2003;
+    write_u64_sig(&msg.payload[8], 4);
+    write_u64_sig(&msg.payload[16], 4);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[c4.slot].pgid == 4
+        && micros_pm_exec_complete(
+            &fixture.table, c4, 101, 79, &fixture.table.records[1].command
+        ) == MICROS_PM_MODEL_OK
+        && fixture.table.records[c4.slot].has_execd
+    );
+    msg.reply_token = 2004;
+    write_u64_sig(&msg.payload[16], 3);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+    );
+
+    /* 2. setsid() on c4 fails STATE because c4 is pgrp leader (pgid==4);
+     * c4 moves to pgid=3, then setsid() succeeds -> sid=4, pgid=4, has_ctty=false! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep4;
+    msg.type = MICROS_PM_MESSAGE_SETSID;
+    msg.reply_token = 2005;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_STATE
+    );
+    msg.type = MICROS_PM_MESSAGE_SETPGID;
+    msg.reply_token = 2006;
+    write_u64_sig(&msg.payload[16], 3);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[c4.slot].pgid == 3
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep4;
+    msg.type = MICROS_PM_MESSAGE_SETSID;
+    msg.reply_token = 2007;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u64_sig(&resp.message.payload[16]) == 4
+        && fixture.table.records[c4.slot].sid == 4
+        && fixture.table.records[c4.slot].pgid == 4
+        && !fixture.table.records[c4.slot].has_ctty
+    );
+
+    /* 3. tcgetpgrp / tcsetpgrp: c4 (no ctty) -> NOT_TTY; ep1 (fg=1) sets fg=2;
+     * ep3 (bg pgid=3) calling tcsetpgrp gets SIGTTOU + INTERRUPTED! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep4;
+    msg.type = MICROS_PM_MESSAGE_TCGETPGRP;
+    msg.reply_token = 2008;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_NOT_TTY
+    );
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_TCSETPGRP;
+    msg.reply_token = 2009;
+    write_u64_sig(&msg.payload[8], 2);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.ctty_fg_pgid == 2
+    );
+    /* Background ep3 calls tcsetpgrp(0, 3) -> replies INTERRUPTED and stops ep3 with SIGTTOU! */
+    msg.source = ep3;
+    msg.reply_token = 2010;
+    write_u64_sig(&msg.payload[8], 3);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+        && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == MICROS_PM_RESULT_INTERRUPTED
+        && (fixture.table.records[c3.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+        && fixture.table.records[c3.slot].signals.stop_signal == MICROS_SIGTTOU
+    );
+
+    /* 4. WAIT with MICROS_PM_WAIT_PGID (ep2 waits for pgid=3 with WUNTRACED -> gets c3!). */
+    msg = exit_wait_test_message(ep2, MICROS_PM_MESSAGE_WAIT, 2011, 3);
+    write_u32_sig(&msg.payload[4], MICROS_PM_WAIT_PGID | MICROS_PM_WAIT_UNTRACED);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && read_u64_sig(&resp.message.payload[16]) == 3
+        && read_u32_sig(&resp.message.payload[24]) == MICROS_PM_EXIT_STOPPED
+        && read_u32_sig(&resp.message.payload[28]) == MICROS_SIGTTOU
+    );
+
+    /* 5. VFS BG_TTIN notification for ep2 (now bg after fg=3?) + VFS SIGINT kills fg pgid=2,
+     * which orphans stopped child c3 (pgid=3) -> c3 gets SIGHUP+SIGCONT and terminates with SIGHUP! */
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGINT
+        ) == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[1].exit_kind == MICROS_PM_EXIT_SIGNALED
+        && fixture.table.records[1].exit_code == MICROS_SIGINT
+        && fixture.table.records[c3.slot].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[c3.slot].exit_kind == MICROS_PM_EXIT_SIGNALED
+        && fixture.table.records[c3.slot].exit_code == MICROS_SIGHUP
+        && fixture.table.records[c4.slot].state == MICROS_PM_PROCESS_RUNNING
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* 6. Process-group KILL(PGID, 4, SIGTERM) terminates c4 cleanly! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_KILL;
+    msg.reply_token = 2012;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    write_u64_sig(&msg.payload[8], 4);
+    write_u32_sig(&msg.payload[16], MICROS_PM_KILL_TARGET_PGID);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[c4.slot].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[c4.slot].exit_kind == MICROS_PM_EXIT_SIGNALED
+        && fixture.table.records[c4.slot].exit_code == MICROS_SIGTERM
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    return true;
+}
+
+static bool coordinator_job_control_edge_cases(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    struct signal_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin,
+        .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release,
+        .signal_stage = sig_mock_stage,
+        .signal_return = sig_mock_return,
+        .signal_stop = sig_mock_stop,
+        .kill_begin = sig_mock_kill_begin,
+        .call = sig_mock_call,
+        .reply = sig_mock_reply,
+    };
+    struct micros_pm_process_handle p_init;
+    struct micros_pm_process_handle p2;
+    struct micros_pm_process_handle p3;
+    struct micros_pm_process_handle p4;
+    struct micros_pm_process_handle p5;
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    micros_endpoint_t ep1;
+    micros_endpoint_t ep2;
+    micros_endpoint_t ep3;
+    micros_endpoint_t ep4;
+    micros_endpoint_t ep5;
+
+    memset(&ctx, 0, sizeof(ctx));
+    /* 1. Early VFS notification before runtime_enabled is cleanly ignored (no invariant trap). */
+    COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(&fixture));
+    fixture.table.runtime_enabled = false;
+    ctx.coordinator = &fixture.coordinator;
+    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    COORDINATOR_EXPECT(
+        micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        && micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGINT
+        ) == MICROS_PM_COORDINATOR_OK
+    );
+
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.coordinator = &fixture.coordinator;
+
+    /* Set up init(1) -> p2(2, pgid=2, sid=1) -> p3(3, pgid=3, sid=1),
+     * plus p4(4, pgid=4, sid=1, parent=init), p5(5, pgid=3, sid=1, parent=p2). */
+    p_init = (struct micros_pm_process_handle){
+        .slot = 0, .generation = fixture.table.records[0].generation
+    };
+    p2 = (struct micros_pm_process_handle){
+        .slot = 1, .generation = fixture.table.records[1].generation
+    };
+    ep1 = fixture.table.records[0].endpoint;
+    ep2 = fixture.table.records[1].endpoint;
+    ep3 = ep2 + 1U;
+    ep4 = ep2 + 2U;
+    ep5 = ep2 + 3U;
+    fixture.table.records[1].pgid = 2;
+    fixture.table.ctty_sid = 1;
+    fixture.table.ctty_fg_pgid = 2;
+    COORDINATOR_EXPECT(
+        micros_pm_fork_complete(
+            &fixture.table, p2, &fixture.table.records[1].command, 3, ep3, 130, 80, &p3
+        ) == MICROS_PM_MODEL_OK
+        && micros_pm_fork_complete(
+            &fixture.table, p_init, &fixture.table.records[1].command, 4, ep4, 131, 81, &p4
+        ) == MICROS_PM_MODEL_OK
+        && micros_pm_fork_complete(
+            &fixture.table, p2, &fixture.table.records[1].command, 5, ep5, 132, 82, &p5
+        ) == MICROS_PM_MODEL_OK
+    );
+    fixture.table.records[p3.slot].pgid = 3;
+    fixture.table.records[p4.slot].pgid = 4;
+    fixture.table.records[p5.slot].pgid = 3;
+
+    /* 2. BG_TTIN drain:
+     * (a) non-orphaned bg p3 -> REPLY_EINTR + SIGTTIN stops p3 & p5 + CONSOLE_ONLY VFS interrupt.
+     * (b) no-longer-bg p2 (fg) -> REPLY_EINTR WITHOUT posting SIGTTIN.
+     * (c) orphaned bg p4 (parent=init) -> REPLY_IO WITHOUT posting SIGTTIN. */
+    ctx.pending_bg_ttin_ep = ep3;
+    ctx.vfs_interrupt_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_eintr_count == 1
+        && ctx.bg_ttin_reply_io_count == 0
+        && (fixture.table.records[p3.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+        && fixture.table.records[p3.slot].signals.stop_signal == MICROS_SIGTTIN
+        && (fixture.table.records[p5.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+        && ctx.vfs_interrupt_count >= 1
+        && ctx.last_vfs_interrupt_mode == MICROS_VFS_INTERRUPT_CONSOLE_ONLY
+    );
+    ctx.pending_bg_ttin_ep = ep2;
+    ctx.stop_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_eintr_count == 2
+        && ctx.stop_count == 0
+        && (fixture.table.records[p2.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+    );
+    ctx.pending_bg_ttin_ep = ep4;
+    ctx.stop_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_io_count == 1
+        && ctx.stop_count == 0
+        && (fixture.table.records[p4.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+    );
+
+    /* 3. Finding 3: moving p2 into already-orphaned pgrp=4 (with stopped p4) does NOT re-send
+     * SIGHUP; then p2 calling setsid() does NOT re-notify already-orphaned pgrp=4, while child
+     * pgrp=3 (p3 & p5, previously witnessed by p2) becomes NEWLY orphaned -> SIGHUP+SIGCONT! */
+    fixture.table.records[p4.slot].signals.flags |= MICROS_PM_SIGNAL_FLAG_STOPPED;
+    fixture.table.records[p4.slot].signals.stop_signal = MICROS_SIGSTOP;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SETPGID;
+    msg.reply_token = 3001;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u64_sig(&msg.payload[8], 0);
+    write_u64_sig(&msg.payload[16], 4);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[p4.slot].state == MICROS_PM_PROCESS_RUNNING
+        && (fixture.table.records[p4.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SETSID;
+    msg.reply_token = 3002;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u64_sig(&resp.message.payload[16]) == 2
+        && fixture.table.records[p4.slot].state == MICROS_PM_PROCESS_RUNNING
+        && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[p3.slot].exit_code == MICROS_SIGHUP
+        && fixture.table.records[p5.slot].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[p5.slot].exit_code == MICROS_SIGHUP
+    );
+
+    /* 4. Finding 1: setpgid causing caller itself to die from newly orphaned SIGHUP must return
+     * SIGNAL_HANDLED (never REPLY to dead caller)! */
+    {
+        struct micros_pm_process_handle c7;
+        struct micros_pm_process_handle c8;
+        micros_endpoint_t ep7 = ep2 + 4U;
+        micros_endpoint_t ep8 = ep2 + 5U;
+
+        COORDINATOR_EXPECT(
+            micros_pm_fork_complete(
+                &fixture.table, p_init, &fixture.table.records[1].command, 6, ep7, 133, 83, &c7
+            ) == MICROS_PM_MODEL_OK
+            && micros_pm_fork_complete(
+                &fixture.table, c7, &fixture.table.records[1].command, 7, ep8, 134, 84, &c8
+            ) == MICROS_PM_MODEL_OK
+        );
+        fixture.table.records[c7.slot].sid = 2;
+        fixture.table.records[c7.slot].pgid = fixture.table.records[c7.slot].pid;
+        fixture.table.records[c8.slot].sid = 2;
+        fixture.table.records[c8.slot].pgid = fixture.table.records[c8.slot].pid;
+        fixture.table.records[c8.slot].signals.flags |= MICROS_PM_SIGNAL_FLAG_STOPPED;
+        fixture.table.records[c8.slot].signals.stop_signal = MICROS_SIGSTOP;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep7;
+        msg.type = MICROS_PM_MESSAGE_SETPGID;
+        msg.reply_token = 3003;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u64_sig(&msg.payload[8], 0);
+        write_u64_sig(&msg.payload[16], fixture.table.records[c8.slot].pid);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+            && fixture.table.records[c7.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && fixture.table.records[c7.slot].exit_code == MICROS_SIGHUP
+            && fixture.table.records[c8.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && fixture.table.records[c8.slot].exit_code == MICROS_SIGHUP
+        );
+    }
+
+    /* 5. Finding 1: single-PID kill(parent, SIGKILL) that orphans caller's pgrp and kills caller
+     * with SIGHUP must return SIGNAL_HANDLED (never REPLY to dead caller)! */
+    {
+        struct micros_pm_process_handle par;
+        struct micros_pm_process_handle ch_a;
+        struct micros_pm_process_handle ch_b;
+        micros_endpoint_t ep_par = ep2 + 6U;
+        micros_endpoint_t ep_a = ep2 + 7U;
+        micros_endpoint_t ep_b = ep2 + 8U;
+
+        COORDINATOR_EXPECT(
+            micros_pm_fork_complete(
+                &fixture.table, p_init, &fixture.table.records[1].command, 8, ep_par, 135, 85, &par
+            ) == MICROS_PM_MODEL_OK
+            && micros_pm_fork_complete(
+                &fixture.table, par, &fixture.table.records[1].command, 9, ep_a, 136, 86, &ch_a
+            ) == MICROS_PM_MODEL_OK
+            && micros_pm_fork_complete(
+                &fixture.table, par, &fixture.table.records[1].command, 10, ep_b, 137, 87, &ch_b
+            ) == MICROS_PM_MODEL_OK
+        );
+        fixture.table.records[par.slot].sid = 2;
+        fixture.table.records[par.slot].pgid = fixture.table.records[par.slot].pid;
+        fixture.table.records[ch_a.slot].sid = 2;
+        fixture.table.records[ch_a.slot].pgid = fixture.table.records[ch_a.slot].pid;
+        fixture.table.records[ch_b.slot].sid = 2;
+        fixture.table.records[ch_b.slot].pgid = fixture.table.records[ch_a.slot].pid;
+        fixture.table.records[ch_b.slot].signals.flags |= MICROS_PM_SIGNAL_FLAG_STOPPED;
+        fixture.table.records[ch_b.slot].signals.stop_signal = MICROS_SIGSTOP;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep_a;
+        msg.type = MICROS_PM_MESSAGE_KILL;
+        msg.reply_token = 3004;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+        write_u64_sig(&msg.payload[8], fixture.table.records[par.slot].pid);
+        write_u32_sig(&msg.payload[16], MICROS_PM_KILL_TARGET_PID);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+            && fixture.table.records[par.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && fixture.table.records[ch_a.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && fixture.table.records[ch_a.slot].exit_code == MICROS_SIGHUP
+        );
+    }
+
+    /* 6. Controlling session leader exit clears ctty_sid/ctty_fg_pgid and sends SIGHUP to old_fg,
+     * and KILL_TARGET_ALL signals remaining non-init processes while skipping PID 1! */
+    {
+        struct micros_pm_process_handle sl;
+        struct micros_pm_process_handle fg;
+        struct micros_pm_process_handle other;
+        micros_endpoint_t ep_sl = ep2 + 9U;
+        micros_endpoint_t ep_fg = ep2 + 10U;
+        micros_endpoint_t ep_ot = ep2 + 11U;
+
+        COORDINATOR_EXPECT(
+            micros_pm_fork_complete(
+                &fixture.table, p_init, &fixture.table.records[1].command, 11, ep_sl, 138, 88, &sl
+            ) == MICROS_PM_MODEL_OK
+            && micros_pm_fork_complete(
+                &fixture.table, sl, &fixture.table.records[1].command, 12, ep_fg, 139, 89, &fg
+            ) == MICROS_PM_MODEL_OK
+            && micros_pm_fork_complete(
+                &fixture.table, p_init, &fixture.table.records[1].command, 13, ep_ot, 140, 90, &other
+            ) == MICROS_PM_MODEL_OK
+        );
+        fixture.table.records[sl.slot].sid = fixture.table.records[sl.slot].pid;
+        fixture.table.records[sl.slot].pgid = fixture.table.records[sl.slot].pid;
+        fixture.table.records[sl.slot].has_ctty = true;
+        fixture.table.records[fg.slot].sid = fixture.table.records[sl.slot].pid;
+        fixture.table.records[fg.slot].pgid = fixture.table.records[fg.slot].pid;
+        fixture.table.records[fg.slot].has_ctty = true;
+        fixture.table.ctty_sid = fixture.table.records[sl.slot].pid;
+        fixture.table.ctty_fg_pgid = fixture.table.records[fg.slot].pid;
+
+        /* Kill session leader -> clears ctty_sid/ctty_fg_pgid, detaches has_ctty, sends SIGHUP to fg! */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep1;
+        msg.type = MICROS_PM_MESSAGE_KILL;
+        msg.reply_token = 3005;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+        write_u64_sig(&msg.payload[8], fixture.table.records[sl.slot].pid);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+            && fixture.table.ctty_sid == 0
+            && fixture.table.ctty_fg_pgid == 0
+            && fixture.table.records[fg.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && fixture.table.records[fg.slot].exit_code == MICROS_SIGHUP
+        );
+
+        /* KILL_TARGET_ALL from PID 1 terminates remaining processes while preserving PID 1! */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep1;
+        msg.type = MICROS_PM_MESSAGE_KILL;
+        msg.reply_token = 3006;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_SIGKILL);
+        write_u32_sig(&msg.payload[16], MICROS_PM_KILL_TARGET_ALL);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+            && fixture.table.records[0].state == MICROS_PM_PROCESS_RUNNING
+            && fixture.table.records[other.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && fixture.table.records[other.slot].exit_code == MICROS_SIGKILL
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
         && coordinator_nested_reply_case(902)
         && coordinator_nested_reply_case(901)
         && coordinator_fault_exit_wakes_waiter()
-        && coordinator_signal_full_lifecycle();
+        && coordinator_signal_full_lifecycle()
+        && coordinator_job_control_lifecycle()
+        && coordinator_job_control_edge_cases();
 }
