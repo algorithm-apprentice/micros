@@ -43,7 +43,7 @@ enum micros_tty_service_error micros_tty_service_complete_read(
     }
     if (
         !state->pending_read.active
-        || !micros_tty_input_has_line(&state->terminal)
+        || !micros_tty_read_is_ready(&state->terminal, state->pending_read.count)
     ) {
         return MICROS_TTY_SERVICE_OK;
     }
@@ -54,6 +54,16 @@ enum micros_tty_service_error micros_tty_service_complete_read(
     );
     if (core_error != MICROS_TTY_CORE_OK) {
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    if (staged_count == 0) {
+        if (state->terminal.read_staging_eof) {
+            if (micros_tty_read_commit(&state->terminal) != MICROS_TTY_CORE_OK) {
+                return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+            }
+        }
+        tty_service_publish_read_completion(state, MICROS_TTY_RESULT_OK, 0);
+        *notification = MICROS_TTY_EVENT_COMPLETION;
+        return micros_tty_service_validate_metadata(state);
     }
     copy_result = tty_service_copy_grant(
         io,

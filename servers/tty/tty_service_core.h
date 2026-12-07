@@ -68,7 +68,7 @@ struct micros_tty_service_state {
     struct micros_tty_service_completion write_completion;
 };
 
-_Static_assert(sizeof(struct micros_tty_service_state) <= 5120, "bounded TTY service state");
+_Static_assert(sizeof(struct micros_tty_service_state) <= 5248, "bounded TTY service state");
 _Static_assert(sizeof(struct micros_tty_service_write_request) <= 64, "bounded initial write candidate");
 
 typedef enum micros_tty_service_copy_result

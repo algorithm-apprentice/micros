@@ -7,9 +7,11 @@
 
 #include "micros/grant.h"
 #include "micros/ipc.h"
+#include "micros/termios.h"
 #include "micros/tty.h"
 
 #define MICROS_TTY_INPUT_END_OF_LINE UINT8_C(0x01)
+#define MICROS_TTY_INPUT_END_OF_FILE UINT8_C(0x02)
 
 enum micros_tty_core_error {
     MICROS_TTY_CORE_OK = 0,
@@ -64,9 +66,13 @@ struct micros_tty_state {
     uint64_t receive_error_count;
     uint64_t input_drop_count;
     uint64_t echo_drop_count;
+    struct micros_termios_wire termios;
+    struct micros_winsize_wire winsize;
+    bool read_staging_eof;
+    uint8_t read_staging_reserved[3];
 };
 
-_Static_assert(sizeof(struct micros_tty_state) <= 4672, "bounded canonical state");
+_Static_assert(sizeof(struct micros_tty_state) <= 4736, "bounded terminal state");
 _Static_assert(sizeof(struct micros_tty_effects) <= 8, "bounded echo description");
 
 enum micros_tty_protocol_status micros_tty_decode_request(
@@ -95,6 +101,19 @@ enum micros_tty_core_error micros_tty_state_validate_metadata(
 );
 
 bool micros_tty_input_has_line(const struct micros_tty_state *state);
+
+bool micros_tty_read_is_ready(
+    const struct micros_tty_state *state,
+    uint64_t requested_count
+);
+
+void micros_tty_flush_input(struct micros_tty_state *state);
+
+void micros_tty_set_termios(
+    struct micros_tty_state *state,
+    const struct micros_termios_wire *termios,
+    bool flush_input
+);
 
 enum micros_tty_core_error micros_tty_receive_byte(
     struct micros_tty_state *state,

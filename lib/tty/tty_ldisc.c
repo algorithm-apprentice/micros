@@ -2,7 +2,14 @@
 
 #include "micros/tty.h"
 
-#include <string.h>
+static void ld_zero(void *dst, size_t len)
+{
+    uint8_t *p = (uint8_t *)dst;
+
+    for (size_t i = 0; i < len; ++i) {
+        p[i] = 0;
+    }
+}
 
 static size_t ld_idx(const struct micros_tty_ldisc *ld, size_t offset)
 {
@@ -38,7 +45,7 @@ void micros_tty_termios_init_default(struct micros_termios_wire *t)
     if (t == NULL) {
         return;
     }
-    memset(t, 0, sizeof(*t));
+    ld_zero(t, sizeof(*t));
     t->c_iflag = MICROS_TERMIOS_ICRNL;
     t->c_oflag = MICROS_TERMIOS_OPOST | MICROS_TERMIOS_ONLCR;
     t->c_cflag = MICROS_TERMIOS_CS8 | MICROS_TERMIOS_CREAD | MICROS_TERMIOS_CLOCAL;
@@ -78,7 +85,7 @@ void micros_tty_ldisc_init(struct micros_tty_ldisc *ld)
     if (ld == NULL) {
         return;
     }
-    memset(ld, 0, sizeof(*ld));
+    ld_zero(ld, sizeof(*ld));
     micros_tty_termios_init_default(&ld->termios);
     micros_tty_winsize_init_default(&ld->winsize);
 }
@@ -116,7 +123,7 @@ void micros_tty_ldisc_flush_input(struct micros_tty_ldisc *ld)
     if (ld == NULL) {
         return;
     }
-    memset(ld->input, 0, sizeof(ld->input));
+    ld_zero(ld->input, sizeof(ld->input));
     ld->input_head = 0;
     ld->input_count = 0;
     ld->current_line_length = 0;
@@ -218,7 +225,7 @@ bool micros_tty_ldisc_input_byte(
     if (ld == NULL || effects == NULL) {
         return false;
     }
-    memset(effects, 0, sizeof(*effects));
+    ld_zero(effects, sizeof(*effects));
     iflag = ld->termios.c_iflag;
     lflag = ld->termios.c_lflag;
     echo = (lflag & MICROS_TERMIOS_ECHO) != 0;

@@ -1943,6 +1943,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_TTY_HANDOFF_RUNTIME_SOURCES}
         kernel/tty/uart_console_core.c
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         tests/host/plic_test.c
         tests/host/tty_control_test.c
         ${MICROS_TTY_HANDOFF_HOST_TEST_SOURCES}
@@ -1951,6 +1952,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_service_test
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         tests/host/tty_service_test.c
@@ -1961,12 +1963,14 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_uart_test
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
         tests/host/tty_uart_test.c
     )
     add_executable(
         tty_model_test
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         servers/tty/tty_uart.c
         ${MICROS_TTY_MODEL_TEST_SOURCES}
@@ -3199,6 +3203,7 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/tty/tty_diagnostic.c
         servers/tty/tty_control.c
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         lib/runtime/memory.c
@@ -4325,6 +4330,7 @@ if(
             servers/tty/tty_control.c
             servers/tty/tty_diagnostic.c
             servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
             servers/tty/tty_service.c
             ${MICROS_TTY_SERVICE_CORE_SOURCES}
             servers/tty/tty_uart.c

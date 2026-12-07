@@ -51,7 +51,6 @@ static bool tty_service_completion_is_valid(
     return (
         (
             completion->result == MICROS_TTY_RESULT_OK
-            && completion->transferred_count != 0
             && completion->transferred_count <= MICROS_TTY_TRANSFER_MAX
         )
         || (completion->result == MICROS_TTY_RESULT_GRANT && completion->transferred_count == 0)

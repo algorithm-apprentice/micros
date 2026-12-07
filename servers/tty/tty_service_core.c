@@ -3,6 +3,137 @@
 #include <stddef.h>
 #include <stdint.h>
 
+static uint64_t tty_pack_winsize(const struct micros_winsize_wire *ws)
+{
+    return (uint64_t)ws->ws_row
+        | ((uint64_t)ws->ws_col << 16)
+        | ((uint64_t)ws->ws_xpixel << 32)
+        | ((uint64_t)ws->ws_ypixel << 48);
+}
+
+static void tty_unpack_winsize(uint64_t packed, struct micros_winsize_wire *ws)
+{
+    ws->ws_row = (uint16_t)(packed & 0xffffU);
+    ws->ws_col = (uint16_t)((packed >> 16) & 0xffffU);
+    ws->ws_xpixel = (uint16_t)((packed >> 32) & 0xffffU);
+    ws->ws_ypixel = (uint16_t)((packed >> 48) & 0xffffU);
+}
+
+static enum micros_tty_service_error tty_service_handle_termios_ctl(
+    struct micros_tty_service_state *state,
+    const struct micros_tty_request *request,
+    const struct micros_tty_service_io *io,
+    struct micros_tty_service_reply_action *action
+)
+{
+    if (request->request_id == 0) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED, 0, 0, action
+        );
+    }
+    if (request->type == MICROS_TTY_MESSAGE_GET_TERMIOS) {
+        struct micros_termios_wire wire = state->terminal.termios;
+        enum micros_tty_service_copy_result copy_res;
+
+        if (request->grant == MICROS_GRANT_NONE || request->count != sizeof(wire)) {
+            return tty_service_prepare_reply(
+                request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED,
+                request->request_id, 0, action
+            );
+        }
+        copy_res = tty_service_copy_grant(
+            io, MICROS_TTY_SERVICE_COPY_TO_VFS, state,
+            request->grant, request->grant_offset, (uint8_t *)&wire, sizeof(wire)
+        );
+        if (copy_res == MICROS_TTY_SERVICE_COPY_INVARIANT) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        return tty_service_prepare_reply(
+            request->reply_token,
+            request->type,
+            copy_res == MICROS_TTY_SERVICE_COPY_OK ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_GRANT,
+            request->request_id,
+            copy_res == MICROS_TTY_SERVICE_COPY_OK ? sizeof(wire) : 0,
+            action
+        );
+    }
+    if (request->type == MICROS_TTY_MESSAGE_SET_TERMIOS) {
+        struct micros_termios_wire wire;
+        enum micros_tty_service_copy_result copy_res;
+        uint64_t notification = 0;
+
+        if (
+            request->grant == MICROS_GRANT_NONE
+            || request->count != sizeof(wire)
+            || request->flags > MICROS_TERMIOS_TCSAFLUSH
+        ) {
+            return tty_service_prepare_reply(
+                request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED,
+                request->request_id, 0, action
+            );
+        }
+        copy_res = tty_service_copy_grant(
+            io, MICROS_TTY_SERVICE_COPY_FROM_VFS, state,
+            request->grant, request->grant_offset, (uint8_t *)&wire, sizeof(wire)
+        );
+        if (copy_res == MICROS_TTY_SERVICE_COPY_INVARIANT) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        if (copy_res != MICROS_TTY_SERVICE_COPY_OK) {
+            return tty_service_prepare_reply(
+                request->reply_token, request->type, MICROS_TTY_RESULT_GRANT,
+                request->request_id, 0, action
+            );
+        }
+        micros_tty_set_termios(
+            &state->terminal, &wire, request->flags == MICROS_TERMIOS_TCSAFLUSH
+        );
+        if (tty_service_prepare_reply(
+                request->reply_token, request->type, MICROS_TTY_RESULT_OK,
+                request->request_id, 0, action
+            ) != MICROS_TTY_SERVICE_OK) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        if (micros_tty_service_complete_read(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        action->notification_after_reply |= notification;
+        return MICROS_TTY_SERVICE_OK;
+    }
+    if (request->type == MICROS_TTY_MESSAGE_FLUSH) {
+        if (request->flags > MICROS_TERMIOS_TCIOFLUSH) {
+            return tty_service_prepare_reply(
+                request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED,
+                request->request_id, 0, action
+            );
+        }
+        if (
+            request->flags == MICROS_TERMIOS_TCIFLUSH
+            || request->flags == MICROS_TERMIOS_TCIOFLUSH
+        ) {
+            micros_tty_flush_input(&state->terminal);
+        }
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_OK,
+            request->request_id, 0, action
+        );
+    }
+    if (request->type == MICROS_TTY_MESSAGE_GET_WINSIZE) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_OK,
+            request->request_id, tty_pack_winsize(&state->terminal.winsize), action
+        );
+    }
+    if (request->type == MICROS_TTY_MESSAGE_SET_WINSIZE) {
+        tty_unpack_winsize(request->count, &state->terminal.winsize);
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_OK,
+            request->request_id, 0, action
+        );
+    }
+    return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+}
+
 enum micros_tty_service_error micros_tty_service_initialize(
     struct micros_tty_service_state *state,
     micros_endpoint_t self_endpoint,
@@ -109,6 +240,12 @@ enum micros_tty_service_error micros_tty_service_handle_call(
         return tty_service_handle_cancel(state, &request, action);
     case MICROS_TTY_MESSAGE_COLLECT:
         return tty_service_handle_collect(state, &request, action);
+    case MICROS_TTY_MESSAGE_GET_TERMIOS:
+    case MICROS_TTY_MESSAGE_SET_TERMIOS:
+    case MICROS_TTY_MESSAGE_FLUSH:
+    case MICROS_TTY_MESSAGE_GET_WINSIZE:
+    case MICROS_TTY_MESSAGE_SET_WINSIZE:
+        return tty_service_handle_termios_ctl(state, &request, io, action);
     default:
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;
     }
