@@ -3854,10 +3854,18 @@ if(
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_timers_probe)
         endif()
         if(MICROS_BUILD_POSIX_LIBC_TEST)
+            foreach(_app micros_init micros_shell micros_echo micros_cat micros_ls micros_ps)
+                target_link_options("${_app}" PRIVATE -Wl,--discard-all)
+            endforeach()
             micros_add_posix_application(micros_posix_libc_probe posixtest
                 tests/qemu/posix_libc_probe.c)
-            list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>")
-            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_libc_probe)
+            micros_add_posix_application(micros_posix_sysdb_probe sysdbtest
+                tests/qemu/posix_sysdb_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS
+                --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>"
+                --posix-sysdb-probe-elf "$<TARGET_FILE:micros_posix_sysdb_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES
+                micros_posix_libc_probe micros_posix_sysdb_probe)
         endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -7261,9 +7269,12 @@ elseif(MICROS_BUILD_POSIX_LIBC_TEST)
             --marker "MICROS_POSIX_LIBC_CORE_PASS"
             --marker "MICROS_POSIX_LIBC_FS_PASS"
             --marker "MICROS_POSIX_LIBC_PROC_PASS"
+            --marker "MICROS_POSIX_LIBC_SYSDB_PASS"
             --marker "MICROS_POSIX_LIBC_TEST_PASS init=production shell=foreground resources=baseline"
             --serial-input-step-trigger "micros$$ "
             --serial-input-step-hex "2f7362696e2f706f736978746573740d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "2f7362696e2f7379736462746573740d"
             --serial-input-step-trigger "micros$$ "
             --serial-input-step-hex "657869740d"
             --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
@@ -7272,6 +7283,8 @@ elseif(MICROS_BUILD_POSIX_LIBC_TEST)
             --exact-transcript-line "MICROS_POSIX_LIBC_CORE_PASS"
             --exact-transcript-line "MICROS_POSIX_LIBC_FS_PASS"
             --exact-transcript-line "MICROS_POSIX_LIBC_PROC_PASS"
+            --exact-transcript-line "micros$$ /sbin/sysdbtest"
+            --exact-transcript-line "MICROS_POSIX_LIBC_SYSDB_PASS"
             --exact-transcript-line "micros$$ exit"
             --exact-transcript-line "MICROS_POSIX_LIBC_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript

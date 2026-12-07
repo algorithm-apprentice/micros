@@ -66,6 +66,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("timers_probe", "/sbin/timertest"),)
     if "posix_libc_probe" in images:
         paths += (("posix_libc_probe", "/sbin/posixtest"),)
+    if "posix_sysdb_probe" in images:
+        paths += (("posix_sysdb_probe", "/sbin/sysdbtest"),)
     if "posix_shell_unlink" in images:
         paths += (("posix_shell_unlink", "/sbin/rmtmp"),)
     if set(images) != {role for role, _ in paths}:
@@ -130,6 +132,7 @@ def main(argv=None):
     parser.add_argument("--credentials-probe-elf", type=Path)
     parser.add_argument("--timers-probe-elf", type=Path)
     parser.add_argument("--posix-libc-probe-elf", type=Path)
+    parser.add_argument("--posix-sysdb-probe-elf", type=Path)
     parser.add_argument("--posix-shell-unlink-elf", type=Path)
     parser.add_argument("--posix-utils-elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -160,6 +163,8 @@ def main(argv=None):
             images["timers_probe"] = check_application_elf.load_validated_elf(arguments.timers_probe_elf)
         if arguments.posix_libc_probe_elf is not None:
             images["posix_libc_probe"] = check_application_elf.load_validated_elf(arguments.posix_libc_probe_elf)
+        if arguments.posix_sysdb_probe_elf is not None:
+            images["posix_sysdb_probe"] = check_application_elf.load_validated_elf(arguments.posix_sysdb_probe_elf)
         if arguments.posix_shell_unlink_elf is not None:
             images["posix_shell_unlink"] = check_application_elf.load_validated_elf(arguments.posix_shell_unlink_elf)
         if arguments.posix_utils_elf is not None:

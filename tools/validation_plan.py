@@ -2497,6 +2497,7 @@ GATE_INPUTS["test-qemu-timers"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",
+    "tests/qemu/posix_sysdb_probe.c",
     "include/posix/",
     "lib/posix/",
 )

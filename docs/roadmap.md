@@ -72,7 +72,12 @@ standard POSIX C command-language and interactive job-control shell
 `posix-shell`, `test-qemu-posix-shell`). Milestone 10 Slice 2 (`SOM-19`)
 delivers the independently authored pure standard POSIX C multi-call utilities
 suite (`user/posix_utils/`, [ADR-0166](adr/0166-mandatory-posix-utilities-suite.md),
-`posix-utils`, `test-qemu-posix-utils`). Remaining specialized POSIX utilities
+`posix-utils`, `test-qemu-posix-utils`). Milestone 10 Slice 3 (`SOM-20`)
+delivers freestanding `<locale.h>`, `<sys/utsname.h>`, `<fnmatch.h>`,
+`<glob.h>`, `<regex.h>` (BRE/ERE with capture groups), `<pwd.h>`, `<grp.h>`,
+and `sysconf`/`pathconf`/`fpathconf`/`gethostname`
+([ADR-0167](adr/0167-posix-locale-regex-glob-databases-and-sysconf.md),
+`posix-sysdb`, `test-qemu-posix-libc`). Remaining specialized POSIX utilities
 and deferred system interfaces follow.
 
 | Area | Current boundary | Detailed owner |

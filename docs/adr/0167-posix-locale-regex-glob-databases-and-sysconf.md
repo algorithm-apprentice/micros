@@ -110,10 +110,11 @@ incurs zero size impact on applications that do not link them:
   `posix-sysdb` (`tests/host/posix_sysdb_test.c`), including replayable-seed
   randomized stress testing of `fnmatch`, BRE/ERE `regcomp`/`regexec`, and
   `/etc/passwd` + `/etc/group` parsing.
-- Extend `tests/qemu/posix_libc_probe.c` (`test-qemu-posix-libc`, keeping
-  `posixtest.elf` within the unchanged 15-page application ELF policy and exact
-  `resources=baseline`) to verify every `SOM-20` public header and runtime
-  interface on real RISC-V64 QEMU `virt`.
+- Add a pure standard POSIX C probe `tests/qemu/posix_sysdb_probe.c`
+  (`/sbin/sysdbtest`, zero `micros/*.h` includes, 10 pages within the unchanged
+  15-page application ELF policy) executed alongside `/sbin/posixtest` in
+  `test-qemu-posix-libc` to verify every `SOM-20` public header and runtime
+  interface on real RISC-V64 QEMU `virt` with exact `resources=baseline`.
 
 ## Consequences
 
