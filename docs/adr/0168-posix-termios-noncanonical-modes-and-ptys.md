@@ -26,10 +26,10 @@ pseudo-terminal (PTY) master/slave pairs (`SOM-13`).
 ## Decision
 
 Deliver the console path first and use the same line discipline for PTYs in a
-follow-up. The console slice implements attribute get/set, input/output
-flush, output drain, window-size get/set, and terminal identification. The
-PTY session binding protocol and its tests are subsequent work. Terminal
-flow control, modem/baud-rate programming, break generation, and background
+ follow-up. The console slice implements attribute get/set, input/output
+flush, output drain, window-size get/set, and terminal identification.
+[ADR-0169](0169-pty-controlling-sessions.md) follows with session binding.
+Terminal flow control, modem/baud-rate programming, break generation, and background
 attribute-change signaling remain open under `SOM-13`.
 
 ### 1. Shared POSIX Terminal Wire Protocol and Line Discipline (`include/micros/termios.h`, `lib/tty/tty_ldisc.c`)
@@ -179,9 +179,9 @@ survive a manager output flush. An unaccepted write suffix still belongs to
 the blocked caller, which may be interrupted independently of flushing.
 The slave supports canonical and noncanonical `VTIME=0` reads. Requests for
 noncanonical `VTIME>0` fail with `ENOTSUP` until VFS has a clock source.
-Signal characters still undergo line processing; session attachment,
-`/dev/tty`, terminal-generated group signals and the remaining terminal
-controls require the subsequent PM/VFS ownership integration.
+Signal characters still undergo line processing. Session attachment and
+`/dev/tty` are owned by [ADR-0169](0169-pty-controlling-sessions.md).
+Terminal-generated input signals and the remaining controls are staged.
 
 ### 4. Public POSIX Headers and Libc (`include/posix/`, `lib/posix/`)
 
@@ -193,7 +193,7 @@ controls require the subsequent PM/VFS ownership integration.
 - The PTY data slice extends `include/posix/stdlib.h` (`posix_openpt`, `grantpt`,
   `unlockpt`, `ptsname`, `ptsname_r`) and `include/posix/fcntl.h` with `O_NOCTTY`.
   `O_CLOFORK` follows with the general descriptor flag work (`SOM-12`), and
-  `TIOCSCTTY` with session attachment.
+  `TIOCSCTTY` with session attachment in [ADR-0169](0169-pty-controlling-sessions.md).
 - Implement freestanding wrappers in `lib/posix/posix_termios.c` and integrate
   `VTIME` read handling in `lib/posix/posix_unistd.c`.
 
@@ -213,14 +213,14 @@ controls require the subsequent PM/VFS ownership integration.
   cancellation, and all close orders for a duplicated manager and its slave.
   `test-qemu-termios` also exercises `/dev/ptmx`, `/dev/pts/N`, descriptor
   inheritance, `EINTR` on a blocked slave read, peer exit, reopening, and
-  `resources=baseline`. `/dev/tty` and foreground-group signaling through PM
-  require their own target evidence in the session attachment slice.
+  `resources=baseline`. The session attachment and hangup tests are specified
+  by [ADR-0169](0169-pty-controlling-sessions.md).
 
 ## Consequences
 
 - Console and PTY I/O leave the application and service page limits and the
   authority to the TTY service and UART intact. Completion of `SOM-13` still
-  requires timed PTY reads, session attachment, and the outstanding terminal
-  controls.
+  requires timed PTY reads, terminal-generated input signals, and the
+  outstanding terminal controls.
 - Interactive login daemons (`getty`/`login`) remain optional user-space
   programs outside mandatory POSIX System Interfaces.

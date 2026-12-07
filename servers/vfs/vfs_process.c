@@ -376,6 +376,12 @@ enum micros_vfs_core_error vfs_process_exit(
     if (io->file_exit != NULL && !io->file_exit(io->context, request->child_endpoint)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    uint16_t controlling_pty = vfs_pty_for_session(state, request->semantic_pid);
+
+    if (controlling_pty != 0 && state->processes[process_slot].sid == request->semantic_pid
+        && vfs_pty_detach_session(&state->ptys[controlling_pty - 1], io, false) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     if (
         release_process_owned_state(
             state,
@@ -587,11 +593,20 @@ enum micros_vfs_core_error vfs_process_check_tty(
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_DESCRIPTOR, action);
         return MICROS_VFS_CORE_OK;
     }
+    vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+    if (open_file->kind == MICROS_VFS_OBJECT_PTY_SLAVE) {
+        const struct micros_vfs_pty *pair = &state->ptys[open_file->pty - 1];
+
+        if (pair->session != 0 && pair->session == state->processes[process_slot].sid) {
+            action->descriptor_token = pair->session;
+            action->image_token = pair->foreground;
+            return MICROS_VFS_CORE_OK;
+        }
+    }
     if (open_file->kind != MICROS_VFS_OBJECT_CONSOLE) {
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
         return MICROS_VFS_CORE_OK;
     }
-    vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
     return MICROS_VFS_CORE_OK;
 }
 

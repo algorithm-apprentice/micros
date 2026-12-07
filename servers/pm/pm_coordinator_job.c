@@ -720,6 +720,45 @@ static enum micros_pm_coordinator_error handle_setsid(
     );
 }
 
+static enum micros_pm_coordinator_error handle_tiocsctty(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_pm_request *request,
+    struct micros_pm_process_handle caller,
+    struct micros_pm_coordinator_response *response
+)
+{
+    const struct micros_pm_process_record *rec = &coordinator->table->records[caller.slot];
+    enum micros_pm_result result = MICROS_PM_RESULT_STATE;
+
+    if (rec->pid == rec->sid && !rec->has_ctty) {
+        uint64_t arguments[5] = {
+            MICROS_VFS_PTY_ATTACH, rec->endpoint | ((uint64_t)request->flags << 32), rec->sid, rec->pgid, 0,
+        };
+        struct micros_pm_coordinator_control_result response_vfs;
+
+        if (pm_coordinator_vfs_exchange(coordinator, backend, backend_context,
+                MICROS_VFS_CONTROL_PTY_JOB, arguments, &response_vfs) != MICROS_PM_COORDINATOR_OK) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        switch ((enum micros_vfs_control_result)response_vfs.result) {
+        case MICROS_VFS_CONTROL_RESULT_OK:
+            if (response_vfs.output[0] != 0) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            result = MICROS_PM_RESULT_OK;
+            break;
+        case MICROS_VFS_CONTROL_RESULT_STATE: result = MICROS_PM_RESULT_NOT_TTY; break;
+        case MICROS_VFS_CONTROL_RESULT_DESCRIPTOR: result = MICROS_PM_RESULT_DESCRIPTOR; break;
+        case MICROS_VFS_CONTROL_RESULT_ACCESS: result = MICROS_PM_RESULT_ACCESS; break;
+        default: return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+    }
+    return pm_coordinator_reply_response(request->type, request->reply_token, result,
+                                         0, MICROS_PM_EXIT_NONE, 0, response);
+}
+
 static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
@@ -758,14 +797,18 @@ static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
     if (check_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    if (!rec->has_ctty || table->ctty_sid == 0 || rec->sid != table->ctty_sid) {
+    bool pty = check_res.output[0] != 0;
+    uint64_t foreground = pty ? check_res.output[1] : table->ctty_fg_pgid;
+
+    if (pty ? rec->sid != check_res.output[0]
+            : (!rec->has_ctty || table->ctty_sid == 0 || rec->sid != table->ctty_sid)) {
         return pm_coordinator_reply_response(
             request->type, request->reply_token, MICROS_PM_RESULT_NOT_TTY,
             0, MICROS_PM_EXIT_NONE, 0, response
         );
     }
     if (request->type == MICROS_PM_MESSAGE_TCGETPGRP) {
-        if (table->ctty_fg_pgid == 0) {
+        if (foreground == 0) {
             return pm_coordinator_reply_response(
                 MICROS_PM_MESSAGE_TCGETPGRP, request->reply_token, MICROS_PM_RESULT_NOT_TTY,
                 0, MICROS_PM_EXIT_NONE, 0, response
@@ -773,7 +816,7 @@ static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
         }
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_TCGETPGRP, request->reply_token, MICROS_PM_RESULT_OK,
-            table->ctty_fg_pgid, MICROS_PM_EXIT_NONE, 0, response
+            foreground, MICROS_PM_EXIT_NONE, 0, response
         );
     }
     /* TCSETPGRP */
@@ -789,7 +832,7 @@ static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
             0, MICROS_PM_EXIT_NONE, 0, response
         );
     }
-    if (rec->pgid != table->ctty_fg_pgid) {
+    if (rec->pgid != foreground) {
         uint64_t ttou_bit = MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
 
         if ((rec->signals.ignored & ttou_bit) == 0 && (rec->signals.mask & ttou_bit) == 0) {
@@ -829,10 +872,28 @@ static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
             );
         }
     }
-    table->ctty_fg_pgid = request->child_pid;
-    err = sync_job_state_to_vfs(
-        coordinator, backend, backend_context, 0, 0, 0, false, false
-    );
+    if (pty) {
+        uint64_t arguments[5] = {
+            MICROS_VFS_PTY_SET_FOREGROUND, rec->endpoint | ((uint64_t)request->flags << 32),
+            rec->sid, request->child_pid, 0,
+        };
+
+        err = pm_coordinator_vfs_exchange(coordinator, backend, backend_context,
+                                          MICROS_VFS_CONTROL_PTY_JOB, arguments, &check_res);
+        if (err == MICROS_PM_COORDINATOR_OK) {
+            if (check_res.result == MICROS_VFS_CONTROL_RESULT_STATE || check_res.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR) {
+                return pm_coordinator_reply_response(request->type, request->reply_token,
+                    check_res.result == MICROS_VFS_CONTROL_RESULT_STATE ? MICROS_PM_RESULT_NOT_TTY : MICROS_PM_RESULT_DESCRIPTOR,
+                    0, MICROS_PM_EXIT_NONE, 0, response);
+            }
+            if (check_res.result != MICROS_VFS_CONTROL_RESULT_OK || check_res.output[0] != 0) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+        }
+    } else {
+        table->ctty_fg_pgid = request->child_pid;
+        err = sync_job_state_to_vfs(coordinator, backend, backend_context, 0, 0, 0, false, false);
+    }
     if (err != MICROS_PM_COORDINATOR_OK) {
         return err;
     }
@@ -885,9 +946,55 @@ enum micros_pm_coordinator_error micros_pm_coordinator_job_request(
         return handle_tcgetpgrp_or_tcsetpgrp(
             coordinator, backend, backend_context, &request, caller, response
         );
+    case MICROS_PM_MESSAGE_TIOCSCTTY:
+        return handle_tiocsctty(coordinator, backend, backend_context, &request, caller, response);
     default:
         return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
     }
+}
+
+static enum micros_pm_coordinator_error drain_pty_hangups(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+)
+{
+    const uint64_t arguments[5] = {MICROS_VFS_PTY_POP_HANGUP, 0, 0, 0, 0};
+    const struct micros_pm_process_handle none = {0};
+
+    /* Newly posted events can raise another notification during this batch. */
+    for (size_t i = 0; i < MICROS_VFS_PTY_CAPACITY; ++i) {
+        struct micros_pm_coordinator_control_result result;
+
+        if (pm_coordinator_vfs_exchange(coordinator, backend, backend_context,
+                MICROS_VFS_CONTROL_PTY_JOB, arguments, &result) != MICROS_PM_COORDINATOR_OK
+            || result.result != MICROS_VFS_CONTROL_RESULT_OK) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        if (result.output[0] == 0) {
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        enum micros_pm_coordinator_error error;
+
+        if (result.output[1] == 0) {
+            struct micros_pm_process_handle leader;
+            bool died;
+
+            if (!pm_signal_find_running_by_pid(coordinator->table, result.output[0], &leader)
+                || coordinator->table->records[leader.slot].sid != result.output[0]) {
+                continue;
+            }
+            error = pm_coordinator_post_signal(coordinator, backend, backend_context, leader, MICROS_SIGHUP, false, &died);
+        } else {
+            error = pm_job_post_signal_to_pgrp(coordinator, backend, backend_context, result.output[1], result.output[0],
+                                              MICROS_SIGHUP, none, 0, NULL, false, NULL, NULL, NULL);
+        }
+
+        if (error != MICROS_PM_COORDINATOR_OK) {
+            return error;
+        }
+    }
+    return MICROS_PM_COORDINATOR_OK;
 }
 
 static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
@@ -1031,7 +1138,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
         }
     }
     if ((events & MICROS_VFS_PM_EVENT_BG_TTIN) != 0) {
-        return drain_bg_ttin_waiters(coordinator, backend, backend_context);
+        err = drain_bg_ttin_waiters(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
     }
-    return MICROS_PM_COORDINATOR_OK;
+    return (events & MICROS_VFS_PM_EVENT_PTY_HANGUP) != 0
+        ? drain_pty_hangups(coordinator, backend, backend_context) : MICROS_PM_COORDINATOR_OK;
 }

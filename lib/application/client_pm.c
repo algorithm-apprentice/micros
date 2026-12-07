@@ -68,6 +68,7 @@ static bool application_client_pm_result_is_valid(
         request_type == MICROS_PM_MESSAGE_KILL
         || request_type == MICROS_PM_MESSAGE_SETPGID
         || request_type == MICROS_PM_MESSAGE_TCSETPGRP
+        || request_type == MICROS_PM_MESSAGE_TIOCSCTTY
         || request_type == MICROS_PM_MESSAGE_SETUID
         || request_type == MICROS_PM_MESSAGE_SETGID
         || request_type == MICROS_PM_MESSAGE_GROUPS
@@ -956,8 +957,8 @@ enum micros_application_client_error micros_application_getsid(
     return application_client_pm_job_call(&message, result);
 }
 
-enum micros_application_client_error micros_application_tcgetpgrp(
-    uint32_t descriptor,
+static enum micros_application_client_error call_terminal_descriptor(
+    uint32_t command, uint32_t descriptor,
     struct micros_application_pm_result *result
 )
 {
@@ -967,10 +968,24 @@ enum micros_application_client_error micros_application_tcgetpgrp(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
-    message.type = MICROS_PM_MESSAGE_TCGETPGRP;
+    message.type = command;
     application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
     application_client_write_u32(&message.payload[4], descriptor);
     return application_client_pm_job_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_tcgetpgrp(
+    uint32_t descriptor, struct micros_application_pm_result *result
+)
+{
+    return call_terminal_descriptor(MICROS_PM_MESSAGE_TCGETPGRP, descriptor, result);
+}
+
+enum micros_application_client_error micros_application_tiocsctty(
+    uint32_t descriptor, struct micros_application_pm_result *result
+)
+{
+    return call_terminal_descriptor(MICROS_PM_MESSAGE_TIOCSCTTY, descriptor, result);
 }
 
 enum micros_application_client_error micros_application_tcsetpgrp(

@@ -85,9 +85,11 @@ size, UART drain/flush, and all four noncanonical `VMIN`/`VTIME` modes
 ([ADR-0168](adr/0168-posix-termios-noncanonical-modes-and-ptys.md),
 `test-qemu-termios`). The second slice adds four VFS-owned PTY pairs,
 `posix_openpt`/`grantpt`/`unlockpt`/`ptsname`, slave permissions, bidirectional
-canonical/raw I/O, and wait cancellation and close/reopen semantics. Timed
-PTY reads, controlling-terminal attachment, and remaining termios controls
-are tracked in `SOM-13`.
+canonical/raw I/O, and wait cancellation and close/reopen semantics. The
+third slice adds `TIOCSCTTY`, `/dev/tty`, per-PTY foreground groups and
+session-scoped hangup ([ADR-0169](adr/0169-pty-controlling-sessions.md)).
+Timed PTY reads, PTY-generated input signals, and other terminal controls
+remain in `SOM-13`.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

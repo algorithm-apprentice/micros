@@ -418,6 +418,8 @@ enum micros_vfs_core_error micros_vfs_handle_control(
             request,
             action
         );
+    } else if (request->command == MICROS_VFS_CONTROL_PTY_JOB) {
+        error = vfs_pty_job(state, request, action);
     } else {
         vfs_prepare_control_result(
             request,

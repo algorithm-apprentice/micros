@@ -95,7 +95,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_SYNC_CRED
+        && command <= MICROS_VFS_CONTROL_PTY_JOB
     );
 }
 
@@ -1061,6 +1061,21 @@ micros_vfs_service_decode_pm_control(
         decoded.descriptor_token = read_u64_le(&message->payload[32]);
         decoded.extra = read_u64_le(&message->payload[40]);
         break;
+    case MICROS_VFS_CONTROL_PTY_JOB:
+        if (decoded.lifecycle_token == MICROS_VFS_PTY_POP_HANGUP) {
+            if (!bytes_are_zero(&message->payload[16], 32)) {
+                return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+            }
+        } else if ((decoded.lifecycle_token != MICROS_VFS_PTY_ATTACH
+                    && decoded.lifecycle_token != MICROS_VFS_PTY_SET_FOREGROUND)
+                   || read_u64_le(&message->payload[40]) != 0) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        decoded.child_endpoint = read_u32_le(&message->payload[16]);
+        decoded.request_size = read_u32_le(&message->payload[20]);
+        decoded.semantic_pid = read_u64_le(&message->payload[24]);
+        decoded.image_token = read_u64_le(&message->payload[32]);
+        break;
     }
     *request = decoded;
     return MICROS_VFS_CONTROL_PROTOCOL_OK;
@@ -1196,6 +1211,12 @@ static bool pm_control_result_is_canonical(
             && result->request_size == 0
         );
     }
+    if (result->command == MICROS_VFS_CONTROL_PTY_JOB || result->command == MICROS_VFS_CONTROL_CHECK_TTY) {
+        return (result->descriptor_token != 0 || result->image_token == 0)
+            && (result->command != MICROS_VFS_CONTROL_CHECK_TTY || result->descriptor_token == 0 || result->image_token != 0)
+            && result->executable_grant == 0 && result->executable_size == 0
+            && result->request_grant == 0 && result->request_size == 0;
+    }
     if (
         result->command == MICROS_VFS_CONTROL_EXEC_COMMIT
         || result->command == MICROS_VFS_CONTROL_COMMIT_HIDDEN
@@ -1247,6 +1268,9 @@ static void encode_pm_control_result_payload(
             &message->payload[16],
             result->descriptor_token
         );
+    } else if (result->command == MICROS_VFS_CONTROL_PTY_JOB || result->command == MICROS_VFS_CONTROL_CHECK_TTY) {
+        write_u64_le(&message->payload[16], result->descriptor_token);
+        write_u64_le(&message->payload[24], result->image_token);
     } else if (
         (result->command == MICROS_VFS_CONTROL_EXEC_COMMIT
             || result->command == MICROS_VFS_CONTROL_COMMIT_HIDDEN)

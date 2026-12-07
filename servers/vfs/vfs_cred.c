@@ -467,7 +467,8 @@ enum micros_vfs_core_error vfs_cred_handle_access(
     }
     use_real = (request->mode & MICROS_VFS_ACCESS_EACCESS) == 0;
     want = request->mode & MICROS_VFS_ACCESS_MODE_MASK;
-    if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+    if (vfs_pty_path_is_selected(state->client_page, request->path_length)
+        || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
         vfs_pty_path_metadata(state, process_slot, request, action);
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;

@@ -393,6 +393,10 @@ PTYs are VFS-owned stream objects. The PTY manager and slave exchange data
 through bounded VFS queues and direct application grants. A pending call
 retains its exact endpoint and reply token without occupying the console's
 asynchronous request slot.
+PM authorizes a session leader to attach a PTY slave. VFS owns the live pair
+binding and resolves `/dev/tty` through the calling session. On detach it
+notifies PM to collect the former session and group for hangup delivery. See
+[ADR-0169](../adr/0169-pty-controlling-sessions.md).
 
 RAMFS owns one volatile rooted namespace, generation-safe node identities,
 regular-file data, namespace links, and backend references. Its initial state

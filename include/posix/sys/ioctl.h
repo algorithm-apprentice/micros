@@ -14,6 +14,7 @@ struct winsize {
 #define TIOCSWINSZ 0x5414UL
 #define TIOCGPGRP 0x540fUL
 #define TIOCSPGRP 0x5410UL
+#define TIOCSCTTY 0x540eUL
 
 int ioctl(int fd, unsigned long request, ...);
 
