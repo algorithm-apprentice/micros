@@ -50,8 +50,13 @@ terminal foreground groups (`setpgid`, `getpgid`, `setsid`, `getsid`,
 `SIGHUP`/`SIGCONT`, background `SIGTTIN`/`SIGTTOU`, and hardware UART
 `Ctrl-C`/`Ctrl-\`/`Ctrl-Z` foreground signaling
 ([ADR-0161](adr/0161-process-groups-sessions-and-job-control.md),
-`test-qemu-job-control`). Credentials, clocks/timers, and public POSIX
-headers/libc remain open.
+`test-qemu-job-control`). Slice 8 adds POSIX real/effective/saved credentials,
+supplementary groups, `umask`, `chmod`/`fchmod`, `chown`/`fchown`, `access`,
+discretionary file/directory/sticky-bit permission enforcement, set-UID/set-GID
+`exec`, and cross-process `kill` authorization
+([ADR-0162](adr/0162-posix-credentials-permissions-and-access-control.md),
+`test-qemu-credentials`). Clocks/timers and public POSIX headers/libc remain
+open.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

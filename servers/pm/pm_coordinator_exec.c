@@ -381,6 +381,8 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
     }
 
     /* Phase 6: VFS EXEC_COMMIT closes FD_CLOEXEC descriptors, calls file_exit, releases image. */
+    uint64_t exec_setid = 0;
+    uint64_t exec_owner = 0;
     {
         uint64_t vfs_commit_args[5] = {
             exec_token,
@@ -398,6 +400,8 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
+        exec_setid = vfs_result.output[0];
+        exec_owner = vfs_result.output[1];
     }
 
     /* Phase 7: VM EXEC_COMMIT tears down old dynamic pages/tables and swaps Sv39 root. */
@@ -423,16 +427,22 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
         final_load_token = vm_result.output[0];
     }
 
-    /* Phase 8: Kernel EXEC_FINISH revokes old grants, frees staging S, resets thread & resumes. */
+    /* Apply setuid/setgid BEFORE resuming execution so VFS sees updated creds immediately. */
     if (
-        backend->exec_finish(
-            backend_context, caller_endpoint, reservation_token,
-            final_load_token, staging_mapping_generation
-        ) != MICROS_SYSCALL_ABI_OK
-        || micros_pm_exec_complete(
+        micros_pm_exec_complete(
             coordinator->table, caller, final_load_token,
             staging_mapping_generation, &new_command
         ) != MICROS_PM_MODEL_OK
+        || (exec_setid != 0
+            && pm_cred_apply_exec_setid(
+                coordinator, backend, backend_context,
+                &coordinator->table->records[caller.slot], exec_setid, exec_owner
+            ) != MICROS_PM_COORDINATOR_OK)
+        /* Phase 8: Kernel EXEC_FINISH revokes old grants, frees staging S, resets thread & resumes. */
+        || backend->exec_finish(
+            backend_context, caller_endpoint, reservation_token,
+            final_load_token, staging_mapping_generation
+        ) != MICROS_SYSCALL_ABI_OK
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }

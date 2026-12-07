@@ -407,6 +407,74 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
             5, MICROS_PM_EXIT_NONE, 0, &context->result
         ) == MICROS_PM_MODEL_ERROR_ARGUMENT
     );
+
+    /* Credential requests: GETCRED, SETUID, SETGID, GROUPS positive & negative cases. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_GETCRED;
+    msg.reply_token = 710;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
+    msg.payload[8] = 1;
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_SETUID;
+    msg.reply_token = 711;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_CRED_SET_REUID);
+    pm_test_write_u32_le(&msg.payload[8], 1000);
+    pm_test_write_u32_le(&msg.payload[12], MICROS_CRED_NO_CHANGE);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == MICROS_PM_CRED_SET_REUID
+        && context->request.cred_a == 1000
+        && context->request.cred_b == MICROS_CRED_NO_CHANGE
+    );
+    msg.payload[16] = 1;
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_GROUPS;
+    msg.reply_token = 712;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_GROUPS_SET);
+    pm_test_write_u32_le(&msg.payload[8], 2);
+    pm_test_write_u32_le(&msg.payload[12], 100);
+    pm_test_write_u32_le(&msg.payload[16], 200);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.cred_count == 2
+        && context->request.cred_groups[0] == 100
+        && context->request.cred_groups[1] == 200
+    );
+    pm_test_write_u32_le(&msg.payload[20], 300);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    {
+        static const uint32_t g[MICROS_CRED_GROUPS_MAX] = {10, 20, 0, 0, 0, 0, 0, 0};
+
+        EXPECT_TRUE(
+            micros_pm_build_cred_result(
+                MICROS_PM_RESULT_OK, 2, 1000, 0, 1000, 2000, 3000, 2000, &context->result
+            ) == MICROS_PM_MODEL_OK
+            && pm_test_read_u32_le(&context->result.payload[12]) == 2
+            && pm_test_read_u32_le(&context->result.payload[16]) == 1000
+            && pm_test_read_u32_le(&context->result.payload[20]) == 0
+            && pm_test_read_u32_le(&context->result.payload[24]) == 1000
+            && pm_test_read_u32_le(&context->result.payload[28]) == 2000
+            && pm_test_read_u32_le(&context->result.payload[32]) == 3000
+            && pm_test_read_u32_le(&context->result.payload[36]) == 2000
+            && micros_pm_build_groups_result(
+                MICROS_PM_RESULT_OK, 2, g, &context->result
+            ) == MICROS_PM_MODEL_OK
+            && pm_test_read_u32_le(&context->result.payload[12]) == 2
+            && pm_test_read_u32_le(&context->result.payload[16]) == 10
+            && pm_test_read_u32_le(&context->result.payload[20]) == 20
+        );
+    }
     return true;
 }
 

@@ -378,6 +378,29 @@ static micros_runtime_result_t exchange_mutations(
               && load32(message->payload + 8) == 5 && load32(message->payload + 12) == 2);
         result_message(message, MICROS_MFS_RESULT_NOT_FOUND);
         return MICROS_SYSCALL_ABI_OK;
+    case 10:
+        CHECK(type == MICROS_MFS_MESSAGE_CREATE
+              && load32(message->payload + 4) == 0640U
+              && load32(message->payload + 8) == 1 && load32(message->payload + 12) == 9
+              && load32(message->payload + 20) == 4
+              && load32(message->payload + 24) == 1000
+              && load32(message->payload + 28) == 2000);
+        result_message(message, MICROS_MFS_RESULT_OK);
+        store32(message->payload + 12, 6);
+        store32(message->payload + 16, 3);
+        store32(message->payload + 20, MICROS_MFS_MODE_REGULAR | 0640U);
+        store32(message->payload + 32, 1000);
+        store32(message->payload + 36, 2000);
+        return MICROS_SYSCALL_ABI_OK;
+    case 11:
+        CHECK(type == MICROS_MFS_MESSAGE_SETATTR
+              && load32(message->payload + 4) == (MICROS_MFS_SETATTR_MODE | MICROS_MFS_SETATTR_UID)
+              && load32(message->payload + 8) == 5 && load32(message->payload + 12) == 2
+              && load32(message->payload + 16) == 04755U
+              && load32(message->payload + 20) == 1000
+              && load32(message->payload + 24) == 0);
+        result_message(message, MICROS_MFS_RESULT_OK);
+        return MICROS_SYSCALL_ABI_OK;
     default:
         CHECK(false);
         return MICROS_SYSCALL_ABI_STATE;
@@ -482,7 +505,29 @@ static void test_mfs_mutations_and_fifo(void)
               && reply.result == MICROS_RAMFS_RESULT_OK
               && reply.count == 0 && reply.position == MICROS_MFS_DIRECTORY_SLOTS_MAX);
     }
-    CHECK(calls == 9 && grants == 0);
+    {
+        const struct micros_vfs_ramfs_request req = {
+            .operation = MICROS_VFS_RAMFS_CREATE, .node = root,
+            .mode = MICROS_RAMFS_MODE_REGULAR | 0640U, .uid = 1000, .gid = 2000,
+            .grant = 1, .length = 5,
+        };
+        CHECK(micros_vfs_mfs_call(&mount, &req, &reply) == MICROS_VFS_BACKEND_OK
+              && reply.result == MICROS_RAMFS_RESULT_OK
+              && reply.node == ((UINT64_C(3) << 32) | 5U)
+              && reply.mode == (MICROS_MFS_MODE_REGULAR | 0640U)
+              && reply.position == (UINT64_C(1000) | (UINT64_C(2000) << 32)));
+    }
+    {
+        const struct micros_vfs_ramfs_request req = {
+            .operation = MICROS_VFS_RAMFS_SETATTR, .node = node5,
+            .attr_mask = MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID,
+            .mode = 04755U, .uid = 1000, .gid = 0,
+        };
+        CHECK(micros_vfs_mfs_call(&mount, &req, &reply) == MICROS_VFS_BACKEND_OK
+              && reply.result == MICROS_RAMFS_RESULT_OK
+              && reply.node == node5 && reply.mode == 0 && reply.position == 0);
+    }
+    CHECK(calls == 11 && grants == 0);
     {
         /* Component lengths in (MICROS_MFS_NAME_MAX, MICROS_VFS_NAME_MAX] map cleanly to RANGE. */
         static const uint8_t long_rename[MICROS_VFS_NAME_MAX + 8] = {0};
@@ -512,7 +557,7 @@ static void test_mfs_mutations_and_fifo(void)
                   && reply.result == MICROS_RAMFS_RESULT_RANGE);
         }
         CHECK(micros_vfs_mfs_call(&mount, &over_vfs, &reply) == MICROS_VFS_BACKEND_INVARIANT);
-        CHECK(calls == 9 && grants == 0);
+        CHECK(calls == 11 && grants == 0);
     }
 }
 

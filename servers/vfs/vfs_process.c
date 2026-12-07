@@ -155,6 +155,7 @@ enum micros_vfs_core_error vfs_process_attach_console(
     process->pgid = 1;
     process->sid = 1;
     process->has_ctty = true;
+    process->umask = MICROS_VFS_DEFAULT_UMASK;
     if (state->ctty_sid == 0) {
         state->ctty_sid = 1;
         state->ctty_fg_pgid = 1;

@@ -112,6 +112,7 @@ static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
     selected->expected.pgid = 1;
     selected->expected.sid = 1;
     selected->expected.has_ctty = true;
+    selected->expected.umask = MICROS_VFS_DEFAULT_UMASK;
     memcpy(selected->expected.descriptors, context->state.spawn.child_descriptors,
            sizeof(selected->expected.descriptors));
     selected->commit =

@@ -77,6 +77,14 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
+    case MICROS_RAMFS_MESSAGE_SETATTR:
+        error = ramfs_handle_setattr(
+            state,
+            request,
+            fields,
+            result
+        );
+        break;
     case MICROS_RAMFS_MESSAGE_READ:
         error = ramfs_handle_read(
             state,

@@ -109,6 +109,8 @@ static enum micros_ramfs_core_error publish_lookup_reference(
     );
     fields->file_size = state->nodes[current_slot].size;
     fields->mode = state->nodes[current_slot].mode;
+    fields->position = (uint64_t)state->nodes[current_slot].uid
+        | ((uint64_t)state->nodes[current_slot].gid << 32);
     *result = MICROS_RAMFS_RESULT_OK;
     return MICROS_RAMFS_CORE_OK;
 }
@@ -428,6 +430,8 @@ static void publish_created_node(
     state->nodes[free_slot].live = true;
     state->nodes[free_slot].generation = next_generation;
     state->nodes[free_slot].mode = request->mode;
+    state->nodes[free_slot].uid = request->uid;
+    state->nodes[free_slot].gid = request->gid;
     state->nodes[free_slot].link_count = mkdir_request ? 2 : 1;
     state->nodes[free_slot].reference_count = create_request ? 1 : 0;
     state->nodes[free_slot].name_length = (uint16_t)name_length;
@@ -449,6 +453,8 @@ static void publish_created_node(
             &state->nodes[free_slot]
         );
         fields->mode = state->nodes[free_slot].mode;
+        fields->position = (uint64_t)state->nodes[free_slot].uid
+            | ((uint64_t)state->nodes[free_slot].gid << 32);
     }
 }
 
@@ -802,5 +808,52 @@ enum micros_ramfs_core_error ramfs_handle_rename(
 
 done:
     ramfs_zero_bytes(state->scratch, sizeof(state->scratch));
+    return MICROS_RAMFS_CORE_OK;
+}
+
+enum micros_ramfs_core_error ramfs_handle_setattr(
+    struct micros_ramfs_state *state,
+    const struct micros_ramfs_request *request,
+    struct ramfs_result_fields *fields,
+    enum micros_ramfs_result *result
+)
+{
+    const struct micros_ramfs_node *resolved;
+    struct micros_ramfs_node *node;
+    uint16_t slot;
+
+    if (
+        (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) != 0
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0
+            && (request->mode & ~MICROS_RAMFS_MODE_PERMISSIONS) != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) == 0 && request->mode != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) == 0 && request->uid != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) == 0 && request->gid != 0)
+    ) {
+        *result = MICROS_RAMFS_RESULT_MALFORMED;
+        return MICROS_RAMFS_CORE_OK;
+    }
+    *result = ramfs_resolve_referenced_node(state, request->node, &slot, &resolved);
+    if (*result != MICROS_RAMFS_RESULT_OK) {
+        return MICROS_RAMFS_CORE_OK;
+    }
+    if (ramfs_validate_state(state, true) != MICROS_RAMFS_CORE_OK) {
+        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+    }
+    node = &state->nodes[slot];
+    if ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0) {
+        node->mode = (node->mode & MICROS_RAMFS_MODE_TYPE_MASK) | request->mode;
+    }
+    if ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) != 0) {
+        node->uid = request->uid;
+    }
+    if ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0) {
+        node->gid = request->gid;
+    }
+    fields->node = ramfs_node_handle(slot, node);
+    fields->file_size = node->size;
+    fields->mode = node->mode;
+    fields->position = (uint64_t)node->uid | ((uint64_t)node->gid << 32);
+    *result = MICROS_RAMFS_RESULT_OK;
     return MICROS_RAMFS_CORE_OK;
 }

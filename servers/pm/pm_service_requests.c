@@ -231,6 +231,14 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_GETCRED:
+    case MICROS_PM_MESSAGE_SETUID:
+    case MICROS_PM_MESSAGE_SETGID:
+    case MICROS_PM_MESSAGE_GROUPS:
+        error = micros_pm_coordinator_cred_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     default:
         error = micros_pm_coordinator_spawn_request(
             &context->coordinator, backend, context, request, &response

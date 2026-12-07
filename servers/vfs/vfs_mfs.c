@@ -8,6 +8,7 @@ struct mfs_reply {
     uint32_t generation;
     uint32_t mode;
     uint64_t size;
+    uint64_t owner;
 };
 
 static void store32(uint8_t *data, uint32_t value)
@@ -78,6 +79,7 @@ static bool mfs_exchange(const struct micros_vfs_mfs *mount, struct micros_ipc_m
     reply->generation = load32(message->payload + 16);
     reply->mode = load32(message->payload + 20);
     reply->size = load64(message->payload + 24);
+    reply->owner = load64(message->payload + 32);
     return reply->result >= MICROS_MFS_RESULT_CALLER && reply->result <= MICROS_MFS_RESULT_OK
         && (reply->result == MICROS_MFS_RESULT_OK || zero_bytes(message->payload + 12, 36));
 }
@@ -136,6 +138,7 @@ static bool decode_node(const struct mfs_reply *wire, struct micros_vfs_ramfs_re
     reply->node = (uint64_t)wire->generation << 32 | (wire->count - 1);
     reply->mode = type | (wire->mode & MICROS_RAMFS_MODE_PERMISSIONS);
     reply->file_size = type == MICROS_MFS_MODE_DIRECTORY ? 0 : wire->size;
+    reply->position = wire->owner;
     return true;
 }
 
@@ -178,7 +181,7 @@ static bool lookup_component(const struct micros_vfs_mfs *mount, uint64_t direct
         return false;
     }
     return wire.result != MICROS_MFS_RESULT_OK
-        || (zero_bytes(message.payload + 32, 16) && decode_node(&wire, reply));
+        || (zero_bytes(message.payload + 40, 8) && decode_node(&wire, reply));
 }
 
 static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
@@ -280,13 +283,15 @@ static bool create_node(const struct micros_vfs_mfs *mount,
     store32(message.payload + 4, request->mode & MICROS_RAMFS_MODE_PERMISSIONS);
     store32(message.payload + 16, request->grant);
     store32(message.payload + 20, request->length - 1);
+    store32(message.payload + 24, request->uid);
+    store32(message.payload + 28, request->gid);
     if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
         return false;
     }
     if (wire.result != MICROS_MFS_RESULT_OK) {
         return true;
     }
-    if (!decode_node(&wire, reply) || !zero_bytes(message.payload + 32, 16)
+    if (!decode_node(&wire, reply) || !zero_bytes(message.payload + 40, 8)
         || reply->mode != request->mode || reply->file_size != 0) {
         return false;
     }
@@ -580,6 +585,38 @@ static bool mount_volume(const struct micros_vfs_mfs *mount, struct micros_vfs_r
     }
     reply->node = node;
     reply->mode = root.mode & (MICROS_MFS_MODE_TYPE_MASK | MICROS_RAMFS_MODE_PERMISSIONS);
+    reply->position = (uint64_t)root.uid | ((uint64_t)root.gid << 32);
+    return true;
+}
+
+static bool setattr_node(const struct micros_vfs_mfs *mount,
+                         const struct micros_vfs_ramfs_request *request,
+                         struct micros_vfs_ramfs_response *reply)
+{
+    struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_SETATTR, request->node);
+    struct mfs_reply wire;
+
+    if (!node_is_valid(request->node)
+        || (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) != 0) {
+        return false;
+    }
+    store32(message.payload + 4, request->attr_mask);
+    store32(message.payload + 16, request->mode);
+    store32(message.payload + 20, request->uid);
+    store32(message.payload + 24, request->gid);
+    if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
+        return false;
+    }
+    if (wire.result != MICROS_MFS_RESULT_OK) {
+        return true;
+    }
+    if (!zero_bytes(message.payload + 12, 36)) {
+        return false;
+    }
+    *reply = (struct micros_vfs_ramfs_response){
+        .result = MICROS_RAMFS_RESULT_OK,
+        .node = request->node,
+    };
     return true;
 }
 
@@ -608,6 +645,7 @@ enum micros_vfs_backend_status micros_vfs_mfs_call(
     case MICROS_VFS_RAMFS_LINK: ok = link_node(mount, request, response); break;
     case MICROS_VFS_RAMFS_TRUNCATE: ok = truncate_node(mount, request, response); break;
     case MICROS_VFS_RAMFS_FSYNC: ok = fsync_node(mount, request, response); break;
+    case MICROS_VFS_RAMFS_SETATTR: ok = setattr_node(mount, request, response); break;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE: ok = transfer(mount, request, response); break;
     case MICROS_VFS_RAMFS_GETDENTS: ok = getdents(mount, request, response); break;

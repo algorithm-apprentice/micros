@@ -99,10 +99,10 @@ service recovery.
 | Kernel | Supervisor | Traps, process/thread objects, page-table mechanism, IPC, grants, IRQ routing, bootstrap memory, initial scheduling |
 | Bootstrap launcher | User | Release exact manifest-bound services one at a time, acknowledge readiness, then surrender bootstrap authority |
 | VM server | User | User-frame ownership, address-space policy, mappings, and page-fault decisions |
-| PM server | User | Process identity, parent/child relationships, spawn, `fork`, `exec`, signals ([ADR-0160](../adr/0160-posix-signals-and-asynchronous-delivery.md)), process groups/sessions/job control ([ADR-0161](../adr/0161-process-groups-sessions-and-job-control.md)), exit, and wait |
+| PM server | User | Process identity, parent/child relationships, spawn, `fork`, `exec`, signals ([ADR-0160](../adr/0160-posix-signals-and-asynchronous-delivery.md)), process groups/sessions/job control ([ADR-0161](../adr/0161-process-groups-sessions-and-job-control.md)), credentials ([ADR-0162](../adr/0162-posix-credentials-permissions-and-access-control.md)), exit, and wait |
 | TTY server | User | Serial terminal buffering and character-device protocol |
 | RAMFS server | User | Volatile files, directories, and file data |
-| VFS server | User | File descriptors, pathname routing, mounts, and filesystem protocol |
+| VFS server | User | File descriptors, pathname routing, mounts, permissions/access control ([ADR-0162](../adr/0162-posix-credentials-permissions-and-access-control.md)), and filesystem protocol |
 | Init | User | Start the initial user environment |
 | Shell | User | Interactive command parsing and process launch |
 | DS server | User | Dynamic service name, typed key-value/endpoint publication, and async change notifications ([ADR-0148](../adr/0148-data-store-service-registry.md)) |

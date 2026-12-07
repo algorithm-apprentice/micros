@@ -528,6 +528,16 @@ void pm_spawn_commit_activation(
         record->sid = parent->sid;
         record->has_ctty = parent->has_ctty;
         record->has_execd = false;
+        record->ruid = parent->ruid;
+        record->euid = parent->euid;
+        record->suid = parent->euid;
+        record->rgid = parent->rgid;
+        record->egid = parent->egid;
+        record->sgid = parent->egid;
+        record->ngroups = parent->ngroups;
+        for (size_t g = 0; g < MICROS_CRED_GROUPS_MAX; ++g) {
+            record->groups[g] = parent->groups[g];
+        }
     }
     *reply_token = plan->parent_reply_token;
 }
@@ -593,6 +603,8 @@ enum micros_pm_model_error micros_pm_exec_complete(
     record->mapping_generation = mapping_generation;
     record->command = *command;
     record->has_execd = true;
+    record->suid = record->euid;
+    record->sgid = record->egid;
     pm_signal_reset_on_exec(table, process.slot);
     return MICROS_PM_MODEL_OK;
 }
@@ -670,6 +682,16 @@ enum micros_pm_model_error micros_pm_fork_complete(
     record->sid = parent_record->sid;
     record->has_ctty = parent_record->has_ctty;
     record->has_execd = false;
+    record->ruid = parent_record->ruid;
+    record->euid = parent_record->euid;
+    record->suid = parent_record->suid;
+    record->rgid = parent_record->rgid;
+    record->egid = parent_record->egid;
+    record->sgid = parent_record->sgid;
+    record->ngroups = parent_record->ngroups;
+    for (size_t g = 0; g < MICROS_CRED_GROUPS_MAX; ++g) {
+        record->groups[g] = parent_record->groups[g];
+    }
     pm_signal_inherit_on_fork(table, parent.slot, slot);
     table->endpoint_owners[child_endpoint & MICROS_PM_ENDPOINT_SLOT_MASK] = slot + 1;
     table->last_pid = child_pid;

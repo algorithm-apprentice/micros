@@ -30,6 +30,8 @@ struct pm_coordinator_spawn {
     enum micros_pm_result rejection;
     micros_endpoint_t parent_endpoint;
     uint64_t parent_reply_token;
+    uint64_t exec_setid;
+    uint64_t exec_owner;
     bool init;
 };
 
@@ -155,8 +157,29 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
     struct micros_pm_process_handle caller_handle,
     uint64_t caller_reply_token,
     const struct micros_ipc_message *caller_reply_msg,
+    bool check_permission,
     bool *caller_reply_consumed,
-    uint32_t *matched_count
+    uint32_t *matched_count,
+    uint32_t *permitted_count
+);
+bool pm_cred_can_signal(
+    const struct micros_pm_process_record *caller,
+    const struct micros_pm_process_record *target,
+    uint32_t signo
+);
+enum micros_pm_coordinator_error pm_cred_sync_ids_to_vfs(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_pm_process_record *record
+);
+enum micros_pm_coordinator_error pm_cred_apply_exec_setid(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_record *record,
+    uint64_t setid_mask,
+    uint64_t owner_word
 );
 enum micros_pm_coordinator_error pm_job_on_process_exit(
     struct micros_pm_coordinator *coordinator,

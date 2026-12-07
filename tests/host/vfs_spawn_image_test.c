@@ -400,11 +400,97 @@ overlong_path_is_rejected_before_backend_lookup(struct vfs_spawn_test_context *c
     return true;
 }
 
+static bool non_root_prepare_image_preserves_pending_tty_backend_page(
+    struct vfs_spawn_test_context *context
+) {
+    struct micros_vfs_control_request request;
+    struct micros_vfs_control_result_action action;
+    uint8_t sentinel[16];
+    size_t request_size;
+    size_t executable_size = MICROS_VFS_TRANSFER_MAX + 17;
+
+    memset(sentinel, 0x5a, sizeof(sentinel));
+    EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
+    vfs_spawn_test_fill_executable(context, executable_size);
+    EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
+        &context->fixture, "child", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+        context->executable_bytes, executable_size));
+    EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
+        &context->fixture, "noexec", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+        context->executable_bytes, executable_size));
+
+    /* Drop parent to non-root 1000:1000 via SYNC_CRED. */
+    request = (struct micros_vfs_control_request){
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .command = MICROS_VFS_CONTROL_SYNC_CRED,
+        .source = context->state.pm_endpoint,
+        .reply_token = UINT64_C(0x70),
+        .lifecycle_token = MICROS_VFS_SYNC_CRED_IDS | ((uint64_t)context->parent_endpoint << 32),
+        .semantic_pid = UINT64_C(1000) | (UINT64_C(1000) << 32),
+        .image_token = UINT64_C(1000) | (UINT64_C(1000) << 32),
+    };
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    /* Start a real pending TTY console read owning state.backend_page with sentinel bytes. */
+    {
+        struct micros_vfs_result_action read_action;
+        micros_grant_t read_grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, 16
+        );
+        struct micros_vfs_request read_req = {
+            .type = MICROS_VFS_MESSAGE_READ,
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->parent_endpoint,
+            .reply_token = UINT64_C(0x69),
+            .descriptor = 0,
+            .grant = read_grant,
+            .count = 16,
+        };
+
+        EXPECT_TRUE(read_grant != MICROS_GRANT_NONE &&
+                    micros_vfs_handle_request(&context->state, &read_req, &context->fixture.io,
+                                              &read_action) == MICROS_VFS_CORE_OK &&
+                    !read_action.active &&
+                    context->state.pending.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION &&
+                    context->state.backend_page_owner == MICROS_VFS_PAGE_TTY_READ);
+    }
+    memcpy(context->state.backend_page, sentinel, sizeof(sentinel));
+
+    /* Non-root PREPARE_IMAGE succeeds without touching backend_page or backend_page_owner. */
+    request_size = vfs_spawn_test_build_request(context, "/child");
+    request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x405));
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK &&
+                context->state.backend_page_owner == MICROS_VFS_PAGE_TTY_READ &&
+                memcmp(context->state.backend_page, sentinel, sizeof(sentinel)) == 0);
+    request = vfs_spawn_test_release_request(context, UINT64_C(0x405), action.image_token);
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    /* Non-root PREPARE_IMAGE on non-executable 0644 file fails with ACCESS, preserving backend_page. */
+    request_size = vfs_spawn_test_build_request(context, "/noexec");
+    request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x406));
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_ACCESS &&
+                context->state.backend_page_owner == MICROS_VFS_PAGE_TTY_READ &&
+                memcmp(context->state.backend_page, sentinel, sizeof(sentinel)) == 0 &&
+                vfs_spawn_test_bytes_are_zero(context->state.spawn_executable_bytes,
+                                              sizeof(context->state.spawn_executable_bytes)) &&
+                micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 bool vfs_spawn_image_trusted_init_bounds_run(struct vfs_spawn_test_context *context) {
     return trusted_init_prepare_and_release_are_exact(context) &&
            trusted_init_relative_path_is_rejected(context) &&
            trusted_init_descriptor_actions_are_rejected(context) &&
-           overlong_path_is_rejected_before_backend_lookup(context);
+           overlong_path_is_rejected_before_backend_lookup(context) &&
+           non_root_prepare_image_preserves_pending_tty_backend_page(context);
 }
 
 bool vfs_spawn_image_trusted_input_failures_run(struct vfs_spawn_test_context *context) {
