@@ -1,5 +1,6 @@
 #include "servers/pm/pm_coordinator_internal.h"
 #include "tests/host/pm_coordinator_spawn_fixture.h"
+#include "micros/tty.h"
 
 static struct micros_ipc_message exit_wait_test_message(
     micros_endpoint_t source, uint32_t type, uint64_t token, uint64_t value
@@ -293,6 +294,7 @@ static bool coordinator_fault_exit_wakes_waiter(void)
 struct signal_mock_ctx {
     struct micros_pm_coordinator *coordinator;
     uint32_t stage_count;
+    uint32_t replies_at_last_stage;
     micros_endpoint_t last_stage_ep;
     struct micros_pm_signal_delivery last_stage;
     uint32_t stop_count;
@@ -312,6 +314,9 @@ struct signal_mock_ctx {
     uint32_t bg_ttin_reply_io_count;
     uint32_t bg_ttin_reply_eintr_count;
     uint32_t vfs_sync_count;
+    uint64_t pty_session;
+    uint64_t pty_foreground;
+    uint64_t pty_signals;
     uint64_t mock_mono_ns;
     uint64_t mock_cpu_ns;
     uint64_t last_armed_ns;
@@ -353,6 +358,7 @@ static micros_runtime_result_t sig_mock_stage(
         return MICROS_SYSCALL_ABI_STATE;
     }
     ++ctx->stage_count;
+    ctx->replies_at_last_stage = ctx->reply_count;
     if (ctx->stage_log_count < 8) {
         ctx->stage_log_signos[ctx->stage_log_count++] = delivery->signo;
     }
@@ -436,6 +442,8 @@ static micros_runtime_result_t sig_mock_call(
 
     int32_t status_code = 0;
     uint64_t out0 = 0;
+    uint64_t out1 = 0;
+    uint64_t out2 = 0;
 
     if (peer == ctx->coordinator->bindings.vfs) {
         if (cmd == MICROS_VFS_CONTROL_INTERRUPT_PROCESS) {
@@ -450,6 +458,13 @@ static micros_runtime_result_t sig_mock_call(
                 | ((uint32_t)msg->payload[19] << 24);
         } else if (cmd == MICROS_VFS_CONTROL_CHECK_TTY) {
             status_code = ctx->check_tty_result;
+            out0 = ctx->pty_session;
+            out1 = ctx->pty_foreground;
+        } else if (cmd == MICROS_VFS_CONTROL_PTY_JOB && ctx->pty_signals != 0) {
+            out0 = ctx->pty_session;
+            out1 = ctx->pty_foreground;
+            out2 = ctx->pty_signals;
+            ctx->pty_signals = 0;
         } else if (cmd == MICROS_VFS_CONTROL_SYNC_JOB_STATE) {
             ++ctx->vfs_sync_count;
         } else if (cmd == MICROS_VFS_CONTROL_POP_BG_TTIN) {
@@ -475,6 +490,8 @@ static micros_runtime_result_t sig_mock_call(
     msg->payload[9] = (uint8_t)((uint32_t)status_code >> 8);
     msg->payload[10] = (uint8_t)((uint32_t)status_code >> 16);
     msg->payload[11] = (uint8_t)((uint32_t)status_code >> 24);
+    spawn_fixture_write_word(&msg->payload[24], out1);
+    spawn_fixture_write_word(&msg->payload[32], out2);
     if (out0 != 0) {
         msg->payload[16] = (uint8_t)out0;
         msg->payload[17] = (uint8_t)(out0 >> 8);
@@ -1144,6 +1161,69 @@ static bool coordinator_job_control_lifecycle(void)
         && fixture.table.records[c4.slot].exit_code == MICROS_SIGTERM
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );
+    return true;
+}
+
+static bool pty_group_change_and_orphan_signals(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    struct signal_mock_ctx ctx = {0};
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin, .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release, .signal_stage = sig_mock_stage,
+        .signal_return = sig_mock_return, .signal_stop = sig_mock_stop, .kill_begin = sig_mock_kill_begin,
+        .call = sig_mock_call, .reply = sig_mock_reply,
+    };
+    struct micros_pm_coordinator_response response;
+    struct micros_pm_process_handle background;
+
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.coordinator = &fixture.coordinator;
+    struct micros_pm_process_record *leader = &fixture.table.records[1];
+    struct micros_pm_process_handle leader_handle = {.slot = 1, .generation = leader->generation};
+    struct micros_ipc_message request = exit_wait_test_message(leader->endpoint, MICROS_PM_MESSAGE_SETSID, 3500, 0);
+
+    COORDINATOR_EXPECT(micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &request, &response)
+        == MICROS_PM_COORDINATOR_OK && leader->sid == 2 && leader->pgid == 2);
+    ctx.pty_session = 2;
+    ctx.pty_foreground = 2;
+    ctx.pty_signals = MICROS_TTY_EVENT_SIGTSTP;
+    COORDINATOR_EXPECT(micros_pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY)
+        == MICROS_PM_COORDINATOR_OK && ctx.stop_count == 0 && leader->signals.pending == 0);
+
+    request = exit_wait_test_message(leader->endpoint, MICROS_PM_MESSAGE_SIGACTION, 3501, 0);
+    write_u32_sig(&request.payload[4], MICROS_SIGTSTP);
+    write_u32_sig(&request.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&request.payload[16], MICROS_APPLICATION_ENTRY + 16);
+    write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
+    COORDINATOR_EXPECT(micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
+        == MICROS_PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == MICROS_PM_RESULT_OK);
+    ctx.pty_signals = MICROS_TTY_EVENT_SIGTSTP;
+    COORDINATOR_EXPECT(micros_pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY)
+        == MICROS_PM_COORDINATOR_OK && ctx.stop_count == 0 && ctx.last_stage_ep == leader->endpoint
+        && ctx.last_stage.signo == MICROS_SIGTSTP);
+
+    micros_endpoint_t peer = leader->endpoint + 1U;
+    COORDINATOR_EXPECT(micros_pm_fork_complete(&fixture.table, leader_handle, &leader->command, 3, peer, 130, 80, &background)
+        == MICROS_PM_MODEL_OK);
+    fixture.table.records[background.slot].pgid = 3;
+    fixture.table.records[background.slot].signals.mask = MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    leader->signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGINT);
+    request = exit_wait_test_message(peer, MICROS_PM_MESSAGE_SIGACTION, 3502, 0);
+    write_u32_sig(&request.payload[4], MICROS_SIGUSR1);
+    write_u32_sig(&request.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&request.payload[16], MICROS_APPLICATION_ENTRY + 16);
+    write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
+    COORDINATOR_EXPECT(micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
+        == MICROS_PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == MICROS_PM_RESULT_OK);
+    fixture.table.records[background.slot].signals.pending = MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    ctx.pty_signals = MICROS_TTY_EVENT_SIGINT;
+    request = exit_wait_test_message(peer, MICROS_PM_MESSAGE_TCSETPGRP, 3503, 0);
+    write_u64_sig(&request.payload[8], 3);
+    COORDINATOR_EXPECT(micros_pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &request, &response)
+        == MICROS_PM_COORDINATOR_OK && response.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+        && ctx.reply_count == 1 && ctx.replies_at_last_stage == 1 && ctx.last_reply_token == 3503 && ctx.last_stage_ep == peer
+        && ctx.last_stage.signo == MICROS_SIGUSR1 && fixture.table.records[background.slot].signals.pending == 0);
     return true;
 }
 
@@ -2323,7 +2403,7 @@ bool test_coordinator_nested_independent_wait_replies(void)
         && coordinator_fault_exit_wakes_waiter()
         && coordinator_signal_full_lifecycle()
         && coordinator_job_control_lifecycle()
-        && coordinator_job_control_edge_cases()
+        && pty_group_change_and_orphan_signals() && coordinator_job_control_edge_cases()
         && coordinator_credentials_lifecycle()
         && coordinator_clocks_and_timers_lifecycle();
 }

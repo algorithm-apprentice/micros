@@ -289,6 +289,9 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
         }
 
         if (dfl == MICROS_SIGNAL_DEFAULT_STOP) {
+            if (signo != MICROS_SIGSTOP && pm_job_is_pgrp_orphaned(table, target->pgid, target->sid)) {
+                continue;
+            }
             if (backend->signal_stop == NULL) {
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }

@@ -27,7 +27,10 @@ and delivers through PM's session-scoped process-group authority.
   pending mask and its target in the same VFS operation that installs the new
   group. PM completes the committed `tcsetpgrp` reply before delivering that
   mask to the old group, since delivery can stop or terminate the caller.
-  This preserves the MINIX target selection across asynchronous IPC.
+  It then retries any deliverable pending signals on the surviving caller.
+  Default job-control stops are discarded for orphaned groups; caught stops
+  and uncatchable `SIGSTOP` keep their existing behavior. Target selection
+  follows the MINIX model across asynchronous IPC.
 - Use `MICROS_VFS_PTY_POP_EVENT` (operation 3, replacing `POP_HANGUP`). VFS
   results for `PTY_JOB` carry session and target group in words 2 and 3 and an
   event mask (TTY signal bits) in word 4. Zero mask with nonzero session is a

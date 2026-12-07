@@ -2084,10 +2084,33 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
 
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
           && action.transferred_count == sizeof(full_input));
-    request = transfer(context, owner, master, 743, (const uint8_t *)"\003", 1);
+    if (noflush) {
+        request = transfer(context, owner, master, 743, (const uint8_t *)"\003", 1);
+        CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+              && action.transferred_count == 1);
+    } else {
+        /* Reclassify the byte at the head of a blocked write as VINTR. */
+        CHECK(share_end(context, master, first_writer));
+        request = transfer(context, first_writer, master, 743, (const uint8_t *)"!", 1);
+        CHECK(dispatch(context, &request, &action) && !action.active);
+        struct micros_termios_wire settings;
 
-    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
-          && action.transferred_count == 1 && recorded_pm_notifications == MICROS_VFS_PM_EVENT_PTY);
+        micros_tty_termios_init_default(&settings);
+        settings.c_cc[MICROS_TERMIOS_VINTR] = '!';
+        struct micros_vfs_request attributes = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+
+        attributes.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+        attributes.descriptor = slave;
+        attributes.count = sizeof(settings);
+        attributes.grant = vfs_test_fixture_add_application_grant(&context->fixture, owner,
+            MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&settings, sizeof(settings));
+        CHECK(dispatch(context, &attributes, &action) && action.result == MICROS_VFS_RESULT_OK
+              && context->fixture.async_reply_count == 1 && context->fixture.async_replies[0].reply_token == 743
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+              && context->fixture.async_replies[0].transferred_count == 1);
+        CHECK(exit_process(context, first_writer));
+    }
+    CHECK(recorded_pm_notifications == MICROS_VFS_PM_EVENT_PTY);
     control.lifecycle_token = MICROS_VFS_PTY_SET_FOREGROUND;
     control.image_token = 43;
     CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &response)
@@ -2103,9 +2126,10 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
     }
     request = transfer(context, owner, master, 745, NULL, MICROS_VFS_PTY_OUTPUT_CAPACITY);
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
-          && action.transferred_count == (noflush ? sizeof(full_input) + 5 : 4));
+          && action.transferred_count == (noflush ? sizeof(full_input) + 5 : 3));
     const uint8_t *output = vfs_test_fixture_application_bytes(&context->fixture, request.grant);
-    CHECK(output != NULL && memcmp(output + action.transferred_count - 4, "^C\r\n", 4) == 0);
+    CHECK(output != NULL && (noflush ? memcmp(output + action.transferred_count - 4, "^C\r\n", 4) == 0
+                                    : memcmp(output, "!\r\n", 3) == 0));
     request = transfer(context, owner, master, 746, (const uint8_t *)"\034\032", 2);
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 2);
     CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));

@@ -929,7 +929,14 @@ static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
                 pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
-                return post_pty_input_signals(coordinator, backend, backend_context, &check_res);
+                err = post_pty_input_signals(coordinator, backend, backend_context, &check_res);
+                if (err != MICROS_PM_COORDINATOR_OK || rec->state != MICROS_PM_PROCESS_RUNNING
+                    || rec->generation != caller.generation) {
+                    return err;
+                }
+                bool died;
+
+                return pm_coordinator_deliver_pending_signals(coordinator, backend, backend_context, caller, true, &died);
             }
         }
     } else {

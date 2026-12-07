@@ -545,6 +545,16 @@ enum micros_vfs_core_error vfs_pty_ioctl(
     case MICROS_VFS_TTY_IOCTL_TCSETSW:
     case MICROS_VFS_TTY_IOCTL_TCSETSF:
         error = pty_set_attributes(pair, pty_endpoint_is_master(file), request, io, action);
+        if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK
+            && pair->first_waiter[MICROS_VFS_PTY_MASTER_WRITE] != 0) {
+            uint16_t waiter = pair->first_waiter[MICROS_VFS_PTY_MASTER_WRITE];
+
+            if (!vfs_reference_is_valid(waiter, MICROS_VFS_PROCESS_CAPACITY)) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            /* The new settings can make the first unaccepted byte a signal. */
+            state->pty_waiters[waiter - 1].waiting_for_input_space = false;
+        }
         wake = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TIOCGWINSZ:
