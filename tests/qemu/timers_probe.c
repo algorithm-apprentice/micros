@@ -337,18 +337,25 @@ static bool check_itimer_posix_exec_and_ordering(void)
     /* 3. POSIX timer_create / timer_settime / expiration ordering / timer_gettime / timer_delete:
      * Arm tid1 (SIGUSR2, 70ms) first, then tid2 (SIGUSR1, 20ms) -> SIGUSR1 fires strictly before SIGUSR2! */
     order_count = 0;
-    if (
-        micros_application_sigaction(MICROS_SIGUSR1, MICROS_SIG_CATCH, on_order_signal, 0, 0, &sa)
-            != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
-        || micros_application_sigaction(MICROS_SIGUSR2, MICROS_SIG_CATCH, on_order_signal, 0, 0, &sa)
-            != MICROS_APPLICATION_CLIENT_OK
-        || sa.result != MICROS_PM_RESULT_OK
-        || micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR2, &tr)
-            != MICROS_APPLICATION_CLIENT_OK
-        || tr.result != MICROS_PM_RESULT_OK
-    ) {
-        return false;
+    {
+        uint64_t order_mask =
+            MICROS_SIGNAL_BIT(MICROS_SIGUSR1) | MICROS_SIGNAL_BIT(MICROS_SIGUSR2);
+
+        if (
+            micros_application_sigaction(
+                MICROS_SIGUSR1, MICROS_SIG_CATCH, on_order_signal, order_mask, 0, &sa
+            ) != MICROS_APPLICATION_CLIENT_OK
+            || sa.result != MICROS_PM_RESULT_OK
+            || micros_application_sigaction(
+                MICROS_SIGUSR2, MICROS_SIG_CATCH, on_order_signal, order_mask, 0, &sa
+            ) != MICROS_APPLICATION_CLIENT_OK
+            || sa.result != MICROS_PM_RESULT_OK
+            || micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR2, &tr)
+                != MICROS_APPLICATION_CLIENT_OK
+            || tr.result != MICROS_PM_RESULT_OK
+        ) {
+            return false;
+        }
     }
     tid1 = tr.value_u32;
     if (

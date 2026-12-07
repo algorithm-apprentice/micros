@@ -478,14 +478,16 @@ bool pm_timer_pool_is_valid(const struct micros_pm_table *table)
                 && entry->clock_id != MICROS_CLOCK_MONOTONIC)
             || ((entry->flags & MICROS_PM_TIMER_FLAG_ITIMER_REAL) != 0
                 && (entry->timer_id != 0 || entry->signo != MICROS_SIGALRM
-                    || (entry->flags & MICROS_PM_TIMER_FLAG_SIGEV_NONE) != 0))
+                    || (entry->flags & (MICROS_PM_TIMER_FLAG_SIGEV_NONE
+                                        | MICROS_PM_TIMER_FLAG_ABSTIME)) != 0))
             || ((entry->flags & MICROS_PM_TIMER_FLAG_ITIMER_REAL) == 0
                 && (entry->timer_id == 0
                     || ((entry->flags & MICROS_PM_TIMER_FLAG_SIGEV_NONE) != 0
                         ? entry->signo != 0
                         : !micros_signal_is_valid(entry->signo))))
             || ((entry->flags & MICROS_PM_TIMER_FLAG_ARMED) == 0
-                && (entry->deadline_ns != 0 || entry->interval_ns != 0))
+                && (entry->deadline_ns != 0 || entry->interval_ns != 0
+                    || (entry->flags & MICROS_PM_TIMER_FLAG_ABSTIME) != 0))
         ) {
             return false;
         }

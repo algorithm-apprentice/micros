@@ -2059,6 +2059,259 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         && ctx.last_armed_ns == 0
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );
+
+    /* 6. Review-finding regressions:
+     * (a) Relative CLOCK_REALTIME POSIX timer is unaffected by clock_settime(CLOCK_REALTIME).
+     * (b) One-shot ITIMER_REAL expiration frees its global timer slot cleanly.
+     * (c) Reentrant sweep from CLOCK_SETTIME (interrupting sleeper + firing timer) makes exactly
+     *     one kernel timer_arm call (to 0) and never arms an already-expired deadline.
+     * (d) nanosleep with an already-pending unblocked caught signal delivers EINTR immediately.
+     * (e) wait and sigsuspend return BUSY while caller is sleeping.
+     * (f) Periodic timer reload past INT64_MAX succeeds cleanly without silent disarm. */
+    {
+        uint32_t rel_rt_tid;
+        uint32_t abs_rt_tid;
+        bool itimer_still_allocated = false;
+
+        /* (a) Create relative CLOCK_REALTIME timer (1s) and jump REALTIME +50s -> NOT expired! */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep2;
+        msg.type = MICROS_PM_MESSAGE_TIMER;
+        msg.reply_token = 5040;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_CREATE);
+        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[12], MICROS_SIGUSR1);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        rel_rt_tid = read_u32_sig(&resp.message.payload[12]);
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_SETTIME);
+        write_u32_sig(&msg.payload[8], rel_rt_tid);
+        write_u32_sig(&msg.payload[12], 0);
+        write_u64_sig(&msg.payload[16], MICROS_CLOCK_NS_PER_SEC);
+        write_u64_sig(&msg.payload[24], 0);
+        msg.reply_token = 5041;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        /* Jump REALTIME from ~106s to 200s -> relative CLOCK_REALTIME timer must still have 1.0s left! */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep2;
+        msg.type = MICROS_PM_MESSAGE_CLOCK;
+        msg.reply_token = 5042;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_SETTIME);
+        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+        write_u64_sig(&msg.payload[16], 200);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep2;
+        msg.type = MICROS_PM_MESSAGE_TIMER;
+        msg.reply_token = 5043;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_GETTIME);
+        write_u32_sig(&msg.payload[8], rel_rt_tid);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && read_u64_sig(&resp.message.payload[16]) == MICROS_CLOCK_NS_PER_SEC
+        );
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_DELETE);
+        msg.reply_token = 5044;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+
+        /* (b) One-shot ITIMER_REAL expiration frees its global timer slot completely. */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep2;
+        msg.type = MICROS_PM_MESSAGE_ITIMER;
+        msg.reply_token = 5045;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_ITIMER_SET);
+        write_u32_sig(&msg.payload[8], MICROS_ITIMER_REAL);
+        write_u64_sig(&msg.payload[16], UINT64_C(10000000));
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        /* Install SIGALRM catch so ep2 stays alive on firing. */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep2;
+        msg.type = MICROS_PM_MESSAGE_SIGACTION;
+        msg.reply_token = 5046;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_SIGALRM);
+        write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+        write_u64_sig(&msg.payload[16], MICROS_USER_VIRTUAL_BASE + 0x100);
+        write_u64_sig(&msg.payload[24], MICROS_USER_VIRTUAL_BASE + 0x200);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        ctx.mock_mono_ns += UINT64_C(15000000);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx)
+                == MICROS_PM_COORDINATOR_OK
+            && ctx.last_armed_ns == 0
+        );
+        for (size_t i = 0; i < MICROS_PM_TIMER_CAPACITY; ++i) {
+            if (fixture.table.timers[i].owner_slot != 0) {
+                itimer_still_allocated = true;
+            }
+        }
+        COORDINATOR_EXPECT(!itimer_still_allocated);
+
+        /* (c) Reentrant sweep during CLOCK_SETTIME: arm abs REALTIME timer on ep3 (210s) AND
+         * abs REALTIME sleep on ep3 (215s); jumping REALTIME to 220s sweeps both without
+         * reentrant mid-sweep arming of an already-expired deadline! */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep3;
+        msg.type = MICROS_PM_MESSAGE_TIMER;
+        msg.reply_token = 5050;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_CREATE);
+        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[12], MICROS_SIGUSR1);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        abs_rt_tid = read_u32_sig(&resp.message.payload[12]);
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_SETTIME);
+        write_u32_sig(&msg.payload[8], abs_rt_tid);
+        write_u32_sig(&msg.payload[12], MICROS_TIMER_ABSTIME);
+        write_u64_sig(&msg.payload[16], UINT64_C(210) * MICROS_CLOCK_NS_PER_SEC);
+        msg.reply_token = 5051;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep3;
+        msg.type = MICROS_PM_MESSAGE_NANOSLEEP;
+        msg.reply_token = 5052;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_CLOCK_REALTIME);
+        write_u32_sig(&msg.payload[8], MICROS_TIMER_ABSTIME);
+        write_u64_sig(&msg.payload[16], 215);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
+        );
+        /* (e) While ep3 is sleeping, wait and sigsuspend both reject with BUSY! */
+        msg = exit_wait_test_message(ep3, MICROS_PM_MESSAGE_WAIT, 5053, 0);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_BUSY
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep3;
+        msg.type = MICROS_PM_MESSAGE_SIGSUSPEND;
+        msg.reply_token = 5054;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_BUSY
+        );
+        /* Jump REALTIME to 220s -> arm_count increases by ONLY 1 (disarm to 0), never expired arm! */
+        ctx.arm_count = 0;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep2;
+        msg.type = MICROS_PM_MESSAGE_CLOCK;
+        msg.reply_token = 5055;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_SETTIME);
+        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+        write_u64_sig(&msg.payload[16], 220);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && ctx.arm_count == 1
+            && ctx.last_armed_ns == 0
+            && fixture.table.records[p3.slot].sleep_reply_token == 0
+        );
+
+        /* (f) Periodic reload past INT64_MAX stays armed cleanly! */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep2;
+        msg.type = MICROS_PM_MESSAGE_CLOCK;
+        msg.reply_token = 5056;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_SETTIME);
+        write_u32_sig(&msg.payload[8], MICROS_CLOCK_REALTIME);
+        write_u64_sig(&msg.payload[16], ((uint64_t)INT64_MAX - UINT64_C(50000000)) / MICROS_CLOCK_NS_PER_SEC);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep3;
+        msg.type = MICROS_PM_MESSAGE_TIMER;
+        msg.reply_token = 5057;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_SETTIME);
+        write_u32_sig(&msg.payload[8], abs_rt_tid);
+        write_u32_sig(&msg.payload[12], MICROS_TIMER_ABSTIME);
+        write_u64_sig(&msg.payload[16], (uint64_t)INT64_MAX - UINT64_C(10000000));
+        write_u64_sig(&msg.payload[24], UINT64_C(100000000));
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+        );
+        ctx.mock_mono_ns += UINT64_C(60000000);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx)
+                == MICROS_PM_COORDINATOR_OK
+            && ctx.last_armed_ns != 0
+        );
+        /* Clean up abs_rt_tid. */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep3;
+        msg.type = MICROS_PM_MESSAGE_TIMER;
+        msg.reply_token = 5058;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_TIMER_DELETE);
+        write_u32_sig(&msg.payload[8], abs_rt_tid);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && ctx.last_armed_ns == 0
+        );
+
+        /* (d) nanosleep with an already-pending unblocked caught signal replies EINTR immediately! */
+        fixture.table.records[p3.slot].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+        fixture.table.records[p3.slot].signals.mask &= ~MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+        ctx.arm_count = 0;
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep3;
+        msg.type = MICROS_PM_MESSAGE_NANOSLEEP;
+        msg.reply_token = 5060;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_CLOCK_MONOTONIC);
+        write_u64_sig(&msg.payload[16], 1);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+            && fixture.table.records[p3.slot].sleep_reply_token == 0
+            && ctx.last_reply_token == 5060
+            && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == MICROS_PM_RESULT_INTERRUPTED
+            && ctx.arm_count == 0
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
     return true;
 }
 

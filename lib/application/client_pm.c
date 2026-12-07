@@ -1294,6 +1294,7 @@ enum micros_application_client_error micros_application_clock_settime(
         || clock_id != MICROS_CLOCK_REALTIME
         || nsec >= MICROS_CLOCK_NS_PER_SEC
         || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+        || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -1341,6 +1342,7 @@ enum micros_application_client_error micros_application_clock_nanosleep(
         || (flags & ~MICROS_TIMER_ABSTIME) != 0
         || nsec >= MICROS_CLOCK_NS_PER_SEC
         || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+        || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }

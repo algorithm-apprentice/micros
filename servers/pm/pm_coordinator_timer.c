@@ -94,6 +94,14 @@ static uint64_t pm_tmr_remaining_ns(
     return deadline_ns - now;
 }
 
+static uint8_t pm_tmr_effective_clock(const struct micros_pm_timer_entry *t)
+{
+    return (
+        t->clock_id == MICROS_CLOCK_REALTIME
+        && (t->flags & MICROS_PM_TIMER_FLAG_ABSTIME) != 0
+    ) ? MICROS_CLOCK_REALTIME : MICROS_CLOCK_MONOTONIC;
+}
+
 static bool pm_tmr_any_expired(
     const struct micros_pm_table *table,
     uint64_t mono_ns,
@@ -125,7 +133,7 @@ static bool pm_tmr_any_expired(
                 == (MICROS_PM_TIMER_FLAG_ACTIVE | MICROS_PM_TIMER_FLAG_ARMED)
         ) {
             (void)pm_tmr_remaining_ns(
-                t->clock_id, t->deadline_ns, mono_ns, real_ns, &expired, &overdue
+                pm_tmr_effective_clock(t), t->deadline_ns, mono_ns, real_ns, &expired, &overdue
             );
             if (expired) {
                 return true;
@@ -179,7 +187,7 @@ static enum micros_pm_coordinator_error pm_tmr_arm_earliest(
             continue;
         }
         rem = pm_tmr_remaining_ns(
-            t->clock_id, t->deadline_ns, mono_ns, real_ns, &expired, &overdue
+            pm_tmr_effective_clock(t), t->deadline_ns, mono_ns, real_ns, &expired, &overdue
         );
         if (!has_next || rem < min_rem_ns) {
             has_next = true;
@@ -221,113 +229,136 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
     }
     mono_ns = info.monotonic_ns;
     real_ns = pm_tmr_realtime_ns(mono_ns, table->realtime_offset_ns);
+    {
+        uint64_t saved_deadline = table->kernel_timer_deadline_ns;
 
-    for (size_t step = 0; step < MICROS_PM_PROCESS_CAPACITY + MICROS_PM_TIMER_CAPACITY; ++step) {
-        bool pick_is_timer = false;
-        bool found = false;
-        size_t pick_index = 0;
-        uint64_t best_overdue = 0;
+        /* Suppress reentrant kernel timer re-arms while expired entries are still being swept. */
+        table->kernel_timer_deadline_ns = 0;
 
-        for (size_t i = 0; i < MICROS_PM_TIMER_CAPACITY; ++i) {
-            const struct micros_pm_timer_entry *t = &table->timers[i];
-            bool expired = false;
-            uint64_t overdue = 0;
+        for (size_t step = 0; step < MICROS_PM_PROCESS_CAPACITY + MICROS_PM_TIMER_CAPACITY; ++step) {
+            bool pick_is_timer = false;
+            bool found = false;
+            size_t pick_index = 0;
+            uint64_t best_overdue = 0;
 
-            if (
-                t->owner_slot == 0
-                || (t->flags & (MICROS_PM_TIMER_FLAG_ACTIVE | MICROS_PM_TIMER_FLAG_ARMED))
-                    != (MICROS_PM_TIMER_FLAG_ACTIVE | MICROS_PM_TIMER_FLAG_ARMED)
-            ) {
-                continue;
-            }
-            (void)pm_tmr_remaining_ns(
-                t->clock_id, t->deadline_ns, mono_ns, real_ns, &expired, &overdue
-            );
-            if (expired && (!found || overdue > best_overdue)) {
-                found = true;
-                pick_is_timer = true;
-                pick_index = i;
-                best_overdue = overdue;
-            }
-        }
-        for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-            const struct micros_pm_process_record *rec = &table->records[i];
-            bool expired = false;
-            uint64_t overdue = 0;
+            for (size_t i = 0; i < MICROS_PM_TIMER_CAPACITY; ++i) {
+                const struct micros_pm_timer_entry *t = &table->timers[i];
+                bool expired = false;
+                uint64_t overdue = 0;
 
-            if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->sleep_reply_token == 0) {
-                continue;
-            }
-            (void)pm_tmr_remaining_ns(
-                rec->sleep_clock_id, rec->sleep_deadline_ns, mono_ns, real_ns, &expired, &overdue
-            );
-            if (expired && (!found || overdue > best_overdue)) {
-                found = true;
-                pick_is_timer = false;
-                pick_index = i;
-                best_overdue = overdue;
-            }
-        }
-        if (!found) {
-            break;
-        }
-        if (pick_is_timer) {
-            struct micros_pm_timer_entry *t = &table->timers[pick_index];
-            uint16_t slot = (uint16_t)(t->owner_slot - 1U);
-            uint32_t signo = t->signo;
-            bool send_sig = (t->flags & MICROS_PM_TIMER_FLAG_SIGEV_NONE) == 0 && signo != 0;
-
-            if (t->interval_ns == 0) {
-                t->flags &= (uint8_t)~MICROS_PM_TIMER_FLAG_ARMED;
-                t->deadline_ns = 0;
-                t->overruns = 0;
-            } else {
-                uint64_t missed = best_overdue / t->interval_ns;
-                uint64_t periods = missed + 1U;
-
-                t->overruns = missed > (uint64_t)INT32_MAX
-                    ? (uint32_t)INT32_MAX : (uint32_t)missed;
                 if (
-                    periods == 0
-                    || t->interval_ns > (uint64_t)INT64_MAX / periods
-                    || t->deadline_ns > (uint64_t)INT64_MAX - periods * t->interval_ns
+                    t->owner_slot == 0
+                    || (t->flags & (MICROS_PM_TIMER_FLAG_ACTIVE | MICROS_PM_TIMER_FLAG_ARMED))
+                        != (MICROS_PM_TIMER_FLAG_ACTIVE | MICROS_PM_TIMER_FLAG_ARMED)
                 ) {
-                    t->flags &= (uint8_t)~MICROS_PM_TIMER_FLAG_ARMED;
-                    t->deadline_ns = 0;
-                    t->interval_ns = 0;
-                } else {
-                    t->deadline_ns += periods * t->interval_ns;
+                    continue;
                 }
-            }
-            if (send_sig && table->records[slot].state == MICROS_PM_PROCESS_RUNNING) {
-                struct micros_pm_process_handle target =
-                    pm_common_record_handle(slot, &table->records[slot]);
-                bool died = false;
-
-                err = pm_coordinator_post_signal(
-                    coordinator, backend, backend_context, target, signo, false, &died
+                (void)pm_tmr_remaining_ns(
+                    pm_tmr_effective_clock(t), t->deadline_ns, mono_ns, real_ns, &expired, &overdue
                 );
-                if (err != MICROS_PM_COORDINATOR_OK) {
-                    return err;
+                if (expired && (!found || overdue > best_overdue)) {
+                    found = true;
+                    pick_is_timer = true;
+                    pick_index = i;
+                    best_overdue = overdue;
                 }
-                (void)died;
             }
-        } else {
-            struct micros_pm_process_record *rec = &table->records[pick_index];
-            uint64_t reply_token = rec->sleep_reply_token;
-            struct micros_ipc_message reply;
-            micros_runtime_result_t status;
+            for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+                const struct micros_pm_process_record *rec = &table->records[i];
+                bool expired = false;
+                uint64_t overdue = 0;
 
-            rec->sleep_reply_token = 0;
-            rec->sleep_deadline_ns = 0;
-            rec->sleep_clock_id = 0;
-            rec->sleep_flags = 0;
-            pm_tmr_build_reply(MICROS_PM_MESSAGE_NANOSLEEP, MICROS_PM_RESULT_OK, 0, 0, 0, &reply);
-            status = backend->reply(backend_context, reply_token, &reply);
-            if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->sleep_reply_token == 0) {
+                    continue;
+                }
+                (void)pm_tmr_remaining_ns(
+                    rec->sleep_clock_id, rec->sleep_deadline_ns, mono_ns, real_ns, &expired,
+                    &overdue
+                );
+                if (expired && (!found || overdue > best_overdue)) {
+                    found = true;
+                    pick_is_timer = false;
+                    pick_index = i;
+                    best_overdue = overdue;
+                }
+            }
+            if (!found) {
+                break;
+            }
+            if (pick_is_timer) {
+                struct micros_pm_timer_entry *t = &table->timers[pick_index];
+                uint16_t slot = (uint16_t)(t->owner_slot - 1U);
+                uint32_t signo = t->signo;
+                bool is_itimer = (t->flags & MICROS_PM_TIMER_FLAG_ITIMER_REAL) != 0;
+                bool send_sig = (t->flags & MICROS_PM_TIMER_FLAG_SIGEV_NONE) == 0 && signo != 0;
+
+                if (t->interval_ns == 0) {
+                    if (is_itimer) {
+                        pm_common_zero_bytes(t, sizeof(*t));
+                    } else {
+                        t->flags &= (uint8_t)~(MICROS_PM_TIMER_FLAG_ARMED
+                                               | MICROS_PM_TIMER_FLAG_ABSTIME);
+                        t->deadline_ns = 0;
+                        t->overruns = 0;
+                    }
+                } else {
+                    uint64_t missed = best_overdue / t->interval_ns;
+                    uint64_t periods = missed + 1U;
+
+                    t->overruns = missed > (uint64_t)INT32_MAX
+                        ? (uint32_t)INT32_MAX : (uint32_t)missed;
+                    if (
+                        periods == 0
+                        || t->interval_ns > UINT64_MAX / periods
+                        || t->deadline_ns > UINT64_MAX - periods * t->interval_ns
+                    ) {
+                        if (is_itimer) {
+                            pm_common_zero_bytes(t, sizeof(*t));
+                        } else {
+                            t->flags &= (uint8_t)~(MICROS_PM_TIMER_FLAG_ARMED
+                                                   | MICROS_PM_TIMER_FLAG_ABSTIME);
+                            t->deadline_ns = 0;
+                            t->interval_ns = 0;
+                        }
+                    } else {
+                        t->deadline_ns += periods * t->interval_ns;
+                    }
+                }
+                if (send_sig && table->records[slot].state == MICROS_PM_PROCESS_RUNNING) {
+                    struct micros_pm_process_handle target =
+                        pm_common_record_handle(slot, &table->records[slot]);
+                    bool died = false;
+
+                    err = pm_coordinator_post_signal(
+                        coordinator, backend, backend_context, target, signo, false, &died
+                    );
+                    if (err != MICROS_PM_COORDINATOR_OK) {
+                        table->kernel_timer_deadline_ns = saved_deadline;
+                        return err;
+                    }
+                    (void)died;
+                }
+            } else {
+                struct micros_pm_process_record *rec = &table->records[pick_index];
+                uint64_t reply_token = rec->sleep_reply_token;
+                struct micros_ipc_message reply;
+                micros_runtime_result_t status;
+
+                rec->sleep_reply_token = 0;
+                rec->sleep_deadline_ns = 0;
+                rec->sleep_clock_id = 0;
+                rec->sleep_flags = 0;
+                pm_tmr_build_reply(
+                    MICROS_PM_MESSAGE_NANOSLEEP, MICROS_PM_RESULT_OK, 0, 0, 0, &reply
+                );
+                status = backend->reply(backend_context, reply_token, &reply);
+                if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
+                    table->kernel_timer_deadline_ns = saved_deadline;
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
             }
         }
+        table->kernel_timer_deadline_ns = saved_deadline;
     }
     return pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, force_arm);
 }
@@ -654,6 +685,22 @@ static enum micros_pm_coordinator_error pm_tmr_handle_nanosleep(
     proc->sleep_deadline_ns = deadline_ns;
     proc->sleep_clock_id = stored_clock;
     proc->sleep_flags = (uint8_t)sleep_flags;
+    if (proc->signals.pending != 0) {
+        bool died = false;
+
+        err = pm_coordinator_deliver_pending_signals(
+            coordinator, backend, backend_context, caller, true, &died
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (died || proc->state != MICROS_PM_PROCESS_RUNNING || proc->sleep_reply_token == 0) {
+            pm_coordinator_no_reply_response(
+                MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+    }
     err = pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, false);
     if (err != MICROS_PM_COORDINATOR_OK) {
         proc->sleep_reply_token = 0;
@@ -863,7 +910,8 @@ static enum micros_pm_coordinator_error pm_tmr_handle_posix_timer(
             uint64_t overdue = 0;
 
             old_rem = pm_tmr_remaining_ns(
-                entry->clock_id, entry->deadline_ns, mono_ns, real_ns, &expired, &overdue
+                pm_tmr_effective_clock(entry), entry->deadline_ns, mono_ns, real_ns,
+                &expired, &overdue
             );
             old_int = entry->interval_ns;
         }
@@ -879,19 +927,20 @@ static enum micros_pm_coordinator_error pm_tmr_handle_posix_timer(
         /* TIMER_SETTIME */
         entry->overruns = 0;
         if (request->time_val0 == 0) {
-            entry->flags &= (uint8_t)~MICROS_PM_TIMER_FLAG_ARMED;
+            entry->flags &= (uint8_t)~(MICROS_PM_TIMER_FLAG_ARMED | MICROS_PM_TIMER_FLAG_ABSTIME);
             entry->deadline_ns = 0;
             entry->interval_ns = 0;
         } else {
-            uint64_t now_clock = entry->clock_id == MICROS_CLOCK_REALTIME ? real_ns : mono_ns;
-
             entry->flags |= MICROS_PM_TIMER_FLAG_ARMED;
             entry->interval_ns = request->time_val1;
             if ((request->time_arg1 & MICROS_TIMER_ABSTIME) != 0) {
+                entry->flags |= MICROS_PM_TIMER_FLAG_ABSTIME;
                 entry->deadline_ns = request->time_val0;
             } else {
-                entry->deadline_ns = UINT64_MAX - now_clock < request->time_val0
-                    ? UINT64_MAX : now_clock + request->time_val0;
+                /* Relative timers always track CLOCK_MONOTONIC per POSIX clock_settime rules. */
+                entry->flags &= (uint8_t)~MICROS_PM_TIMER_FLAG_ABSTIME;
+                entry->deadline_ns = UINT64_MAX - mono_ns < request->time_val0
+                    ? UINT64_MAX : mono_ns + request->time_val0;
             }
         }
         {

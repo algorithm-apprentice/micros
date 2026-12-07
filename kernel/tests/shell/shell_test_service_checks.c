@@ -63,7 +63,8 @@ static bool init_shell_only_init_pm(
     }
     return running == 1
         && table->runtime_enabled
-        && table->init_attempted;
+        && table->init_attempted
+        && table->kernel_timer_deadline_ns == 0;
 }
 
 static bool init_shell_only_init_vfs(

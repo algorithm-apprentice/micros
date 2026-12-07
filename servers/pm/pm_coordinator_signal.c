@@ -922,7 +922,11 @@ static enum micros_pm_coordinator_error handle_sigsuspend(
     bool died = false;
     enum micros_pm_coordinator_error err;
 
-    if (rec->wait.active || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0) {
+    if (
+        rec->wait.active
+        || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+        || rec->sleep_reply_token != 0
+    ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_SIGSUSPEND, request->reply_token, MICROS_PM_RESULT_BUSY,
             0, MICROS_PM_EXIT_NONE, 0, response
