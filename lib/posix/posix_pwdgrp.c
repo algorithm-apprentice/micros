@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -13,6 +14,13 @@
 #include <grp.h>
 #include <pwd.h>
 #endif
+
+enum {
+    PPG_MAX_LINE = 2048,
+};
+
+static const char ppg_fallback_passwd[] = "root:x:0:0:root:/:/bin/sh";
+static const char ppg_fallback_group[] = "root:x:0:root";
 
 static bool ppg_parse_u32(const char *start, size_t len, uint32_t *out)
 {
@@ -44,6 +52,39 @@ static size_t ppg_trim_eol(const char *line)
     return len;
 }
 
+static bool ppg_split_fields(
+    const char *line,
+    int expected,
+    const char **fstart,
+    size_t *flen
+)
+{
+    size_t len = ppg_trim_eol(line);
+    size_t pos = 0;
+
+    if (len == 0 || line[0] == '#') {
+        return false;
+    }
+    for (int f = 0; f < expected; ++f) {
+        size_t start = pos;
+
+        while (pos < len && line[pos] != ':') {
+            ++pos;
+        }
+        fstart[f] = line + start;
+        flen[f] = pos - start;
+        if (f < expected - 1) {
+            if (pos >= len || line[pos] != ':') {
+                return false;
+            }
+            ++pos;
+        } else if (pos != len) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int micros_posix_parse_passwd_line(
     const char *line,
     char *buffer,
@@ -53,8 +94,6 @@ int micros_posix_parse_passwd_line(
 {
     const char *fstart[7];
     size_t flen[7];
-    size_t len;
-    size_t pos = 0;
     size_t needed;
     uint32_t uid = 0;
     uint32_t gid = 0;
@@ -63,26 +102,8 @@ int micros_posix_parse_passwd_line(
     if (line == NULL || buffer == NULL || out == NULL) {
         return EINVAL;
     }
-    len = ppg_trim_eol(line);
-    if (len == 0 || line[0] == '#') {
+    if (!ppg_split_fields(line, 7, fstart, flen)) {
         return EINVAL;
-    }
-    for (int f = 0; f < 7; ++f) {
-        size_t start = pos;
-
-        while (pos < len && line[pos] != ':') {
-            ++pos;
-        }
-        fstart[f] = line + start;
-        flen[f] = pos - start;
-        if (f < 6) {
-            if (pos >= len || line[pos] != ':') {
-                return EINVAL;
-            }
-            ++pos;
-        } else if (pos != len) {
-            return EINVAL;
-        }
     }
     if (
         flen[0] == 0
@@ -134,8 +155,6 @@ int micros_posix_parse_group_line(
 {
     const char *fstart[4];
     size_t flen[4];
-    size_t len;
-    size_t pos = 0;
     uint32_t gid = 0;
     size_t nmem = 0;
     size_t mem_bytes = 0;
@@ -150,31 +169,12 @@ int micros_posix_parse_group_line(
     if (line == NULL || buffer == NULL || out == NULL) {
         return EINVAL;
     }
-    len = ppg_trim_eol(line);
-    if (len == 0 || line[0] == '#') {
+    if (!ppg_split_fields(line, 4, fstart, flen)) {
         return EINVAL;
-    }
-    for (int f = 0; f < 4; ++f) {
-        size_t start = pos;
-
-        while (pos < len && line[pos] != ':') {
-            ++pos;
-        }
-        fstart[f] = line + start;
-        flen[f] = pos - start;
-        if (f < 3) {
-            if (pos >= len || line[pos] != ':') {
-                return EINVAL;
-            }
-            ++pos;
-        } else if (pos != len) {
-            return EINVAL;
-        }
     }
     if (flen[0] == 0 || !ppg_parse_u32(fstart[2], flen[2], &gid)) {
         return EINVAL;
     }
-    /* Count non-empty comma-separated members. */
     if (flen[3] > 0) {
         size_t i = 0;
 
@@ -198,7 +198,7 @@ int micros_posix_parse_group_line(
     pad = (size_t)(aligned - base);
     ptr_bytes = (nmem + 1U) * sizeof(char *);
     str_bytes = (flen[0] + 1U) + (flen[1] + 1U) + mem_bytes;
-    if (pad + ptr_bytes + str_bytes > bufsize) {
+    if (pad > bufsize || ptr_bytes > bufsize - pad || str_bytes > bufsize - pad - ptr_bytes) {
         return ERANGE;
     }
     mem_vec = (char **)aligned;
@@ -243,10 +243,256 @@ int micros_posix_parse_group_line(
     return 0;
 }
 
-#ifndef MICROS_HOST_TEST
+/*
+ * Reads one complete line up to PPG_MAX_LINE bytes into a dynamically grown
+ * heap buffer. Returns:
+ *   1 if a complete line was read (*truncated_out == false),
+ *   1 with *truncated_out == true if the line exceeded PPG_MAX_LINE (drained to '\n'),
+ *   0 on EOF,
+ *  -1 on OOM or read error.
+ */
+static int ppg_read_line(FILE *fp, char **buf_io, size_t *cap_io, bool *truncated_out)
+{
+    size_t len = 0;
+    int ch;
 
-static const char ppg_fallback_passwd[] = "root:x:0:0:root:/:/bin/sh";
-static const char ppg_fallback_group[] = "root:x:0:root";
+    *truncated_out = false;
+    for (;;) {
+        ch = fgetc(fp);
+        if (ch == EOF) {
+            if (ferror(fp)) {
+                return -1;
+            }
+            if (len == 0) {
+                return 0;
+            }
+            break;
+        }
+        if (len >= PPG_MAX_LINE) {
+            *truncated_out = true;
+            while (ch != '\n' && ch != EOF) {
+                ch = fgetc(fp);
+            }
+            if (ferror(fp)) {
+                return -1;
+            }
+            return 1;
+        }
+        if (len + 2U > *cap_io) {
+            size_t ncap = *cap_io == 0 ? 256U : (*cap_io) * 2U;
+            char *grown;
+
+            if (ncap > PPG_MAX_LINE + 2U) {
+                ncap = PPG_MAX_LINE + 2U;
+            }
+            grown = (char *)realloc(*buf_io, ncap);
+            if (grown == NULL) {
+                return -1;
+            }
+            *buf_io = grown;
+            *cap_io = ncap;
+        }
+        (*buf_io)[len++] = (char)ch;
+        if (ch == '\n') {
+            break;
+        }
+    }
+    (*buf_io)[len] = '\0';
+    return 1;
+}
+
+static bool ppg_raw_passwd_matches(const char *line, bool by_name, const char *name, uint32_t uid)
+{
+    const char *fstart[7];
+    size_t flen[7];
+    uint32_t parsed_uid = 0;
+    uint32_t parsed_gid = 0;
+
+    if (!ppg_split_fields(line, 7, fstart, flen)) {
+        return false;
+    }
+    if (
+        flen[0] == 0
+        || !ppg_parse_u32(fstart[2], flen[2], &parsed_uid)
+        || !ppg_parse_u32(fstart[3], flen[3], &parsed_gid)
+    ) {
+        return false;
+    }
+    if (by_name) {
+        size_t nlen = strlen(name);
+
+        return flen[0] == nlen && memcmp(fstart[0], name, nlen) == 0;
+    }
+    return parsed_uid == uid;
+}
+
+static bool ppg_raw_group_matches(const char *line, bool by_name, const char *name, uint32_t gid)
+{
+    const char *fstart[4];
+    size_t flen[4];
+    uint32_t parsed_gid = 0;
+
+    if (!ppg_split_fields(line, 4, fstart, flen)) {
+        return false;
+    }
+    if (flen[0] == 0 || !ppg_parse_u32(fstart[2], flen[2], &parsed_gid)) {
+        return false;
+    }
+    if (by_name) {
+        size_t nlen = strlen(name);
+
+        return flen[0] == nlen && memcmp(fstart[0], name, nlen) == 0;
+    }
+    return parsed_gid == gid;
+}
+
+int micros_posix_lookup_passwd_file(
+    const char *path,
+    bool by_name,
+    const char *name,
+    uint32_t uid,
+    char *buffer,
+    size_t bufsize,
+    struct micros_posix_passwd_fields *out,
+    bool *found_out
+)
+{
+    int saved_errno = errno;
+    FILE *fp;
+
+    if (
+        path == NULL || buffer == NULL || out == NULL || found_out == NULL
+        || (by_name && name == NULL)
+    ) {
+        if (found_out != NULL) *found_out = false;
+        return EINVAL;
+    }
+    *found_out = false;
+    fp = fopen(path, "r");
+    if (fp == NULL) {
+        int open_err = errno;
+
+        if (open_err != ENOENT) {
+            errno = saved_errno;
+            return open_err;
+        }
+        errno = saved_errno;
+        if (ppg_raw_passwd_matches(ppg_fallback_passwd, by_name, name, uid)) {
+            int rc = micros_posix_parse_passwd_line(ppg_fallback_passwd, buffer, bufsize, out);
+
+            if (rc != 0) {
+                return rc;
+            }
+            *found_out = true;
+        }
+        return 0;
+    }
+    {
+        char *line = NULL;
+        size_t cap = 0;
+        bool truncated = false;
+        int r;
+        int err = 0;
+
+        while ((r = ppg_read_line(fp, &line, &cap, &truncated)) > 0) {
+            if (truncated) {
+                continue;
+            }
+            if (ppg_raw_passwd_matches(line, by_name, name, uid)) {
+                int rc = micros_posix_parse_passwd_line(line, buffer, bufsize, out);
+
+                if (rc != 0) {
+                    err = rc;
+                } else {
+                    *found_out = true;
+                }
+                break;
+            }
+        }
+        if (r < 0) {
+            err = ferror(fp) ? EIO : ENOMEM;
+        }
+        free(line);
+        (void)fclose(fp);
+        errno = saved_errno;
+        return err;
+    }
+}
+
+int micros_posix_lookup_group_file(
+    const char *path,
+    bool by_name,
+    const char *name,
+    uint32_t gid,
+    char *buffer,
+    size_t bufsize,
+    struct micros_posix_group_fields *out,
+    bool *found_out
+)
+{
+    int saved_errno = errno;
+    FILE *fp;
+
+    if (
+        path == NULL || buffer == NULL || out == NULL || found_out == NULL
+        || (by_name && name == NULL)
+    ) {
+        if (found_out != NULL) *found_out = false;
+        return EINVAL;
+    }
+    *found_out = false;
+    fp = fopen(path, "r");
+    if (fp == NULL) {
+        int open_err = errno;
+
+        if (open_err != ENOENT) {
+            errno = saved_errno;
+            return open_err;
+        }
+        errno = saved_errno;
+        if (ppg_raw_group_matches(ppg_fallback_group, by_name, name, gid)) {
+            int rc = micros_posix_parse_group_line(ppg_fallback_group, buffer, bufsize, out);
+
+            if (rc != 0) {
+                return rc;
+            }
+            *found_out = true;
+        }
+        return 0;
+    }
+    {
+        char *line = NULL;
+        size_t cap = 0;
+        bool truncated = false;
+        int r;
+        int err = 0;
+
+        while ((r = ppg_read_line(fp, &line, &cap, &truncated)) > 0) {
+            if (truncated) {
+                continue;
+            }
+            if (ppg_raw_group_matches(line, by_name, name, gid)) {
+                int rc = micros_posix_parse_group_line(line, buffer, bufsize, out);
+
+                if (rc != 0) {
+                    err = rc;
+                } else {
+                    *found_out = true;
+                }
+                break;
+            }
+        }
+        if (r < 0) {
+            err = ferror(fp) ? EIO : ENOMEM;
+        }
+        free(line);
+        (void)fclose(fp);
+        errno = saved_errno;
+        return err;
+    }
+}
+
+#ifndef MICROS_HOST_TEST
 
 static void ppg_copy_pw(struct passwd *dst, const struct micros_posix_passwd_fields *src)
 {
@@ -267,201 +513,6 @@ static void ppg_copy_gr(struct group *dst, const struct micros_posix_group_field
     dst->gr_mem = src->gr_mem;
 }
 
-static bool ppg_read_line(FILE *fp, char *line, size_t cap)
-{
-    if (fgets(line, (int)cap, fp) == NULL) {
-        return false;
-    }
-    if (strchr(line, '\n') == NULL && !feof(fp)) {
-        int ch;
-
-        while ((ch = fgetc(fp)) != EOF && ch != '\n') {
-            /* Drain remainder of overlong line. */
-        }
-    }
-    return true;
-}
-
-static bool ppg_passwd_matches(
-    const struct micros_posix_passwd_fields *fields,
-    bool by_name,
-    const char *name,
-    uid_t uid
-)
-{
-    return by_name ? (strcmp(fields->pw_name, name) == 0) : ((uid_t)fields->pw_uid == uid);
-}
-
-static bool ppg_group_matches(
-    const struct micros_posix_group_fields *fields,
-    bool by_name,
-    const char *name,
-    gid_t gid
-)
-{
-    return by_name ? (strcmp(fields->gr_name, name) == 0) : ((gid_t)fields->gr_gid == gid);
-}
-
-static int ppg_lookup_passwd(
-    bool by_name,
-    const char *name,
-    uid_t uid,
-    struct passwd *pwd,
-    char *buffer,
-    size_t bufsize,
-    struct passwd **result
-)
-{
-    FILE *fp;
-    struct micros_posix_passwd_fields fields;
-    char *scratch;
-
-    if (pwd == NULL || buffer == NULL || result == NULL || (by_name && name == NULL)) {
-        if (result != NULL) *result = NULL;
-        return EINVAL;
-    }
-    *result = NULL;
-    scratch = (char *)malloc(512);
-    if (scratch == NULL) {
-        return ENOMEM;
-    }
-    fp = fopen("/etc/passwd", "r");
-    if (fp == NULL) {
-        int open_err = errno;
-
-        if (open_err != ENOENT) {
-            free(scratch);
-            return open_err;
-        }
-        if (
-            micros_posix_parse_passwd_line(ppg_fallback_passwd, scratch, 512, &fields) == 0
-            && ppg_passwd_matches(&fields, by_name, name, uid)
-        ) {
-            int rc = micros_posix_parse_passwd_line(ppg_fallback_passwd, buffer, bufsize, &fields);
-
-            free(scratch);
-            if (rc != 0) {
-                return rc;
-            }
-            ppg_copy_pw(pwd, &fields);
-            *result = pwd;
-            return 0;
-        }
-        free(scratch);
-        return 0;
-    }
-    {
-        char *line = (char *)malloc(512);
-        int err = 0;
-
-        if (line == NULL) {
-            free(scratch);
-            (void)fclose(fp);
-            return ENOMEM;
-        }
-        while (ppg_read_line(fp, line, 512)) {
-            if (
-                micros_posix_parse_passwd_line(line, scratch, 512, &fields) == 0
-                && ppg_passwd_matches(&fields, by_name, name, uid)
-            ) {
-                int rc = micros_posix_parse_passwd_line(line, buffer, bufsize, &fields);
-
-                if (rc != 0) {
-                    err = rc;
-                } else {
-                    ppg_copy_pw(pwd, &fields);
-                    *result = pwd;
-                }
-                break;
-            }
-        }
-        free(line);
-        free(scratch);
-        (void)fclose(fp);
-        return err;
-    }
-}
-
-static int ppg_lookup_group(
-    bool by_name,
-    const char *name,
-    gid_t gid,
-    struct group *grp,
-    char *buffer,
-    size_t bufsize,
-    struct group **result
-)
-{
-    FILE *fp;
-    struct micros_posix_group_fields fields;
-    char *scratch;
-
-    if (grp == NULL || buffer == NULL || result == NULL || (by_name && name == NULL)) {
-        if (result != NULL) *result = NULL;
-        return EINVAL;
-    }
-    *result = NULL;
-    scratch = (char *)malloc(512);
-    if (scratch == NULL) {
-        return ENOMEM;
-    }
-    fp = fopen("/etc/group", "r");
-    if (fp == NULL) {
-        int open_err = errno;
-
-        if (open_err != ENOENT) {
-            free(scratch);
-            return open_err;
-        }
-        if (
-            micros_posix_parse_group_line(ppg_fallback_group, scratch, 512, &fields) == 0
-            && ppg_group_matches(&fields, by_name, name, gid)
-        ) {
-            int rc = micros_posix_parse_group_line(ppg_fallback_group, buffer, bufsize, &fields);
-
-            free(scratch);
-            if (rc != 0) {
-                return rc;
-            }
-            ppg_copy_gr(grp, &fields);
-            *result = grp;
-            return 0;
-        }
-        free(scratch);
-        return 0;
-    }
-    {
-        char *line = (char *)malloc(512);
-        int err = 0;
-
-        if (line == NULL) {
-            free(scratch);
-            (void)fclose(fp);
-            return ENOMEM;
-        }
-        while (ppg_read_line(fp, line, 512)) {
-            if (
-                micros_posix_parse_group_line(line, scratch, 512, &fields) == 0
-                && ppg_group_matches(&fields, by_name, name, gid)
-            ) {
-                int rc = micros_posix_parse_group_line(line, buffer, bufsize, &fields);
-
-                if (rc != 0) {
-                    err = rc;
-                } else {
-                    ppg_copy_gr(grp, &fields);
-                    *result = grp;
-                }
-                break;
-            }
-        }
-        free(line);
-        free(scratch);
-        (void)fclose(fp);
-        return err;
-    }
-}
-
 int getpwnam_r(
     const char *name,
     struct passwd *pwd,
@@ -470,7 +521,23 @@ int getpwnam_r(
     struct passwd **result
 )
 {
-    return ppg_lookup_passwd(true, name, 0, pwd, buffer, bufsize, result);
+    struct micros_posix_passwd_fields fields;
+    bool found = false;
+    int rc;
+
+    if (pwd == NULL || result == NULL) {
+        if (result != NULL) *result = NULL;
+        return EINVAL;
+    }
+    *result = NULL;
+    rc = micros_posix_lookup_passwd_file(
+        "/etc/passwd", true, name, 0, buffer, bufsize, &fields, &found
+    );
+    if (rc == 0 && found) {
+        ppg_copy_pw(pwd, &fields);
+        *result = pwd;
+    }
+    return rc;
 }
 
 int getpwuid_r(
@@ -481,7 +548,23 @@ int getpwuid_r(
     struct passwd **result
 )
 {
-    return ppg_lookup_passwd(false, NULL, uid, pwd, buffer, bufsize, result);
+    struct micros_posix_passwd_fields fields;
+    bool found = false;
+    int rc;
+
+    if (pwd == NULL || result == NULL) {
+        if (result != NULL) *result = NULL;
+        return EINVAL;
+    }
+    *result = NULL;
+    rc = micros_posix_lookup_passwd_file(
+        "/etc/passwd", false, NULL, (uint32_t)uid, buffer, bufsize, &fields, &found
+    );
+    if (rc == 0 && found) {
+        ppg_copy_pw(pwd, &fields);
+        *result = pwd;
+    }
+    return rc;
 }
 
 int getgrnam_r(
@@ -492,7 +575,23 @@ int getgrnam_r(
     struct group **result
 )
 {
-    return ppg_lookup_group(true, name, 0, grp, buffer, bufsize, result);
+    struct micros_posix_group_fields fields;
+    bool found = false;
+    int rc;
+
+    if (grp == NULL || result == NULL) {
+        if (result != NULL) *result = NULL;
+        return EINVAL;
+    }
+    *result = NULL;
+    rc = micros_posix_lookup_group_file(
+        "/etc/group", true, name, 0, buffer, bufsize, &fields, &found
+    );
+    if (rc == 0 && found) {
+        ppg_copy_gr(grp, &fields);
+        *result = grp;
+    }
+    return rc;
 }
 
 int getgrgid_r(
@@ -503,7 +602,23 @@ int getgrgid_r(
     struct group **result
 )
 {
-    return ppg_lookup_group(false, NULL, gid, grp, buffer, bufsize, result);
+    struct micros_posix_group_fields fields;
+    bool found = false;
+    int rc;
+
+    if (grp == NULL || result == NULL) {
+        if (result != NULL) *result = NULL;
+        return EINVAL;
+    }
+    *result = NULL;
+    rc = micros_posix_lookup_group_file(
+        "/etc/group", false, NULL, (uint32_t)gid, buffer, bufsize, &fields, &found
+    );
+    if (rc == 0 && found) {
+        ppg_copy_gr(grp, &fields);
+        *result = grp;
+    }
+    return rc;
 }
 
 static struct passwd ppg_static_pw;
@@ -516,10 +631,14 @@ static char *ppg_static_gr_buf;
 static FILE *ppg_gr_fp;
 static bool ppg_gr_fallback_done;
 
+enum {
+    PPG_STATIC_BUF_SIZE = 1024,
+};
+
 static bool ppg_ensure_pw_buf(void)
 {
     if (ppg_static_pw_buf == NULL) {
-        ppg_static_pw_buf = (char *)malloc(512);
+        ppg_static_pw_buf = (char *)malloc(PPG_STATIC_BUF_SIZE);
     }
     return ppg_static_pw_buf != NULL;
 }
@@ -527,7 +646,7 @@ static bool ppg_ensure_pw_buf(void)
 static bool ppg_ensure_gr_buf(void)
 {
     if (ppg_static_gr_buf == NULL) {
-        ppg_static_gr_buf = (char *)malloc(512);
+        ppg_static_gr_buf = (char *)malloc(PPG_STATIC_BUF_SIZE);
     }
     return ppg_static_gr_buf != NULL;
 }
@@ -541,7 +660,7 @@ struct passwd *getpwnam(const char *name)
         errno = ENOMEM;
         return NULL;
     }
-    err = getpwnam_r(name, &ppg_static_pw, ppg_static_pw_buf, 512, &res);
+    err = getpwnam_r(name, &ppg_static_pw, ppg_static_pw_buf, PPG_STATIC_BUF_SIZE, &res);
     if (err != 0) {
         errno = err;
         return NULL;
@@ -558,7 +677,7 @@ struct passwd *getpwuid(uid_t uid)
         errno = ENOMEM;
         return NULL;
     }
-    err = getpwuid_r(uid, &ppg_static_pw, ppg_static_pw_buf, 512, &res);
+    err = getpwuid_r(uid, &ppg_static_pw, ppg_static_pw_buf, PPG_STATIC_BUF_SIZE, &res);
     if (err != 0) {
         errno = err;
         return NULL;
@@ -589,16 +708,25 @@ struct passwd *getpwent(void)
         return NULL;
     }
     if (ppg_pw_fp == NULL) {
+        int saved_errno = errno;
+
         if (ppg_pw_fallback_done) {
             return NULL;
         }
         ppg_pw_fp = fopen("/etc/passwd", "r");
         if (ppg_pw_fp == NULL) {
+            int open_err = errno;
+
             ppg_pw_fallback_done = true;
-            if (errno != ENOENT) {
+            if (open_err != ENOENT) {
                 return NULL;
             }
-            if (micros_posix_parse_passwd_line(ppg_fallback_passwd, ppg_static_pw_buf, 512, &fields) != 0) {
+            errno = saved_errno;
+            if (
+                micros_posix_parse_passwd_line(
+                    ppg_fallback_passwd, ppg_static_pw_buf, PPG_STATIC_BUF_SIZE, &fields
+                ) != 0
+            ) {
                 return NULL;
             }
             ppg_copy_pw(&ppg_static_pw, &fields);
@@ -606,20 +734,29 @@ struct passwd *getpwent(void)
         }
     }
     {
-        char *line = (char *)malloc(512);
+        char *line = NULL;
+        size_t cap = 0;
+        bool truncated = false;
+        int r;
 
-        if (line == NULL) {
-            errno = ENOMEM;
-            return NULL;
-        }
-        while (ppg_read_line(ppg_pw_fp, line, 512)) {
-            if (micros_posix_parse_passwd_line(line, ppg_static_pw_buf, 512, &fields) == 0) {
+        while ((r = ppg_read_line(ppg_pw_fp, &line, &cap, &truncated)) > 0) {
+            if (truncated) {
+                continue;
+            }
+            if (
+                micros_posix_parse_passwd_line(
+                    line, ppg_static_pw_buf, PPG_STATIC_BUF_SIZE, &fields
+                ) == 0
+            ) {
                 free(line);
                 ppg_copy_pw(&ppg_static_pw, &fields);
                 return &ppg_static_pw;
             }
         }
         free(line);
+        if (r < 0) {
+            errno = ferror(ppg_pw_fp) ? EIO : ENOMEM;
+        }
         return NULL;
     }
 }
@@ -633,7 +770,7 @@ struct group *getgrnam(const char *name)
         errno = ENOMEM;
         return NULL;
     }
-    err = getgrnam_r(name, &ppg_static_gr, ppg_static_gr_buf, 512, &res);
+    err = getgrnam_r(name, &ppg_static_gr, ppg_static_gr_buf, PPG_STATIC_BUF_SIZE, &res);
     if (err != 0) {
         errno = err;
         return NULL;
@@ -650,7 +787,7 @@ struct group *getgrgid(gid_t gid)
         errno = ENOMEM;
         return NULL;
     }
-    err = getgrgid_r(gid, &ppg_static_gr, ppg_static_gr_buf, 512, &res);
+    err = getgrgid_r(gid, &ppg_static_gr, ppg_static_gr_buf, PPG_STATIC_BUF_SIZE, &res);
     if (err != 0) {
         errno = err;
         return NULL;
@@ -681,16 +818,25 @@ struct group *getgrent(void)
         return NULL;
     }
     if (ppg_gr_fp == NULL) {
+        int saved_errno = errno;
+
         if (ppg_gr_fallback_done) {
             return NULL;
         }
         ppg_gr_fp = fopen("/etc/group", "r");
         if (ppg_gr_fp == NULL) {
+            int open_err = errno;
+
             ppg_gr_fallback_done = true;
-            if (errno != ENOENT) {
+            if (open_err != ENOENT) {
                 return NULL;
             }
-            if (micros_posix_parse_group_line(ppg_fallback_group, ppg_static_gr_buf, 512, &fields) != 0) {
+            errno = saved_errno;
+            if (
+                micros_posix_parse_group_line(
+                    ppg_fallback_group, ppg_static_gr_buf, PPG_STATIC_BUF_SIZE, &fields
+                ) != 0
+            ) {
                 return NULL;
             }
             ppg_copy_gr(&ppg_static_gr, &fields);
@@ -698,20 +844,29 @@ struct group *getgrent(void)
         }
     }
     {
-        char *line = (char *)malloc(512);
+        char *line = NULL;
+        size_t cap = 0;
+        bool truncated = false;
+        int r;
 
-        if (line == NULL) {
-            errno = ENOMEM;
-            return NULL;
-        }
-        while (ppg_read_line(ppg_gr_fp, line, 512)) {
-            if (micros_posix_parse_group_line(line, ppg_static_gr_buf, 512, &fields) == 0) {
+        while ((r = ppg_read_line(ppg_gr_fp, &line, &cap, &truncated)) > 0) {
+            if (truncated) {
+                continue;
+            }
+            if (
+                micros_posix_parse_group_line(
+                    line, ppg_static_gr_buf, PPG_STATIC_BUF_SIZE, &fields
+                ) == 0
+            ) {
                 free(line);
                 ppg_copy_gr(&ppg_static_gr, &fields);
                 return &ppg_static_gr;
             }
         }
         free(line);
+        if (r < 0) {
+            errno = ferror(ppg_gr_fp) ? EIO : ENOMEM;
+        }
         return NULL;
     }
 }

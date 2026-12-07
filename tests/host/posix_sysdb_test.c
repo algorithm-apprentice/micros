@@ -57,6 +57,16 @@ static bool write_file(const char *path, const char *data)
     return w == (ssize_t)n;
 }
 
+static int g_errfunc_calls;
+
+static int test_glob_errfunc(const char *epath, int eerrno)
+{
+    (void)epath;
+    (void)eerrno;
+    ++g_errfunc_calls;
+    return 1;
+}
+
 static bool test_glob(void)
 {
     const char *tmp_base = getenv("TMPDIR");
@@ -121,6 +131,53 @@ static bool test_glob(void)
     if (micros_posix_glob(pat, MICROS_POSIX_GLOB_NOCHECK, NULL, &g) != 0 || g.gl_pathc != 1) goto cleanup;
     if (strcmp(g.gl_pathv[0], pat) != 0) goto cleanup;
     micros_posix_globfree(&g);
+
+    /* Finding 2: NULL pglob with GLOB_DOOFFS must not dereference NULL */
+    if (micros_posix_glob("*", MICROS_POSIX_GLOB_DOOFFS, NULL, NULL) != MICROS_POSIX_GLOB_NOMATCH) goto cleanup;
+
+    /* Finding 3: GLOB_DOOFFS with SIZE_MAX must fail cleanly with GLOB_NOSPACE */
+    g.gl_offs = SIZE_MAX;
+    (void)snprintf(pat, sizeof(pat), "%s/z.*", root);
+    if (micros_posix_glob(pat, MICROS_POSIX_GLOB_DOOFFS, NULL, &g) != MICROS_POSIX_GLOB_NOSPACE) goto cleanup;
+    g.gl_offs = 0;
+
+    /* Trailing slash must only match directories, not regular files */
+    (void)snprintf(pat, sizeof(pat), "%s/*/", root);
+    if (micros_posix_glob(pat, 0, NULL, &g) != 0 || g.gl_pathc != 2) goto cleanup;
+    micros_posix_globfree(&g);
+
+    /* GLOB_NOSORT & GLOB_NOESCAPE */
+    (void)snprintf(pat, sizeof(pat), "%s/*", root);
+    if (micros_posix_glob(pat, MICROS_POSIX_GLOB_NOSORT, NULL, &g) != 0 || g.gl_pathc != 3) goto cleanup;
+    micros_posix_globfree(&g);
+    (void)snprintf(pat, sizeof(pat), "%s/\\z.txt", root);
+    if (micros_posix_glob(pat, 0, NULL, &g) != 0 || g.gl_pathc != 1) goto cleanup;
+    micros_posix_globfree(&g);
+    if (micros_posix_glob(pat, MICROS_POSIX_GLOB_NOESCAPE, NULL, &g) != MICROS_POSIX_GLOB_NOMATCH) goto cleanup;
+
+    /* GLOB_ERR and errfunc returning non-zero -> GLOB_ABORTED on unreadable directory */
+    (void)snprintf(p, sizeof(p), "%s/noaccess", root);
+    if (mkdir(p, 0000) == 0) {
+        g_errfunc_calls = 0;
+        (void)snprintf(pat, sizeof(pat), "%s/noaccess/*", root);
+        if (geteuid() != 0) {
+            if (
+                micros_posix_glob(pat, 0, test_glob_errfunc, &g) != MICROS_POSIX_GLOB_ABORTED
+                || g_errfunc_calls != 1
+            ) {
+                (void)chmod(p, 0755);
+                (void)rmdir(p);
+                goto cleanup;
+            }
+            if (micros_posix_glob(pat, MICROS_POSIX_GLOB_ERR, NULL, &g) != MICROS_POSIX_GLOB_ABORTED) {
+                (void)chmod(p, 0755);
+                (void)rmdir(p);
+                goto cleanup;
+            }
+        }
+        (void)chmod(p, 0755);
+        (void)rmdir(p);
+    }
 
     ok = true;
 cleanup:
@@ -222,6 +279,21 @@ static bool test_regex_bre_and_ere(void)
     EXPECT_TRUE(micros_posix_regcomp(&re, "[z-a]", 0) == MICROS_POSIX_REG_ERANGE);
     EXPECT_TRUE(micros_posix_regcomp(&re, "a{5,2}", MICROS_POSIX_REG_EXTENDED) == MICROS_POSIX_REG_BADBR);
     EXPECT_TRUE(micros_posix_regcomp(&re, "+abc", MICROS_POSIX_REG_EXTENDED) == MICROS_POSIX_REG_BADRPT);
+    /* Finding 7: BRE post-quantifier * must fail with REG_BADRPT */
+    EXPECT_TRUE(micros_posix_regcomp(&re, "a**", 0) == MICROS_POSIX_REG_BADRPT);
+    EXPECT_TRUE(micros_posix_regcomp(&re, "a\\{1\\}*", 0) == MICROS_POSIX_REG_BADRPT);
+    /* Finding 4: >= PRG_MAX_GROUPS (16 subexpressions) must fail explicitly with REG_ESPACE */
+    EXPECT_TRUE(
+        micros_posix_regcomp(&re, "()()()()()()()()()()()()()()()()", MICROS_POSIX_REG_EXTENDED)
+        == MICROS_POSIX_REG_ESPACE
+    );
+    /* Finding 1: 15 nested groups must compile and match cleanly with O(1) C stack */
+    EXPECT_TRUE(
+        micros_posix_regcomp(&re, "(((((((((((((((a)))))))))))))))", MICROS_POSIX_REG_EXTENDED) == 0
+    );
+    EXPECT_TRUE(re.re_nsub == 15);
+    EXPECT_TRUE(micros_posix_regexec(&re, "a", 2, pm, 0) == 0 && pm[0].rm_so == 0 && pm[0].rm_eo == 1);
+    micros_posix_regfree(&re);
     EXPECT_TRUE(micros_posix_regcomp(&re, "\\1", 0) == MICROS_POSIX_REG_ESUBREG);
     EXPECT_TRUE(micros_posix_regerror(MICROS_POSIX_REG_NOMATCH, NULL, errbuf, sizeof(errbuf)) == 9);
     EXPECT_TRUE(strcmp(errbuf, "No match") == 0);
@@ -273,6 +345,74 @@ static bool test_pwdgrp_parsers(void)
     EXPECT_TRUE(gr.gr_gid == 65534 && gr.gr_mem[0] == NULL);
     EXPECT_TRUE(micros_posix_parse_group_line("wheel:x:10:root,alice", buf, 8, &gr) == ERANGE);
     EXPECT_TRUE(micros_posix_parse_group_line("bad:x:notnum:root", buf, sizeof(buf), &gr) == EINVAL);
+
+    /* Finding 5 & 6: file-backed lookup with 55-member group (>512B expanded), overlong line, and errno==0 fallback */
+    {
+        const char *tmp_base = getenv("TMPDIR");
+        char tmpl[256];
+        char *dir;
+        char gr_path[320];
+        char pw_path[320];
+        char big_line[1024];
+        char big_buf[2048];
+        bool found = false;
+        size_t pos;
+        FILE *fp;
+
+        if (tmp_base == NULL || tmp_base[0] == '\0') tmp_base = "/tmp";
+        (void)snprintf(tmpl, sizeof(tmpl), "%s/pg_test_XXXXXX", tmp_base);
+        dir = mkdtemp(tmpl);
+        EXPECT_TRUE(dir != NULL);
+
+        /* Missing file fallback must preserve errno == 0 */
+        (void)snprintf(pw_path, sizeof(pw_path), "%s/missing_passwd", dir);
+        errno = 0;
+        EXPECT_TRUE(
+            micros_posix_lookup_passwd_file(pw_path, true, "nobody", 0, big_buf, sizeof(big_buf), &pw, &found) == 0
+            && !found
+            && errno == 0
+        );
+        errno = 0;
+        EXPECT_TRUE(
+            micros_posix_lookup_passwd_file(pw_path, true, "root", 0, big_buf, sizeof(big_buf), &pw, &found) == 0
+            && found && pw.pw_uid == 0 && errno == 0
+        );
+
+        /* 55-member group (>512 bytes expanded in gr_mem pointers + strings) + overlong line (>2048B) */
+        (void)snprintf(gr_path, sizeof(gr_path), "%s/group", dir);
+        pos = (size_t)snprintf(big_line, sizeof(big_line), "biggrp:x:42:");
+        for (int i = 0; i < 55; ++i) {
+            pos += (size_t)snprintf(big_line + pos, sizeof(big_line) - pos, "%su%d", i > 0 ? "," : "", i);
+        }
+        fp = fopen(gr_path, "w");
+        EXPECT_TRUE(fp != NULL);
+        /* First write an overlong >2048-byte line for 'overlong' which must be skipped, not truncated */
+        (void)fputs("overlong:x:99:", fp);
+        for (int i = 0; i < 400; ++i) {
+            (void)fputs("abcdef,", fp);
+        }
+        (void)fputs("z\n", fp);
+        (void)fprintf(fp, "%s\n", big_line);
+        (void)fclose(fp);
+
+        EXPECT_TRUE(
+            micros_posix_lookup_group_file(gr_path, true, "overlong", 0, big_buf, sizeof(big_buf), &gr, &found) == 0
+            && !found
+        );
+        EXPECT_TRUE(
+            micros_posix_lookup_group_file(gr_path, true, "biggrp", 0, big_buf, sizeof(big_buf), &gr, &found) == 0
+            && found && gr.gr_gid == 42
+            && gr.gr_mem[0] != NULL && strcmp(gr.gr_mem[0], "u0") == 0
+            && gr.gr_mem[54] != NULL && strcmp(gr.gr_mem[54], "u54") == 0
+            && gr.gr_mem[55] == NULL
+        );
+        EXPECT_TRUE(
+            micros_posix_lookup_group_file(gr_path, true, "biggrp", 0, big_buf, 128, &gr, &found) == ERANGE
+            && !found
+        );
+        (void)unlink(gr_path);
+        (void)rmdir(dir);
+    }
     return true;
 }
 

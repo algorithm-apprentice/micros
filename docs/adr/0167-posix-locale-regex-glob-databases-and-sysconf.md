@@ -42,8 +42,10 @@ existing freestanding `lib/posix/` runtime without any kernel, server, or
 
 ### 1. Public POSIX.1-2024 Headers (`include/posix/`)
 
-Add six freestanding public headers (zero `micros/*.h` leakage) and extend
-`include/posix/unistd.h` with `_SC_*` / `_PC_*` constants and declarations:
+Add seven freestanding public headers (zero `micros/*.h` leakage) and extend
+`include/posix/unistd.h` and `include/posix/limits.h` with `_SC_*` / `_PC_*`
+constants, limits (`LINE_MAX`, `LOGIN_NAME_MAX`, `HOST_NAME_MAX`, `RE_DUP_MAX`),
+and declarations:
 
 - `include/posix/locale.h`: `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`, `LC_MONETARY`,
   `LC_NUMERIC`, `LC_TIME`, `LC_MESSAGES`, `struct lconv`, `setlocale`,
@@ -93,9 +95,10 @@ incurs zero size impact on applications that do not link them:
   (`^`/`$`, including `REG_NEWLINE`, `REG_NOTBOL`, `REG_NOTEOL`), `.`,
   bracket expressions with POSIX character classes, quantifiers (`*`, `+`, `?`,
   `{m,n}` / `\{m,n\}`), alternation (`|`), capture groups (`(...)` / `\(...\)`,
-  `re_nsub`, `regmatch_t` leftmost-longest/POSIX capture tracking within
-  bounded instruction and capture budgets), `REG_ICASE`, `REG_NOSUB`,
-  `regerror`, and clean `regfree`.
+  `re_nsub`, `regmatch_t` leftmost-longest full-match `pmatch[0]` with PikeVM
+  leftmost-first subexpression captures `pmatch[1..]` within bounded instruction
+  and capture budgets, iterative $O(1)$ C-stack compiler), `REG_ICASE`,
+  `REG_NOSUB`, `regerror`, and clean `regfree`.
 - **`lib/posix/posix_pwdgrp.c`**: Colon-delimited parser for `/etc/passwd` and
   `/etc/group` (supporting comma-separated `gr_mem` arrays, reentrant `*_r`
   with exact `ERANGE` handling, enumeration via `set/get/end{pw,gr}ent`, and
@@ -127,5 +130,6 @@ incurs zero size impact on applications that do not link them:
   15-page application ELF policy.
 - Remaining deferred families (`SOM-08` threads, `SOM-13` termios/PTYs,
   `SOM-14` file-backed/shared `mmap` and `shm_open`, `SOM-15` semaphores/MQs,
-  `SOM-16` sockets, and Milestone 11 `SOM-28` conformance matrix) proceed in
-  subsequent slices.
+  `SOM-16` sockets, BRE backreferences `\1`..`\9`, `FNM_IGNORECASE`,
+  `locale_t`/`newlocale`/`uselocale`, and Milestone 11 `SOM-28` conformance
+  matrix) proceed in subsequent slices.

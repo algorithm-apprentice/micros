@@ -153,7 +153,18 @@ static int check_fnmatch_glob_and_regex(void)
     regfree(&re);
     if (
         regcomp(&re, "+bad", REG_EXTENDED) != REG_BADRPT
-        || regerror(REG_NOMATCH, NULL, errbuf, sizeof(errbuf)) != 9
+        || regcomp(&re, "a**", 0) != REG_BADRPT
+        || regcomp(&re, "(((((((((((((((a)))))))))))))))", REG_EXTENDED) != 0
+        || re.re_nsub != 15
+        || regexec(&re, "a", 2, pm, 0) != 0
+        || pm[0].rm_so != 0 || pm[0].rm_eo != 1
+    ) {
+        regfree(&re);
+        return 0;
+    }
+    regfree(&re);
+    if (
+        regerror(REG_NOMATCH, NULL, errbuf, sizeof(errbuf)) != 9
         || strcmp(errbuf, "No match") != 0
     ) {
         return 0;
@@ -173,15 +184,23 @@ static int check_pwd_and_grp(void)
     FILE *fp;
     int ok = 0;
 
-    /* 1. Fallback when /etc/passwd and /etc/group are absent */
+    /* 1. Fallback when /etc/passwd and /etc/group are absent (errno must stay 0 on not-found) */
+    errno = 0;
     pw = getpwuid(0);
+    if (pw == NULL || strcmp(pw->pw_name, "root") != 0 || pw->pw_uid != 0 || errno != 0) {
+        return 0;
+    }
+    errno = 0;
     gr = getgrgid(0);
-    if (
-        pw == NULL || strcmp(pw->pw_name, "root") != 0 || pw->pw_uid != 0
-        || gr == NULL || strcmp(gr->gr_name, "root") != 0 || gr->gr_gid != 0
-        || getpwnam("alice") != NULL
-        || getgrnam("wheel") != NULL
-    ) {
+    if (gr == NULL || strcmp(gr->gr_name, "root") != 0 || gr->gr_gid != 0 || errno != 0) {
+        return 0;
+    }
+    errno = 0;
+    if (getpwnam("alice") != NULL || errno != 0) {
+        return 0;
+    }
+    errno = 0;
+    if (getgrnam("wheel") != NULL || errno != 0) {
         return 0;
     }
 

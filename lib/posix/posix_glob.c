@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -35,8 +36,15 @@ static bool pgl_list_push(struct pgl_list *list, char *item)
         return false;
     }
     if (list->count == list->cap) {
-        size_t ncap = list->cap == 0 ? 16U : list->cap * 2U;
-        char **grown = (char **)realloc(list->items, ncap * sizeof(*grown));
+        size_t ncap;
+        char **grown;
+
+        if (list->cap > SIZE_MAX / (2U * sizeof(*grown))) {
+            free(item);
+            return false;
+        }
+        ncap = list->cap == 0 ? 16U : list->cap * 2U;
+        grown = (char **)realloc(list->items, ncap * sizeof(*grown));
 
         if (grown == NULL) {
             free(item);
@@ -137,7 +145,7 @@ int micros_posix_glob(
     bool nosort = (flags & MICROS_POSIX_GLOB_NOSORT) != 0;
     bool nocheck = (flags & MICROS_POSIX_GLOB_NOCHECK) != 0;
     bool err_stop = (flags & MICROS_POSIX_GLOB_ERR) != 0;
-    size_t offs = dooffs ? pglob->gl_offs : 0U;
+    size_t offs = 0U;
     struct pgl_list cur = {0};
     struct pgl_list next = {0};
     const char *p;
@@ -149,6 +157,7 @@ int micros_posix_glob(
         return MICROS_POSIX_GLOB_NOMATCH;
     }
     if (!append) {
+        offs = dooffs ? pglob->gl_offs : 0U;
         pglob->gl_pathc = 0;
         pglob->gl_pathv = NULL;
         pglob->gl_offs = offs;
@@ -335,9 +344,23 @@ int micros_posix_glob(
     /* Merge into pglob->gl_pathv (respecting GLOB_APPEND and GLOB_DOOFFS). */
     {
         size_t old_count = append ? pglob->gl_pathc : 0U;
-        size_t total = offs + old_count + cur.count + 1U;
-        char **vec = (char **)calloc(total, sizeof(char *));
+        size_t total;
+        char **vec;
 
+        if (
+            offs > SIZE_MAX - old_count
+            || (offs + old_count) > SIZE_MAX - cur.count
+            || (offs + old_count + cur.count) > SIZE_MAX - 1U
+        ) {
+            pgl_list_free(&cur);
+            return MICROS_POSIX_GLOB_NOSPACE;
+        }
+        total = offs + old_count + cur.count + 1U;
+        if (total > SIZE_MAX / sizeof(char *)) {
+            pgl_list_free(&cur);
+            return MICROS_POSIX_GLOB_NOSPACE;
+        }
+        vec = (char **)calloc(total, sizeof(char *));
         if (vec == NULL) {
             pgl_list_free(&cur);
             return MICROS_POSIX_GLOB_NOSPACE;
@@ -373,6 +396,16 @@ void micros_posix_globfree(struct micros_posix_glob *pglob)
 }
 
 #ifndef MICROS_HOST_TEST
+_Static_assert(MICROS_POSIX_GLOB_APPEND == GLOB_APPEND, "GLOB_APPEND mismatch");
+_Static_assert(MICROS_POSIX_GLOB_DOOFFS == GLOB_DOOFFS, "GLOB_DOOFFS mismatch");
+_Static_assert(MICROS_POSIX_GLOB_ERR == GLOB_ERR, "GLOB_ERR mismatch");
+_Static_assert(MICROS_POSIX_GLOB_MARK == GLOB_MARK, "GLOB_MARK mismatch");
+_Static_assert(MICROS_POSIX_GLOB_NOCHECK == GLOB_NOCHECK, "GLOB_NOCHECK mismatch");
+_Static_assert(MICROS_POSIX_GLOB_NOESCAPE == GLOB_NOESCAPE, "GLOB_NOESCAPE mismatch");
+_Static_assert(MICROS_POSIX_GLOB_NOSORT == GLOB_NOSORT, "GLOB_NOSORT mismatch");
+_Static_assert(MICROS_POSIX_GLOB_ABORTED == GLOB_ABORTED, "GLOB_ABORTED mismatch");
+_Static_assert(MICROS_POSIX_GLOB_NOMATCH == GLOB_NOMATCH, "GLOB_NOMATCH mismatch");
+_Static_assert(MICROS_POSIX_GLOB_NOSPACE == GLOB_NOSPACE, "GLOB_NOSPACE mismatch");
 int glob(
     const char *restrict pattern,
     int flags,

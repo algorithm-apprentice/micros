@@ -127,4 +127,26 @@ int micros_posix_parse_group_line(
     struct micros_posix_group_fields *out
 );
 
+int micros_posix_lookup_passwd_file(
+    const char *path,
+    bool by_name,
+    const char *name,
+    uint32_t uid,
+    char *buffer,
+    size_t bufsize,
+    struct micros_posix_passwd_fields *out,
+    bool *found_out
+);
+
+int micros_posix_lookup_group_file(
+    const char *path,
+    bool by_name,
+    const char *name,
+    uint32_t gid,
+    char *buffer,
+    size_t bufsize,
+    struct micros_posix_group_fields *out,
+    bool *found_out
+);
+
 #endif

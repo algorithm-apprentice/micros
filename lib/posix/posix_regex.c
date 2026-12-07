@@ -48,17 +48,28 @@ struct prg_prog {
     int cflags;
 };
 
+struct prg_frame {
+    uint16_t expr_start;
+    uint16_t pending_jmp;
+    uint16_t group_atom_start;
+    uint16_t gid;
+    bool is_group;
+    bool at_branch_start;
+    bool after_caret;
+};
+
 struct prg_comp {
     const char *pat;
     const char *p;
     bool ere;
     bool icase;
     bool newline;
-    int depth;
     int err;
     uint16_t ninst;
     uint16_t nclass;
     uint16_t ngroups;
+    uint16_t sp;
+    struct prg_frame frames[PRG_MAX_DEPTH + 1];
     struct prg_inst inst[PRG_MAX_INST];
     uint8_t classes[PRG_MAX_CLASS][32];
 };
@@ -429,34 +440,114 @@ static bool prg_apply_quantifier(struct prg_comp *c, uint16_t atom_start, uint16
     }
 }
 
-static bool prg_parse_expr(struct prg_comp *c);
-
-static bool prg_parse_branch(struct prg_comp *c)
+static bool prg_compile_pattern(struct prg_comp *c)
 {
-    bool at_branch_start = true;
-    bool after_caret = false;
+    c->sp = 1;
+    c->frames[0].expr_start = c->ninst;
+    c->frames[0].pending_jmp = 0;
+    c->frames[0].group_atom_start = 0;
+    c->frames[0].gid = 0;
+    c->frames[0].is_group = false;
+    c->frames[0].at_branch_start = true;
+    c->frames[0].after_caret = false;
 
     for (;;) {
-        uint16_t atom_start;
-        uint16_t atom_end;
+        struct prg_frame *fr = &c->frames[c->sp - 1U];
+        uint16_t atom_start = 0;
+        uint16_t atom_end = 0;
         bool quantifiable = true;
 
         if (*c->p == '\0') {
-            break;
+            if (c->sp != 1U) {
+                c->err = MICROS_POSIX_REG_EPAREN;
+                return false;
+            }
+            if (fr->pending_jmp != 0) {
+                c->inst[fr->pending_jmp].x = c->ninst;
+                fr->pending_jmp = 0;
+            }
+            return true;
         }
-        if (c->ere && (*c->p == '|' || *c->p == ')')) {
-            break;
+        if (c->ere && *c->p == '|') {
+            uint16_t split_pc = fr->expr_start;
+            uint16_t jmp_pc;
+
+            ++c->p;
+            if (fr->pending_jmp != 0) {
+                c->inst[fr->pending_jmp].x = c->ninst;
+                fr->pending_jmp = 0;
+            }
+            if (!prg_shift_range_right(c, fr->expr_start, c->ninst)) {
+                return false;
+            }
+            jmp_pc = c->ninst;
+            if (!prg_emit(c, PRG_JMP, 0, 0, 0)) {
+                return false;
+            }
+            c->inst[split_pc].op = PRG_SPLIT;
+            c->inst[split_pc].arg = 0;
+            c->inst[split_pc].x = (uint16_t)(split_pc + 1U);
+            c->inst[split_pc].y = c->ninst;
+            fr->pending_jmp = jmp_pc;
+            fr->at_branch_start = true;
+            fr->after_caret = false;
+            continue;
         }
-        if (!c->ere && c->p[0] == '\\' && c->p[1] == ')') {
-            break;
+        if ((c->ere && *c->p == ')') || (!c->ere && c->p[0] == '\\' && c->p[1] == ')')) {
+            uint16_t gid;
+
+            if (!fr->is_group) {
+                c->err = MICROS_POSIX_REG_EPAREN;
+                return false;
+            }
+            c->p += c->ere ? 1 : 2;
+            if (fr->pending_jmp != 0) {
+                c->inst[fr->pending_jmp].x = c->ninst;
+                fr->pending_jmp = 0;
+            }
+            gid = fr->gid;
+            if (!prg_emit(c, PRG_SAVE, (uint8_t)(gid * 2U + 1U), 0, 0)) {
+                return false;
+            }
+            --c->sp;
+            fr = &c->frames[c->sp - 1U];
+            atom_start = fr->group_atom_start;
+            atom_end = c->ninst;
+            fr->at_branch_start = false;
+            fr->after_caret = false;
+            goto check_quantifier;
         }
+        if ((c->ere && *c->p == '(') || (!c->ere && c->p[0] == '\\' && c->p[1] == '(')) {
+            uint16_t gid;
+            struct prg_frame *child;
+
+            if (c->sp >= PRG_MAX_DEPTH || c->ngroups >= PRG_MAX_GROUPS) {
+                c->err = MICROS_POSIX_REG_ESPACE;
+                return false;
+            }
+            c->p += c->ere ? 1 : 2;
+            gid = c->ngroups++;
+            fr->group_atom_start = c->ninst;
+            if (!prg_emit(c, PRG_SAVE, (uint8_t)(gid * 2U), 0, 0)) {
+                return false;
+            }
+            child = &c->frames[c->sp++];
+            child->expr_start = c->ninst;
+            child->pending_jmp = 0;
+            child->group_atom_start = 0;
+            child->gid = gid;
+            child->is_group = true;
+            child->at_branch_start = true;
+            child->after_caret = false;
+            continue;
+        }
+
         atom_start = c->ninst;
-        if (*c->p == '^' && (c->ere || at_branch_start)) {
+        if (*c->p == '^' && (c->ere || fr->at_branch_start)) {
             ++c->p;
             if (!prg_emit(c, PRG_BOL, 0, 0, 0)) return false;
-            quantifiable = false;
-            at_branch_start = false;
-            after_caret = true;
+            fr->at_branch_start = false;
+            fr->after_caret = true;
             continue;
         }
         if (
@@ -465,58 +556,27 @@ static bool prg_parse_branch(struct prg_comp *c)
         ) {
             ++c->p;
             if (!prg_emit(c, PRG_EOL, 0, 0, 0)) return false;
-            quantifiable = false;
-            at_branch_start = false;
-            after_caret = false;
+            fr->at_branch_start = false;
+            fr->after_caret = false;
             continue;
         }
         if (c->ere && (*c->p == '*' || *c->p == '+' || *c->p == '?' || *c->p == '{')) {
             c->err = MICROS_POSIX_REG_BADRPT;
             return false;
         }
-        if (
-            !c->ere
-            && *c->p == '*'
-            && (at_branch_start || after_caret)
-        ) {
-            ++c->p;
-            if (!prg_emit(c, PRG_CHAR, (uint8_t)'*', 0, 0)) return false;
+        if (!c->ere && *c->p == '*') {
+            if (fr->at_branch_start || fr->after_caret) {
+                ++c->p;
+                if (!prg_emit(c, PRG_CHAR, (uint8_t)'*', 0, 0)) return false;
+            } else {
+                c->err = MICROS_POSIX_REG_BADRPT;
+                return false;
+            }
         } else if (*c->p == '.') {
             ++c->p;
             if (!prg_emit(c, PRG_ANY, 0, 0, 0)) return false;
         } else if (*c->p == '[') {
             if (!prg_parse_class(c)) return false;
-        } else if ((c->ere && *c->p == '(') || (!c->ere && c->p[0] == '\\' && c->p[1] == '(')) {
-            uint16_t gid;
-
-            if (c->depth >= PRG_MAX_DEPTH) {
-                c->err = MICROS_POSIX_REG_ESPACE;
-                return false;
-            }
-            c->p += c->ere ? 1 : 2;
-            gid = c->ngroups++;
-            if (gid < PRG_MAX_GROUPS) {
-                if (!prg_emit(c, PRG_SAVE, (uint8_t)(gid * 2U), 0, 0)) return false;
-            }
-            ++c->depth;
-            if (!prg_parse_expr(c)) return false;
-            --c->depth;
-            if (c->ere) {
-                if (*c->p != ')') {
-                    c->err = MICROS_POSIX_REG_EPAREN;
-                    return false;
-                }
-                ++c->p;
-            } else {
-                if (c->p[0] != '\\' || c->p[1] != ')') {
-                    c->err = MICROS_POSIX_REG_EPAREN;
-                    return false;
-                }
-                c->p += 2;
-            }
-            if (gid < PRG_MAX_GROUPS) {
-                if (!prg_emit(c, PRG_SAVE, (uint8_t)(gid * 2U + 1U), 0, 0)) return false;
-            }
         } else if (*c->p == '\\') {
             if (c->p[1] == '\0') {
                 c->err = MICROS_POSIX_REG_EESCAPE;
@@ -536,10 +596,11 @@ static bool prg_parse_branch(struct prg_comp *c)
             if (!prg_emit(c, PRG_CHAR, (uint8_t)(unsigned char)*c->p, 0, 0)) return false;
             ++c->p;
         }
-        at_branch_start = false;
-        after_caret = false;
+        fr->at_branch_start = false;
+        fr->after_caret = false;
         atom_end = c->ninst;
 
+check_quantifier:
         if (quantifiable) {
             if (*c->p == '*') {
                 ++c->p;
@@ -559,38 +620,6 @@ static bool prg_parse_branch(struct prg_comp *c)
             }
         }
     }
-    return true;
-}
-
-static bool prg_parse_expr(struct prg_comp *c)
-{
-    uint16_t start = c->ninst;
-
-    if (!prg_parse_branch(c)) {
-        return false;
-    }
-    while (c->ere && *c->p == '|') {
-        uint16_t split_pc = start;
-        uint16_t jmp_pc;
-
-        ++c->p;
-        if (!prg_shift_range_right(c, start, c->ninst)) {
-            return false;
-        }
-        jmp_pc = c->ninst;
-        if (!prg_emit(c, PRG_JMP, 0, 0, 0)) {
-            return false;
-        }
-        c->inst[split_pc].op = PRG_SPLIT;
-        c->inst[split_pc].arg = 0;
-        c->inst[split_pc].x = (uint16_t)(split_pc + 1U);
-        c->inst[split_pc].y = c->ninst;
-        if (!prg_parse_branch(c)) {
-            return false;
-        }
-        c->inst[jmp_pc].x = c->ninst;
-    }
-    return true;
 }
 
 int micros_posix_regcomp(
@@ -624,15 +653,8 @@ int micros_posix_regcomp(
         free(c);
         return err;
     }
-    if (!prg_parse_expr(c)) {
+    if (!prg_compile_pattern(c)) {
         err = c->err != 0 ? c->err : MICROS_POSIX_REG_BADPAT;
-        free(c);
-        return err;
-    }
-    if (*c->p != '\0') {
-        err = (*c->p == ')' || (c->p[0] == '\\' && c->p[1] == ')'))
-            ? MICROS_POSIX_REG_EPAREN
-            : MICROS_POSIX_REG_BADPAT;
         free(c);
         return err;
     }
@@ -970,6 +992,26 @@ void micros_posix_regfree(struct micros_posix_regex *preg)
 }
 
 #ifndef MICROS_HOST_TEST
+_Static_assert(MICROS_POSIX_REG_EXTENDED == REG_EXTENDED, "REG_EXTENDED mismatch");
+_Static_assert(MICROS_POSIX_REG_ICASE == REG_ICASE, "REG_ICASE mismatch");
+_Static_assert(MICROS_POSIX_REG_NOSUB == REG_NOSUB, "REG_NOSUB mismatch");
+_Static_assert(MICROS_POSIX_REG_NEWLINE == REG_NEWLINE, "REG_NEWLINE mismatch");
+_Static_assert(MICROS_POSIX_REG_NOTBOL == REG_NOTBOL, "REG_NOTBOL mismatch");
+_Static_assert(MICROS_POSIX_REG_NOTEOL == REG_NOTEOL, "REG_NOTEOL mismatch");
+_Static_assert(MICROS_POSIX_REG_NOMATCH == REG_NOMATCH, "REG_NOMATCH mismatch");
+_Static_assert(MICROS_POSIX_REG_BADPAT == REG_BADPAT, "REG_BADPAT mismatch");
+_Static_assert(MICROS_POSIX_REG_ECOLLATE == REG_ECOLLATE, "REG_ECOLLATE mismatch");
+_Static_assert(MICROS_POSIX_REG_ECTYPE == REG_ECTYPE, "REG_ECTYPE mismatch");
+_Static_assert(MICROS_POSIX_REG_EESCAPE == REG_EESCAPE, "REG_EESCAPE mismatch");
+_Static_assert(MICROS_POSIX_REG_ESUBREG == REG_ESUBREG, "REG_ESUBREG mismatch");
+_Static_assert(MICROS_POSIX_REG_EBRACK == REG_EBRACK, "REG_EBRACK mismatch");
+_Static_assert(MICROS_POSIX_REG_EPAREN == REG_EPAREN, "REG_EPAREN mismatch");
+_Static_assert(MICROS_POSIX_REG_EBRACE == REG_EBRACE, "REG_EBRACE mismatch");
+_Static_assert(MICROS_POSIX_REG_BADBR == REG_BADBR, "REG_BADBR mismatch");
+_Static_assert(MICROS_POSIX_REG_ERANGE == REG_ERANGE, "REG_ERANGE mismatch");
+_Static_assert(MICROS_POSIX_REG_ESPACE == REG_ESPACE, "REG_ESPACE mismatch");
+_Static_assert(MICROS_POSIX_REG_BADRPT == REG_BADRPT, "REG_BADRPT mismatch");
+
 int regcomp(regex_t *restrict preg, const char *restrict pattern, int cflags)
 {
     struct micros_posix_regex tmp;
@@ -995,16 +1037,18 @@ int regexec(
 )
 {
     struct micros_posix_regex tmp;
+    const struct prg_prog *prog;
     struct micros_posix_regmatch *m = NULL;
     size_t cap = nmatch;
     int rc;
 
-    if (preg == NULL) {
+    if (preg == NULL || preg->__re_impl == NULL) {
         return REG_BADPAT;
     }
+    prog = (const struct prg_prog *)preg->__re_impl;
     tmp.re_nsub = preg->re_nsub;
     tmp.impl = preg->__re_impl;
-    if (pmatch != NULL && nmatch > 0) {
+    if ((prog->cflags & MICROS_POSIX_REG_NOSUB) == 0 && pmatch != NULL && nmatch > 0) {
         if (cap > PRG_MAX_GROUPS) {
             cap = PRG_MAX_GROUPS;
         }
@@ -1013,19 +1057,15 @@ int regexec(
             return REG_ESPACE;
         }
     }
-    rc = micros_posix_regexec(&tmp, string, cap, m, eflags);
-    if (rc == 0 && pmatch != NULL && nmatch > 0 && m != NULL) {
-        const struct prg_prog *prog = (const struct prg_prog *)preg->__re_impl;
-
-        if ((prog->cflags & MICROS_POSIX_REG_NOSUB) == 0) {
-            for (size_t i = 0; i < nmatch; ++i) {
-                if (i < cap) {
-                    pmatch[i].rm_so = (regoff_t)m[i].rm_so;
-                    pmatch[i].rm_eo = (regoff_t)m[i].rm_eo;
-                } else {
-                    pmatch[i].rm_so = -1;
-                    pmatch[i].rm_eo = -1;
-                }
+    rc = micros_posix_regexec(&tmp, string, m != NULL ? cap : 0U, m, eflags);
+    if (rc == 0 && m != NULL) {
+        for (size_t i = 0; i < nmatch; ++i) {
+            if (i < cap) {
+                pmatch[i].rm_so = (regoff_t)m[i].rm_so;
+                pmatch[i].rm_eo = (regoff_t)m[i].rm_eo;
+            } else {
+                pmatch[i].rm_so = -1;
+                pmatch[i].rm_eo = -1;
             }
         }
     }

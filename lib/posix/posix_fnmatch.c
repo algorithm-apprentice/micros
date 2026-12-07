@@ -197,6 +197,11 @@ backtrack:
 }
 
 #ifndef MICROS_HOST_TEST
+_Static_assert(MICROS_POSIX_FNM_NOMATCH == FNM_NOMATCH, "FNM_NOMATCH mismatch");
+_Static_assert(MICROS_POSIX_FNM_PATHNAME == FNM_PATHNAME, "FNM_PATHNAME mismatch");
+_Static_assert(MICROS_POSIX_FNM_PERIOD == FNM_PERIOD, "FNM_PERIOD mismatch");
+_Static_assert(MICROS_POSIX_FNM_NOESCAPE == FNM_NOESCAPE, "FNM_NOESCAPE mismatch");
+
 int fnmatch(const char *pattern, const char *string, int flags)
 {
     return micros_posix_fnmatch(pattern, string, flags);
