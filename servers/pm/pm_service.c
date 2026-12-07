@@ -81,7 +81,8 @@ void micros_service_main(void)
                 if (
                     events == 0
                     || (events & ~(MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
-                                   | MICROS_KERNEL_EVENT_PM_FAULT_EXIT)) != 0
+                                   | MICROS_KERNEL_EVENT_PM_FAULT_EXIT
+                                   | MICROS_KERNEL_EVENT_PM_TIMER)) != 0
                 ) {
                     __builtin_trap();
                 }
@@ -115,6 +116,16 @@ void micros_service_main(void)
                 }
                 if ((events & MICROS_KERNEL_EVENT_PM_FAULT_EXIT) != 0) {
                     if (!pm_drain_fault_exits(context)) {
+                        __builtin_trap();
+                    }
+                }
+                if ((events & MICROS_KERNEL_EVENT_PM_TIMER) != 0) {
+                    if (
+                        context->coordinator_mode == PM_SERVICE_COORDINATOR_READY
+                        && micros_pm_coordinator_timer_tick(
+                            &context->coordinator, pm_service_backend_get(), NULL
+                        ) != MICROS_PM_COORDINATOR_OK
+                    ) {
                         __builtin_trap();
                     }
                 }

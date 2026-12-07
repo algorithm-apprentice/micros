@@ -87,6 +87,13 @@ struct micros_application_groups_result {
     uint32_t groups[MICROS_CRED_GROUPS_MAX];
 };
 
+struct micros_application_time_result {
+    enum micros_pm_result result;
+    uint32_t value_u32;
+    uint64_t sec;
+    uint64_t nsec;
+};
+
 struct micros_application_vm_result {
     enum micros_vm_user_result result;
     uint64_t address;
@@ -448,6 +455,83 @@ enum micros_application_client_error micros_application_access(
     const char *path,
     uint32_t mode,
     struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_clock_gettime(
+    uint32_t clock_id,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_clock_settime(
+    uint32_t clock_id,
+    uint64_t sec,
+    uint64_t nsec,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_clock_getres(
+    uint32_t clock_id,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_nanosleep(
+    uint64_t sec,
+    uint64_t nsec,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_clock_nanosleep(
+    uint32_t clock_id,
+    uint32_t flags,
+    uint64_t sec,
+    uint64_t nsec,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_alarm(
+    uint32_t seconds,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_setitimer(
+    uint32_t which,
+    uint64_t value_ns,
+    uint64_t interval_ns,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_getitimer(
+    uint32_t which,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_timer_create(
+    uint32_t clock_id,
+    uint32_t signo,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_timer_settime(
+    uint32_t timer_id,
+    uint32_t flags,
+    uint64_t value_ns,
+    uint64_t interval_ns,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_timer_gettime(
+    uint32_t timer_id,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_timer_getoverrun(
+    uint32_t timer_id,
+    struct micros_application_time_result *result
+);
+
+enum micros_application_client_error micros_application_timer_delete(
+    uint32_t timer_id,
+    struct micros_application_time_result *result
 );
 
 #endif

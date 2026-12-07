@@ -29,6 +29,9 @@ static bool same_pm(
         || a->init_attempted != b->init_attempted
         || a->pid_exhausted != b->pid_exhausted
         || b->last_pid < a->last_pid
+        || a->kernel_timer_deadline_ns != b->kernel_timer_deadline_ns
+        || !SAME(a, b, timer_reserved)
+        || !SAME(a, b, timers)
         || !SAME(a, b, reaper)
         || a->allocation_origin >= MICROS_PM_PROCESS_CAPACITY
         || b->allocation_origin >= MICROS_PM_PROCESS_CAPACITY

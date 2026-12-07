@@ -239,6 +239,14 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_CLOCK:
+    case MICROS_PM_MESSAGE_NANOSLEEP:
+    case MICROS_PM_MESSAGE_ITIMER:
+    case MICROS_PM_MESSAGE_TIMER:
+        error = micros_pm_coordinator_timer_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     default:
         error = micros_pm_coordinator_spawn_request(
             &context->coordinator, backend, context, request, &response

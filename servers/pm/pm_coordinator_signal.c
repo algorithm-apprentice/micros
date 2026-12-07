@@ -258,6 +258,13 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
                 if (rep_status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
+            } else if (target->sleep_reply_token != 0) {
+                enum micros_pm_coordinator_error err = pm_timer_interrupt_sleep(
+                    coordinator, backend, backend_context, target_handle
+                );
+                if (err != MICROS_PM_COORDINATOR_OK) {
+                    return err;
+                }
             } else if (!target_is_pm_caller) {
                 bool vfs_busy = false;
                 enum micros_pm_coordinator_error err = interrupt_vfs_waiter(
@@ -915,7 +922,11 @@ static enum micros_pm_coordinator_error handle_sigsuspend(
     bool died = false;
     enum micros_pm_coordinator_error err;
 
-    if (rec->wait.active || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0) {
+    if (
+        rec->wait.active
+        || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+        || rec->sleep_reply_token != 0
+    ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_SIGSUSPEND, request->reply_token, MICROS_PM_RESULT_BUSY,
             0, MICROS_PM_EXIT_NONE, 0, response

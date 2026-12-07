@@ -178,3 +178,4 @@ to make the project appear more consistent than it was.
 | [0160](0160-posix-signals-and-asynchronous-delivery.md) | POSIX signals and asynchronous delivery | Accepted |
 | [0161](0161-process-groups-sessions-and-job-control.md) | Process groups, sessions, controlling terminal, and job control | Accepted |
 | [0162](0162-posix-credentials-permissions-and-access-control.md) | POSIX credentials, permissions, and access control | Accepted |
+| [0163](0163-posix-clocks-sleeps-and-interval-timers.md) | POSIX clocks, sleeps, interval timers, and process CPU clocks | Accepted |

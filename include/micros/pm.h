@@ -19,6 +19,8 @@ enum {
     MICROS_PM_FAULT_EXIT_INFO_SIZE = 32,
     MICROS_PM_SIGNAL_RETURN_VERSION = 1,
     MICROS_PM_SIGNAL_RETURN_SIZE = 32,
+    MICROS_PM_CLOCK_INFO_VERSION = 1,
+    MICROS_PM_CLOCK_INFO_SIZE = 32,
     MICROS_PM_PROCESS_LIST_BUFFER_SIZE = 4096,
     MICROS_PM_PROCESS_RECORD_VERSION = 1,
     MICROS_PM_PROCESS_RECORD_SIZE = 64,
@@ -53,6 +55,32 @@ enum {
 #define MICROS_PM_MESSAGE_SETUID UINT32_C(0x00010014)
 #define MICROS_PM_MESSAGE_SETGID UINT32_C(0x00010015)
 #define MICROS_PM_MESSAGE_GROUPS UINT32_C(0x00010016)
+#define MICROS_PM_MESSAGE_CLOCK UINT32_C(0x00010017)
+#define MICROS_PM_MESSAGE_NANOSLEEP UINT32_C(0x00010018)
+#define MICROS_PM_MESSAGE_ITIMER UINT32_C(0x00010019)
+#define MICROS_PM_MESSAGE_TIMER UINT32_C(0x0001001a)
+#define MICROS_CLOCK_REALTIME UINT32_C(0)
+#define MICROS_CLOCK_MONOTONIC UINT32_C(1)
+#define MICROS_CLOCK_PROCESS_CPUTIME_ID UINT32_C(2)
+#define MICROS_CLOCK_THREAD_CPUTIME_ID UINT32_C(3)
+#define MICROS_CLOCK_TIMEBASE_HZ UINT64_C(10000000)
+#define MICROS_CLOCK_NS_PER_TICK UINT64_C(100)
+#define MICROS_CLOCK_RESOLUTION_NS UINT64_C(100)
+#define MICROS_CLOCK_NS_PER_SEC UINT64_C(1000000000)
+#define MICROS_PM_CLOCK_GETTIME UINT32_C(1)
+#define MICROS_PM_CLOCK_SETTIME UINT32_C(2)
+#define MICROS_PM_CLOCK_GETRES UINT32_C(3)
+#define MICROS_TIMER_ABSTIME UINT32_C(1)
+#define MICROS_TIMER_SIGEV_NONE UINT32_C(0x80000000)
+#define MICROS_ITIMER_REAL UINT32_C(0)
+#define MICROS_PM_ITIMER_GET UINT32_C(1)
+#define MICROS_PM_ITIMER_SET UINT32_C(2)
+#define MICROS_PM_ITIMER_ALARM UINT32_C(3)
+#define MICROS_PM_TIMER_CREATE UINT32_C(1)
+#define MICROS_PM_TIMER_SETTIME UINT32_C(2)
+#define MICROS_PM_TIMER_GETTIME UINT32_C(3)
+#define MICROS_PM_TIMER_GETOVERRUN UINT32_C(4)
+#define MICROS_PM_TIMER_DELETE UINT32_C(5)
 #define MICROS_PM_CRED_SET_UID UINT32_C(1)
 #define MICROS_PM_CRED_SET_EUID UINT32_C(2)
 #define MICROS_PM_CRED_SET_REUID UINT32_C(3)
@@ -128,6 +156,8 @@ enum micros_pm_control_command {
     MICROS_PM_CONTROL_SIGNAL_RETURN = 14,
     MICROS_PM_CONTROL_SIGNAL_STOP = 15,
     MICROS_PM_CONTROL_KILL_BEGIN = 16,
+    MICROS_PM_CONTROL_CLOCK_READ = 17,
+    MICROS_PM_CONTROL_TIMER_ARM = 18,
 };
 
 struct micros_pm_process_handle {
@@ -166,6 +196,27 @@ struct micros_pm_fault_exit_info {
     uint32_t cause;
     uint64_t reserved[2];
 };
+
+struct micros_pm_clock_info {
+    uint32_t version;
+    uint32_t size;
+    uint64_t monotonic_ns;
+    uint64_t process_cpu_ns;
+    uint64_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_clock_info) == MICROS_PM_CLOCK_INFO_SIZE,
+    "PM clock info ABI changed"
+);
+_Static_assert(
+    offsetof(struct micros_pm_clock_info, version) == 0
+        && offsetof(struct micros_pm_clock_info, size) == 4
+        && offsetof(struct micros_pm_clock_info, monotonic_ns) == 8
+        && offsetof(struct micros_pm_clock_info, process_cpu_ns) == 16
+        && offsetof(struct micros_pm_clock_info, reserved) == 24,
+    "PM clock info offsets changed"
+);
 
 _Static_assert(
     sizeof(struct micros_pm_fault_exit_info) == MICROS_PM_FAULT_EXIT_INFO_SIZE,

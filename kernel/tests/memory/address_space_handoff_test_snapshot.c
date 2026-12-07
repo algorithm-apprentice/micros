@@ -311,6 +311,7 @@ static void handoff_test_normalize_syscall_objects(
             sizeof(objects->threads[index].user_context)
         );
         objects->threads[index].remaining_counter_ticks = 0;
+        objects->threads[index].cpu_counter_ticks = 0;
     }
     for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
         objects->harts[index].trap.entry_t0 = 0;

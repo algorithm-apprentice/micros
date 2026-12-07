@@ -391,3 +391,41 @@ micros_runtime_result_t micros_pm_control_kill_begin(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_clock_read(
+    uint32_t endpoint,
+    struct micros_pm_clock_info *result
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || result == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_CLOCK_READ,
+        endpoint,
+        (uint64_t)(uintptr_t)result,
+        MICROS_PM_CLOCK_INFO_SIZE,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_timer_arm(uint64_t deadline_ns)
+{
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_TIMER_ARM,
+        deadline_ns,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

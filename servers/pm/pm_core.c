@@ -2,8 +2,8 @@
 
 #include <stddef.h>
 
-_Static_assert(sizeof(struct micros_pm_process_record) == 360, "PM record storage contract");
-_Static_assert(sizeof(struct micros_pm_table) == 26304, "PM table storage contract");
+_Static_assert(sizeof(struct micros_pm_process_record) == 376, "PM record storage contract");
+_Static_assert(sizeof(struct micros_pm_table) == 28376, "PM table storage contract");
 
 enum micros_pm_model_error micros_pm_table_initialize(
     struct micros_pm_table *table

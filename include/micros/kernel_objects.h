@@ -115,6 +115,7 @@ struct micros_thread {
     struct micros_hart_handle scheduler_hart;
     uint64_t quantum_counter_ticks;
     uint64_t remaining_counter_ticks;
+    uint64_t cpu_counter_ticks;
     bool ready_linked;
     struct micros_thread_handle ready_next;
     enum micros_ipc_queue_kind ipc_queue_kind;

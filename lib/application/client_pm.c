@@ -1217,3 +1217,336 @@ enum micros_application_client_error micros_application_setgroups(
     }
     return application_client_pm_job_call(&message, result);
 }
+
+static enum micros_application_client_error application_client_pm_time_call(
+    struct micros_ipc_message *message,
+    struct micros_application_time_result *result
+)
+{
+    uint32_t expected_type = message->type;
+    struct micros_application_time_result candidate;
+    enum micros_application_client_error error;
+    int32_t service_result;
+
+    error = application_client_pm_call(message);
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    service_result = (int32_t)application_client_read_u32(&message->payload[8]);
+    if (
+        message->source != micros_application_pm_endpoint
+        || message->type != MICROS_PM_MESSAGE_RESULT
+        || message->reply_token != 0
+        || application_client_read_u32(&message->payload[0]) != MICROS_PM_PROTOCOL_VERSION
+        || application_client_read_u32(&message->payload[4]) != expected_type
+        || service_result < MICROS_PM_RESULT_NOT_TTY
+        || service_result > MICROS_PM_RESULT_OK
+        || !application_client_bytes_zero(&message->payload[32], 16)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    application_client_clear(&candidate, sizeof(candidate));
+    candidate.result = (enum micros_pm_result)service_result;
+    candidate.value_u32 = application_client_read_u32(&message->payload[12]);
+    candidate.sec = application_client_read_u64(&message->payload[16]);
+    candidate.nsec = application_client_read_u64(&message->payload[24]);
+    if (
+        service_result != MICROS_PM_RESULT_OK
+        && !(expected_type == MICROS_PM_MESSAGE_NANOSLEEP
+             && service_result == MICROS_PM_RESULT_INTERRUPTED)
+        && (candidate.value_u32 != 0 || candidate.sec != 0 || candidate.nsec != 0)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    *result = candidate;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_clock_gettime(
+    uint32_t clock_id,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || clock_id > MICROS_CLOCK_THREAD_CPUTIME_ID) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_CLOCK;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_CLOCK_GETTIME);
+    application_client_write_u32(&message.payload[8], clock_id);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_clock_settime(
+    uint32_t clock_id,
+    uint64_t sec,
+    uint64_t nsec,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || clock_id != MICROS_CLOCK_REALTIME
+        || nsec >= MICROS_CLOCK_NS_PER_SEC
+        || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+        || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_CLOCK;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_CLOCK_SETTIME);
+    application_client_write_u32(&message.payload[8], clock_id);
+    application_client_write_u64(&message.payload[16], sec);
+    application_client_write_u64(&message.payload[24], nsec);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_clock_getres(
+    uint32_t clock_id,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || clock_id > MICROS_CLOCK_THREAD_CPUTIME_ID) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_CLOCK;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_CLOCK_GETRES);
+    application_client_write_u32(&message.payload[8], clock_id);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_clock_nanosleep(
+    uint32_t clock_id,
+    uint32_t flags,
+    uint64_t sec,
+    uint64_t nsec,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || (clock_id != MICROS_CLOCK_REALTIME && clock_id != MICROS_CLOCK_MONOTONIC)
+        || (flags & ~MICROS_TIMER_ABSTIME) != 0
+        || nsec >= MICROS_CLOCK_NS_PER_SEC
+        || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+        || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_NANOSLEEP;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], clock_id);
+    application_client_write_u32(&message.payload[8], flags);
+    application_client_write_u64(&message.payload[16], sec);
+    application_client_write_u64(&message.payload[24], nsec);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_nanosleep(
+    uint64_t sec,
+    uint64_t nsec,
+    struct micros_application_time_result *result
+)
+{
+    return micros_application_clock_nanosleep(MICROS_CLOCK_REALTIME, 0, sec, nsec, result);
+}
+
+enum micros_application_client_error micros_application_alarm(
+    uint32_t seconds,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+    enum micros_application_client_error error;
+
+    if (result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_ITIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_ITIMER_ALARM);
+    application_client_write_u32(&message.payload[8], MICROS_ITIMER_REAL);
+    application_client_write_u64(&message.payload[16], (uint64_t)seconds * MICROS_CLOCK_NS_PER_SEC);
+    error = application_client_pm_time_call(&message, result);
+    if (error == MICROS_APPLICATION_CLIENT_OK && result->result == MICROS_PM_RESULT_OK) {
+        uint64_t prev_ns = result->sec;
+
+        if (prev_ns == 0) {
+            result->value_u32 = 0;
+        } else {
+            uint64_t rem_sec = prev_ns / MICROS_CLOCK_NS_PER_SEC
+                + ((prev_ns % MICROS_CLOCK_NS_PER_SEC) != 0 ? 1U : 0U);
+            result->value_u32 = rem_sec > UINT32_MAX ? UINT32_MAX : (uint32_t)rem_sec;
+        }
+    }
+    return error;
+}
+
+enum micros_application_client_error micros_application_setitimer(
+    uint32_t which,
+    uint64_t value_ns,
+    uint64_t interval_ns,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || which != MICROS_ITIMER_REAL
+        || value_ns > (uint64_t)INT64_MAX
+        || interval_ns > (uint64_t)INT64_MAX
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_ITIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_ITIMER_SET);
+    application_client_write_u32(&message.payload[8], which);
+    application_client_write_u64(&message.payload[16], value_ns);
+    application_client_write_u64(&message.payload[24], interval_ns);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_getitimer(
+    uint32_t which,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || which != MICROS_ITIMER_REAL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_ITIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_ITIMER_GET);
+    application_client_write_u32(&message.payload[8], which);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_timer_create(
+    uint32_t clock_id,
+    uint32_t signo,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || (clock_id != MICROS_CLOCK_REALTIME && clock_id != MICROS_CLOCK_MONOTONIC)
+        || (signo != 0 && signo != MICROS_TIMER_SIGEV_NONE && !micros_signal_is_valid(signo))
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_TIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_TIMER_CREATE);
+    application_client_write_u32(&message.payload[8], clock_id);
+    application_client_write_u32(&message.payload[12], signo);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_timer_settime(
+    uint32_t timer_id,
+    uint32_t flags,
+    uint64_t value_ns,
+    uint64_t interval_ns,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || timer_id == 0
+        || timer_id > UINT16_MAX
+        || (flags & ~MICROS_TIMER_ABSTIME) != 0
+        || value_ns > (uint64_t)INT64_MAX
+        || interval_ns > (uint64_t)INT64_MAX
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_TIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_TIMER_SETTIME);
+    application_client_write_u32(&message.payload[8], timer_id);
+    application_client_write_u32(&message.payload[12], flags);
+    application_client_write_u64(&message.payload[16], value_ns);
+    application_client_write_u64(&message.payload[24], interval_ns);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_timer_gettime(
+    uint32_t timer_id,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || timer_id == 0 || timer_id > UINT16_MAX) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_TIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_TIMER_GETTIME);
+    application_client_write_u32(&message.payload[8], timer_id);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_timer_getoverrun(
+    uint32_t timer_id,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || timer_id == 0 || timer_id > UINT16_MAX) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_TIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_TIMER_GETOVERRUN);
+    application_client_write_u32(&message.payload[8], timer_id);
+    return application_client_pm_time_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_timer_delete(
+    uint32_t timer_id,
+    struct micros_application_time_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || timer_id == 0 || timer_id > UINT16_MAX) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_TIMER;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], MICROS_PM_TIMER_DELETE);
+    application_client_write_u32(&message.payload[8], timer_id);
+    return application_client_pm_time_call(&message, result);
+}

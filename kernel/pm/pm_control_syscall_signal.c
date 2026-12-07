@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch/riscv64/platform.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "lib/runtime/memory.h"
 #include "micros/sv39.h"
@@ -230,6 +231,47 @@ static enum micros_syscall_return handle_kill_begin(
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
+static enum micros_syscall_return handle_clock_read(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_pm_control_output_plan output;
+    struct micros_pm_clock_info info;
+    enum micros_pm_control_output_error output_error;
+    enum micros_syscall_abi_result result;
+
+    output_error = micros_pm_control_syscall_prepare_output(
+        runtime, request->output_address, &output
+    );
+    if (output_error == MICROS_PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_MEMORY_FAULT);
+    }
+    if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    result = micros_pm_control_runtime_clock_read(
+        runtime->registry, runtime->objects, request->endpoint, riscv_read_time(), &info
+    );
+    if (result != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, result);
+    }
+    micros_pm_control_output_commit_prevalidated(&output, &info);
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
+static enum micros_syscall_return handle_timer_arm(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    enum micros_syscall_abi_result result = micros_pm_control_runtime_timer_arm(
+        runtime->registry, runtime->objects, request->timer_deadline_ns, riscv_read_time()
+    );
+
+    return micros_pm_control_syscall_return_result(runtime, result);
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_signal(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -244,6 +286,10 @@ enum micros_syscall_return micros_pm_control_syscall_handle_signal(
         return handle_signal_stop(runtime, request);
     case MICROS_PM_CONTROL_KILL_BEGIN:
         return handle_kill_begin(runtime, request);
+    case MICROS_PM_CONTROL_CLOCK_READ:
+        return handle_clock_read(runtime, request);
+    case MICROS_PM_CONTROL_TIMER_ARM:
+        return handle_timer_arm(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);
     }

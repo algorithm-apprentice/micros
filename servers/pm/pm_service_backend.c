@@ -128,6 +128,20 @@ static micros_runtime_result_t service_backend_kill_begin(
     return micros_pm_control_kill_begin(endpoint, result);
 }
 
+static micros_runtime_result_t service_backend_clock_read(
+    void *context, micros_endpoint_t endpoint, struct micros_pm_clock_info *result
+)
+{
+    (void)context;
+    return micros_pm_control_clock_read(endpoint, result);
+}
+
+static micros_runtime_result_t service_backend_timer_arm(void *context, uint64_t deadline_ns)
+{
+    (void)context;
+    return micros_pm_control_timer_arm(deadline_ns);
+}
+
 static micros_runtime_result_t service_backend_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
     uint32_t permissions, micros_grant_t *grant
@@ -195,6 +209,8 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .signal_return = service_backend_signal_return,
         .signal_stop = service_backend_signal_stop,
         .kill_begin = service_backend_kill_begin,
+        .clock_read = service_backend_clock_read,
+        .timer_arm = service_backend_timer_arm,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

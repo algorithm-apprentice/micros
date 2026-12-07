@@ -9,6 +9,7 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 #include "kernel/diagnostic/diagnostic_history.h"
+#include "kernel/pm/pm_control_runtime.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/trap/trap_internal.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
@@ -292,6 +293,7 @@ static enum micros_scheduler_error select_user_return(
     ) {
         micros_sched_control_runtime_timer_tick();
     }
+    micros_pm_control_runtime_check_timer(riscv_read_time());
     for (;;) {
         error = micros_hart_plan_user_return(
             objects,

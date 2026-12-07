@@ -55,8 +55,14 @@ supplementary groups, `umask`, `chmod`/`fchmod`, `chown`/`fchown`, `access`,
 discretionary file/directory/sticky-bit permission enforcement, set-UID/set-GID
 `exec`, and cross-process `kill` authorization
 ([ADR-0162](adr/0162-posix-credentials-permissions-and-access-control.md),
-`test-qemu-credentials`). Clocks/timers and public POSIX headers/libc remain
-open.
+`test-qemu-credentials`). Slice 9 adds POSIX clocks (`CLOCK_REALTIME`,
+`CLOCK_MONOTONIC`, `CLOCK_PROCESS_CPUTIME_ID`, `CLOCK_THREAD_CPUTIME_ID`),
+relative and absolute `nanosleep`/`clock_nanosleep` with `EINTR` remainder,
+`alarm`/`setitimer`/`getitimer` (`ITIMER_REAL`), and POSIX per-process
+`timer_*` interval timers with overruns
+([ADR-0163](adr/0163-posix-clocks-sleeps-and-interval-timers.md),
+`test-qemu-timers`). Public POSIX headers/libc and remaining optional/deferred
+subsystems remain open.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

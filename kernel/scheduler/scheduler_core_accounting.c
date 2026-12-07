@@ -89,6 +89,10 @@ enum micros_kernel_object_error micros_scheduler_account_user_trap(
         delta >= thread->remaining_counter_ticks
             ? 0
             : thread->remaining_counter_ticks - delta;
+    thread->cpu_counter_ticks =
+        UINT64_MAX - thread->cpu_counter_ticks < delta
+            ? UINT64_MAX
+            : thread->cpu_counter_ticks + delta;
     hart->accounting_owner =
         MICROS_SCHEDULER_ACCOUNTING_KERNEL;
     hart->accounting_started_at = counter;

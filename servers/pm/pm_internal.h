@@ -158,6 +158,12 @@ bool pm_signal_record_is_valid(
     const struct micros_pm_process_record *record
 );
 bool pm_signal_pool_is_valid(const struct micros_pm_table *table);
+void pm_timer_clear_process(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    bool include_itimer
+);
+bool pm_timer_pool_is_valid(const struct micros_pm_table *table);
 enum micros_pm_model_error pm_spawn_prepare_activation(
     struct micros_pm_table *table,
     struct micros_pm_process_handle child,

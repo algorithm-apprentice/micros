@@ -97,4 +97,11 @@ micros_runtime_result_t micros_pm_control_kill_begin(
     struct micros_pm_exit_begin_result *result
 );
 
+micros_runtime_result_t micros_pm_control_clock_read(
+    uint32_t endpoint,
+    struct micros_pm_clock_info *result
+);
+
+micros_runtime_result_t micros_pm_control_timer_arm(uint64_t deadline_ns);
+
 #endif

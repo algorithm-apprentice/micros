@@ -181,6 +181,17 @@ enum micros_pm_coordinator_error pm_cred_apply_exec_setid(
     uint64_t setid_mask,
     uint64_t owner_word
 );
+enum micros_pm_coordinator_error pm_timer_interrupt_sleep(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target
+);
+enum micros_pm_coordinator_error pm_timer_rearm_kernel(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+);
 enum micros_pm_coordinator_error pm_job_on_process_exit(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

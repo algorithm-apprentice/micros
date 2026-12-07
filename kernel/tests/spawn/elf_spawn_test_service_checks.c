@@ -35,7 +35,10 @@ static bool elf_spawn_only_init_pm(
             return false;
         }
     }
-    return running == 1 && table->runtime_enabled && table->init_attempted;
+    return running == 1
+        && table->runtime_enabled
+        && table->init_attempted
+        && table->kernel_timer_deadline_ns == 0;
 }
 
 static bool elf_spawn_only_init_vfs(

@@ -247,7 +247,11 @@ enum micros_pm_model_error micros_pm_wait_begin(
     clear_wait_outcome(&committed);
     committed.parent = parent;
     committed.reply_token = reply_token;
-    if (resolved->wait.active) {
+    if (
+        resolved->wait.active
+        || (resolved->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+        || resolved->sleep_reply_token != 0
+    ) {
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;
         committed.result = MICROS_PM_RESULT_BUSY;
         *outcome = committed;
