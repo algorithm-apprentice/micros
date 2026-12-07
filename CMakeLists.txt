@@ -3280,6 +3280,11 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_sysdb_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
+        tty_ldisc_test
+        tests/host/tty_ldisc_test.c
+        lib/tty/tty_ldisc.c
+    )
+    add_executable(
         posix_shell_test
         tests/host/posix_shell_test.c
         user/posix_sh/psh_lexer.c
@@ -3437,6 +3442,7 @@ if(MICROS_BUILD_HOST_TESTS)
             application_client_test
             posix_libc_test
             posix_sysdb_test
+            tty_ldisc_test
             posix_shell_test
             posix_utils_test
             pm_service_request_test
@@ -3485,6 +3491,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME application-client COMMAND application_client_test)
     add_test(NAME posix-libc COMMAND posix_libc_test)
     add_test(NAME posix-sysdb COMMAND posix_sysdb_test)
+    add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
@@ -3513,6 +3520,7 @@ if(MICROS_BUILD_HOST_TESTS)
         application_client_test
         posix_libc_test
         posix_sysdb_test
+        tty_ldisc_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test
@@ -3540,6 +3548,7 @@ if(MICROS_BUILD_HOST_TESTS)
         application_client_test
         posix_libc_test
         posix_sysdb_test
+        tty_ldisc_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test

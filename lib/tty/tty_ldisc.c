@@ -1,0 +1,529 @@
+#include "lib/tty/tty_ldisc.h"
+
+#include "micros/tty.h"
+
+#include <string.h>
+
+static size_t ld_idx(const struct micros_tty_ldisc *ld, size_t offset)
+{
+    return ((size_t)ld->input_head + offset) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+}
+
+static bool ld_is_canon(const struct micros_tty_ldisc *ld)
+{
+    return (ld->termios.c_lflag & MICROS_TERMIOS_ICANON) != 0;
+}
+
+static void ld_recompute_lines(struct micros_tty_ldisc *ld)
+{
+    uint16_t completed = 0;
+    uint16_t current = 0;
+
+    for (uint16_t i = 0; i < ld->input_count; ++i) {
+        const struct micros_tty_ldisc_entry *e = &ld->input[ld_idx(ld, i)];
+
+        if ((e->flags & (MICROS_TTY_LDISC_FLAG_EOL | MICROS_TTY_LDISC_FLAG_EOF)) != 0) {
+            ++completed;
+            current = 0;
+        } else {
+            ++current;
+        }
+    }
+    ld->completed_line_count = completed;
+    ld->current_line_length = current;
+}
+
+void micros_tty_termios_init_default(struct micros_termios_wire *t)
+{
+    if (t == NULL) {
+        return;
+    }
+    memset(t, 0, sizeof(*t));
+    t->c_iflag = MICROS_TERMIOS_ICRNL;
+    t->c_oflag = MICROS_TERMIOS_OPOST | MICROS_TERMIOS_ONLCR;
+    t->c_cflag = MICROS_TERMIOS_CS8 | MICROS_TERMIOS_CREAD | MICROS_TERMIOS_CLOCAL;
+    t->c_lflag = MICROS_TERMIOS_ISIG
+        | MICROS_TERMIOS_ICANON
+        | MICROS_TERMIOS_ECHO
+        | MICROS_TERMIOS_ECHOE
+        | MICROS_TERMIOS_ECHOK;
+    t->c_ispeed = MICROS_TERMIOS_B38400;
+    t->c_ospeed = MICROS_TERMIOS_B38400;
+    t->c_cc[MICROS_TERMIOS_VEOF] = 0x04U;   /* Ctrl-D */
+    t->c_cc[MICROS_TERMIOS_VEOL] = MICROS_TERMIOS_VDISABLE;
+    t->c_cc[MICROS_TERMIOS_VERASE] = 0x7fU; /* DEL */
+    t->c_cc[MICROS_TERMIOS_VINTR] = 0x03U;  /* Ctrl-C */
+    t->c_cc[MICROS_TERMIOS_VKILL] = 0x15U;  /* Ctrl-U */
+    t->c_cc[MICROS_TERMIOS_VMIN] = 1U;
+    t->c_cc[MICROS_TERMIOS_VQUIT] = 0x1cU;  /* Ctrl-\ */
+    t->c_cc[MICROS_TERMIOS_VSTART] = 0x11U; /* Ctrl-Q */
+    t->c_cc[MICROS_TERMIOS_VSTOP] = 0x13U;  /* Ctrl-S */
+    t->c_cc[MICROS_TERMIOS_VSUSP] = 0x1aU;  /* Ctrl-Z */
+    t->c_cc[MICROS_TERMIOS_VTIME] = 0U;
+}
+
+void micros_tty_winsize_init_default(struct micros_winsize_wire *ws)
+{
+    if (ws == NULL) {
+        return;
+    }
+    ws->ws_row = 24U;
+    ws->ws_col = 80U;
+    ws->ws_xpixel = 0U;
+    ws->ws_ypixel = 0U;
+}
+
+void micros_tty_ldisc_init(struct micros_tty_ldisc *ld)
+{
+    if (ld == NULL) {
+        return;
+    }
+    memset(ld, 0, sizeof(*ld));
+    micros_tty_termios_init_default(&ld->termios);
+    micros_tty_winsize_init_default(&ld->winsize);
+}
+
+bool micros_tty_ldisc_validate(const struct micros_tty_ldisc *ld)
+{
+    uint16_t completed = 0;
+    uint16_t current = 0;
+
+    if (
+        ld == NULL
+        || ld->input_head >= MICROS_TTY_LDISC_INPUT_CAPACITY
+        || ld->input_count > MICROS_TTY_LDISC_INPUT_CAPACITY
+    ) {
+        return false;
+    }
+    for (uint16_t i = 0; i < ld->input_count; ++i) {
+        const struct micros_tty_ldisc_entry *e = &ld->input[ld_idx(ld, i)];
+
+        if ((e->flags & ~(MICROS_TTY_LDISC_FLAG_EOL | MICROS_TTY_LDISC_FLAG_EOF)) != 0) {
+            return false;
+        }
+        if ((e->flags & (MICROS_TTY_LDISC_FLAG_EOL | MICROS_TTY_LDISC_FLAG_EOF)) != 0) {
+            ++completed;
+            current = 0;
+        } else {
+            ++current;
+        }
+    }
+    return completed == ld->completed_line_count && current == ld->current_line_length;
+}
+
+void micros_tty_ldisc_flush_input(struct micros_tty_ldisc *ld)
+{
+    if (ld == NULL) {
+        return;
+    }
+    memset(ld->input, 0, sizeof(ld->input));
+    ld->input_head = 0;
+    ld->input_count = 0;
+    ld->current_line_length = 0;
+    ld->completed_line_count = 0;
+}
+
+void micros_tty_ldisc_set_termios(
+    struct micros_tty_ldisc *ld,
+    const struct micros_termios_wire *t,
+    bool flush_input
+)
+{
+    bool was_canon;
+    bool now_canon;
+
+    if (ld == NULL || t == NULL) {
+        return;
+    }
+    was_canon = ld_is_canon(ld);
+    ld->termios = *t;
+    now_canon = ld_is_canon(ld);
+    if (flush_input) {
+        micros_tty_ldisc_flush_input(ld);
+    } else if (was_canon != now_canon) {
+        /* Clear EOF markers when leaving canonical mode so raw reads don't stall on zero-byte markers. */
+        if (!now_canon) {
+            uint16_t write_pos = 0;
+
+            for (uint16_t i = 0; i < ld->input_count; ++i) {
+                struct micros_tty_ldisc_entry e = ld->input[ld_idx(ld, i)];
+
+                if ((e.flags & MICROS_TTY_LDISC_FLAG_EOF) != 0) {
+                    continue;
+                }
+                e.flags = 0;
+                ld->input[ld_idx(ld, write_pos++)] = e;
+            }
+            ld->input_count = write_pos;
+        } else {
+            /* Entering canonical mode: mark any existing '\n' or VEOL as EOL delimiters. */
+            uint8_t veol = ld->termios.c_cc[MICROS_TERMIOS_VEOL];
+
+            for (uint16_t i = 0; i < ld->input_count; ++i) {
+                struct micros_tty_ldisc_entry *e = &ld->input[ld_idx(ld, i)];
+
+                if (e->byte == '\n' || (veol != MICROS_TERMIOS_VDISABLE && e->byte == veol)) {
+                    e->flags = MICROS_TTY_LDISC_FLAG_EOL;
+                } else {
+                    e->flags = 0;
+                }
+            }
+        }
+        ld_recompute_lines(ld);
+    }
+}
+
+static bool ld_cc_matches(const struct micros_tty_ldisc *ld, size_t idx, uint8_t byte)
+{
+    uint8_t cc = ld->termios.c_cc[idx];
+
+    return cc != MICROS_TERMIOS_VDISABLE && byte == cc;
+}
+
+static void ld_push_entry(
+    struct micros_tty_ldisc *ld,
+    uint8_t byte,
+    uint8_t flags,
+    struct micros_tty_ldisc_effects *effects
+)
+{
+    size_t tail;
+
+    if (ld->input_count >= MICROS_TTY_LDISC_INPUT_CAPACITY) {
+        effects->input_dropped = true;
+        return;
+    }
+    tail = ld_idx(ld, ld->input_count);
+    ld->input[tail].byte = byte;
+    ld->input[tail].flags = flags;
+    ++ld->input_count;
+    if ((flags & (MICROS_TTY_LDISC_FLAG_EOL | MICROS_TTY_LDISC_FLAG_EOF)) != 0) {
+        ++ld->completed_line_count;
+        ld->current_line_length = 0;
+    } else {
+        ++ld->current_line_length;
+    }
+}
+
+bool micros_tty_ldisc_input_byte(
+    struct micros_tty_ldisc *ld,
+    uint8_t byte,
+    struct micros_tty_ldisc_effects *effects
+)
+{
+    uint32_t iflag;
+    uint32_t lflag;
+    bool echo;
+
+    if (ld == NULL || effects == NULL) {
+        return false;
+    }
+    memset(effects, 0, sizeof(*effects));
+    iflag = ld->termios.c_iflag;
+    lflag = ld->termios.c_lflag;
+    echo = (lflag & MICROS_TERMIOS_ECHO) != 0;
+
+    if ((iflag & MICROS_TERMIOS_ISTRIP) != 0) {
+        byte &= 0x7fU;
+    }
+    if (byte == '\r') {
+        if ((iflag & MICROS_TERMIOS_IGNCR) != 0) {
+            return true;
+        }
+        if ((iflag & MICROS_TERMIOS_ICRNL) != 0) {
+            byte = '\n';
+        }
+    } else if (byte == '\n' && (iflag & MICROS_TERMIOS_INLCR) != 0) {
+        byte = '\r';
+    }
+
+    /* ISIG signal characters (active in both canonical and noncanonical modes if ISIG is set). */
+    if ((lflag & MICROS_TERMIOS_ISIG) != 0) {
+        uint8_t sig = 0;
+        uint8_t sym = 0;
+
+        if (ld_cc_matches(ld, MICROS_TERMIOS_VINTR, byte)) {
+            sig = (uint8_t)MICROS_TTY_EVENT_SIGINT;
+            sym = 'C';
+        } else if (ld_cc_matches(ld, MICROS_TERMIOS_VQUIT, byte)) {
+            sig = (uint8_t)MICROS_TTY_EVENT_SIGQUIT;
+            sym = '\\';
+        } else if (ld_cc_matches(ld, MICROS_TERMIOS_VSUSP, byte)) {
+            sig = (uint8_t)MICROS_TTY_EVENT_SIGTSTP;
+            sym = 'Z';
+        }
+        if (sig != 0) {
+            if ((lflag & MICROS_TERMIOS_NOFLSH) == 0) {
+                /* Flush current line (or full input queue on signal). */
+                micros_tty_ldisc_flush_input(ld);
+            }
+            effects->signal_event = sig;
+            if (echo) {
+                effects->echo[0] = '^';
+                effects->echo[1] = sym;
+                effects->echo[2] = '\n';
+                effects->echo_count = 3;
+            }
+            return true;
+        }
+    }
+
+    if ((lflag & MICROS_TERMIOS_ICANON) == 0) {
+        /* Noncanonical / raw mode: queue every byte immediately. */
+        ld_push_entry(ld, byte, 0, effects);
+        if (!effects->input_dropped && echo) {
+            effects->echo[0] = byte;
+            effects->echo_count = 1;
+        }
+        return true;
+    }
+
+    /* Canonical mode line editing */
+    if (
+        ld_cc_matches(ld, MICROS_TERMIOS_VERASE, byte)
+        || (ld->termios.c_cc[MICROS_TERMIOS_VERASE] == 0x7fU && byte == '\b')
+    ) {
+        if (ld->current_line_length != 0) {
+            size_t tail = ld_idx(ld, ld->input_count - 1U);
+
+            ld->input[tail].byte = 0;
+            ld->input[tail].flags = 0;
+            --ld->input_count;
+            --ld->current_line_length;
+            if (echo && (lflag & MICROS_TERMIOS_ECHOE) != 0) {
+                effects->echo[0] = '\b';
+                effects->echo[1] = ' ';
+                effects->echo[2] = '\b';
+                effects->echo_count = 3;
+            } else if (echo) {
+                effects->echo[0] = byte;
+                effects->echo_count = 1;
+            }
+        }
+        return true;
+    }
+
+    if (ld_cc_matches(ld, MICROS_TERMIOS_VKILL, byte)) {
+        if (ld->current_line_length != 0) {
+            while (ld->current_line_length != 0) {
+                size_t tail = ld_idx(ld, ld->input_count - 1U);
+
+                ld->input[tail].byte = 0;
+                ld->input[tail].flags = 0;
+                --ld->input_count;
+                --ld->current_line_length;
+            }
+            if (echo && (lflag & MICROS_TERMIOS_ECHOK) != 0) {
+                effects->echo[0] = '\n';
+                effects->echo_count = 1;
+            }
+        }
+        return true;
+    }
+
+    if (ld_cc_matches(ld, MICROS_TERMIOS_VEOF, byte)) {
+        /* Mark EOF delimiter (zero data bytes yielded if at start of line, or flushes line). */
+        ld_push_entry(ld, 0, MICROS_TTY_LDISC_FLAG_EOF, effects);
+        return true;
+    }
+
+    if (byte == '\n' || ld_cc_matches(ld, MICROS_TERMIOS_VEOL, byte)) {
+        ld_push_entry(ld, byte, MICROS_TTY_LDISC_FLAG_EOL, effects);
+        if (!effects->input_dropped && (echo || (byte == '\n' && (lflag & MICROS_TERMIOS_ECHONL) != 0))) {
+            effects->echo[0] = byte;
+            effects->echo_count = 1;
+        }
+        return true;
+    }
+
+    /* Regular canonical character */
+    ld_push_entry(ld, byte, 0, effects);
+    if (!effects->input_dropped && echo) {
+        effects->echo[0] = byte;
+        effects->echo_count = 1;
+    }
+    return true;
+}
+
+bool micros_tty_ldisc_read_ready(
+    const struct micros_tty_ldisc *ld,
+    size_t requested,
+    bool *timed_wait_out,
+    uint8_t *vmin_out,
+    uint8_t *vtime_out
+)
+{
+    uint8_t vmin;
+    uint8_t vtime;
+    size_t target;
+
+    if (timed_wait_out != NULL) *timed_wait_out = false;
+    if (vmin_out != NULL) *vmin_out = 0;
+    if (vtime_out != NULL) *vtime_out = 0;
+    if (ld == NULL) {
+        return false;
+    }
+    if (requested == 0) {
+        return true;
+    }
+    if (ld_is_canon(ld)) {
+        return ld->completed_line_count != 0;
+    }
+    vmin = ld->termios.c_cc[MICROS_TERMIOS_VMIN];
+    vtime = ld->termios.c_cc[MICROS_TERMIOS_VTIME];
+    if (vmin_out != NULL) *vmin_out = vmin;
+    if (vtime_out != NULL) *vtime_out = vtime;
+
+    if (vmin == 0 && vtime == 0) {
+        return true;
+    }
+    if (vmin == 0 && vtime > 0) {
+        if (ld->input_count > 0) {
+            return true;
+        }
+        if (timed_wait_out != NULL) {
+            *timed_wait_out = true;
+        }
+        return false;
+    }
+    /* vmin > 0 */
+    target = requested < (size_t)vmin ? requested : (size_t)vmin;
+    if (vtime == 0) {
+        return ld->input_count >= target;
+    }
+    /* vmin > 0 && vtime > 0: block until >= 1 byte, then caller may run inter-byte timer if < target */
+    return ld->input_count >= 1U;
+}
+
+bool micros_tty_ldisc_read_stage(
+    const struct micros_tty_ldisc *ld,
+    uint8_t *out,
+    size_t requested,
+    size_t *staged_bytes_out,
+    size_t *consume_entries_out
+)
+{
+    size_t bytes = 0;
+    size_t entries = 0;
+
+    if (ld == NULL || staged_bytes_out == NULL || consume_entries_out == NULL) {
+        return false;
+    }
+    if (requested > 0 && out == NULL) {
+        return false;
+    }
+    *staged_bytes_out = 0;
+    *consume_entries_out = 0;
+    if (requested == 0) {
+        return true;
+    }
+    if (ld_is_canon(ld)) {
+        if (ld->completed_line_count == 0) {
+            return false;
+        }
+        while (entries < ld->input_count && bytes < requested) {
+            const struct micros_tty_ldisc_entry *e = &ld->input[ld_idx(ld, entries)];
+
+            if ((e->flags & MICROS_TTY_LDISC_FLAG_EOF) != 0) {
+                /*
+                 * At start of read (bytes == 0): consume EOF marker and return 0 bytes.
+                 * After buffered chars (bytes > 0): stop before EOF marker so buffered
+                 * bytes are returned now, and the next read consumes EOF if desired—
+                 * wait: in POSIX, Ctrl-D after chars flushes the line AND is consumed!
+                 */
+                ++entries;
+                break;
+            }
+            out[bytes++] = e->byte;
+            ++entries;
+            if ((e->flags & MICROS_TTY_LDISC_FLAG_EOL) != 0) {
+                break;
+            }
+        }
+        *staged_bytes_out = bytes;
+        *consume_entries_out = entries;
+        return true;
+    }
+    /* Noncanonical mode */
+    while (entries < ld->input_count && bytes < requested) {
+        const struct micros_tty_ldisc_entry *e = &ld->input[ld_idx(ld, entries)];
+
+        out[bytes++] = e->byte;
+        ++entries;
+    }
+    *staged_bytes_out = bytes;
+    *consume_entries_out = entries;
+    return true;
+}
+
+void micros_tty_ldisc_read_commit(
+    struct micros_tty_ldisc *ld,
+    size_t consume_entries
+)
+{
+    if (ld == NULL || consume_entries == 0) {
+        return;
+    }
+    if (consume_entries > ld->input_count) {
+        consume_entries = ld->input_count;
+    }
+    for (size_t i = 0; i < consume_entries; ++i) {
+        size_t pos = ld_idx(ld, 0);
+        uint8_t flags = ld->input[pos].flags;
+
+        ld->input[pos].byte = 0;
+        ld->input[pos].flags = 0;
+        ld->input_head = (uint16_t)((ld->input_head + 1U) % MICROS_TTY_LDISC_INPUT_CAPACITY);
+        --ld->input_count;
+        if ((flags & (MICROS_TTY_LDISC_FLAG_EOL | MICROS_TTY_LDISC_FLAG_EOF)) != 0) {
+            if (ld->completed_line_count > 0) {
+                --ld->completed_line_count;
+            }
+        }
+    }
+    if (ld->input_count == 0) {
+        ld->input_head = 0;
+        ld->current_line_length = 0;
+        ld->completed_line_count = 0;
+    } else if (ld->completed_line_count == 0) {
+        ld->current_line_length = ld->input_count;
+    }
+}
+
+void micros_tty_ldisc_output_bytes(
+    const struct micros_tty_ldisc *ld,
+    const uint8_t *in,
+    size_t in_len,
+    uint8_t *out,
+    size_t out_cap,
+    size_t *in_consumed_out,
+    size_t *out_written_out
+)
+{
+    size_t consumed = 0;
+    size_t written = 0;
+    bool opost = ld != NULL && (ld->termios.c_oflag & MICROS_TERMIOS_OPOST) != 0;
+    bool onlcr = opost && (ld->termios.c_oflag & MICROS_TERMIOS_ONLCR) != 0;
+    bool ocrnl = opost && (ld->termios.c_oflag & MICROS_TERMIOS_OCRNL) != 0;
+
+    while (consumed < in_len && written < out_cap) {
+        uint8_t ch = in[consumed];
+
+        if (ch == '\n' && onlcr) {
+            if (written + 2U > out_cap) {
+                break;
+            }
+            out[written++] = '\r';
+            out[written++] = '\n';
+            ++consumed;
+        } else if (ch == '\r' && ocrnl) {
+            out[written++] = '\n';
+            ++consumed;
+        } else {
+            out[written++] = ch;
+            ++consumed;
+        }
+    }
+    if (in_consumed_out != NULL) *in_consumed_out = consumed;
+    if (out_written_out != NULL) *out_written_out = written;
+}
