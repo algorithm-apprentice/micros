@@ -3263,6 +3263,13 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_str.c
     )
     add_executable(
+        posix_shell_test
+        tests/host/posix_shell_test.c
+        user/posix_sh/psh_lexer.c
+        user/posix_sh/psh_parse.c
+        user/posix_sh/psh_expand.c
+    )
+    add_executable(
         pm_service_request_test
         tests/host/pm_service_request_test.c
         tests/host/pm_test_fixture.c
@@ -3403,6 +3410,7 @@ if(MICROS_BUILD_HOST_TESTS)
             bounded_sort_test
             application_client_test
             posix_libc_test
+            posix_shell_test
             pm_service_request_test
             init_shell_user_test
             shell_resource_test
@@ -3448,6 +3456,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME bounded-sort COMMAND bounded_sort_test)
     add_test(NAME application-client COMMAND application_client_test)
     add_test(NAME posix-libc COMMAND posix_libc_test)
+    add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
     add_test(NAME init-shell-user COMMAND init_shell_user_test)
     add_test(NAME shell-resource COMMAND shell_resource_test)
@@ -3473,6 +3482,7 @@ if(MICROS_BUILD_HOST_TESTS)
         bounded_sort_test
         application_client_test
         posix_libc_test
+        posix_shell_test
         pm_service_request_test
         init_shell_user_test
         shell_resource_test
@@ -3497,6 +3507,7 @@ if(MICROS_BUILD_HOST_TESTS)
         bounded_sort_test
         application_client_test
         posix_libc_test
+        posix_shell_test
         pm_service_request_test
         init_shell_user_test
         shell_resource_test
