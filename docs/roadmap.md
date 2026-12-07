@@ -69,8 +69,11 @@ C program ([ADR-0164](adr/0164-public-posix-headers-and-freestanding-libc.md),
 `test-qemu-posix-libc`). Milestone 10 Slice 1 (`SOM-18`) delivers a pure
 standard POSIX C command-language and interactive job-control shell
 (`user/posix_sh/`, [ADR-0165](adr/0165-posix-shell-language-and-job-control.md),
-`posix-shell`, `test-qemu-posix-shell`). Remaining Milestone 10 utilities
-(`SOM-19`) and deferred system interfaces follow.
+`posix-shell`, `test-qemu-posix-shell`). Milestone 10 Slice 2 (`SOM-19`)
+delivers the independently authored pure standard POSIX C multi-call utilities
+suite (`user/posix_utils/`, [ADR-0166](adr/0166-mandatory-posix-utilities-suite.md),
+`posix-utils`, `test-qemu-posix-utils`). Remaining specialized POSIX utilities
+and deferred system interfaces follow.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

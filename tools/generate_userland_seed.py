@@ -36,7 +36,16 @@ def _checked_snapshot(image, role):
 
 
 def build_userland_seed(images, *, mfs_root=False):
-    paths = APPLICATION_PATHS
+    if "posix_utils" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
+        paths = (
+            ("init", "/sbin/init"),
+            ("shell", "/bin/sh"),
+            ("posix_utils", "/bin/putils"),
+        )
+    else:
+        paths = APPLICATION_PATHS
+        if "posix_utils" in images:
+            paths += (("posix_utils", "/bin/putils"),)
     if mfs_root and "mfs_probe" in images:
         paths += (("mfs_probe", "/sbin/persist"),)
     if "vm_fault_probe" in images:
@@ -107,7 +116,7 @@ def main(argv=None):
     for role, _ in APPLICATION_PATHS:
         parser.add_argument(
             f"--{role}-elf",
-            required=True,
+            required=(role not in ("echo", "cat", "ls", "ps")),
             type=Path,
         )
     parser.add_argument("--mfs-root", action="store_true")
@@ -122,15 +131,15 @@ def main(argv=None):
     parser.add_argument("--timers-probe-elf", type=Path)
     parser.add_argument("--posix-libc-probe-elf", type=Path)
     parser.add_argument("--posix-shell-unlink-elf", type=Path)
+    parser.add_argument("--posix-utils-elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
-        images = {
-            role: check_application_elf.load_validated_elf(
-                getattr(arguments, f"{role}_elf"),
-            )
-            for role, _ in APPLICATION_PATHS
-        }
+        images = {}
+        for role, _ in APPLICATION_PATHS:
+            path = getattr(arguments, f"{role}_elf")
+            if path is not None:
+                images[role] = check_application_elf.load_validated_elf(path)
         if arguments.mfs_probe_elf is not None:
             images["mfs_probe"] = check_application_elf.load_validated_elf(arguments.mfs_probe_elf)
         if arguments.vm_fault_probe_elf is not None:
@@ -153,6 +162,8 @@ def main(argv=None):
             images["posix_libc_probe"] = check_application_elf.load_validated_elf(arguments.posix_libc_probe_elf)
         if arguments.posix_shell_unlink_elf is not None:
             images["posix_shell_unlink"] = check_application_elf.load_validated_elf(arguments.posix_shell_unlink_elf)
+        if arguments.posix_utils_elf is not None:
+            images["posix_utils"] = check_application_elf.load_validated_elf(arguments.posix_utils_elf)
         seed = build_userland_seed(images, mfs_root=arguments.mfs_root)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)

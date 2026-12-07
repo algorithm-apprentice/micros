@@ -69,6 +69,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-timers",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
+    "test-qemu-posix-utils",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1540,6 +1541,7 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/application_client_test.c',
  'tests/host/posix_libc_test.c',
  'tests/host/posix_shell_test.c',
+ 'tests/host/posix_utils_test.c',
  'tests/host/bounded_sort_test.c',
  'tests/host/init_shell_user_test.c',
  'tests/host/pm_service_request_test.c',
@@ -1631,6 +1633,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-timers",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
+    "test-qemu-posix-utils",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2501,6 +2504,12 @@ GATE_INPUTS["test-qemu-posix-shell"] = GATE_INPUTS["test-qemu-shell"] + (
     "include/posix/",
     "lib/posix/",
     "user/posix_sh/",
+)
+GATE_INPUTS["test-qemu-posix-utils"] = GATE_INPUTS["test-qemu-shell"] + (
+    "include/posix/",
+    "lib/posix/",
+    "user/posix_sh/",
+    "user/posix_utils/",
 )
 IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
     "CMakeLists.txt",
