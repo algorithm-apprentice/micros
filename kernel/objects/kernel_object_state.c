@@ -44,6 +44,7 @@ static bool kernel_object_thread_scheduler_metadata_is_zero(
         && kernel_object_hart_handle_is_null(thread->scheduler_hart)
         && thread->quantum_counter_ticks == 0
         && thread->remaining_counter_ticks == 0
+        && thread->cpu_counter_ticks == 0
         && !thread->ready_linked
         && kernel_object_thread_handle_is_null(thread->ready_next)
     );
@@ -63,6 +64,7 @@ void kernel_object_clear_thread_scheduler_metadata(
     thread->scheduler_hart.generation = 0;
     thread->quantum_counter_ticks = 0;
     thread->remaining_counter_ticks = 0;
+    thread->cpu_counter_ticks = 0;
     thread->ready_linked = false;
     thread->ready_next.slot = 0;
     thread->ready_next.generation = 0;

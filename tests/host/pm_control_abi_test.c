@@ -370,7 +370,51 @@ static bool test_exit_decodes(void)
         && request.endpoint == UINT32_C(0x00123004)
         && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
     );
-    arguments.a0 = 17;
+    /* CLOCK_READ decode (both endpoint == 0 and canonical endpoint). */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_CLOCK_READ,
+        .a1 = 0,
+        .a2 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a3 = MICROS_PM_CLOCK_INFO_SIZE,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_CLOCK_READ
+        && request.endpoint == 0
+        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+    );
+    arguments.a1 = UINT32_C(0x00123004);
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.endpoint == UINT32_C(0x00123004)
+    );
+    arguments.a1 = MICROS_ENDPOINT_NONE;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+
+    /* TIMER_ARM decode (arm and disarm) + reject non-zero trailing args. */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_TIMER_ARM,
+        .a1 = UINT64_C(50000000),
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_TIMER_ARM
+        && request.timer_deadline_ns == UINT64_C(50000000)
+    );
+    arguments.a1 = 0;
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.timer_deadline_ns == 0
+    );
+    arguments.a2 = 1;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+
+    arguments = (struct micros_syscall_arguments){
+        .a0 = 19,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     return true;
 }

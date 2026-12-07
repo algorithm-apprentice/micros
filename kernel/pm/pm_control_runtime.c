@@ -5,12 +5,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch/riscv64/platform.h"
+#include "kernel/ipc/ipc_runtime_internal.h"
+#include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/pm/pm_control_internal.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/frame_ownership_runtime.h"
+#include "micros/ipc_core.h"
+#include "micros/kernel_object_runtime.h"
 
 static struct micros_pm_control_state control_state;
+static uint64_t pm_clock_boot_counter;
+static bool pm_timer_armed;
+static uint64_t pm_timer_deadline_counter;
 
 static void clear_bytes(void *storage, size_t size)
 {
@@ -96,6 +104,9 @@ enum micros_pm_control_error micros_pm_control_runtime_prepare(
     ) {
         return MICROS_PM_CONTROL_ERROR_ARGUMENT;
     }
+    pm_clock_boot_counter = riscv_read_time();
+    pm_timer_armed = false;
+    pm_timer_deadline_counter = 0;
     return micros_pm_control_state_prepare(
         &control_state,
         binding->service_id,
@@ -110,6 +121,9 @@ enum micros_pm_control_error micros_pm_control_runtime_reset(void)
 {
     if (control_state.service_id == 0) {
         clear_bytes(&control_state, sizeof(control_state));
+        pm_clock_boot_counter = 0;
+        pm_timer_armed = false;
+        pm_timer_deadline_counter = 0;
         return MICROS_PM_CONTROL_OK;
     }
     if (
@@ -125,6 +139,9 @@ enum micros_pm_control_error micros_pm_control_runtime_reset(void)
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
     clear_bytes(&control_state, sizeof(control_state));
+    pm_clock_boot_counter = 0;
+    pm_timer_armed = false;
+    pm_timer_deadline_counter = 0;
     return MICROS_PM_CONTROL_OK;
 }
 
@@ -284,4 +301,128 @@ enum micros_pm_control_error micros_pm_control_runtime_validate_vm_command(
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     return MICROS_PM_CONTROL_OK;
+}
+
+static uint64_t pm_ticks_to_ns(uint64_t ticks)
+{
+    return ticks > UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
+        ? UINT64_MAX
+        : ticks * MICROS_CLOCK_NS_PER_TICK;
+}
+
+enum micros_syscall_abi_result micros_pm_control_runtime_clock_read(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    uint32_t endpoint,
+    uint64_t now_counter,
+    struct micros_pm_clock_info *info_out
+)
+{
+    uint64_t elapsed;
+    uint64_t process_cpu_ns = 0;
+
+    if (registry == NULL || objects == NULL || info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    elapsed = now_counter >= pm_clock_boot_counter
+        ? now_counter - pm_clock_boot_counter : 0;
+    if (endpoint != 0) {
+        const struct micros_endpoint_record *ep_rec;
+        const struct micros_process *process;
+        const struct micros_thread *thread;
+
+        if (
+            micros_endpoint_resolve_active(registry, objects, endpoint, &ep_rec)
+                != MICROS_ENDPOINT_OK
+            || micros_process_resolve(objects, ep_rec->owner, &process)
+                != MICROS_KERNEL_OBJECT_OK
+            || process->live_thread_count != 1
+            || micros_thread_resolve(objects, process->sole_thread, &thread)
+                != MICROS_KERNEL_OBJECT_OK
+        ) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        process_cpu_ns = pm_ticks_to_ns(thread->cpu_counter_ticks);
+    }
+    *info_out = (struct micros_pm_clock_info){
+        .version = MICROS_PM_CLOCK_INFO_VERSION,
+        .size = MICROS_PM_CLOCK_INFO_SIZE,
+        .monotonic_ns = pm_ticks_to_ns(elapsed),
+        .process_cpu_ns = process_cpu_ns,
+        .reserved = 0,
+    };
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result micros_pm_control_runtime_timer_arm(
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    uint64_t deadline_ns,
+    uint64_t now_counter
+)
+{
+    uint64_t target_ticks;
+    uint64_t target_counter;
+
+    if (registry == NULL || objects == NULL || control_state.service_id == 0) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (deadline_ns == 0) {
+        pm_timer_armed = false;
+        pm_timer_deadline_counter = 0;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    target_ticks = deadline_ns / MICROS_CLOCK_NS_PER_TICK
+        + ((deadline_ns % MICROS_CLOCK_NS_PER_TICK) != 0 ? 1 : 0);
+    target_counter = UINT64_MAX - pm_clock_boot_counter < target_ticks
+        ? UINT64_MAX
+        : pm_clock_boot_counter + target_ticks;
+    if (now_counter >= target_counter) {
+        struct micros_ipc_kernel_notification_plan plan;
+
+        pm_timer_armed = false;
+        pm_timer_deadline_counter = 0;
+        if (
+            micros_ipc_prepare_kernel_notification(
+                registry, objects, control_state.endpoint,
+                MICROS_KERNEL_EVENT_PM_TIMER, &plan
+            ) == MICROS_IPC_OK
+        ) {
+            micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+        }
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    pm_timer_armed = true;
+    pm_timer_deadline_counter = target_counter;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+void micros_pm_control_runtime_check_timer(uint64_t now_counter)
+{
+    struct micros_kernel_objects *objects;
+    struct micros_endpoint_registry *registry;
+    struct micros_ipc_kernel_notification_plan plan;
+
+    if (
+        !pm_timer_armed
+        || control_state.service_id == 0
+        || now_counter < pm_timer_deadline_counter
+    ) {
+        return;
+    }
+    pm_timer_armed = false;
+    pm_timer_deadline_counter = 0;
+    objects = micros_kernel_object_runtime_authoritative_registry();
+    registry = micros_ipc_runtime_authoritative_registry();
+    if (objects == NULL || registry == NULL) {
+        return;
+    }
+    if (
+        micros_ipc_prepare_kernel_notification(
+            registry, objects, control_state.endpoint,
+            MICROS_KERNEL_EVENT_PM_TIMER, &plan
+        ) == MICROS_IPC_OK
+    ) {
+        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+    }
 }

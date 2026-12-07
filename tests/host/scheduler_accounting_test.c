@@ -64,6 +64,7 @@ static bool account_thread_intervals(struct scheduler_host_fixture *fixture)
     );
     EXPECT_TRUE(
         fixture->objects.threads[fixture->threads[0].slot].remaining_counter_ticks == 50
+        && fixture->objects.threads[fixture->threads[0].slot].cpu_counter_ticks == 50
         && fixture->objects.harts[fixture->harts[0].slot].accounting_owner
             == MICROS_SCHEDULER_ACCOUNTING_KERNEL
         && fixture->objects.harts[fixture->harts[0].slot].kernel_counter_ticks == 20
@@ -83,6 +84,7 @@ static bool account_thread_intervals(struct scheduler_host_fixture *fixture)
     );
     EXPECT_TRUE(
         fixture->objects.threads[fixture->threads[0].slot].remaining_counter_ticks == 0
+        && fixture->objects.threads[fixture->threads[0].slot].cpu_counter_ticks == 150
     );
     return true;
 }

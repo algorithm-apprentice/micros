@@ -41,6 +41,7 @@ struct micros_pm_control_request {
     uint64_t signal_frame_sp;
     uint32_t signal_stop;
     uint32_t signal_reserved;
+    uint64_t timer_deadline_ns;
 };
 
 struct micros_pm_control_state {

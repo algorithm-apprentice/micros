@@ -270,6 +270,7 @@ static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *o
             sizeof(objects->threads[index].user_context)
         );
         objects->threads[index].remaining_counter_ticks = 0;
+        objects->threads[index].cpu_counter_ticks = 0;
     }
     for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
         objects->harts[index].trap.entry_t0 = 0;

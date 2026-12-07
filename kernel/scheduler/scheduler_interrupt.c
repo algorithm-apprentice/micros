@@ -3,6 +3,7 @@
 #include "arch/riscv64/platform.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/boot/bootstrap_runtime.h"
+#include "kernel/pm/pm_control_runtime.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/timer.h"
@@ -140,6 +141,7 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
     if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
         hart->reschedule_pending = true;
         micros_sched_control_runtime_timer_tick();
+        micros_pm_control_runtime_check_timer(riscv_read_time());
 #ifdef MICROS_BUILD_SCHEDULER_TEST
         if (
             hart->current_thread.generation == 0
