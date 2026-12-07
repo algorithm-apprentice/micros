@@ -28,16 +28,18 @@ static void capture_exit_job_context(struct coordinator_exit_transaction *exit)
     exit->sid = rec->sid;
     exit->had_ctty = rec->has_ctty;
     exit->self_was_orphaned = pm_job_is_pgrp_orphaned(table, rec->pgid, rec->sid);
-    for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        const struct micros_pm_process_record *child = &table->records[i];
+    if (!rec->reaper) {
+        for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+            const struct micros_pm_process_record *child = &table->records[i];
 
-        if (
-            child->state == MICROS_PM_PROCESS_RUNNING
-            && pm_common_handles_equal(child->parent, exit->process)
-            && child->sid == rec->sid
-            && child->pgid != rec->pgid
-        ) {
-            mask |= UINT64_C(1) << i;
+            if (
+                child->state == MICROS_PM_PROCESS_RUNNING
+                && pm_common_handles_equal(child->parent, exit->process)
+                && child->sid == rec->sid
+                && child->pgid != rec->pgid
+            ) {
+                mask |= UINT64_C(1) << i;
+            }
         }
     }
     exit->child_slot_mask = mask;

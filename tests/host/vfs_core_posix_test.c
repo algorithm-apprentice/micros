@@ -776,11 +776,13 @@ static bool named_fifo_rendezvous_and_lifecycle(struct vfs_core_test_context *co
 }
 
 static uint64_t recorded_pm_notifications;
+static bool fake_notify_pm_result = true;
 
-static void fake_notify_pm(void *context, uint64_t events)
+static bool fake_notify_pm(void *context, uint64_t events)
 {
     (void)context;
     recorded_pm_notifications |= events;
+    return fake_notify_pm_result;
 }
 
 static bool fake_file_pending_true(void *context, micros_endpoint_t application)
@@ -1121,6 +1123,82 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
               && context->fixture.async_reply_count == 1
               && context->fixture.async_replies[0].reply_token == 260
               && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_IO);
+
+        /* If notify_pm fails (e.g., VFS->NOTIFY->PM unauthorized), background read returns IO
+         * immediately without parking bg_ttin_pending. */
+        fake_notify_pm_result = false;
+        req = transfer(context, p1, 0, 261, NULL, 4);
+        CHECK(dispatch(context, &req, &act) && act.active
+              && act.result == MICROS_VFS_RESULT_IO);
+        jctrl.lifecycle_token = MICROS_VFS_BG_TTIN_PEEK;
+        jctrl.child_endpoint = 0;
+        jctrl.reply_token = 916;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.descriptor_token == 0);
+        fake_notify_pm_result = true;
+
+        /* Move p1 back to foreground (pgid=1) and verify MICROS_VFS_INTERRUPT_CONSOLE_ONLY:
+         * 1. Leaves pipe waiters intact; 2. Cancels pending console read cleanly! */
+        jctrl.command = MICROS_VFS_CONTROL_SYNC_JOB_STATE;
+        jctrl.reply_token = 917;
+        jctrl.child_endpoint = p1;
+        jctrl.lifecycle_token = 1;
+        jctrl.descriptor_token = 1;
+        jctrl.semantic_pid = 1;
+        jctrl.image_token = 1;
+        jctrl.request_size = 1;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+        /* Pipe waiter stays parked on CONSOLE_ONLY interrupt. */
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_VFS_PROTOCOL_VERSION;
+        req.type = MICROS_VFS_MESSAGE_PIPE;
+        req.source = p1;
+        req.reply_token = 262;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        pr = act.descriptor;
+        pw = act.mode;
+        req = transfer(context, p1, pr, 263, NULL, 4);
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        context->fixture.async_reply_count = 0;
+        memset(&jctrl, 0, sizeof(jctrl));
+        jctrl.version = MICROS_VFS_PROTOCOL_VERSION;
+        jctrl.command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS;
+        jctrl.source = context->state.pm_endpoint;
+        jctrl.reply_token = 918;
+        jctrl.lifecycle_token = MICROS_VFS_INTERRUPT_CONSOLE_ONLY;
+        jctrl.child_endpoint = p1;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+              && context->fixture.async_reply_count == 0);
+        /* Full interrupt wakes the pipe waiter. */
+        jctrl.lifecycle_token = MICROS_VFS_INTERRUPT_ALL;
+        jctrl.reply_token = 919;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pr, MICROS_VFS_RESULT_OK)
+              && fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pw, MICROS_VFS_RESULT_OK));
+
+        /* Console read IS cancelled by CONSOLE_ONLY interrupt, freeing state->pending! */
+        req = transfer(context, p1, 0, 264, NULL, 4);
+        CHECK(dispatch(context, &req, &act) && !act.active
+              && context->state.pending.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION);
+        context->fixture.async_reply_count = 0;
+        jctrl.lifecycle_token = MICROS_VFS_INTERRUPT_CONSOLE_ONLY;
+        jctrl.reply_token = 920;
+        CHECK(micros_vfs_handle_control(&context->state, &jctrl, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_OK
+              && context->state.pending.state == MICROS_VFS_PENDING_NONE
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 264
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
         context->fixture.io.notify_pm = NULL;
     }
 

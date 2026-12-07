@@ -401,13 +401,14 @@ static enum micros_vfs_backend_status tty_call(
     return MICROS_VFS_BACKEND_OK;
 }
 
-static void notify_pm(void *context, uint64_t events)
+static bool notify_pm(void *context, uint64_t events)
 {
     const struct vfs_service_runtime *runtime = context;
 
-    if (runtime != NULL && runtime->endpoints.pm != MICROS_ENDPOINT_NONE && events != 0) {
-        (void)micros_runtime_notify(runtime->endpoints.pm, events);
+    if (runtime == NULL || runtime->endpoints.pm == MICROS_ENDPOINT_NONE || events == 0) {
+        return false;
     }
+    return micros_runtime_notify(runtime->endpoints.pm, events) == MICROS_SYSCALL_ABI_OK;
 }
 
 static enum micros_vfs_backend_status reply_application(

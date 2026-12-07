@@ -34,7 +34,8 @@ static bool vm_command_is_defined(uint32_t command)
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
 {
     if (command == MICROS_VFS_CONTROL_INTERRUPT_PROCESS) {
-        return arguments[0] == 0
+        return (arguments[0] == MICROS_VFS_INTERRUPT_ALL
+                || arguments[0] == MICROS_VFS_INTERRUPT_CONSOLE_ONLY)
             && endpoint_word_is_valid(arguments[1])
             && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }

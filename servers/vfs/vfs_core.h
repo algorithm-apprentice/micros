@@ -151,13 +151,18 @@ struct micros_vfs_process_record {
     uint16_t working_directory_vnode;
     uint16_t descriptors[MICROS_VFS_DESCRIPTOR_CAPACITY];
     uint8_t descriptor_flags[MICROS_VFS_DESCRIPTOR_CAPACITY];
+    bool has_ctty;
+    bool bg_ttin_pending;
+    uint8_t job_reserved[2];
     uint64_t pgid;
     uint64_t sid;
     uint64_t bg_ttin_reply_token;
-    bool has_ctty;
-    bool bg_ttin_pending;
-    uint8_t job_reserved[6];
 };
+
+_Static_assert(
+    sizeof(struct micros_vfs_process_record) == 88,
+    "micros_vfs_process_record must remain tightly packed without unnamed padding"
+);
 
 struct micros_vfs_open_file {
     enum micros_vfs_open_file_state state;
@@ -444,7 +449,7 @@ struct micros_vfs_io {
     micros_vfs_tty_call_fn tty_call;
     bool (*file_exit)(void *context, micros_endpoint_t application);
     bool (*file_pending)(void *context, micros_endpoint_t application);
-    void (*notify_pm)(void *context, uint64_t events);
+    bool (*notify_pm)(void *context, uint64_t events);
     enum micros_vfs_backend_status (*reply_application)(
         void *context, const struct micros_vfs_result_action *result
     );

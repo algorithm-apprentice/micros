@@ -501,6 +501,8 @@ static bool check_uart_ctrl_c_and_z(void)
     uint32_t fg_w;
     uint32_t sync_r;
     uint32_t sync_w;
+    uint32_t fg_ack_r;
+    uint32_t fg_ack_w;
     uint64_t bg_pid;
     uint64_t fg_pid;
 
@@ -528,6 +530,14 @@ static bool check_uart_ctrl_c_and_z(void)
     }
     sync_r = vr.descriptor;
     sync_w = vr.mode;
+    if (
+        micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
+        || vr.result != MICROS_VFS_RESULT_OK
+    ) {
+        return false;
+    }
+    fg_ack_r = vr.descriptor;
+    fg_ack_w = vr.mode;
 
     /* 1. Spawn background child in its own pgrp (must NOT receive Ctrl-Z / Ctrl-C!). */
     if (
@@ -542,6 +552,8 @@ static bool check_uart_ctrl_c_and_z(void)
         (void)micros_application_close(fg_r, &vr);
         (void)micros_application_close(fg_w, &vr);
         (void)micros_application_close(sync_r, &vr);
+        (void)micros_application_close(fg_ack_r, &vr);
+        (void)micros_application_close(fg_ack_w, &vr);
         if (
             micros_application_setpgid(0, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != MICROS_PM_RESULT_OK
@@ -576,6 +588,7 @@ static bool check_uart_ctrl_c_and_z(void)
         (void)micros_application_close(bg_w, &vr);
         (void)micros_application_close(fg_w, &vr);
         (void)micros_application_close(sync_r, &vr);
+        (void)micros_application_close(fg_ack_r, &vr);
         if (
             micros_application_setpgid(0, 0, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != MICROS_PM_RESULT_OK
@@ -584,14 +597,29 @@ static bool check_uart_ctrl_c_and_z(void)
         ) {
             micros_application_exit(62);
         }
-        /* Stay quietly blocked in VFS pipe read while stopped by Ctrl-Z, resumed, then killed by Ctrl-C. */
+        /* Step A: Wait for parent to grant foreground, then block in REAL console read(0).
+         * Parent waits deterministically until stat("/") returns BUSY, stops us with SIGTSTP
+         * (releasing VFS state->pending!), verifies console is unlocked, and resumes us with SIGCONT. */
+        if (
+            micros_application_read(&client, fg_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
+            || vr.result != MICROS_VFS_RESULT_OK
+            || micros_application_read(&client, 0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
+            || vr.result != MICROS_VFS_RESULT_INTERRUPTED
+            || micros_application_write(&client, fg_ack_w, (const uint8_t *)"R", 1, &vr)
+                != MICROS_APPLICATION_CLIENT_OK
+        ) {
+            micros_application_exit(63);
+        }
+        /* Step B: Block on pipe while real hardware UART Ctrl-Z stops us, SIGCONT resumes us,
+         * and real hardware UART Ctrl-C kills us with SIGINT. */
         (void)micros_application_read(&client, fg_r, 1, &vr);
-        micros_application_exit(63);
+        micros_application_exit(64);
     }
     fg_pid = pm.pid;
     (void)micros_application_close(bg_r, &vr);
     (void)micros_application_close(fg_r, &vr);
     (void)micros_application_close(sync_w, &vr);
+    (void)micros_application_close(fg_ack_w, &vr);
 
     /* Wait until both BG and FG have joined their own process groups. */
     if (
@@ -602,9 +630,51 @@ static bool check_uart_ctrl_c_and_z(void)
         || vr.result != MICROS_VFS_RESULT_OK
         || vr.count != 1
         || micros_application_close(sync_r, &vr) != MICROS_APPLICATION_CLIENT_OK
-        /* Give controlling terminal foreground to FG (pgid == fg_pid). */
+        /* Give controlling terminal foreground to FG (pgid == fg_pid), release FG into read(0). */
         || micros_application_tcsetpgrp(0, fg_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != MICROS_PM_RESULT_OK
+        || micros_application_write(&client, fg_w, (const uint8_t *)"G", 1, &vr)
+            != MICROS_APPLICATION_CLIENT_OK
+    ) {
+        return false;
+    }
+    /* Deterministically wait until FG is blocked in VFS console read(0) (holding state->pending). */
+    for (;;) {
+        if (micros_application_stat(&client, "/", &vr) != MICROS_APPLICATION_CLIENT_OK) {
+            return false;
+        }
+        if (vr.result == MICROS_VFS_RESULT_BUSY) {
+            break;
+        }
+    }
+    /* Stop FG while blocked in console read(0): VFS state->pending MUST be released immediately! */
+    if (
+        micros_application_kill_group(fg_pid, MICROS_SIGTSTP, &pm) != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || micros_application_wait_pgid(fg_pid, MICROS_PM_WAIT_UNTRACED, &pm)
+            != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || pm.pid != fg_pid
+        || pm.exit_kind != MICROS_PM_EXIT_STOPPED
+        || pm.exit_code != MICROS_SIGTSTP
+        || micros_application_stat(&client, "/", &vr) != MICROS_APPLICATION_CLIENT_OK
+        || vr.result != MICROS_VFS_RESULT_OK
+        || !write_line("MICROS_JOB_CONSOLE_UNLOCKED\n")
+        /* Resume FG and verify its cancelled console read(0) returned INTERRUPTED! */
+        || micros_application_kill_group(fg_pid, MICROS_SIGCONT, &pm)
+            != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || micros_application_wait_pgid(fg_pid, MICROS_PM_WAIT_CONTINUED, &pm)
+            != MICROS_APPLICATION_CLIENT_OK
+        || pm.result != MICROS_PM_RESULT_OK
+        || pm.pid != fg_pid
+        || pm.exit_kind != MICROS_PM_EXIT_CONTINUED
+        || pm.exit_code != MICROS_SIGCONT
+        || micros_application_read(&client, fg_ack_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
+        || vr.result != MICROS_VFS_RESULT_OK
+        || client.page[0] != 'R'
+        || micros_application_close(fg_ack_r, &vr) != MICROS_APPLICATION_CLIENT_OK
+        /* Now exercise real hardware UART Ctrl-Z (0x1a) and Ctrl-C (0x03)! */
         || !write_line("MICROS_JOB_SEND_CTRL_Z\n")
         || micros_application_wait_pgid(fg_pid, MICROS_PM_WAIT_UNTRACED, &pm)
             != MICROS_APPLICATION_CLIENT_OK

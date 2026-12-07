@@ -126,6 +126,10 @@ notifications.
   - `MICROS_VFS_PM_EVENT_SIGQUIT` (`0x2`);
   - `MICROS_VFS_PM_EVENT_SIGTSTP` (`0x4`);
   - `MICROS_VFS_PM_EVENT_BG_TTIN` (`0x8`).
+- Extend `MICROS_VFS_CONTROL_INTERRUPT_PROCESS` (`10`) with
+  `MICROS_VFS_INTERRUPT_ALL` (`0`) vs `MICROS_VFS_INTERRUPT_CONSOLE_ONLY` (`1`)
+  so stopping a non-caller process cancels pending console I/O and releases
+  VFS's singleton pending slot without waking pipe waiters.
 - Add three PM-only `MICROS_VFS_MESSAGE_PM_CONTROL` commands:
   - `MICROS_VFS_CONTROL_CHECK_TTY` (`11`): checks whether `fd` on
     `child_endpoint` is an open console descriptor (`OK`, `DESCRIPTOR`, or
@@ -133,7 +137,8 @@ notifications.
   - `MICROS_VFS_CONTROL_SYNC_JOB_STATE` (`12`): updates VFS's mirror of
     `(ctty_sid, ctty_fg_pgid)` and optionally a process's `(pgid, sid, has_ctty)`.
   - `MICROS_VFS_CONTROL_POP_BG_TTIN` (`13`): lets PM drain parked background
-    console readers (`PEEK_NEXT`, `REPLY_IO`, `REPLY_EINTR`).
+    console readers (`MICROS_VFS_BG_TTIN_PEEK`, `MICROS_VFS_BG_TTIN_REPLY_IO`,
+    `MICROS_VFS_BG_TTIN_REPLY_EINTR`).
 - When a background process (`has_ctty && ctty_sid != 0 && sid == ctty_sid &&
   pgid != ctty_fg_pgid`) calls console `read()`, VFS records the parked
   background read on that process slot (never occupying the foreground TTY

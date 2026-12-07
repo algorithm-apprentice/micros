@@ -224,38 +224,46 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
             return err;
         }
     }
+    if (!pm_common_handle_is_none(caller_handle)) {
+        const struct micros_pm_process_record *caller_rec = &table->records[caller_handle.slot];
+
+        if (
+            caller_rec->state != MICROS_PM_PROCESS_RUNNING
+            || caller_rec->generation != caller_handle.generation
+        ) {
+            if (caller_reply_consumed != NULL) {
+                *caller_reply_consumed = true;
+            }
+            return MICROS_PM_COORDINATOR_OK;
+        }
+    }
     if (caller_matched) {
         struct micros_pm_process_record *caller_rec = &table->records[caller_handle.slot];
         bool died = false;
 
         if (
-            caller_rec->state == MICROS_PM_PROCESS_RUNNING
-            && caller_rec->generation == caller_handle.generation
+            caller_reply_token != 0
+            && caller_reply_msg != NULL
+            && pm_coordinator_self_post_will_stop(caller_rec, signo)
         ) {
-            if (
-                caller_reply_token != 0
-                && caller_reply_msg != NULL
-                && pm_coordinator_self_post_will_stop(caller_rec, signo)
-            ) {
-                micros_runtime_result_t rep_status =
-                    backend->reply(backend_context, caller_reply_token, caller_reply_msg);
+            micros_runtime_result_t rep_status =
+                backend->reply(backend_context, caller_reply_token, caller_reply_msg);
 
-                if (rep_status != MICROS_SYSCALL_ABI_OK && !job_reply_failure_is_expected(rep_status)) {
-                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-                }
-                if (caller_reply_consumed != NULL) {
-                    *caller_reply_consumed = true;
-                }
+            if (rep_status != MICROS_SYSCALL_ABI_OK && !job_reply_failure_is_expected(rep_status)) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }
-            err = pm_coordinator_post_signal(
-                coordinator, backend, backend_context, caller_handle, signo, true, &died
-            );
-            if (err != MICROS_PM_COORDINATOR_OK) {
-                return err;
-            }
-            if (died && caller_reply_consumed != NULL) {
+            if (caller_reply_consumed != NULL) {
                 *caller_reply_consumed = true;
             }
+        }
+        err = pm_coordinator_post_signal(
+            coordinator, backend, backend_context, caller_handle, signo, true, &died
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (died && caller_reply_consumed != NULL) {
+            *caller_reply_consumed = true;
         }
     }
     return MICROS_PM_COORDINATOR_OK;
@@ -266,12 +274,17 @@ static enum micros_pm_coordinator_error check_orphan_and_notify(
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t pgid,
-    uint64_t sid
+    uint64_t sid,
+    struct micros_pm_process_handle caller_handle,
+    bool *caller_died
 )
 {
-    const struct micros_pm_process_handle none = {0, 0, 0};
+    bool consumed = false;
     enum micros_pm_coordinator_error err;
 
+    if (caller_died != NULL) {
+        *caller_died = false;
+    }
     if (
         pgid == 0
         || sid == 0
@@ -282,15 +295,72 @@ static enum micros_pm_coordinator_error check_orphan_and_notify(
     }
     err = pm_job_post_signal_to_pgrp(
         coordinator, backend, backend_context, pgid, sid, MICROS_SIGHUP,
-        none, 0, NULL, NULL, NULL
+        caller_handle, 0, NULL, &consumed, NULL
     );
     if (err != MICROS_PM_COORDINATOR_OK) {
         return err;
     }
-    return pm_job_post_signal_to_pgrp(
+    if (consumed && caller_died != NULL) {
+        *caller_died = true;
+    }
+    err = pm_job_post_signal_to_pgrp(
         coordinator, backend, backend_context, pgid, sid, MICROS_SIGCONT,
-        none, 0, NULL, NULL, NULL
+        caller_handle, 0, NULL, &consumed, NULL
     );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    if (consumed && caller_died != NULL) {
+        *caller_died = true;
+    }
+    return MICROS_PM_COORDINATOR_OK;
+}
+
+static enum micros_pm_coordinator_error notify_child_pgrps(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint64_t sid,
+    uint64_t child_slot_mask
+)
+{
+    struct micros_pm_table *table = coordinator->table;
+    const struct micros_pm_process_handle none = {0, 0, 0};
+
+    while (child_slot_mask != 0) {
+        uint16_t first = 0;
+        uint64_t pgid;
+        enum micros_pm_coordinator_error err;
+
+        while (first < MICROS_PM_PROCESS_CAPACITY
+               && (child_slot_mask & (UINT64_C(1) << first)) == 0) {
+            ++first;
+        }
+        if (first >= MICROS_PM_PROCESS_CAPACITY) {
+            break;
+        }
+        child_slot_mask &= ~(UINT64_C(1) << first);
+        if (table->records[first].state == MICROS_PM_PROCESS_FREE) {
+            continue;
+        }
+        pgid = table->records[first].pgid;
+        for (uint16_t j = (uint16_t)(first + 1U); j < MICROS_PM_PROCESS_CAPACITY; ++j) {
+            if (
+                (child_slot_mask & (UINT64_C(1) << j)) != 0
+                && table->records[j].state != MICROS_PM_PROCESS_FREE
+                && table->records[j].pgid == pgid
+            ) {
+                child_slot_mask &= ~(UINT64_C(1) << j);
+            }
+        }
+        err = check_orphan_and_notify(
+            coordinator, backend, backend_context, pgid, sid, none, NULL
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+    }
+    return MICROS_PM_COORDINATOR_OK;
 }
 
 static enum micros_pm_coordinator_error wake_parent_wait_if_no_matching_child(
@@ -383,44 +453,18 @@ enum micros_pm_coordinator_error pm_job_on_process_exit(
         }
     }
     if (!self_was_orphaned) {
+        const struct micros_pm_process_handle none = {0, 0, 0};
+
         err = check_orphan_and_notify(
-            coordinator, backend, backend_context, exiting_pgid, exiting_sid
+            coordinator, backend, backend_context, exiting_pgid, exiting_sid, none, NULL
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }
     }
-    while (child_slot_mask != 0) {
-        uint16_t first = 0;
-        uint64_t pgid;
-
-        while (first < MICROS_PM_PROCESS_CAPACITY
-               && (child_slot_mask & (UINT64_C(1) << first)) == 0) {
-            ++first;
-        }
-        if (first >= MICROS_PM_PROCESS_CAPACITY) {
-            break;
-        }
-        child_slot_mask &= ~(UINT64_C(1) << first);
-        if (table->records[first].state != MICROS_PM_PROCESS_RUNNING) {
-            continue;
-        }
-        pgid = table->records[first].pgid;
-        for (uint16_t j = (uint16_t)(first + 1U); j < MICROS_PM_PROCESS_CAPACITY; ++j) {
-            if (
-                (child_slot_mask & (UINT64_C(1) << j)) != 0
-                && table->records[j].state == MICROS_PM_PROCESS_RUNNING
-                && table->records[j].pgid == pgid
-            ) {
-                child_slot_mask &= ~(UINT64_C(1) << j);
-            }
-        }
-        err = check_orphan_and_notify(coordinator, backend, backend_context, pgid, exiting_sid);
-        if (err != MICROS_PM_COORDINATOR_OK) {
-            return err;
-        }
-    }
-    return MICROS_PM_COORDINATOR_OK;
+    return notify_child_pgrps(
+        coordinator, backend, backend_context, exiting_sid, child_slot_mask
+    );
 }
 
 static enum micros_pm_coordinator_error handle_setpgid(
@@ -483,30 +527,62 @@ static enum micros_pm_coordinator_error handle_setpgid(
     }
     old_pgid = target_rec->pgid;
     old_sid = target_rec->sid;
-    target_rec->pgid = new_pgid;
-    err = sync_job_state_to_vfs(
-        coordinator, backend, backend_context,
-        target_rec->endpoint, target_rec->pgid, target_rec->sid, target_rec->has_ctty, false
-    );
-    if (err != MICROS_PM_COORDINATOR_OK) {
-        return err;
-    }
-    if (old_pgid != new_pgid) {
-        err = wake_parent_wait_if_no_matching_child(
-            coordinator, backend, backend_context, target_rec->parent
+    {
+        bool old_was_orphaned = pm_job_is_pgrp_orphaned(table, old_pgid, old_sid);
+        bool new_was_orphaned = (new_pgid != old_pgid)
+            && pgrp_exists_in_session(table, new_pgid, target_rec->sid)
+            && pm_job_is_pgrp_orphaned(table, new_pgid, target_rec->sid);
+        bool caller_died = false;
+
+        target_rec->pgid = new_pgid;
+        err = sync_job_state_to_vfs(
+            coordinator, backend, backend_context,
+            target_rec->endpoint, target_rec->pgid, target_rec->sid, target_rec->has_ctty, false
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }
-        err = check_orphan_and_notify(coordinator, backend, backend_context, old_pgid, old_sid);
-        if (err != MICROS_PM_COORDINATOR_OK) {
-            return err;
+        if (old_pgid != new_pgid) {
+            err = wake_parent_wait_if_no_matching_child(
+                coordinator, backend, backend_context, target_rec->parent
+            );
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+            if (!old_was_orphaned) {
+                bool died_old = false;
+
+                err = check_orphan_and_notify(
+                    coordinator, backend, backend_context, old_pgid, old_sid, caller, &died_old
+                );
+                if (err != MICROS_PM_COORDINATOR_OK) {
+                    return err;
+                }
+                caller_died = caller_died || died_old;
+            }
+            if (!new_was_orphaned) {
+                const struct micros_pm_process_handle none = {0, 0, 0};
+                bool died_new = false;
+
+                err = check_orphan_and_notify(
+                    coordinator, backend, backend_context, new_pgid, old_sid,
+                    caller_died ? none : caller, &died_new
+                );
+                if (err != MICROS_PM_COORDINATOR_OK) {
+                    return err;
+                }
+                caller_died = caller_died || died_new;
+            }
         }
-        err = check_orphan_and_notify(
-            coordinator, backend, backend_context, new_pgid, target_rec->sid
-        );
-        if (err != MICROS_PM_COORDINATOR_OK) {
-            return err;
+        if (
+            caller_died
+            || caller_rec->state != MICROS_PM_PROCESS_RUNNING
+            || caller_rec->generation != caller.generation
+        ) {
+            pm_coordinator_no_reply_response(
+                MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+            );
+            return MICROS_PM_COORDINATOR_OK;
         }
     }
     return pm_coordinator_reply_response(
@@ -565,25 +641,63 @@ static enum micros_pm_coordinator_error handle_setsid(
     }
     old_pgid = rec->pgid;
     old_sid = rec->sid;
-    rec->sid = rec->pid;
-    rec->pgid = rec->pid;
-    rec->has_ctty = false;
-    err = sync_job_state_to_vfs(
-        coordinator, backend, backend_context,
-        rec->endpoint, rec->pgid, rec->sid, false, false
-    );
-    if (err != MICROS_PM_COORDINATOR_OK) {
-        return err;
-    }
-    err = wake_parent_wait_if_no_matching_child(
-        coordinator, backend, backend_context, rec->parent
-    );
-    if (err != MICROS_PM_COORDINATOR_OK) {
-        return err;
-    }
-    err = check_orphan_and_notify(coordinator, backend, backend_context, old_pgid, old_sid);
-    if (err != MICROS_PM_COORDINATOR_OK) {
-        return err;
+    {
+        bool old_was_orphaned = pm_job_is_pgrp_orphaned(table, old_pgid, old_sid);
+        uint64_t child_slot_mask = 0;
+
+        for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+            const struct micros_pm_process_record *child = &table->records[i];
+
+            if (
+                child->state == MICROS_PM_PROCESS_RUNNING
+                && pm_common_handles_equal(child->parent, caller)
+                && child->sid == old_sid
+                && child->pgid != old_pgid
+            ) {
+                child_slot_mask |= UINT64_C(1) << i;
+            }
+        }
+        rec->sid = rec->pid;
+        rec->pgid = rec->pid;
+        rec->has_ctty = false;
+        err = sync_job_state_to_vfs(
+            coordinator, backend, backend_context,
+            rec->endpoint, rec->pgid, rec->sid, false, false
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        err = wake_parent_wait_if_no_matching_child(
+            coordinator, backend, backend_context, rec->parent
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (!old_was_orphaned) {
+            const struct micros_pm_process_handle none = {0, 0, 0};
+
+            err = check_orphan_and_notify(
+                coordinator, backend, backend_context, old_pgid, old_sid, none, NULL
+            );
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+        }
+        err = notify_child_pgrps(
+            coordinator, backend, backend_context, old_sid, child_slot_mask
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (
+            rec->state != MICROS_PM_PROCESS_RUNNING
+            || rec->generation != caller.generation
+        ) {
+            pm_coordinator_no_reply_response(
+                MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
     }
     return pm_coordinator_reply_response(
         MICROS_PM_MESSAGE_SETSID, request->reply_token, MICROS_PM_RESULT_OK,
@@ -779,6 +893,7 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
         uint64_t reply_args[5] = {0, 0, 0, 0, 0};
         struct micros_pm_coordinator_control_result reply_res;
         bool reject_io = true;
+        bool send_sigttin = false;
         uint64_t target_pgid = 0;
         uint64_t target_sid = 0;
 
@@ -802,11 +917,20 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
             target_pgid = rec->pgid;
             target_sid = rec->sid;
             if (
+                !rec->has_ctty
+                || table->ctty_sid == 0
+                || rec->sid != table->ctty_sid
+                || rec->pgid == table->ctty_fg_pgid
+            ) {
+                reject_io = false;
+                send_sigttin = false;
+            } else if (
                 (rec->signals.ignored & ttin_bit) == 0
                 && (rec->signals.mask & ttin_bit) == 0
                 && !pm_job_is_pgrp_orphaned(table, target_pgid, target_sid)
             ) {
                 reject_io = false;
+                send_sigttin = true;
             }
         }
         reply_args[0] = reject_io ? MICROS_VFS_BG_TTIN_REPLY_IO : MICROS_VFS_BG_TTIN_REPLY_EINTR;
@@ -820,7 +944,7 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
-        if (!reject_io && target_pgid != 0) {
+        if (send_sigttin && target_pgid != 0) {
             enum micros_pm_coordinator_error err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context, target_pgid, target_sid,
                 MICROS_SIGTTIN, none, 0, NULL, NULL, NULL
@@ -852,11 +976,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
     }
-    if (
-        pm_coordinator_validate_instance(coordinator) != MICROS_PM_COORDINATOR_OK
-        || !coordinator->table->runtime_enabled
-    ) {
+    if (pm_coordinator_validate_instance(coordinator) != MICROS_PM_COORDINATOR_OK) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    if (!coordinator->table->runtime_enabled) {
+        return MICROS_PM_COORDINATOR_OK;
     }
     table = coordinator->table;
     if (table->ctty_sid != 0 && table->ctty_fg_pgid != 0) {

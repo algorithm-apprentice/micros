@@ -404,7 +404,8 @@ static bool interrupt_request_is_canonical(
         && request->command == MICROS_VFS_CONTROL_INTERRUPT_PROCESS
         && request->source == state->pm_endpoint
         && request->reply_token != 0
-        && request->lifecycle_token == 0
+        && (request->lifecycle_token == MICROS_VFS_INTERRUPT_ALL
+            || request->lifecycle_token == MICROS_VFS_INTERRUPT_CONSOLE_ONLY)
         && request->image_token == 0
         && request->descriptor_token == 0
         && request->semantic_pid == 0
@@ -432,6 +433,8 @@ enum micros_vfs_core_error vfs_process_interrupt(
     size_t process_slot;
     uint16_t pipe = 0;
 
+    bool console_only = request->lifecycle_token == MICROS_VFS_INTERRUPT_CONSOLE_ONLY;
+
     if (!interrupt_request_is_canonical(state, request)) {
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
         return MICROS_VFS_CORE_OK;
@@ -440,12 +443,12 @@ enum micros_vfs_core_error vfs_process_interrupt(
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (io != NULL && io->file_pending != NULL
+    if (!console_only && io != NULL && io->file_pending != NULL
         && io->file_pending(io->context, request->child_endpoint)) {
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (state->processes[process_slot].bg_ttin_pending) {
+    if (!console_only && state->processes[process_slot].bg_ttin_pending) {
         struct micros_vfs_request req = {
             .type = MICROS_VFS_MESSAGE_READ,
             .source = request->child_endpoint,
@@ -462,7 +465,7 @@ enum micros_vfs_core_error vfs_process_interrupt(
         if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-    } else if (state->pipe_waiters[process_slot].pipe != 0) {
+    } else if (!console_only && state->pipe_waiters[process_slot].pipe != 0) {
         const struct micros_vfs_pipe_waiter waiter = state->pipe_waiters[process_slot];
         struct micros_vfs_request req = {
             .type = waiter.type,

@@ -6963,6 +6963,7 @@ elseif(MICROS_BUILD_JOB_CONTROL_TEST)
             --exact-transcript-line "MICROS_JOB_PGID_SID_PASS"
             --exact-transcript-line "MICROS_JOB_TC_AND_PGID_WAIT_KILL_PASS"
             --exact-transcript-line "MICROS_JOB_TTIN_AND_ORPHAN_PASS"
+            --exact-transcript-line "MICROS_JOB_CONSOLE_UNLOCKED"
             --exact-transcript-line "MICROS_JOB_SEND_CTRL_Z"
             --exact-transcript-line "^Z"
             --exact-transcript-line "MICROS_JOB_SEND_CTRL_C"

@@ -1454,6 +1454,7 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         || vfs_find_process(state, request->child_endpoint, &child_slot)
         || state->pending.endpoint == request->parent_endpoint
         || state->pipe_waiters[parent_slot].pipe != 0
+        || state->processes[parent_slot].bg_ttin_pending
     ) {
         vfs_prepare_control_result(
             request, MICROS_VFS_CONTROL_RESULT_STATE, action

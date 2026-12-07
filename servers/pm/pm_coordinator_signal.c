@@ -26,10 +26,11 @@ static enum micros_pm_coordinator_error interrupt_vfs_waiter(
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     micros_endpoint_t target_endpoint,
+    uint64_t mode,
     bool *busy
 )
 {
-    uint64_t arguments[5] = {0, target_endpoint, 0, 0, 0};
+    uint64_t arguments[5] = {mode, target_endpoint, 0, 0, 0};
     struct micros_pm_coordinator_control_result result;
 
     *busy = false;
@@ -260,7 +261,8 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
             } else if (!target_is_pm_caller) {
                 bool vfs_busy = false;
                 enum micros_pm_coordinator_error err = interrupt_vfs_waiter(
-                    coordinator, backend, backend_context, target->endpoint, &vfs_busy
+                    coordinator, backend, backend_context, target->endpoint,
+                    MICROS_VFS_INTERRUPT_ALL, &vfs_busy
                 );
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
@@ -290,6 +292,17 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
                 ) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
+                if (!target_is_pm_caller) {
+                    bool vfs_busy = false;
+                    enum micros_pm_coordinator_error err = interrupt_vfs_waiter(
+                        coordinator, backend, backend_context, target->endpoint,
+                        MICROS_VFS_INTERRUPT_CONSOLE_ONLY, &vfs_busy
+                    );
+                    if (err != MICROS_PM_COORDINATOR_OK) {
+                        return err;
+                    }
+                    (void)vfs_busy;
+                }
                 target->signals.flags |=
                     (uint8_t)(MICROS_PM_SIGNAL_FLAG_STOPPED | MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED);
                 target->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
@@ -310,7 +323,8 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
 
             if (!target_is_pm_caller) {
                 err = interrupt_vfs_waiter(
-                    coordinator, backend, backend_context, target->endpoint, &vfs_busy
+                    coordinator, backend, backend_context, target->endpoint,
+                    MICROS_VFS_INTERRUPT_ALL, &vfs_busy
                 );
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
@@ -555,7 +569,11 @@ static enum micros_pm_coordinator_error handle_kill(
                 0, MICROS_PM_EXIT_NONE, 0, response
             );
         }
-        if (consumed) {
+        if (
+            consumed
+            || table->records[caller.slot].state != MICROS_PM_PROCESS_RUNNING
+            || table->records[caller.slot].generation != caller.generation
+        ) {
             pm_coordinator_no_reply_response(
                 MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
             );
@@ -613,6 +631,15 @@ static enum micros_pm_coordinator_error handle_kill(
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
                 }
+            }
+            if (
+                table->records[caller.slot].state != MICROS_PM_PROCESS_RUNNING
+                || table->records[caller.slot].generation != caller.generation
+            ) {
+                pm_coordinator_no_reply_response(
+                    MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+                );
+                return MICROS_PM_COORDINATOR_OK;
             }
             if (caller_included) {
                 struct micros_pm_process_record *rec = &table->records[caller.slot];
@@ -728,6 +755,15 @@ static enum micros_pm_coordinator_error handle_kill(
     );
     if (err != MICROS_PM_COORDINATOR_OK) {
         return err;
+    }
+    if (
+        table->records[caller.slot].state != MICROS_PM_PROCESS_RUNNING
+        || table->records[caller.slot].generation != caller.generation
+    ) {
+        pm_coordinator_no_reply_response(
+            MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+        );
+        return MICROS_PM_COORDINATOR_OK;
     }
     return pm_coordinator_reply_response(
         MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_OK,

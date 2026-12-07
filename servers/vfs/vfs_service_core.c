@@ -929,7 +929,8 @@ micros_vfs_service_decode_pm_control(
         break;
     case MICROS_VFS_CONTROL_INTERRUPT_PROCESS:
         if (
-            decoded.lifecycle_token != 0
+            (decoded.lifecycle_token != MICROS_VFS_INTERRUPT_ALL
+                && decoded.lifecycle_token != MICROS_VFS_INTERRUPT_CONSOLE_ONLY)
             || read_u32_le(&message->payload[20]) != 0
             || !bytes_are_zero(&message->payload[24], 24)
         ) {

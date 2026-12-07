@@ -77,7 +77,12 @@ enum micros_vfs_core_error vfs_console_handle_read(
         }
         proc->bg_ttin_pending = true;
         proc->bg_ttin_reply_token = request->reply_token;
-        io->notify_pm(io->context, MICROS_VFS_PM_EVENT_BG_TTIN);
+        if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_BG_TTIN)) {
+            proc->bg_ttin_pending = false;
+            proc->bg_ttin_reply_token = 0;
+            *immediate_result = MICROS_VFS_RESULT_IO;
+            return MICROS_VFS_CORE_OK;
+        }
         *immediate_result = MICROS_VFS_RESULT_OK;
         return MICROS_VFS_CORE_OK;
     }
@@ -598,7 +603,7 @@ enum micros_vfs_core_error vfs_console_handle_notification(
             pm_events |= MICROS_VFS_PM_EVENT_SIGTSTP;
         }
         if (pm_events != 0) {
-            io->notify_pm(io->context, pm_events);
+            (void)io->notify_pm(io->context, pm_events);
         }
     }
     if ((io_events & MICROS_TTY_EVENT_COMPLETION) != 0) {
