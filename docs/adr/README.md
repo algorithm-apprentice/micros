@@ -177,3 +177,4 @@ to make the project appear more consistent than it was.
 | [0159](0159-vfs-namespace-mutations-and-named-fifos.md) | VFS namespace mutations, file status flags, truncation, and named FIFOs | Accepted |
 | [0160](0160-posix-signals-and-asynchronous-delivery.md) | POSIX signals and asynchronous delivery | Accepted |
 | [0161](0161-process-groups-sessions-and-job-control.md) | Process groups, sessions, controlling terminal, and job control | Accepted |
+| [0162](0162-posix-credentials-permissions-and-access-control.md) | POSIX credentials, permissions, and access control | Accepted |
