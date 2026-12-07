@@ -182,3 +182,4 @@ to make the project appear more consistent than it was.
 | [0164](0164-public-posix-headers-and-freestanding-libc.md) | Public POSIX headers and freestanding POSIX libc | Accepted |
 | [0165](0165-posix-shell-language-and-job-control.md) | POSIX shell language and interactive job-control shell | Accepted |
 | [0166](0166-mandatory-posix-utilities-suite.md) | Mandatory POSIX utilities and text-processing suite | Accepted |
+| [0167](0167-posix-locale-regex-glob-databases-and-sysconf.md) | POSIX locale, regular expressions, glob/fnmatch, system databases, and configuration queries | Accepted |
