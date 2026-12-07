@@ -72,7 +72,8 @@ server and VFS pseudo-terminals:
   - Console commands: `TCGETS`, `TCSETS`/`TCSETSW`/`TCSETSF`, `TCFLSH`,
     `TCDRAIN`, `TIOCGWINSZ`, `TIOCSWINSZ`, `TCGETSID`, and `TTYNAME`.
     The existing PM calls still implement `tcgetpgrp` and `tcsetpgrp`.
-  - PTY commands in the follow-up include `TIOCSCTTY`, `UNLOCKPT`, and `PTSNAME`.
+  - PTY manager commands are `GRANTPT` (7), `UNLOCKPT` (14), and `PTSNAME`
+    (15). `TIOCSCTTY` follows with session attachment.
 - Add `MICROS_VFS_RESULT_NOT_TTY` (`ENOTTY`), `MICROS_VFS_RESULT_TIMED_WAIT`
   (carrying `VTIME` and the absolute hardware deadline), and
   nonblocking and deadline flags on `MICROS_VFS_MESSAGE_READ` so `read()` can
@@ -115,17 +116,41 @@ settings remain in force in this slice.
 ### 3. VFS Pseudo-Terminals (`servers/vfs/vfs_pty.c`)
 
 - Maintain a bounded pool of `MICROS_VFS_PTY_CAPACITY = 4` master/slave PTY
-  pairs inside VFS (staying well within `MICROS_VFS_RESIDENT_PAGE_LIMIT = 80`).
+  pairs inside VFS, within the existing 80-page resident budget.
+- The dependency-ready PTY data slice follows the console slice. MINIX's
+  pinned `minix/drivers/tty/pty/pty.c` uses a table indexed by paired device
+  numbers (`get_free_pty`, `pty_master_open`), a cooked slave input queue,
+  a shared output ring for echo and slave writes (`pty_slave_write`,
+  `pty_slave_echo`, `pty_start`), and pending operations completed or cancelled
+  by the selected pair (`pty_slave_read`, `pty_master_cancel`, close paths).
+  `minix/fs/ptyfs/node.c` publishes and clears the index's slave metadata.
+  VFS owns both synthetic views and copies through non-transitive application
+  grants. Each pair has four FIFO wait lists (read and write at each end)
+  linked through an indexed record per process. A wake checks the head of
+  each list and removes only completed requests. Each blocked call retains
+  the exact source endpoint, grant, descriptor, and one-shot reply token.
+  Blocking writes retain a committed count and finish the suffix as space
+  opens; interruption, a rejected suffix copy or a close returns an already
+  committed prefix. With no progress, each reports its corresponding error.
+  Duplication and fork share open descriptions and do not create a new mate.
 - Handle synthetic character-device paths in VFS without mutating RAMFS/MFS.
   The console slice provides `open`, `stat`, and `access` for the exact
   `/dev/console` path as a root-owned `0600` device. A descriptor inherited
   across a credential change remains usable. The following PTY paths are
   added with the PTY pool:
   - `/dev/ptmx` (`posix_openpt`): allocates a locked PTY pair and returns a
-    `MICROS_VFS_OBJECT_PTY_MASTER` descriptor.
+    `MICROS_VFS_OBJECT_PTY_MASTER` descriptor. Clone resource exhaustion is
+    `EAGAIN`; descriptor and open-file table exhaustion are `EMFILE` and
+    `ENFILE` (`MICROS_VFS_RESULT_DESCRIPTOR_LIMIT` and `OPEN_FILE_LIMIT`).
   - `/dev/pts/0` .. `/dev/pts/3`: opens the unlocked slave as
     `MICROS_VFS_OBJECT_PTY_SLAVE` (rejected while locked or when master has no
-    open references).
+    open references). `grantpt` publishes the slave for the caller's real UID
+    and effective group with owner-read/write and group-write permissions.
+    Only a manager descriptor authorizes `grantpt` and `unlockpt`; a writable
+    manager is required for `unlockpt`. Publication and unlocking are separate.
+    The slave path disappears on last manager close. The last slave close
+    resets its line discipline; a new slave open on the same live pair starts
+    with the defaults. The slot is unavailable for reuse until both sides close.
   - `/dev/tty`: opens the caller's controlling terminal (console or PTY slave,
     or `ENXIO` if detached).
   - `/dev/console`: opens the system console.
@@ -136,6 +161,28 @@ settings remain in force in this slice.
   process group via PM, master/slave close EOF/`EIO` wakeups, and full teardown
   on close/exit to exact `resources=baseline`.
 
+The PTY data slice exposes the exact absolute clone/slave device paths,
+attribute and window control, blocking and nonblocking I/O, signal
+interruption of blocked calls, and mate close/reopen behavior. A read drains
+available data before reporting EOF after mate close (canonical slave reads
+still require a completed line). A write after mate close returns `EIO`.
+Master writes apply backpressure when the slave already has readable input
+and no room. A canonical line retains up to 255 bytes and its delimiter;
+excess input is discarded so the delimiter can always make an overlong line
+readable. The output ring stores 512 bytes. `ONLCR` never commits only half
+of a conversion; echo that would overflow the ring is discarded as a unit.
+In canonical PTY mode, ordinary bytes survive after special-character handling.
+Flush input and output refer to the side named by the descriptor, including
+the input flush in `TCSAFLUSH`. Drain waits for that side's output: manager
+bytes already accepted by the slave line discipline count as transmitted and
+survive a manager output flush. An unaccepted write suffix still belongs to
+the blocked caller, which may be interrupted independently of flushing.
+The slave supports canonical and noncanonical `VTIME=0` reads. Requests for
+noncanonical `VTIME>0` fail with `ENOTSUP` until VFS has a clock source.
+Signal characters still undergo line processing; session attachment,
+`/dev/tty`, terminal-generated group signals and the remaining terminal
+controls require the subsequent PM/VFS ownership integration.
+
 ### 4. Public POSIX Headers and Libc (`include/posix/`, `lib/posix/`)
 
 - Add `include/posix/termios.h` (`struct termios`, `tcgetattr`, `tcsetattr`,
@@ -143,9 +190,10 @@ settings remain in force in this slice.
   `cfsetispeed`, `cfsetospeed`, `cfmakeraw`, `tcgetsid`) and
   `include/posix/sys/ioctl.h` (`struct winsize`, `TIOCGWINSZ`, `TIOCSWINSZ`,
   `TIOCGPGRP`, `TIOCSPGRP`, `ioctl`), and add `ttyname`/`ttyname_r` to `<unistd.h>`.
-- With PTYs, extend `include/posix/stdlib.h` (`posix_openpt`, `grantpt`, `unlockpt`,
-  `ptsname`, `ptsname_r`), extend `include/posix/fcntl.h` with `O_NOCTTY`,
-  and add `TIOCSCTTY` to `<sys/ioctl.h>`.
+- The PTY data slice extends `include/posix/stdlib.h` (`posix_openpt`, `grantpt`,
+  `unlockpt`, `ptsname`, `ptsname_r`) and `include/posix/fcntl.h` with `O_NOCTTY`.
+  `O_CLOFORK` follows with the general descriptor flag work (`SOM-12`), and
+  `TIOCSCTTY` with session attachment.
 - Implement freestanding wrappers in `lib/posix/posix_termios.c` and integrate
   `VTIME` read handling in `lib/posix/posix_unistd.c`.
 
@@ -161,15 +209,18 @@ settings remain in force in this slice.
   canonical echo and `VEOF`, all four `VMIN`/`VTIME` noncanonical regimes,
   `O_NONBLOCK`, signal interruption, binary UART input/output, and exact
   `resources=baseline` after restoring the original settings.
-- The PTY follow-up adds host VFS tests for allocation, locking, I/O, and
-  teardown, and target evidence for `/dev/ptmx`, `/dev/pts/N`, `/dev/tty`,
-  hangup, and foreground-group signaling through PM.
+- The PTY data slice adds native VFS tests for allocation, locking, I/O,
+  cancellation, and all close orders for a duplicated manager and its slave.
+  `test-qemu-termios` also exercises `/dev/ptmx`, `/dev/pts/N`, descriptor
+  inheritance, `EINTR` on a blocked slave read, peer exit, reopening, and
+  `resources=baseline`. `/dev/tty` and foreground-group signaling through PM
+  require their own target evidence in the session attachment slice.
 
 ## Consequences
 
-- The console extends the TTY/VFS protocol without granting applications
-  access to the TTY endpoint or changing application and service page limits.
-  Completion of `SOM-13` still requires the outstanding controls and PTY
-  follow-up.
+- Console and PTY I/O leave the application and service page limits and the
+  authority to the TTY service and UART intact. Completion of `SOM-13` still
+  requires timed PTY reads, session attachment, and the outstanding terminal
+  controls.
 - Interactive login daemons (`getty`/`login`) remain optional user-space
   programs outside mandatory POSIX System Interfaces.

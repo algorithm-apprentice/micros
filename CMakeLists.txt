@@ -731,6 +731,9 @@ set(
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_tty_ioctl.c
+    servers/vfs/vfs_pty.c
+    servers/vfs/vfs_pty_io.c
+    lib/tty/tty_ldisc.c
     servers/vfs/vfs_cred.c
     servers/vfs/vfs_process.c
     servers/vfs/vfs_spawn.c
@@ -7307,6 +7310,7 @@ elseif(MICROS_BUILD_TERMIOS_TEST)
             --marker "MICROS_BOOT ${PROJECT_VERSION}"
             --marker "MICROS_FDT_READY"
             --marker "MICROS_TERMIOS_CONSOLE_PASS"
+            --marker "MICROS_TERMIOS_PTY_PASS"
             --marker "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "${_termios_probe_input}"
@@ -7326,6 +7330,7 @@ elseif(MICROS_BUILD_TERMIOS_TEST)
             --exact-transcript-line "MICROS_TERMIOS_CANONICAL_INPUT"
             --exact-transcript-line "okyes"
             --exact-transcript-line "MICROS_TERMIOS_CONSOLE_PASS"
+            --exact-transcript-line "MICROS_TERMIOS_PTY_PASS"
             --exact-transcript-line [=[micros$ ]=]
             --exact-transcript-line "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript

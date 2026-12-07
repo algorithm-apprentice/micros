@@ -109,7 +109,7 @@ service recovery.
 | POSIX shell | User application | Pure standard POSIX C command-language and interactive job-control shell (`user/posix_sh/`) with quoting, variables, redirections, pipelines, control flow, subshells, globs, traps, and builtins ([ADR-0165](../adr/0165-posix-shell-language-and-job-control.md)) |
 | POSIX utilities | User application | Independently authored pure standard POSIX C multi-call utilities suite (`user/posix_utils/`, `putils`): filesystem (`mkdir`/`rmdir`/`rm`/`cp`/`mv`/`ln`/`touch`/`chmod`/`ls`/`cat`), text-processing (`wc`/`head`/`tail`/`grep`/`sort`/`uniq`/`cut`/`tr`/`tee`/`cmp`), and path/identity/process (`basename`/`dirname`/`id`/`env`/`sleep`/`echo`/`pwd`/`true`/`false`) ([ADR-0166](../adr/0166-mandatory-posix-utilities-suite.md)) |
 | POSIX system libraries (`SOM-20`) | User library (`include/posix/`, `lib/posix/`) | Freestanding `<locale.h>`, `<sys/utsname.h>`, `<fnmatch.h>`, `<glob.h>`, `<regex.h>` (BRE/ERE PikeVM with capture groups), `<pwd.h>`, `<grp.h>`, and `sysconf`/`pathconf`/`fpathconf`/`gethostname` ([ADR-0167](../adr/0167-posix-locale-regex-glob-databases-and-sysconf.md)) |
-| POSIX console (`SOM-13`) | TTY / VFS / `lib/posix/` | Configurable UART line discipline (`lib/tty/tty_ldisc.c`), `/dev/console`, `<termios.h>` (`ICANON`/raw, `VMIN`/`VTIME`, `ECHO`, `ISIG`, `ONLCR`, drain and flush), and `<sys/ioctl.h>` (window size). PTY support is the next stage in [ADR-0168](../adr/0168-posix-termios-noncanonical-modes-and-ptys.md). |
+| POSIX terminals (`SOM-13`) | TTY / VFS / `lib/posix/` | `/dev/console` and four VFS-owned manager/slave PTY pairs share `lib/tty/tty_ldisc.c` for canonical/raw modes, editing, echo, and output processing. The console also handles timed reads and foreground-group signals. See [ADR-0168](../adr/0168-posix-termios-noncanonical-modes-and-ptys.md). |
 | DS server | User | Dynamic service name, typed key-value/endpoint publication, and async change notifications ([ADR-0148](../adr/0148-data-store-service-registry.md)) |
 | Scheduler server | User | Scheduling policy (`START`/`STOP`/`SET_NICE`/`QUERY`, `NO_QUANTUM` decay/renewal, periodic priority balancing) decoupled from the kernel scheduler mechanism ([ADR-0149](../adr/0149-user-space-scheduler-policy.md)) |
 | RS server | User | Service lifecycle (`UP`/`READY`/`HEARTBEAT`/`CRASH_REPORT`/`DOWN`/`QUERY`/`SUBSCRIBE`), crash-loop bounds, `PRESERVE`/`DISCARD` state recovery, and async dependency notifications with zero kernel operations ([ADR-0150](../adr/0150-reincarnation-server-lifecycle-and-recovery.md)) |
@@ -388,6 +388,11 @@ A VFS-owned synthetic console
 object routes descriptors 0, 1, and 2 to TTY without adding RAMFS device nodes
 or dynamic driver discovery. RAMFS does not communicate with block drivers in
 the shell MVP.
+
+PTYs are VFS-owned stream objects. The PTY manager and slave exchange data
+through bounded VFS queues and direct application grants. A pending call
+retains its exact endpoint and reply token without occupying the console's
+asynchronous request slot.
 
 RAMFS owns one volatile rooted namespace, generation-safe node identities,
 regular-file data, namespace links, and backend references. Its initial state

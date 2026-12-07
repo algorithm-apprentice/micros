@@ -213,18 +213,30 @@ static bool ld_cc_matches(const struct micros_tty_ldisc *ld, size_t idx, uint8_t
     return cc != MICROS_TERMIOS_VDISABLE && byte == cc;
 }
 
-static void ld_push_entry(
+static bool ld_push_entry(
     struct micros_tty_ldisc *ld,
     uint8_t byte,
     uint8_t flags,
-    struct micros_tty_ldisc_effects *effects
+    struct micros_tty_ldisc_effects *effects,
+    bool stream
 )
 {
     size_t tail;
 
+    if (stream && ld_is_canon(ld) && ld->current_line_length >= MICROS_TTY_LDISC_INPUT_CAPACITY - 1) {
+        if (flags == 0) {
+            /* Discard excess input up to the delimiter of an overlong line. */
+            return false;
+        }
+        if (ld->current_line_length == MICROS_TTY_LDISC_INPUT_CAPACITY) {
+            /* A switch from raw mode can leave a completely full unfinished line. */
+            --ld->current_line_length;
+            --ld->input_count;
+        }
+    }
     if (ld->input_count >= MICROS_TTY_LDISC_INPUT_CAPACITY) {
         effects->input_dropped = true;
-        return;
+        return false;
     }
     tail = ld_idx(ld, ld->input_count);
     ld->input[tail].byte = byte;
@@ -236,6 +248,7 @@ static void ld_push_entry(
     } else {
         ++ld->current_line_length;
     }
+    return true;
 }
 
 static bool ld_erase(struct micros_tty_ldisc *ld, uint16_t count)
@@ -255,10 +268,11 @@ static bool ld_erase(struct micros_tty_ldisc *ld, uint16_t count)
     return true;
 }
 
-bool micros_tty_ldisc_input_byte(
+static bool ld_input_byte(
     struct micros_tty_ldisc *ld,
     uint8_t byte,
-    struct micros_tty_ldisc_effects *effects
+    struct micros_tty_ldisc_effects *effects,
+    bool stream
 )
 {
     uint32_t iflag;
@@ -320,8 +334,7 @@ bool micros_tty_ldisc_input_byte(
 
     if ((lflag & MICROS_TERMIOS_ICANON) == 0) {
         /* Noncanonical / raw mode: queue every byte immediately. */
-        ld_push_entry(ld, byte, 0, effects);
-        if (!effects->input_dropped && echo) {
+        if (ld_push_entry(ld, byte, 0, effects, stream) && echo) {
             effects->echo[0] = byte;
             effects->echo_count = 1;
         }
@@ -365,28 +378,41 @@ bool micros_tty_ldisc_input_byte(
 
     if (ld_cc_matches(ld, MICROS_TERMIOS_VEOF, byte)) {
         /* Mark EOF delimiter (zero data bytes yielded if at start of line, or flushes line). */
-        ld_push_entry(ld, 0, MICROS_TTY_LDISC_FLAG_EOF, effects);
+        ld_push_entry(ld, 0, MICROS_TTY_LDISC_FLAG_EOF, effects, stream);
         return true;
     }
 
     if (byte == '\n' || ld_cc_matches(ld, MICROS_TERMIOS_VEOL, byte)) {
-        ld_push_entry(ld, byte, MICROS_TTY_LDISC_FLAG_EOL, effects);
-        if (!effects->input_dropped && (echo || (byte == '\n' && (lflag & MICROS_TERMIOS_ECHONL) != 0))) {
+        if (ld_push_entry(ld, byte, MICROS_TTY_LDISC_FLAG_EOL, effects, stream)
+            && (echo || (byte == '\n' && (lflag & MICROS_TERMIOS_ECHONL) != 0))) {
             effects->echo[0] = byte;
             effects->echo_count = 1;
         }
         return true;
     }
 
-    /* Keep the console's canonical filtering of unused control bytes. */
-    if (byte == '\t' || byte == '\r' || byte >= 0x20U) {
-        ld_push_entry(ld, byte, 0, effects);
-        if (!effects->input_dropped && echo) {
+    /* PTYs pass ordinary bytes; preserve the legacy UART console filter. */
+    if (stream || byte == '\t' || byte == '\r' || byte >= 0x20U) {
+        if (ld_push_entry(ld, byte, 0, effects, stream) && echo) {
             effects->echo[0] = byte;
             effects->echo_count = 1;
         }
     }
     return true;
+}
+
+bool micros_tty_ldisc_input_byte(
+    struct micros_tty_ldisc *ld, uint8_t byte, struct micros_tty_ldisc_effects *effects
+)
+{
+    return ld_input_byte(ld, byte, effects, false);
+}
+
+bool micros_tty_ldisc_stream_byte(
+    struct micros_tty_ldisc *ld, uint8_t byte, struct micros_tty_ldisc_effects *effects
+)
+{
+    return ld_input_byte(ld, byte, effects, true);
 }
 
 bool micros_tty_ldisc_read_ready(

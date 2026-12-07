@@ -89,12 +89,14 @@ static enum micros_vfs_core_error release_process_owned_state(
 {
     struct micros_vfs_process_record *process =
         &state->processes[process_slot];
+    uint16_t pty = state->pty_waiters[process_slot].pair;
     uint16_t pipe;
 
     if (vfs_console_cleanup_pending_operation(state, endpoint, io, debt) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != MICROS_VFS_CORE_OK
+    if (vfs_pty_cancel(state, process_slot, io, false) != MICROS_VFS_CORE_OK
+        || vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != MICROS_VFS_CORE_OK
         || release_process_descriptors(
             state,
             process_slot,
@@ -111,6 +113,9 @@ static enum micros_vfs_core_error release_process_owned_state(
     vfs_zero_bytes(process, sizeof(*process));
     /* Removing a large waiting write may make the next write ready. Check
      * after closing descriptors, including any read end owned by the exiter. */
+    if (pty != 0 && vfs_pty_wake(state, pty, io) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     return pipe == 0 ? MICROS_VFS_CORE_OK : vfs_pipe_wake(state, pipe, io);
 }
 
@@ -464,6 +469,10 @@ enum micros_vfs_core_error vfs_process_interrupt(
         state->processes[process_slot].bg_ttin_reply_token = 0;
         vfs_prepare_result(&req, MICROS_VFS_RESULT_INTERRUPTED, &reply);
         if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    } else if (!console_only && state->pty_waiters[process_slot].pair != 0) {
+        if (vfs_pty_cancel(state, process_slot, io, true) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     } else if (!console_only && state->pipe_waiters[process_slot].pipe != 0) {

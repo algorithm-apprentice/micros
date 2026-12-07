@@ -1,6 +1,8 @@
 #include "lib/posix/posix_internal.h"
 
+#include <fcntl.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -67,9 +69,10 @@ static int terminal_operation(
     }
     if (error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_VFS_RESULT_OK) {
         if (output != NULL) {
+            bool string = command == MICROS_VFS_TTY_IOCTL_TTYNAME || command == MICROS_VFS_TTY_IOCTL_PTSNAME;
+
             if (result.count == 0 || result.count > size || result.position != 0
-                || (command != MICROS_VFS_TTY_IOCTL_TTYNAME && result.count != size)
-                || (command == MICROS_VFS_TTY_IOCTL_TTYNAME && client->page[result.count - 1] != 0)) {
+                || (string ? client->page[result.count - 1] != 0 : result.count != size)) {
                 error = MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
             } else {
                 memcpy(output, client->page, result.count);
@@ -167,7 +170,7 @@ void cfmakeraw(struct termios *attributes)
     attributes->c_cc[VTIME] = 0;
 }
 
-int ttyname_r(int fd, char *name, size_t size)
+static int terminal_name(int fd, uint32_t command, char *name, size_t size)
 {
     int saved_errno = errno;
     int rc;
@@ -181,11 +184,16 @@ int ttyname_r(int fd, char *name, size_t size)
     if (size > MICROS_VFS_TRANSFER_MAX) {
         size = MICROS_VFS_TRANSFER_MAX;
     }
-    rc = terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TTYNAME, 0, NULL, name, size, NULL);
+    rc = terminal_operation(fd, command, 0, NULL, name, size, NULL);
     int error = rc == 0 ? 0 : errno;
 
     errno = saved_errno;
     return error;
+}
+
+int ttyname_r(int fd, char *name, size_t size)
+{
+    return terminal_name(fd, MICROS_VFS_TTY_IOCTL_TTYNAME, name, size);
 }
 
 char *ttyname(int fd)
@@ -195,6 +203,41 @@ char *ttyname(int fd)
 
     if (result != 0) {
         errno = result;
+        return NULL;
+    }
+    return name;
+}
+
+int posix_openpt(int flags)
+{
+    if ((flags & O_ACCMODE) != O_RDWR || (flags & ~(O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC)) != 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    return open("/dev/ptmx", flags);
+}
+
+int grantpt(int fd)
+{
+    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_GRANTPT, 0, NULL, NULL, 0, NULL);
+}
+
+int unlockpt(int fd)
+{
+    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_UNLOCKPT, 0, NULL, NULL, 0, NULL);
+}
+
+int ptsname_r(int fd, char *name, size_t size)
+{
+    return terminal_name(fd, MICROS_VFS_TTY_IOCTL_PTSNAME, name, size);
+}
+
+char *ptsname(int fd)
+{
+    static char name[32];
+    int error = ptsname_r(fd, name, sizeof(name));
+
+    if (error != 0) {
+        errno = error;
         return NULL;
     }
     return name;

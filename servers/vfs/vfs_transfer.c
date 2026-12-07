@@ -117,7 +117,8 @@ enum micros_vfs_core_error vfs_copy_application_path(
     }
     if (request->type != MICROS_VFS_MESSAGE_OPEN && request->type != MICROS_VFS_MESSAGE_STAT
         && request->type != MICROS_VFS_MESSAGE_ACCESS
-        && vfs_console_path_is_selected(state->client_page, request->path_length)) {
+        && (vfs_console_path_is_selected(state->client_page, request->path_length)
+            || vfs_pty_path_is_selected(state->client_page, request->path_length))) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         *result = request->type == MICROS_VFS_MESSAGE_CHDIR || request->type == MICROS_VFS_MESSAGE_RMDIR
             ? MICROS_VFS_RESULT_NOT_DIRECTORY : MICROS_VFS_RESULT_ACCESS;

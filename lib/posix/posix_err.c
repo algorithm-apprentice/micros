@@ -66,6 +66,10 @@ int micros_posix_errno_from_vfs(enum micros_vfs_result result)
         return MICROS_POSIX_EISDIR;
     case MICROS_VFS_RESULT_DESCRIPTOR:
         return MICROS_POSIX_EBADF;
+    case MICROS_VFS_RESULT_DESCRIPTOR_LIMIT:
+        return MICROS_POSIX_EMFILE;
+    case MICROS_VFS_RESULT_OPEN_FILE_LIMIT:
+        return MICROS_POSIX_ENFILE;
     case MICROS_VFS_RESULT_ACCESS:
         return MICROS_POSIX_EACCES;
     case MICROS_VFS_RESULT_NO_SPACE:

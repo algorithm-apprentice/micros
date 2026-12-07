@@ -187,12 +187,51 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
 
 bool vfs_console_path_is_selected(const uint8_t *path, uint32_t length);
 
+bool vfs_pty_path_is_selected(const uint8_t *path, uint32_t length);
+bool vfs_kind_is_pty(enum micros_vfs_object_kind kind);
+bool vfs_pty_state_is_valid(const struct micros_vfs_state *state);
+bool vfs_pty_file_is_valid(const struct micros_vfs_state *state, const struct micros_vfs_open_file *file);
+
+void vfs_pty_open(
+    struct micros_vfs_state *state, size_t process_slot, size_t descriptor, size_t file_slot,
+    const struct micros_vfs_request *request, struct micros_vfs_result_action *action
+);
+void vfs_pty_path_metadata(
+    const struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_request *request,
+    struct micros_vfs_result_action *action
+);
+void vfs_pty_fstat(
+    const struct micros_vfs_state *state, const struct micros_vfs_open_file *file,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_pty_ioctl(
+    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file,
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_pty_transfer(
+    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file,
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_pty_release(
+    struct micros_vfs_state *state, const struct micros_vfs_open_file *file, const struct micros_vfs_io *io
+);
+enum micros_vfs_core_error vfs_pty_cancel(
+    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_io *io, bool interrupted
+);
+enum micros_vfs_core_error vfs_pty_wake(
+    struct micros_vfs_state *state, uint16_t pair, const struct micros_vfs_io *io
+);
+
 void vfs_console_open(
     struct micros_vfs_state *state, size_t process_slot, size_t descriptor, size_t open_file_slot,
     const struct micros_vfs_request *request, struct micros_vfs_result_action *action
 );
 
-enum micros_vfs_core_error vfs_console_handle_ioctl(
+enum micros_vfs_core_error vfs_copy_tty_control_buffer(
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io,
+    enum micros_vfs_client_direction direction, void *buffer, size_t size, struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_tty_handle_ioctl(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_request *request,
     const struct micros_vfs_io *io, struct micros_vfs_result_action *action
 );

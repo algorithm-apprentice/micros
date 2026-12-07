@@ -83,8 +83,11 @@ and deferred system interfaces follow.
 The first `SOM-13` slice adds `/dev/console`, configurable termios, window
 size, UART drain/flush, and all four noncanonical `VMIN`/`VTIME` modes
 ([ADR-0168](adr/0168-posix-termios-noncanonical-modes-and-ptys.md),
-`test-qemu-termios`). PTY pairs, controlling-terminal attachment, and the
-remaining termios controls are tracked in `SOM-13`.
+`test-qemu-termios`). The second slice adds four VFS-owned PTY pairs,
+`posix_openpt`/`grantpt`/`unlockpt`/`ptsname`, slave permissions, bidirectional
+canonical/raw I/O, and wait cancellation and close/reopen semantics. Timed
+PTY reads, controlling-terminal attachment, and remaining termios controls
+are tracked in `SOM-13`.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

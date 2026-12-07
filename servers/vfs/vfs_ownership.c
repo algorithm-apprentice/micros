@@ -313,6 +313,9 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
         return vfs_release_vnode_reference(state, closing.vnode - 1, io);
     case MICROS_VFS_OBJECT_PIPE:
         return vfs_pipe_release_end(state, closing.pipe - 1, closing.access, io);
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
+        return vfs_pty_release(state, &closing, io);
     case MICROS_VFS_OBJECT_CONSOLE:
         return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_NONE:
