@@ -80,8 +80,9 @@ copied MINIX or NetBSD source text).
   and the full utility suite fit comfortably inside the 64-block RAMFS seed).
 - Verify portable algorithms under host ASan/UBSan (`posix-utils` CTest,
   including randomized BRE/sort/tr/cut/chmod stress testing with replayable
-  seed) and verify real multi-utility shell pipelines, hard-linked `argv[0]`
-  dispatch, filesystem mutations, text processing, and recursive `rm -rf`
+  seed) and verify real multi-utility shell pipelines, `argv[0]` basename
+  dispatch (via `/etc/w/wc` copied with `cp -p` on RAMFS; hard-linked via `ln`
+  on MFS), filesystem mutations, text processing, and recursive `rm -rf`
   teardown on RISC-V64 QEMU `virt` with exact `resources=baseline` equality.
 
 ## Consequences

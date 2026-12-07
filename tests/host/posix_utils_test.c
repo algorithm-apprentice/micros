@@ -32,6 +32,14 @@ static bool test_bre_matcher(void)
     EXPECT_TRUE(pu_bre_match("\\^a\\.b\\$", "^a.b$", false) == 1);
     EXPECT_TRUE(pu_bre_match("\\^a\\.b\\$", "XaxbY", false) == 0);
     EXPECT_TRUE(pu_bre_match("[]a]", "]", false) == 1);
+    EXPECT_TRUE(pu_bre_match("[^]a]", "]", false) == 0);
+    EXPECT_TRUE(pu_bre_match("[^]a]", "b", false) == 1);
+    EXPECT_TRUE(pu_bre_match("[a-]", "-", false) == 1);
+    EXPECT_TRUE(pu_bre_match("^$", "", false) == 1);
+    EXPECT_TRUE(pu_bre_match("^$", "x", false) == 0);
+    EXPECT_TRUE(pu_bre_match("*abc", "*abc", false) == 1);
+    EXPECT_TRUE(pu_bre_match("a$b", "a$b", false) == 1);
+    EXPECT_TRUE(pu_bre_match("a^b", "a^b", false) == 1);
     EXPECT_TRUE(pu_bre_match("[unclosed", "abc", false) == -1);
     EXPECT_TRUE(pu_bre_match("bad\\", "abc", false) == -1);
     EXPECT_TRUE(pu_bre_match("[z-a]", "m", false) == -1);
@@ -109,37 +117,136 @@ static bool test_paths_tr_cut_sort(void)
     return true;
 }
 
-static bool test_randomized_bre_and_mode_fuzz(void)
+static uint64_t next_rng(uint64_t *state)
 {
-    static const char alphabet[] = "ab01.^$*[]-\\";
+    *state = *state * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+    return *state;
+}
+
+static bool test_randomized_algo_stress(void)
+{
+    static const char bre_alpha[] = "ab01.^$*[]-\\";
+    static const char mode_alpha[] = "ugoa+-=rwxXst,0178?";
+    static const char tr_alpha[] = "abc01-\\nt";
+    static const char cut_alpha[] = "01239,-x";
+    static const char sort_alpha[] = "-0129aAbB:";
     uint64_t seed = UINT64_C(0x505554494c534655);
     uint64_t rng = seed;
 
     for (size_t iter = 0; iter < 1000; ++iter) {
         char pat[24];
         char txt[24];
-        size_t plen;
-        size_t tlen;
+        size_t plen = 1U + (size_t)((next_rng(&rng) >> 32) % 16U);
+        size_t tlen = (size_t)((next_rng(&rng) >> 32) % 16U);
         int rc;
 
-        rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
-        plen = 1U + (size_t)((rng >> 32) % 16U);
-        tlen = (size_t)((rng >> 16) % 16U);
         for (size_t i = 0; i < plen; ++i) {
-            rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
-            pat[i] = alphabet[(rng >> 32) % (sizeof(alphabet) - 1U)];
+            pat[i] = bre_alpha[(next_rng(&rng) >> 32) % (sizeof(bre_alpha) - 1U)];
         }
         pat[plen] = '\0';
         for (size_t i = 0; i < tlen; ++i) {
-            rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
-            txt[i] = (char)('a' + ((rng >> 32) % 4U));
+            txt[i] = (char)('a' + ((next_rng(&rng) >> 32) % 4U));
         }
         txt[tlen] = '\0';
         rc = pu_bre_match(pat, txt, (iter & 1U) != 0);
         if (rc != -1 && rc != 0 && rc != 1) {
-            fprintf(stderr, "FUZZ FAIL seed=0x%" PRIx64 " iter=%zu pat=[%s] txt=[%s] rc=%d\n",
+            fprintf(stderr, "BRE FUZZ FAIL seed=0x%" PRIx64 " iter=%zu pat=[%s] txt=[%s] rc=%d\n",
                     seed, iter, pat, txt, rc);
             return false;
+        }
+
+        /* Mode parser stress: valid outputs always stay within 07777. */
+        {
+            char spec[16];
+            size_t slen = (size_t)((next_rng(&rng) >> 32) % 12U);
+            unsigned int cur = (unsigned int)(next_rng(&rng) & 07777U);
+            unsigned int out = 0;
+
+            for (size_t i = 0; i < slen; ++i) {
+                spec[i] = mode_alpha[(next_rng(&rng) >> 32) % (sizeof(mode_alpha) - 1U)];
+            }
+            spec[slen] = '\0';
+            if (pu_parse_mode(spec, cur, &out) && (out & ~07777U) != 0) {
+                fprintf(stderr, "MODE FUZZ FAIL seed=0x%" PRIx64 " iter=%zu spec=[%s] out=0%o\n",
+                        seed, iter, spec, out);
+                return false;
+            }
+        }
+
+        /* tr set expansion stress */
+        {
+            char spec[16];
+            unsigned char out[256];
+            size_t slen = (size_t)((next_rng(&rng) >> 32) % 12U);
+            size_t olen = 0;
+
+            for (size_t i = 0; i < slen; ++i) {
+                spec[i] = tr_alpha[(next_rng(&rng) >> 32) % (sizeof(tr_alpha) - 1U)];
+            }
+            spec[slen] = '\0';
+            if (pu_expand_tr_set(spec, out, sizeof(out), &olen) && olen > sizeof(out)) {
+                fprintf(stderr, "TR FUZZ FAIL seed=0x%" PRIx64 " iter=%zu spec=[%s] olen=%zu\n",
+                        seed, iter, spec, olen);
+                return false;
+            }
+        }
+
+        /* cut range parser stress: parsed ranges always satisfy 1 <= start <= end */
+        {
+            char spec[16];
+            struct pu_range ranges[PU_CUT_RANGE_MAX];
+            size_t slen = (size_t)((next_rng(&rng) >> 32) % 12U);
+            size_t rcount = 0;
+
+            for (size_t i = 0; i < slen; ++i) {
+                spec[i] = cut_alpha[(next_rng(&rng) >> 32) % (sizeof(cut_alpha) - 1U)];
+            }
+            spec[slen] = '\0';
+            if (pu_parse_cut_ranges(spec, ranges, PU_CUT_RANGE_MAX, &rcount)) {
+                for (size_t k = 0; k < rcount; ++k) {
+                    if (ranges[k].start == 0 || ranges[k].start > ranges[k].end) {
+                        fprintf(stderr, "CUT FUZZ FAIL seed=0x%" PRIx64 " iter=%zu spec=[%s]\n",
+                                seed, iter, spec);
+                        return false;
+                    }
+                }
+            }
+        }
+
+        /* sort comparator antisymmetry and transitivity check */
+        {
+            char s[3][12];
+            bool num = (iter & 1U) != 0;
+            bool icase = (iter & 2U) != 0;
+            bool rev = (iter & 4U) != 0;
+            int c01, c10, c12, c02;
+
+            for (int k = 0; k < 3; ++k) {
+                size_t len = (size_t)((next_rng(&rng) >> 32) % 8U);
+
+                for (size_t i = 0; i < len; ++i) {
+                    s[k][i] = sort_alpha[(next_rng(&rng) >> 32) % (sizeof(sort_alpha) - 1U)];
+                }
+                s[k][len] = '\0';
+            }
+            c01 = pu_compare_lines(s[0], s[1], num, icase, rev);
+            c10 = pu_compare_lines(s[1], s[0], num, icase, rev);
+            c12 = pu_compare_lines(s[1], s[2], num, icase, rev);
+            c02 = pu_compare_lines(s[0], s[2], num, icase, rev);
+            if (
+                pu_compare_lines(s[0], s[0], num, icase, rev) != 0
+                || ((c01 < 0) != (c10 > 0))
+                || ((c01 > 0) != (c10 < 0))
+                || (c01 < 0 && c12 < 0 && !(c02 < 0))
+                || (c01 > 0 && c12 > 0 && !(c02 > 0))
+            ) {
+                fprintf(
+                    stderr,
+                    "SORT FUZZ FAIL seed=0x%" PRIx64 " iter=%zu a=[%s] b=[%s] c=[%s]\n",
+                    seed, iter, s[0], s[1], s[2]
+                );
+                return false;
+            }
         }
     }
     return true;
@@ -151,7 +258,7 @@ int main(void)
         !test_bre_matcher()
         || !test_mode_and_ls_format()
         || !test_paths_tr_cut_sort()
-        || !test_randomized_bre_and_mode_fuzz()
+        || !test_randomized_algo_stress()
     ) {
         return 1;
     }

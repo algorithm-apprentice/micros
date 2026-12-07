@@ -350,6 +350,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-timers",
                         "test-qemu-posix-libc",
                         "test-qemu-posix-shell",
+                        "test-qemu-posix-utils",
                     ]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
@@ -1135,6 +1136,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-timers": "tests/qemu/timers_probe.c",
             "test-qemu-posix-libc": "tests/qemu/posix_libc_probe.c",
             "test-qemu-posix-shell": "tests/qemu/posix_shell_unlink.c",
+            "test-qemu-posix-utils": "user/posix_utils/pu_main.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),

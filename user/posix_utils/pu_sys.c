@@ -1,0 +1,233 @@
+#include "user/posix_utils/pu_core.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+extern char **environ;
+
+int pu_cmd_basename(int argc, char **argv)
+{
+    int argi = 1;
+    char *out;
+
+    if (argi < argc && strcmp(argv[argi], "--") == 0) {
+        ++argi;
+    }
+    if (argc - argi < 1 || argc - argi > 2) {
+        (void)fprintf(stderr, "basename: usage: basename string [suffix]\n");
+        return 1;
+    }
+    out = (char *)malloc(PATH_MAX);
+    if (out == NULL) {
+        return 1;
+    }
+    if (!pu_basename(argv[argi], argc - argi == 2 ? argv[argi + 1] : NULL, out, PATH_MAX)) {
+        free(out);
+        return 1;
+    }
+    (void)printf("%s\n", out);
+    free(out);
+    return fflush(stdout) == 0 ? 0 : 1;
+}
+
+int pu_cmd_dirname(int argc, char **argv)
+{
+    int argi = 1;
+    char *out;
+
+    if (argi < argc && strcmp(argv[argi], "--") == 0) {
+        ++argi;
+    }
+    if (argc - argi != 1) {
+        (void)fprintf(stderr, "dirname: usage: dirname string\n");
+        return 1;
+    }
+    out = (char *)malloc(PATH_MAX);
+    if (out == NULL) {
+        return 1;
+    }
+    if (!pu_dirname(argv[argi], out, PATH_MAX)) {
+        free(out);
+        return 1;
+    }
+    (void)printf("%s\n", out);
+    free(out);
+    return fflush(stdout) == 0 ? 0 : 1;
+}
+
+int pu_cmd_id(int argc, char **argv)
+{
+    bool opt_u = false;
+    bool opt_g = false;
+    bool opt_r = false;
+    int opt;
+
+    optind = 1;
+    opterr = 0;
+    while ((opt = getopt(argc, argv, "ugr")) != -1) {
+        if (opt == 'u') opt_u = true;
+        else if (opt == 'g') opt_g = true;
+        else if (opt == 'r') opt_r = true;
+        else {
+            (void)fprintf(stderr, "id: invalid option -%c\n", optopt);
+            return 1;
+        }
+    }
+    if (opt_u && opt_g) {
+        (void)fprintf(stderr, "id: cannot specify both -u and -g\n");
+        return 1;
+    }
+    if (opt_r && !opt_u && !opt_g) {
+        (void)fprintf(stderr, "id: -r requires -u or -g\n");
+        return 1;
+    }
+    if (opt_u) {
+        (void)printf("%u\n", (unsigned int)(opt_r ? getuid() : geteuid()));
+    } else if (opt_g) {
+        (void)printf("%u\n", (unsigned int)(opt_r ? getgid() : getegid()));
+    } else {
+        (void)printf("uid=%u gid=%u\n", (unsigned int)getuid(), (unsigned int)getgid());
+    }
+    return fflush(stdout) == 0 ? 0 : 1;
+}
+
+int pu_cmd_env(int argc, char **argv)
+{
+    static char *empty_env[1] = {NULL};
+    int i = 1;
+
+    if (i < argc && (strcmp(argv[i], "-i") == 0 || strcmp(argv[i], "-") == 0)) {
+        environ = empty_env;
+        ++i;
+    }
+    while (i < argc && strchr(argv[i], '=') != NULL) {
+        const char *eq = strchr(argv[i], '=');
+        size_t nlen = (size_t)(eq - argv[i]);
+        char *name = strndup(argv[i], nlen);
+
+        if (name == NULL || setenv(name, eq + 1, 1) != 0) {
+            free(name);
+            return 125;
+        }
+        free(name);
+        ++i;
+    }
+    if (i >= argc) {
+        if (environ != NULL) {
+            for (size_t k = 0; environ[k] != NULL; ++k) {
+                (void)printf("%s\n", environ[k]);
+            }
+        }
+        return fflush(stdout) == 0 ? 0 : 1;
+    }
+    (void)execvp(argv[i], argv + i);
+    {
+        int err = errno;
+
+        (void)fprintf(stderr, "env: %s: %s\n", argv[i], strerror(err));
+        return err == ENOENT ? 127 : 126;
+    }
+}
+
+int pu_cmd_sleep(int argc, char **argv)
+{
+    int argi = 1;
+    const char *p;
+    time_t sec = 0;
+    long nsec = 0;
+    bool has_digit = false;
+    struct timespec req;
+
+    if (argi < argc && strcmp(argv[argi], "--") == 0) {
+        ++argi;
+    }
+    if (argc - argi != 1 || argv[argi][0] == '\0') {
+        (void)fprintf(stderr, "sleep: usage: sleep seconds\n");
+        return 1;
+    }
+    p = argv[argi];
+    while (isdigit((unsigned char)*p)) {
+        has_digit = true;
+        if (sec > 3600000) {
+            return 1;
+        }
+        sec = sec * 10 + (*p++ - '0');
+    }
+    if (*p == '.') {
+        long mult = 100000000L;
+
+        ++p;
+        while (isdigit((unsigned char)*p)) {
+            has_digit = true;
+            if (mult > 0) {
+                nsec += (*p - '0') * mult;
+                mult /= 10;
+            }
+            ++p;
+        }
+    }
+    if (!has_digit || *p != '\0') {
+        (void)fprintf(stderr, "sleep: invalid time interval '%s'\n", argv[argi]);
+        return 1;
+    }
+    req.tv_sec = sec;
+    req.tv_nsec = nsec;
+    return nanosleep(&req, NULL) == 0 ? 0 : 1;
+}
+
+int pu_cmd_echo(int argc, char **argv)
+{
+    int i = 1;
+    bool nl = true;
+
+    if (argc > 1 && strcmp(argv[1], "-n") == 0) {
+        nl = false;
+        i = 2;
+    }
+    for (; i < argc; ++i) {
+        if (i > (nl ? 1 : 2)) {
+            (void)putchar(' ');
+        }
+        (void)fputs(argv[i], stdout);
+    }
+    if (nl) {
+        (void)putchar('\n');
+    }
+    return fflush(stdout) == 0 ? 0 : 1;
+}
+
+int pu_cmd_pwd(int argc, char **argv)
+{
+    char *cwd;
+
+    (void)argc;
+    (void)argv;
+    cwd = (char *)malloc(PATH_MAX);
+    if (cwd == NULL || getcwd(cwd, PATH_MAX) == NULL) {
+        free(cwd);
+        return 1;
+    }
+    (void)printf("%s\n", cwd);
+    free(cwd);
+    return fflush(stdout) == 0 ? 0 : 1;
+}
+
+int pu_cmd_true(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    return 0;
+}
+
+int pu_cmd_false(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    return 1;
+}

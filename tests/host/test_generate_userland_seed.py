@@ -112,6 +112,27 @@ class UserlandSeedTest(unittest.TestCase):
             )
             self.assertEqual(before, output.read_bytes())
 
+    def test_posix_utils_minimal_seed_set(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "posix_utils": parse_elf(build_application_elf()),
+        }
+        seed = generate_userland_seed.build_userland_seed(minimal)
+        files = seed_files(seed)
+        self.assertEqual(
+            {"/sbin/init", "/bin/sh", "/bin/putils", "/etc/motd"},
+            set(files),
+        )
+        self.assertEqual(8, generate_ramfs_seed.HEADER.unpack_from(seed)[5])
+        self.assertEqual(
+            generate_ramfs_seed.image_digest(seed),
+            generate_ramfs_seed.HEADER.unpack_from(seed)[9],
+        )
+        del minimal["shell"]
+        with self.assertRaises(ElfFormatError):
+            generate_userland_seed.build_userland_seed(minimal)
+
 
 if __name__ == "__main__":
     unittest.main()
