@@ -25,6 +25,13 @@ pseudo-terminal (PTY) master/slave pairs (`SOM-13`).
 
 ## Decision
 
+Deliver the console path first and use the same line discipline for PTYs in a
+follow-up. The console slice implements attribute get/set, input/output
+flush, output drain, window-size get/set, and terminal identification. The
+PTY session binding protocol and its tests are subsequent work. Terminal
+flow control, modem/baud-rate programming, break generation, and background
+attribute-change signaling remain open under `SOM-13`.
+
 ### 1. Shared POSIX Terminal Wire Protocol and Line Discipline (`include/micros/termios.h`, `lib/tty/tty_ldisc.c`)
 
 Define compact fixed-size wire structures (`struct micros_termios_wire`,
@@ -45,7 +52,7 @@ server and VFS pseudo-terminals:
   - Input flushing (`TCIFLUSH`, `TCIOFLUSH`, `TCSAFLUSH`).
 - **Output processing (`c_oflag`)**:
   - `OPOST | ONLCR` (`\n` -> `\r\n`) versus raw binary output when `!OPOST` or
-    `!ONLCR`.
+    `!ONLCR`; `OPOST | OCRNL` can map a carriage return to a newline.
 - **Canonical defaults**:
   - Initial terminal state matches the existing v0.1 canonical console defaults
     (`ICRNL`, `OPOST | ONLCR`, `CS8 | CREAD | CLOCAL`,
@@ -56,13 +63,16 @@ server and VFS pseudo-terminals:
 ### 2. Console TTY and VFS Terminal IOCTL Protocol (`include/micros/tty.h`, `include/micros/vfs.h`, `servers/tty/`, `servers/vfs/`)
 
 - Extend `servers/tty/` with direct-grant `MICROS_TTY_MESSAGE_GET_TERMIOS` /
-  `SET_TERMIOS` (`TCSANOW`, `TCSADRAIN`, `TCSAFLUSH`), `FLUSH`, and
-  `GET_WINSIZE` / `SET_WINSIZE`, while keeping the existing async read/write
-  protocol and resident page budget intact.
+  `SET_TERMIOS` (`TCSANOW`, `TCSADRAIN`, `TCSAFLUSH`), `FLUSH`,
+  `GET_WINSIZE` / `SET_WINSIZE`, and `DRAIN`. Drain and drain-before-set check
+  both the software output FIFO and the hardware transmitter-idle bit. When
+  busy, libc sleeps and retries without parking the VFS or TTY receive loop.
+  Keep the existing asynchronous read/write lifetimes and resident page budgets.
 - Add `MICROS_VFS_MESSAGE_TTY_IOCTL` (`0x00040022`) to VFS supporting:
-  - `TCGETS`, `TCSETS`/`TCSETSW`/`TCSETSF`, `TCFLSH`, `TCDRAIN`, `TCSBRK`,
-    `TCFLOW`, `TIOCGWINSZ`, `TIOCSWINSZ`, `TIOCSCTTY`, `TIOCGPGRP`,
-    `TIOCSPGRP`, `UNLOCKPT`, `PTSNAME`, `TTYNAME`, and `ISATTY`.
+  - Console commands: `TCGETS`, `TCSETS`/`TCSETSW`/`TCSETSF`, `TCFLSH`,
+    `TCDRAIN`, `TIOCGWINSZ`, `TIOCSWINSZ`, `TCGETSID`, and `TTYNAME`.
+    The existing PM calls still implement `tcgetpgrp` and `tcsetpgrp`.
+  - PTY commands in the follow-up include `TIOCSCTTY`, `UNLOCKPT`, and `PTSNAME`.
 - Add `MICROS_VFS_RESULT_NOT_TTY` (`ENOTTY`), `MICROS_VFS_RESULT_TIMED_WAIT`
   (carrying `(VMIN, VTIME)` metadata for noncanonical `VTIME > 0` reads), and
   `MICROS_VFS_READ_FLAG_NONBLOCK` on `MICROS_VFS_MESSAGE_READ` so `read()` can
@@ -78,13 +88,26 @@ server and VFS pseudo-terminals:
   - `VMIN > 0, VTIME > 0`: blocks natively in VFS/TTY until the first byte
     arrives (no initial timeout), then runs the `VTIME * 100 ms` inter-byte
     timeout loop until `min(count, VMIN)` bytes arrive or the inter-byte timer
-    expires.
+    expires. Return a partial count if a caught signal follows copied bytes;
+    return `EINTR` if no bytes have been copied. An `O_NONBLOCK` read bypasses
+    both timing and the minimum, but still requires a delimiter in canonical mode.
+    The console still has one asynchronous operation slot. A distinct console
+    data request can report `EBUSY` while that slot is retained; scalar controls
+    and the separate synchronous attribute bounce can make progress.
+
+The console preserves completed input lines; a terminal signal character
+discards the unfinished input line unless `NOFLSH` is set. Explicit input
+flush discards both cooked input and pending UART
+input. Console speeds are stored attributes; the UART's fixed hardware
+settings remain in force in this slice.
 
 ### 3. VFS Pseudo-Terminals (`servers/vfs/vfs_pty.c`)
 
 - Maintain a bounded pool of `MICROS_VFS_PTY_CAPACITY = 4` master/slave PTY
   pairs inside VFS (staying well within `MICROS_VFS_RESIDENT_PAGE_LIMIT = 80`).
-- Handle synthetic character-device paths in VFS without mutating RAMFS/MFS:
+- Handle synthetic character-device paths in VFS without mutating RAMFS/MFS.
+  The console slice provides `open` and `stat` for the exact `/dev/console`
+  path; the following PTY paths are added with the PTY pool:
   - `/dev/ptmx` (`posix_openpt`): allocates a locked PTY pair and returns a
     `MICROS_VFS_OBJECT_PTY_MASTER` descriptor.
   - `/dev/pts/0` .. `/dev/pts/3`: opens the unlocked slave as
@@ -103,37 +126,37 @@ server and VFS pseudo-terminals:
 ### 4. Public POSIX Headers and Libc (`include/posix/`, `lib/posix/`)
 
 - Add `include/posix/termios.h` (`struct termios`, `tcgetattr`, `tcsetattr`,
-  `tcsendbreak`, `tcdrain`, `tcflush`, `tcflow`, `cfgetispeed`, `cfgetospeed`,
+  `tcdrain`, `tcflush`, `cfgetispeed`, `cfgetospeed`,
   `cfsetispeed`, `cfsetospeed`, `cfmakeraw`, `tcgetsid`) and
   `include/posix/sys/ioctl.h` (`struct winsize`, `TIOCGWINSZ`, `TIOCSWINSZ`,
-  `TIOCSCTTY`, `TIOCGPGRP`, `TIOCSPGRP`, `ioctl`).
-- Extend `include/posix/stdlib.h` (`posix_openpt`, `grantpt`, `unlockpt`,
-  `ptsname`, `ptsname_r`), `include/posix/unistd.h` (`ttyname`, `ttyname_r`),
-  and `include/posix/fcntl.h` (`O_NOCTTY`).
+  `TIOCGPGRP`, `TIOCSPGRP`, `ioctl`), and add `ttyname`/`ttyname_r` to `<unistd.h>`.
+- With PTYs, extend `include/posix/stdlib.h` (`posix_openpt`, `grantpt`, `unlockpt`,
+  `ptsname`, `ptsname_r`), extend `include/posix/fcntl.h` with `O_NOCTTY`,
+  and add `TIOCSCTTY` to `<sys/ioctl.h>`.
 - Implement freestanding wrappers in `lib/posix/posix_termios.c` and integrate
   `VTIME` read handling in `lib/posix/posix_unistd.c`.
 
 ### 5. Verification
 
-- Host ASan/UBSan unit and replayable-seed randomized model test
-  `tests/host/tty_ldisc_test.c` (`tty-ldisc` CTest) covering every `termios`
+- Host ASan/UBSan unit and replayable-seed randomized test
+  `tests/host/tty_ldisc_test.c` (`tty-ldisc` CTest) covering the implemented
   flag, canonical/raw editing, `VEOF`, `ISIG`, `ONLCR`, and `VMIN`/`VTIME`
   readiness invariant.
-- Host ASan/UBSan VFS tests covering PTY lifecycle, locking, `/dev/pts/N`,
-  `/dev/tty`, master<->slave I/O, and teardown.
 - Real RISC-V64 QEMU integration gate `test-qemu-termios`
   (`MICROS_BUILD_TERMIOS_TEST` -> `/sbin/termiostest`, pure standard POSIX C
-  with zero `micros/*.h` includes) exercising console `termios`/`winsize`,
-  PTY open/unlock/slave open, canonical echo & `VEOF`, all four `VMIN`/`VTIME`
-  noncanonical regimes, `ONLCR` vs raw output, `TCIFLUSH`, `TIOCSCTTY` +
-  `/dev/tty` + `ISIG` `SIGINT` delivery, EOF on master close, and exact
-  `resources=baseline`.
+  with zero `micros/*.h` includes) exercises console `termios`/`winsize`,
+  canonical echo and `VEOF`, all four `VMIN`/`VTIME` noncanonical regimes,
+  `O_NONBLOCK`, signal interruption, binary UART input/output, and exact
+  `resources=baseline` after restoring the original settings.
+- The PTY follow-up adds host VFS tests for allocation, locking, I/O, and
+  teardown, and target evidence for `/dev/ptmx`, `/dev/pts/N`, `/dev/tty`,
+  hangup, and foreground-group signaling through PM.
 
 ## Consequences
 
-- `micros` satisfies `SOM-13` POSIX terminal, `termios`, noncanonical
-  `VMIN`/`VTIME`, `ioctl`/`winsize`, and PTY semantics across both the real
-  UART console and VFS pseudo-terminals with zero kernel changes and unchanged
-  application ELF and service resident-page policies.
+- The console extends the TTY/VFS protocol without granting applications
+  access to the TTY endpoint or changing application and service page limits.
+  Completion of `SOM-13` still requires the outstanding controls and PTY
+  follow-up.
 - Interactive login daemons (`getty`/`login`) remain optional user-space
   programs outside mandatory POSIX System Interfaces.

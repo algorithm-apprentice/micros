@@ -64,6 +64,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("credentials_probe", "/sbin/credtest"),)
     if "timers_probe" in images:
         paths += (("timers_probe", "/sbin/timertest"),)
+    if "termios" in images:
+        paths += (("termios", "/sbin/termiostest"),)
     if "posix_libc_probe" in images:
         paths += (("posix_libc_probe", "/sbin/posixtest"),)
     if "posix_sysdb_probe" in images:
@@ -131,6 +133,7 @@ def main(argv=None):
     parser.add_argument("--job-control-probe-elf", type=Path)
     parser.add_argument("--credentials-probe-elf", type=Path)
     parser.add_argument("--timers-probe-elf", type=Path)
+    parser.add_argument("--termios-elf", type=Path)
     parser.add_argument("--posix-libc-probe-elf", type=Path)
     parser.add_argument("--posix-sysdb-probe-elf", type=Path)
     parser.add_argument("--posix-shell-unlink-elf", type=Path)
@@ -161,6 +164,8 @@ def main(argv=None):
             images["credentials_probe"] = check_application_elf.load_validated_elf(arguments.credentials_probe_elf)
         if arguments.timers_probe_elf is not None:
             images["timers_probe"] = check_application_elf.load_validated_elf(arguments.timers_probe_elf)
+        if arguments.termios_elf is not None:
+            images["termios"] = check_application_elf.load_validated_elf(arguments.termios_elf)
         if arguments.posix_libc_probe_elf is not None:
             images["posix_libc_probe"] = check_application_elf.load_validated_elf(arguments.posix_libc_probe_elf)
         if arguments.posix_sysdb_probe_elf is not None:

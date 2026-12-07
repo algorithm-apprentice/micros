@@ -57,7 +57,7 @@ static bool test_canonical_editing_eof_and_signals(void)
     EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 'h', &fx));
     EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 'i', &fx));
     EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 0x04, &fx));
-    EXPECT_TRUE(micros_tty_ldisc_read_stage(&ld, buf, sizeof(buf), &bytes, &entries));
+    EXPECT_TRUE(micros_tty_ldisc_read_stage(&ld, buf, 2, &bytes, &entries));
     EXPECT_TRUE(bytes == 2 && entries == 3 && memcmp(buf, "hi", 2) == 0);
     micros_tty_ldisc_read_commit(&ld, entries);
     EXPECT_TRUE(micros_tty_ldisc_validate(&ld) && ld.input_count == 0);

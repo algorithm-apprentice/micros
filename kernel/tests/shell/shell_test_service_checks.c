@@ -175,10 +175,11 @@ static bool init_shell_terminal_empty(
         && !tty->pending_write.active
         && !tty->read_completion.active
         && !tty->write_completion.active
-        && tty->terminal.input_count == 0
-        && tty->terminal.current_line_length == 0
-        && tty->terminal.completed_line_count == 0
+        && tty->terminal.ldisc.input_count == 0
+        && tty->terminal.ldisc.current_line_length == 0
+        && tty->terminal.ldisc.completed_line_count == 0
         && tty->terminal.read_staging_length == 0
+        && !tty->terminal.read_staging_eof
         && uart->raw_count == 0
         && uart->raw_head == uart->raw_tail
         && uart->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY

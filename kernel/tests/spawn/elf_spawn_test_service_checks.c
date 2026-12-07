@@ -115,7 +115,7 @@ static bool elf_spawn_terminal_empty(const struct micros_tty_service_state *tty)
 {
     return tty->owned && !tty->pending_read.active && !tty->pending_write.active
         && !tty->read_completion.active
-        && !tty->write_completion.active && tty->terminal.input_count == 0
+        && !tty->write_completion.active && tty->terminal.ldisc.input_count == 0
         && tty->terminal.read_staging_length == 0;
 }
 

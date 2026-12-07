@@ -508,6 +508,7 @@ static bool prepare_ready_interrupt_race(
         || micros_tty_read_stage(
             &tty_service.terminal,
             UINT64_C(1),
+            false,
             &staged_count
         ) != MICROS_TTY_CORE_OK
         || staged_count != 1

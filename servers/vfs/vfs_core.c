@@ -1,5 +1,7 @@
 #include "servers/vfs/vfs_internal.h"
 
+#include "lib/vfs/vfs_protocol.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -34,6 +36,7 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_CHOWN:
     case MICROS_VFS_MESSAGE_FCHOWN:
     case MICROS_VFS_MESSAGE_ACCESS:
+    case MICROS_VFS_MESSAGE_TTY_IOCTL:
         return true;
     default:
         return false;
@@ -459,7 +462,7 @@ static enum micros_vfs_core_error prepare_application_request(
         );
         return MICROS_VFS_CORE_OK;
     }
-    if (request->flags != 0) {
+    if (!micros_vfs_request_flags_are_valid(request->type, request->flags)) {
         vfs_prepare_result(
             request,
             MICROS_VFS_RESULT_MALFORMED,
@@ -583,6 +586,8 @@ static enum micros_vfs_core_error dispatch_application_request(
         return vfs_cred_handle_chown(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_ACCESS:
         return vfs_cred_handle_access(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_TTY_IOCTL:
+        return vfs_console_handle_ioctl(state, process_slot, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

@@ -13,11 +13,11 @@ static bool tty_model_compare_resident_buffers(
 {
     MODEL_EXPECT(
         model,
-        work->terminal->input_head == work->reference->input_head
-        && work->terminal->input_count == work->reference->input_count
-        && work->terminal->current_line_length
+        work->terminal->ldisc.input_head == work->reference->input_head
+        && work->terminal->ldisc.input_count == work->reference->input_count
+        && work->terminal->ldisc.current_line_length
             == work->reference->current_line_length
-        && work->terminal->completed_line_count
+        && work->terminal->ldisc.completed_line_count
             == work->reference->completed_line_count
         && work->terminal->input_drop_count
             == work->reference->input_drop_count
@@ -25,9 +25,9 @@ static bool tty_model_compare_resident_buffers(
     for (work->index = 0; work->index < MICROS_TTY_INPUT_CAPACITY; ++work->index) {
         MODEL_EXPECT(
             model,
-            work->terminal->input[work->index].byte
+            work->terminal->ldisc.input[work->index].byte
                 == work->reference->input[work->index].byte
-            && work->terminal->input[work->index].flags
+            && work->terminal->ldisc.input[work->index].flags
                 == work->reference->input[work->index].flags
         );
     }

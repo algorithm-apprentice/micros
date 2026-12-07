@@ -34,6 +34,7 @@ enum micros_tty_service_release {
 
 struct micros_tty_service_request {
     bool active;
+    bool nonblocking;
     uint64_t request_id;
     micros_grant_t grant;
     uint64_t grant_offset;
@@ -42,6 +43,7 @@ struct micros_tty_service_request {
 
 struct micros_tty_service_completion {
     bool active;
+    uint16_t read_timing;
     enum micros_tty_result result;
     uint64_t request_id;
     uint64_t transferred_count;

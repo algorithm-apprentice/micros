@@ -102,13 +102,13 @@ static bool tty_input_is_empty_and_zero(
     const struct micros_tty_state *state
 )
 {
-    return state->input_head < MICROS_TTY_INPUT_CAPACITY
-        && state->input_count == 0
-        && state->current_line_length == 0
-        && state->completed_line_count == 0
+    return state->ldisc.input_head < MICROS_TTY_INPUT_CAPACITY
+        && state->ldisc.input_count == 0
+        && state->ldisc.current_line_length == 0
+        && state->ldisc.completed_line_count == 0
         && bytes_are_zero(
-            (const uint8_t *)state->input,
-            sizeof(state->input)
+            (const uint8_t *)state->ldisc.input,
+            sizeof(state->ldisc.input)
         );
 }
 
@@ -120,19 +120,22 @@ static bool same_terminal(
 {
     return (
         a->initialization_magic == b->initialization_magic
-        && SAME(a, b, input)
+        && SAME(a, b, ldisc.input)
         && (
-            a->input_head == b->input_head
+            a->ldisc.input_head == b->ldisc.input_head
             || (
                 normalize_empty_heads
                 && tty_input_is_empty_and_zero(a)
                 && tty_input_is_empty_and_zero(b)
             )
         )
-        && a->input_count == b->input_count
-        && a->current_line_length == b->current_line_length
-        && a->completed_line_count == b->completed_line_count
+        && a->ldisc.input_count == b->ldisc.input_count
+        && a->ldisc.current_line_length == b->ldisc.current_line_length
+        && a->ldisc.completed_line_count == b->ldisc.completed_line_count
         && a->read_staging_length == b->read_staging_length
+        && a->read_staging_eof == b->read_staging_eof
+        && SAME(a, b, ldisc.termios)
+        && SAME(a, b, ldisc.winsize)
         && a->receive_error_count == b->receive_error_count
         && a->input_drop_count == b->input_drop_count
         && a->echo_drop_count == b->echo_drop_count

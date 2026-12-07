@@ -1,8 +1,12 @@
 #include "lib/posix/posix_internal.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <signal.h>
 #include <unistd.h>
+
+/* An interrupted polling operation can resume between two individual IPC calls. */
+volatile sig_atomic_t micros_posix_signal_epoch;
 
 struct sig_handler_slot {
     void (*handler)(int);
@@ -19,6 +23,7 @@ static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *
     if (signo >= 1U && signo < NSIG) {
         struct sig_handler_slot slot = sig_table[signo];
 
+        micros_posix_signal_epoch = micros_posix_signal_epoch == INT_MAX ? 0 : micros_posix_signal_epoch + 1;
         if ((slot.flags & SA_RESETHAND) != 0) {
             sig_table[signo] = (struct sig_handler_slot){0};
         }

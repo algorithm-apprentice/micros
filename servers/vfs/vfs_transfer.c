@@ -12,14 +12,16 @@ enum micros_vfs_core_error vfs_create_backend_grant(
 )
 {
     enum micros_vfs_backend_grant_result grant_result;
+    /* Short controls may use the client page while console I/O retains the backend page. */
+    enum micros_vfs_page_owner owner = local == state->client_page
+        ? state->client_page_owner : state->backend_page_owner;
 
     if (
         io == NULL
         || io->backend_grant_create == NULL
         || grant == NULL
         || result == NULL
-        || state->backend_page_owner
-            != MICROS_VFS_PAGE_SYNCHRONOUS
+        || owner != MICROS_VFS_PAGE_SYNCHRONOUS
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

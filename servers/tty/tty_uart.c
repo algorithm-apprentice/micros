@@ -25,6 +25,7 @@ enum {
     UART_LSR_DATA_READY = 0x01,
     UART_LSR_ERROR_MASK = 0x1e,
     UART_LSR_TRANSMIT_EMPTY = 0x20,
+    UART_LSR_TRANSMITTER_IDLE = 0x40,
     UART_DRAIN_LIMIT = 256,
 };
 
@@ -371,9 +372,68 @@ static bool transmit_available(
     return uart->output_count == 0 || uart->raw_count == MICROS_TTY_UART_OUTPUT_LOW_WATER;
 }
 
+enum micros_tty_uart_error micros_tty_uart_flush(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    uint32_t queue
+)
+{
+    if (uart == NULL || !bus_is_valid(bus) || queue > MICROS_TERMIOS_TCIOFLUSH) {
+        return MICROS_TTY_UART_ERROR_ARGUMENT;
+    }
+    if (!uart_metadata_is_valid(uart)) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    uint8_t fifo_control = 1; /* Keep FIFOs enabled. */
+
+    if (queue != MICROS_TERMIOS_TCOFLUSH) {
+        uart->raw_tail = uart->raw_head;
+        uart->raw_count = 0;
+        if (uart->modem_control == UART_MCR_DTR) {
+            uart->modem_control = UART_MCR_DTR_RTS;
+            bus_write(bus, MICROS_TTY_UART_REGISTER_MCR, uart->modem_control);
+        }
+        fifo_control |= 2;
+    }
+    if (queue != MICROS_TERMIOS_TCIFLUSH) {
+        uart->output_tail = uart->output_head;
+        uart->output_count = 0;
+        update_transmit_interrupt(uart, bus);
+        fifo_control |= 4;
+    }
+    bus_write(bus, MICROS_TTY_UART_REGISTER_IIR_FCR, fifo_control);
+    return MICROS_TTY_UART_OK;
+}
+
 bool micros_tty_uart_output_pending(const struct micros_tty_uart_state *uart)
 {
     return uart != NULL && uart->output_count != 0;
+}
+
+enum micros_tty_uart_error micros_tty_uart_output_drained(
+    const struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    struct micros_tty_state *terminal,
+    bool *drained
+)
+{
+    if (drained == NULL || !bus_is_valid(bus)) {
+        return MICROS_TTY_UART_ERROR_ARGUMENT;
+    }
+    if (micros_tty_uart_validate_metadata(uart, terminal) != MICROS_TTY_UART_OK) {
+        return MICROS_TTY_UART_ERROR_INVARIANT;
+    }
+    *drained = false;
+    if (uart->output_count == 0) {
+        uint8_t status = bus_read(bus, MICROS_TTY_UART_REGISTER_LSR);
+
+        if (micros_tty_record_receive_status(terminal, (status & UART_LSR_ERROR_MASK) != 0, 0)
+            != MICROS_TTY_CORE_OK) {
+            return MICROS_TTY_UART_ERROR_INVARIANT;
+        }
+        *drained = (status & UART_LSR_TRANSMITTER_IDLE) != 0;
+    }
+    return MICROS_TTY_UART_OK;
 }
 
 enum micros_tty_uart_error micros_tty_uart_output_span(
@@ -404,6 +464,7 @@ enum micros_tty_uart_error micros_tty_uart_output_span(
 enum micros_tty_uart_error micros_tty_uart_commit_output(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
+    uint32_t output_flags,
     size_t copied_count,
     struct micros_tty_uart_output_effects *effects
 )
@@ -426,7 +487,8 @@ enum micros_tty_uart_error micros_tty_uart_commit_output(
     }
     cursor = uart->output_head;
     while (committed.consumed_source < copied_count) {
-        if (uart->output[cursor] == '\n') {
+        if (uart->output[cursor] == '\n'
+            && (output_flags & MICROS_TERMIOS_DEFAULT_OFLAG) == MICROS_TERMIOS_DEFAULT_OFLAG) {
             if (free_count - committed.produced_bytes >= 2) {
                 uart->output[cursor] = '\r';
                 cursor = (cursor + 1) % MICROS_TTY_UART_OUTPUT_CAPACITY;
@@ -436,6 +498,11 @@ enum micros_tty_uart_error micros_tty_uart_commit_output(
                 committed.produced_bytes += 2;
             }
             break;
+        }
+        if (uart->output[cursor] == '\r'
+            && (output_flags & (MICROS_TERMIOS_OPOST | MICROS_TERMIOS_OCRNL))
+                == (MICROS_TERMIOS_OPOST | MICROS_TERMIOS_OCRNL)) {
+            uart->output[cursor] = '\n';
         }
         cursor = (cursor + 1) % MICROS_TTY_UART_OUTPUT_CAPACITY;
         ++committed.consumed_source;
@@ -460,6 +527,7 @@ enum micros_tty_uart_error micros_tty_uart_commit_output(
 enum micros_tty_uart_error micros_tty_uart_echo(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
+    uint32_t output_flags,
     uint8_t byte,
     struct micros_tty_uart_output_effects *effects
 )
@@ -480,7 +548,7 @@ enum micros_tty_uart_error micros_tty_uart_echo(
         return MICROS_TTY_UART_OK;
     }
     span[0] = byte;
-    return micros_tty_uart_commit_output(uart, bus, 1, effects);
+    return micros_tty_uart_commit_output(uart, bus, output_flags, 1, effects);
 }
 
 enum micros_tty_uart_error micros_tty_uart_drain(

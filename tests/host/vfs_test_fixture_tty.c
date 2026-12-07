@@ -57,6 +57,9 @@ static void tty_submit_read(
                 .request_id = request->request_id,
                 .count = count,
             };
+    } else if ((request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0) {
+        response->result = MICROS_TTY_RESULT_AGAIN;
+        return;
     } else {
         fixture->pending_read =
             (struct vfs_test_tty_request){
@@ -230,6 +233,14 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
         break;
     case MICROS_VFS_TTY_COLLECT:
         tty_collect(fixture, request, response);
+        break;
+    case MICROS_VFS_TTY_GET_TERMIOS:
+    case MICROS_VFS_TTY_SET_TERMIOS:
+    case MICROS_VFS_TTY_FLUSH:
+    case MICROS_VFS_TTY_GET_WINSIZE:
+    case MICROS_VFS_TTY_SET_WINSIZE:
+    case MICROS_VFS_TTY_DRAIN:
+        response->result = MICROS_TTY_RESULT_BAD_TYPE;
         break;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:

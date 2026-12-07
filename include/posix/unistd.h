@@ -45,6 +45,10 @@ int access(const char *pathname, int mode);
 int chown(const char *pathname, uid_t owner, gid_t group);
 int fchown(int fd, uid_t owner, gid_t group);
 int isatty(int fd);
+char *ttyname(int fd);
+int ttyname_r(int fd, char *name, size_t size);
+
+#define _POSIX_VDISABLE 0
 
 pid_t fork(void);
 _Noreturn void _exit(int status);

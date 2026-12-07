@@ -185,6 +185,25 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
     struct micros_vfs_result_action *action
 );
 
+bool vfs_console_path_is_selected(const uint8_t *path, uint32_t length);
+
+void vfs_console_open(
+    struct micros_vfs_state *state, size_t process_slot, size_t descriptor, size_t open_file_slot,
+    const struct micros_vfs_request *request, struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_console_handle_ioctl(
+    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_console_call(
+    const struct micros_vfs_io *io, const struct micros_vfs_tty_request *request,
+    struct micros_vfs_tty_response *response
+);
+
+void vfs_console_advance_request_id(struct micros_vfs_state *state, uint64_t request_id);
+
 enum micros_vfs_core_error vfs_namespace_handle_mkdir(
     struct micros_vfs_state *state,
     size_t process_slot,
@@ -362,7 +381,8 @@ enum micros_vfs_core_error vfs_console_handle_read(
     size_t open_file_slot,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
-    enum micros_vfs_result *immediate_result
+    enum micros_vfs_result *immediate_result,
+    struct micros_vfs_result_action *action
 );
 
 enum micros_vfs_core_error vfs_console_handle_write(
@@ -381,12 +401,12 @@ enum micros_vfs_core_error vfs_console_cleanup_pending_operation(
     bool *debt
 );
 
-enum micros_vfs_core_error vfs_console_cleanup_pending_operation_with_count(
+enum micros_vfs_core_error vfs_console_cancel_or_collect(
     struct micros_vfs_state *state,
     micros_endpoint_t endpoint,
     const struct micros_vfs_io *io,
     bool *debt,
-    uint32_t *collected_count
+    struct micros_vfs_tty_response *completion
 );
 
 enum micros_vfs_core_error vfs_console_handle_notification(

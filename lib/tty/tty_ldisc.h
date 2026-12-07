@@ -34,14 +34,13 @@ struct micros_tty_ldisc {
     uint16_t input_count;
     uint16_t current_line_length;
     uint16_t completed_line_count;
-    bool output_stopped;
-    uint8_t reserved[3];
 };
 
 void micros_tty_termios_init_default(struct micros_termios_wire *termios);
 void micros_tty_winsize_init_default(struct micros_winsize_wire *winsize);
 
 void micros_tty_ldisc_init(struct micros_tty_ldisc *ldisc);
+bool micros_tty_ldisc_validate_metadata(const struct micros_tty_ldisc *ldisc);
 bool micros_tty_ldisc_validate(const struct micros_tty_ldisc *ldisc);
 
 void micros_tty_ldisc_flush_input(struct micros_tty_ldisc *ldisc);

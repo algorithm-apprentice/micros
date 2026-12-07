@@ -920,7 +920,8 @@ static enum micros_vfs_core_error route_console_transfer(
             open_file_slot,
             request,
             io,
-            result
+            result,
+            action
         );
     } else if (request->type == MICROS_VFS_MESSAGE_WRITE) {
         error = vfs_console_handle_write(

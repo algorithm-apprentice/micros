@@ -34,7 +34,7 @@ static void reset_resources(void)
 static bool test_empty_head_normalization(void)
 {
     reset_resources();
-    current.tty.terminal.input_head = 9;
+    current.tty.terminal.ldisc.input_head = 9;
     current.uart.raw_head = 17;
     current.uart.raw_tail = 17;
     current.uart.raw_input[0] = 'x';
@@ -56,8 +56,8 @@ static bool test_empty_head_normalization(void)
 static bool test_live_tty_state_is_not_hidden(void)
 {
     reset_resources();
-    current.tty.terminal.input_head = 1;
-    current.tty.terminal.input[0].byte = 'x';
+    current.tty.terminal.ldisc.input_head = 1;
+    current.tty.terminal.ldisc.input[0].byte = 'x';
     EXPECT_TRUE(
         !micros_shell_same_service_resources(
             &baseline,
@@ -84,7 +84,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     );
 
     reset_resources();
-    current.tty.terminal.input_head = MICROS_TTY_INPUT_CAPACITY;
+    current.tty.terminal.ldisc.input_head = MICROS_TTY_INPUT_CAPACITY;
     EXPECT_TRUE(
         !micros_shell_same_service_resources(
             &baseline,

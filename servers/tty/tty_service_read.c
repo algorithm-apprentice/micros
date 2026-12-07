@@ -3,15 +3,28 @@
 #include <stddef.h>
 #include <stdint.h>
 
-static void tty_service_publish_read_completion(
+void tty_service_publish_read_completion(
     struct micros_tty_service_state *state,
     enum micros_tty_result result,
     uint64_t transferred_count
 )
 {
+    const struct micros_termios_wire *termios = &state->terminal.ldisc.termios;
+    uint8_t minimum = termios->c_cc[MICROS_TERMIOS_VMIN];
+    uint8_t time = termios->c_cc[MICROS_TERMIOS_VTIME];
+    uint16_t timing = 0;
+
+    if (result == MICROS_TTY_RESULT_OK && transferred_count != 0
+        && !state->pending_read.nonblocking && (termios->c_lflag & MICROS_TERMIOS_ICANON) == 0
+        && transferred_count < minimum && transferred_count < state->pending_read.count) {
+        timing = time == 0 ? 0 : (uint16_t)micros_termios_read_timing(minimum, time);
+    } else if (result == MICROS_TTY_RESULT_TIMED_WAIT) {
+        timing = time;
+    }
     state->read_completion =
         (struct micros_tty_service_completion){
             .active = true,
+            .read_timing = timing,
             .result = result,
             .request_id = state->pending_read.request_id,
             .transferred_count = transferred_count,
@@ -43,13 +56,15 @@ enum micros_tty_service_error micros_tty_service_complete_read(
     }
     if (
         !state->pending_read.active
-        || !micros_tty_read_is_ready(&state->terminal, state->pending_read.count)
+        || !micros_tty_read_is_ready(&state->terminal, state->pending_read.count,
+                                     state->pending_read.nonblocking)
     ) {
         return MICROS_TTY_SERVICE_OK;
     }
     core_error = micros_tty_read_stage(
         &state->terminal,
         state->pending_read.count,
+        state->pending_read.nonblocking,
         &staged_count
     );
     if (core_error != MICROS_TTY_CORE_OK) {
@@ -132,7 +147,7 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
     if (!tty_service_io_is_valid(state, io)) {
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;
     }
-    previous_count = state->terminal.input_count;
+    previous_count = state->terminal.ldisc.input_count;
     if (micros_tty_receive_byte(&state->terminal, byte, &effects) != MICROS_TTY_CORE_OK
         || effects.echo_count > sizeof(effects.echo)) {
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;
@@ -140,19 +155,25 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
     for (size_t index = 0; index < effects.echo_count; ++index) {
         struct micros_tty_uart_output_effects output;
         uint64_t dropped;
+        uint32_t oflag = state->terminal.ldisc.termios.c_oflag;
+        uint8_t byte_echoed = effects.echo[index];
 
-        if (micros_tty_uart_echo(io->uart, io->bus, effects.echo[index], &output) != MICROS_TTY_UART_OK
+        if (micros_tty_uart_echo(io->uart, io->bus, oflag, byte_echoed, &output) != MICROS_TTY_UART_OK
             || output.consumed_source > 1) {
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
-        dropped = output.consumed_source == 0 ? (effects.echo[index] == '\n' ? 2 : 1) : 0;
+        dropped = output.consumed_source == 0;
+        if (dropped != 0 && byte_echoed == '\n'
+            && (oflag & MICROS_TERMIOS_DEFAULT_OFLAG) == MICROS_TERMIOS_DEFAULT_OFLAG) {
+            ++dropped;
+        }
         if (micros_tty_record_receive_status(&state->terminal, output.receive_errors, 0) != MICROS_TTY_CORE_OK
             || micros_tty_record_echo_drop(&state->terminal, dropped) != MICROS_TTY_CORE_OK) {
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
     }
     *notification = effects.signal_event;
-    if (previous_count < MICROS_TTY_INPUT_CAPACITY && state->terminal.input_count == MICROS_TTY_INPUT_CAPACITY) {
+    if (previous_count < MICROS_TTY_INPUT_CAPACITY && state->terminal.ldisc.input_count == MICROS_TTY_INPUT_CAPACITY) {
         uint64_t read_notification = 0;
 
         error = micros_tty_service_complete_read(state, io, &read_notification);
@@ -172,6 +193,7 @@ enum micros_tty_service_error tty_service_handle_submit_read(
     enum micros_tty_service_copy_result copy_result;
     enum micros_tty_service_error error;
     uint64_t notification;
+    bool nonblocking = (request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0;
 
     error = tty_service_validate_submit(state, request, action);
     if (error != MICROS_TTY_SERVICE_OK || action->active) {
@@ -216,9 +238,27 @@ enum micros_tty_service_error tty_service_handle_submit_read(
     if (error != MICROS_TTY_SERVICE_OK) {
         return error;
     }
+    if (!micros_tty_read_is_ready(&state->terminal, request->count, nonblocking)) {
+        bool timed_wait;
+        uint8_t time;
+
+        (void)micros_tty_ldisc_read_ready(&state->terminal.ldisc, request->count, &timed_wait, NULL, &time);
+        if (nonblocking || timed_wait) {
+            error = tty_service_prepare_reply(
+                request->reply_token, request->type,
+                nonblocking ? MICROS_TTY_RESULT_AGAIN : MICROS_TTY_RESULT_TIMED_WAIT,
+                request->request_id, 0, action
+            );
+            if (error == MICROS_TTY_SERVICE_OK && !nonblocking) {
+                micros_tty_result_set_read_timing(&action->message, time);
+            }
+            return error;
+        }
+    }
     state->pending_read =
         (struct micros_tty_service_request){
             .active = true,
+            .nonblocking = nonblocking,
             .request_id = request->request_id,
             .grant = request->grant,
             .grant_offset = request->grant_offset,

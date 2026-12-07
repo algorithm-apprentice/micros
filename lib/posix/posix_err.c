@@ -90,6 +90,11 @@ int micros_posix_errno_from_vfs(enum micros_vfs_result result)
         return MICROS_POSIX_ENOTEMPTY;
     case MICROS_VFS_RESULT_INTERRUPTED:
         return MICROS_POSIX_EINTR;
+    case MICROS_VFS_RESULT_NOT_TTY:
+        return MICROS_POSIX_ENOTTY;
+    case MICROS_VFS_RESULT_TIMED_WAIT:
+    case MICROS_VFS_RESULT_TRY_DRAIN:
+        return MICROS_POSIX_EAGAIN;
     }
     return MICROS_POSIX_EINVAL;
 }

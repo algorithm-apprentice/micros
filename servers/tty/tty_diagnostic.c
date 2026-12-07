@@ -106,7 +106,8 @@ bool micros_tty_diagnostic_progress(
         for (size_t index = 0; index < count; ++index) {
             span[index] = diagnostic->snapshot[MICROS_DIAGNOSTIC_HEADER_SIZE + diagnostic->offset + index];
         }
-        if (micros_tty_uart_commit_output(io->uart, io->bus, count, &effects) != MICROS_TTY_UART_OK
+        if (micros_tty_uart_commit_output(io->uart, io->bus, MICROS_TERMIOS_DEFAULT_OFLAG,
+                                          count, &effects) != MICROS_TTY_UART_OK
             || effects.consumed_source > count
             || micros_tty_record_receive_status(&service->terminal, effects.receive_errors, 0) != MICROS_TTY_CORE_OK) {
             return false;

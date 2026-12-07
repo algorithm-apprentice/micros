@@ -227,6 +227,18 @@ enum micros_application_client_error micros_application_read(
     struct micros_application_vfs_result *result
 );
 
+enum micros_application_client_error micros_application_read_nonblocking(
+    struct micros_application_client *client, uint32_t descriptor, size_t count,
+    struct micros_application_vfs_result *result
+);
+
+/* Data commands transfer bytes at client->page; scalar commands pass an argument. */
+enum micros_application_client_error micros_application_tty_ioctl(
+    struct micros_application_client *client, uint32_t descriptor, uint32_t command,
+    uint64_t argument, size_t count, uint32_t permission,
+    struct micros_application_vfs_result *result
+);
+
 enum micros_application_client_error micros_application_write(
     struct micros_application_client *client,
     uint32_t descriptor,

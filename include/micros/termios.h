@@ -103,6 +103,8 @@ enum {
     MICROS_TERMIOS_TCION = 3,
 };
 
+#define MICROS_TERMIOS_DEFAULT_OFLAG (MICROS_TERMIOS_OPOST | MICROS_TERMIOS_ONLCR)
+
 enum micros_vfs_tty_ioctl_command {
     MICROS_VFS_TTY_IOCTL_TCGETS = 1,
     MICROS_VFS_TTY_IOCTL_TCSETS = 2,
@@ -110,17 +112,9 @@ enum micros_vfs_tty_ioctl_command {
     MICROS_VFS_TTY_IOCTL_TCSETSF = 4,
     MICROS_VFS_TTY_IOCTL_TCFLSH = 5,
     MICROS_VFS_TTY_IOCTL_TCDRAIN = 6,
-    MICROS_VFS_TTY_IOCTL_TCSBRK = 7,
-    MICROS_VFS_TTY_IOCTL_TCFLOW = 8,
     MICROS_VFS_TTY_IOCTL_TIOCGWINSZ = 9,
     MICROS_VFS_TTY_IOCTL_TIOCSWINSZ = 10,
-    MICROS_VFS_TTY_IOCTL_TIOCSCTTY = 11,
-    MICROS_VFS_TTY_IOCTL_TIOCGPGRP = 12,
-    MICROS_VFS_TTY_IOCTL_TIOCSPGRP = 13,
-    MICROS_VFS_TTY_IOCTL_UNLOCKPT = 14,
-    MICROS_VFS_TTY_IOCTL_PTSNAME = 15,
     MICROS_VFS_TTY_IOCTL_TTYNAME = 16,
-    MICROS_VFS_TTY_IOCTL_ISATTY = 17,
     MICROS_VFS_TTY_IOCTL_TCGETSID = 18,
 };
 
@@ -140,6 +134,26 @@ struct micros_winsize_wire {
     uint16_t ws_xpixel;
     uint16_t ws_ypixel;
 };
+
+/* Read timing uses a 16-bit MIN/TIME value, with TIME in deciseconds. */
+static inline uint32_t micros_termios_read_timing(uint8_t minimum, uint8_t time)
+{
+    return ((uint32_t)minimum << 8) | time;
+}
+
+static inline uint64_t micros_winsize_pack(const struct micros_winsize_wire *window)
+{
+    return (uint64_t)window->ws_row | ((uint64_t)window->ws_col << 16)
+        | ((uint64_t)window->ws_xpixel << 32) | ((uint64_t)window->ws_ypixel << 48);
+}
+
+static inline struct micros_winsize_wire micros_winsize_unpack(uint64_t packed)
+{
+    return (struct micros_winsize_wire){
+        .ws_row = (uint16_t)packed, .ws_col = (uint16_t)(packed >> 16),
+        .ws_xpixel = (uint16_t)(packed >> 32), .ws_ypixel = (uint16_t)(packed >> 48),
+    };
+}
 
 _Static_assert(sizeof(struct micros_termios_wire) == 44, "wire termios size");
 _Static_assert(sizeof(struct micros_winsize_wire) == 8, "wire winsize size");

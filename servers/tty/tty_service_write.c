@@ -49,7 +49,8 @@ static enum micros_tty_service_copy_result progress_write(
                 ? result : MICROS_TTY_SERVICE_COPY_INVARIANT;
         }
         if (
-            micros_tty_uart_commit_output(io->uart, io->bus, count, &effects) != MICROS_TTY_UART_OK
+            micros_tty_uart_commit_output(io->uart, io->bus, state->terminal.ldisc.termios.c_oflag,
+                                          count, &effects) != MICROS_TTY_UART_OK
             || effects.consumed_source > count
             || micros_tty_record_receive_status(&state->terminal, effects.receive_errors, 0) != MICROS_TTY_CORE_OK
         ) {

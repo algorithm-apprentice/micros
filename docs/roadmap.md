@@ -80,6 +80,12 @@ and `sysconf`/`pathconf`/`fpathconf`/`gethostname`
 `posix-sysdb`, `test-qemu-posix-libc`). Remaining specialized POSIX utilities
 and deferred system interfaces follow.
 
+The first `SOM-13` slice adds `/dev/console`, configurable termios, window
+size, UART drain/flush, and all four noncanonical `VMIN`/`VTIME` modes
+([ADR-0168](adr/0168-posix-termios-noncanonical-modes-and-ptys.md),
+`test-qemu-termios`). PTY pairs, controlling-terminal attachment, and the
+remaining termios controls are tracked in `SOM-13`.
+
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
 | Platform, memory, objects and protected communication | Implemented and exercised by native and QEMU gates; kernel, VM, PM and TTY hot-path baseline fixes (37 nodes through TTY02) are merged | [System overview](architecture/system-overview.md) |

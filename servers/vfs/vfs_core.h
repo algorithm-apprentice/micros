@@ -11,6 +11,7 @@
 #include "micros/pm.h"
 #include "micros/ramfs.h"
 #include "micros/spawn.h"
+#include "micros/termios.h"
 #include "micros/tty.h"
 #include "micros/vfs.h"
 
@@ -132,6 +133,12 @@ enum micros_vfs_tty_operation {
     MICROS_VFS_TTY_SUBMIT_WRITE,
     MICROS_VFS_TTY_CANCEL,
     MICROS_VFS_TTY_COLLECT,
+    MICROS_VFS_TTY_GET_TERMIOS,
+    MICROS_VFS_TTY_SET_TERMIOS,
+    MICROS_VFS_TTY_FLUSH,
+    MICROS_VFS_TTY_GET_WINSIZE,
+    MICROS_VFS_TTY_SET_WINSIZE,
+    MICROS_VFS_TTY_DRAIN,
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     MICROS_VFS_TTY_TEST_DRAIN,
 #endif
@@ -401,6 +408,7 @@ struct micros_vfs_ramfs_response {
 
 struct micros_vfs_tty_request {
     enum micros_vfs_tty_operation operation;
+    uint32_t flags;
     micros_grant_t grant;
     uint64_t request_id;
     uint64_t count;
@@ -408,6 +416,7 @@ struct micros_vfs_tty_request {
 
 struct micros_vfs_tty_response {
     enum micros_tty_result result;
+    uint32_t read_timing;
     uint64_t request_id;
     uint64_t transferred_count;
 };

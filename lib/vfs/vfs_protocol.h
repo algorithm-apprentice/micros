@@ -11,7 +11,31 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_INTERRUPTED && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_TRY_DRAIN && value <= MICROS_VFS_RESULT_OK;
+}
+
+static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t count)
+{
+    return timing <= UINT16_MAX && (timing & 0xffU) != 0 && (timing >> 8) > count;
+}
+
+static inline bool micros_vfs_request_flags_are_valid(uint32_t type, uint32_t flags)
+{
+    return (flags & ~(type == MICROS_VFS_MESSAGE_READ ? MICROS_VFS_READ_FLAG_NONBLOCK : 0U)) == 0;
+}
+
+static inline bool micros_vfs_transfer_result_is_valid(
+    uint32_t type, int32_t result, uint32_t mode, uint64_t count, uint64_t position
+)
+{
+    if (result == MICROS_VFS_RESULT_TIMED_WAIT) {
+        return type == MICROS_VFS_MESSAGE_READ && count == 0 && position == 0
+            && mode != 0 && mode <= UINT8_MAX;
+    }
+    if (result == MICROS_VFS_RESULT_TRY_DRAIN) {
+        return type == MICROS_VFS_MESSAGE_TTY_IOCTL && mode == 0 && count == 0 && position == 0;
+    }
+    return false;
 }
 
 static inline bool micros_vfs_success_fields_are_valid(
@@ -44,7 +68,11 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_MAP_FILE:
         return descriptor == 0 && mode == 0 && count == 0 && position == MICROS_VM_FILE_ADDRESS;
     case MICROS_VFS_MESSAGE_READ:
+        return descriptor == 0 && count <= MICROS_VFS_TRANSFER_MAX
+            && (mode == 0 || (position == 0 && count != 0 && micros_vfs_read_timing_is_valid(mode, count)));
     case MICROS_VFS_MESSAGE_WRITE:
+        return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX;
+    case MICROS_VFS_MESSAGE_TTY_IOCTL:
         return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX;
     case MICROS_VFS_MESSAGE_GETDENTS:
         return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX
@@ -71,7 +99,7 @@ static inline bool micros_vfs_success_fields_are_valid(
         case MICROS_RAMFS_MODE_DIRECTORY:
             return (position >> 32) != 0 && count == 0;
         case MICROS_VFS_MODE_CHAR:
-            return type == MICROS_VFS_MESSAGE_FSTAT && position != 0 && (position >> 32) == 0 && count == 0;
+            return position != 0 && (position >> 32) == 0 && count == 0;
         case MICROS_VFS_MODE_FIFO:
             if (count != 0 || position == 0) {
                 return false;

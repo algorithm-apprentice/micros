@@ -13,13 +13,106 @@
 
 #include "lib/runtime/memory.h"
 
+static int tty_clock_ticks(uint64_t *ticks)
+{
+    struct micros_application_time_result time;
+    enum micros_application_client_error error = micros_application_clock_gettime(MICROS_CLOCK_MONOTONIC, &time);
+
+    if (error != MICROS_APPLICATION_CLIENT_OK || time.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(error, error == MICROS_APPLICATION_CLIENT_OK ? time.result : MICROS_PM_RESULT_STATE);
+    }
+    *ticks = time.sec * MICROS_CLOCK_NS_PER_SEC + time.nsec;
+    return 0;
+}
+
+static __attribute__((noinline)) ssize_t read_timed(
+    uint32_t fd, uint8_t *buffer, size_t count, size_t received, uint32_t timing, sig_atomic_t signal_epoch
+)
+{
+    const uint64_t poll_interval = UINT64_C(5000000);
+    uint64_t duration = (timing & 0xffU) * UINT64_C(100000000);
+    size_t minimum = timing >> 8;
+    uint64_t time;
+
+    if (minimum == 0) {
+        minimum = 1;
+    }
+    if (minimum > count) {
+        minimum = count;
+    }
+    if (tty_clock_ticks(&time) != 0) {
+        return received == 0 ? -1 : (ssize_t)received;
+    }
+    uint64_t deadline = time + duration;
+
+    while (received < minimum) {
+        struct micros_application_vfs_result result;
+        int slot;
+
+        if (signal_epoch != micros_posix_signal_epoch) {
+            return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;
+        }
+        struct micros_application_client *client = micros_posix_acquire_client(&slot);
+
+        if (client == NULL) {
+            return received == 0 ? -1 : (ssize_t)received;
+        }
+        enum micros_application_client_error error = micros_application_read_nonblocking(
+            client, fd, count - received, &result
+        );
+        if (error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_VFS_RESULT_OK && result.count != 0) {
+            memcpy(buffer + received, client->page, result.count);
+        }
+        micros_posix_release_client(slot);
+
+        if (error != MICROS_APPLICATION_CLIENT_OK
+            || (result.result != MICROS_VFS_RESULT_OK && result.result != MICROS_VFS_RESULT_AGAIN)) {
+            return received != 0 ? (ssize_t)received : micros_posix_fail_vfs(
+                error, error == MICROS_APPLICATION_CLIENT_OK ? result.result : MICROS_VFS_RESULT_IO
+            );
+        }
+        bool progress = result.result == MICROS_VFS_RESULT_OK && result.count != 0;
+
+        if (result.result == MICROS_VFS_RESULT_OK) {
+            if (!progress) {
+                break;
+            }
+            received += (size_t)result.count;
+            if (received >= minimum) {
+                break;
+            }
+        }
+        if (tty_clock_ticks(&time) != 0) {
+            return received == 0 ? -1 : (ssize_t)received;
+        }
+        if (progress) {
+            deadline = time + duration;
+        } else if (signal_epoch != micros_posix_signal_epoch) {
+            return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;
+        } else if (time >= deadline) {
+            break;
+        }
+        uint64_t remaining = deadline - time;
+        struct micros_application_time_result wait;
+
+        error = micros_application_clock_nanosleep(MICROS_CLOCK_MONOTONIC, 0, 0,
+                                                    remaining < poll_interval ? remaining : poll_interval, &wait);
+        if (error != MICROS_APPLICATION_CLIENT_OK || wait.result != MICROS_PM_RESULT_OK) {
+            return received != 0 ? (ssize_t)received : micros_posix_fail_pm(
+                error, error == MICROS_APPLICATION_CLIENT_OK ? wait.result : MICROS_PM_RESULT_STATE
+            );
+        }
+    }
+    return (ssize_t)received;
+}
+
 ssize_t read(int fd, void *buf, size_t count)
 {
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
     struct micros_application_client *client;
-    uint32_t chunk;
     int slot = -1;
+    sig_atomic_t signal_epoch = micros_posix_signal_epoch;
 
     if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
@@ -30,21 +123,29 @@ ssize_t read(int fd, void *buf, size_t count)
     if (buf == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    chunk = count > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : (uint32_t)count;
+    if (count > MICROS_VFS_TRANSFER_MAX) {
+        count = MICROS_VFS_TRANSFER_MAX;
+    }
     client = micros_posix_acquire_client(&slot);
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_read(client, (uint32_t)fd, chunk, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    err = micros_application_read(client, (uint32_t)fd, count, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK
+        || (res.result != MICROS_VFS_RESULT_OK && res.result != MICROS_VFS_RESULT_TIMED_WAIT)) {
         micros_posix_release_client(slot);
         return micros_posix_fail_vfs(err, res.result);
     }
     if (res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
     }
+    size_t received = (size_t)res.count;
+    uint32_t timing = res.mode;
     micros_posix_release_client(slot);
-    return (ssize_t)res.count;
+    if (timing != 0) {
+        return read_timed((uint32_t)fd, buf, count, received, timing, signal_epoch);
+    }
+    return (ssize_t)received;
 }
 
 ssize_t write(int fd, const void *buf, size_t count)

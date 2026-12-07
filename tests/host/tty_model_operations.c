@@ -419,9 +419,9 @@ bool tty_model_input_irq(
         && model->uart.raw_count == 1
         && model->uart.raw_tail == reference->raw_position
         && model->uart.raw_head == (reference->raw_position + 1) % 40960
-        && model->service.terminal.input_count == reference->input_count
-        && model->service.terminal.current_line_length == reference->current_line_length
-        && model->service.terminal.completed_line_count == reference->completed_line_count
+        && model->service.terminal.ldisc.input_count == reference->input_count
+        && model->service.terminal.ldisc.current_line_length == reference->current_line_length
+        && model->service.terminal.ldisc.completed_line_count == reference->completed_line_count
         && model->uart.output_count == reference->output_count
         && model->uart.output_head == reference->output_head
     );

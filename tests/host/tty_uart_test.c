@@ -155,7 +155,7 @@ static bool queue_output(
     memcpy(span, bytes, count);
     fixture->reads[fixture->read_count++] = (struct bus_read){5, 0};
     EXPECT_TRUE(
-        micros_tty_uart_commit_output(uart, &bus, count, &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_commit_output(uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, count, &effects) == MICROS_TTY_UART_OK
         && effects.consumed_source == count && !fixture->failed
     );
     return true;
@@ -188,7 +188,7 @@ static bool test_initialization_drains_stale_line_status(void)
         && fixture.read_cursor == fixture.read_count
         && fixture.write_count == 8
         && terminal.receive_error_count == 0
-        && terminal.input_count == 0
+        && terminal.ldisc.input_count == 0
     );
     return true;
 }
@@ -222,7 +222,7 @@ static bool test_initialization_discards_stale_receive(void)
         && fixture.read_cursor == fixture.read_count
         && fixture.write_count == 8
         && terminal.receive_error_count == 0
-        && terminal.input_count == 0
+        && terminal.ldisc.input_count == 0
         && !micros_tty_uart_output_pending(&uart)
     );
     return true;
@@ -257,7 +257,7 @@ static bool test_receive_and_echo_drain(void)
         && !fixture.failed
         && fixture.read_cursor == fixture.read_count
         && fixture.write_count == 0
-        && terminal.input_count == 0
+        && terminal.ldisc.input_count == 0
         && micros_tty_uart_input_span(&uart, &input, &count) == MICROS_TTY_UART_OK
         && count == 1
         && input[0] == 'x'
@@ -266,7 +266,7 @@ static bool test_receive_and_echo_drain(void)
     EXPECT_TRUE(
         micros_tty_receive_byte(&terminal, input[0], &foreground) == MICROS_TTY_CORE_OK
         && foreground.echo_count == 1 && foreground.echo[0] == 'x'
-        && micros_tty_uart_echo(&uart, &bus, foreground.echo[0], &output_effects) == MICROS_TTY_UART_OK
+        && micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, foreground.echo[0], &output_effects) == MICROS_TTY_UART_OK
         && micros_tty_uart_consume_input(&uart, &bus, count) == MICROS_TTY_UART_OK
     );
     fixture.reads[fixture.read_count++] =
@@ -292,8 +292,8 @@ static bool test_receive_and_echo_drain(void)
         && fixture.writes[1].value == 'x'
         && fixture.writes[2].offset == 1
         && fixture.writes[2].value == 0x05
-        && terminal.input_count == 1
-        && terminal.input[terminal.input_head].byte == 'x'
+        && terminal.ldisc.input_count == 1
+        && terminal.ldisc.input[terminal.ldisc.input_head].byte == 'x'
         && !micros_tty_uart_output_pending(&uart)
     );
     return true;
@@ -331,7 +331,7 @@ static bool test_receive_error_byte_is_retained(void)
         && effects.receive_errors == 1
         && effects.raw_drops == 0
         && terminal.receive_error_count == 0
-        && terminal.input_count == 0
+        && terminal.ldisc.input_count == 0
         && uart.raw_count == 1
         && uart.raw_input[uart.raw_tail] == 'z'
         && fixture.write_count == 0
@@ -374,7 +374,7 @@ static bool test_receive_timeout_drains_all_bytes(void)
         && !fixture.failed
         && fixture.read_cursor == fixture.read_count
         && fixture.write_count == 0
-        && terminal.input_count == 0
+        && terminal.ldisc.input_count == 0
         && uart.output_count == 0
         && uart.interrupt_enable == 5
         && uart.raw_count == 2
@@ -514,7 +514,7 @@ static bool test_queued_crlf_precedes_later_echo(void)
     fixture.write_count = 0;
     EXPECT_TRUE(queue_output(&uart, &fixture, bytes, sizeof(bytes)));
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 0};
-    EXPECT_TRUE(micros_tty_uart_echo(&uart, &bus, 'x', &effects) == MICROS_TTY_UART_OK);
+    EXPECT_TRUE(micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'x', &effects) == MICROS_TTY_UART_OK);
     fixture.write_count = 0;
     for (index = 0; index < sizeof(bytes) + 2; ++index) {
         uint8_t expected = index < sizeof(bytes) - 1 ? bytes[index]
@@ -557,8 +557,8 @@ static bool test_corrupt_uart_state_has_no_mmio_effect(void)
     EXPECT_TRUE(
         micros_tty_uart_output_span(&uart, &span, &count) == MICROS_TTY_UART_ERROR_INVARIANT
         && span == terminal.read_staging && count == SIZE_MAX
-        && micros_tty_uart_echo(&uart, &bus, 'q', &effects) == MICROS_TTY_UART_ERROR_INVARIANT
-        && micros_tty_uart_commit_output(&uart, &bus, 1, &effects) == MICROS_TTY_UART_ERROR_INVARIANT
+        && micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'q', &effects) == MICROS_TTY_UART_ERROR_INVARIANT
+        && micros_tty_uart_commit_output(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 1, &effects) == MICROS_TTY_UART_ERROR_INVARIANT
         && effects.consumed_source == 17 && effects.produced_bytes == 19 && effects.receive_errors == 23
         && fixture.write_count == 0 && !fixture.failed
     );
@@ -653,7 +653,7 @@ static bool test_raw_ring_watermarks_wrap_and_overflow(void)
         && stream.remaining == 0 && effects.raw_drops == 3 && effects.receive_errors == 0
         && uart.raw_count == 40960 && uart.raw_head == uart.raw_tail
         && stream.modem == 1 && stream.modem_writes == 3 && stream.iir_reads == 3
-        && terminal.input_count == 0 && terminal.input_drop_count == 0
+        && terminal.ldisc.input_count == 0 && terminal.input_drop_count == 0
         && micros_tty_record_receive_status(&terminal, effects.receive_errors, effects.raw_drops) == MICROS_TTY_CORE_OK
         && terminal.input_drop_count == 3
     );
@@ -765,7 +765,7 @@ static bool test_raced_observation_and_line_status_transmit(void)
         micros_tty_uart_drain(&uart, &bus, &terminal, &drained) == MICROS_TTY_UART_OK
         && !fixture.failed && fixture.read_cursor == fixture.read_count
         && drained.receive_errors == 1 && uart.raw_count == 1 && uart.raw_input[0] == 'e'
-        && terminal.input_count == 0 && terminal.receive_error_count == 0
+        && terminal.ldisc.input_count == 0 && terminal.receive_error_count == 0
         && fixture.write_count == 2 && fixture.writes[0].offset == 0 && fixture.writes[0].value == 'x'
         && uart.output_count == 0
     );
@@ -799,7 +799,7 @@ static bool test_output_prefix_stops_at_first_lf(void)
     memcpy(span, "A\nB", 3);
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 0};
     EXPECT_TRUE(
-        micros_tty_uart_commit_output(&uart, &bus, 3, &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_commit_output(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 3, &effects) == MICROS_TTY_UART_OK
         && effects.consumed_source == 2 && effects.produced_bytes == 3
         && effects.receive_errors == 0
         && uart.output_count == 3 && uart.output_head == 3
@@ -810,10 +810,10 @@ static bool test_output_prefix_stops_at_first_lf(void)
     );
     span[0] = 'B';
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 0};
-    EXPECT_TRUE(micros_tty_uart_commit_output(&uart, &bus, 1, &effects) == MICROS_TTY_UART_OK);
+    EXPECT_TRUE(micros_tty_uart_commit_output(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 1, &effects) == MICROS_TTY_UART_OK);
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 0};
     EXPECT_TRUE(
-        micros_tty_uart_echo(&uart, &bus, 'x', &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'x', &effects) == MICROS_TTY_UART_OK
         && uart.output_count == 5 && memcmp(uart.output, "A\r\nBx", 5) == 0
     );
     fixture.write_count = 0;
@@ -848,7 +848,7 @@ static bool test_output_wrap_and_partial_echo(void)
     span[0] = '\n';
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 0};
     EXPECT_TRUE(
-        micros_tty_uart_commit_output(&uart, &bus, 1, &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_commit_output(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 1, &effects) == MICROS_TTY_UART_OK
         && effects.consumed_source == 1 && effects.produced_bytes == 2
         && uart.output_head == 1 && uart.output_tail == 40959 && uart.output_count == 2
         && uart.output[40959] == '\r' && uart.output[0] == '\n'
@@ -858,17 +858,17 @@ static bool test_output_wrap_and_partial_echo(void)
     uart.output_count = 40959;
     fixture.write_count = 0;
     EXPECT_TRUE(
-        micros_tty_uart_echo(&uart, &bus, '\n', &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, '\n', &effects) == MICROS_TTY_UART_OK
         && effects.consumed_source == 0 && effects.produced_bytes == 0
         && uart.output_count == 40959 && fixture.write_count == 0
     );
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 0};
     EXPECT_TRUE(
-        micros_tty_uart_echo(&uart, &bus, '\b', &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, '\b', &effects) == MICROS_TTY_UART_OK
         && effects.consumed_source == 1 && uart.output_count == 40960
-        && micros_tty_uart_echo(&uart, &bus, ' ', &effects) == MICROS_TTY_UART_OK
+        && micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, ' ', &effects) == MICROS_TTY_UART_OK
         && effects.consumed_source == 0
-        && micros_tty_uart_echo(&uart, &bus, '\b', &effects) == MICROS_TTY_UART_OK
+        && micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, '\b', &effects) == MICROS_TTY_UART_OK
         && effects.consumed_source == 0
         && !fixture.failed && fixture.read_cursor == fixture.read_count
     );
@@ -888,13 +888,13 @@ static bool test_start_sample_and_actual_input_refill_event(void)
     fixture.write_count = 0;
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 2};
     EXPECT_TRUE(
-        micros_tty_uart_echo(&uart, &bus, 'a', &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'a', &effects) == MICROS_TTY_UART_OK
         && effects.receive_errors == 1 && uart.output_count == 1 && uart.interrupt_enable == 7
         && fixture.write_count == 1 && fixture.writes[0].offset == 1 && fixture.writes[0].value == 7
     );
     fixture.reads[fixture.read_count++] = (struct bus_read){5, 0x20};
     EXPECT_TRUE(
-        micros_tty_uart_echo(&uart, &bus, 'b', &effects) == MICROS_TTY_UART_OK
+        micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'b', &effects) == MICROS_TTY_UART_OK
         && effects.receive_errors == 0 && uart.output_count == 1
         && fixture.write_count == 2 && fixture.writes[1].offset == 0 && fixture.writes[1].value == 'a'
     );

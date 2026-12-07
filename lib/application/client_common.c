@@ -176,7 +176,13 @@ enum micros_application_client_error application_client_vfs_call(
     candidate.gid = application_client_read_u32(
         &message->payload[44]
     );
-    if (
+    if (candidate.result == MICROS_VFS_RESULT_TIMED_WAIT || candidate.result == MICROS_VFS_RESULT_TRY_DRAIN) {
+        if (candidate.descriptor != 0 || candidate.uid != 0 || candidate.gid != 0
+            || !micros_vfs_transfer_result_is_valid(request_type, candidate.result,
+                                                    candidate.mode, candidate.count, candidate.position)) {
+            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        }
+    } else if (
         (
             candidate.result != MICROS_VFS_RESULT_OK
             && (
