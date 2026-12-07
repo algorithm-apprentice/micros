@@ -25,7 +25,6 @@ enum {
     MICROS_VFS_BACKEND_REFERENCE_THRESHOLD = 256,
     MICROS_VFS_PENDING_OPERATION_CAPACITY = 1,
     MICROS_VFS_PIPE_CAPACITY = 8,
-    MICROS_VFS_PTY_CAPACITY = 4,
     MICROS_VFS_PTY_OUTPUT_CAPACITY = 512,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
@@ -291,6 +290,10 @@ enum micros_vfs_pty_queue {
 };
 
 struct micros_vfs_pty {
+    uint64_t session;
+    uint64_t foreground;
+    uint64_t hangup_session;
+    uint64_t hangup_group;
     bool master_open;
     uint16_t slave_refs;
     bool granted;

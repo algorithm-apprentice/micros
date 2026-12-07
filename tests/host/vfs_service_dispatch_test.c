@@ -274,12 +274,12 @@ static bool reject_invalid_pm_control_messages(struct vfs_service_test_context *
                     MICROS_VFS_CONTROL_RESULT_MALFORMED);
 
     message = vfs_service_test_pm_control_message(
-        context, (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_SYNC_CRED + 1));
+        context, (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_PTY_JOB + 1));
     EXPECT_TRUE(micros_vfs_service_handle_message(&context->state, &message, &context->fixture.io,
                                                   &action) == MICROS_VFS_SERVICE_OK &&
                 action.active &&
                 vfs_service_test_read_u32_le(&action.message.payload[4]) ==
-                    (MICROS_VFS_CONTROL_SYNC_CRED + 1) &&
+                    (MICROS_VFS_CONTROL_PTY_JOB + 1) &&
                 vfs_service_test_read_i32_le(&action.message.payload[8]) ==
                     MICROS_VFS_CONTROL_RESULT_MALFORMED);
     return true;

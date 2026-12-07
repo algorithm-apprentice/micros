@@ -70,6 +70,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_GETSID
         && message->type != MICROS_PM_MESSAGE_TCGETPGRP
         && message->type != MICROS_PM_MESSAGE_TCSETPGRP
+        && message->type != MICROS_PM_MESSAGE_TIOCSCTTY
         && message->type != MICROS_PM_MESSAGE_GETCRED
         && message->type != MICROS_PM_MESSAGE_SETUID
         && message->type != MICROS_PM_MESSAGE_SETGID
@@ -135,7 +136,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         if (flags != 0 || !pm_common_bytes_are_zero(&message->payload[8], 40)) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
-    } else if (message->type == MICROS_PM_MESSAGE_TCGETPGRP) {
+    } else if (message->type == MICROS_PM_MESSAGE_TCGETPGRP || message->type == MICROS_PM_MESSAGE_TIOCSCTTY) {
         if (!pm_common_bytes_are_zero(&message->payload[8], 40)) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
@@ -396,6 +397,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
     } else if (
         message->type == MICROS_PM_MESSAGE_SETSID
         || message->type == MICROS_PM_MESSAGE_TCGETPGRP
+        || message->type == MICROS_PM_MESSAGE_TIOCSCTTY
         || message->type == MICROS_PM_MESSAGE_GETCRED
     ) {
         /* flags carries fd for TCGETPGRP and 0 for SETSID/GETCRED. */
@@ -488,6 +490,7 @@ enum micros_pm_model_error micros_pm_build_result(
             request_type == MICROS_PM_MESSAGE_KILL
             || request_type == MICROS_PM_MESSAGE_SETPGID
             || request_type == MICROS_PM_MESSAGE_TCSETPGRP
+            || request_type == MICROS_PM_MESSAGE_TIOCSCTTY
             || request_type == MICROS_PM_MESSAGE_SETUID
             || request_type == MICROS_PM_MESSAGE_SETGID
             || request_type == MICROS_PM_MESSAGE_GROUPS

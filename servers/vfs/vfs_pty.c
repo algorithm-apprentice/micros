@@ -40,6 +40,30 @@ bool vfs_pty_path_is_selected(const uint8_t *path, uint32_t length)
     return pty_path(path, length) != 0;
 }
 
+bool vfs_ctty_path_is_selected(const uint8_t *path, uint32_t length)
+{
+    static const char name[] = "/dev/tty";
+
+    return path != NULL && length == sizeof(name) && pty_path_equals(path, name, sizeof(name));
+}
+
+bool vfs_has_console(const struct micros_vfs_state *state, const struct micros_vfs_process_record *process)
+{
+    return process->has_ctty && state->ctty_sid != 0 && process->sid == state->ctty_sid;
+}
+
+uint16_t vfs_pty_for_session(const struct micros_vfs_state *state, uint64_t session)
+{
+    if (session != 0) {
+        for (uint16_t i = 0; i < MICROS_VFS_PTY_CAPACITY; ++i) {
+            if (state->ptys[i].session == session) {
+                return (uint16_t)(i + 1);
+            }
+        }
+    }
+    return 0;
+}
+
 bool vfs_kind_is_pty(enum micros_vfs_object_kind kind)
 {
     return kind == MICROS_VFS_OBJECT_PTY_MASTER || kind == MICROS_VFS_OBJECT_PTY_SLAVE;
@@ -72,12 +96,17 @@ void vfs_pty_open(
     const struct micros_vfs_request *request, struct micros_vfs_result_action *action
 )
 {
-    uint16_t index = pty_path(state->client_page, request->path_length);
-    bool master = index == PTY_MASTER_PATH;
+    bool alias = vfs_ctty_path_is_selected(state->client_page, request->path_length);
     struct micros_vfs_process_record *proc = &state->processes[process_slot];
+    uint16_t index = alias ? vfs_pty_for_session(state, proc->sid) : pty_path(state->client_page, request->path_length);
+    bool master = index == PTY_MASTER_PATH;
     uint32_t flags = request->open_flags;
     uint32_t access = flags & MICROS_VFS_ACCESS_DEFINED_MASK;
 
+    if (index == 0) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
+        return;
+    }
     if (!master && !pty_slave_is_visible(&state->ptys[index - 1])) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_FOUND, action);
         return;
@@ -92,7 +121,9 @@ void vfs_pty_open(
     }
     if (master) {
         for (index = 1; index <= MICROS_VFS_PTY_CAPACITY; ++index) {
-            if (!state->ptys[index - 1].master_open && state->ptys[index - 1].slave_refs == 0) {
+            const struct micros_vfs_pty *pair = &state->ptys[index - 1];
+
+            if (!pair->master_open && pair->slave_refs == 0 && pair->hangup_session == 0) {
                 break;
             }
         }
@@ -110,7 +141,8 @@ void vfs_pty_open(
         uint32_t wanted = ((access & MICROS_VFS_ACCESS_READ) != 0 ? MICROS_VFS_R_OK : 0)
             | ((access & MICROS_VFS_ACCESS_WRITE) != 0 ? MICROS_VFS_W_OK : 0);
 
-        if (!pair->unlocked || !vfs_cred_check_permission(proc, PTY_SLAVE_MODE, pair->uid, pair->gid, wanted, false)) {
+        if (!pair->unlocked
+            || (!alias && !vfs_cred_check_permission(proc, PTY_SLAVE_MODE, pair->uid, pair->gid, wanted, false))) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
             return;
         }
@@ -157,9 +189,26 @@ void vfs_pty_path_metadata(
     struct micros_vfs_result_action *action
 )
 {
-    uint16_t index = pty_path(state->client_page, request->path_length);
+    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
+    bool alias = vfs_ctty_path_is_selected(state->client_page, request->path_length);
+    uint16_t index = alias ? vfs_pty_for_session(state, proc->sid) : pty_path(state->client_page, request->path_length);
     bool master = index == PTY_MASTER_PATH;
 
+    if (alias && vfs_has_console(state, proc)) {
+        enum micros_vfs_result result = request->type == MICROS_VFS_MESSAGE_ACCESS && (request->mode & MICROS_VFS_X_OK) != 0
+            ? MICROS_VFS_RESULT_ACCESS : MICROS_VFS_RESULT_OK;
+
+        vfs_prepare_result(request, result, action);
+        if (request->type == MICROS_VFS_MESSAGE_STAT) {
+            action->mode = MICROS_VFS_MODE_CHAR | 0600;
+            action->position = 1;
+        }
+        return;
+    }
+    if (index == 0) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
+        return;
+    }
     if (!master && !pty_slave_is_visible(&state->ptys[index - 1])) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_FOUND, action);
         return;
@@ -170,14 +219,114 @@ void vfs_pty_path_metadata(
     if (request->type == MICROS_VFS_MESSAGE_ACCESS) {
         uint32_t want = request->mode & MICROS_VFS_ACCESS_MODE_MASK;
         bool real = (request->mode & MICROS_VFS_ACCESS_EACCESS) == 0;
-        bool allowed = vfs_cred_check_permission(&state->processes[process_slot], action->mode,
-                                                  action->uid, action->gid, want, real);
+        bool allowed = alias ? (want & MICROS_VFS_X_OK) == 0
+            : vfs_cred_check_permission(proc, action->mode, action->uid, action->gid, want, real);
 
         if (!master && want != 0 && !pair->unlocked) {
             allowed = false;
         }
         vfs_prepare_result(request, allowed ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_ACCESS, action);
     }
+}
+
+enum micros_vfs_core_error vfs_pty_detach_session(struct micros_vfs_pty *pair, const struct micros_vfs_io *io)
+{
+    if (pair->session == 0) {
+        return MICROS_VFS_CORE_OK;
+    }
+    if (pair->foreground == 0 || pair->hangup_session != 0 || io == NULL || io->notify_pm == NULL) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    pair->hangup_session = pair->session;
+    pair->hangup_group = pair->foreground;
+    pair->session = 0;
+    pair->foreground = 0;
+    if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_PTY_HANGUP)) {
+        pair->session = pair->hangup_session;
+        pair->foreground = pair->hangup_group;
+        pair->hangup_session = 0;
+        pair->hangup_group = 0;
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_pty_job(
+    struct micros_vfs_state *state, const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+)
+{
+    vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+    if (state->phase != MICROS_VFS_PHASE_MOUNTED) {
+        action->result = MICROS_VFS_CONTROL_RESULT_STATE;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->version != MICROS_VFS_PROTOCOL_VERSION || request->descriptor_token != 0 || request->extra != 0
+        || request->parent_endpoint != 0 || request->request_grant != 0 || request->trusted_init) {
+        action->result = MICROS_VFS_CONTROL_RESULT_MALFORMED;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->lifecycle_token == MICROS_VFS_PTY_POP_HANGUP) {
+        if (request->child_endpoint != 0 || request->request_size != 0 || request->semantic_pid != 0
+            || request->image_token != 0) {
+            action->result = MICROS_VFS_CONTROL_RESULT_MALFORMED;
+            return MICROS_VFS_CORE_OK;
+        }
+        for (size_t i = 0; i < MICROS_VFS_PTY_CAPACITY; ++i) {
+            struct micros_vfs_pty *pair = &state->ptys[i];
+
+            if (pair->hangup_session != 0) {
+                action->descriptor_token = pair->hangup_session;
+                action->image_token = pair->hangup_group;
+                pair->hangup_session = 0;
+                pair->hangup_group = 0;
+                break;
+            }
+        }
+        return MICROS_VFS_CORE_OK;
+    }
+    if ((request->lifecycle_token != MICROS_VFS_PTY_ATTACH && request->lifecycle_token != MICROS_VFS_PTY_SET_FOREGROUND)
+        || !vfs_endpoint_is_canonical(request->child_endpoint) || request->semantic_pid == 0 || request->image_token == 0) {
+        action->result = MICROS_VFS_CONTROL_RESULT_MALFORMED;
+        return MICROS_VFS_CORE_OK;
+    }
+    size_t process_slot;
+    size_t file_slot;
+    struct micros_vfs_open_file *file;
+
+    if (!vfs_find_process(state, request->child_endpoint, &process_slot)) {
+        action->result = MICROS_VFS_CONTROL_RESULT_STATE;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (vfs_resolve_descriptor(state, process_slot, request->request_size, &file_slot, &file) != MICROS_VFS_RESULT_OK) {
+        action->result = MICROS_VFS_CONTROL_RESULT_DESCRIPTOR;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (file->kind != MICROS_VFS_OBJECT_PTY_SLAVE || !state->ptys[file->pty - 1].master_open) {
+        action->result = MICROS_VFS_CONTROL_RESULT_STATE;
+        return MICROS_VFS_CORE_OK;
+    }
+    struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
+    const struct micros_vfs_process_record *process = &state->processes[process_slot];
+
+    if (request->semantic_pid != process->sid) {
+        action->result = MICROS_VFS_CONTROL_RESULT_STATE;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (request->lifecycle_token == MICROS_VFS_PTY_ATTACH) {
+        if (pair->session != 0 || pair->hangup_session != 0 || vfs_has_console(state, process)
+            || vfs_pty_for_session(state, process->sid) != 0 || process->pgid != process->sid
+            || request->image_token != process->pgid) {
+            action->result = MICROS_VFS_CONTROL_RESULT_ACCESS;
+            return MICROS_VFS_CORE_OK;
+        }
+        pair->session = process->sid;
+    } else if (pair->session != process->sid) {
+        action->result = MICROS_VFS_CONTROL_RESULT_STATE;
+        return MICROS_VFS_CORE_OK;
+    }
+    pair->foreground = request->image_token;
+    return MICROS_VFS_CORE_OK;
 }
 
 enum micros_vfs_core_error vfs_pty_release(
@@ -190,6 +339,9 @@ enum micros_vfs_core_error vfs_pty_release(
     struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
 
     if (pty_endpoint_is_master(file)) {
+        if (vfs_pty_detach_session(pair, io) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
         pair->master_open = false;
         pair->output_head = 0;
         pair->output_count = 0;
@@ -200,7 +352,12 @@ enum micros_vfs_core_error vfs_pty_release(
     enum micros_vfs_core_error error = vfs_pty_wake(state, file->pty, io);
 
     if (error == MICROS_VFS_CORE_OK && !pair->master_open && pair->slave_refs == 0) {
+        uint64_t session = pair->hangup_session;
+        uint64_t group = pair->hangup_group;
+
         vfs_zero_bytes(pair, sizeof(*pair));
+        pair->hangup_session = session;
+        pair->hangup_group = group;
     }
     return error;
 }
@@ -335,7 +492,8 @@ static enum micros_vfs_result pty_scalar_ioctl(
         pty_flush_queues(pair, pty_endpoint_is_master(file), request->grant_offset);
         return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_TTY_IOCTL_TCGETSID:
-        return MICROS_VFS_RESULT_NOT_TTY;
+        return !pty_endpoint_is_master(file) && pair->session != 0 && pair->session == process->sid
+            ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_NOT_TTY;
     default:
         return MICROS_VFS_RESULT_NOT_SUPPORTED;
     }
@@ -388,5 +546,8 @@ enum micros_vfs_core_error vfs_pty_ioctl(
         return error;
     }
     action->transferred_count = returned;
+    if (request->command == MICROS_VFS_TTY_IOCTL_TCGETSID) {
+        action->position = pair->session;
+    }
     return wake ? vfs_pty_wake(state, file->pty, io) : MICROS_VFS_CORE_OK;
 }

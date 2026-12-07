@@ -321,7 +321,8 @@ enum micros_vfs_core_error vfs_namespace_lookup_path_checked(
         *result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
-    if (vfs_console_path_is_selected(path, path_length) || vfs_pty_path_is_selected(path, path_length)) {
+    if (vfs_console_path_is_selected(path, path_length) || vfs_pty_path_is_selected(path, path_length)
+        || vfs_ctty_path_is_selected(path, path_length)) {
         /* Backend-only resolution must never return an inode hidden by the device. */
         *result = MICROS_VFS_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
@@ -926,7 +927,8 @@ static enum micros_vfs_core_error prepare_open_request(
     bool descriptor_available = vfs_find_free_descriptor(process, 0, descriptor);
 
     if (!descriptor_available || !vfs_find_free_open_files(state, 1, open_file_slot)) {
-        if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+        if (vfs_pty_path_is_selected(state->client_page, request->path_length)
+            || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
             *result = descriptor_available ? MICROS_VFS_RESULT_OPEN_FILE_LIMIT : MICROS_VFS_RESULT_DESCRIPTOR_LIMIT;
         } else {
             *result = MICROS_VFS_RESULT_NO_SPACE;
@@ -1186,12 +1188,14 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
     ) {
         return error;
     }
-    if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+    bool controlling = vfs_ctty_path_is_selected(state->client_page, request->path_length);
+    if (vfs_console_path_is_selected(state->client_page, request->path_length)
+        || (controlling && vfs_has_console(state, process))) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_console_open(state, process_slot, descriptor, open_file_slot, request, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+    if (controlling || vfs_pty_path_is_selected(state->client_page, request->path_length)) {
         vfs_pty_open(state, process_slot, descriptor, open_file_slot, request, action);
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
@@ -1725,7 +1729,8 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
     }
     error = vfs_copy_application_path(state, request, io, &result);
     if (error == MICROS_VFS_CORE_OK && result == MICROS_VFS_RESULT_OK) {
-        if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+        if (vfs_pty_path_is_selected(state->client_page, request->path_length)
+            || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
             vfs_pty_path_metadata(state, process_slot, request, action);
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return MICROS_VFS_CORE_OK;
@@ -1934,7 +1939,8 @@ static enum micros_vfs_core_error resolve_parent_and_name(
     size_t parent_length;
     enum micros_vfs_core_error error;
 
-    if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+    if (vfs_pty_path_is_selected(state->client_page, request->path_length)
+        || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
         *result = MICROS_VFS_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
     }

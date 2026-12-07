@@ -353,6 +353,11 @@ enum micros_application_client_error micros_application_tcgetpgrp(
     struct micros_application_pm_result *result
 );
 
+enum micros_application_client_error micros_application_tiocsctty(
+    uint32_t descriptor,
+    struct micros_application_pm_result *result
+);
+
 enum micros_application_client_error micros_application_tcsetpgrp(
     uint32_t descriptor,
     uint64_t pgid,

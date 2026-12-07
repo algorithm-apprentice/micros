@@ -252,6 +252,19 @@ int ioctl(int fd, unsigned long request, ...)
     }
 
     switch (request) {
+    case TIOCSCTTY: {
+        va_start(arguments, request);
+        int flag = va_arg(arguments, int);
+        va_end(arguments);
+        if (flag != 0) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        struct micros_application_pm_result result = {0};
+
+        enum micros_application_client_error error = micros_application_tiocsctty((uint32_t)fd, &result);
+        return error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_PM_RESULT_OK
+            ? 0 : micros_posix_fail_pm(error, result.result);
+    }
     case TIOCGWINSZ:
     case TIOCSWINSZ: {
         va_start(arguments, request);

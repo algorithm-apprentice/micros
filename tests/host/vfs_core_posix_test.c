@@ -1934,6 +1934,102 @@ static bool pty_manager_drain_and_flush(struct vfs_core_test_context *context)
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static bool pty_session_lifetime(struct vfs_core_test_context *context, bool close_manager)
+{
+    struct micros_vfs_result_action action;
+    struct micros_vfs_control_result_action control_action;
+    uint32_t master;
+    uint32_t slave;
+    const uint32_t rw = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE;
+
+    CHECK(pty_open_pair(context, &master, &slave));
+    const micros_endpoint_t owner = context->application_endpoint;
+    struct micros_vfs_control_request control = {
+        .source = context->fixture.pm_endpoint, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .child_endpoint = owner, .reply_token = 739, .command = MICROS_VFS_CONTROL_SYNC_JOB_STATE,
+        .lifecycle_token = 1, .descriptor_token = 1, .semantic_pid = 42, .image_token = 42,
+    };
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK);
+    struct micros_vfs_request alias = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/dev/tty", rw, 0);
+    CHECK(dispatch(context, &alias, &action) && action.result == MICROS_VFS_RESULT_NO_DEVICE);
+
+    control.command = MICROS_VFS_CONTROL_PTY_JOB;
+    control.lifecycle_token = MICROS_VFS_PTY_ATTACH;
+    control.descriptor_token = 0;
+    control.request_size = master;
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_STATE);
+    control.request_size = slave;
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK);
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
+
+    CHECK(sync_cred_ids(context, owner, 123, 123, 123, 123));
+    CHECK(dispatch(context, &alias, &action) && action.result == MICROS_VFS_RESULT_OK);
+    uint32_t alias_fd = action.descriptor;
+    struct micros_vfs_request direct = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/dev/pts/0", rw, 0);
+    CHECK(dispatch(context, &direct, &action) && action.result == MICROS_VFS_RESULT_ACCESS);
+    control.lifecycle_token = MICROS_VFS_PTY_SET_FOREGROUND;
+    control.request_size = alias_fd;
+    control.image_token = 43;
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK);
+    control.command = MICROS_VFS_CONTROL_CHECK_TTY;
+    control.lifecycle_token = control.semantic_pid = control.image_token = 0;
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK
+          && control_action.descriptor_token == 42 && control_action.image_token == 43);
+
+    recorded_pm_notifications = 0;
+    context->fixture.io.notify_pm = fake_notify_pm;
+    if (close_manager) {
+        CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
+        CHECK(dispatch(context, &alias, &action) && action.result == MICROS_VFS_RESULT_NO_DEVICE);
+        CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, alias_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
+    } else {
+        CHECK(share_end(context, master, first_writer));
+        struct micros_vfs_control_request exit = vfs_core_test_exit_request(context, owner);
+
+        exit.semantic_pid = 42;
+        CHECK(micros_vfs_handle_control(&context->state, &exit, &context->fixture.io, &control_action)
+              == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(exit_process(context, first_writer));
+    }
+    CHECK(recorded_pm_notifications == MICROS_VFS_PM_EVENT_PTY_HANGUP
+          && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    struct micros_vfs_request clone = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/dev/ptmx", rw, 0);
+    if (!close_manager) {
+        enum micros_vfs_trusted_result trusted;
+
+        CHECK(micros_vfs_attach_console(&context->state, owner, 0, &trusted) == MICROS_VFS_CORE_OK
+              && trusted == MICROS_VFS_TRUSTED_OK);
+    }
+    uint32_t others[MICROS_VFS_PTY_CAPACITY - 1];
+    for (size_t i = 0; i < MICROS_VFS_PTY_CAPACITY - 1; ++i) {
+        CHECK(dispatch(context, &clone, &action) && action.result == MICROS_VFS_RESULT_OK);
+        others[i] = action.descriptor;
+    }
+    CHECK(dispatch(context, &clone, &action) && action.result == MICROS_VFS_RESULT_AGAIN);
+    control.command = MICROS_VFS_CONTROL_PTY_JOB;
+    control.lifecycle_token = MICROS_VFS_PTY_POP_HANGUP;
+    control.child_endpoint = 0;
+    control.request_size = 0;
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK
+          && control_action.descriptor_token == 42 && control_action.image_token == 43);
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &control_action)
+          == MICROS_VFS_CORE_OK && control_action.descriptor_token == 0 && control_action.image_token == 0);
+    CHECK(dispatch(context, &clone, &action) && action.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, action.descriptor, MICROS_VFS_RESULT_OK));
+    for (size_t i = 0; i < MICROS_VFS_PTY_CAPACITY - 1; ++i) {
+        CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, others[i], MICROS_VFS_RESULT_OK));
+    }
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -1948,5 +2044,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && pty_pair_lifecycle(context) && pty_overlong_line_delimiter(context)
         && pty_retained_read_lifetime(context) && pty_ordered_output(context)
         && pty_blocking_write_progress(context, false) && pty_blocking_write_progress(context, true)
-        && pty_close_order_model(context) && pty_permissions(context) && pty_manager_drain_and_flush(context);
+        && pty_close_order_model(context) && pty_permissions(context) && pty_manager_drain_and_flush(context)
+        && pty_session_lifetime(context, true) && pty_session_lifetime(context, false);
 }

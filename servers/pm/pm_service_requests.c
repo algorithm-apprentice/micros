@@ -227,6 +227,7 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
     case MICROS_PM_MESSAGE_GETSID:
     case MICROS_PM_MESSAGE_TCGETPGRP:
     case MICROS_PM_MESSAGE_TCSETPGRP:
+    case MICROS_PM_MESSAGE_TIOCSCTTY:
         error = micros_pm_coordinator_job_request(
             &context->coordinator, backend, context, request, &response
         );

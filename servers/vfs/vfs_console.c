@@ -75,7 +75,8 @@ void vfs_console_open(
         vfs_prepare_result(request, MICROS_VFS_RESULT_EXISTS, action);
         return;
     }
-    if (process->euid != 0) {
+    if (process->euid != 0 && !(vfs_has_console(state, process)
+                               && vfs_ctty_path_is_selected(state->client_page, request->path_length))) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
         return;
     }

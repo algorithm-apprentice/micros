@@ -505,8 +505,15 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
         if ((uint16_t)pair->master_open != masters[i] || pair->slave_refs != slaves[i]) {
             return false;
         }
+        if ((pair->session == 0) != (pair->foreground == 0)
+            || (pair->hangup_session == 0) != (pair->hangup_group == 0)
+            || (pair->session != 0 && (!pair->master_open || !pair->unlocked || pair->hangup_session != 0))) {
+            return false;
+        }
         if (masters[i] == 0 && slaves[i] == 0) {
-            if (!vfs_bytes_are_zero(pair, sizeof(*pair))) {
+            size_t fields = offsetof(struct micros_vfs_pty, master_open);
+
+            if (pair->session != 0 || !vfs_bytes_are_zero((const uint8_t *)pair + fields, sizeof(*pair) - fields)) {
                 return false;
             }
             continue;
