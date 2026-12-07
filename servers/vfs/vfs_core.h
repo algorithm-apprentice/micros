@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/tty/tty_ldisc.h"
 #include "micros/endpoint.h"
 #include "micros/grant.h"
 #include "micros/kernel_objects.h"
@@ -24,6 +25,8 @@ enum {
     MICROS_VFS_BACKEND_REFERENCE_THRESHOLD = 256,
     MICROS_VFS_PENDING_OPERATION_CAPACITY = 1,
     MICROS_VFS_PIPE_CAPACITY = 8,
+    MICROS_VFS_PTY_CAPACITY = 4,
+    MICROS_VFS_PTY_OUTPUT_CAPACITY = 512,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #define MICROS_VFS_TEST_MESSAGE_DRAIN UINT32_C(0x0004ff01)
@@ -61,6 +64,8 @@ enum micros_vfs_object_kind {
     MICROS_VFS_OBJECT_RAMFS,
     MICROS_VFS_OBJECT_CONSOLE,
     MICROS_VFS_OBJECT_PIPE,
+    MICROS_VFS_OBJECT_PTY_MASTER,
+    MICROS_VFS_OBJECT_PTY_SLAVE,
 };
 
 enum micros_vfs_pending_state {
@@ -188,7 +193,10 @@ struct micros_vfs_open_file {
     uint32_t open_flags;
     uint32_t reference_count;
     uint16_t vnode;
-    uint16_t pipe;
+    union {
+        uint16_t pipe;
+        uint16_t pty;
+    };
     uint64_t position;
 };
 
@@ -274,6 +282,43 @@ struct micros_vfs_pipe_waiter {
     uint16_t next;
 };
 
+enum micros_vfs_pty_queue {
+    MICROS_VFS_PTY_MASTER_READ = 0,
+    MICROS_VFS_PTY_MASTER_WRITE,
+    MICROS_VFS_PTY_SLAVE_READ,
+    MICROS_VFS_PTY_SLAVE_WRITE,
+    MICROS_VFS_PTY_QUEUE_COUNT,
+};
+
+struct micros_vfs_pty {
+    bool master_open;
+    uint16_t slave_refs;
+    bool granted;
+    bool unlocked;
+    bool slave_closed;
+    uint32_t uid;
+    uint32_t gid;
+    uint16_t first_waiter[MICROS_VFS_PTY_QUEUE_COUNT];
+    uint16_t last_waiter[MICROS_VFS_PTY_QUEUE_COUNT];
+    uint16_t output_head;
+    uint16_t output_count;
+    struct micros_tty_ldisc line;
+    uint8_t output[MICROS_VFS_PTY_OUTPUT_CAPACITY];
+};
+
+struct micros_vfs_pty_waiter {
+    uint64_t reply_token;
+    uint64_t grant_offset;
+    micros_endpoint_t endpoint;
+    micros_grant_t grant;
+    uint32_t count;
+    uint16_t descriptor;
+    uint16_t pair;
+    uint16_t previous;
+    uint16_t next;
+    uint8_t queue;
+};
+
 struct micros_vfs_state {
     uint64_t initialization_magic;
     enum micros_vfs_phase phase;
@@ -302,6 +347,8 @@ struct micros_vfs_state {
     struct micros_vfs_pipe_waiter
         pipe_waiters[MICROS_VFS_PROCESS_CAPACITY];
     struct micros_vfs_pipe pipes[MICROS_VFS_PIPE_CAPACITY];
+    struct micros_vfs_pty ptys[MICROS_VFS_PTY_CAPACITY];
+    struct micros_vfs_pty_waiter pty_waiters[MICROS_VFS_PROCESS_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t

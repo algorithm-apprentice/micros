@@ -56,6 +56,14 @@ bool micros_tty_ldisc_input_byte(
     struct micros_tty_ldisc_effects *effects
 );
 
+/* A writable terminal stream reserves a canonical delimiter and applies
+ * backpressure when completed input already occupies the full queue. */
+bool micros_tty_ldisc_stream_byte(
+    struct micros_tty_ldisc *ldisc,
+    uint8_t byte,
+    struct micros_tty_ldisc_effects *effects
+);
+
 bool micros_tty_ldisc_read_ready(
     const struct micros_tty_ldisc *ldisc,
     size_t requested,

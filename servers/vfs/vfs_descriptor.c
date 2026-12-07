@@ -193,6 +193,8 @@ static enum micros_vfs_result seek_file(
     switch (file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PIPE:
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         node = &state->vnodes[file->vnode - 1];
@@ -255,6 +257,10 @@ static enum micros_vfs_result stat_file(
         action->mode = MICROS_VFS_MODE_CHAR | 0600;
         action->position = 1;
         return MICROS_VFS_RESULT_OK;
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
+        vfs_pty_fstat(state, file, action);
+        return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_OBJECT_PIPE: {
         const struct micros_vfs_pipe *pipe = &state->pipes[file->pipe - 1];
 
@@ -295,6 +301,8 @@ static enum micros_vfs_result ftruncate_file(
     switch (file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PIPE:
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         node = &state->vnodes[file->vnode - 1];
@@ -329,6 +337,8 @@ static enum micros_vfs_result fsync_file(
     switch (file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PIPE:
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         break;

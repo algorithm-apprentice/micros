@@ -1,16 +1,21 @@
 #include "servers/vfs/vfs_internal.h"
 
-static enum micros_vfs_core_error copy_control_buffer(
+enum micros_vfs_core_error vfs_copy_tty_control_buffer(
     const struct micros_vfs_request *request, const struct micros_vfs_io *io,
-    enum micros_vfs_client_direction direction, void *buffer, struct micros_vfs_result_action *action
+    enum micros_vfs_client_direction direction, void *buffer, size_t size, struct micros_vfs_result_action *action
 )
 {
+    if (request->count < size || request->count > MICROS_VFS_TRANSFER_MAX || request->grant == 0
+        || request->grant == MICROS_GRANT_NONE || request->grant_offset > UINT64_MAX - size) {
+        action->result = MICROS_VFS_RESULT_MALFORMED;
+        return MICROS_VFS_CORE_OK;
+    }
     if (io == NULL || io->client_copy == NULL) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     enum micros_vfs_client_result result = io->client_copy(
         io->context, direction, request->source, request->grant, request->grant_offset, buffer,
-        request->count
+        size
     );
 
     if (result == MICROS_VFS_CLIENT_REJECTED) {
@@ -74,7 +79,8 @@ static enum micros_vfs_core_error control_attributes(
     if (get) {
         error = vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &action->result);
     } else {
-        error = copy_control_buffer(request, io, MICROS_VFS_CLIENT_FROM_APPLICATION, state->client_page, action);
+        error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_FROM_APPLICATION, state->client_page,
+                                            request->count, action);
     }
     if (error != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
         return error;
@@ -100,7 +106,8 @@ static enum micros_vfs_core_error control_attributes(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (get && action->result == MICROS_VFS_RESULT_OK) {
-        error = copy_control_buffer(request, io, MICROS_VFS_CLIENT_TO_APPLICATION, state->client_page, action);
+        error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_TO_APPLICATION, state->client_page,
+                                            request->count, action);
         if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
             action->transferred_count = request->count;
         }
@@ -120,7 +127,8 @@ static enum micros_vfs_core_error control_window(
     enum micros_vfs_core_error error;
 
     if (!get) {
-        error = copy_control_buffer(request, io, MICROS_VFS_CLIENT_FROM_APPLICATION, &window, action);
+        error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_FROM_APPLICATION, &window,
+                                            sizeof(window), action);
         if (error != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
             return error;
         }
@@ -129,7 +137,8 @@ static enum micros_vfs_core_error control_window(
     error = exchange_control(io, tty_request, &response, action);
     if (get && error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
         window = micros_winsize_unpack(response.transferred_count);
-        error = copy_control_buffer(request, io, MICROS_VFS_CLIENT_TO_APPLICATION, &window, action);
+        error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_TO_APPLICATION, &window,
+                                            sizeof(window), action);
         if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
             action->transferred_count = sizeof(window);
         }
@@ -137,7 +146,7 @@ static enum micros_vfs_core_error control_window(
     return error;
 }
 
-enum micros_vfs_core_error vfs_console_handle_ioctl(
+enum micros_vfs_core_error vfs_tty_handle_ioctl(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_request *request,
     const struct micros_vfs_io *io, struct micros_vfs_result_action *action
 )
@@ -153,6 +162,14 @@ enum micros_vfs_core_error vfs_console_handle_ioctl(
 
     vfs_prepare_result(request, result, action);
     if (result != MICROS_VFS_RESULT_OK) {
+        return MICROS_VFS_CORE_OK;
+    }
+    if (vfs_kind_is_pty(file->kind)) {
+        return vfs_pty_ioctl(state, process_slot, file, request, io, action);
+    }
+    if (request->command == MICROS_VFS_TTY_IOCTL_GRANTPT || request->command == MICROS_VFS_TTY_IOCTL_UNLOCKPT
+        || request->command == MICROS_VFS_TTY_IOCTL_PTSNAME) {
+        action->result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
     if (file->kind != MICROS_VFS_OBJECT_CONSOLE) {
@@ -211,11 +228,9 @@ enum micros_vfs_core_error vfs_console_handle_ioctl(
     }
     if (request->command == MICROS_VFS_TTY_IOCTL_TTYNAME) {
         char buffer[sizeof(name)] = "/dev/console";
-        struct micros_vfs_request transfer = *request;
 
-        transfer.count = sizeof(buffer);
-        enum micros_vfs_core_error error = copy_control_buffer(
-            &transfer, io, MICROS_VFS_CLIENT_TO_APPLICATION, buffer, action
+        enum micros_vfs_core_error error = vfs_copy_tty_control_buffer(
+            request, io, MICROS_VFS_CLIENT_TO_APPLICATION, buffer, sizeof(buffer), action
         );
 
         if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {

@@ -2,9 +2,11 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -112,6 +114,129 @@ static int check_raw(int fd, const struct termios *original)
     return 0;
 }
 
+static int pty_controls(int master, int slave, const char *name, struct termios *settings)
+{
+    struct stat by_path, by_fd;
+    struct winsize window = {.ws_row = 52, .ws_col = 100, .ws_xpixel = 800, .ws_ypixel = 480};
+    struct winsize readback = {0};
+    char tty_path[32];
+
+    if (!isatty(master) || !isatty(slave) || ttyname_r(slave, tty_path, sizeof(tty_path)) != 0
+        || strcmp(tty_path, name) != 0 || stat(name, &by_path) != 0 || fstat(slave, &by_fd) != 0
+        || !S_ISCHR(by_path.st_mode) || (by_path.st_mode & 0777) != 0620
+        || by_path.st_ino != by_fd.st_ino || by_path.st_uid != getuid()
+        || access(name, R_OK | W_OK) != 0 || ptsname_r(slave, tty_path, sizeof(tty_path)) != EINVAL) {
+        return 21;
+    }
+    if (ioctl(master, TIOCSWINSZ, &window) != 0 || ioctl(slave, TIOCGWINSZ, &readback) != 0
+        || memcmp(&window, &readback, sizeof(window)) != 0 || tcgetattr(slave, settings) != 0
+        || (settings->c_lflag & (ICANON | ECHO)) != (ICANON | ECHO)) {
+        return 22;
+    }
+    return 0;
+}
+
+static int pty_data(int master, int slave, struct termios *settings)
+{
+    const char input[] = "bad\177\r";
+    const char echo[] = "bad\b \b\r\n";
+    const char binary[] = "\0\r\003";
+    char bytes[8];
+
+    if (write(master, input, sizeof(input) - 1) != sizeof(input) - 1
+        || read(slave, bytes, sizeof(bytes)) != 3 || memcmp(bytes, "ba\n", 3) != 0
+        || read(master, bytes, sizeof(bytes)) != sizeof(echo) - 1
+        || memcmp(bytes, echo, sizeof(echo) - 1) != 0 || tcdrain(slave) != 0) {
+        return 23;
+    }
+    if (write(slave, "\n", 1) != 1 || read(master, bytes, sizeof(bytes)) != 2 || memcmp(bytes, "\r\n", 2) != 0
+        || write(master, "\004", 1) != 1 || read(slave, bytes, sizeof(bytes)) != 0) {
+        return 24;
+    }
+    cfmakeraw(settings);
+    settings->c_cc[VTIME] = 1;
+    if (tcsetattr(slave, TCSANOW, settings) != -1 || errno != ENOTSUP) {
+        return 25;
+    }
+    settings->c_cc[VTIME] = 0;
+    settings->c_cc[VMIN] = 4;
+    if (tcsetattr(slave, TCSAFLUSH, settings) != 0 || fcntl(slave, F_SETFL, O_NONBLOCK) != 0
+        || read(slave, bytes, sizeof(bytes)) != -1 || errno != EAGAIN
+        || write(master, binary, sizeof(binary) - 1) != sizeof(binary) - 1
+        || read(slave, bytes, sizeof(bytes)) != sizeof(binary) - 1 || memcmp(bytes, binary, sizeof(binary) - 1) != 0
+        || write(slave, binary, sizeof(binary) - 1) != sizeof(binary) - 1
+        || read(master, bytes, sizeof(bytes)) != sizeof(binary) - 1 || memcmp(bytes, binary, sizeof(binary) - 1) != 0
+        || fcntl(slave, F_SETFL, 0) != 0) {
+        return 26;
+    }
+    return 0;
+}
+
+static int pty_child_exchange(int master, int slave)
+{
+    char bytes[8];
+    pid_t child = fork();
+    int status;
+
+    if (child == 0) {
+        alarm_received = 0;
+        if (close(master) != 0 || signal(SIGALRM, record_alarm) == SIG_ERR) {
+            _exit(1);
+        }
+        (void)alarm(1);
+        if (read(slave, bytes, sizeof(bytes)) != -1 || errno != EINTR || alarm_received != SIGALRM
+            || write(slave, "child\n", 6) != 6) {
+            _exit(2);
+        }
+        /* Normal exit releases the last subsidiary open description. */
+        _exit(0);
+    }
+    if (child < 0 || close(slave) != 0 || read(master, bytes, sizeof(bytes)) != 6
+        || memcmp(bytes, "child\n", 6) != 0 || read(master, bytes, sizeof(bytes)) != 0
+        || waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0
+        || write(master, "x", 1) != -1 || errno != EIO) {
+        return 27;
+    }
+    return 0;
+}
+
+static int check_pty(void)
+{
+    int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    char name[32];
+    char byte;
+    struct termios settings;
+
+    if (master < 0 || fcntl(master, F_GETFD) != FD_CLOEXEC
+        || ptsname_r(master, name, 2) != ERANGE || ptsname_r(master, name, sizeof(name)) != 0
+        || strcmp(name, "/dev/pts/0") != 0 || grantpt(master) != 0
+        || open(name, O_RDWR | O_NOCTTY) != -1 || errno != EACCES || unlockpt(master) != 0) {
+        return 20;
+    }
+    int slave = open(name, O_RDWR | O_NOCTTY);
+    if (slave < 0) {
+        return 20;
+    }
+    int status = pty_controls(master, slave, name, &settings);
+    if (status == 0) {
+        status = pty_data(master, slave, &settings);
+    }
+    if (status == 0) {
+        status = pty_child_exchange(master, slave);
+    }
+    if (status != 0) {
+        return status;
+    }
+    slave = open(name, O_RDWR | O_NOCTTY);
+    if (slave < 0 || tcgetattr(slave, &settings) != 0 || (settings.c_lflag & ICANON) == 0
+        || close(master) != 0 || access(name, F_OK) != -1 || errno != ENOENT
+        || read(slave, &byte, 1) != 0 || write(slave, "x", 1) != -1 || errno != EIO || close(slave) != 0) {
+        return 28;
+    }
+    puts("MICROS_TERMIOS_PTY_PASS");
+    return 0;
+}
+
 int main(void)
 {
     struct termios original;
@@ -142,10 +267,13 @@ int main(void)
     if (close(fd) != 0) {
         status = 18;
     }
+    if (status == 0) {
+        puts("\nMICROS_TERMIOS_CONSOLE_PASS");
+        status = check_pty();
+    }
     if (status != 0) {
         fprintf(stderr, "MICROS_TERMIOS_FAIL step=%d errno=%d\n", status, errno);
         return 1;
     }
-    puts("\nMICROS_TERMIOS_CONSOLE_PASS");
     return 0;
 }

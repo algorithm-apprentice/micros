@@ -321,7 +321,7 @@ enum micros_vfs_core_error vfs_namespace_lookup_path_checked(
         *result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
-    if (vfs_console_path_is_selected(path, path_length)) {
+    if (vfs_console_path_is_selected(path, path_length) || vfs_pty_path_is_selected(path, path_length)) {
         /* Backend-only resolution must never return an inode hidden by the device. */
         *result = MICROS_VFS_RESULT_ACCESS;
         return MICROS_VFS_CORE_OK;
@@ -923,12 +923,15 @@ static enum micros_vfs_core_error prepare_open_request(
         vfs_prepare_result(request, *result, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (
-        !vfs_find_free_descriptor(process, 0, descriptor)
-        || !vfs_find_free_open_files(state, 1, open_file_slot)
-    ) {
+    bool descriptor_available = vfs_find_free_descriptor(process, 0, descriptor);
+
+    if (!descriptor_available || !vfs_find_free_open_files(state, 1, open_file_slot)) {
+        if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+            *result = descriptor_available ? MICROS_VFS_RESULT_OPEN_FILE_LIMIT : MICROS_VFS_RESULT_DESCRIPTOR_LIMIT;
+        } else {
+            *result = MICROS_VFS_RESULT_NO_SPACE;
+        }
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
-        *result = MICROS_VFS_RESULT_NO_SPACE;
         vfs_prepare_result(request, *result, action);
     }
     return MICROS_VFS_CORE_OK;
@@ -1132,7 +1135,7 @@ static enum micros_vfs_core_error publish_open_target(
             .kind = MICROS_VFS_OBJECT_RAMFS,
             .access = access,
             .open_flags = request->open_flags
-                & ~(MICROS_VFS_OPEN_CLOEXEC | MICROS_VFS_OPEN_TRUNC),
+                & ~(MICROS_VFS_OPEN_CLOEXEC | MICROS_VFS_OPEN_TRUNC | MICROS_VFS_OPEN_NOCTTY),
             .reference_count = 1,
             .vnode = (uint16_t)(vnode_slot + 1),
         };
@@ -1186,6 +1189,11 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
     if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_console_open(state, process_slot, descriptor, open_file_slot, request, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+        vfs_pty_open(state, process_slot, descriptor, open_file_slot, request, action);
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
     }
     if (state->pending.state != MICROS_VFS_PENDING_NONE || !vfs_find_free_vnode(state, &vnode_scratch)) {
@@ -1715,12 +1723,18 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
-        return MICROS_VFS_CORE_OK;
-    }
     error = vfs_copy_application_path(state, request, io, &result);
     if (error == MICROS_VFS_CORE_OK && result == MICROS_VFS_RESULT_OK) {
+        if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+            vfs_pty_path_metadata(state, process_slot, request, action);
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            return MICROS_VFS_CORE_OK;
+        }
+        if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+            return MICROS_VFS_CORE_OK;
+        }
         if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
@@ -1920,6 +1934,10 @@ static enum micros_vfs_core_error resolve_parent_and_name(
     size_t parent_length;
     enum micros_vfs_core_error error;
 
+    if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+        *result = MICROS_VFS_RESULT_ACCESS;
+        return MICROS_VFS_CORE_OK;
+    }
     enum extract_component_status extracted = extract_final_component(
         state, request->path_length, strip_trailing_separators,
         name, name_length, &parent_length

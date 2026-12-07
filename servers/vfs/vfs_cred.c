@@ -458,10 +458,6 @@ enum micros_vfs_core_error vfs_cred_handle_access(
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
-        return MICROS_VFS_CORE_OK;
-    }
     error = vfs_copy_application_path(state, request, io, &result);
     if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
         if (error == MICROS_VFS_CORE_OK) {
@@ -471,6 +467,16 @@ enum micros_vfs_core_error vfs_cred_handle_access(
     }
     use_real = (request->mode & MICROS_VFS_ACCESS_EACCESS) == 0;
     want = request->mode & MICROS_VFS_ACCESS_MODE_MASK;
+    if (vfs_pty_path_is_selected(state->client_page, request->path_length)) {
+        vfs_pty_path_metadata(state, process_slot, request, action);
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         result = vfs_cred_check_permission(proc, MICROS_VFS_MODE_CHAR | 0600, 0, 0, want, use_real)

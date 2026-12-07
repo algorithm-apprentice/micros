@@ -63,4 +63,10 @@ int putenv(char *string);
 int rand(void);
 void srand(unsigned int seed);
 
+int posix_openpt(int flags);
+int grantpt(int fd);
+int unlockpt(int fd);
+char *ptsname(int fd);
+int ptsname_r(int fd, char *name, size_t size);
+
 #endif

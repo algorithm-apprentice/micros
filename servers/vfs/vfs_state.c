@@ -336,6 +336,9 @@ static enum micros_vfs_core_error validate_open_file_shape(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     switch (open_file->kind) {
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
+        return vfs_pty_file_is_valid(state, open_file) ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
     case MICROS_VFS_OBJECT_CONSOLE:
         return open_file->vnode == 0 && open_file->pipe == 0
             && (open_file->open_flags & ~MICROS_VFS_STATUS_SETTABLE_MASK) == open_file->access
@@ -1354,7 +1357,7 @@ enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_sta
 {
     enum micros_vfs_core_error error = vfs_state_validate_runtime(state);
 
-    if (error == MICROS_VFS_CORE_OK && !vfs_pipe_state_is_valid(state)) {
+    if (error == MICROS_VFS_CORE_OK && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state))) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return error;

@@ -114,7 +114,8 @@ enum micros_vfs_core_error vfs_io_handle_close(
         vfs_prepare_result(request, result, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (open_file->kind != MICROS_VFS_OBJECT_PIPE && state->pending.state != MICROS_VFS_PENDING_NONE) {
+    if (open_file->kind != MICROS_VFS_OBJECT_PIPE && !vfs_kind_is_pty(open_file->kind)
+        && state->pending.state != MICROS_VFS_PENDING_NONE) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -884,6 +885,7 @@ static enum micros_vfs_core_error resolve_transfer_target(
             state->pending.endpoint == request->source
             || (
                 (*open_file)->kind != MICROS_VFS_OBJECT_PIPE
+                && !vfs_kind_is_pty((*open_file)->kind)
                 && !(
                     (*open_file)->kind == MICROS_VFS_OBJECT_CONSOLE
                     && request->type == MICROS_VFS_MESSAGE_READ
@@ -1046,6 +1048,9 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
         return route_regular_transfer(state, open_file, request, io, action);
     case MICROS_VFS_OBJECT_PIPE:
         return vfs_pipe_handle_transfer(state, process_slot, open_file, request, io, action);
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
+        return vfs_pty_transfer(state, process_slot, open_file, request, io, action);
     case MICROS_VFS_OBJECT_NONE:
         break;
     }

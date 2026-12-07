@@ -112,6 +112,9 @@ The target production layout is:
 | `vfs_descriptor.c` | Pipe descriptor publication, descriptor duplication and flags, seek, and fstat |
 | `vfs_pipe.c` | Pipe buffer, deferred direct-grant transfers, waiter lifecycle, and end closure |
 | `vfs_console.c` | TTY submission, collection, retry, cancellation, pending-operation state, notification handling, and test drain |
+| `vfs_tty_ioctl.c` | Descriptor-based terminal control dispatch and synchronous console controls |
+| `vfs_pty.c` | PTY paths and permissions, allocation and close, pair metadata, and terminal controls |
+| `vfs_pty_io.c` | PTY byte flow through the shared line discipline, per-pair wait queues, and waiter validation |
 | `vfs_process.c` | Process attach, trusted descriptor sharing, detach orchestration, and process-owned cleanup |
 | `vfs_spawn.c` | Image and descriptor preparation, hidden commit/revert, abort, release, and spawn-token helpers |
 | `vfs_internal.h` | Minimal private declarations shared only by the portable-core responsibility modules |
@@ -128,11 +131,12 @@ The private dependency direction is:
   end release when it drops the last reference to a pipe open file;
 - `vfs_descriptor.c` uses the ownership primitives to reserve and replace
   descriptors;
-- `vfs_namespace.c` depends only on ownership and transfer primitives;
+- `vfs_namespace.c` depends on ownership and transfer primitives and routes
+  exact synthetic device paths;
 - `vfs_console.c` depends only on ownership and transfer primitives;
-- `vfs_io.c` may depend on ownership, transfer, namespace, pipe, and console
+- `vfs_io.c` may depend on ownership, transfer, namespace, pipe, PTY, and console
   primitives;
-- `vfs_process.c` may depend on ownership, pipe and console cleanup primitives;
+- `vfs_process.c` may depend on ownership, pipe, PTY, and console cleanup primitives;
 - `vfs_spawn.c` may depend on ownership, transfer, and namespace primitives;
 - `vfs_state.c` may use read-only ownership queries but invokes no operation
   handler;

@@ -12,7 +12,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_TRY_DRAIN && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_OPEN_FILE_LIMIT && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t count)
