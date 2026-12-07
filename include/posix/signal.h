@@ -1,0 +1,98 @@
+#ifndef _MICROS_POSIX_SIGNAL_H
+#define _MICROS_POSIX_SIGNAL_H
+
+#include <stdint.h>
+#include <sys/types.h>
+
+typedef int sig_atomic_t;
+typedef uint64_t sigset_t;
+
+#define SIGHUP 1
+#define SIGINT 2
+#define SIGQUIT 3
+#define SIGILL 4
+#define SIGTRAP 5
+#define SIGABRT 6
+#define SIGBUS 7
+#define SIGFPE 8
+#define SIGKILL 9
+#define SIGUSR1 10
+#define SIGSEGV 11
+#define SIGUSR2 12
+#define SIGPIPE 13
+#define SIGALRM 14
+#define SIGTERM 15
+#define SIGCHLD 17
+#define SIGCONT 18
+#define SIGSTOP 19
+#define SIGTSTP 20
+#define SIGTTIN 21
+#define SIGTTOU 22
+#define SIGURG 23
+#define NSIG 32
+
+#define SIG_DFL ((void (*)(int))0)
+#define SIG_IGN ((void (*)(int))1)
+#define SIG_ERR ((void (*)(int))(-1))
+
+#define SA_NOCLDSTOP 0x00000001
+#define SA_RESETHAND 0x00000002
+#define SA_NODEFER 0x00000004
+#define SA_SIGINFO 0x00000008
+#define SA_RESTART 0x00000010
+
+#define SIG_BLOCK 1
+#define SIG_UNBLOCK 2
+#define SIG_SETMASK 3
+
+#define SIGEV_NONE 0
+#define SIGEV_SIGNAL 1
+
+union sigval {
+    int sival_int;
+    void *sival_ptr;
+};
+
+struct sigevent {
+    int sigev_notify;
+    int sigev_signo;
+    union sigval sigev_value;
+};
+
+typedef struct {
+    int si_signo;
+    int si_errno;
+    int si_code;
+    pid_t si_pid;
+    uid_t si_uid;
+    void *si_addr;
+    int si_status;
+    union sigval si_value;
+} siginfo_t;
+
+struct sigaction {
+    void (*sa_handler)(int);
+    void (*sa_sigaction)(int, siginfo_t *, void *);
+    sigset_t sa_mask;
+    int sa_flags;
+};
+
+int sigemptyset(sigset_t *set);
+int sigfillset(sigset_t *set);
+int sigaddset(sigset_t *set, int signum);
+int sigdelset(sigset_t *set, int signum);
+int sigismember(const sigset_t *set, int signum);
+
+int sigaction(
+    int signum,
+    const struct sigaction *restrict act,
+    struct sigaction *restrict oldact
+);
+void (*signal(int signum, void (*handler)(int)))(int);
+int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset);
+int sigsuspend(const sigset_t *mask);
+int kill(pid_t pid, int sig);
+int killpg(pid_t pgrp, int sig);
+int raise(int sig);
+
+#endif

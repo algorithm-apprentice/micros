@@ -427,10 +427,10 @@ static bool application_client_process_list_message(
     return true;
 }
 
-enum micros_application_client_error micros_application_process_list(
+static enum micros_application_client_error application_client_fetch_process_list(
     struct micros_application_client *client,
-    struct micros_application_process_snapshot *snapshot,
-    enum micros_pm_result *result
+    enum micros_pm_result *service_result_out,
+    uint32_t *record_count_out
 )
 {
     struct micros_ipc_message message;
@@ -440,9 +440,6 @@ enum micros_application_client_error micros_application_process_list(
     uint32_t record_count;
     bool revoked;
 
-    if (client == NULL || snapshot == NULL || result == NULL) {
-        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
-    }
     application_client_clear(client->page, sizeof(client->page));
     if (
         micros_runtime_grant_create(
@@ -502,6 +499,32 @@ enum micros_application_client_error micros_application_process_list(
         application_client_clear(client->page, sizeof(client->page));
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
+    *service_result_out = service_result;
+    *record_count_out = record_count;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_process_list(
+    struct micros_application_client *client,
+    struct micros_application_process_snapshot *snapshot,
+    enum micros_pm_result *result
+)
+{
+    enum micros_pm_result service_result;
+    enum micros_application_client_error error;
+    uint32_t record_count;
+
+    if (client == NULL || snapshot == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    error = application_client_fetch_process_list(
+        client,
+        &service_result,
+        &record_count
+    );
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
     application_client_clear(snapshot, sizeof(*snapshot));
     snapshot->record_count = record_count;
     if (record_count != 0) {
@@ -512,6 +535,49 @@ enum micros_application_client_error micros_application_process_list(
         );
     }
     application_client_clear(client->page, sizeof(client->page));
+    *result = service_result;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_getppid(
+    struct micros_application_client *client,
+    uint64_t *ppid,
+    enum micros_pm_result *result
+)
+{
+    enum micros_pm_result service_result;
+    enum micros_application_client_error error;
+    uint32_t record_count;
+    uint64_t found_ppid = 1;
+
+    if (client == NULL || ppid == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    error = application_client_fetch_process_list(
+        client,
+        &service_result,
+        &record_count
+    );
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (service_result == MICROS_PM_RESULT_OK) {
+        for (uint32_t i = 0; i < record_count; ++i) {
+            struct micros_pm_process_snapshot_record record;
+
+            application_client_copy(
+                &record,
+                &client->page[(size_t)i * MICROS_PM_PROCESS_RECORD_SIZE],
+                sizeof(record)
+            );
+            if (record.pid == micros_application_pid) {
+                found_ppid = record.parent_pid;
+                break;
+            }
+        }
+    }
+    application_client_clear(client->page, sizeof(client->page));
+    *ppid = found_ppid;
     *result = service_result;
     return MICROS_APPLICATION_CLIENT_OK;
 }

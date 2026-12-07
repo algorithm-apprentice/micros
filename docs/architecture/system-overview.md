@@ -105,6 +105,7 @@ service recovery.
 | VFS server | User | File descriptors, pathname routing, mounts, permissions/access control ([ADR-0162](../adr/0162-posix-credentials-permissions-and-access-control.md)), and filesystem protocol |
 | Init | User | Start the initial user environment |
 | Shell | User | Interactive command parsing and process launch |
+| POSIX libc | User library | Public POSIX headers (`include/posix/`) and freestanding C17 libc (`lib/posix/`) translating standard System Interfaces, `errno`, `stdio`, and `malloc` over PM/VFS/VM clients ([ADR-0164](../adr/0164-public-posix-headers-and-freestanding-libc.md)) |
 | DS server | User | Dynamic service name, typed key-value/endpoint publication, and async change notifications ([ADR-0148](../adr/0148-data-store-service-registry.md)) |
 | Scheduler server | User | Scheduling policy (`START`/`STOP`/`SET_NICE`/`QUERY`, `NO_QUANTUM` decay/renewal, periodic priority balancing) decoupled from the kernel scheduler mechanism ([ADR-0149](../adr/0149-user-space-scheduler-policy.md)) |
 | RS server | User | Service lifecycle (`UP`/`READY`/`HEARTBEAT`/`CRASH_REPORT`/`DOWN`/`QUERY`/`SUBSCRIBE`), crash-loop bounds, `PRESERVE`/`DISCARD` state recovery, and async dependency notifications with zero kernel operations ([ADR-0150](../adr/0150-reincarnation-server-lifecycle-and-recovery.md)) |

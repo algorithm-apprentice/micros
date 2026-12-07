@@ -61,8 +61,13 @@ relative and absolute `nanosleep`/`clock_nanosleep` with `EINTR` remainder,
 `alarm`/`setitimer`/`getitimer` (`ITIMER_REAL`), and POSIX per-process
 `timer_*` interval timers with overruns
 ([ADR-0163](adr/0163-posix-clocks-sleeps-and-interval-timers.md),
-`test-qemu-timers`). Public POSIX headers/libc and remaining optional/deferred
-subsystems remain open.
+`test-qemu-timers`). Slice 10 adds public POSIX.1-2024 headers
+(`include/posix/`) and freestanding POSIX libc (`lib/posix/`: `errno`, `stdio`,
+`malloc`/`mmap`, `unistd`, `fcntl`, `stat`, `wait`, `signal`, `time`, `dirent`,
+`string`/`stdlib`/`ctype`, `main` CRT) proven with an unchanged standard POSIX
+C program ([ADR-0164](adr/0164-public-posix-headers-and-freestanding-libc.md),
+`test-qemu-posix-libc`). Remaining deferred system interfaces and Milestone 10
+shell/utilities follow.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

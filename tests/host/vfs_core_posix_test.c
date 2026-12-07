@@ -154,6 +154,35 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     request.descriptor = MICROS_VFS_DESCRIPTOR_CAPACITY;
     request.command = 3;
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+
+    /* Directory rewind: lseek(dirfd, 0, SEEK_SET) resets position; other seeks return IS_DIRECTORY. */
+    {
+        uint32_t dir_fd;
+
+        request = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/etc", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+        dir_fd = action.descriptor;
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, request.grant));
+
+        request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+        request.descriptor = dir_fd;
+        request.command = MICROS_VFS_SEEK_SET;
+        request.seek_offset = 0;
+        CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK && action.position == 0);
+
+        request.seek_offset = 1;
+        CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_IS_DIRECTORY);
+
+        request.command = MICROS_VFS_SEEK_END;
+        request.seek_offset = 0;
+        CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_IS_DIRECTORY);
+
+        request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_CLOSE);
+        request.descriptor = dir_fd;
+        CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    }
     request.type = MICROS_VFS_MESSAGE_FCNTL;
     request.command = MICROS_VFS_FCNTL_SETFD;
     request.argument = 2;

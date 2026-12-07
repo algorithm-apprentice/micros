@@ -138,6 +138,12 @@ enum micros_application_client_error micros_application_process_list(
     enum micros_pm_result *result
 );
 
+enum micros_application_client_error micros_application_getppid(
+    struct micros_application_client *client,
+    uint64_t *ppid,
+    enum micros_pm_result *result
+);
+
 enum micros_application_client_error micros_application_open(
     struct micros_application_client *client,
     const char *path,
