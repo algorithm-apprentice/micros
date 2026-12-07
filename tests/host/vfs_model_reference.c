@@ -244,6 +244,7 @@ bool reference_attach(struct reference_state *reference, micros_endpoint_t endpo
         .pgid = 1,
         .sid = 1,
         .has_ctty = true,
+        .umask = MICROS_VFS_DEFAULT_UMASK,
     };
     for (index = 0; index < 3; ++index) {
         reference->processes[process_slot].descriptors[index] =

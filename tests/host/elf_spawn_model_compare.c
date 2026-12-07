@@ -230,6 +230,7 @@ static size_t expected_vfs_process(
             record->pgid = 1;
             record->sid = 1;
             record->has_ctty = true;
+            record->umask = MICROS_VFS_DEFAULT_UMASK;
             record->descriptors[0] = 1;
             record->descriptors[1] = 2;
             record->descriptors[2] = 3;

@@ -305,6 +305,7 @@ static enum micros_ramfs_result lookup_publish(
     );
     response->file_size = node->size;
     response->mode = node->mode;
+    response->position = (uint64_t)node->uid | ((uint64_t)node->gid << 32);
     return MICROS_RAMFS_RESULT_OK;
 }
 
@@ -433,6 +434,8 @@ static enum micros_ramfs_result fixture_create(
     fixture->nodes[free_slot].live = true;
     fixture->nodes[free_slot].generation = next_gen;
     fixture->nodes[free_slot].mode = request->mode;
+    fixture->nodes[free_slot].uid = request->uid;
+    fixture->nodes[free_slot].gid = request->gid;
     fixture->nodes[free_slot].backend_references =
         request->operation == MICROS_VFS_RAMFS_CREATE ? 1 : 0;
     fixture->nodes[free_slot].parent = (uint16_t)parent_slot;
@@ -447,6 +450,7 @@ static enum micros_ramfs_result fixture_create(
     if (request->operation == MICROS_VFS_RAMFS_CREATE) {
         response->node = node_handle(free_slot, next_gen);
         response->mode = request->mode;
+        response->position = (uint64_t)request->uid | ((uint64_t)request->gid << 32);
     }
     return MICROS_RAMFS_RESULT_OK;
 }
@@ -986,6 +990,8 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
             fixture->nodes[0].generation
         );
         response->mode = fixture->nodes[0].mode;
+        response->position = (uint64_t)fixture->nodes[0].uid
+            | ((uint64_t)fixture->nodes[0].gid << 32);
         result = MICROS_RAMFS_RESULT_OK;
         break;
     case MICROS_VFS_RAMFS_LOOKUP:
@@ -1024,6 +1030,29 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
     case MICROS_VFS_RAMFS_TRUNCATE:
         result = fixture_truncate(fixture, request, response);
         break;
+    case MICROS_VFS_RAMFS_SETATTR: {
+        struct vfs_test_node *node = resolve_node(fixture, request->node);
+
+        if (node == NULL) {
+            result = MICROS_RAMFS_RESULT_NODE;
+            break;
+        }
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0) {
+            node->mode = (node->mode & MICROS_RAMFS_MODE_TYPE_MASK) | request->mode;
+        }
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) != 0) {
+            node->uid = request->uid;
+        }
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0) {
+            node->gid = request->gid;
+        }
+        response->node = request->node;
+        response->file_size = node->size;
+        response->mode = node->mode;
+        response->position = (uint64_t)node->uid | ((uint64_t)node->gid << 32);
+        result = MICROS_RAMFS_RESULT_OK;
+        break;
+    }
     case MICROS_VFS_RAMFS_READ:
         result = fixture_read(fixture, request, response);
         break;

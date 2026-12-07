@@ -308,7 +308,7 @@ static bool invalid_pm_control_results_preserve_output(void) {
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
     result.result = MICROS_VFS_CONTROL_RESULT_OK;
-    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_POP_BG_TTIN + 1);
+    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_SYNC_CRED + 1);
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);

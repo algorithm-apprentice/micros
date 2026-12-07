@@ -33,7 +33,14 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_LINK:
     case MICROS_VFS_MESSAGE_MKFIFO:
     case MICROS_VFS_MESSAGE_FSYNC:
+    case MICROS_VFS_MESSAGE_CHMOD:
+    case MICROS_VFS_MESSAGE_FCHMOD:
+    case MICROS_VFS_MESSAGE_CHOWN:
+    case MICROS_VFS_MESSAGE_FCHOWN:
+    case MICROS_VFS_MESSAGE_ACCESS:
         return descriptor == 0 && mode == 0 && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_UMASK:
+        return descriptor == 0 && (mode & ~UINT32_C(0777)) == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_MAP_FILE:
         return descriptor == 0 && mode == 0 && count == 0 && position == MICROS_VM_FILE_ADDRESS;
     case MICROS_VFS_MESSAGE_READ:

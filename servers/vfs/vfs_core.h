@@ -8,6 +8,7 @@
 #include "micros/endpoint.h"
 #include "micros/grant.h"
 #include "micros/kernel_objects.h"
+#include "micros/pm.h"
 #include "micros/ramfs.h"
 #include "micros/spawn.h"
 #include "micros/tty.h"
@@ -123,6 +124,7 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_TRUNCATE,
     MICROS_VFS_RAMFS_MKFIFO,
     MICROS_VFS_RAMFS_FSYNC,
+    MICROS_VFS_RAMFS_SETATTR,
 };
 
 enum micros_vfs_tty_operation {
@@ -153,14 +155,22 @@ struct micros_vfs_process_record {
     uint8_t descriptor_flags[MICROS_VFS_DESCRIPTOR_CAPACITY];
     bool has_ctty;
     bool bg_ttin_pending;
-    uint8_t job_reserved[2];
+    uint8_t ngroups;
+    uint8_t job_reserved;
     uint64_t pgid;
     uint64_t sid;
     uint64_t bg_ttin_reply_token;
+    uint32_t ruid;
+    uint32_t euid;
+    uint32_t rgid;
+    uint32_t egid;
+    uint32_t umask;
+    uint32_t cred_reserved;
+    uint32_t groups[MICROS_CRED_GROUPS_MAX];
 };
 
 _Static_assert(
-    sizeof(struct micros_vfs_process_record) == 88,
+    sizeof(struct micros_vfs_process_record) == 144,
     "micros_vfs_process_record must remain tightly packed without unnamed padding"
 );
 
@@ -183,9 +193,16 @@ struct micros_vfs_vnode {
     uint32_t mode;
     uint32_t local_reference_count;
     uint32_t backend_reference_count;
-    uint32_t reserved1;
+    uint32_t uid;
     uint64_t size;
+    uint32_t gid;
+    uint32_t reserved1;
 };
+
+_Static_assert(
+    sizeof(struct micros_vfs_vnode) == 48,
+    "micros_vfs_vnode must remain tightly packed without unnamed padding"
+);
 
 struct micros_vfs_pending_operation {
     enum micros_vfs_pending_state state;
@@ -316,6 +333,8 @@ struct micros_vfs_result_action {
     uint32_t mode;
     uint64_t transferred_count;
     uint64_t position;
+    uint32_t uid;
+    uint32_t gid;
 };
 
 struct micros_vfs_control_request {
@@ -327,6 +346,7 @@ struct micros_vfs_control_request {
     uint64_t image_token;
     uint64_t descriptor_token;
     uint64_t semantic_pid;
+    uint64_t extra;
     micros_endpoint_t parent_endpoint;
     micros_grant_t request_grant;
     uint32_t request_size;
@@ -356,6 +376,9 @@ struct micros_vfs_ramfs_request {
     uint64_t cursor;
     uint64_t grant_offset;
     uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t attr_mask;
     micros_grant_t grant;
     uint32_t length;
     uint32_t count;

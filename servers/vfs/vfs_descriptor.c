@@ -239,6 +239,8 @@ static enum micros_vfs_result stat_file(
         action->mode = node->mode;
         action->transferred_count = node->size;
         action->position = node->node;
+        action->uid = node->uid;
+        action->gid = node->gid;
         return MICROS_VFS_RESULT_OK;
     }
     case MICROS_VFS_OBJECT_CONSOLE:
@@ -253,6 +255,8 @@ static enum micros_vfs_result stat_file(
 
             action->mode = node->mode;
             action->position = node->node;
+            action->uid = node->uid;
+            action->gid = node->gid;
         } else {
             action->mode = MICROS_VFS_MODE_FIFO | 0600;
             action->position = file->pipe + 1U;

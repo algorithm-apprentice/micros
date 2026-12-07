@@ -235,9 +235,17 @@ static enum micros_vfs_core_error validate_processes(
                 MICROS_VFS_VNODE_CAPACITY
             )
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
-            || !vfs_bytes_are_zero(process->job_reserved, sizeof(process->job_reserved))
+            || process->job_reserved != 0
+            || process->ngroups > MICROS_CRED_GROUPS_MAX
+            || (process->umask & ~UINT32_C(0777)) != 0
+            || process->cred_reserved != 0
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        for (size_t g = process->ngroups; g < MICROS_CRED_GROUPS_MAX; ++g) {
+            if (process->groups[g] != 0) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
         }
         if (
             state->vnodes[process->root_vnode - 1].state

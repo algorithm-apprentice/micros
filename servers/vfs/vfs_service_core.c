@@ -95,7 +95,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_POP_BG_TTIN
+        && command <= MICROS_VFS_CONTROL_SYNC_CRED
     );
 }
 
@@ -134,6 +134,8 @@ static bool result_fields_are_zero(
         && result->mode == 0
         && result->transferred_count == 0
         && result->position == 0
+        && result->uid == 0
+        && result->gid == 0
     );
 }
 
@@ -168,6 +170,8 @@ static uint32_t ramfs_message_type(
         return MICROS_RAMFS_MESSAGE_TRUNCATE;
     case MICROS_VFS_RAMFS_MKFIFO:
         return MICROS_RAMFS_MESSAGE_MKFIFO;
+    case MICROS_VFS_RAMFS_SETATTR:
+        return MICROS_RAMFS_MESSAGE_SETATTR;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
         return 0;
@@ -314,6 +318,24 @@ static bool ramfs_request_is_exact(
             && request->length == 0
             && request->count == 0
         );
+    case MICROS_VFS_RAMFS_SETATTR:
+        return (
+            request->node != 0
+            && request->start == 0
+            && request->root == 0
+            && request->file_offset == 0
+            && request->cursor == 0
+            && request->grant_offset == 0
+            && request->grant == 0
+            && request->length == 0
+            && request->count == 0
+            && (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) == 0
+            && ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0
+                ? (request->mode & ~MICROS_RAMFS_MODE_PERMISSIONS) == 0
+                : request->mode == 0)
+            && ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) != 0 || request->uid == 0)
+            && ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 || request->gid == 0)
+        );
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
         return false;
@@ -382,7 +404,6 @@ static bool ramfs_response_fields_are_exact(
         return (
             response->node != 0
             && response->file_size == 0
-            && response->position == 0
             && response->count == 0
             && ramfs_mode_is_canonical(
                 response->mode,
@@ -390,9 +411,9 @@ static bool ramfs_response_fields_are_exact(
             )
         );
     case MICROS_VFS_RAMFS_LOOKUP:
+    case MICROS_VFS_RAMFS_SETATTR:
         return (
             response->node != 0
-            && response->position == 0
             && response->count == 0
             && (
                 ramfs_mode_is_canonical(
@@ -413,7 +434,6 @@ static bool ramfs_response_fields_are_exact(
         return (
             response->node != 0
             && response->file_size == 0
-            && response->position == 0
             && response->count == 0
             && ramfs_mode_is_canonical(
                 response->mode,
@@ -696,6 +716,8 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         break;
     case MICROS_VFS_MESSAGE_MKDIR:
     case MICROS_VFS_MESSAGE_MKFIFO:
+    case MICROS_VFS_MESSAGE_CHMOD:
+    case MICROS_VFS_MESSAGE_ACCESS:
         if (!bytes_are_zero(&message->payload[28], 20)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
@@ -703,6 +725,37 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.path_length = read_u32_le(&message->payload[12]);
         decoded.grant_offset = read_u64_le(&message->payload[16]);
         decoded.mode = read_u32_le(&message->payload[24]);
+        break;
+    case MICROS_VFS_MESSAGE_UMASK:
+        if (!bytes_are_zero(&message->payload[12], 36)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.mode = read_u32_le(&message->payload[8]);
+        break;
+    case MICROS_VFS_MESSAGE_FCHMOD:
+        if (!bytes_are_zero(&message->payload[16], 32)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.descriptor = read_u32_le(&message->payload[8]);
+        decoded.mode = read_u32_le(&message->payload[12]);
+        break;
+    case MICROS_VFS_MESSAGE_CHOWN:
+        if (!bytes_are_zero(&message->payload[32], 16)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.grant = read_u32_le(&message->payload[8]);
+        decoded.path_length = read_u32_le(&message->payload[12]);
+        decoded.grant_offset = read_u64_le(&message->payload[16]);
+        decoded.command = read_u32_le(&message->payload[24]);
+        decoded.argument = read_u32_le(&message->payload[28]);
+        break;
+    case MICROS_VFS_MESSAGE_FCHOWN:
+        if (!bytes_are_zero(&message->payload[20], 28)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.descriptor = read_u32_le(&message->payload[8]);
+        decoded.command = read_u32_le(&message->payload[12]);
+        decoded.argument = read_u32_le(&message->payload[16]);
         break;
     case MICROS_VFS_MESSAGE_CHDIR:
     case MICROS_VFS_MESSAGE_STAT:
@@ -966,6 +1019,12 @@ micros_vfs_service_decode_pm_control(
         }
         decoded.child_endpoint = read_u32_le(&message->payload[16]);
         break;
+    case MICROS_VFS_CONTROL_SYNC_CRED:
+        decoded.semantic_pid = read_u64_le(&message->payload[16]);
+        decoded.image_token = read_u64_le(&message->payload[24]);
+        decoded.descriptor_token = read_u64_le(&message->payload[32]);
+        decoded.extra = read_u64_le(&message->payload[40]);
+        break;
     }
     *request = decoded;
     return MICROS_VFS_CONTROL_PROTOCOL_OK;
@@ -998,8 +1057,15 @@ enum micros_vfs_service_error micros_vfs_service_build_result(
         if (!result_fields_are_zero(result)) {
             return MICROS_VFS_SERVICE_ERROR_INVARIANT;
         }
-    } else if (!micros_vfs_success_fields_are_valid(result->request_type, result->descriptor,
-            result->mode, result->transferred_count, result->position)) {
+    } else if (
+        !micros_vfs_success_fields_are_valid(
+            result->request_type, result->descriptor,
+            result->mode, result->transferred_count, result->position
+        )
+        || ((result->uid != 0 || result->gid != 0)
+            && result->request_type != MICROS_VFS_MESSAGE_STAT
+            && result->request_type != MICROS_VFS_MESSAGE_FSTAT)
+    ) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
     clear_bytes(&built, sizeof(built));
@@ -1020,6 +1086,8 @@ enum micros_vfs_service_error micros_vfs_service_build_result(
         result->transferred_count
     );
     write_u64_le(&built.payload[32], result->position);
+    write_u32_le(&built.payload[40], result->uid);
+    write_u32_le(&built.payload[44], result->gid);
     *message = built;
     return MICROS_VFS_SERVICE_OK;
 }
@@ -1086,6 +1154,20 @@ static bool pm_control_result_is_canonical(
             && result->request_size == 0
         );
     }
+    if (
+        result->command == MICROS_VFS_CONTROL_EXEC_COMMIT
+        || result->command == MICROS_VFS_CONTROL_COMMIT_HIDDEN
+    ) {
+        return (
+            result->executable_grant == 0
+            && result->executable_size == 0
+            && result->request_grant == 0
+            && result->request_size == 0
+            && (result->image_token & ~(uint64_t)(MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID))
+                == 0
+            && (result->image_token != 0 || result->descriptor_token == 0)
+        );
+    }
     return pm_control_result_fields_are_zero(result);
 }
 
@@ -1123,6 +1205,13 @@ static void encode_pm_control_result_payload(
             &message->payload[16],
             result->descriptor_token
         );
+    } else if (
+        (result->command == MICROS_VFS_CONTROL_EXEC_COMMIT
+            || result->command == MICROS_VFS_CONTROL_COMMIT_HIDDEN)
+        && result->image_token != 0
+    ) {
+        write_u64_le(&message->payload[16], result->image_token);
+        write_u64_le(&message->payload[24], result->descriptor_token);
     }
 }
 
@@ -1215,6 +1304,15 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
             request->grant_offset
         );
         write_u32_le(&built.payload[32], request->length);
+        write_u32_le(&built.payload[36], request->uid);
+        write_u32_le(&built.payload[40], request->gid);
+        break;
+    case MICROS_VFS_RAMFS_SETATTR:
+        write_u64_le(&built.payload[8], request->node);
+        write_u32_le(&built.payload[16], request->attr_mask);
+        write_u32_le(&built.payload[20], request->mode);
+        write_u32_le(&built.payload[24], request->uid);
+        write_u32_le(&built.payload[28], request->gid);
         break;
     case MICROS_VFS_RAMFS_UNLINK:
     case MICROS_VFS_RAMFS_RMDIR:

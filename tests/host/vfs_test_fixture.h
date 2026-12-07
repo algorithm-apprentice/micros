@@ -34,6 +34,8 @@ struct vfs_test_node {
     bool unlinked;
     uint32_t generation;
     uint32_t mode;
+    uint32_t uid;
+    uint32_t gid;
     uint32_t backend_references;
     uint16_t parent;
     uint16_t name_length;

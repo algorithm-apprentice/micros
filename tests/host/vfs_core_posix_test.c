@@ -1206,6 +1206,260 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
     return true;
 }
 
+static bool sync_cred_ids(
+    struct vfs_core_test_context *context,
+    micros_endpoint_t ep,
+    uint32_t ruid,
+    uint32_t euid,
+    uint32_t rgid,
+    uint32_t egid
+)
+{
+    struct micros_vfs_control_request ctrl = {
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .command = MICROS_VFS_CONTROL_SYNC_CRED,
+        .source = context->state.pm_endpoint,
+        .reply_token = 950,
+        .lifecycle_token = MICROS_VFS_SYNC_CRED_IDS | ((uint64_t)ep << 32),
+        .semantic_pid = (uint64_t)ruid | ((uint64_t)euid << 32),
+        .image_token = (uint64_t)rgid | ((uint64_t)egid << 32),
+    };
+    struct micros_vfs_control_result_action act;
+
+    return micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &act)
+        == MICROS_VFS_CORE_OK
+        && act.result == MICROS_VFS_CONTROL_RESULT_OK;
+}
+
+static bool sync_cred_groups(
+    struct vfs_core_test_context *context,
+    micros_endpoint_t ep,
+    uint8_t ngroups,
+    uint32_t g0,
+    uint32_t g1
+)
+{
+    struct micros_vfs_control_request ctrl = {
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .command = MICROS_VFS_CONTROL_SYNC_CRED,
+        .source = context->state.pm_endpoint,
+        .reply_token = 951,
+        .lifecycle_token = MICROS_VFS_SYNC_CRED_GROUPS
+            | ((uint64_t)ngroups << 8)
+            | ((uint64_t)ep << 32),
+        .semantic_pid = (uint64_t)g0 | ((uint64_t)g1 << 32),
+    };
+    struct micros_vfs_control_result_action act;
+
+    return micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &act)
+        == MICROS_VFS_CORE_OK
+        && act.result == MICROS_VFS_CONTROL_RESULT_OK;
+}
+
+static bool credentials_and_permissions_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    micros_endpoint_t p1;
+    uint32_t fd;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    p1 = context->application_endpoint;
+
+    /* 1. UMASK defaults to 0022; setting 0077 masks 0666->0600 and 0777->0700. */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_VFS_PROTOCOL_VERSION;
+    req.type = MICROS_VFS_MESSAGE_UMASK;
+    req.source = p1;
+    req.reply_token = 601;
+    req.mode = 0077;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == MICROS_VFS_DEFAULT_UMASK);
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 602, "/masked");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0666;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_FSTAT, fd, MICROS_VFS_RESULT_OK));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 603, "/masked");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600U)
+          && act.uid == 0 && act.gid == 0);
+
+    /* Reset umask to 0022. */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_VFS_PROTOCOL_VERSION;
+    req.type = MICROS_VFS_MESSAGE_UMASK;
+    req.source = p1;
+    req.reply_token = 604;
+    req.mode = 0022;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.mode == 0077);
+
+    /* 2. Root CHMOD (04755) + CHOWN (1000:2000) clears ISUID/ISGID on regular file; STAT & FSTAT agree. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHMOD, 605, "/masked");
+    req.mode = 04755;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 606, "/masked");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 04755U));
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHOWN, 607, "/masked");
+    req.command = 1000;
+    req.argument = 2000;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 608, "/masked");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0755U)
+          && act.uid == 1000 && act.gid == 2000);
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_VFS_PROTOCOL_VERSION;
+    req.type = MICROS_VFS_MESSAGE_FSTAT;
+    req.source = p1;
+    req.reply_token = 609;
+    req.descriptor = fd;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.uid == 1000 && act.gid == 2000
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0755U));
+
+    /* FCHMOD to 0640 and FCHOWN group to 3000 while root. */
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_VFS_PROTOCOL_VERSION;
+    req.type = MICROS_VFS_MESSAGE_FCHMOD;
+    req.source = p1;
+    req.reply_token = 610;
+    req.descriptor = fd;
+    req.mode = 0640;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* 3. Create /secret (0700 root), /secret/pub (0644 root), /sticky (01777 root),
+     * /sgid (02775 root:3000) before dropping privileges! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 611, "/secret");
+    req.mode = 0700;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 612, "/secret/pub");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 613, "/sticky");
+    req.mode = 0777;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHMOD, 614, "/sticky");
+    req.mode = 01777;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 615, "/sgid");
+    req.mode = 0777;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHOWN, 616, "/sgid");
+    req.command = MICROS_CRED_NO_CHANGE;
+    req.argument = 3000;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHMOD, 617, "/sgid");
+    req.mode = 02775;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* Root ACCESS: X_OK on 0644 regular file fails, X_OK on 0700 dir succeeds. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 618, "/secret/pub");
+    req.mode = MICROS_VFS_X_OK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 619, "/secret");
+    req.mode = MICROS_VFS_X_OK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 4. Drop to ruid=1000, euid=0 (setuid-like): ACCESS uses real IDs (denied on /secret),
+     * ACCESS with MICROS_VFS_ACCESS_EACCESS uses effective IDs (allowed!). */
+    CHECK(sync_cred_ids(context, p1, 1000, 0, 1000, 0));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 620, "/secret/pub");
+    req.mode = MICROS_VFS_R_OK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 621, "/secret/pub");
+    req.mode = MICROS_VFS_R_OK | MICROS_VFS_ACCESS_EACCESS;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 5. Full non-root user 1000:1000 with supplementary group 3000: */
+    memset(
+        context->fixture.application_grants, 0,
+        sizeof(context->fixture.application_grants)
+    );
+    CHECK(sync_cred_ids(context, p1, 1000, 1000, 1000, 1000)
+          && sync_cred_groups(context, p1, 1, 3000, 0));
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 622, "/secret/missing");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHDIR, 623, "/secret");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHOWN, 624, "/masked");
+    req.command = 1001;
+    req.argument = MICROS_CRED_NO_CHANGE;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHOWN, 625, "/masked");
+    req.command = MICROS_CRED_NO_CHANGE;
+    req.argument = 4000;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHOWN, 626, "/masked");
+    req.command = MICROS_CRED_NO_CHANGE;
+    req.argument = 3000;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 627, "/sgid/child");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0666;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 628, "/sgid/child");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.uid == 1000 && act.gid == 3000
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0644U));
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 629, "/sgid/sub");
+    req.mode = 0775;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 630, "/sgid/sub");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.uid == 1000 && act.gid == 3000
+          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 02755U));
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 631, "/sticky/u1000");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    /* 6. Switch to uid=1001, gid=2000 (supplementary group 3000):
+     * - Can read /masked (gid=3000, 0640) via supplementary group, CANNOT write or truncate!
+     * - CANNOT chmod /masked or unlink /sticky/u1000 (sticky bit!). */
+    CHECK(sync_cred_ids(context, p1, 1001, 1001, 2000, 2000));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 632, "/masked");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 633, "/masked");
+    req.open_flags = MICROS_VFS_OPEN_WRITE;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_TRUNCATE, 634, "/masked");
+    req.seek_offset = 0;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHMOD, 635, "/masked");
+    req.mode = 0666;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 636, "/sticky/u1000");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+    /* Switch back to uid=1000: CAN unlink its own file in /sticky! */
+    CHECK(sync_cred_ids(context, p1, 1000, 1000, 1000, 1000));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 637, "/sticky/u1000");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    return true;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -1215,5 +1469,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && flags_truncate_mutations_and_fsync(context)
         && named_fifo_rendezvous_and_lifecycle(context)
         && fifo_session_reset_and_edge_cases(context)
-        && console_interrupt_and_file_pending_test(context);
+        && console_interrupt_and_file_pending_test(context)
+        && credentials_and_permissions_test(context);
 }

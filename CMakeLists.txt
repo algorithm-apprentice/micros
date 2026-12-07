@@ -706,6 +706,7 @@ set(
     servers/vfs/vfs_descriptor.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
+    servers/vfs/vfs_cred.c
     servers/vfs/vfs_process.c
     servers/vfs/vfs_spawn.c
 )
@@ -4252,6 +4253,7 @@ if(
             servers/vfs/vfs_service_core.c
             servers/vfs/vfs_service.c
         )
+        target_compile_options(micros_vfs_service PRIVATE -Os)
         add_custom_command(
             TARGET micros_vfs_service
             POST_BUILD

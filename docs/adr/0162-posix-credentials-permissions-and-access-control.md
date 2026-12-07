@@ -129,7 +129,7 @@ within the microkernel architecture:
     (`0x00040020`);
   - `MICROS_VFS_MESSAGE_ACCESS` (`0x00040021`).
 - Extend `STAT`/`FSTAT` replies (`MICROS_VFS_MESSAGE_RESULT`) to report
-  `uid` in `payload[28..31]` and `gid` in `payload[32..35]` (zero for root-owned
+  `uid` in `payload[40..43]` and `gid` in `payload[44..47]` (zero for root-owned
   objects).
 - Enforce POSIX discretionary access control on:
   - path component directory traversal (`X_OK`) and `chdir` (`X_OK`);

@@ -28,6 +28,12 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_LINK:
     case MICROS_VFS_MESSAGE_MKFIFO:
     case MICROS_VFS_MESSAGE_FSYNC:
+    case MICROS_VFS_MESSAGE_UMASK:
+    case MICROS_VFS_MESSAGE_CHMOD:
+    case MICROS_VFS_MESSAGE_FCHMOD:
+    case MICROS_VFS_MESSAGE_CHOWN:
+    case MICROS_VFS_MESSAGE_FCHOWN:
+    case MICROS_VFS_MESSAGE_ACCESS:
         return true;
     default:
         return false;
@@ -401,6 +407,14 @@ enum micros_vfs_core_error micros_vfs_handle_control(
             io,
             action
         );
+    } else if (
+        request->command == MICROS_VFS_CONTROL_SYNC_CRED
+    ) {
+        error = vfs_cred_handle_sync(
+            state,
+            request,
+            action
+        );
     } else {
         vfs_prepare_control_result(
             request,
@@ -559,6 +573,16 @@ static enum micros_vfs_core_error dispatch_application_request(
     case MICROS_VFS_MESSAGE_FTRUNCATE:
     case MICROS_VFS_MESSAGE_FSYNC:
         return vfs_descriptor_handle_request(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_UMASK:
+        return vfs_cred_handle_umask(state, process_slot, request, action);
+    case MICROS_VFS_MESSAGE_CHMOD:
+    case MICROS_VFS_MESSAGE_FCHMOD:
+        return vfs_cred_handle_chmod(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_CHOWN:
+    case MICROS_VFS_MESSAGE_FCHOWN:
+        return vfs_cred_handle_chown(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_ACCESS:
+        return vfs_cred_handle_access(state, process_slot, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

@@ -461,6 +461,104 @@ enum micros_vfs_core_error vfs_process_pop_bg_ttin(
     struct micros_vfs_control_result_action *action
 );
 
+bool vfs_cred_in_group(
+    const struct micros_vfs_process_record *proc,
+    uint32_t gid,
+    bool use_real_ids
+);
+
+bool vfs_cred_check_permission(
+    const struct micros_vfs_process_record *proc,
+    uint32_t node_mode,
+    uint32_t node_uid,
+    uint32_t node_gid,
+    uint32_t want_rwx,
+    bool use_real_ids
+);
+
+bool vfs_cred_sticky_allows_delete(
+    const struct micros_vfs_process_record *proc,
+    uint32_t dir_mode,
+    uint32_t dir_uid,
+    uint32_t target_uid
+);
+
+void vfs_cred_apply_create_attrs(
+    const struct micros_vfs_process_record *proc,
+    uint32_t parent_mode,
+    uint32_t parent_gid,
+    bool is_dir,
+    uint32_t req_mode,
+    uint32_t *out_mode,
+    uint32_t *out_uid,
+    uint32_t *out_gid
+);
+
+void vfs_cred_copy_process(
+    struct micros_vfs_process_record *dst,
+    const struct micros_vfs_process_record *src
+);
+
+enum micros_vfs_core_error vfs_namespace_lookup_path_checked(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_process_record *process,
+    const uint8_t *path,
+    uint32_t path_length,
+    bool use_real_ids,
+    bool lookup_final_symlink,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_ramfs_response *response,
+    enum micros_vfs_result *result
+);
+
+enum micros_vfs_core_error vfs_namespace_lookup_child(
+    struct micros_vfs_state *state,
+    uint64_t parent_node,
+    uint64_t root_node,
+    const uint8_t *name,
+    size_t name_length,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_ramfs_response *response,
+    enum micros_vfs_result *result
+);
+
+enum micros_vfs_core_error vfs_cred_handle_umask(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_cred_handle_chmod(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_cred_handle_chown(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_cred_handle_access(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_cred_handle_sync(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+);
+
 enum micros_vfs_core_error vfs_spawn_prepare_image(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,
