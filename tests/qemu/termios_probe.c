@@ -336,13 +336,19 @@ static int pty_session_child(int master, int slave, int ready, int outcome, int 
         || sigaddset(&blocked, SIGHUP) != 0 || sigprocmask(SIG_BLOCK, &blocked, &original) != 0) {
         return 42;
     }
+    int acknowledged[2] = {-1, -1};
+    if (close_manager && pipe(acknowledged) != 0) {
+        return 45;
+    }
     pid_t foreground = fork();
     if (foreground == 0) {
         int status = close(ready) == 0 ? 0 : 45;
         char byte;
 
         if (status == 0 && close_manager) {
-            if (read(tty, &byte, 1) != 0 || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO) {
+            if (close(acknowledged[1]) != 0 || read(acknowledged[0], &byte, 1) != 1 || byte != 'h'
+                || close(acknowledged[0]) != 0 || sigprocmask(SIG_SETMASK, &original, NULL) != 0 || hangup_received != 0
+                || read(tty, &byte, 1) != 0 || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO) {
                 status = 44;
             }
         } else if (status == 0) {
@@ -354,7 +360,8 @@ static int pty_session_child(int master, int slave, int ready, int outcome, int 
         byte = (char)status;
         _exit(write(outcome, &byte, 1) == 1 ? status : 45);
     }
-    if (foreground < 0 || close(outcome) != 0 || setpgid(foreground, foreground) != 0 || tcsetpgrp(tty, foreground) != 0
+    if (foreground < 0 || (close_manager && close(acknowledged[0]) != 0)
+        || close(outcome) != 0 || setpgid(foreground, foreground) != 0 || tcsetpgrp(tty, foreground) != 0
         || tcgetpgrp(tty) != foreground || write(ready, "r", 1) != 1 || close(ready) != 0) {
         return 46;
     }
@@ -368,7 +375,8 @@ static int pty_session_child(int master, int slave, int ready, int outcome, int 
         return hangup;
     }
     char byte;
-    if (read(tty, &byte, 1) != 0 || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO) {
+    if (write(acknowledged[1], "h", 1) != 1 || close(acknowledged[1]) != 0
+        || read(tty, &byte, 1) != 0 || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO) {
         return 48;
     }
     int status;
