@@ -66,9 +66,9 @@ gates acquisition by session ownership. `minix/drivers/tty/pty/tty.c`
   publication use constant additional storage/work per pair; PM reuses its
   process-group signal scan. No new kernel work or service capability is needed.
 
-PTY signal characters, background reads/writes and attribute changes, timed
-reads, window-change signals, and remaining physical terminal controls follow
-under `SOM-13`.
+PTY signal characters follow in [ADR-0170](0170-pty-input-signal-delivery.md).
+Background reads/writes and attribute changes, timed reads, window-change
+signals, and remaining physical terminal controls follow under `SOM-13`.
 
 ## Verification
 

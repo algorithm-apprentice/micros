@@ -181,7 +181,7 @@ The slave supports canonical and noncanonical `VTIME=0` reads. Requests for
 noncanonical `VTIME>0` fail with `ENOTSUP` until VFS has a clock source.
 Signal characters still undergo line processing. Session attachment and
 `/dev/tty` are owned by [ADR-0169](0169-pty-controlling-sessions.md).
-Terminal-generated input signals and the remaining controls are staged.
+[ADR-0170](0170-pty-input-signal-delivery.md) defines PTY input signals.
 
 ### 4. Public POSIX Headers and Libc (`include/posix/`, `lib/posix/`)
 
@@ -220,7 +220,6 @@ Terminal-generated input signals and the remaining controls are staged.
 
 - Console and PTY I/O leave the application and service page limits and the
   authority to the TTY service and UART intact. Completion of `SOM-13` still
-  requires timed PTY reads, terminal-generated input signals, and the
-  outstanding terminal controls.
+  requires timed PTY reads and the outstanding terminal controls.
 - Interactive login daemons (`getty`/`login`) remain optional user-space
   programs outside mandatory POSIX System Interfaces.

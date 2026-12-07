@@ -185,3 +185,4 @@ to make the project appear more consistent than it was.
 | [0167](0167-posix-locale-regex-glob-databases-and-sysconf.md) | POSIX locale, regular expressions, glob/fnmatch, system databases, and configuration queries | Accepted |
 | [0168](0168-posix-termios-noncanonical-modes-and-ptys.md) | POSIX termios, noncanonical VMIN/VTIME modes, terminal ioctl, and pseudo-terminals | Accepted |
 | [0169](0169-pty-controlling-sessions.md) | Pseudo-terminal controlling sessions | Accepted |
+| [0170](0170-pty-input-signal-delivery.md) | Pseudo-terminal input signal delivery | Accepted |

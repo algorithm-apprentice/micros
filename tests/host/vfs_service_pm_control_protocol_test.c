@@ -326,6 +326,14 @@ static bool invalid_pm_control_results_preserve_output(void) {
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) == MICROS_VFS_SERVICE_OK
                 && vfs_service_test_read_u64_le(&message.payload[16]) == 7
                 && vfs_service_test_read_u64_le(&message.payload[24]) == 0);
+    result.signal_events = MICROS_TTY_EVENT_SIGINT;
+    EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) == MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    result.image_token = 8;
+    EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) == MICROS_VFS_SERVICE_OK
+                && vfs_service_test_read_u64_le(&message.payload[32]) == MICROS_TTY_EVENT_SIGINT
+                && vfs_service_test_read_u64_le(&message.payload[40]) == 0);
+    result.signal_events = 0;
+    result.image_token = 0;
     result.command = MICROS_VFS_CONTROL_POP_BG_TTIN;
     result.descriptor_token = UINT64_C(0x2009);
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==

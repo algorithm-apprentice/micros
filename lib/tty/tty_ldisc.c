@@ -213,6 +213,45 @@ static bool ld_cc_matches(const struct micros_tty_ldisc *ld, size_t idx, uint8_t
     return cc != MICROS_TERMIOS_VDISABLE && byte == cc;
 }
 
+static bool ld_translate_byte(uint32_t iflag, uint8_t *byte)
+{
+    if ((iflag & MICROS_TERMIOS_ISTRIP) != 0) {
+        *byte &= 0x7fU;
+    }
+    if (*byte == '\r') {
+        if ((iflag & MICROS_TERMIOS_IGNCR) != 0) {
+            return false;
+        }
+        if ((iflag & MICROS_TERMIOS_ICRNL) != 0) {
+            *byte = '\n';
+        }
+    } else if (*byte == '\n' && (iflag & MICROS_TERMIOS_INLCR) != 0) {
+        *byte = '\r';
+    }
+    return true;
+}
+
+static uint8_t ld_signal(const struct micros_tty_ldisc *ld, uint8_t byte)
+{
+    if ((ld->termios.c_lflag & MICROS_TERMIOS_ISIG) != 0) {
+        if (ld_cc_matches(ld, MICROS_TERMIOS_VINTR, byte)) {
+            return MICROS_TTY_EVENT_SIGINT;
+        }
+        if (ld_cc_matches(ld, MICROS_TERMIOS_VQUIT, byte)) {
+            return MICROS_TTY_EVENT_SIGQUIT;
+        }
+        if (ld_cc_matches(ld, MICROS_TERMIOS_VSUSP, byte)) {
+            return MICROS_TTY_EVENT_SIGTSTP;
+        }
+    }
+    return 0;
+}
+
+uint8_t micros_tty_ldisc_signal_character(const struct micros_tty_ldisc *ld, uint8_t byte)
+{
+    return ld_translate_byte(ld->termios.c_iflag, &byte) ? ld_signal(ld, byte) : 0;
+}
+
 static bool ld_push_entry(
     struct micros_tty_ldisc *ld,
     uint8_t byte,
@@ -287,49 +326,32 @@ static bool ld_input_byte(
     lflag = ld->termios.c_lflag;
     echo = (lflag & MICROS_TERMIOS_ECHO) != 0;
 
-    if ((iflag & MICROS_TERMIOS_ISTRIP) != 0) {
-        byte &= 0x7fU;
-    }
-    if (byte == '\r') {
-        if ((iflag & MICROS_TERMIOS_IGNCR) != 0) {
-            return true;
-        }
-        if ((iflag & MICROS_TERMIOS_ICRNL) != 0) {
-            byte = '\n';
-        }
-    } else if (byte == '\n' && (iflag & MICROS_TERMIOS_INLCR) != 0) {
-        byte = '\r';
+    if (!ld_translate_byte(iflag, &byte)) {
+        return true;
     }
 
     /* ISIG signal characters (active in both canonical and noncanonical modes if ISIG is set). */
-    if ((lflag & MICROS_TERMIOS_ISIG) != 0) {
-        uint8_t sig = 0;
-
-        if (ld_cc_matches(ld, MICROS_TERMIOS_VINTR, byte)) {
-            sig = (uint8_t)MICROS_TTY_EVENT_SIGINT;
-        } else if (ld_cc_matches(ld, MICROS_TERMIOS_VQUIT, byte)) {
-            sig = (uint8_t)MICROS_TTY_EVENT_SIGQUIT;
-        } else if (ld_cc_matches(ld, MICROS_TERMIOS_VSUSP, byte)) {
-            sig = (uint8_t)MICROS_TTY_EVENT_SIGTSTP;
-        }
-        if (sig != 0) {
-            if ((lflag & MICROS_TERMIOS_NOFLSH) == 0
-                && !ld_erase(ld, ld->current_line_length)) {
+    uint8_t sig = ld_signal(ld, byte);
+    if (sig != 0) {
+        if ((lflag & MICROS_TERMIOS_NOFLSH) == 0) {
+            if (stream) {
+                micros_tty_ldisc_flush_input(ld);
+            } else if (!ld_erase(ld, ld->current_line_length)) {
                 return false;
             }
-            effects->signal_event = sig;
-            if (echo) {
-                if (byte < 0x20U || byte == 0x7fU) {
-                    effects->echo[0] = '^';
-                    effects->echo[1] = byte ^ 0x40U;
-                    effects->echo_count = 2;
-                } else {
-                    effects->echo[effects->echo_count++] = byte;
-                }
-                effects->echo[effects->echo_count++] = '\n';
-            }
-            return true;
         }
+        effects->signal_event = sig;
+        if (echo) {
+            if (byte < 0x20U || byte == 0x7fU) {
+                effects->echo[0] = '^';
+                effects->echo[1] = byte ^ 0x40U;
+                effects->echo_count = 2;
+            } else {
+                effects->echo[effects->echo_count++] = byte;
+            }
+            effects->echo[effects->echo_count++] = '\n';
+        }
+        return true;
     }
 
     if ((lflag & MICROS_TERMIOS_ICANON) == 0) {

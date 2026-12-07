@@ -23,14 +23,16 @@ static bool pty_input_can_progress(const struct micros_tty_ldisc *line)
 }
 
 static bool pty_ready(
-    const struct micros_vfs_pty *pair, enum micros_vfs_pty_queue queue, uint32_t count, bool nonblocking
+    const struct micros_vfs_pty *pair, enum micros_vfs_pty_queue queue, uint32_t count, bool nonblocking,
+    bool waiting_for_input_space
 )
 {
     switch (queue) {
     case MICROS_VFS_PTY_MASTER_READ:
         return pair->output_count != 0 || pair->slave_closed;
     case MICROS_VFS_PTY_MASTER_WRITE:
-        return pair->slave_closed || pty_input_can_progress(&pair->line);
+        return pair->slave_closed || pty_input_can_progress(&pair->line)
+            || (!waiting_for_input_space && (pair->line.termios.c_lflag & MICROS_TERMIOS_ISIG) != 0);
     case MICROS_VFS_PTY_SLAVE_READ:
         if (!pair->master_open) {
             return true;
@@ -113,20 +115,38 @@ static size_t pty_input_copy_limit(const struct micros_tty_ldisc *line)
     if ((line->termios.c_lflag & MICROS_TERMIOS_ICANON) != 0 && line->completed_line_count == 0) {
         return MICROS_TTY_LDISC_INPUT_CAPACITY;
     }
-    return MICROS_TTY_LDISC_INPUT_CAPACITY - line->input_count;
+    size_t space = MICROS_TTY_LDISC_INPUT_CAPACITY - line->input_count;
+
+    return space != 0 ? space : 1;
 }
 
-static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, size_t *count)
+static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, size_t *count, const struct micros_vfs_io *io)
 {
     size_t accepted = 0;
 
-    while (accepted < *count && pty_input_can_progress(&pair->line)) {
+    while (accepted < *count) {
         struct micros_tty_ldisc_effects effects;
         uint8_t output[2 * sizeof(effects.echo)];
         size_t converted;
 
+        if (!pty_input_can_progress(&pair->line) && micros_tty_ldisc_signal_character(&pair->line, input[accepted]) == 0) {
+            break;
+        }
         if (!micros_tty_ldisc_stream_byte(&pair->line, input[accepted], &effects) || effects.input_dropped) {
             return false;
+        }
+        if (effects.signal_event != 0) {
+            if ((pair->line.termios.c_lflag & MICROS_TERMIOS_NOFLSH) == 0) {
+                pair->output_head = pair->output_count = 0;
+            }
+            if (pair->session != 0) {
+                bool notify = pair->input_signals == 0;
+
+                pair->input_signals |= effects.signal_event;
+                if (notify && (io->notify_pm == NULL || !io->notify_pm(io->context, MICROS_VFS_PM_EVENT_PTY))) {
+                    return false;
+                }
+            }
         }
         micros_tty_ldisc_output_bytes(&pair->line, effects.echo, effects.echo_count, output,
                                      sizeof(output), NULL, &converted);
@@ -163,7 +183,7 @@ static enum micros_vfs_core_error pty_perform_write(
         return result == MICROS_VFS_CLIENT_REJECTED ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (queue == MICROS_VFS_PTY_MASTER_WRITE) {
-        if (!pty_feed_slave(pair, state->client_page, &count)) {
+        if (!pty_feed_slave(pair, state->client_page, &count, io)) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     } else {
@@ -208,7 +228,7 @@ static enum micros_vfs_core_error pty_progress(
 
     suffix.count -= *committed;
     suffix.grant_offset += *committed;
-    while (pty_ready(pair, queue, suffix.count, nonblocking)) {
+    while (pty_ready(pair, queue, suffix.count, nonblocking, false)) {
         enum micros_vfs_core_error error = pty_perform(state, pair, queue, &suffix, io, action);
 
         if (error != MICROS_VFS_CORE_OK || pty_read_queue(queue)) {
@@ -316,6 +336,7 @@ static bool pty_waiter_is_owned(const struct micros_vfs_state *state, size_t slo
         || waiter->reply_token == 0 || waiter->count == 0
         || waiter->count > MICROS_VFS_TRANSFER_MAX || waiter->grant == 0 || waiter->grant == MICROS_GRANT_NONE
         || waiter->count > UINT64_MAX - waiter->grant_offset || waiter->committed >= waiter->count
+        || (waiter->waiting_for_input_space && waiter->queue != MICROS_VFS_PTY_MASTER_WRITE)
         || (pty_read_queue(waiter->queue) && waiter->committed != 0)) {
         return false;
     }
@@ -376,7 +397,7 @@ enum micros_vfs_core_error vfs_pty_wake(
                 || !pty_waiter_links_are_valid(state, head)) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
-            if (!pty_ready(pair, q, waiter->count - waiter->committed, false)) {
+            if (!pty_ready(pair, q, waiter->count - waiter->committed, false, waiter->waiting_for_input_space)) {
                 continue;
             }
             struct micros_vfs_request request = pty_restore_request(waiter);
@@ -388,6 +409,7 @@ enum micros_vfs_core_error vfs_pty_wake(
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             if (!action.active) {
+                waiter->waiting_for_input_space = q == MICROS_VFS_PTY_MASTER_WRITE;
                 progress = progress || waiter->committed != committed_before;
                 continue;
             }
@@ -457,8 +479,9 @@ enum micros_vfs_core_error vfs_pty_transfer(
         return error;
     }
     uint16_t committed = 0;
+    bool first = pair->first_waiter[queue] == 0;
 
-    if (pair->first_waiter[queue] == 0) {
+    if (first) {
         error = pty_progress(state, pair, queue, request, io, nonblock, &committed, action);
         if (error != MICROS_VFS_CORE_OK) {
             return error;
@@ -475,6 +498,7 @@ enum micros_vfs_core_error vfs_pty_transfer(
         || !pty_enqueue(state, reference, queue, process_slot, request, committed)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    state->pty_waiters[process_slot].waiting_for_input_space = first && queue == MICROS_VFS_PTY_MASTER_WRITE;
     vfs_zero_bytes(action, sizeof(*action));
     return committed != 0 ? vfs_pty_wake(state, reference, io) : MICROS_VFS_CORE_OK;
 }
@@ -507,6 +531,9 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
         }
         if ((pair->session == 0) != (pair->foreground == 0)
             || (pair->hangup_session == 0 && pair->hangup_group != 0)
+            || (pair->input_signals & ~MICROS_TTY_EVENT_SIGNAL_MASK) != 0
+            || (pair->input_signal_group != 0) != (pair->input_signals != 0 && pair->session == 0)
+            || (pair->input_signal_group != 0 && pair->hangup_session == 0)
             || (pair->session != 0 && (!pair->master_open || !pair->unlocked || pair->hangup_session != 0))) {
             return false;
         }

@@ -1,6 +1,8 @@
 #include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_internal.h"
 
+#include "micros/tty.h"
+
 static bool job_backend_is_complete(const struct micros_pm_coordinator_backend *backend)
 {
     return backend != NULL
@@ -720,6 +722,29 @@ static enum micros_pm_coordinator_error handle_setsid(
     );
 }
 
+static enum micros_pm_coordinator_error post_pty_input_signals(
+    struct micros_pm_coordinator *coordinator, const struct micros_pm_coordinator_backend *backend, void *context,
+    const struct micros_pm_coordinator_control_result *event
+)
+{
+    static const uint32_t signals[] = {MICROS_SIGINT, MICROS_SIGQUIT, MICROS_SIGTSTP};
+    const struct micros_pm_process_handle none = {0};
+
+    for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); ++i) {
+        if ((event->output[2] & (MICROS_TTY_EVENT_SIGINT << i)) != 0) {
+            enum micros_pm_coordinator_error error = pm_job_post_signal_to_pgrp(
+                coordinator, backend, context, event->output[1], event->output[0], signals[i],
+                none, 0, NULL, false, NULL, NULL, NULL
+            );
+
+            if (error != MICROS_PM_COORDINATOR_OK) {
+                return error;
+            }
+        }
+    }
+    return MICROS_PM_COORDINATOR_OK;
+}
+
 static enum micros_pm_coordinator_error handle_tiocsctty(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
@@ -886,8 +911,25 @@ static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
                     check_res.result == MICROS_VFS_CONTROL_RESULT_STATE ? MICROS_PM_RESULT_NOT_TTY : MICROS_PM_RESULT_DESCRIPTOR,
                     0, MICROS_PM_EXIT_NONE, 0, response);
             }
-            if (check_res.result != MICROS_VFS_CONTROL_RESULT_OK || check_res.output[0] != 0) {
+            if (check_res.result != MICROS_VFS_CONTROL_RESULT_OK || (check_res.output[0] != 0 && check_res.output[2] == 0)) {
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            if (check_res.output[2] != 0) {
+                struct micros_ipc_message reply;
+
+                if (check_res.output[0] != rec->sid || check_res.output[1] != foreground
+                    || micros_pm_build_result(request->type, MICROS_PM_RESULT_OK,
+                        0, MICROS_PM_EXIT_NONE, 0, &reply) != MICROS_PM_MODEL_OK) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                /* Finish the committed call before a signal can stop or exit its caller. */
+                micros_runtime_result_t status = backend->reply(backend_context, request->reply_token, &reply);
+
+                if (status != MICROS_SYSCALL_ABI_OK && !job_reply_failure_is_expected(status)) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
+                return post_pty_input_signals(coordinator, backend, backend_context, &check_res);
             }
         }
     } else {
@@ -953,17 +995,17 @@ enum micros_pm_coordinator_error micros_pm_coordinator_job_request(
     }
 }
 
-static enum micros_pm_coordinator_error drain_pty_hangups(
+static enum micros_pm_coordinator_error drain_pty_events(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context
 )
 {
-    const uint64_t arguments[5] = {MICROS_VFS_PTY_POP_HANGUP, 0, 0, 0, 0};
+    const uint64_t arguments[5] = {MICROS_VFS_PTY_POP_EVENT, 0, 0, 0, 0};
     const struct micros_pm_process_handle none = {0};
 
     /* Newly posted events can raise another notification during this batch. */
-    for (size_t i = 0; i < MICROS_VFS_PTY_CAPACITY; ++i) {
+    for (size_t i = 0; i < 2 * MICROS_VFS_PTY_CAPACITY; ++i) {
         struct micros_pm_coordinator_control_result result;
 
         if (pm_coordinator_vfs_exchange(coordinator, backend, backend_context,
@@ -976,7 +1018,9 @@ static enum micros_pm_coordinator_error drain_pty_hangups(
         }
         enum micros_pm_coordinator_error error;
 
-        if (result.output[1] == 0) {
+        if (result.output[2] != 0) {
+            error = post_pty_input_signals(coordinator, backend, backend_context, &result);
+        } else if (result.output[1] == 0) {
             struct micros_pm_process_handle leader;
             bool died;
 
@@ -1143,6 +1187,6 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
             return err;
         }
     }
-    return (events & MICROS_VFS_PM_EVENT_PTY_HANGUP) != 0
-        ? drain_pty_hangups(coordinator, backend, backend_context) : MICROS_PM_COORDINATOR_OK;
+    return (events & MICROS_VFS_PM_EVENT_PTY) != 0
+        ? drain_pty_events(coordinator, backend, backend_context) : MICROS_PM_COORDINATOR_OK;
 }

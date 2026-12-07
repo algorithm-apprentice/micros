@@ -1,6 +1,7 @@
 #include "servers/pm/pm_coordinator.h"
 #include "servers/pm/pm_internal.h"
 
+#include "micros/tty.h"
 #include "micros/vfs.h"
 #include "micros/vm_service.h"
 
@@ -60,7 +61,7 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
         ) && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
     if (command == MICROS_VFS_CONTROL_PTY_JOB) {
-        if (arguments[0] == MICROS_VFS_PTY_POP_HANGUP) {
+        if (arguments[0] == MICROS_VFS_PTY_POP_EVENT) {
             return arguments[1] == 0 && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
         }
         return (arguments[0] == MICROS_VFS_PTY_ATTACH || arguments[0] == MICROS_VFS_PTY_SET_FOREGROUND)
@@ -280,10 +281,14 @@ static bool vfs_success_output_is_valid(
     if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
         return outputs_are_zero(result->output, 1);
     }
-    if (command == MICROS_VFS_CONTROL_PTY_JOB || command == MICROS_VFS_CONTROL_CHECK_TTY) {
+    if (command == MICROS_VFS_CONTROL_PTY_JOB) {
         return (result->output[0] != 0 || result->output[1] == 0)
-            && (command != MICROS_VFS_CONTROL_CHECK_TTY || result->output[0] == 0 || result->output[1] != 0)
-            && outputs_are_zero(result->output, 2);
+            && (result->output[2] == 0 || (result->output[1] != 0
+                && (result->output[2] & ~MICROS_TTY_EVENT_SIGNAL_MASK) == 0))
+            && result->output[3] == 0;
+    }
+    if (command == MICROS_VFS_CONTROL_CHECK_TTY) {
+        return (result->output[0] == 0) == (result->output[1] == 0) && outputs_are_zero(result->output, 2);
     }
     if (
         command == MICROS_VFS_CONTROL_EXEC_COMMIT
