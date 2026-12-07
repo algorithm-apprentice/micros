@@ -26,7 +26,7 @@ static int wai_encode_status(enum micros_pm_exit_kind kind, int32_t code)
 pid_t waitpid(pid_t pid, int *wstatus, int options)
 {
     uint32_t pm_flags = 0;
-    struct micros_application_pm_result res;
+    struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
     if ((options & ~(WNOHANG | WUNTRACED | WCONTINUED)) != 0) {

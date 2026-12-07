@@ -20,6 +20,8 @@ int optind = 1;
 int opterr = 1;
 int optopt;
 static int sym_getopt_subind;
+static int sym_getopt_last_optind;
+static const char *sym_getopt_last_arg;
 static char *sym_strtok_saved;
 static uint32_t sym_rand_state = 1U;
 static char **sym_env_storage;
@@ -121,7 +123,7 @@ void *memmove(void *dst, const void *src, size_t n)
     if (d == s || n == 0) {
         return dst;
     }
-    if (d < s) {
+    if ((uintptr_t)d < (uintptr_t)s) {
         for (size_t i = 0; i < n; ++i) {
             d[i] = s[i];
         }
@@ -729,6 +731,8 @@ int getopt(int argc, char *const argv[], const char *optstring)
         .opterr = opterr,
         .optopt = optopt,
         .subind = sym_getopt_subind,
+        .last_optind = sym_getopt_last_optind,
+        .last_arg = sym_getopt_last_arg,
     };
     int ret = micros_posix_getopt(argc, argv, optstring, &st);
 
@@ -736,6 +740,8 @@ int getopt(int argc, char *const argv[], const char *optstring)
     optind = st.optind;
     optopt = st.optopt;
     sym_getopt_subind = st.subind;
+    sym_getopt_last_optind = st.last_optind;
+    sym_getopt_last_arg = st.last_arg;
     return ret;
 }
 

@@ -2,6 +2,7 @@
 #define MICROS_LIB_POSIX_INTERNAL_H
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -9,9 +10,12 @@
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
 
-extern struct micros_application_client micros_posix_client;
 extern struct micros_posix_allocator micros_posix_heap;
 extern char micros_posix_cwd[256];
+
+struct micros_application_client *micros_posix_acquire_client(int *slot_out);
+void micros_posix_release_client(int slot);
+bool micros_posix_check_path(const char *path);
 
 void micros_posix_stdio_init(void);
 void micros_posix_stdio_flush_all(void);

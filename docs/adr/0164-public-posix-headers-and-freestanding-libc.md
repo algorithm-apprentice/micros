@@ -52,8 +52,8 @@ freestanding compiler headers (`<stddef.h>`, `<stdint.h>`, `<stdbool.h>`,
   (preserving the existing application ELF policy without modifying
   `tools/application_elf_policy.py` or kernel/VM loaders), initializes
   `environ`, `errno`, and `stdin`/`stdout`/`stderr`, invokes standard C
-  `main(argc, argv)`, flushes `stdio` streams, runs `atexit` handlers, and
-  exits via `_exit()`.
+  `main(argc, argv)`, runs `atexit` handlers in LIFO order, flushes `stdio`
+  streams, and exits via `_exit()`.
 - Error mapping (`lib/posix/posix_err.c`) performs exhaustive `-Wswitch`
   translation from `micros_pm_result`, `micros_vfs_result`,
   `micros_vm_user_result`, and `micros_application_client_error` to standard
@@ -70,7 +70,8 @@ freestanding compiler headers (`<stddef.h>`, `<stdint.h>`, `<stdbool.h>`,
   `posix_stdio.c`, `posix_dirent.c`) translate standard POSIX APIs onto the
   existing `lib/application/` client wrappers:
   - `sigaction` routes through a single C17-strict dispatch trampoline that
-    saves/restores `errno` and supports both `sa_handler` and `SA_SIGINFO`;
+    saves/restores `errno`, supports both `sa_handler` and `SA_SIGINFO`, and
+    explicitly rejects unsupported `SA_RESTART` with `EINVAL`;
   - `malloc`/`calloc`/`realloc`/`free` allocate 16-byte-aligned blocks over
     `mmap`/`munmap` anonymous pages and unmap empty chunks;
   - `stdio` provides buffered `FILE` streams (`stdin`, `stdout`, `stderr`,

@@ -20,13 +20,23 @@ static void stt_fill_stat(const struct micros_application_vfs_result *res, struc
 
 int stat(const char *restrict path, struct stat *restrict buf)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
 
-    if (path == NULL || buf == NULL) {
+    if (!micros_posix_check_path(path)) {
+        return -1;
+    }
+    if (buf == NULL) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_stat(&micros_posix_client, path, &res);
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_stat(client, path, &res);
+    micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -41,7 +51,7 @@ int lstat(const char *restrict path, struct stat *restrict buf)
 
 int fstat(int fd, struct stat *buf)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
     if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
@@ -60,13 +70,20 @@ int fstat(int fd, struct stat *buf)
 
 int chmod(const char *path, mode_t mode)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
 
-    if (path == NULL) {
-        return micros_posix_set_errno(EINVAL);
+    if (!micros_posix_check_path(path)) {
+        return -1;
     }
-    err = micros_application_chmod(&micros_posix_client, path, mode & UINT32_C(07777), &res);
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_chmod(client, path, mode & UINT32_C(07777), &res);
+    micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -75,7 +92,7 @@ int chmod(const char *path, mode_t mode)
 
 int fchmod(int fd, mode_t mode)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
     if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
@@ -90,7 +107,7 @@ int fchmod(int fd, mode_t mode)
 
 mode_t umask(mode_t mask)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
 
     if (
         micros_application_umask(mask & UINT32_C(0777), &res) == MICROS_APPLICATION_CLIENT_OK
@@ -103,13 +120,20 @@ mode_t umask(mode_t mask)
 
 int mkdir(const char *path, mode_t mode)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
 
-    if (path == NULL) {
-        return micros_posix_set_errno(EINVAL);
+    if (!micros_posix_check_path(path)) {
+        return -1;
     }
-    err = micros_application_mkdir(&micros_posix_client, path, mode & UINT32_C(0777), &res);
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_mkdir(client, path, mode & UINT32_C(0777), &res);
+    micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -118,13 +142,20 @@ int mkdir(const char *path, mode_t mode)
 
 int mkfifo(const char *path, mode_t mode)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
 
-    if (path == NULL) {
-        return micros_posix_set_errno(EINVAL);
+    if (!micros_posix_check_path(path)) {
+        return -1;
     }
-    err = micros_application_mkfifo(&micros_posix_client, path, mode & UINT32_C(0777), &res);
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_mkfifo(client, path, mode & UINT32_C(0777), &res);
+    micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }

@@ -94,7 +94,13 @@ int micros_posix_vsnprintf(
             ++p;
         } else {
             while (*p >= '0' && *p <= '9') {
-                width = width * 10 + (*p - '0');
+                int digit = *p - '0';
+
+                if (width > (2147483647 - digit) / 10) {
+                    width = 2147483647;
+                } else {
+                    width = width * 10 + digit;
+                }
                 ++p;
             }
         }
@@ -109,7 +115,13 @@ int micros_posix_vsnprintf(
                 ++p;
             } else {
                 while (*p >= '0' && *p <= '9') {
-                    prec = prec * 10 + (*p - '0');
+                    int digit = *p - '0';
+
+                    if (prec > (2147483647 - digit) / 10) {
+                        prec = 2147483647;
+                    } else {
+                        prec = prec * 10 + digit;
+                    }
                     ++p;
                 }
             }
@@ -130,8 +142,14 @@ int micros_posix_vsnprintf(
             } else {
                 len_mod = 1;
             }
-        } else if (*p == 'z' || *p == 't' || *p == 'j') {
-            len_mod = 2;
+        } else if (*p == 'z') {
+            len_mod = 3;
+            ++p;
+        } else if (*p == 't') {
+            len_mod = 4;
+            ++p;
+        } else if (*p == 'j') {
+            len_mod = 5;
             ++p;
         }
         spec = *p;
@@ -200,7 +218,13 @@ int micros_posix_vsnprintf(
             } else if (is_signed) {
                 int64_t sval;
 
-                if (len_mod == 2) {
+                if (len_mod == 5) {
+                    sval = (int64_t)va_arg(ap, intmax_t);
+                } else if (len_mod == 4) {
+                    sval = (int64_t)va_arg(ap, ptrdiff_t);
+                } else if (len_mod == 3) {
+                    sval = (int64_t)va_arg(ap, ptrdiff_t);
+                } else if (len_mod == 2) {
                     sval = (int64_t)va_arg(ap, long long);
                 } else if (len_mod == 1) {
                     sval = (int64_t)va_arg(ap, long);
@@ -218,7 +242,13 @@ int micros_posix_vsnprintf(
                     uval = (uint64_t)sval;
                 }
             } else {
-                if (len_mod == 2) {
+                if (len_mod == 5) {
+                    uval = (uint64_t)va_arg(ap, uintmax_t);
+                } else if (len_mod == 4) {
+                    uval = (uint64_t)(size_t)va_arg(ap, ptrdiff_t);
+                } else if (len_mod == 3) {
+                    uval = (uint64_t)va_arg(ap, size_t);
+                } else if (len_mod == 2) {
                     uval = (uint64_t)va_arg(ap, unsigned long long);
                 } else if (len_mod == 1) {
                     uval = (uint64_t)va_arg(ap, unsigned long);
@@ -247,7 +277,12 @@ int micros_posix_vsnprintf(
             } else if (spec == 'p' || (alt && uval != 0 && (spec == 'x' || spec == 'X'))) {
                 prefix = upper ? "0X" : "0x";
                 plen = 2;
-            } else if (alt && spec == 'o' && (dlen == 0 || digits[dlen - 1] != '0')) {
+            } else if (
+                alt
+                && spec == 'o'
+                && prec <= (int)dlen
+                && (dlen == 0 || digits[dlen - 1] != '0')
+            ) {
                 prefix = "0";
                 plen = 1;
             }

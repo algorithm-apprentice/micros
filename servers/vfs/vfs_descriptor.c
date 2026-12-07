@@ -204,6 +204,14 @@ static enum micros_vfs_result seek_file(
         return MICROS_VFS_RESULT_STATE;
     }
     if (vfs_mode_is_directory(node->mode)) {
+        if (
+            (enum micros_vfs_seek_whence)request->command == MICROS_VFS_SEEK_SET
+            && request->seek_offset == 0
+        ) {
+            file->position = 0;
+            action->position = 0;
+            return MICROS_VFS_RESULT_OK;
+        }
         return MICROS_VFS_RESULT_IS_DIRECTORY;
     }
     switch ((enum micros_vfs_seek_whence)request->command) {

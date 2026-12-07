@@ -17,16 +17,36 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Verify C17 <assert.h> re-inclusion honors NDEBUG toggling. */
+#define NDEBUG
+#include <assert.h>
+static void check_assert_ndebug(void)
+{
+    assert(0);
+}
+#undef NDEBUG
+#include <assert.h>
+
 static volatile sig_atomic_t sig_got_signo;
 static volatile sig_atomic_t sig_got_info;
+static volatile sig_atomic_t sig_pipe_wfd = -1;
+static volatile sig_atomic_t sig_got_ppid;
 
 static void on_sigusr1(int signo, siginfo_t *info, void *ucontext)
 {
+    int wfd = (int)sig_pipe_wfd;
+
     (void)ucontext;
     errno = EIO; /* Verify trampoline preserves caller's errno! */
     sig_got_signo = signo;
-    if (info != NULL && info->si_signo == signo) {
+    if (info != NULL && info->si_signo == signo && info->si_value.sival_ptr == NULL) {
         sig_got_info = 1;
+    }
+    if (getppid() > 1) {
+        sig_got_ppid = 1;
+    }
+    if (wfd >= 0) {
+        (void)write(wfd, "S", 1);
     }
 }
 
@@ -48,6 +68,78 @@ static int cmp_i32(const void *a, const void *b)
     return (va > vb) - (va < vb);
 }
 
+static int check_stdio_edge_cases(void)
+{
+    FILE *fp;
+    int fd;
+    char line[64];
+
+    /* C17 "wx" exclusive creation, fopen/fseek/ftell/ungetc/fgets + remove */
+    fp = fopen("/plibc.txt", "wx+");
+    if (fp == NULL) {
+        return 0;
+    }
+    errno = 0;
+    if (fopen("/plibc.txt", "wx") != NULL || errno != EEXIST) {
+        fclose(fp);
+        return 0;
+    }
+    if (fprintf(fp, "line1=%d\nline2\n", 99) != 15 || ftell(fp) != 15 || fseek(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return 0;
+    }
+    if (fgetc(fp) != 'l' || ungetc('L', fp) != 'L') {
+        fclose(fp);
+        return 0;
+    }
+    if (fgets(line, sizeof(line), fp) == NULL || strcmp(line, "Line1=99\n") != 0) {
+        fclose(fp);
+        return 0;
+    }
+    if (fgets(line, sizeof(line), fp) == NULL || strcmp(line, "line2\n") != 0 || fclose(fp) != 0) {
+        return 0;
+    }
+
+    /* fdopen validation (EBADF on closed fd, EINVAL on mode mismatch) and empty-format checks */
+    errno = 0;
+    if (fdopen(15, "r") != NULL || errno != EBADF) {
+        return 0;
+    }
+    fd = open("/plibc.txt", O_RDONLY);
+    if (fd < 0) {
+        return 0;
+    }
+    errno = 0;
+    if (fdopen(fd, "w") != NULL || errno != EINVAL) {
+        (void)close(fd);
+        return 0;
+    }
+    fp = fdopen(fd, "r");
+    if (fp == NULL) {
+        (void)close(fd);
+        return 0;
+    }
+    errno = 0;
+    if (fprintf(fp, "") != -1 || errno != EBADF) {
+        fclose(fp);
+        return 0;
+    }
+    errno = 0;
+    if (dprintf(-1, "") != -1 || errno != EBADF) {
+        fclose(fp);
+        return 0;
+    }
+    errno = 0;
+    if (dprintf(15, "") != -1 || errno != EBADF) {
+        fclose(fp);
+        return 0;
+    }
+    if (fclose(fp) != 0 || remove("/plibc.txt") != 0) {
+        return 0;
+    }
+    return 1;
+}
+
 static int check_core_libc(void)
 {
     char *p;
@@ -57,8 +149,10 @@ static int check_core_libc(void)
     int key = 7;
     char sbuf[64];
     char *endp = NULL;
-    FILE *fp;
-    char line[64];
+
+    /* 0. limits.h RISC-V64 unsigned char + promoted UCHAR_MAX + NAME_MAX + assert.h */
+    check_assert_ndebug();
+    assert(CHAR_MIN == 0 && CHAR_MAX == 255 && EOF < UCHAR_MAX && NAME_MAX == 60 && ATEXIT_MAX >= 32);
 
     /* 1. malloc / calloc / realloc / free + mmap / mprotect / munmap */
     p = (char *)malloc(128);
@@ -95,7 +189,7 @@ static int check_core_libc(void)
     if (strtol("0x10", &endp, 0) != 16 || *endp != '\0') {
         return 0;
     }
-    if (snprintf(sbuf, sizeof(sbuf), "%s=%d", "ans", 42) != 6 || strcmp(sbuf, "ans=42") != 0) {
+    if (snprintf(sbuf, sizeof(sbuf), "%s=%#.4o", "ans", 7U) != 8 || strcmp(sbuf, "ans=0007") != 0) {
         return 0;
     }
     {
@@ -128,27 +222,7 @@ static int check_core_libc(void)
         return 0;
     }
 
-    /* 3. stdio: fopen/fwrite/fseek/ftell/ungetc/fgets/fclose + remove */
-    fp = fopen("/plibc.txt", "w+");
-    if (fp == NULL) {
-        return 0;
-    }
-    if (fprintf(fp, "line1=%d\nline2\n", 99) != 15 || ftell(fp) != 15 || fseek(fp, 0, SEEK_SET) != 0) {
-        fclose(fp);
-        return 0;
-    }
-    if (fgetc(fp) != 'l' || ungetc('L', fp) != 'L') {
-        fclose(fp);
-        return 0;
-    }
-    if (fgets(line, sizeof(line), fp) == NULL || strcmp(line, "Line1=99\n") != 0) {
-        fclose(fp);
-        return 0;
-    }
-    if (fgets(line, sizeof(line), fp) == NULL || strcmp(line, "line2\n") != 0 || fclose(fp) != 0) {
-        return 0;
-    }
-    if (remove("/plibc.txt") != 0) {
+    if (!check_stdio_edge_cases()) {
         return 0;
     }
     printf("MICROS_POSIX_LIBC_CORE_PASS\n");
@@ -167,12 +241,16 @@ static int check_fs_and_errno(void)
     struct dirent *ent;
     int saw_item = 0;
 
-    /* 1. isatty, errno checks (ENOENT, EBADF, ENOTTY) */
+    /* 1. isatty, errno checks (ENOENT including empty path "", EBADF, ENOTTY) */
     if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
         return 0;
     }
     errno = 0;
     if (open("/no_such_posix_file", O_RDONLY) != -1 || errno != ENOENT) {
+        return 0;
+    }
+    errno = 0;
+    if (open("", O_RDONLY) != -1 || errno != ENOENT) {
         return 0;
     }
     errno = 0;
@@ -202,7 +280,7 @@ static int check_fs_and_errno(void)
         return 0;
     }
 
-    /* 3. mkdir/chdir/getcwd/open/fstat/chmod/access/opendir/readdir/closedir/unlink/rmdir */
+    /* 3. mkdir/chdir/getcwd/open/fstat/lseek(EINVAL)/chmod/access/opendir/rewinddir/unlink/rmdir */
     if (
         mkdir("/pdir", 0755) != 0
         || chdir("/pdir") != 0
@@ -218,6 +296,7 @@ static int check_fs_and_errno(void)
         || fstat(fd, &st) != 0
         || !S_ISREG(st.st_mode)
         || st.st_size != 4
+        || (errno = 0, lseek(fd, -10, SEEK_SET) != (off_t)-1 || errno != EINVAL)
         || fchmod(fd, 0600) != 0
         || fstat(fd, &st) != 0
         || (st.st_mode & 0777U) != 0600U
@@ -230,6 +309,23 @@ static int check_fs_and_errno(void)
     if (dir == NULL) {
         return 0;
     }
+    while ((ent = readdir(dir)) != NULL) {
+        if (strcmp(ent->d_name, "item") == 0 && ent->d_type == DT_REG) {
+            saw_item = 1;
+        }
+    }
+    if (!saw_item) {
+        (void)closedir(dir);
+        return 0;
+    }
+    /* Verify rewinddir() rewinds VFS directory cursor and preserves errno. */
+    errno = ENOENT;
+    rewinddir(dir);
+    if (errno != ENOENT) {
+        (void)closedir(dir);
+        return 0;
+    }
+    saw_item = 0;
     while ((ent = readdir(dir)) != NULL) {
         if (strcmp(ent->d_name, "item") == 0 && ent->d_type == DT_REG) {
             saw_item = 1;
@@ -262,22 +358,46 @@ static int check_proc_signals_and_timers(void)
     timer_t tid = 0;
     pid_t pid;
     int status = 0;
+    int spfd[2];
+    char sbyte = 0;
 
-    /* 1. sigaction(SA_SIGINFO) + raise + errno preservation across handler */
+    /* 1. sigaction(SA_RESTART) -> EINVAL; sigaction(SA_SIGINFO) + raise + async write/getppid */
+    memset(&act, 0, sizeof(act));
+    act.sa_handler = SIG_IGN;
+    act.sa_flags = SA_RESTART;
+    errno = 0;
+    if (sigaction(SIGUSR1, &act, NULL) != -1 || errno != EINVAL) {
+        return 0;
+    }
+    if (pipe(spfd) != 0) {
+        return 0;
+    }
+    sig_pipe_wfd = spfd[1];
     memset(&act, 0, sizeof(act));
     act.sa_sigaction = on_sigusr1;
     act.sa_flags = SA_SIGINFO;
     sigemptyset(&act.sa_mask);
     sig_got_signo = 0;
     sig_got_info = 0;
+    sig_got_ppid = 0;
     errno = ENOENT;
     if (
         sigaction(SIGUSR1, &act, NULL) != 0
         || raise(SIGUSR1) != 0
         || sig_got_signo != SIGUSR1
         || sig_got_info != 1
+        || sig_got_ppid != 1
         || errno != ENOENT
+        || read(spfd[0], &sbyte, 1) != 1
+        || sbyte != 'S'
     ) {
+        sig_pipe_wfd = -1;
+        (void)close(spfd[0]);
+        (void)close(spfd[1]);
+        return 0;
+    }
+    sig_pipe_wfd = -1;
+    if (close(spfd[0]) != 0 || close(spfd[1]) != 0) {
         return 0;
     }
 
@@ -313,9 +433,18 @@ static int check_proc_signals_and_timers(void)
         return 0;
     }
 
-    /* 3. fork + execvp (PATH lookup) + waitpid(WIFEXITED) + getpid/getppid/getuid */
-    if (getpid() <= 1 || getppid() <= 1 || getuid() != 0 || geteuid() != 0) {
+    /* 3. getpid/getppid(preserves errno)/getuid + execve(E2BIG) + fork + execvp + waitpid */
+    errno = ENOENT;
+    if (getpid() <= 1 || getppid() <= 1 || errno != ENOENT || getuid() != 0 || geteuid() != 0) {
         return 0;
+    }
+    {
+        char *const big_args[] = {"a", "b", "c", "d", "e", "f", "g", "h", "i", NULL};
+
+        errno = 0;
+        if (execve("/sbin/posixtest", big_args, environ) != -1 || errno != E2BIG) {
+            return 0;
+        }
     }
     if (setenv("PATH", "/bin:/sbin", 1) != 0) {
         return 0;
@@ -338,26 +467,47 @@ static int check_proc_signals_and_timers(void)
         return 0;
     }
 
-    /* 4. fork + kill(SIGTERM) + waitpid(WIFSIGNALED) */
-    pid = fork();
-    if (pid < 0) {
-        return 0;
-    }
-    if (pid == 0) {
-        for (;;) {
-            (void)pause();
+    /* 4. fork + setpgid + execvp + post-exec setpgid(EACCES) + killpg(child, SIGTERM) */
+    {
+        int rfd[2];
+        char rbyte = 0;
+
+        if (pipe(rfd) != 0) {
+            return 0;
+        }
+        pid = fork();
+        if (pid < 0) {
+            (void)close(rfd[0]);
+            (void)close(rfd[1]);
+            return 0;
+        }
+        if (pid == 0) {
+            char *const args[] = {"posixtest", "pause_ready", NULL};
+
+            (void)close(rfd[0]);
+            if (setpgid(0, 0) != 0 || dup2(rfd[1], STDOUT_FILENO) < 0) {
+                _exit(93);
+            }
+            (void)close(rfd[1]);
+            (void)execvp("posixtest", args);
+            _exit(94);
+        }
+        (void)close(rfd[1]);
+        if (
+            read(rfd[0], &rbyte, 1) != 1
+            || rbyte != 'R'
+            || close(rfd[0]) != 0
+            || (errno = 0, setpgid(pid, pid) != -1 || errno != EACCES)
+            || killpg(pid, SIGTERM) != 0
+            || waitpid(pid, &status, 0) != pid
+            || !WIFSIGNALED(status)
+            || WTERMSIG(status) != SIGTERM
+        ) {
+            return 0;
         }
     }
-    if (
-        kill(pid, SIGTERM) != 0
-        || waitpid(pid, &status, 0) != pid
-        || !WIFSIGNALED(status)
-        || WTERMSIG(status) != SIGTERM
-    ) {
-        return 0;
-    }
 
-    /* 5. fork + atexit LIFO + buffered stdio flush on exit() */
+    /* 5. fork + non-root killpg(1, 0)==EPERM vs kill(-1, 0)==0 + atexit LIFO + stdio flush */
     {
         int afd[2];
         char abuf[4] = {0};
@@ -373,6 +523,16 @@ static int check_proc_signals_and_timers(void)
         }
         if (pid == 0) {
             (void)close(afd[0]);
+            if (setpgid(0, 0) != 0 || setuid(1000) != 0) {
+                _exit(90);
+            }
+            if (
+                kill(-1, 0) != 0
+                || killpg(getpgrp(), 0) != 0
+                || (errno = 0, killpg(1, 0) != -1 || errno != EPERM)
+            ) {
+                _exit(95);
+            }
             if (dup2(afd[1], STDOUT_FILENO) < 0) {
                 _exit(91);
             }
@@ -403,6 +563,14 @@ int main(int argc, char *argv[])
 {
     if (argc == 2 && strcmp(argv[1], "exec_ok") == 0) {
         return 42;
+    }
+    if (argc == 2 && strcmp(argv[1], "pause_ready") == 0) {
+        if (write(STDOUT_FILENO, "R", 1) != 1) {
+            return 98;
+        }
+        for (;;) {
+            (void)pause();
+        }
     }
     if (
         !check_core_libc()

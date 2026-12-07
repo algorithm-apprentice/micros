@@ -195,6 +195,32 @@ static bool test_allocator_unit_and_randomized(void)
         && pages.live_bytes == 0
         && pages.alloc_calls == pages.free_calls
     );
+
+    /* Explicit OOM coverage: malloc/calloc/realloc fail cleanly without corrupting live blocks. */
+    {
+        void *live;
+        void *oom;
+
+        pages.fail_next = true;
+        EXPECT_TRUE(micros_posix_alloc_malloc(&alloc, 64) == NULL && micros_posix_alloc_validate(&alloc));
+        pages.fail_next = true;
+        EXPECT_TRUE(micros_posix_alloc_calloc(&alloc, 8, 8) == NULL && micros_posix_alloc_validate(&alloc));
+
+        live = micros_posix_alloc_malloc(&alloc, 64);
+        EXPECT_TRUE(live != NULL);
+        memset(live, 0x5a, 64);
+        pages.fail_next = true;
+        oom = micros_posix_alloc_realloc(&alloc, live, 20000);
+        EXPECT_TRUE(oom == NULL && ((uint8_t *)live)[0] == 0x5a && ((uint8_t *)live)[63] == 0x5a);
+        EXPECT_TRUE(micros_posix_alloc_validate(&alloc));
+        micros_posix_alloc_free(&alloc, live);
+        EXPECT_TRUE(
+            micros_posix_alloc_validate(&alloc)
+            && alloc.active_allocations == 0
+            && alloc.mapped_bytes == 0
+            && pages.live_bytes == 0
+        );
+    }
     return true;
 }
 
@@ -209,8 +235,20 @@ static bool test_vsnprintf_and_snprintf(void)
     n = micros_posix_snprintf(buf, sizeof(buf), "|%-6s|%6.3s|%c|%%|", "hi", "abcdef", 'Z');
     EXPECT_TRUE(n > 0 && strcmp(buf, "|hi    |   abc|Z|%|") == 0);
 
-    n = micros_posix_snprintf(buf, sizeof(buf), "%lld %llu %zu", (long long)INT64_MIN, (unsigned long long)UINT64_MAX, (size_t)4096);
-    EXPECT_TRUE(n > 0 && strcmp(buf, "-9223372036854775808 18446744073709551615 4096") == 0);
+    n = micros_posix_snprintf(
+        buf, sizeof(buf), "%lld %llu %zu %td %jd %ju",
+        (long long)INT64_MIN, (unsigned long long)UINT64_MAX,
+        (size_t)4096, (ptrdiff_t)-17, (intmax_t)-99, (uintmax_t)123456
+    );
+    EXPECT_TRUE(n > 0 && strcmp(buf, "-9223372036854775808 18446744073709551615 4096 -17 -99 123456") == 0);
+
+    /* C17 %#o precision rules: # adds '0' only if precision doesn't already guarantee one. */
+    n = micros_posix_snprintf(buf, sizeof(buf), "%#.4o %#.1o %#.0o %#o", 7U, 7U, 0U, 0U);
+    EXPECT_TRUE(n > 0 && strcmp(buf, "0007 07 0 0") == 0);
+
+    /* Huge width/precision strings clamp cleanly without signed overflow UB. */
+    n = micros_posix_snprintf(buf, sizeof(buf), "%.99999999999999999999s", "ok");
+    EXPECT_TRUE(n == 2 && strcmp(buf, "ok") == 0);
 
     /* Truncation returns full untruncated length and NUL-terminates cleanly. */
     n = micros_posix_snprintf(buf, 6, "hello world");
@@ -273,6 +311,23 @@ static bool test_strtol_sort_getopt_and_path(void)
             && micros_posix_getopt(6, argv, "abf:", &gs) == -1
             && gs.optind == 5 && strcmp(argv[gs.optind], "-x") == 0
         );
+
+        /* Regression: resetting optind = 1 after stopping mid-cluster must not OOB-read new argv. */
+        {
+            char b0[] = "p1", b1[] = "-?foo";
+            char *argv1[] = {b0, b1, NULL};
+            char c0[] = "p2", c1[] = "a";
+            char *argv2[] = {c0, c1, NULL};
+            char d0[] = "p3", d1[] = "-x";
+            char *argv3[] = {d0, d1, NULL};
+
+            gs.optind = 1;
+            EXPECT_TRUE(micros_posix_getopt(2, argv1, "a", &gs) == '?' && gs.subind == 2);
+            gs.optind = 1;
+            EXPECT_TRUE(micros_posix_getopt(2, argv2, "a", &gs) == -1 && gs.optind == 1);
+            gs.optind = 1;
+            EXPECT_TRUE(micros_posix_getopt(2, argv3, "x", &gs) == 'x' && gs.optind == 2);
+        }
     }
 
     EXPECT_TRUE(

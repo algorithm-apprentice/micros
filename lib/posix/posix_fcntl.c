@@ -78,10 +78,15 @@ int open(const char *path, int oflag, ...)
 {
     uint32_t vfs_flags = 0;
     mode_t mode = 0;
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
 
-    if (path == NULL || !fcn_translate_open_flags(oflag, &vfs_flags)) {
+    if (!micros_posix_check_path(path)) {
+        return -1;
+    }
+    if (!fcn_translate_open_flags(oflag, &vfs_flags)) {
         return micros_posix_set_errno(EINVAL);
     }
     if ((oflag & O_CREAT) != 0) {
@@ -91,9 +96,12 @@ int open(const char *path, int oflag, ...)
         mode = (mode_t)va_arg(ap, unsigned int);
         va_end(ap);
     }
-    err = micros_application_open(
-        &micros_posix_client, path, vfs_flags, mode & UINT32_C(0777), &res
-    );
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_open(client, path, vfs_flags, mode & UINT32_C(0777), &res);
+    micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
@@ -107,7 +115,7 @@ int creat(const char *path, mode_t mode)
 
 int fcntl(int fd, int cmd, ...)
 {
-    struct micros_application_vfs_result res;
+    struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
     int arg = 0;
 
@@ -166,7 +174,13 @@ int fcntl(int fd, int cmd, ...)
             return micros_posix_set_errno(EINVAL);
         }
         err = micros_application_dup((uint32_t)fd, (uint32_t)arg, dup_flags, &res);
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK) {
+            return micros_posix_fail_vfs(err, res.result);
+        }
+        if (res.result == MICROS_VFS_RESULT_NO_SPACE) {
+            return micros_posix_set_errno(EMFILE);
+        }
+        if (res.result != MICROS_VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, res.result);
         }
         return (int)res.descriptor;

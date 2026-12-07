@@ -276,11 +276,19 @@ int micros_posix_getopt(
     if (state->optind <= 0) {
         state->optind = 1;
         state->subind = 0;
+        state->last_optind = 0;
+        state->last_arg = NULL;
     }
     if (state->optind >= argc || argv[state->optind] == NULL) {
+        state->subind = 0;
+        state->last_optind = 0;
+        state->last_arg = NULL;
         return -1;
     }
     arg = argv[state->optind];
+    if (state->subind != 0 && (state->optind != state->last_optind || arg != state->last_arg)) {
+        state->subind = 0;
+    }
     if (state->subind == 0) {
         if (arg[0] != '-' || arg[1] == '\0') {
             return -1;
@@ -295,6 +303,11 @@ int micros_posix_getopt(
     if (arg[state->subind] == '\0') {
         ++state->optind;
         state->subind = 0;
+        state->last_optind = 0;
+        state->last_arg = NULL;
+    } else {
+        state->last_optind = state->optind;
+        state->last_arg = arg;
     }
     if (opt == ':') {
         state->optopt = (int)(unsigned char)opt;
@@ -316,7 +329,9 @@ int micros_posix_getopt(
             state->optarg = (char *)(arg + state->subind);
             ++state->optind;
             state->subind = 0;
-        } else if (state->optind < argc) {
+            state->last_optind = 0;
+            state->last_arg = NULL;
+        } else if (state->optind < argc && argv[state->optind] != NULL) {
             state->optarg = argv[state->optind++];
         } else {
             state->optopt = (int)(unsigned char)opt;

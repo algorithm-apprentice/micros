@@ -29,7 +29,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     bool prot_ok = false;
     uint32_t vm_prot = mmn_translate_prot(prot, &prot_ok);
     uint32_t vm_flags = 0;
-    struct micros_application_vm_result res;
+    struct micros_application_vm_result res = {0};
     enum micros_application_client_error err;
     size_t aligned;
 
@@ -76,7 +76,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
 
 int munmap(void *addr, size_t length)
 {
-    struct micros_application_vm_result res;
+    struct micros_application_vm_result res = {0};
     enum micros_application_client_error err;
     size_t aligned;
 
@@ -98,7 +98,7 @@ int mprotect(void *addr, size_t length, int prot)
 {
     bool prot_ok = false;
     uint32_t vm_prot = mmn_translate_prot(prot, &prot_ok);
-    struct micros_application_vm_result res;
+    struct micros_application_vm_result res = {0};
     enum micros_application_client_error err;
     size_t aligned;
 

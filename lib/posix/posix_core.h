@@ -59,12 +59,14 @@ typedef void *(*micros_posix_page_alloc_fn)(void *context, size_t size);
 typedef int (*micros_posix_page_free_fn)(void *context, void *address, size_t size);
 
 struct micros_posix_alloc_chunk;
+struct micros_posix_alloc_block;
 
 struct micros_posix_allocator {
     micros_posix_page_alloc_fn page_alloc;
     micros_posix_page_free_fn page_free;
     void *context;
     struct micros_posix_alloc_chunk *chunks;
+    struct micros_posix_alloc_block *free_head;
     size_t mapped_bytes;
     size_t active_allocations;
 };
@@ -134,6 +136,8 @@ struct micros_posix_getopt_state {
     int opterr;
     int optopt;
     int subind;
+    int last_optind;
+    const char *last_arg;
 };
 
 int micros_posix_getopt(

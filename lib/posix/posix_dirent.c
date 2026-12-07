@@ -64,8 +64,7 @@ DIR *opendir(const char *name)
     int fd;
     DIR *dir;
 
-    if (name == NULL) {
-        errno = EINVAL;
+    if (!micros_posix_check_path(name)) {
         return NULL;
     }
     fd = open(name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -91,17 +90,26 @@ struct dirent *readdir(DIR *dirp)
         return NULL;
     }
     if (dirp->index >= dirp->count) {
-        struct micros_application_vfs_result res;
-        enum micros_application_client_error err = micros_application_getdents(
-            &micros_posix_client, (uint32_t)dirp->fd,
+        struct micros_application_vfs_result res = {0};
+        struct micros_application_client *client;
+        enum micros_application_client_error err;
+        int slot = -1;
+
+        client = micros_posix_acquire_client(&slot);
+        if (client == NULL) {
+            return NULL;
+        }
+        err = micros_application_getdents(
+            client, (uint32_t)dirp->fd,
             DIR_RECORD_BATCH_MAX * MICROS_VFS_DIRECTORY_RECORD_SIZE, &res
         );
-
         if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            micros_posix_release_client(slot);
             (void)micros_posix_fail_vfs(err, res.result);
             return NULL;
         }
         if (res.count == 0) {
+            micros_posix_release_client(slot);
             return NULL;
         }
         dirp->count = res.count / MICROS_VFS_DIRECTORY_RECORD_SIZE;
@@ -110,9 +118,10 @@ struct dirent *readdir(DIR *dirp)
         }
         (void)micros_runtime_memcpy(
             dirp->records,
-            micros_posix_client.page,
+            client->page,
             dirp->count * sizeof(dirp->records[0])
         );
+        micros_posix_release_client(slot);
         dirp->index = 0;
         if (dirp->count == 0) {
             return NULL;
@@ -133,13 +142,18 @@ struct dirent *readdir(DIR *dirp)
 
 void rewinddir(DIR *dirp)
 {
+    int saved_errno;
+
     if (dirp == NULL) {
         return;
     }
-    (void)lseek(dirp->fd, 0, SEEK_SET);
-    dirp->count = 0;
-    dirp->index = 0;
-    dirp->next_ino = 0;
+    saved_errno = errno;
+    if (lseek(dirp->fd, 0, SEEK_SET) == 0) {
+        dirp->count = 0;
+        dirp->index = 0;
+        dirp->next_ino = 0;
+    }
+    errno = saved_errno;
 }
 
 int closedir(DIR *dirp)
