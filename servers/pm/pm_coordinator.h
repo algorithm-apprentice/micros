@@ -93,6 +93,10 @@ struct micros_pm_coordinator_backend {
     micros_runtime_result_t (*kill_begin)(
         void *context, micros_endpoint_t endpoint, struct micros_pm_exit_begin_result *result
     );
+    micros_runtime_result_t (*clock_read)(
+        void *context, micros_endpoint_t endpoint, struct micros_pm_clock_info *result
+    );
+    micros_runtime_result_t (*timer_arm)(void *context, uint64_t deadline_ns);
     micros_runtime_result_t (*grant_create)(
         void *context, micros_endpoint_t grantee, uintptr_t base,
         size_t length, uint32_t permissions, micros_grant_t *grant
@@ -246,6 +250,18 @@ enum micros_pm_coordinator_error micros_pm_coordinator_cred_request(
     void *backend_context,
     const struct micros_ipc_message *message,
     struct micros_pm_coordinator_response *response
+);
+enum micros_pm_coordinator_error micros_pm_coordinator_timer_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
+enum micros_pm_coordinator_error micros_pm_coordinator_timer_tick(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
 );
 enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
     struct micros_pm_coordinator *coordinator,

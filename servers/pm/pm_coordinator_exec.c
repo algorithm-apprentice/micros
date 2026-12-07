@@ -433,6 +433,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
             coordinator->table, caller, final_load_token,
             staging_mapping_generation, &new_command
         ) != MICROS_PM_MODEL_OK
+        || pm_timer_rearm_kernel(coordinator, backend, backend_context) != MICROS_PM_COORDINATOR_OK
         || (exec_setid != 0
             && pm_cred_apply_exec_setid(
                 coordinator, backend, backend_context,

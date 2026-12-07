@@ -606,6 +606,7 @@ enum micros_pm_model_error micros_pm_exec_complete(
     record->suid = record->euid;
     record->sgid = record->egid;
     pm_signal_reset_on_exec(table, process.slot);
+    pm_timer_clear_process(table, process.slot, false);
     return MICROS_PM_MODEL_OK;
 }
 

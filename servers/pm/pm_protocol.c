@@ -74,6 +74,10 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_SETUID
         && message->type != MICROS_PM_MESSAGE_SETGID
         && message->type != MICROS_PM_MESSAGE_GROUPS
+        && message->type != MICROS_PM_MESSAGE_CLOCK
+        && message->type != MICROS_PM_MESSAGE_NANOSLEEP
+        && message->type != MICROS_PM_MESSAGE_ITIMER
+        && message->type != MICROS_PM_MESSAGE_TIMER
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -227,6 +231,105 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         } else {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
+    } else if (message->type == MICROS_PM_MESSAGE_CLOCK) {
+        uint32_t clock_id = read_u32_le(&message->payload[8]);
+        uint32_t pad = read_u32_le(&message->payload[12]);
+        uint64_t sec = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t nsec = pm_common_read_u64_le(&message->payload[24]);
+
+        if (
+            pad != 0
+            || !pm_common_bytes_are_zero(&message->payload[32], 16)
+            || clock_id > MICROS_CLOCK_THREAD_CPUTIME_ID
+            || (flags != MICROS_PM_CLOCK_GETTIME
+                && flags != MICROS_PM_CLOCK_SETTIME
+                && flags != MICROS_PM_CLOCK_GETRES)
+            || (flags != MICROS_PM_CLOCK_SETTIME && (sec != 0 || nsec != 0))
+            || (flags == MICROS_PM_CLOCK_SETTIME
+                && (clock_id != MICROS_CLOCK_REALTIME
+                    || nsec >= MICROS_CLOCK_NS_PER_SEC
+                    || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+                    || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec))
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_NANOSLEEP) {
+        uint32_t sleep_flags = read_u32_le(&message->payload[8]);
+        uint32_t pad = read_u32_le(&message->payload[12]);
+        uint64_t sec = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t nsec = pm_common_read_u64_le(&message->payload[24]);
+
+        if (
+            pad != 0
+            || !pm_common_bytes_are_zero(&message->payload[32], 16)
+            || (flags != MICROS_CLOCK_REALTIME && flags != MICROS_CLOCK_MONOTONIC)
+            || (sleep_flags & ~MICROS_TIMER_ABSTIME) != 0
+            || nsec >= MICROS_CLOCK_NS_PER_SEC
+            || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+            || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_ITIMER) {
+        uint32_t which = read_u32_le(&message->payload[8]);
+        uint32_t pad = read_u32_le(&message->payload[12]);
+        uint64_t val_ns = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t int_ns = pm_common_read_u64_le(&message->payload[24]);
+
+        if (
+            pad != 0
+            || !pm_common_bytes_are_zero(&message->payload[32], 16)
+            || which != MICROS_ITIMER_REAL
+            || (flags != MICROS_PM_ITIMER_GET
+                && flags != MICROS_PM_ITIMER_SET
+                && flags != MICROS_PM_ITIMER_ALARM)
+            || (flags == MICROS_PM_ITIMER_GET && (val_ns != 0 || int_ns != 0))
+            || (flags == MICROS_PM_ITIMER_ALARM && int_ns != 0)
+            || val_ns > (uint64_t)INT64_MAX
+            || int_ns > (uint64_t)INT64_MAX
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_TIMER) {
+        uint32_t arg0 = read_u32_le(&message->payload[8]);
+        uint32_t arg1 = read_u32_le(&message->payload[12]);
+        uint64_t val_ns = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t int_ns = pm_common_read_u64_le(&message->payload[24]);
+
+        if (!pm_common_bytes_are_zero(&message->payload[32], 16)) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+        if (flags == MICROS_PM_TIMER_CREATE) {
+            if (
+                (arg0 != MICROS_CLOCK_REALTIME && arg0 != MICROS_CLOCK_MONOTONIC)
+                || (arg1 != 0 && arg1 != MICROS_TIMER_SIGEV_NONE
+                    && !micros_signal_is_valid(arg1))
+                || val_ns != 0
+                || int_ns != 0
+            ) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_TIMER_SETTIME) {
+            if (
+                arg0 == 0
+                || arg0 > UINT16_MAX
+                || (arg1 & ~MICROS_TIMER_ABSTIME) != 0
+                || val_ns > (uint64_t)INT64_MAX
+                || int_ns > (uint64_t)INT64_MAX
+            ) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (
+            flags == MICROS_PM_TIMER_GETTIME
+            || flags == MICROS_PM_TIMER_GETOVERRUN
+            || flags == MICROS_PM_TIMER_DELETE
+        ) {
+            if (arg0 == 0 || arg0 > UINT16_MAX || arg1 != 0 || val_ns != 0 || int_ns != 0) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
     } else if (message->type == MICROS_PM_MESSAGE_SIGRETURN) {
         uint64_t frame_sp = pm_common_read_u64_le(&message->payload[8]);
 
@@ -308,6 +411,16 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         for (size_t i = 0; i < decoded.cred_count; ++i) {
             decoded.cred_groups[i] = read_u32_le(&message->payload[12 + i * 4]);
         }
+    } else if (
+        message->type == MICROS_PM_MESSAGE_CLOCK
+        || message->type == MICROS_PM_MESSAGE_NANOSLEEP
+        || message->type == MICROS_PM_MESSAGE_ITIMER
+        || message->type == MICROS_PM_MESSAGE_TIMER
+    ) {
+        decoded.time_arg0 = read_u32_le(&message->payload[8]);
+        decoded.time_arg1 = read_u32_le(&message->payload[12]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
+        decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
     } else if (message->type == MICROS_PM_MESSAGE_SIGACTION) {
         decoded.signal_number = flags;
         decoded.flags = read_u32_le(&message->payload[8]);
@@ -378,6 +491,10 @@ enum micros_pm_model_error micros_pm_build_result(
             || request_type == MICROS_PM_MESSAGE_SETUID
             || request_type == MICROS_PM_MESSAGE_SETGID
             || request_type == MICROS_PM_MESSAGE_GROUPS
+            || request_type == MICROS_PM_MESSAGE_CLOCK
+            || request_type == MICROS_PM_MESSAGE_NANOSLEEP
+            || request_type == MICROS_PM_MESSAGE_ITIMER
+            || request_type == MICROS_PM_MESSAGE_TIMER
         ) {
             if (child_pid != 0 || exit_kind != MICROS_PM_EXIT_NONE || exit_code != 0) {
                 return MICROS_PM_MODEL_ERROR_ARGUMENT;

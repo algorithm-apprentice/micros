@@ -82,6 +82,7 @@ void pm_exit_commit_begin(
     }
     pm_common_clear_wait(&record->wait);
     pm_signal_clear_process(table, plan->process.slot);
+    pm_timer_clear_process(table, plan->process.slot, true);
 
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         struct micros_pm_process_record *child

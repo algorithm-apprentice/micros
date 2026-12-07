@@ -310,7 +310,29 @@ bool pm_signal_record_is_valid(
     const struct micros_pm_signal_state *s = &record->signals;
 
     if (record->state != MICROS_PM_PROCESS_RUNNING) {
-        return pm_signal_state_is_clear(s);
+        return pm_signal_state_is_clear(s)
+            && record->sleep_reply_token == 0
+            && record->sleep_deadline_ns == 0
+            && record->sleep_clock_id == 0
+            && record->sleep_flags == 0;
+    }
+    if (record->sleep_reply_token != 0) {
+        if (
+            record->wait.active
+            || (s->flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+            || (record->sleep_clock_id != MICROS_CLOCK_REALTIME
+                && record->sleep_clock_id != MICROS_CLOCK_MONOTONIC)
+            || (record->sleep_flags & ~MICROS_TIMER_ABSTIME) != 0
+            || (record->sleep_flags == 0 && record->sleep_clock_id != MICROS_CLOCK_MONOTONIC)
+        ) {
+            return false;
+        }
+    } else if (
+        record->sleep_deadline_ns != 0
+        || record->sleep_clock_id != 0
+        || record->sleep_flags != 0
+    ) {
+        return false;
     }
     if (
         (s->mask & (~MICROS_SIGNAL_ALL_MASK | MICROS_SIGNAL_UNCATCHABLE_MASK)) != 0
@@ -396,6 +418,84 @@ bool pm_signal_pool_is_valid(const struct micros_pm_table *table)
             }
         } else if (seen[slot] != 0) {
             return false;
+        }
+    }
+    return true;
+}
+
+void pm_timer_clear_process(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    bool include_itimer
+)
+{
+    uint16_t owner = (uint16_t)(slot + 1U);
+    struct micros_pm_process_record *record = &table->records[slot];
+
+    record->sleep_reply_token = 0;
+    record->sleep_deadline_ns = 0;
+    record->sleep_clock_id = 0;
+    record->sleep_flags = 0;
+    for (size_t i = 0; i < MICROS_PM_TIMER_CAPACITY; ++i) {
+        struct micros_pm_timer_entry *entry = &table->timers[i];
+
+        if (entry->owner_slot != owner) {
+            continue;
+        }
+        if (!include_itimer && (entry->flags & MICROS_PM_TIMER_FLAG_ITIMER_REAL) != 0) {
+            continue;
+        }
+        pm_common_zero_bytes(entry, sizeof(*entry));
+    }
+}
+
+bool pm_timer_pool_is_valid(const struct micros_pm_table *table)
+{
+    if (
+        table->timer_reserved[0] != 0
+        || table->timer_reserved[1] != 0
+        || table->timer_reserved[2] != 0
+    ) {
+        return false;
+    }
+    for (size_t i = 0; i < MICROS_PM_TIMER_CAPACITY; ++i) {
+        const struct micros_pm_timer_entry *entry = &table->timers[i];
+
+        if (entry->owner_slot == 0) {
+            if (!pm_common_bytes_are_zero((const uint8_t *)entry, sizeof(*entry))) {
+                return false;
+            }
+            continue;
+        }
+        if (
+            entry->owner_slot > MICROS_PM_PROCESS_CAPACITY
+            || table->records[entry->owner_slot - 1U].state != MICROS_PM_PROCESS_RUNNING
+            || (entry->flags & MICROS_PM_TIMER_FLAG_ACTIVE) == 0
+            || (entry->flags & ~MICROS_PM_TIMER_FLAG_DEFINED_MASK) != 0
+            || entry->reserved0 != 0
+            || entry->reserved1 != 0
+            || (entry->clock_id != MICROS_CLOCK_REALTIME
+                && entry->clock_id != MICROS_CLOCK_MONOTONIC)
+            || ((entry->flags & MICROS_PM_TIMER_FLAG_ITIMER_REAL) != 0
+                && (entry->timer_id != 0 || entry->signo != MICROS_SIGALRM
+                    || (entry->flags & MICROS_PM_TIMER_FLAG_SIGEV_NONE) != 0))
+            || ((entry->flags & MICROS_PM_TIMER_FLAG_ITIMER_REAL) == 0
+                && (entry->timer_id == 0
+                    || ((entry->flags & MICROS_PM_TIMER_FLAG_SIGEV_NONE) != 0
+                        ? entry->signo != 0
+                        : !micros_signal_is_valid(entry->signo))))
+            || ((entry->flags & MICROS_PM_TIMER_FLAG_ARMED) == 0
+                && (entry->deadline_ns != 0 || entry->interval_ns != 0))
+        ) {
+            return false;
+        }
+        for (size_t j = i + 1; j < MICROS_PM_TIMER_CAPACITY; ++j) {
+            if (
+                table->timers[j].owner_slot == entry->owner_slot
+                && table->timers[j].timer_id == entry->timer_id
+            ) {
+                return false;
+            }
         }
     }
     return true;

@@ -142,6 +142,10 @@ static enum micros_pm_coordinator_error run_stopped_exit(
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;
     }
+    error = pm_timer_rearm_kernel(exit->coordinator, exit->backend, exit->context);
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
     if (!pm_common_handle_is_none(parent)) {
         bool ignored_died = false;
 

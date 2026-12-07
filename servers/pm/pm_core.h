@@ -101,6 +101,10 @@ struct micros_pm_request {
     uint32_t cred_c;
     uint32_t cred_count;
     uint32_t cred_groups[MICROS_CRED_GROUPS_MAX];
+    uint32_t time_arg0;
+    uint32_t time_arg1;
+    uint64_t time_val0;
+    uint64_t time_val1;
 };
 
 struct micros_pm_command_name {
@@ -181,7 +185,32 @@ struct micros_pm_exit_effects {
 
 enum {
     MICROS_PM_SIGNAL_HANDLER_CAPACITY = 128,
+    MICROS_PM_TIMER_CAPACITY = 32,
 };
+
+#define MICROS_PM_TIMER_FLAG_ACTIVE UINT8_C(0x01)
+#define MICROS_PM_TIMER_FLAG_ARMED UINT8_C(0x02)
+#define MICROS_PM_TIMER_FLAG_ITIMER_REAL UINT8_C(0x04)
+#define MICROS_PM_TIMER_FLAG_SIGEV_NONE UINT8_C(0x08)
+#define MICROS_PM_TIMER_FLAG_DEFINED_MASK UINT8_C(0x0f)
+
+struct micros_pm_timer_entry {
+    uint16_t owner_slot;
+    uint8_t clock_id;
+    uint8_t signo;
+    uint8_t flags;
+    uint8_t reserved0;
+    uint16_t timer_id;
+    uint32_t overruns;
+    uint32_t reserved1;
+    uint64_t deadline_ns;
+    uint64_t interval_ns;
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_timer_entry) == 32,
+    "PM timer entry must have zero unnamed padding"
+);
 
 #define MICROS_PM_SIGNAL_FLAG_STOPPED UINT8_C(0x01)
 #define MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED UINT8_C(0x02)
@@ -236,7 +265,11 @@ struct micros_pm_process_record {
     bool has_execd;
     bool has_ctty;
     uint8_t ngroups;
-    uint8_t reserved2[4];
+    uint8_t sleep_clock_id;
+    uint8_t sleep_flags;
+    uint8_t reserved2[2];
+    uint64_t sleep_reply_token;
+    uint64_t sleep_deadline_ns;
     uint64_t pgid;
     uint64_t sid;
     uint32_t ruid;
@@ -258,6 +291,10 @@ struct micros_pm_table {
     uint64_t last_pid;
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
+    int64_t realtime_offset_ns;
+    uint64_t kernel_timer_deadline_ns;
+    uint16_t next_timer_id;
+    uint16_t timer_reserved[3];
     struct micros_pm_process_handle reaper;
     uint64_t allocation_origin;
     struct micros_pm_process_handle spawning;
@@ -266,7 +303,18 @@ struct micros_pm_table {
         records[MICROS_PM_PROCESS_CAPACITY];
     struct micros_pm_sigaction_entry
         signal_handlers[MICROS_PM_SIGNAL_HANDLER_CAPACITY];
+    struct micros_pm_timer_entry
+        timers[MICROS_PM_TIMER_CAPACITY];
 };
+
+_Static_assert(
+    sizeof(struct micros_pm_process_record) == 376,
+    "PM process record must remain compact with zero unnamed padding"
+);
+_Static_assert(
+    sizeof(struct micros_pm_table) == 28376,
+    "PM table size changed unexpectedly"
+);
 
 enum micros_pm_protocol_status micros_pm_decode_request(
     const struct micros_ipc_message *message,

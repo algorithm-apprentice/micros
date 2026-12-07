@@ -717,7 +717,8 @@ enum micros_pm_model_error micros_pm_table_validate(
     size_t index;
 
     if (micros_pm_table_validate_metadata(table) != MICROS_PM_MODEL_OK
-        || !pm_signal_pool_is_valid(table)) {
+        || !pm_signal_pool_is_valid(table)
+        || !pm_timer_pool_is_valid(table)) {
         return MICROS_PM_MODEL_ERROR_INVARIANT;
     }
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {

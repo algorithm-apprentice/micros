@@ -475,6 +475,74 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
             && pm_test_read_u32_le(&context->result.payload[20]) == 20
         );
     }
+
+    /* Clock/timer/sleep requests: CLOCK, NANOSLEEP, ITIMER, TIMER positive & negative cases. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_CLOCK;
+    msg.reply_token = 720;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_CLOCK_SETTIME);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_CLOCK_REALTIME);
+    pm_test_write_u64_le(&msg.payload[16], 100);
+    pm_test_write_u64_le(&msg.payload[24], 500);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.time_arg0 == MICROS_CLOCK_REALTIME
+        && context->request.time_val0 == 100
+        && context->request.time_val1 == 500
+    );
+    pm_test_write_u32_le(&msg.payload[8], MICROS_CLOCK_MONOTONIC);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_CLOCK_REALTIME);
+    pm_test_write_u64_le(&msg.payload[24], MICROS_CLOCK_NS_PER_SEC);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_NANOSLEEP;
+    msg.reply_token = 721;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_CLOCK_MONOTONIC);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_TIMER_ABSTIME);
+    pm_test_write_u64_le(&msg.payload[16], 1);
+    pm_test_write_u64_le(&msg.payload[24], 250000000);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == MICROS_CLOCK_MONOTONIC
+        && context->request.time_arg0 == MICROS_TIMER_ABSTIME
+    );
+    pm_test_write_u32_le(&msg.payload[4], MICROS_CLOCK_PROCESS_CPUTIME_ID);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_ITIMER;
+    msg.reply_token = 722;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_ITIMER_SET);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_ITIMER_REAL);
+    pm_test_write_u64_le(&msg.payload[16], 10000000);
+    pm_test_write_u64_le(&msg.payload[24], 5000000);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
+    pm_test_write_u32_le(&msg.payload[8], 1);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_TIMER;
+    msg.reply_token = 723;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_TIMER_CREATE);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_CLOCK_MONOTONIC);
+    pm_test_write_u32_le(&msg.payload[12], MICROS_SIGUSR1);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.time_arg0 == MICROS_CLOCK_MONOTONIC
+        && context->request.time_arg1 == MICROS_SIGUSR1
+    );
+    pm_test_write_u32_le(&msg.payload[12], 99);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
     return true;
 }
 
