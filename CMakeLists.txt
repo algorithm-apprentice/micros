@@ -3271,6 +3271,15 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_str.c
     )
     add_executable(
+        posix_sysdb_test
+        tests/host/posix_sysdb_test.c
+        lib/posix/posix_fnmatch.c
+        lib/posix/posix_glob.c
+        lib/posix/posix_regex.c
+        lib/posix/posix_pwdgrp.c
+    )
+    target_compile_definitions(posix_sysdb_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
         posix_shell_test
         tests/host/posix_shell_test.c
         user/posix_sh/psh_lexer.c
@@ -3427,6 +3436,7 @@ if(MICROS_BUILD_HOST_TESTS)
             bounded_sort_test
             application_client_test
             posix_libc_test
+            posix_sysdb_test
             posix_shell_test
             posix_utils_test
             pm_service_request_test
@@ -3474,6 +3484,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME bounded-sort COMMAND bounded_sort_test)
     add_test(NAME application-client COMMAND application_client_test)
     add_test(NAME posix-libc COMMAND posix_libc_test)
+    add_test(NAME posix-sysdb COMMAND posix_sysdb_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
@@ -3501,6 +3512,7 @@ if(MICROS_BUILD_HOST_TESTS)
         bounded_sort_test
         application_client_test
         posix_libc_test
+        posix_sysdb_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test
@@ -3527,6 +3539,7 @@ if(MICROS_BUILD_HOST_TESTS)
         bounded_sort_test
         application_client_test
         posix_libc_test
+        posix_sysdb_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test
@@ -3697,6 +3710,12 @@ if(
             lib/posix/posix_unistd.c
             lib/posix/posix_dirent.c
             lib/posix/posix_stdio.c
+            lib/posix/posix_locale.c
+            lib/posix/posix_sysconf.c
+            lib/posix/posix_fnmatch.c
+            lib/posix/posix_glob.c
+            lib/posix/posix_regex.c
+            lib/posix/posix_pwdgrp.c
         )
         function(micros_add_posix_application target output_name)
             micros_add_application(

@@ -85,4 +85,35 @@ int pause(void);
 
 int getopt(int argc, char *const argv[], const char *optstring);
 
+#define _SC_ARG_MAX 1
+#define _SC_CHILD_MAX 2
+#define _SC_CLK_TCK 3
+#define _SC_NGROUPS_MAX 4
+#define _SC_OPEN_MAX 5
+#define _SC_PAGESIZE 6
+#define _SC_PAGE_SIZE _SC_PAGESIZE
+#define _SC_VERSION 7
+#define _SC_NPROCESSORS_CONF 8
+#define _SC_NPROCESSORS_ONLN 9
+#define _SC_LINE_MAX 10
+#define _SC_LOGIN_NAME_MAX 11
+#define _SC_GETPW_R_SIZE_MAX 12
+#define _SC_GETGR_R_SIZE_MAX 13
+#define _SC_HOST_NAME_MAX 14
+#define _SC_RE_DUP_MAX 15
+
+#define _PC_LINK_MAX 1
+#define _PC_MAX_CANON 2
+#define _PC_MAX_INPUT 3
+#define _PC_NAME_MAX 4
+#define _PC_PATH_MAX 5
+#define _PC_PIPE_BUF 6
+#define _PC_CHOWN_RESTRICTED 7
+#define _PC_NO_TRUNC 8
+
+long sysconf(int name);
+long pathconf(const char *path, int name);
+long fpathconf(int fd, int name);
+int gethostname(char *name, size_t namelen);
+
 #endif
