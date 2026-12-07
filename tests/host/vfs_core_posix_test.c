@@ -1037,8 +1037,12 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
           && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
 
     req = transfer(context, p1, 0, 256, NULL, 4);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE;
+    req.read_deadline = 300;
+    req.read_interval = 2;
     CHECK(dispatch(context, &req, &act) && !act.active);
     CHECK(vfs_test_fixture_complete_read(&context->fixture, (const uint8_t *)"HI!", 3));
+    context->fixture.read_completion_timestamp = 200;
     context->fixture.async_reply_count = 0;
     ctrl.reply_token = 904;
     CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &ctrl_act)
@@ -1048,6 +1052,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
           && context->fixture.async_replies[0].reply_token == 256
           && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
           && context->fixture.async_replies[0].transferred_count == 3
+          && context->fixture.async_replies[0].position == 200
           && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "HI!", 3)
               == 0);
     /* Drain the completion-notice debt cleanly. */
@@ -1430,10 +1435,12 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 6223, "/secret/");
     req.open_flags = MICROS_VFS_OPEN_READ;
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
-    /* /dev/console is not a synthetic VFS pathname; access() returns NOT_FOUND, fchmod(0) NOT_SUPPORTED. */
+    /* The root-owned synthetic device exists but does not grant new non-root opens. */
     req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 6224, "/dev/console");
     req.mode = MICROS_VFS_F_OK;
-    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req.mode = MICROS_VFS_R_OK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
     memset(&req, 0, sizeof(req));
     req.version = MICROS_VFS_PROTOCOL_VERSION;
     req.type = MICROS_VFS_MESSAGE_FCHMOD;

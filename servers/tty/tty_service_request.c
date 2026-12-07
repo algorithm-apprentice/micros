@@ -262,6 +262,7 @@ enum micros_tty_service_error tty_service_handle_collect(
         action
     );
     if (error == MICROS_TTY_SERVICE_OK) {
+        micros_tty_result_set_read_timing(&action->message, completion->read_timing, completion->deadline);
         action->release = release;
         action->release_request_id = request->request_id;
     }

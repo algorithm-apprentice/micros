@@ -9,6 +9,8 @@ micros_runtime_result_t micros_tty_control_commit(
 
 micros_runtime_result_t micros_tty_control_irq_complete(void);
 
+uint64_t micros_tty_control_clock_read(void *context);
+
 micros_runtime_result_t micros_tty_control_diagnostic_register(
     micros_endpoint_t self_endpoint,
     uint8_t *snapshot

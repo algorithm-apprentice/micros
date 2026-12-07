@@ -321,6 +321,11 @@ enum micros_vfs_core_error vfs_namespace_lookup_path_checked(
         *result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
+    if (vfs_console_path_is_selected(path, path_length)) {
+        /* Backend-only resolution must never return an inode hidden by the device. */
+        *result = MICROS_VFS_RESULT_ACCESS;
+        return MICROS_VFS_CORE_OK;
+    }
     if (use_backend_page && state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -895,18 +900,12 @@ static enum micros_vfs_core_error prepare_open_request(
     uint32_t access,
     size_t *descriptor,
     size_t *open_file_slot,
-    size_t *vnode_scratch,
     enum micros_vfs_result *result,
     struct micros_vfs_result_action *action
 )
 {
     if (open_request_is_malformed(request, access)) {
         *result = MICROS_VFS_RESULT_MALFORMED;
-        vfs_prepare_result(request, *result, action);
-        return MICROS_VFS_CORE_OK;
-    }
-    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
-        *result = MICROS_VFS_RESULT_BUSY;
         vfs_prepare_result(request, *result, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -927,7 +926,6 @@ static enum micros_vfs_core_error prepare_open_request(
     if (
         !vfs_find_free_descriptor(process, 0, descriptor)
         || !vfs_find_free_open_files(state, 1, open_file_slot)
-        || !vfs_find_free_vnode(state, vnode_scratch)
     ) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         *result = MICROS_VFS_RESULT_NO_SPACE;
@@ -1176,7 +1174,6 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
         access,
         &descriptor,
         &open_file_slot,
-        &vnode_scratch,
         &result,
         action
     );
@@ -1185,6 +1182,17 @@ enum micros_vfs_core_error vfs_namespace_handle_open(
         || result != MICROS_VFS_RESULT_OK
     ) {
         return error;
+    }
+    if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        vfs_console_open(state, process_slot, descriptor, open_file_slot, request, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE || !vfs_find_free_vnode(state, &vnode_scratch)) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        vfs_prepare_result(request, state->pending.state != MICROS_VFS_PENDING_NONE
+                           ? MICROS_VFS_RESULT_BUSY : MICROS_VFS_RESULT_NO_SPACE, action);
+        return MICROS_VFS_CORE_OK;
     }
     error = lookup_path(
         state,
@@ -1713,6 +1721,13 @@ enum micros_vfs_core_error vfs_namespace_handle_stat(
     }
     error = vfs_copy_application_path(state, request, io, &result);
     if (error == MICROS_VFS_CORE_OK && result == MICROS_VFS_RESULT_OK) {
+        if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+            action->mode = MICROS_VFS_MODE_CHAR | 0600;
+            action->position = 1;
+            return MICROS_VFS_CORE_OK;
+        }
         error = lookup_path(state, request, &state->processes[process_slot], false,
                             io, &response, &result);
         state->client_page_owner = MICROS_VFS_PAGE_FREE;

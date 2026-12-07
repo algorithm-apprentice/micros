@@ -419,9 +419,9 @@ bool tty_model_input_irq(
         && model->uart.raw_count == 1
         && model->uart.raw_tail == reference->raw_position
         && model->uart.raw_head == (reference->raw_position + 1) % 40960
-        && model->service.terminal.input_count == reference->input_count
-        && model->service.terminal.current_line_length == reference->current_line_length
-        && model->service.terminal.completed_line_count == reference->completed_line_count
+        && model->service.terminal.ldisc.input_count == reference->input_count
+        && model->service.terminal.ldisc.current_line_length == reference->current_line_length
+        && model->service.terminal.ldisc.completed_line_count == reference->completed_line_count
         && model->uart.output_count == reference->output_count
         && model->uart.output_head == reference->output_head
     );
@@ -447,7 +447,7 @@ bool tty_model_input_irq(
         micros_tty_uart_input_span(&model->uart, &input, &input_count) == MICROS_TTY_UART_OK
         && input_count == 1 && input[0] == byte
         && micros_tty_record_receive_status(&model->service.terminal, 0, 0) == MICROS_TTY_CORE_OK
-        && micros_tty_service_receive_byte(&model->service, &model->io, input[0], &event) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&model->service, &model->io, input[0], 0, &event) == MICROS_TTY_SERVICE_OK
         && micros_tty_uart_consume_input(&model->uart, &bus, input_count) == MICROS_TTY_UART_OK
     );
     notification |= event;

@@ -33,6 +33,7 @@ enum micros_tty_uart_error {
 struct micros_tty_uart_bus {
     uint8_t (*read)(void *context, uint8_t offset);
     void (*write)(void *context, uint8_t offset, uint8_t value);
+    uint64_t (*clock_read)(void *context);
     void *context;
 };
 
@@ -54,6 +55,7 @@ struct micros_tty_uart_drain_effects {
     bool output_event;
     uint64_t receive_errors;
     uint64_t raw_drops;
+    uint64_t input_arrival;
 };
 
 struct micros_tty_uart_output_effects {
@@ -103,6 +105,7 @@ enum micros_tty_uart_error micros_tty_uart_output_span(
 enum micros_tty_uart_error micros_tty_uart_commit_output(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
+    uint32_t output_flags,
     size_t copied_count,
     struct micros_tty_uart_output_effects *effects
 );
@@ -110,11 +113,25 @@ enum micros_tty_uart_error micros_tty_uart_commit_output(
 enum micros_tty_uart_error micros_tty_uart_echo(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
+    uint32_t output_flags,
     uint8_t byte,
     struct micros_tty_uart_output_effects *effects
 );
 
 bool micros_tty_uart_output_pending(const struct micros_tty_uart_state *uart);
+
+enum micros_tty_uart_error micros_tty_uart_output_drained(
+    const struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    struct micros_tty_state *terminal,
+    bool *drained
+);
+
+enum micros_tty_uart_error micros_tty_uart_flush(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    uint32_t queue
+);
 
 enum micros_tty_uart_error micros_tty_uart_drain(
     struct micros_tty_uart_state *uart,

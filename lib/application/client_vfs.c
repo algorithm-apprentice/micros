@@ -458,6 +458,8 @@ static enum micros_application_client_error application_client_transfer(
     size_t page_offset,
     size_t count,
     uint32_t permissions,
+    uint64_t deadline,
+    uint8_t interval,
     struct micros_application_vfs_result *result
 )
 {
@@ -481,6 +483,11 @@ static enum micros_application_client_error application_client_transfer(
         &message.payload[0],
         MICROS_VFS_PROTOCOL_VERSION
     );
+    if (deadline != 0) {
+        application_client_write_u32(&message.payload[4], MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE);
+        application_client_write_u64(&message.payload[32], deadline);
+        application_client_write_u32(&message.payload[40], interval);
+    }
     application_client_write_u32(
         &message.payload[8],
         descriptor
@@ -507,6 +514,11 @@ static enum micros_application_client_error application_client_transfer(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
+    if (deadline != 0
+        && (candidate.mode != 0 || (candidate.result == MICROS_VFS_RESULT_OK && candidate.count != 0
+                                    && candidate.position == 0))) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
     *result = candidate;
     return MICROS_APPLICATION_CLIENT_OK;
 }
@@ -526,14 +538,18 @@ enum micros_application_client_error application_client_write_staged(
         page_offset,
         count,
         MICROS_GRANT_PERMISSION_READ,
+        0,
+        0,
         result
     );
 }
 
-enum micros_application_client_error micros_application_read(
+enum micros_application_client_error micros_application_read_before(
     struct micros_application_client *client,
     uint32_t descriptor,
     size_t count,
+    uint64_t deadline,
+    uint8_t interbyte_deciseconds,
     struct micros_application_vfs_result *result
 )
 {
@@ -554,8 +570,55 @@ enum micros_application_client_error micros_application_read(
         0,
         count,
         MICROS_GRANT_PERMISSION_WRITE,
+        deadline,
+        interbyte_deciseconds,
         result
     );
+}
+
+enum micros_application_client_error micros_application_read(
+    struct micros_application_client *client, uint32_t descriptor, size_t count,
+    struct micros_application_vfs_result *result
+)
+{
+    return micros_application_read_before(client, descriptor, count, 0, 0, result);
+}
+
+enum micros_application_client_error micros_application_tty_ioctl(
+    struct micros_application_client *client, uint32_t descriptor, uint32_t command,
+    uint64_t argument, size_t count, uint32_t permission,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_TTY_IOCTL};
+
+    if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY || count > MICROS_VFS_TRANSFER_MAX
+        || (count != 0 && (client == NULL || argument != 0
+                          || (permission != MICROS_GRANT_PERMISSION_READ
+                              && permission != MICROS_GRANT_PERMISSION_WRITE)))) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_write_u32(message.payload, MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(message.payload + 8, descriptor);
+    application_client_write_u32(message.payload + 12, command);
+    application_client_write_u64(message.payload + 16, argument);
+    application_client_write_u32(message.payload + 28, (uint32_t)count);
+    if (count == 0) {
+        return application_client_vfs_call(&message, message.type, result);
+    }
+    struct micros_application_vfs_result candidate;
+    enum micros_application_client_error error = application_client_vfs_grant_call(
+        client, &message, 24, 0, count, permission, &candidate
+    );
+
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (candidate.count > count || (permission == MICROS_GRANT_PERMISSION_READ && candidate.count != 0)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    *result = candidate;
+    return MICROS_APPLICATION_CLIENT_OK;
 }
 
 enum micros_application_client_error micros_application_write(
@@ -634,6 +697,8 @@ enum micros_application_client_error micros_application_getdents(
         0,
         count,
         MICROS_GRANT_PERMISSION_WRITE,
+        0,
+        0,
         result
     );
 }

@@ -67,6 +67,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-job-control",
     "test-qemu-credentials",
     "test-qemu-timers",
+    "test-qemu-termios",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -109,6 +110,7 @@ IMAGE_INPUTS = {
         "cmake/",
         "include/micros/",
         "lib/runtime/",
+        "lib/tty/",
         "servers/tty/",
         "tools/check_user_elf.py",
     ),
@@ -1541,6 +1543,7 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/application_client_test.c',
  'tests/host/posix_libc_test.c',
  'tests/host/posix_sysdb_test.c',
+ 'tests/host/tty_ldisc_test.c',
  'tests/host/posix_shell_test.c',
  'tests/host/posix_utils_test.c',
  'tests/host/bounded_sort_test.c',
@@ -1632,6 +1635,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-job-control",
     "test-qemu-credentials",
     "test-qemu-timers",
+    "test-qemu-termios",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -2215,6 +2219,8 @@ GATE_INPUTS["test-qemu-tty"] = GATE_INPUTS[
     "test-qemu-pm-service"
 ] + TTY_CONTROL_INPUTS + (
     "include/micros/tty.h",
+    "include/micros/termios.h",
+    "lib/tty/",
     "kernel/tty_service_test.c",
     "kernel/tty_service_test.h",
     "kernel/tty_service_test_fixture.h",
@@ -2494,6 +2500,11 @@ GATE_INPUTS["test-qemu-credentials"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-timers"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/timers_probe.c",
+)
+GATE_INPUTS["test-qemu-termios"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/termios_probe.c",
+    "include/posix/",
+    "lib/posix/",
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",

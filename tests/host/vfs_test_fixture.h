@@ -107,6 +107,7 @@ struct vfs_test_fixture {
     enum micros_vfs_ramfs_operation injected_ramfs_operation;
     enum micros_ramfs_result injected_ramfs_result;
     bool inject_tty_result;
+    uint64_t read_completion_timestamp;
     enum micros_vfs_tty_operation injected_tty_operation;
     enum micros_tty_result injected_tty_result;
     struct micros_vfs_result_action async_replies[32];

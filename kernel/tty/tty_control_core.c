@@ -97,6 +97,11 @@ enum micros_syscall_abi_result micros_tty_control_decode(
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
         candidate.diagnostic_cursor = (uint32_t)arguments->a2;
+    } else if (candidate.command == MICROS_TTY_CONTROL_CLOCK_READ) {
+        if (candidate.version != MICROS_TTY_CONTROL_VERSION || arguments->a2 != 0 || arguments->a3 != 0
+            || arguments->a4 != 0 || arguments->a5 != 0 || arguments->a6 != 0) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

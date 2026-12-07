@@ -106,7 +106,7 @@ static bool queue_empty_after_foreground_only(void)
     EXPECT(initialize());
     EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
            && response_result() == MICROS_TTY_RESULT_OK && !drain.armed);
-    EXPECT(micros_tty_uart_echo(&uart, &bus, 'x', &output) == MICROS_TTY_UART_OK);
+    EXPECT(micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'x', &output) == MICROS_TTY_UART_OK);
     EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
            && response_result() == MICROS_TTY_RESULT_BUSY && drain.armed);
     EXPECT(micros_tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 0);
@@ -154,7 +154,7 @@ static bool bad_query_or_failed_reply_cannot_arm(void)
     EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_ERROR
            && replies == before && !drain.armed);
     message = request();
-    EXPECT(micros_tty_uart_echo(&uart, &bus, 'x', &output) == MICROS_TTY_UART_OK);
+    EXPECT(micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'x', &output) == MICROS_TTY_UART_OK);
     reply_status = MICROS_SYSCALL_ABI_STATE;
     EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_ERROR
            && !drain.armed);
@@ -171,10 +171,16 @@ static bool unresolved_request_cannot_report_empty(void)
     for (unsigned slot = 0; slot < 5; ++slot) {
         EXPECT(initialize());
         if (slot == 0) service.owned = false;
-        if (slot == 1) service.pending_read = (struct micros_tty_service_request){true, 21, 7, 0, 1};
+        if (slot == 1) service.pending_read = (struct micros_tty_service_request){
+            .active = true, .request_id = 21, .grant = 7, .count = 1,
+        };
         if (slot == 2) service.pending_write = (struct micros_tty_service_write_request){true, 21, 7, 0, 1, 0};
-        if (slot == 3) service.read_completion = (struct micros_tty_service_completion){true, MICROS_TTY_RESULT_OK, 21, 1};
-        if (slot == 4) service.write_completion = (struct micros_tty_service_completion){true, MICROS_TTY_RESULT_OK, 21, 1};
+        if (slot == 3) service.read_completion = (struct micros_tty_service_completion){
+            .active = true, .result = MICROS_TTY_RESULT_OK, .request_id = 21, .transferred_count = 1,
+        };
+        if (slot == 4) service.write_completion = (struct micros_tty_service_completion){
+            .active = true, .result = MICROS_TTY_RESULT_OK, .request_id = 21, .transferred_count = 1,
+        };
         EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
                && response_result() == MICROS_TTY_RESULT_STATE && !drain.armed && notices == 0);
     }

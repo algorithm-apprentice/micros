@@ -352,7 +352,8 @@ static bool handle_irq(
         }
         input_event = true;
         for (index = 0; index < count; ++index) {
-            if (micros_tty_service_receive_byte(&tty_service, io, bytes[index], &completion_event)
+            if (micros_tty_service_receive_byte(&tty_service, io, bytes[index],
+                                               drain_effects.input_arrival, &completion_event)
                 != MICROS_TTY_SERVICE_OK) {
                 return false;
             }
@@ -501,13 +502,14 @@ static bool prepare_ready_interrupt_race(
     uint64_t notification;
 
     if (
-        micros_tty_service_receive_byte(&tty_service, &io, 'x', &notification) != MICROS_TTY_SERVICE_OK
-        || micros_tty_service_receive_byte(&tty_service, &io, UINT8_C(0x7f), &notification) != MICROS_TTY_SERVICE_OK
-        || micros_tty_service_receive_byte(&tty_service, &io, '\r', &notification) != MICROS_TTY_SERVICE_OK
+        micros_tty_service_receive_byte(&tty_service, &io, 'x', 0, &notification) != MICROS_TTY_SERVICE_OK
+        || micros_tty_service_receive_byte(&tty_service, &io, UINT8_C(0x7f), 0, &notification) != MICROS_TTY_SERVICE_OK
+        || micros_tty_service_receive_byte(&tty_service, &io, '\r', 0, &notification) != MICROS_TTY_SERVICE_OK
         || notification != 0
         || micros_tty_read_stage(
             &tty_service.terminal,
             UINT64_C(1),
+            false,
             &staged_count
         ) != MICROS_TTY_CORE_OK
         || staged_count != 1
@@ -547,10 +549,12 @@ void micros_service_main(void)
     struct micros_tty_uart_bus bus = {
         .read = uart_read,
         .write = uart_write,
+        .clock_read = micros_tty_control_clock_read,
         .context = (void *)(uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE,
     };
     const struct micros_tty_service_io io = {
         .copy = service_copy,
+        .clock_read = micros_tty_control_clock_read,
         .context = NULL,
         .uart = &tty_uart,
         .bus = &bus,

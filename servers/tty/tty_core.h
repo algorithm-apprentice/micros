@@ -5,11 +5,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/tty/tty_ldisc.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
+#include "micros/termios.h"
 #include "micros/tty.h"
 
-#define MICROS_TTY_INPUT_END_OF_LINE UINT8_C(0x01)
+#define MICROS_TTY_INPUT_END_OF_LINE MICROS_TTY_LDISC_FLAG_EOL
 
 enum micros_tty_core_error {
     MICROS_TTY_CORE_OK = 0,
@@ -38,6 +40,8 @@ struct micros_tty_request {
     uint64_t request_id;
     uint64_t grant_offset;
     uint64_t count;
+    uint64_t deadline;
+    uint8_t interval;
 };
 
 struct micros_tty_effects {
@@ -46,27 +50,19 @@ struct micros_tty_effects {
     uint8_t signal_event;
 };
 
-struct micros_tty_input_entry {
-    uint8_t byte;
-    uint8_t flags;
-};
-
 struct micros_tty_state {
     uint64_t initialization_magic;
-    struct micros_tty_input_entry
-        input[MICROS_TTY_INPUT_CAPACITY];
-    uint16_t input_head;
-    uint16_t input_count;
-    uint16_t current_line_length;
-    uint16_t completed_line_count;
+    struct micros_tty_ldisc ldisc;
     uint8_t read_staging[MICROS_TTY_TRANSFER_MAX];
     uint16_t read_staging_length;
+    bool read_staging_eof;
+    uint64_t input_ticks[MICROS_TTY_INPUT_CAPACITY];
     uint64_t receive_error_count;
     uint64_t input_drop_count;
     uint64_t echo_drop_count;
 };
 
-_Static_assert(sizeof(struct micros_tty_state) <= 4672, "bounded canonical state");
+_Static_assert(sizeof(struct micros_tty_state) <= 6784, "bounded terminal state");
 _Static_assert(sizeof(struct micros_tty_effects) <= 8, "bounded echo description");
 
 enum micros_tty_protocol_status micros_tty_decode_request(
@@ -82,6 +78,8 @@ enum micros_tty_core_error micros_tty_build_result(
     struct micros_ipc_message *message
 );
 
+void micros_tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing, uint64_t deadline);
+
 enum micros_tty_core_error micros_tty_state_initialize(
     struct micros_tty_state *state
 );
@@ -94,7 +92,11 @@ enum micros_tty_core_error micros_tty_state_validate_metadata(
     const struct micros_tty_state *state
 );
 
-bool micros_tty_input_has_line(const struct micros_tty_state *state);
+bool micros_tty_read_is_ready(
+    const struct micros_tty_state *state,
+    uint64_t requested_count,
+    bool nonblocking
+);
 
 enum micros_tty_core_error micros_tty_receive_byte(
     struct micros_tty_state *state,
@@ -120,6 +122,7 @@ enum micros_tty_core_error micros_tty_record_echo_drop(
 enum micros_tty_core_error micros_tty_read_stage(
     struct micros_tty_state *state,
     uint64_t requested_count,
+    bool nonblocking,
     uint64_t *staged_count
 );
 

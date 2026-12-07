@@ -213,7 +213,7 @@ static bool occupied_spool_and_uncollected_completion(void)
         .active = true, .result = MICROS_TTY_RESULT_OK, .request_id = 1, .transferred_count = 1,
     };
     before = service.write_completion;
-    DIAGNOSTIC_EXPECT(micros_tty_uart_echo(&uart, &bus, 'v', &effects) == MICROS_TTY_UART_OK);
+    DIAGNOSTIC_EXPECT(micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'v', &effects) == MICROS_TTY_UART_OK);
     DIAGNOSTIC_EXPECT(micros_tty_service_validate(&service) == MICROS_TTY_SERVICE_OK);
     raw.length = 5000;
     DIAGNOSTIC_EXPECT(micros_tty_diagnostic_progress(&diagnostic, &service, &diagnostic_io, true));
@@ -275,7 +275,7 @@ static bool diagnostic_and_vfs_output_share_fifo(void)
     uint64_t notification;
 
     DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
-    DIAGNOSTIC_EXPECT(micros_tty_service_receive_byte(&service, &io, 'e', &notification) == MICROS_TTY_SERVICE_OK);
+    DIAGNOSTIC_EXPECT(micros_tty_service_receive_byte(&service, &io, 'e', 0, &notification) == MICROS_TTY_SERVICE_OK);
     raw.length = 3;
     raw.short_text = true;
     DIAGNOSTIC_EXPECT(micros_tty_diagnostic_progress(&diagnostic, &service, &io, true));
@@ -316,7 +316,7 @@ static bool pending_writer_defers_diagnostic_enqueue(void)
     DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
     DIAGNOSTIC_EXPECT(micros_tty_uart_output_span(&uart, &span, &count) == MICROS_TTY_UART_OK && count == 40960);
     memset(span, 'v', count);
-    DIAGNOSTIC_EXPECT(micros_tty_uart_commit_output(&uart, &bus, count, &effects) == MICROS_TTY_UART_OK);
+    DIAGNOSTIC_EXPECT(micros_tty_uart_commit_output(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, count, &effects) == MICROS_TTY_UART_OK);
     request.source = service.vfs_endpoint;
     request.type = MICROS_TTY_MESSAGE_SUBMIT_WRITE;
     request.reply_token = 1;

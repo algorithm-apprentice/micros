@@ -264,7 +264,7 @@ static bool test_result_contract(void)
     EXPECT_TRUE(
         micros_tty_build_result(
             MICROS_TTY_MESSAGE_SUBMIT_WRITE,
-            (enum micros_tty_result)-10,
+            (enum micros_tty_result)-12,
             41,
             0,
             &result
@@ -299,7 +299,7 @@ static bool test_canonical_input_and_staged_read(void)
     EXPECT_TRUE(
         micros_tty_state_initialize(&state) == MICROS_TTY_CORE_OK
         && micros_tty_state_validate(&state) == MICROS_TTY_CORE_OK
-        && !micros_tty_input_has_line(&state)
+        && !micros_tty_read_is_ready(&state, 1, false)
     );
 
     EXPECT_TRUE(
@@ -309,34 +309,34 @@ static bool test_canonical_input_and_staged_read(void)
         && receive_expected_echo(&state, 'c', "c", 1)
         && receive_expected_echo(&state, '\r', "\n", 1)
         && receive_expected_echo(&state, 0x01, NULL, 0)
-        && micros_tty_input_has_line(&state)
-        && state.input_count == 3
-        && state.completed_line_count == 1
-        && state.current_line_length == 0
+        && micros_tty_read_is_ready(&state, 1, false)
+        && state.ldisc.input_count == 3
+        && state.ldisc.completed_line_count == 1
+        && state.ldisc.current_line_length == 0
     );
 
     EXPECT_TRUE(
-        micros_tty_read_stage(&state, 2, &staged)
+        micros_tty_read_stage(&state, 2, false, &staged)
             == MICROS_TTY_CORE_OK
         && staged == 2
         && state.read_staging_length == 2
         && state.read_staging[0] == 'a'
         && state.read_staging[1] == 'c'
-        && state.input_count == 3
+        && state.ldisc.input_count == 3
         && micros_tty_read_commit(&state) == MICROS_TTY_CORE_OK
-        && state.input_count == 1
-        && state.completed_line_count == 1
+        && state.ldisc.input_count == 1
+        && state.ldisc.completed_line_count == 1
     );
     staged = UINT64_MAX;
     EXPECT_TRUE(
-        micros_tty_read_stage(&state, MICROS_TTY_TRANSFER_MAX, &staged)
+        micros_tty_read_stage(&state, MICROS_TTY_TRANSFER_MAX, false, &staged)
             == MICROS_TTY_CORE_OK
         && staged == 1
         && state.read_staging[0] == '\n'
         && micros_tty_read_commit(&state) == MICROS_TTY_CORE_OK
-        && state.input_count == 0
-        && state.completed_line_count == 0
-        && !micros_tty_input_has_line(&state)
+        && state.ldisc.input_count == 0
+        && state.ldisc.completed_line_count == 0
+        && !micros_tty_read_is_ready(&state, 1, false)
         && micros_tty_state_validate(&state) == MICROS_TTY_CORE_OK
     );
     {
@@ -344,16 +344,16 @@ static bool test_canonical_input_and_staged_read(void)
 
         EXPECT_TRUE(
             micros_tty_receive_byte(&state, 'x', &effects) == MICROS_TTY_CORE_OK
-            && state.current_line_length == 1
+            && state.ldisc.current_line_length == 1
             && micros_tty_receive_byte(&state, 0x03, &effects) == MICROS_TTY_CORE_OK
             && effects.echo_count == 3 && effects.echo[0] == '^' && effects.echo[1] == 'C'
             && effects.echo[2] == '\n' && effects.signal_event == MICROS_TTY_EVENT_SIGINT
-            && state.current_line_length == 0 && state.input_count == 0
+            && state.ldisc.current_line_length == 0 && state.ldisc.input_count == 0
             && micros_tty_receive_byte(&state, 'y', &effects) == MICROS_TTY_CORE_OK
             && micros_tty_receive_byte(&state, 0x1c, &effects) == MICROS_TTY_CORE_OK
             && effects.echo_count == 3 && effects.echo[0] == '^' && effects.echo[1] == '\\'
             && effects.echo[2] == '\n' && effects.signal_event == MICROS_TTY_EVENT_SIGQUIT
-            && state.current_line_length == 0
+            && state.ldisc.current_line_length == 0
             && micros_tty_receive_byte(&state, 0x1a, &effects) == MICROS_TTY_CORE_OK
             && effects.echo_count == 3 && effects.echo[0] == '^' && effects.echo[1] == 'Z'
             && effects.echo[2] == '\n' && effects.signal_event == MICROS_TTY_EVENT_SIGTSTP
@@ -377,14 +377,14 @@ static bool test_read_discard_preserves_input(void)
             == MICROS_TTY_CORE_OK
         && micros_tty_receive_byte(&state, '\n', &effects)
             == MICROS_TTY_CORE_OK
-        && micros_tty_read_stage(&state, 8, &staged)
+        && micros_tty_read_stage(&state, 8, false, &staged)
             == MICROS_TTY_CORE_OK
         && staged == 3
         && micros_tty_read_discard(&state) == MICROS_TTY_CORE_OK
-        && state.input_count == 3
-        && state.completed_line_count == 1
+        && state.ldisc.input_count == 3
+        && state.ldisc.completed_line_count == 1
         && state.read_staging_length == 0
-        && micros_tty_read_stage(&state, 8, &staged)
+        && micros_tty_read_stage(&state, 8, false, &staged)
             == MICROS_TTY_CORE_OK
         && staged == 3
         && memcmp(state.read_staging, "ok\n", 3) == 0
@@ -409,29 +409,29 @@ static bool test_full_canonical_input_bounds(void)
         );
     }
     EXPECT_TRUE(
-        state.input_count == MICROS_TTY_INPUT_CAPACITY
-        && state.current_line_length == MICROS_TTY_INPUT_CAPACITY
+        state.ldisc.input_count == MICROS_TTY_INPUT_CAPACITY
+        && state.ldisc.current_line_length == MICROS_TTY_INPUT_CAPACITY
         && micros_tty_receive_byte(&state, 'y', &effects)
             == MICROS_TTY_CORE_OK
-        && state.input_count == MICROS_TTY_INPUT_CAPACITY
+        && state.ldisc.input_count == MICROS_TTY_INPUT_CAPACITY
         && state.input_drop_count == 1
         && effects.echo_count == 0
         && micros_tty_receive_byte(&state, '\n', &effects)
             == MICROS_TTY_CORE_OK
-        && state.input_count == MICROS_TTY_INPUT_CAPACITY
-        && state.completed_line_count == 0
+        && state.ldisc.input_count == MICROS_TTY_INPUT_CAPACITY
+        && state.ldisc.completed_line_count == 0
         && state.input_drop_count == 2
-        && micros_tty_read_stage(&state, 1, &staged) == MICROS_TTY_CORE_ERROR_NOT_READY
+        && micros_tty_read_stage(&state, 1, false, &staged) == MICROS_TTY_CORE_ERROR_NOT_READY
         && micros_tty_receive_byte(&state, '\b', &effects) == MICROS_TTY_CORE_OK
-        && effects.echo_count == 3 && state.input_count == MICROS_TTY_INPUT_CAPACITY - 1
+        && effects.echo_count == 3 && state.ldisc.input_count == MICROS_TTY_INPUT_CAPACITY - 1
         && micros_tty_receive_byte(&state, '\n', &effects)
             == MICROS_TTY_CORE_OK
         && state.input_drop_count == 2
-        && state.completed_line_count == 1
+        && state.ldisc.completed_line_count == 1
         && micros_tty_read_stage(
             &state,
             MICROS_TTY_TRANSFER_MAX,
-            &staged
+            false, &staged
         ) == MICROS_TTY_CORE_OK
         && staged == MICROS_TTY_INPUT_CAPACITY
         && state.read_staging[MICROS_TTY_INPUT_CAPACITY - 1]
@@ -451,8 +451,8 @@ static bool test_echo_loss_preserves_accepted_input(void)
         && micros_tty_receive_byte(&state, 'x', &effects)
             == MICROS_TTY_CORE_OK
         && micros_tty_record_echo_drop(&state, 1) == MICROS_TTY_CORE_OK
-        && state.echo_drop_count == 1 && state.input_count == 1
-        && state.input[state.input_head].byte == 'x'
+        && state.echo_drop_count == 1 && state.ldisc.input_count == 1
+        && state.ldisc.input[state.ldisc.input_head].byte == 'x'
         && effects.echo_count == 1 && effects.echo[0] == 'x'
         && micros_tty_state_validate(&state) == MICROS_TTY_CORE_OK
     );
@@ -481,7 +481,7 @@ static bool test_failure_preservation_and_invariants(void)
     memset(&effects_sentinel, 0xa5, sizeof(effects_sentinel));
     effects = effects_sentinel;
     EXPECT_TRUE(
-        micros_tty_read_stage(&state, 0, &staged)
+        micros_tty_read_stage(&state, 0, false, &staged)
             == MICROS_TTY_CORE_ERROR_ARGUMENT
         && memcmp(&state, &snapshot, sizeof(state)) == 0
         && staged == staged_sentinel
@@ -491,12 +491,12 @@ static bool test_failure_preservation_and_invariants(void)
             &effects_sentinel,
             sizeof(effects)
         ) == 0
-        && micros_tty_read_stage(&state, 1, &staged)
+        && micros_tty_read_stage(&state, 1, false, &staged)
             == MICROS_TTY_CORE_ERROR_NOT_READY
         && staged == staged_sentinel
         && memcmp(&state, &snapshot, sizeof(state)) == 0
     );
-    state.input_count = MICROS_TTY_INPUT_CAPACITY + 1;
+    state.ldisc.input_count = MICROS_TTY_INPUT_CAPACITY + 1;
     EXPECT_TRUE(
         micros_tty_state_validate(&state)
             == MICROS_TTY_CORE_ERROR_INVARIANT
@@ -513,32 +513,32 @@ static bool test_selected_read_prefix(void)
     size_t index;
 
     EXPECT_TRUE(micros_tty_state_initialize(&state) == MICROS_TTY_CORE_OK);
-    state.input_head = MICROS_TTY_INPUT_CAPACITY - 2;
+    state.ldisc.input_head = MICROS_TTY_INPUT_CAPACITY - 2;
     for (index = 0; index < 5; ++index) {
         EXPECT_TRUE(micros_tty_receive_byte(&state, 'a', &effects) == MICROS_TTY_CORE_OK);
     }
     EXPECT_TRUE(micros_tty_receive_byte(&state, '\n', &effects) == MICROS_TTY_CORE_OK);
-    state.input[2].flags = UINT8_C(0x80);
+    state.ldisc.input[2].flags = UINT8_C(0x80);
     EXPECT_TRUE(micros_tty_state_validate(&state) == MICROS_TTY_CORE_ERROR_INVARIANT);
     snapshot = state;
     EXPECT_TRUE(
-        micros_tty_read_stage(&state, 6, &staged) == MICROS_TTY_CORE_ERROR_INVARIANT
+        micros_tty_read_stage(&state, 6, false, &staged) == MICROS_TTY_CORE_ERROR_INVARIANT
         && staged == UINT64_MAX
         && memcmp(&state, &snapshot, sizeof(state)) == 0
     );
     EXPECT_TRUE(
-        micros_tty_read_stage(&state, 2, &staged) == MICROS_TTY_CORE_OK
+        micros_tty_read_stage(&state, 2, false, &staged) == MICROS_TTY_CORE_OK
         && staged == 2
         && memcmp(state.read_staging, "aa", 2) == 0
         && micros_tty_read_discard(&state) == MICROS_TTY_CORE_OK
-        && state.input_count == 6
+        && state.ldisc.input_count == 6
         && memcmp(state.read_staging, "aa", 2) == 0
-        && micros_tty_read_stage(&state, 2, &staged) == MICROS_TTY_CORE_OK
+        && micros_tty_read_stage(&state, 2, false, &staged) == MICROS_TTY_CORE_OK
         && micros_tty_read_commit(&state) == MICROS_TTY_CORE_OK
-        && state.input_head == 0
-        && state.input_count == 4
-        && state.completed_line_count == 1
-        && state.input[2].flags == UINT8_C(0x80)
+        && state.ldisc.input_head == 0
+        && state.ldisc.input_count == 4
+        && state.ldisc.completed_line_count == 1
+        && state.ldisc.input[2].flags == UINT8_C(0x80)
         && micros_tty_state_validate(&state) == MICROS_TTY_CORE_ERROR_INVARIANT
     );
     return true;
@@ -558,7 +558,7 @@ static bool test_staged_prefix_preflight(void)
         && micros_tty_receive_byte(&valid, 'a', &effects) == MICROS_TTY_CORE_OK
         && micros_tty_receive_byte(&valid, 'b', &effects) == MICROS_TTY_CORE_OK
         && micros_tty_receive_byte(&valid, '\n', &effects) == MICROS_TTY_CORE_OK
-        && micros_tty_read_stage(&valid, 3, &staged) == MICROS_TTY_CORE_OK
+        && micros_tty_read_stage(&valid, 3, false, &staged) == MICROS_TTY_CORE_OK
         && staged == 3
     );
     for (fault = 0; fault < 5; ++fault) {
@@ -568,16 +568,16 @@ static bool test_staged_prefix_preflight(void)
             state.read_staging[2] ^= 1;
             break;
         case 1:
-            state.input[2].flags = UINT8_C(0x80);
+            state.ldisc.input[2].flags = UINT8_C(0x80);
             break;
         case 2:
-            state.input[0].flags = MICROS_TTY_INPUT_END_OF_LINE;
+            state.ldisc.input[0].flags = MICROS_TTY_INPUT_END_OF_LINE;
             break;
         case 3:
-            state.completed_line_count = 2;
+            state.ldisc.completed_line_count = 2;
             break;
         default:
-            state.current_line_length = 1;
+            state.ldisc.current_line_length = 1;
             break;
         }
         snapshot = state;
@@ -590,11 +590,11 @@ static bool test_staged_prefix_preflight(void)
     }
     state = valid;
     state.read_staging_length = 0;
-    state.input[2].flags = 0;
+    state.ldisc.input[2].flags = 0;
     snapshot = state;
     staged = UINT64_MAX;
     EXPECT_TRUE(
-        micros_tty_read_stage(&state, 3, &staged) == MICROS_TTY_CORE_ERROR_INVARIANT
+        micros_tty_read_stage(&state, 3, false, &staged) == MICROS_TTY_CORE_ERROR_INVARIANT
         && staged == UINT64_MAX
         && memcmp(&state, &snapshot, sizeof(state)) == 0
     );
@@ -615,9 +615,9 @@ static bool test_erase_consumed_tail_preflight(void)
         && micros_tty_receive_byte(&state, 'x', &effects) == MICROS_TTY_CORE_OK
     );
     for (fault = 0; fault < 3; ++fault) {
-        state.input[1].flags = fault == 0 ? MICROS_TTY_INPUT_END_OF_LINE : UINT8_C(0x80);
+        state.ldisc.input[1].flags = fault == 0 ? MICROS_TTY_INPUT_END_OF_LINE : UINT8_C(0x80);
         if (fault == 2) {
-            state.current_line_length = state.input_count + 1;
+            state.ldisc.current_line_length = state.ldisc.input_count + 1;
         }
         snapshot = state;
         effects = unchanged;
@@ -648,7 +648,7 @@ static bool test_receive_status_saturates_independently(void)
         && micros_tty_record_echo_drop(&state, 2) == MICROS_TTY_CORE_OK
         && state.echo_drop_count == UINT64_MAX
     );
-    state.current_line_length = 1;
+    state.ldisc.current_line_length = 1;
     snapshot = state;
     EXPECT_TRUE(
         micros_tty_record_receive_status(&state, 1, 1) == MICROS_TTY_CORE_ERROR_INVARIANT

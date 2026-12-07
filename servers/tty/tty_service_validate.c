@@ -17,10 +17,13 @@ static bool tty_service_request_is_clear(
 {
     return (
         !request->active
+        && !request->nonblocking
         && request->request_id == 0
         && request->grant == 0
         && request->grant_offset == 0
         && request->count == 0
+        && request->deadline == 0
+        && request->admitted_at == 0 && request->interval == 0
     );
 }
 
@@ -31,8 +34,10 @@ static bool tty_service_completion_is_clear(
     return (
         !completion->active
         && completion->result == MICROS_TTY_RESULT_OK
+        && completion->read_timing == 0
         && completion->request_id == 0
         && completion->transferred_count == 0
+        && completion->deadline == 0
     );
 }
 
@@ -51,10 +56,11 @@ static bool tty_service_completion_is_valid(
     return (
         (
             completion->result == MICROS_TTY_RESULT_OK
-            && completion->transferred_count != 0
             && completion->transferred_count <= MICROS_TTY_TRANSFER_MAX
         )
         || (completion->result == MICROS_TTY_RESULT_GRANT && completion->transferred_count == 0)
+        || (completion->result == MICROS_TTY_RESULT_TIMED_WAIT && completion->transferred_count == 0
+            && completion->read_timing != 0 && completion->read_timing <= UINT8_MAX)
     );
 }
 
@@ -114,6 +120,8 @@ enum micros_tty_service_error micros_tty_service_validate_metadata(
                 state->pending_read.request_id == 0
                 || state->pending_read.grant == MICROS_GRANT_NONE
                 || state->pending_read.count == 0
+                || (state->pending_read.deadline != 0 && !state->pending_read.nonblocking)
+                || (state->pending_read.deadline == 0 && state->pending_read.interval != 0)
                 || state->pending_read.count
                     > MICROS_TTY_TRANSFER_MAX
                 || UINT64_MAX - state->pending_read.grant_offset
@@ -130,12 +138,27 @@ enum micros_tty_service_error micros_tty_service_validate_metadata(
         || !tty_service_completion_is_valid(
             &state->write_completion
         )
+        || state->write_completion.read_timing != 0
+        || state->write_completion.deadline != 0
+        || state->write_completion.result == MICROS_TTY_RESULT_TIMED_WAIT
+        || (state->write_completion.active && state->write_completion.result == MICROS_TTY_RESULT_OK
+            && state->write_completion.transferred_count == 0)
+        || (state->read_completion.read_timing != 0
+            && state->read_completion.deadline == 0)
+        || (state->read_completion.deadline != 0 && state->read_completion.read_timing == 0
+            && (state->read_completion.result != MICROS_TTY_RESULT_OK || state->read_completion.transferred_count == 0))
+        || (state->read_completion.read_timing != 0
+            && state->read_completion.result != MICROS_TTY_RESULT_TIMED_WAIT
+            && (state->read_completion.result != MICROS_TTY_RESULT_OK
+                || state->read_completion.transferred_count == 0
+                || (state->read_completion.read_timing & 0xffU) == 0
+                || (state->read_completion.read_timing >> 8) <= state->read_completion.transferred_count))
         || !tty_service_write_request_is_valid(&state->pending_write)
         || (
             state->pending_read.active
             && state->read_completion.active
         )
-        || state->terminal.read_staging_length != 0
+        || state->terminal.read_staging_length != 0 || state->terminal.read_staging_eof
         || (
             state->pending_write.active
             && state->write_completion.active

@@ -391,5 +391,9 @@ micros_tty_control_handle_captured_user_ecall(
             context
         );
     }
+    if (request.command == MICROS_TTY_CONTROL_CLOCK_READ) {
+        frame->a0 = riscv_read_time();
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
     return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
 }

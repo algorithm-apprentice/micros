@@ -57,6 +57,9 @@ static void tty_submit_read(
                 .request_id = request->request_id,
                 .count = count,
             };
+    } else if ((request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0 && request->deadline == 0) {
+        response->result = MICROS_TTY_RESULT_AGAIN;
+        return;
     } else {
         fixture->pending_read =
             (struct vfs_test_tty_request){
@@ -164,6 +167,8 @@ static void tty_collect(
         response->result = MICROS_TTY_RESULT_OK;
         response->transferred_count =
             fixture->read_completion.count;
+        response->deadline = fixture->read_completion_timestamp;
+        fixture->read_completion_timestamp = 0;
         memset(
             &fixture->read_completion,
             0,
@@ -230,6 +235,19 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
         break;
     case MICROS_VFS_TTY_COLLECT:
         tty_collect(fixture, request, response);
+        break;
+    case MICROS_VFS_TTY_SET_TERMIOS:
+        response->result = vfs_test_fixture_lookup_backend_grant(
+            fixture, request->grant, fixture->tty_endpoint, MICROS_GRANT_PERMISSION_READ,
+            sizeof(struct micros_termios_wire)
+        ) != NULL ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_GRANT;
+        break;
+    case MICROS_VFS_TTY_GET_TERMIOS:
+    case MICROS_VFS_TTY_FLUSH:
+    case MICROS_VFS_TTY_GET_WINSIZE:
+    case MICROS_VFS_TTY_SET_WINSIZE:
+    case MICROS_VFS_TTY_DRAIN:
+        response->result = MICROS_TTY_RESULT_BAD_TYPE;
         break;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:

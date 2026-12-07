@@ -608,7 +608,8 @@ enum micros_vfs_core_error vfs_pipe_handle_transfer(
     uint16_t reference = open_file->pipe;
     struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
     bool read = request->type == MICROS_VFS_MESSAGE_READ;
-    bool nonblock = (open_file->open_flags & MICROS_VFS_OPEN_NONBLOCK) != 0;
+    bool nonblock = (open_file->open_flags & MICROS_VFS_OPEN_NONBLOCK) != 0
+        || (request->flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0;
     enum micros_vfs_result result;
     enum micros_vfs_core_error error;
 

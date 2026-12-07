@@ -168,6 +168,7 @@ option(MICROS_BUILD_SIGNALS_TEST "Build the POSIX signals integration image" OFF
 option(MICROS_BUILD_JOB_CONTROL_TEST "Build the POSIX job control integration image" OFF)
 option(MICROS_BUILD_CREDENTIALS_TEST "Build the POSIX credentials and permissions integration image" OFF)
 option(MICROS_BUILD_TIMERS_TEST "Build the POSIX clocks, sleeps, and timers integration image" OFF)
+option(MICROS_BUILD_TERMIOS_TEST "Build the POSIX terminal integration image" OFF)
 option(MICROS_BUILD_POSIX_LIBC_TEST "Build the public POSIX headers and libc integration image" OFF)
 option(MICROS_BUILD_POSIX_SHELL_TEST "Build the POSIX shell language integration image" OFF)
 option(MICROS_BUILD_POSIX_UTILS_TEST "Build the mandatory POSIX utilities integration image" OFF)
@@ -350,6 +351,9 @@ if(MICROS_BUILD_POSIX_UTILS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUIL
 endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
+endif()
+if(MICROS_BUILD_TERMIOS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
+    message(FATAL_ERROR "The POSIX terminal test requires the RAMFS shell test image")
 endif()
 
 set(MICROS_PYTHON_ARGS -E -S -B)
@@ -726,6 +730,7 @@ set(
     servers/vfs/vfs_descriptor.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
+    servers/vfs/vfs_tty_ioctl.c
     servers/vfs/vfs_cred.c
     servers/vfs/vfs_process.c
     servers/vfs/vfs_spawn.c
@@ -1943,6 +1948,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_TTY_HANDOFF_RUNTIME_SOURCES}
         kernel/tty/uart_console_core.c
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         tests/host/plic_test.c
         tests/host/tty_control_test.c
         ${MICROS_TTY_HANDOFF_HOST_TEST_SOURCES}
@@ -1951,6 +1957,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_service_test
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         tests/host/tty_service_test.c
@@ -1961,12 +1968,14 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         tty_uart_test
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
         tests/host/tty_uart_test.c
     )
     add_executable(
         tty_model_test
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         servers/tty/tty_uart.c
         ${MICROS_TTY_MODEL_TEST_SOURCES}
@@ -3199,6 +3208,7 @@ if(MICROS_BUILD_HOST_TESTS)
         servers/tty/tty_diagnostic.c
         servers/tty/tty_control.c
         servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
         lib/runtime/memory.c
@@ -3279,6 +3289,11 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_pwdgrp.c
     )
     target_compile_definitions(posix_sysdb_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
+        tty_ldisc_test
+        tests/host/tty_ldisc_test.c
+        lib/tty/tty_ldisc.c
+    )
     add_executable(
         posix_shell_test
         tests/host/posix_shell_test.c
@@ -3437,6 +3452,7 @@ if(MICROS_BUILD_HOST_TESTS)
             application_client_test
             posix_libc_test
             posix_sysdb_test
+            tty_ldisc_test
             posix_shell_test
             posix_utils_test
             pm_service_request_test
@@ -3485,6 +3501,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME application-client COMMAND application_client_test)
     add_test(NAME posix-libc COMMAND posix_libc_test)
     add_test(NAME posix-sysdb COMMAND posix_sysdb_test)
+    add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
@@ -3513,6 +3530,7 @@ if(MICROS_BUILD_HOST_TESTS)
         application_client_test
         posix_libc_test
         posix_sysdb_test
+        tty_ldisc_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test
@@ -3540,6 +3558,7 @@ if(MICROS_BUILD_HOST_TESTS)
         application_client_test
         posix_libc_test
         posix_sysdb_test
+        tty_ldisc_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test
@@ -3707,6 +3726,7 @@ if(
             lib/posix/posix_wait.c
             lib/posix/posix_signal.c
             lib/posix/posix_time.c
+            lib/posix/posix_termios.c
             lib/posix/posix_unistd.c
             lib/posix/posix_dirent.c
             lib/posix/posix_stdio.c
@@ -3752,6 +3772,9 @@ if(
                 user/posix_sh/psh_exec.c
                 user/posix_sh/psh_main.c
             )
+            # Keep the statically linked parser within the application image budget.
+            set_property(SOURCE user/posix_sh/psh_lexer.c user/posix_sh/psh_parse.c
+                user/posix_sh/psh_expand.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
         else()
             micros_add_application(
                 micros_shell
@@ -3861,13 +3884,21 @@ if(
                 tests/qemu/posix_libc_probe.c)
             micros_add_posix_application(micros_posix_sysdb_probe sysdbtest
                 tests/qemu/posix_sysdb_probe.c)
+            # The system database probe and its scratch files share the bounded RAMFS seed.
+            target_compile_options(micros_posix_sysdb_probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz>)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
                 --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>"
                 --posix-sysdb-probe-elf "$<TARGET_FILE:micros_posix_sysdb_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES
                 micros_posix_libc_probe micros_posix_sysdb_probe)
         endif()
+        if(MICROS_BUILD_TERMIOS_TEST)
+            micros_add_posix_application(micros_termios_probe termiostest tests/qemu/termios_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --termios-elf "$<TARGET_FILE:micros_termios_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_termios_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
+            target_link_options(micros_init PRIVATE -Wl,--discard-all)
             micros_add_application(micros_posix_shell_unlink rmtmp
                 ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/posix_shell_unlink.c)
             target_link_options(micros_posix_shell_unlink PRIVATE -Wl,--discard-all)
@@ -3909,7 +3940,11 @@ if(
             --shell-elf "$<TARGET_FILE:micros_shell>"
         )
         set(MICROS_USERLAND_BASE_DEPENDENCIES micros_init micros_shell)
-        if(NOT MICROS_BUILD_POSIX_UTILS_TEST)
+        if(MICROS_BUILD_POSIX_LIBC_TEST)
+            # Retain cat for the probe's exec tests and leave room for writable fixtures.
+            list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
+            list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
+        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -4316,6 +4351,7 @@ if(
             servers/tty/tty_control.c
             servers/tty/tty_diagnostic.c
             servers/tty/tty_core.c
+        lib/tty/tty_ldisc.c
             servers/tty/tty_service.c
             ${MICROS_TTY_SERVICE_CORE_SOURCES}
             servers/tty/tty_uart.c
@@ -6082,6 +6118,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_POSIX_LIBC_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_LIBC_TEST=1)
     endif()
+    if(MICROS_BUILD_TERMIOS_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_TERMIOS_TEST=1)
+    endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
     endif()
@@ -7255,6 +7294,53 @@ elseif(MICROS_BUILD_TIMERS_TEST)
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL
+    )
+elseif(MICROS_BUILD_TERMIOS_TEST)
+    string(HEX "/sbin/termiostest\r" _termios_probe_input)
+    add_custom_target(
+        test-qemu-termios
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_TERMIOS_CONSOLE_PASS"
+            --marker "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "${_termios_probe_input}"
+            --serial-input-step-trigger "MICROS_TERMIOS_RAW_INPUT"
+            --serial-input-step-hex "410d03"
+            --serial-input-step-trigger "MICROS_TERMIOS_INTERBYTE_INPUT"
+            --serial-input-step-hex "5a"
+            --serial-input-step-trigger "MICROS_TERMIOS_CANONICAL_INPUT"
+            --serial-input-step-hex "6f6b047965730404"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "04"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/termiostest]=]
+            --exact-transcript-line "MICROS_TERMIOS_RAW_INPUT"
+            --exact-transcript-line "MICROS_TERMIOS_INTERBYTE_INPUT"
+            --exact-transcript-line "MICROS_TERMIOS_CANONICAL_INPUT"
+            --exact-transcript-line "okyes"
+            --exact-transcript-line "MICROS_TERMIOS_CONSOLE_PASS"
+            --exact-transcript-line [=[micros$ ]=]
+            --exact-transcript-line "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 60
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
     )
 elseif(MICROS_BUILD_POSIX_LIBC_TEST)
     add_custom_target(

@@ -1,5 +1,7 @@
 #include "servers/tty/tty_core.h"
 
+#include "lib/tty/tty_ldisc.h"
+
 #include <stddef.h>
 
 #define MICROS_TTY_INITIALIZATION_MAGIC \
@@ -72,13 +74,19 @@ static bool request_type_is_known(uint32_t type)
         || type == MICROS_TTY_MESSAGE_SUBMIT_WRITE
         || type == MICROS_TTY_MESSAGE_CANCEL
         || type == MICROS_TTY_MESSAGE_COLLECT
+        || type == MICROS_TTY_MESSAGE_GET_TERMIOS
+        || type == MICROS_TTY_MESSAGE_SET_TERMIOS
+        || type == MICROS_TTY_MESSAGE_FLUSH
+        || type == MICROS_TTY_MESSAGE_GET_WINSIZE
+        || type == MICROS_TTY_MESSAGE_SET_WINSIZE
+        || type == MICROS_TTY_MESSAGE_DRAIN
     );
 }
 
 static bool result_is_defined(enum micros_tty_result result)
 {
     return (
-        result >= MICROS_TTY_RESULT_PENDING
+        result >= MICROS_TTY_RESULT_TIMED_WAIT
         && result <= MICROS_TTY_RESULT_OK
     );
 }
@@ -92,19 +100,24 @@ static void saturating_add(uint64_t *value, uint64_t increment)
     }
 }
 
-static size_t input_index(
+_Static_assert((int)MICROS_TTY_INPUT_CAPACITY == (int)MICROS_TTY_LDISC_INPUT_CAPACITY,
+               "console uses the shared input capacity");
+
+bool micros_tty_read_is_ready(
     const struct micros_tty_state *state,
-    size_t offset
+    uint64_t requested_count,
+    bool nonblocking
 )
 {
-    return (
-        (size_t)state->input_head + offset
-    ) % MICROS_TTY_INPUT_CAPACITY;
-}
-
-bool micros_tty_input_has_line(const struct micros_tty_state *state)
-{
-    return state != NULL && state->completed_line_count != 0;
+    if (state == NULL) {
+        return false;
+    }
+    if (nonblocking && (state->ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0) {
+        return state->ldisc.input_count != 0
+            || (state->ldisc.termios.c_cc[MICROS_TERMIOS_VMIN] == 0
+                && state->ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] == 0);
+    }
+    return micros_tty_ldisc_read_ready(&state->ldisc, requested_count, NULL, NULL, NULL);
 }
 
 enum micros_tty_protocol_status micros_tty_decode_request(
@@ -115,6 +128,10 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     struct micros_tty_request decoded;
     uint32_t version;
     uint32_t flags;
+    bool has_grant;
+    bool has_count_only;
+    bool allow_flags;
+    bool timed_poll;
 
     if (message == NULL || request == NULL) {
         return MICROS_TTY_PROTOCOL_INVARIANT;
@@ -128,24 +145,38 @@ enum micros_tty_protocol_status micros_tty_decode_request(
         return MICROS_TTY_PROTOCOL_BAD_VERSION;
     }
     flags = read_u32_le(&message->payload[4]);
+    timed_poll = message->type == MICROS_TTY_MESSAGE_SUBMIT_READ && (flags & MICROS_TTY_READ_FLAG_DEADLINE) != 0;
+    has_grant = (
+        message->type == MICROS_TTY_MESSAGE_SUBMIT_READ
+        || message->type == MICROS_TTY_MESSAGE_SUBMIT_WRITE
+        || message->type == MICROS_TTY_MESSAGE_GET_TERMIOS
+        || message->type == MICROS_TTY_MESSAGE_SET_TERMIOS
+    );
+    has_count_only = (message->type == MICROS_TTY_MESSAGE_SET_WINSIZE);
+    allow_flags = (
+        message->type == MICROS_TTY_MESSAGE_SET_TERMIOS
+        || message->type == MICROS_TTY_MESSAGE_FLUSH
+    );
     if (
-        flags != 0
+        (!allow_flags && (flags & ~(message->type == MICROS_TTY_MESSAGE_SUBMIT_READ
+                                   ? (MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE) : 0U)) != 0)
+        || (timed_poll && ((flags & MICROS_TTY_READ_FLAG_NONBLOCK) == 0 || read_u64_le(message->payload + 40) == 0))
         || (
-            (
-                message->type == MICROS_TTY_MESSAGE_SUBMIT_READ
-                || message->type
-                    == MICROS_TTY_MESSAGE_SUBMIT_WRITE
-            )
+            has_grant
             && (
-                !bytes_are_zero(&message->payload[20], 4)
+                !bytes_are_zero(&message->payload[timed_poll ? 21 : 20], timed_poll ? 3 : 4)
+                || (!timed_poll && !bytes_are_zero(&message->payload[40], 8))
+            )
+        )
+        || (
+            has_count_only
+            && (
+                !bytes_are_zero(&message->payload[16], 16)
                 || !bytes_are_zero(&message->payload[40], 8)
             )
         )
         || (
-            (
-                message->type == MICROS_TTY_MESSAGE_CANCEL
-                || message->type == MICROS_TTY_MESSAGE_COLLECT
-            )
+            !has_grant && !has_count_only
             && !bytes_are_zero(&message->payload[16], 32)
         )
     ) {
@@ -161,12 +192,15 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     decoded.source = message->source;
     decoded.reply_token = message->reply_token;
     decoded.request_id = read_u64_le(&message->payload[8]);
-    if (
-        message->type == MICROS_TTY_MESSAGE_SUBMIT_READ
-        || message->type == MICROS_TTY_MESSAGE_SUBMIT_WRITE
-    ) {
+    if (timed_poll) {
+        decoded.deadline = read_u64_le(message->payload + 40);
+        decoded.interval = message->payload[20];
+    }
+    if (has_grant) {
         decoded.grant = read_u32_le(&message->payload[16]);
         decoded.grant_offset = read_u64_le(&message->payload[24]);
+        decoded.count = read_u64_le(&message->payload[32]);
+    } else if (has_count_only) {
         decoded.count = read_u64_le(&message->payload[32]);
     }
     *request = decoded;
@@ -182,12 +216,13 @@ enum micros_tty_core_error micros_tty_build_result(
 )
 {
     struct micros_ipc_message built;
+    bool winsize_payload = (request_type == MICROS_TTY_MESSAGE_GET_WINSIZE);
 
     if (
         message == NULL
         || (request_type & MICROS_IPC_TYPE_KERNEL_MASK) != 0
         || !result_is_defined(result)
-        || transferred_count > MICROS_TTY_TRANSFER_MAX
+        || (!winsize_payload && transferred_count > MICROS_TTY_TRANSFER_MAX)
         || (
             result != MICROS_TTY_RESULT_OK
             && transferred_count != 0
@@ -202,8 +237,10 @@ enum micros_tty_core_error micros_tty_build_result(
             || request_id == 0
             || (
                 request_type == MICROS_TTY_MESSAGE_COLLECT
-                    ? transferred_count == 0
-                    : transferred_count != 0
+                || request_type == MICROS_TTY_MESSAGE_GET_TERMIOS
+                || request_type == MICROS_TTY_MESSAGE_GET_WINSIZE
+                    ? false
+                    : (transferred_count != 0)
             )
         )
     ) {
@@ -221,6 +258,12 @@ enum micros_tty_core_error micros_tty_build_result(
     return MICROS_TTY_CORE_OK;
 }
 
+void micros_tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing, uint64_t deadline)
+{
+    write_u32_le(message->payload + 32, timing);
+    write_u64_le(message->payload + 40, deadline);
+}
+
 enum micros_tty_core_error micros_tty_state_initialize(
     struct micros_tty_state *state
 )
@@ -230,21 +273,11 @@ enum micros_tty_core_error micros_tty_state_initialize(
     }
     zero_bytes(state, sizeof(*state));
     state->initialization_magic = MICROS_TTY_INITIALIZATION_MAGIC;
+    micros_tty_ldisc_init(&state->ldisc);
     return MICROS_TTY_CORE_OK;
 }
 
-static bool input_counts_are_valid(
-    size_t count,
-    size_t completed,
-    size_t current
-)
-{
-    return (
-        current <= count
-        && completed <= count - current
-        && (completed != 0 || current == count)
-    );
-}
+static bool staged_prefix_is_valid(const struct micros_tty_state *state);
 
 enum micros_tty_core_error micros_tty_state_validate_metadata(
     const struct micros_tty_state *state
@@ -253,88 +286,32 @@ enum micros_tty_core_error micros_tty_state_validate_metadata(
     if (state == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    if (
-        state->initialization_magic
-            != MICROS_TTY_INITIALIZATION_MAGIC
-        || state->input_head >= MICROS_TTY_INPUT_CAPACITY
-        || state->input_count > MICROS_TTY_INPUT_CAPACITY
-        || state->current_line_length
-            > MICROS_TTY_INPUT_CAPACITY
-        || state->completed_line_count
-            > MICROS_TTY_INPUT_CAPACITY
-        || state->read_staging_length
-            > MICROS_TTY_INPUT_CAPACITY
-        || !input_counts_are_valid(
-            state->input_count,
-            state->completed_line_count,
-            state->current_line_length
-        )
-        || state->read_staging_length
-            > state->input_count - state->current_line_length
-    ) {
+    if (state->initialization_magic != MICROS_TTY_INITIALIZATION_MAGIC
+        || !micros_tty_ldisc_validate_metadata(&state->ldisc)) {
+        return MICROS_TTY_CORE_ERROR_INVARIANT;
+    }
+    size_t consumed = (size_t)state->read_staging_length + (state->read_staging_eof ? 1U : 0U);
+    bool canonical = (state->ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) != 0;
+
+    if (consumed > state->ldisc.input_count
+        || (canonical && consumed > state->ldisc.input_count - state->ldisc.current_line_length)
+        || (!canonical && state->read_staging_eof)) {
         return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
     return MICROS_TTY_CORE_OK;
 }
 
-enum micros_tty_core_error micros_tty_state_validate(
-    const struct micros_tty_state *state
-)
+enum micros_tty_core_error micros_tty_state_validate(const struct micros_tty_state *state)
 {
-    size_t index;
-    size_t current_line_length = 0;
-    size_t completed_line_count = 0;
-    size_t first_line_length = 0;
-    bool found_first_line = false;
-    enum micros_tty_core_error error =
-        micros_tty_state_validate_metadata(state);
+    enum micros_tty_core_error error = micros_tty_state_validate_metadata(state);
 
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
-
-    for (index = 0; index < state->input_count; ++index) {
-        const struct micros_tty_input_entry *entry =
-            &state->input[input_index(state, index)];
-
-        if ((entry->flags & ~MICROS_TTY_INPUT_END_OF_LINE) != 0) {
-            return MICROS_TTY_CORE_ERROR_INVARIANT;
-        }
-        if ((entry->flags & MICROS_TTY_INPUT_END_OF_LINE) != 0) {
-            ++completed_line_count;
-            current_line_length = 0;
-            if (!found_first_line) {
-                first_line_length = index + 1;
-                found_first_line = true;
-            }
-        } else {
-            ++current_line_length;
-        }
-    }
-    if (
-        completed_line_count != state->completed_line_count
-        || current_line_length != state->current_line_length
-    ) {
+    if (!micros_tty_ldisc_validate(&state->ldisc)
+        || ((state->read_staging_length != 0 || state->read_staging_eof) && !staged_prefix_is_valid(state))) {
         return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
-
-    if (state->read_staging_length != 0) {
-        if (
-            !found_first_line
-            || state->read_staging_length > first_line_length
-        ) {
-            return MICROS_TTY_CORE_ERROR_INVARIANT;
-        }
-        for (index = 0; index < state->read_staging_length; ++index) {
-            if (
-                state->read_staging[index]
-                != state->input[input_index(state, index)].byte
-            ) {
-                return MICROS_TTY_CORE_ERROR_INVARIANT;
-            }
-        }
-    }
-
     return MICROS_TTY_CORE_OK;
 }
 
@@ -344,93 +321,25 @@ enum micros_tty_core_error micros_tty_receive_byte(
     struct micros_tty_effects *effects
 )
 {
-    struct micros_tty_effects committed_effects;
-    enum micros_tty_core_error error;
-    size_t tail;
+    struct micros_tty_ldisc_effects input;
+    enum micros_tty_core_error error = micros_tty_state_validate_metadata(state);
 
-    if (state == NULL || effects == NULL) {
+    if (effects == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
-    zero_bytes(&committed_effects, sizeof(committed_effects));
-
-    if (byte == '\r') {
-        byte = '\n';
+    if (!micros_tty_ldisc_input_byte(&state->ldisc, byte, &input)) {
+        return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
-    if (byte == '\n') {
-        if (state->input_count == MICROS_TTY_INPUT_CAPACITY) {
-            saturating_add(&state->input_drop_count, 1);
-        } else {
-            tail = input_index(state, state->input_count);
-            state->input[tail].byte = byte;
-            state->input[tail].flags =
-                MICROS_TTY_INPUT_END_OF_LINE;
-            ++state->input_count;
-            ++state->completed_line_count;
-            state->current_line_length = 0;
-            committed_effects.echo_count = 1;
-            committed_effects.echo[0] = '\n';
-        }
-    } else if (byte == '\b' || byte == 0x7f) {
-        if (state->current_line_length != 0) {
-            tail = input_index(state, state->input_count - 1);
-            if (state->input[tail].flags != 0) {
-                return MICROS_TTY_CORE_ERROR_INVARIANT;
-            }
-            --state->input_count;
-            --state->current_line_length;
-            state->input[tail].byte = 0;
-            state->input[tail].flags = 0;
-            committed_effects.echo_count = 3;
-            committed_effects.echo[0] = '\b';
-            committed_effects.echo[1] = ' ';
-            committed_effects.echo[2] = '\b';
-        }
-    } else if (byte == 0x03 || byte == 0x1c || byte == 0x1a) {
-        while (state->current_line_length != 0) {
-            tail = input_index(state, state->input_count - 1);
-            if (state->input[tail].flags != 0) {
-                return MICROS_TTY_CORE_ERROR_INVARIANT;
-            }
-            --state->input_count;
-            --state->current_line_length;
-            state->input[tail].byte = 0;
-            state->input[tail].flags = 0;
-        }
-        committed_effects.echo_count = 3;
-        committed_effects.echo[0] = '^';
-        committed_effects.echo[2] = '\n';
-        if (byte == 0x03) {
-            committed_effects.echo[1] = 'C';
-            committed_effects.signal_event = (uint8_t)MICROS_TTY_EVENT_SIGINT;
-        } else if (byte == 0x1c) {
-            committed_effects.echo[1] = '\\';
-            committed_effects.signal_event = (uint8_t)MICROS_TTY_EVENT_SIGQUIT;
-        } else {
-            committed_effects.echo[1] = 'Z';
-            committed_effects.signal_event = (uint8_t)MICROS_TTY_EVENT_SIGTSTP;
-        }
-    } else if (byte == '\t' || byte >= 0x20) {
-        if (
-            state->input_count
-            == MICROS_TTY_INPUT_CAPACITY
-        ) {
-            saturating_add(&state->input_drop_count, 1);
-        } else {
-            tail = input_index(state, state->input_count);
-            state->input[tail].byte = byte;
-            state->input[tail].flags = 0;
-            ++state->input_count;
-            ++state->current_line_length;
-            committed_effects.echo_count = 1;
-            committed_effects.echo[0] = byte;
-        }
+    if (input.input_dropped) {
+        saturating_add(&state->input_drop_count, 1);
     }
-
-    *effects = committed_effects;
+    *effects = (struct micros_tty_effects){
+        .echo_count = input.echo_count, .echo = {input.echo[0], input.echo[1], input.echo[2]},
+        .signal_event = input.signal_event,
+    };
     return MICROS_TTY_CORE_OK;
 }
 
@@ -478,152 +387,96 @@ enum micros_tty_core_error micros_tty_record_echo_drop(
 enum micros_tty_core_error micros_tty_read_stage(
     struct micros_tty_state *state,
     uint64_t requested_count,
+    bool nonblocking,
     uint64_t *staged_count
 )
 {
-    enum micros_tty_core_error error;
-    size_t selected = 0;
-    size_t index;
-    bool ends_line = false;
+    size_t bytes;
+    size_t entries;
+    enum micros_tty_core_error error = micros_tty_state_validate_metadata(state);
 
-    if (
-        state == NULL
-        || staged_count == NULL
-        || requested_count == 0
-        || requested_count > MICROS_TTY_TRANSFER_MAX
-    ) {
+    if (requested_count == 0 || requested_count > MICROS_TTY_TRANSFER_MAX || staged_count == NULL) {
         return MICROS_TTY_CORE_ERROR_ARGUMENT;
     }
-    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
-    if (state->read_staging_length != 0) {
+    if (state->read_staging_length != 0 || state->read_staging_eof) {
         return MICROS_TTY_CORE_ERROR_STATE;
     }
-    if (state->completed_line_count == 0) {
+    if (!micros_tty_read_is_ready(state, requested_count, nonblocking)) {
         return MICROS_TTY_CORE_ERROR_NOT_READY;
     }
-
-    for (
-        index = 0;
-        index < state->input_count && index < requested_count;
-        ++index
-    ) {
-        const struct micros_tty_input_entry *entry =
-            &state->input[input_index(state, index)];
-
-        if ((entry->flags & ~MICROS_TTY_INPUT_END_OF_LINE) != 0) {
-            return MICROS_TTY_CORE_ERROR_INVARIANT;
-        }
-        ++selected;
-        if ((entry->flags & MICROS_TTY_INPUT_END_OF_LINE) != 0) {
-            ends_line = true;
-            break;
-        }
-    }
-    if (!input_counts_are_valid(
-        state->input_count - selected,
-        state->completed_line_count - (ends_line ? 1 : 0),
-        state->current_line_length
-    )) {
+    if (!micros_tty_ldisc_read_stage(&state->ldisc, state->read_staging, requested_count, &bytes, &entries)) {
         return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
-
-    for (index = 0; index < selected; ++index) {
-        state->read_staging[index] =
-            state->input[input_index(state, index)].byte;
-    }
-    state->read_staging_length = (uint16_t)selected;
-    *staged_count = selected;
+    state->read_staging_length = (uint16_t)bytes;
+    state->read_staging_eof = entries > bytes;
+    *staged_count = bytes;
     return MICROS_TTY_CORE_OK;
 }
 
 static bool staged_prefix_is_valid(const struct micros_tty_state *state)
 {
-    size_t index;
-    bool ends_line = false;
+    const struct micros_tty_ldisc *ld = &state->ldisc;
+    size_t bytes = state->read_staging_length;
+    size_t entries = bytes + (state->read_staging_eof ? 1U : 0U);
+    bool delimiter = false;
 
-    for (index = 0; index < state->read_staging_length; ++index) {
-        const struct micros_tty_input_entry *entry =
-            &state->input[input_index(state, index)];
+    for (size_t i = 0; i < entries; ++i) {
+        const struct micros_tty_ldisc_entry *entry =
+            &ld->input[(ld->input_head + i) % MICROS_TTY_LDISC_INPUT_CAPACITY];
 
-        ends_line = (entry->flags & MICROS_TTY_INPUT_END_OF_LINE) != 0;
-        if (
-            (entry->flags & ~MICROS_TTY_INPUT_END_OF_LINE) != 0
-            || entry->byte != state->read_staging[index]
-            || (ends_line && index + 1 != state->read_staging_length)
-        ) {
+        if (i == bytes) {
+            if (entry->flags != MICROS_TTY_LDISC_FLAG_EOF || entry->byte != 0) {
+                return false;
+            }
+        } else if ((entry->flags != 0
+                    && (entry->flags != MICROS_TTY_LDISC_FLAG_EOL || i + 1U != entries
+                        || (ld->termios.c_lflag & MICROS_TERMIOS_ICANON) == 0))
+                   || entry->byte != state->read_staging[i]) {
             return false;
         }
+        delimiter = entry->flags != 0;
     }
-    return input_counts_are_valid(
-        state->input_count - state->read_staging_length,
-        state->completed_line_count - (ends_line ? 1 : 0),
-        state->current_line_length
-    );
+    if ((ld->termios.c_lflag & MICROS_TERMIOS_ICANON) == 0) {
+        return true;
+    }
+    size_t remaining = ld->input_count - entries - ld->current_line_length;
+    size_t completed = ld->completed_line_count - (delimiter ? 1U : 0U);
+
+    return completed <= remaining && (completed != 0 || remaining == 0);
 }
 
-enum micros_tty_core_error micros_tty_read_discard(
-    struct micros_tty_state *state
-)
+static enum micros_tty_core_error finish_read(struct micros_tty_state *state, bool consume)
 {
-    enum micros_tty_core_error error;
+    enum micros_tty_core_error error = micros_tty_state_validate_metadata(state);
 
-    if (state == NULL) {
-        return MICROS_TTY_CORE_ERROR_ARGUMENT;
-    }
-    error = micros_tty_state_validate_metadata(state);
     if (error != MICROS_TTY_CORE_OK) {
         return error;
     }
-    if (state->read_staging_length == 0) {
+    if (state->read_staging_length == 0 && !state->read_staging_eof) {
         return MICROS_TTY_CORE_ERROR_STATE;
     }
     if (!staged_prefix_is_valid(state)) {
         return MICROS_TTY_CORE_ERROR_INVARIANT;
     }
+    if (consume) {
+        size_t entries = (size_t)state->read_staging_length + (state->read_staging_eof ? 1U : 0U);
+
+        micros_tty_ldisc_read_commit(&state->ldisc, entries);
+    }
     state->read_staging_length = 0;
+    state->read_staging_eof = false;
     return MICROS_TTY_CORE_OK;
 }
 
-enum micros_tty_core_error micros_tty_read_commit(
-    struct micros_tty_state *state
-)
+enum micros_tty_core_error micros_tty_read_discard(struct micros_tty_state *state)
 {
-    enum micros_tty_core_error error;
-    size_t committed;
-    size_t index;
+    return finish_read(state, false);
+}
 
-    if (state == NULL) {
-        return MICROS_TTY_CORE_ERROR_ARGUMENT;
-    }
-    error = micros_tty_state_validate_metadata(state);
-    if (error != MICROS_TTY_CORE_OK) {
-        return error;
-    }
-    if (state->read_staging_length == 0) {
-        return MICROS_TTY_CORE_ERROR_STATE;
-    }
-    if (!staged_prefix_is_valid(state)) {
-        return MICROS_TTY_CORE_ERROR_INVARIANT;
-    }
-
-    committed = state->read_staging_length;
-    for (index = 0; index < committed; ++index) {
-        struct micros_tty_input_entry *entry =
-            &state->input[input_index(state, index)];
-
-        if ((entry->flags & MICROS_TTY_INPUT_END_OF_LINE) != 0) {
-            --state->completed_line_count;
-        }
-        entry->byte = 0;
-        entry->flags = 0;
-    }
-    state->input_head = (uint16_t)input_index(state, committed);
-    state->input_count = (uint16_t)(
-        state->input_count - committed
-    );
-    state->read_staging_length = 0;
-    return MICROS_TTY_CORE_OK;
+enum micros_tty_core_error micros_tty_read_commit(struct micros_tty_state *state)
+{
+    return finish_read(state, true);
 }

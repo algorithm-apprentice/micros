@@ -183,3 +183,4 @@ to make the project appear more consistent than it was.
 | [0165](0165-posix-shell-language-and-job-control.md) | POSIX shell language and interactive job-control shell | Accepted |
 | [0166](0166-mandatory-posix-utilities-suite.md) | Mandatory POSIX utilities and text-processing suite | Accepted |
 | [0167](0167-posix-locale-regex-glob-databases-and-sysconf.md) | POSIX locale, regular expressions, glob/fnmatch, system databases, and configuration queries | Accepted |
+| [0168](0168-posix-termios-noncanonical-modes-and-ptys.md) | POSIX termios, noncanonical VMIN/VTIME modes, terminal ioctl, and pseudo-terminals | Accepted |

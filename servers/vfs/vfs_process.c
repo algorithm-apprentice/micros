@@ -500,32 +500,40 @@ enum micros_vfs_core_error vfs_process_interrupt(
         };
         struct micros_vfs_result_action reply;
         bool debt = false;
-        uint32_t collected = 0;
+        struct micros_vfs_tty_response completion;
 
         if (io == NULL || io->reply_application == NULL
-            || vfs_console_cleanup_pending_operation_with_count(
-                state, request->child_endpoint, io, &debt, &collected
+            || vfs_console_cancel_or_collect(
+                state, request->child_endpoint, io, &debt, &completion
             ) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (debt) {
+        if (debt && completion.result == MICROS_TTY_RESULT_OK) {
+            uint64_t collected = completion.transferred_count;
+
             if (saved.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION) {
                 enum micros_vfs_client_result copy_result;
 
-                if (io->client_copy == NULL) {
+                if (collected == 0) {
+                    copy_result = MICROS_VFS_CLIENT_OK;
+                } else if (io->client_copy == NULL) {
                     return MICROS_VFS_CORE_ERROR_INVARIANT;
+                } else {
+                    copy_result = io->client_copy(
+                        io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
+                        saved.endpoint, saved.application_grant, saved.application_offset,
+                        state->backend_page, collected
+                    );
                 }
-                copy_result = io->client_copy(
-                    io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
-                    saved.endpoint, saved.application_grant, saved.application_offset,
-                    state->backend_page, collected
-                );
                 if (copy_result == MICROS_VFS_CLIENT_INVARIANT) {
                     return MICROS_VFS_CORE_ERROR_INVARIANT;
                 }
                 if (copy_result == MICROS_VFS_CLIENT_OK) {
                     vfs_prepare_result(&req, MICROS_VFS_RESULT_OK, &reply);
                     reply.transferred_count = collected;
+                    /* A timed continuation still needs the last accepted arrival.
+                     * Suppress newly offered timing: this read was interrupted. */
+                    reply.position = completion.read_timing == 0 ? completion.deadline : 0;
                 } else {
                     vfs_prepare_result(&req, MICROS_VFS_RESULT_GRANT, &reply);
                 }

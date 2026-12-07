@@ -63,6 +63,19 @@ static bool delayed_read_completion_is_exact(
         && context->fixture.backend_grant_count == 1
         && context->state.next_tty_request_id == 2
     );
+    struct micros_vfs_request control = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    struct micros_termios_wire attributes = {.c_lflag = MICROS_TERMIOS_ICANON};
+
+    control.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    control.count = sizeof(attributes);
+    control.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, context->application_endpoint, MICROS_GRANT_PERMISSION_READ,
+        (const uint8_t *)&attributes, control.count
+    );
+    EXPECT_TRUE(micros_vfs_handle_request(&context->state, &control, &context->fixture.io, &action)
+                == MICROS_VFS_CORE_OK && action.result == MICROS_VFS_RESULT_OK
+                && action.transferred_count == 0
+                && context->state.next_tty_request_id == 2 && context->fixture.backend_grant_count == 1);
     selected = vfs_core_test_request(
         context,
         MICROS_VFS_MESSAGE_CLOSE
@@ -924,6 +937,27 @@ static bool grant_and_request_id_failures_are_exact(
     return true;
 }
 
+static bool nonblocking_console_read_releases_grant(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_result_action action;
+
+    EXPECT_TRUE(vfs_core_test_initialize_full(context));
+    struct micros_vfs_request request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+
+    request.flags = MICROS_VFS_READ_FLAG_NONBLOCK;
+    request.count = 8;
+    request.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, context->application_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, request.count
+    );
+    EXPECT_TRUE(micros_vfs_handle_request(&context->state, &request, &context->fixture.io, &action)
+                == MICROS_VFS_CORE_OK);
+    EXPECT_TRUE(action.active && action.reply_token == request.reply_token && action.result == MICROS_VFS_RESULT_AGAIN
+                && context->state.pending.state == MICROS_VFS_PENDING_NONE
+                && context->state.backend_page_owner == MICROS_VFS_PAGE_FREE
+                && !context->fixture.pending_read.active && context->fixture.backend_grant_count == 0);
+    return true;
+}
+
 bool vfs_core_console_async_cleanup_run(
     struct vfs_core_test_context *context
 )
@@ -931,7 +965,8 @@ bool vfs_core_console_async_cleanup_run(
     struct console_write_case write_case;
 
     return (
-        delayed_read_completion_is_exact(context)
+        nonblocking_console_read_releases_grant(context)
+        && delayed_read_completion_is_exact(context)
         && prequeued_read_completion_is_exact(context)
         && direct_write_completion_is_exact(
             context,

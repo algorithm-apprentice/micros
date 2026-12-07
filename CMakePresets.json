@@ -342,6 +342,15 @@
       }
     },
     {
+      "name": "riscv64-termios-test",
+      "displayName": "RISC-V 64 POSIX terminal integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-termios-test",
+      "cacheVariables": {
+        "MICROS_BUILD_TERMIOS_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-libc-test",
       "displayName": "RISC-V 64 public POSIX headers and libc integration test",
       "inherits": "riscv64-shell-test",
@@ -928,6 +937,11 @@
       "name": "test-qemu-timers",
       "configurePreset": "riscv64-timers-test",
       "targets": ["test-qemu-timers"]
+    },
+    {
+      "name": "test-qemu-termios",
+      "configurePreset": "riscv64-termios-test",
+      "targets": ["test-qemu-termios"]
     },
     {
       "name": "test-qemu-posix-libc",
@@ -1706,6 +1720,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-timers-test" },
         { "type": "build", "name": "test-qemu-timers" }
+      ]
+    },
+    {
+      "name": "test-qemu-termios",
+      "steps": [
+        { "type": "configure", "name": "riscv64-termios-test" },
+        { "type": "build", "name": "test-qemu-termios" }
       ]
     },
     {

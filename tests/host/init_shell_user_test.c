@@ -528,6 +528,10 @@ static bool test_shell_loop(void)
             "micros$ "
         )
     );
+    fake_reset(FAKE_SHELL);
+    fake.input_lines[0] = "";
+    fake.input_count = 1;
+    EXPECT_TRUE(micros_shell_run(&client) == 0 && fake.read_calls == 1 && fake.spawn_calls == 0);
     return true;
 }
 
