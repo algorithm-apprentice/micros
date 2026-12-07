@@ -411,7 +411,7 @@ static bool exp_expand_dollar(
                 cur += 2;
                 continue;
             }
-            if (!in_dq && *cur == '\'') {
+            if (!quoted && !in_dq && *cur == '\'') {
                 in_sq = !in_sq;
                 ++cur;
                 continue;

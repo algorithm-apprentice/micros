@@ -264,6 +264,23 @@ static bool test_expander_and_glob(void)
     );
     free(single);
 
+    /* Apostrophe inside double-quoted ${...} is literal; single-quoted '}' outside "..." is quoted. */
+    EXPECT_TRUE(
+        psh_expand_single("\"${FOO:-don't} world\"", &env, &single, &unbound)
+        && strcmp(single, "hello world world") == 0
+    );
+    free(single);
+    EXPECT_TRUE(
+        psh_expand_single("\"${UNSET:-don't} world\"", &env, &single, &unbound)
+        && strcmp(single, "don't world") == 0
+    );
+    free(single);
+    EXPECT_TRUE(
+        psh_expand_single("${UNSET:-'a}b'}", &env, &single, &unbound)
+        && strcmp(single, "a}b") == 0
+    );
+    free(single);
+
     /* Special parameter set to empty string: ${1-def} must be "", ${1:-def} must be "def", ${1+alt} must be "alt". */
     {
         char *empty_pos[] = {""};
