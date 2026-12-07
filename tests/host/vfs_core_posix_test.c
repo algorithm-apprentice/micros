@@ -1907,6 +1907,15 @@ static bool pty_manager_drain_and_flush(struct vfs_core_test_context *context)
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_TRY_DRAIN);
     request.descriptor = master;
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request.command = MICROS_VFS_TTY_IOCTL_TCFLSH;
+    request.grant_offset = MICROS_TERMIOS_TCOFLUSH;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
+    request = transfer(context, endpoint, slave, 737, NULL, 1);
+    request.flags = MICROS_VFS_READ_FLAG_NONBLOCK;
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == 1 && vfs_test_fixture_application_bytes(&context->fixture, request.grant)[0] == 's');
+    request = transfer(context, endpoint, master, 738, (const uint8_t *)"s", 1);
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
     attributes.descriptor = master;
     attributes.command = MICROS_VFS_TTY_IOCTL_TCSETSW;
     CHECK(dispatch(context, &attributes, &action) && action.result == MICROS_VFS_RESULT_OK);

@@ -174,7 +174,9 @@ of a conversion; echo that would overflow the ring is discarded as a unit.
 In canonical PTY mode, ordinary bytes survive after special-character handling.
 Flush input and output refer to the side named by the descriptor, including
 the input flush in `TCSAFLUSH`. Drain waits for that side's output: manager
-bytes already accepted by the slave line discipline count as transmitted.
+bytes already accepted by the slave line discipline count as transmitted and
+survive a manager output flush. An unaccepted write suffix still belongs to
+the blocked caller, which may be interrupted independently of flushing.
 The slave supports canonical and noncanonical `VTIME=0` reads. Requests for
 noncanonical `VTIME>0` fail with `ENOTSUP` until VFS has a clock source.
 Signal characters still undergo line processing; session attachment,

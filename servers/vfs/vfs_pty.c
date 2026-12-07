@@ -262,7 +262,10 @@ static void pty_flush_queues(struct micros_vfs_pty *pair, bool master, uint64_t 
     if (master ? flush_input : flush_output) {
         pair->output_head = pair->output_count = 0;
     }
-    if (master ? flush_output : flush_input) {
+    /* The manager has no output queue: its committed bytes are already
+     * transmitted into the slave's input. A retained suffix is still in
+     * the calling process's grant, not a write queued for transmission. */
+    if (!master && flush_input) {
         micros_tty_ldisc_flush_input(&pair->line);
     }
 }
