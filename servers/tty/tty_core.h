@@ -41,6 +41,7 @@ struct micros_tty_request {
     uint64_t grant_offset;
     uint64_t count;
     uint64_t deadline;
+    uint8_t interval;
 };
 
 struct micros_tty_effects {

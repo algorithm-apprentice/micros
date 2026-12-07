@@ -20,8 +20,8 @@ static __attribute__((noinline)) ssize_t read_timed(
 )
 {
     const uint64_t poll_interval = UINT64_C(5000000);
-    uint64_t duration = (timing & 0xffU) * MICROS_TTY_TICKS_PER_DECISECOND;
     size_t minimum = timing >> 8;
+    uint8_t interval = minimum == 0 ? 0 : (uint8_t)timing;
 
     if (minimum == 0) {
         minimum = 1;
@@ -42,7 +42,7 @@ static __attribute__((noinline)) ssize_t read_timed(
             return received == 0 ? -1 : (ssize_t)received;
         }
         enum micros_application_client_error error = micros_application_read_before(
-            client, fd, count - received, deadline, &result
+            client, fd, count - received, deadline, interval, &result
         );
         if (error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_VFS_RESULT_OK && result.count != 0) {
             memcpy(buffer + received, client->page, result.count);
@@ -63,7 +63,7 @@ static __attribute__((noinline)) ssize_t read_timed(
             if (received >= minimum) {
                 break;
             }
-            deadline = result.position + duration;
+            deadline = result.position + interval * MICROS_TTY_TICKS_PER_DECISECOND;
         }
         if (signal_epoch != micros_posix_signal_epoch) {
             return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;

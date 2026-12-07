@@ -49,7 +49,7 @@ enum micros_tty_service_error tty_service_start_read_timeout(
  * active timed mode; treat them as available when first examined. */
 static size_t read_eligible_prefix(
     const struct micros_tty_state *terminal, size_t count, uint64_t now, uint64_t deadline,
-    uint64_t interval, uint64_t *last_arrival
+    uint64_t interval, uint64_t admitted_at, uint64_t *last_arrival
 )
 {
     const struct micros_tty_ldisc *line = &terminal->ldisc;
@@ -60,6 +60,9 @@ static size_t read_eligible_prefix(
         uint64_t arrival = terminal->input_ticks[slot];
 
         arrival = arrival == 0 ? now : arrival;
+        if (arrival < admitted_at) {
+            arrival = admitted_at;
+        }
         if (deadline != 0 && arrival >= deadline) {
             break;
         }
@@ -108,6 +111,7 @@ enum micros_tty_service_error micros_tty_service_complete_read(
     bool timed_poll = state->pending_read.deadline != 0;
     bool interbyte = !state->pending_read.nonblocking && (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0
         && time != 0 && minimum != 0;
+    uint8_t interval = timed_poll ? state->pending_read.interval : (interbyte ? time : 0);
     uint64_t count = state->pending_read.count;
     uint64_t arrival = 0;
 
@@ -118,7 +122,7 @@ enum micros_tty_service_error micros_tty_service_complete_read(
         /* A pending timed poll belongs to the noncanonical mode that started it. */
         count = (attrs->c_lflag & MICROS_TERMIOS_ICANON) != 0 ? 0 : read_eligible_prefix(
             &state->terminal, count, io->clock_read(io->context), state->pending_read.deadline,
-            minimum != 0 ? time * MICROS_TTY_TICKS_PER_DECISECOND : 0, &arrival
+            interval * MICROS_TTY_TICKS_PER_DECISECOND, state->pending_read.admitted_at, &arrival
         );
         if (count == 0) {
             tty_service_publish_read_completion(state, MICROS_TTY_RESULT_OK, 0, 0, 0);
@@ -197,6 +201,7 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
     struct micros_tty_service_state *state,
     const struct micros_tty_service_io *io,
     uint8_t byte,
+    uint64_t arrival,
     uint64_t *notification
 )
 {
@@ -227,9 +232,7 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
     if (ld->input_count > previous_count) {
         size_t index = (ld->input_head + previous_count) % MICROS_TTY_INPUT_CAPACITY;
 
-        state->terminal.input_ticks[index] = (ld->termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
-            && ld->termios.c_cc[MICROS_TERMIOS_VTIME] != 0 && io->clock_read != NULL
-            ? io->clock_read(io->context) : 0;
+        state->terminal.input_ticks[index] = arrival;
     }
     for (size_t index = 0; index < effects.echo_count; ++index) {
         struct micros_tty_uart_output_effects output;
@@ -273,6 +276,7 @@ enum micros_tty_service_error tty_service_handle_submit_read(
     enum micros_tty_service_error error;
     uint64_t notification;
     bool nonblocking = (request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0;
+    uint64_t admitted_at = 0;
 
     error = tty_service_validate_submit(state, request, action);
     if (error != MICROS_TTY_SERVICE_OK || action->active) {
@@ -321,11 +325,10 @@ enum micros_tty_service_error tty_service_handle_submit_read(
         if (io == NULL || io->clock_read == NULL) {
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
-        uint64_t now = io->clock_read(io->context);
         bool data_ready = micros_tty_read_is_ready(&state->terminal, request->count, true);
 
-        if (now < request->deadline && !data_ready
-            && (state->terminal.ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0) {
+        if (!data_ready && (state->terminal.ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
+            && io->clock_read(io->context) < request->deadline) {
             return tty_service_prepare_reply(request->reply_token, request->type, MICROS_TTY_RESULT_AGAIN,
                                              request->request_id, 0, action);
         }
@@ -349,6 +352,14 @@ enum micros_tty_service_error tty_service_handle_submit_read(
             return error;
         }
     }
+    const struct micros_termios_wire *attrs = &state->terminal.ldisc.termios;
+    if (!nonblocking && (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0
+        && attrs->c_cc[MICROS_TERMIOS_VMIN] != 0 && attrs->c_cc[MICROS_TERMIOS_VTIME] != 0) {
+        if (io == NULL || io->clock_read == NULL) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        admitted_at = io->clock_read(io->context);
+    }
     state->pending_read =
         (struct micros_tty_service_request){
             .active = true,
@@ -358,6 +369,8 @@ enum micros_tty_service_error tty_service_handle_submit_read(
             .grant_offset = request->grant_offset,
             .count = request->count,
             .deadline = request->deadline,
+            .admitted_at = admitted_at,
+            .interval = request->interval,
         };
     error = micros_tty_service_complete_read(
         state,

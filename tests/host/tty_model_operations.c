@@ -447,7 +447,7 @@ bool tty_model_input_irq(
         micros_tty_uart_input_span(&model->uart, &input, &input_count) == MICROS_TTY_UART_OK
         && input_count == 1 && input[0] == byte
         && micros_tty_record_receive_status(&model->service.terminal, 0, 0) == MICROS_TTY_CORE_OK
-        && micros_tty_service_receive_byte(&model->service, &model->io, input[0], &event) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&model->service, &model->io, input[0], 0, &event) == MICROS_TTY_SERVICE_OK
         && micros_tty_uart_consume_input(&model->uart, &bus, input_count) == MICROS_TTY_UART_OK
     );
     notification |= event;

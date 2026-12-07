@@ -23,6 +23,7 @@ static bool tty_service_request_is_clear(
         && request->grant_offset == 0
         && request->count == 0
         && request->deadline == 0
+        && request->admitted_at == 0 && request->interval == 0
     );
 }
 
@@ -120,6 +121,7 @@ enum micros_tty_service_error micros_tty_service_validate_metadata(
                 || state->pending_read.grant == MICROS_GRANT_NONE
                 || state->pending_read.count == 0
                 || (state->pending_read.deadline != 0 && !state->pending_read.nonblocking)
+                || (state->pending_read.deadline == 0 && state->pending_read.interval != 0)
                 || state->pending_read.count
                     > MICROS_TTY_TRANSFER_MAX
                 || UINT64_MAX - state->pending_read.grant_offset

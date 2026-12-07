@@ -1050,15 +1050,15 @@ static bool test_input_transfers_at_full_boundary(void)
     EXPECT_TRUE(
         micros_tty_service_handle_call(&state, &message, &io, &action) == MICROS_TTY_SERVICE_OK
         && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
-        && micros_tty_service_receive_byte(&state, &io, '\n', &notification) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&state, &io, '\n', 0, &notification) == MICROS_TTY_SERVICE_OK
         && notification == 0 && state.terminal.ldisc.input_count == 255
-        && micros_tty_service_receive_byte(&state, &io, '\n', &notification) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&state, &io, '\n', 0, &notification) == MICROS_TTY_SERVICE_OK
         && notification == MICROS_TTY_EVENT_COMPLETION && state.terminal.ldisc.input_count == 192
-        && micros_tty_service_receive_byte(&state, &io, 'X', &notification) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&state, &io, 'X', 0, &notification) == MICROS_TTY_SERVICE_OK
         && notification == 0 && state.terminal.ldisc.input_count == 193 && fixture.remote_length == 64
-        && micros_tty_service_receive_byte(&state, &io, 0x03, &notification) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&state, &io, 0x03, 0, &notification) == MICROS_TTY_SERVICE_OK
         && notification == MICROS_TTY_EVENT_SIGINT && state.terminal.ldisc.input_count == 192
-        && micros_tty_service_receive_byte(&state, &io, 0x1a, &notification) == MICROS_TTY_SERVICE_OK
+        && micros_tty_service_receive_byte(&state, &io, 0x1a, 0, &notification) == MICROS_TTY_SERVICE_OK
         && notification == MICROS_TTY_EVENT_SIGTSTP && state.terminal.ldisc.input_count == 192
     );
     return true;
@@ -1094,7 +1094,7 @@ static bool test_console_nonblocking_read_and_raw_output(void)
                 && read_result(&action.message) == MICROS_TTY_RESULT_AGAIN
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
                 && notification == 0 && !state.pending_read.active);
-    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, '\r', &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, '\r', 0, &notification) == MICROS_TTY_SERVICE_OK);
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && read_result(&action.message) == MICROS_TTY_RESULT_OK
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
@@ -1115,7 +1115,7 @@ static bool test_console_nonblocking_read_and_raw_output(void)
     request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 3);
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
-    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'x', &notification) == MICROS_TTY_SERVICE_OK
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'x', 0, &notification) == MICROS_TTY_SERVICE_OK
                 && state.terminal.ldisc.input_count == 1);
     request = identity_request(MICROS_TTY_MESSAGE_FLUSH, 4);
     write_u32_le(request.payload + 4, MICROS_TERMIOS_TCIOFLUSH);
@@ -1179,7 +1179,7 @@ static bool test_timed_poll_deadline(void)
     state.terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VMIN] = 3;
     state.terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] = 1;
     fixture.ticks = 100;
-    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'a', &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'a', fixture.ticks, &notification) == MICROS_TTY_SERVICE_OK);
     request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
@@ -1194,10 +1194,11 @@ static bool test_timed_poll_deadline(void)
     uint64_t second_arrival = deadline - 1;
 
     fixture.ticks = second_arrival;
-    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'b', &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'b', fixture.ticks, &notification) == MICROS_TTY_SERVICE_OK);
     fixture.ticks = deadline + 1;
     request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 2, 7, 3, 7);
     write_u32_le(request.payload + 4, MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE);
+    request.payload[20] = 1;
     write_u64_le(request.payload + 40, deadline);
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
@@ -1209,16 +1210,31 @@ static bool test_timed_poll_deadline(void)
 
     deadline = second_arrival + MICROS_TTY_TICKS_PER_DECISECOND;
     fixture.ticks = deadline + 1;
-    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'c', &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'c', fixture.ticks, &notification) == MICROS_TTY_SERVICE_OK);
     request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 3, 7, 3, 6);
     write_u32_le(request.payload + 4, MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE);
+    request.payload[20] = 1;
     write_u64_le(request.payload + 40, deadline);
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
     request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 3);
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && read_result(&action.message) == MICROS_TTY_RESULT_OK && read_u64_le(action.message.payload + 24) == 0
-                && state.terminal.ldisc.input_count == 1);
+                && state.terminal.ldisc.input_count == 1
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+
+    /* Gaps between already-buffered bytes do not shorten a new read. */
+    fixture.ticks += 2 * MICROS_TTY_TICKS_PER_DECISECOND;
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'd', fixture.ticks, &notification) == MICROS_TTY_SERVICE_OK);
+    fixture.ticks += 2 * MICROS_TTY_TICKS_PER_DECISECOND;
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'e', fixture.ticks, &notification) == MICROS_TTY_SERVICE_OK);
+    request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 4, 7, 3, 8);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 4);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK && read_u64_le(action.message.payload + 24) == 3
+                && memcmp(fixture.remote, "cde", 3) == 0);
     return true;
 }
 
@@ -1237,7 +1253,7 @@ static bool test_rejected_eof_read_keeps_delimiter(void)
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
     fixture.result = MICROS_TTY_SERVICE_COPY_REJECTED;
-    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 4, &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 4, 0, &notification) == MICROS_TTY_SERVICE_OK);
     EXPECT_TRUE(micros_tty_service_complete_read(&state, &io, &notification) == MICROS_TTY_SERVICE_OK
                 && notification == MICROS_TTY_EVENT_COMPLETION && state.terminal.ldisc.completed_line_count == 1);
     request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 1);

@@ -250,6 +250,26 @@ static bool tty_control_syscall_test_selected_completion_preflight(void)
     return true;
 }
 
+static bool test_clock_read_checks_authority(void)
+{
+    struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
+    struct micros_syscall_arguments arguments = {
+        .a0 = MICROS_TTY_CONTROL_CLOCK_READ,
+        .a1 = MICROS_TTY_CONTROL_VERSION,
+        .a7 = MICROS_SYSCALL_ABI_TTY_CONTROL,
+    };
+    struct micros_trap_frame frame = {0};
+
+    tty_control_syscall_test_reset_fixture(fixture, true);
+    fixture->authority_result = MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
+    EXPECT_TRUE(tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
+                && (int64_t)frame.a0 == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    fixture->authority_result = MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED;
+    EXPECT_TRUE(tty_control_syscall_test_invoke(fixture, &arguments, &frame) == MICROS_SYSCALL_RETURN_NORMAL
+                && frame.a0 == UINT64_C(0x12345678) && fixture->operation_stage == 0);
+    return true;
+}
+
 int main(void)
 {
     return (
@@ -259,5 +279,6 @@ int main(void)
         && tty_control_syscall_test_invariant_failure_is_fatal_before_mutation()
         && tty_control_syscall_test_hardware_corruption_precedes_tuple_failure()
         && tty_control_syscall_test_selected_completion_preflight()
+        && test_clock_read_checks_authority()
     ) ? 0 : 1;
 }

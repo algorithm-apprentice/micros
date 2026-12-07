@@ -25,6 +25,8 @@ struct bus_fixture {
     size_t read_cursor;
     struct bus_write writes[BUS_CAPACITY];
     size_t write_count;
+    unsigned int clock_calls;
+    size_t clock_read_cursor;
     bool failed;
 };
 
@@ -80,6 +82,15 @@ static void write_register(
         };
 }
 
+static uint64_t read_clock(void *context)
+{
+    struct bus_fixture *fixture = context;
+
+    ++fixture->clock_calls;
+    fixture->clock_read_cursor = fixture->read_cursor;
+    return UINT64_C(42);
+}
+
 static struct micros_tty_uart_bus fixture_bus(
     struct bus_fixture *fixture
 )
@@ -87,6 +98,7 @@ static struct micros_tty_uart_bus fixture_bus(
     return (struct micros_tty_uart_bus){
         .read = read_register,
         .write = write_register,
+        .clock_read = read_clock,
         .context = fixture,
     };
 }
@@ -241,6 +253,8 @@ static bool test_receive_and_echo_drain(void)
     size_t count;
 
     EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
+    terminal.ldisc.termios.c_lflag &= ~MICROS_TERMIOS_ICANON;
+    terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] = 1;
     fixture.write_count = 0;
     fixture.reads[fixture.read_count++] =
         (struct bus_read){2, 0x04};
@@ -259,6 +273,7 @@ static bool test_receive_and_echo_drain(void)
         && fixture.write_count == 0
         && terminal.ldisc.input_count == 0
         && micros_tty_uart_input_span(&uart, &input, &count) == MICROS_TTY_UART_OK
+        && effects.input_arrival == 42 && fixture.clock_calls == 1 && fixture.clock_read_cursor == 3
         && count == 1
         && input[0] == 'x'
     );
@@ -616,7 +631,7 @@ static bool test_raw_ring_watermarks_wrap_and_overflow(void)
     struct micros_tty_state terminal;
     struct micros_tty_uart_state uart;
     struct receive_stream stream = {0};
-    struct micros_tty_uart_bus bus = {stream_read, stream_write, &stream};
+    struct micros_tty_uart_bus bus = {.read = stream_read, .write = stream_write, .context = &stream};
     struct micros_tty_uart_drain_effects effects;
     const uint8_t *bytes;
     size_t count;
@@ -770,7 +785,7 @@ static bool test_raced_observation_and_line_status_transmit(void)
         && uart.output_count == 0
     );
     fixture.reads[fixture.read_count++] = (struct bus_read){2, 8};
-    drained = (struct micros_tty_uart_drain_effects){true, 5, 6};
+    drained = (struct micros_tty_uart_drain_effects){.output_event = true, .receive_errors = 5, .raw_drops = 6};
     EXPECT_TRUE(
         micros_tty_uart_drain(&uart, &bus, &terminal, &drained) == MICROS_TTY_UART_ERROR_INVARIANT
         && !fixture.failed && fixture.read_cursor == fixture.read_count && fixture.write_count == 2

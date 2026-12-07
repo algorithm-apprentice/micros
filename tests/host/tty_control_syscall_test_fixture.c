@@ -2,6 +2,11 @@
 
 static struct tty_control_syscall_test_fixture fixture_state;
 
+uint64_t riscv_read_time(void)
+{
+    return UINT64_C(0x12345678);
+}
+
 struct tty_control_syscall_test_fixture *tty_control_syscall_test_fixture(void)
 {
     return &fixture_state;

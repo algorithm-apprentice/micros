@@ -40,6 +40,8 @@ struct micros_tty_service_request {
     uint64_t grant_offset;
     uint64_t count;
     uint64_t deadline;
+    uint64_t admitted_at;
+    uint8_t interval;
 };
 
 struct micros_tty_service_completion {
@@ -150,6 +152,7 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
     struct micros_tty_service_state *state,
     const struct micros_tty_service_io *io,
     uint8_t byte,
+    uint64_t arrival,
     uint64_t *notification
 );
 

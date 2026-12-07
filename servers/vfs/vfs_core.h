@@ -325,6 +325,7 @@ struct micros_vfs_request {
     micros_grant_t grant;
     uint64_t grant_offset;
     uint64_t read_deadline;
+    uint8_t read_interval;
     int64_t seek_offset;
     uint32_t count;
     uint32_t path_length;
@@ -414,6 +415,7 @@ struct micros_vfs_tty_request {
     uint64_t request_id;
     uint64_t count;
     uint64_t deadline;
+    uint8_t interval;
 };
 
 struct micros_vfs_tty_response {

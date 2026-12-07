@@ -459,6 +459,7 @@ static enum micros_application_client_error application_client_transfer(
     size_t count,
     uint32_t permissions,
     uint64_t deadline,
+    uint8_t interval,
     struct micros_application_vfs_result *result
 )
 {
@@ -485,6 +486,7 @@ static enum micros_application_client_error application_client_transfer(
     if (deadline != 0) {
         application_client_write_u32(&message.payload[4], MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE);
         application_client_write_u64(&message.payload[32], deadline);
+        application_client_write_u32(&message.payload[40], interval);
     }
     application_client_write_u32(
         &message.payload[8],
@@ -537,6 +539,7 @@ enum micros_application_client_error application_client_write_staged(
         count,
         MICROS_GRANT_PERMISSION_READ,
         0,
+        0,
         result
     );
 }
@@ -546,6 +549,7 @@ enum micros_application_client_error micros_application_read_before(
     uint32_t descriptor,
     size_t count,
     uint64_t deadline,
+    uint8_t interbyte_deciseconds,
     struct micros_application_vfs_result *result
 )
 {
@@ -567,6 +571,7 @@ enum micros_application_client_error micros_application_read_before(
         count,
         MICROS_GRANT_PERMISSION_WRITE,
         deadline,
+        interbyte_deciseconds,
         result
     );
 }
@@ -576,7 +581,7 @@ enum micros_application_client_error micros_application_read(
     struct micros_application_vfs_result *result
 )
 {
-    return micros_application_read_before(client, descriptor, count, 0, result);
+    return micros_application_read_before(client, descriptor, count, 0, 0, result);
 }
 
 enum micros_application_client_error micros_application_tty_ioctl(
@@ -692,6 +697,7 @@ enum micros_application_client_error micros_application_getdents(
         0,
         count,
         MICROS_GRANT_PERMISSION_WRITE,
+        0,
         0,
         result
     );

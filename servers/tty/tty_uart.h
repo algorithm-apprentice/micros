@@ -33,6 +33,7 @@ enum micros_tty_uart_error {
 struct micros_tty_uart_bus {
     uint8_t (*read)(void *context, uint8_t offset);
     void (*write)(void *context, uint8_t offset, uint8_t value);
+    uint64_t (*clock_read)(void *context);
     void *context;
 };
 
@@ -54,6 +55,7 @@ struct micros_tty_uart_drain_effects {
     bool output_event;
     uint64_t receive_errors;
     uint64_t raw_drops;
+    uint64_t input_arrival;
 };
 
 struct micros_tty_uart_output_effects {

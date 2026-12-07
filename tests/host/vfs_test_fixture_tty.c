@@ -57,7 +57,7 @@ static void tty_submit_read(
                 .request_id = request->request_id,
                 .count = count,
             };
-    } else if ((request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0) {
+    } else if ((request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0 && request->deadline == 0) {
         response->result = MICROS_TTY_RESULT_AGAIN;
         return;
     } else {
@@ -167,6 +167,8 @@ static void tty_collect(
         response->result = MICROS_TTY_RESULT_OK;
         response->transferred_count =
             fixture->read_completion.count;
+        response->deadline = fixture->read_completion_timestamp;
+        fixture->read_completion_timestamp = 0;
         memset(
             &fixture->read_completion,
             0,

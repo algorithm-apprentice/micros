@@ -164,7 +164,7 @@ enum micros_tty_protocol_status micros_tty_decode_request(
         || (
             has_grant
             && (
-                !bytes_are_zero(&message->payload[20], 4)
+                !bytes_are_zero(&message->payload[timed_poll ? 21 : 20], timed_poll ? 3 : 4)
                 || (!timed_poll && !bytes_are_zero(&message->payload[40], 8))
             )
         )
@@ -194,6 +194,7 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     decoded.request_id = read_u64_le(&message->payload[8]);
     if (timed_poll) {
         decoded.deadline = read_u64_le(message->payload + 40);
+        decoded.interval = message->payload[20];
     }
     if (has_grant) {
         decoded.grant = read_u32_le(&message->payload[16]);

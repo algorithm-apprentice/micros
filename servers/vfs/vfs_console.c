@@ -111,6 +111,7 @@ enum micros_vfs_core_error vfs_console_handle_read(
         .request_id = state->next_tty_request_id,
         .count = request->count,
         .deadline = request->read_deadline,
+        .interval = request->read_interval,
     };
     struct micros_vfs_tty_response response = {0};
     struct micros_vfs_process_record *proc = &state->processes[process_slot];

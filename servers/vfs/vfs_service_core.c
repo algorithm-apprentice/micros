@@ -501,7 +501,8 @@ static bool tty_request_is_exact(
 )
 {
     if (request == NULL || request->request_id == 0
-        || (request->operation != MICROS_VFS_TTY_SUBMIT_READ && request->deadline != 0)) {
+        || (request->operation != MICROS_VFS_TTY_SUBMIT_READ && request->deadline != 0)
+        || (request->deadline == 0 && request->interval != 0)) {
         return false;
     }
     switch (request->operation) {
@@ -727,8 +728,9 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
     case MICROS_VFS_MESSAGE_READ:
     case MICROS_VFS_MESSAGE_WRITE:
     case MICROS_VFS_MESSAGE_GETDENTS:
-        if (!bytes_are_zero(&message->payload[28], 4) || !bytes_are_zero(&message->payload[40], 8)
-            || ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0) != (read_u64_le(message->payload + 32) == 0)) {
+        if (!bytes_are_zero(&message->payload[28], 4) || !bytes_are_zero(&message->payload[41], 7)
+            || ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0) != (read_u64_le(message->payload + 32) == 0)
+            || ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0 && message->payload[40] != 0)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
         decoded.descriptor = read_u32_le(&message->payload[8]);
@@ -736,6 +738,7 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.grant_offset = read_u64_le(&message->payload[16]);
         decoded.count = read_u32_le(&message->payload[24]);
         decoded.read_deadline = read_u64_le(&message->payload[32]);
+        decoded.read_interval = message->payload[40];
         break;
     case MICROS_VFS_MESSAGE_MKDIR:
     case MICROS_VFS_MESSAGE_MKFIFO:
@@ -1498,6 +1501,7 @@ enum micros_vfs_service_error micros_vfs_service_build_tty_call(
     write_u32_le(&built.payload[4], request->flags);
     write_u64_le(&built.payload[8], request->request_id);
     write_u32_le(&built.payload[16], request->grant);
+    built.payload[20] = request->interval;
     write_u64_le(&built.payload[32], request->count);
     write_u64_le(&built.payload[40], request->deadline);
     *message = built;

@@ -463,7 +463,8 @@ static enum micros_vfs_core_error prepare_application_request(
         return MICROS_VFS_CORE_OK;
     }
     if (!micros_vfs_request_flags_are_valid(request->type, request->flags)
-        || ((request->flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0) != (request->read_deadline == 0)) {
+        || ((request->flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0) != (request->read_deadline == 0)
+        || (request->read_deadline == 0 && request->read_interval != 0)) {
         vfs_prepare_result(
             request,
             MICROS_VFS_RESULT_MALFORMED,

@@ -531,6 +531,9 @@ enum micros_vfs_core_error vfs_process_interrupt(
                 if (copy_result == MICROS_VFS_CLIENT_OK) {
                     vfs_prepare_result(&req, MICROS_VFS_RESULT_OK, &reply);
                     reply.transferred_count = collected;
+                    /* A timed continuation still needs the last accepted arrival.
+                     * Suppress newly offered timing: this read was interrupted. */
+                    reply.position = completion.read_timing == 0 ? completion.deadline : 0;
                 } else {
                     vfs_prepare_result(&req, MICROS_VFS_RESULT_GRANT, &reply);
                 }

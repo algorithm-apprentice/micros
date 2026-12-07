@@ -97,9 +97,13 @@ server and VFS pseudo-terminals:
 
 TTY reads the 10 MHz `virt` counter through a scalar `TTY_CONTROL_CLOCK_READ`
 command under the existing exact TTY authority. The kernel supplies only the
-counter; TTY owns timestamping and read policy. A timed poll consumes a prefix
-eligible under its deadline and returns the last accepted byte's timestamp.
-Late input remains queued, even when a poll itself runs after the deadline.
+counter; TTY owns timestamping and read policy. One UART receive callback
+captures its available FIFO burst before acknowledgement and assigns that
+receive timestamp to the burst. A timed poll consumes a prefix eligible
+under its deadline and returns the last accepted arrival. Its fixed
+inter-byte interval (zero for a fixed deadline) travels with the deadline.
+Buffered input present at initial admission counts as immediately available;
+later input keeps its receive timestamp. Late input remains queued.
 No general user counter permission or new IPC target is granted.
 
 The console preserves completed input lines; a terminal signal character
