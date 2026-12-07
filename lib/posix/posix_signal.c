@@ -1,0 +1,281 @@
+#include "lib/posix/posix_internal.h"
+
+#include <errno.h>
+#include <signal.h>
+#include <unistd.h>
+
+struct sig_handler_slot {
+    void (*handler)(int);
+    void (*sigaction_fn)(int, siginfo_t *, void *);
+    int flags;
+};
+
+static struct sig_handler_slot sig_table[NSIG];
+
+static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *frame)
+{
+    int saved_errno = errno;
+
+    if (signo >= 1U && signo < NSIG) {
+        struct sig_handler_slot slot = sig_table[signo];
+
+        if ((slot.flags & SA_RESETHAND) != 0) {
+            sig_table[signo] = (struct sig_handler_slot){0};
+        }
+        if ((slot.flags & SA_SIGINFO) != 0 && slot.sigaction_fn != NULL) {
+            siginfo_t info;
+
+            info.si_signo = (int)signo;
+            info.si_errno = 0;
+            info.si_code = 0;
+            info.si_pid = 0;
+            info.si_uid = 0;
+            info.si_addr = NULL;
+            info.si_status = 0;
+            info.si_value.sival_int = 0;
+            slot.sigaction_fn((int)signo, &info, frame);
+        } else if (slot.handler != NULL && slot.handler != SIG_DFL && slot.handler != SIG_IGN) {
+            slot.handler((int)signo);
+        }
+    }
+    errno = saved_errno;
+}
+
+int sigemptyset(sigset_t *set)
+{
+    if (set == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    *set = 0;
+    return 0;
+}
+
+int sigfillset(sigset_t *set)
+{
+    if (set == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    *set = MICROS_SIGNAL_ALL_MASK;
+    return 0;
+}
+
+int sigaddset(sigset_t *set, int signum)
+{
+    if (set == NULL || signum < 1 || signum >= NSIG) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    *set |= MICROS_SIGNAL_BIT((uint32_t)signum);
+    return 0;
+}
+
+int sigdelset(sigset_t *set, int signum)
+{
+    if (set == NULL || signum < 1 || signum >= NSIG) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    *set &= ~MICROS_SIGNAL_BIT((uint32_t)signum);
+    return 0;
+}
+
+int sigismember(const sigset_t *set, int signum)
+{
+    if (set == NULL || signum < 1 || signum >= NSIG) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    return (*set & MICROS_SIGNAL_BIT((uint32_t)signum)) != 0 ? 1 : 0;
+}
+
+int sigaction(
+    int signum,
+    const struct sigaction *restrict act,
+    struct sigaction *restrict oldact
+)
+{
+    struct micros_application_sigaction_result res;
+    enum micros_application_client_error err;
+    struct sig_handler_slot prev;
+
+    if (signum < 1 || signum >= NSIG) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    prev = sig_table[signum];
+    if (act == NULL) {
+        err = micros_application_sigaction(
+            (uint32_t)signum, MICROS_SIG_DFL, NULL, 0, MICROS_PM_SIGACTION_QUERY_ONLY, &res
+        );
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+            return micros_posix_fail_pm(err, res.result);
+        }
+    } else {
+        uint32_t disp = MICROS_SIG_DFL;
+        micros_signal_handler_t fn = NULL;
+        uint32_t pm_flags = 0;
+        uint64_t pm_mask = 0;
+        struct sig_handler_slot next = {0};
+
+        if (
+            (act->sa_flags & ~(
+                SA_NOCLDSTOP | SA_RESETHAND | SA_NODEFER | SA_SIGINFO | SA_RESTART
+            )) != 0
+        ) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        if ((act->sa_flags & SA_NOCLDSTOP) != 0) {
+            pm_flags |= MICROS_SA_NOCLDSTOP;
+        }
+        if ((act->sa_flags & SA_RESETHAND) != 0) {
+            pm_flags |= MICROS_SA_RESETHAND;
+        }
+        if ((act->sa_flags & SA_NODEFER) != 0) {
+            pm_flags |= MICROS_SA_NODEFER;
+        }
+        if ((act->sa_flags & SA_SIGINFO) != 0) {
+            if (act->sa_sigaction == NULL) {
+                return micros_posix_set_errno(EINVAL);
+            }
+            disp = MICROS_SIG_CATCH;
+            fn = sig_dispatch_trampoline;
+            pm_mask = act->sa_mask & MICROS_SIGNAL_ALL_MASK;
+            next.sigaction_fn = act->sa_sigaction;
+            next.flags = act->sa_flags;
+        } else if (act->sa_handler == SIG_ERR) {
+            return micros_posix_set_errno(EINVAL);
+        } else if (act->sa_handler == SIG_DFL) {
+            disp = MICROS_SIG_DFL;
+        } else if (act->sa_handler == SIG_IGN) {
+            disp = MICROS_SIG_IGN;
+        } else {
+            disp = MICROS_SIG_CATCH;
+            fn = sig_dispatch_trampoline;
+            pm_mask = act->sa_mask & MICROS_SIGNAL_ALL_MASK;
+            next.handler = act->sa_handler;
+            next.flags = act->sa_flags;
+        }
+        sig_table[signum] = next;
+        err = micros_application_sigaction((uint32_t)signum, disp, fn, pm_mask, pm_flags, &res);
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+            sig_table[signum] = prev;
+            return micros_posix_fail_pm(err, res.result);
+        }
+    }
+    if (oldact != NULL) {
+        oldact->sa_handler = SIG_DFL;
+        oldact->sa_sigaction = NULL;
+        oldact->sa_mask = res.mask;
+        oldact->sa_flags = 0;
+        if ((res.flags & MICROS_SA_NOCLDSTOP) != 0) {
+            oldact->sa_flags |= SA_NOCLDSTOP;
+        }
+        if ((res.flags & MICROS_SA_RESETHAND) != 0) {
+            oldact->sa_flags |= SA_RESETHAND;
+        }
+        if ((res.flags & MICROS_SA_NODEFER) != 0) {
+            oldact->sa_flags |= SA_NODEFER;
+        }
+        if (res.disposition == MICROS_SIG_IGN) {
+            oldact->sa_handler = SIG_IGN;
+        } else if (res.disposition == MICROS_SIG_CATCH) {
+            if ((prev.flags & SA_SIGINFO) != 0) {
+                oldact->sa_sigaction = prev.sigaction_fn;
+                oldact->sa_flags |= SA_SIGINFO;
+            } else {
+                oldact->sa_handler = prev.handler != NULL ? prev.handler : SIG_DFL;
+            }
+        }
+    }
+    return 0;
+}
+
+void (*signal(int signum, void (*handler)(int)))(int)
+{
+    struct sigaction act;
+    struct sigaction oldact;
+
+    act.sa_handler = handler;
+    act.sa_sigaction = NULL;
+    act.sa_mask = 0;
+    act.sa_flags = 0;
+    if (sigaction(signum, &act, &oldact) != 0) {
+        return SIG_ERR;
+    }
+    return oldact.sa_handler;
+}
+
+int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
+{
+    struct micros_application_sigprocmask_result res;
+    enum micros_application_client_error err;
+    uint32_t pm_how = MICROS_SIG_QUERY;
+    uint64_t pm_mask = 0;
+
+    if (set != NULL) {
+        if (how != SIG_BLOCK && how != SIG_UNBLOCK && how != SIG_SETMASK) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        pm_how = (uint32_t)how;
+        pm_mask = *set & MICROS_SIGNAL_ALL_MASK;
+    }
+    err = micros_application_sigprocmask(pm_how, pm_mask, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    if (oldset != NULL) {
+        *oldset = res.old_mask;
+    }
+    return 0;
+}
+
+int sigsuspend(const sigset_t *mask)
+{
+    struct micros_application_pm_result res;
+    enum micros_application_client_error err;
+
+    if (mask == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_sigsuspend(*mask & MICROS_SIGNAL_ALL_MASK, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return micros_posix_set_errno(
+        res.result == MICROS_PM_RESULT_INTERRUPTED ? EINTR : micros_posix_errno_from_pm(res.result)
+    );
+}
+
+int kill(pid_t pid, int sig)
+{
+    struct micros_application_pm_result res;
+    enum micros_application_client_error err;
+
+    if (sig < 0 || sig >= NSIG) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (pid > 0) {
+        err = micros_application_kill((uint64_t)pid, (uint32_t)sig, &res);
+    } else if (pid == 0) {
+        err = micros_application_kill_group(0, (uint32_t)sig, &res);
+    } else if (pid == -1) {
+        err = micros_application_kill_all((uint32_t)sig, &res);
+    } else {
+        uint64_t pgid = (uint64_t)(-(pid + 1)) + 1U;
+
+        err = micros_application_kill_group(pgid, (uint32_t)sig, &res);
+    }
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return 0;
+}
+
+int killpg(pid_t pgrp, int sig)
+{
+    if (pgrp < 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    return kill(pgrp == 0 ? 0 : -pgrp, sig);
+}
+
+int raise(int sig)
+{
+    return kill(getpid(), sig);
+}

@@ -1,0 +1,35 @@
+#ifndef MICROS_LIB_POSIX_INTERNAL_H
+#define MICROS_LIB_POSIX_INTERNAL_H
+
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lib/posix/posix_core.h"
+#include "micros/application_client.h"
+#include "micros/application_runtime.h"
+
+extern struct micros_application_client micros_posix_client;
+extern struct micros_posix_allocator micros_posix_heap;
+extern char micros_posix_cwd[256];
+
+void micros_posix_stdio_init(void);
+void micros_posix_stdio_flush_all(void);
+void micros_posix_heap_init(void);
+void micros_posix_env_init(char **envp);
+
+int micros_posix_set_errno(int err);
+int micros_posix_fail_pm(
+    enum micros_application_client_error err,
+    enum micros_pm_result res
+);
+int micros_posix_fail_vfs(
+    enum micros_application_client_error err,
+    enum micros_vfs_result res
+);
+int micros_posix_fail_vm(
+    enum micros_application_client_error err,
+    enum micros_vm_user_result res
+);
+
+#endif

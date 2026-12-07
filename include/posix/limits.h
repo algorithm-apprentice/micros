@@ -30,7 +30,7 @@
 #define PIPE_BUF 512
 #define NGROUPS_MAX 8
 #define _POSIX_NGROUPS_MAX 8
-#define OPEN_MAX 64
+#define OPEN_MAX 16
 #define ARG_MAX 4096
 
 #endif

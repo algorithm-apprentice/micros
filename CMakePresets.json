@@ -342,6 +342,15 @@
       }
     },
     {
+      "name": "riscv64-posix-libc-test",
+      "displayName": "RISC-V 64 public POSIX headers and libc integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-posix-libc-test",
+      "cacheVariables": {
+        "MICROS_BUILD_POSIX_LIBC_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -901,6 +910,11 @@
       "name": "test-qemu-timers",
       "configurePreset": "riscv64-timers-test",
       "targets": ["test-qemu-timers"]
+    },
+    {
+      "name": "test-qemu-posix-libc",
+      "configurePreset": "riscv64-posix-libc-test",
+      "targets": ["test-qemu-posix-libc"]
     },
     {
       "name": "build-tty-service-image",
@@ -1664,6 +1678,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-timers-test" },
         { "type": "build", "name": "test-qemu-timers" }
+      ]
+    },
+    {
+      "name": "test-qemu-posix-libc",
+      "steps": [
+        { "type": "configure", "name": "riscv64-posix-libc-test" },
+        { "type": "build", "name": "test-qemu-posix-libc" }
       ]
     },
     {

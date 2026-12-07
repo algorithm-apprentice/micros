@@ -1,0 +1,175 @@
+#include "lib/posix/posix_internal.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <unistd.h>
+
+static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
+{
+    uint32_t out = 0;
+    int acc = oflag & O_ACCMODE;
+
+    if (
+        (oflag & ~(
+            O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND
+            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC
+        )) != 0
+    ) {
+        return false;
+    }
+    if (acc == O_RDONLY) {
+        out |= MICROS_VFS_OPEN_READ;
+    } else if (acc == O_WRONLY) {
+        out |= MICROS_VFS_OPEN_WRITE;
+    } else if (acc == O_RDWR) {
+        out |= MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE;
+    } else {
+        return false;
+    }
+    if ((oflag & O_CREAT) != 0) {
+        out |= MICROS_VFS_OPEN_CREATE;
+    }
+    if ((oflag & O_EXCL) != 0) {
+        out |= MICROS_VFS_OPEN_EXCLUSIVE;
+    }
+    if ((oflag & O_TRUNC) != 0) {
+        out |= MICROS_VFS_OPEN_TRUNC;
+    }
+    if ((oflag & O_APPEND) != 0) {
+        out |= MICROS_VFS_OPEN_APPEND;
+    }
+    if ((oflag & O_NONBLOCK) != 0) {
+        out |= MICROS_VFS_OPEN_NONBLOCK;
+    }
+    if ((oflag & O_DIRECTORY) != 0) {
+        out |= MICROS_VFS_OPEN_DIRECTORY;
+    }
+    if ((oflag & O_CLOEXEC) != 0) {
+        out |= MICROS_VFS_OPEN_CLOEXEC;
+    }
+    *vfs_flags_out = out;
+    return true;
+}
+
+static int fcn_reverse_fl(uint32_t vfs_flags)
+{
+    int out = 0;
+    bool r = (vfs_flags & MICROS_VFS_OPEN_READ) != 0;
+    bool w = (vfs_flags & MICROS_VFS_OPEN_WRITE) != 0;
+
+    if (r && w) {
+        out = O_RDWR;
+    } else if (w) {
+        out = O_WRONLY;
+    } else {
+        out = O_RDONLY;
+    }
+    if ((vfs_flags & MICROS_VFS_OPEN_APPEND) != 0) {
+        out |= O_APPEND;
+    }
+    if ((vfs_flags & MICROS_VFS_OPEN_NONBLOCK) != 0) {
+        out |= O_NONBLOCK;
+    }
+    return out;
+}
+
+int open(const char *path, int oflag, ...)
+{
+    uint32_t vfs_flags = 0;
+    mode_t mode = 0;
+    struct micros_application_vfs_result res;
+    enum micros_application_client_error err;
+
+    if (path == NULL || !fcn_translate_open_flags(oflag, &vfs_flags)) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if ((oflag & O_CREAT) != 0) {
+        va_list ap;
+
+        va_start(ap, oflag);
+        mode = (mode_t)va_arg(ap, unsigned int);
+        va_end(ap);
+    }
+    err = micros_application_open(
+        &micros_posix_client, path, vfs_flags, mode & UINT32_C(0777), &res
+    );
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return (int)res.descriptor;
+}
+
+int creat(const char *path, mode_t mode)
+{
+    return open(path, O_WRONLY | O_CREAT | O_TRUNC, mode);
+}
+
+int fcntl(int fd, int cmd, ...)
+{
+    struct micros_application_vfs_result res;
+    enum micros_application_client_error err;
+    int arg = 0;
+
+    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        return micros_posix_set_errno(EBADF);
+    }
+    if (cmd == F_SETFD || cmd == F_SETFL || cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
+        va_list ap;
+
+        va_start(ap, cmd);
+        arg = va_arg(ap, int);
+        va_end(ap);
+    }
+    if (cmd == F_GETFD) {
+        err = micros_application_fcntl((uint32_t)fd, MICROS_VFS_FCNTL_GETFD, 0, &res);
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            return micros_posix_fail_vfs(err, res.result);
+        }
+        return (res.descriptor & MICROS_VFS_FD_CLOEXEC) != 0 ? FD_CLOEXEC : 0;
+    }
+    if (cmd == F_SETFD) {
+        uint32_t vfs_arg = (arg & FD_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0;
+
+        err = micros_application_fcntl((uint32_t)fd, MICROS_VFS_FCNTL_SETFD, vfs_arg, &res);
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            return micros_posix_fail_vfs(err, res.result);
+        }
+        return 0;
+    }
+    if (cmd == F_GETFL) {
+        err = micros_application_fcntl((uint32_t)fd, MICROS_VFS_FCNTL_GETFL, 0, &res);
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            return micros_posix_fail_vfs(err, res.result);
+        }
+        return fcn_reverse_fl(res.descriptor);
+    }
+    if (cmd == F_SETFL) {
+        uint32_t vfs_arg = 0;
+
+        if ((arg & O_APPEND) != 0) {
+            vfs_arg |= MICROS_VFS_OPEN_APPEND;
+        }
+        if ((arg & O_NONBLOCK) != 0) {
+            vfs_arg |= MICROS_VFS_OPEN_NONBLOCK;
+        }
+        err = micros_application_fcntl((uint32_t)fd, MICROS_VFS_FCNTL_SETFL, vfs_arg, &res);
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            return micros_posix_fail_vfs(err, res.result);
+        }
+        return 0;
+    }
+    if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
+        uint32_t dup_flags = cmd == F_DUPFD_CLOEXEC ? MICROS_VFS_FD_CLOEXEC : 0;
+
+        if (arg < 0 || arg >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        err = micros_application_dup((uint32_t)fd, (uint32_t)arg, dup_flags, &res);
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            return micros_posix_fail_vfs(err, res.result);
+        }
+        return (int)res.descriptor;
+    }
+    return micros_posix_set_errno(EINVAL);
+}
