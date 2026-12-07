@@ -333,6 +333,15 @@
       }
     },
     {
+      "name": "riscv64-timers-test",
+      "displayName": "RISC-V 64 POSIX clocks, sleeps, and timers integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-timers-test",
+      "cacheVariables": {
+        "MICROS_BUILD_TIMERS_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -887,6 +896,11 @@
       "name": "test-qemu-credentials",
       "configurePreset": "riscv64-credentials-test",
       "targets": ["test-qemu-credentials"]
+    },
+    {
+      "name": "test-qemu-timers",
+      "configurePreset": "riscv64-timers-test",
+      "targets": ["test-qemu-timers"]
     },
     {
       "name": "build-tty-service-image",
@@ -1643,6 +1657,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-credentials-test" },
         { "type": "build", "name": "test-qemu-credentials" }
+      ]
+    },
+    {
+      "name": "test-qemu-timers",
+      "steps": [
+        { "type": "configure", "name": "riscv64-timers-test" },
+        { "type": "build", "name": "test-qemu-timers" }
       ]
     },
     {

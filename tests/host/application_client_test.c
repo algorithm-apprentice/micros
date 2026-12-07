@@ -27,6 +27,7 @@ enum fake_operation {
     FAKE_SIGSUSPEND,
     FAKE_JOB_CONTROL,
     FAKE_CREDENTIALS,
+    FAKE_TIMERS,
     FAKE_PROCESS_LIST,
     FAKE_OPEN,
     FAKE_CLOSE,
@@ -767,6 +768,48 @@ micros_runtime_result_t micros_runtime_call(
             valid = false;
         }
         break;
+    case FAKE_TIMERS:
+        if (destination == micros_application_pm_endpoint
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION) {
+            uint32_t mtype = message->type;
+            uint32_t op = read_u32(message->payload + 4);
+
+            valid = true;
+            *message = (struct micros_ipc_message){0};
+            message->source = micros_application_pm_endpoint;
+            message->type = MICROS_PM_MESSAGE_RESULT;
+            write_u32(message->payload + 0, MICROS_PM_PROTOCOL_VERSION);
+            write_u32(message->payload + 4, mtype);
+            if (mtype == MICROS_PM_MESSAGE_CLOCK) {
+                if (op == MICROS_PM_CLOCK_GETRES) {
+                    write_u64(message->payload + 24, MICROS_CLOCK_RESOLUTION_NS);
+                } else if (op == MICROS_PM_CLOCK_GETTIME) {
+                    write_u64(message->payload + 16, 42);
+                    write_u64(message->payload + 24, 500);
+                }
+            } else if (mtype == MICROS_PM_MESSAGE_NANOSLEEP) {
+                write_u32(message->payload + 8, (uint32_t)(int32_t)MICROS_PM_RESULT_INTERRUPTED);
+                write_u64(message->payload + 16, 1);
+                write_u64(message->payload + 24, 250);
+            } else if (mtype == MICROS_PM_MESSAGE_ITIMER) {
+                write_u64(message->payload + 16, UINT64_C(1500000000));
+                write_u64(message->payload + 24, UINT64_C(500000000));
+            } else if (mtype == MICROS_PM_MESSAGE_TIMER) {
+                if (op == MICROS_PM_TIMER_CREATE) {
+                    write_u32(message->payload + 12, 7);
+                } else if (op == MICROS_PM_TIMER_GETOVERRUN) {
+                    write_u32(message->payload + 12, 3);
+                } else if (op == MICROS_PM_TIMER_SETTIME || op == MICROS_PM_TIMER_GETTIME) {
+                    write_u64(message->payload + 16, UINT64_C(20000000));
+                    write_u64(message->payload + 24, UINT64_C(10000000));
+                }
+            } else {
+                valid = false;
+            }
+        } else {
+            valid = false;
+        }
+        break;
     case FAKE_PROCESS_LIST:
         valid = destination == micros_application_pm_endpoint
             && fake_process_list(message);
@@ -1070,6 +1113,43 @@ static bool test_pm_clients(void)
                 && micros_application_fchown(3, 1000, 2000, &vr) == MICROS_APPLICATION_CLIENT_OK
                 && micros_application_access(&client, "/f", MICROS_VFS_R_OK, &vr)
                     == MICROS_APPLICATION_CLIENT_OK
+            );
+        }
+        {
+            struct micros_application_time_result tr;
+
+            fake_reset(FAKE_TIMERS);
+            EXPECT_TRUE(
+                micros_application_clock_getres(MICROS_CLOCK_MONOTONIC, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.result == MICROS_PM_RESULT_OK && tr.nsec == MICROS_CLOCK_RESOLUTION_NS
+                && micros_application_clock_gettime(MICROS_CLOCK_REALTIME, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.sec == 42 && tr.nsec == 500
+                && micros_application_clock_settime(MICROS_CLOCK_REALTIME, 100, 0, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_nanosleep(2, 0, &tr) == MICROS_APPLICATION_CLIENT_OK
+                && tr.result == MICROS_PM_RESULT_INTERRUPTED && tr.sec == 1 && tr.nsec == 250
+                && micros_application_clock_nanosleep(
+                    MICROS_CLOCK_MONOTONIC, MICROS_TIMER_ABSTIME, 5, 0, &tr
+                ) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_alarm(5, &tr) == MICROS_APPLICATION_CLIENT_OK
+                && tr.value_u32 == 2
+                && micros_application_setitimer(MICROS_ITIMER_REAL, 1000, 500, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.sec == UINT64_C(1500000000) && tr.nsec == UINT64_C(500000000)
+                && micros_application_getitimer(MICROS_ITIMER_REAL, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_timer_create(MICROS_CLOCK_MONOTONIC, MICROS_SIGUSR1, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.value_u32 == 7
+                && micros_application_timer_settime(7, 0, 20000000, 10000000, &tr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && tr.sec == UINT64_C(20000000)
+                && micros_application_timer_gettime(7, &tr) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_timer_getoverrun(7, &tr) == MICROS_APPLICATION_CLIENT_OK
+                && tr.value_u32 == 3
+                && micros_application_timer_delete(7, &tr) == MICROS_APPLICATION_CLIENT_OK
             );
         }
     }
