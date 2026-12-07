@@ -234,8 +234,13 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
     case MICROS_VFS_TTY_COLLECT:
         tty_collect(fixture, request, response);
         break;
-    case MICROS_VFS_TTY_GET_TERMIOS:
     case MICROS_VFS_TTY_SET_TERMIOS:
+        response->result = vfs_test_fixture_lookup_backend_grant(
+            fixture, request->grant, fixture->tty_endpoint, MICROS_GRANT_PERMISSION_READ,
+            sizeof(struct micros_termios_wire)
+        ) != NULL ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_GRANT;
+        break;
+    case MICROS_VFS_TTY_GET_TERMIOS:
     case MICROS_VFS_TTY_FLUSH:
     case MICROS_VFS_TTY_GET_WINSIZE:
     case MICROS_VFS_TTY_SET_WINSIZE:

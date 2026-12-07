@@ -3774,7 +3774,7 @@ if(
             )
             # Keep the statically linked parser within the application image budget.
             set_property(SOURCE user/posix_sh/psh_lexer.c user/posix_sh/psh_parse.c
-                APPEND PROPERTY COMPILE_OPTIONS -Oz)
+                user/posix_sh/psh_expand.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
         else()
             micros_add_application(
                 micros_shell
@@ -3884,6 +3884,8 @@ if(
                 tests/qemu/posix_libc_probe.c)
             micros_add_posix_application(micros_posix_sysdb_probe sysdbtest
                 tests/qemu/posix_sysdb_probe.c)
+            # The system database probe and its scratch files share the bounded RAMFS seed.
+            target_compile_options(micros_posix_sysdb_probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz>)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
                 --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>"
                 --posix-sysdb-probe-elf "$<TARGET_FILE:micros_posix_sysdb_probe>")
@@ -3938,7 +3940,11 @@ if(
             --shell-elf "$<TARGET_FILE:micros_shell>"
         )
         set(MICROS_USERLAND_BASE_DEPENDENCIES micros_init micros_shell)
-        if(NOT MICROS_BUILD_POSIX_UTILS_TEST)
+        if(MICROS_BUILD_POSIX_LIBC_TEST)
+            # Retain cat for the probe's exec tests and leave room for writable fixtures.
+            list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
+            list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
+        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -7311,7 +7317,7 @@ elseif(MICROS_BUILD_TERMIOS_TEST)
             --serial-input-step-trigger "MICROS_TERMIOS_CANONICAL_INPUT"
             --serial-input-step-hex "6f6b047965730404"
             --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "657869740d"
+            --serial-input-step-hex "04"
             --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
             --exact-transcript-line "micros shell 0.1.0"
             --exact-transcript-line [=[micros$ /sbin/termiostest]=]
@@ -7320,7 +7326,7 @@ elseif(MICROS_BUILD_TERMIOS_TEST)
             --exact-transcript-line "MICROS_TERMIOS_CANONICAL_INPUT"
             --exact-transcript-line "okyes"
             --exact-transcript-line "MICROS_TERMIOS_CONSOLE_PASS"
-            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line [=[micros$ ]=]
             --exact-transcript-line "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events

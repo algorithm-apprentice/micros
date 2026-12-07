@@ -321,6 +321,11 @@ enum micros_vfs_core_error vfs_namespace_lookup_path_checked(
         *result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
+    if (vfs_console_path_is_selected(path, path_length)) {
+        /* Backend-only resolution must never return an inode hidden by the device. */
+        *result = MICROS_VFS_RESULT_ACCESS;
+        return MICROS_VFS_CORE_OK;
+    }
     if (use_backend_page && state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

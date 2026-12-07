@@ -104,6 +104,8 @@ enum {
 };
 
 #define MICROS_TERMIOS_DEFAULT_OFLAG (MICROS_TERMIOS_OPOST | MICROS_TERMIOS_ONLCR)
+/* QEMU virt increments the hardware time counter at 10 MHz. */
+#define MICROS_TTY_TICKS_PER_DECISECOND UINT64_C(1000000)
 
 enum micros_vfs_tty_ioctl_command {
     MICROS_VFS_TTY_IOCTL_TCGETS = 1,

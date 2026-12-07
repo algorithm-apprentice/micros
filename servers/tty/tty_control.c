@@ -48,6 +48,20 @@ micros_runtime_result_t micros_tty_control_irq_complete(void)
     );
 }
 
+uint64_t micros_tty_control_clock_read(void *context)
+{
+    (void)context;
+    micros_runtime_result_t ticks = micros_runtime_raw_syscall(
+        MICROS_TTY_CONTROL_CLOCK_READ, MICROS_TTY_CONTROL_VERSION, 0, 0, 0, 0, 0,
+        MICROS_SYSCALL_ABI_TTY_CONTROL
+    );
+
+    if (ticks < 0) {
+        __builtin_trap();
+    }
+    return (uint64_t)ticks;
+}
+
 micros_runtime_result_t micros_tty_control_diagnostic_register(
     micros_endpoint_t self_endpoint,
     uint8_t *snapshot

@@ -131,6 +131,7 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     bool has_grant;
     bool has_count_only;
     bool allow_flags;
+    bool timed_poll;
 
     if (message == NULL || request == NULL) {
         return MICROS_TTY_PROTOCOL_INVARIANT;
@@ -144,6 +145,7 @@ enum micros_tty_protocol_status micros_tty_decode_request(
         return MICROS_TTY_PROTOCOL_BAD_VERSION;
     }
     flags = read_u32_le(&message->payload[4]);
+    timed_poll = message->type == MICROS_TTY_MESSAGE_SUBMIT_READ && (flags & MICROS_TTY_READ_FLAG_DEADLINE) != 0;
     has_grant = (
         message->type == MICROS_TTY_MESSAGE_SUBMIT_READ
         || message->type == MICROS_TTY_MESSAGE_SUBMIT_WRITE
@@ -157,12 +159,13 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     );
     if (
         (!allow_flags && (flags & ~(message->type == MICROS_TTY_MESSAGE_SUBMIT_READ
-                                   ? MICROS_TTY_READ_FLAG_NONBLOCK : 0U)) != 0)
+                                   ? (MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE) : 0U)) != 0)
+        || (timed_poll && ((flags & MICROS_TTY_READ_FLAG_NONBLOCK) == 0 || read_u64_le(message->payload + 40) == 0))
         || (
             has_grant
             && (
                 !bytes_are_zero(&message->payload[20], 4)
-                || !bytes_are_zero(&message->payload[40], 8)
+                || (!timed_poll && !bytes_are_zero(&message->payload[40], 8))
             )
         )
         || (
@@ -189,6 +192,9 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     decoded.source = message->source;
     decoded.reply_token = message->reply_token;
     decoded.request_id = read_u64_le(&message->payload[8]);
+    if (timed_poll) {
+        decoded.deadline = read_u64_le(message->payload + 40);
+    }
     if (has_grant) {
         decoded.grant = read_u32_le(&message->payload[16]);
         decoded.grant_offset = read_u64_le(&message->payload[24]);
@@ -251,9 +257,10 @@ enum micros_tty_core_error micros_tty_build_result(
     return MICROS_TTY_CORE_OK;
 }
 
-void micros_tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing)
+void micros_tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing, uint64_t deadline)
 {
     write_u32_le(message->payload + 32, timing);
+    write_u64_le(message->payload + 40, deadline);
 }
 
 enum micros_tty_core_error micros_tty_state_initialize(

@@ -32,6 +32,8 @@ static int check_controls(int fd)
     if (!isatty(fd) || ttyname_r(fd, name, sizeof(name)) != 0 || strcmp(name, "/dev/console") != 0
         || stat(name, &by_path) != 0 || fstat(fd, &by_fd) != 0
         || !S_ISCHR(by_path.st_mode) || by_path.st_ino != by_fd.st_ino
+        || access(name, R_OK | W_OK) != 0 || access(name, X_OK) != -1 || errno != EACCES
+        || unlink(name) != -1 || errno != EACCES
         || tcgetsid(fd) != getsid(0) || ttyname_r(fd, name, 2) != ERANGE) {
         return 1;
     }

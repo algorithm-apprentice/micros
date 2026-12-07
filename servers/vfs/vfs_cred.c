@@ -471,6 +471,13 @@ enum micros_vfs_core_error vfs_cred_handle_access(
     }
     use_real = (request->mode & MICROS_VFS_ACCESS_EACCESS) == 0;
     want = request->mode & MICROS_VFS_ACCESS_MODE_MASK;
+    if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        result = vfs_cred_check_permission(proc, MICROS_VFS_MODE_CHAR | 0600, 0, 0, want, use_real)
+            ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_ACCESS;
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
     error = vfs_namespace_lookup_path_checked(
         state, proc, state->client_page, request->path_length, use_real, false, NULL, io, &resp,
         &result

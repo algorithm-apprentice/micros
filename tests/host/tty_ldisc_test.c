@@ -159,6 +159,29 @@ static bool test_noncanonical_vmin_vtime_and_output(void)
     return true;
 }
 
+static bool test_canonical_carriage_return(void)
+{
+    struct micros_tty_ldisc ld;
+    struct micros_tty_ldisc_effects effects;
+    uint8_t buffer[4];
+    size_t bytes, entries;
+
+    micros_tty_ldisc_init(&ld);
+    struct micros_termios_wire settings = ld.termios;
+
+    settings.c_iflag = MICROS_TERMIOS_INLCR;
+    settings.c_lflag |= MICROS_TERMIOS_TOSTOP;
+    settings.c_cc[MICROS_TERMIOS_VEOL] = '|';
+    micros_tty_ldisc_set_termios(&ld, &settings, false);
+    EXPECT_TRUE((ld.termios.c_lflag & MICROS_TERMIOS_TOSTOP) == 0);
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, '\n', &effects));
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, '\r', &effects));
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, '|', &effects));
+    EXPECT_TRUE(micros_tty_ldisc_read_stage(&ld, buffer, sizeof(buffer), &bytes, &entries));
+    EXPECT_TRUE(bytes == 3 && entries == 3 && memcmp(buffer, "\r\r|", bytes) == 0);
+    return true;
+}
+
 static bool test_randomized_ldisc_model(void)
 {
     struct micros_tty_ldisc ld;
@@ -211,6 +234,7 @@ int main(void)
 {
     if (
         !test_canonical_editing_eof_and_signals()
+        || !test_canonical_carriage_return()
         || !test_noncanonical_vmin_vtime_and_output()
         || !test_randomized_ldisc_model()
     ) {

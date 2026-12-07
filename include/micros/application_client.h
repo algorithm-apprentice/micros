@@ -227,8 +227,8 @@ enum micros_application_client_error micros_application_read(
     struct micros_application_vfs_result *result
 );
 
-enum micros_application_client_error micros_application_read_nonblocking(
-    struct micros_application_client *client, uint32_t descriptor, size_t count,
+enum micros_application_client_error micros_application_read_before(
+    struct micros_application_client *client, uint32_t descriptor, size_t count, uint64_t deadline,
     struct micros_application_vfs_result *result
 );
 

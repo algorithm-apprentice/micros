@@ -324,6 +324,7 @@ struct micros_vfs_request {
     uint32_t argument;
     micros_grant_t grant;
     uint64_t grant_offset;
+    uint64_t read_deadline;
     int64_t seek_offset;
     uint32_t count;
     uint32_t path_length;
@@ -412,6 +413,7 @@ struct micros_vfs_tty_request {
     micros_grant_t grant;
     uint64_t request_id;
     uint64_t count;
+    uint64_t deadline;
 };
 
 struct micros_vfs_tty_response {
@@ -419,6 +421,7 @@ struct micros_vfs_tty_response {
     uint32_t read_timing;
     uint64_t request_id;
     uint64_t transferred_count;
+    uint64_t deadline;
 };
 
 typedef enum micros_vfs_client_result

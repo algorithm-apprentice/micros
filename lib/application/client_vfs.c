@@ -458,7 +458,7 @@ static enum micros_application_client_error application_client_transfer(
     size_t page_offset,
     size_t count,
     uint32_t permissions,
-    uint32_t flags,
+    uint64_t deadline,
     struct micros_application_vfs_result *result
 )
 {
@@ -482,7 +482,10 @@ static enum micros_application_client_error application_client_transfer(
         &message.payload[0],
         MICROS_VFS_PROTOCOL_VERSION
     );
-    application_client_write_u32(&message.payload[4], flags);
+    if (deadline != 0) {
+        application_client_write_u32(&message.payload[4], MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE);
+        application_client_write_u64(&message.payload[32], deadline);
+    }
     application_client_write_u32(
         &message.payload[8],
         descriptor
@@ -509,6 +512,11 @@ static enum micros_application_client_error application_client_transfer(
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
+    if (deadline != 0
+        && (candidate.mode != 0 || (candidate.result == MICROS_VFS_RESULT_OK && candidate.count != 0
+                                    && candidate.position == 0))) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
     *result = candidate;
     return MICROS_APPLICATION_CLIENT_OK;
 }
@@ -533,11 +541,11 @@ enum micros_application_client_error application_client_write_staged(
     );
 }
 
-static enum micros_application_client_error read_with_flags(
+enum micros_application_client_error micros_application_read_before(
     struct micros_application_client *client,
     uint32_t descriptor,
     size_t count,
-    uint32_t flags,
+    uint64_t deadline,
     struct micros_application_vfs_result *result
 )
 {
@@ -558,7 +566,7 @@ static enum micros_application_client_error read_with_flags(
         0,
         count,
         MICROS_GRANT_PERMISSION_WRITE,
-        flags,
+        deadline,
         result
     );
 }
@@ -568,15 +576,7 @@ enum micros_application_client_error micros_application_read(
     struct micros_application_vfs_result *result
 )
 {
-    return read_with_flags(client, descriptor, count, 0, result);
-}
-
-enum micros_application_client_error micros_application_read_nonblocking(
-    struct micros_application_client *client, uint32_t descriptor, size_t count,
-    struct micros_application_vfs_result *result
-)
-{
-    return read_with_flags(client, descriptor, count, MICROS_VFS_READ_FLAG_NONBLOCK, result);
+    return micros_application_read_before(client, descriptor, count, 0, result);
 }
 
 enum micros_application_client_error micros_application_tty_ioctl(

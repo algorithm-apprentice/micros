@@ -202,7 +202,6 @@ enum micros_vfs_core_error vfs_console_call(
     struct micros_vfs_tty_response *response
 );
 
-void vfs_console_advance_request_id(struct micros_vfs_state *state, uint64_t request_id);
 
 enum micros_vfs_core_error vfs_namespace_handle_mkdir(
     struct micros_vfs_state *state,

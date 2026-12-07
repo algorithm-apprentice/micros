@@ -63,6 +63,19 @@ static bool delayed_read_completion_is_exact(
         && context->fixture.backend_grant_count == 1
         && context->state.next_tty_request_id == 2
     );
+    struct micros_vfs_request control = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    struct micros_termios_wire attributes = {.c_lflag = MICROS_TERMIOS_ICANON};
+
+    control.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    control.count = sizeof(attributes);
+    control.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, context->application_endpoint, MICROS_GRANT_PERMISSION_READ,
+        (const uint8_t *)&attributes, control.count
+    );
+    EXPECT_TRUE(micros_vfs_handle_request(&context->state, &control, &context->fixture.io, &action)
+                == MICROS_VFS_CORE_OK && action.result == MICROS_VFS_RESULT_OK
+                && action.transferred_count == 0
+                && context->state.next_tty_request_id == 2 && context->fixture.backend_grant_count == 1);
     selected = vfs_core_test_request(
         context,
         MICROS_VFS_MESSAGE_CLOSE

@@ -39,6 +39,7 @@ struct micros_tty_service_request {
     micros_grant_t grant;
     uint64_t grant_offset;
     uint64_t count;
+    uint64_t deadline;
 };
 
 struct micros_tty_service_completion {
@@ -47,6 +48,7 @@ struct micros_tty_service_completion {
     enum micros_tty_result result;
     uint64_t request_id;
     uint64_t transferred_count;
+    uint64_t deadline;
 };
 
 struct micros_tty_service_write_request {
@@ -70,7 +72,7 @@ struct micros_tty_service_state {
     struct micros_tty_service_completion write_completion;
 };
 
-_Static_assert(sizeof(struct micros_tty_service_state) <= 5248, "bounded TTY service state");
+_Static_assert(sizeof(struct micros_tty_service_state) <= 7360, "bounded TTY service state");
 _Static_assert(sizeof(struct micros_tty_service_write_request) <= 64, "bounded initial write candidate");
 
 typedef enum micros_tty_service_copy_result
@@ -86,6 +88,7 @@ typedef enum micros_tty_service_copy_result
 
 struct micros_tty_service_io {
     micros_tty_service_copy_fn copy;
+    uint64_t (*clock_read)(void *context);
     void *context;
     struct micros_tty_uart_state *uart;
     const struct micros_tty_uart_bus *bus;

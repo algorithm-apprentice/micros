@@ -552,6 +552,7 @@ void micros_service_main(void)
     };
     const struct micros_tty_service_io io = {
         .copy = service_copy,
+        .clock_read = micros_tty_control_clock_read,
         .context = NULL,
         .uart = &tty_uart,
         .bus = &bus,

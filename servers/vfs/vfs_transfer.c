@@ -13,7 +13,7 @@ enum micros_vfs_core_error vfs_create_backend_grant(
 {
     enum micros_vfs_backend_grant_result grant_result;
     /* Short controls may use the client page while console I/O retains the backend page. */
-    enum micros_vfs_page_owner owner = local == state->client_page
+    enum micros_vfs_page_owner owner = local == state->client_page && endpoint == state->tty_endpoint
         ? state->client_page_owner : state->backend_page_owner;
 
     if (
@@ -114,6 +114,14 @@ enum micros_vfs_core_error vfs_copy_application_path(
             *result = MICROS_VFS_RESULT_MALFORMED;
             return MICROS_VFS_CORE_OK;
         }
+    }
+    if (request->type != MICROS_VFS_MESSAGE_OPEN && request->type != MICROS_VFS_MESSAGE_STAT
+        && request->type != MICROS_VFS_MESSAGE_ACCESS
+        && vfs_console_path_is_selected(state->client_page, request->path_length)) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        *result = request->type == MICROS_VFS_MESSAGE_CHDIR || request->type == MICROS_VFS_MESSAGE_RMDIR
+            ? MICROS_VFS_RESULT_NOT_DIRECTORY : MICROS_VFS_RESULT_ACCESS;
+        return MICROS_VFS_CORE_OK;
     }
     *result = MICROS_VFS_RESULT_OK;
     return MICROS_VFS_CORE_OK;

@@ -49,10 +49,10 @@ enum micros_tty_service_error tty_service_handle_submit_read(
     struct micros_tty_service_reply_action *action
 );
 
-void tty_service_publish_read_completion(
+enum micros_tty_service_error tty_service_start_read_timeout(
     struct micros_tty_service_state *state,
-    enum micros_tty_result result,
-    uint64_t transferred_count
+    const struct micros_tty_service_io *io,
+    uint64_t *notification
 );
 
 enum micros_tty_service_error tty_service_handle_submit_write(

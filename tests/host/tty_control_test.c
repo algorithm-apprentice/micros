@@ -106,6 +106,18 @@ static bool test_contract_and_decode(void)
     EXPECT_TRUE(
         !micros_tty_control_complete_tuple_matches(&request)
     );
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_TTY_CONTROL_CLOCK_READ,
+        .a1 = MICROS_TTY_CONTROL_VERSION,
+        .a7 = MICROS_SYSCALL_ABI_TTY_CONTROL,
+    };
+    EXPECT_TRUE(micros_tty_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+                && request.command == MICROS_TTY_CONTROL_CLOCK_READ);
+    arguments.a2 = 1;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a2 = 0;
+    ++arguments.a1;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
     return true;
 }
 

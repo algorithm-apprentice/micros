@@ -40,6 +40,7 @@ struct micros_tty_request {
     uint64_t request_id;
     uint64_t grant_offset;
     uint64_t count;
+    uint64_t deadline;
 };
 
 struct micros_tty_effects {
@@ -54,12 +55,13 @@ struct micros_tty_state {
     uint8_t read_staging[MICROS_TTY_TRANSFER_MAX];
     uint16_t read_staging_length;
     bool read_staging_eof;
+    uint64_t input_ticks[MICROS_TTY_INPUT_CAPACITY];
     uint64_t receive_error_count;
     uint64_t input_drop_count;
     uint64_t echo_drop_count;
 };
 
-_Static_assert(sizeof(struct micros_tty_state) <= 4736, "bounded terminal state");
+_Static_assert(sizeof(struct micros_tty_state) <= 6784, "bounded terminal state");
 _Static_assert(sizeof(struct micros_tty_effects) <= 8, "bounded echo description");
 
 enum micros_tty_protocol_status micros_tty_decode_request(
@@ -75,7 +77,7 @@ enum micros_tty_core_error micros_tty_build_result(
     struct micros_ipc_message *message
 );
 
-void micros_tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing);
+void micros_tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing, uint64_t deadline);
 
 enum micros_tty_core_error micros_tty_state_initialize(
     struct micros_tty_state *state

@@ -1430,10 +1430,12 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 6223, "/secret/");
     req.open_flags = MICROS_VFS_OPEN_READ;
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
-    /* /dev/console is not a synthetic VFS pathname; access() returns NOT_FOUND, fchmod(0) NOT_SUPPORTED. */
+    /* The root-owned synthetic device exists but does not grant new non-root opens. */
     req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 6224, "/dev/console");
     req.mode = MICROS_VFS_F_OK;
-    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req.mode = MICROS_VFS_R_OK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
     memset(&req, 0, sizeof(req));
     req.version = MICROS_VFS_PROTOCOL_VERSION;
     req.type = MICROS_VFS_MESSAGE_FCHMOD;

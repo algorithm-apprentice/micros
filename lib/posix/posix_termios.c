@@ -39,8 +39,15 @@ static int terminal_operation(
         }
     }
     enum micros_application_client_error error;
+    bool retrying = false;
 
     for (;;) {
+        if (retrying && signal_epoch != micros_posix_signal_epoch) {
+            if (client != NULL) {
+                micros_posix_release_client(slot);
+            }
+            return micros_posix_set_errno(EINTR);
+        }
         error = micros_application_tty_ioctl(
             client, (uint32_t)fd, command, argument, size,
             input != NULL ? MICROS_GRANT_PERMISSION_READ : MICROS_GRANT_PERMISSION_WRITE, &result
@@ -56,6 +63,7 @@ static int terminal_operation(
             }
             return signal_epoch != micros_posix_signal_epoch ? micros_posix_set_errno(EINTR) : -1;
         }
+        retrying = true;
     }
     if (error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_VFS_RESULT_OK) {
         if (output != NULL) {

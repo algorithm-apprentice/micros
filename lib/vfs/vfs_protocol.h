@@ -2,6 +2,7 @@
 #define MICROS_LIB_VFS_PROTOCOL_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "micros/mfs.h"
 #include "micros/ramfs.h"
@@ -21,7 +22,11 @@ static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t cou
 
 static inline bool micros_vfs_request_flags_are_valid(uint32_t type, uint32_t flags)
 {
-    return (flags & ~(type == MICROS_VFS_MESSAGE_READ ? MICROS_VFS_READ_FLAG_NONBLOCK : 0U)) == 0;
+    uint32_t allowed = type == MICROS_VFS_MESSAGE_READ
+        ? MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE : 0U;
+
+    return (flags & ~allowed) == 0
+        && ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0 || (flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0);
 }
 
 static inline bool micros_vfs_transfer_result_is_valid(
@@ -29,7 +34,7 @@ static inline bool micros_vfs_transfer_result_is_valid(
 )
 {
     if (result == MICROS_VFS_RESULT_TIMED_WAIT) {
-        return type == MICROS_VFS_MESSAGE_READ && count == 0 && position == 0
+        return type == MICROS_VFS_MESSAGE_READ && count == 0 && position != 0
             && mode != 0 && mode <= UINT8_MAX;
     }
     if (result == MICROS_VFS_RESULT_TRY_DRAIN) {
@@ -69,7 +74,7 @@ static inline bool micros_vfs_success_fields_are_valid(
         return descriptor == 0 && mode == 0 && count == 0 && position == MICROS_VM_FILE_ADDRESS;
     case MICROS_VFS_MESSAGE_READ:
         return descriptor == 0 && count <= MICROS_VFS_TRANSFER_MAX
-            && (mode == 0 || (position == 0 && count != 0 && micros_vfs_read_timing_is_valid(mode, count)));
+            && (mode == 0 || (position != 0 && count != 0 && micros_vfs_read_timing_is_valid(mode, count)));
     case MICROS_VFS_MESSAGE_WRITE:
         return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX;
     case MICROS_VFS_MESSAGE_TTY_IOCTL:

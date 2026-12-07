@@ -26,6 +26,11 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
     struct micros_tty_service_reply_action *action
 )
 {
+    enum micros_tty_service_error metadata = micros_tty_service_validate_metadata(state);
+
+    if (metadata != MICROS_TTY_SERVICE_OK) {
+        return metadata;
+    }
     if (request->request_id == 0) {
         return tty_service_prepare_reply(
             request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED, 0, 0, action
@@ -104,6 +109,11 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
         if (flush && micros_tty_uart_flush(io->uart, io->bus, MICROS_TERMIOS_TCIFLUSH) != MICROS_TTY_UART_OK) {
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
+        if (flush || ((state->terminal.ldisc.termios.c_lflag ^ wire.c_lflag) & MICROS_TERMIOS_ICANON) != 0
+            || (state->terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] == 0
+                && wire.c_cc[MICROS_TERMIOS_VTIME] != 0)) {
+            tty_service_request_clear_bytes(state->terminal.input_ticks, sizeof(state->terminal.input_ticks));
+        }
         micros_tty_ldisc_set_termios(&state->terminal.ldisc, &wire, flush);
         if (tty_service_prepare_reply(
                 request->reply_token, request->type, MICROS_TTY_RESULT_OK,
@@ -117,8 +127,9 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
             (void)micros_tty_ldisc_read_ready(&state->terminal.ldisc, state->pending_read.count,
                                              &timed_wait, NULL, NULL);
             if (timed_wait) {
-                tty_service_publish_read_completion(state, MICROS_TTY_RESULT_TIMED_WAIT, 0);
-                notification = MICROS_TTY_EVENT_COMPLETION;
+                if (tty_service_start_read_timeout(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
+                    return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+                }
             } else if (micros_tty_service_complete_read(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
                 return MICROS_TTY_SERVICE_ERROR_INVARIANT;
             }

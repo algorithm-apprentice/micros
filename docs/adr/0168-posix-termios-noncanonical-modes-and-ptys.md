@@ -74,17 +74,17 @@ server and VFS pseudo-terminals:
     The existing PM calls still implement `tcgetpgrp` and `tcsetpgrp`.
   - PTY commands in the follow-up include `TIOCSCTTY`, `UNLOCKPT`, and `PTSNAME`.
 - Add `MICROS_VFS_RESULT_NOT_TTY` (`ENOTTY`), `MICROS_VFS_RESULT_TIMED_WAIT`
-  (carrying `(VMIN, VTIME)` metadata for noncanonical `VTIME > 0` reads), and
-  `MICROS_VFS_READ_FLAG_NONBLOCK` on `MICROS_VFS_MESSAGE_READ` so `read()` can
+  (carrying `VTIME` and the absolute hardware deadline), and
+  nonblocking and deadline flags on `MICROS_VFS_MESSAGE_READ` so `read()` can
   perform non-blocking inter-byte polls without mutating shared open-file
   `O_NONBLOCK` flags.
 - **VMIN/VTIME timing**:
   - `VMIN == 0, VTIME == 0`: immediate non-blocking return (`0` if empty).
   - `VMIN > 0, VTIME == 0`: VFS/TTY blocks natively until
     `available >= min(count, VMIN)` (or EOF / `EINTR`).
-  - `VMIN == 0, VTIME > 0`: timed wait up to `VTIME * 100 ms` via
-    `CLOCK_MONOTONIC` + bounded `nanosleep` + `MICROS_VFS_READ_FLAG_NONBLOCK`
-    in `lib/posix/posix_unistd.c` (preserving `EINTR` on signals).
+  - `VMIN == 0, VTIME > 0`: TTY returns an initial deadline of admission time
+    plus `VTIME * 100 ms` when there is no input. Libc uses bounded PM sleeps
+    between deadline-checked polls, preserving `EINTR` on signals.
   - `VMIN > 0, VTIME > 0`: blocks natively in VFS/TTY until the first byte
     arrives (no initial timeout), then runs the `VTIME * 100 ms` inter-byte
     timeout loop until `min(count, VMIN)` bytes arrive or the inter-byte timer
@@ -94,6 +94,13 @@ server and VFS pseudo-terminals:
     The console still has one asynchronous operation slot. A distinct console
     data request can report `EBUSY` while that slot is retained; scalar controls
     and the separate synchronous attribute bounce can make progress.
+
+TTY reads the 10 MHz `virt` counter through a scalar `TTY_CONTROL_CLOCK_READ`
+command under the existing exact TTY authority. The kernel supplies only the
+counter; TTY owns timestamping and read policy. A timed poll consumes a prefix
+eligible under its deadline and returns the last accepted byte's timestamp.
+Late input remains queued, even when a poll itself runs after the deadline.
+No general user counter permission or new IPC target is granted.
 
 The console preserves completed input lines; a terminal signal character
 discards the unfinished input line unless `NOFLSH` is set. Explicit input
@@ -106,8 +113,10 @@ settings remain in force in this slice.
 - Maintain a bounded pool of `MICROS_VFS_PTY_CAPACITY = 4` master/slave PTY
   pairs inside VFS (staying well within `MICROS_VFS_RESIDENT_PAGE_LIMIT = 80`).
 - Handle synthetic character-device paths in VFS without mutating RAMFS/MFS.
-  The console slice provides `open` and `stat` for the exact `/dev/console`
-  path; the following PTY paths are added with the PTY pool:
+  The console slice provides `open`, `stat`, and `access` for the exact
+  `/dev/console` path as a root-owned `0600` device. A descriptor inherited
+  across a credential change remains usable. The following PTY paths are
+  added with the PTY pool:
   - `/dev/ptmx` (`posix_openpt`): allocates a locked PTY pair and returns a
     `MICROS_VFS_OBJECT_PTY_MASTER` descriptor.
   - `/dev/pts/0` .. `/dev/pts/3`: opens the unlocked slave as

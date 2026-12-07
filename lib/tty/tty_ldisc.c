@@ -21,6 +21,11 @@ static bool ld_is_canon(const struct micros_tty_ldisc *ld)
     return (ld->termios.c_lflag & MICROS_TERMIOS_ICANON) != 0;
 }
 
+static uint32_t supported_flags(uint32_t old, uint32_t requested, uint32_t mask)
+{
+    return (old & ~mask) | (requested & mask);
+}
+
 static void ld_recompute_lines(struct micros_tty_ldisc *ld)
 {
     uint16_t completed = 0;
@@ -151,7 +156,20 @@ void micros_tty_ldisc_set_termios(
         return;
     }
     was_canon = ld_is_canon(ld);
-    ld->termios = *t;
+    ld->termios.c_iflag = supported_flags(ld->termios.c_iflag, t->c_iflag,
+        MICROS_TERMIOS_ISTRIP | MICROS_TERMIOS_IGNCR | MICROS_TERMIOS_ICRNL | MICROS_TERMIOS_INLCR);
+    ld->termios.c_oflag = supported_flags(ld->termios.c_oflag, t->c_oflag,
+        MICROS_TERMIOS_OPOST | MICROS_TERMIOS_ONLCR | MICROS_TERMIOS_OCRNL);
+    ld->termios.c_lflag = supported_flags(ld->termios.c_lflag, t->c_lflag,
+        MICROS_TERMIOS_ISIG | MICROS_TERMIOS_ICANON | MICROS_TERMIOS_ECHO | MICROS_TERMIOS_ECHOE
+        | MICROS_TERMIOS_ECHOK | MICROS_TERMIOS_ECHONL | MICROS_TERMIOS_NOFLSH);
+    ld->termios.c_ispeed = t->c_ispeed;
+    ld->termios.c_ospeed = t->c_ospeed;
+    for (size_t i = MICROS_TERMIOS_VEOF; i <= MICROS_TERMIOS_VTIME; ++i) {
+        if (i != MICROS_TERMIOS_VSTART && i != MICROS_TERMIOS_VSTOP) {
+            ld->termios.c_cc[i] = t->c_cc[i];
+        }
+    }
     now_canon = ld_is_canon(ld);
     if (flush_input) {
         micros_tty_ldisc_flush_input(ld);
@@ -361,7 +379,7 @@ bool micros_tty_ldisc_input_byte(
     }
 
     /* Keep the console's canonical filtering of unused control bytes. */
-    if (byte == '\t' || byte >= 0x20U) {
+    if (byte == '\t' || byte == '\r' || byte >= 0x20U) {
         ld_push_entry(ld, byte, 0, effects);
         if (!effects->input_dropped && echo) {
             effects->echo[0] = byte;

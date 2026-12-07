@@ -180,10 +180,12 @@ int micros_shell_run(
                 &read_result
             ) != MICROS_APPLICATION_CLIENT_OK
             || read_result.result != MICROS_VFS_RESULT_OK
-            || read_result.count == 0
             || read_result.count > sizeof(shell_line)
         ) {
             return -1;
+        }
+        if (read_result.count == 0) {
+            return shell_write_literal(client, "\n") ? 0 : -1;
         }
         for (action = 0; action < (int)read_result.count; ++action) {
             shell_line[action] = (char)client->page[action];

@@ -24,6 +24,7 @@ struct copy_fixture {
     size_t transfer_count;
     size_t transfer_attempts;
     size_t reject_transfer;
+    uint64_t ticks;
 };
 
 #define EXPECT_TRUE(expression) \
@@ -70,6 +71,13 @@ static void uart_write(void *context, uint8_t offset, uint8_t value)
 static const struct micros_tty_uart_bus bus = {
     .read = uart_read, .write = uart_write,
 };
+
+static uint64_t fixture_clock_read(void *context)
+{
+    const struct copy_fixture *fixture = context;
+
+    return fixture->ticks;
+}
 
 static void write_u32_le(uint8_t *bytes, uint32_t value)
 {
@@ -1120,9 +1128,9 @@ static bool test_console_nonblocking_read_and_raw_output(void)
 static bool test_pending_read_adopts_timed_mode(void)
 {
     struct micros_tty_service_state state;
-    struct copy_fixture fixture = {.result = MICROS_TTY_SERVICE_COPY_OK, .grant_length = 67};
+    struct copy_fixture fixture = {.result = MICROS_TTY_SERVICE_COPY_OK, .grant_length = 67, .ticks = 100};
     const struct micros_tty_service_io io = {
-        .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
+        .copy = copy_operation, .clock_read = fixture_clock_read, .context = &fixture, .uart = &uart, .bus = &bus,
     };
     struct micros_tty_service_reply_action action;
     struct micros_ipc_message request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
@@ -1149,8 +1157,92 @@ static bool test_pending_read_adopts_timed_mode(void)
     EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
                 && read_result(&action.message) == MICROS_TTY_RESULT_TIMED_WAIT
                 && read_u64_le(action.message.payload + 24) == 0 && read_u64_le(action.message.payload + 32) == 3
+                && read_u64_le(action.message.payload + 40) == 100 + 3 * MICROS_TTY_TICKS_PER_DECISECOND
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK
                 && !state.read_completion.active);
+    return true;
+}
+
+static bool test_timed_poll_deadline(void)
+{
+    struct micros_tty_service_state state;
+    struct copy_fixture fixture = {.result = MICROS_TTY_SERVICE_COPY_OK, .grant_length = 67};
+    const struct micros_tty_service_io io = {
+        .copy = copy_operation, .clock_read = fixture_clock_read, .context = &fixture, .uart = &uart, .bus = &bus,
+    };
+    struct micros_ipc_message request;
+    struct micros_tty_service_reply_action action;
+    uint64_t notification;
+
+    EXPECT_TRUE(initialize_service(&state));
+    state.terminal.ldisc.termios.c_lflag = 0;
+    state.terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VMIN] = 3;
+    state.terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] = 1;
+    fixture.ticks = 100;
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'a', &notification) == MICROS_TTY_SERVICE_OK);
+    request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 1);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK);
+    uint64_t deadline = read_u64_le(action.message.payload + 40);
+
+    EXPECT_TRUE(deadline == 100 + MICROS_TTY_TICKS_PER_DECISECOND
+                && read_u64_le(action.message.payload + 24) == 1
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+
+    uint64_t second_arrival = deadline - 1;
+
+    fixture.ticks = second_arrival;
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'b', &notification) == MICROS_TTY_SERVICE_OK);
+    fixture.ticks = deadline + 1;
+    request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 2, 7, 3, 7);
+    write_u32_le(request.payload + 4, MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE);
+    write_u64_le(request.payload + 40, deadline);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 2);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_u64_le(action.message.payload + 24) == 1 && fixture.remote[0] == 'b'
+                && read_u64_le(action.message.payload + 40) == second_arrival
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+
+    deadline = second_arrival + MICROS_TTY_TICKS_PER_DECISECOND;
+    fixture.ticks = deadline + 1;
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'c', &notification) == MICROS_TTY_SERVICE_OK);
+    request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 3, 7, 3, 6);
+    write_u32_le(request.payload + 4, MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE);
+    write_u64_le(request.payload + 40, deadline);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 3);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK && read_u64_le(action.message.payload + 24) == 0
+                && state.terminal.ldisc.input_count == 1);
+    return true;
+}
+
+static bool test_rejected_eof_read_keeps_delimiter(void)
+{
+    struct micros_tty_service_state state;
+    struct copy_fixture fixture = {.result = MICROS_TTY_SERVICE_COPY_OK, .grant_length = 67};
+    const struct micros_tty_service_io io = {
+        .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
+    };
+    struct micros_ipc_message request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
+    struct micros_tty_service_reply_action action;
+    uint64_t notification;
+
+    EXPECT_TRUE(initialize_service(&state));
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    fixture.result = MICROS_TTY_SERVICE_COPY_REJECTED;
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 4, &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_complete_read(&state, &io, &notification) == MICROS_TTY_SERVICE_OK
+                && notification == MICROS_TTY_EVENT_COMPLETION && state.terminal.ldisc.completed_line_count == 1);
+    request = identity_request(MICROS_TTY_MESSAGE_COLLECT, 1);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_GRANT);
     return true;
 }
 
@@ -1171,6 +1263,8 @@ int main(void)
         && test_input_transfers_at_full_boundary()
         && test_console_nonblocking_read_and_raw_output()
         && test_pending_read_adopts_timed_mode()
+        && test_timed_poll_deadline()
+        && test_rejected_eof_read_keeps_delimiter()
         && micros_tty_output_drain_test_run()
     ) ? 0 : 1;
 }
