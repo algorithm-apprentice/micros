@@ -506,6 +506,7 @@ enum micros_vfs_core_error vfs_namespace_lookup_path_checked(
     uint32_t path_length,
     bool use_real_ids,
     bool lookup_final_symlink,
+    uint8_t *scratch,
     const struct micros_vfs_io *io,
     struct micros_vfs_ramfs_response *response,
     enum micros_vfs_result *result

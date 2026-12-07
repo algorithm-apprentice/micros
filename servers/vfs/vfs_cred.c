@@ -1,20 +1,5 @@
 #include "servers/vfs/vfs_internal.h"
 
-static bool cred_path_is_console(const uint8_t *path, uint32_t path_length)
-{
-    static const char console_path[] = "/dev/console";
-
-    if (path_length != sizeof(console_path)) {
-        return false;
-    }
-    for (size_t i = 0; i < sizeof(console_path); ++i) {
-        if (path[i] != (uint8_t)console_path[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool vfs_cred_in_group(
     const struct micros_vfs_process_record *proc,
     uint32_t gid,
@@ -289,13 +274,9 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
             }
             return error;
         }
-        if (cred_path_is_console(state->client_page, request->path_length)) {
-            state->client_page_owner = MICROS_VFS_PAGE_FREE;
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
-            return MICROS_VFS_CORE_OK;
-        }
         error = vfs_namespace_lookup_path_checked(
-            state, proc, state->client_page, request->path_length, false, false, io, &resp, &result
+            state, proc, state->client_page, request->path_length, false, false, NULL, io, &resp,
+            &result
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
@@ -394,13 +375,9 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
             }
             return error;
         }
-        if (cred_path_is_console(state->client_page, request->path_length)) {
-            state->client_page_owner = MICROS_VFS_PAGE_FREE;
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
-            return MICROS_VFS_CORE_OK;
-        }
         error = vfs_namespace_lookup_path_checked(
-            state, proc, state->client_page, request->path_length, false, false, io, &resp, &result
+            state, proc, state->client_page, request->path_length, false, false, NULL, io, &resp,
+            &result
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
@@ -494,23 +471,9 @@ enum micros_vfs_core_error vfs_cred_handle_access(
     }
     use_real = (request->mode & MICROS_VFS_ACCESS_EACCESS) == 0;
     want = request->mode & MICROS_VFS_ACCESS_MODE_MASK;
-    if (cred_path_is_console(state->client_page, request->path_length)) {
-        const struct micros_vfs_vnode *root = &state->vnodes[proc->root_vnode - 1];
-
-        state->client_page_owner = MICROS_VFS_PAGE_FREE;
-        if (
-            !vfs_cred_check_permission(proc, root->mode, root->uid, root->gid, MICROS_VFS_X_OK, use_real)
-            || !vfs_cred_check_permission(
-                proc, MICROS_VFS_MODE_CHAR | UINT32_C(0666), 0, 0, want, use_real
-            )
-        ) {
-            result = MICROS_VFS_RESULT_ACCESS;
-        }
-        vfs_prepare_result(request, result, action);
-        return MICROS_VFS_CORE_OK;
-    }
     error = vfs_namespace_lookup_path_checked(
-        state, proc, state->client_page, request->path_length, use_real, false, io, &resp, &result
+        state, proc, state->client_page, request->path_length, use_real, false, NULL, io, &resp,
+        &result
     );
     state->client_page_owner = MICROS_VFS_PAGE_FREE;
     if (error != MICROS_VFS_CORE_OK) {
@@ -555,6 +518,10 @@ enum micros_vfs_core_error vfs_cred_handle_sync(
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
         return MICROS_VFS_CORE_OK;
     }
+    if (!vfs_find_process(state, ep, &slot)) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (sub_op == MICROS_VFS_SYNC_CRED_GROUPS) {
         uint32_t g[MICROS_CRED_GROUPS_MAX] = {
             (uint32_t)request->semantic_pid,
@@ -573,13 +540,11 @@ enum micros_vfs_core_error vfs_cred_handle_sync(
                 return MICROS_VFS_CORE_OK;
             }
         }
-        if (vfs_find_process(state, ep, &slot)) {
-            state->processes[slot].ngroups = (uint8_t)ngroups;
-            for (size_t i = 0; i < MICROS_CRED_GROUPS_MAX; ++i) {
-                state->processes[slot].groups[i] = g[i];
-            }
+        state->processes[slot].ngroups = (uint8_t)ngroups;
+        for (size_t i = 0; i < MICROS_CRED_GROUPS_MAX; ++i) {
+            state->processes[slot].groups[i] = g[i];
         }
-    } else if (vfs_find_process(state, ep, &slot)) {
+    } else {
         state->processes[slot].ruid = (uint32_t)request->semantic_pid;
         state->processes[slot].euid = (uint32_t)(request->semantic_pid >> 32);
         state->processes[slot].rgid = (uint32_t)request->image_token;

@@ -159,7 +159,8 @@ static enum micros_vfs_core_error call_spawn_lookup(
     if (caller_proc != NULL && caller_proc->euid != MICROS_CRED_UID_ROOT) {
         enum micros_vfs_result vfs_res = MICROS_VFS_RESULT_OK;
         enum micros_vfs_core_error err = vfs_namespace_lookup_path_checked(
-            state, caller_proc, path, decoded->path.size, false, false, io, response, &vfs_res
+            state, caller_proc, path, decoded->path.size, false, false,
+            state->spawn_executable_bytes, io, response, &vfs_res
         );
 
         if (err != MICROS_VFS_CORE_OK) {

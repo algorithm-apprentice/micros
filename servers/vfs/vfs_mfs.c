@@ -616,8 +616,6 @@ static bool setattr_node(const struct micros_vfs_mfs *mount,
     *reply = (struct micros_vfs_ramfs_response){
         .result = MICROS_RAMFS_RESULT_OK,
         .node = request->node,
-        .mode = request->mode,
-        .position = (uint64_t)request->uid | ((uint64_t)request->gid << 32),
     };
     return true;
 }

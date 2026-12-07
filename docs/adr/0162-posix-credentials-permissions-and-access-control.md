@@ -48,10 +48,10 @@ within the microkernel architecture:
     `setreuid`/`setresuid`/`setregid`/`setresgid`/`chown`/`fchown`);
   - `MICROS_CRED_GROUPS_MAX = 8` (satisfies `_POSIX_NGROUPS_MAX == 8`).
 - Extend RAMFS permission bits (`MICROS_RAMFS_MODE_PERMISSIONS`) from `0x01ff`
-  to `0x0fff` (matching `MICROS_MFS_MODE_PERMISSIONS`), adding:
-  - `MICROS_MODE_ISUID = 0x0800` (`04000`);
-  - `MICROS_MODE_ISGID = 0x0400` (`02000`);
-  - `MICROS_MODE_ISVTX = 0x0200` (`01000`).
+  to `0x0fff` (matching `MICROS_MFS_MODE_PERMISSIONS`), adding
+  `MICROS_RAMFS_MODE_ISUID` / `MICROS_VFS_MODE_ISUID` (`0x0800`, `04000`),
+  `MICROS_RAMFS_MODE_ISGID` / `MICROS_VFS_MODE_ISGID` (`0x0400`, `02000`), and
+  `MICROS_RAMFS_MODE_ISVTX` / `MICROS_VFS_MODE_ISVTX` (`0x0200`, `01000`).
 - Define `access()` flags in `include/micros/vfs.h`: `MICROS_VFS_F_OK` (`0`),
   `MICROS_VFS_X_OK` (`1`), `MICROS_VFS_W_OK` (`2`), `MICROS_VFS_R_OK` (`4`),
   and `MICROS_VFS_ACCESS_EACCESS` (`0x10`, effective-ID check for
@@ -102,9 +102,9 @@ within the microkernel architecture:
 
 - RAMFS nodes store `uid` and `gid` (`uint32_t`, defaulting to `0` for seed
   entries). `CREATE`/`MKDIR`/`MKFIFO` accept `(uid, gid)` in previously zero
-  payload bytes `[36..43]`. `MOUNT`/`LOOKUP`/`CREATE`/`MKDIR`/`MKFIFO`/`SETATTR`
-  return `(uid | gid << 32)` in `position` (`payload[32..39]`, which remains `0`
-  for root-owned nodes).
+  payload bytes `[36..43]`. `MOUNT`/`LOOKUP`/`CREATE`/`SETATTR` return
+  `(uid | gid << 32)` in `position` (`payload[32..39]`, which remains `0` for
+  root-owned nodes), while `MKDIR`/`MKFIFO` retain all-zero result payloads.
 - Add `MICROS_RAMFS_MESSAGE_SETATTR` (`0x0003000f`) supporting
   `MICROS_RAMFS_SETATTR_MODE`, `UID`, and `GID` updates.
 - MFS `reply_with_node` reports `(inode->uid | inode->gid << 32)` in

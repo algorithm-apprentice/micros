@@ -1390,6 +1390,44 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
 
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 622, "/secret/missing");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* Trailing slash on non-searchable directory requires X_OK (POSIX); bare dir stat succeeds! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 6220, "/secret");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 6221, "/secret/");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 6222, "/secret/");
+    req.mode = MICROS_VFS_F_OK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 6223, "/secret/");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* /dev/console is not a synthetic VFS pathname; access() returns NOT_FOUND, fchmod(0) NOT_SUPPORTED. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_ACCESS, 6224, "/dev/console");
+    req.mode = MICROS_VFS_F_OK;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    memset(&req, 0, sizeof(req));
+    req.version = MICROS_VFS_PROTOCOL_VERSION;
+    req.type = MICROS_VFS_MESSAGE_FCHMOD;
+    req.source = p1;
+    req.reply_token = 6225;
+    req.descriptor = 0;
+    req.mode = 0600;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+    /* SYNC_CRED for unknown endpoint fails closed with STATE (never OK). */
+    {
+        struct micros_vfs_control_request bad_sync = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_SYNC_CRED,
+            .source = context->state.pm_endpoint,
+            .reply_token = 952,
+            .lifecycle_token = MICROS_VFS_SYNC_CRED_IDS | (UINT64_C(0x107f) << 32),
+        };
+        struct micros_vfs_control_result_action ctrl_act;
+
+        CHECK(micros_vfs_handle_control(&context->state, &bad_sync, &context->fixture.io, &ctrl_act)
+              == MICROS_VFS_CORE_OK
+              && ctrl_act.result == MICROS_VFS_CONTROL_RESULT_STATE);
+    }
     req = path_request(context, p1, MICROS_VFS_MESSAGE_CHDIR, 623, "/secret");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
 
@@ -1450,6 +1488,25 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 636, "/sticky/u1000");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+    /* Sticky-bit lookup backend grant capacity failure must fail closed (NO_SPACE, file preserved)! */
+    context->fixture.backend_capacity_on_create_call = context->fixture.backend_create_calls + 2;
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 6360, "/sticky/u1000");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NO_SPACE);
+    context->fixture.backend_capacity_on_create_call = 0;
+
+    /* Sticky-bit rename checks BOTH source and destination parents (cannot move or overwrite u1000). */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 6361, "/sticky/u1001");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 6362, "/sticky/u1000", "/sticky/moved");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 6363, "/sticky/u1001", "/sticky/u1000");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 6364, "/sticky/u1001");
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
 
     /* Switch back to uid=1000: CAN unlink its own file in /sticky! */
     CHECK(sync_cred_ids(context, p1, 1000, 1000, 1000, 1000));

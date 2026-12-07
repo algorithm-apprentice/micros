@@ -1522,7 +1522,8 @@ static bool coordinator_credentials_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
     );
 
-    /* Reclaim root via saved UID 0, then permanently drop to 1000 via SETUID(1000), and drop p3 to 2000. */
+    /* Reclaim root via saved UID 0, verify SETREUID / SETRESUID / SETREGID / SETRESGID
+     * including MICROS_CRED_NO_CHANGE and saved-ID rules, then permanently drop to 1000. */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = MICROS_PM_MESSAGE_SETUID;
@@ -1535,6 +1536,84 @@ static bool coordinator_credentials_lifecycle(void)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
     );
+    /* SETREUID(500, MICROS_CRED_NO_CHANGE) while root: ruid=500, euid=0, suid=0. */
+    write_u32_sig(&msg.payload[4], MICROS_PM_CRED_SET_REUID);
+    write_u32_sig(&msg.payload[8], 500);
+    write_u32_sig(&msg.payload[12], MICROS_CRED_NO_CHANGE);
+    msg.reply_token = 40051;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].ruid == 500
+        && fixture.table.records[1].euid == 0
+        && fixture.table.records[1].suid == 0
+    );
+    /* SETRESUID(500, 600, 0) while root -> unprivileged SETRESUID(500, 700, -1) -> ACCESS;
+     * unprivileged SETRESUID(-1, 0, -1) reclaims saved UID 0! */
+    write_u32_sig(&msg.payload[4], MICROS_PM_CRED_SET_RESUID);
+    write_u32_sig(&msg.payload[8], 500);
+    write_u32_sig(&msg.payload[12], 600);
+    write_u32_sig(&msg.payload[16], 0);
+    msg.reply_token = 40052;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].euid == 600
+        && fixture.table.records[1].suid == 0
+    );
+    write_u32_sig(&msg.payload[8], 500);
+    write_u32_sig(&msg.payload[12], 700);
+    write_u32_sig(&msg.payload[16], MICROS_CRED_NO_CHANGE);
+    msg.reply_token = 40053;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+    );
+    write_u32_sig(&msg.payload[8], MICROS_CRED_NO_CHANGE);
+    write_u32_sig(&msg.payload[12], 0);
+    write_u32_sig(&msg.payload[16], MICROS_CRED_NO_CHANGE);
+    msg.reply_token = 40054;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].euid == 0
+    );
+    /* SETREGID(200, 300) while root -> sets rgid=200, egid=300, sgid=300; SETRESGID(-1, 200, 0). */
+    msg.type = MICROS_PM_MESSAGE_SETGID;
+    write_u32_sig(&msg.payload[4], MICROS_PM_CRED_SET_REGID);
+    write_u32_sig(&msg.payload[8], 200);
+    write_u32_sig(&msg.payload[12], 300);
+    write_u32_sig(&msg.payload[16], 0);
+    msg.reply_token = 40055;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].rgid == 200
+        && fixture.table.records[1].egid == 300
+        && fixture.table.records[1].sgid == 300
+    );
+    write_u32_sig(&msg.payload[4], MICROS_PM_CRED_SET_RESGID);
+    write_u32_sig(&msg.payload[8], MICROS_CRED_NO_CHANGE);
+    write_u32_sig(&msg.payload[12], 200);
+    write_u32_sig(&msg.payload[16], 0);
+    msg.reply_token = 40056;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_cred_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].rgid == 200
+        && fixture.table.records[1].egid == 200
+        && fixture.table.records[1].sgid == 0
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SETUID;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], MICROS_PM_CRED_SET_UID);
     write_u32_sig(&msg.payload[8], 1000);
     msg.reply_token = 4006;
