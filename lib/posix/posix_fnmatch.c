@@ -1,0 +1,209 @@
+#include "lib/posix/posix_sysdb_core.h"
+
+#include <ctype.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
+
+#ifndef MICROS_HOST_TEST
+#include <fnmatch.h>
+#endif
+
+static bool pfn_match_posix_class(const char *name, size_t len, unsigned char c)
+{
+    if (len == 5 && memcmp(name, "alnum", 5) == 0) return isalnum(c) != 0;
+    if (len == 5 && memcmp(name, "alpha", 5) == 0) return isalpha(c) != 0;
+    if (len == 5 && memcmp(name, "blank", 5) == 0) return c == ' ' || c == '\t';
+    if (len == 5 && memcmp(name, "cntrl", 5) == 0) return iscntrl(c) != 0;
+    if (len == 5 && memcmp(name, "digit", 5) == 0) return isdigit(c) != 0;
+    if (len == 5 && memcmp(name, "graph", 5) == 0) return isgraph(c) != 0;
+    if (len == 5 && memcmp(name, "lower", 5) == 0) return islower(c) != 0;
+    if (len == 5 && memcmp(name, "print", 5) == 0) return isprint(c) != 0;
+    if (len == 5 && memcmp(name, "punct", 5) == 0) return ispunct(c) != 0;
+    if (len == 5 && memcmp(name, "space", 5) == 0) return isspace(c) != 0;
+    if (len == 5 && memcmp(name, "upper", 5) == 0) return isupper(c) != 0;
+    if (len == 6 && memcmp(name, "xdigit", 6) == 0) return isxdigit(c) != 0;
+    return false;
+}
+
+/*
+ * Parses a bracket expression starting right after '['.
+ * Returns:
+ *   1 if closed and matched `ch` (*after_out points past ']'),
+ *   0 if closed and did not match `ch` (*after_out points past ']'),
+ *  -1 if unclosed (caller should treat '[' as a literal character).
+ */
+static int pfn_match_bracket(
+    const char *p,
+    unsigned char ch,
+    bool noescape,
+    const char **after_out
+)
+{
+    bool negate = false;
+    bool matched = false;
+    bool first = true;
+
+    if (*p == '!' || *p == '^') {
+        negate = true;
+        ++p;
+    }
+    while (*p != '\0' && (first || *p != ']')) {
+        first = false;
+        if (p[0] == '[' && p[1] == ':') {
+            const char *cls_start = p + 2;
+            const char *cls_end = cls_start;
+
+            while (*cls_end != '\0' && !(cls_end[0] == ':' && cls_end[1] == ']')) {
+                ++cls_end;
+            }
+            if (cls_end[0] == ':' && cls_end[1] == ']') {
+                if (pfn_match_posix_class(cls_start, (size_t)(cls_end - cls_start), ch)) {
+                    matched = true;
+                }
+                p = cls_end + 2;
+                continue;
+            }
+        }
+        {
+            unsigned char lo;
+
+            if (!noescape && *p == '\\' && p[1] != '\0') {
+                ++p;
+            }
+            lo = (unsigned char)*p++;
+            if (*p == '-' && p[1] != '\0' && p[1] != ']') {
+                unsigned char hi;
+
+                ++p;
+                if (!noescape && *p == '\\' && p[1] != '\0') {
+                    ++p;
+                }
+                hi = (unsigned char)*p++;
+                if (lo <= hi && ch >= lo && ch <= hi) {
+                    matched = true;
+                }
+            } else if (ch == lo) {
+                matched = true;
+            }
+        }
+    }
+    if (*p != ']') {
+        return -1;
+    }
+    *after_out = p + 1;
+    return (negate ? !matched : matched) ? 1 : 0;
+}
+
+static bool pfn_is_leading_period(const char *str_start, const char *s, int flags)
+{
+    if ((flags & MICROS_POSIX_FNM_PERIOD) == 0 || *s != '.') {
+        return false;
+    }
+    if (s == str_start) {
+        return true;
+    }
+    if ((flags & MICROS_POSIX_FNM_PATHNAME) != 0 && s[-1] == '/') {
+        return true;
+    }
+    return false;
+}
+
+int micros_posix_fnmatch(const char *pattern, const char *string, int flags)
+{
+    const char *p = pattern;
+    const char *s = string;
+    const char *star_p = NULL;
+    const char *star_s = NULL;
+    bool pathname = (flags & MICROS_POSIX_FNM_PATHNAME) != 0;
+    bool noescape = (flags & MICROS_POSIX_FNM_NOESCAPE) != 0;
+
+    if (pattern == NULL || string == NULL) {
+        return MICROS_POSIX_FNM_NOMATCH;
+    }
+    for (;;) {
+        if (*p == '*') {
+            if (pfn_is_leading_period(string, s, flags)) {
+                return MICROS_POSIX_FNM_NOMATCH;
+            }
+            while (*p == '*') {
+                ++p;
+            }
+            star_p = p;
+            star_s = s;
+            continue;
+        }
+        if (*s == '\0') {
+            return *p == '\0' ? 0 : MICROS_POSIX_FNM_NOMATCH;
+        }
+        if (*p == '?') {
+            if ((pathname && *s == '/') || pfn_is_leading_period(string, s, flags)) {
+                goto backtrack;
+            }
+            ++p;
+            ++s;
+            continue;
+        }
+        if (*p == '[') {
+            const char *after = NULL;
+            int br;
+
+            if ((pathname && *s == '/') || pfn_is_leading_period(string, s, flags)) {
+                /* Even an unclosed '[' cannot match '/' or '.'. */
+                goto backtrack;
+            }
+            br = pfn_match_bracket(p + 1, (unsigned char)*s, noescape, &after);
+            if (br == 1) {
+                p = after;
+                ++s;
+                continue;
+            }
+            if (br == 0) {
+                goto backtrack;
+            }
+            /* Unclosed '[': fall through to literal '[' match. */
+        }
+        if (!noescape && *p == '\\') {
+            if (p[1] == '\0') {
+                goto backtrack;
+            }
+            ++p;
+        }
+        if (*p != '\0' && *p == *s) {
+            if (pathname && *s == '/') {
+                /* Do not let an earlier '*' backtrack across a '/' boundary. */
+                star_p = NULL;
+                star_s = NULL;
+            }
+            ++p;
+            ++s;
+            continue;
+        }
+backtrack:
+        if (star_p != NULL) {
+            if (pathname && *star_s == '/') {
+                return MICROS_POSIX_FNM_NOMATCH;
+            }
+            if (*star_s == '\0') {
+                return MICROS_POSIX_FNM_NOMATCH;
+            }
+            ++star_s;
+            p = star_p;
+            s = star_s;
+            continue;
+        }
+        return MICROS_POSIX_FNM_NOMATCH;
+    }
+}
+
+#ifndef MICROS_HOST_TEST
+_Static_assert(MICROS_POSIX_FNM_NOMATCH == FNM_NOMATCH, "FNM_NOMATCH mismatch");
+_Static_assert(MICROS_POSIX_FNM_PATHNAME == FNM_PATHNAME, "FNM_PATHNAME mismatch");
+_Static_assert(MICROS_POSIX_FNM_PERIOD == FNM_PERIOD, "FNM_PERIOD mismatch");
+_Static_assert(MICROS_POSIX_FNM_NOESCAPE == FNM_NOESCAPE, "FNM_NOESCAPE mismatch");
+
+int fnmatch(const char *pattern, const char *string, int flags)
+{
+    return micros_posix_fnmatch(pattern, string, flags);
+}
+#endif

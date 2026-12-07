@@ -1540,6 +1540,7 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/test_kernel_directory_layout.py',
  'tests/host/application_client_test.c',
  'tests/host/posix_libc_test.c',
+ 'tests/host/posix_sysdb_test.c',
  'tests/host/posix_shell_test.c',
  'tests/host/posix_utils_test.c',
  'tests/host/bounded_sort_test.c',
@@ -2496,6 +2497,7 @@ GATE_INPUTS["test-qemu-timers"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",
+    "tests/qemu/posix_sysdb_probe.c",
     "include/posix/",
     "lib/posix/",
 )

@@ -3271,6 +3271,15 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_str.c
     )
     add_executable(
+        posix_sysdb_test
+        tests/host/posix_sysdb_test.c
+        lib/posix/posix_fnmatch.c
+        lib/posix/posix_glob.c
+        lib/posix/posix_regex.c
+        lib/posix/posix_pwdgrp.c
+    )
+    target_compile_definitions(posix_sysdb_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
         posix_shell_test
         tests/host/posix_shell_test.c
         user/posix_sh/psh_lexer.c
@@ -3427,6 +3436,7 @@ if(MICROS_BUILD_HOST_TESTS)
             bounded_sort_test
             application_client_test
             posix_libc_test
+            posix_sysdb_test
             posix_shell_test
             posix_utils_test
             pm_service_request_test
@@ -3474,6 +3484,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME bounded-sort COMMAND bounded_sort_test)
     add_test(NAME application-client COMMAND application_client_test)
     add_test(NAME posix-libc COMMAND posix_libc_test)
+    add_test(NAME posix-sysdb COMMAND posix_sysdb_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
@@ -3501,6 +3512,7 @@ if(MICROS_BUILD_HOST_TESTS)
         bounded_sort_test
         application_client_test
         posix_libc_test
+        posix_sysdb_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test
@@ -3527,6 +3539,7 @@ if(MICROS_BUILD_HOST_TESTS)
         bounded_sort_test
         application_client_test
         posix_libc_test
+        posix_sysdb_test
         posix_shell_test
         posix_utils_test
         pm_service_request_test
@@ -3697,6 +3710,12 @@ if(
             lib/posix/posix_unistd.c
             lib/posix/posix_dirent.c
             lib/posix/posix_stdio.c
+            lib/posix/posix_locale.c
+            lib/posix/posix_sysconf.c
+            lib/posix/posix_fnmatch.c
+            lib/posix/posix_glob.c
+            lib/posix/posix_regex.c
+            lib/posix/posix_pwdgrp.c
         )
         function(micros_add_posix_application target output_name)
             micros_add_application(
@@ -3835,10 +3854,18 @@ if(
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_timers_probe)
         endif()
         if(MICROS_BUILD_POSIX_LIBC_TEST)
+            foreach(_app micros_init micros_shell micros_echo micros_cat micros_ls micros_ps)
+                target_link_options("${_app}" PRIVATE -Wl,--discard-all)
+            endforeach()
             micros_add_posix_application(micros_posix_libc_probe posixtest
                 tests/qemu/posix_libc_probe.c)
-            list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>")
-            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_libc_probe)
+            micros_add_posix_application(micros_posix_sysdb_probe sysdbtest
+                tests/qemu/posix_sysdb_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS
+                --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>"
+                --posix-sysdb-probe-elf "$<TARGET_FILE:micros_posix_sysdb_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES
+                micros_posix_libc_probe micros_posix_sysdb_probe)
         endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -7242,9 +7269,12 @@ elseif(MICROS_BUILD_POSIX_LIBC_TEST)
             --marker "MICROS_POSIX_LIBC_CORE_PASS"
             --marker "MICROS_POSIX_LIBC_FS_PASS"
             --marker "MICROS_POSIX_LIBC_PROC_PASS"
+            --marker "MICROS_POSIX_LIBC_SYSDB_PASS"
             --marker "MICROS_POSIX_LIBC_TEST_PASS init=production shell=foreground resources=baseline"
             --serial-input-step-trigger "micros$$ "
             --serial-input-step-hex "2f7362696e2f706f736978746573740d"
+            --serial-input-step-trigger "micros$$ "
+            --serial-input-step-hex "2f7362696e2f7379736462746573740d"
             --serial-input-step-trigger "micros$$ "
             --serial-input-step-hex "657869740d"
             --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
@@ -7253,6 +7283,8 @@ elseif(MICROS_BUILD_POSIX_LIBC_TEST)
             --exact-transcript-line "MICROS_POSIX_LIBC_CORE_PASS"
             --exact-transcript-line "MICROS_POSIX_LIBC_FS_PASS"
             --exact-transcript-line "MICROS_POSIX_LIBC_PROC_PASS"
+            --exact-transcript-line "micros$$ /sbin/sysdbtest"
+            --exact-transcript-line "MICROS_POSIX_LIBC_SYSDB_PASS"
             --exact-transcript-line "micros$$ exit"
             --exact-transcript-line "MICROS_POSIX_LIBC_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
