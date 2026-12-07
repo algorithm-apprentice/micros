@@ -137,13 +137,14 @@ static enum micros_pm_coordinator_error notify_parent_status_change(
     return MICROS_PM_COORDINATOR_OK;
 }
 
-enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
+static enum micros_pm_coordinator_error deliver_pending_signals(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     struct micros_pm_process_handle target_handle,
     bool target_is_pm_caller,
-    bool *target_died
+    bool *target_died,
+    uint16_t *orphan_witness
 )
 {
     struct micros_pm_table *table = coordinator->table;
@@ -289,7 +290,10 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
         }
 
         if (dfl == MICROS_SIGNAL_DEFAULT_STOP) {
-            if (signo != MICROS_SIGSTOP && pm_job_is_pgrp_orphaned(table, target->pgid, target->sid)) {
+            uint16_t local_witness = 0;
+
+            if (signo != MICROS_SIGSTOP && pm_job_scan_orphan_witness(
+                    table, target->pgid, target->sid, orphan_witness != NULL ? orphan_witness : &local_witness)) {
                 continue;
             }
             if (backend->signal_stop == NULL) {
@@ -360,14 +364,28 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
     }
 }
 
-enum micros_pm_coordinator_error pm_coordinator_post_signal(
+enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    bool target_is_pm_caller,
+    bool *target_died
+)
+{
+    return deliver_pending_signals(coordinator, backend, backend_context, target_handle,
+                                   target_is_pm_caller, target_died, NULL);
+}
+
+enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     struct micros_pm_process_handle target_handle,
     uint32_t signo,
     bool target_is_pm_caller,
-    bool *target_died
+    bool *target_died,
+    uint16_t *orphan_witness
 )
 {
     struct micros_pm_process_record *target = &coordinator->table->records[target_handle.slot];
@@ -403,9 +421,9 @@ enum micros_pm_coordinator_error pm_coordinator_post_signal(
         if ((target->signals.caught & bit) != 0) {
             target->signals.pending |= bit;
         }
-        return pm_coordinator_deliver_pending_signals(
+        return deliver_pending_signals(
             coordinator, backend, backend_context, target_handle,
-            target_is_pm_caller, target_died
+            target_is_pm_caller, target_died, orphan_witness
         );
     }
     if (micros_signal_default_action(signo) == MICROS_SIGNAL_DEFAULT_STOP
@@ -416,10 +434,24 @@ enum micros_pm_coordinator_error pm_coordinator_post_signal(
         return MICROS_PM_COORDINATOR_OK;
     }
     target->signals.pending |= bit;
-    return pm_coordinator_deliver_pending_signals(
+    return deliver_pending_signals(
         coordinator, backend, backend_context, target_handle,
-        target_is_pm_caller, target_died
+        target_is_pm_caller, target_died, orphan_witness
     );
+}
+
+enum micros_pm_coordinator_error pm_coordinator_post_signal(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    uint32_t signo,
+    bool target_is_pm_caller,
+    bool *target_died
+)
+{
+    return pm_coordinator_post_group_signal(coordinator, backend, backend_context, target_handle,
+                                            signo, target_is_pm_caller, target_died, NULL);
 }
 
 static uint32_t fault_cause_to_signal(int32_t cause_code)

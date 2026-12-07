@@ -1224,6 +1224,21 @@ static bool pty_group_change_and_orphan_signals(void)
         == MICROS_PM_COORDINATOR_OK && response.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
         && ctx.reply_count == 1 && ctx.replies_at_last_stage == 1 && ctx.last_reply_token == 3503 && ctx.last_stage_ep == peer
         && ctx.last_stage.signo == MICROS_SIGUSR1 && fixture.table.records[background.slot].signals.pending == 0);
+
+    /* A group retains a qualifying live parent until delivery removes it. */
+    struct micros_pm_process_handle another;
+    COORDINATOR_EXPECT(micros_pm_fork_complete(&fixture.table, leader_handle, &leader->command, 4, peer + 1, 131, 81, &another)
+        == MICROS_PM_MODEL_OK);
+    struct micros_pm_process_record *second = &fixture.table.records[another.slot];
+    second->pgid = 3;
+    uint16_t witness = 0;
+    COORDINATOR_EXPECT(!pm_job_scan_orphan_witness(&fixture.table, 3, 2, &witness) && witness == background.slot);
+    COORDINATOR_EXPECT(!pm_job_scan_orphan_witness(&fixture.table, 3, 2, &witness) && witness == background.slot);
+    fixture.table.records[background.slot].state = MICROS_PM_PROCESS_EXITING;
+    COORDINATOR_EXPECT(!pm_job_scan_orphan_witness(&fixture.table, 3, 2, &witness) && witness == another.slot);
+    leader->state = MICROS_PM_PROCESS_EXITING;
+    COORDINATOR_EXPECT(pm_job_scan_orphan_witness(&fixture.table, 3, 2, &witness) && witness == MICROS_PM_PROCESS_CAPACITY);
+    COORDINATOR_EXPECT(pm_job_scan_orphan_witness(&fixture.table, 3, 2, &witness) && witness == MICROS_PM_PROCESS_CAPACITY);
     return true;
 }
 

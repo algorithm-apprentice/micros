@@ -96,14 +96,15 @@ static bool pgrp_exists_anywhere(const struct micros_pm_table *table, uint64_t p
     return false;
 }
 
-bool pm_job_is_pgrp_orphaned(
+bool pm_job_scan_orphan_witness(
     const struct micros_pm_table *table,
     uint64_t pgid,
-    uint64_t sid
+    uint64_t sid,
+    uint16_t *witness
 )
 {
-    for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        const struct micros_pm_process_record *rec = &table->records[i];
+    for (; *witness < MICROS_PM_PROCESS_CAPACITY; ++*witness) {
+        const struct micros_pm_process_record *rec = &table->records[*witness];
 
         if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->pgid != pgid || rec->sid != sid) {
             continue;
@@ -123,6 +124,13 @@ bool pm_job_is_pgrp_orphaned(
         }
     }
     return true;
+}
+
+bool pm_job_is_pgrp_orphaned(const struct micros_pm_table *table, uint64_t pgid, uint64_t sid)
+{
+    uint16_t witness = 0;
+
+    return pm_job_scan_orphan_witness(table, pgid, sid, &witness);
 }
 
 static bool pgrp_has_stopped_member(
@@ -223,6 +231,10 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
     if (signo == 0) {
         return MICROS_PM_COORDINATOR_OK;
     }
+    /* PM handles this batch without admitting another lifecycle request.
+     * Delivery can remove witnesses by exit/reparenting to init, but cannot
+     * add a witness to the group. Recheck the selected witness or scan on. */
+    uint16_t orphan_witness = 0;
     for (size_t k = 0; k < count; ++k) {
         struct micros_pm_process_record *rec = &table->records[target_slots[k]];
         struct micros_pm_process_handle handle = {
@@ -234,8 +246,8 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
         if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->generation != target_gens[k]) {
             continue;
         }
-        err = pm_coordinator_post_signal(
-            coordinator, backend, backend_context, handle, signo, false, &died
+        err = pm_coordinator_post_group_signal(
+            coordinator, backend, backend_context, handle, signo, false, &died, &orphan_witness
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
@@ -273,8 +285,8 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
                 *caller_reply_consumed = true;
             }
         }
-        err = pm_coordinator_post_signal(
-            coordinator, backend, backend_context, caller_handle, signo, true, &died
+        err = pm_coordinator_post_group_signal(
+            coordinator, backend, backend_context, caller_handle, signo, true, &died, &orphan_witness
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;

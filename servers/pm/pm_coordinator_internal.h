@@ -113,6 +113,16 @@ enum micros_pm_coordinator_error pm_coordinator_post_signal(
     bool target_is_pm_caller,
     bool *target_died
 );
+enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target,
+    uint32_t signo,
+    bool target_is_pm_caller,
+    bool *target_died,
+    uint16_t *orphan_witness
+);
 enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
@@ -146,6 +156,9 @@ bool pm_job_is_pgrp_orphaned(
     const struct micros_pm_table *table,
     uint64_t pgid,
     uint64_t sid
+);
+bool pm_job_scan_orphan_witness(
+    const struct micros_pm_table *table, uint64_t pgid, uint64_t sid, uint16_t *witness
 );
 enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
     struct micros_pm_coordinator *coordinator,
