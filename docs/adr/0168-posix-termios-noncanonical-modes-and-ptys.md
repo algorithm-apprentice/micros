@@ -129,6 +129,9 @@ settings remain in force in this slice.
   linked through an indexed record per process. A wake checks the head of
   each list and removes only completed requests. Each blocked call retains
   the exact source endpoint, grant, descriptor, and one-shot reply token.
+  Blocking writes retain a committed count and finish the suffix as space
+  opens; interruption, a rejected suffix copy or a close returns an already
+  committed prefix. With no progress, each reports its corresponding error.
   Duplication and fork share open descriptions and do not create a new mate.
 - Handle synthetic character-device paths in VFS without mutating RAMFS/MFS.
   The console slice provides `open`, `stat`, and `access` for the exact
@@ -168,6 +171,8 @@ and no room. A canonical line retains up to 255 bytes and its delimiter;
 excess input is discarded so the delimiter can always make an overlong line
 readable. The output ring stores 512 bytes. `ONLCR` never commits only half
 of a conversion; echo that would overflow the ring is discarded as a unit.
+In canonical PTY mode, ordinary bytes survive after special-character handling.
+Flush input and output refer to the side named by the descriptor.
 The slave supports canonical and noncanonical `VTIME=0` reads. Requests for
 noncanonical `VTIME>0` fail with `ENOTSUP` until VFS has a clock source.
 Signal characters still undergo line processing; session attachment,

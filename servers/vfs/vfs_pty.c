@@ -136,8 +136,8 @@ static void pty_metadata(
     action->mode = slave == NULL ? PTY_MASTER_MODE : PTY_SLAVE_MODE;
     action->uid = slave == NULL ? 0 : slave->uid;
     action->gid = slave == NULL ? 0 : slave->gid;
-    /* Character devices use low-word identities; the console occupies 1. */
-    action->position = (uint64_t)index + 1;
+    /* The console occupies 1 and anonymous pipes occupy 2 through capacity+1. */
+    action->position = (uint64_t)index + MICROS_VFS_PIPE_CAPACITY + 1;
 }
 
 void vfs_pty_fstat(
@@ -300,17 +300,23 @@ static enum micros_vfs_result pty_scalar_ioctl(
         return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_TTY_IOCTL_TCDRAIN:
         return pair->output_count == 0 ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_TRY_DRAIN;
-    case MICROS_VFS_TTY_IOCTL_TCFLSH:
-        if (request->grant_offset > MICROS_TERMIOS_TCIOFLUSH) {
+    case MICROS_VFS_TTY_IOCTL_TCFLSH: {
+        uint64_t selector = request->grant_offset;
+
+        if (selector > MICROS_TERMIOS_TCIOFLUSH) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if (request->grant_offset != MICROS_TERMIOS_TCIFLUSH) {
+        if (pty_endpoint_is_master(file) && selector != MICROS_TERMIOS_TCIOFLUSH) {
+            selector = selector == MICROS_TERMIOS_TCIFLUSH ? MICROS_TERMIOS_TCOFLUSH : MICROS_TERMIOS_TCIFLUSH;
+        }
+        if (selector != MICROS_TERMIOS_TCIFLUSH) {
             pair->output_head = pair->output_count = 0;
         }
-        if (request->grant_offset != MICROS_TERMIOS_TCOFLUSH) {
+        if (selector != MICROS_TERMIOS_TCOFLUSH) {
             micros_tty_ldisc_flush_input(&pair->line);
         }
         return MICROS_VFS_RESULT_OK;
+    }
     case MICROS_VFS_TTY_IOCTL_TCGETSID:
         return MICROS_VFS_RESULT_NOT_TTY;
     default:

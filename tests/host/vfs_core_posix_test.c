@@ -1619,7 +1619,7 @@ static bool pty_overlong_line_delimiter(struct vfs_core_test_context *context)
     struct micros_vfs_request request;
     uint32_t master;
     uint32_t slave;
-    uint8_t long_line[MICROS_TTY_LDISC_INPUT_CAPACITY];
+    uint8_t long_line[MICROS_TTY_LDISC_INPUT_CAPACITY + 1];
 
     CHECK(pty_open_pair(context, &master, &slave));
     CHECK(share_end(context, slave, first_writer));
@@ -1627,19 +1627,18 @@ static bool pty_overlong_line_delimiter(struct vfs_core_test_context *context)
     CHECK(dispatch(context, &request, &action) && !action.active);
     micros_grant_t read_grant = request.grant;
 
-    memset(long_line, 'x', sizeof(long_line));
+    memset(long_line, 'x', sizeof(long_line) - 1);
+    long_line[sizeof(long_line) - 1] = '\n';
     request = transfer(context, context->application_endpoint, master, 711, long_line, sizeof(long_line));
     CHECK(dispatch(context, &request, &action) && action.active && action.result == MICROS_VFS_RESULT_OK
-          && action.transferred_count == sizeof(long_line) && context->fixture.async_reply_count == 0);
-    request = transfer(context, context->application_endpoint, master, 712, (const uint8_t *)"\n", 1);
-    CHECK(dispatch(context, &request, &action) && action.active && action.result == MICROS_VFS_RESULT_OK
-          && action.transferred_count == 1 && context->fixture.async_reply_count == 1);
+          && action.transferred_count == sizeof(long_line) && context->fixture.async_reply_count == 1);
     const struct micros_vfs_result_action *reply = &context->fixture.async_replies[0];
     const uint8_t *bytes = vfs_test_fixture_application_bytes(&context->fixture, read_grant);
 
     CHECK(reply->reply_token == 710 && reply->result == MICROS_VFS_RESULT_OK
-          && reply->transferred_count == sizeof(long_line) && bytes != NULL
-          && memcmp(bytes, long_line, sizeof(long_line) - 1) == 0 && bytes[sizeof(long_line) - 1] == '\n');
+          && reply->transferred_count == MICROS_TTY_LDISC_INPUT_CAPACITY && bytes != NULL
+          && memcmp(bytes, long_line, MICROS_TTY_LDISC_INPUT_CAPACITY - 1) == 0
+          && bytes[MICROS_TTY_LDISC_INPUT_CAPACITY - 1] == '\n');
     CHECK(exit_process(context, first_writer));
     CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
     CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
@@ -1735,6 +1734,56 @@ static bool pty_ordered_output(struct vfs_core_test_context *context)
     CHECK(dispatch(context, &request, &action) && action.transferred_count == 1
           && vfs_test_fixture_application_bytes(&context->fixture, request.grant)[0] == 'y');
     CHECK(exit_process(context, first_writer) && exit_process(context, second_writer));
+    CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
+static bool pty_blocking_write_progress(struct vfs_core_test_context *context, bool interrupt)
+{
+    struct micros_vfs_result_action action;
+    uint32_t master;
+    uint32_t slave;
+    uint8_t fill[MICROS_VFS_PTY_OUTPUT_CAPACITY - 1];
+
+    CHECK(pty_open_pair(context, &master, &slave));
+    CHECK(share_end(context, slave, first_writer));
+    memset(fill, 'x', sizeof(fill));
+    struct micros_vfs_request request = transfer(context, context->application_endpoint, slave, 728, fill, sizeof(fill));
+
+    CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == sizeof(fill));
+    request = transfer(context, first_writer, slave, 729, (const uint8_t *)"abc", 3);
+    CHECK(dispatch(context, &request, &action) && !action.active && context->fixture.async_reply_count == 0);
+    if (interrupt) {
+        struct micros_vfs_control_result_action control_action;
+        struct micros_vfs_control_request cancel = {
+            .source = context->fixture.pm_endpoint, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS, .reply_token = 730,
+            .lifecycle_token = MICROS_VFS_INTERRUPT_ALL, .child_endpoint = first_writer,
+        };
+
+        CHECK(micros_vfs_handle_control(&context->state, &cancel, &context->fixture.io, &control_action)
+              == MICROS_VFS_CORE_OK && control_action.result == MICROS_VFS_CONTROL_RESULT_OK);
+    }
+    request = transfer(context, context->application_endpoint, master, 731, NULL, MICROS_VFS_PTY_OUTPUT_CAPACITY);
+    CHECK(dispatch(context, &request, &action) && action.transferred_count == MICROS_VFS_PTY_OUTPUT_CAPACITY);
+    const uint8_t *bytes = vfs_test_fixture_application_bytes(&context->fixture, request.grant);
+
+    CHECK(bytes != NULL && memcmp(bytes, fill, sizeof(fill)) == 0 && bytes[sizeof(fill)] == 'a');
+    CHECK(context->fixture.async_reply_count == 1 && context->fixture.async_replies[0].reply_token == 729
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_replies[0].transferred_count == (interrupt ? 1 : 3));
+    request = transfer(context, context->application_endpoint, master, 732, NULL, 4);
+    request.flags = MICROS_VFS_READ_FLAG_NONBLOCK;
+    CHECK(dispatch(context, &request, &action));
+    if (interrupt) {
+        CHECK(action.result == MICROS_VFS_RESULT_AGAIN);
+    } else {
+        CHECK(action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 2
+              && memcmp(vfs_test_fixture_application_bytes(&context->fixture, request.grant), "bc", 2) == 0);
+    }
+    CHECK(exit_process(context, first_writer));
     CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
     CHECK(fd_call(context, context->application_endpoint, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
@@ -1842,5 +1891,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && credentials_and_permissions_test(context)
         && pty_pair_lifecycle(context) && pty_overlong_line_delimiter(context)
         && pty_retained_read_lifetime(context) && pty_ordered_output(context)
+        && pty_blocking_write_progress(context, false) && pty_blocking_write_progress(context, true)
         && pty_close_order_model(context) && pty_permissions(context);
 }

@@ -391,8 +391,8 @@ static bool ld_input_byte(
         return true;
     }
 
-    /* Keep the console's canonical filtering of unused control bytes. */
-    if (byte == '\t' || byte == '\r' || byte >= 0x20U) {
+    /* PTYs pass ordinary bytes; preserve the legacy UART console filter. */
+    if (stream || byte == '\t' || byte == '\r' || byte >= 0x20U) {
         if (ld_push_entry(ld, byte, 0, effects, stream) && echo) {
             effects->echo[0] = byte;
             effects->echo_count = 1;

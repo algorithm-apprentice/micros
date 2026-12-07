@@ -312,6 +312,7 @@ struct micros_vfs_pty_waiter {
     micros_endpoint_t endpoint;
     micros_grant_t grant;
     uint32_t count;
+    uint16_t committed;
     uint16_t descriptor;
     uint16_t pair;
     uint16_t previous;

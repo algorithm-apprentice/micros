@@ -14,6 +14,14 @@
 #include "lib/runtime/memory.h"
 #include "micros/termios.h"
 
+static ssize_t fail_transfer(enum micros_application_client_error error, enum micros_vfs_result result)
+{
+    if (error == MICROS_APPLICATION_CLIENT_OK && result == MICROS_VFS_RESULT_ACCESS) {
+        return micros_posix_set_errno(EBADF);
+    }
+    return micros_posix_fail_vfs(error, result);
+}
+
 static __attribute__((noinline)) ssize_t read_timed(
     uint32_t fd, uint8_t *buffer, size_t count, size_t received, uint32_t timing, uint64_t deadline,
     sig_atomic_t signal_epoch
@@ -51,7 +59,7 @@ static __attribute__((noinline)) ssize_t read_timed(
 
         if (error != MICROS_APPLICATION_CLIENT_OK
             || (result.result != MICROS_VFS_RESULT_OK && result.result != MICROS_VFS_RESULT_AGAIN)) {
-            return received != 0 ? (ssize_t)received : micros_posix_fail_vfs(
+            return received != 0 ? (ssize_t)received : fail_transfer(
                 error, error == MICROS_APPLICATION_CLIENT_OK ? result.result : MICROS_VFS_RESULT_IO
             );
         }
@@ -108,7 +116,7 @@ ssize_t read(int fd, void *buf, size_t count)
     if (err != MICROS_APPLICATION_CLIENT_OK
         || (res.result != MICROS_VFS_RESULT_OK && res.result != MICROS_VFS_RESULT_TIMED_WAIT)) {
         micros_posix_release_client(slot);
-        return micros_posix_fail_vfs(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : MICROS_VFS_RESULT_IO);
+        return fail_transfer(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : MICROS_VFS_RESULT_IO);
     }
     if (res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
@@ -147,7 +155,7 @@ ssize_t write(int fd, const void *buf, size_t count)
     err = micros_application_write(client, (uint32_t)fd, (const uint8_t *)buf, chunk, &res);
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
+        return fail_transfer(err, res.result);
     }
     return (ssize_t)res.count;
 }

@@ -116,10 +116,11 @@ static int check_raw(int fd, const struct termios *original)
 
 static int pty_controls(int master, int slave, const char *name, struct termios *settings)
 {
-    struct stat by_path, by_fd;
+    struct stat by_path, by_fd, pipe_info;
     struct winsize window = {.ws_row = 52, .ws_col = 100, .ws_xpixel = 800, .ws_ypixel = 480};
     struct winsize readback = {0};
     char tty_path[32];
+    int ends[2];
 
     if (!isatty(master) || !isatty(slave) || ttyname_r(slave, tty_path, sizeof(tty_path)) != 0
         || strcmp(tty_path, name) != 0 || stat(name, &by_path) != 0 || fstat(slave, &by_fd) != 0
@@ -127,6 +128,19 @@ static int pty_controls(int master, int slave, const char *name, struct termios 
         || by_path.st_ino != by_fd.st_ino || by_path.st_uid != getuid()
         || access(name, R_OK | W_OK) != 0 || ptsname_r(slave, tty_path, sizeof(tty_path)) != EINVAL) {
         return 21;
+    }
+    if (pipe(ends) != 0 || fstat(ends[0], &pipe_info) != 0
+        || (pipe_info.st_dev == by_fd.st_dev && pipe_info.st_ino == by_fd.st_ino)
+        || close(ends[0]) != 0 || close(ends[1]) != 0) {
+        return 29;
+    }
+    int read_only = open(name, O_RDONLY | O_NOCTTY);
+    int write_only = open(name, O_WRONLY | O_NOCTTY);
+    char byte;
+
+    if (read_only < 0 || write_only < 0 || write(read_only, "x", 1) != -1 || errno != EBADF
+        || read(write_only, &byte, 1) != -1 || errno != EBADF || close(read_only) != 0 || close(write_only) != 0) {
+        return 30;
     }
     if (ioctl(master, TIOCSWINSZ, &window) != 0 || ioctl(slave, TIOCGWINSZ, &readback) != 0
         || memcmp(&window, &readback, sizeof(window)) != 0 || tcgetattr(slave, settings) != 0
@@ -153,6 +167,12 @@ static int pty_data(int master, int slave, struct termios *settings)
         || write(master, "\004", 1) != 1 || read(slave, bytes, sizeof(bytes)) != 0) {
         return 24;
     }
+    settings->c_lflag &= ~ISIG;
+    if (tcsetattr(slave, TCSANOW, settings) != 0 || write(master, "\003\n", 2) != 2
+        || read(slave, bytes, sizeof(bytes)) != 2 || memcmp(bytes, "\003\n", 2) != 0
+        || tcflush(slave, TCOFLUSH) != 0) {
+        return 31;
+    }
     cfmakeraw(settings);
     settings->c_cc[VTIME] = 1;
     if (tcsetattr(slave, TCSANOW, settings) != -1 || errno != ENOTSUP) {
@@ -169,12 +189,19 @@ static int pty_data(int master, int slave, struct termios *settings)
         || fcntl(slave, F_SETFL, 0) != 0) {
         return 26;
     }
+    if (fcntl(master, F_SETFL, O_NONBLOCK) != 0 || write(master, "s", 1) != 1 || write(slave, "m", 1) != 1
+        || tcflush(master, TCIFLUSH) != 0 || read(master, bytes, sizeof(bytes)) != -1 || errno != EAGAIN
+        || read(slave, bytes, 1) != 1 || bytes[0] != 's' || fcntl(master, F_SETFL, 0) != 0) {
+        return 32;
+    }
     return 0;
 }
 
 static int pty_child_exchange(int master, int slave)
 {
-    char bytes[8];
+    /* One slave write exceeds the 512-byte master-side queue. */
+    static char payload[600];
+    char bytes[64];
     pid_t child = fork();
     int status;
 
@@ -184,16 +211,38 @@ static int pty_child_exchange(int master, int slave)
             _exit(1);
         }
         (void)alarm(1);
-        if (read(slave, bytes, sizeof(bytes)) != -1 || errno != EINTR || alarm_received != SIGALRM
-            || write(slave, "child\n", 6) != 6) {
+        if (read(slave, bytes, sizeof(bytes)) != -1 || errno != EINTR || alarm_received != SIGALRM) {
             _exit(2);
+        }
+        memset(payload, 'p', sizeof(payload));
+        payload[sizeof(payload) - 1] = 'q';
+        if (write(slave, payload, sizeof(payload)) != sizeof(payload)) {
+            _exit(3);
         }
         /* Normal exit releases the last subsidiary open description. */
         _exit(0);
     }
-    if (child < 0 || close(slave) != 0 || read(master, bytes, sizeof(bytes)) != 6
-        || memcmp(bytes, "child\n", 6) != 0 || read(master, bytes, sizeof(bytes)) != 0
-        || waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 0
+    if (child < 0 || close(slave) != 0) {
+        return 27;
+    }
+    size_t received = 0;
+    while (received < sizeof(payload)) {
+        ssize_t count = read(master, bytes, sizeof(bytes));
+
+        if (count <= 0 || (size_t)count > sizeof(payload) - received) {
+            return 27;
+        }
+        for (size_t i = 0; i < (size_t)count; ++i) {
+            char expected = received + i == sizeof(payload) - 1 ? 'q' : 'p';
+
+            if (bytes[i] != expected) {
+                return 27;
+            }
+        }
+        received += (size_t)count;
+    }
+    if (read(master, bytes, sizeof(bytes)) != 0 || waitpid(child, &status, 0) != child
+        || !WIFEXITED(status) || WEXITSTATUS(status) != 0
         || write(master, "x", 1) != -1 || errno != EIO) {
         return 27;
     }
