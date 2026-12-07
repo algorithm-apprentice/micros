@@ -154,16 +154,21 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
     struct micros_pm_process_handle caller_handle,
     uint64_t caller_reply_token,
     const struct micros_ipc_message *caller_reply_msg,
+    bool check_permission,
     bool *caller_reply_consumed,
-    uint32_t *matched_count
+    uint32_t *matched_count,
+    uint32_t *permitted_count
 )
 {
     struct micros_pm_table *table = coordinator->table;
+    const struct micros_pm_process_record *caller_rec_ro =
+        pm_common_handle_is_none(caller_handle) ? NULL : &table->records[caller_handle.slot];
     uint16_t target_slots[MICROS_PM_PROCESS_CAPACITY];
     uint32_t target_gens[MICROS_PM_PROCESS_CAPACITY];
     size_t count = 0;
     bool caller_matched = false;
     uint32_t total_matched = 0;
+    uint32_t total_permitted = 0;
     enum micros_pm_coordinator_error err;
 
     if (caller_reply_consumed != NULL) {
@@ -171,6 +176,9 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
     }
     if (matched_count != NULL) {
         *matched_count = 0;
+    }
+    if (permitted_count != NULL) {
+        *permitted_count = 0;
     }
     for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
         const struct micros_pm_process_record *rec = &table->records[i];
@@ -185,6 +193,10 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
             continue;
         }
         ++total_matched;
+        if (check_permission && !pm_cred_can_signal(caller_rec_ro, rec, signo)) {
+            continue;
+        }
+        ++total_permitted;
         if (rec->state != MICROS_PM_PROCESS_RUNNING) {
             continue;
         }
@@ -202,6 +214,9 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
     }
     if (matched_count != NULL) {
         *matched_count = total_matched;
+    }
+    if (permitted_count != NULL) {
+        *permitted_count = total_permitted;
     }
     if (signo == 0) {
         return MICROS_PM_COORDINATOR_OK;
@@ -295,7 +310,7 @@ static enum micros_pm_coordinator_error check_orphan_and_notify(
     }
     err = pm_job_post_signal_to_pgrp(
         coordinator, backend, backend_context, pgid, sid, MICROS_SIGHUP,
-        caller_handle, 0, NULL, &consumed, NULL
+        caller_handle, 0, NULL, false, &consumed, NULL, NULL
     );
     if (err != MICROS_PM_COORDINATOR_OK) {
         return err;
@@ -305,7 +320,7 @@ static enum micros_pm_coordinator_error check_orphan_and_notify(
     }
     err = pm_job_post_signal_to_pgrp(
         coordinator, backend, backend_context, pgid, sid, MICROS_SIGCONT,
-        caller_handle, 0, NULL, &consumed, NULL
+        caller_handle, 0, NULL, false, &consumed, NULL, NULL
     );
     if (err != MICROS_PM_COORDINATOR_OK) {
         return err;
@@ -445,7 +460,7 @@ enum micros_pm_coordinator_error pm_job_on_process_exit(
         if (old_fg != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context, old_fg, old_sid,
-                MICROS_SIGHUP, none, 0, NULL, NULL, NULL
+                MICROS_SIGHUP, none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
@@ -797,7 +812,7 @@ static enum micros_pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
             }
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context, rec->pgid, rec->sid, MICROS_SIGTTOU,
-                caller, request->reply_token, &eintr_reply, &consumed, NULL
+                caller, request->reply_token, &eintr_reply, false, &consumed, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
@@ -947,7 +962,7 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
         if (send_sigttin && target_pgid != 0) {
             enum micros_pm_coordinator_error err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context, target_pgid, target_sid,
-                MICROS_SIGTTIN, none, 0, NULL, NULL, NULL
+                MICROS_SIGTTIN, none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
@@ -988,7 +1003,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGINT,
-                none, 0, NULL, NULL, NULL
+                none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
@@ -998,7 +1013,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGQUIT,
-                none, 0, NULL, NULL, NULL
+                none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
@@ -1008,7 +1023,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGTSTP,
-                none, 0, NULL, NULL, NULL
+                none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;

@@ -188,6 +188,8 @@ static enum pm_coordinator_step commit_hidden_records(struct pm_coordinator_spaw
     if (step != PM_COORDINATOR_ADVANCED) {
         return step;
     }
+    spawn->exec_setid = result.output[0];
+    spawn->exec_owner = result.output[1];
     return micros_pm_spawn_commit_hidden(
         spawn->coordinator->table, spawn->child, spawn->spawn_token
     ) == MICROS_PM_MODEL_OK ? pm_coordinator_complete_phase(spawn) : PM_COORDINATOR_CORRUPT;
@@ -215,6 +217,21 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
     ) != MICROS_PM_MODEL_OK) {
         return PM_COORDINATOR_CORRUPT;
     }
+    if (!spawn->init && spawn->exec_setid != 0) {
+        const struct micros_pm_process_record *parent =
+            &spawn->coordinator->table->records[spawn->record->parent.slot];
+        struct micros_pm_process_record preview = *parent;
+
+        preview.endpoint = resources->prepared_endpoint;
+        if (
+            pm_cred_apply_exec_setid(
+                spawn->coordinator, spawn->backend, spawn->context,
+                &preview, spawn->exec_setid, spawn->exec_owner
+            ) != MICROS_PM_COORDINATOR_OK
+        ) {
+            return PM_COORDINATOR_CORRUPT;
+        }
+    }
     status = spawn->backend->activate(
         spawn->context, resources->kernel_transaction, resources->vm_load_token,
         resources->mapping_generation, resources->kernel_prepared_token
@@ -227,6 +244,19 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         return PM_COORDINATOR_CORRUPT;
     }
     pm_spawn_commit_activation(&plan, &reply_token);
+    if (!spawn->init && spawn->exec_setid != 0) {
+        struct micros_pm_process_record *child =
+            &spawn->coordinator->table->records[spawn->child.slot];
+
+        if ((spawn->exec_setid & MICROS_VFS_MODE_ISUID) != 0) {
+            child->euid = (uint32_t)spawn->exec_owner;
+            child->suid = child->euid;
+        }
+        if ((spawn->exec_setid & MICROS_VFS_MODE_ISGID) != 0) {
+            child->egid = (uint32_t)(spawn->exec_owner >> 32);
+            child->sgid = child->egid;
+        }
+    }
     if (reply_token != spawn->parent_reply_token
         || pm_coordinator_vm_call(spawn, MICROS_VM_CONTROL_COMMIT_LOAD, vm_arguments, &result)
             != PM_COORDINATOR_ADVANCED

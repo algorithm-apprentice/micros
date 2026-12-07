@@ -122,6 +122,14 @@ static bool validation_reserved_fields_are_clear(
     const struct micros_pm_process_record *record
 )
 {
+    if (record->ngroups > MICROS_CRED_GROUPS_MAX) {
+        return false;
+    }
+    for (size_t g = record->ngroups; g < MICROS_CRED_GROUPS_MAX; ++g) {
+        if (record->groups[g] != 0) {
+            return false;
+        }
+    }
     return (
         record->reserved0 == 0
         && record->parent.reserved == 0
@@ -172,6 +180,13 @@ static bool validation_released_record_is_valid(
         && exit_is_clear(record)
         && wait_is_clear(&record->wait)
         && !record->reap_pending
+        && record->ruid == 0
+        && record->euid == 0
+        && record->suid == 0
+        && record->rgid == 0
+        && record->egid == 0
+        && record->sgid == 0
+        && record->ngroups == 0
         && (
             record->state != MICROS_PM_PROCESS_FREE
             || record->generation != UINT32_MAX

@@ -546,6 +546,7 @@ static enum micros_pm_coordinator_error handle_kill(
         struct micros_ipc_message ok_reply;
         bool consumed = false;
         uint32_t matched = 0;
+        uint32_t permitted = 0;
 
         if (
             micros_pm_build_result(
@@ -558,7 +559,7 @@ static enum micros_pm_coordinator_error handle_kill(
         err = pm_job_post_signal_to_pgrp(
             coordinator, backend, backend_context, target_pgid, 0,
             request->signal_number, caller, request->reply_token, &ok_reply,
-            &consumed, &matched
+            true, &consumed, &matched, &permitted
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
@@ -566,6 +567,12 @@ static enum micros_pm_coordinator_error handle_kill(
         if (matched == 0) {
             return pm_coordinator_reply_response(
                 MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
+                0, MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
+        if (permitted == 0) {
+            return pm_coordinator_reply_response(
+                MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_ACCESS,
                 0, MICROS_PM_EXIT_NONE, 0, response
             );
         }
@@ -590,6 +597,8 @@ static enum micros_pm_coordinator_error handle_kill(
         size_t count = 0;
         bool caller_included = false;
         uint32_t total = 0;
+        uint32_t permitted = 0;
+        const struct micros_pm_process_record *caller_rec_ro = &table->records[caller.slot];
 
         for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
             const struct micros_pm_process_record *rec = &table->records[i];
@@ -600,6 +609,10 @@ static enum micros_pm_coordinator_error handle_kill(
                 continue;
             }
             ++total;
+            if (!pm_cred_can_signal(caller_rec_ro, rec, request->signal_number)) {
+                continue;
+            }
+            ++permitted;
             if (rec->state != MICROS_PM_PROCESS_RUNNING) {
                 continue;
             }
@@ -614,6 +627,12 @@ static enum micros_pm_coordinator_error handle_kill(
         if (total == 0) {
             return pm_coordinator_reply_response(
                 MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
+                0, MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
+        if (permitted == 0) {
+            return pm_coordinator_reply_response(
+                MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_ACCESS,
                 0, MICROS_PM_EXIT_NONE, 0, response
             );
         }
@@ -693,6 +712,17 @@ static enum micros_pm_coordinator_error handle_kill(
         );
     } else {
         self_target = pm_common_handles_equal(target, caller);
+    }
+    if (
+        !self_target
+        && !pm_cred_can_signal(
+            &table->records[caller.slot], &table->records[target.slot], request->signal_number
+        )
+    ) {
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_KILL, request->reply_token, MICROS_PM_RESULT_ACCESS,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
     }
     if (request->signal_number == 0) {
         return pm_coordinator_reply_response(

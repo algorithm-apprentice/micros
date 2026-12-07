@@ -1139,6 +1139,7 @@ set(
     servers/pm/pm_coordinator_fork.c
     servers/pm/pm_coordinator_signal.c
     servers/pm/pm_coordinator_job.c
+    servers/pm/pm_coordinator_cred.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c

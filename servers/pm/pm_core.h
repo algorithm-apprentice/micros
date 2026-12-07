@@ -96,6 +96,11 @@ struct micros_pm_request {
     uint64_t signal_handler_pc;
     uint64_t signal_restorer_pc;
     uint64_t secondary_id;
+    uint32_t cred_a;
+    uint32_t cred_b;
+    uint32_t cred_c;
+    uint32_t cred_count;
+    uint32_t cred_groups[MICROS_CRED_GROUPS_MAX];
 };
 
 struct micros_pm_command_name {
@@ -230,9 +235,17 @@ struct micros_pm_process_record {
     bool reap_pending;
     bool has_execd;
     bool has_ctty;
-    uint8_t reserved2[5];
+    uint8_t ngroups;
+    uint8_t reserved2[4];
     uint64_t pgid;
     uint64_t sid;
+    uint32_t ruid;
+    uint32_t euid;
+    uint32_t suid;
+    uint32_t rgid;
+    uint32_t egid;
+    uint32_t sgid;
+    uint32_t groups[MICROS_CRED_GROUPS_MAX];
     struct micros_pm_signal_state signals;
 };
 
@@ -298,6 +311,25 @@ enum micros_pm_model_error micros_pm_build_sigaction_result(
     uint64_t old_handler_pc,
     uint64_t old_restorer_pc,
     uint64_t old_mask,
+    struct micros_ipc_message *message
+);
+
+enum micros_pm_model_error micros_pm_build_cred_result(
+    enum micros_pm_result result,
+    uint32_t ngroups,
+    uint32_t ruid,
+    uint32_t euid,
+    uint32_t suid,
+    uint32_t rgid,
+    uint32_t egid,
+    uint32_t sgid,
+    struct micros_ipc_message *message
+);
+
+enum micros_pm_model_error micros_pm_build_groups_result(
+    enum micros_pm_result result,
+    uint32_t ngroups,
+    const uint32_t groups[MICROS_CRED_GROUPS_MAX],
     struct micros_ipc_message *message
 );
 

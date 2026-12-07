@@ -70,6 +70,10 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_GETSID
         && message->type != MICROS_PM_MESSAGE_TCGETPGRP
         && message->type != MICROS_PM_MESSAGE_TCSETPGRP
+        && message->type != MICROS_PM_MESSAGE_GETCRED
+        && message->type != MICROS_PM_MESSAGE_SETUID
+        && message->type != MICROS_PM_MESSAGE_SETGID
+        && message->type != MICROS_PM_MESSAGE_GROUPS
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -182,6 +186,47 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
+    } else if (message->type == MICROS_PM_MESSAGE_GETCRED) {
+        if (flags != 0 || !pm_common_bytes_are_zero(&message->payload[8], 40)) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (
+        message->type == MICROS_PM_MESSAGE_SETUID
+        || message->type == MICROS_PM_MESSAGE_SETGID
+    ) {
+        if (
+            flags < MICROS_PM_CRED_SET_UID
+            || flags > MICROS_PM_CRED_SET_RESUID
+            || (flags <= MICROS_PM_CRED_SET_EUID
+                && !pm_common_bytes_are_zero(&message->payload[12], 36))
+            || (flags == MICROS_PM_CRED_SET_REUID
+                && !pm_common_bytes_are_zero(&message->payload[16], 32))
+            || (flags == MICROS_PM_CRED_SET_RESUID
+                && !pm_common_bytes_are_zero(&message->payload[20], 28))
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_GROUPS) {
+        uint32_t count = read_u32_le(&message->payload[8]);
+
+        if (flags == MICROS_PM_GROUPS_GET) {
+            if (!pm_common_bytes_are_zero(&message->payload[8], 40)) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_GROUPS_SET) {
+            if (
+                count > MICROS_CRED_GROUPS_MAX
+                || !pm_common_bytes_are_zero(&message->payload[44], 4)
+                || !pm_common_bytes_are_zero(
+                    &message->payload[12 + count * 4],
+                    (MICROS_CRED_GROUPS_MAX - count) * 4
+                )
+            ) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
     } else if (message->type == MICROS_PM_MESSAGE_SIGRETURN) {
         uint64_t frame_sp = pm_common_read_u64_le(&message->payload[8]);
 
@@ -248,8 +293,21 @@ enum micros_pm_protocol_status micros_pm_decode_request(
     } else if (
         message->type == MICROS_PM_MESSAGE_SETSID
         || message->type == MICROS_PM_MESSAGE_TCGETPGRP
+        || message->type == MICROS_PM_MESSAGE_GETCRED
     ) {
-        /* flags carries fd for TCGETPGRP and 0 for SETSID. */
+        /* flags carries fd for TCGETPGRP and 0 for SETSID/GETCRED. */
+    } else if (
+        message->type == MICROS_PM_MESSAGE_SETUID
+        || message->type == MICROS_PM_MESSAGE_SETGID
+    ) {
+        decoded.cred_a = read_u32_le(&message->payload[8]);
+        decoded.cred_b = read_u32_le(&message->payload[12]);
+        decoded.cred_c = read_u32_le(&message->payload[16]);
+    } else if (message->type == MICROS_PM_MESSAGE_GROUPS) {
+        decoded.cred_count = read_u32_le(&message->payload[8]);
+        for (size_t i = 0; i < decoded.cred_count; ++i) {
+            decoded.cred_groups[i] = read_u32_le(&message->payload[12 + i * 4]);
+        }
     } else if (message->type == MICROS_PM_MESSAGE_SIGACTION) {
         decoded.signal_number = flags;
         decoded.flags = read_u32_le(&message->payload[8]);
@@ -317,6 +375,9 @@ enum micros_pm_model_error micros_pm_build_result(
             request_type == MICROS_PM_MESSAGE_KILL
             || request_type == MICROS_PM_MESSAGE_SETPGID
             || request_type == MICROS_PM_MESSAGE_TCSETPGRP
+            || request_type == MICROS_PM_MESSAGE_SETUID
+            || request_type == MICROS_PM_MESSAGE_SETGID
+            || request_type == MICROS_PM_MESSAGE_GROUPS
         ) {
             if (child_pid != 0 || exit_kind != MICROS_PM_EXIT_NONE || exit_code != 0) {
                 return MICROS_PM_MODEL_ERROR_ARGUMENT;
@@ -462,6 +523,81 @@ enum micros_pm_model_error micros_pm_build_sigprocmask_result(
     if (result == MICROS_PM_RESULT_OK) {
         pm_common_write_u64_le(&built.payload[16], old_mask);
         pm_common_write_u64_le(&built.payload[24], pending_mask);
+    }
+    *message = built;
+    return MICROS_PM_MODEL_OK;
+}
+
+enum micros_pm_model_error micros_pm_build_cred_result(
+    enum micros_pm_result result,
+    uint32_t ngroups,
+    uint32_t ruid,
+    uint32_t euid,
+    uint32_t suid,
+    uint32_t rgid,
+    uint32_t egid,
+    uint32_t sgid,
+    struct micros_ipc_message *message
+)
+{
+    struct micros_ipc_message built;
+
+    if (
+        message == NULL
+        || !result_is_defined(result)
+        || (result == MICROS_PM_RESULT_OK && ngroups > MICROS_CRED_GROUPS_MAX)
+        || (result != MICROS_PM_RESULT_OK
+            && (ngroups != 0 || ruid != 0 || euid != 0 || suid != 0
+                || rgid != 0 || egid != 0 || sgid != 0))
+    ) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    pm_common_zero_bytes(&built, sizeof(built));
+    built.type = MICROS_PM_MESSAGE_RESULT;
+    write_u32_le(&built.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_le(&built.payload[4], MICROS_PM_MESSAGE_GETCRED);
+    write_u32_le(&built.payload[8], (uint32_t)(int32_t)result);
+    if (result == MICROS_PM_RESULT_OK) {
+        write_u32_le(&built.payload[12], ngroups);
+        write_u32_le(&built.payload[16], ruid);
+        write_u32_le(&built.payload[20], euid);
+        write_u32_le(&built.payload[24], suid);
+        write_u32_le(&built.payload[28], rgid);
+        write_u32_le(&built.payload[32], egid);
+        write_u32_le(&built.payload[36], sgid);
+    }
+    *message = built;
+    return MICROS_PM_MODEL_OK;
+}
+
+enum micros_pm_model_error micros_pm_build_groups_result(
+    enum micros_pm_result result,
+    uint32_t ngroups,
+    const uint32_t groups[MICROS_CRED_GROUPS_MAX],
+    struct micros_ipc_message *message
+)
+{
+    struct micros_ipc_message built;
+
+    if (
+        message == NULL
+        || !result_is_defined(result)
+        || (result == MICROS_PM_RESULT_OK
+            && (ngroups > MICROS_CRED_GROUPS_MAX || (ngroups > 0 && groups == NULL)))
+        || (result != MICROS_PM_RESULT_OK && ngroups != 0)
+    ) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    pm_common_zero_bytes(&built, sizeof(built));
+    built.type = MICROS_PM_MESSAGE_RESULT;
+    write_u32_le(&built.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_le(&built.payload[4], MICROS_PM_MESSAGE_GROUPS);
+    write_u32_le(&built.payload[8], (uint32_t)(int32_t)result);
+    if (result == MICROS_PM_RESULT_OK) {
+        write_u32_le(&built.payload[12], ngroups);
+        for (size_t i = 0; i < ngroups; ++i) {
+            write_u32_le(&built.payload[16 + i * 4], groups[i]);
+        }
     }
     *message = built;
     return MICROS_PM_MODEL_OK;

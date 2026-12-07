@@ -240,6 +240,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_job_request(
     const struct micros_ipc_message *message,
     struct micros_pm_coordinator_response *response
 );
+enum micros_pm_coordinator_error micros_pm_coordinator_cred_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
 enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

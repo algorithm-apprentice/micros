@@ -22,7 +22,7 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 static bool vfs_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_POP_BG_TTIN;
+        && command <= MICROS_VFS_CONTROL_SYNC_CRED;
 }
 
 static bool vm_command_is_defined(uint32_t command)
@@ -58,6 +58,16 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
                  || arguments[0] == MICROS_VFS_BG_TTIN_REPLY_EINTR)
                 && endpoint_word_is_valid(arguments[1]))
         ) && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
+    }
+    if (command == MICROS_VFS_CONTROL_SYNC_CRED) {
+        uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xff));
+        uint32_t n = (uint32_t)((arguments[0] >> 8) & UINT64_C(0xff));
+        uint32_t res = (uint32_t)((arguments[0] >> 16) & UINT64_C(0xffff));
+        uint32_t ep = (uint32_t)(arguments[0] >> 32);
+
+        return res == 0 && endpoint_word_is_valid(ep)
+            && ((sub == MICROS_VFS_SYNC_CRED_IDS && n == 0 && arguments[3] == 0 && arguments[4] == 0)
+                || (sub == MICROS_VFS_SYNC_CRED_GROUPS && n <= MICROS_CRED_GROUPS_MAX));
     }
     if (arguments[0] == 0) {
         return false;
@@ -261,6 +271,14 @@ static bool vfs_success_output_is_valid(
     }
     if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
         return outputs_are_zero(result->output, 1);
+    }
+    if (
+        command == MICROS_VFS_CONTROL_EXEC_COMMIT
+        || command == MICROS_VFS_CONTROL_COMMIT_HIDDEN
+    ) {
+        return (result->output[0] & ~(uint64_t)(MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID)) == 0
+            && (result->output[0] != 0 || result->output[1] == 0)
+            && outputs_are_zero(result->output, 2);
     }
     return outputs_are_zero(result->output, 0);
 }
