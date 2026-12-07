@@ -324,6 +324,15 @@
       }
     },
     {
+      "name": "riscv64-credentials-test",
+      "displayName": "RISC-V 64 POSIX credentials and permissions integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-credentials-test",
+      "cacheVariables": {
+        "MICROS_BUILD_CREDENTIALS_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -873,6 +882,11 @@
       "name": "test-qemu-job-control",
       "configurePreset": "riscv64-job-control-test",
       "targets": ["test-qemu-job-control"]
+    },
+    {
+      "name": "test-qemu-credentials",
+      "configurePreset": "riscv64-credentials-test",
+      "targets": ["test-qemu-credentials"]
     },
     {
       "name": "build-tty-service-image",
@@ -1622,6 +1636,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-job-control-test" },
         { "type": "build", "name": "test-qemu-job-control" }
+      ]
+    },
+    {
+      "name": "test-qemu-credentials",
+      "steps": [
+        { "type": "configure", "name": "riscv64-credentials-test" },
+        { "type": "build", "name": "test-qemu-credentials" }
       ]
     },
     {

@@ -637,3 +637,126 @@ enum micros_application_client_error micros_application_getdents(
         result
     );
 }
+
+enum micros_application_client_error micros_application_umask(
+    uint32_t mask,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || (mask & ~MICROS_VFS_MODE_PERMISSIONS) != 0) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_UMASK;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[8], mask);
+    return application_client_vfs_call(&message, message.type, result);
+}
+
+enum micros_application_client_error micros_application_chmod(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+)
+{
+    if ((mode & ~MICROS_VFS_MODE_PERMISSIONS) != 0) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return path_mode_call(client, path, MICROS_VFS_MESSAGE_CHMOD, mode, result);
+}
+
+enum micros_application_client_error micros_application_fchmod(
+    uint32_t descriptor,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || (mode & ~MICROS_VFS_MODE_PERMISSIONS) != 0
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_FCHMOD;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[8], descriptor);
+    application_client_write_u32(&message.payload[12], mode);
+    return application_client_vfs_call(&message, message.type, result);
+}
+
+enum micros_application_client_error micros_application_chown(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t uid,
+    uint32_t gid,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_CHOWN};
+    struct micros_application_vfs_result candidate;
+    size_t path_size;
+    enum micros_application_client_error error;
+
+    if (
+        client == NULL
+        || result == NULL
+        || !application_client_string_size(path, MICROS_VFS_PATH_MAX, &path_size)
+        || path_size == 1
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_copy(client->page, path, path_size);
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[12], (uint32_t)path_size);
+    application_client_write_u32(&message.payload[24], uid);
+    application_client_write_u32(&message.payload[28], gid);
+    error = application_client_vfs_grant_call(
+        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate
+    );
+    application_client_clear(client->page, path_size);
+    if (error == MICROS_APPLICATION_CLIENT_OK) {
+        *result = candidate;
+    }
+    return error;
+}
+
+enum micros_application_client_error micros_application_fchown(
+    uint32_t descriptor,
+    uint32_t uid,
+    uint32_t gid,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_FCHOWN;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[8], descriptor);
+    application_client_write_u32(&message.payload[12], uid);
+    application_client_write_u32(&message.payload[16], gid);
+    return application_client_vfs_call(&message, message.type, result);
+}
+
+enum micros_application_client_error micros_application_access(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+)
+{
+    if ((mode & ~MICROS_VFS_ACCESS_FLAGS_MASK) != 0) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return path_mode_call(client, path, MICROS_VFS_MESSAGE_ACCESS, mode, result);
+}

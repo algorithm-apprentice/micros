@@ -26,6 +26,7 @@ enum fake_operation {
     FAKE_SIGPROCMASK,
     FAKE_SIGSUSPEND,
     FAKE_JOB_CONTROL,
+    FAKE_CREDENTIALS,
     FAKE_PROCESS_LIST,
     FAKE_OPEN,
     FAKE_CLOSE,
@@ -713,6 +714,59 @@ micros_runtime_result_t micros_runtime_call(
             valid = false;
         }
         break;
+    case FAKE_CREDENTIALS:
+        if (destination == micros_application_pm_endpoint) {
+            valid = read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION;
+            if (valid && message->type == MICROS_PM_MESSAGE_GETCRED) {
+                *message = (struct micros_ipc_message){0};
+                message->source = micros_application_pm_endpoint;
+                message->type = MICROS_PM_MESSAGE_RESULT;
+                write_u32(message->payload + 0, MICROS_PM_PROTOCOL_VERSION);
+                write_u32(message->payload + 4, MICROS_PM_MESSAGE_GETCRED);
+                write_u32(message->payload + 12, 1);
+                write_u32(message->payload + 16, 1000);
+                write_u32(message->payload + 20, 0);
+                write_u32(message->payload + 24, 0);
+                write_u32(message->payload + 28, 2000);
+                write_u32(message->payload + 32, 3000);
+                write_u32(message->payload + 36, 3000);
+            } else if (valid && message->type == MICROS_PM_MESSAGE_GROUPS
+                       && read_u32(message->payload + 4) == MICROS_PM_GROUPS_GET) {
+                *message = (struct micros_ipc_message){0};
+                message->source = micros_application_pm_endpoint;
+                message->type = MICROS_PM_MESSAGE_RESULT;
+                write_u32(message->payload + 0, MICROS_PM_PROTOCOL_VERSION);
+                write_u32(message->payload + 4, MICROS_PM_MESSAGE_GROUPS);
+                write_u32(message->payload + 12, 2);
+                write_u32(message->payload + 16, 300);
+                write_u32(message->payload + 20, 400);
+            } else if (valid && (message->type == MICROS_PM_MESSAGE_SETUID
+                                 || message->type == MICROS_PM_MESSAGE_SETGID
+                                 || message->type == MICROS_PM_MESSAGE_GROUPS)) {
+                build_pm_result(
+                    message, message->type, MICROS_PM_RESULT_OK,
+                    0, MICROS_PM_EXIT_NONE, 0
+                );
+            } else {
+                valid = false;
+            }
+        } else if (destination == micros_application_vfs_endpoint) {
+            valid = read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION;
+            if (valid && message->type == MICROS_VFS_MESSAGE_UMASK) {
+                build_vfs_result(message, MICROS_VFS_MESSAGE_UMASK, 0, 0022, 0, 0);
+            } else if (valid && (message->type == MICROS_VFS_MESSAGE_CHMOD
+                                 || message->type == MICROS_VFS_MESSAGE_FCHMOD
+                                 || message->type == MICROS_VFS_MESSAGE_CHOWN
+                                 || message->type == MICROS_VFS_MESSAGE_FCHOWN
+                                 || message->type == MICROS_VFS_MESSAGE_ACCESS)) {
+                build_vfs_result(message, message->type, 0, 0, 0, 0);
+            } else {
+                valid = false;
+            }
+        } else {
+            valid = false;
+        }
+        break;
     case FAKE_PROCESS_LIST:
         valid = destination == micros_application_pm_endpoint
             && fake_process_list(message);
@@ -983,6 +1037,41 @@ static bool test_pm_clients(void)
             && result.pid == 8 && result.exit_kind == MICROS_PM_EXIT_SIGNALED
             && result.exit_code == MICROS_SIGKILL
         );
+        {
+            struct micros_application_cred_result cred;
+            struct micros_application_groups_result grps;
+            struct micros_application_vfs_result vr;
+            static const uint32_t set_g[2] = {300, 400};
+
+            fake_reset(FAKE_CREDENTIALS);
+            EXPECT_TRUE(
+                micros_application_getcred(&cred) == MICROS_APPLICATION_CLIENT_OK
+                && cred.result == MICROS_PM_RESULT_OK
+                && cred.ruid == 1000 && cred.euid == 0 && cred.egid == 3000 && cred.ngroups == 1
+                && micros_application_setuid(1000, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_seteuid(1000, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_setreuid(1000, 0, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_setresuid(1000, 0, 0, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_setgid(2000, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_setegid(2000, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_setregid(2000, 3000, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_setresgid(2000, 3000, 3000, &result)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_setgroups(2, set_g, &result) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_getgroups(&grps) == MICROS_APPLICATION_CLIENT_OK
+                && grps.ngroups == 2 && grps.groups[0] == 300 && grps.groups[1] == 400
+                && micros_application_umask(0077, &vr) == MICROS_APPLICATION_CLIENT_OK
+                && vr.result == MICROS_VFS_RESULT_OK && vr.mode == 0022
+                && micros_application_chmod(&client, "/f", 0755, &vr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_fchmod(3, 0644, &vr) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_chown(&client, "/f", 1000, 2000, &vr)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_fchown(3, 1000, 2000, &vr) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_access(&client, "/f", MICROS_VFS_R_OK, &vr)
+                    == MICROS_APPLICATION_CLIENT_OK
+            );
+        }
     }
     return true;
 }

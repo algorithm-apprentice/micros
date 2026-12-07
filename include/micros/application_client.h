@@ -63,9 +63,28 @@ struct micros_application_vfs_result {
     /* PIPE returns read/write descriptors here and in mode. FCNTL returns its value here. */
     uint32_t descriptor;
     uint32_t mode;
-    /* STAT/FSTAT return size here and object identity in position. */
+    /* STAT/FSTAT return size here and object identity in position, plus uid/gid below. */
     uint64_t count;
     uint64_t position;
+    uint32_t uid;
+    uint32_t gid;
+};
+
+struct micros_application_cred_result {
+    enum micros_pm_result result;
+    uint32_t ngroups;
+    uint32_t ruid;
+    uint32_t euid;
+    uint32_t suid;
+    uint32_t rgid;
+    uint32_t egid;
+    uint32_t sgid;
+};
+
+struct micros_application_groups_result {
+    enum micros_pm_result result;
+    uint32_t ngroups;
+    uint32_t groups[MICROS_CRED_GROUPS_MAX];
 };
 
 struct micros_application_vm_result {
@@ -329,6 +348,106 @@ enum micros_application_client_error micros_application_wait_pgid(
     uint64_t pgid,
     uint32_t flags,
     struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_getcred(
+    struct micros_application_cred_result *result
+);
+
+enum micros_application_client_error micros_application_setuid(
+    uint32_t uid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_seteuid(
+    uint32_t euid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setreuid(
+    uint32_t ruid,
+    uint32_t euid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setresuid(
+    uint32_t ruid,
+    uint32_t euid,
+    uint32_t suid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setgid(
+    uint32_t gid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setegid(
+    uint32_t egid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setregid(
+    uint32_t rgid,
+    uint32_t egid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setresgid(
+    uint32_t rgid,
+    uint32_t egid,
+    uint32_t sgid,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_getgroups(
+    struct micros_application_groups_result *result
+);
+
+enum micros_application_client_error micros_application_setgroups(
+    uint32_t count,
+    const uint32_t *groups,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_umask(
+    uint32_t mask,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_chmod(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_fchmod(
+    uint32_t descriptor,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_chown(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t uid,
+    uint32_t gid,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_fchown(
+    uint32_t descriptor,
+    uint32_t uid,
+    uint32_t gid,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_access(
+    struct micros_application_client *client,
+    const char *path,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
 );
 
 #endif
