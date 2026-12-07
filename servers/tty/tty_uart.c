@@ -594,8 +594,7 @@ enum micros_tty_uart_error micros_tty_uart_drain(
     record_line_status(&committed, line_status);
     if ((cause & UART_IIR_RECEIVED_DATA) != 0) {
         if ((line_status & UART_LSR_DATA_READY) != 0 && bus->clock_read != NULL
-            && (terminal->ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
-            && terminal->ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] != 0) {
+            && (terminal->ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0) {
             committed.input_arrival = bus->clock_read(bus->context);
         }
         receive_available(uart, bus, line_status, &committed);

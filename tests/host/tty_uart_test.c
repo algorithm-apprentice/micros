@@ -254,7 +254,6 @@ static bool test_receive_and_echo_drain(void)
 
     EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
     terminal.ldisc.termios.c_lflag &= ~MICROS_TERMIOS_ICANON;
-    terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] = 1;
     fixture.write_count = 0;
     fixture.reads[fixture.read_count++] =
         (struct bus_read){2, 0x04};

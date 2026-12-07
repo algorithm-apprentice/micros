@@ -109,9 +109,7 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
         if (flush && micros_tty_uart_flush(io->uart, io->bus, MICROS_TERMIOS_TCIFLUSH) != MICROS_TTY_UART_OK) {
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
-        if (flush || ((state->terminal.ldisc.termios.c_lflag ^ wire.c_lflag) & MICROS_TERMIOS_ICANON) != 0
-            || (state->terminal.ldisc.termios.c_cc[MICROS_TERMIOS_VTIME] == 0
-                && wire.c_cc[MICROS_TERMIOS_VTIME] != 0)) {
+        if (flush || ((state->terminal.ldisc.termios.c_lflag ^ wire.c_lflag) & MICROS_TERMIOS_ICANON) != 0) {
             tty_service_request_clear_bytes(state->terminal.input_ticks, sizeof(state->terminal.input_ticks));
         }
         micros_tty_ldisc_set_termios(&state->terminal.ldisc, &wire, flush);

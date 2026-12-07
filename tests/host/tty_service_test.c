@@ -1191,6 +1191,21 @@ static bool test_timed_poll_deadline(void)
                 && read_u64_le(action.message.payload + 24) == 1
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
 
+    struct micros_termios_wire settings = state.terminal.ldisc.termios;
+
+    settings.c_cc[MICROS_TERMIOS_VMIN] = 0;
+    settings.c_cc[MICROS_TERMIOS_VTIME] = 0;
+    memcpy(fixture.remote, &settings, sizeof(settings));
+    request = submit_request(MICROS_TTY_MESSAGE_SET_TERMIOS, 10, 7, 3, sizeof(settings));
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    request = submit_request(MICROS_TTY_MESSAGE_SUBMIT_READ, 2, 7, 3, 7);
+    write_u32_le(request.payload + 4, MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE);
+    request.payload[20] = 1;
+    write_u64_le(request.payload + 40, deadline);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_AGAIN && !state.pending_read.active);
+
     uint64_t second_arrival = deadline - 1;
 
     fixture.ticks = second_arrival;
@@ -1224,6 +1239,12 @@ static bool test_timed_poll_deadline(void)
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
 
     /* Gaps between already-buffered bytes do not shorten a new read. */
+    settings.c_cc[MICROS_TERMIOS_VMIN] = 3;
+    settings.c_cc[MICROS_TERMIOS_VTIME] = 1;
+    memcpy(fixture.remote, &settings, sizeof(settings));
+    request = submit_request(MICROS_TTY_MESSAGE_SET_TERMIOS, 11, 7, 3, sizeof(settings));
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
     fixture.ticks += 2 * MICROS_TTY_TICKS_PER_DECISECOND;
     EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'd', fixture.ticks, &notification) == MICROS_TTY_SERVICE_OK);
     fixture.ticks += 2 * MICROS_TTY_TICKS_PER_DECISECOND;

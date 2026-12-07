@@ -325,9 +325,8 @@ enum micros_tty_service_error tty_service_handle_submit_read(
         if (io == NULL || io->clock_read == NULL) {
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
-        bool data_ready = micros_tty_read_is_ready(&state->terminal, request->count, true);
-
-        if (!data_ready && (state->terminal.ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
+        if (state->terminal.ldisc.input_count == 0
+            && (state->terminal.ldisc.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
             && io->clock_read(io->context) < request->deadline) {
             return tty_service_prepare_reply(request->reply_token, request->type, MICROS_TTY_RESULT_AGAIN,
                                              request->request_id, 0, action);
