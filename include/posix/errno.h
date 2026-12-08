@@ -44,7 +44,9 @@ extern int *__micros_errno_location(void);
 #define ENOTEMPTY 39
 #define ELOOP 40
 #define EOVERFLOW 75
+#define EMSGSIZE 90
 #define ENOTSUP 95
 #define EOPNOTSUPP ENOTSUP
+#define ETIMEDOUT 110
 
 #endif
