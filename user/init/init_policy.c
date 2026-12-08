@@ -1,6 +1,7 @@
 #include "user/init/init_internal.h"
 
 #include "micros/application_runtime.h"
+#include "micros/signal.h"
 #include "micros/spawn.h"
 #include "user/common/text.h"
 
@@ -17,6 +18,26 @@ bool micros_init_startup_valid(
             "PATH=/bin:/sbin"
         )
         && micros_user_runtime_metadata_valid(true);
+}
+
+static bool init_reap_orphans_blocking(void)
+{
+    for (;;) {
+        struct micros_application_pm_result orphan_result;
+
+        if (
+            micros_application_wait_flags(0, 0, &orphan_result)
+                != MICROS_APPLICATION_CLIENT_OK
+        ) {
+            return false;
+        }
+        if (orphan_result.result == MICROS_PM_RESULT_NO_CHILD) {
+            return true;
+        }
+        if (orphan_result.result != MICROS_PM_RESULT_OK) {
+            return false;
+        }
+    }
 }
 
 bool micros_init_run_session(
@@ -49,7 +70,15 @@ bool micros_init_run_session(
             3,
             &spawn_result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || spawn_result.result != MICROS_PM_RESULT_OK
+    ) {
+        return false;
+    }
+    if (spawn_result.result == MICROS_PM_RESULT_BUSY) {
+        /* System shutdown in progress (SOM-27): reap remaining orphans cleanly. */
+        return init_reap_orphans_blocking();
+    }
+    if (
+        spawn_result.result != MICROS_PM_RESULT_OK
         || spawn_result.pid == 0
         || micros_application_wait(
             spawn_result.pid,
@@ -57,8 +86,19 @@ bool micros_init_run_session(
         ) != MICROS_APPLICATION_CLIENT_OK
         || wait_result.result != MICROS_PM_RESULT_OK
         || wait_result.pid != spawn_result.pid
-        || wait_result.exit_kind != MICROS_PM_EXIT_NORMAL
     ) {
+        return false;
+    }
+    if (
+        wait_result.exit_kind == MICROS_PM_EXIT_SIGNALED
+        && (wait_result.exit_code == MICROS_SIGTERM
+            || wait_result.exit_code == MICROS_SIGKILL)
+    ) {
+        /* Shell terminated during production shutdown (SOM-27): remain alive as PID 1,
+         * reaping adopted orphans quietly until PM completes hardware poweroff/reboot. */
+        return init_reap_orphans_blocking();
+    }
+    if (wait_result.exit_kind != MICROS_PM_EXIT_NORMAL) {
         return false;
     }
     for (;;) {

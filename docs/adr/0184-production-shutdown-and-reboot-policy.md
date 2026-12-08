@@ -52,7 +52,7 @@ adds one strictly bounded, PM-exclusive mechanism under `PM_CONTROL`
   - Invalid `reset_mode` or nonzero `a2..a6` fails with
     `MICROS_SYSCALL_ABI_ARGUMENT` with zero state mutation.
 - **Commit Behavior (Irreversible):**
-  1. Disables supervisor timer interrupts (`riscv_disable_timer_interrupt()`)
+  1. Disables supervisor timer interrupts (`riscv_timer_interrupt_disable()`)
      and invokes `micros_panic_seize()` to mask interrupts, disable PLIC and
      dynamic IRQ routes, and transition UART0 safely to polled kernel mode.
   2. Emits a single canonical status line (`MICROS_SYSTEM_SHUTDOWN mode=poweroff`,
@@ -77,7 +77,7 @@ adds one strictly bounded, PM-exclusive mechanism under `PM_CONTROL`
     so the next cold boot mounts cleanly without dirty recovery.
   - On RAMFS root (`!state->mfs_root`), quiesces active descriptors cleanly and
     replies `MICROS_VFS_CONTROL_RESULT_OK`.
-- **`MICROS_VFS_MESSAGE_SYNC` (`0x00020030`, application-callable `sync()`):**
+- **`MICROS_VFS_MESSAGE_SYNC` (`0x00040029`, application-callable `sync()`):**
   - On MFS root, invokes whole-volume `MICROS_VFS_RAMFS_FSYNC` (`node = 0` ->
     `mfs_fsync` -> `commit_volume(false)` + `BLK_FLUSH`).
   - On RAMFS root, succeeds cleanly as a no-op.
@@ -102,7 +102,7 @@ adds one strictly bounded, PM-exclusive mechanism under `PM_CONTROL`
   - `payload[4..7]`: `action` (`POWEROFF = 1`, `REBOOT = 2`, `HALT = 3`)
   - `payload[8..11]`: `flags` (`MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE = 0x1`)
   - `payload[12..15]`: `grace_ms` (`0` uses default `200` ms; max `5000` ms)
-  - `payload[16..31]`: must be zero.
+  - `payload[16..47]`: must be zero.
 - **Authorization & Validation:**
   - Requires active `RUNNING` caller (`MICROS_PM_RESULT_CALLER` otherwise).
   - Requires `caller->euid == MICROS_CRED_UID_ROOT` (`0`); non-root callers

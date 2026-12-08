@@ -75,6 +75,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-pthread",
     "test-qemu-sockets",
     "test-qemu-ptrace-coredump",
+    "test-qemu-shutdown",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -1671,6 +1672,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-pthread",
     "test-qemu-sockets",
     "test-qemu-ptrace-coredump",
+    "test-qemu-shutdown",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -2680,6 +2682,12 @@ GATE_INPUTS["test-qemu-sockets"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-ptrace-coredump"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/ptrace_coredump_probe.c",
+    "include/posix/",
+    "lib/posix/",
+)
+GATE_INPUTS["test-qemu-shutdown"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/shutdown_probe.c",
+    "tools/run_qemu_shutdown.py",
     "include/posix/",
     "lib/posix/",
 )
