@@ -353,6 +353,55 @@ static bool shared_cow_leaf_classification_is_exact(void) {
             NULL, &classification
         )
     );
+    /* VM_SHARED_RW allows BOTH R and R|W inside dynamic window post-handoff,
+     * while still rejecting outside dynamic window, bootstrap, or zero refcount. */
+    {
+        const struct micros_frame_owner rw_owner = {
+            .generation = 2, .slot = 0, .kind = MICROS_FRAME_OWNER_VM_SHARED_RW, .reserved = 0,
+        };
+
+        classification = MICROS_USER_ADDRESS_SPACE_LEAF_VM_SCRATCH;
+        EXPECT_ADDRESS_ERROR(
+            MICROS_USER_ADDRESS_SPACE_OK,
+            micros_user_address_space_classify_managed_leaf(
+                MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+                MICROS_VM_DYNAMIC_BASE, &rw_leaf, rw_owner, NULL, &classification
+            )
+        );
+        EXPECT_TRUE(classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
+        classification = MICROS_USER_ADDRESS_SPACE_LEAF_VM_SCRATCH;
+        EXPECT_ADDRESS_ERROR(
+            MICROS_USER_ADDRESS_SPACE_OK,
+            micros_user_address_space_classify_managed_leaf(
+                MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+                MICROS_VM_DYNAMIC_BASE, &ro_leaf, rw_owner, NULL, &classification
+            )
+        );
+        EXPECT_TRUE(classification == MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR);
+        EXPECT_ADDRESS_ERROR(
+            MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+            micros_user_address_space_classify_managed_leaf(
+                MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+                MICROS_APPLICATION_ENTRY, &rw_leaf, rw_owner, NULL, &classification
+            )
+        );
+        EXPECT_ADDRESS_ERROR(
+            MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+            micros_user_address_space_classify_managed_leaf(
+                MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP, process, root,
+                MICROS_VM_DYNAMIC_BASE, &rw_leaf, rw_owner, NULL, &classification
+            )
+        );
+        EXPECT_ADDRESS_ERROR(
+            MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+            micros_user_address_space_classify_managed_leaf(
+                MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF, process, root,
+                MICROS_VM_DYNAMIC_BASE, &rw_leaf,
+                (struct micros_frame_owner){0, 0, MICROS_FRAME_OWNER_VM_SHARED_RW, 0},
+                NULL, &classification
+            )
+        );
+    }
     return true;
 }
 

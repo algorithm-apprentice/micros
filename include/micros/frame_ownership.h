@@ -11,7 +11,7 @@
 #include "micros/vm.h"
 
 enum {
-    MICROS_FRAME_OWNER_KIND_COUNT = 10,
+    MICROS_FRAME_OWNER_KIND_COUNT = 11,
     MICROS_FRAME_HANDOFF_TARGET_COUNT = 3,
 };
 
@@ -26,6 +26,7 @@ enum micros_frame_owner_kind {
     MICROS_FRAME_OWNER_VM_TRANSFERABLE,
     MICROS_FRAME_OWNER_VM_HIDDEN,
     MICROS_FRAME_OWNER_VM_SHARED,
+    MICROS_FRAME_OWNER_VM_SHARED_RW,
 };
 
 enum micros_frame_ownership_phase {

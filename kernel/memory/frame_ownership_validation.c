@@ -263,7 +263,10 @@ static enum micros_frame_ownership_error validate_active_frames(
                 || (
                     ownership->phase
                         == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-                    && owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+                    && (
+                        owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+                        || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+                    )
                 )
                 || (
                     ownership->phase
@@ -787,7 +790,10 @@ static enum micros_frame_ownership_error validate_metadata_header(
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     if (ownership->phase == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP) {
-        if (ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED] != 0) {
+        if (
+            ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED] != 0
+            || ownership->owner_counts[MICROS_FRAME_OWNER_VM_SHARED_RW] != 0
+        ) {
             return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
         }
     }
@@ -849,7 +855,10 @@ enum micros_frame_ownership_error micros_frame_ownership_selected_record(
         )
         || (
             ownership->phase == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-            && observed.kind == MICROS_FRAME_OWNER_VM_SHARED
+            && (
+                observed.kind == MICROS_FRAME_OWNER_VM_SHARED
+                || observed.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+            )
         )
         || (
             ownership->phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF

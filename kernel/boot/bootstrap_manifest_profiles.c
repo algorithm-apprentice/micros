@@ -174,7 +174,8 @@ static bool io_service_profiles_match(
         mfs_root ? MICROS_PRIVILEGE_PROFILE_MFS : MICROS_PRIVILEGE_PROFILE_RAMFS
     );
     const uint32_t optional_vfs = mfs_root ? 0 : (
-        optional_ds
+        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM)
+        | optional_ds
         | (
             sched_present
                 ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED)

@@ -216,4 +216,22 @@ void micros_frame_ownership_runtime_shared_split_commit(
     uint64_t new_index
 );
 
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_rw_create_preflight(
+    uint64_t physical,
+    uint64_t *index
+);
+
+void micros_frame_ownership_runtime_shared_rw_create_commit(
+    uint64_t index
+);
+
+enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_rw_attach_preflight(
+    uint64_t physical,
+    uint64_t *index
+);
+
+void micros_frame_ownership_runtime_shared_rw_attach_commit(
+    uint64_t index
+);
+
 #endif
