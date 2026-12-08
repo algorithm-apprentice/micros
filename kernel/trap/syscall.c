@@ -3,6 +3,7 @@
 #include "arch/riscv64/trap_context.h"
 #include "kernel/blk/blk_control_syscall.h"
 #include "kernel/boot/bootstrap_syscall.h"
+#include "kernel/grant/grant_ext_syscall.h"
 #include "kernel/grant/grant_syscall.h"
 #include "kernel/ipc/ipc_async_syscall.h"
 #include "kernel/ipc/ipc_filter_syscall.h"
@@ -76,6 +77,13 @@ static enum micros_syscall_return syscall_dispatch_operation(
     case MICROS_SYSCALL_ABI_GRANT_COPY_TO:
     case MICROS_SYSCALL_ABI_GRANT_VALIDATE:
         return micros_grant_handle_captured_user_ecall(
+            hart,
+            frame,
+            context,
+            arguments
+        );
+    case MICROS_SYSCALL_ABI_GRANT_EXT:
+        return micros_grant_ext_handle_captured_user_ecall(
             hart,
             frame,
             context,

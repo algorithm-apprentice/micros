@@ -824,12 +824,16 @@ enum micros_grant_error micros_grant_ext_vsafecopy(
             break;
         }
         if (e->length != 0) {
-            err = copy_fn(copy_context, &res.authority, (uintptr_t)e->local_address);
+            bool remote_fault = false;
+
+            err = copy_fn(
+                copy_context, &res.authority, (uintptr_t)e->local_address, &remote_fault
+            );
             if (err == MICROS_GRANT_ERROR_INVARIANT || err == MICROS_GRANT_ERROR_PHASE) {
                 return err;
             }
             if (err != MICROS_GRANT_OK) {
-                if (err == MICROS_GRANT_ERROR_FAULT) {
+                if (err == MICROS_GRANT_ERROR_FAULT && remote_fault) {
                     micros_grant_ext_mark_faulted(
                         ext_reg, &res, (e->flags & MICROS_GRANT_EXT_COPY_FLAG_TRY) != 0
                     );

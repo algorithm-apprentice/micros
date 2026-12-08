@@ -50,7 +50,8 @@ struct micros_grant_ext_resolution {
 typedef enum micros_grant_error (*micros_grant_ext_copy_fn)(
     void *context,
     const struct micros_grant_copy_authority *authority,
-    uintptr_t local_address
+    uintptr_t local_address,
+    bool *remote_fault_out
 );
 
 enum micros_grant_error micros_grant_ext_pack(

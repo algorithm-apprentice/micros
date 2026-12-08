@@ -690,6 +690,84 @@ bool test_ipc_filter_wrappers(void)
     return true;
 }
 
+bool test_grant_ext_wrappers(void)
+{
+    struct micros_grant_ext_create desc = {0};
+    struct micros_grant_ext_info info = {0};
+    struct micros_grant_vec_entry vec[2];
+    micros_grant_ext_t grant_out = UINT64_C(0xdeadbeef);
+    const micros_grant_ext_t fake_token = MICROS_GRANT_EXT_TAG | UINT64_C(0x45);
+    const micros_endpoint_t remote = UINT32_C(0x00001003);
+
+    memset(vec, 0, sizeof(vec));
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_grant_ext_create(NULL, &grant_out) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_grant_ext_create(&desc, NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_grant_ext_inspect(fake_token, NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_grant_ext_vsafecopy(NULL, 1) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_grant_ext_vsafecopy(vec, 0) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_grant_ext_vsafecopy(vec, MICROS_GRANT_EXT_VECT_MAX + 1U)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && runtime_test_capture()->calls == 0
+    );
+
+    runtime_test_reset_capture((int64_t)fake_token);
+    EXPECT_TRUE(
+        micros_runtime_grant_ext_create(&desc, &grant_out) == MICROS_SYSCALL_ABI_OK
+        && grant_out == fake_token
+        && runtime_test_arguments_match(
+            MICROS_GRANT_EXT_CREATE, (uint64_t)(uintptr_t)&desc, 0, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_GRANT_EXT
+        )
+    );
+
+    grant_out = UINT64_C(0xfeedface);
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    EXPECT_TRUE(
+        micros_runtime_grant_ext_create(&desc, &grant_out) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        && grant_out == UINT64_C(0xfeedface)
+    );
+
+    runtime_test_reset_capture(MICROS_GRANT_EXT_REVOKE_FAULTED);
+    EXPECT_TRUE(
+        micros_runtime_grant_ext_revoke(fake_token) == MICROS_GRANT_EXT_REVOKE_FAULTED
+        && runtime_test_arguments_match(
+            MICROS_GRANT_EXT_REVOKE, fake_token, 0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_GRANT_EXT
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_grant_ext_inspect(fake_token, &info) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_GRANT_EXT_INSPECT, fake_token, (uint64_t)(uintptr_t)&info, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_GRANT_EXT
+        )
+    );
+
+    runtime_test_reset_capture(2);
+    EXPECT_TRUE(
+        micros_runtime_grant_ext_vsafecopy(vec, 2) == 2
+        && runtime_test_arguments_match(
+            MICROS_GRANT_EXT_VSAFECOPY, (uint64_t)(uintptr_t)vec, 2, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_GRANT_EXT
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_grant_ext_validate(
+            remote, fake_token, 16, 64, MICROS_GRANT_PERMISSION_READ
+        ) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_GRANT_EXT_VALIDATE, remote, fake_token, 16, 64,
+            MICROS_GRANT_PERMISSION_READ, 0, MICROS_SYSCALL_ABI_GRANT_EXT
+        )
+    );
+    return true;
+}
+
 bool test_bootstrap_launcher_console_begin(void)
 {
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);

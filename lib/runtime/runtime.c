@@ -578,3 +578,106 @@ micros_runtime_result_t micros_runtime_receive_timed(
     }
     return res;
 }
+
+micros_runtime_result_t micros_runtime_grant_ext_create(
+    const struct micros_grant_ext_create *desc,
+    micros_grant_ext_t *grant_out
+)
+{
+    micros_runtime_result_t res;
+
+    if (desc == NULL || grant_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    res = runtime_syscall(
+        MICROS_GRANT_EXT_CREATE,
+        (uint64_t)(uintptr_t)desc,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_GRANT_EXT
+    );
+    if (res < 0) {
+        return res;
+    }
+    *grant_out = (micros_grant_ext_t)res;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+micros_runtime_result_t micros_runtime_grant_ext_revoke(
+    micros_grant_ext_t grant
+)
+{
+    return runtime_syscall(
+        MICROS_GRANT_EXT_REVOKE,
+        grant,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_GRANT_EXT
+    );
+}
+
+micros_runtime_result_t micros_runtime_grant_ext_inspect(
+    micros_grant_ext_t grant,
+    struct micros_grant_ext_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_GRANT_EXT_INSPECT,
+        grant,
+        (uint64_t)(uintptr_t)info_out,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_GRANT_EXT
+    );
+}
+
+micros_runtime_result_t micros_runtime_grant_ext_vsafecopy(
+    struct micros_grant_vec_entry *entries,
+    size_t count
+)
+{
+    if (entries == NULL || count == 0 || count > MICROS_GRANT_EXT_VECT_MAX) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_GRANT_EXT_VSAFECOPY,
+        (uint64_t)(uintptr_t)entries,
+        (uint64_t)count,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_GRANT_EXT
+    );
+}
+
+micros_runtime_result_t micros_runtime_grant_ext_validate(
+    micros_endpoint_t remote_endpoint,
+    uint64_t grant,
+    uint64_t grant_offset,
+    uint64_t length,
+    uint32_t required_permissions
+)
+{
+    return runtime_syscall(
+        MICROS_GRANT_EXT_VALIDATE,
+        (uint64_t)remote_endpoint,
+        grant,
+        grant_offset,
+        length,
+        (uint64_t)required_permissions,
+        0,
+        MICROS_SYSCALL_ABI_GRANT_EXT
+    );
+}

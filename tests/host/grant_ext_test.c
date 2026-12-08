@@ -127,28 +127,35 @@ static bool env_init(struct grant_env *env, size_t count)
 static enum micros_grant_error sim_copy_cb(
     void *ctx,
     const struct micros_grant_copy_authority *auth,
-    uintptr_t local_address
+    uintptr_t local_address,
+    bool *remote_fault_out
 )
 {
     struct sim_mem *sim = ctx;
     size_t rslot = auth->grantor.slot;
     size_t lslot = auth->grantee.slot;
 
+    *remote_fault_out = false;
     ++sim->copy_calls;
     if (rslot >= TEST_PROC_COUNT || lslot >= TEST_PROC_COUNT) {
         return MICROS_GRANT_ERROR_INVARIANT;
     }
-    if (sim->fault_remote[rslot] || auth->remote_address >= SIM_FAULT_VA) {
+    if (sim->fault_remote[rslot] || auth->remote_address >= SIM_FAULT_VA
+        || auth->remote_address < SIM_BASE) {
+        *remote_fault_out = true;
         return MICROS_GRANT_ERROR_FAULT;
     }
-    if (auth->remote_address < SIM_BASE || local_address < SIM_BASE) {
+    if (local_address < SIM_BASE) {
         return MICROS_GRANT_ERROR_FAULT;
     }
     uint64_t roff = auth->remote_address - SIM_BASE;
     uint64_t loff = local_address - SIM_BASE;
 
-    if (roff > SIM_BUF_SIZE || auth->length > SIM_BUF_SIZE - roff
-        || loff > SIM_BUF_SIZE || auth->length > SIM_BUF_SIZE - loff) {
+    if (roff > SIM_BUF_SIZE || auth->length > SIM_BUF_SIZE - roff) {
+        *remote_fault_out = true;
+        return MICROS_GRANT_ERROR_FAULT;
+    }
+    if (loff > SIM_BUF_SIZE || auth->length > SIM_BUF_SIZE - loff) {
         return MICROS_GRANT_ERROR_FAULT;
     }
     if (auth->required_permission == MICROS_GRANT_PERMISSION_READ) {

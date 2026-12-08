@@ -8,6 +8,7 @@ int main(void)
         || !test_irq_wrappers()
         || !test_ipc_async_wrappers()
         || !test_ipc_filter_wrappers()
+        || !test_grant_ext_wrappers()
         || !test_bootstrap_launcher_console_begin()
         || !test_memory_support()
     ) {

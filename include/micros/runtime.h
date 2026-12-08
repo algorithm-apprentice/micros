@@ -7,6 +7,7 @@
 
 #include "micros/endpoint.h"
 #include "micros/grant.h"
+#include "micros/grant_ext.h"
 #include "micros/ipc.h"
 #include "micros/ipc_async.h"
 #include "micros/ipc_filter.h"
@@ -182,6 +183,33 @@ micros_runtime_result_t micros_runtime_receive_timed(
     bool match_type,
     uint64_t timeout_ns,
     struct micros_ipc_message *message
+);
+
+micros_runtime_result_t micros_runtime_grant_ext_create(
+    const struct micros_grant_ext_create *desc,
+    micros_grant_ext_t *grant_out
+);
+
+micros_runtime_result_t micros_runtime_grant_ext_revoke(
+    micros_grant_ext_t grant
+);
+
+micros_runtime_result_t micros_runtime_grant_ext_inspect(
+    micros_grant_ext_t grant,
+    struct micros_grant_ext_info *info_out
+);
+
+micros_runtime_result_t micros_runtime_grant_ext_vsafecopy(
+    struct micros_grant_vec_entry *entries,
+    size_t count
+);
+
+micros_runtime_result_t micros_runtime_grant_ext_validate(
+    micros_endpoint_t remote_endpoint,
+    uint64_t grant,
+    uint64_t grant_offset,
+    uint64_t length,
+    uint32_t required_permissions
 );
 
 #endif
