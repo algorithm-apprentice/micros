@@ -1358,6 +1358,20 @@ static bool test_flow_and_winsize_changed(void)
                 && read_result(&action.message) == MICROS_TTY_RESULT_OK
                 && read_u64_le(action.message.payload + 24) == UINT64_C(0x123456789abcdef)
                 && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    request = identity_request(MICROS_TTY_MESSAGE_POLL, UINT64_MAX);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && read_u64_le(action.message.payload + 24) == 0
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    {
+        struct micros_tty_effects fx = {0};
+
+        EXPECT_TRUE(micros_tty_receive_byte(&state.terminal, '\n', &fx) == MICROS_TTY_CORE_OK);
+        EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                    && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                    && read_u64_le(action.message.payload + 24) == 1
+                    && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    }
     return true;
 }
 

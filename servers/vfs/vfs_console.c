@@ -88,7 +88,7 @@ void vfs_console_open(
         .reference_count = 1,
     };
     process->descriptors[descriptor] = (uint16_t)(open_file_slot + 1);
-    process->descriptor_flags[descriptor] = (flags & MICROS_VFS_OPEN_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0;
+    process->descriptor_flags[descriptor] = vfs_open_flags_to_fd_flags(flags);
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
     action->descriptor = (uint32_t)descriptor;
     action->mode = MICROS_VFS_MODE_CHAR | 0600;

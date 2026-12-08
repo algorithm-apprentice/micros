@@ -53,7 +53,8 @@ static bool open_waiter_owner_is_valid(
         && waiter->descriptor == 0
         && (waiter->count & ~(MICROS_VFS_ACCESS_DEFINED_MASK
                               | MICROS_VFS_STATUS_SETTABLE_MASK
-                              | MICROS_VFS_OPEN_CLOEXEC)) == 0
+                              | MICROS_VFS_OPEN_CLOEXEC
+                              | MICROS_VFS_OPEN_CLOFORK)) == 0
         && (waiter->count & MICROS_VFS_OPEN_NONBLOCK) == 0
         && (access == MICROS_VFS_ACCESS_READ || access == MICROS_VFS_ACCESS_WRITE)
         && process->state == MICROS_VFS_PROCESS_ACTIVE
@@ -183,7 +184,8 @@ static void enqueue_open(
         .count = request->open_flags
             & (MICROS_VFS_ACCESS_DEFINED_MASK
                 | MICROS_VFS_STATUS_SETTABLE_MASK
-                | MICROS_VFS_OPEN_CLOEXEC),
+                | MICROS_VFS_OPEN_CLOEXEC
+                | MICROS_VFS_OPEN_CLOFORK),
         .type = MICROS_VFS_MESSAGE_OPEN,
         .pipe = reference,
         .previous = pipe->open_waiter_last,
@@ -325,8 +327,7 @@ static enum micros_vfs_core_error wake_openers(
                 .pipe = reference,
             };
             process->descriptors[descriptor] = (uint16_t)(open_file_slot + 1);
-            process->descriptor_flags[descriptor] =
-                (waiter.count & MICROS_VFS_OPEN_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0;
+            process->descriptor_flags[descriptor] = vfs_open_flags_to_fd_flags(waiter.count);
             if (access == MICROS_VFS_ACCESS_READ) {
                 ++pipe->reader_count;
             } else {
@@ -453,8 +454,7 @@ enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
         .pipe = reference,
     };
     process->descriptors[descriptor] = (uint16_t)(open_file_slot + 1);
-    process->descriptor_flags[descriptor] =
-        (request->open_flags & MICROS_VFS_OPEN_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0;
+    process->descriptor_flags[descriptor] = vfs_open_flags_to_fd_flags(request->open_flags);
     if ((access & MICROS_VFS_ACCESS_READ) != 0) {
         ++pipe->reader_count;
     }
@@ -617,7 +617,7 @@ enum micros_vfs_core_error vfs_pipe_wake(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     }
-    return MICROS_VFS_CORE_OK;
+    return vfs_poll_wake(state, io);
 }
 
 enum micros_vfs_core_error vfs_pipe_handle_transfer(

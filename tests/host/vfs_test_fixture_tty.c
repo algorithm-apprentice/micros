@@ -269,6 +269,10 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
         response->result = MICROS_TTY_RESULT_OK;
         response->transferred_count = fixture->tty_ticks;
         break;
+    case MICROS_VFS_TTY_POLL:
+        response->result = MICROS_TTY_RESULT_OK;
+        response->transferred_count = fixture->tty_poll_ready ? 1 : 0;
+        break;
     case MICROS_VFS_TTY_GET_TERMIOS:
     case MICROS_VFS_TTY_FLUSH:
         response->result = MICROS_TTY_RESULT_BAD_TYPE;

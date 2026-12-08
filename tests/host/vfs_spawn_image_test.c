@@ -795,7 +795,8 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
             .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
             .source = context->parent_endpoint, .reply_token = UINT64_C(0x710),
             .grant = g1, .path_length = 7,
-            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE
+                | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_CLOFORK,
             .mode = 0644,
         };
         EXPECT_TRUE(g1 != MICROS_GRANT_NONE
@@ -804,10 +805,13 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
                     && app_action.result == MICROS_VFS_RESULT_OK
                     && vfs_test_fixture_revoke_application_grant(&context->fixture, g1));
         lock_keep_fd = app_action.descriptor;
+        EXPECT_TRUE(context->state.processes[parent_slot].descriptor_flags[lock_keep_fd]
+                    == MICROS_VFS_FD_CLOFORK);
         oreq.reply_token = UINT64_C(0x711);
         oreq.grant = g2;
         oreq.path_length = 8;
-        oreq.open_flags |= MICROS_VFS_OPEN_CLOEXEC;
+        oreq.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE
+            | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_CLOEXEC;
         EXPECT_TRUE(g2 != MICROS_GRANT_NONE
                     && micros_vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
                         == MICROS_VFS_CORE_OK
@@ -837,6 +841,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
             == MICROS_VFS_CORE_OK
         && control_action.result == MICROS_VFS_CONTROL_RESULT_OK
         && context->state.spawn.phase == MICROS_VFS_SPAWN_IDLE
+        && context->state.processes[parent_slot].descriptor_flags[lock_keep_fd] == 0
         && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
     );
     /* Verify non-CLOEXEC lock survived exec while CLOEXEC lock was released on exec! */

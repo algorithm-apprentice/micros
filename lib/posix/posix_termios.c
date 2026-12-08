@@ -239,7 +239,8 @@ char *ttyname(int fd)
 
 int posix_openpt(int flags)
 {
-    if ((flags & O_ACCMODE) != O_RDWR || (flags & ~(O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC)) != 0) {
+    if ((flags & O_ACCMODE) != O_RDWR
+        || (flags & ~(O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC | O_CLOFORK)) != 0) {
         return micros_posix_set_errno(EINVAL);
     }
     return open("/dev/ptmx", flags);

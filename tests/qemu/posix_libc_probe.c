@@ -5,12 +5,14 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/mman.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -595,6 +597,139 @@ static int check_fs_and_errno(void)
                 || !WIFEXITED(cstatus) || WEXITSTATUS(cstatus) != 0
                 || close(lfd) != 0 || unlink("/pdir2/lockf") != 0) {
                 return 0;
+            }
+        }
+        /* 6. O_CLOFORK / F_DUPFD_CLOFORK + poll / ppoll / select / pselect! */
+        {
+            int cfd = open("/pdir2/item", O_RDONLY | O_CLOFORK);
+            int dfd_cf;
+            int dfd_keep;
+            int mp[2];
+            struct pollfd pfds[3];
+            fd_set rfds;
+            struct timeval tv = {.tv_sec = 0, .tv_usec = 10000};
+            char b = 0;
+
+            if (cfd < 0 || fcntl(cfd, F_GETFD) != FD_CLOFORK) {
+                return 0;
+            }
+            dfd_cf = fcntl(cfd, F_DUPFD_CLOFORK, 0);
+            dfd_keep = dup(cfd);
+            if (dfd_cf < 0 || fcntl(dfd_cf, F_GETFD) != FD_CLOFORK
+                || dfd_keep < 0 || fcntl(dfd_keep, F_GETFD) != 0
+                || pipe(mp) != 0) {
+                return 0;
+            }
+            /* Immediate poll: read end not ready, write end POLLOUT, closed fd 14 -> POLLNVAL, negative fd -> 0. */
+            pfds[0] = (struct pollfd){.fd = mp[0], .events = POLLIN, .revents = 0};
+            pfds[1] = (struct pollfd){.fd = mp[1], .events = POLLOUT, .revents = 0};
+            pfds[2] = (struct pollfd){.fd = -5, .events = POLLIN, .revents = 0};
+            if (poll(pfds, 3, 0) != 1 || pfds[0].revents != 0 || pfds[1].revents != POLLOUT
+                || pfds[2].revents != 0) {
+                return 0;
+            }
+            pfds[0] = (struct pollfd){.fd = 14, .events = POLLIN, .revents = 0};
+            if (poll(pfds, 1, 0) != 1 || pfds[0].revents != POLLNVAL) {
+                return 0;
+            }
+            /* select on closed fd 14 fails with EBADF; timed select on empty pipe returns 0. */
+            FD_ZERO(&rfds);
+            FD_SET(14, &rfds);
+            errno = 0;
+            if (select(15, &rfds, NULL, NULL, &tv) != -1 || errno != EBADF) {
+                return 0;
+            }
+            FD_ZERO(&rfds);
+            FD_SET(mp[0], &rfds);
+            tv.tv_sec = 0;
+            tv.tv_usec = 10000;
+            if (select(mp[0] + 1, &rfds, NULL, NULL, &tv) != 0) {
+                return 0;
+            }
+            cpid = fork();
+            if (cpid < 0) {
+                return 0;
+            }
+            if (cpid == 0) {
+                struct stat cst;
+
+                /* Verify O_CLOFORK and F_DUPFD_CLOFORK fds are closed in child, while dup fd is open! */
+                if ((errno = 0, fstat(cfd, &cst) != -1 || errno != EBADF)
+                    || (errno = 0, fstat(dfd_cf, &cst) != -1 || errno != EBADF)
+                    || fstat(dfd_keep, &cst) != 0) {
+                    _exit(71);
+                }
+                (void)close(mp[0]);
+                if (write(mp[1], "P", 1) != 1) {
+                    _exit(72);
+                }
+                (void)close(mp[1]);
+                _exit(0);
+            }
+            (void)close(mp[1]);
+            /* Blocking poll(-1) wakes when child writes 'P'! */
+            pfds[0] = (struct pollfd){.fd = mp[0], .events = POLLIN, .revents = 0};
+            if (poll(pfds, 1, -1) != 1 || (pfds[0].revents & POLLIN) == 0
+                || read(mp[0], &b, 1) != 1 || b != 'P') {
+                return 0;
+            }
+            /* Blocking pselect(NULL) wakes with readfds set when child closes mp[1] (EOF/POLLHUP)! */
+            FD_ZERO(&rfds);
+            FD_SET(mp[0], &rfds);
+            if (pselect(mp[0] + 1, &rfds, NULL, NULL, NULL, NULL) != 1
+                || !FD_ISSET(mp[0], &rfds)
+                || read(mp[0], &b, 1) != 0) {
+                return 0;
+            }
+            if (waitpid(cpid, &cstatus, 0) != cpid || !WIFEXITED(cstatus) || WEXITSTATUS(cstatus) != 0
+                || close(mp[0]) != 0 || close(cfd) != 0 || close(dfd_cf) != 0 || close(dfd_keep) != 0) {
+                return 0;
+            }
+            /* Verify pipe POLLERR on write end when read end is closed. */
+            if (pipe(mp) != 0 || close(mp[0]) != 0) {
+                return 0;
+            }
+            pfds[0] = (struct pollfd){.fd = mp[1], .events = POLLOUT, .revents = 0};
+            if (poll(pfds, 1, 0) != 1 || pfds[0].revents != POLLERR || close(mp[1]) != 0) {
+                return 0;
+            }
+            /* Verify ppoll() unblocking an already-pending SIGUSR1 returns EINTR and restores mask,
+             * and posix_openpt(O_CLOFORK) sets FD_CLOFORK! */
+            {
+                struct sigaction psa;
+                sigset_t blk;
+                sigset_t empty;
+                sigset_t cur;
+                int ptm;
+
+                if (pipe(mp) != 0) {
+                    return 0;
+                }
+                memset(&psa, 0, sizeof(psa));
+                psa.sa_sigaction = on_sigusr1;
+                psa.sa_flags = SA_SIGINFO;
+                sigemptyset(&psa.sa_mask);
+                sigemptyset(&blk);
+                sigaddset(&blk, SIGUSR1);
+                sigemptyset(&empty);
+                sig_got_signo = 0;
+                pfds[0] = (struct pollfd){.fd = mp[0], .events = POLLIN, .revents = 0};
+                if (sigaction(SIGUSR1, &psa, NULL) != 0
+                    || sigprocmask(SIG_SETMASK, &blk, NULL) != 0
+                    || raise(SIGUSR1) != 0
+                    || sig_got_signo != 0
+                    || (errno = 0, ppoll(pfds, 1, NULL, &empty) != -1 || errno != EINTR)
+                    || sig_got_signo != SIGUSR1
+                    || sigprocmask(SIG_SETMASK, NULL, &cur) != 0
+                    || !sigismember(&cur, SIGUSR1)
+                    || sigprocmask(SIG_SETMASK, &empty, NULL) != 0
+                    || close(mp[0]) != 0 || close(mp[1]) != 0) {
+                    return 0;
+                }
+                ptm = posix_openpt(O_RDWR | O_NOCTTY | O_CLOFORK);
+                if (ptm < 0 || fcntl(ptm, F_GETFD) != FD_CLOFORK || close(ptm) != 0) {
+                    return 0;
+                }
             }
         }
         if (

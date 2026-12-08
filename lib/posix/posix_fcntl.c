@@ -13,7 +13,7 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     if (
         (oflag & ~(
             O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND
-            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_NOCTTY | O_NOFOLLOW
+            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_CLOFORK | O_NOCTTY | O_NOFOLLOW
         )) != 0
     ) {
         return false;
@@ -47,6 +47,9 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     }
     if ((oflag & O_CLOEXEC) != 0) {
         out |= MICROS_VFS_OPEN_CLOEXEC;
+    }
+    if ((oflag & O_CLOFORK) != 0) {
+        out |= MICROS_VFS_OPEN_CLOFORK;
     }
     if ((oflag & O_NOCTTY) != 0) {
         out |= MICROS_VFS_OPEN_NOCTTY;
@@ -128,7 +131,8 @@ int fcntl(int fd, int cmd, ...)
     if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
-    if (cmd == F_SETFD || cmd == F_SETFL || cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
+    if (cmd == F_SETFD || cmd == F_SETFL || cmd == F_DUPFD
+        || cmd == F_DUPFD_CLOEXEC || cmd == F_DUPFD_CLOFORK) {
         va_list ap;
 
         va_start(ap, cmd);
@@ -140,10 +144,12 @@ int fcntl(int fd, int cmd, ...)
         if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, res.result);
         }
-        return (res.descriptor & MICROS_VFS_FD_CLOEXEC) != 0 ? FD_CLOEXEC : 0;
+        return ((res.descriptor & MICROS_VFS_FD_CLOEXEC) != 0 ? FD_CLOEXEC : 0)
+            | ((res.descriptor & MICROS_VFS_FD_CLOFORK) != 0 ? FD_CLOFORK : 0);
     }
     if (cmd == F_SETFD) {
-        uint32_t vfs_arg = (arg & FD_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0;
+        uint32_t vfs_arg = ((arg & FD_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0U)
+            | ((arg & FD_CLOFORK) != 0 ? MICROS_VFS_FD_CLOFORK : 0U);
 
         err = micros_application_fcntl((uint32_t)fd, MICROS_VFS_FCNTL_SETFD, vfs_arg, &res);
         if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
@@ -225,8 +231,9 @@ int fcntl(int fd, int cmd, ...)
         }
         return 0;
     }
-    if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
-        uint32_t dup_flags = cmd == F_DUPFD_CLOEXEC ? MICROS_VFS_FD_CLOEXEC : 0;
+    if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC || cmd == F_DUPFD_CLOFORK) {
+        uint32_t dup_flags = cmd == F_DUPFD_CLOEXEC ? MICROS_VFS_FD_CLOEXEC
+            : (cmd == F_DUPFD_CLOFORK ? MICROS_VFS_FD_CLOFORK : 0U);
 
         if (arg < 0 || arg >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
             return micros_posix_set_errno(EINVAL);
