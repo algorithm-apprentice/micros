@@ -3599,3 +3599,127 @@ enum micros_vfs_core_error vfs_namespace_write_core(
     vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
     return MICROS_VFS_CORE_OK;
 }
+
+enum micros_vfs_core_error vfs_namespace_handle_sync(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_UNMOUNTED) != 0) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->mfs_root) {
+        struct micros_vfs_ramfs_request fsync_req = {
+            .operation = MICROS_VFS_RAMFS_FSYNC,
+            .node = 0,
+        };
+        struct micros_vfs_ramfs_response fsync_resp = {0};
+
+        if (io == NULL || io->ramfs_call == NULL) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (io->ramfs_call(io->context, &fsync_req, &fsync_resp) != MICROS_VFS_BACKEND_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (fsync_resp.result != MICROS_RAMFS_RESULT_OK) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_IO, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_namespace_handle_quiesce(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_control_result_action *action
+)
+{
+    state->shutdown_flags |= MICROS_VFS_SHUTDOWN_QUIESCING;
+
+    /* Best-effort drain of any pending console output before hardware reset. */
+    if (io != NULL && io->tty_call != NULL) {
+        struct micros_vfs_tty_request drain_req = {
+            .operation = MICROS_VFS_TTY_DRAIN,
+        };
+        struct micros_vfs_tty_response drain_resp = {0};
+
+        (void)io->tty_call(io->context, &drain_req, &drain_resp);
+    }
+
+    if (state->mfs_root) {
+        struct micros_vfs_ramfs_request umount_req = {
+            .operation = MICROS_VFS_RAMFS_UNMOUNT,
+        };
+        struct micros_vfs_ramfs_response umount_resp = {0};
+
+        if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_UNMOUNTED) != 0) {
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (io == NULL || io->ramfs_call == NULL) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        /* Release all non-root vnode references held by remaining processes (init / caller)
+         * so MFS sees open_refs[ROOT] == 1 and open_refs[2..N] == 0 and marks volume CLEAN. */
+        for (size_t p = 0; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
+            struct micros_vfs_process_record *proc = &state->processes[p];
+
+            if (proc->state != MICROS_VFS_PROCESS_ACTIVE) {
+                continue;
+            }
+            for (size_t d = 0; d < MICROS_VFS_DESCRIPTOR_CAPACITY; ++d) {
+                uint16_t of_ref = proc->descriptors[d];
+
+                if (of_ref == 0) {
+                    continue;
+                }
+                if (state->open_files[of_ref - 1].kind != MICROS_VFS_OBJECT_CONSOLE) {
+                    if (vfs_close_descriptor(state, p, d, io) != MICROS_VFS_CORE_OK) {
+                        return MICROS_VFS_CORE_ERROR_INVARIANT;
+                    }
+                }
+            }
+            if (vfs_release_process_map_pins(state, p, io) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            if (proc->working_directory_vnode != proc->root_vnode) {
+                uint16_t old_cwd = proc->working_directory_vnode;
+
+                proc->working_directory_vnode = proc->root_vnode;
+                ++state->vnodes[proc->root_vnode - 1].local_reference_count;
+                if (vfs_release_vnode_reference(state, old_cwd - 1, io) != MICROS_VFS_CORE_OK) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+            }
+        }
+        if (io->ramfs_call(io->context, &umount_req, &umount_resp) != MICROS_VFS_BACKEND_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (umount_resp.result == MICROS_RAMFS_RESULT_OK) {
+            state->shutdown_flags |= MICROS_VFS_SHUTDOWN_UNMOUNTED;
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        /* Unmount rejected (e.g. busy/IO): fall back to whole-volume fsync before reporting error. */
+        {
+            struct micros_vfs_ramfs_request fsync_req = {
+                .operation = MICROS_VFS_RAMFS_FSYNC,
+                .node = 0,
+            };
+            struct micros_vfs_ramfs_response fsync_resp = {0};
+
+            (void)io->ramfs_call(io->context, &fsync_req, &fsync_resp);
+        }
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_IO, action);
+        return MICROS_VFS_CORE_OK;
+    }
+
+    vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
+    return MICROS_VFS_CORE_OK;
+}

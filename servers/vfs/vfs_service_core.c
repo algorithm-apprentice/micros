@@ -95,7 +95,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_WRITE_CORE
+        && command <= MICROS_VFS_CONTROL_QUIESCE
     );
 }
 
@@ -180,6 +180,7 @@ static uint32_t ramfs_message_type(
         return MICROS_RAMFS_MESSAGE_READLINK;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
+    case MICROS_VFS_RAMFS_UNMOUNT:
         return 0;
     }
     return 0;
@@ -394,6 +395,7 @@ static bool ramfs_request_is_exact(
         );
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
+    case MICROS_VFS_RAMFS_UNMOUNT:
         return false;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE:
@@ -540,6 +542,7 @@ static bool ramfs_response_fields_are_exact(
         );
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
+    case MICROS_VFS_RAMFS_UNMOUNT:
         return false;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE:
@@ -793,6 +796,11 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
         decoded.descriptor = read_u32_le(&message->payload[8]);
+        break;
+    case MICROS_VFS_MESSAGE_SYNC:
+        if (!bytes_are_zero(&message->payload[8], 40)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
         break;
     case MICROS_VFS_MESSAGE_READ:
     case MICROS_VFS_MESSAGE_WRITE:
@@ -1218,6 +1226,11 @@ micros_vfs_service_decode_pm_control(
         decoded.request_size = core_size;
         break;
     }
+    case MICROS_VFS_CONTROL_QUIESCE:
+        if (decoded.lifecycle_token != 0 || !bytes_are_zero(&message->payload[16], 32)) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        break;
     }
     *request = decoded;
     return MICROS_VFS_CONTROL_PROTOCOL_OK;
@@ -1569,6 +1582,7 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
         break;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
+    case MICROS_VFS_RAMFS_UNMOUNT:
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE:

@@ -140,6 +140,7 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_SYMLINK,
     MICROS_VFS_RAMFS_READLINK,
     MICROS_VFS_RAMFS_MKSOCK,
+    MICROS_VFS_RAMFS_UNMOUNT,
 };
 
 enum micros_vfs_tty_operation {
@@ -528,6 +529,11 @@ _Static_assert(sizeof(struct micros_vfs_poll_waiter) == 48, "poll_waiter stays b
 _Static_assert(sizeof(struct micros_vfs_socket_waiter) == 48, "socket_waiter stays bounded");
 _Static_assert(sizeof(union micros_vfs_waiter) == 48, "unified waiter stays bounded");
 
+#define MICROS_VFS_SHUTDOWN_QUIESCING UINT8_C(0x01)
+#define MICROS_VFS_SHUTDOWN_UNMOUNTED UINT8_C(0x02)
+#define MICROS_VFS_SHUTDOWN_DEFINED_MASK \
+    (MICROS_VFS_SHUTDOWN_QUIESCING | MICROS_VFS_SHUTDOWN_UNMOUNTED)
+
 struct micros_vfs_state {
     uint64_t initialization_magic;
     enum micros_vfs_phase phase;
@@ -546,7 +552,9 @@ struct micros_vfs_state {
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
     uint16_t next_ephemeral_port;
-    uint16_t socket_reserved[3];
+    uint8_t shutdown_flags;
+    uint8_t socket_reserved0;
+    uint16_t socket_reserved[2];
     enum micros_vfs_page_owner client_page_owner;
     enum micros_vfs_page_owner backend_page_owner;
     struct micros_vfs_pending_operation pending;

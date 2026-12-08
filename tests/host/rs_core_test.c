@@ -765,6 +765,91 @@ static bool test_dead_dependency_subscriber_purged_and_densely_packed(void)
     return true;
 }
 
+static bool test_rs_shutdown_reverse_dependency_and_auth(void)
+{
+    struct micros_rs_state st;
+    struct mock_rs_env env;
+    struct micros_rs_backend backend;
+    struct micros_ipc_message req;
+    struct micros_ipc_message rep;
+    micros_endpoint_t rs_ep = make_ep(7, 1);
+    micros_endpoint_t admin_ep = make_ep(3, 1);
+    micros_endpoint_t blk_ep = make_ep(8, 1);
+    micros_endpoint_t mfs_ep = make_ep(9, 1);
+
+    memset(&env, 0, sizeof(env));
+    env.rs_ep = rs_ep;
+    backend = make_backend(&env);
+    EXPECT_TRUE(micros_rs_state_initialize(&st, rs_ep, admin_ep));
+
+    /* Start blk then mfs, with mfs depending on blk */
+    env.grant_label = "blk";
+    req = make_up(admin_ep, 3, blk_ep, MICROS_RS_POLICY_DISCARD, 1, 6, 6, 20000, 0);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    memset(&req, 0, sizeof(req));
+    req.source = blk_ep;
+    req.type = MICROS_RS_MESSAGE_READY;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    env.grant_label = "mfs";
+    req = make_up(admin_ep, 3, mfs_ep, MICROS_RS_POLICY_DISCARD, 1, 6, 6, 20000, 0);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    memset(&req, 0, sizeof(req));
+    req.source = mfs_ep;
+    req.type = MICROS_RS_MESSAGE_READY;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    env.grant_label = "blk";
+    memset(&req, 0, sizeof(req));
+    req.source = mfs_ep;
+    req.type = MICROS_RS_MESSAGE_SUBSCRIBE_DEP;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 3);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    /* Non-admin SHUTDOWN rejected with ACCESS */
+    memset(&req, 0, sizeof(req));
+    req.source = blk_ep;
+    req.type = MICROS_RS_MESSAGE_SHUTDOWN;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_ACCESS && !st.shutting_down);
+
+    /* Admin SHUTDOWN stops mfs (dependent) before blk, clears DS, and blocks new UP/CRASH_REPORT */
+    req.source = admin_ep;
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(read_u32(&rep.payload[32]) == 2);
+    EXPECT_TRUE(st.shutting_down && st.active_count == 0 && mock_ds_count(&env) == 0);
+    /* Since mfs was stopped before blk, mfs's dep was purged before blk stopped, so mfs never got notified! */
+    EXPECT_TRUE(env.last_notified_sub == 0);
+
+    /* Subsequent UP and CRASH_REPORT during shutdown fail closed with STATE */
+    env.grant_label = "late";
+    req = make_up(admin_ep, 4, make_ep(10, 1), MICROS_RS_POLICY_DISCARD, 0, 6, 6, 20000, 0);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_STATE);
+
+    /* Idempotent second SHUTDOWN returns OK with stopped_count = 0 */
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_SHUTDOWN;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK && read_u32(&rep.payload[32]) == 0);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -772,6 +857,7 @@ int main(void)
         || !test_preserve_failed_purges_state_and_reup_clean()
         || !test_ready_rollback_and_preserve_restart_no_redundant_republish()
         || !test_dead_dependency_subscriber_purged_and_densely_packed()
+        || !test_rs_shutdown_reverse_dependency_and_auth()
     ) {
         return 1;
     }

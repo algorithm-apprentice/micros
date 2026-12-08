@@ -74,6 +74,10 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
             && grant_pair_is_valid(arguments[1], 1, MICROS_VFS_TRANSFER_MAX)
             && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
+    if (command == MICROS_VFS_CONTROL_QUIESCE) {
+        return arguments[0] == 0 && arguments[1] == 0
+            && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
+    }
     if (command == MICROS_VFS_CONTROL_SYNC_CRED) {
         uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xff));
         uint32_t n = (uint32_t)((arguments[0] >> 8) & UINT64_C(0xff));

@@ -43,6 +43,7 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_POLL:
     case MICROS_VFS_MESSAGE_MAP_IO:
     case MICROS_VFS_MESSAGE_SOCKET:
+    case MICROS_VFS_MESSAGE_SYNC:
         return true;
     default:
         return false;
@@ -428,6 +429,8 @@ enum micros_vfs_core_error micros_vfs_handle_control(
         error = vfs_pty_job(state, request, action);
     } else if (request->command == MICROS_VFS_CONTROL_WRITE_CORE) {
         error = vfs_namespace_write_core(state, request, io, action);
+    } else if (request->command == MICROS_VFS_CONTROL_QUIESCE) {
+        error = vfs_namespace_handle_quiesce(state, request, io, action);
     } else {
         vfs_prepare_control_result(
             request,
@@ -504,6 +507,30 @@ static enum micros_vfs_core_error prepare_application_request(
             action
         );
         return MICROS_VFS_CORE_OK;
+    }
+    if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0) {
+        bool mutating =
+            (request->type == MICROS_VFS_MESSAGE_OPEN
+             && (request->open_flags
+                 & (MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_TRUNC)) != 0)
+            || request->type == MICROS_VFS_MESSAGE_MKDIR
+            || request->type == MICROS_VFS_MESSAGE_UNLINK
+            || request->type == MICROS_VFS_MESSAGE_RMDIR
+            || request->type == MICROS_VFS_MESSAGE_RENAME
+            || request->type == MICROS_VFS_MESSAGE_LINK
+            || request->type == MICROS_VFS_MESSAGE_TRUNCATE
+            || request->type == MICROS_VFS_MESSAGE_FTRUNCATE
+            || request->type == MICROS_VFS_MESSAGE_MKFIFO
+            || request->type == MICROS_VFS_MESSAGE_CHMOD
+            || request->type == MICROS_VFS_MESSAGE_FCHMOD
+            || request->type == MICROS_VFS_MESSAGE_CHOWN
+            || request->type == MICROS_VFS_MESSAGE_FCHOWN
+            || request->type == MICROS_VFS_MESSAGE_SYMLINK;
+
+        if (mutating) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
+            return MICROS_VFS_CORE_OK;
+        }
     }
     if (state->processes[*process_slot].waiter_kind != MICROS_VFS_WAITER_NONE) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
@@ -609,6 +636,8 @@ static enum micros_vfs_core_error dispatch_application_request(
         return vfs_io_handle_map_io(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_SOCKET:
         return vfs_socket_handle(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_SYNC:
+        return vfs_namespace_handle_sync(state, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

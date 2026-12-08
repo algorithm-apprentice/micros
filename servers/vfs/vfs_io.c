@@ -358,6 +358,10 @@ enum micros_vfs_core_error vfs_io_handle_regular_write(
     micros_grant_t grant = MICROS_GRANT_NONE;
     uint64_t expected_position;
     uint64_t expected_size;
+    if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (
         io == NULL
         || io->client_copy == NULL

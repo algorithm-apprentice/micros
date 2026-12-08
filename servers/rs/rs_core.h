@@ -46,7 +46,8 @@ struct micros_rs_dependency {
 
 struct micros_rs_state {
     bool initialized;
-    uint8_t reserved0[3];
+    bool shutting_down;
+    uint8_t reserved0[2];
     micros_endpoint_t self_endpoint;
     micros_endpoint_t admin_endpoint;
     uint16_t service_count;

@@ -447,7 +447,7 @@ static bool fsync_node(const struct micros_vfs_mfs *mount,
     struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_FSYNC, request->node);
     struct mfs_reply wire;
 
-    if (!node_is_valid(request->node)) {
+    if (request->node != 0 && !node_is_valid(request->node)) {
         return false;
     }
     if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
@@ -455,6 +455,18 @@ static bool fsync_node(const struct micros_vfs_mfs *mount,
     }
     return wire.result != MICROS_MFS_RESULT_OK
         || (zero_bytes(message.payload + 12, 12) && zero_bytes(message.payload + 32, 16));
+}
+
+static bool unmount_volume(const struct micros_vfs_mfs *mount,
+                           struct micros_vfs_ramfs_response *reply)
+{
+    struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_UNMOUNT, 0);
+    struct mfs_reply wire;
+
+    if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
+        return false;
+    }
+    return wire.result != MICROS_MFS_RESULT_OK || zero_bytes(message.payload + 12, 36);
 }
 
 static bool transfer(const struct micros_vfs_mfs *mount,
@@ -754,6 +766,9 @@ enum micros_vfs_backend_status micros_vfs_mfs_call(
     case MICROS_VFS_RAMFS_PUTNODE:
         ok = put_node(mount, request->node, request->count);
         *response = (struct micros_vfs_ramfs_response){0};
+        break;
+    case MICROS_VFS_RAMFS_UNMOUNT:
+        ok = unmount_volume(mount, response);
         break;
     default:
         return MICROS_VFS_BACKEND_INVARIANT;

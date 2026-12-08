@@ -4091,6 +4091,35 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
           && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
 
+    /* 7. SYNC succeeds cleanly, and QUIESCE marks VFS read-only rejecting further mutations (EROFS)! */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SYNC);
+    req.reply_token = 5012;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    {
+        struct micros_vfs_control_request qctrl = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_QUIESCE,
+            .source = pm,
+            .reply_token = 5013,
+        };
+
+        CHECK(micros_vfs_handle_control(&context->state, &qctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        qctrl.reply_token = 5014;
+        CHECK(micros_vfs_handle_control(&context->state, &qctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    }
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/coredir/after_q", 0, 0755);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/coredir/after_q_f",
+        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/coredir/core", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    context->state.shutdown_flags = 0;
+
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
