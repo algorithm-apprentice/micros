@@ -32,8 +32,10 @@ remaining directly compatible with future POSIX threads (`SOM-08`).
   module tested directly on host under ASan/UBSan.
 - Add `EMSGSIZE` (`90`) and `ETIMEDOUT` (`110`) to `include/posix/errno.h`,
   `lib/posix/posix_core.h`, and `lib/posix/posix_err.c`, and add
-  `SEM_VALUE_MAX` (`32767`), `SEM_NSEMS_MAX` (`32`), `MQ_PRIO_MAX` (`32`), and
-  `MQ_OPEN_MAX` (`16`) to `include/posix/limits.h`.
+  `SEM_VALUE_MAX` (`32767`), `SEM_NSEMS_MAX` (`8`), `MQ_PRIO_MAX` (`32`), and
+  `MQ_OPEN_MAX` (`8`) to `include/posix/limits.h`. Named semaphores, open
+  message queues, and file-backed `MAP_SHARED` mappings share the per-process
+  8-pin VFS map-pin budget (`MICROS_VFS_MAP_PIN_CAPACITY = 8`, ADR-0175).
 
 ### 2. POSIX semaphores (`include/posix/semaphore.h`, `lib/posix/posix_sem.c`)
 
@@ -92,15 +94,18 @@ remaining directly compatible with future POSIX threads (`SOM-08`).
 ## Verification
 
 - Native ASan/UBSan tests in `posix-libc` (`tests/host/posix_libc_test.c`)
-  verify `sem_*` and `mq_*` atomic state machines, error boundaries
-  (`EBUSY`, `EOVERFLOW`, `EMSGSIZE`, `EINVAL`, `ENAMETOOLONG`, `EAGAIN`),
-  notification suppression when receivers wait, and a 1,000-step replayable
-  randomized priority-queue model against a reference oracle.
+  verify `sem_*` and `mq_*` atomic state machines, `strerror` for `EMSGSIZE`
+  and `ETIMEDOUT`, error boundaries (`EBUSY`, `EOVERFLOW`, `EMSGSIZE`,
+  `EINVAL`, `ENAMETOOLONG`, `EAGAIN`), notification suppression when receivers
+  wait, owner vs non-owner deregistration, stale-registrant PID reclaim, and a
+  1,000-step replayable randomized priority-queue model against a reference
+  oracle.
 - Real RISC-V64 QEMU `test-qemu-posix-libc` verifies unnamed `pshared`
   semaphores in `MAP_SHARED` memory across `fork()`, named `sem_open` /
   `sem_close` / `sem_unlink` (idempotency, `O_CREAT|O_EXCL`, unlink-while-open,
-  cross-process `fork`+`exec` post/wait, `sem_timedwait`/`sem_clockwait`
-  `ETIMEDOUT`, `sem_wait` `EINTR`), and `mq_*` (priority-descending FIFO across
-  `fork`+`exec`, `O_NONBLOCK`, `mq_getattr`/`mq_setattr`, `EMSGSIZE`,
-  `mq_timedreceive` `ETIMEDOUT`, `mq_notify(SIGEV_SIGNAL)` delivery + `EBUSY` +
-  auto-clear, `mq_unlink` lifetime, and `resources=baseline`).
+  cross-process `fork`+`exec` post/wait, `sem_timedwait` `CLOCK_REALTIME` and
+  `sem_clockwait` `CLOCK_MONOTONIC` `ETIMEDOUT`), and `mq_*`
+  (priority-descending FIFO across `fork`+`exec`, `O_NONBLOCK`,
+  `mq_getattr`/`mq_setattr`, `EMSGSIZE`, `mq_timedreceive` `ETIMEDOUT`,
+  `mq_notify(SIGEV_SIGNAL)` delivery + `EBUSY` + auto-clear re-registration +
+  `NULL` deregistration, `mq_unlink` lifetime, and `resources=baseline`).

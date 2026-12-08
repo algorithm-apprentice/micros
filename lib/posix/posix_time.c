@@ -387,14 +387,17 @@ int micros_posix_timed_wait_step(
             || (now.tv_sec == abstime->tv_sec && now.tv_nsec >= abstime->tv_nsec)) {
             return ETIMEDOUT;
         }
-        int64_t dsec = abstime->tv_sec - now.tv_sec;
+        uint64_t dsec = (uint64_t)abstime->tv_sec - (uint64_t)now.tv_sec;
         int64_t dnsec = abstime->tv_nsec - now.tv_nsec;
 
         if (dnsec < 0) {
+            if (dsec == 0) {
+                return ETIMEDOUT;
+            }
             --dsec;
             dnsec += 1000000000L;
         }
-        if (dsec < 0 || (dsec == 0 && dnsec <= 0)) {
+        if (dsec == 0 && dnsec <= 0) {
             return ETIMEDOUT;
         }
         if (dsec == 0 && dnsec < slice.tv_nsec) {

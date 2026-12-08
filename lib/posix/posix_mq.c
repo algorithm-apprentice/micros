@@ -95,70 +95,105 @@ mqd_t mq_open(const char *name, int oflag, ...)
         attr = va_arg(ap, const struct mq_attr *);
         va_end(ap);
         if (attr != NULL) {
+            if (attr->mq_maxmsg <= 0 || attr->mq_msgsize <= 0) {
+                errno = EINVAL;
+                return (mqd_t)-1;
+            }
             maxmsg = attr->mq_maxmsg;
             msgsize = attr->mq_msgsize;
+        }
+    }
+    if ((oflag & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+        if (lstat(path, &st) == 0) {
+            errno = EEXIST;
+            return (mqd_t)-1;
         }
         if (!micros_posix_mq_compute_size(maxmsg, msgsize, &map_bytes, NULL)) {
             errno = EINVAL;
             return (mqd_t)-1;
         }
         fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode & (mode_t)0777);
-        if (fd >= 0) {
-            created = true;
-        } else if (errno != EEXIST || (oflag & O_EXCL) != 0) {
+        if (fd < 0) {
             return (mqd_t)-1;
         }
-    }
-    if (!created) {
+        created = true;
+    } else if ((oflag & O_CREAT) != 0) {
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0);
+            if (fd >= 0) {
+                break;
+            }
+            if (errno != ENOENT) {
+                return (mqd_t)-1;
+            }
+            if (!micros_posix_mq_compute_size(maxmsg, msgsize, &map_bytes, NULL)) {
+                errno = EINVAL;
+                return (mqd_t)-1;
+            }
+            fd = open(
+                path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode & (mode_t)0777
+            );
+            if (fd >= 0) {
+                created = true;
+                break;
+            }
+            if (errno != EEXIST) {
+                return (mqd_t)-1;
+            }
+        }
+        if (fd < 0) {
+            errno = EAGAIN;
+            return (mqd_t)-1;
+        }
+    } else {
         fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0);
         if (fd < 0) {
             return (mqd_t)-1;
         }
+    }
+    int err = 0;
+
+    if (!created) {
         if (fstat(fd, &st) != 0) {
-            int saved = errno;
-            (void)close(fd);
-            errno = saved;
-            return (mqd_t)-1;
+            err = errno;
+            goto fail;
+        }
+        if (!S_ISREG(st.st_mode)) {
+            err = EINVAL;
+            goto fail;
         }
         for (int tries = 0; st.st_size < 4096 && tries < 100; ++tries) {
             struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
             (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
             if (fstat(fd, &st) != 0) {
-                int saved = errno;
-                (void)close(fd);
-                errno = saved;
-                return (mqd_t)-1;
+                err = errno;
+                goto fail;
             }
         }
         if (st.st_size < 4096 || st.st_size > MICROS_POSIX_MQ_SHM_MAX_BYTES
             || (st.st_size % 4096) != 0) {
-            (void)close(fd);
-            errno = EINVAL;
-            return (mqd_t)-1;
+            err = EINVAL;
+            goto fail;
         }
         map_bytes = (size_t)st.st_size;
     } else if (ftruncate(fd, (off_t)map_bytes) != 0) {
-        int saved = errno;
-        (void)close(fd);
-        (void)unlink(path);
-        errno = saved;
-        return (mqd_t)-1;
+        err = errno;
+        goto fail;
     }
     mapped = mmap(NULL, map_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (mapped == MAP_FAILED) {
-        int saved = errno;
-        (void)close(fd);
-        if (created) {
-            (void)unlink(path);
-        }
-        errno = saved;
-        return (mqd_t)-1;
+        err = errno;
+        goto fail;
     }
     (void)close(fd);
+    fd = -1;
     shm = (struct micros_posix_mq_shm *)mapped;
     if (created) {
         (void)micros_posix_mq_init_shm(shm, maxmsg, msgsize);
     } else {
+        size_t expected_bytes = 0;
+        uint32_t expected_stride = 0;
+
         for (int tries = 0;
              __atomic_load_n(&shm->ready, __ATOMIC_ACQUIRE) == 0 && tries < 100; ++tries) {
             struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
@@ -166,7 +201,12 @@ mqd_t mq_open(const char *name, int oflag, ...)
         }
         if (__atomic_load_n(&shm->ready, __ATOMIC_ACQUIRE) == 0
             || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC
-            || shm->map_bytes != map_bytes) {
+            || !micros_posix_mq_compute_size(
+                (long)shm->maxmsg, (long)shm->msgsize, &expected_bytes, &expected_stride
+            )
+            || shm->map_bytes != map_bytes
+            || expected_bytes != map_bytes
+            || shm->slot_stride != expected_stride) {
             (void)munmap(mapped, map_bytes);
             errno = EINVAL;
             return (mqd_t)-1;
@@ -181,6 +221,16 @@ mqd_t mq_open(const char *name, int oflag, ...)
         .in_use = true,
     };
     return (mqd_t)slot;
+
+fail:
+    if (fd >= 0) {
+        (void)close(fd);
+    }
+    if (created) {
+        (void)unlink(path);
+    }
+    errno = err;
+    return (mqd_t)-1;
 }
 
 int mq_close(mqd_t mqdes)
@@ -243,10 +293,12 @@ int mq_setattr(
     if (mqstat == NULL) {
         return micros_posix_set_errno(EINVAL);
     }
+    long new_flags = (mqstat->mq_flags & O_NONBLOCK) != 0 ? O_NONBLOCK : 0L;
+
     if (omqstat != NULL) {
         (void)mq_getattr(mqdes, omqstat);
     }
-    d->flags = (mqstat->mq_flags & O_NONBLOCK) != 0 ? O_NONBLOCK : 0L;
+    d->flags = new_flags;
     return 0;
 }
 

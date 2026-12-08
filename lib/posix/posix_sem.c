@@ -188,36 +188,60 @@ sem_t *sem_open(const char *name, int oflag, ...)
             errno = EINVAL;
             return SEM_FAILED;
         }
+    }
+    if ((oflag & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
         fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode & (mode_t)0777);
-        if (fd >= 0) {
-            created = true;
-        } else if (errno != EEXIST || (oflag & O_EXCL) != 0) {
+        if (fd < 0) {
             return SEM_FAILED;
         }
-    }
-    if (!created) {
+        created = true;
+    } else if ((oflag & O_CREAT) != 0) {
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            fd = open(
+                path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode & (mode_t)0777
+            );
+            if (fd >= 0) {
+                created = true;
+                break;
+            }
+            if (errno != EEXIST) {
+                return SEM_FAILED;
+            }
+            fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0);
+            if (fd >= 0) {
+                break;
+            }
+            if (errno != ENOENT) {
+                return SEM_FAILED;
+            }
+        }
+        if (fd < 0) {
+            errno = EAGAIN;
+            return SEM_FAILED;
+        }
+    } else {
         fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0);
         if (fd < 0) {
             return SEM_FAILED;
         }
     }
+    int err = 0;
+
     if (fstat(fd, &st) != 0) {
-        int saved = errno;
-        (void)close(fd);
-        if (created) {
-            (void)unlink(path);
-        }
-        errno = saved;
-        return SEM_FAILED;
+        err = errno;
+        goto fail;
+    }
+    if (!created && !S_ISREG(st.st_mode)) {
+        err = EINVAL;
+        goto fail;
     }
     if (!created && sem_named_table != NULL) {
         /* POSIX idempotency: repeated sem_open on the same un-unlinked semaphore returns same pointer. */
         for (int i = 0; i < SEM_NSEMS_MAX; ++i) {
             if (sem_named_table[i].in_use && sem_named_table[i].ino == st.st_ino) {
                 if (sem_named_table[i].ref_count == UINT32_MAX) {
-                    (void)close(fd);
-                    errno = EOVERFLOW;
-                    return SEM_FAILED;
+                    err = EOVERFLOW;
+                    goto fail;
                 }
                 ++sem_named_table[i].ref_count;
                 (void)close(fd);
@@ -226,58 +250,40 @@ sem_t *sem_open(const char *name, int oflag, ...)
         }
     }
     if (sem_ensure_table() == NULL) {
-        (void)close(fd);
-        if (created) {
-            (void)unlink(path);
-        }
-        errno = ENOMEM;
-        return SEM_FAILED;
+        err = ENOMEM;
+        goto fail;
     }
     slot = sem_find_free_slot();
     if (slot < 0) {
-        (void)close(fd);
-        if (created) {
-            (void)unlink(path);
-        }
-        errno = EMFILE;
-        return SEM_FAILED;
+        err = EMFILE;
+        goto fail;
     }
     if (created) {
         if (ftruncate(fd, 4096) != 0) {
-            int saved = errno;
-            (void)close(fd);
-            (void)unlink(path);
-            errno = saved;
-            return SEM_FAILED;
+            err = errno;
+            goto fail;
         }
     } else {
         for (int tries = 0; st.st_size < 4096 && tries < 100; ++tries) {
             struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
             (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
             if (fstat(fd, &st) != 0) {
-                int saved = errno;
-                (void)close(fd);
-                errno = saved;
-                return SEM_FAILED;
+                err = errno;
+                goto fail;
             }
         }
         if (st.st_size < 4096) {
-            (void)close(fd);
-            errno = EINVAL;
-            return SEM_FAILED;
+            err = EINVAL;
+            goto fail;
         }
     }
     mapped = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (mapped == MAP_FAILED) {
-        int saved = errno;
-        (void)close(fd);
-        if (created) {
-            (void)unlink(path);
-        }
-        errno = saved;
-        return SEM_FAILED;
+        err = errno;
+        goto fail;
     }
     (void)close(fd);
+    fd = -1;
     s = (struct micros_posix_sem_state *)mapped;
     if (created) {
         (void)micros_posix_sem_init_state(s, true, value);
@@ -301,6 +307,16 @@ sem_t *sem_open(const char *name, int oflag, ...)
         .in_use = true,
     };
     return (sem_t *)mapped;
+
+fail:
+    if (fd >= 0) {
+        (void)close(fd);
+    }
+    if (created) {
+        (void)unlink(path);
+    }
+    errno = err;
+    return SEM_FAILED;
 }
 
 int sem_close(sem_t *sem)

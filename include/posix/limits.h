@@ -43,8 +43,8 @@
 #define HOST_NAME_MAX 64
 #define RE_DUP_MAX 255
 #define SEM_VALUE_MAX 32767
-#define SEM_NSEMS_MAX 32
+#define SEM_NSEMS_MAX 8
 #define MQ_PRIO_MAX 32
-#define MQ_OPEN_MAX 16
+#define MQ_OPEN_MAX 8
 
 #endif

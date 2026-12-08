@@ -261,7 +261,7 @@ int micros_posix_mq_try_send(
     if (msg_len != 0) {
         (void)micros_runtime_memcpy(payload, msg_ptr, msg_len);
     }
-    ++shm->curmsgs;
+    __atomic_store_n(&shm->curmsgs, shm->curmsgs + 1U, __ATOMIC_RELEASE);
 
     if (was_empty && __atomic_load_n(&shm->recv_waiters, __ATOMIC_ACQUIRE) == 0
         && shm->notify_pid != 0) {
@@ -341,7 +341,7 @@ int micros_posix_mq_try_receive(
     slot->prio = 0;
     slot->len = 0;
     slot->seq = 0;
-    --shm->curmsgs;
+    __atomic_store_n(&shm->curmsgs, shm->curmsgs - 1U, __ATOMIC_RELEASE);
     mq_lock_release(shm);
 
     if (msg_prio_out != NULL) {

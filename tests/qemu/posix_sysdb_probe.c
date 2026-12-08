@@ -653,7 +653,9 @@ static int check_sem_and_mqueue(void)
             (void)munmap(shared, 4096);
             MFAIL(53);
         }
-        if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        if (clock_gettime(CLOCK_REALTIME, &ts) != 0
+            || (errno = 0, sem_timedwait(&shared->sem, &ts) != -1 || errno != ETIMEDOUT)
+            || clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
             (void)munmap(shared, 4096);
             MFAIL(54);
         }
@@ -719,6 +721,15 @@ static int check_sem_and_mqueue(void)
         q = mq_open("/mq15", O_CREAT | O_EXCL | O_RDWR, 0600, &attr);
         if (q == (mqd_t)-1) { step = 63; goto ipc_cleanup; }
         mq_linked = 1;
+        {
+            struct mq_attr big = {.mq_maxmsg = 64, .mq_msgsize = 256};
+            mqd_t q2 = mq_open("/mq15", O_CREAT | O_RDWR, 0600, &big);
+            if (q2 == (mqd_t)-1 || mq_close(q2) != 0
+                || (errno = 0, mq_open("/mq15", O_CREAT | O_EXCL | O_RDWR, 0600, &big) != (mqd_t)-1
+                    || errno != EEXIST)) {
+                step = 63; goto ipc_cleanup;
+            }
+        }
         if (mq_getattr(q, &got) != 0 || got.mq_maxmsg != 4 || got.mq_msgsize != 32
             || got.mq_curmsgs != 0 || got.mq_flags != 0
             || mq_setattr(q, &nb, &old) != 0 || old.mq_flags != 0
@@ -745,10 +756,17 @@ static int check_sem_and_mqueue(void)
             (void)execv("/sbin/sysdbtest", args);
             _exit(89);
         }
-        while (sem_wait(s1) == -1 && errno == EINTR) {
+        int wrc;
+        pid_t wpid;
+
+        while ((wrc = sem_wait(s1)) == -1 && errno == EINTR) {
         }
-        if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
-            || mq_got_sig != SIGUSR2) {
+        while ((wpid = waitpid(pid, &status, 0)) == -1 && errno == EINTR) {
+        }
+        if (wrc != 0 || wpid != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
+            || mq_got_sig != SIGUSR2
+            || mq_notify(q, &sev) != 0
+            || mq_notify(q, NULL) != 0) {
             step = 67; goto ipc_cleanup;
         }
         if (mq_receive(q, buf, 32, &prio) != 5 || prio != 10 || memcmp(buf, "high1", 5) != 0

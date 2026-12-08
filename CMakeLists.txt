@@ -3898,8 +3898,6 @@ if(
                 tests/qemu/posix_libc_probe.c)
             micros_add_posix_application(micros_posix_sysdb_probe sysdbtest
                 tests/qemu/posix_sysdb_probe.c)
-            # The system database probe and its scratch files share the bounded RAMFS seed.
-            target_compile_options(micros_posix_sysdb_probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz>)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
                 --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>"
                 --posix-sysdb-probe-elf "$<TARGET_FILE:micros_posix_sysdb_probe>")
