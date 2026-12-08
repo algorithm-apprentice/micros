@@ -105,8 +105,10 @@ bounded traversal across both `RAMFS` and durable `MFS`) and authoritative
 locking (`F_GETLK`, `F_SETLK`, `F_SETLKW`, `EDEADLK`, `ENOLCK`, close-any-fd
 release, and `fork()`/`exec()` semantics) is live under `SOM-12`
 ([ADR-0173](adr/0173-posix-advisory-byte-range-record-locks.md),
-`test-qemu-posix-libc`), leaving only `O_CLOFORK` and `select`/`poll`
-multiplexing deferred in `SOM-12`.
+`test-qemu-posix-libc`), and `O_CLOFORK`/`FD_CLOFORK`/`F_DUPFD_CLOFORK` plus
+`poll()`/`ppoll()`/`select()`/`pselect()` I/O multiplexing complete `SOM-12`
+([ADR-0174](adr/0174-posix-clofork-and-poll-select.md),
+`test-qemu-posix-libc`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
