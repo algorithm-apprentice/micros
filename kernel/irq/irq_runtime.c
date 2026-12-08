@@ -169,7 +169,7 @@ void micros_irq_runtime_dispatch_external(
             &irq_router, registry, objects, source, &k_irq_runtime_ops
         );
 
-        if (res == MICROS_IRQ_DISPATCH_ERROR) {
+        if (res != MICROS_IRQ_DISPATCH_HANDLED && res != MICROS_IRQ_DISPATCH_SPURIOUS) {
             MICROS_TRAP_PANIC(hart->hardware_id, "irq-dispatch-invariant", frame);
         }
         return;

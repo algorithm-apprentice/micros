@@ -47,10 +47,12 @@ IRQ routing mechanism before adding additional interrupt-driven device drivers
   sources `1..31` (supervisor enable word 0 at `0x0c002080`), while keeping
   `TTY` source `10` tracked independently by the existing `phase` state
   machine.
-- Provide explicit source primitives (`enable_source`, `disable_source`,
-  `mask_source`, `unmask_source`, `complete_source`) and update
-  `micros_plic_controller_validate()`, `claim()`, `complete()`, and
-  `panic_disable()` to cover both `TTY` and active dynamic IRQ sources.
+- Provide explicit source primitives (`configure_source`, `unconfigure_source`,
+  `mask_source`, `unmask_source`, `complete`) and update
+  `micros_plic_controller_validate()`, `claim()`, `complete()` (enforcing
+  RISC-V PLIC Section 7 by rejecting completion of disabled sources with
+  `MICROS_PLIC_ERROR_STATE`), and `panic_disable()` to cover both `TTY` and
+  active dynamic IRQ sources.
 - Enable RISC-V supervisor external interrupts (`SIE.SEIE`) whenever either the
   `TTY` route or any dynamic IRQ source is enabled, and disable `SIE.SEIE` when
   no external IRQ source remains enabled or during panic seizure.
@@ -163,10 +165,13 @@ IRQ routing mechanism before adding additional interrupt-driven device drivers
   - `blk-control` and `bootstrap-manifest` extended for async VirtIO-blk IRQ
     commands and optional `IRQ_CONTROL`/`IRQ_POLICY` profile checks.
 - Real RISC-V64 QEMU integration test `test-qemu-irq-routing`:
-  - Boots `VM`, `PM`, `TTY` (owning real UART0 PLIC source `10`), `DS`
-    (co-owner Driver B), `RS` (holding `IRQ_POLICY`), and `BLK` (holding
-    `BLK_CONTROL | IRQ_CONTROL` on VirtIO sources `1..8`, Driver A) with a real
-    VirtIO-blk disk on QEMU `virt`;
+  - Boots a 7-service topology (`bootstrap-launcher`, `VM`, `PM` acting as
+    zero-privilege co-owner Driver B via `irq_routing_peer.c`, `TTY` owning
+    real UART0 PLIC source `10`, `VFS` acting as test orchestrator via
+    `irq_routing_client.c`, `RS` holding `IRQ_POLICY` via `irq_routing_rs.c`,
+    and `BLK` holding `BLK_CONTROL | IRQ_CONTROL` on VirtIO sources `1..8` as
+    Driver A via `irq_routing_blk.c`) with a real VirtIO-blk disk on QEMU
+    `virt`;
   - Verifies real multi-source PLIC coexistence (`TTY` source `10` + VirtIO-blk
     source `1..8`), real shared-source level-triggered interrupt delivery to two
     drivers with explicit storm-free `REENABLE` ordering and hardware

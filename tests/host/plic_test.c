@@ -293,16 +293,19 @@ static bool test_multi_source_routing(void)
         ) == MICROS_PLIC_ERROR_STATE
     );
 
-    /* Claim, mask, unmask, complete on source 1 and source 2. */
+    /* Claim, mask, unmask, complete on source 1 and source 2.
+     * RISC-V PLIC Section 7 ignores completions while disabled, so complete
+     * while masked must return ERROR_STATE and succeed once unmasked. */
     bank.claim_complete = 1;
     EXPECT_TRUE(
         micros_plic_controller_claim(&bank.controller, &claimed) == MICROS_PLIC_OK
         && claimed == 1
         && micros_plic_controller_mask_source(&bank.controller, 1) == MICROS_PLIC_OK
         && bank.enable == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
+        && micros_plic_controller_complete(&bank.controller, 1) == MICROS_PLIC_ERROR_STATE
+        && micros_plic_controller_unmask_source(&bank.controller, 1) == MICROS_PLIC_OK
         && micros_plic_controller_complete(&bank.controller, 1) == MICROS_PLIC_OK
         && bank.claim_complete == 1
-        && micros_plic_controller_unmask_source(&bank.controller, 1) == MICROS_PLIC_OK
         && micros_plic_controller_unmask_source(&bank.controller, 2) == MICROS_PLIC_OK
         && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << 2)
                            | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))

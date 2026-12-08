@@ -305,6 +305,7 @@ static bool ds_profile_matches(
         && ds->send_targets == 0
         && ds->notify_targets != 0
         && (ds->notify_targets & forbidden_notify) == 0
+        && ds->irq_mask == 0
         && ds->kernel_operations == 0;
 }
 

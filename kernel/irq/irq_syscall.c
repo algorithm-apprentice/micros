@@ -206,12 +206,6 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
             result = MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
-        result = resolve_user_write_spans(
-            context->process, arguments->a2, sizeof(info), spans, &span_count
-        );
-        if (result != MICROS_SYSCALL_ABI_OK) {
-            break;
-        }
         result = micros_irq_router_query(
             router,
             registry,
@@ -220,6 +214,12 @@ enum micros_syscall_return micros_irq_handle_captured_user_ecall(
             caller_endpoint,
             (uint32_t)arguments->a1,
             &info
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        result = resolve_user_write_spans(
+            context->process, arguments->a2, sizeof(info), spans, &span_count
         );
         if (result == MICROS_SYSCALL_ABI_OK) {
             copy_to_spans(spans, span_count, (const uint8_t *)&info);

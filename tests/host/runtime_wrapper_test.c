@@ -434,6 +434,116 @@ bool test_grant_wrappers(void)
     return runtime_test_negative_results(endpoint, &result, &error);
 }
 
+bool test_irq_wrappers(void)
+{
+    micros_irq_hook_t hook = UINT64_C(0x102);
+    struct micros_irq_source_info info = {0};
+    const micros_endpoint_t target = UINT32_C(0x00001003);
+
+    /* NULL out pointers reject locally without issuing a raw syscall */
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_irq_register(1U, MICROS_IRQ_FLAG_SHARED, UINT64_C(1) << 16, NULL)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && runtime_test_capture()->calls == 0
+        && micros_runtime_irq_query(1U, NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+        && runtime_test_capture()->calls == 0
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_irq_register(5U, MICROS_IRQ_FLAG_SHARED, UINT64_C(1) << 20, &hook)
+            == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IRQ_CONTROL_REGISTER,
+            5U,
+            MICROS_IRQ_FLAG_SHARED,
+            UINT64_C(1) << 20,
+            (uint64_t)(uintptr_t)&hook,
+            0,
+            0,
+            MICROS_SYSCALL_ABI_IRQ_CONTROL
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_irq_unregister(hook) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IRQ_CONTROL_UNREGISTER,
+            hook,
+            0,
+            0,
+            0,
+            0,
+            0,
+            MICROS_SYSCALL_ABI_IRQ_CONTROL
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_irq_reenable(hook) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IRQ_CONTROL_REENABLE,
+            hook,
+            0,
+            0,
+            0,
+            0,
+            0,
+            MICROS_SYSCALL_ABI_IRQ_CONTROL
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_irq_mask(hook) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IRQ_CONTROL_MASK,
+            hook,
+            0,
+            0,
+            0,
+            0,
+            0,
+            MICROS_SYSCALL_ABI_IRQ_CONTROL
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_irq_set_policy(target, MICROS_IRQ_VIRTIO_MASK)
+            == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IRQ_CONTROL_SET_POLICY,
+            target,
+            MICROS_IRQ_VIRTIO_MASK,
+            0,
+            0,
+            0,
+            0,
+            MICROS_SYSCALL_ABI_IRQ_CONTROL
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_irq_query(5U, &info) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IRQ_CONTROL_QUERY,
+            5U,
+            (uint64_t)(uintptr_t)&info,
+            0,
+            0,
+            0,
+            0,
+            MICROS_SYSCALL_ABI_IRQ_CONTROL
+        )
+    );
+    return true;
+}
+
 bool test_bootstrap_launcher_console_begin(void)
 {
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);

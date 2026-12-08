@@ -192,19 +192,19 @@ static bool irq_reconcile_source_after_change(
             src->phase = MICROS_IRQ_SOURCE_UNROUTED;
             src->exclusive = 0;
         } else if (any_enabled) {
-            src->phase = MICROS_IRQ_SOURCE_ARMED;
             if (!ops->plic_unmask(ops->context, source)
                 || !ops->plic_complete(ops->context, source)) {
                 return false;
             }
+            src->phase = MICROS_IRQ_SOURCE_ARMED;
         } else {
             /* Unmask briefly in S-mode so PLIC accepts completion before masking. */
-            src->phase = MICROS_IRQ_SOURCE_MASKED;
             if (!ops->plic_unmask(ops->context, source)
                 || !ops->plic_complete(ops->context, source)
                 || !ops->plic_mask(ops->context, source)) {
                 return false;
             }
+            src->phase = MICROS_IRQ_SOURCE_MASKED;
         }
         ops->sync_external_enable(ops->context);
         return true;
@@ -816,10 +816,12 @@ enum micros_syscall_abi_result micros_irq_router_set_policy(
         }
         cur = next;
     }
-    for (uint32_t s = 1U; s <= MICROS_IRQ_SOURCE_MAX; ++s) {
-        if ((affected_sources & (UINT32_C(1) << s)) != 0) {
-            if (!irq_reconcile_source_after_change(router, s, ops)) {
-                return MICROS_SYSCALL_ABI_STATE;
+    if (affected_sources != 0) {
+        for (uint32_t s = 1U; s <= MICROS_IRQ_SOURCE_MAX; ++s) {
+            if ((affected_sources & (UINT32_C(1) << s)) != 0) {
+                if (!irq_reconcile_source_after_change(router, s, ops)) {
+                    return MICROS_SYSCALL_ABI_STATE;
+                }
             }
         }
     }
@@ -848,8 +850,7 @@ enum micros_syscall_abi_result micros_irq_router_query(
     if (!irq_resolve_caller_profile(registry, objects, caller_process, &profile)) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    if ((profile->kernel_operations
-            & (MICROS_KERNEL_OPERATION_IRQ_CONTROL | MICROS_KERNEL_OPERATION_IRQ_POLICY)) == 0
+    if ((profile->kernel_operations & MICROS_KERNEL_OPERATION_IRQ_POLICY) == 0
         && !irq_caller_authorized_for_source(
             router, profile, caller_process, caller_endpoint, source
         )) {
@@ -985,10 +986,12 @@ bool micros_irq_router_detach_endpoint(
         }
         cur = next;
     }
-    for (uint32_t s = 1U; s <= MICROS_IRQ_SOURCE_MAX; ++s) {
-        if ((affected_sources & (UINT32_C(1) << s)) != 0) {
-            if (!irq_reconcile_source_after_change(router, s, ops)) {
-                return false;
+    if (affected_sources != 0) {
+        for (uint32_t s = 1U; s <= MICROS_IRQ_SOURCE_MAX; ++s) {
+            if ((affected_sources & (UINT32_C(1) << s)) != 0) {
+                if (!irq_reconcile_source_after_change(router, s, ops)) {
+                    return false;
+                }
             }
         }
     }

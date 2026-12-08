@@ -480,13 +480,22 @@ enum micros_plic_error micros_plic_controller_complete(
             ? MICROS_PLIC_ERROR_INVARIANT
             : MICROS_PLIC_ERROR_ARGUMENT;
     }
-    if (source == MICROS_TTY_UART_IRQ_SOURCE) {
-        if (controller->phase != MICROS_PLIC_ENABLED
-            && (controller->dynamic_priority_mask & (UINT32_C(1) << source)) == 0) {
-            return MICROS_PLIC_ERROR_STATE;
+    {
+        uint32_t bit = UINT32_C(1) << source;
+
+        if (source == MICROS_TTY_UART_IRQ_SOURCE) {
+            if (controller->phase != MICROS_PLIC_ENABLED
+                && (controller->dynamic_enabled_mask & bit) == 0) {
+                return MICROS_PLIC_ERROR_STATE;
+            }
+        } else {
+            if ((controller->dynamic_priority_mask & bit) == 0) {
+                return MICROS_PLIC_ERROR_ARGUMENT;
+            }
+            if ((controller->dynamic_enabled_mask & bit) == 0) {
+                return MICROS_PLIC_ERROR_STATE;
+            }
         }
-    } else if ((controller->dynamic_priority_mask & (UINT32_C(1) << source)) == 0) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
     }
 
     *controller->registers.claim_complete = source;

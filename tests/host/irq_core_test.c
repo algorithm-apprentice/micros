@@ -278,6 +278,25 @@ static bool test_shared_and_exclusive_lifecycle(void)
           && info.phase == MICROS_IRQ_SOURCE_IN_SERVICE
           && info.route_count == 2 && info.pending_acks == 2 && info.claim_generation == 1);
 
+    /* QUERY authorization: RS (IRQ_POLICY) may query any source; BLK (IRQ_CONTROL) may query
+     * sources in its irq_mask (1..8) but NOT unauthorized source 9; DRV_B only sources in policy. */
+    CHECK(micros_irq_router_query(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1], 1, &info
+          ) == MICROS_SYSCALL_ABI_OK
+          && info.phase == MICROS_IRQ_SOURCE_IN_SERVICE);
+    CHECK(micros_irq_router_query(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1], 9, &info
+          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    CHECK(micros_irq_router_query(
+              &env.router, &env.registry, &env.objects, procs[2], eps[2], 1, &info
+          ) == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_irq_router_query(
+              &env.router, &env.registry, &env.objects, procs[2], eps[2], 2, &info
+          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    CHECK(micros_irq_router_query(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0], 9, &info
+          ) == MICROS_SYSCALL_ABI_OK);
+
     /* Wrong owner cannot reenable/mask/unregister another driver's hook. */
     CHECK(micros_irq_router_reenable(&env.router, procs[2], eps[2], h_blk, &env.ops)
           == MICROS_SYSCALL_ABI_UNAUTHORIZED);
@@ -363,19 +382,149 @@ static uint64_t rng_next(uint64_t *s)
     return x * UINT64_C(2685821657736338717);
 }
 
+enum ref_hook_state {
+    REF_HOOK_ENABLED = 1,
+    REF_HOOK_MASKED = 2,
+    REF_HOOK_AWAITING = 3,
+};
+
+struct ref_hook {
+    micros_irq_hook_t handle;
+    size_t owner_idx;
+    uint32_t source;
+    uint32_t flags;
+    uint64_t notify_bit;
+    enum ref_hook_state state;
+};
+
+struct ref_source {
+    uint32_t phase;
+    bool exclusive;
+    uint32_t route_count;
+    uint32_t pending_acks;
+    uint32_t claim_generation;
+    uint32_t delivered_count;
+    uint32_t complete_count;
+};
+
+struct ref_irq_model {
+    uint32_t static_mask[5];
+    uint32_t policy_mask[5];
+    struct ref_hook hooks[MICROS_IRQ_HOOK_CAPACITY];
+    size_t hook_count;
+    struct ref_source sources[MICROS_IRQ_SOURCE_MAX + 1U];
+    uint64_t notified_mask[5];
+    uint32_t notify_count[5];
+};
+
+struct model_trace_entry {
+    unsigned step;
+    unsigned op;
+    size_t owner_idx;
+    uint32_t src;
+    uint32_t arg;
+};
+
+static bool ref_authorized(
+    const struct ref_irq_model *m,
+    size_t owner_idx,
+    uint32_t source
+)
+{
+    uint32_t bit = UINT32_C(1) << source;
+
+    return ((m->static_mask[owner_idx] | m->policy_mask[owner_idx]) & bit) != 0;
+}
+
+static bool ref_source_has_enabled(const struct ref_irq_model *m, uint32_t source)
+{
+    for (size_t i = 0; i < m->hook_count; ++i) {
+        if (m->hooks[i].source == source && m->hooks[i].state == REF_HOOK_ENABLED) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ref_reconcile_source(struct ref_irq_model *m, uint32_t source)
+{
+    struct ref_source *s = &m->sources[source];
+    bool any_enabled = ref_source_has_enabled(m, source);
+
+    if (s->phase == MICROS_IRQ_SOURCE_IN_SERVICE) {
+        if (s->pending_acks > 0) {
+            return;
+        }
+        ++s->complete_count;
+        if (s->route_count == 0) {
+            s->phase = MICROS_IRQ_SOURCE_UNROUTED;
+            s->exclusive = false;
+        } else if (any_enabled) {
+            s->phase = MICROS_IRQ_SOURCE_ARMED;
+        } else {
+            s->phase = MICROS_IRQ_SOURCE_MASKED;
+        }
+        return;
+    }
+    if (s->route_count == 0) {
+        s->phase = MICROS_IRQ_SOURCE_UNROUTED;
+        s->exclusive = false;
+    } else if (any_enabled) {
+        s->phase = MICROS_IRQ_SOURCE_ARMED;
+    } else {
+        s->phase = MICROS_IRQ_SOURCE_MASKED;
+    }
+}
+
+static void ref_remove_hook_at(struct ref_irq_model *m, size_t idx)
+{
+    struct ref_source *s = &m->sources[m->hooks[idx].source];
+
+    if (m->hooks[idx].state == REF_HOOK_AWAITING && s->pending_acks > 0) {
+        --s->pending_acks;
+    }
+    --s->route_count;
+    m->hooks[idx] = m->hooks[--m->hook_count];
+}
+
+static void dump_model_trace(
+    uint64_t seed,
+    unsigned step,
+    const char *reason,
+    const struct model_trace_entry trace[32],
+    size_t trace_count
+)
+{
+    size_t start = trace_count > 32 ? trace_count - 32 : 0;
+
+    fprintf(stderr, "irq reference model mismatch (%s): seed=0x%llx step=%u\n",
+            reason, (unsigned long long)seed, step);
+    for (size_t i = start; i < trace_count; ++i) {
+        const struct model_trace_entry *e = &trace[i % 32];
+
+        fprintf(stderr, "  step=%u op=%u owner=%zu src=%u arg=0x%x\n",
+                e->step, e->op, e->owner_idx, e->src, e->arg);
+    }
+}
+
 static bool test_randomized_irq_model(void)
 {
     struct irq_test_env env;
+    struct ref_irq_model ref;
+    struct model_trace_entry trace[32];
+    size_t trace_count = 0;
     struct micros_process_handle procs[5];
     micros_endpoint_t eps[5];
     const uint64_t seed = UINT64_C(0x1a90c0de20261208);
     uint64_t rng = seed;
-    micros_irq_hook_t tracked[MICROS_IRQ_HOOK_CAPACITY] = {0};
-    size_t tracked_owner[MICROS_IRQ_HOOK_CAPACITY] = {0};
-    size_t tracked_count = 0;
+
+    memset(&ref, 0, sizeof(ref));
+    memset(trace, 0, sizeof(trace));
+    ref.static_mask[1] = MICROS_IRQ_VIRTIO_MASK;
+    ref.policy_mask[2] = 0x7eU;
+    ref.policy_mask[3] = 0x7eU;
 
     CHECK(env_init(&env, procs, eps));
-    /* Grant DRV_B and DRV_C policy for sources 1..6 */
     CHECK(micros_irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[2], 0x7eU, &env.ops
           ) == MICROS_SYSCALL_ABI_OK);
@@ -387,8 +536,10 @@ static bool test_randomized_irq_model(void)
         unsigned op = (unsigned)(rng_next(&rng) % 7U);
         size_t owner_idx = (size_t)(1U + (rng_next(&rng) % 3U)); /* BLK(1), DRV_B(2), DRV_C(3) */
         uint32_t src = (uint32_t)(1U + (rng_next(&rng) % 6U));
+        uint32_t trace_arg = 0;
+        const char *fail_reason = NULL;
 
-        if (op == 0 && tracked_count < MICROS_IRQ_HOOK_CAPACITY) {
+        if (op == 0) {
             uint32_t flags = ((rng_next(&rng) & 3U) == 0)
                 ? MICROS_IRQ_FLAG_EXCLUSIVE : MICROS_IRQ_FLAG_SHARED;
             if ((rng_next(&rng) & 3U) == 0) {
@@ -396,92 +547,256 @@ static bool test_randomized_irq_model(void)
             }
             uint64_t nbit = UINT64_C(1) << (16U + (rng_next(&rng) % 8U));
             micros_irq_hook_t h = 0;
+            enum micros_syscall_abi_result expected = MICROS_SYSCALL_ABI_OK;
+            enum micros_syscall_abi_result actual;
+            bool dup = false;
 
-            if (micros_irq_router_register(
-                    &env.router, &env.registry, &env.objects,
-                    procs[owner_idx], eps[owner_idx], src, flags, nbit, &env.ops, &h
-                ) == MICROS_SYSCALL_ABI_OK) {
-                tracked[tracked_count] = h;
-                tracked_owner[tracked_count] = owner_idx;
-                ++tracked_count;
+            trace_arg = flags;
+            for (size_t i = 0; i < ref.hook_count; ++i) {
+                if (ref.hooks[i].source == src && ref.hooks[i].owner_idx == owner_idx
+                    && ref.hooks[i].notify_bit == nbit) {
+                    dup = true;
+                }
             }
-        } else if (op == 1 && tracked_count > 0) {
-            size_t idx = (size_t)(rng_next(&rng) % tracked_count);
-            size_t oi = tracked_owner[idx];
-
-            if (micros_irq_router_unregister(
-                    &env.router, procs[oi], eps[oi], tracked[idx], &env.ops
-                ) == MICROS_SYSCALL_ABI_OK) {
-                tracked[idx] = tracked[--tracked_count];
-                tracked_owner[idx] = tracked_owner[tracked_count];
+            if (!ref_authorized(&ref, owner_idx, src)) {
+                expected = MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            } else if (ref.sources[src].route_count > 0
+                       && (ref.sources[src].exclusive
+                           || (flags & MICROS_IRQ_FLAG_EXCLUSIVE) != 0)) {
+                expected = MICROS_SYSCALL_ABI_STATE;
+            } else if (ref.sources[src].route_count >= MICROS_IRQ_SHARED_LIMIT) {
+                expected = MICROS_SYSCALL_ABI_CAPACITY;
+            } else if (dup) {
+                expected = MICROS_SYSCALL_ABI_STATE;
+            } else if (ref.hook_count >= MICROS_IRQ_HOOK_CAPACITY) {
+                expected = MICROS_SYSCALL_ABI_CAPACITY;
             }
-        } else if (op == 2 && tracked_count > 0) {
-            size_t idx = (size_t)(rng_next(&rng) % tracked_count);
-            size_t oi = tracked_owner[idx];
 
-            (void)micros_irq_router_reenable(
-                &env.router, procs[oi], eps[oi], tracked[idx], &env.ops
+            actual = micros_irq_router_register(
+                &env.router, &env.registry, &env.objects,
+                procs[owner_idx], eps[owner_idx], src, flags, nbit, &env.ops, &h
             );
-        } else if (op == 3 && tracked_count > 0) {
-            size_t idx = (size_t)(rng_next(&rng) % tracked_count);
-            size_t oi = tracked_owner[idx];
+            if (actual != expected) {
+                fail_reason = "register result mismatch";
+            } else if (expected == MICROS_SYSCALL_ABI_OK) {
+                bool start_masked = (flags & MICROS_IRQ_FLAG_START_MASKED) != 0;
+                struct ref_source *rs = &ref.sources[src];
 
-            (void)micros_irq_router_mask(
-                &env.router, procs[oi], eps[oi], tracked[idx], &env.ops
+                if (rs->route_count == 0) {
+                    rs->phase = start_masked ? MICROS_IRQ_SOURCE_MASKED : MICROS_IRQ_SOURCE_ARMED;
+                    rs->exclusive = (flags & MICROS_IRQ_FLAG_EXCLUSIVE) != 0;
+                } else if (rs->phase == MICROS_IRQ_SOURCE_MASKED && !start_masked) {
+                    rs->phase = MICROS_IRQ_SOURCE_ARMED;
+                }
+                ++rs->route_count;
+                ref.hooks[ref.hook_count++] = (struct ref_hook){
+                    .handle = h,
+                    .owner_idx = owner_idx,
+                    .source = src,
+                    .flags = flags,
+                    .notify_bit = nbit,
+                    .state = start_masked ? REF_HOOK_MASKED : REF_HOOK_ENABLED,
+                };
+            }
+        } else if (op == 1 && ref.hook_count > 0) {
+            size_t idx = (size_t)(rng_next(&rng) % ref.hook_count);
+            size_t oi = ref.hooks[idx].owner_idx;
+            uint32_t hsrc = ref.hooks[idx].source;
+            enum micros_syscall_abi_result actual;
+
+            trace_arg = (uint32_t)idx;
+            actual = micros_irq_router_unregister(
+                &env.router, procs[oi], eps[oi], ref.hooks[idx].handle, &env.ops
             );
-        } else if (op == 4) {
-            if (env.router.sources[src].phase == MICROS_IRQ_SOURCE_ARMED) {
-                env.plic_claim_complete = src;
-                uint32_t claimed = 0;
+            if (actual != MICROS_SYSCALL_ABI_OK) {
+                fail_reason = "unregister failed";
+            } else {
+                ref_remove_hook_at(&ref, idx);
+                ref_reconcile_source(&ref, hsrc);
+            }
+        } else if (op == 2 && ref.hook_count > 0) {
+            size_t idx = (size_t)(rng_next(&rng) % ref.hook_count);
+            size_t oi = ref.hooks[idx].owner_idx;
+            uint32_t hsrc = ref.hooks[idx].source;
+            enum micros_syscall_abi_result expected =
+                (ref.hooks[idx].state == REF_HOOK_ENABLED)
+                ? MICROS_SYSCALL_ABI_STATE : MICROS_SYSCALL_ABI_OK;
+            enum micros_syscall_abi_result actual;
 
-                CHECK(micros_plic_controller_claim(&env.plic, &claimed) == MICROS_PLIC_OK
-                      && claimed == src);
-                CHECK(micros_irq_router_dispatch_claimed(
-                          &env.router, &env.registry, &env.objects, claimed, &env.ops
-                      ) == MICROS_IRQ_DISPATCH_HANDLED);
+            trace_arg = (uint32_t)idx;
+            actual = micros_irq_router_reenable(
+                &env.router, procs[oi], eps[oi], ref.hooks[idx].handle, &env.ops
+            );
+            if (actual != expected) {
+                fail_reason = "reenable result mismatch";
+            } else if (expected == MICROS_SYSCALL_ABI_OK) {
+                if (ref.hooks[idx].state == REF_HOOK_AWAITING) {
+                    --ref.sources[hsrc].pending_acks;
+                }
+                ref.hooks[idx].state = REF_HOOK_ENABLED;
+                ref_reconcile_source(&ref, hsrc);
+            }
+        } else if (op == 3 && ref.hook_count > 0) {
+            size_t idx = (size_t)(rng_next(&rng) % ref.hook_count);
+            size_t oi = ref.hooks[idx].owner_idx;
+            uint32_t hsrc = ref.hooks[idx].source;
+            enum micros_syscall_abi_result expected =
+                (ref.hooks[idx].state == REF_HOOK_MASKED)
+                ? MICROS_SYSCALL_ABI_STATE : MICROS_SYSCALL_ABI_OK;
+            enum micros_syscall_abi_result actual;
+
+            trace_arg = (uint32_t)idx;
+            actual = micros_irq_router_mask(
+                &env.router, procs[oi], eps[oi], ref.hooks[idx].handle, &env.ops
+            );
+            if (actual != expected) {
+                fail_reason = "mask result mismatch";
+            } else if (expected == MICROS_SYSCALL_ABI_OK) {
+                if (ref.hooks[idx].state == REF_HOOK_AWAITING) {
+                    --ref.sources[hsrc].pending_acks;
+                }
+                ref.hooks[idx].state = REF_HOOK_MASKED;
+                ref_reconcile_source(&ref, hsrc);
+            }
+        } else if (op == 4 && ref.sources[src].phase == MICROS_IRQ_SOURCE_ARMED) {
+            uint32_t claimed = 0;
+
+            env.plic_claim_complete = src;
+            if (micros_plic_controller_claim(&env.plic, &claimed) != MICROS_PLIC_OK
+                || claimed != src
+                || micros_irq_router_dispatch_claimed(
+                       &env.router, &env.registry, &env.objects, claimed, &env.ops
+                   ) != MICROS_IRQ_DISPATCH_HANDLED) {
+                fail_reason = "dispatch_claimed failed";
+            } else {
+                struct ref_source *rs = &ref.sources[src];
+
+                rs->phase = MICROS_IRQ_SOURCE_IN_SERVICE;
+                ++rs->claim_generation;
+                rs->pending_acks = 0;
+                for (size_t i = 0; i < ref.hook_count; ++i) {
+                    if (ref.hooks[i].source == src && ref.hooks[i].state == REF_HOOK_ENABLED) {
+                        ref.hooks[i].state = REF_HOOK_AWAITING;
+                        ++rs->pending_acks;
+                        ++rs->delivered_count;
+                        ref.notified_mask[ref.hooks[i].owner_idx] |= ref.hooks[i].notify_bit;
+                        ++ref.notify_count[ref.hooks[i].owner_idx];
+                    }
+                }
+                if (rs->pending_acks == 0) {
+                    ref_reconcile_source(&ref, src);
+                }
             }
         } else if (op == 5 && owner_idx >= 2) {
             uint32_t mask = (uint32_t)((rng_next(&rng) & 0x3fU) << 1);
 
-            CHECK(micros_irq_router_set_policy(
-                      &env.router, &env.registry, &env.objects,
-                      procs[0], eps[owner_idx], mask, &env.ops
-                  ) == MICROS_SYSCALL_ABI_OK);
-            /* Drop tracked entries that were revoked */
-            for (size_t i = 0; i < tracked_count; ) {
-                size_t slot = (size_t)(tracked[i] & 0xffU);
-                uint32_t gen = (uint32_t)(tracked[i] >> 8);
+            trace_arg = mask;
+            if (micros_irq_router_set_policy(
+                    &env.router, &env.registry, &env.objects,
+                    procs[0], eps[owner_idx], mask, &env.ops
+                ) != MICROS_SYSCALL_ABI_OK) {
+                fail_reason = "set_policy failed";
+            } else {
+                uint32_t affected = 0;
 
-                if (env.router.hooks[slot].generation != gen
-                    || env.router.hooks[slot].state == MICROS_IRQ_HOOK_FREE) {
-                    tracked[i] = tracked[--tracked_count];
-                    tracked_owner[i] = tracked_owner[tracked_count];
-                } else {
-                    ++i;
+                ref.policy_mask[owner_idx] = mask;
+                for (size_t i = 0; i < ref.hook_count; ) {
+                    if (ref.hooks[i].owner_idx == owner_idx
+                        && !ref_authorized(&ref, owner_idx, ref.hooks[i].source)) {
+                        affected |= UINT32_C(1) << ref.hooks[i].source;
+                        ref_remove_hook_at(&ref, i);
+                    } else {
+                        ++i;
+                    }
+                }
+                for (uint32_t s = 1U; s <= 6U; ++s) {
+                    if ((affected & (UINT32_C(1) << s)) != 0) {
+                        ref_reconcile_source(&ref, s);
+                    }
                 }
             }
         } else if (op == 6 && owner_idx >= 2) {
-            CHECK(micros_irq_router_detach_endpoint(&env.router, eps[owner_idx], &env.ops));
-            for (size_t i = 0; i < tracked_count; ) {
-                if (tracked_owner[i] == owner_idx) {
-                    tracked[i] = tracked[--tracked_count];
-                    tracked_owner[i] = tracked_owner[tracked_count];
-                } else {
-                    ++i;
+            if (!micros_irq_router_detach_endpoint(&env.router, eps[owner_idx], &env.ops)
+                || micros_irq_router_set_policy(
+                       &env.router, &env.registry, &env.objects,
+                       procs[0], eps[owner_idx], 0x7eU, &env.ops
+                   ) != MICROS_SYSCALL_ABI_OK) {
+                fail_reason = "detach/regrant failed";
+            } else {
+                uint32_t affected = 0;
+
+                for (size_t i = 0; i < ref.hook_count; ) {
+                    if (ref.hooks[i].owner_idx == owner_idx) {
+                        affected |= UINT32_C(1) << ref.hooks[i].source;
+                        ref_remove_hook_at(&ref, i);
+                    } else {
+                        ++i;
+                    }
                 }
+                for (uint32_t s = 1U; s <= 6U; ++s) {
+                    if ((affected & (UINT32_C(1) << s)) != 0) {
+                        ref_reconcile_source(&ref, s);
+                    }
+                }
+                ref.policy_mask[owner_idx] = 0x7eU;
             }
-            /* Re-grant policy so future iterations keep exercising this driver */
-            CHECK(micros_irq_router_set_policy(
-                      &env.router, &env.registry, &env.objects,
-                      procs[0], eps[owner_idx], 0x7eU, &env.ops
-                  ) == MICROS_SYSCALL_ABI_OK);
         }
 
-        if (!micros_irq_router_validate(&env.router)
-            || micros_plic_controller_validate(&env.plic) != MICROS_PLIC_OK
-            || env.external_enabled != micros_plic_controller_has_enabled_sources(&env.plic)) {
-            fprintf(stderr, "irq model failed: seed=0x%llx step=%u op=%u src=%u\n",
-                    (unsigned long long)seed, step, op, src);
+        trace[trace_count % 32] = (struct model_trace_entry){
+            .step = step,
+            .op = op,
+            .owner_idx = owner_idx,
+            .src = src,
+            .arg = trace_arg,
+        };
+        ++trace_count;
+
+        if (fail_reason == NULL) {
+            uint32_t expected_enable = 0;
+
+            if (!micros_irq_router_validate(&env.router)
+                || micros_plic_controller_validate(&env.plic) != MICROS_PLIC_OK) {
+                fail_reason = "validator failed";
+            }
+            for (uint32_t s = 1U; fail_reason == NULL && s <= 6U; ++s) {
+                struct micros_irq_source_info info;
+                const struct ref_source *rs = &ref.sources[s];
+                uint32_t exp_flags =
+                    (rs->exclusive ? MICROS_IRQ_INFO_FLAG_EXCLUSIVE : 0U)
+                    | (rs->phase == MICROS_IRQ_SOURCE_ARMED
+                       ? MICROS_IRQ_INFO_FLAG_PLIC_ENABLED : 0U);
+
+                if (rs->phase == MICROS_IRQ_SOURCE_ARMED) {
+                    expected_enable |= UINT32_C(1) << s;
+                }
+                if (micros_irq_router_query(
+                        &env.router, &env.registry, &env.objects,
+                        procs[0], eps[0], s, &info
+                    ) != MICROS_SYSCALL_ABI_OK
+                    || info.phase != rs->phase
+                    || info.flags != exp_flags
+                    || info.route_count != rs->route_count
+                    || info.pending_acks != rs->pending_acks
+                    || info.claim_generation != rs->claim_generation
+                    || info.delivered_count != rs->delivered_count
+                    || env.complete_count[s] != rs->complete_count) {
+                    fail_reason = "source state mismatch vs reference";
+                }
+            }
+            if (fail_reason == NULL
+                && (env.plic_enable != expected_enable
+                    || env.external_enabled != (expected_enable != 0))) {
+                fail_reason = "PLIC enable / SIE.SEIE mismatch vs reference";
+            }
+            for (size_t oi = 1; fail_reason == NULL && oi <= 3; ++oi) {
+                if (env.notified_mask[procs[oi].slot] != ref.notified_mask[oi]
+                    || env.notify_count[procs[oi].slot] != ref.notify_count[oi]) {
+                    fail_reason = "notification mismatch vs reference";
+                }
+            }
+        }
+        if (fail_reason != NULL) {
+            dump_model_trace(seed, step, fail_reason, trace, trace_count);
             return false;
         }
     }
