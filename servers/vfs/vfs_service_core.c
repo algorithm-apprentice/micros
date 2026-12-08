@@ -112,7 +112,7 @@ static bool vfs_control_result_is_defined(
 static bool ramfs_result_is_defined(enum micros_ramfs_result result)
 {
     return (
-        result >= MICROS_RAMFS_RESULT_NOT_EMPTY
+        result >= MICROS_RAMFS_RESULT_SYMLINK
         && result <= MICROS_RAMFS_RESULT_OK
     );
 }
@@ -172,6 +172,10 @@ static uint32_t ramfs_message_type(
         return MICROS_RAMFS_MESSAGE_MKFIFO;
     case MICROS_VFS_RAMFS_SETATTR:
         return MICROS_RAMFS_MESSAGE_SETATTR;
+    case MICROS_VFS_RAMFS_SYMLINK:
+        return MICROS_RAMFS_MESSAGE_SYMLINK;
+    case MICROS_VFS_RAMFS_READLINK:
+        return MICROS_RAMFS_MESSAGE_READLINK;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
         return 0;
@@ -352,6 +356,35 @@ static bool ramfs_request_is_exact(
             && ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) != 0 || request->uid == 0)
             && ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 || request->gid == 0)
         );
+    case MICROS_VFS_RAMFS_SYMLINK:
+        return (
+            request->node != 0
+            && request->start == 0
+            && request->root == 0
+            && request->file_offset == 0
+            && request->cursor == 0
+            && request->mode == 0
+            && request->grant != 0
+            && request->grant != MICROS_GRANT_NONE
+            && request->length >= 2
+            && request->length <= MICROS_RAMFS_NAME_MAX + 1
+            && request->count >= 1
+            && request->count <= MICROS_RAMFS_SYMLINK_MAX
+        );
+    case MICROS_VFS_RAMFS_READLINK:
+        return (
+            request->node != 0
+            && request->start == 0
+            && request->root == 0
+            && request->file_offset == 0
+            && request->cursor == 0
+            && request->mode == 0
+            && request->grant != 0
+            && request->grant != MICROS_GRANT_NONE
+            && request->length == 0
+            && request->count >= 1
+            && request->count <= MICROS_RAMFS_TRANSFER_MAX
+        );
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
         return false;
@@ -444,6 +477,11 @@ static bool ramfs_response_fields_are_exact(
                     response->mode,
                     MICROS_RAMFS_MODE_FIFO
                 )
+                || (request->operation == MICROS_VFS_RAMFS_LOOKUP
+                    && ramfs_mode_is_canonical(
+                        response->mode,
+                        MICROS_RAMFS_MODE_SYMLINK
+                    ))
             )
         );
     case MICROS_VFS_RAMFS_CREATE:
@@ -458,6 +496,7 @@ static bool ramfs_response_fields_are_exact(
         );
     case MICROS_VFS_RAMFS_MKDIR:
     case MICROS_VFS_RAMFS_MKFIFO:
+    case MICROS_VFS_RAMFS_SYMLINK:
     case MICROS_VFS_RAMFS_PUTNODE:
     case MICROS_VFS_RAMFS_UNLINK:
     case MICROS_VFS_RAMFS_RMDIR:
@@ -467,6 +506,16 @@ static bool ramfs_response_fields_are_exact(
             && response->file_size == 0
             && response->position == 0
             && response->count == 0
+            && response->mode == 0
+        );
+    case MICROS_VFS_RAMFS_READLINK:
+        return (
+            response->node == 0
+            && response->file_size == 0
+            && response->position == 0
+            && response->count >= 1
+            && response->count <= MICROS_RAMFS_SYMLINK_MAX
+            && response->count <= request->count
             && response->mode == 0
         );
     case MICROS_VFS_RAMFS_TRUNCATE:
@@ -803,6 +852,8 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         break;
     case MICROS_VFS_MESSAGE_RENAME:
     case MICROS_VFS_MESSAGE_LINK:
+    case MICROS_VFS_MESSAGE_SYMLINK:
+    case MICROS_VFS_MESSAGE_READLINK:
         if (!bytes_are_zero(&message->payload[28], 20)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
@@ -1419,11 +1470,21 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
         write_u64_le(&built.payload[8], request->node);
         write_u64_le(&built.payload[16], request->file_offset);
         break;
+    case MICROS_VFS_RAMFS_SYMLINK:
+        write_u64_le(&built.payload[8], request->node);
+        write_u32_le(&built.payload[16], request->count);
+        write_u32_le(&built.payload[20], request->grant);
+        write_u64_le(&built.payload[24], request->grant_offset);
+        write_u32_le(&built.payload[32], request->length);
+        write_u32_le(&built.payload[36], request->uid);
+        write_u32_le(&built.payload[40], request->gid);
+        break;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     case MICROS_VFS_RAMFS_READ:
     case MICROS_VFS_RAMFS_WRITE:
+    case MICROS_VFS_RAMFS_READLINK:
         write_u64_le(&built.payload[8], request->node);
         write_u64_le(
             &built.payload[16],

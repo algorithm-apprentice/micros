@@ -68,6 +68,7 @@ static bool map_write_result(
     case MICROS_RAMFS_RESULT_NOT_DIRECTORY:
     case MICROS_RAMFS_RESULT_IS_DIRECTORY:
     case MICROS_RAMFS_RESULT_GRANT:
+    case MICROS_RAMFS_RESULT_SYMLINK:
     case MICROS_RAMFS_RESULT_NOT_EMPTY:
     case MICROS_RAMFS_RESULT_REFERENCE:
     case MICROS_RAMFS_RESULT_OK:
@@ -458,7 +459,8 @@ static size_t backend_directory_record_size(const struct micros_vfs_state *state
 static bool valid_ramfs_directory_record(const uint8_t *source, uint32_t mode, uint32_t name_length)
 {
     return vfs_ramfs_handle_is_canonical(vfs_read_u64_le(&source[0]))
-        && vfs_mode_is_canonical(mode) && name_length <= MICROS_RAMFS_NAME_MAX
+        && (vfs_mode_is_canonical(mode) || vfs_mode_is_symlink(mode))
+        && name_length <= MICROS_RAMFS_NAME_MAX
         && vfs_bytes_are_zero(&source[16 + name_length], MICROS_RAMFS_NAME_MAX - name_length)
         && vfs_bytes_are_zero(&source[76], MICROS_RAMFS_DIRECTORY_RECORD_SIZE - 76);
 }

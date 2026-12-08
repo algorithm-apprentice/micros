@@ -515,7 +515,7 @@ static struct micros_vfs_request two_path_request(
     uint64_t token, const char *old_path, const char *new_path
 )
 {
-    uint8_t packed[256];
+    uint8_t packed[MICROS_VFS_PATH_MAX * 2 + 2];
     size_t old_len = strlen(old_path) + 1;
     size_t new_len = strlen(new_path) + 1;
     struct micros_vfs_request request = vfs_core_test_request(context, type);
@@ -2716,6 +2716,267 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static struct micros_vfs_request readlink_request(
+    struct vfs_core_test_context *context,
+    micros_endpoint_t ep,
+    uint64_t token,
+    const char *path,
+    uint32_t out_cap
+)
+{
+    size_t len = strlen(path) + 1;
+    size_t grant_size = len > out_cap ? len : out_cap;
+    uint8_t buf[MICROS_VFS_PATH_MAX + 32];
+    struct micros_vfs_request req = {0};
+
+    memset(buf, 0, sizeof(buf));
+    memcpy(buf, path, len);
+    req.version = MICROS_VFS_PROTOCOL_VERSION;
+    req.type = MICROS_VFS_MESSAGE_READLINK;
+    req.source = ep;
+    req.reply_token = token;
+    req.path_length = (uint32_t)len;
+    req.count = out_cap;
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, ep,
+        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+        buf, grant_size
+    );
+    return req;
+}
+
+static bool dispatch_and_revoke(
+    struct vfs_core_test_context *context, const struct micros_vfs_request *request,
+    struct micros_vfs_result_action *action
+)
+{
+    bool ok = dispatch(context, request, action);
+
+    if (request->grant != MICROS_GRANT_NONE && request->grant != 0) {
+        ok = vfs_test_fixture_revoke_application_grant(&context->fixture, request->grant) && ok;
+    }
+    return ok;
+}
+
+static bool symlinks_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    const micros_endpoint_t p1 = context->application_endpoint;
+    uint32_t fd;
+
+    CHECK(vfs_core_test_initialize_full(context));
+
+    /* 1. Create file, symlink to it, readlink (full & truncated), lstat vs stat, open follow vs NOFOLLOW. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 950, "/real");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = transfer(context, p1, fd, 951, (const uint8_t *)"hello", 5);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 952, "/real", "/sym");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    /* Duplicate symlink returns EXISTS. */
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 953, "/other", "/sym");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_EXISTS);
+
+    /* READLINK full, truncated, non-symlink, and /dev/console. */
+    req = readlink_request(context, p1, 954, "/sym", 32);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 5
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "/real", 5) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    req = readlink_request(context, p1, 955, "/sym", 3);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 3
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "/re", 3) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    req = readlink_request(context, p1, 956, "/real", 32);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+    req = readlink_request(context, p1, 957, "/dev/console", 32);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+
+    /* lstat vs stat. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 958, "/sym");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_VFS_MODE_SYMLINK | 0777) && act.transferred_count == 5);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 959, "/sym");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0644) && act.transferred_count == 5);
+
+    /* open follows symlink; O_NOFOLLOW returns LOOP; O_CREAT|O_EXCL returns EXISTS. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 960, "/sym");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = transfer(context, p1, fd, 961, NULL, 5);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "hello", 5) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 962, "/sym");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_LOOP);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 963, "/sym");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_EXISTS);
+
+    /* 2. Dangling symlink: stat -> NOT_FOUND, lstat -> OK, O_CREAT|O_EXCL -> EXISTS, O_CREAT creates target! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 964, "/sub");
+    req.mode = 0755;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 965, "created.txt", "/sub/dangle");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 966, "/sub/dangle");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 967, "/sub/dangle");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_VFS_MODE_SYMLINK | 0777));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 968, "/sub/dangle");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE;
+    req.mode = 0600;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_EXISTS);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 969, "/sub/dangle");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0600;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 970, "/sub/created.txt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600));
+
+    /* 3. Directory symlink: mkdir through symlink, chdir through symlink, rename/unlink symlink itself. */
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 971, "/sub", "/dlink");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 972, "/dlink/nested");
+    req.mode = 0755;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 973, "/sub/nested");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0755));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHDIR, 974, "/dlink");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 975, "created.txt");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHDIR, 976, "/");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_RMDIR, 977, "/dlink");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 978, "/dlink", "/dlink2");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 979, "/dlink2");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 980, "/sub");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 4. chmod/truncate/access follow symlink; symlink target="/dev/console" and 256-byte target work! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_CHMOD, 981, "/sym");
+    req.mode = 0600;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_TRUNCATE, 982, "/sym");
+    req.seek_offset = 2;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 983, "/real");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600) && act.transferred_count == 2);
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 984, "/dev/console", "/conlink");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = readlink_request(context, p1, 985, "/conlink", 32);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 12
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "/dev/console", 12) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    {
+        char max_target[MICROS_VFS_SYMLINK_MAX + 1];
+
+        memset(max_target, 'a', MICROS_VFS_SYMLINK_MAX);
+        max_target[MICROS_VFS_SYMLINK_MAX] = '\0';
+        req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 986, max_target, "/maxlink");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = readlink_request(context, p1, 987, "/maxlink", MICROS_VFS_SYMLINK_MAX);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == MICROS_VFS_SYMLINK_MAX
+              && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant),
+                        max_target, MICROS_VFS_SYMLINK_MAX) == 0
+              && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 988, "/maxlink");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* 5. Symlink loop detection (self-loop, 8-hop ok, 9-hop -> LOOP). */
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 989, "/loop", "/loop");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 990, "/loop");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_LOOP);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 991, "/loop");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 992, "/loop");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    {
+        char prev[16] = "/real";
+        char cur[16];
+
+        for (unsigned int hop = 1; hop <= MICROS_VFS_SYMLOOP_MAX + 1; ++hop) {
+            snprintf(cur, sizeof(cur), "/h%u", hop);
+            req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 1000 + hop, prev, cur);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            strcpy(prev, cur);
+        }
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 1020, "/h8");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 1021, "/h9");
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_LOOP);
+        for (unsigned int hop = 1; hop <= MICROS_VFS_SYMLOOP_MAX + 1; ++hop) {
+            snprintf(cur, sizeof(cur), "/h%u", hop);
+            req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 1030 + hop, cur);
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        }
+    }
+
+    /* 6. Non-root symlink traversal checks target directory execute permissions. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 993, "/priv");
+    req.mode = 0700;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 994, "/priv/secret");
+    req.open_flags = MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 995, "/priv/secret", "/tosecret");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(sync_cred_ids(context, p1, 1000, 1000, 1000, 1000));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 996, "/tosecret");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    CHECK(sync_cred_ids(context, p1, 0, 0, 0, 0));
+
+    /* 7. Opening "/" bumps batched root backend_reference_count; returning to single-process idle
+     * on EXIT_PROCESS flushes excess backend refs back to 1. */
+    {
+        enum micros_vfs_trusted_result attached;
+        uint32_t before = context->state.vnodes[0].backend_reference_count;
+
+        CHECK(micros_vfs_attach_console(&context->state, first_writer, 0, &attached) == MICROS_VFS_CORE_OK
+              && attached == MICROS_VFS_TRUSTED_OK);
+        req = path_request(context, first_writer, MICROS_VFS_MESSAGE_OPEN, 997, "/");
+        req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && context->state.vnodes[0].backend_reference_count == before + 1);
+        CHECK(fd_call(context, first_writer, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+        CHECK(exit_process(context, first_writer));
+        CHECK(context->state.vnodes[0].backend_reference_count == 1
+              && context->fixture.nodes[0].backend_references == 1);
+    }
+
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -2734,5 +2995,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && pty_session_lifetime(context, true) && pty_session_lifetime(context, false)
         && pty_signal_target_and_flush(context, false) && pty_signal_target_and_flush(context, true)
         && pty_and_console_job_control_flow_winch_test(context)
-        && pty_timed_reads_test(context);
+        && pty_timed_reads_test(context)
+        && symlinks_test(context);
 }

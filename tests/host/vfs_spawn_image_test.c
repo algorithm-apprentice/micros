@@ -482,6 +482,40 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
                 vfs_spawn_test_bytes_are_zero(context->state.spawn_executable_bytes,
                                               sizeof(context->state.spawn_executable_bytes)) &&
                 micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+
+    /* PREPARE_IMAGE through a symlink also preserves pending backend_page! */
+    {
+        struct vfs_test_node *sym = NULL;
+
+        for (size_t s = 1; s < MICROS_RAMFS_NODE_CAPACITY; ++s) {
+            if (!context->fixture.nodes[s].live) {
+                sym = &context->fixture.nodes[s];
+                break;
+            }
+        }
+        EXPECT_TRUE(sym != NULL);
+        memset(sym, 0, sizeof(*sym));
+        sym->live = true;
+        sym->generation = 1;
+        sym->mode = MICROS_RAMFS_MODE_SYMLINK | UINT32_C(0777);
+        sym->size = 6;
+        sym->parent = 0;
+        sym->name_length = 4;
+        memcpy(sym->name, "srun", 4);
+        memcpy(sym->data, "/child", 6);
+    }
+    request_size = vfs_spawn_test_build_request(context, "/srun");
+    request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x407));
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK &&
+                context->state.backend_page_owner == MICROS_VFS_PAGE_TTY_READ &&
+                memcmp(context->state.backend_page, sentinel, sizeof(sentinel)) == 0);
+    request = vfs_spawn_test_release_request(context, UINT64_C(0x407), action.image_token);
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK &&
+                micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
     return true;
 }
 

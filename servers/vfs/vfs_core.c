@@ -37,6 +37,8 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_FCHOWN:
     case MICROS_VFS_MESSAGE_ACCESS:
     case MICROS_VFS_MESSAGE_TTY_IOCTL:
+    case MICROS_VFS_MESSAGE_SYMLINK:
+    case MICROS_VFS_MESSAGE_READLINK:
         return true;
     default:
         return false;
@@ -589,6 +591,10 @@ static enum micros_vfs_core_error dispatch_application_request(
         return vfs_cred_handle_access(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_TTY_IOCTL:
         return vfs_tty_handle_ioctl(state, process_slot, request, io, false, action);
+    case MICROS_VFS_MESSAGE_SYMLINK:
+        return vfs_namespace_handle_symlink(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_READLINK:
+        return vfs_namespace_handle_readlink(state, process_slot, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

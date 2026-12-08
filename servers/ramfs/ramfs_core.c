@@ -85,6 +85,12 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
+    case MICROS_RAMFS_MESSAGE_SYMLINK:
+        error = ramfs_handle_symlink(state, request, io, result);
+        break;
+    case MICROS_RAMFS_MESSAGE_READLINK:
+        error = ramfs_handle_readlink(state, request, io, fields, result);
+        break;
     case MICROS_RAMFS_MESSAGE_READ:
         error = ramfs_handle_read(
             state,

@@ -110,6 +110,13 @@ bool vfs_mode_is_fifo(uint32_t mode)
     ) == MICROS_RAMFS_MODE_FIFO;
 }
 
+bool vfs_mode_is_symlink(uint32_t mode)
+{
+    return (
+        mode & MICROS_RAMFS_MODE_TYPE_MASK
+    ) == MICROS_VFS_MODE_SYMLINK;
+}
+
 bool vfs_reference_is_valid(
     uint16_t reference,
     size_t capacity

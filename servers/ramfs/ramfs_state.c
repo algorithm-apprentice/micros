@@ -188,6 +188,21 @@ static bool node_blocks_are_canonical(
                 return false;
             }
         }
+    } else if (ramfs_node_is_symlink(node)) {
+        uint16_t b0 = node->blocks[0];
+
+        if (node->size == 0 || node->size > MICROS_RAMFS_SYMLINK_MAX
+            || b0 >= MICROS_RAMFS_BLOCK_CAPACITY || seen_blocks[b0]
+            || state->block_owner[b0] != index || state->block_logical[b0] != 0
+            || !ramfs_bytes_are_zero(state->data[b0] + node->size, MICROS_RAMFS_BLOCK_SIZE - node->size)) {
+            return false;
+        }
+        seen_blocks[b0] = true;
+        for (logical = 1; logical < MICROS_RAMFS_BLOCK_CAPACITY; ++logical) {
+            if (node->blocks[logical] != MICROS_RAMFS_BLOCK_NONE) {
+                return false;
+            }
+        }
     } else {
         if (
             !ramfs_node_is_regular(node)
@@ -304,7 +319,7 @@ static bool block_ownership_is_canonical(
             || logical >= MICROS_RAMFS_BLOCK_CAPACITY
             || !seen_blocks[index]
             || !state->nodes[owner].live
-            || !ramfs_node_is_regular(&state->nodes[owner])
+            || !(ramfs_node_is_regular(&state->nodes[owner]) || ramfs_node_is_symlink(&state->nodes[owner]))
             || state->nodes[owner].blocks[logical] != index
         ) {
             return false;

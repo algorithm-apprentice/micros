@@ -219,21 +219,58 @@ static micros_runtime_result_t exchange_symlink(micros_endpoint_t peer, struct m
 {
     CHECK(peer == endpoint && load32(message->payload) == MICROS_MFS_PROTOCOL_VERSION);
     CHECK(load32(message->payload + 12) == 9);
-    if (calls++ == 0) {
-        CHECK(message->type == MICROS_MFS_MESSAGE_LOOKUP && grants == 1);
-        CHECK(load32(message->payload + 8) == 1 && load32(message->payload + 16) == 1);
-        CHECK(component_size == 4 && memcmp(component, "link", 4) == 0);
+    ++calls;
+    if (message->type == MICROS_MFS_MESSAGE_LOOKUP) {
+        CHECK(grants == 1 && load32(message->payload + 16) == 1);
+        if (load32(message->payload + 8) == 1 && component_size == 4
+            && memcmp(component, "link", 4) == 0) {
+            result_message(message, MICROS_MFS_RESULT_OK);
+            store32(message->payload + 12, 3);
+            store32(message->payload + 16, 9);
+            store32(message->payload + 20, MICROS_MFS_MODE_SYMLINK | 0777);
+            store32(message->payload + 24, 5);
+        } else if (load32(message->payload + 8) == 1 && component_size == 4
+                   && memcmp(component, "file", 4) == 0) {
+            result_message(message, MICROS_MFS_RESULT_OK);
+            store32(message->payload + 12, 4);
+            store32(message->payload + 16, 9);
+            store32(message->payload + 20, MICROS_MFS_MODE_REGULAR | 0644);
+            store32(message->payload + 24, 12);
+        } else {
+            result_message(message, MICROS_MFS_RESULT_NOT_FOUND);
+        }
+    } else if (message->type == MICROS_MFS_MESSAGE_READLINK) {
+        CHECK(grants == 1 && load32(message->payload + 8) == 3);
+        const uint8_t target[] = "/file";
+        uint32_t cap = load32(message->payload + 20);
+        uint32_t n = cap < 5 ? cap : 5;
+        memcpy(component, target, n);
         result_message(message, MICROS_MFS_RESULT_OK);
-        store32(message->payload + 12, 3);
-        store32(message->payload + 16, 9);
-        store32(message->payload + 20, MICROS_MFS_MODE_SYMLINK | 0777);
-        store32(message->payload + 24, 5);
+        store32(message->payload + 12, n);
+    } else if (message->type == MICROS_MFS_MESSAGE_PUTNODE) {
+        CHECK(grants == 0);
+        uint32_t ino = load32(message->payload + 8);
+        CHECK(ino == 3 || ino == 4);
+        result_message(message, MICROS_MFS_RESULT_OK);
     } else {
-        CHECK(calls == 2 && message->type == MICROS_MFS_MESSAGE_PUTNODE && grants == 0);
-        CHECK(load32(message->payload + 8) == 3);
-        result_message(message, MICROS_MFS_RESULT_OK);
+        CHECK(false);
     }
     return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_vfs_backend_grant_result flex_grant_create(
+    void *context, micros_endpoint_t grantee, uint8_t *data, size_t length,
+    uint32_t direction, micros_grant_t *grant
+)
+{
+    (void)context;
+    CHECK(grantee == endpoint && grants == 0
+          && (direction == MICROS_GRANT_PERMISSION_READ || direction == MICROS_GRANT_PERMISSION_WRITE));
+    component = data;
+    component_size = length;
+    grants = 1;
+    *grant = 1;
+    return MICROS_VFS_BACKEND_GRANT_OK;
 }
 
 static enum micros_vfs_backend_status test_filesystem_call(
@@ -241,8 +278,12 @@ static enum micros_vfs_backend_status test_filesystem_call(
     struct micros_vfs_ramfs_response *reply
 )
 {
+    const struct micros_vfs_io flex_io = {
+        .backend_grant_create = flex_grant_create,
+        .backend_grant_revoke = grant_revoke,
+    };
     const struct micros_vfs_mfs mount = {
-        .io = &io,
+        .io = &flex_io,
         .exchange = request->operation == MICROS_VFS_RAMFS_MOUNT ? exchange_mount : exchange_symlink,
         .endpoint = endpoint,
     };
@@ -251,14 +292,21 @@ static enum micros_vfs_backend_status test_filesystem_call(
     return micros_vfs_mfs_call(&mount, request, reply);
 }
 
+static uint8_t readlink_out[16];
+
 static enum micros_vfs_client_result copy_test_path(
     void *context, enum micros_vfs_client_direction direction, micros_endpoint_t caller,
     micros_grant_t grant, uint64_t offset, uint8_t *page, size_t size
 )
 {
     (void)caller;
-    CHECK(direction == MICROS_VFS_CLIENT_FROM_APPLICATION && grant == 1 && offset == 0);
-    memcpy(page, context, size);
+    CHECK(grant == 1 && offset == 0);
+    if (direction == MICROS_VFS_CLIENT_FROM_APPLICATION) {
+        memcpy(page, context, size);
+    } else {
+        CHECK(size <= sizeof(readlink_out));
+        memcpy(readlink_out, page, size);
+    }
     return MICROS_VFS_CLIENT_OK;
 }
 
@@ -267,47 +315,73 @@ static void test_symlink_policy(void)
     static const struct {
         uint32_t type;
         uint32_t flags;
+        uint32_t req_flags;
+        uint32_t count;
         enum micros_vfs_result result;
         char path[16];
     } cases[] = {
         {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE,
-         MICROS_VFS_RESULT_EXISTS, "/link"},
-        {MICROS_VFS_MESSAGE_MKDIR, 0, MICROS_VFS_RESULT_EXISTS, "/link"},
-        {MICROS_VFS_MESSAGE_MKDIR, 0, MICROS_VFS_RESULT_EXISTS, "/link/"},
-        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_READ, MICROS_VFS_RESULT_ACCESS, "/link"},
-        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_READ, MICROS_VFS_RESULT_ACCESS, "/link/leaf"},
+         0, 0, MICROS_VFS_RESULT_EXISTS, "/link"},
+        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_NOFOLLOW,
+         0, 0, MICROS_VFS_RESULT_LOOP, "/link"},
+        {MICROS_VFS_MESSAGE_MKDIR, 0, 0, 0, MICROS_VFS_RESULT_EXISTS, "/link"},
+        {MICROS_VFS_MESSAGE_MKDIR, 0, 0, 0, MICROS_VFS_RESULT_NOT_DIRECTORY, "/link/"},
+        {MICROS_VFS_MESSAGE_STAT, 0, MICROS_VFS_STAT_NOFOLLOW, 0, MICROS_VFS_RESULT_OK, "/link"},
+        {MICROS_VFS_MESSAGE_STAT, 0, 0, 0, MICROS_VFS_RESULT_OK, "/link"},
+        {MICROS_VFS_MESSAGE_READLINK, 0, 0, 16, MICROS_VFS_RESULT_OK, "/link"},
+        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_READ, 0, 0, MICROS_VFS_RESULT_OK, "/link"},
+        {MICROS_VFS_MESSAGE_OPEN, MICROS_VFS_OPEN_READ, 0, 0, MICROS_VFS_RESULT_NOT_DIRECTORY, "/link/leaf"},
     };
     const micros_endpoint_t application = UINT32_C(0x1007);
     enum micros_vfs_trusted_result attached;
     struct micros_vfs_io backend = io;
 
+    backend.backend_grant_create = flex_grant_create;
     backend.ramfs_call = test_filesystem_call;
     backend.client_copy = copy_test_path;
     CHECK(micros_vfs_state_initialize(&state, 0x1005, 0x1001, 0x1002, endpoint, 0x1003)
         == MICROS_VFS_CORE_OK);
     state.mfs_root = true;
-    expected_permission = MICROS_GRANT_PERMISSION_WRITE;
     calls = 0;
     bad_root_stat = false;
     CHECK(micros_vfs_mount(&state, &backend) == MICROS_VFS_CORE_OK);
     CHECK(micros_vfs_attach_console(&state, application, 0, &attached) == MICROS_VFS_CORE_OK
         && attached == MICROS_VFS_TRUSTED_OK);
-    expected_permission = MICROS_GRANT_PERMISSION_READ;
     for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
         char path[sizeof(cases[index].path)];
         struct micros_vfs_result_action action;
         const struct micros_vfs_request request = {
             .type = cases[index].type, .version = MICROS_VFS_PROTOCOL_VERSION,
             .source = application, .reply_token = 1, .grant = 1,
-            .path_length = (uint32_t)strlen(cases[index].path) + 1, .open_flags = cases[index].flags,
+            .path_length = (uint32_t)strlen(cases[index].path) + 1,
+            .open_flags = cases[index].flags,
+            .flags = cases[index].req_flags,
+            .count = cases[index].count,
         };
 
         memcpy(path, cases[index].path, sizeof(path));
         backend.context = path;
         calls = 0;
         CHECK(micros_vfs_handle_request(&state, &request, &backend, &action) == MICROS_VFS_CORE_OK);
-        CHECK(action.active && action.result == cases[index].result && action.descriptor == 0);
-        CHECK(calls == 2 && grants == 0 && micros_vfs_state_validate(&state) == MICROS_VFS_CORE_OK);
+        CHECK(action.active && action.result == cases[index].result);
+        if (cases[index].type == MICROS_VFS_MESSAGE_STAT && cases[index].req_flags == MICROS_VFS_STAT_NOFOLLOW) {
+            CHECK(action.mode == (MICROS_MFS_MODE_SYMLINK | 0777) && action.transferred_count == 5);
+        } else if (cases[index].type == MICROS_VFS_MESSAGE_STAT) {
+            CHECK(action.mode == (MICROS_MFS_MODE_REGULAR | 0644) && action.transferred_count == 12);
+        } else if (cases[index].type == MICROS_VFS_MESSAGE_READLINK) {
+            CHECK(action.transferred_count == 5 && memcmp(readlink_out, "/file", 5) == 0);
+        } else if (cases[index].type == MICROS_VFS_MESSAGE_OPEN && cases[index].result == MICROS_VFS_RESULT_OK) {
+            const struct micros_vfs_request close_req = {
+                .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = application, .reply_token = 2, .descriptor = action.descriptor,
+            };
+            CHECK(action.descriptor >= 3 && action.mode == (MICROS_MFS_MODE_REGULAR | 0644));
+            CHECK(micros_vfs_handle_request(&state, &close_req, &backend, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+        } else {
+            CHECK(action.descriptor == 0);
+        }
+        CHECK(grants == 0 && micros_vfs_state_validate(&state) == MICROS_VFS_CORE_OK);
     }
 }
 
@@ -400,6 +474,34 @@ static micros_runtime_result_t exchange_mutations(
               && load32(message->payload + 20) == 1000
               && load32(message->payload + 24) == 0);
         result_message(message, MICROS_MFS_RESULT_OK);
+        return MICROS_SYSCALL_ABI_OK;
+    case 12:
+        CHECK(type == MICROS_MFS_MESSAGE_SYMLINK
+              && load32(message->payload + 4) == 0
+              && load32(message->payload + 8) == 1 && load32(message->payload + 12) == 9
+              && load32(message->payload + 20) == 4
+              && load32(message->payload + 28) == 7
+              && load32(message->payload + 32) == 1000
+              && load32(message->payload + 36) == 2000);
+        result_message(message, MICROS_MFS_RESULT_OK);
+        store32(message->payload + 12, 7);
+        store32(message->payload + 16, 4);
+        store32(message->payload + 20, MICROS_MFS_MODE_SYMLINK | 0777U);
+        store32(message->payload + 24, 7);
+        store32(message->payload + 32, 1000);
+        store32(message->payload + 36, 2000);
+        return MICROS_SYSCALL_ABI_OK;
+    case 13:
+        CHECK(type == MICROS_MFS_MESSAGE_PUTNODE
+              && load32(message->payload + 8) == 7 && load32(message->payload + 12) == 4);
+        result_message(message, MICROS_MFS_RESULT_OK);
+        return MICROS_SYSCALL_ABI_OK;
+    case 14:
+        CHECK(type == MICROS_MFS_MESSAGE_READLINK
+              && load32(message->payload + 8) == 7 && load32(message->payload + 12) == 4
+              && load32(message->payload + 16) == 1 && load32(message->payload + 20) == 16);
+        result_message(message, MICROS_MFS_RESULT_OK);
+        store32(message->payload + 12, 7);
         return MICROS_SYSCALL_ABI_OK;
     default:
         CHECK(false);
@@ -527,7 +629,25 @@ static void test_mfs_mutations_and_fifo(void)
               && reply.result == MICROS_RAMFS_RESULT_OK
               && reply.node == node5 && reply.mode == 0 && reply.position == 0);
     }
-    CHECK(calls == 11 && grants == 0);
+    {
+        static const uint8_t sym_bytes[] = "sym1\0/target";
+        const struct micros_vfs_ramfs_request req = {
+            .operation = MICROS_VFS_RAMFS_SYMLINK, .node = root,
+            .path = sym_bytes, .length = 5, .count = 7, .uid = 1000, .gid = 2000,
+        };
+        CHECK(micros_vfs_mfs_call(&mount, &req, &reply) == MICROS_VFS_BACKEND_OK
+              && reply.result == MICROS_RAMFS_RESULT_OK && reply.node == 0 && grants == 0);
+    }
+    {
+        const uint64_t node7 = (UINT64_C(4) << 32) | 6U;
+        const struct micros_vfs_ramfs_request req = {
+            .operation = MICROS_VFS_RAMFS_READLINK, .node = node7,
+            .grant = 1, .count = 16,
+        };
+        CHECK(micros_vfs_mfs_call(&mount, &req, &reply) == MICROS_VFS_BACKEND_OK
+              && reply.result == MICROS_RAMFS_RESULT_OK && reply.count == 7);
+    }
+    CHECK(calls == 14 && grants == 0);
     {
         /* Component lengths in (MICROS_MFS_NAME_MAX, MICROS_VFS_NAME_MAX] map cleanly to RANGE. */
         static const uint8_t long_rename[MICROS_VFS_NAME_MAX + 8] = {0};
@@ -546,6 +666,8 @@ static void test_mfs_mutations_and_fifo(void)
              .length = MICROS_MFS_NAME_MAX + 2, .count = 5},
             {.operation = MICROS_VFS_RAMFS_RENAME, .start = root, .root = root, .path = long_rename,
              .length = 5, .count = MICROS_MFS_NAME_MAX + 2},
+            {.operation = MICROS_VFS_RAMFS_SYMLINK, .node = root, .path = long_rename,
+             .length = MICROS_MFS_NAME_MAX + 2, .count = 4},
         };
         const struct micros_vfs_ramfs_request over_vfs = {
             .operation = MICROS_VFS_RAMFS_UNLINK, .node = root, .grant = 1,
@@ -557,7 +679,7 @@ static void test_mfs_mutations_and_fifo(void)
                   && reply.result == MICROS_RAMFS_RESULT_RANGE);
         }
         CHECK(micros_vfs_mfs_call(&mount, &over_vfs, &reply) == MICROS_VFS_BACKEND_INVARIANT);
-        CHECK(calls == 11 && grants == 0);
+        CHECK(calls == 14 && grants == 0);
     }
 }
 

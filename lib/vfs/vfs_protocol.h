@@ -12,7 +12,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_OPEN_FILE_LIMIT && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_LOOP && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t count)
@@ -23,7 +23,8 @@ static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t cou
 static inline bool micros_vfs_request_flags_are_valid(uint32_t type, uint32_t flags)
 {
     uint32_t allowed = type == MICROS_VFS_MESSAGE_READ
-        ? MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE : 0U;
+        ? MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE
+        : (type == MICROS_VFS_MESSAGE_STAT ? MICROS_VFS_STAT_NOFOLLOW : 0U);
 
     return (flags & ~allowed) == 0
         && ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0 || (flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0);
@@ -60,6 +61,7 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_TRUNCATE:
     case MICROS_VFS_MESSAGE_FTRUNCATE:
     case MICROS_VFS_MESSAGE_LINK:
+    case MICROS_VFS_MESSAGE_SYMLINK:
     case MICROS_VFS_MESSAGE_MKFIFO:
     case MICROS_VFS_MESSAGE_FSYNC:
     case MICROS_VFS_MESSAGE_CHMOD:
@@ -68,6 +70,8 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_FCHOWN:
     case MICROS_VFS_MESSAGE_ACCESS:
         return descriptor == 0 && mode == 0 && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_READLINK:
+        return descriptor == 0 && mode == 0 && count >= 1 && count <= MICROS_VFS_SYMLINK_MAX && position == 0;
     case MICROS_VFS_MESSAGE_UMASK:
         return descriptor == 0 && (mode & ~UINT32_C(0777)) == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_MAP_FILE:
@@ -110,6 +114,9 @@ static inline bool micros_vfs_success_fields_are_valid(
                 return false;
             }
             return type == MICROS_VFS_MESSAGE_FSTAT || (position >> 32) != 0;
+        case MICROS_VFS_MODE_SYMLINK:
+            return type == MICROS_VFS_MESSAGE_STAT && (position >> 32) != 0
+                && count >= 1 && count <= MICROS_VFS_SYMLINK_MAX;
         default:
             return false;
         }
