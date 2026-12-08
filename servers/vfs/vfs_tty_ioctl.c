@@ -76,11 +76,16 @@ static enum micros_vfs_core_error control_attributes(
     if (state->client_page_owner != MICROS_VFS_PAGE_FREE) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    bool next_tostop = false;
     if (get) {
         error = vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &action->result);
     } else {
         error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_FROM_APPLICATION, state->client_page,
                                             request->count, action);
+        if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
+            next_tostop = ((((const struct micros_termios_wire *)state->client_page)->c_lflag)
+                           & MICROS_TERMIOS_TOSTOP) != 0;
+        }
     }
     if (error != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
         return error;
@@ -105,6 +110,9 @@ static enum micros_vfs_core_error control_attributes(
     if (error != MICROS_VFS_CORE_OK || revoke != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    if (!get && action->result == MICROS_VFS_RESULT_OK) {
+        state->console_tostop = next_tostop;
+    }
     if (get && action->result == MICROS_VFS_RESULT_OK) {
         error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_TO_APPLICATION, state->client_page,
                                             request->count, action);
@@ -116,6 +124,7 @@ static enum micros_vfs_core_error control_attributes(
 }
 
 static enum micros_vfs_core_error control_window(
+    const struct micros_vfs_state *state,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io, struct micros_vfs_tty_request *tty_request,
     struct micros_vfs_result_action *action
@@ -135,6 +144,11 @@ static enum micros_vfs_core_error control_window(
         tty_request->count = micros_winsize_pack(&window);
     }
     error = exchange_control(io, tty_request, &response, action);
+    if (!get && error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK
+        && response.transferred_count != 0 && state->ctty_sid != 0
+        && io != NULL && io->notify_pm != NULL && !io->notify_pm(io->context, MICROS_VFS_PM_EVENT_SIGWINCH)) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     if (get && error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
         window = micros_winsize_unpack(response.transferred_count);
         error = vfs_copy_tty_control_buffer(request, io, MICROS_VFS_CLIENT_TO_APPLICATION, &window,
@@ -148,7 +162,7 @@ static enum micros_vfs_core_error control_window(
 
 enum micros_vfs_core_error vfs_tty_handle_ioctl(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_request *request,
-    const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+    const struct micros_vfs_io *io, bool allow_bg, struct micros_vfs_result_action *action
 )
 {
     static const uint8_t name[] = "/dev/console";
@@ -159,20 +173,17 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
     /* Controls complete synchronously and never occupy the data request slots. */
     struct micros_vfs_tty_request tty_request = {.request_id = UINT64_MAX};
     size_t size = 0;
+    uint64_t max_argument = 0;
+    bool mutating = false;
+    bool variable_size = false;
+    bool pty;
 
     vfs_prepare_result(request, result, action);
     if (result != MICROS_VFS_RESULT_OK) {
         return MICROS_VFS_CORE_OK;
     }
-    if (vfs_kind_is_pty(file->kind)) {
-        return vfs_pty_ioctl(state, process_slot, file, request, io, action);
-    }
-    if (request->command == MICROS_VFS_TTY_IOCTL_GRANTPT || request->command == MICROS_VFS_TTY_IOCTL_UNLOCKPT
-        || request->command == MICROS_VFS_TTY_IOCTL_PTSNAME) {
-        action->result = MICROS_VFS_RESULT_MALFORMED;
-        return MICROS_VFS_CORE_OK;
-    }
-    if (file->kind != MICROS_VFS_OBJECT_CONSOLE) {
+    pty = vfs_kind_is_pty(file->kind);
+    if (!pty && file->kind != MICROS_VFS_OBJECT_CONSOLE) {
         action->result = MICROS_VFS_RESULT_NOT_TTY;
         return MICROS_VFS_CORE_OK;
     }
@@ -187,30 +198,44 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
         tty_request.operation = MICROS_VFS_TTY_SET_TERMIOS;
         tty_request.flags = request->command - MICROS_VFS_TTY_IOCTL_TCSETS;
         size = sizeof(struct micros_termios_wire);
+        mutating = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TCFLSH:
         tty_request.operation = MICROS_VFS_TTY_FLUSH;
-        if (request->grant_offset > MICROS_TERMIOS_TCIOFLUSH) {
-            action->result = MICROS_VFS_RESULT_MALFORMED;
-            return MICROS_VFS_CORE_OK;
-        }
         tty_request.flags = (uint32_t)request->grant_offset;
+        max_argument = MICROS_TERMIOS_TCIOFLUSH;
+        mutating = true;
+        break;
+    case MICROS_VFS_TTY_IOCTL_TCFLOW:
+        tty_request.operation = MICROS_VFS_TTY_FLOW;
+        tty_request.flags = (uint32_t)request->grant_offset;
+        max_argument = MICROS_TERMIOS_TCION;
+        mutating = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TCDRAIN:
+    case MICROS_VFS_TTY_IOCTL_TCSBRK:
         tty_request.operation = MICROS_VFS_TTY_DRAIN;
+        max_argument = request->command == MICROS_VFS_TTY_IOCTL_TCSBRK ? 1 : 0;
+        mutating = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TIOCGWINSZ:
     case MICROS_VFS_TTY_IOCTL_TIOCSWINSZ:
         tty_request.operation = request->command == MICROS_VFS_TTY_IOCTL_TIOCGWINSZ
             ? MICROS_VFS_TTY_GET_WINSIZE : MICROS_VFS_TTY_SET_WINSIZE;
         size = sizeof(struct micros_winsize_wire);
+        mutating = request->command == MICROS_VFS_TTY_IOCTL_TIOCSWINSZ;
         break;
     case MICROS_VFS_TTY_IOCTL_TTYNAME:
-        size = request->count;
-        if (size < sizeof(name)) {
-            action->result = MICROS_VFS_RESULT_RANGE;
+        variable_size = true;
+        break;
+    case MICROS_VFS_TTY_IOCTL_PTSNAME:
+    case MICROS_VFS_TTY_IOCTL_GRANTPT:
+    case MICROS_VFS_TTY_IOCTL_UNLOCKPT:
+        if (!pty) {
+            action->result = MICROS_VFS_RESULT_MALFORMED;
             return MICROS_VFS_CORE_OK;
         }
+        variable_size = request->command == MICROS_VFS_TTY_IOCTL_PTSNAME;
         break;
     case MICROS_VFS_TTY_IOCTL_TCGETSID:
         break;
@@ -218,17 +243,35 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
         action->result = MICROS_VFS_RESULT_NOT_SUPPORTED;
         return MICROS_VFS_CORE_OK;
     }
-    if (size != request->count || size > MICROS_VFS_TRANSFER_MAX
-        || (size != 0 && (request->grant == 0 || request->grant == MICROS_GRANT_NONE
-                         || request->grant_offset > UINT64_MAX - size))
-        || (size == 0 && (request->grant != 0
-                         || (request->command != MICROS_VFS_TTY_IOCTL_TCFLSH && request->grant_offset != 0)))) {
+    if (!variable_size
+        && (size != request->count
+            || (size != 0
+                ? (request->grant == 0 || request->grant == MICROS_GRANT_NONE
+                   || request->grant_offset > UINT64_MAX - size)
+                : (request->grant != 0 || request->grant_offset > max_argument)))) {
         action->result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
+    }
+    if (mutating && !allow_bg && vfs_is_background_tty(state, process_slot, file)) {
+        enum micros_vfs_result park_result = MICROS_VFS_RESULT_OK;
+
+        if (vfs_park_bg_job(state, process_slot, file, request, true, io, &park_result)) {
+            vfs_zero_bytes(action, sizeof(*action));
+        } else {
+            action->result = park_result;
+        }
+        return MICROS_VFS_CORE_OK;
+    }
+    if (pty) {
+        return vfs_pty_ioctl(state, process_slot, file, request, io, action);
     }
     if (request->command == MICROS_VFS_TTY_IOCTL_TTYNAME) {
         char buffer[sizeof(name)] = "/dev/console";
 
+        if (request->count < sizeof(name)) {
+            action->result = MICROS_VFS_RESULT_RANGE;
+            return MICROS_VFS_CORE_OK;
+        }
         enum micros_vfs_core_error error = vfs_copy_tty_control_buffer(
             request, io, MICROS_VFS_CLIENT_TO_APPLICATION, buffer, sizeof(buffer), action
         );
@@ -241,7 +284,7 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
     if (request->command == MICROS_VFS_TTY_IOCTL_TCGETSID) {
         const struct micros_vfs_process_record *process = &state->processes[process_slot];
 
-        if (!process->has_ctty || state->ctty_sid == 0 || process->sid != state->ctty_sid) {
+        if (!vfs_has_console(state, process)) {
             action->result = MICROS_VFS_RESULT_NOT_TTY;
         } else {
             action->position = state->ctty_sid;
@@ -252,7 +295,7 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
         return control_attributes(state, request, io, &tty_request, action);
     }
     if (tty_request.operation == MICROS_VFS_TTY_GET_WINSIZE || tty_request.operation == MICROS_VFS_TTY_SET_WINSIZE) {
-        return control_window(request, io, &tty_request, action);
+        return control_window(state, request, io, &tty_request, action);
     }
     struct micros_vfs_tty_response response = {0};
 

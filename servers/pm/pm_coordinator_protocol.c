@@ -56,7 +56,8 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
         return (
             (arguments[0] == MICROS_VFS_BG_TTIN_PEEK && arguments[1] == 0)
             || ((arguments[0] == MICROS_VFS_BG_TTIN_REPLY_IO
-                 || arguments[0] == MICROS_VFS_BG_TTIN_REPLY_EINTR)
+                 || arguments[0] == MICROS_VFS_BG_TTIN_REPLY_EINTR
+                 || arguments[0] == MICROS_VFS_BG_TTIN_REPLY_ALLOW)
                 && endpoint_word_is_valid(arguments[1]))
         ) && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
@@ -279,7 +280,11 @@ static bool vfs_success_output_is_valid(
         return result->output[0] != 0 && outputs_are_zero(result->output, 1);
     }
     if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
-        return outputs_are_zero(result->output, 1);
+        return (result->output[1] & ~MICROS_VFS_BG_JOB_FLAGS_MASK) == 0
+            && (result->output[0] != 0 || result->output[1] == 0)
+            && ((result->output[1] & MICROS_VFS_BG_JOB_NOT_BG) == 0
+                || (result->output[1] & MICROS_VFS_BG_JOB_PTY) != 0)
+            && outputs_are_zero(result->output, 2);
     }
     if (command == MICROS_VFS_CONTROL_PTY_JOB) {
         return (result->output[0] != 0 || result->output[1] == 0)

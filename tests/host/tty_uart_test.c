@@ -935,6 +935,62 @@ static bool test_start_sample_and_actual_input_refill_event(void)
     return true;
 }
 
+static bool test_output_flow_pause_and_resume(void)
+{
+    struct micros_tty_state terminal;
+    struct micros_tty_uart_state uart;
+    struct bus_fixture fixture = {0};
+    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct micros_tty_uart_output_effects effects;
+    struct micros_tty_uart_drain_effects drained;
+    uint8_t *span;
+    size_t count;
+
+    EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
+    fixture.write_count = 0;
+    EXPECT_TRUE(
+        micros_tty_uart_set_output_stopped(&uart, &bus, &terminal, true) == MICROS_TTY_UART_OK
+        && uart.output_stopped && uart.interrupt_enable == 5 && fixture.write_count == 0
+    );
+    EXPECT_TRUE(micros_tty_uart_output_span(&uart, &span, &count) == MICROS_TTY_UART_OK && count >= 2);
+    memcpy(span, "hi", 2);
+    EXPECT_TRUE(
+        micros_tty_uart_commit_output(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 2, &effects) == MICROS_TTY_UART_OK
+        && effects.consumed_source == 2 && effects.produced_bytes == 2
+        && uart.output_count == 2 && uart.interrupt_enable == 5 && fixture.write_count == 0
+    );
+    /* Spurious TX-empty interrupt while stopped transmits nothing. */
+    fixture.reads[fixture.read_count++] = (struct bus_read){2, 2};
+    fixture.reads[fixture.read_count++] = (struct bus_read){5, 0x20};
+    fixture.reads[fixture.read_count++] = (struct bus_read){6, 0};
+    EXPECT_TRUE(
+        micros_tty_uart_drain(&uart, &bus, &terminal, &drained) == MICROS_TTY_UART_OK
+        && uart.output_count == 2 && fixture.write_count == 0
+    );
+    /* Resuming re-enables TX-empty IRQ and transmits the first byte immediately when LSR is ready. */
+    fixture.reads[fixture.read_count++] = (struct bus_read){5, 0x20};
+    EXPECT_TRUE(
+        micros_tty_uart_set_output_stopped(&uart, &bus, &terminal, false) == MICROS_TTY_UART_OK
+        && !uart.output_stopped && uart.output_count == 1 && uart.interrupt_enable == 7
+        && fixture.write_count == 2
+        && fixture.writes[0].offset == 1 && fixture.writes[0].value == 7
+        && fixture.writes[1].offset == 0 && fixture.writes[1].value == 'h'
+    );
+    fixture.write_count = 0;
+    fixture.reads[fixture.read_count++] = (struct bus_read){2, 2};
+    fixture.reads[fixture.read_count++] = (struct bus_read){5, 0x20};
+    fixture.reads[fixture.read_count++] = (struct bus_read){6, 0};
+    EXPECT_TRUE(
+        micros_tty_uart_drain(&uart, &bus, &terminal, &drained) == MICROS_TTY_UART_OK
+        && uart.output_count == 0 && uart.interrupt_enable == 5 && drained.output_event
+        && fixture.write_count == 2
+        && fixture.writes[0].offset == 0 && fixture.writes[0].value == 'i'
+        && fixture.writes[1].offset == 1 && fixture.writes[1].value == 5
+        && !fixture.failed && fixture.read_cursor == fixture.read_count
+    );
+    return true;
+}
+
 int main(void)
 {
     return (
@@ -954,5 +1010,6 @@ int main(void)
         && test_output_prefix_stops_at_first_lf()
         && test_output_wrap_and_partial_echo()
         && test_start_sample_and_actual_input_refill_event()
+        && test_output_flow_pause_and_resume()
     ) ? 0 : 1;
 }

@@ -52,6 +52,77 @@ bool vfs_has_console(const struct micros_vfs_state *state, const struct micros_v
     return process->has_ctty && state->ctty_sid != 0 && process->sid == state->ctty_sid;
 }
 
+bool vfs_is_background_tty(
+    const struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file
+)
+{
+    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
+
+    if (file->kind == MICROS_VFS_OBJECT_CONSOLE) {
+        return vfs_has_console(state, proc) && proc->pgid != state->ctty_fg_pgid;
+    }
+    if (file->kind == MICROS_VFS_OBJECT_PTY_SLAVE) {
+        const struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
+
+        return pair->session != 0 && pair->session == proc->sid && proc->pgid != pair->foreground;
+    }
+    return false;
+}
+
+bool vfs_park_bg_job(
+    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file,
+    const struct micros_vfs_request *request, bool is_ttou, const struct micros_vfs_io *io,
+    enum micros_vfs_result *immediate_result
+)
+{
+    struct micros_vfs_process_record *proc = &state->processes[process_slot];
+
+    if (proc->bg_ttin_pending) {
+        *immediate_result = MICROS_VFS_RESULT_BUSY;
+        return false;
+    }
+    if (io == NULL || io->notify_pm == NULL) {
+        *immediate_result = MICROS_VFS_RESULT_IO;
+        return false;
+    }
+    proc->bg_ttin_pending = true;
+    proc->bg_ttin_reply_token = request->reply_token;
+    state->bg_jobs[process_slot] = (struct micros_vfs_bg_job){
+        .grant_offset = request->grant_offset,
+        .grant = request->grant,
+        .count = request->count,
+        .command = request->command,
+        .type = request->type,
+        .descriptor = (uint16_t)request->descriptor,
+        .pty = file->kind == MICROS_VFS_OBJECT_PTY_SLAVE ? file->pty : 0,
+        .is_ttou = is_ttou,
+    };
+    if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_BG_TTIN)) {
+        proc->bg_ttin_pending = false;
+        proc->bg_ttin_reply_token = 0;
+        vfs_zero_bytes(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]));
+        *immediate_result = MICROS_VFS_RESULT_IO;
+        return false;
+    }
+    *immediate_result = MICROS_VFS_RESULT_OK;
+    return true;
+}
+
+bool vfs_pty_post_signal(struct micros_vfs_pty *pair, uint8_t signal_event, const struct micros_vfs_io *io)
+{
+    if (pair->session == 0 || signal_event == 0) {
+        return true;
+    }
+    bool notify = pair->input_signals == 0;
+
+    pair->input_signals |= signal_event;
+    if (notify && (io == NULL || io->notify_pm == NULL || !io->notify_pm(io->context, MICROS_VFS_PM_EVENT_PTY))) {
+        pair->input_signals = 0;
+        return false;
+    }
+    return true;
+}
+
 uint16_t vfs_pty_for_session(const struct micros_vfs_state *state, uint64_t session)
 {
     if (session != 0) {
@@ -483,10 +554,6 @@ static enum micros_vfs_result pty_scalar_ioctl(
     const struct micros_vfs_open_file *file, const struct micros_vfs_request *request
 )
 {
-    if (request->count != 0 || request->grant != 0
-        || (request->command != MICROS_VFS_TTY_IOCTL_TCFLSH && request->grant_offset != 0)) {
-        return MICROS_VFS_RESULT_MALFORMED;
-    }
     switch ((enum micros_vfs_tty_ioctl_command)request->command) {
     case MICROS_VFS_TTY_IOCTL_GRANTPT:
         if (!pty_endpoint_is_master(file)) {
@@ -509,10 +576,16 @@ static enum micros_vfs_result pty_scalar_ioctl(
         return pty_output_drained(pair, pty_endpoint_is_master(file))
             ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_TRY_DRAIN;
     case MICROS_VFS_TTY_IOCTL_TCFLSH:
-        if (request->grant_offset > MICROS_TERMIOS_TCIOFLUSH) {
-            return MICROS_VFS_RESULT_MALFORMED;
-        }
         pty_flush_queues(pair, pty_endpoint_is_master(file), request->grant_offset);
+        return MICROS_VFS_RESULT_OK;
+    case MICROS_VFS_TTY_IOCTL_TCFLOW:
+        if (request->grant_offset == MICROS_TERMIOS_TCOOFF) {
+            pair->line.output_stopped = true;
+        } else if (request->grant_offset == MICROS_TERMIOS_TCOON) {
+            pair->line.output_stopped = false;
+        }
+        return MICROS_VFS_RESULT_OK;
+    case MICROS_VFS_TTY_IOCTL_TCSBRK:
         return MICROS_VFS_RESULT_OK;
     case MICROS_VFS_TTY_IOCTL_TCGETSID:
         return !pty_endpoint_is_master(file) && pair->session != 0 && pair->session == process->sid
@@ -566,13 +639,19 @@ enum micros_vfs_core_error vfs_pty_ioctl(
 
         error = pty_ioctl_copy(request, io, MICROS_VFS_CLIENT_FROM_APPLICATION, &window, sizeof(window), action);
         if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK) {
+            bool changed = micros_winsize_pack(&pair->line.winsize) != micros_winsize_pack(&window);
+
             pair->line.winsize = window;
+            if (changed && !vfs_pty_post_signal(pair, (uint8_t)MICROS_TTY_EVENT_SIGWINCH, io)) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
         }
         break;
     }
     default:
         action->result = pty_scalar_ioctl(pair, &state->processes[process_slot], file, request);
-        wake = request->command == MICROS_VFS_TTY_IOCTL_TCFLSH;
+        wake = request->command == MICROS_VFS_TTY_IOCTL_TCFLSH
+            || (request->command == MICROS_VFS_TTY_IOCTL_TCFLOW && request->grant_offset == MICROS_TERMIOS_TCOON);
         break;
     }
     if (error != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {

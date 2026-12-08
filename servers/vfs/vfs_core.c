@@ -592,7 +592,7 @@ static enum micros_vfs_core_error dispatch_application_request(
     case MICROS_VFS_MESSAGE_ACCESS:
         return vfs_cred_handle_access(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_TTY_IOCTL:
-        return vfs_tty_handle_ioctl(state, process_slot, request, io, action);
+        return vfs_tty_handle_ioctl(state, process_slot, request, io, false, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

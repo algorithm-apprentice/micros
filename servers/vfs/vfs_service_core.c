@@ -204,6 +204,8 @@ static uint32_t tty_message_type(
         return MICROS_TTY_MESSAGE_SET_WINSIZE;
     case MICROS_VFS_TTY_DRAIN:
         return MICROS_TTY_MESSAGE_DRAIN;
+    case MICROS_VFS_TTY_FLOW:
+        return MICROS_TTY_MESSAGE_FLOW;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
         return MICROS_TTY_TEST_MESSAGE_DRAIN;
@@ -523,6 +525,8 @@ static bool tty_request_is_exact(
                                   ? 0 : MICROS_TERMIOS_TCSAFLUSH);
     case MICROS_VFS_TTY_FLUSH:
         return request->grant == 0 && request->count == 0 && request->flags <= MICROS_TERMIOS_TCIOFLUSH;
+    case MICROS_VFS_TTY_FLOW:
+        return request->grant == 0 && request->count == 0 && request->flags <= MICROS_TERMIOS_TCION;
     case MICROS_VFS_TTY_SET_WINSIZE:
         return request->grant == 0 && request->flags == 0;
     case MICROS_VFS_TTY_CANCEL:
@@ -1210,7 +1214,10 @@ static bool pm_control_result_is_canonical(
     }
     if (result->command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
         return (
-            result->image_token == 0
+            (result->image_token & ~MICROS_VFS_BG_JOB_FLAGS_MASK) == 0
+            && (result->descriptor_token != 0 || result->image_token == 0)
+            && ((result->image_token & MICROS_VFS_BG_JOB_NOT_BG) == 0
+                || (result->image_token & MICROS_VFS_BG_JOB_PTY) != 0)
             && result->executable_grant == 0
             && result->executable_size == 0
             && result->request_grant == 0
@@ -1268,13 +1275,16 @@ static void encode_pm_control_result_payload(
         );
     } else if (
         result->command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
-        || result->command == MICROS_VFS_CONTROL_POP_BG_TTIN
     ) {
         write_u64_le(
             &message->payload[16],
             result->descriptor_token
         );
-    } else if (result->command == MICROS_VFS_CONTROL_PTY_JOB || result->command == MICROS_VFS_CONTROL_CHECK_TTY) {
+    } else if (
+        result->command == MICROS_VFS_CONTROL_POP_BG_TTIN
+        || result->command == MICROS_VFS_CONTROL_PTY_JOB
+        || result->command == MICROS_VFS_CONTROL_CHECK_TTY
+    ) {
         write_u64_le(&message->payload[16], result->descriptor_token);
         write_u64_le(&message->payload[24], result->image_token);
         write_u64_le(&message->payload[32], result->signal_events);
@@ -1615,6 +1625,11 @@ enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
             }
             break;
         case MICROS_VFS_TTY_GET_WINSIZE:
+            break;
+        case MICROS_VFS_TTY_SET_WINSIZE:
+            if (decoded.transferred_count > 1) {
+                return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+            }
             break;
         case MICROS_VFS_TTY_GET_TERMIOS:
             if (decoded.transferred_count != sizeof(struct micros_termios_wire)) {

@@ -121,6 +121,35 @@ int tcflush(int fd, int queue)
     return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCFLSH, (uint32_t)queue, NULL, NULL, 0, NULL);
 }
 
+int tcflow(int fd, int action)
+{
+    if (action < TCOOFF || action > TCION) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCFLOW, (uint32_t)action, NULL, NULL, 0, NULL);
+}
+
+int tcsendbreak(int fd, int duration)
+{
+    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCSBRK, duration != 0 ? 1U : 0U, NULL, NULL, 0, NULL);
+}
+
+int tcgetwinsize(int fd, struct winsize *winsize)
+{
+    if (winsize == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TIOCGWINSZ, 0, NULL, winsize, sizeof(*winsize), NULL);
+}
+
+int tcsetwinsize(int fd, const struct winsize *winsize)
+{
+    if (winsize == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TIOCSWINSZ, 0, winsize, NULL, sizeof(*winsize), NULL);
+}
+
 pid_t tcgetsid(int fd)
 {
     uint64_t sid;
@@ -270,13 +299,7 @@ int ioctl(int fd, unsigned long request, ...)
         va_start(arguments, request);
         struct winsize *window = va_arg(arguments, struct winsize *);
         va_end(arguments);
-        if (window == NULL) {
-            return micros_posix_set_errno(EFAULT);
-        }
-        if (request == TIOCGWINSZ) {
-            return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TIOCGWINSZ, 0, NULL, window, sizeof(*window), NULL);
-        }
-        return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TIOCSWINSZ, 0, window, NULL, sizeof(*window), NULL);
+        return request == TIOCGWINSZ ? tcgetwinsize(fd, window) : tcsetwinsize(fd, window);
     }
     case TIOCGPGRP:
     case TIOCSPGRP: {

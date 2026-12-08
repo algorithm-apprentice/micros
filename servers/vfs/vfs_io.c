@@ -888,11 +888,9 @@ static enum micros_vfs_core_error resolve_transfer_target(
                 && !vfs_kind_is_pty((*open_file)->kind)
                 && !(
                     (*open_file)->kind == MICROS_VFS_OBJECT_CONSOLE
-                    && request->type == MICROS_VFS_MESSAGE_READ
-                    && state->processes[process_slot].has_ctty
-                    && state->ctty_sid != 0
-                    && state->processes[process_slot].sid == state->ctty_sid
-                    && state->processes[process_slot].pgid != state->ctty_fg_pgid
+                    && (request->type == MICROS_VFS_MESSAGE_READ
+                        || (request->type == MICROS_VFS_MESSAGE_WRITE && state->console_tostop))
+                    && vfs_is_background_tty(state, process_slot, *open_file)
                 )
             )
         )
@@ -934,6 +932,7 @@ static enum micros_vfs_core_error route_console_transfer(
             open_file_slot,
             request,
             io,
+            false,
             result
         );
     } else {
@@ -1050,7 +1049,7 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
         return vfs_pipe_handle_transfer(state, process_slot, open_file, request, io, action);
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
-        return vfs_pty_transfer(state, process_slot, open_file, request, io, action);
+        return vfs_pty_transfer(state, process_slot, open_file, request, io, false, action);
     case MICROS_VFS_OBJECT_NONE:
         break;
     }

@@ -2111,12 +2111,6 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
         CHECK(exit_process(context, first_writer));
     }
     CHECK(recorded_pm_notifications == MICROS_VFS_PM_EVENT_PTY);
-    control.lifecycle_token = MICROS_VFS_PTY_SET_FOREGROUND;
-    control.image_token = 43;
-    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &response)
-          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
-          && response.descriptor_token == 42 && response.image_token == 42
-          && response.signal_events == MICROS_TTY_EVENT_SIGINT);
     request = transfer(context, owner, slave, 744, NULL, sizeof(full_input));
     request.flags = MICROS_VFS_READ_FLAG_NONBLOCK;
     CHECK(dispatch(context, &request, &action) && action.result == (noflush ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_AGAIN));
@@ -2124,6 +2118,12 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
         CHECK(action.transferred_count == sizeof(full_input)
               && memcmp(vfs_test_fixture_application_bytes(&context->fixture, request.grant), full_input, sizeof(full_input)) == 0);
     }
+    control.lifecycle_token = MICROS_VFS_PTY_SET_FOREGROUND;
+    control.image_token = 43;
+    CHECK(micros_vfs_handle_control(&context->state, &control, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
+          && response.descriptor_token == 42 && response.image_token == 42
+          && response.signal_events == MICROS_TTY_EVENT_SIGINT);
     request = transfer(context, owner, master, 745, NULL, MICROS_VFS_PTY_OUTPUT_CAPACITY);
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
           && action.transferred_count == (noflush ? sizeof(full_input) + 5 : 3));
@@ -2146,6 +2146,278 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_result_action action;
+    struct micros_vfs_control_result_action response;
+    struct micros_vfs_request req;
+    uint32_t master;
+    uint32_t slave;
+
+    CHECK(pty_open_pair(context, &master, &slave));
+    const micros_endpoint_t owner = context->application_endpoint;
+
+    /* Put owner in sid=50, pgid=50 and attach PTY as its controlling terminal. */
+    struct micros_vfs_control_request ctrl = {
+        .source = context->fixture.pm_endpoint, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .child_endpoint = owner, .reply_token = 810, .command = MICROS_VFS_CONTROL_SYNC_JOB_STATE,
+        .lifecycle_token = 1, .descriptor_token = 1, .semantic_pid = 50, .image_token = 50,
+    };
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+    ctrl.command = MICROS_VFS_CONTROL_PTY_JOB;
+    ctrl.lifecycle_token = MICROS_VFS_PTY_ATTACH;
+    ctrl.descriptor_token = 0;
+    ctrl.request_size = slave;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    /* 1. PTY TIOCSWINSZ emits SIGWINCH on change and stays silent when unchanged. */
+    recorded_pm_notifications = 0;
+    context->fixture.io.notify_pm = fake_notify_pm;
+    struct micros_winsize_wire ws = {.ws_row = 30, .ws_col = 100, .ws_xpixel = 0, .ws_ypixel = 0};
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TIOCSWINSZ;
+    req.descriptor = master;
+    req.count = sizeof(ws);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&ws, sizeof(ws));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && recorded_pm_notifications == MICROS_VFS_PM_EVENT_PTY);
+    struct micros_vfs_control_request pop_pty = {
+        .source = context->fixture.pm_endpoint, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .reply_token = 811, .command = MICROS_VFS_CONTROL_PTY_JOB,
+        .lifecycle_token = MICROS_VFS_PTY_POP_EVENT,
+    };
+    CHECK(micros_vfs_handle_control(&context->state, &pop_pty, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.descriptor_token == 50 && response.image_token == 50
+          && response.signal_events == MICROS_TTY_EVENT_SIGWINCH);
+    recorded_pm_notifications = 0;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && recorded_pm_notifications == 0);
+
+    /* 2. PTY TCFLOW (TCOOFF/TCOON) and IXON (VSTOP/VSTART) gate master reads, and TCSBRK validates. */
+    struct micros_termios_wire attrs;
+    micros_tty_termios_init_default(&attrs);
+    attrs.c_iflag |= MICROS_TERMIOS_IXON;
+    attrs.c_lflag |= MICROS_TERMIOS_TOSTOP;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    req.descriptor = slave;
+    req.count = sizeof(attrs);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+
+    req = transfer(context, owner, slave, 812, (const uint8_t *)"ok", 2);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 2);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCFLOW;
+    req.descriptor = slave;
+    req.grant_offset = MICROS_TERMIOS_TCOOFF;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+    /* Nonblocking master read gets AGAIN while output is stopped. */
+    req = transfer(context, owner, master, 813, NULL, 4);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_AGAIN);
+    /* Master writing VSTART resumes output so master read succeeds. */
+    req = transfer(context, owner, master, 814, (const uint8_t *)"\021", 1);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 1);
+    req = transfer(context, owner, master, 815, NULL, 4);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == 2
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "ok", 2) == 0);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCSBRK;
+    req.descriptor = slave;
+    req.grant_offset = 0;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+    req.grant_offset = 2;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+
+    /* 3. Background PTY slave READ (SIGTTIN), TOSTOP WRITE (SIGTTOU), and mutating IOCTL (SIGTTOU). */
+    ctrl.command = MICROS_VFS_CONTROL_PTY_JOB;
+    ctrl.lifecycle_token = MICROS_VFS_PTY_SET_FOREGROUND;
+    ctrl.child_endpoint = owner;
+    ctrl.request_size = slave;
+    ctrl.semantic_pid = 50;
+    ctrl.image_token = 51; /* owner pgid=50 is now background! */
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    /* Read-only TCGETS still succeeds immediately in background. */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCGETS;
+    req.descriptor = slave;
+    req.count = sizeof(attrs);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_WRITE, NULL, sizeof(attrs));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+
+    /* Background PTY slave READ parks as BG_TTIN (PTY flag set, TTOU clear); REPLY_ALLOW rejected. */
+    recorded_pm_notifications = 0;
+    req = transfer(context, owner, slave, 816, NULL, 4);
+    CHECK(dispatch(context, &req, &action) && !action.active
+          && recorded_pm_notifications == MICROS_VFS_PM_EVENT_BG_TTIN);
+    struct micros_vfs_control_request bg = {
+        .source = context->fixture.pm_endpoint, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .reply_token = 817, .command = MICROS_VFS_CONTROL_POP_BG_TTIN,
+        .lifecycle_token = MICROS_VFS_BG_TTIN_PEEK,
+    };
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.descriptor_token == owner
+          && response.image_token == MICROS_VFS_BG_JOB_PTY);
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_ALLOW;
+    bg.child_endpoint = owner;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_STATE);
+    context->fixture.async_reply_count = 0;
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_EINTR;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 816
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
+
+    /* Background PTY slave WRITE with TOSTOP parks as BG_TTOU; REPLY_ALLOW executes and delivers bytes! */
+    recorded_pm_notifications = 0;
+    req = transfer(context, owner, slave, 818, (const uint8_t *)"bg", 2);
+    CHECK(dispatch(context, &req, &action) && !action.active
+          && recorded_pm_notifications == MICROS_VFS_PM_EVENT_BG_TTIN);
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_PEEK;
+    bg.child_endpoint = 0;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.descriptor_token == owner
+          && response.image_token == (MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU));
+    context->fixture.async_reply_count = 0;
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_ALLOW;
+    bg.child_endpoint = owner;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 818
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_replies[0].transferred_count == 2);
+    req = transfer(context, owner, master, 819, NULL, 4);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == 2
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "bg", 2) == 0);
+
+    /* Background PTY slave mutating TCFLOW parks as BG_TTOU; if foreground returns before PEEK,
+     * NOT_BG flag is set and REPLY_ALLOW executes it. */
+    recorded_pm_notifications = 0;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.reply_token = 820;
+    req.command = MICROS_VFS_TTY_IOCTL_TCFLOW;
+    req.descriptor = slave;
+    req.grant_offset = MICROS_TERMIOS_TCOOFF;
+    CHECK(dispatch(context, &req, &action) && !action.active
+          && recorded_pm_notifications == MICROS_VFS_PM_EVENT_BG_TTIN);
+    ctrl.image_token = 50; /* owner is foreground again! */
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_PEEK;
+    bg.child_endpoint = 0;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.descriptor_token == owner
+          && response.image_token == (MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU | MICROS_VFS_BG_JOB_NOT_BG));
+    context->fixture.async_reply_count = 0;
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_ALLOW;
+    bg.child_endpoint = owner;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 820
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK);
+
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
+    /* Drain PTY hangup event so state is spotless. */
+    CHECK(micros_vfs_handle_control(&context->state, &pop_pty, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK);
+
+    /* 4. Console TIOCSWINSZ emits MICROS_VFS_PM_EVENT_SIGWINCH only when changed, and console
+     * TOSTOP + background WRITE/TCFLOW/TCSBRK park as console BG_TTOU and execute on REPLY_ALLOW. */
+    ctrl.command = MICROS_VFS_CONTROL_SYNC_JOB_STATE;
+    ctrl.lifecycle_token = 1; /* ctty_sid */
+    ctrl.descriptor_token = 1; /* ctty_fg_pgid */
+    ctrl.child_endpoint = owner;
+    ctrl.semantic_pid = 1; /* foreground first */
+    ctrl.image_token = 1;
+    ctrl.request_size = 1; /* has_ctty */
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    recorded_pm_notifications = 0;
+    ws = (struct micros_winsize_wire){.ws_row = 50, .ws_col = 132};
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TIOCSWINSZ;
+    req.descriptor = 1;
+    req.count = sizeof(ws);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&ws, sizeof(ws));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && recorded_pm_notifications == MICROS_VFS_PM_EVENT_SIGWINCH);
+    recorded_pm_notifications = 0;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && recorded_pm_notifications == 0);
+
+    /* Enable TOSTOP on console, move owner to background pgid=9, verify console WRITE & TCSBRK park. */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    req.descriptor = 1;
+    req.count = sizeof(attrs);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && context->state.console_tostop);
+    ctrl.semantic_pid = 9;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+    recorded_pm_notifications = 0;
+    req = transfer(context, owner, 1, 821, (const uint8_t *)"hi", 2);
+    CHECK(dispatch(context, &req, &action) && !action.active
+          && recorded_pm_notifications == MICROS_VFS_PM_EVENT_BG_TTIN);
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_PEEK;
+    bg.child_endpoint = 0;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.descriptor_token == owner
+          && response.image_token == MICROS_VFS_BG_JOB_TTOU);
+    context->fixture.async_reply_count = 0;
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_ALLOW;
+    bg.child_endpoint = owner;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
+          && context->state.pending.state == MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION);
+    CHECK(micros_vfs_handle_tty_notification(&context->state, MICROS_TTY_EVENT_COMPLETION, &context->fixture.io, &action)
+          == MICROS_VFS_CORE_OK && action.active && action.reply_token == 821
+          && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 2);
+
+    recorded_pm_notifications = 0;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.reply_token = 822;
+    req.command = MICROS_VFS_TTY_IOCTL_TCSBRK;
+    req.descriptor = 1;
+    CHECK(dispatch(context, &req, &action) && !action.active
+          && recorded_pm_notifications == MICROS_VFS_PM_EVENT_BG_TTIN);
+    context->fixture.async_reply_count = 0;
+    context->fixture.tty_drain_calls = 0;
+    context->fixture.tty_output_busy = false;
+    bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_ALLOW;
+    bg.child_endpoint = owner;
+    CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+          == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
+          && context->fixture.tty_drain_calls == 1
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 822
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK);
+
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -2162,5 +2434,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && pty_blocking_write_progress(context, false) && pty_blocking_write_progress(context, true)
         && pty_close_order_model(context) && pty_permissions(context) && pty_manager_drain_and_flush(context)
         && pty_session_lifetime(context, true) && pty_session_lifetime(context, false)
-        && pty_signal_target_and_flush(context, false) && pty_signal_target_and_flush(context, true);
+        && pty_signal_target_and_flush(context, false) && pty_signal_target_and_flush(context, true)
+        && pty_and_console_job_control_flow_winch_test(context);
 }

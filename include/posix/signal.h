@@ -29,6 +29,7 @@ typedef uint64_t sigset_t;
 #define SIGTTIN 21
 #define SIGTTOU 22
 #define SIGURG 23
+#define SIGWINCH 28
 #define NSIG 32
 
 #define SIG_DFL ((void (*)(int))0)

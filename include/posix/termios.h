@@ -94,6 +94,16 @@ typedef uint32_t tcflag_t;
 #define TCIOFF 2
 #define TCION 3
 
+#ifndef _MICROS_POSIX_WINSIZE_DEFINED
+#define _MICROS_POSIX_WINSIZE_DEFINED
+struct winsize {
+    uint16_t ws_row;
+    uint16_t ws_col;
+    uint16_t ws_xpixel;
+    uint16_t ws_ypixel;
+};
+#endif
+
 struct termios {
     tcflag_t c_iflag;
     tcflag_t c_oflag;
@@ -108,6 +118,10 @@ int tcgetattr(int fd, struct termios *attributes);
 int tcsetattr(int fd, int action, const struct termios *attributes);
 int tcdrain(int fd);
 int tcflush(int fd, int queue);
+int tcflow(int fd, int action);
+int tcsendbreak(int fd, int duration);
+int tcgetwinsize(int fd, struct winsize *winsize);
+int tcsetwinsize(int fd, const struct winsize *winsize);
 pid_t tcgetsid(int fd);
 speed_t cfgetispeed(const struct termios *attributes);
 speed_t cfgetospeed(const struct termios *attributes);

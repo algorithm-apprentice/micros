@@ -336,12 +336,22 @@ static bool invalid_pm_control_results_preserve_output(void) {
     result.image_token = 0;
     result.command = MICROS_VFS_CONTROL_POP_BG_TTIN;
     result.descriptor_token = UINT64_C(0x2009);
+    result.image_token = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU;
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
                     MICROS_VFS_SERVICE_OK &&
                 vfs_service_test_read_u32_le(&message.payload[4]) ==
                     MICROS_VFS_CONTROL_POP_BG_TTIN &&
-                vfs_service_test_read_u64_le(&message.payload[16]) == UINT64_C(0x2009));
+                vfs_service_test_read_u64_le(&message.payload[16]) == UINT64_C(0x2009) &&
+                vfs_service_test_read_u64_le(&message.payload[24]) ==
+                    (MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU));
+    result.image_token = MICROS_VFS_BG_JOB_NOT_BG;
+    EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
+                    MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    result.image_token = MICROS_VFS_BG_JOB_TTOU;
     result.descriptor_token = 0;
+    EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
+                    MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    result.image_token = 0;
     result.command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS;
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
                     MICROS_VFS_SERVICE_OK &&

@@ -170,10 +170,11 @@ static bool test_canonical_carriage_return(void)
     struct micros_termios_wire settings = ld.termios;
 
     settings.c_iflag = MICROS_TERMIOS_INLCR;
-    settings.c_lflag |= MICROS_TERMIOS_TOSTOP;
+    settings.c_lflag |= MICROS_TERMIOS_TOSTOP | MICROS_TERMIOS_IEXTEN;
     settings.c_cc[MICROS_TERMIOS_VEOL] = '|';
     micros_tty_ldisc_set_termios(&ld, &settings, false);
-    EXPECT_TRUE((ld.termios.c_lflag & MICROS_TERMIOS_TOSTOP) == 0);
+    EXPECT_TRUE((ld.termios.c_lflag & MICROS_TERMIOS_TOSTOP) != 0);
+    EXPECT_TRUE((ld.termios.c_lflag & MICROS_TERMIOS_IEXTEN) == 0);
     EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, '\n', &effects));
     EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, '\r', &effects));
     EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, '|', &effects));
@@ -230,12 +231,77 @@ static bool test_randomized_ldisc_model(void)
     return true;
 }
 
+static bool test_software_flow_control_and_tostop(void)
+{
+    struct micros_tty_ldisc ld;
+    struct micros_tty_ldisc_effects fx;
+    uint8_t buf[8];
+    size_t bytes = 0, entries = 0;
+
+    micros_tty_ldisc_init(&ld);
+    struct micros_termios_wire t = ld.termios;
+
+    t.c_iflag |= MICROS_TERMIOS_IXON;
+    t.c_lflag |= MICROS_TERMIOS_TOSTOP;
+    t.c_cc[MICROS_TERMIOS_VSTOP] = 0x13;
+    t.c_cc[MICROS_TERMIOS_VSTART] = 0x11;
+    micros_tty_ldisc_set_termios(&ld, &t, false);
+    EXPECT_TRUE((ld.termios.c_iflag & MICROS_TERMIOS_IXON) != 0
+                && (ld.termios.c_lflag & MICROS_TERMIOS_TOSTOP) != 0
+                && ld.termios.c_cc[MICROS_TERMIOS_VSTOP] == 0x13
+                && ld.termios.c_cc[MICROS_TERMIOS_VSTART] == 0x11
+                && !ld.output_stopped
+                && micros_tty_ldisc_is_immediate_control(&ld, 0x13)
+                && micros_tty_ldisc_is_immediate_control(&ld, 0x11)
+                && !micros_tty_ldisc_is_immediate_control(&ld, 'a'));
+
+    /* VSTOP suspends output without echoing or queueing; repeated VSTOP is idempotent. */
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 0x13, &fx)
+                && ld.output_stopped && fx.output_flow_changed
+                && fx.echo_count == 0 && ld.input_count == 0);
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 0x13, &fx)
+                && ld.output_stopped && !fx.output_flow_changed
+                && fx.echo_count == 0 && ld.input_count == 0);
+    /* Ordinary character without IXANY does not resume output. */
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 'x', &fx)
+                && ld.output_stopped && !fx.output_flow_changed
+                && fx.echo_count == 1 && fx.echo[0] == 'x' && ld.input_count == 1);
+    /* VSTART resumes output without echoing or queueing. */
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 0x11, &fx)
+                && !ld.output_stopped && fx.output_flow_changed
+                && fx.echo_count == 0 && ld.input_count == 1);
+
+    /* With IXANY, any ordinary byte resumes output and is still processed normally. */
+    t = ld.termios;
+    t.c_iflag |= MICROS_TERMIOS_IXANY;
+    micros_tty_ldisc_set_termios(&ld, &t, false);
+    EXPECT_TRUE((ld.termios.c_iflag & MICROS_TERMIOS_IXANY) != 0);
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, 0x13, &fx)
+                && ld.output_stopped && fx.output_flow_changed);
+    EXPECT_TRUE(micros_tty_ldisc_input_byte(&ld, '\n', &fx)
+                && !ld.output_stopped && fx.output_flow_changed
+                && fx.echo_count == 1 && fx.echo[0] == '\n');
+    EXPECT_TRUE(micros_tty_ldisc_read_stage(&ld, buf, sizeof(buf), &bytes, &entries)
+                && bytes == 2 && entries == 2 && memcmp(buf, "x\n", 2) == 0);
+    micros_tty_ldisc_read_commit(&ld, entries);
+
+    /* Clearing IXON treats VSTOP/VSTART as ordinary characters on stream/raw inputs. */
+    t = ld.termios;
+    t.c_iflag &= ~(MICROS_TERMIOS_IXON | MICROS_TERMIOS_IXANY);
+    micros_tty_ldisc_set_termios(&ld, &t, false);
+    EXPECT_TRUE(!micros_tty_ldisc_is_immediate_control(&ld, 0x13)
+                && micros_tty_ldisc_stream_byte(&ld, 0x13, &fx)
+                && !ld.output_stopped && !fx.output_flow_changed && ld.input_count == 1);
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_canonical_editing_eof_and_signals()
         || !test_canonical_carriage_return()
         || !test_noncanonical_vmin_vtime_and_output()
+        || !test_software_flow_control_and_tostop()
         || !test_randomized_ldisc_model()
     ) {
         return 1;

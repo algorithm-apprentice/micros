@@ -1283,6 +1283,76 @@ static bool test_rejected_eof_read_keeps_delimiter(void)
     return true;
 }
 
+static bool test_flow_and_winsize_changed(void)
+{
+    struct micros_tty_service_state state;
+    struct copy_fixture fixture = {.result = MICROS_TTY_SERVICE_COPY_OK, .grant_length = 64};
+    struct micros_tty_uart_state local_uart;
+    struct micros_tty_uart_bus local_bus = bus;
+    const struct micros_tty_service_io io = {
+        .copy = copy_operation, .context = &fixture, .uart = &local_uart, .bus = &local_bus,
+    };
+    struct micros_ipc_message request;
+    struct micros_tty_service_reply_action action;
+    uint64_t notification = 0;
+
+    EXPECT_TRUE(initialize_service(&state));
+    EXPECT_TRUE(micros_tty_uart_initialize(&local_uart, &local_bus, &state.terminal) == MICROS_TTY_UART_OK);
+
+    /* SET_WINSIZE returns transferred_count = 1 when changed and 0 when unchanged. */
+    struct micros_winsize_wire ws = {.ws_row = 40, .ws_col = 120, .ws_xpixel = 640, .ws_ypixel = 480};
+    request = identity_request(MICROS_TTY_MESSAGE_SET_WINSIZE, UINT64_MAX);
+    write_u64_le(request.payload + 32, micros_winsize_pack(&ws));
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && read_u64_le(action.message.payload + 24) == 1
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && read_u64_le(action.message.payload + 24) == 0
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+
+    /* FLOW: invalid action -> MALFORMED; TCOOFF stops UART output; TCOON resumes it. */
+    request = identity_request(MICROS_TTY_MESSAGE_FLOW, UINT64_MAX);
+    write_u32_le(request.payload + 4, MICROS_TERMIOS_TCION + 1);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_MALFORMED);
+    write_u32_le(request.payload + 4, MICROS_TERMIOS_TCOOFF);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && state.terminal.ldisc.output_stopped && local_uart.output_stopped
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    write_u32_le(request.payload + 4, MICROS_TERMIOS_TCOON);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && !state.terminal.ldisc.output_stopped && !local_uart.output_stopped
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+
+    /* IXON input bytes pause and resume UART output; TCIOFF/TCION emit VSTOP/VSTART. */
+    struct micros_termios_wire t = state.terminal.ldisc.termios;
+    t.c_iflag |= MICROS_TERMIOS_IXON | MICROS_TERMIOS_IXANY;
+    memcpy(fixture.remote, &t, sizeof(t));
+    request = submit_request(MICROS_TTY_MESSAGE_SET_TERMIOS, UINT64_MAX, 7, 3, sizeof(t));
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 0x13, 0, &notification) == MICROS_TTY_SERVICE_OK
+                && state.terminal.ldisc.output_stopped && local_uart.output_stopped);
+    EXPECT_TRUE(micros_tty_service_receive_byte(&state, &io, 'z', 0, &notification) == MICROS_TTY_SERVICE_OK
+                && !state.terminal.ldisc.output_stopped && !local_uart.output_stopped
+                && state.terminal.ldisc.input_count == 1);
+    request = identity_request(MICROS_TTY_MESSAGE_FLOW, UINT64_MAX);
+    write_u32_le(request.payload + 4, MICROS_TERMIOS_TCIOFF);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    write_u32_le(request.payload + 4, MICROS_TERMIOS_TCION);
+    EXPECT_TRUE(micros_tty_service_handle_call(&state, &request, &io, &action) == MICROS_TTY_SERVICE_OK
+                && read_result(&action.message) == MICROS_TTY_RESULT_OK
+                && micros_tty_service_commit_reply(&state, &action, &notification) == MICROS_TTY_SERVICE_OK);
+    return true;
+}
+
 int main(void)
 {
     return (
@@ -1302,6 +1372,7 @@ int main(void)
         && test_pending_read_adopts_timed_mode()
         && test_timed_poll_deadline()
         && test_rejected_eof_read_keeps_delimiter()
+        && test_flow_and_winsize_changed()
         && micros_tty_output_drain_test_run()
     ) ? 0 : 1;
 }

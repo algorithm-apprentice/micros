@@ -164,15 +164,65 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
         );
     }
     if (request->type == MICROS_TTY_MESSAGE_SET_WINSIZE) {
+        uint64_t previous = micros_winsize_pack(&state->terminal.ldisc.winsize);
+
         state->terminal.ldisc.winsize = micros_winsize_unpack(request->count);
         return tty_service_prepare_reply(
             request->reply_token, request->type, MICROS_TTY_RESULT_OK,
-            request->request_id, 0, action
+            request->request_id, request->count != previous ? 1 : 0, action
         );
     }
     if (request->type == MICROS_TTY_MESSAGE_DRAIN) {
         return tty_service_prepare_reply(request->reply_token, request->type, output_drain_status(state, io),
                                          request->request_id, 0, action);
+    }
+    if (request->type == MICROS_TTY_MESSAGE_FLOW) {
+        uint64_t notification = 0;
+
+        if (request->flags > MICROS_TERMIOS_TCION) {
+            return tty_service_prepare_reply(
+                request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED,
+                request->request_id, 0, action
+            );
+        }
+        if (io == NULL) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        if (request->flags == MICROS_TERMIOS_TCOOFF || request->flags == MICROS_TERMIOS_TCOON) {
+            bool stop = request->flags == MICROS_TERMIOS_TCOOFF;
+
+            state->terminal.ldisc.output_stopped = stop;
+            if (micros_tty_uart_set_output_stopped(io->uart, io->bus, &state->terminal, stop) != MICROS_TTY_UART_OK) {
+                return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+            }
+            if (!stop && state->pending_write.active
+                && micros_tty_service_complete_write(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
+                return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+            }
+        } else {
+            uint8_t ch = state->terminal.ldisc.termios.c_cc[
+                request->flags == MICROS_TERMIOS_TCIOFF ? MICROS_TERMIOS_VSTOP : MICROS_TERMIOS_VSTART
+            ];
+
+            if (ch != MICROS_TERMIOS_VDISABLE) {
+                struct micros_tty_uart_output_effects out;
+
+                if (micros_tty_uart_echo(io->uart, io->bus, 0, ch, &out) != MICROS_TTY_UART_OK
+                    || out.consumed_source > 1
+                    || micros_tty_record_receive_status(&state->terminal, out.receive_errors, 0) != MICROS_TTY_CORE_OK
+                    || micros_tty_record_echo_drop(&state->terminal, out.consumed_source == 0) != MICROS_TTY_CORE_OK) {
+                    return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+                }
+            }
+        }
+        if (tty_service_prepare_reply(
+                request->reply_token, request->type, MICROS_TTY_RESULT_OK,
+                request->request_id, 0, action
+            ) != MICROS_TTY_SERVICE_OK) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        action->notification_after_reply |= notification;
+        return MICROS_TTY_SERVICE_OK;
     }
     return MICROS_TTY_SERVICE_ERROR_INVARIANT;
 }
@@ -289,6 +339,7 @@ enum micros_tty_service_error micros_tty_service_handle_call(
     case MICROS_TTY_MESSAGE_GET_WINSIZE:
     case MICROS_TTY_MESSAGE_SET_WINSIZE:
     case MICROS_TTY_MESSAGE_DRAIN:
+    case MICROS_TTY_MESSAGE_FLOW:
         return tty_service_handle_termios_ctl(state, &request, io, action);
     default:
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;

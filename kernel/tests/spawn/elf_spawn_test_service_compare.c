@@ -132,6 +132,7 @@ static bool same_terminal(
         && a->ldisc.input_count == b->ldisc.input_count
         && a->ldisc.current_line_length == b->ldisc.current_line_length
         && a->ldisc.completed_line_count == b->ldisc.completed_line_count
+        && a->ldisc.output_stopped == b->ldisc.output_stopped
         && a->read_staging_length == b->read_staging_length
         && a->read_staging_eof == b->read_staging_eof
         && SAME(a, b, ldisc.termios)
@@ -173,6 +174,7 @@ static bool same_uart(
             a->initialization_magic == b->initialization_magic
             && a->interrupt_enable == b->interrupt_enable
             && a->modem_control == b->modem_control
+            && a->output_stopped == b->output_stopped
             && a->raw_count == 0 && b->raw_count == 0
             && a->raw_head == a->raw_tail && b->raw_head == b->raw_tail
             && a->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY

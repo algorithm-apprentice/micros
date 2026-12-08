@@ -143,6 +143,7 @@ enum micros_vfs_tty_operation {
     MICROS_VFS_TTY_GET_WINSIZE,
     MICROS_VFS_TTY_SET_WINSIZE,
     MICROS_VFS_TTY_DRAIN,
+    MICROS_VFS_TTY_FLOW,
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     MICROS_VFS_TTY_TEST_DRAIN,
 #endif
@@ -326,6 +327,20 @@ struct micros_vfs_pty_waiter {
     bool waiting_for_input_space;
 };
 
+struct micros_vfs_bg_job {
+    uint64_t grant_offset;
+    micros_grant_t grant;
+    uint32_t count;
+    uint32_t command;
+    uint32_t type;
+    uint16_t descriptor;
+    uint16_t pty; /* 0 for console; 1..MICROS_VFS_PTY_CAPACITY for PTY slave. */
+    bool is_ttou;
+    uint8_t reserved[3];
+};
+
+_Static_assert(sizeof(struct micros_vfs_bg_job) == 32, "bg_job fits within vfs_state alignment");
+
 struct micros_vfs_state {
     uint64_t initialization_magic;
     enum micros_vfs_phase phase;
@@ -335,7 +350,7 @@ struct micros_vfs_state {
     micros_endpoint_t ramfs_endpoint; /* Selected root filesystem endpoint. */
     micros_endpoint_t tty_endpoint;
     bool mfs_root;
-    uint8_t reserved_padding;
+    bool console_tostop;
     uint16_t reserved;
     uint64_t next_tty_request_id;
     uint64_t last_image_token;
@@ -356,6 +371,7 @@ struct micros_vfs_state {
     struct micros_vfs_pipe pipes[MICROS_VFS_PIPE_CAPACITY];
     struct micros_vfs_pty ptys[MICROS_VFS_PTY_CAPACITY];
     struct micros_vfs_pty_waiter pty_waiters[MICROS_VFS_PROCESS_CAPACITY];
+    struct micros_vfs_bg_job bg_jobs[MICROS_VFS_PROCESS_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t

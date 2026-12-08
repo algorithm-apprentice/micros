@@ -3,12 +3,15 @@
 
 #include <stdint.h>
 
+#ifndef _MICROS_POSIX_WINSIZE_DEFINED
+#define _MICROS_POSIX_WINSIZE_DEFINED
 struct winsize {
     uint16_t ws_row;
     uint16_t ws_col;
     uint16_t ws_xpixel;
     uint16_t ws_ypixel;
 };
+#endif
 
 #define TIOCGWINSZ 0x5413UL
 #define TIOCSWINSZ 0x5414UL

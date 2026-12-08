@@ -80,6 +80,7 @@ static bool request_type_is_known(uint32_t type)
         || type == MICROS_TTY_MESSAGE_GET_WINSIZE
         || type == MICROS_TTY_MESSAGE_SET_WINSIZE
         || type == MICROS_TTY_MESSAGE_DRAIN
+        || type == MICROS_TTY_MESSAGE_FLOW
     );
 }
 
@@ -156,6 +157,7 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     allow_flags = (
         message->type == MICROS_TTY_MESSAGE_SET_TERMIOS
         || message->type == MICROS_TTY_MESSAGE_FLUSH
+        || message->type == MICROS_TTY_MESSAGE_FLOW
     );
     if (
         (!allow_flags && (flags & ~(message->type == MICROS_TTY_MESSAGE_SUBMIT_READ
@@ -240,7 +242,9 @@ enum micros_tty_core_error micros_tty_build_result(
                 || request_type == MICROS_TTY_MESSAGE_GET_TERMIOS
                 || request_type == MICROS_TTY_MESSAGE_GET_WINSIZE
                     ? false
-                    : (transferred_count != 0)
+                    : (request_type == MICROS_TTY_MESSAGE_SET_WINSIZE
+                           ? (transferred_count > 1)
+                           : (transferred_count != 0))
             )
         )
     ) {
@@ -338,7 +342,7 @@ enum micros_tty_core_error micros_tty_receive_byte(
     }
     *effects = (struct micros_tty_effects){
         .echo_count = input.echo_count, .echo = {input.echo[0], input.echo[1], input.echo[2]},
-        .signal_event = input.signal_event,
+        .signal_event = input.signal_event, .output_flow_changed = input.output_flow_changed,
     };
     return MICROS_TTY_CORE_OK;
 }

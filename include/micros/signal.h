@@ -30,6 +30,7 @@ enum {
     MICROS_SIGTTIN = 21,
     MICROS_SIGTTOU = 22,
     MICROS_SIGURG = 23,
+    MICROS_SIGWINCH = 28,
     MICROS_SIGNAL_MIN = 1,
     MICROS_SIGNAL_MAX = 31,
 };
@@ -134,7 +135,8 @@ _Static_assert(
     ((uint32_t)(signo) == MICROS_SIGKILL || (uint32_t)(signo) == MICROS_SIGSTOP)
 
 #define micros_signal_default_action(signo) \
-    (((uint32_t)(signo) == MICROS_SIGCHLD || (uint32_t)(signo) == MICROS_SIGURG) \
+    (((uint32_t)(signo) == MICROS_SIGCHLD || (uint32_t)(signo) == MICROS_SIGURG \
+      || (uint32_t)(signo) == MICROS_SIGWINCH) \
          ? MICROS_SIGNAL_DEFAULT_IGNORE \
          : (((uint32_t)(signo) == MICROS_SIGSTOP || (uint32_t)(signo) == MICROS_SIGTSTP \
              || (uint32_t)(signo) == MICROS_SIGTTIN || (uint32_t)(signo) == MICROS_SIGTTOU) \
