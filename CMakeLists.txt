@@ -3727,6 +3727,9 @@ if(
             lib/posix/posix_crt.c
             lib/posix/posix_libc_symbols.c
             lib/posix/posix_mman.c
+            lib/posix/posix_ipc_core.c
+            lib/posix/posix_sem.c
+            lib/posix/posix_mq.c
             lib/posix/posix_fcntl.c
             lib/posix/posix_poll.c
             lib/posix/posix_stat.c
@@ -3756,6 +3759,10 @@ if(
                 "${target}"
                 SYSTEM PRIVATE
                     "${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
+            )
+            target_compile_options(
+                "${target}"
+                PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>
             )
             target_link_options("${target}" PRIVATE -Wl,--discard-all)
         endfunction()

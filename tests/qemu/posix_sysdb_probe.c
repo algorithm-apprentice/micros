@@ -5,8 +5,11 @@
 #include <grp.h>
 #include <limits.h>
 #include <locale.h>
+#include <mqueue.h>
 #include <pwd.h>
 #include <regex.h>
+#include <semaphore.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -587,20 +590,225 @@ static int check_mmap_shared_msync_and_shm(void)
     return 1;
 }
 
+static volatile sig_atomic_t mq_got_sig;
+
+static void on_mq_sig(int signo)
+{
+    mq_got_sig = signo;
+}
+
+static int run_ipc_worker(void)
+{
+    sem_t *s = sem_open("/sem15", 0);
+    mqd_t q;
+
+    if (s == SEM_FAILED) {
+        return 81;
+    }
+    q = mq_open("/mq15", O_WRONLY);
+    if (q == (mqd_t)-1) {
+        (void)sem_close(s);
+        return 82;
+    }
+    if (mq_send(q, "low1", 4, 1) != 0
+        || mq_send(q, "high1", 5, 10) != 0
+        || mq_send(q, "mid1", 4, 5) != 0
+        || mq_send(q, "high2", 5, 10) != 0) {
+        (void)mq_close(q);
+        (void)sem_close(s);
+        return 83;
+    }
+    if (mq_close(q) != 0 || sem_post(s) != 0 || sem_close(s) != 0) {
+        return 84;
+    }
+    return 0;
+}
+
+static int check_sem_and_mqueue(void)
+{
+    pid_t pid;
+    int status = 0;
+
+    /* 1. Unnamed pshared semaphore in MAP_SHARED memory across fork() + timedwait/clockwait! */
+    {
+        struct {
+            sem_t sem;
+            char msg[16];
+        } *shared = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        struct timespec ts;
+        int val = -1;
+
+        if (shared == MAP_FAILED) MFAIL(50);
+        if (sem_init(&shared->sem, 1, 0) != 0 || sem_getvalue(&shared->sem, &val) != 0 || val != 0) {
+            (void)munmap(shared, 4096);
+            MFAIL(51);
+        }
+        errno = 0;
+        if (sem_trywait(&shared->sem) != -1 || errno != EAGAIN) {
+            (void)munmap(shared, 4096);
+            MFAIL(52);
+        }
+        errno = 0;
+        if (sem_timedwait(&shared->sem, NULL) != -1 || errno != EINVAL) {
+            (void)munmap(shared, 4096);
+            MFAIL(53);
+        }
+        if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+            (void)munmap(shared, 4096);
+            MFAIL(54);
+        }
+        ts.tv_nsec += 5000000L;
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_nsec -= 1000000000L;
+            ++ts.tv_sec;
+        }
+        errno = 0;
+        if (sem_clockwait(&shared->sem, CLOCK_MONOTONIC, &ts) != -1 || errno != ETIMEDOUT) {
+            (void)munmap(shared, 4096);
+            MFAIL(55);
+        }
+        pid = fork();
+        if (pid < 0) {
+            (void)munmap(shared, 4096);
+            MFAIL(56);
+        }
+        if (pid == 0) {
+            struct timespec nap = {.tv_sec = 0, .tv_nsec = 5000000L};
+            (void)nanosleep(&nap, NULL);
+            memcpy(shared->msg, "SEM_OK", 7);
+            if (sem_post(&shared->sem) != 0) {
+                _exit(85);
+            }
+            _exit(0);
+        }
+        if (sem_wait(&shared->sem) != 0 || strcmp(shared->msg, "SEM_OK") != 0
+            || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
+            || sem_destroy(&shared->sem) != 0 || munmap(shared, 4096) != 0) {
+            MFAIL(57);
+        }
+    }
+
+    /* 2. Named semaphore (idempotency, O_CREAT|O_EXCL, unlink-while-open) + POSIX message queue
+     * (priority-descending FIFO, O_NONBLOCK, mq_getattr/setattr, EMSGSIZE, ETIMEDOUT,
+     * mq_notify(SIGEV_SIGNAL) across unrelated fork+exec worker)! */
+    {
+        sem_t *s1 = SEM_FAILED;
+        sem_t *s2 = SEM_FAILED;
+        mqd_t q = (mqd_t)-1;
+        int sem_linked = 0;
+        int mq_linked = 0;
+        int step = 0;
+        struct mq_attr attr = {.mq_flags = 0, .mq_maxmsg = 4, .mq_msgsize = 32, .mq_curmsgs = 0};
+        struct mq_attr got = {0};
+        struct mq_attr nb = {.mq_flags = O_NONBLOCK};
+        struct mq_attr old = {0};
+        struct sigaction sa;
+        struct sigevent sev;
+        struct timespec rt;
+        char buf[32];
+        unsigned int prio = 0;
+
+        s1 = sem_open("/sem15", O_CREAT | O_EXCL, 0600, 0);
+        if (s1 == SEM_FAILED) { step = 60; goto ipc_cleanup; }
+        sem_linked = 1;
+        if ((errno = 0, sem_open("/sem15", O_CREAT | O_EXCL, 0600, 0) != SEM_FAILED || errno != EEXIST)) {
+            step = 61; goto ipc_cleanup;
+        }
+        s2 = sem_open("/sem15", 0);
+        if (s2 != s1) { step = 62; goto ipc_cleanup; }
+        q = mq_open("/mq15", O_CREAT | O_EXCL | O_RDWR, 0600, &attr);
+        if (q == (mqd_t)-1) { step = 63; goto ipc_cleanup; }
+        mq_linked = 1;
+        if (mq_getattr(q, &got) != 0 || got.mq_maxmsg != 4 || got.mq_msgsize != 32
+            || got.mq_curmsgs != 0 || got.mq_flags != 0
+            || mq_setattr(q, &nb, &old) != 0 || old.mq_flags != 0
+            || (errno = 0, mq_receive(q, buf, 32, &prio) != -1 || errno != EAGAIN)
+            || mq_setattr(q, &old, NULL) != 0) {
+            step = 64; goto ipc_cleanup;
+        }
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = on_mq_sig;
+        sigemptyset(&sa.sa_mask);
+        mq_got_sig = 0;
+        memset(&sev, 0, sizeof(sev));
+        sev.sigev_notify = SIGEV_SIGNAL;
+        sev.sigev_signo = SIGUSR2;
+        if (sigaction(SIGUSR2, &sa, NULL) != 0
+            || mq_notify(q, &sev) != 0
+            || (errno = 0, mq_notify(q, &sev) != -1 || errno != EBUSY)) {
+            step = 65; goto ipc_cleanup;
+        }
+        pid = fork();
+        if (pid < 0) { step = 66; goto ipc_cleanup; }
+        if (pid == 0) {
+            char *const args[] = {"sysdbtest", "ipc_worker", NULL};
+            (void)execv("/sbin/sysdbtest", args);
+            _exit(89);
+        }
+        while (sem_wait(s1) == -1 && errno == EINTR) {
+        }
+        if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
+            || mq_got_sig != SIGUSR2) {
+            step = 67; goto ipc_cleanup;
+        }
+        if (mq_receive(q, buf, 32, &prio) != 5 || prio != 10 || memcmp(buf, "high1", 5) != 0
+            || mq_receive(q, buf, 32, &prio) != 5 || prio != 10 || memcmp(buf, "high2", 5) != 0
+            || mq_receive(q, buf, 32, &prio) != 4 || prio != 5 || memcmp(buf, "mid1", 4) != 0
+            || mq_receive(q, buf, 32, &prio) != 4 || prio != 1 || memcmp(buf, "low1", 4) != 0) {
+            step = 68; goto ipc_cleanup;
+        }
+        if (clock_gettime(CLOCK_REALTIME, &rt) != 0
+            || (errno = 0, mq_receive(q, buf, 16, &prio) != -1 || errno != EMSGSIZE)
+            || (errno = 0, mq_timedreceive(q, buf, 32, &prio, &rt) != -1 || errno != ETIMEDOUT)
+            || mq_unlink("/mq15") != 0) {
+            step = 69; goto ipc_cleanup;
+        }
+        mq_linked = 0;
+        if ((errno = 0, mq_open("/mq15", O_RDONLY) != (mqd_t)-1 || errno != ENOENT)
+            || mq_close(q) != 0) {
+            step = 70; goto ipc_cleanup;
+        }
+        q = (mqd_t)-1;
+        if (sem_unlink("/sem15") != 0) { step = 71; goto ipc_cleanup; }
+        sem_linked = 0;
+        if ((errno = 0, sem_open("/sem15", 0) != SEM_FAILED || errno != ENOENT)
+            || sem_post(s1) != 0 || sem_trywait(s2) != 0
+            || sem_close(s2) != 0) {
+            step = 72; goto ipc_cleanup;
+        }
+        s2 = SEM_FAILED;
+        if (sem_close(s1) != 0) { step = 73; goto ipc_cleanup; }
+        s1 = SEM_FAILED;
+
+    ipc_cleanup:
+        if (q != (mqd_t)-1) (void)mq_close(q);
+        if (mq_linked) (void)mq_unlink("/mq15");
+        if (s2 != SEM_FAILED) (void)sem_close(s2);
+        if (s1 != SEM_FAILED) (void)sem_close(s1);
+        if (sem_linked) (void)sem_unlink("/sem15");
+        if (step != 0) MFAIL(step);
+    }
+    return 1;
+}
+
 int main(int argc, char *argv[])
 {
     if (argc == 2 && strcmp(argv[1], "shm_worker") == 0) {
         return run_shm_worker();
+    }
+    if (argc == 2 && strcmp(argv[1], "ipc_worker") == 0) {
+        return run_ipc_worker();
     }
     if (
         !check_locale_and_sysconf()
         || !check_fnmatch_glob_and_regex()
         || !check_pwd_and_grp()
         || !check_mmap_shared_msync_and_shm()
+        || !check_sem_and_mqueue()
     ) {
-        fprintf(stderr, "MICROS_POSIX_SYSDB_FAIL step=%d errno=%d\n", mmap_fail_step, errno);
-        return 1;
+        (void)fputs("MICROS_POSIX_SYSDB_FAIL\n", stderr);
+        return mmap_fail_step != 0 ? mmap_fail_step : 1;
     }
-    printf("MICROS_POSIX_LIBC_SYSDB_PASS\n");
+    (void)puts("MICROS_POSIX_LIBC_SYSDB_PASS");
     return 0;
 }

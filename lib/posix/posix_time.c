@@ -364,3 +364,49 @@ int timer_delete(timer_t timerid)
     }
     return 0;
 }
+
+int micros_posix_timed_wait_step(
+    clockid_t clock_id,
+    bool has_timeout,
+    const struct timespec *abstime,
+    sig_atomic_t signal_epoch
+)
+{
+    struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
+
+    if (micros_posix_signal_epoch != signal_epoch) {
+        return EINTR;
+    }
+    if (has_timeout) {
+        struct timespec now;
+
+        if (clock_gettime(clock_id, &now) != 0) {
+            return errno;
+        }
+        if (now.tv_sec > abstime->tv_sec
+            || (now.tv_sec == abstime->tv_sec && now.tv_nsec >= abstime->tv_nsec)) {
+            return ETIMEDOUT;
+        }
+        int64_t dsec = abstime->tv_sec - now.tv_sec;
+        int64_t dnsec = abstime->tv_nsec - now.tv_nsec;
+
+        if (dnsec < 0) {
+            --dsec;
+            dnsec += 1000000000L;
+        }
+        if (dsec < 0 || (dsec == 0 && dnsec <= 0)) {
+            return ETIMEDOUT;
+        }
+        if (dsec == 0 && dnsec < slice.tv_nsec) {
+            slice.tv_nsec = dnsec;
+        }
+    }
+    int sres = clock_nanosleep(CLOCK_MONOTONIC, 0, &slice, NULL);
+    if (sres != 0) {
+        return sres;
+    }
+    if (micros_posix_signal_epoch != signal_epoch) {
+        return EINTR;
+    }
+    return 0;
+}

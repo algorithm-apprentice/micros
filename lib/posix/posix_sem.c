@@ -1,0 +1,336 @@
+#include "lib/posix/posix_internal.h"
+#include "lib/posix/posix_ipc_core.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <semaphore.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+_Static_assert(
+    sizeof(sem_t) == sizeof(struct micros_posix_sem_state),
+    "public sem_t size must match internal semaphore state"
+);
+
+struct sem_named_entry {
+    uint64_t ino;
+    sem_t *mapped;
+    uint32_t ref_count;
+    bool in_use;
+};
+
+static struct sem_named_entry *sem_named_table;
+
+static struct sem_named_entry *sem_ensure_table(void)
+{
+    if (sem_named_table == NULL) {
+        sem_named_table = (struct sem_named_entry *)calloc(
+            SEM_NSEMS_MAX, sizeof(*sem_named_table)
+        );
+    }
+    return sem_named_table;
+}
+
+static struct micros_posix_sem_state *sem_state_ptr(sem_t *sem)
+{
+    return (struct micros_posix_sem_state *)(void *)sem;
+}
+
+static bool sem_abstime_is_valid(const struct timespec *ts)
+{
+    return ts != NULL && ts->tv_nsec >= 0 && ts->tv_nsec < 1000000000L;
+}
+
+int sem_init(sem_t *sem, int pshared, unsigned int value)
+{
+    int rc = micros_posix_sem_init_state(sem_state_ptr(sem), pshared != 0, value);
+
+    return rc == 0 ? 0 : micros_posix_set_errno(rc);
+}
+
+int sem_destroy(sem_t *sem)
+{
+    int rc = micros_posix_sem_destroy_state(sem_state_ptr(sem));
+
+    return rc == 0 ? 0 : micros_posix_set_errno(rc);
+}
+
+int sem_trywait(sem_t *sem)
+{
+    int rc = micros_posix_sem_trywait_state(sem_state_ptr(sem));
+
+    return rc == 0 ? 0 : micros_posix_set_errno(rc);
+}
+
+int sem_post(sem_t *sem)
+{
+    int rc = micros_posix_sem_post_state(sem_state_ptr(sem));
+
+    return rc == 0 ? 0 : micros_posix_set_errno(rc);
+}
+
+int sem_getvalue(sem_t *restrict sem, int *restrict sval)
+{
+    int rc = micros_posix_sem_getvalue_state(sem_state_ptr(sem), sval);
+
+    return rc == 0 ? 0 : micros_posix_set_errno(rc);
+}
+
+static int sem_wait_core(
+    sem_t *sem, clockid_t clock_id, bool has_timeout, const struct timespec *abstime
+)
+{
+    struct micros_posix_sem_state *s = sem_state_ptr(sem);
+    sig_atomic_t epoch = micros_posix_signal_epoch;
+    int rc = micros_posix_sem_trywait_state(s);
+
+    if (rc == 0) {
+        return 0;
+    }
+    if (rc != MICROS_POSIX_EAGAIN) {
+        return micros_posix_set_errno(rc);
+    }
+    if (has_timeout) {
+        if ((clock_id != CLOCK_REALTIME && clock_id != CLOCK_MONOTONIC)
+            || !sem_abstime_is_valid(abstime)) {
+            return micros_posix_set_errno(EINVAL);
+        }
+    }
+    __atomic_fetch_add(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+    for (;;) {
+        rc = micros_posix_sem_trywait_state(s);
+        if (rc == 0) {
+            __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+            return 0;
+        }
+        if (rc != MICROS_POSIX_EAGAIN) {
+            __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+            return micros_posix_set_errno(rc);
+        }
+        int werr = micros_posix_timed_wait_step(clock_id, has_timeout, abstime, epoch);
+        if (werr != 0) {
+            __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+            return micros_posix_set_errno(werr);
+        }
+    }
+}
+
+int sem_wait(sem_t *sem)
+{
+    return sem_wait_core(sem, CLOCK_MONOTONIC, false, NULL);
+}
+
+int sem_timedwait(sem_t *restrict sem, const struct timespec *restrict abstime)
+{
+    return sem_wait_core(sem, CLOCK_REALTIME, true, abstime);
+}
+
+int sem_clockwait(
+    sem_t *restrict sem,
+    clockid_t clock_id,
+    const struct timespec *restrict abstime
+)
+{
+    return sem_wait_core(sem, clock_id, true, abstime);
+}
+
+static int sem_find_free_slot(void)
+{
+    struct sem_named_entry *tbl = sem_ensure_table();
+
+    if (tbl == NULL) {
+        return -1;
+    }
+    for (int i = 0; i < SEM_NSEMS_MAX; ++i) {
+        if (!tbl[i].in_use) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+sem_t *sem_open(const char *name, int oflag, ...)
+{
+    char path[64];
+    int rc;
+    mode_t mode = 0;
+    unsigned int value = 0;
+    int fd = -1;
+    bool created = false;
+    struct stat st;
+    int slot;
+    void *mapped;
+    struct micros_posix_sem_state *s;
+
+    rc = micros_posix_ipc_format_path(name, "/.sem_", path, sizeof(path));
+    if (rc != 0) {
+        errno = rc;
+        return SEM_FAILED;
+    }
+    if ((oflag & ~(O_CREAT | O_EXCL)) != 0) {
+        errno = EINVAL;
+        return SEM_FAILED;
+    }
+    if ((oflag & O_CREAT) != 0) {
+        va_list ap;
+
+        va_start(ap, oflag);
+        mode = (mode_t)va_arg(ap, unsigned int);
+        value = va_arg(ap, unsigned int);
+        va_end(ap);
+        if (value > SEM_VALUE_MAX) {
+            errno = EINVAL;
+            return SEM_FAILED;
+        }
+        fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode & (mode_t)0777);
+        if (fd >= 0) {
+            created = true;
+        } else if (errno != EEXIST || (oflag & O_EXCL) != 0) {
+            return SEM_FAILED;
+        }
+    }
+    if (!created) {
+        fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0);
+        if (fd < 0) {
+            return SEM_FAILED;
+        }
+    }
+    if (fstat(fd, &st) != 0) {
+        int saved = errno;
+        (void)close(fd);
+        if (created) {
+            (void)unlink(path);
+        }
+        errno = saved;
+        return SEM_FAILED;
+    }
+    if (!created && sem_named_table != NULL) {
+        /* POSIX idempotency: repeated sem_open on the same un-unlinked semaphore returns same pointer. */
+        for (int i = 0; i < SEM_NSEMS_MAX; ++i) {
+            if (sem_named_table[i].in_use && sem_named_table[i].ino == st.st_ino) {
+                if (sem_named_table[i].ref_count == UINT32_MAX) {
+                    (void)close(fd);
+                    errno = EOVERFLOW;
+                    return SEM_FAILED;
+                }
+                ++sem_named_table[i].ref_count;
+                (void)close(fd);
+                return sem_named_table[i].mapped;
+            }
+        }
+    }
+    if (sem_ensure_table() == NULL) {
+        (void)close(fd);
+        if (created) {
+            (void)unlink(path);
+        }
+        errno = ENOMEM;
+        return SEM_FAILED;
+    }
+    slot = sem_find_free_slot();
+    if (slot < 0) {
+        (void)close(fd);
+        if (created) {
+            (void)unlink(path);
+        }
+        errno = EMFILE;
+        return SEM_FAILED;
+    }
+    if (created) {
+        if (ftruncate(fd, 4096) != 0) {
+            int saved = errno;
+            (void)close(fd);
+            (void)unlink(path);
+            errno = saved;
+            return SEM_FAILED;
+        }
+    } else {
+        for (int tries = 0; st.st_size < 4096 && tries < 100; ++tries) {
+            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
+            (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
+            if (fstat(fd, &st) != 0) {
+                int saved = errno;
+                (void)close(fd);
+                errno = saved;
+                return SEM_FAILED;
+            }
+        }
+        if (st.st_size < 4096) {
+            (void)close(fd);
+            errno = EINVAL;
+            return SEM_FAILED;
+        }
+    }
+    mapped = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (mapped == MAP_FAILED) {
+        int saved = errno;
+        (void)close(fd);
+        if (created) {
+            (void)unlink(path);
+        }
+        errno = saved;
+        return SEM_FAILED;
+    }
+    (void)close(fd);
+    s = (struct micros_posix_sem_state *)mapped;
+    if (created) {
+        (void)micros_posix_sem_init_state(s, true, value);
+    } else {
+        for (int tries = 0;
+             __atomic_load_n(&s->ready, __ATOMIC_ACQUIRE) == 0 && tries < 100; ++tries) {
+            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
+            (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
+        }
+        if (__atomic_load_n(&s->ready, __ATOMIC_ACQUIRE) == 0
+            || __atomic_load_n(&s->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_SEM_MAGIC) {
+            (void)munmap(mapped, 4096);
+            errno = EINVAL;
+            return SEM_FAILED;
+        }
+    }
+    sem_named_table[slot] = (struct sem_named_entry){
+        .ino = st.st_ino,
+        .mapped = (sem_t *)mapped,
+        .ref_count = 1,
+        .in_use = true,
+    };
+    return (sem_t *)mapped;
+}
+
+int sem_close(sem_t *sem)
+{
+    if (sem == NULL || sem_named_table == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    for (int i = 0; i < SEM_NSEMS_MAX; ++i) {
+        if (sem_named_table[i].in_use && sem_named_table[i].mapped == sem) {
+            --sem_named_table[i].ref_count;
+            if (sem_named_table[i].ref_count == 0) {
+                void *addr = sem_named_table[i].mapped;
+                sem_named_table[i].in_use = false;
+                sem_named_table[i].mapped = NULL;
+                sem_named_table[i].ino = 0;
+                return munmap(addr, 4096);
+            }
+            return 0;
+        }
+    }
+    return micros_posix_set_errno(EINVAL);
+}
+
+int sem_unlink(const char *name)
+{
+    char path[64];
+    int rc = micros_posix_ipc_format_path(name, "/.sem_", path, sizeof(path));
+
+    if (rc != 0) {
+        return micros_posix_set_errno(rc);
+    }
+    return unlink(path);
+}
