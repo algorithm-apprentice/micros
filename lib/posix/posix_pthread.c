@@ -30,11 +30,10 @@ enum pthread_slot_state {
 struct micros_pthread_ctx {
     uint64_t ra;
     uint64_t sp;
-    uint64_t tp;
     uint64_t s[12];
 };
 
-_Static_assert(sizeof(struct micros_pthread_ctx) == 120, "ctx size must match assembly offsets");
+_Static_assert(sizeof(struct micros_pthread_ctx) == 112, "ctx size must match assembly offsets");
 
 struct micros_pthread_tcb {
     struct micros_pthread_ctx ctx;
@@ -472,7 +471,6 @@ static bool pt_ensure_init(void)
     pthread_current = main_tcb;
     pthread_live_count = 1U;
     pthread_idle_poll_streak = 0U;
-    __asm__ volatile("mv tp, %0" : : "r"(main_tcb) : "memory");
     pthread_initialized = true;
     micros_posix_pthread_hooks = &pt_hooks_table;
     return true;
@@ -810,7 +808,6 @@ int pthread_create(
     t->sig_mask = pthread_current->sig_mask;
     t->ctx.ra = (uint64_t)(uintptr_t)pt_trampoline;
     t->ctx.sp = (uint64_t)stack_top;
-    t->ctx.tp = (uint64_t)(uintptr_t)t;
 
     ++pthread_live_count;
     micros_pthread_mark_progress();

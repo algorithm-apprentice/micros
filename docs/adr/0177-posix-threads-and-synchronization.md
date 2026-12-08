@@ -21,7 +21,7 @@ microkernel design where POSIX threads (`libmthread`) are implemented as an
 M:1 user-space threading runtime over the stable single-thread process ABI.
 
 Implementing `SOM-08` as a MINIX-style M:1 user-space threading runtime in
-`lib/posix/` over demand-paged `mmap`/`mprotect` guarded stacks, a 15-register
+`lib/posix/` over demand-paged `mmap`/`mprotect` guarded stacks, a 14-register
 RISC-V64 context switcher, RISC-V `A`-extension atomic synchronization state
 machines, `poll()`/clock-multiplexed blocking points, and zero-overhead hooks
 for single-threaded binaries delivers the full mandatory POSIX.1-2024
@@ -39,8 +39,9 @@ keeping every public synchronization layout ABI-ready for a future multi-hart
   aliases stale handles (`ESRCH`).
 - Implement `micros_pthread_ctx_switch` in `lib/posix/posix_pthread_ctx.S`,
   saving and restoring the RISC-V64 LP64 callee-saved ABI registers (`ra`,
-  `sp`, `tp`, `s0`-`s11`, 120 bytes) and maintaining the RISC-V hardware `tp`
-  register pointing to the active thread control block (TCB).
+  `sp`, `s0`-`s11`, 112 bytes) while keeping `gp`/`tp` untouched as enforced by
+  `tools/check_application_elf.py` and tracking the active thread control block
+  (TCB) via `pthread_current`.
 - Allocate default stacks via `mmap(MAP_PRIVATE | MAP_ANONYMOUS)`
   (`PTHREAD_STACK_MIN = 8192`, default stack `16384`, default guard `4096`
   protected `PROT_NONE` via `mprotect`). Caller-supplied stacks via

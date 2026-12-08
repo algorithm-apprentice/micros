@@ -169,6 +169,7 @@ option(MICROS_BUILD_JOB_CONTROL_TEST "Build the POSIX job control integration im
 option(MICROS_BUILD_CREDENTIALS_TEST "Build the POSIX credentials and permissions integration image" OFF)
 option(MICROS_BUILD_TIMERS_TEST "Build the POSIX clocks, sleeps, and timers integration image" OFF)
 option(MICROS_BUILD_TERMIOS_TEST "Build the POSIX terminal integration image" OFF)
+option(MICROS_BUILD_PTHREAD_TEST "Build the POSIX threads integration image" OFF)
 option(MICROS_BUILD_POSIX_LIBC_TEST "Build the public POSIX headers and libc integration image" OFF)
 option(MICROS_BUILD_POSIX_SHELL_TEST "Build the POSIX shell language integration image" OFF)
 option(MICROS_BUILD_POSIX_UTILS_TEST "Build the mandatory POSIX utilities integration image" OFF)
@@ -352,8 +353,11 @@ endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
 endif()
-if(MICROS_BUILD_TERMIOS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
+if(MICROS_BUILD_TERMIOS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
     message(FATAL_ERROR "The POSIX terminal test requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_PTHREAD_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
+    message(FATAL_ERROR "The POSIX threads test requires the RAMFS shell test image")
 endif()
 
 set(MICROS_PYTHON_ARGS -E -S -B)
@@ -3914,6 +3918,11 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --termios-elf "$<TARGET_FILE:micros_termios_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_termios_probe)
         endif()
+        if(MICROS_BUILD_PTHREAD_TEST)
+            micros_add_posix_application(micros_pthread_probe pthreadtest tests/qemu/pthread_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --pthread-elf "$<TARGET_FILE:micros_pthread_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_pthread_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
             target_link_options(micros_init PRIVATE -Wl,--discard-all)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -6139,6 +6148,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_TERMIOS_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_TERMIOS_TEST=1)
     endif()
+    if(MICROS_BUILD_PTHREAD_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_PTHREAD_TEST=1)
+    endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
     endif()
@@ -7352,6 +7364,42 @@ elseif(MICROS_BUILD_TERMIOS_TEST)
             --exact-transcript-line "MICROS_TERMIOS_JOB_FLOW_PASS"
             --exact-transcript-line [=[micros$ ]=]
             --exact-transcript-line "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 60
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_PTHREAD_TEST)
+    add_custom_target(
+        test-qemu-pthread
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_PTHREAD_PROBE_PASS"
+            --marker "MICROS_PTHREAD_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f70746872656164746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/pthreadtest]=]
+            --exact-transcript-line "MICROS_PTHREAD_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_PTHREAD_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

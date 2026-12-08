@@ -124,7 +124,17 @@ queues (`<mqueue.h>`: `mq_open`, `mq_close`, `mq_unlink`, `mq_getattr`,
 `mq_notify`) complete `SOM-15` over `MAP_SHARED` writable shared frames and
 RISC-V hardware atomics
 ([ADR-0176](adr/0176-posix-semaphores-and-message-queues.md),
-`posix-libc`, `test-qemu-posix-libc`).
+`posix-libc`, `test-qemu-posix-libc`). Under `SOM-08`, MINIX-style M:1
+user-space POSIX threads (`<pthread.h>`, `<sched.h>`: `pthread_create`,
+`pthread_exit`, `pthread_join`, `pthread_detach`, attributes and guarded
+stacks, per-thread `errno`, `pthread_once`, generation-safe TLS keys with
+multi-pass destructors, `NORMAL`/`ERRORCHECK`/`RECURSIVE`/timed and
+`PTHREAD_PROCESS_SHARED` mutexes, condvars, rwlocks, reusable barriers,
+spinlocks, deferred cancellation and LIFO cleanup handlers, thread-aware pipe
+I/O and sleeps, `pthread_sigmask`/`pthread_kill`, and `pthread_atfork`)
+complete `SOM-08` over RISC-V64 register context switching and hardware atomics
+([ADR-0177](adr/0177-posix-threads-and-synchronization.md), `posix-libc`,
+`test-qemu-pthread`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
