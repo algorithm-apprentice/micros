@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/ptrace.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -355,7 +356,10 @@ static __attribute__((noinline)) void test_rusage_times_and_cpu_itimers(void)
         for (uint64_t i = 0; i < 400000U; ++i) {
             acc += i;
         }
-        (void)getpid();
+        /* Perform real kernel/IPC syscalls (getppid) so kernel/system CPU time is substantial. */
+        for (int s = 0; s < 100; ++s) {
+            (void)getppid();
+        }
         _exit((int)(acc & 0x1fU));
     }
     memset(&w4_ru, 0, sizeof(w4_ru));
@@ -364,7 +368,9 @@ static __attribute__((noinline)) void test_rusage_times_and_cpu_itimers(void)
     }
     uint64_t w4_utime_us = (uint64_t)w4_ru.ru_utime.tv_sec * 1000000U
         + (uint64_t)w4_ru.ru_utime.tv_usec;
-    if (w4_utime_us == 0 || w4_ru.ru_maxrss <= 0 || w4_ru.ru_nvcsw <= 0) {
+    uint64_t w4_stime_us = (uint64_t)w4_ru.ru_stime.tv_sec * 1000000U
+        + (uint64_t)w4_ru.ru_stime.tv_usec;
+    if (w4_utime_us == 0 || w4_stime_us == 0 || w4_ru.ru_maxrss <= 0 || w4_ru.ru_nvcsw <= 0) {
         fail_step(62);
     }
     memset(&child_ru, 0, sizeof(child_ru));
@@ -374,15 +380,54 @@ static __attribute__((noinline)) void test_rusage_times_and_cpu_itimers(void)
     }
     uint64_t ch_utime_us = (uint64_t)child_ru.ru_utime.tv_sec * 1000000U
         + (uint64_t)child_ru.ru_utime.tv_usec;
-    if (ch_utime_us < w4_utime_us || child_ru.ru_maxrss < w4_ru.ru_maxrss
+    uint64_t ch_stime_us = (uint64_t)child_ru.ru_stime.tv_sec * 1000000U
+        + (uint64_t)child_ru.ru_stime.tv_usec;
+    uint64_t self_stime_us = (uint64_t)self_ru.ru_stime.tv_sec * 1000000U
+        + (uint64_t)self_ru.ru_stime.tv_usec;
+    if (ch_utime_us < w4_utime_us || ch_stime_us < w4_stime_us
+        || self_stime_us == 0 || child_ru.ru_maxrss < w4_ru.ru_maxrss
         || self_ru.ru_maxrss <= 0 || self_ru.ru_nvcsw <= 0) {
         fail_step(64);
     }
     if (times(&tms_buf) == (clock_t)-1) {
         fail_step(65);
     }
+    /* Verify monotonic peak RSS (M7) across mmap + touch 4 pages + munmap! */
+    long base_rss = self_ru.ru_maxrss;
+    uint8_t *big = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (big == MAP_FAILED) {
+        fail_step(651);
+    }
+    for (size_t off = 0; off < 16384; off += 4096) {
+        big[off] = (uint8_t)(off >> 12);
+    }
+    if (munmap(big, 16384) != 0) {
+        fail_step(652);
+    }
+    if (getrusage(RUSAGE_SELF, &self_ru) != 0 || self_ru.ru_maxrss < base_rss + 16) {
+        fail_step(653);
+    }
+    /* Verify setrlimit(RLIMIT_NOFILE) persists lowered limits (M8) */
+    {
+        struct rlimit orig_nf;
+        struct rlimit set_nf = {8, 12};
+        struct rlimit got_nf;
 
-    /* ITIMER_VIRTUAL -> SIGVTALRM and ITIMER_PROF -> SIGPROF */
+        if (getrlimit(RLIMIT_NOFILE, &orig_nf) != 0 || orig_nf.rlim_max != 16) {
+            fail_step(654);
+        }
+        if (setrlimit(RLIMIT_NOFILE, &set_nf) != 0
+            || getrlimit(RLIMIT_NOFILE, &got_nf) != 0
+            || got_nf.rlim_cur != 8 || got_nf.rlim_max != 12) {
+            fail_step(655);
+        }
+        /* Restore original RLIMIT_NOFILE as root */
+        if (setrlimit(RLIMIT_NOFILE, &orig_nf) != 0) {
+            fail_step(656);
+        }
+    }
+
+    /* ITIMER_VIRTUAL -> SIGVTALRM and ITIMER_PROF -> SIGPROF (syscall-heavy!) */
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = on_vtalrm;
     if (sigaction(SIGVTALRM, &sa, NULL) != 0) {
@@ -406,7 +451,8 @@ static __attribute__((noinline)) void test_rusage_times_and_cpu_itimers(void)
     if (setitimer(ITIMER_PROF, &it, NULL) != 0) {
         fail_step(70);
     }
-    for (volatile uint64_t spin = 0; spin < 50000000U && g_prof_hits == 0; ++spin) {
+    for (int s = 0; s < 50000 && g_prof_hits == 0; ++s) {
+        (void)getppid();
     }
     if (g_prof_hits == 0) {
         fail_step(71);
@@ -546,6 +592,39 @@ static __attribute__((noinline)) void test_coredump_lifecycle(void)
     close(fd);
     if (unlink("/tmp_core/core") != 0 || unlink("/tmp_core/victim") != 0) {
         fail_step(98);
+    }
+
+    /* 3b. Foreign regular file ./core owned by uid 1000 -> root crash refuses (!WCOREDUMP)
+     * and leaves foreign file untouched! (H2) */
+    fd = open("/tmp_core/core", O_CREAT | O_WRONLY | O_TRUNC, 0644);
+    if (fd < 0 || write(fd, "USER", 4) != 4 || close(fd) != 0) {
+        fail_step(981);
+    }
+    if (chown("/tmp_core/core", 1000, 1000) != 0) {
+        fail_step(982);
+    }
+    pid = fork();
+    if (pid < 0) {
+        fail_step(983);
+    }
+    if (pid == 0) {
+        struct rlimit enable = {4096, 65536};
+        (void)setrlimit(RLIMIT_CORE, &enable);
+        (void)raise(SIGABRT);
+        _exit(1);
+    }
+    if (waitpid(pid, &st, 0) != pid || !WIFSIGNALED(st)
+        || WTERMSIG(st) != SIGABRT || WCOREDUMP(st)) {
+        fail_step(984);
+    }
+    memset(vbuf, 0, sizeof(vbuf));
+    fd = open("/tmp_core/core", O_RDONLY);
+    if (fd < 0 || read(fd, vbuf, sizeof(vbuf)) != 4 || memcmp(vbuf, "USER", 4) != 0) {
+        fail_step(985);
+    }
+    close(fd);
+    if (unlink("/tmp_core/core") != 0) {
+        fail_step(986);
     }
 
     /* 4. Non-root rlim_max raise rejected (EPERM) & non-dumpable set-UID mismatch refuses core */

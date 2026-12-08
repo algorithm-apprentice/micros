@@ -568,7 +568,7 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
     struct micros_pm_control_trace_resume_plan *plan
 );
 
-void micros_pm_control_trace_resume_commit_prevalidated(
+enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     struct micros_kernel_objects *objects,
     struct micros_vm_handoff_state *vm,
     const struct micros_pm_control_trace_resume_plan *plan

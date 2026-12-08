@@ -47,7 +47,28 @@ enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
                 if (rerr != MICROS_PM_COORDINATOR_OK) {
                     return rerr;
                 }
-                (void)rejected;
+                if (rejected) {
+                    if (
+                        micros_pm_build_result(
+                            MICROS_PM_MESSAGE_WAIT, MICROS_PM_RESULT_GRANT, 0,
+                            MICROS_PM_EXIT_NONE, 0, &message
+                        ) != MICROS_PM_MODEL_OK
+                    ) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                    status = backend->reply(context, outcome->reply_token, &message);
+                    if (status != MICROS_SYSCALL_ABI_OK && !wait_reply_failure_is_expected(status)) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                    if (micros_pm_wait_reply_complete(
+                        coordinator->table, outcome->parent, outcome->reply_token, false
+                    ) != MICROS_PM_MODEL_OK) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                    pm_common_clear_wait(&coordinator->table->records[outcome->parent.slot].wait);
+                    coordinator->table->ext[outcome->parent.slot].wait_rusage_grant = 0;
+                    continue;
+                }
             }
         }
         status = backend->reply(context, outcome->reply_token, &message);

@@ -2544,9 +2544,11 @@ struct som26_mock_ctx {
     struct micros_pm_rusage_snapshot mock_rusage[MICROS_PM_PROCESS_CAPACITY];
     struct micros_user_context mock_regs[MICROS_PM_PROCESS_CAPACITY];
     uint64_t mock_word;
+    uint64_t fault_claimed_mask;
     uint32_t trace_resume_count;
     uint32_t core_write_count;
     bool core_write_fail;
+    bool fail_rusage_grant;
     uint8_t last_core[4096];
     uint32_t last_core_size;
     struct micros_pm_rusage_snapshot last_rusage_copied;
@@ -2557,6 +2559,29 @@ struct som26_mock_ctx {
 static uint16_t som26_ep_slot(micros_endpoint_t ep)
 {
     return (uint16_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+}
+
+static micros_runtime_result_t som26_signal_stop(void *c, micros_endpoint_t ep, bool stop)
+{
+    struct som26_mock_ctx *m = c;
+    uint16_t s = som26_ep_slot(ep) % MICROS_PM_PROCESS_CAPACITY;
+
+    /* Mirror real kernel RTS_INACTIVE rejection on signal_stop while fault-claimed! */
+    if ((m->fault_claimed_mask & (UINT64_C(1) << s)) != 0) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    return sig_mock_stop(&m->base, ep, stop);
+}
+
+static micros_runtime_result_t som26_signal_stage(
+    void *c, micros_endpoint_t ep, const struct micros_pm_signal_delivery *d
+)
+{
+    struct som26_mock_ctx *m = c;
+    uint16_t s = som26_ep_slot(ep) % MICROS_PM_PROCESS_CAPACITY;
+
+    m->fault_claimed_mask &= ~(UINT64_C(1) << s);
+    return sig_mock_stage(&m->base, ep, d);
 }
 
 static micros_runtime_result_t som26_rusage_read(
@@ -2613,7 +2638,9 @@ static micros_runtime_result_t som26_trace_mem(
 static micros_runtime_result_t som26_trace_resume(void *c, micros_endpoint_t ep)
 {
     struct som26_mock_ctx *m = c;
-    (void)ep;
+    uint16_t s = som26_ep_slot(ep) % MICROS_PM_PROCESS_CAPACITY;
+
+    m->fault_claimed_mask &= ~(UINT64_C(1) << s);
     ++m->trace_resume_count;
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -2667,6 +2694,9 @@ static micros_runtime_result_t som26_grant_copy_to(
     (void)grant;
     (void)off;
     if (len == sizeof(struct micros_pm_rusage_snapshot)) {
+        if (m->fail_rusage_grant) {
+            return MICROS_SYSCALL_ABI_STALE_GRANT;
+        }
         memcpy(&m->last_rusage_copied, (const void *)local, len);
         ++m->rusage_copy_count;
         return MICROS_SYSCALL_ABI_OK;
@@ -3052,6 +3082,321 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
     return true;
 }
 
+static bool coordinator_ptrace_rusage_review_regressions(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    static struct som26_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin,
+        .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release,
+        .signal_stage = som26_signal_stage,
+        .signal_return = sig_mock_return,
+        .signal_stop = som26_signal_stop,
+        .kill_begin = sig_mock_kill_begin,
+        .clock_read = sig_mock_clock_read,
+        .timer_arm = sig_mock_timer_arm,
+        .rusage_read = som26_rusage_read,
+        .trace_regs = som26_trace_regs,
+        .trace_mem = som26_trace_mem,
+        .trace_resume = som26_trace_resume,
+        .grant_create = som26_grant_create,
+        .grant_revoke = som26_grant_revoke,
+        .grant_copy_from = som26_grant_copy_from,
+        .grant_copy_to = som26_grant_copy_to,
+        .call = som26_call,
+        .reply = sig_mock_reply,
+    };
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    struct micros_pm_process_handle p2;
+    struct micros_pm_process_handle p3;
+    struct micros_pm_process_handle p4;
+    micros_endpoint_t ep2;
+    micros_endpoint_t ep3;
+    micros_endpoint_t ep4;
+
+    memset(&ctx, 0, sizeof(ctx));
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.base.coordinator = &fixture.coordinator;
+    ctx.base.mock_mono_ns = UINT64_C(2000000000);
+    ep2 = fixture.table.records[1].endpoint;
+    p2 = (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation};
+    ep3 = ep2 + 1U;
+    ep4 = ep2 + 2U;
+    COORDINATOR_EXPECT(
+        micros_pm_fork_complete(&fixture.table, p2, &fixture.table.records[1].command, 3, ep3, 210, 1, &p3)
+            == MICROS_PM_MODEL_OK
+        && micros_pm_fork_complete(&fixture.table, p2, &fixture.table.records[1].command, 4, ep4, 211, 2, &p4)
+            == MICROS_PM_MODEL_OK
+    );
+
+    /* H3a: Fault-stopped tracee p3 has caught SIGUSR1 (10) AND a lower-numbered unmasked
+     * pending SIGINT (2). PTRACE_CONT(p3, SIGUSR1) must stage SIGUSR1 cleanly without
+     * letting SIGINT call signal_stop() on the RTS_INACTIVE fault-claimed thread! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 7001;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_PTRACE;
+    msg.reply_token = 7002;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_TRACEME);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY));
+    COORDINATOR_EXPECT(
+        pm_ptrace_stop_and_notify(
+            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGTRAP, true, false
+        ) == MICROS_PM_COORDINATOR_OK
+    );
+    /* Queue lower-numbered unmasked SIGINT while trace-stopped */
+    fixture.table.records[p3.slot].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGINT);
+    ctx.base.stage_count = 0;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_PTRACE;
+    msg.reply_token = 7003;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_CONT);
+    write_u64_sig(&msg.payload[8], 3);
+    write_u64_sig(&msg.payload[24], MICROS_SIGUSR1);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && ctx.base.stage_count == 1
+        && ctx.base.last_stage.signo == MICROS_SIGUSR1
+        && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_RUNNING
+    );
+
+    /* H3b: Fault-stopped tracee resumed with SIGSTOP transitions cleanly to stopped (NOT killed!),
+     * and masked caught SIGUSR1 is deferred (NOT killed!). */
+    fixture.table.records[p3.slot].signals.pending = 0;
+    fixture.table.records[p3.slot].signals.mask = MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY));
+    COORDINATOR_EXPECT(
+        pm_ptrace_stop_and_notify(
+            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGTRAP, true, false
+        ) == MICROS_PM_COORDINATOR_OK
+    );
+    ctx.trace_resume_count = 0;
+    msg.reply_token = 7004;
+    write_u64_sig(&msg.payload[24], MICROS_SIGUSR1); /* masked! */
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_RUNNING
+        && ctx.trace_resume_count == 1
+        && (fixture.table.records[p3.slot].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGUSR1)) != 0
+    );
+    fixture.table.records[p3.slot].signals.pending = 0;
+    fixture.table.records[p3.slot].signals.mask = 0;
+    ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % MICROS_PM_PROCESS_CAPACITY));
+    COORDINATOR_EXPECT(
+        pm_ptrace_stop_and_notify(
+            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGTRAP, true, false
+        ) == MICROS_PM_COORDINATOR_OK
+    );
+    ctx.trace_resume_count = 0;
+    msg.reply_token = 7005;
+    write_u64_sig(&msg.payload[24], MICROS_SIGSTOP);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_RUNNING
+        && ctx.trace_resume_count == 1
+        && (fixture.table.records[p3.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+    );
+
+    /* H4.3: SIGCONT sent while tracee is BOTH job-control stopped AND trace-stopped must NOT
+     * lift kernel signal_stop behind the tracer's back! */
+    COORDINATOR_EXPECT(
+        pm_ptrace_stop_and_notify(
+            &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGSTOP, false, false
+        ) == MICROS_PM_COORDINATOR_OK
+    );
+    ctx.base.stop_count = 0;
+    {
+        bool died = false;
+        COORDINATOR_EXPECT(
+            pm_coordinator_post_signal(
+                &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGCONT, false, &died
+            ) == MICROS_PM_COORDINATOR_OK
+            && !died
+            && ctx.base.stop_count == 0 /* kernel stop stays engaged! */
+            && (fixture.table.records[p3.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+            && (fixture.table.ext[p3.slot].trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0
+        );
+    }
+
+    /* H4.1: Queued pending signal during trace-stop is delivered on PTRACE_DETACH(0), NOT stranded! */
+    fixture.table.records[p3.slot].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    ctx.base.stage_count = 0;
+    msg.reply_token = 7006;
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_DETACH);
+    write_u64_sig(&msg.payload[24], 0);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && ctx.base.stage_count == 1
+        && ctx.base.last_stage.signo == MICROS_SIGUSR1
+    );
+
+    /* H4.2: PTRACE_ATTACH on an already job-control-stopped process immediately sets
+     * MICROS_PM_TRACE_FLAG_STOPPED and wakes a waiting tracer! */
+    {
+        bool died = false;
+        COORDINATOR_EXPECT(
+            pm_coordinator_post_signal(
+                &fixture.coordinator, &backend, &ctx, p3, MICROS_SIGSTOP, false, &died
+            ) == MICROS_PM_COORDINATOR_OK
+            && (fixture.table.records[p3.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+        );
+    }
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_PTRACE;
+    msg.reply_token = 7007;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PTRACE_ATTACH);
+    write_u64_sig(&msg.payload[8], 3);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_ptrace_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && (fixture.table.ext[p3.slot].trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0
+        && (fixture.table.ext[p3.slot].trace_flags & MICROS_PM_TRACE_FLAG_STOP_UNREPORTED) != 0
+    );
+
+    /* M8: setrlimit/getrlimit on RLIMIT_NOFILE persists lowered limits and rejects exceeding ceiling! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep4;
+    msg.type = MICROS_PM_MESSAGE_RLIMIT;
+    msg.reply_token = 7008;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_RLIMIT_NOFILE);
+    write_u64_sig(&msg.payload[16], 8);
+    write_u64_sig(&msg.payload[24], 12);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u64_sig(&resp.message.payload[16]) == 8
+        && read_u64_sig(&resp.message.payload[24]) == 12
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep4;
+    msg.type = MICROS_PM_MESSAGE_RLIMIT;
+    msg.reply_token = 7009;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_GET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_RLIMIT_NOFILE);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && read_u64_sig(&resp.message.payload[16]) == 8
+        && read_u64_sig(&resp.message.payload[24]) == 12
+    );
+    write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_SET);
+    write_u64_sig(&msg.payload[16], 8);
+    write_u64_sig(&msg.payload[24], 64); /* above hard ceiling 16 -> ACCESS */
+    msg.reply_token = 7010;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+    );
+
+    /* M5: Blocking wait4() with rejected rusage grant replies GRANT and preserves zombie! */
+    msg = exit_wait_test_message(ep2, MICROS_PM_MESSAGE_WAIT, 7011, 4);
+    write_u32_sig(&msg.payload[4], MICROS_PM_WAIT_RUSAGE);
+    write_u32_sig(&msg.payload[24], 88);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
+    );
+    /* Also verify L4: unaligned crashing sp produces 8-byte aligned PT_LOAD p_vaddr! */
+    fixture.table.ext[p4.slot].rlim_core_cur = 4096;
+    ctx.mock_regs[som26_ep_slot(ep4) % MICROS_PM_PROCESS_CAPACITY].sepc = MICROS_APPLICATION_ENTRY + 0x40;
+    ctx.mock_regs[som26_ep_slot(ep4) % MICROS_PM_PROCESS_CAPACITY].sp = MICROS_APPLICATION_STACK_TOP - 253;
+    ctx.fail_rusage_grant = true;
+    ctx.base.reply_count = 0;
+    {
+        bool died = false;
+        COORDINATOR_EXPECT(
+            pm_coordinator_post_signal(
+                &fixture.coordinator, &backend, &ctx, p4, MICROS_SIGABRT, false, &died
+            ) == MICROS_PM_COORDINATOR_OK
+            && died
+            && ctx.core_write_count == 1
+            && (read_u64_sig(&ctx.last_core[64 + 56 + 16]) % 8U) == 0 /* aligned p_vaddr! */
+            && ctx.base.reply_count >= 1
+            && (int32_t)read_u32_sig(&ctx.base.last_reply.payload[8]) == MICROS_PM_RESULT_GRANT
+            && fixture.table.records[p4.slot].state == MICROS_PM_PROCESS_ZOMBIE /* zombie preserved! */
+            && !fixture.table.records[p4.slot].reap_pending
+            && !fixture.table.records[p2.slot].wait.active
+        );
+    }
+    /* Retry wait4 with valid grant now reaps preserved zombie p4 cleanly */
+    ctx.fail_rusage_grant = false;
+    msg = exit_wait_test_message(ep2, MICROS_PM_MESSAGE_WAIT, 7012, 4);
+    write_u32_sig(&msg.payload[4], MICROS_PM_WAIT_RUSAGE);
+    write_u32_sig(&msg.payload[24], 89);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p4.slot].state == MICROS_PM_PROCESS_FREE
+    );
+
+    /* L3: Iterative tracer-exit chain (p2 traces p3 (fault-stopped), p3 traces p5 (fault-stopped)):
+     * when p2 exits, iterative loop cleans up both p3 and p5 cleanly! */
+    {
+        struct micros_pm_process_handle p5;
+        micros_endpoint_t ep5 = ep2 + 3U;
+
+        COORDINATOR_EXPECT(
+            micros_pm_fork_complete(
+                &fixture.table, p3, &fixture.table.records[1].command, 5, ep5, 212, 3, &p5
+            ) == MICROS_PM_MODEL_OK
+        );
+        fixture.table.ext[p3.slot].tracer = p2;
+        fixture.table.ext[p3.slot].trace_flags =
+            MICROS_PM_TRACE_FLAG_STOPPED | MICROS_PM_TRACE_FLAG_FAULT_CLAIMED;
+        fixture.table.ext[p3.slot].trace_stop_signal = MICROS_SIGTRAP;
+        fixture.table.ext[p5.slot].tracer = p3;
+        fixture.table.ext[p5.slot].trace_flags =
+            MICROS_PM_TRACE_FLAG_STOPPED | MICROS_PM_TRACE_FLAG_FAULT_CLAIMED;
+        fixture.table.ext[p5.slot].trace_stop_signal = MICROS_SIGTRAP;
+        msg = exit_wait_test_message(ep2, MICROS_PM_MESSAGE_EXIT, 7013, 0);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_exit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && fixture.table.records[p5.slot].state == MICROS_PM_PROCESS_ZOMBIE
+            && !fixture.coordinator.ptrace_exit_active
+            && fixture.coordinator.ptrace_exit_pending_mask == 0
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
@@ -3063,5 +3408,6 @@ bool test_coordinator_nested_independent_wait_replies(void)
         && pty_group_change_and_orphan_signals() && coordinator_job_control_edge_cases()
         && coordinator_credentials_lifecycle()
         && coordinator_clocks_and_timers_lifecycle()
-        && coordinator_ptrace_rusage_and_coredump_lifecycle();
+        && coordinator_ptrace_rusage_and_coredump_lifecycle()
+        && coordinator_ptrace_rusage_review_regressions();
 }

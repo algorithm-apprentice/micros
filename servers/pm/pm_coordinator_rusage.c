@@ -258,42 +258,51 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
     }
     proc = &coordinator->table->records[caller.slot];
     ext = &coordinator->table->ext[caller.slot];
-    if (request.time_arg0 == MICROS_PM_RLIMIT_CORE) {
-        cur = ext->rlim_core_cur;
-        max = ext->rlim_core_max;
-        if (request.flags == MICROS_PM_RLIMIT_SET) {
-            if (request.time_val1 > max && proc->euid != MICROS_CRED_UID_ROOT) {
-                build_custom_reply(
-                    MICROS_PM_MESSAGE_RLIMIT, MICROS_PM_RESULT_ACCESS, 0, 0, 0, 0,
-                    &response->message
-                );
-                return MICROS_PM_COORDINATOR_OK;
-            }
-            ext->rlim_core_cur = request.time_val0;
-            ext->rlim_core_max = request.time_val1;
+    {
+        uint64_t ceiling = 0;
+
+        if (request.time_arg0 == MICROS_PM_RLIMIT_CORE) {
             cur = ext->rlim_core_cur;
             max = ext->rlim_core_max;
-        }
-    } else {
-        if (request.time_arg0 == MICROS_PM_RLIMIT_NOFILE) {
-            cur = 16;
-            max = 16;
+        } else if (request.time_arg0 == MICROS_PM_RLIMIT_NOFILE) {
+            cur = ext->rlim_nofile_cur;
+            max = ext->rlim_nofile_max;
+            ceiling = 16;
         } else if (request.time_arg0 == MICROS_PM_RLIMIT_STACK) {
-            cur = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
-            max = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
+            cur = ext->rlim_stack_cur;
+            max = ext->rlim_stack_max;
+            ceiling = MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE;
         } else {
-            cur = MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
-            max = cur;
+            cur = ext->rlim_as_cur;
+            max = ext->rlim_as_max;
+            ceiling = MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
         }
         if (request.flags == MICROS_PM_RLIMIT_SET) {
-            if (request.time_val1 > max && proc->euid != MICROS_CRED_UID_ROOT) {
+            if (
+                (request.time_val1 > max && proc->euid != MICROS_CRED_UID_ROOT)
+                || (ceiling != 0 && request.time_val1 > ceiling)
+            ) {
                 build_custom_reply(
                     MICROS_PM_MESSAGE_RLIMIT, MICROS_PM_RESULT_ACCESS, 0, 0, 0, 0,
                     &response->message
                 );
                 return MICROS_PM_COORDINATOR_OK;
             }
-            cur = request.time_val0 < max ? request.time_val0 : max;
+            cur = request.time_val0;
+            max = request.time_val1;
+            if (request.time_arg0 == MICROS_PM_RLIMIT_CORE) {
+                ext->rlim_core_cur = cur;
+                ext->rlim_core_max = max;
+            } else if (request.time_arg0 == MICROS_PM_RLIMIT_NOFILE) {
+                ext->rlim_nofile_cur = (uint8_t)cur;
+                ext->rlim_nofile_max = (uint8_t)max;
+            } else if (request.time_arg0 == MICROS_PM_RLIMIT_STACK) {
+                ext->rlim_stack_cur = (uint32_t)cur;
+                ext->rlim_stack_max = (uint32_t)max;
+            } else {
+                ext->rlim_as_cur = (uint32_t)cur;
+                ext->rlim_as_max = (uint32_t)max;
+            }
         }
     }
     build_custom_reply(
@@ -393,20 +402,22 @@ bool pm_core_dump_try_write(
         if (max_stack > MICROS_PM_TRACE_MEM_MAX) {
             max_stack = MICROS_PM_TRACE_MEM_MAX;
         }
-        /* Clamp to page boundary or available user space so we capture readable stack bytes. */
-        uint64_t page_end = (regs.sp & ~UINT64_C(0xfff)) + UINT64_C(0x1000);
-        uint64_t want = page_end - regs.sp;
+        /* Align down to 8 bytes within the same 4 KiB page so PT_LOAD satisfies
+         * p_offset % p_align == p_vaddr % p_align (p_align == 8) for any crashing sp. */
+        uint64_t aligned_sp = regs.sp & ~UINT64_C(7);
+        uint64_t page_end = (aligned_sp & ~UINT64_C(0xfff)) + UINT64_C(0x1000);
+        uint64_t want = page_end - aligned_sp;
 
         if (want > max_stack) {
             want = max_stack;
         }
         if (want > 0
             && backend->trace_mem(
-                   backend_context, endpoint, false, regs.sp,
+                   backend_context, endpoint, false, aligned_sp,
                    buf + stack_off_cand, (uint32_t)want
                ) == MICROS_SYSCALL_ABI_OK) {
             phnum = 2;
-            stack_va = regs.sp;
+            stack_va = aligned_sp;
             stack_off = stack_off_cand;
             stack_len = (uint32_t)want;
         }

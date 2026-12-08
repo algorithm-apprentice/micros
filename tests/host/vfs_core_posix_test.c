@@ -4011,6 +4011,86 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
           == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
     CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
 
+    /* 5. Foreign regular file owned by uid 1000 -> root (euid 0) WRITE_CORE MUST refuse with ACCESS! */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_RMDIR, "/coredir/core", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/coredir/core",
+        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_TRUNC, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = transfer(context, p1, fd, 5006, (const uint8_t *)"USER", 4);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHOWN, "/coredir/core", 0, 0);
+    req.command = 1000;
+    req.argument = 1000;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+    );
+    ctrl.reply_token = 5007;
+    ctrl.request_grant = g;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+    /* Verify foreign ./core content was NOT overwritten */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/coredir/core", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+    req.descriptor = fd;
+    req.count = 4;
+    req.reply_token = 5008;
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+    );
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 4
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant),
+                    "USER", 4) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* 6. Own permissive 0644 ./core -> unlinked & replaced with fresh 0600 inode;
+     * open descriptor on old inode still reads original "USER" bytes! */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHOWN, "/coredir/core", 0, 0);
+    req.command = 0;
+    req.argument = 0;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/coredir/core", 0, 0644);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/coredir/core", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+    );
+    ctrl.reply_token = 5010;
+    ctrl.request_grant = g;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+    /* Fresh ./core must be 0600, NOT 0644 */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/coredir/core", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && (act.mode & 0777U) == 0600U && act.transferred_count == sizeof(core_v1));
+    /* Pre-opened FD on old ./core inode must still hold original "USER" bytes! */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+    req.descriptor = fd;
+    req.count = 4;
+    req.reply_token = 5011;
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+    );
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 4
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant),
+                    "USER", 4) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 

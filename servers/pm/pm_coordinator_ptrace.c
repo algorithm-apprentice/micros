@@ -139,7 +139,7 @@ enum micros_pm_coordinator_error pm_ptrace_stop_and_notify(
     if (pm_common_handle_is_none(tracer_handle)) {
         return MICROS_PM_COORDINATOR_OK;
     }
-    if (!fault_claimed) {
+    if (!fault_claimed && (target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0) {
         if (backend->signal_stop == NULL) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -171,7 +171,6 @@ enum micros_pm_coordinator_error pm_ptrace_stop_and_notify(
         | (fault_claimed ? MICROS_PM_TRACE_FLAG_FAULT_CLAIMED : 0U)
     );
     ext->trace_stop_signal = (uint8_t)signo;
-    ext->trace_resume_signal = 0;
 
     if (pm_wait_notify_tracer_stop(table, target_handle, (int32_t)signo, &outcome)) {
         struct micros_ipc_message reply;
@@ -263,45 +262,84 @@ enum micros_pm_coordinator_error pm_ptrace_on_tracer_exit(
 {
     struct micros_pm_table *table = coordinator->table;
 
-    for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
-        struct micros_pm_process_record *rec = &table->records[i];
-        struct micros_pm_process_ext *ext = &table->ext[i];
+    if (exiting_tracer.slot >= MICROS_PM_PROCESS_CAPACITY) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    coordinator->ptrace_exit_pending_mask |= (UINT64_C(1) << exiting_tracer.slot);
+    if (coordinator->ptrace_exit_active) {
+        /* Re-entrant call from killing a fault-stopped tracee that was itself a tracer:
+         * outer iterative loop drains the worklist with O(1) PM stack depth. */
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    coordinator->ptrace_exit_active = true;
+    while (coordinator->ptrace_exit_pending_mask != 0) {
+        uint16_t slot = 0;
+        struct micros_pm_process_handle cur_tracer;
 
-        if (rec->state != MICROS_PM_PROCESS_RUNNING
-            || !pm_common_handles_equal(ext->tracer, exiting_tracer)) {
-            continue;
+        while (
+            slot < MICROS_PM_PROCESS_CAPACITY
+            && (coordinator->ptrace_exit_pending_mask & (UINT64_C(1) << slot)) == 0
+        ) {
+            ++slot;
         }
-        bool was_stopped = (ext->trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0;
-        bool was_fault = (ext->trace_flags & MICROS_PM_TRACE_FLAG_FAULT_CLAIMED) != 0;
-        uint8_t sig = ext->trace_stop_signal;
-        struct micros_pm_process_handle tracee = pm_common_record_handle(i, rec);
+        coordinator->ptrace_exit_pending_mask &= ~(UINT64_C(1) << slot);
+        cur_tracer.slot = slot;
+        cur_tracer.generation = table->records[slot].generation;
 
-        pm_common_zero_bytes(&ext->tracer, sizeof(ext->tracer));
-        ext->trace_flags = 0;
-        ext->trace_stop_signal = 0;
-        ext->trace_resume_signal = 0;
-        if (was_stopped) {
-            if (was_fault) {
-                bool deferred = false;
-                enum micros_pm_coordinator_error err = pm_coordinator_kill_process(
-                    coordinator, backend, backend_context, tracee,
-                    sig != 0 ? (uint32_t)sig : MICROS_SIGTRAP, &deferred
-                );
-                if (err != MICROS_PM_COORDINATOR_OK) {
-                    return err;
-                }
-                if (deferred) {
-                    rec->signals.deferred_kill_signal = sig != 0 ? sig : (uint8_t)MICROS_SIGTRAP;
-                }
-            } else if ((rec->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0) {
-                if (backend->signal_stop == NULL
-                    || backend->signal_stop(backend_context, rec->endpoint, false)
-                        != MICROS_SYSCALL_ABI_OK) {
-                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+            struct micros_pm_process_record *rec = &table->records[i];
+            struct micros_pm_process_ext *ext = &table->ext[i];
+
+            if (rec->state != MICROS_PM_PROCESS_RUNNING
+                || !pm_common_handles_equal(ext->tracer, cur_tracer)) {
+                continue;
+            }
+            bool was_stopped = (ext->trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0;
+            bool was_fault = (ext->trace_flags & MICROS_PM_TRACE_FLAG_FAULT_CLAIMED) != 0;
+            uint8_t sig = ext->trace_stop_signal;
+            struct micros_pm_process_handle tracee = pm_common_record_handle(i, rec);
+
+            pm_common_zero_bytes(&ext->tracer, sizeof(ext->tracer));
+            ext->trace_flags = 0;
+            ext->trace_stop_signal = 0;
+            if (was_stopped) {
+                if (was_fault) {
+                    bool deferred = false;
+                    enum micros_pm_coordinator_error err = pm_coordinator_kill_process(
+                        coordinator, backend, backend_context, tracee,
+                        sig != 0 ? (uint32_t)sig : MICROS_SIGTRAP, &deferred
+                    );
+                    if (err != MICROS_PM_COORDINATOR_OK) {
+                        coordinator->ptrace_exit_active = false;
+                        return err;
+                    }
+                    if (deferred) {
+                        rec->signals.deferred_kill_signal =
+                            sig != 0 ? sig : (uint8_t)MICROS_SIGTRAP;
+                    }
+                } else if ((rec->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0) {
+                    bool died = false;
+                    enum micros_pm_coordinator_error err;
+
+                    if (backend->signal_stop == NULL
+                        || backend->signal_stop(backend_context, rec->endpoint, false)
+                            != MICROS_SYSCALL_ABI_OK) {
+                        coordinator->ptrace_exit_active = false;
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                    err = pm_coordinator_deliver_pending_signals(
+                        coordinator, backend, backend_context, tracee, false, &died
+                    );
+                    if (err != MICROS_PM_COORDINATOR_OK) {
+                        coordinator->ptrace_exit_active = false;
+                        return err;
+                    }
+                    (void)died;
                 }
             }
         }
     }
+    coordinator->ptrace_exit_active = false;
     return MICROS_PM_COORDINATOR_OK;
 }
 
@@ -332,65 +370,29 @@ static enum micros_pm_coordinator_error ptrace_resume_tracee(
     struct micros_pm_process_record *target = &table->records[target_handle.slot];
     struct micros_pm_process_ext *ext = &table->ext[target_handle.slot];
     bool was_fault = (ext->trace_flags & MICROS_PM_TRACE_FLAG_FAULT_CLAIMED) != 0;
+    bool died = false;
 
     if (detach) {
         pm_common_zero_bytes(&ext->tracer, sizeof(ext->tracer));
     }
     ext->trace_flags = 0;
     ext->trace_stop_signal = 0;
-    ext->trace_resume_signal = 0;
 
     if (was_fault) {
-        if (resume_sig == 0) {
-            if (backend->trace_resume == NULL
-                || backend->trace_resume(backend_context, target->endpoint)
-                    != MICROS_SYSCALL_ABI_OK) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-            }
-            return MICROS_PM_COORDINATOR_OK;
-        }
-        /* Deliver resume_sig on fault-stopped tracee: handler via signal_stage or kill/core! */
-        uint64_t bit = MICROS_SIGNAL_BIT(resume_sig);
-        if (
-            !micros_signal_is_uncatchable(resume_sig)
-            && (target->signals.caught & bit) != 0
-            && (target->signals.mask & bit) == 0
-        ) {
-            bool died = false;
-
-            if (!detach) {
-                ext->trace_flags |= MICROS_PM_TRACE_FLAG_BYPASS_ONCE;
-                ext->trace_resume_signal = (uint8_t)resume_sig;
-            }
-            return pm_coordinator_post_signal(
+        if (resume_sig != 0) {
+            return pm_coordinator_deliver_ptrace_signal(
                 coordinator, backend, backend_context, target_handle,
-                resume_sig, false, &died
+                resume_sig, true, &died
             );
         }
-        if (
-            !micros_signal_is_uncatchable(resume_sig)
-            && ((target->signals.ignored & bit) != 0
-                || micros_signal_default_action(resume_sig) == MICROS_SIGNAL_DEFAULT_IGNORE
-                || micros_signal_default_action(resume_sig) == MICROS_SIGNAL_DEFAULT_CONTINUE)
-        ) {
-            if (backend->trace_resume == NULL
-                || backend->trace_resume(backend_context, target->endpoint)
-                    != MICROS_SYSCALL_ABI_OK) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-            }
-            return MICROS_PM_COORDINATOR_OK;
+        if (backend->trace_resume == NULL
+            || backend->trace_resume(backend_context, target->endpoint)
+                != MICROS_SYSCALL_ABI_OK) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
-        bool deferred = false;
-        enum micros_pm_coordinator_error err = pm_coordinator_kill_process(
-            coordinator, backend, backend_context, target_handle, resume_sig, &deferred
+        return pm_coordinator_deliver_pending_signals(
+            coordinator, backend, backend_context, target_handle, false, &died
         );
-        if (err != MICROS_PM_COORDINATOR_OK) {
-            return err;
-        }
-        if (deferred) {
-            target->signals.deferred_kill_signal = (uint8_t)resume_sig;
-        }
-        return MICROS_PM_COORDINATOR_OK;
     }
 
     /* Non-fault signal-stopped tracee: lift kernel stop unless job-control stopped. */
@@ -402,18 +404,14 @@ static enum micros_pm_coordinator_error ptrace_resume_tracee(
         }
     }
     if (resume_sig != 0) {
-        bool died = false;
-
-        if (!detach) {
-            ext->trace_flags |= MICROS_PM_TRACE_FLAG_BYPASS_ONCE;
-            ext->trace_resume_signal = (uint8_t)resume_sig;
-        }
-        return pm_coordinator_post_signal(
+        return pm_coordinator_deliver_ptrace_signal(
             coordinator, backend, backend_context, target_handle,
             resume_sig, false, &died
         );
     }
-    return MICROS_PM_COORDINATOR_OK;
+    return pm_coordinator_deliver_pending_signals(
+        coordinator, backend, backend_context, target_handle, false, &died
+    );
 }
 
 enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
@@ -469,7 +467,6 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
         cext->tracer = caller->parent;
         cext->trace_flags = 0;
         cext->trace_stop_signal = 0;
-        cext->trace_resume_signal = 0;
         ptrace_build_reply(MICROS_PM_RESULT_OK, 0, &response->message);
         return MICROS_PM_COORDINATOR_OK;
     }
@@ -502,11 +499,17 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
         target_ext->tracer = caller_handle;
         target_ext->trace_flags = 0;
         target_ext->trace_stop_signal = 0;
-        target_ext->trace_resume_signal = 0;
-        err = pm_coordinator_post_signal(
-            coordinator, backend, backend_context, target_handle,
-            MICROS_SIGSTOP, false, &died
-        );
+        if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
+            err = pm_ptrace_stop_and_notify(
+                coordinator, backend, backend_context, target_handle,
+                MICROS_SIGSTOP, false, false
+            );
+        } else {
+            err = pm_coordinator_post_signal(
+                coordinator, backend, backend_context, target_handle,
+                MICROS_SIGSTOP, false, &died
+            );
+        }
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }
@@ -523,21 +526,32 @@ enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
 
     /* 3. PTRACE_KILL (allowed whenever caller is active tracer) */
     if (request.flags == MICROS_PM_PTRACE_KILL) {
-        bool deferred = false;
+        bool was_stopped = (target_ext->trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0;
+        bool was_fault = (target_ext->trace_flags & MICROS_PM_TRACE_FLAG_FAULT_CLAIMED) != 0;
+        bool died = false;
         enum micros_pm_coordinator_error err;
 
         target_ext->trace_flags = 0;
         target_ext->trace_stop_signal = 0;
-        target_ext->trace_resume_signal = 0;
-        err = pm_coordinator_kill_process(
+        err = pm_coordinator_deliver_ptrace_signal(
             coordinator, backend, backend_context, target_handle,
-            MICROS_SIGKILL, &deferred
+            MICROS_SIGKILL, was_fault, &died
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }
-        if (deferred) {
-            target->signals.deferred_kill_signal = MICROS_SIGKILL;
+        if (
+            !died
+            && target->signals.deferred_kill_signal != 0
+            && !was_fault
+            && was_stopped
+            && (target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+        ) {
+            if (backend->signal_stop == NULL
+                || backend->signal_stop(backend_context, target->endpoint, false)
+                    != MICROS_SYSCALL_ABI_OK) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
         }
         ptrace_build_reply(MICROS_PM_RESULT_OK, 0, &response->message);
         return MICROS_PM_COORDINATOR_OK;

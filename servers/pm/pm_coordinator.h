@@ -27,7 +27,9 @@ struct micros_pm_coordinator {
     uint64_t pending_parent_reply;
     bool spawn_pending;
     bool parent_lost;
-    uint8_t reserved[6];
+    bool ptrace_exit_active;
+    uint8_t reserved[5];
+    uint64_t ptrace_exit_pending_mask;
     uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
 };
 

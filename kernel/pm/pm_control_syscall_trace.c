@@ -343,9 +343,11 @@ static enum micros_syscall_return handle_trace_resume(
     if (err != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
-    micros_pm_control_trace_resume_commit_prevalidated(
-        runtime->objects, runtime->handoff, &plan
-    );
+    if (micros_pm_control_trace_resume_commit_prevalidated(
+            runtime->objects, runtime->handoff, &plan
+        ) != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 

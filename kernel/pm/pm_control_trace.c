@@ -5,6 +5,7 @@
 
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/scheduler/scheduler_core_private.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
@@ -221,7 +222,8 @@ enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
     }
     mutable_thread = &objects->threads[thread_handle.slot];
     if (ownership != NULL && process_handle.slot < MICROS_PROCESS_CAPACITY) {
-        uint64_t pages = ownership->process_frames[process_handle.slot].count;
+        uint64_t pages = ownership->process_frames[process_handle.slot].count
+            + vm->mappings[process_handle.slot].shared_mapped_count;
         uint64_t kib = pages > (UINT32_MAX / 4U) ? UINT32_MAX : (pages * 4U);
 
         live_rss_kib = (uint32_t)kib;
@@ -388,6 +390,9 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
 {
     struct micros_pm_control_trace_resume_plan candidate;
     const struct micros_thread *thread = NULL;
+    const struct micros_hart *hart = NULL;
+    uint32_t clear_flags;
+    uint32_t resulting_flags;
     enum micros_pm_control_error error;
 
     if (
@@ -414,14 +419,47 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
     if (error != MICROS_PM_CONTROL_OK) {
         return error;
     }
+    if (
+        !thread->scheduler_preemptible
+        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->scheduler_hart.slot != MICROS_APPLICATION_SCHEDULER_HART
+        || thread->scheduler_hart.generation
+            != objects->harts[MICROS_APPLICATION_SCHEDULER_HART].generation
+        || thread->quantum_counter_ticks == 0
+    ) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    if (
+        scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart)
+            != MICROS_KERNEL_OBJECT_OK
+        || objects->registered_hart_count != 1
+        || hart->hardware_id != MICROS_APPLICATION_SCHEDULER_HART
+        || (hart->current_thread.slot == candidate.thread.slot
+            && hart->current_thread.generation == candidate.thread.generation)
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
     if (!trace_pm_claimed_fault_matches(vm, candidate.process.slot, endpoint, thread)) {
         return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    clear_flags = MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE;
+    if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) != 0) {
+        clear_flags |= MICROS_THREAD_RTS_SIGNAL_STOP;
+    }
+    resulting_flags = thread->runtime_flags & ~clear_flags;
+    if (
+        resulting_flags == 0
+        && scheduler_core_preflight_tail_enqueue(
+            objects, hart, candidate.thread, thread->scheduler_priority
+        ) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     micros_pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
     return MICROS_PM_CONTROL_OK;
 }
 
-void micros_pm_control_trace_resume_commit_prevalidated(
+enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     struct micros_kernel_objects *objects,
     struct micros_vm_handoff_state *vm,
     const struct micros_pm_control_trace_resume_plan *plan
@@ -433,8 +471,12 @@ void micros_pm_control_trace_resume_commit_prevalidated(
     if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) != 0) {
         clear_flags |= MICROS_THREAD_RTS_SIGNAL_STOP;
     }
+    if (micros_thread_runtime_flags_unset(objects, plan->thread, clear_flags)
+            != MICROS_KERNEL_OBJECT_OK) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
     micros_pm_control_clear_bytes(
         &vm->faults[plan->process.slot], sizeof(vm->faults[plan->process.slot])
     );
-    (void)micros_thread_runtime_flags_unset(objects, plan->thread, clear_flags);
+    return MICROS_PM_CONTROL_OK;
 }

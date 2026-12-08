@@ -1455,6 +1455,15 @@ static bool test_trace_and_rusage_lifecycle(
         .cause = 3, /* BREAKPOINT */
         .endpoint = child_endpoint,
     };
+    /* Verify M6: invalid scheduler state (non-preemptible) is rejected in preflight. */
+    context->objects.threads[child_thread.slot].scheduler_preemptible = false;
+    EXPECT_TRUE(
+        micros_pm_control_trace_resume_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &resume_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    context->objects.threads[child_thread.slot].scheduler_preemptible = true;
     EXPECT_TRUE(
         micros_pm_control_trace_regs_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1465,8 +1474,10 @@ static bool test_trace_and_rusage_lifecycle(
             child_endpoint, &resume_plan
         ) == MICROS_PM_CONTROL_OK
     );
-    micros_pm_control_trace_resume_commit_prevalidated(
-        &context->objects, &context->vm, &resume_plan
+    EXPECT_TRUE(
+        micros_pm_control_trace_resume_commit_prevalidated(
+            &context->objects, &context->vm, &resume_plan
+        ) == MICROS_PM_CONTROL_OK
     );
     EXPECT_TRUE(
         context->vm.faults[child.slot].state == MICROS_VM_FAULT_STATE_NONE

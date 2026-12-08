@@ -322,6 +322,12 @@ bool ipc_syscall_test_negative_state_matches(
         ].accounted_thread,
         sizeof(struct micros_thread_handle)
     );
+    fixture->negative_objects_candidate.threads[
+        fixture->threads[IPC_SYSCALL_CLIENT].slot
+    ].sys_counter_ticks =
+        fixture->negative_objects_snapshot.threads[
+            fixture->threads[IPC_SYSCALL_CLIENT].slot
+        ].sys_counter_ticks;
     fixture->negative_objects_candidate.harts[
         hart_handle.slot
     ].kernel_counter_ticks =

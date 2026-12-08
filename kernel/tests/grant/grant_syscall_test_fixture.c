@@ -271,6 +271,11 @@ static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *o
         );
         objects->threads[index].remaining_counter_ticks = 0;
         objects->threads[index].cpu_counter_ticks = 0;
+        objects->threads[index].sys_counter_ticks = 0;
+        objects->threads[index].voluntary_switches = 0;
+        objects->threads[index].involuntary_switches = 0;
+        objects->threads[index].page_faults = 0;
+        objects->threads[index].maxrss_kib = 0;
     }
     for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
         objects->harts[index].trap.entry_t0 = 0;

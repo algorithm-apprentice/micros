@@ -217,6 +217,7 @@ bool pm_wait_notify_tracer_stop(
     tracer = &table->records[tracer_handle.slot];
     if (
         tracer->state != MICROS_PM_PROCESS_RUNNING
+        || tracer->generation != tracer_handle.generation
         || !tracer->wait.active
         || tracer->wait.result_ready
         || !pm_common_wait_matches_child(&tracer->wait, tracee)

@@ -228,7 +228,6 @@ static enum micros_pm_coordinator_error stop_and_commit_exit(
     );
     exit->coordinator->table->ext[exit->process.slot].trace_flags = 0;
     exit->coordinator->table->ext[exit->process.slot].trace_stop_signal = 0;
-    exit->coordinator->table->ext[exit->process.slot].trace_resume_signal = 0;
     capture_exit_job_context(exit);
     pm_exit_commit_begin(plan, result.exit_token, &effects);
     return MICROS_PM_COORDINATOR_OK;
@@ -461,7 +460,6 @@ enum micros_pm_coordinator_error pm_coordinator_kill_process(
     );
     coordinator->table->ext[target.slot].trace_flags = 0;
     coordinator->table->ext[target.slot].trace_stop_signal = 0;
-    coordinator->table->ext[target.slot].trace_resume_signal = 0;
     capture_exit_job_context(&exit);
     pm_exit_commit_begin(&plan, result.exit_token, &effects);
     return run_stopped_exit(&exit);

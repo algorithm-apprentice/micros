@@ -878,6 +878,23 @@ static bool test_socket_net_core_and_errnos(void)
     return true;
 }
 
+static bool test_pm_rusage_and_ptrace_contracts(void)
+{
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_ACCESS) == MICROS_POSIX_EPERM);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_NOT_FOUND) == MICROS_POSIX_ESRCH);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_BUSY) == MICROS_POSIX_EBUSY);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_NO_CHILD) == MICROS_POSIX_ECHILD);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_GRANT) == MICROS_POSIX_EFAULT);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_INTERRUPTED) == MICROS_POSIX_EINTR);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_MALFORMED) == MICROS_POSIX_EINVAL);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_STATE) == MICROS_POSIX_EPERM);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_IO) == MICROS_POSIX_EIO);
+    EXPECT_TRUE(MICROS_PM_EXIT_FLAG_COREDUMP == 0x80);
+    EXPECT_TRUE(sizeof(struct micros_pm_rusage_snapshot) == MICROS_PM_RUSAGE_SNAPSHOT_SIZE);
+    EXPECT_TRUE(MICROS_PM_CORE_LIMIT_DEFAULT == 65536);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -888,6 +905,7 @@ int main(void)
         || !test_sem_and_mq_core_and_randomized_model()
         || !test_pthread_sync_and_tls_core_and_model()
         || !test_socket_net_core_and_errnos()
+        || !test_pm_rusage_and_ptrace_contracts()
     ) {
         return 1;
     }

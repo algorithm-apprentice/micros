@@ -190,6 +190,20 @@ void scheduler_runtime_enter_selected_thread(
             hart
         );
     }
+    {
+        struct micros_kernel_objects *objects =
+            micros_kernel_object_runtime_authoritative_registry();
+
+        if (objects != NULL && selected.slot < MICROS_THREAD_CAPACITY) {
+            uint64_t kernel_delta = accounting->kernel_total - hart->kernel_counter_ticks;
+            struct micros_thread *selected_thread = &objects->threads[selected.slot];
+
+            selected_thread->sys_counter_ticks =
+                UINT64_MAX - selected_thread->sys_counter_ticks < kernel_delta
+                    ? UINT64_MAX
+                    : selected_thread->sys_counter_ticks + kernel_delta;
+        }
+    }
     hart->kernel_counter_ticks = accounting->kernel_total;
     hart->accounting_started_at = accounting->counter;
     hart->accounting_owner = MICROS_SCHEDULER_ACCOUNTING_THREAD;

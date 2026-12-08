@@ -142,101 +142,64 @@ static enum micros_pm_coordinator_error notify_parent_status_change(
     return MICROS_PM_COORDINATOR_OK;
 }
 
-static enum micros_pm_coordinator_error deliver_pending_signals(
+static enum micros_pm_coordinator_error deliver_signal_action(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     struct micros_pm_process_handle target_handle,
+    uint32_t signo,
     bool target_is_pm_caller,
+    bool fault_claimed,
     bool *target_died,
+    bool *stop_loop,
     uint16_t *orphan_witness
 )
 {
     struct micros_pm_table *table = coordinator->table;
     struct micros_pm_process_record *target = &table->records[target_handle.slot];
+    uint64_t bit = MICROS_SIGNAL_BIT(signo);
+    enum micros_signal_default_action dfl = micros_signal_default_action(signo);
 
-    *target_died = false;
-    if (
-        target->state != MICROS_PM_PROCESS_RUNNING
-        || target->signals.deferred_kill_signal != 0
-    ) {
-        return MICROS_PM_COORDINATOR_OK;
-    }
-    for (;;) {
-        uint64_t deliverable;
-        uint32_t signo;
-        uint64_t bit;
-        enum micros_signal_default_action dfl;
+    bool force_terminate = false;
 
-        if (target->state != MICROS_PM_PROCESS_RUNNING) {
-            *target_died = true;
-            return MICROS_PM_COORDINATOR_OK;
+    *stop_loop = false;
+    if ((target->signals.caught & bit) != 0) {
+        const struct micros_pm_sigaction_entry *entry =
+            pm_signal_find_handler(table, target_handle.slot, signo);
+        struct micros_pm_signal_delivery delivery;
+        uint64_t saved_mask;
+        uint64_t new_mask;
+        bool was_sigsuspend =
+            (target->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0;
+        uint64_t suspend_reply_token = target->signals.sigsuspend_reply_token;
+        micros_runtime_result_t status;
+
+        if (entry == NULL || backend->signal_stage == NULL) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
-        if ((target->signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGKILL)) != 0) {
-            signo = MICROS_SIGKILL;
-        } else if (
-            (target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
-            || (table->ext[target_handle.slot].trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0
-        ) {
-            return MICROS_PM_COORDINATOR_OK;
-        } else {
-            deliverable = target->signals.pending & ~target->signals.mask;
-            signo = lowest_signal_bit(deliverable);
-        }
-        if (signo == 0) {
-            return MICROS_PM_COORDINATOR_OK;
-        }
-        bit = MICROS_SIGNAL_BIT(signo);
-        target->signals.pending &= ~bit;
-        if (signo != MICROS_SIGKILL && pm_ptrace_is_traced(table, target_handle.slot)) {
-            struct micros_pm_process_ext *ext = &table->ext[target_handle.slot];
-
-            if (
-                (ext->trace_flags & MICROS_PM_TRACE_FLAG_BYPASS_ONCE) != 0
-                && ext->trace_resume_signal == signo
-            ) {
-                ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_BYPASS_ONCE;
-                ext->trace_resume_signal = 0;
-            } else {
-                return pm_ptrace_stop_and_notify(
-                    coordinator, backend, backend_context, target_handle,
-                    signo, false, target_is_pm_caller
-                );
-            }
-        }
-        dfl = micros_signal_default_action(signo);
-
-        if ((target->signals.caught & bit) != 0) {
-            const struct micros_pm_sigaction_entry *entry =
-                pm_signal_find_handler(table, target_handle.slot, signo);
-            struct micros_pm_signal_delivery delivery;
-            uint64_t saved_mask;
-            uint64_t new_mask;
-            bool was_sigsuspend =
-                (target->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0;
-            uint64_t suspend_reply_token = target->signals.sigsuspend_reply_token;
-            micros_runtime_result_t status;
-
-            if (entry == NULL || backend->signal_stage == NULL) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-            }
-            saved_mask = was_sigsuspend
-                ? target->signals.sigsuspend_saved_mask : target->signals.mask;
-            delivery = (struct micros_pm_signal_delivery){
-                .signo = signo,
-                .flags = entry->flags,
-                .handler_pc = entry->handler_pc,
-                .restorer_pc = entry->restorer_pc,
-                .saved_mask = saved_mask,
-            };
-            status = backend->signal_stage(backend_context, target->endpoint, &delivery);
-            if (status == MICROS_SYSCALL_ABI_STATE) {
+        saved_mask = was_sigsuspend
+            ? target->signals.sigsuspend_saved_mask : target->signals.mask;
+        delivery = (struct micros_pm_signal_delivery){
+            .signo = signo,
+            .flags = entry->flags,
+            .handler_pc = entry->handler_pc,
+            .restorer_pc = entry->restorer_pc,
+            .saved_mask = saved_mask,
+        };
+        status = backend->signal_stage(backend_context, target->endpoint, &delivery);
+        if (status == MICROS_SYSCALL_ABI_STATE) {
+            if (!fault_claimed) {
                 target->signals.pending |= bit;
+                *stop_loop = true;
                 return MICROS_PM_COORDINATOR_OK;
             }
-            if (status != MICROS_SYSCALL_ABI_OK) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-            }
+            /* Unusable stack while fault-claimed: cannot leave thread stuck in PM_CLAIMED;
+             * terminate with SIGSEGV per POSIX signal delivery stack fault semantics. */
+            signo = MICROS_SIGSEGV;
+            force_terminate = true;
+        } else if (status != MICROS_SYSCALL_ABI_OK) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        } else {
             new_mask = (
                 target->signals.mask
                 | (uint64_t)entry->sa_mask
@@ -302,91 +265,341 @@ static enum micros_pm_coordinator_error deliver_pending_signals(
                 }
                 (void)vfs_busy;
             }
+            *stop_loop = true;
             return MICROS_PM_COORDINATOR_OK;
         }
+    }
 
-        if (
-            (target->signals.ignored & bit) != 0
+    if (
+        !force_terminate
+        && ((target->signals.ignored & bit) != 0
             || dfl == MICROS_SIGNAL_DEFAULT_IGNORE
             || dfl == MICROS_SIGNAL_DEFAULT_CONTINUE
-            || target->reaper
-        ) {
-            continue;
-        }
+            || target->reaper)
+    ) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
 
-        if (dfl == MICROS_SIGNAL_DEFAULT_STOP) {
-            uint16_t local_witness = 0;
+    if (!force_terminate && dfl == MICROS_SIGNAL_DEFAULT_STOP) {
+        uint16_t local_witness = 0;
 
-            if (signo != MICROS_SIGSTOP && pm_job_scan_orphan_witness(
-                    table, target->pgid, target->sid, orphan_witness != NULL ? orphan_witness : &local_witness)) {
-                continue;
-            }
-            if (backend->signal_stop == NULL) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-            }
-            if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0) {
-                if (
-                    backend->signal_stop(backend_context, target->endpoint, true)
-                        != MICROS_SYSCALL_ABI_OK
-                ) {
-                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
-                }
-                if (!target_is_pm_caller) {
-                    bool vfs_busy = false;
-                    enum micros_pm_coordinator_error err = interrupt_vfs_waiter(
-                        coordinator, backend, backend_context, target->endpoint,
-                        MICROS_VFS_INTERRUPT_CONSOLE_ONLY, &vfs_busy
-                    );
-                    if (err != MICROS_PM_COORDINATOR_OK) {
-                        return err;
-                    }
-                    (void)vfs_busy;
-                }
-                target->signals.flags |=
-                    (uint8_t)(MICROS_PM_SIGNAL_FLAG_STOPPED | MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED);
-                target->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
-                target->signals.stop_signal = (uint8_t)signo;
-                return notify_parent_status_change(
-                    coordinator, backend, backend_context, target_handle,
-                    MICROS_PM_EXIT_STOPPED, (int32_t)signo
-                );
-            }
+        if (signo != MICROS_SIGSTOP && pm_job_scan_orphan_witness(
+                table, target->pgid, target->sid, orphan_witness != NULL ? orphan_witness : &local_witness)) {
             return MICROS_PM_COORDINATOR_OK;
         }
-
-        /* Default action: terminate target with MICROS_PM_EXIT_SIGNALED + signo. */
-        {
-            bool deferred = false;
-            bool vfs_busy = false;
-            enum micros_pm_coordinator_error err;
-
+        if (backend->signal_stop == NULL) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0) {
+            if (
+                backend->signal_stop(backend_context, target->endpoint, true)
+                    != MICROS_SYSCALL_ABI_OK
+            ) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
             if (!target_is_pm_caller) {
-                err = interrupt_vfs_waiter(
+                bool vfs_busy = false;
+                enum micros_pm_coordinator_error err = interrupt_vfs_waiter(
                     coordinator, backend, backend_context, target->endpoint,
-                    MICROS_VFS_INTERRUPT_ALL, &vfs_busy
+                    MICROS_VFS_INTERRUPT_CONSOLE_ONLY, &vfs_busy
                 );
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
                 }
-                if (vfs_busy) {
-                    target->signals.deferred_kill_signal = (uint8_t)signo;
-                    return MICROS_PM_COORDINATOR_OK;
-                }
+                (void)vfs_busy;
             }
-            err = pm_coordinator_kill_process(
-                coordinator, backend, backend_context, target_handle, signo, &deferred
+            target->signals.flags |=
+                (uint8_t)(MICROS_PM_SIGNAL_FLAG_STOPPED | MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED);
+            target->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+            target->signals.stop_signal = (uint8_t)signo;
+            *stop_loop = true;
+            return notify_parent_status_change(
+                coordinator, backend, backend_context, target_handle,
+                MICROS_PM_EXIT_STOPPED, (int32_t)signo
+            );
+        }
+        *stop_loop = true;
+        return MICROS_PM_COORDINATOR_OK;
+    }
+
+    /* Default action: terminate target with MICROS_PM_EXIT_SIGNALED + signo. */
+    if (target->reaper) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    {
+        bool deferred = false;
+        bool vfs_busy = false;
+        enum micros_pm_coordinator_error err;
+
+        if (!target_is_pm_caller) {
+            err = interrupt_vfs_waiter(
+                coordinator, backend, backend_context, target->endpoint,
+                MICROS_VFS_INTERRUPT_ALL, &vfs_busy
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
             }
-            if (deferred) {
+            if (vfs_busy) {
                 target->signals.deferred_kill_signal = (uint8_t)signo;
+                if (
+                    signo == MICROS_SIGKILL
+                    && !fault_claimed
+                    && (target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+                ) {
+                    if (
+                        backend->signal_stop == NULL
+                        || backend->signal_stop(backend_context, target->endpoint, false)
+                            != MICROS_SYSCALL_ABI_OK
+                    ) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                    target->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOPPED;
+                }
+                *stop_loop = true;
                 return MICROS_PM_COORDINATOR_OK;
             }
+        }
+        err = pm_coordinator_kill_process(
+            coordinator, backend, backend_context, target_handle, signo, &deferred
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (deferred) {
+            target->signals.deferred_kill_signal = (uint8_t)signo;
+            if (
+                signo == MICROS_SIGKILL
+                && !fault_claimed
+                && (target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+            ) {
+                if (
+                    backend->signal_stop == NULL
+                    || backend->signal_stop(backend_context, target->endpoint, false)
+                        != MICROS_SYSCALL_ABI_OK
+                ) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                target->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOPPED;
+            }
+            *stop_loop = true;
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        *target_died = true;
+        *stop_loop = true;
+        return MICROS_PM_COORDINATOR_OK;
+    }
+}
+
+static enum micros_pm_coordinator_error deliver_pending_signals(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    bool target_is_pm_caller,
+    bool *target_died,
+    uint16_t *orphan_witness
+)
+{
+    struct micros_pm_table *table = coordinator->table;
+    struct micros_pm_process_record *target = &table->records[target_handle.slot];
+
+    *target_died = false;
+    if (
+        target->state != MICROS_PM_PROCESS_RUNNING
+        || target->signals.deferred_kill_signal != 0
+    ) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    for (;;) {
+        uint64_t deliverable;
+        uint32_t signo;
+        uint64_t bit;
+        bool stop_loop = false;
+        enum micros_pm_coordinator_error err;
+
+        if (target->state != MICROS_PM_PROCESS_RUNNING) {
             *target_died = true;
             return MICROS_PM_COORDINATOR_OK;
         }
+        if ((target->signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGKILL)) != 0) {
+            signo = MICROS_SIGKILL;
+        } else if (
+            (target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+            || (table->ext[target_handle.slot].trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0
+        ) {
+            return MICROS_PM_COORDINATOR_OK;
+        } else {
+            deliverable = target->signals.pending & ~target->signals.mask;
+            signo = lowest_signal_bit(deliverable);
+        }
+        if (signo == 0) {
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        bit = MICROS_SIGNAL_BIT(signo);
+        target->signals.pending &= ~bit;
+        if (signo != MICROS_SIGKILL && pm_ptrace_is_traced(table, target_handle.slot)) {
+            return pm_ptrace_stop_and_notify(
+                coordinator, backend, backend_context, target_handle,
+                signo, false, target_is_pm_caller
+            );
+        }
+        err = deliver_signal_action(
+            coordinator, backend, backend_context, target_handle, signo,
+            target_is_pm_caller, false, target_died, &stop_loop, orphan_witness
+        );
+        if (err != MICROS_PM_COORDINATOR_OK || stop_loop) {
+            return err;
+        }
     }
+}
+
+enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    uint32_t signo,
+    bool fault_claimed,
+    bool *target_died
+)
+{
+    struct micros_pm_table *table = coordinator->table;
+    struct micros_pm_process_record *target = &table->records[target_handle.slot];
+    uint64_t bit = MICROS_SIGNAL_BIT(signo);
+    enum micros_signal_default_action dfl = micros_signal_default_action(signo);
+    bool stop_loop = false;
+    enum micros_pm_coordinator_error err;
+
+    *target_died = false;
+    if (target->state != MICROS_PM_PROCESS_RUNNING) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+
+    if (signo == MICROS_SIGCONT) {
+        if (fault_claimed) {
+            if (backend->trace_resume == NULL
+                || backend->trace_resume(backend_context, target->endpoint)
+                    != MICROS_SYSCALL_ABI_OK) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+        }
+        target->signals.pending &= ~MICROS_SIGNAL_STOP_MASK;
+        if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
+            if (
+                backend->signal_stop == NULL
+                || backend->signal_stop(backend_context, target->endpoint, false)
+                    != MICROS_SYSCALL_ABI_OK
+            ) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            target->signals.flags &=
+                (uint8_t)~(MICROS_PM_SIGNAL_FLAG_STOPPED | MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED);
+            target->signals.flags |= MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+            target->signals.stop_signal = 0;
+            err = notify_parent_status_change(
+                coordinator, backend, backend_context, target_handle,
+                MICROS_PM_EXIT_CONTINUED, MICROS_SIGCONT
+            );
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+        }
+        if ((target->signals.caught & bit) != 0) {
+            if ((target->signals.mask & bit) != 0) {
+                target->signals.pending |= bit;
+            } else {
+                err = deliver_signal_action(
+                    coordinator, backend, backend_context, target_handle,
+                    MICROS_SIGCONT, false, false, target_died, &stop_loop, NULL
+                );
+                if (err != MICROS_PM_COORDINATOR_OK || *target_died) {
+                    return err;
+                }
+            }
+        }
+        return deliver_pending_signals(
+            coordinator, backend, backend_context, target_handle, false, target_died, NULL
+        );
+    }
+
+    if (signo == MICROS_SIGKILL) {
+        return deliver_signal_action(
+            coordinator, backend, backend_context, target_handle,
+            MICROS_SIGKILL, false, fault_claimed, target_died, &stop_loop, NULL
+        );
+    }
+
+    /* Masked signal (other than SIGKILL/SIGSTOP): lift fault if any, defer into pending. */
+    if (signo != MICROS_SIGSTOP && (target->signals.mask & bit) != 0) {
+        if (fault_claimed) {
+            if (backend->trace_resume == NULL
+                || backend->trace_resume(backend_context, target->endpoint)
+                    != MICROS_SYSCALL_ABI_OK) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+        }
+        if (!signal_is_discarded_on_post(table, target_handle.slot, target, signo)) {
+            target->signals.pending |= bit;
+        }
+        return deliver_pending_signals(
+            coordinator, backend, backend_context, target_handle, false, target_died, NULL
+        );
+    }
+
+    /* Caught & unmasked: stage handler directly (handles both PM_CLAIMED and normal!). */
+    if (!micros_signal_is_uncatchable(signo) && (target->signals.caught & bit) != 0) {
+        return deliver_signal_action(
+            coordinator, backend, backend_context, target_handle,
+            signo, false, fault_claimed, target_died, &stop_loop, NULL
+        );
+    }
+
+    /* Ignored / default-ignore / reaper: lift fault if any, then drain pending signals. */
+    if (
+        !micros_signal_is_uncatchable(signo)
+        && ((target->signals.ignored & bit) != 0
+            || dfl == MICROS_SIGNAL_DEFAULT_IGNORE
+            || target->reaper)
+    ) {
+        if (fault_claimed) {
+            if (backend->trace_resume == NULL
+                || backend->trace_resume(backend_context, target->endpoint)
+                    != MICROS_SYSCALL_ABI_OK) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+        }
+        return deliver_pending_signals(
+            coordinator, backend, backend_context, target_handle, false, target_died, NULL
+        );
+    }
+
+    /* Default stop (SIGSTOP/SIGTSTP/SIGTTIN/SIGTTOU): lift PM_CLAIMED first so signal_stop succeeds. */
+    if (dfl == MICROS_SIGNAL_DEFAULT_STOP) {
+        if (fault_claimed) {
+            if (backend->trace_resume == NULL
+                || backend->trace_resume(backend_context, target->endpoint)
+                    != MICROS_SYSCALL_ABI_OK) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+        }
+        target->signals.pending &= ~MICROS_SIGNAL_BIT(MICROS_SIGCONT);
+        err = deliver_signal_action(
+            coordinator, backend, backend_context, target_handle,
+            signo, false, false, target_died, &stop_loop, NULL
+        );
+        if (err != MICROS_PM_COORDINATOR_OK || stop_loop || *target_died) {
+            return err;
+        }
+        return deliver_pending_signals(
+            coordinator, backend, backend_context, target_handle, false, target_died, NULL
+        );
+    }
+
+    /* Default terminate / core dump: preserve PM_CLAIMED into EXIT_STOPPED for accurate core image. */
+    return deliver_signal_action(
+        coordinator, backend, backend_context, target_handle,
+        signo, false, fault_claimed, target_died, &stop_loop, NULL
+    );
 }
 
 enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
@@ -425,11 +638,16 @@ enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
         target->signals.pending &= ~MICROS_SIGNAL_STOP_MASK;
         if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
             if (
-                backend->signal_stop == NULL
-                || backend->signal_stop(backend_context, target->endpoint, false)
-                    != MICROS_SYSCALL_ABI_OK
+                (coordinator->table->ext[target_handle.slot].trace_flags
+                    & MICROS_PM_TRACE_FLAG_STOPPED) == 0
             ) {
-                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                if (
+                    backend->signal_stop == NULL
+                    || backend->signal_stop(backend_context, target->endpoint, false)
+                        != MICROS_SYSCALL_ABI_OK
+                ) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
             }
             target->signals.flags &=
                 (uint8_t)~(MICROS_PM_SIGNAL_FLAG_STOPPED | MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED);
