@@ -403,6 +403,187 @@ static int check_fs_and_errno(void)
         if (waitpid(cpid, &cstatus, 0) != cpid || !WIFEXITED(cstatus) || WEXITSTATUS(cstatus) != 0) {
             return 0;
         }
+        /* 5. Advisory fcntl byte-range record locks (F_GETLK/F_SETLK/F_SETLKW, EDEADLK,
+         * close-any-fd release, and fork non-inheritance). */
+        {
+            int lfd = open("/pdir2/lockf", O_RDWR | O_CREAT | O_EXCL, 0644);
+            int c2p[2];
+            int p2c[2];
+            struct flock fl;
+            char ch = 0;
+
+            if (lfd < 0 || write(lfd, "0123456789", 10) != 10
+                || pipe(c2p) != 0 || pipe(p2c) != 0) {
+                return 0;
+            }
+            memset(&fl, 0, sizeof(fl));
+            fl.l_type = F_WRLCK;
+            fl.l_whence = SEEK_SET;
+            fl.l_start = 0;
+            fl.l_len = 10;
+            if (fcntl(lfd, F_SETLK, &fl) != 0) {
+                return 0;
+            }
+            fl.l_type = F_RDLCK;
+            fl.l_start = 20;
+            fl.l_len = 10;
+            if (fcntl(lfd, F_SETLK, &fl) != 0) {
+                return 0;
+            }
+            cpid = fork();
+            if (cpid < 0) {
+                return 0;
+            }
+            if (cpid == 0) {
+                struct flock cfl;
+                char msg = 'O';
+                int rc;
+
+                (void)close(c2p[0]);
+                (void)close(p2c[1]);
+                /* Verify fork did NOT inherit locks: F_GETLK sees parent's WRLCK + PID. */
+                memset(&cfl, 0, sizeof(cfl));
+                cfl.l_type = F_RDLCK;
+                cfl.l_whence = SEEK_SET;
+                cfl.l_start = 0;
+                cfl.l_len = 10;
+                if (fcntl(lfd, F_GETLK, &cfl) != 0 || cfl.l_type != F_WRLCK
+                    || cfl.l_whence != SEEK_SET || cfl.l_start != 0 || cfl.l_len != 10
+                    || cfl.l_pid != getppid()) {
+                    _exit(81);
+                }
+                /* F_SETLK on parent's WRLCK fails with EAGAIN; shared RDLCK on [20,30) succeeds. */
+                cfl.l_type = F_WRLCK;
+                errno = 0;
+                if (fcntl(lfd, F_SETLK, &cfl) != -1 || errno != EAGAIN) {
+                    _exit(82);
+                }
+                cfl.l_type = F_RDLCK;
+                cfl.l_start = 20;
+                cfl.l_len = 10;
+                if (fcntl(lfd, F_SETLK, &cfl) != 0) {
+                    _exit(83);
+                }
+                /* Acquire WRLCK [40,50) and run symmetric EDEADLK handshake with parent. */
+                cfl.l_type = F_WRLCK;
+                cfl.l_start = 40;
+                cfl.l_len = 10;
+                if (fcntl(lfd, F_SETLK, &cfl) != 0 || write(c2p[1], "R", 1) != 1) {
+                    _exit(84);
+                }
+                cfl.l_type = F_WRLCK;
+                cfl.l_start = 0;
+                cfl.l_len = 10;
+                errno = 0;
+                rc = fcntl(lfd, F_SETLKW, &cfl);
+                if (rc == -1) {
+                    if (errno != EDEADLK) {
+                        _exit(85);
+                    }
+                    msg = 'D';
+                    cfl.l_type = F_UNLCK;
+                    cfl.l_start = 40;
+                    cfl.l_len = 10;
+                    if (fcntl(lfd, F_SETLK, &cfl) != 0) {
+                        _exit(86);
+                    }
+                }
+                if (write(c2p[1], &msg, 1) != 1 || read(p2c[0], &ch, 1) != 1) {
+                    _exit(87);
+                }
+                /* Release [0,50) if held, then wait for parent's close(dup_fd) to release [0,10)! */
+                cfl.l_type = F_UNLCK;
+                cfl.l_start = 0;
+                cfl.l_len = 0;
+                if (fcntl(lfd, F_SETLK, &cfl) != 0 || write(c2p[1], "U", 1) != 1
+                    || read(p2c[0], &ch, 1) != 1) {
+                    _exit(88);
+                }
+                /* Verify signal interruption (EINTR) on blocking F_SETLKW via CLOCK_MONOTONIC timer! */
+                {
+                    struct sigaction lsa;
+                    struct sigevent lsev;
+                    struct itimerspec lits;
+                    timer_t ltid = 0;
+
+                    memset(&lsa, 0, sizeof(lsa));
+                    lsa.sa_sigaction = on_sigusr1;
+                    lsa.sa_flags = SA_SIGINFO;
+                    sigemptyset(&lsa.sa_mask);
+                    sig_got_signo = 0;
+                    lsev.sigev_notify = SIGEV_SIGNAL;
+                    lsev.sigev_signo = SIGUSR1;
+                    lsev.sigev_value.sival_int = 0;
+                    memset(&lits, 0, sizeof(lits));
+                    lits.it_value.tv_nsec = 20000000L;
+                    cfl.l_type = F_WRLCK;
+                    cfl.l_start = 0;
+                    cfl.l_len = 10;
+                    if (sigaction(SIGUSR1, &lsa, NULL) != 0
+                        || timer_create(CLOCK_MONOTONIC, &lsev, &ltid) != 0
+                        || timer_settime(ltid, 0, &lits, NULL) != 0
+                        || (errno = 0, fcntl(lfd, F_SETLKW, &cfl) != -1 || errno != EINTR)
+                        || sig_got_signo != SIGUSR1
+                        || timer_delete(ltid) != 0
+                        || write(c2p[1], "I", 1) != 1) {
+                        _exit(90);
+                    }
+                }
+                cfl.l_type = F_WRLCK;
+                cfl.l_start = 0;
+                cfl.l_len = 10;
+                if (fcntl(lfd, F_SETLKW, &cfl) != 0 || write(c2p[1], "W", 1) != 1) {
+                    _exit(89);
+                }
+                _exit(0);
+            }
+            (void)close(c2p[1]);
+            (void)close(p2c[0]);
+            if (read(c2p[0], &ch, 1) != 1 || ch != 'R') {
+                return 0;
+            }
+            fl.l_type = F_WRLCK;
+            fl.l_whence = SEEK_SET;
+            fl.l_start = 40;
+            fl.l_len = 10;
+            errno = 0;
+            int prc = fcntl(lfd, F_SETLKW, &fl);
+            int p_deadlk = (prc == -1 && errno == EDEADLK);
+            if (prc == -1 && !p_deadlk) {
+                return 0;
+            }
+            if (p_deadlk) {
+                fl.l_type = F_UNLCK;
+                fl.l_start = 0;
+                fl.l_len = 10;
+                if (fcntl(lfd, F_SETLK, &fl) != 0) {
+                    return 0;
+                }
+            }
+            if (read(c2p[0], &ch, 1) != 1 || (p_deadlk ? ch != 'O' : ch != 'D')) {
+                return 0;
+            }
+            if (write(p2c[1], "G", 1) != 1 || read(c2p[0], &ch, 1) != 1 || ch != 'U') {
+                return 0;
+            }
+            /* Close-any-fd release: lock [0,10), dup(lfd), tell child, wait for EINTR ('I'),
+             * then close(dup_fd) -> child acquires [0,10)! */
+            fl.l_type = F_WRLCK;
+            fl.l_start = 0;
+            fl.l_len = 10;
+            int dup_lfd = dup(lfd);
+            if (dup_lfd < 0 || fcntl(lfd, F_SETLK, &fl) != 0
+                || write(p2c[1], "L", 1) != 1
+                || read(c2p[0], &ch, 1) != 1 || ch != 'I'
+                || close(dup_lfd) != 0
+                || read(c2p[0], &ch, 1) != 1 || ch != 'W'
+                || close(c2p[0]) != 0 || close(p2c[1]) != 0
+                || waitpid(cpid, &cstatus, 0) != cpid
+                || !WIFEXITED(cstatus) || WEXITSTATUS(cstatus) != 0
+                || close(lfd) != 0 || unlink("/pdir2/lockf") != 0) {
+                return 0;
+            }
+        }
         if (
             unlink("/dlink") != 0
             || unlink("/pdir2/pt_sym") != 0

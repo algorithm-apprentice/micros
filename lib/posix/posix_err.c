@@ -101,6 +101,12 @@ int micros_posix_errno_from_vfs(enum micros_vfs_result result)
         return MICROS_POSIX_EAGAIN;
     case MICROS_VFS_RESULT_LOOP:
         return MICROS_POSIX_ELOOP;
+    case MICROS_VFS_RESULT_DEADLK:
+        return MICROS_POSIX_EDEADLK;
+    case MICROS_VFS_RESULT_NO_LOCKS:
+        return MICROS_POSIX_ENOLCK;
+    case MICROS_VFS_RESULT_OVERFLOW:
+        return MICROS_POSIX_EOVERFLOW;
     }
     return MICROS_POSIX_EINVAL;
 }
@@ -180,7 +186,9 @@ const char *micros_posix_strerror_text(int errnum)
     case MICROS_POSIX_EPIPE: return "Broken pipe";
     case MICROS_POSIX_EDOM: return "Numerical argument out of domain";
     case MICROS_POSIX_ERANGE: return "Numerical result out of range";
+    case MICROS_POSIX_EDEADLK: return "Resource deadlock avoided";
     case MICROS_POSIX_ENAMETOOLONG: return "File name too long";
+    case MICROS_POSIX_ENOLCK: return "No locks available";
     case MICROS_POSIX_ENOSYS: return "Function not implemented";
     case MICROS_POSIX_ENOTEMPTY: return "Directory not empty";
     case MICROS_POSIX_ELOOP: return "Too many levels of symbolic links";

@@ -150,7 +150,8 @@ enum micros_application_client_error application_client_vfs_call(
         || !micros_vfs_result_is_defined(service_result)
         || application_client_read_u32(&message->payload[12]) != 0
         || (((request_type != MICROS_VFS_MESSAGE_STAT
-              && request_type != MICROS_VFS_MESSAGE_FSTAT)
+              && request_type != MICROS_VFS_MESSAGE_FSTAT
+              && request_type != MICROS_VFS_MESSAGE_FLOCK)
              || service_result != MICROS_VFS_RESULT_OK)
             && !application_client_bytes_zero(&message->payload[40], 8))
     ) {
@@ -200,6 +201,13 @@ enum micros_application_client_error application_client_vfs_call(
                 request_type,
                 candidate.descriptor, candidate.mode, candidate.count, candidate.position
             )
+        )
+        || (
+            candidate.result == MICROS_VFS_RESULT_OK
+            && request_type == MICROS_VFS_MESSAGE_FLOCK
+            && candidate.descriptor != MICROS_VFS_LOCK_RD
+            && candidate.descriptor != MICROS_VFS_LOCK_WR
+            && (candidate.uid != 0 || candidate.gid != 0)
         )
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;

@@ -173,6 +173,58 @@ int fcntl(int fd, int cmd, ...)
         }
         return 0;
     }
+    if (cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW) {
+        va_list ap;
+        struct flock *fl;
+        enum micros_vfs_flock_command vcmd;
+        enum micros_vfs_lock_type vtype;
+        enum micros_vfs_seek_whence vwhence;
+
+        va_start(ap, cmd);
+        fl = va_arg(ap, struct flock *);
+        va_end(ap);
+        if (fl == NULL) {
+            return micros_posix_set_errno(EFAULT);
+        }
+        vcmd = cmd == F_GETLK ? MICROS_VFS_FLOCK_GETLK
+            : (cmd == F_SETLK ? MICROS_VFS_FLOCK_SETLK : MICROS_VFS_FLOCK_SETLKW);
+        if (fl->l_type == F_RDLCK) {
+            vtype = MICROS_VFS_LOCK_RD;
+        } else if (fl->l_type == F_WRLCK) {
+            vtype = MICROS_VFS_LOCK_WR;
+        } else if (fl->l_type == F_UNLCK) {
+            vtype = MICROS_VFS_LOCK_UN;
+        } else {
+            return micros_posix_set_errno(EINVAL);
+        }
+        if (fl->l_whence == SEEK_SET) {
+            vwhence = MICROS_VFS_SEEK_SET;
+        } else if (fl->l_whence == SEEK_CUR) {
+            vwhence = MICROS_VFS_SEEK_CUR;
+        } else if (fl->l_whence == SEEK_END) {
+            vwhence = MICROS_VFS_SEEK_END;
+        } else {
+            return micros_posix_set_errno(EINVAL);
+        }
+        err = micros_application_flock(
+            (uint32_t)fd, vcmd, vtype, vwhence, (int64_t)fl->l_start, (int64_t)fl->l_len, &res
+        );
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            return micros_posix_fail_vfs(err, res.result);
+        }
+        if (cmd == F_GETLK) {
+            if (res.descriptor == MICROS_VFS_LOCK_UN) {
+                fl->l_type = F_UNLCK;
+            } else {
+                fl->l_type = res.descriptor == MICROS_VFS_LOCK_RD ? F_RDLCK : F_WRLCK;
+                fl->l_whence = SEEK_SET;
+                fl->l_start = (off_t)res.position;
+                fl->l_len = (off_t)res.count;
+                fl->l_pid = (pid_t)((uint64_t)res.uid | ((uint64_t)res.gid << 32));
+            }
+        }
+        return 0;
+    }
     if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
         uint32_t dup_flags = cmd == F_DUPFD_CLOEXEC ? MICROS_VFS_FD_CLOEXEC : 0;
 
