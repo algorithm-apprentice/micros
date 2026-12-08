@@ -559,8 +559,8 @@ static bool test_unit(void)
     CHECK(got.source == env.eps[4] && got.type == 0x333U && got.payload[0] == 0x32U);
     CHECK(validate_all(&env));
 
-    /* 5. WHITELIST chain + REPLY bypass + one-shot alarm (RS timed selective receive!) */
-    /* Filter 1: allow ONLY (eps[1], 0x701); Filter 2: allow kernel alarm notification */
+    /* 5. WHITELIST chain + REPLY bypass + REPLY_RECEIVE filtering + isolated kernel alarm! */
+    /* Filter 1: allow ONLY (eps[1], 0x701); Filter 2: allow ONLY MICROS_IPC_TYPE_KERNEL_ALARM */
     els[0] = (struct micros_ipc_filter_element){
         .flags = MICROS_IPC_FILTER_MATCH_SOURCE | MICROS_IPC_FILTER_MATCH_TYPE,
         .source = env.eps[1],
@@ -573,7 +573,7 @@ static bool test_unit(void)
     els[0] = (struct micros_ipc_filter_element){
         .flags = MICROS_IPC_FILTER_MATCH_SOURCE | MICROS_IPC_FILTER_MATCH_TYPE,
         .source = MICROS_ENDPOINT_NONE,
-        .msg_type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION,
+        .msg_type = MICROS_IPC_TYPE_KERNEL_ALARM,
     };
     CHECK(micros_ipc_filter_add(
               &env.filter_reg, &env.registry, &env.objects, env.eps[0],
@@ -605,49 +605,132 @@ static bool test_unit(void)
     consume_staged(&env, env.threads[0], &got, NULL);
     CHECK(got.source == env.eps[2] && got.type == 0x802U && got.payload[0] == 0x82U);
 
-    /* (b) Arm alarm (5000 ns = 50 ticks from now=1000 -> deadline=1050) and block in RECEIVE */
-    CHECK(micros_ipc_filter_set_alarm(
-              &env.filter_reg, &env.registry, &env.objects, env.eps[0], 5000U, 1000U
+    /* (a2) REPLY_RECEIVE with active whitelist: eps[1] calls eps[0] with 0x701 (allowed),
+     * eps[2] queues non-whitelisted 0x799, eps[0] calls REPLY_RECEIVE -> replies to eps[1],
+     * skips non-whitelisted eps[2] and blocks in RECEIVE(ANY)! */
+    msg = make_msg(0x701U, 0x71U);
+    CHECK(hold_thread(&env, env.threads[1]));
+    CHECK(micros_ipc_call_with_filter(
+              &env.registry, &env.filter_reg, &env.objects,
+              env.threads[1], env.eps[0], &msg, TEST_RECV_BUF
           ) == MICROS_IPC_OK);
     CHECK(hold_thread(&env, env.threads[0]));
     CHECK(micros_ipc_receive_with_async_and_filter(
               &env.registry, &env.async_reg, &env.filter_reg, &env.objects,
               env.threads[0], MICROS_ENDPOINT_ANY, TEST_RECV_BUF
           ) == MICROS_IPC_OK);
-    /* Non-whitelisted (eps[1], 0x702) and (eps[2], 0x701) do NOT wake eps[0] */
-    msg = make_msg(0x702U, 0x72U);
-    CHECK(hold_thread(&env, env.threads[1]));
-    CHECK(micros_ipc_send_with_filter(
-              &env.registry, &env.filter_reg, &env.objects, env.threads[1], env.eps[0], &msg
+    consume_staged(&env, env.threads[0], &got, NULL);
+    CHECK(got.source == env.eps[1] && got.type == 0x701U && got.reply_token != 0);
+    {
+        struct micros_ipc_message noise_m = make_msg(0x799U, 0x79U);
+        struct micros_ipc_message rep = make_msg(0x705U, 0x75U);
+
+        CHECK(hold_thread(&env, env.threads[2]));
+        CHECK(micros_ipc_send_with_filter(
+                  &env.registry, &env.filter_reg, &env.objects,
+                  env.threads[2], env.eps[0], &noise_m
+              ) == MICROS_IPC_OK);
+        CHECK(hold_thread(&env, env.threads[0]));
+        CHECK(micros_ipc_reply_receive_with_async_and_filter(
+                  &env.registry, &env.async_reg, &env.filter_reg, &env.objects,
+                  env.threads[0], got.reply_token, &rep, MICROS_ENDPOINT_ANY, TEST_RECV_BUF
+              ) == MICROS_IPC_OK);
+        /* eps[1] received reply; eps[0] skipped filtered eps[2] and blocked in RECEIVE! */
+        CHECK(thread_is_runnable(&env, env.threads[1]));
+        consume_staged(&env, env.threads[1], &got, NULL);
+        CHECK(got.source == env.eps[0] && got.type == 0x705U);
+        CHECK(!thread_is_runnable(&env, env.threads[0]));
+    }
+
+    /* Regression #1: binding runtime filter makes filter-unaware callers of
+     * micros_endpoint_registry_validate_objects() (TTY/grant/bootstrap validators) pass
+     * while filtered work coexists with a blocked receiver! */
+    micros_endpoint_bind_runtime_message_filter(
+        micros_ipc_filter_endpoint_predicate, &env.filter_reg
+    );
+    CHECK(micros_endpoint_registry_validate_objects(&env.registry, &env.objects)
+          == MICROS_ENDPOINT_OK);
+
+    /* (b) Unrelated kernel notification (PM_TIMER) is ISOLATED from MICROS_IPC_TYPE_KERNEL_ALARM:
+     * injecting PM_TIMER while eps[0] whitelists ONLY KERNEL_ALARM does NOT wake eps[0],
+     * stays coalesced in pending_kernel_events, and is NOT cleared when alarm fires or cancels! */
+    {
+        struct micros_ipc_kernel_notification_plan kplan;
+
+        CHECK(micros_ipc_prepare_kernel_notification_with_filter(
+                  &env.registry, &env.filter_reg, &env.objects,
+                  env.eps[0], MICROS_KERNEL_EVENT_PM_TIMER, &kplan
+              ) == MICROS_IPC_OK && !kplan.deliver_to_receiver);
+        micros_ipc_commit_kernel_notification_prevalidated(&env.registry, &env.objects, &kplan);
+        CHECK(!thread_is_runnable(&env, env.threads[0]));
+        CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_PM_TIMER) != 0);
+        CHECK(micros_endpoint_registry_validate_objects(&env.registry, &env.objects)
+              == MICROS_ENDPOINT_OK);
+    }
+
+    /* Arm alarm (5000 ns = 50 ticks from now=1000 -> deadline=1050) while eps[0] is blocked */
+    CHECK(micros_ipc_filter_set_alarm(
+              &env.filter_reg, &env.registry, &env.objects, env.eps[0], 5000U, 1000U
           ) == MICROS_IPC_OK);
-    CHECK(!thread_is_runnable(&env, env.threads[0]));
     /* Tick 1049: alarm has NOT expired yet */
     CHECK(micros_ipc_filter_check_alarms(&env.filter_reg, &env.registry, &env.objects, 1049U) == 0);
     CHECK(!thread_is_runnable(&env, env.threads[0]));
-    /* Tick 1050: alarm fires and wakes eps[0] via whitelisted kernel notification! */
+    /* Tick 1050: alarm fires with MICROS_IPC_TYPE_KERNEL_ALARM, waking eps[0] while preserving PM_TIMER! */
     CHECK(micros_ipc_filter_check_alarms(&env.filter_reg, &env.registry, &env.objects, 1050U) == 1);
     CHECK(thread_is_runnable(&env, env.threads[0]));
     consume_staged(&env, env.threads[0], &got, NULL);
-    CHECK(got.source == MICROS_ENDPOINT_NONE && got.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION);
-    {
-        uint64_t ev = 0;
+    CHECK(got.source == MICROS_ENDPOINT_NONE && got.type == MICROS_IPC_TYPE_KERNEL_ALARM);
+    CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_PM_TIMER) != 0);
 
-        for (size_t b = 0; b < 8; ++b) {
-            ev |= (uint64_t)got.payload[b] << (b * 8);
-        }
-        CHECK((ev & MICROS_KERNEL_EVENT_IPC_ALARM) != 0);
-    }
-
-    /* (c) Stale unconsumed alarm bit cleared by SET_ALARM(0) */
+    /* (c) Stale unconsumed alarm_pending is delivered on RECEIVE(ANY) OR cleared by SET_ALARM(0)
+     * WITHOUT clearing pending_kernel_events! */
     CHECK(micros_ipc_filter_set_alarm(
               &env.filter_reg, &env.registry, &env.objects, env.eps[0], 100U, 2000U
           ) == MICROS_IPC_OK);
     CHECK(micros_ipc_filter_check_alarms(&env.filter_reg, &env.registry, &env.objects, 2001U) == 1);
-    CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_IPC_ALARM) != 0);
+    CHECK(env.filter_reg.endpoints[0].alarm_pending == 1);
     CHECK(micros_ipc_filter_set_alarm(
               &env.filter_reg, &env.registry, &env.objects, env.eps[0], 0U, 2002U
           ) == MICROS_IPC_OK);
-    CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_IPC_ALARM) == 0);
+    CHECK(env.filter_reg.endpoints[0].alarm_pending == 0);
+    CHECK((env.registry.endpoints[0].pending_kernel_events & MICROS_KERNEL_EVENT_PM_TIMER) != 0);
+
+    /* Regression #2: public micros_ipc_receiver_enqueue() / commit_delivery() respect bound filter! */
+    micros_ipc_filter_bind_runtime_registry(&env.filter_reg);
+    CHECK(hold_thread(&env, env.threads[0]));
+    /* eps[0] still has pending PM_TIMER + queued eps[2](0x799), both filtered -> enqueue MUST succeed! */
+    CHECK(micros_ipc_receiver_enqueue(
+              &env.registry, &env.objects, env.threads[0], MICROS_ENDPOINT_ANY, TEST_RECV_BUF
+          ) == MICROS_IPC_OK);
+    CHECK(!thread_is_runnable(&env, env.threads[0]));
+    /* Matching SEND (eps[1], 0x701) wakes eps[0]! */
+    msg = make_msg(0x701U, 0x7au);
+    CHECK(hold_thread(&env, env.threads[1]));
+    CHECK(micros_ipc_send(&env.registry, &env.objects, env.threads[1], env.eps[0], &msg)
+          == MICROS_IPC_OK);
+    CHECK(thread_is_runnable(&env, env.threads[0]));
+    consume_staged(&env, env.threads[0], &got, NULL);
+    CHECK(got.source == env.eps[1] && got.type == 0x701U && got.payload[0] == 0x7au);
+    /* Queue another matching (eps[1], 0x701) and verify commit_delivery skips filtered PM_TIMER/0x799! */
+    msg = make_msg(0x701U, 0x7bu);
+    CHECK(hold_thread(&env, env.threads[1]));
+    CHECK(micros_ipc_send(&env.registry, &env.objects, env.threads[1], env.eps[0], &msg)
+          == MICROS_IPC_OK);
+    {
+        struct micros_thread_handle matched_sender = {0, 0};
+
+        CHECK(hold_thread(&env, env.threads[0]));
+        CHECK(micros_ipc_receiver_commit_delivery(
+                  &env.registry, &env.objects, env.threads[0],
+                  MICROS_ENDPOINT_ANY, TEST_RECV_BUF, &matched_sender
+              ) == MICROS_IPC_OK);
+        CHECK(matched_sender.slot == env.threads[1].slot);
+        consume_staged(&env, env.threads[0], &got, NULL);
+        CHECK(got.source == env.eps[1] && got.type == 0x701U && got.payload[0] == 0x7bu);
+        consume_staged(&env, env.threads[1], NULL, NULL);
+    }
+    micros_ipc_filter_bind_runtime_registry(NULL);
+    micros_endpoint_bind_runtime_message_filter(NULL, NULL);
 
     /* (d) Huge timeout saturates cleanly without overflow */
     CHECK(micros_ipc_filter_set_alarm(
@@ -663,8 +746,7 @@ static bool test_unit(void)
           ) == MICROS_IPC_OK
           && st.filter_type == MICROS_IPC_FILTER_TYPE_NONE
           && st.active_filters == 0 && st.pool_used == 0);
-    /* Drain eps[1] whose queued send to closed eps[0] got DEAD_ENDPOINT */
-    CHECK(thread_is_runnable(&env, env.threads[1]));
+    CHECK(thread_is_runnable(&env, env.threads[2]));
     CHECK(validate_all(&env));
     return true;
 }
@@ -739,7 +821,9 @@ static bool test_random_model(void)
     char trace[MODEL_TRACE_LEN][96];
     size_t trace_pos = 0;
     uint64_t now = 1000U;
-    static const uint32_t types[4] = {0x10U, 0x20U, 0x30U, MICROS_IPC_TYPE_KERNEL_NOTIFICATION};
+    static const uint32_t types[5] = {
+        0x10U, 0x20U, 0x30U, MICROS_IPC_TYPE_KERNEL_NOTIFICATION, MICROS_IPC_TYPE_KERNEL_ALARM
+    };
 
     memset(&ref, 0, sizeof(ref));
     memset(trace, 0, sizeof(trace));
@@ -772,7 +856,7 @@ static bool test_random_model(void)
                     els[i].source = (si == MODEL_PROCS - 1U) ? MICROS_ENDPOINT_NONE : env.eps[si];
                 }
                 if ((fl & MICROS_IPC_FILTER_MATCH_TYPE) != 0) {
-                    els[i].msg_type = types[(er >> 16) % 4U];
+                    els[i].msg_type = types[(er >> 16) % 5U];
                 }
             }
             snprintf(trace[trace_pos % MODEL_TRACE_LEN], sizeof(trace[0]),
@@ -1042,7 +1126,7 @@ static bool test_random_model(void)
                     ok = false;
                     break;
                 }
-                for (size_t t = 0; t < 4U; ++t) {
+                for (size_t t = 0; t < 5U; ++t) {
                     micros_endpoint_t probe_src = (i == 0) ? MICROS_ENDPOINT_NONE : env.eps[0];
 
                     if (micros_ipc_filter_allows(

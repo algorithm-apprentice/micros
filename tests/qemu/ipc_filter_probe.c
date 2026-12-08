@@ -192,7 +192,9 @@ static _Noreturn void run_peer(void)
         fail(303, 0);
     }
 
-    /* Phase 3: receive CALL(0x3001) from RS_RECV (which holds a strict whitelist) and REPLY 0x3002 */
+    /* Phase 3: receive CALL(0x3001) from RS_RECV (which holds a strict whitelist) and REPLY 0x3002;
+     * then test REPLY_RECEIVE under RS_RECV's whitelist (CALL 0x3005 -> REPLY 0x3006, queue
+     * non-whitelisted SENDA 0x3007, then SENDNB 0x3005 to wake RS_RECV's REPLY_RECEIVE!) */
     clear_bytes(&msg, sizeof(msg));
     if (micros_runtime_receive(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != rs_ep || msg.type != 0x3001U || msg.reply_token == 0) {
@@ -201,6 +203,19 @@ static _Noreturn void run_peer(void)
     rep = make_msg(0x3002U, 0x34U);
     if (micros_runtime_reply(msg.reply_token, &rep) != MICROS_SYSCALL_ABI_OK) {
         fail(305, 0);
+    }
+    msg = make_msg(0x3005U, 0x35U);
+    if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK || msg.type != 0x3006U) {
+        fail(311, msg.type);
+    }
+    set_async_entry(&batch[0], rs_ep, MICROS_IPC_ASYNC_FLAG_VALID, 0x3007U, 0x37U);
+    if (micros_runtime_senda(batch, 1) != 1
+        || (batch[0].flags & MICROS_IPC_ASYNC_FLAG_QUEUED) == 0) {
+        fail(312, (uint64_t)batch[0].flags);
+    }
+    msg = make_msg(0x3005U, 0x36U);
+    if (micros_runtime_sendnb(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
+        fail(313, 0);
     }
 
     /* Phase 4a: trigger NOISE flood via CALL, queue wrong-type async 0x4004, then send exact 0x4005 */
@@ -390,8 +405,31 @@ static _Noreturn void run_rs(void)
         || msg.source != peer_ep || msg.type != 0x3002U || msg.payload[0] != 0x34U) {
         fail(19, msg.type);
     }
+    /* Exercise REPLY_RECEIVE under active whitelist {(peer_ep, 0x3005)}! */
+    clear_bytes(&msg, sizeof(msg));
+    if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg) != MICROS_SYSCALL_ABI_OK
+        || msg.source != peer_ep || msg.type != 0x3005U || msg.reply_token == 0) {
+        fail(33, msg.type);
+    }
+    {
+        struct micros_ipc_message rep = make_msg(0x3006U, 0x38U);
+        struct micros_ipc_message next;
+
+        clear_bytes(&next, sizeof(next));
+        if (micros_runtime_reply_receive(msg.reply_token, &rep, MICROS_ENDPOINT_ANY, &next)
+                != MICROS_SYSCALL_ABI_OK
+            || next.source != peer_ep || next.type != 0x3005U || next.payload[0] != 0x36U) {
+            fail(34, next.type);
+        }
+    }
     if (micros_runtime_ipc_filter_clear() != 1) {
         fail(20, 0);
+    }
+    /* Drain PEER's filtered async 0x3007 that was skipped during REPLY_RECEIVE */
+    clear_bytes(&msg, sizeof(msg));
+    if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg) != MICROS_SYSCALL_ABI_OK
+        || msg.source != peer_ep || msg.type != 0x3007U || msg.payload[0] != 0x37U) {
+        fail(35, msg.type);
     }
 
     /* Phase 4a: RS timed selective receive succeeds before deadline while NOISE floods! */

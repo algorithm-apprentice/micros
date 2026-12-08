@@ -113,7 +113,7 @@ enum micros_ipc_error micros_ipc_send(
 enum micros_ipc_error micros_ipc_receive_with_async_and_filter(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
-    const struct micros_ipc_filter_registry *filter_reg,
+    struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     micros_endpoint_t source,
@@ -146,7 +146,9 @@ enum micros_ipc_error micros_ipc_receive_with_async_and_filter(
         return error;
     }
     if (selection.choice != IPC_RECEIVE_WAIT) {
-        return ipc_deliver_selected_receive_with_async(registry, async_reg, objects, &selection);
+        return ipc_deliver_selected_receive_with_async_and_filter(
+            registry, async_reg, filter_reg, objects, &selection
+        );
     }
     error = ipc_preflight_deadlock(registry, objects, handle, source, (struct micros_thread_handle){0, 0});
     if (error != MICROS_IPC_OK) {

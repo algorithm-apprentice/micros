@@ -167,7 +167,10 @@ static bool notification_message_is_valid(
     size_t index;
 
     if (
-        message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        (
+            message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            && message->type != MICROS_IPC_TYPE_KERNEL_ALARM
+        )
         || message->reply_token != 0
     ) {
         return false;
@@ -263,7 +266,9 @@ static bool staged_delivery_fields_are_valid(
     }
     if (
         thread->ipc_inbound_message.type
-        == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || thread->ipc_inbound_message.type
+            == MICROS_IPC_TYPE_KERNEL_ALARM
     ) {
         if (
             !notification_message_is_valid(
@@ -277,6 +282,9 @@ static bool staged_delivery_fields_are_valid(
                 == MICROS_ENDPOINT_NONE
         ) {
             return true;
+        }
+        if (thread->ipc_inbound_message.type == MICROS_IPC_TYPE_KERNEL_ALARM) {
+            return false;
         }
         return (
             source != NULL

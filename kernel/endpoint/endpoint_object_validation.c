@@ -380,12 +380,24 @@ micros_endpoint_registry_validate_objects_with_filter(
     return MICROS_ENDPOINT_OK;
 }
 
+static micros_endpoint_message_filter_fn bound_runtime_filter_fn;
+static const void *bound_runtime_filter_context;
+
+void micros_endpoint_bind_runtime_message_filter(
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
+)
+{
+    bound_runtime_filter_fn = filter_fn;
+    bound_runtime_filter_context = filter_context;
+}
+
 enum micros_endpoint_error micros_endpoint_registry_validate_objects(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
 {
     return micros_endpoint_registry_validate_objects_with_filter(
-        registry, objects, NULL, NULL
+        registry, objects, bound_runtime_filter_fn, bound_runtime_filter_context
     );
 }

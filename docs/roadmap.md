@@ -167,8 +167,8 @@ receiver-owned blacklist/whitelist IPC filters (`IPC_FILTER`, operation 23:
 pool, up to 4 homogeneous chained filters and 8 source/type rules per filter,
 matching across sync `SEND`/`CALL`/`SENDNB`, user/kernel `NOTIFY`, and async
 `SENDA` with unfiltered token-bound `REPLY`, plus `O(1)`-idle per-endpoint
-receive alarms `MICROS_KERNEL_EVENT_IPC_ALARM` and user-space
-`micros_runtime_receive_timed()` returning `TIMED_OUT`) close `B04-F005`
+receive alarms (`MICROS_IPC_TYPE_KERNEL_ALARM`, isolated from
+`pending_kernel_events`) and user-space `micros_runtime_receive_timed()` returning `TIMED_OUT`) close `B04-F005`
 ([ADR-0181](adr/0181-receiver-owned-ipc-filters-and-timed-receive.md),
 `ipc-filter`, `user-runtime`, `test-qemu-ipc-filter`).
 

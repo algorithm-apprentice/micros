@@ -12,6 +12,10 @@ void micros_ipc_filter_runtime_initialize(void)
 {
     micros_ipc_filter_registry_initialize(&authoritative_filter_registry);
     micros_ipc_filter_bind_runtime_registry(&authoritative_filter_registry);
+    micros_endpoint_bind_runtime_message_filter(
+        micros_ipc_filter_endpoint_predicate,
+        &authoritative_filter_registry
+    );
     filter_runtime_ready = true;
 }
 

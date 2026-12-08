@@ -1,6 +1,7 @@
 #include "kernel/ipc/ipc_filter.h"
 
 #include "kernel/ipc/ipc_internal.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/bootstrap.h"
 
 #define MICROS_IPC_FILTER_REGISTRY_MAGIC UINT64_C(0x49504346494c5452)
@@ -14,19 +15,43 @@ _Static_assert(
     "alarm bitmap requires MICROS_PROCESS_CAPACITY <= 64"
 );
 
-static const struct micros_ipc_filter_registry *bound_runtime_filter_registry;
+static struct micros_ipc_filter_registry *bound_runtime_filter_registry;
 
 void micros_ipc_filter_bind_runtime_registry(
-    const struct micros_ipc_filter_registry *filter_reg
+    struct micros_ipc_filter_registry *filter_reg
 )
 {
     bound_runtime_filter_registry = filter_reg;
 }
 
-const struct micros_ipc_filter_registry *
+struct micros_ipc_filter_registry *
 micros_ipc_filter_bound_runtime_registry(void)
 {
     return bound_runtime_filter_registry;
+}
+
+static bool filter_bytes_are_zero(const void *storage, size_t size)
+{
+    const uint8_t *bytes = storage;
+
+    for (size_t i = 0; i < size; ++i) {
+        if (bytes[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void canonicalize_alarm_message(struct micros_ipc_message *message)
+{
+    uint64_t ev = MICROS_KERNEL_EVENT_IPC_ALARM;
+
+    ipc_clear_bytes(message, sizeof(*message));
+    message->source = MICROS_ENDPOINT_NONE;
+    message->type = MICROS_IPC_TYPE_KERNEL_ALARM;
+    for (size_t i = 0; i < sizeof(ev); ++i) {
+        message->payload[i] = (uint8_t)(ev >> (i * 8));
+    }
 }
 
 static bool filter_source_is_canonical(micros_endpoint_t source)
@@ -71,7 +96,7 @@ static bool filter_endpoint_is_empty(const struct micros_ipc_filter_endpoint *ep
 {
     return ep->head == 0 && ep->tail == 0 && ep->filter_count == 0
         && ep->total_elements == 0 && ep->filter_type == MICROS_IPC_FILTER_TYPE_NONE
-        && ep->alarm_armed == 0 && ep->alarm_deadline == 0;
+        && ep->alarm_armed == 0 && ep->alarm_pending == 0 && ep->alarm_deadline == 0;
 }
 
 static bool filter_bind_endpoint_slot(
@@ -366,7 +391,7 @@ enum micros_ipc_error micros_ipc_filter_clear(
     if (!reclaim_endpoint_filter_chain(filter_reg, ep, &cleared)) {
         return MICROS_IPC_ERROR_INVARIANT;
     }
-    if (ep->alarm_armed == 0) {
+    if (ep->alarm_armed == 0 && ep->alarm_pending == 0) {
         ep->endpoint = MICROS_ENDPOINT_NONE;
     }
     *cleared_out = cleared;
@@ -398,6 +423,9 @@ enum micros_ipc_error micros_ipc_filter_status(
     }
     ep = &filter_reg->endpoints[rec->owner.slot];
     if (ep->endpoint != caller_endpoint) {
+        if (!filter_endpoint_is_empty(ep)) {
+            return MICROS_IPC_ERROR_INVARIANT;
+        }
         *status_out = (struct micros_ipc_filter_status){
             .version = MICROS_IPC_FILTER_ABI_VERSION,
             .filter_type = MICROS_IPC_FILTER_TYPE_NONE,
@@ -443,22 +471,28 @@ enum micros_ipc_error micros_ipc_filter_set_alarm(
     }
     slot = rec->owner.slot;
     ep = &filter_reg->endpoints[slot];
-    if (!filter_bind_endpoint_slot(ep, caller_endpoint)) {
+    if (ep->endpoint != caller_endpoint && !filter_endpoint_is_empty(ep)) {
         return MICROS_IPC_ERROR_INVARIANT;
     }
 
-    /* Clear any stale unconsumed alarm bit from an earlier timed wait. */
-    registry->endpoints[slot].pending_kernel_events &= ~MICROS_KERNEL_EVENT_IPC_ALARM;
-
     if (timeout_ns == 0) {
-        ep->alarm_armed = 0;
-        ep->alarm_deadline = 0;
-        filter_reg->armed_bitmap &= ~(UINT64_C(1) << slot);
-        if (ep->filter_count == 0) {
-            ep->endpoint = MICROS_ENDPOINT_NONE;
+        if (ep->endpoint == caller_endpoint) {
+            ep->alarm_armed = 0;
+            ep->alarm_pending = 0;
+            ep->alarm_deadline = 0;
+            filter_reg->armed_bitmap &= ~(UINT64_C(1) << slot);
+            if (ep->filter_count == 0) {
+                ep->endpoint = MICROS_ENDPOINT_NONE;
+            }
         }
         return MICROS_IPC_OK;
     }
+
+    if (!filter_bind_endpoint_slot(ep, caller_endpoint)) {
+        return MICROS_IPC_ERROR_INVARIANT;
+    }
+    /* Clear any stale unconsumed alarm from an earlier timed wait (never touches kernel notifications). */
+    ep->alarm_pending = 0;
 
     uint64_t ticks = timeout_ns / MICROS_IPC_FILTER_NS_PER_TICK
         + ((timeout_ns % MICROS_IPC_FILTER_NS_PER_TICK) != 0 ? UINT64_C(1) : UINT64_C(0));
@@ -494,28 +528,113 @@ size_t micros_ipc_filter_check_alarms(
     while (pending != 0) {
         size_t slot = (size_t)__builtin_ctzll(pending);
         struct micros_ipc_filter_endpoint *ep = &filter_reg->endpoints[slot];
+        struct micros_endpoint_selection dest;
+        struct ipc_queue_selection receiver;
+        struct micros_ipc_message alarm_msg;
+        enum micros_ipc_error sel_err;
 
         pending &= pending - UINT64_C(1);
         if (ep->alarm_armed == 0 || now_counter < ep->alarm_deadline) {
             continue;
         }
         micros_endpoint_t target_ep = ep->endpoint;
-        struct micros_ipc_kernel_notification_plan plan;
 
         ep->alarm_armed = 0;
         ep->alarm_deadline = 0;
         filter_reg->armed_bitmap &= ~(UINT64_C(1) << slot);
-        if (ep->filter_count == 0) {
-            ep->endpoint = MICROS_ENDPOINT_NONE;
+
+        if (ipc_admit_active_endpoint(registry, objects, target_ep, &dest) != MICROS_IPC_OK) {
+            if (ep->filter_count == 0 && ep->alarm_pending == 0) {
+                ep->endpoint = MICROS_ENDPOINT_NONE;
+            }
+            continue;
         }
-        if (micros_ipc_prepare_kernel_notification_with_filter(
-                registry, filter_reg, objects, target_ep, MICROS_KERNEL_EVENT_IPC_ALARM, &plan
-            ) == MICROS_IPC_OK) {
-            micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+        canonicalize_alarm_message(&alarm_msg);
+        sel_err = ipc_select_queue_filtered(
+            registry, filter_reg, objects, &dest, MICROS_IPC_QUEUE_RECEIVER,
+            MICROS_ENDPOINT_NONE, MICROS_IPC_TYPE_KERNEL_ALARM, &receiver
+        );
+        if (sel_err == MICROS_IPC_OK) {
+            struct micros_scheduler_ipc_wake_plan wake;
+
+            if (micros_scheduler_prepare_ipc_wake(
+                    objects, receiver.handle, MICROS_THREAD_RTS_IPC_RECEIVE, &wake
+                ) == MICROS_KERNEL_OBJECT_OK) {
+                struct micros_endpoint_record *dest_rec = &registry->endpoints[slot];
+                struct micros_thread *recv_thread = &objects->threads[receiver.handle.slot];
+                uintptr_t recv_buf = recv_thread->ipc_receive_buffer;
+
+                micros_scheduler_commit_ipc_wake_prevalidated(objects, &wake);
+                ipc_unlink_thread(
+                    objects, receiver.previous, receiver.handle,
+                    &dest_rec->receiver_head, &dest_rec->receiver_tail
+                );
+                recv_thread->ipc_queue_kind = MICROS_IPC_QUEUE_NONE;
+                recv_thread->ipc_next = (struct micros_thread_handle){0, 0};
+                recv_thread->ipc_receive_source = 0;
+                ipc_stage_delivery(recv_thread, recv_buf, &alarm_msg);
+                ep->alarm_pending = 0;
+                if (ep->filter_count == 0) {
+                    ep->endpoint = MICROS_ENDPOINT_NONE;
+                }
+                ++fired;
+            }
+        } else if (sel_err == MICROS_IPC_ERROR_NOT_READY) {
+            ep->alarm_pending = 1;
             ++fired;
+        } else if (ep->filter_count == 0 && ep->alarm_pending == 0) {
+            ep->endpoint = MICROS_ENDPOINT_NONE;
         }
     }
     return fired;
+}
+
+enum micros_ipc_error micros_ipc_filter_find_pending_alarm(
+    const struct micros_ipc_filter_registry *filter_reg,
+    uint16_t destination_slot,
+    micros_endpoint_t destination_endpoint,
+    micros_endpoint_t source_filter,
+    struct micros_ipc_message *message_out
+)
+{
+    const struct micros_ipc_filter_endpoint *ep;
+
+    if (filter_reg == NULL || source_filter != MICROS_ENDPOINT_ANY) {
+        return MICROS_IPC_ERROR_NOT_READY;
+    }
+    if (filter_reg->magic != MICROS_IPC_FILTER_REGISTRY_MAGIC
+        || destination_slot >= MICROS_PROCESS_CAPACITY || message_out == NULL) {
+        return MICROS_IPC_ERROR_INVARIANT;
+    }
+    ep = &filter_reg->endpoints[destination_slot];
+    if (ep->endpoint != destination_endpoint || ep->alarm_pending == 0) {
+        return MICROS_IPC_ERROR_NOT_READY;
+    }
+    if (!micros_ipc_filter_allows(
+            filter_reg, destination_slot, destination_endpoint,
+            MICROS_ENDPOINT_NONE, MICROS_IPC_TYPE_KERNEL_ALARM
+        )) {
+        return MICROS_IPC_ERROR_NOT_READY;
+    }
+    canonicalize_alarm_message(message_out);
+    return MICROS_IPC_OK;
+}
+
+void micros_ipc_filter_consume_pending_alarm(
+    struct micros_ipc_filter_registry *filter_reg,
+    uint16_t destination_slot
+)
+{
+    struct micros_ipc_filter_endpoint *ep;
+
+    if (filter_reg == NULL || destination_slot >= MICROS_PROCESS_CAPACITY) {
+        return;
+    }
+    ep = &filter_reg->endpoints[destination_slot];
+    ep->alarm_pending = 0;
+    if (ep->filter_count == 0 && ep->alarm_armed == 0) {
+        ep->endpoint = MICROS_ENDPOINT_NONE;
+    }
 }
 
 bool micros_ipc_filter_close_endpoint(
@@ -545,6 +664,7 @@ bool micros_ipc_filter_close_endpoint(
         return false;
     }
     ep->alarm_armed = 0;
+    ep->alarm_pending = 0;
     ep->alarm_deadline = 0;
     filter_reg->armed_bitmap &= ~(UINT64_C(1) << owner_proc.slot);
     ipc_clear_bytes(ep, sizeof(*ep));
@@ -566,11 +686,12 @@ bool micros_ipc_filter_registry_validate(
     size_t steps = 0;
 
     if (filter_reg == NULL || filter_reg->magic != MICROS_IPC_FILTER_REGISTRY_MAGIC
+        || filter_reg->reserved != 0
         || filter_reg->active_count > MICROS_IPC_FILTER_POOL_CAPACITY) {
         return false;
     }
 
-    /* Validate free list has no cycles and only FREE slots. */
+    /* Validate free list has no cycles and only clean FREE slots. */
     cur = filter_reg->free_head;
     while (cur != 0) {
         if (cur > MICROS_IPC_FILTER_POOL_CAPACITY || steps >= MICROS_IPC_FILTER_POOL_CAPACITY) {
@@ -581,8 +702,9 @@ bool micros_ipc_filter_registry_validate(
         const struct micros_ipc_filter_slot *s = &filter_reg->slots[idx];
 
         if ((free_seen & bit) != 0 || s->state != MICROS_IPC_FILTER_SLOT_FREE
-            || s->filter_type != 0 || s->element_count != 0 || s->owner_slot != 0
-            || s->owner_endpoint != 0) {
+            || s->filter_type != 0 || s->element_count != 0 || s->reserved0 != 0
+            || s->owner_slot != 0 || s->owner_endpoint != 0 || s->reserved1 != 0
+            || !filter_bytes_are_zero(s->elements, sizeof(s->elements))) {
             return false;
         }
         free_seen |= bit;
@@ -601,6 +723,7 @@ bool micros_ipc_filter_registry_validate(
             }
         } else if (s->state == MICROS_IPC_FILTER_SLOT_ACTIVE) {
             if ((free_seen & bit) != 0
+                || s->reserved0 != 0 || s->reserved1 != 0
                 || (s->filter_type != MICROS_IPC_FILTER_TYPE_BLACKLIST
                     && s->filter_type != MICROS_IPC_FILTER_TYPE_WHITELIST)
                 || s->element_count == 0
@@ -610,6 +733,11 @@ bool micros_ipc_filter_registry_validate(
             }
             for (size_t e = 0; e < s->element_count; ++e) {
                 if (!filter_element_is_valid(&s->elements[e])) {
+                    return false;
+                }
+            }
+            for (size_t e = s->element_count; e < MICROS_IPC_FILTER_MAX_ELEMENTS; ++e) {
+                if (!filter_bytes_are_zero(&s->elements[e], sizeof(s->elements[e]))) {
                     return false;
                 }
             }
@@ -635,12 +763,19 @@ bool micros_ipc_filter_registry_validate(
     for (size_t p = 0; p < MICROS_PROCESS_CAPACITY; ++p) {
         const struct micros_ipc_filter_endpoint *ep = &filter_reg->endpoints[p];
 
-        if (ep->alarm_armed > 1U) {
+        if (ep->alarm_armed > 1U || ep->alarm_pending > 1U || ep->reserved1 != 0) {
             return false;
         }
         if (ep->alarm_armed != 0) {
             expected_armed_bitmap |= UINT64_C(1) << p;
             if (ep->endpoint == MICROS_ENDPOINT_NONE || ep->alarm_deadline == 0) {
+                return false;
+            }
+        } else if (ep->alarm_deadline != 0) {
+            return false;
+        }
+        if (ep->alarm_armed != 0 || ep->alarm_pending != 0) {
+            if (ep->endpoint == MICROS_ENDPOINT_NONE) {
                 return false;
             }
             if (registry != NULL && objects != NULL) {
@@ -652,8 +787,27 @@ bool micros_ipc_filter_registry_validate(
                     return false;
                 }
             }
-        } else if (ep->alarm_deadline != 0) {
-            return false;
+        }
+        if (ep->alarm_pending != 0 && registry != NULL && objects != NULL) {
+            struct micros_thread_handle rcur = registry->endpoints[p].receiver_head;
+            size_t rsteps = 0;
+
+            while (rcur.slot != 0 || rcur.generation != 0) {
+                if (rcur.slot >= MICROS_THREAD_CAPACITY || rsteps >= MICROS_THREAD_CAPACITY) {
+                    return false;
+                }
+                const struct micros_thread *rt = &objects->threads[rcur.slot];
+
+                if (rt->ipc_receive_source == MICROS_ENDPOINT_ANY
+                    && micros_ipc_filter_allows(
+                        filter_reg, (uint16_t)p, ep->endpoint,
+                        MICROS_ENDPOINT_NONE, MICROS_IPC_TYPE_KERNEL_ALARM
+                    )) {
+                    return false;
+                }
+                rcur = rt->ipc_next;
+                ++rsteps;
+            }
         }
 
         if (ep->filter_count == 0) {
@@ -661,7 +815,8 @@ bool micros_ipc_filter_registry_validate(
                 || ep->filter_type != MICROS_IPC_FILTER_TYPE_NONE) {
                 return false;
             }
-            if (ep->alarm_armed == 0 && ep->endpoint != MICROS_ENDPOINT_NONE) {
+            if (ep->alarm_armed == 0 && ep->alarm_pending == 0
+                && ep->endpoint != MICROS_ENDPOINT_NONE) {
                 return false;
             }
             continue;

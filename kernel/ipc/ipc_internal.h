@@ -123,6 +123,7 @@ struct ipc_pending_notification_plan {
 
 enum ipc_receive_choice {
     IPC_RECEIVE_WAIT = 0,
+    IPC_RECEIVE_ALARM,
     IPC_RECEIVE_NOTIFICATION,
     IPC_RECEIVE_SENDER,
     IPC_RECEIVE_ASYNC,
@@ -174,6 +175,13 @@ enum micros_ipc_error ipc_deliver_selected_receive(
 enum micros_ipc_error ipc_deliver_selected_receive_with_async(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
+    struct micros_kernel_objects *objects,
+    const struct ipc_receive_selection *selection
+);
+enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
+    struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
+    struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     const struct ipc_receive_selection *selection
 );
@@ -253,7 +261,7 @@ enum micros_ipc_error micros_ipc_notify_with_filter(
 enum micros_ipc_error micros_ipc_receive_with_async_and_filter(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
-    const struct micros_ipc_filter_registry *filter_reg,
+    struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     micros_endpoint_t source,
@@ -262,7 +270,7 @@ enum micros_ipc_error micros_ipc_receive_with_async_and_filter(
 enum micros_ipc_error micros_ipc_reply_receive_with_async_and_filter(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
-    const struct micros_ipc_filter_registry *filter_reg,
+    struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle replier,
     uint64_t reply_token,

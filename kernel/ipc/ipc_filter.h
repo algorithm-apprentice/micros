@@ -34,7 +34,7 @@ struct micros_ipc_filter_endpoint {
     uint8_t filter_type;
     uint8_t filter_count;
     uint8_t alarm_armed;
-    uint8_t reserved0;
+    uint8_t alarm_pending;
     uint16_t head;
     uint16_t tail;
     uint16_t total_elements;
@@ -57,10 +57,10 @@ void micros_ipc_filter_registry_initialize(
 );
 
 void micros_ipc_filter_bind_runtime_registry(
-    const struct micros_ipc_filter_registry *filter_reg
+    struct micros_ipc_filter_registry *filter_reg
 );
 
-const struct micros_ipc_filter_registry *
+struct micros_ipc_filter_registry *
 micros_ipc_filter_bound_runtime_registry(void);
 
 bool micros_ipc_filter_registry_validate(
@@ -127,6 +127,19 @@ size_t micros_ipc_filter_check_alarms(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     uint64_t now_counter
+);
+
+enum micros_ipc_error micros_ipc_filter_find_pending_alarm(
+    const struct micros_ipc_filter_registry *filter_reg,
+    uint16_t destination_slot,
+    micros_endpoint_t destination_endpoint,
+    micros_endpoint_t source_filter,
+    struct micros_ipc_message *message_out
+);
+
+void micros_ipc_filter_consume_pending_alarm(
+    struct micros_ipc_filter_registry *filter_reg,
+    uint16_t destination_slot
 );
 
 bool micros_ipc_filter_close_endpoint(

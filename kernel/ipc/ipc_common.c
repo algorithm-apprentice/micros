@@ -250,7 +250,11 @@ bool micros_ipc_thread_has_staged_kernel_notification(
         && thread->ipc_staged_result == MICROS_IPC_OK
         && thread->ipc_inbound_message.source
             == MICROS_ENDPOINT_NONE
-        && thread->ipc_inbound_message.type
-            == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        && (
+            thread->ipc_inbound_message.type
+                == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            || thread->ipc_inbound_message.type
+                == MICROS_IPC_TYPE_KERNEL_ALARM
+        )
     );
 }

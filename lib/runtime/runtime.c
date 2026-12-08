@@ -548,7 +548,7 @@ micros_runtime_result_t micros_runtime_receive_timed(
         els[1] = (struct micros_ipc_filter_element){
             .flags = MICROS_IPC_FILTER_MATCH_SOURCE | MICROS_IPC_FILTER_MATCH_TYPE,
             .source = MICROS_ENDPOINT_NONE,
-            .msg_type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION,
+            .msg_type = MICROS_IPC_TYPE_KERNEL_ALARM,
             .reserved = 0U,
         };
         res = micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_WHITELIST, els, 2U);
@@ -572,16 +572,9 @@ micros_runtime_result_t micros_runtime_receive_timed(
     if (
         res == MICROS_SYSCALL_ABI_OK
         && message->source == MICROS_ENDPOINT_NONE
-        && message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        && message->type == MICROS_IPC_TYPE_KERNEL_ALARM
     ) {
-        uint64_t ev = 0;
-
-        for (size_t i = 0; i < 8; ++i) {
-            ev |= (uint64_t)message->payload[i] << (i * 8);
-        }
-        if ((ev & MICROS_KERNEL_EVENT_IPC_ALARM) != 0) {
-            return MICROS_SYSCALL_ABI_TIMED_OUT;
-        }
+        return MICROS_SYSCALL_ABI_TIMED_OUT;
     }
     return res;
 }

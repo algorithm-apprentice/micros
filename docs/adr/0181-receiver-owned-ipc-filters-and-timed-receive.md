@@ -64,9 +64,15 @@ A receiver-owned filter mechanism must satisfy six architectural constraints:
   (and `MICROS_IPC_ABI_TIMED_OUT = -14` in `include/micros/ipc_abi.h`) so
   timed selective receive distinguishes timeout from nonblocking `WOULD_BLOCK`
   (`-13`).
-- Add `MICROS_KERNEL_EVENT_IPC_ALARM = UINT64_C(0x200)` in
-  `include/micros/bootstrap.h` as the dedicated kernel-origin notification bit
-  for per-endpoint receive alarms.
+- Add `MICROS_IPC_TYPE_KERNEL_ALARM = (MICROS_IPC_TYPE_KERNEL_MASK | 0x2)` in
+  `include/micros/ipc.h` and `MICROS_KERNEL_EVENT_IPC_ALARM = UINT64_C(0x200)`
+  in `include/micros/bootstrap.h`. Receive alarms use their own kernel message
+  type and per-endpoint `alarm_pending` flag rather than sharing
+  `pending_kernel_events` / `MICROS_IPC_TYPE_KERNEL_NOTIFICATION`, so
+  whitelisting `MICROS_IPC_TYPE_KERNEL_ALARM` isolates timed selective receive
+  completely from unrelated kernel-origin notifications (IRQs, `PM_TIMER`,
+  `SCHED_*`, `VM_PAGEFAULT`, `DIAGNOSTIC`) with zero unmatched `OK` delivery
+  and zero event-bit loss.
 
 ### 2. Privilege Profile Authority
 
@@ -121,10 +127,11 @@ A receiver-owned filter mechanism must satisfy six architectural constraints:
     `a2..a4 = 0`. Copies `struct micros_ipc_filter_status` via Sv39 `WRITE`
     span translation and returns `OK`.
   - `MICROS_IPC_FILTER_SET_ALARM = 5`: `a1 = timeout_ns`, `a2..a4 = 0`.
-    Clears any stale unconsumed `MICROS_KERNEL_EVENT_IPC_ALARM` bit on the
-    caller's endpoint; if `timeout_ns == 0`, disarms the caller's alarm;
-    otherwise arms a one-shot deadline `now + max(1, ceil(timeout_ns / ns_per_tick))`
-    (saturating at `UINT64_MAX`) in `armed_bitmap`. Returns `OK`.
+    Clears any stale unconsumed `alarm_pending` state on the caller's filter
+    endpoint without modifying `pending_kernel_events`; if `timeout_ns == 0`,
+    disarms the caller's alarm; otherwise arms a one-shot deadline
+    `now + max(1, ceil(timeout_ns / ns_per_tick))` (saturating at `UINT64_MAX`)
+    in `armed_bitmap`. Returns `OK`.
 
 ### 4. Matching Semantics Across All Four Delivery Paths
 
@@ -149,14 +156,18 @@ Delivery behavior:
 2. **Queued sync `SEND` / `CALL` in `RECEIVE` / `REPLY_RECEIVE`**: skips
    filtered senders on `sender_head` without reordering; they remain deliverable
    once the filter changes or is cleared.
-3. **Immediate and pending `NOTIFY` (user and kernel-origin)**: notifications
-   are tested with `type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION` and
-   `source = notifier_ep` (or `MICROS_ENDPOINT_NONE` for kernel-origin
-   notifications including `MICROS_KERNEL_EVENT_IPC_ALARM`). Rejected immediate
-   notifications coalesce into `pending_events` / `pending_kernel_events`
-   rather than being dropped; pending-notification scan during `RECEIVE` /
-   `REPLY_RECEIVE` skips filtered pending sources and continues scanning other
-   pending sources before falling through to sync senders and async messages.
+3. **Immediate and pending `NOTIFY` (user and kernel-origin) and receive
+   alarms**: notifications are tested with
+   `type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION` and `source = notifier_ep` (or
+   `MICROS_ENDPOINT_NONE` for kernel-origin notifications); per-endpoint
+   receive alarms are tested with `type = MICROS_IPC_TYPE_KERNEL_ALARM` and
+   `source = MICROS_ENDPOINT_NONE`. Rejected immediate notifications coalesce
+   into `pending_events` / `pending_kernel_events` and rejected immediate
+   alarms set per-endpoint `alarm_pending = 1` rather than being dropped or
+   mutating `pending_kernel_events`; pending scan during `RECEIVE` /
+   `REPLY_RECEIVE` skips filtered pending alarms and notifications and
+   continues scanning remaining sources before falling through to sync senders
+   and async messages.
 4. **Immediate and queued async `SENDA`**: rejected immediate `SENDA` either
    returns per-entry `WOULD_BLOCK` (if `DONT_QUEUE`) or enqueues into the
    bounded async pool; `micros_ipc_async_find_pending_with_filter()` skips
@@ -167,15 +178,16 @@ Delivery behavior:
 ### 5. Dedicated Pool, Runtime Hooks, and Timed Selective Receive
 
 - Dedicated sidecar registry `struct micros_ipc_filter_registry` lives in
-  `kernel/ipc/ipc_filter.{h,c}` (~5.5 KB static storage; zero growth to
-  `struct micros_endpoint_registry` or `struct micros_thread`).
+  `kernel/ipc/ipc_filter.{h,c}` (6,168 bytes / ~6.0 KB static storage; zero
+  growth to `struct micros_endpoint_registry` or `struct micros_thread`).
 - `kernel/ipc/ipc_filter_runtime.{h,c}` initializes and binds the authoritative
   filter registry alongside `ipc_async_runtime` inside
-  `micros_ipc_runtime_initialize()`, validates all three registries together
-  via filter-aware `micros_endpoint_registry_validate_objects_with_filter()`
-  and `micros_ipc_async_registry_validate_with_filter()`, checks expired alarms
-  in `O(1)` idle / `O(armed)` active from `scheduler_return.c` and
-  `scheduler_interrupt.c`, and reclaims filters + armed alarms on
+  `micros_ipc_runtime_initialize()`, binds the filter predicate into
+  `micros_endpoint_bind_runtime_message_filter()` so all endpoint validators
+  (including TTY, grant, bootstrap, and IPC runtime validation) respect active
+  filters without coupling `kernel/endpoint/` to `kernel/ipc/`, checks expired
+  alarms in `O(1)` idle / `O(armed)` active from `scheduler_return.c` and
+  `scheduler_interrupt.c`, and reclaims filters + armed/pending alarms on
   `PM_CONTROL_EXIT_BEGIN`, `PM_CONTROL_KILL_BEGIN`, and `PM_CONTROL_EXIT_DETACH`.
 - User-space helpers in `include/micros/runtime.h` and `lib/runtime/runtime.c`:
   `micros_runtime_ipc_filter_add()`, `micros_runtime_ipc_filter_clear()`,

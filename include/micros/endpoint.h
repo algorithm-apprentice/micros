@@ -147,6 +147,11 @@ typedef bool (*micros_endpoint_message_filter_fn)(
     uint32_t message_type
 );
 
+void micros_endpoint_bind_runtime_message_filter(
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
+);
+
 enum micros_endpoint_error micros_endpoint_registry_validate_objects(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
