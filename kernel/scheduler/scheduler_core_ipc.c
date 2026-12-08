@@ -279,6 +279,8 @@ enum micros_kernel_object_error micros_scheduler_commit_current_ipc(
         || thread->ready_linked
     ) {
         return MICROS_KERNEL_OBJECT_ERROR_STATE;
+    } else if (thread->voluntary_switches < UINT32_MAX) {
+        ++thread->voluntary_switches;
     }
     clear_current_ipc_guard(guard);
     return MICROS_KERNEL_OBJECT_OK;

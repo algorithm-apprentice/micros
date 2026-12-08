@@ -1323,6 +1323,193 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     return true;
 }
 
+static bool test_trace_and_rusage_lifecycle(
+    struct pm_control_execution_test_context *context
+)
+{
+    struct micros_process_handle child;
+    struct micros_thread_handle child_thread;
+    struct micros_pm_rusage_snapshot rusage;
+    struct micros_pm_control_trace_regs_plan regs_plan;
+    struct micros_pm_control_trace_mem_plan mem_plan;
+    struct micros_pm_control_trace_resume_plan resume_plan;
+    struct micros_pm_control_signal_stop_plan stop_plan;
+    struct micros_pm_control_exit_begin_plan kill_plan;
+    struct micros_user_context patched;
+    uint32_t child_endpoint;
+
+    EXPECT_TRUE(
+        pm_control_execution_test_initialize_fixture(context)
+        && pm_control_execution_test_activate_child(context, &child_thread)
+    );
+    child = context->child;
+    child_endpoint = pm_control_execution_test_process_endpoint(child);
+
+    /* 1. RUSAGE_READ returns ticks, faults, switches, and frame-backed maxrss_kib. */
+    context->objects.threads[child_thread.slot].cpu_counter_ticks = 123;
+    context->objects.threads[child_thread.slot].sys_counter_ticks = 45;
+    context->objects.threads[child_thread.slot].page_faults = 7;
+    context->objects.threads[child_thread.slot].voluntary_switches = 9;
+    context->objects.threads[child_thread.slot].involuntary_switches = 2;
+    EXPECT_TRUE(
+        micros_pm_control_rusage_read_snapshot(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            &context->ownership, child_endpoint, &rusage
+        ) == MICROS_PM_CONTROL_OK
+        && rusage.version == MICROS_PM_RUSAGE_SNAPSHOT_VERSION
+        && rusage.size == MICROS_PM_RUSAGE_SNAPSHOT_SIZE
+        && rusage.utime_ns == 12300
+        && rusage.stime_ns == 4500
+        && rusage.minflt == 7
+        && rusage.majflt == 0
+        && rusage.nvcsw == 9
+        && rusage.nivcsw == 2
+        && rusage.maxrss_kib
+            == context->ownership.process_frames[child.slot].count * 4U
+    );
+
+    /* 2. TRACE_REGS and TRACE_MEM reject running (non-stopped) application. */
+    EXPECT_TRUE(
+        micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, NULL, &regs_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && micros_pm_control_trace_mem_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, MICROS_APPLICATION_ENTRY, 8, &mem_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && micros_pm_control_trace_resume_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &resume_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+
+    /* 3. Stop child -> GETREGS/SETREGS (canonicalizing sstatus, rejecting bad sepc) & TRACE_MEM ok. */
+    EXPECT_TRUE(
+        micros_pm_control_signal_stop_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, &stop_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
+
+    EXPECT_TRUE(
+        micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, NULL, &regs_plan
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_trace_mem_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, MICROS_APPLICATION_ENTRY, 8, &mem_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    patched = regs_plan.context;
+    patched.a0 = UINT64_C(0x13579bdf);
+    patched.sepc = MICROS_APPLICATION_ENTRY + 4;
+    patched.sstatus = UINT64_MAX; /* attempt privilege escalation -> must be canonicalized */
+    EXPECT_TRUE(
+        micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, &patched, &regs_plan
+        ) == MICROS_PM_CONTROL_OK
+        && regs_plan.context.sstatus != UINT64_MAX
+        && regs_plan.context.a0 == UINT64_C(0x13579bdf)
+    );
+    micros_pm_control_trace_regs_commit_prevalidated(&context->objects, &regs_plan);
+    EXPECT_TRUE(
+        context->objects.threads[child_thread.slot].user_context.a0 == UINT64_C(0x13579bdf)
+        && context->objects.threads[child_thread.slot].user_context.sepc
+            == MICROS_APPLICATION_ENTRY + 4
+    );
+    /* Non-canonical / unaligned sepc must be rejected! */
+    patched.sepc = MICROS_APPLICATION_ENTRY + 1;
+    EXPECT_TRUE(
+        micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, &patched, &regs_plan
+        ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
+    );
+    patched.sepc = UINT64_C(0x80200000);
+    EXPECT_TRUE(
+        micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, &patched, &regs_plan
+        ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
+    );
+
+    /* 4. PM_CLAIMED fault stop (e.g. ebreak) allows GETREGS/SETREGS and TRACE_RESUME! */
+    EXPECT_TRUE(
+        micros_pm_control_signal_stop_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, &stop_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
+    EXPECT_TRUE(
+        micros_thread_runtime_flags_set(
+            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+        ) == MICROS_KERNEL_OBJECT_OK
+    );
+    context->vm.faults[child.slot] = (struct micros_vm_fault_record){
+        .state = MICROS_VM_FAULT_STATE_PM_CLAIMED,
+        .cause = 3, /* BREAKPOINT */
+        .endpoint = child_endpoint,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, NULL, &regs_plan
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_trace_resume_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &resume_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_trace_resume_commit_prevalidated(
+        &context->objects, &context->vm, &resume_plan
+    );
+    EXPECT_TRUE(
+        context->vm.faults[child.slot].state == MICROS_VM_FAULT_STATE_NONE
+        && context->objects.threads[child_thread.slot].runtime_flags == 0
+        && context->objects.threads[child_thread.slot].ready_linked
+    );
+
+    /* 5. During EXIT_STOPPED (core-dump window), read-only RUSAGE/REGS/MEM succeed, writes fail! */
+    EXPECT_TRUE(
+        micros_pm_control_kill_begin_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, &kill_plan
+        ) == MICROS_PM_CONTROL_OK
+    );
+    micros_pm_control_kill_begin_commit_prevalidated(
+        &context->control, &context->objects, &context->endpoints, &context->vm, &kill_plan
+    );
+    EXPECT_TRUE(
+        micros_pm_control_rusage_read_snapshot(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            &context->ownership, child_endpoint, &rusage
+        ) == MICROS_PM_CONTROL_OK
+        && rusage.utime_ns == 12300
+        && micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, NULL, &regs_plan
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_trace_regs_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, &regs_plan.context, &regs_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && micros_pm_control_trace_mem_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, false, MICROS_APPLICATION_ENTRY, 64, &mem_plan
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_trace_mem_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            child_endpoint, true, MICROS_APPLICATION_ENTRY, 8, &mem_plan
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+    );
+    return true;
+}
+
 bool test_exit_begin_detach_release(
     struct pm_control_execution_test_context *context
 )
@@ -1344,5 +1531,6 @@ bool test_exit_begin_detach_release(
         && test_transactional_exec_lifecycle(context)
         && test_fork_prepare_activate_and_abort(context)
         && test_signal_stage_return_stop_and_kill_begin(context)
+        && test_trace_and_rusage_lifecycle(context)
     );
 }

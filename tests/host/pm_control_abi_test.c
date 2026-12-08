@@ -514,6 +514,78 @@ static bool test_abort_decode_rejections(void)
     return true;
 }
 
+static bool test_trace_decodes(void)
+{
+    struct micros_pm_control_request request;
+    struct micros_syscall_arguments args = {
+        .a0 = MICROS_PM_CONTROL_RUSAGE_READ,
+        .a1 = 0x101U,
+        .a2 = UINT64_C(0x40008000),
+        .a3 = MICROS_PM_RUSAGE_SNAPSHOT_SIZE,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_RUSAGE_READ
+        && request.endpoint == 0x101U
+        && request.output_address == UINT64_C(0x40008000)
+    );
+    args.a3 = MICROS_PM_RUSAGE_SNAPSHOT_SIZE - 8;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+
+    args = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_TRACE_REGS,
+        .a1 = 0x101U,
+        .a2 = 1,
+        .a3 = UINT64_C(0x40008000),
+        .a4 = sizeof(struct micros_user_context),
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_TRACE_REGS
+        && request.trace_write == 1
+        && request.output_address == UINT64_C(0x40008000)
+    );
+    args.a2 = 2;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+
+    args = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_TRACE_MEM,
+        .a1 = 0x101U,
+        .a2 = 0,
+        .a3 = UINT64_C(0x40001000),
+        .a4 = UINT64_C(0x40009000),
+        .a5 = 64,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_TRACE_MEM
+        && request.trace_write == 0
+        && request.trace_address == UINT64_C(0x40001000)
+        && request.output_address == UINT64_C(0x40009000)
+        && request.trace_length == 64
+    );
+    args.a5 = MICROS_PM_TRACE_MEM_MAX + 1;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+
+    args = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_TRACE_RESUME,
+        .a1 = 0x101U,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_TRACE_RESUME
+        && request.endpoint == 0x101U
+    );
+    args.a2 = 1;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+    return true;
+}
+
 bool test_contract_and_decode(void)
 {
     return (
@@ -521,6 +593,7 @@ bool test_contract_and_decode(void)
         && test_reservation_decodes()
         && test_execution_decodes()
         && test_exit_decodes()
+        && test_trace_decodes()
         && test_reserve_decode_rejections()
         && test_abort_decode_rejections()
     );

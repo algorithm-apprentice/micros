@@ -290,6 +290,78 @@ static enum micros_syscall_abi_result decode_timer_command(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static enum micros_syscall_abi_result decode_trace_command(
+    const struct micros_syscall_arguments *arguments,
+    struct micros_pm_control_request *candidate
+)
+{
+    if (
+        arguments->a1 > UINT32_MAX
+        || arguments->a1 == MICROS_ENDPOINT_NONE
+        || arguments->a1 == MICROS_ENDPOINT_ANY
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    candidate->command = (uint32_t)arguments->a0;
+    candidate->endpoint = (uint32_t)arguments->a1;
+    if (arguments->a0 == MICROS_PM_CONTROL_RUSAGE_READ) {
+        if (
+            arguments->a2 == 0
+            || (arguments->a2 % 8) != 0
+            || arguments->a3 != MICROS_PM_RUSAGE_SNAPSHOT_SIZE
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->output_address = arguments->a2;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (arguments->a0 == MICROS_PM_CONTROL_TRACE_REGS) {
+        if (
+            arguments->a2 > 1
+            || arguments->a3 == 0
+            || (arguments->a3 % 8) != 0
+            || arguments->a4 != sizeof(struct micros_user_context)
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->trace_write = (uint32_t)arguments->a2;
+        candidate->output_address = arguments->a3;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (arguments->a0 == MICROS_PM_CONTROL_TRACE_MEM) {
+        if (
+            arguments->a2 > 1
+            || arguments->a3 == 0
+            || arguments->a4 == 0
+            || arguments->a5 == 0
+            || arguments->a5 > MICROS_PM_TRACE_MEM_MAX
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate->trace_write = (uint32_t)arguments->a2;
+        candidate->trace_address = arguments->a3;
+        candidate->output_address = arguments->a4;
+        candidate->trace_length = (uint32_t)arguments->a5;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (
+        arguments->a2 != 0
+        || arguments->a3 != 0
+        || arguments->a4 != 0
+        || arguments->a5 != 0
+        || arguments->a6 != 0
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 enum micros_syscall_abi_result micros_pm_control_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_pm_control_request *request
@@ -360,6 +432,13 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         || arguments->a0 == MICROS_PM_CONTROL_TIMER_ARM
     ) {
         result = decode_timer_command(arguments, &candidate);
+    } else if (
+        arguments->a0 == MICROS_PM_CONTROL_RUSAGE_READ
+        || arguments->a0 == MICROS_PM_CONTROL_TRACE_REGS
+        || arguments->a0 == MICROS_PM_CONTROL_TRACE_MEM
+        || arguments->a0 == MICROS_PM_CONTROL_TRACE_RESUME
+    ) {
+        result = decode_trace_command(arguments, &candidate);
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

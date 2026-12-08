@@ -1,0 +1,369 @@
+#include "kernel/pm/pm_control_syscall_internal.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "kernel/tty/tty_handoff_runtime.h"
+#include "lib/runtime/memory.h"
+#include "micros/frame_ownership.h"
+#include "micros/sv39.h"
+#include "micros/user_address_space.h"
+#include "micros/user_execution.h"
+
+struct trace_user_span {
+    uintptr_t physical_address;
+    size_t length;
+};
+
+static enum micros_syscall_abi_result translate_user_spans(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    struct micros_process_handle process,
+    uint64_t user_va,
+    size_t total_len,
+    uint32_t required_perm,
+    bool reject_shared_cow_write,
+    struct trace_user_span spans[2],
+    size_t *span_count_out,
+    bool *hit_exec_out
+)
+{
+    uint64_t current = user_va;
+    size_t remaining = total_len;
+    size_t count = 0;
+    struct micros_tty_device_authority device_authority;
+    enum micros_tty_device_authority_status device_status;
+
+    if (hit_exec_out != NULL) {
+        *hit_exec_out = false;
+    }
+    if (
+        total_len == 0
+        || total_len > MICROS_PM_TRACE_MEM_MAX
+        || user_va < MICROS_USER_VIRTUAL_BASE
+        || total_len > MICROS_USER_VIRTUAL_END
+        || user_va > MICROS_USER_VIRTUAL_END - total_len
+    ) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    device_status = micros_tty_handoff_runtime_inspect_device_binding(
+        runtime->objects, &device_authority
+    );
+    if (device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (
+        device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        && micros_tty_device_range_intersects(
+            &device_authority, process, (uintptr_t)user_va, total_len
+        )
+    ) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+
+    while (remaining != 0) {
+        uint64_t physical_address = 0;
+        uint32_t permissions = 0;
+        size_t contiguous = 0;
+        size_t chunk;
+        enum micros_user_address_space_error error;
+
+        if (count >= 2) {
+            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        }
+        error = micros_user_address_space_translate(
+            process, current, &physical_address, &permissions, &contiguous
+        );
+        if (
+            error == MICROS_USER_ADDRESS_SPACE_ERROR_RANGE
+            || error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+            || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
+        ) {
+            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        }
+        if (error != MICROS_USER_ADDRESS_SPACE_OK || contiguous == 0) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        if ((permissions & required_perm) != required_perm) {
+            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        }
+        if (reject_shared_cow_write && runtime->ownership != NULL) {
+            struct micros_frame_owner owner;
+            uint64_t page_pa = physical_address & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
+
+            if (
+                micros_frame_ownership_lookup(runtime->ownership, page_pa, &owner)
+                    != MICROS_FRAME_OWNERSHIP_OK
+                || owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+            ) {
+                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            }
+        }
+        if (hit_exec_out != NULL && (permissions & MICROS_SV39_PERMISSION_EXECUTE) != 0) {
+            *hit_exec_out = true;
+        }
+        chunk = contiguous < remaining ? contiguous : remaining;
+        spans[count].physical_address = (uintptr_t)physical_address;
+        spans[count].length = chunk;
+        ++count;
+        current += chunk;
+        remaining -= chunk;
+    }
+    *span_count_out = count;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static void copy_from_spans(
+    uint8_t *dst,
+    const struct trace_user_span *spans,
+    size_t span_count
+)
+{
+    size_t offset = 0;
+
+    for (size_t i = 0; i < span_count; ++i) {
+        (void)micros_runtime_memcpy(
+            dst + offset, (const void *)spans[i].physical_address, spans[i].length
+        );
+        offset += spans[i].length;
+    }
+}
+
+static void copy_to_spans(
+    const struct trace_user_span *spans,
+    size_t span_count,
+    const uint8_t *src
+)
+{
+    size_t offset = 0;
+
+    for (size_t i = 0; i < span_count; ++i) {
+        (void)micros_runtime_memcpy(
+            (void *)spans[i].physical_address, src + offset, spans[i].length
+        );
+        offset += spans[i].length;
+    }
+}
+
+static void copy_spans_to_spans(
+    const struct trace_user_span *dst_spans,
+    size_t dst_count,
+    const struct trace_user_span *src_spans,
+    size_t src_count
+)
+{
+    size_t di = 0;
+    size_t doff = 0;
+    size_t si = 0;
+    size_t soff = 0;
+
+    while (di < dst_count && si < src_count) {
+        size_t drem = dst_spans[di].length - doff;
+        size_t srem = src_spans[si].length - soff;
+        size_t chunk = drem < srem ? drem : srem;
+
+        (void)micros_runtime_memcpy(
+            (uint8_t *)dst_spans[di].physical_address + doff,
+            (const uint8_t *)src_spans[si].physical_address + soff,
+            chunk
+        );
+        doff += chunk;
+        soff += chunk;
+        if (doff == dst_spans[di].length) {
+            ++di;
+            doff = 0;
+        }
+        if (soff == src_spans[si].length) {
+            ++si;
+            soff = 0;
+        }
+    }
+}
+
+static enum micros_syscall_return handle_rusage_read(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct trace_user_span pm_spans[2];
+    size_t pm_span_count = 0;
+    struct micros_pm_rusage_snapshot snapshot;
+    enum micros_syscall_abi_result span_res;
+    enum micros_pm_control_error err;
+
+    span_res = translate_user_spans(
+        runtime, runtime->context->process, request->output_address,
+        sizeof(snapshot), MICROS_SV39_PERMISSION_WRITE, false,
+        pm_spans, &pm_span_count, NULL
+    );
+    if (span_res != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, span_res);
+    }
+    err = micros_pm_control_rusage_read_snapshot(
+        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+        runtime->ownership, request->endpoint, &snapshot
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    copy_to_spans(pm_spans, pm_span_count, (const uint8_t *)&snapshot);
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
+static enum micros_syscall_return handle_trace_regs(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    bool write = request->trace_write != 0;
+    struct trace_user_span pm_spans[2];
+    size_t pm_span_count = 0;
+    struct micros_user_context in_ctx;
+    struct micros_pm_control_trace_regs_plan plan;
+    enum micros_syscall_abi_result span_res;
+    enum micros_pm_control_error err;
+
+    span_res = translate_user_spans(
+        runtime, runtime->context->process, request->output_address,
+        sizeof(struct micros_user_context),
+        write ? MICROS_SV39_PERMISSION_READ : MICROS_SV39_PERMISSION_WRITE,
+        false, pm_spans, &pm_span_count, NULL
+    );
+    if (span_res != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, span_res);
+    }
+    if (write) {
+        copy_from_spans((uint8_t *)&in_ctx, pm_spans, pm_span_count);
+    }
+    err = micros_pm_control_trace_regs_preflight(
+        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+        request->endpoint, write, write ? &in_ctx : NULL, &plan
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (write) {
+        if (
+            micros_user_execution_validate_context(plan.thread, &plan.context)
+                != MICROS_USER_EXECUTION_OK
+        ) {
+            return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        }
+        micros_pm_control_trace_regs_commit_prevalidated(runtime->objects, &plan);
+    } else {
+        copy_to_spans(pm_spans, pm_span_count, (const uint8_t *)&plan.context);
+    }
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
+static enum micros_syscall_return handle_trace_mem(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    bool write = request->trace_write != 0;
+    struct micros_pm_control_trace_mem_plan plan;
+    struct trace_user_span pm_spans[2];
+    struct trace_user_span target_spans[2];
+    size_t pm_count = 0;
+    size_t target_count = 0;
+    bool target_exec = false;
+    enum micros_syscall_abi_result span_res;
+    enum micros_pm_control_error err;
+
+    err = micros_pm_control_trace_mem_preflight(
+        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+        request->endpoint, write, request->trace_address, request->trace_length, &plan
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    span_res = translate_user_spans(
+        runtime, runtime->context->process, request->output_address, plan.length,
+        write ? MICROS_SV39_PERMISSION_READ : MICROS_SV39_PERMISSION_WRITE,
+        false, pm_spans, &pm_count, NULL
+    );
+    if (span_res != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, span_res);
+    }
+    span_res = translate_user_spans(
+        runtime, plan.process, plan.target_va, plan.length,
+        write ? MICROS_SV39_PERMISSION_WRITE : MICROS_SV39_PERMISSION_READ,
+        write, target_spans, &target_count, &target_exec
+    );
+    if (span_res != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, span_res);
+    }
+    if (write) {
+        copy_spans_to_spans(target_spans, target_count, pm_spans, pm_count);
+        if (target_exec) {
+            __asm__ volatile("fence.i" ::: "memory");
+        }
+    } else {
+        copy_spans_to_spans(pm_spans, pm_count, target_spans, target_count);
+    }
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
+static enum micros_syscall_return handle_trace_resume(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_pm_control_trace_resume_plan plan;
+    enum micros_pm_control_error err;
+
+    err = micros_pm_control_trace_resume_preflight(
+        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+        request->endpoint, &plan
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    micros_pm_control_trace_resume_commit_prevalidated(
+        runtime->objects, runtime->handoff, &plan
+    );
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
+enum micros_syscall_return micros_pm_control_syscall_handle_trace(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    switch (request->command) {
+    case MICROS_PM_CONTROL_RUSAGE_READ:
+        return handle_rusage_read(runtime, request);
+    case MICROS_PM_CONTROL_TRACE_REGS:
+        return handle_trace_regs(runtime, request);
+    case MICROS_PM_CONTROL_TRACE_MEM:
+        return handle_trace_mem(runtime, request);
+    case MICROS_PM_CONTROL_TRACE_RESUME:
+        return handle_trace_resume(runtime, request);
+    default:
+        micros_pm_control_syscall_fail(runtime);
+    }
+}

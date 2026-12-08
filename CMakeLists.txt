@@ -1150,6 +1150,7 @@ set(
     kernel/pm/pm_control_exit.c
     kernel/pm/pm_control_exec.c
     kernel/pm/pm_control_signal.c
+    kernel/pm/pm_control_trace.c
     kernel/pm/pm_control_runtime_core.c
     kernel/pm/pm_control_syscall_core.c
 )
@@ -1165,6 +1166,7 @@ set(
     kernel/pm/pm_control_syscall_exit.c
     kernel/pm/pm_control_syscall_exec.c
     kernel/pm/pm_control_syscall_signal.c
+    kernel/pm/pm_control_syscall_trace.c
 )
 
 set(

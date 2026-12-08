@@ -1177,6 +1177,9 @@ bool micros_vm_dynamic_handle_user_page_fault(
         return false;
     }
 
+    if (objects->threads[current_thread.slot].page_faults < UINT32_MAX) {
+        ++objects->threads[current_thread.slot].page_faults;
+    }
     ++vm->last_fault_token;
     vm->faults[slot] = (struct micros_vm_fault_record){
         .state = MICROS_VM_FAULT_STATE_PENDING,

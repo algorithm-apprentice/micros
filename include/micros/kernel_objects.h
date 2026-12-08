@@ -116,6 +116,11 @@ struct micros_thread {
     uint64_t quantum_counter_ticks;
     uint64_t remaining_counter_ticks;
     uint64_t cpu_counter_ticks;
+    uint64_t sys_counter_ticks;
+    uint32_t page_faults;
+    uint32_t voluntary_switches;
+    uint32_t involuntary_switches;
+    uint32_t maxrss_kib;
     bool ready_linked;
     struct micros_thread_handle ready_next;
     enum micros_ipc_queue_kind ipc_queue_kind;
