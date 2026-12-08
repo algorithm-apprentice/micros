@@ -69,6 +69,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-timers",
     "test-qemu-termios",
     "test-qemu-pthread",
+    "test-qemu-sockets",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -1639,6 +1640,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-timers",
     "test-qemu-termios",
     "test-qemu-pthread",
+    "test-qemu-sockets",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -2511,6 +2513,11 @@ GATE_INPUTS["test-qemu-termios"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-pthread"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/pthread_probe.c",
+    "include/posix/",
+    "lib/posix/",
+)
+GATE_INPUTS["test-qemu-sockets"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/sockets_probe.c",
     "include/posix/",
     "lib/posix/",
 )

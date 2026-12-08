@@ -134,7 +134,19 @@ spinlocks, deferred cancellation and LIFO cleanup handlers, thread-aware pipe
 I/O and sleeps, `pthread_sigmask`/`pthread_kill`, and `pthread_atfork`)
 complete `SOM-08` over RISC-V64 register context switching and hardware atomics
 ([ADR-0177](adr/0177-posix-threads-and-synchronization.md), `posix-libc`,
-`test-qemu-pthread`).
+`test-qemu-pthread`). Under `SOM-16`, VFS-owned POSIX sockets (`AF_UNIX`
+`SOCK_STREAM`/`SOCK_DGRAM`, `socketpair`, `S_IFSOCK` filesystem nodes across
+both `RAMFS` and durable `MFS`, `SCM_RIGHTS` file-descriptor passing with cycle
+prevention and `MSG_CMSG_CLOEXEC`/`MSG_CTRUNC`, `AF_INET` loopback TCP and UDP
+with ephemeral ports, `SO_REUSEADDR`, nonblocking `EINPROGRESS`/`SO_ERROR`,
+half-close `shutdown`, `ECONNRESET`, `SIGPIPE`/`MSG_NOSIGNAL`, `SO_RCVTIMEO`/
+`SO_SNDTIMEO`, `poll`/`select` multiplexing, signal `EINTR`, `fork`/`exec`
+inheritance, and multithreaded `<pthread.h>` socket I/O) and public POSIX
+networking headers (`<sys/socket.h>`, `<sys/un.h>`, `<sys/uio.h>`,
+`<netinet/in.h>`, `<netinet/tcp.h>`, `<arpa/inet.h>`, `<netdb.h>`) complete
+`SOM-16` and close Milestone 9's mandatory POSIX system semantics
+([ADR-0178](adr/0178-posix-sockets-and-networking.md), `vfs-core`, `posix-libc`,
+`test-qemu-sockets`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
