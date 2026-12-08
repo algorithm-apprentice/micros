@@ -148,8 +148,18 @@ enum micros_pm_coordinator_error pm_coordinator_flush_caller_signals(
     const struct micros_ipc_message *reply_message,
     bool *reply_consumed
 );
+enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    uint32_t signo,
+    bool fault_claimed,
+    bool *target_died
+);
 bool pm_coordinator_self_post_will_stop(
-    const struct micros_pm_process_record *record,
+    const struct micros_pm_table *table,
+    uint16_t slot,
     uint32_t signo
 );
 bool pm_job_is_pgrp_orphaned(
@@ -215,6 +225,70 @@ enum micros_pm_coordinator_error pm_job_on_process_exit(
     bool exiting_had_ctty,
     bool self_was_orphaned,
     uint64_t child_slot_mask
+);
+
+uint32_t pm_signal_fault_cause_to_signo(int32_t cause_code);
+
+void pm_rusage_snapshot_process(
+    struct micros_pm_table *table,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint16_t slot,
+    micros_endpoint_t endpoint
+);
+
+enum micros_pm_coordinator_error pm_rusage_copy_wait_grant(
+    const struct micros_pm_table *table,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint16_t parent_slot,
+    uint16_t child_slot,
+    micros_grant_t grant,
+    bool *rejected_out
+);
+
+bool pm_core_dump_try_write(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle process,
+    micros_endpoint_t endpoint,
+    uint32_t signo
+);
+
+bool pm_ptrace_is_traced(
+    const struct micros_pm_table *table,
+    uint16_t slot
+);
+
+bool pm_ptrace_tracer_is_root(
+    const struct micros_pm_table *table,
+    uint16_t slot
+);
+
+enum micros_pm_coordinator_error pm_ptrace_stop_and_notify(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    uint32_t signo,
+    bool fault_claimed,
+    bool target_is_pm_caller
+);
+
+enum micros_pm_coordinator_error pm_ptrace_on_tracer_exit(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle exiting_tracer
+);
+
+enum micros_pm_coordinator_error pm_ptrace_on_tracee_exit(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle exiting_tracee,
+    struct micros_pm_process_handle former_tracer
 );
 
 #endif

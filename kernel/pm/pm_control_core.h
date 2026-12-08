@@ -42,6 +42,9 @@ struct micros_pm_control_request {
     uint32_t signal_stop;
     uint32_t signal_reserved;
     uint64_t timer_deadline_ns;
+    uint32_t trace_write;
+    uint32_t trace_length;
+    uint64_t trace_address;
 };
 
 struct micros_pm_control_state {
@@ -495,6 +498,80 @@ void micros_pm_control_kill_begin_commit_prevalidated(
     struct micros_endpoint_registry *registry,
     struct micros_vm_handoff_state *vm,
     const struct micros_pm_control_exit_begin_plan *plan
+);
+
+struct micros_frame_ownership;
+
+struct micros_pm_control_trace_regs_plan {
+    struct micros_process_handle process;
+    struct micros_thread_handle thread;
+    bool write;
+    struct micros_user_context context;
+};
+
+struct micros_pm_control_trace_mem_plan {
+    struct micros_process_handle process;
+    uint64_t target_va;
+    uint32_t length;
+    bool write;
+};
+
+struct micros_pm_control_trace_resume_plan {
+    struct micros_process_handle process;
+    struct micros_thread_handle thread;
+};
+
+enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
+    const struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_frame_ownership *ownership,
+    uint32_t endpoint,
+    struct micros_pm_rusage_snapshot *snapshot_out
+);
+
+enum micros_pm_control_error micros_pm_control_trace_regs_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    bool write,
+    const struct micros_user_context *in_context,
+    struct micros_pm_control_trace_regs_plan *plan
+);
+
+void micros_pm_control_trace_regs_commit_prevalidated(
+    struct micros_kernel_objects *objects,
+    const struct micros_pm_control_trace_regs_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_trace_mem_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    bool write,
+    uint64_t target_va,
+    uint32_t length,
+    struct micros_pm_control_trace_mem_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint,
+    struct micros_pm_control_trace_resume_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
+    struct micros_kernel_objects *objects,
+    struct micros_vm_handoff_state *vm,
+    const struct micros_pm_control_trace_resume_plan *plan
 );
 
 #endif

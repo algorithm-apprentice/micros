@@ -426,6 +426,8 @@ enum micros_vfs_core_error micros_vfs_handle_control(
         );
     } else if (request->command == MICROS_VFS_CONTROL_PTY_JOB) {
         error = vfs_pty_job(state, request, action);
+    } else if (request->command == MICROS_VFS_CONTROL_WRITE_CORE) {
+        error = vfs_namespace_write_core(state, request, io, action);
     } else {
         vfs_prepare_control_result(
             request,

@@ -104,4 +104,25 @@ micros_runtime_result_t micros_pm_control_clock_read(
 
 micros_runtime_result_t micros_pm_control_timer_arm(uint64_t deadline_ns);
 
+micros_runtime_result_t micros_pm_control_rusage_read(
+    uint32_t endpoint,
+    struct micros_pm_rusage_snapshot *result
+);
+
+micros_runtime_result_t micros_pm_control_trace_regs(
+    uint32_t endpoint,
+    bool write,
+    struct micros_user_context *context
+);
+
+micros_runtime_result_t micros_pm_control_trace_mem(
+    uint32_t endpoint,
+    bool write,
+    uint64_t target_va,
+    void *buffer,
+    uint32_t length
+);
+
+micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint);
+
 #endif

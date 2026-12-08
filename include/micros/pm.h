@@ -21,6 +21,10 @@ enum {
     MICROS_PM_SIGNAL_RETURN_SIZE = 32,
     MICROS_PM_CLOCK_INFO_VERSION = 1,
     MICROS_PM_CLOCK_INFO_SIZE = 32,
+    MICROS_PM_RUSAGE_SNAPSHOT_VERSION = 1,
+    MICROS_PM_RUSAGE_SNAPSHOT_SIZE = 64,
+    MICROS_PM_TRACE_MEM_MAX = 2048,
+    MICROS_PM_CORE_LIMIT_DEFAULT = 65536,
     MICROS_PM_PROCESS_LIST_BUFFER_SIZE = 4096,
     MICROS_PM_PROCESS_RECORD_VERSION = 1,
     MICROS_PM_PROCESS_RECORD_SIZE = 64,
@@ -60,6 +64,30 @@ enum {
 #define MICROS_PM_MESSAGE_ITIMER UINT32_C(0x00010019)
 #define MICROS_PM_MESSAGE_TIMER UINT32_C(0x0001001a)
 #define MICROS_PM_MESSAGE_TIOCSCTTY UINT32_C(0x0001001b)
+#define MICROS_PM_MESSAGE_GETRUSAGE UINT32_C(0x0001001c)
+#define MICROS_PM_MESSAGE_RLIMIT UINT32_C(0x0001001d)
+#define MICROS_PM_MESSAGE_PTRACE UINT32_C(0x0001001e)
+#define MICROS_PM_RUSAGE_SELF UINT32_C(0)
+#define MICROS_PM_RUSAGE_CHILDREN UINT32_C(1)
+#define MICROS_PM_RLIMIT_GET UINT32_C(0)
+#define MICROS_PM_RLIMIT_SET UINT32_C(1)
+#define MICROS_PM_RLIMIT_CORE UINT32_C(0)
+#define MICROS_PM_RLIMIT_NOFILE UINT32_C(1)
+#define MICROS_PM_RLIMIT_STACK UINT32_C(2)
+#define MICROS_PM_RLIMIT_AS UINT32_C(3)
+#define MICROS_PM_RLIM_INFINITY UINT64_MAX
+#define MICROS_PM_PTRACE_TRACEME UINT32_C(0)
+#define MICROS_PM_PTRACE_ATTACH UINT32_C(1)
+#define MICROS_PM_PTRACE_DETACH UINT32_C(2)
+#define MICROS_PM_PTRACE_CONT UINT32_C(3)
+#define MICROS_PM_PTRACE_KILL UINT32_C(4)
+#define MICROS_PM_PTRACE_PEEKDATA UINT32_C(5)
+#define MICROS_PM_PTRACE_PEEKTEXT UINT32_C(6)
+#define MICROS_PM_PTRACE_POKEDATA UINT32_C(7)
+#define MICROS_PM_PTRACE_POKETEXT UINT32_C(8)
+#define MICROS_PM_PTRACE_GETREGS UINT32_C(9)
+#define MICROS_PM_PTRACE_SETREGS UINT32_C(10)
+#define MICROS_PM_EXIT_FLAG_COREDUMP INT32_C(0x80)
 #define MICROS_CLOCK_REALTIME UINT32_C(0)
 #define MICROS_CLOCK_MONOTONIC UINT32_C(1)
 #define MICROS_CLOCK_PROCESS_CPUTIME_ID UINT32_C(2)
@@ -74,6 +102,8 @@ enum {
 #define MICROS_TIMER_ABSTIME UINT32_C(1)
 #define MICROS_TIMER_SIGEV_NONE UINT32_C(0x80000000)
 #define MICROS_ITIMER_REAL UINT32_C(0)
+#define MICROS_ITIMER_VIRTUAL UINT32_C(1)
+#define MICROS_ITIMER_PROF UINT32_C(2)
 #define MICROS_PM_ITIMER_GET UINT32_C(1)
 #define MICROS_PM_ITIMER_SET UINT32_C(2)
 #define MICROS_PM_ITIMER_ALARM UINT32_C(3)
@@ -96,8 +126,10 @@ enum {
 #define MICROS_PM_WAIT_UNTRACED UINT32_C(0x00000002)
 #define MICROS_PM_WAIT_CONTINUED UINT32_C(0x00000004)
 #define MICROS_PM_WAIT_PGID UINT32_C(0x00000008)
+#define MICROS_PM_WAIT_RUSAGE UINT32_C(0x00000010)
 #define MICROS_PM_WAIT_DEFINED_MASK \
-    (MICROS_PM_WAIT_NOHANG | MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_CONTINUED | MICROS_PM_WAIT_PGID)
+    (MICROS_PM_WAIT_NOHANG | MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_CONTINUED \
+     | MICROS_PM_WAIT_PGID | MICROS_PM_WAIT_RUSAGE)
 #define MICROS_PM_KILL_TARGET_PID UINT32_C(0)
 #define MICROS_PM_KILL_TARGET_PGID UINT32_C(1)
 #define MICROS_PM_KILL_TARGET_ALL UINT32_C(2)
@@ -159,6 +191,10 @@ enum micros_pm_control_command {
     MICROS_PM_CONTROL_KILL_BEGIN = 16,
     MICROS_PM_CONTROL_CLOCK_READ = 17,
     MICROS_PM_CONTROL_TIMER_ARM = 18,
+    MICROS_PM_CONTROL_RUSAGE_READ = 19,
+    MICROS_PM_CONTROL_TRACE_REGS = 20,
+    MICROS_PM_CONTROL_TRACE_MEM = 21,
+    MICROS_PM_CONTROL_TRACE_RESUME = 22,
 };
 
 struct micros_pm_process_handle {
@@ -205,6 +241,35 @@ struct micros_pm_clock_info {
     uint64_t process_cpu_ns;
     uint64_t reserved;
 };
+
+struct micros_pm_rusage_snapshot {
+    uint32_t version;
+    uint32_t size;
+    uint64_t utime_ns;
+    uint64_t stime_ns;
+    uint64_t maxrss_kib;
+    uint64_t minflt;
+    uint64_t majflt;
+    uint64_t nvcsw;
+    uint64_t nivcsw;
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_rusage_snapshot) == MICROS_PM_RUSAGE_SNAPSHOT_SIZE,
+    "PM rusage snapshot ABI changed"
+);
+_Static_assert(
+    offsetof(struct micros_pm_rusage_snapshot, version) == 0
+        && offsetof(struct micros_pm_rusage_snapshot, size) == 4
+        && offsetof(struct micros_pm_rusage_snapshot, utime_ns) == 8
+        && offsetof(struct micros_pm_rusage_snapshot, stime_ns) == 16
+        && offsetof(struct micros_pm_rusage_snapshot, maxrss_kib) == 24
+        && offsetof(struct micros_pm_rusage_snapshot, minflt) == 32
+        && offsetof(struct micros_pm_rusage_snapshot, majflt) == 40
+        && offsetof(struct micros_pm_rusage_snapshot, nvcsw) == 48
+        && offsetof(struct micros_pm_rusage_snapshot, nivcsw) == 56,
+    "PM rusage snapshot offsets changed"
+);
 
 _Static_assert(
     sizeof(struct micros_pm_clock_info) == MICROS_PM_CLOCK_INFO_SIZE,

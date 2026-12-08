@@ -143,6 +143,88 @@ static bool pm_tmr_any_expired(
     return false;
 }
 
+static bool pm_tmr_has_cpu_itimer(const struct micros_pm_table *table)
+{
+    for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+        if (
+            table->records[i].state == MICROS_PM_PROCESS_RUNNING
+            && (table->ext[i].itimer_virt_deadline_ns != 0
+                || table->ext[i].itimer_prof_deadline_ns != 0)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static uint64_t pm_tmr_sat_add(uint64_t a, uint64_t b)
+{
+    return UINT64_MAX - a < b ? UINT64_MAX : a + b;
+}
+
+static enum micros_pm_coordinator_error pm_tmr_sweep_cpu_itimers(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+)
+{
+    struct micros_pm_table *table = coordinator->table;
+
+    for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+        struct micros_pm_process_record *rec = &table->records[i];
+        struct micros_pm_process_ext *ext = &table->ext[i];
+
+        if (
+            rec->state != MICROS_PM_PROCESS_RUNNING
+            || (ext->itimer_virt_deadline_ns == 0 && ext->itimer_prof_deadline_ns == 0)
+        ) {
+            continue;
+        }
+        pm_rusage_snapshot_process(table, backend, backend_context, i, rec->endpoint);
+        if (ext->itimer_virt_deadline_ns != 0
+            && ext->self_rusage.utime_ns >= ext->itimer_virt_deadline_ns) {
+            if (ext->itimer_virt_interval_ns == 0) {
+                ext->itimer_virt_deadline_ns = 0;
+            } else {
+                ext->itimer_virt_deadline_ns = pm_tmr_sat_add(
+                    ext->self_rusage.utime_ns, ext->itimer_virt_interval_ns
+                );
+            }
+            struct micros_pm_process_handle target = pm_common_record_handle(i, rec);
+            bool died = false;
+            enum micros_pm_coordinator_error err = pm_coordinator_post_signal(
+                coordinator, backend, backend_context, target, MICROS_SIGVTALRM, false, &died
+            );
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+            if (died || rec->state != MICROS_PM_PROCESS_RUNNING) {
+                continue;
+            }
+        }
+        uint64_t prof_ns = pm_tmr_sat_add(ext->self_rusage.utime_ns, ext->self_rusage.stime_ns);
+        if (ext->itimer_prof_deadline_ns != 0 && prof_ns >= ext->itimer_prof_deadline_ns) {
+            if (ext->itimer_prof_interval_ns == 0) {
+                ext->itimer_prof_deadline_ns = 0;
+            } else {
+                ext->itimer_prof_deadline_ns = pm_tmr_sat_add(
+                    prof_ns, ext->itimer_prof_interval_ns
+                );
+            }
+            struct micros_pm_process_handle target = pm_common_record_handle(i, rec);
+            bool died = false;
+            enum micros_pm_coordinator_error err = pm_coordinator_post_signal(
+                coordinator, backend, backend_context, target, MICROS_SIGPROF, false, &died
+            );
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+            (void)died;
+        }
+    }
+    return MICROS_PM_COORDINATOR_OK;
+}
+
 static enum micros_pm_coordinator_error pm_tmr_arm_earliest(
     struct micros_pm_table *table,
     const struct micros_pm_coordinator_backend *backend,
@@ -194,6 +276,14 @@ static enum micros_pm_coordinator_error pm_tmr_arm_earliest(
             min_rem_ns = rem;
         }
     }
+    if (pm_tmr_has_cpu_itimer(table)) {
+        const uint64_t cpu_poll_ns = UINT64_C(5000000);
+
+        if (!has_next || cpu_poll_ns < min_rem_ns) {
+            has_next = true;
+            min_rem_ns = cpu_poll_ns;
+        }
+    }
     if (has_next) {
         next_mono_ns = UINT64_MAX - mono_ns < min_rem_ns ? UINT64_MAX : mono_ns + min_rem_ns;
         if (next_mono_ns == 0) {
@@ -234,6 +324,12 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
 
         /* Suppress reentrant kernel timer re-arms while expired entries are still being swept. */
         table->kernel_timer_deadline_ns = 0;
+
+        err = pm_tmr_sweep_cpu_itimers(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            table->kernel_timer_deadline_ns = saved_deadline;
+            return err;
+        }
 
         for (size_t step = 0; step < MICROS_PM_PROCESS_CAPACITY + MICROS_PM_TIMER_CAPACITY; ++step) {
             bool pick_is_timer = false;
@@ -737,6 +833,45 @@ static enum micros_pm_coordinator_error pm_tmr_handle_itimer(
     }
     mono_ns = info.monotonic_ns;
     real_ns = pm_tmr_realtime_ns(mono_ns, table->realtime_offset_ns);
+    if (request->time_arg0 == MICROS_ITIMER_VIRTUAL || request->time_arg0 == MICROS_ITIMER_PROF) {
+        struct micros_pm_process_record *proc = &table->records[caller.slot];
+        struct micros_pm_process_ext *ext = &table->ext[caller.slot];
+        bool is_prof = request->time_arg0 == MICROS_ITIMER_PROF;
+        uint64_t *dl = is_prof ? &ext->itimer_prof_deadline_ns : &ext->itimer_virt_deadline_ns;
+        uint64_t *iv = is_prof ? &ext->itimer_prof_interval_ns : &ext->itimer_virt_interval_ns;
+        uint64_t cur_ns;
+
+        pm_rusage_snapshot_process(table, backend, backend_context, caller.slot, proc->endpoint);
+        cur_ns = is_prof
+            ? pm_tmr_sat_add(ext->self_rusage.utime_ns, ext->self_rusage.stime_ns)
+            : ext->self_rusage.utime_ns;
+        if (*dl != 0) {
+            old_rem = *dl > cur_ns ? (*dl - cur_ns) : 0;
+            old_int = *iv;
+        }
+        if (request->flags == MICROS_PM_ITIMER_SET) {
+            if (request->time_val0 == 0) {
+                *dl = 0;
+                *iv = 0;
+            } else {
+                *dl = pm_tmr_sat_add(cur_ns, request->time_val0);
+                if (*dl == 0) {
+                    *dl = 1;
+                }
+                *iv = request->time_val1;
+            }
+            err = pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, false);
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+        }
+        response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+        response->reply_token = request->reply_token;
+        pm_tmr_build_reply(
+            MICROS_PM_MESSAGE_ITIMER, MICROS_PM_RESULT_OK, 0, old_rem, old_int, &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
     entry = pm_tmr_find(table, caller.slot, 0, true);
     if (entry != NULL && (entry->flags & MICROS_PM_TIMER_FLAG_ARMED) != 0) {
         bool expired = false;

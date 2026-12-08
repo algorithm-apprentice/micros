@@ -85,6 +85,10 @@ enum micros_kernel_object_error micros_scheduler_account_user_trap(
         return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
     }
     delta = counter - hart->accounting_started_at;
+    if (delta >= thread->remaining_counter_ticks && delta > 0
+        && thread->involuntary_switches < UINT32_MAX) {
+        ++thread->involuntary_switches;
+    }
     thread->remaining_counter_ticks =
         delta >= thread->remaining_counter_ticks
             ? 0
@@ -195,6 +199,14 @@ enum micros_kernel_object_error micros_scheduler_account_enter_thread(
         return MICROS_KERNEL_OBJECT_ERROR_OVERFLOW;
     }
     hart->kernel_counter_ticks += delta;
+    {
+        struct micros_thread *mutable_thread = &objects->threads[thread_handle.slot];
+
+        mutable_thread->sys_counter_ticks =
+            UINT64_MAX - mutable_thread->sys_counter_ticks < delta
+                ? UINT64_MAX
+                : mutable_thread->sys_counter_ticks + delta;
+    }
     hart->accounting_owner =
         MICROS_SCHEDULER_ACCOUNTING_THREAD;
     hart->accounting_started_at = counter;

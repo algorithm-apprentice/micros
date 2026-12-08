@@ -163,6 +163,81 @@ static bool find_first_matching_status_child(
     return false;
 }
 
+static bool find_first_matching_trace_stop(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle tracer,
+    uint64_t selector,
+    uint32_t flags,
+    uint16_t *slot,
+    enum micros_pm_exit_kind *kind,
+    int32_t *code
+)
+{
+    struct micros_pm_wait_state probe = {
+        .flags = flags,
+        .selector = selector,
+    };
+
+    for (uint16_t index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+        struct micros_pm_process_record *record = &table->records[index];
+        struct micros_pm_process_ext *ext = &table->ext[index];
+
+        if (
+            record->state != MICROS_PM_PROCESS_RUNNING
+            || !pm_common_handles_equal(ext->tracer, tracer)
+            || (ext->trace_flags & MICROS_PM_TRACE_FLAG_STOP_UNREPORTED) == 0
+            || !pm_common_wait_matches_child(&probe, record)
+        ) {
+            continue;
+        }
+        ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_STOP_UNREPORTED;
+        *slot = index;
+        *kind = MICROS_PM_EXIT_STOPPED;
+        *code = (int32_t)ext->trace_stop_signal;
+        return true;
+    }
+    return false;
+}
+
+bool pm_wait_notify_tracer_stop(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle tracee_handle,
+    int32_t signal_code,
+    struct micros_pm_wait_outcome *outcome
+)
+{
+    struct micros_pm_process_record *tracee = &table->records[tracee_handle.slot];
+    struct micros_pm_process_ext *ext = &table->ext[tracee_handle.slot];
+    struct micros_pm_process_handle tracer_handle = ext->tracer;
+    struct micros_pm_process_record *tracer;
+
+    if (pm_common_handle_is_none(tracer_handle)) {
+        return false;
+    }
+    tracer = &table->records[tracer_handle.slot];
+    if (
+        tracer->state != MICROS_PM_PROCESS_RUNNING
+        || tracer->generation != tracer_handle.generation
+        || !tracer->wait.active
+        || tracer->wait.result_ready
+        || !pm_common_wait_matches_child(&tracer->wait, tracee)
+    ) {
+        return false;
+    }
+    clear_wait_outcome(outcome);
+    outcome->action = MICROS_PM_WAIT_ACTION_REPLY;
+    outcome->reply_token = tracer->wait.reply_token;
+    outcome->child_pid = tracee->pid;
+    outcome->exit_kind = MICROS_PM_EXIT_STOPPED;
+    outcome->exit_code = signal_code;
+    outcome->parent = tracer_handle;
+    outcome->child = tracee_handle;
+    pm_common_clear_wait(&tracer->wait);
+    table->ext[tracer_handle.slot].wait_rusage_grant = 0;
+    ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_STOP_UNREPORTED;
+    return true;
+}
+
 bool pm_wait_notify_status_change(
     struct micros_pm_table *table,
     struct micros_pm_process_handle child_handle,
@@ -199,6 +274,7 @@ bool pm_wait_notify_status_change(
     outcome->parent = parent_handle;
     outcome->child = child_handle;
     pm_common_clear_wait(&parent->wait);
+    table->ext[parent_handle.slot].wait_rusage_grant = 0;
     if (kind == MICROS_PM_EXIT_STOPPED) {
         child->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED;
     } else {
@@ -288,6 +364,16 @@ enum micros_pm_model_error micros_pm_wait_begin(
             child_handle,
             &committed
         );
+    } else if (
+        find_first_matching_trace_stop(
+            table, parent, selector, flags, &child_slot,
+            &committed.exit_kind, &committed.exit_code
+        )
+    ) {
+        child_record = &table->records[child_slot];
+        committed.action = MICROS_PM_WAIT_ACTION_REPLY;
+        committed.child_pid = child_record->pid;
+        committed.child = pm_common_record_handle(child_slot, child_record);
     } else if (
         (flags & (MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_CONTINUED)) != 0
         && find_first_matching_status_child(
@@ -407,6 +493,20 @@ enum micros_pm_model_error micros_pm_wait_reply_complete(
         return MICROS_PM_MODEL_OK;
     }
 
+    {
+        uint16_t child_slot = parent_record->wait.pending_child.slot;
+
+        pm_common_rusage_add(
+            &table->ext[parent.slot].child_rusage,
+            &table->ext[child_slot].self_rusage
+        );
+        pm_common_rusage_add(
+            &table->ext[parent.slot].child_rusage,
+            &table->ext[child_slot].child_rusage
+        );
+        table->ext[parent.slot].wait_rusage_grant = 0;
+        pm_common_zero_bytes(&table->ext[child_slot], sizeof(table->ext[child_slot]));
+    }
     pm_common_clear_wait(&parent_record->wait);
     pm_common_release_record(child_record);
     return MICROS_PM_MODEL_OK;

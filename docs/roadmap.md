@@ -179,7 +179,15 @@ authority, persistent `CPF_TRY` remote-fault marking with `REVOKE_FAULTED`,
 ordered partial-progress `VSAFECOPY` batches, and `O(owned)` endpoint-close
 reclamation) close `B05-E007`
 ([ADR-0182](adr/0182-delegated-wildcard-fault-marked-and-vectored-grants.md),
-`grant-ext`, `user-runtime`, `test-qemu-grant-ext`).
+`grant-ext`, `user-runtime`, `test-qemu-grant-ext`). Under `SOM-26`, process
+tracing (`ptrace`: `TRACEME`/`ATTACH`/`DETACH`/`CONT`/`KILL`/`PEEKDATA`/
+`POKEDATA`/`GETREGS`/`SETREGS`, `ebreak` and `exec` `SIGTRAP` stops, tracer
+exit auto-detach), cumulative resource usage (`getrusage`, `times`, `wait4`/
+`wait3`, `getrlimit`/`setrlimit`), `ITIMER_VIRTUAL`/`ITIMER_PROF` CPU timers,
+and safe `O_NOFOLLOW` RISC-V64 ELF64 `ET_CORE` dumps (`WCOREDUMP`, VFS
+`WRITE_CORE`) complete the process-lifecycle observability boundary
+([ADR-0183](adr/0183-process-tracing-resource-usage-and-core-dumps.md),
+`pm-coordinator`, `posix-libc`, `test-qemu-ptrace-coredump`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

@@ -525,7 +525,70 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
     pm_test_write_u64_le(&msg.payload[16], 10000000);
     pm_test_write_u64_le(&msg.payload[24], 5000000);
     EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
-    pm_test_write_u32_le(&msg.payload[8], 1);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_ITIMER_VIRTUAL);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_ITIMER_PROF);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
+    pm_test_write_u32_le(&msg.payload[8], 3);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    /* WAIT with MICROS_PM_WAIT_RUSAGE (requires grant != 0) & undefined bit 0x20 */
+    msg = pm_test_wait_request(MICROS_PM_WAIT_RUSAGE, 2);
+    pm_test_write_u32_le(&msg.payload[24], 7);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.grant == 7
+    );
+    msg = pm_test_wait_request(UINT32_C(0x20), 0);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    /* GETRUSAGE, RLIMIT, PTRACE */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_GETRUSAGE;
+    msg.reply_token = 730;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_RUSAGE_CHILDREN);
+    pm_test_write_u32_le(&msg.payload[8], 9);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.flags == MICROS_PM_RUSAGE_CHILDREN
+        && context->request.grant == 9
+    );
+    pm_test_write_u32_le(&msg.payload[4], 2);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_RLIMIT;
+    msg.reply_token = 731;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_RLIMIT_SET);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_PM_RLIMIT_CORE);
+    pm_test_write_u64_le(&msg.payload[16], 4096);
+    pm_test_write_u64_le(&msg.payload[24], 8192);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.time_val0 == 4096
+        && context->request.time_val1 == 8192
+    );
+    pm_test_write_u64_le(&msg.payload[16], 9000); /* cur > max -> MALFORMED */
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_PTRACE;
+    msg.reply_token = 732;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_PTRACE_GETREGS);
+    pm_test_write_u64_le(&msg.payload[8], 2);
+    pm_test_write_u32_le(&msg.payload[32], 11);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.child_pid == 2
+        && context->request.grant == 11
+    );
+    pm_test_write_u32_le(&msg.payload[32], 0);
     EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
 
     memset(&msg, 0, sizeof(msg));

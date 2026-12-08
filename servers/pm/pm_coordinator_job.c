@@ -267,13 +267,12 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
         }
     }
     if (caller_matched) {
-        struct micros_pm_process_record *caller_rec = &table->records[caller_handle.slot];
         bool died = false;
 
         if (
             caller_reply_token != 0
             && caller_reply_msg != NULL
-            && pm_coordinator_self_post_will_stop(caller_rec, signo)
+            && pm_coordinator_self_post_will_stop(table, caller_handle.slot, signo)
         ) {
             micros_runtime_result_t rep_status =
                 backend->reply(backend_context, caller_reply_token, caller_reply_msg);

@@ -4,15 +4,37 @@
 #include <signal.h>
 #include <sys/wait.h>
 
-static int wai_encode_status(enum micros_pm_exit_kind kind, int32_t code)
+static int wai_fault_cause_to_sig(int32_t cause)
+{
+    switch (cause & 0x7f) {
+    case 0:
+    case 1:
+    case 4:
+    case 5:
+    case 6:
+    case 7:
+        return SIGBUS;
+    case 2:
+        return SIGILL;
+    case 3:
+        return SIGTRAP;
+    case 12:
+    case 13:
+    case 15:
+    default:
+        return SIGSEGV;
+    }
+}
+
+int micros_posix_encode_wait_status(enum micros_pm_exit_kind kind, int32_t code)
 {
     switch (kind) {
     case MICROS_PM_EXIT_NORMAL:
         return (code & 0xff) << 8;
     case MICROS_PM_EXIT_SIGNALED:
-        return code & 0x7f;
+        return code & 0xff;
     case MICROS_PM_EXIT_FAULT:
-        return SIGSEGV;
+        return wai_fault_cause_to_sig(code) | (code & 0x80);
     case MICROS_PM_EXIT_STOPPED:
         return ((code & 0xff) << 8) | 0x7f;
     case MICROS_PM_EXIT_CONTINUED:
@@ -59,7 +81,7 @@ pid_t waitpid(pid_t pid, int *wstatus, int options)
         return 0;
     }
     if (wstatus != NULL) {
-        *wstatus = wai_encode_status(res.exit_kind, res.exit_code);
+        *wstatus = micros_posix_encode_wait_status(res.exit_kind, res.exit_code);
     }
     return (pid_t)res.pid;
 }

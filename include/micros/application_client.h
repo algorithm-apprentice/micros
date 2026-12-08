@@ -648,4 +648,49 @@ enum micros_application_client_error micros_application_map_populate(
     struct micros_application_vfs_result *result
 );
 
+enum micros_application_client_error micros_application_wait_rusage(
+    uint64_t selector,
+    uint32_t flags,
+    struct micros_pm_rusage_snapshot *rusage_out,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_getrusage(
+    uint32_t who,
+    struct micros_pm_rusage_snapshot *rusage_out,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_times(
+    uint64_t *utime_ns,
+    uint64_t *stime_ns,
+    uint64_t *cutime_ns,
+    uint64_t *cstime_ns,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_getrlimit(
+    uint32_t resource,
+    uint64_t *cur_out,
+    uint64_t *max_out,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setrlimit(
+    uint32_t resource,
+    uint64_t cur,
+    uint64_t max,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_ptrace(
+    uint32_t request,
+    uint64_t pid,
+    uint64_t addr,
+    uint64_t data,
+    struct micros_user_context *regs_io,
+    uint64_t *word_out,
+    struct micros_application_pm_result *result
+);
+
 #endif

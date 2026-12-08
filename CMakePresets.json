@@ -369,6 +369,15 @@
       }
     },
     {
+      "name": "riscv64-ptrace-coredump-test",
+      "displayName": "RISC-V 64 ptrace, rusage, and ELF core-dump integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-ptrace-coredump-test",
+      "cacheVariables": {
+        "MICROS_BUILD_PTRACE_COREDUMP_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-libc-test",
       "displayName": "RISC-V 64 public POSIX headers and libc integration test",
       "inherits": "riscv64-shell-test",
@@ -1034,6 +1043,11 @@
       "name": "test-qemu-sockets",
       "configurePreset": "riscv64-sockets-test",
       "targets": ["test-qemu-sockets"]
+    },
+    {
+      "name": "test-qemu-ptrace-coredump",
+      "configurePreset": "riscv64-ptrace-coredump-test",
+      "targets": ["test-qemu-ptrace-coredump"]
     },
     {
       "name": "test-qemu-posix-libc",
@@ -1889,6 +1903,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-sockets-test" },
         { "type": "build", "name": "test-qemu-sockets" }
+      ]
+    },
+    {
+      "name": "test-qemu-ptrace-coredump",
+      "steps": [
+        { "type": "configure", "name": "riscv64-ptrace-coredump-test" },
+        { "type": "build", "name": "test-qemu-ptrace-coredump" }
       ]
     },
     {

@@ -81,4 +81,15 @@ int micros_posix_timed_wait_step(
 int micros_posix_fail_wait(int werr);
 void micros_posix_sleep_1ms(void);
 
+int micros_posix_encode_wait_status(
+    enum micros_pm_exit_kind kind,
+    int32_t code
+);
+
+struct rusage;
+void micros_posix_fill_rusage(
+    const struct micros_pm_rusage_snapshot *snap,
+    struct rusage *out
+);
+
 #endif

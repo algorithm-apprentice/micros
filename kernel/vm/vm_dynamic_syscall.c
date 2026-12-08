@@ -1177,6 +1177,9 @@ bool micros_vm_dynamic_handle_user_page_fault(
         return false;
     }
 
+    if (objects->threads[current_thread.slot].page_faults < UINT32_MAX) {
+        ++objects->threads[current_thread.slot].page_faults;
+    }
     ++vm->last_fault_token;
     vm->faults[slot] = (struct micros_vm_fault_record){
         .state = MICROS_VM_FAULT_STATE_PENDING,
@@ -1464,6 +1467,47 @@ static enum micros_syscall_abi_result handle_fault_kill(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static void vm_dynamic_refresh_maxrss(
+    struct micros_kernel_objects *objects,
+    const struct micros_vm_kernel_mapping_record *mapping,
+    struct micros_process_handle process
+)
+{
+    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+    struct micros_process *proc;
+    struct micros_thread *thread;
+    uint64_t pages;
+    uint32_t kib;
+
+    if (
+        objects == NULL || mapping == NULL || ownership == NULL
+        || process.slot >= MICROS_PROCESS_CAPACITY
+    ) {
+        return;
+    }
+    proc = &objects->processes[process.slot];
+    if (
+        proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || proc->generation != process.generation
+        || proc->live_thread_count != 1
+        || proc->sole_thread.slot >= MICROS_THREAD_CAPACITY
+    ) {
+        return;
+    }
+    thread = &objects->threads[proc->sole_thread.slot];
+    if (
+        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || thread->generation != proc->sole_thread.generation
+    ) {
+        return;
+    }
+    pages = ownership->process_frames[process.slot].count + mapping->shared_mapped_count;
+    kib = pages > (UINT32_MAX / 4U) ? UINT32_MAX : (uint32_t)(pages * 4U);
+    if (kib > thread->maxrss_kib) {
+        thread->maxrss_kib = kib;
+    }
+}
+
 enum micros_syscall_return micros_vm_dynamic_syscall_handle(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -1559,6 +1603,9 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
                 vm, mapping, target_process, args->a2, args->a3,
                 (uint32_t)args->a4, (uint32_t)args->a5, args->a6
             );
+            if (result == MICROS_SYSCALL_ABI_OK) {
+                vm_dynamic_refresh_maxrss(context->objects, mapping, target_process);
+            }
         }
         break;
     }
@@ -1655,6 +1702,9 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
                 mapping, target_process, args->a2, args->a3, args->a4,
                 (uint32_t)args->a5, (uint32_t)args->a6
             );
+            if (result == MICROS_SYSCALL_ABI_OK) {
+                vm_dynamic_refresh_maxrss(context->objects, mapping, target_process);
+            }
         }
         break;
     case MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME: {

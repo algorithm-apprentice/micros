@@ -45,6 +45,11 @@ static bool kernel_object_thread_scheduler_metadata_is_zero(
         && thread->quantum_counter_ticks == 0
         && thread->remaining_counter_ticks == 0
         && thread->cpu_counter_ticks == 0
+        && thread->sys_counter_ticks == 0
+        && thread->page_faults == 0
+        && thread->voluntary_switches == 0
+        && thread->involuntary_switches == 0
+        && thread->maxrss_kib == 0
         && !thread->ready_linked
         && kernel_object_thread_handle_is_null(thread->ready_next)
     );
@@ -65,6 +70,11 @@ void kernel_object_clear_thread_scheduler_metadata(
     thread->quantum_counter_ticks = 0;
     thread->remaining_counter_ticks = 0;
     thread->cpu_counter_ticks = 0;
+    thread->sys_counter_ticks = 0;
+    thread->page_faults = 0;
+    thread->voluntary_switches = 0;
+    thread->involuntary_switches = 0;
+    thread->maxrss_kib = 0;
     thread->ready_linked = false;
     thread->ready_next.slot = 0;
     thread->ready_next.generation = 0;

@@ -1,5 +1,9 @@
 #include "servers/pm/pm_internal.h"
 
+#include "micros/spawn.h"
+#include "micros/user_address_space.h"
+#include "micros/vm_dynamic.h"
+
 static enum micros_pm_model_error resolve_forward_spawning_record(
     struct micros_pm_table *table,
     struct micros_pm_process_handle handle,
@@ -92,6 +96,30 @@ static enum micros_pm_model_error allocate_record(
     record = &table->records[slot];
     ++record->generation;
     pm_common_clear_record(record, MICROS_PM_PROCESS_SPAWNING);
+    pm_common_zero_bytes(&table->ext[slot], sizeof(table->ext[slot]));
+    if (init_candidate || pm_common_handle_is_none(parent)) {
+        table->ext[slot].rlim_core_cur = 0;
+        table->ext[slot].rlim_core_max = MICROS_PM_CORE_LIMIT_DEFAULT;
+        table->ext[slot].rlim_nofile_cur = 16;
+        table->ext[slot].rlim_nofile_max = 16;
+        table->ext[slot].rlim_stack_cur =
+            (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
+        table->ext[slot].rlim_stack_max =
+            (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
+        table->ext[slot].rlim_as_cur =
+            (uint32_t)(MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE);
+        table->ext[slot].rlim_as_max =
+            (uint32_t)(MICROS_VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE);
+    } else {
+        table->ext[slot].rlim_core_cur = table->ext[parent.slot].rlim_core_cur;
+        table->ext[slot].rlim_core_max = table->ext[parent.slot].rlim_core_max;
+        table->ext[slot].rlim_nofile_cur = table->ext[parent.slot].rlim_nofile_cur;
+        table->ext[slot].rlim_nofile_max = table->ext[parent.slot].rlim_nofile_max;
+        table->ext[slot].rlim_stack_cur = table->ext[parent.slot].rlim_stack_cur;
+        table->ext[slot].rlim_stack_max = table->ext[parent.slot].rlim_stack_max;
+        table->ext[slot].rlim_as_cur = table->ext[parent.slot].rlim_as_cur;
+        table->ext[slot].rlim_as_max = table->ext[parent.slot].rlim_as_max;
+    }
     record->pid = new_pid;
     record->parent = parent;
     record->init_candidate = init_candidate;
@@ -673,6 +701,15 @@ enum micros_pm_model_error micros_pm_fork_complete(
     record = &table->records[slot];
     ++record->generation;
     pm_common_clear_record(record, MICROS_PM_PROCESS_RUNNING);
+    pm_common_zero_bytes(&table->ext[slot], sizeof(table->ext[slot]));
+    table->ext[slot].rlim_core_cur = table->ext[parent.slot].rlim_core_cur;
+    table->ext[slot].rlim_core_max = table->ext[parent.slot].rlim_core_max;
+    table->ext[slot].rlim_nofile_cur = table->ext[parent.slot].rlim_nofile_cur;
+    table->ext[slot].rlim_nofile_max = table->ext[parent.slot].rlim_nofile_max;
+    table->ext[slot].rlim_stack_cur = table->ext[parent.slot].rlim_stack_cur;
+    table->ext[slot].rlim_stack_max = table->ext[parent.slot].rlim_stack_max;
+    table->ext[slot].rlim_as_cur = table->ext[parent.slot].rlim_as_cur;
+    table->ext[slot].rlim_as_max = table->ext[parent.slot].rlim_as_max;
     record->pid = child_pid;
     record->parent = parent;
     record->endpoint = child_endpoint;

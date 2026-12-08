@@ -429,3 +429,99 @@ micros_runtime_result_t micros_pm_control_timer_arm(uint64_t deadline_ns)
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_rusage_read(
+    uint32_t endpoint,
+    struct micros_pm_rusage_snapshot *result
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || result == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_RUSAGE_READ,
+        endpoint,
+        (uint64_t)(uintptr_t)result,
+        MICROS_PM_RUSAGE_SNAPSHOT_SIZE,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_trace_regs(
+    uint32_t endpoint,
+    bool write,
+    struct micros_user_context *context
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || context == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_TRACE_REGS,
+        endpoint,
+        write ? 1U : 0U,
+        (uint64_t)(uintptr_t)context,
+        sizeof(*context),
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_trace_mem(
+    uint32_t endpoint,
+    bool write,
+    uint64_t target_va,
+    void *buffer,
+    uint32_t length
+)
+{
+    if (
+        endpoint == MICROS_ENDPOINT_NONE
+        || endpoint == MICROS_ENDPOINT_ANY
+        || target_va == 0
+        || buffer == NULL
+        || length == 0
+        || length > MICROS_PM_TRACE_MEM_MAX
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_TRACE_MEM,
+        endpoint,
+        write ? 1U : 0U,
+        target_va,
+        (uint64_t)(uintptr_t)buffer,
+        length,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint)
+{
+    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_TRACE_RESUME,
+        endpoint,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

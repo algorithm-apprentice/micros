@@ -80,4 +80,9 @@ enum micros_syscall_return micros_pm_control_syscall_handle_signal(
     const struct micros_pm_control_request *request
 );
 
+enum micros_syscall_return micros_pm_control_syscall_handle_trace(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+);
+
 #endif

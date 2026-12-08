@@ -283,6 +283,47 @@ struct micros_pm_process_record {
     struct micros_pm_signal_state signals;
 };
 
+#define MICROS_PM_TRACE_FLAG_STOPPED UINT8_C(0x01)
+#define MICROS_PM_TRACE_FLAG_STOP_UNREPORTED UINT8_C(0x02)
+#define MICROS_PM_TRACE_FLAG_FAULT_CLAIMED UINT8_C(0x04)
+#define MICROS_PM_TRACE_FLAG_BYPASS_ONCE UINT8_C(0x08)
+
+struct micros_pm_rusage_counts {
+    uint64_t utime_ns;
+    uint64_t stime_ns;
+    uint64_t maxrss_kib;
+    uint64_t minflt;
+    uint64_t majflt;
+    uint64_t nvcsw;
+    uint64_t nivcsw;
+};
+
+struct micros_pm_process_ext {
+    struct micros_pm_rusage_counts self_rusage;
+    struct micros_pm_rusage_counts child_rusage;
+    uint64_t rlim_core_cur;
+    uint64_t rlim_core_max;
+    uint32_t rlim_stack_cur;
+    uint32_t rlim_stack_max;
+    uint32_t rlim_as_cur;
+    uint32_t rlim_as_max;
+    uint64_t itimer_virt_deadline_ns;
+    uint64_t itimer_virt_interval_ns;
+    uint64_t itimer_prof_deadline_ns;
+    uint64_t itimer_prof_interval_ns;
+    struct micros_pm_process_handle tracer;
+    uint8_t trace_flags;
+    uint8_t trace_stop_signal;
+    uint8_t rlim_nofile_cur;
+    uint8_t rlim_nofile_max;
+    uint32_t wait_rusage_grant;
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_process_ext) == 192,
+    "PM process ext sidecar must have zero unnamed padding"
+);
+
 struct micros_pm_table {
     uint64_t initialization_magic;
     bool runtime_enabled;
@@ -306,6 +347,8 @@ struct micros_pm_table {
         signal_handlers[MICROS_PM_SIGNAL_HANDLER_CAPACITY];
     struct micros_pm_timer_entry
         timers[MICROS_PM_TIMER_CAPACITY];
+    struct micros_pm_process_ext
+        ext[MICROS_PM_PROCESS_CAPACITY];
 };
 
 _Static_assert(
@@ -313,7 +356,7 @@ _Static_assert(
     "PM process record must remain compact with zero unnamed padding"
 );
 _Static_assert(
-    sizeof(struct micros_pm_table) == 28376,
+    sizeof(struct micros_pm_table) == 40664,
     "PM table size changed unexpectedly"
 );
 

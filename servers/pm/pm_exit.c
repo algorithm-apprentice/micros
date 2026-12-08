@@ -81,6 +81,11 @@ void pm_exit_commit_begin(
         ].reap_pending = false;
     }
     pm_common_clear_wait(&record->wait);
+    table->ext[plan->process.slot].wait_rusage_grant = 0;
+    table->ext[plan->process.slot].itimer_virt_deadline_ns = 0;
+    table->ext[plan->process.slot].itimer_virt_interval_ns = 0;
+    table->ext[plan->process.slot].itimer_prof_deadline_ns = 0;
+    table->ext[plan->process.slot].itimer_prof_interval_ns = 0;
     pm_signal_clear_process(table, plan->process.slot);
     pm_timer_clear_process(table, plan->process.slot, true);
 
