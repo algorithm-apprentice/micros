@@ -94,6 +94,11 @@ static enum micros_vfs_result duplicate(
         }
         process->descriptors[target] = reference;
         ++source->reference_count;
+    } else if (source->kind == MICROS_VFS_OBJECT_RAMFS && source->vnode != 0) {
+        *error = vfs_flock_release_process_vnode(state, process_slot, source->vnode, io);
+        if (*error != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_RESULT_STATE;
+        }
     }
     process->descriptor_flags[target] = (uint8_t)request->argument;
     action->descriptor = (uint32_t)target;
@@ -190,7 +195,7 @@ static enum micros_vfs_result seek_file(
     int64_t base;
     const struct micros_vfs_vnode *node = NULL;
 
-    switch (file->kind) {
+    switch ((enum micros_vfs_object_kind)file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PIPE:
     case MICROS_VFS_OBJECT_PTY_MASTER:
@@ -242,7 +247,7 @@ static enum micros_vfs_result stat_file(
     struct micros_vfs_result_action *action
 )
 {
-    switch (file->kind) {
+    switch ((enum micros_vfs_object_kind)file->kind) {
     case MICROS_VFS_OBJECT_RAMFS: {
         const struct micros_vfs_vnode *node = &state->vnodes[file->vnode - 1];
 
@@ -298,7 +303,7 @@ static enum micros_vfs_result ftruncate_file(
     if ((file->access & MICROS_VFS_ACCESS_WRITE) == 0) {
         return MICROS_VFS_RESULT_ACCESS;
     }
-    switch (file->kind) {
+    switch ((enum micros_vfs_object_kind)file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PIPE:
     case MICROS_VFS_OBJECT_PTY_MASTER:
@@ -334,7 +339,7 @@ static enum micros_vfs_result fsync_file(
     if (state->pending.state != MICROS_VFS_PENDING_NONE) {
         return MICROS_VFS_RESULT_BUSY;
     }
-    switch (file->kind) {
+    switch ((enum micros_vfs_object_kind)file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PIPE:
     case MICROS_VFS_OBJECT_PTY_MASTER:

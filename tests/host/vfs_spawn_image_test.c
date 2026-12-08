@@ -779,6 +779,59 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
             && app_action.result == MICROS_VFS_RESULT_OK
         );
     }
+    /* Also open two regular files: one kept across exec (lock preserved), one CLOEXEC (lock released!). */
+    uint32_t lock_keep_fd;
+    uint32_t lock_cloexec_fd;
+    {
+        micros_grant_t g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ,
+            (const uint8_t *)"/lkeep", 7
+        );
+        micros_grant_t g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ,
+            (const uint8_t *)"/lclose", 8
+        );
+        struct micros_vfs_request oreq = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->parent_endpoint, .reply_token = UINT64_C(0x710),
+            .grant = g1, .path_length = 7,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            .mode = 0644,
+        };
+        EXPECT_TRUE(g1 != MICROS_GRANT_NONE
+                    && micros_vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK
+                    && vfs_test_fixture_revoke_application_grant(&context->fixture, g1));
+        lock_keep_fd = app_action.descriptor;
+        oreq.reply_token = UINT64_C(0x711);
+        oreq.grant = g2;
+        oreq.path_length = 8;
+        oreq.open_flags |= MICROS_VFS_OPEN_CLOEXEC;
+        EXPECT_TRUE(g2 != MICROS_GRANT_NONE
+                    && micros_vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK
+                    && vfs_test_fixture_revoke_application_grant(&context->fixture, g2));
+        lock_cloexec_fd = app_action.descriptor;
+        /* Lock both files from parent. */
+        struct micros_vfs_request lreq = {
+            .type = MICROS_VFS_MESSAGE_FLOCK, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = context->parent_endpoint, .reply_token = UINT64_C(0x712),
+            .descriptor = lock_keep_fd, .command = MICROS_VFS_FLOCK_SETLK,
+            .argument = ((uint32_t)MICROS_VFS_SEEK_SET << 16) | MICROS_VFS_LOCK_WR,
+            .seek_offset = 0, .lock_length = 10,
+        };
+        EXPECT_TRUE(micros_vfs_handle_request(&context->state, &lreq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK);
+        lreq.reply_token = UINT64_C(0x713);
+        lreq.descriptor = lock_cloexec_fd;
+        EXPECT_TRUE(micros_vfs_handle_request(&context->state, &lreq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK);
+    }
+
     EXPECT_TRUE(
         micros_vfs_handle_control(&context->state, &commit, &context->fixture.io, &control_action)
             == MICROS_VFS_CORE_OK
@@ -786,6 +839,60 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         && context->state.spawn.phase == MICROS_VFS_SPAWN_IDLE
         && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
     );
+    /* Verify non-CLOEXEC lock survived exec while CLOEXEC lock was released on exec! */
+    {
+        micros_grant_t gp1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, peer_endpoint, MICROS_GRANT_PERMISSION_READ,
+            (const uint8_t *)"/lkeep", 7
+        );
+        micros_grant_t gp2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, peer_endpoint, MICROS_GRANT_PERMISSION_READ,
+            (const uint8_t *)"/lclose", 8
+        );
+        struct micros_vfs_request oreq = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = peer_endpoint, .reply_token = UINT64_C(0x714),
+            .grant = gp1, .path_length = 7,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
+        };
+        uint32_t peer_keep_fd;
+        uint32_t peer_close_fd;
+
+        EXPECT_TRUE(gp1 != MICROS_GRANT_NONE
+                    && micros_vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK
+                    && vfs_test_fixture_revoke_application_grant(&context->fixture, gp1));
+        peer_keep_fd = app_action.descriptor;
+        oreq.reply_token = UINT64_C(0x715);
+        oreq.grant = gp2;
+        oreq.path_length = 8;
+        EXPECT_TRUE(gp2 != MICROS_GRANT_NONE
+                    && micros_vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK
+                    && vfs_test_fixture_revoke_application_grant(&context->fixture, gp2));
+        peer_close_fd = app_action.descriptor;
+
+        struct micros_vfs_request greq = {
+            .type = MICROS_VFS_MESSAGE_FLOCK, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = peer_endpoint, .reply_token = UINT64_C(0x716),
+            .descriptor = peer_keep_fd,
+            .command = MICROS_VFS_FLOCK_GETLK,
+            .argument = ((uint32_t)MICROS_VFS_SEEK_SET << 16) | MICROS_VFS_LOCK_WR,
+            .seek_offset = 0, .lock_length = 10,
+        };
+        EXPECT_TRUE(micros_vfs_handle_request(&context->state, &greq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK
+                    && app_action.descriptor == MICROS_VFS_LOCK_WR);
+        greq.reply_token = UINT64_C(0x717);
+        greq.descriptor = peer_close_fd;
+        EXPECT_TRUE(micros_vfs_handle_request(&context->state, &greq, &context->fixture.io, &app_action)
+                        == MICROS_VFS_CORE_OK
+                    && app_action.result == MICROS_VFS_RESULT_OK
+                    && app_action.descriptor == MICROS_VFS_LOCK_UN);
+    }
     /* Verify CLOEXEC fd closed, non-CLOEXEC fd kept, and peer woke with EOF (count == 0)! */
     EXPECT_TRUE(
         context->state.processes[parent_slot].descriptors[pipe_w_cloexec] == 0

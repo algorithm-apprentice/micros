@@ -928,6 +928,22 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.grant = read_u32_le(&message->payload[24]);
         decoded.count = read_u32_le(&message->payload[28]);
         break;
+    case MICROS_VFS_MESSAGE_FLOCK: {
+        if (read_u32_le(&message->payload[20]) != 0 || !bytes_are_zero(&message->payload[40], 8)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.descriptor = read_u32_le(&message->payload[8]);
+        decoded.command = read_u32_le(&message->payload[12]);
+        decoded.argument = read_u32_le(&message->payload[16]);
+        uint64_t raw_start = read_u64_le(&message->payload[24]);
+        uint64_t raw_len = read_u64_le(&message->payload[32]);
+
+        decoded.seek_offset = raw_start <= INT64_MAX
+            ? (int64_t)raw_start : -1 - (int64_t)(UINT64_MAX - raw_start);
+        decoded.lock_length = raw_len <= INT64_MAX
+            ? (int64_t)raw_len : -1 - (int64_t)(UINT64_MAX - raw_len);
+        break;
+    }
     default:
         return MICROS_VFS_PROTOCOL_INVARIANT;
     }
@@ -1179,7 +1195,10 @@ enum micros_vfs_service_error micros_vfs_service_build_result(
         )
         || ((result->uid != 0 || result->gid != 0)
             && result->request_type != MICROS_VFS_MESSAGE_STAT
-            && result->request_type != MICROS_VFS_MESSAGE_FSTAT)
+            && result->request_type != MICROS_VFS_MESSAGE_FSTAT
+            && !(result->request_type == MICROS_VFS_MESSAGE_FLOCK
+                 && (result->descriptor == MICROS_VFS_LOCK_RD
+                     || result->descriptor == MICROS_VFS_LOCK_WR)))
     ) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }

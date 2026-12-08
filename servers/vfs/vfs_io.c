@@ -1036,7 +1036,7 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
         action->position = open_file->position;
         return MICROS_VFS_CORE_OK;
     }
-    switch (open_file->kind) {
+    switch ((enum micros_vfs_object_kind)open_file->kind) {
     case MICROS_VFS_OBJECT_CONSOLE:
         return route_console_transfer(
             state,

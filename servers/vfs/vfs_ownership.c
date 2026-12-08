@@ -352,9 +352,15 @@ enum micros_vfs_core_error vfs_close_descriptor(
 {
     struct micros_vfs_process_record *process = &state->processes[process_slot];
     uint16_t reference = process->descriptors[descriptor];
+    const struct micros_vfs_open_file *file = &state->open_files[reference - 1];
+    uint16_t vnode = file->kind == MICROS_VFS_OBJECT_RAMFS ? file->vnode : 0;
 
     process->descriptors[descriptor] = 0;
     process->descriptor_flags[descriptor] = 0;
+    if (vnode != 0
+        && vfs_flock_release_process_vnode(state, process_slot, vnode, io) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
     return vfs_release_open_file_reference(state, reference - 1, io);
 }
 

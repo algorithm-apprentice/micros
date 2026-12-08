@@ -489,6 +489,47 @@ enum micros_application_client_error micros_application_fcntl(
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
+enum micros_application_client_error micros_application_flock(
+    uint32_t descriptor, enum micros_vfs_flock_command command,
+    enum micros_vfs_lock_type lock_type, enum micros_vfs_seek_whence whence,
+    int64_t start, int64_t length, struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_FLOCK};
+    struct micros_application_vfs_result reply;
+    enum micros_application_client_error error;
+
+    if (result == NULL || (uint32_t)lock_type > UINT16_MAX || (uint32_t)whence > UINT16_MAX) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[8], descriptor);
+    application_client_write_u32(&message.payload[12], (uint32_t)command);
+    application_client_write_u32(
+        &message.payload[16],
+        ((uint32_t)whence << 16) | ((uint32_t)lock_type & UINT32_C(0xffff))
+    );
+    application_client_write_u64(&message.payload[24], (uint64_t)start);
+    application_client_write_u64(&message.payload[32], (uint64_t)length);
+    error = application_client_vfs_call(&message, MICROS_VFS_MESSAGE_FLOCK, &reply);
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (reply.result == MICROS_VFS_RESULT_OK) {
+        if (command == MICROS_VFS_FLOCK_GETLK) {
+            if (reply.descriptor != MICROS_VFS_LOCK_RD && reply.descriptor != MICROS_VFS_LOCK_WR
+                && reply.descriptor != MICROS_VFS_LOCK_UN) {
+                return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+            }
+        } else if (reply.descriptor != 0 || reply.count != 0 || reply.position != 0
+                   || reply.uid != 0 || reply.gid != 0) {
+            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        }
+    }
+    *result = reply;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
 enum micros_application_client_error micros_application_lseek(
     uint32_t descriptor, int64_t offset, enum micros_vfs_seek_whence whence,
     struct micros_application_vfs_result *result

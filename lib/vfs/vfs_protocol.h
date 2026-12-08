@@ -12,7 +12,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_LOOP && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_OVERFLOW && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t count)
@@ -95,6 +95,15 @@ static inline bool micros_vfs_success_fields_are_valid(
         return (descriptor & ~(MICROS_VFS_ACCESS_DEFINED_MASK | MICROS_VFS_FD_DEFINED_MASK
                                | MICROS_VFS_STATUS_SETTABLE_MASK)) == 0
             && mode == 0 && count == 0 && position == 0;
+    case MICROS_VFS_MESSAGE_FLOCK:
+        if (mode != 0) {
+            return false;
+        }
+        if (descriptor == 0 || descriptor == MICROS_VFS_LOCK_UN) {
+            return count == 0 && position == 0;
+        }
+        return (descriptor == MICROS_VFS_LOCK_RD || descriptor == MICROS_VFS_LOCK_WR)
+            && position <= INT64_MAX && count <= INT64_MAX;
     case MICROS_VFS_MESSAGE_LSEEK:
         return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
     case MICROS_VFS_MESSAGE_STAT:

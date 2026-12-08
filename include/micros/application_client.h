@@ -171,6 +171,11 @@ enum micros_application_client_error micros_application_fcntl(
     uint32_t descriptor, enum micros_vfs_fcntl_command command, uint32_t argument,
     struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_flock(
+    uint32_t descriptor, enum micros_vfs_flock_command command,
+    enum micros_vfs_lock_type lock_type, enum micros_vfs_seek_whence whence,
+    int64_t start, int64_t length, struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_lseek(
     uint32_t descriptor, int64_t offset, enum micros_vfs_seek_whence whence,
     struct micros_application_vfs_result *result

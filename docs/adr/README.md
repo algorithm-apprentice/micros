@@ -188,3 +188,4 @@ to make the project appear more consistent than it was.
 | [0170](0170-pty-input-signal-delivery.md) | Pseudo-terminal input signal delivery | Accepted |
 | [0171](0171-terminal-background-control-sigwinch-and-flow.md) | Terminal background access control, window-change signals, and software flow control | Accepted |
 | [0172](0172-posix-symlinks-and-authoritative-getcwd.md) | POSIX symbolic links, O_NOFOLLOW/lstat/readlink, and authoritative getcwd | Accepted |
+| [0173](0173-posix-advisory-byte-range-record-locks.md) | POSIX advisory byte-range record locking | Accepted |

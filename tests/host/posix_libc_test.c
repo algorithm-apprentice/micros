@@ -72,6 +72,11 @@ static bool test_errno_and_strerror(void)
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_AGAIN) == MICROS_POSIX_EAGAIN
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_EMPTY) == MICROS_POSIX_ENOTEMPTY
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_LOOP) == MICROS_POSIX_ELOOP
+        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_DEADLK) == MICROS_POSIX_EDEADLK
+        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NO_LOCKS) == MICROS_POSIX_ENOLCK
+        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_OVERFLOW) == MICROS_POSIX_EOVERFLOW
+        && strcmp(micros_posix_strerror_text(MICROS_POSIX_EDEADLK), "Resource deadlock avoided") == 0
+        && strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOLCK), "No locks available") == 0
         && micros_posix_errno_from_vm(MICROS_VM_USER_RESULT_NO_SPACE) == MICROS_POSIX_ENOMEM
         && micros_posix_errno_from_client(MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT)
             == MICROS_POSIX_EINVAL

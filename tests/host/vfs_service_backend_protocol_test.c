@@ -366,6 +366,45 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
             .transferred_count = 5,
         };
         EXPECT_TRUE(micros_vfs_service_build_result(&stat_sym, &built) == MICROS_VFS_SERVICE_OK);
+
+        /* FLOCK decode (including signed negative offsets) & build_result validation. */
+        struct micros_ipc_message flock_msg = {
+            .source = UINT32_C(0x1007),
+            .type = MICROS_VFS_MESSAGE_FLOCK,
+            .reply_token = 79,
+        };
+        struct micros_vfs_request flock_req;
+        vfs_service_test_write_u32_le(&flock_msg.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+        vfs_service_test_write_u32_le(&flock_msg.payload[8], 4);
+        vfs_service_test_write_u32_le(&flock_msg.payload[12], MICROS_VFS_FLOCK_SETLK);
+        vfs_service_test_write_u32_le(
+            &flock_msg.payload[16], ((uint32_t)MICROS_VFS_SEEK_END << 16) | MICROS_VFS_LOCK_WR
+        );
+        vfs_service_test_write_u64_le(&flock_msg.payload[24], (uint64_t)(int64_t)-8);
+        vfs_service_test_write_u64_le(&flock_msg.payload[32], (uint64_t)(int64_t)-4);
+        EXPECT_TRUE(micros_vfs_service_decode_request(&flock_msg, &flock_req) == MICROS_VFS_PROTOCOL_OK
+                    && flock_req.descriptor == 4 && flock_req.command == MICROS_VFS_FLOCK_SETLK
+                    && flock_req.seek_offset == -8 && flock_req.lock_length == -4);
+        struct micros_vfs_result_action flock_res = {
+            .active = true,
+            .request_type = MICROS_VFS_MESSAGE_FLOCK,
+            .reply_token = 79,
+            .result = MICROS_VFS_RESULT_OK,
+            .descriptor = MICROS_VFS_LOCK_WR,
+            .transferred_count = 10,
+            .position = 20,
+            .uid = 42,
+            .gid = 1,
+        };
+        EXPECT_TRUE(micros_vfs_service_build_result(&flock_res, &built) == MICROS_VFS_SERVICE_OK);
+        flock_res.descriptor = MICROS_VFS_LOCK_UN;
+        flock_res.transferred_count = 0;
+        flock_res.position = 0;
+        EXPECT_TRUE(micros_vfs_service_build_result(&flock_res, &built)
+                    == MICROS_VFS_SERVICE_ERROR_INVARIANT);
+        flock_res.uid = 0;
+        flock_res.gid = 0;
+        EXPECT_TRUE(micros_vfs_service_build_result(&flock_res, &built) == MICROS_VFS_SERVICE_OK);
     }
     return true;
 }

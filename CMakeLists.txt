@@ -728,6 +728,7 @@ set(
     servers/vfs/vfs_namespace.c
     servers/vfs/vfs_io.c
     servers/vfs/vfs_descriptor.c
+    servers/vfs/vfs_flock.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_tty_ioctl.c
@@ -739,7 +740,7 @@ set(
     servers/vfs/vfs_spawn.c
 )
 set_source_files_properties(
-    servers/vfs/vfs_descriptor.c servers/vfs/vfs_io.c
+    servers/vfs/vfs_descriptor.c servers/vfs/vfs_flock.c servers/vfs/vfs_io.c
     servers/vfs/vfs_ownership.c servers/vfs/vfs_state.c
     PROPERTIES COMPILE_OPTIONS -Wswitch-enum
 )

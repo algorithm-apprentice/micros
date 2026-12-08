@@ -101,7 +101,12 @@ symbolic links (`symlink()`, `readlink()`, `lstat()`, `O_NOFOLLOW`, `ELOOP`
 bounded traversal across both `RAMFS` and durable `MFS`) and authoritative
 `..`-walking `getcwd()` across `exec()` and directory `rename()` are live
 ([ADR-0172](adr/0172-posix-symlinks-and-authoritative-getcwd.md),
-`test-qemu-posix-libc`, `test-qemu-mfs-root`).
+`test-qemu-posix-libc`, `test-qemu-mfs-root`). Advisory byte-range record
+locking (`F_GETLK`, `F_SETLK`, `F_SETLKW`, `EDEADLK`, `ENOLCK`, close-any-fd
+release, and `fork()`/`exec()` semantics) is live under `SOM-12`
+([ADR-0173](adr/0173-posix-advisory-byte-range-record-locks.md),
+`test-qemu-posix-libc`), leaving only `O_CLOFORK` and `select`/`poll`
+multiplexing deferred in `SOM-12`.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
