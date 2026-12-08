@@ -3971,7 +3971,7 @@ if(
             # Retain cat for the probe's exec tests and leave room for writable fixtures.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
-        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_PTHREAD_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"

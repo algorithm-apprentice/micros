@@ -3,6 +3,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <sched.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -524,6 +525,27 @@ static void *cancel_worker(void *arg)
     return NULL;
 }
 
+static pthread_once_t cancel_once = PTHREAD_ONCE_INIT;
+static int cancel_once_recovered;
+
+static void once_cancel_init(void)
+{
+    (void)pthread_cancel(pthread_self());
+    pthread_testcancel();
+}
+
+static void once_recover_init(void)
+{
+    ++cancel_once_recovered;
+}
+
+static void *once_cancel_worker(void *arg)
+{
+    (void)arg;
+    (void)pthread_once(&cancel_once, once_cancel_init);
+    return NULL;
+}
+
 static int check_cancel_and_cleanup(void)
 {
     pthread_t th;
@@ -540,6 +562,15 @@ static int check_cancel_and_cleanup(void)
     if (cln_len != 2 || cln_order[0] != 2 || cln_order[1] != 1) PFAIL(63);
     /* Mutex MUST be unlocked by cleanup handler after cond_wait re-acquired it! */
     if (pthread_mutex_trylock(&cln_mtx) != 0 || pthread_mutex_unlock(&cln_mtx) != 0) PFAIL(64);
+
+    /* pthread_once cancellation rollback: next caller runs init_routine! */
+    cancel_once_recovered = 0;
+    if (pthread_create(&th, NULL, once_cancel_worker, NULL) != 0
+        || pthread_join(th, &ret) != 0 || ret != PTHREAD_CANCELED
+        || pthread_once(&cancel_once, once_recover_init) != 0
+        || cancel_once_recovered != 1) {
+        PFAIL(65);
+    }
     return 1;
 }
 
@@ -586,18 +617,50 @@ static void *sleeper_worker(void *arg)
     return NULL;
 }
 
+static sem_t mt_sem;
+
+static void *sem_wait_worker(void *arg)
+{
+    (void)arg;
+    return sem_wait(&mt_sem) == 0 ? NULL : (void *)1;
+}
+
+static void *sem_post_sleeper(void *arg)
+{
+    struct timespec nap = {.tv_sec = 0, .tv_nsec = 4000000L};
+
+    (void)arg;
+    (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &nap, NULL);
+    return sem_post(&mt_sem) == 0 ? NULL : (void *)1;
+}
+
 static int check_mt_io_and_sleep(void)
 {
     int pfd[2];
     struct pipe_arg pa = {.fd = -1, .out = {0}, .n = -1};
     pthread_t tr, tw, ts1, ts2;
     void *ret = NULL;
+    char ch = 0;
 
     if (pipe(pfd) != 0) PFAIL(70);
     pa.fd = pfd[0];
     if (pthread_create(&tr, NULL, pipe_reader, &pa) != 0
-        || pthread_create(&tw, NULL, pipe_writer, (void *)(intptr_t)pfd[1]) != 0
-        || pthread_join(tr, &ret) != 0
+        || pthread_create(&tw, NULL, pipe_writer, (void *)(intptr_t)pfd[1]) != 0) {
+        (void)close(pfd[0]);
+        (void)close(pfd[1]);
+        PFAIL(71);
+    }
+    /* Wrong-direction read/write on pipe with >1 threads must return EBADF immediately, not hang! */
+    errno = 0;
+    if (read(pfd[1], &ch, 1) != -1 || errno != EBADF
+        || (errno = 0, write(pfd[0], "x", 1) != -1 || errno != EBADF)) {
+        (void)pthread_join(tr, NULL);
+        (void)pthread_join(tw, NULL);
+        (void)close(pfd[0]);
+        (void)close(pfd[1]);
+        PFAIL(74);
+    }
+    if (pthread_join(tr, &ret) != 0
         || pthread_join(tw, &ret) != 0 || ret != NULL) {
         (void)close(pfd[0]);
         (void)close(pfd[1]);
@@ -614,6 +677,16 @@ static int check_mt_io_and_sleep(void)
         || pthread_join(ts2, &ret) != 0 || ret != NULL
         || sleep_idx != 2 || sleep_order[0] != 2 || sleep_order[1] != 15) {
         PFAIL(73);
+    }
+
+    /* sem_wait() waiting on a sibling thread inside clock_nanosleep() (all threads waiting). */
+    if (sem_init(&mt_sem, 0, 0) != 0
+        || pthread_create(&ts1, NULL, sem_wait_worker, NULL) != 0
+        || pthread_create(&ts2, NULL, sem_post_sleeper, NULL) != 0
+        || pthread_join(ts1, &ret) != 0 || ret != NULL
+        || pthread_join(ts2, &ret) != 0 || ret != NULL
+        || sem_destroy(&mt_sem) != 0) {
+        PFAIL(75);
     }
     return 1;
 }
@@ -634,29 +707,46 @@ static void on_usr1(int signo)
 static void *sig_masked_worker(void *arg)
 {
     sigset_t set;
+    struct timespec nap = {.tv_sec = 0, .tv_nsec = 8000000L};
 
     (void)arg;
     sigemptyset(&set);
     sigaddset(&set, SIGUSR1);
     if (pthread_sigmask(SIG_BLOCK, &set, NULL) != 0) return (void *)1;
     sig_worker_stage = 1;
+    /* Main thread handles SIGUSR1 while we sleep with SIGUSR1 masked -> must NOT get spurious EINTR! */
+    if (clock_nanosleep(CLOCK_MONOTONIC, 0, &nap, NULL) != 0) return (void *)5;
     while (sig_worker_stage == 1) {
         sched_yield();
     }
-    /* Still masked: handler must NOT have run for this thread yet! */
-    if (sig_hits != 0) return (void *)2;
+    /* Still masked: handler must NOT have run on this thread yet (only on main)! */
+    if (sig_hits != 1) return (void *)2;
     if (pthread_sigmask(SIG_UNBLOCK, &set, NULL) != 0) return (void *)3;
-    if (sig_hits != 1 || !pthread_equal(sig_last_tid, pthread_self())) return (void *)4;
+    if (sig_hits != 2 || !pthread_equal(sig_last_tid, pthread_self())) return (void *)4;
     return NULL;
 }
 
 static int af_log[8];
 static int af_len;
 static volatile int af_stop;
+static pthread_mutex_t af_priv_mtx = PTHREAD_MUTEX_INITIALIZER;
+static int af_unlock_err;
 
-static void af_prep1(void) { af_log[af_len++] = 11; }
-static void af_par1(void)  { af_log[af_len++] = 21; }
-static void af_chd1(void)  { af_log[af_len++] = 31; }
+static void af_prep1(void)
+{
+    af_log[af_len++] = 11;
+    if (pthread_mutex_lock(&af_priv_mtx) != 0) af_unlock_err = 1;
+}
+static void af_par1(void)
+{
+    af_log[af_len++] = 21;
+    if (pthread_mutex_unlock(&af_priv_mtx) != 0) af_unlock_err = 2;
+}
+static void af_chd1(void)
+{
+    af_log[af_len++] = 31;
+    if (pthread_mutex_unlock(&af_priv_mtx) != 0) af_unlock_err = 3;
+}
 static void af_prep2(void) { af_log[af_len++] = 12; }
 static void af_par2(void)  { af_log[af_len++] = 22; }
 static void af_chd2(void)  { af_log[af_len++] = 32; }
@@ -696,6 +786,8 @@ static int check_signals_and_atfork(void)
     while (sig_worker_stage == 0) {
         sched_yield();
     }
+    /* Deliver SIGUSR1 to self while masked worker sleeps (proves per-thread sig_epoch isolation!). */
+    if (pthread_kill(pthread_self(), SIGUSR1) != 0 || sig_hits != 1) PFAIL(81);
     if (pthread_kill(st, 0) != 0 || pthread_kill(st, SIGUSR1) != 0) PFAIL(81);
     sig_worker_stage = 2;
     if (pthread_join(st, &ret) != 0 || ret != NULL) PFAIL(82);
@@ -703,6 +795,7 @@ static int check_signals_and_atfork(void)
 
     af_len = 0;
     af_stop = 0;
+    af_unlock_err = 0;
     if (pthread_atfork(af_prep1, af_par1, af_chd1) != 0
         || pthread_atfork(af_prep2, af_par2, af_chd2) != 0
         || pthread_create(&bg, NULL, af_bg_worker, NULL) != 0) {
@@ -719,8 +812,10 @@ static int check_signals_and_atfork(void)
         pthread_t ct;
         void *cret = NULL;
 
-        if (af_len != 4 || af_log[0] != 12 || af_log[1] != 11
-            || af_log[2] != 31 || af_log[3] != 32) {
+        if (af_unlock_err != 0 || af_len != 4 || af_log[0] != 12 || af_log[1] != 11
+            || af_log[2] != 31 || af_log[3] != 32
+            || pthread_mutex_lock(&af_priv_mtx) != 0
+            || pthread_mutex_unlock(&af_priv_mtx) != 0) {
             _exit(91);
         }
         /* Child must be able to spawn and join a fresh thread after reset! */
@@ -733,6 +828,7 @@ static int check_signals_and_atfork(void)
     af_stop = 1;
     if (pthread_join(bg, NULL) != 0
         || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
+        || af_unlock_err != 0
         || af_len != 4 || af_log[0] != 12 || af_log[1] != 11
         || af_log[2] != 21 || af_log[3] != 22) {
         PFAIL(86);

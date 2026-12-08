@@ -29,6 +29,8 @@ static volatile sig_atomic_t crt_client_busy[2];
 char **environ;
 
 static int crt_errno_value;
+static volatile sig_atomic_t crt_signal_epoch;
+volatile sig_atomic_t *micros_posix_signal_epoch_slot = &crt_signal_epoch;
 static void (*crt_atexit_funcs[ATEXIT_MAX])(void);
 static size_t crt_atexit_count;
 void (*micros_posix_mman_exit_hook)(void);

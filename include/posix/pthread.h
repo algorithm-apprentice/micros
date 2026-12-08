@@ -80,6 +80,7 @@ typedef struct {
 
 typedef struct {
     uint32_t __state;
+    uint32_t __reserved;
 } pthread_once_t;
 
 typedef uint32_t pthread_key_t;

@@ -331,43 +331,29 @@ static int check_mmap_shared_msync_and_shm(void)
      * per-process mprotect isolation, partial munmap, and MAP_FIXED replacement. */
     {
         char *anon = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        int astep = 0;
 
-        if (anon == MAP_FAILED) {
-            MFAIL(1);
-        }
+        if (anon == MAP_FAILED) MFAIL(1);
         memcpy(anon, "PRE0", 4);
         pid = fork();
-        if (pid < 0) {
-            (void)munmap(anon, 8192);
-            MFAIL(2);
-        }
+        if (pid < 0) { astep = 2; goto anon_cleanup; }
         if (pid == 0) {
-            if (memcmp(anon, "PRE0", 4) != 0) {
-                _exit(61);
-            }
+            if (memcmp(anon, "PRE0", 4) != 0) _exit(61);
             memcpy(anon + 4, "CHD0", 4);
             memcpy(anon + 4096, "POST1", 5);
-            if (mprotect(anon, 4096, PROT_READ) != 0) {
-                _exit(62);
-            }
-            if (memcmp(anon, "PRE0CHD0", 8) != 0) {
-                _exit(63);
-            }
-            _exit(0);
+            if (mprotect(anon, 4096, PROT_READ) != 0) _exit(62);
+            _exit(memcmp(anon, "PRE0CHD0", 8) == 0 ? 0 : 63);
         }
         if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-            (void)munmap(anon, 8192);
-            MFAIL(300 + (WIFEXITED(status) ? WEXITSTATUS(status) : 99));
+            astep = 300 + (WIFEXITED(status) ? WEXITSTATUS(status) : 99);
+            goto anon_cleanup;
         }
         if (memcmp(anon, "PRE0CHD0", 8) != 0 || memcmp(anon + 4096, "POST1", 5) != 0) {
-            (void)munmap(anon, 8192);
-            MFAIL(4);
+            astep = 4; goto anon_cleanup;
         }
-        /* Parent retains PROT_WRITE despite child mprotect(PROT_READ); partial munmap + MAP_FIXED! */
         anon[0] = 'X';
         if (anon[0] != 'X' || munmap(anon, 4096) != 0 || memcmp(anon + 4096, "POST1", 5) != 0) {
-            (void)munmap(anon, 8192);
-            MFAIL(5);
+            astep = 5; goto anon_cleanup;
         }
         char *rep = mmap(
             anon + 4096, 4096, PROT_READ | PROT_WRITE,
@@ -376,6 +362,10 @@ static int check_mmap_shared_msync_and_shm(void)
         if (rep != anon + 4096 || rep[0] != 0 || munmap(rep, 4096) != 0) {
             MFAIL(6);
         }
+        anon = MAP_FAILED;
+    anon_cleanup:
+        if (anon != MAP_FAILED) (void)munmap(anon, 8192);
+        if (astep != 0) MFAIL(astep);
     }
 
     /* 2. shm_open / shm_unlink: validation, FD_CLOEXEC, ftruncate, cross-process fork+exec sharing,
@@ -585,7 +575,7 @@ static int run_ipc_worker(void)
     return 0;
 }
 
-static __attribute__((noinline)) int check_sem_and_mqueue(void)
+static int check_sem_and_mqueue(void)
 {
     pid_t pid;
     int status = 0;

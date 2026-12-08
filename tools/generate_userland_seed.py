@@ -42,6 +42,11 @@ def build_userland_seed(images, *, mfs_root=False):
             ("shell", "/bin/sh"),
             ("posix_utils", "/bin/putils"),
         )
+    elif "pthread" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
+        paths = (
+            ("init", "/sbin/init"),
+            ("shell", "/bin/sh"),
+        )
     elif {"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() and not (
         {"echo", "ls", "ps"} & images.keys()
     ):

@@ -15,7 +15,11 @@
 struct micros_posix_pthread_hooks {
     int *(*errno_location)(void);
     void (*testcancel)(void);
-    bool (*yield_if_other_runnable)(void);
+    int (*wait_step_hook)(
+        clockid_t clock_id,
+        bool has_timeout,
+        const struct timespec *abstime
+    );
     int (*sleep_hook)(
         clockid_t clockid,
         int flags,
@@ -26,12 +30,13 @@ struct micros_posix_pthread_hooks {
     void (*atfork_prepare)(void);
     void (*atfork_parent)(void);
     void (*atfork_child)(void);
-    int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset);
+    int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
     bool (*cancel_pending)(void);
 };
 
 extern struct micros_posix_allocator micros_posix_heap;
-extern volatile sig_atomic_t micros_posix_signal_epoch;
+extern volatile sig_atomic_t *micros_posix_signal_epoch_slot;
+#define micros_posix_signal_epoch (*micros_posix_signal_epoch_slot)
 extern void (*micros_posix_mman_exit_hook)(void);
 extern const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
 
@@ -73,5 +78,7 @@ int micros_posix_timed_wait_step(
     const struct timespec *abstime,
     sig_atomic_t signal_epoch
 );
+int micros_posix_fail_wait(int werr);
+void micros_posix_sleep_1ms(void);
 
 #endif

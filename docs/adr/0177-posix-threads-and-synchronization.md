@@ -59,8 +59,8 @@ keeping every public synchronization layout ABI-ready for a future multi-hart
     `stdio` and terminates cleanly with status `0`.
 - Single-threaded applications that never reference `<pthread.h>` link zero
   pthread code via `--gc-sections` and null-checked hooks in `posix_crt.c`,
-  `posix_time.c`, `posix_unistd.c`, `posix_poll.c`, `posix_sem.c`, and
-  `posix_mq.c`, preserving the 15-page application ELF limit.
+  `posix_signal.c`, `posix_time.c`, `posix_unistd.c`, `posix_poll.c`,
+  `posix_sem.c`, and `posix_mq.c`, preserving the 15-page application ELF limit.
 
 ### 2. Portable Atomic Synchronization and TLS Core (`lib/posix/posix_pthread_core.{h,c}`)
 

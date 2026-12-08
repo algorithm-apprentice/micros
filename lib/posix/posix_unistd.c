@@ -826,7 +826,14 @@ pid_t fork(void)
     }
     err = micros_application_fork(&res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
-        return (pid_t)micros_posix_fail_pm(err, res.result);
+        (void)micros_posix_fail_pm(err, res.result);
+        if (micros_posix_pthread_hooks != NULL) {
+            int saved = errno;
+
+            micros_posix_pthread_hooks->atfork_parent();
+            errno = saved;
+        }
+        return -1;
     }
     if (micros_posix_pthread_hooks != NULL) {
         if (res.pid == 0) {

@@ -34,6 +34,7 @@ struct micros_pthread_ctx {
 };
 
 _Static_assert(sizeof(struct micros_pthread_ctx) == 112, "ctx size must match assembly offsets");
+_Static_assert(sizeof(pthread_once_t) == 8, "pthread_once_t must be 8 bytes per ADR-0177");
 
 struct micros_pthread_tcb {
     struct micros_pthread_ctx ctx;
@@ -41,6 +42,7 @@ struct micros_pthread_tcb {
     uint32_t generation;
     pthread_t id;
     int thread_errno;
+    volatile sig_atomic_t sig_epoch;
     bool detached;
     bool joiner_active;
     bool stack_owned;
@@ -77,6 +79,7 @@ static struct pthread_atfork_entry pthread_atfork_entries[PT_ATFORK_MAX];
 static size_t pthread_atfork_count;
 static uint32_t pthread_live_count;
 static uint32_t pthread_idle_poll_streak;
+static sigset_t pthread_pm_mask;
 static bool pthread_initialized;
 
 static size_t pt_align_page(size_t n)
@@ -134,10 +137,10 @@ static void pt_reap_zombies(void)
 static void pt_sync_pm_mask(sigset_t mask)
 {
     struct micros_application_sigprocmask_result res = {0};
+    sigset_t clean = mask & MICROS_SIGNAL_ALL_MASK;
 
-    (void)micros_application_sigprocmask(
-        MICROS_SIG_SETMASK, mask & MICROS_SIGNAL_ALL_MASK, &res
-    );
+    (void)micros_application_sigprocmask(MICROS_SIG_SETMASK, clean, &res);
+    pthread_pm_mask = clean;
 }
 
 static void pt_deliver_pending_signals(void)
@@ -171,11 +174,11 @@ static void pt_deliver_pending_signals(void)
     }
 }
 
-static struct micros_pthread_tcb *pt_pick_next(bool prefer_non_waiting)
+static struct micros_pthread_tcb *pt_pick_next(bool only_non_waiting)
 {
     uint32_t cur = pt_slot_of(pthread_current);
 
-    if (prefer_non_waiting) {
+    if (only_non_waiting) {
         for (uint32_t step = 1; step <= PTHREAD_THREADS_MAX; ++step) {
             uint32_t idx = (cur + step) % PTHREAD_THREADS_MAX;
             struct micros_pthread_tcb *cand = &pthread_slots[idx];
@@ -184,6 +187,7 @@ static struct micros_pthread_tcb *pt_pick_next(bool prefer_non_waiting)
                 return cand;
             }
         }
+        return NULL;
     }
     for (uint32_t step = 1; step <= PTHREAD_THREADS_MAX; ++step) {
         uint32_t idx = (cur + step) % PTHREAD_THREADS_MAX;
@@ -203,12 +207,17 @@ static void pt_switch_to(struct micros_pthread_tcb *next)
     if (next == NULL || next == prev) {
         return;
     }
-    if (prev->sig_mask != next->sig_mask) {
-        pt_sync_pm_mask(next->sig_mask);
+    /* Only tighten the PM mask before switching off prev's stack (never unmask on prev). */
+    if ((next->sig_mask & ~pthread_pm_mask) != 0) {
+        pt_sync_pm_mask(pthread_pm_mask | next->sig_mask);
     }
     pthread_current = next;
+    micros_posix_signal_epoch_slot = &next->sig_epoch;
     micros_pthread_ctx_switch(&prev->ctx, &next->ctx);
     pt_reap_zombies();
+    if (pthread_pm_mask != pthread_current->sig_mask) {
+        pt_sync_pm_mask(pthread_current->sig_mask);
+    }
     pt_deliver_pending_signals();
 }
 
@@ -218,22 +227,6 @@ static int *pt_errno_hook(void)
         return &pthread_current->thread_errno;
     }
     return NULL;
-}
-
-static bool pt_yield_if_other_runnable_hook(void)
-{
-    struct micros_pthread_tcb *next;
-
-    if (!pthread_initialized || pthread_live_count <= 1) {
-        return false;
-    }
-    next = pt_pick_next(true);
-    if (next == NULL) {
-        return false;
-    }
-    pthread_idle_poll_streak = 0;
-    pt_switch_to(next);
-    return true;
 }
 
 static int pt_sleep_hook(
@@ -351,6 +344,13 @@ static int pt_io_wait_hook(int fd, bool for_write)
     if (fl < 0 || (fl & O_NONBLOCK) != 0) {
         return 0;
     }
+    {
+        int acc = fl & O_ACCMODE;
+
+        if ((!for_write && acc == O_WRONLY) || (for_write && acc == O_RDONLY)) {
+            return 0;
+        }
+    }
     bit = (uint16_t)(1U << (unsigned int)fd);
     want_in = for_write ? 0U : bit;
     want_out = for_write ? bit : 0U;
@@ -425,15 +425,17 @@ static void pt_atfork_child_hook(void)
     }
 }
 
-static int pt_sigmask_hook(int how, const sigset_t *set, sigset_t *oldset)
+static int pt_sigmask_update(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
+
+static int pt_sigmask_hook(int how, const sigset_t *set, sigset_t *oldset, bool deliver)
 {
-    return pthread_sigmask(how, set, oldset);
+    return pt_sigmask_update(how, set, oldset, deliver);
 }
 
 static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .errno_location = pt_errno_hook,
     .testcancel = pthread_testcancel,
-    .yield_if_other_runnable = pt_yield_if_other_runnable_hook,
+    .wait_step_hook = micros_pthread_wait_step,
     .sleep_hook = pt_sleep_hook,
     .io_wait_hook = pt_io_wait_hook,
     .atfork_prepare = pt_atfork_prepare_hook,
@@ -461,14 +463,17 @@ static bool pt_ensure_init(void)
     main_tcb->generation = 1U;
     main_tcb->id = (pthread_t)(1UL << 8);
     main_tcb->thread_errno = errno;
+    main_tcb->sig_epoch = micros_posix_signal_epoch;
     main_tcb->cancel_state = PTHREAD_CANCEL_ENABLE;
     main_tcb->cancel_type = PTHREAD_CANCEL_DEFERRED;
     if (micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &mres)
             == MICROS_APPLICATION_CLIENT_OK
         && mres.result == MICROS_PM_RESULT_OK) {
         main_tcb->sig_mask = mres.old_mask;
+        pthread_pm_mask = mres.old_mask & MICROS_SIGNAL_ALL_MASK;
     }
     pthread_current = main_tcb;
+    micros_posix_signal_epoch_slot = &main_tcb->sig_epoch;
     pthread_live_count = 1U;
     pthread_idle_poll_streak = 0U;
     pthread_initialized = true;
@@ -476,12 +481,15 @@ static bool pt_ensure_init(void)
     return true;
 }
 
-uint64_t micros_pthread_owner_id(void)
+uint64_t micros_pthread_owner_id(bool pshared)
 {
     uint32_t tid_low = 0x100U;
 
     if (pthread_initialized && pthread_current != NULL) {
         tid_low = (uint32_t)pthread_current->id;
+    }
+    if (!pshared) {
+        return (uint64_t)tid_low;
     }
     return ((uint64_t)(uint32_t)getpid() << 32) | (uint64_t)tid_low;
 }
@@ -588,6 +596,9 @@ static void pt_trampoline(void)
     void *ret;
 
     pt_reap_zombies();
+    if (pthread_pm_mask != self->sig_mask) {
+        pt_sync_pm_mask(self->sig_mask);
+    }
     pt_deliver_pending_signals();
     ret = self->start_routine(self->start_arg);
     pthread_exit(ret);
@@ -850,10 +861,11 @@ void pthread_exit(void *value_ptr)
         exit(0);
     }
     micros_pthread_mark_progress();
-    if (self->sig_mask != next->sig_mask) {
-        pt_sync_pm_mask(next->sig_mask);
+    if ((next->sig_mask & ~pthread_pm_mask) != 0) {
+        pt_sync_pm_mask(pthread_pm_mask | next->sig_mask);
     }
     pthread_current = next;
+    micros_posix_signal_epoch_slot = &next->sig_epoch;
     micros_pthread_ctx_switch(&self->ctx, &next->ctx);
     /* Unreachable. */
     _exit(0);
@@ -1114,7 +1126,7 @@ void pthread_testcancel(void)
     }
 }
 
-int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
+static int pt_sigmask_update(int how, const sigset_t *set, sigset_t *oldset, bool deliver)
 {
     sigset_t prev;
     sigset_t next;
@@ -1142,8 +1154,15 @@ int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict ol
     next &= ~unblockable;
     pthread_current->sig_mask = next;
     pt_sync_pm_mask(next);
-    pt_deliver_pending_signals();
+    if (deliver && (prev & ~next) != 0) {
+        pt_deliver_pending_signals();
+    }
     return 0;
+}
+
+int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
+{
+    return pt_sigmask_update(how, set, oldset, true);
 }
 
 int pthread_kill(pthread_t thread, int sig)

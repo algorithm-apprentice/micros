@@ -117,9 +117,20 @@ int pthread_mutex_destroy(pthread_mutex_t *mutex)
     return micros_pthread_mutex_destroy_state(m_ptr(mutex));
 }
 
+static uint64_t mutex_owner(const struct micros_pthread_mutex_state *m)
+{
+    return micros_pthread_owner_id(m != NULL && m->pshared == MICROS_PTHREAD_PROCESS_SHARED);
+}
+
+static uint64_t rwlock_owner(const struct micros_pthread_rwlock_state *rw)
+{
+    return micros_pthread_owner_id(rw != NULL && rw->pshared == MICROS_PTHREAD_PROCESS_SHARED);
+}
+
 int pthread_mutex_trylock(pthread_mutex_t *mutex)
 {
-    int rc = micros_pthread_mutex_try_lock_state(m_ptr(mutex), micros_pthread_owner_id(), false);
+    struct micros_pthread_mutex_state *m = m_ptr(mutex);
+    int rc = micros_pthread_mutex_try_lock_state(m, mutex_owner(m), false);
 
     if (rc == 0) {
         micros_pthread_mark_progress();
@@ -132,7 +143,7 @@ static int mutex_lock_core(
 )
 {
     struct micros_pthread_mutex_state *m = m_ptr(mutex);
-    uint64_t owner = micros_pthread_owner_id();
+    uint64_t owner = mutex_owner(m);
     int rc = micros_pthread_mutex_try_lock_state(m, owner, true);
 
     if (rc == 0) {
@@ -193,7 +204,8 @@ int pthread_mutex_clocklock(
 
 int pthread_mutex_unlock(pthread_mutex_t *mutex)
 {
-    int rc = micros_pthread_mutex_unlock_state(m_ptr(mutex), micros_pthread_owner_id());
+    struct micros_pthread_mutex_state *m = m_ptr(mutex);
+    int rc = micros_pthread_mutex_unlock_state(m, mutex_owner(m));
 
     if (rc == 0) {
         micros_pthread_mark_progress();
@@ -443,9 +455,8 @@ int pthread_rwlock_destroy(pthread_rwlock_t *rwlock)
 
 int pthread_rwlock_tryrdlock(pthread_rwlock_t *rwlock)
 {
-    int rc = micros_pthread_rwlock_try_rdlock_state(
-        rw_ptr(rwlock), micros_pthread_owner_id(), false
-    );
+    struct micros_pthread_rwlock_state *rw = rw_ptr(rwlock);
+    int rc = micros_pthread_rwlock_try_rdlock_state(rw, rwlock_owner(rw), false);
 
     if (rc == 0) {
         micros_pthread_mark_progress();
@@ -455,9 +466,8 @@ int pthread_rwlock_tryrdlock(pthread_rwlock_t *rwlock)
 
 int pthread_rwlock_trywrlock(pthread_rwlock_t *rwlock)
 {
-    int rc = micros_pthread_rwlock_try_wrlock_state(
-        rw_ptr(rwlock), micros_pthread_owner_id(), false
-    );
+    struct micros_pthread_rwlock_state *rw = rw_ptr(rwlock);
+    int rc = micros_pthread_rwlock_try_wrlock_state(rw, rwlock_owner(rw), false);
 
     if (rc == 0) {
         micros_pthread_mark_progress();
@@ -470,7 +480,7 @@ static int rwlock_lock_core(
 )
 {
     struct micros_pthread_rwlock_state *rw = rw_ptr(rwlock);
-    uint64_t owner = micros_pthread_owner_id();
+    uint64_t owner = rwlock_owner(rw);
     int rc = is_writer
         ? micros_pthread_rwlock_try_wrlock_state(rw, owner, true)
         : micros_pthread_rwlock_try_rdlock_state(rw, owner, true);
@@ -534,7 +544,8 @@ int pthread_rwlock_timedwrlock(
 
 int pthread_rwlock_unlock(pthread_rwlock_t *rwlock)
 {
-    int rc = micros_pthread_rwlock_unlock_state(rw_ptr(rwlock), micros_pthread_owner_id());
+    struct micros_pthread_rwlock_state *rw = rw_ptr(rwlock);
+    int rc = micros_pthread_rwlock_unlock_state(rw, rwlock_owner(rw));
 
     if (rc == 0) {
         micros_pthread_mark_progress();

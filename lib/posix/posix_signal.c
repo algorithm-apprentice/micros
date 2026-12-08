@@ -5,8 +5,7 @@
 #include <signal.h>
 #include <unistd.h>
 
-/* An interrupted polling operation can resume between two individual IPC calls. */
-volatile sig_atomic_t micros_posix_signal_epoch;
+/* Per-thread (or process-wide when single-threaded) signal epoch lives in posix_crt.c. */
 
 struct sig_handler_slot {
     union {
@@ -50,9 +49,14 @@ bool micros_posix_signal_dispatch_user(int signum)
         (void)micros_application_sigaction((uint32_t)signum, MICROS_SIG_DFL, NULL, 0, 0, &ignored);
     }
     if (micros_posix_pthread_hooks != NULL) {
-        (void)micros_posix_pthread_hooks->sigmask_hook(SIG_BLOCK, &block_mask, &old_mask);
+        (void)micros_posix_pthread_hooks->sigmask_hook(SIG_BLOCK, &block_mask, &old_mask, false);
     }
-    micros_posix_signal_epoch = micros_posix_signal_epoch == INT_MAX ? 0 : micros_posix_signal_epoch + 1;
+    {
+        volatile sig_atomic_t *ep = micros_posix_signal_epoch_slot;
+        sig_atomic_t cur = *ep;
+
+        *ep = cur == INT_MAX ? 0 : cur + 1;
+    }
     if (is_siginfo) {
         siginfo_t info = {0};
 
@@ -62,7 +66,7 @@ bool micros_posix_signal_dispatch_user(int signum)
         slot.fn.handler(signum);
     }
     if (micros_posix_pthread_hooks != NULL) {
-        (void)micros_posix_pthread_hooks->sigmask_hook(SIG_SETMASK, &old_mask, NULL);
+        (void)micros_posix_pthread_hooks->sigmask_hook(SIG_SETMASK, &old_mask, NULL, false);
     }
     errno = saved_errno;
     return true;
@@ -75,7 +79,12 @@ static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *
     if (signo >= 1U && signo < NSIG) {
         struct sig_handler_slot slot = sig_table[signo];
 
-        micros_posix_signal_epoch = micros_posix_signal_epoch == INT_MAX ? 0 : micros_posix_signal_epoch + 1;
+        {
+        volatile sig_atomic_t *ep = micros_posix_signal_epoch_slot;
+        sig_atomic_t cur = *ep;
+
+        *ep = cur == INT_MAX ? 0 : cur + 1;
+    }
         if ((slot.flags & SA_RESETHAND) != 0) {
             sig_table[signo] = (struct sig_handler_slot){0};
         }
@@ -289,7 +298,7 @@ void (*signal(int signum, void (*handler)(int)))(int)
 int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
 {
     if (micros_posix_pthread_hooks != NULL) {
-        int rc = micros_posix_pthread_hooks->sigmask_hook(how, set, oldset);
+        int rc = micros_posix_pthread_hooks->sigmask_hook(how, set, oldset, true);
 
         return rc == 0 ? 0 : micros_posix_set_errno(rc);
     }
