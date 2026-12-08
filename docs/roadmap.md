@@ -170,7 +170,16 @@ matching across sync `SEND`/`CALL`/`SENDNB`, user/kernel `NOTIFY`, and async
 receive alarms (`MICROS_IPC_TYPE_KERNEL_ALARM`, isolated from
 `pending_kernel_events`) and user-space `micros_runtime_receive_timed()` returning `TIMED_OUT`) close `B04-F005`
 ([ADR-0181](adr/0181-receiver-owned-ipc-filters-and-timed-receive.md),
-`ipc-filter`, `user-runtime`, `test-qemu-ipc-filter`).
+`ipc-filter`, `user-runtime`, `test-qemu-ipc-filter`). Under `SOM-25`, extended
+grants (`GRANT_EXT`, operation 24: `CREATE`/`REVOKE`/`INSPECT`/`VSAFECOPY`/
+`VALIDATE`, 64-slot `O(1)` pool with 64-bit tagged tokens interoperating with
+32-bit direct grants, depth-5 indirect delegation with cycle detection and
+permission/range narrowing, least-privilege `GRANT_MAGIC` and `GRANT_WILDCARD`
+authority, persistent `CPF_TRY` remote-fault marking with `REVOKE_FAULTED`,
+ordered partial-progress `VSAFECOPY` batches, and `O(owned)` endpoint-close
+reclamation) close `B05-E007`
+([ADR-0182](adr/0182-delegated-wildcard-fault-marked-and-vectored-grants.md),
+`grant-ext`, `user-runtime`, `test-qemu-grant-ext`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

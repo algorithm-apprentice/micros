@@ -172,6 +172,11 @@ option(
     "Build the real receiver-owned IPC filter and timed receive integration image"
     OFF
 )
+option(
+    MICROS_BUILD_GRANT_EXT_TEST
+    "Build the real delegated, wildcard, fault-marked, and vectored grant integration image"
+    OFF
+)
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
@@ -306,6 +311,7 @@ set(
     MICROS_BUILD_IRQ_ROUTING_TEST
     MICROS_BUILD_IPC_ASYNC_TEST
     MICROS_BUILD_IPC_FILTER_TEST
+    MICROS_BUILD_GRANT_EXT_TEST
     MICROS_BUILD_MFS_SERVICE_IMAGE
     MICROS_BUILD_MFS_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
@@ -4418,6 +4424,7 @@ if(
     OR MICROS_BUILD_IRQ_ROUTING_TEST
     OR MICROS_BUILD_IPC_ASYNC_TEST
     OR MICROS_BUILD_IPC_FILTER_TEST
+    OR MICROS_BUILD_GRANT_EXT_TEST
     OR MICROS_BUILD_MFS_SERVICE_IMAGE
     OR MICROS_BUILD_MFS_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
@@ -5905,6 +5912,37 @@ if(
             "${MICROS_IPC_FILTER_FIXTURE_SOURCE}"
             PROPERTIES GENERATED TRUE
         )
+    elseif(MICROS_BUILD_GRANT_EXT_TEST)
+        micros_add_bootstrap_user(
+            micros_grant_ext_probe
+            micros-grant-ext-probe
+            tests/qemu/grant_ext_probe.S
+            tests/qemu/grant_ext_probe.c
+        )
+        set(
+            MICROS_GRANT_EXT_FIXTURE_SOURCE
+            "${CMAKE_BINARY_DIR}/generated/grant_ext_fixture.c"
+        )
+        add_custom_command(
+            OUTPUT "${MICROS_GRANT_EXT_FIXTURE_SOURCE}"
+            COMMAND
+                "${MICROS_PYTHON}"
+                ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_grant_ext_fixture.py"
+                --elf "$<TARGET_FILE:micros_grant_ext_probe>"
+                --output "${MICROS_GRANT_EXT_FIXTURE_SOURCE}"
+            DEPENDS
+                micros_grant_ext_probe
+                ${MICROS_USER_ELF_CHECKER_SOURCES}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_grant_ext_fixture.py"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+        set_source_files_properties(
+            "${MICROS_GRANT_EXT_FIXTURE_SOURCE}"
+            PROPERTIES GENERATED TRUE
+        )
     else()
         micros_add_bootstrap_user(
             micros_bootstrap_probe
@@ -6399,6 +6437,24 @@ if(MICROS_BUILD_IPC_FILTER_TEST)
         PRIVATE
             "${MICROS_IPC_FILTER_FIXTURE_SOURCE}"
             kernel/tests/ipc/ipc_filter_test.c
+    )
+endif()
+
+if(MICROS_BUILD_GRANT_EXT_TEST)
+    add_dependencies(
+        micros
+        micros_grant_ext_probe
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_GRANT_EXT_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_GRANT_EXT_FIXTURE_SOURCE}"
+            kernel/tests/grant/grant_ext_test.c
     )
 endif()
 
@@ -7298,6 +7354,40 @@ if(MICROS_BUILD_IPC_FILTER_TEST)
             "MICROS_TRAP_READY"
             --marker
             "MICROS_IPC_FILTER_TEST_PASS priv=ok blacklist=ok whitelist=ok reply_bypass=ok timed_match=ok timed_out=ok close=ok cleanup=complete"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout
+            180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_GRANT_EXT_TEST)
+    add_custom_target(
+        test-qemu-grant-ext
+        COMMAND
+            "${MICROS_PYTHON}"
+            ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu
+            "${MICROS_QEMU}"
+            --kernel
+            "$<TARGET_FILE:micros>"
+            --marker
+            "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker
+            "MICROS_FDT_READY"
+            --marker
+            "MICROS_TRAP_READY"
+            --marker
+            "MICROS_GRANT_EXT_TEST_PASS priv=ok indirect=ok depth_cycle=ok magic_wildcard=ok try_fault=ok vsafecopy=ok close=ok cleanup=complete"
             --require-fdt-events
             --require-fdt-reservations
             --require-trap-ready

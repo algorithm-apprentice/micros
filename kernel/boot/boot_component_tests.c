@@ -59,6 +59,9 @@
 #ifdef MICROS_BUILD_IPC_FILTER_TEST
 #include "kernel/tests/ipc/ipc_filter_test.h"
 #endif
+#ifdef MICROS_BUILD_GRANT_EXT_TEST
+#include "kernel/tests/grant/grant_ext_test.h"
+#endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
 #include "kernel/tests/mfs/mfs_service_test.h"
 #endif
@@ -358,6 +361,9 @@ void boot_test_services(const struct boot_context *boot)
 #endif
 #ifdef MICROS_BUILD_IPC_FILTER_TEST
     micros_ipc_filter_test_run(boot->hart_id);
+#endif
+#ifdef MICROS_BUILD_GRANT_EXT_TEST
+    micros_grant_ext_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
     micros_mfs_service_test_launch();
