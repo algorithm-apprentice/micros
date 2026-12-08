@@ -148,6 +148,7 @@ enum micros_vfs_tty_operation {
     MICROS_VFS_TTY_DRAIN,
     MICROS_VFS_TTY_FLOW,
     MICROS_VFS_TTY_CLOCK,
+    MICROS_VFS_TTY_POLL,
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     MICROS_VFS_TTY_TEST_DRAIN,
 #endif
@@ -168,6 +169,7 @@ enum micros_vfs_waiter_kind {
     MICROS_VFS_WAITER_PTY = 2,
     MICROS_VFS_WAITER_BG_JOB = 3,
     MICROS_VFS_WAITER_FLOCK = 4,
+    MICROS_VFS_WAITER_POLL = 5,
 };
 
 struct micros_vfs_process_record {
@@ -387,15 +389,27 @@ struct micros_vfs_lock_waiter {
     uint8_t reserved[11];
 };
 
+struct micros_vfs_poll_waiter {
+    uint64_t reply_token;
+    micros_endpoint_t endpoint;
+    uint16_t want_in;
+    uint16_t want_out;
+    uint16_t check_valid;
+    uint16_t reserved0;
+    uint8_t reserved1[28];
+};
+
 union micros_vfs_waiter {
     struct micros_vfs_pipe_waiter pipe;
     struct micros_vfs_pty_waiter pty;
     struct micros_vfs_bg_job bg_job;
     struct micros_vfs_lock_waiter flock;
+    struct micros_vfs_poll_waiter poll;
 };
 
 _Static_assert(sizeof(struct micros_vfs_bg_job) == 32, "bg_job stays bounded");
 _Static_assert(sizeof(struct micros_vfs_lock_waiter) == 48, "lock_waiter stays bounded");
+_Static_assert(sizeof(struct micros_vfs_poll_waiter) == 48, "poll_waiter stays bounded");
 _Static_assert(sizeof(union micros_vfs_waiter) == 48, "unified waiter stays bounded");
 
 struct micros_vfs_state {
@@ -408,7 +422,8 @@ struct micros_vfs_state {
     micros_endpoint_t tty_endpoint;
     bool mfs_root;
     bool console_tostop;
-    uint16_t reserved;
+    uint8_t poll_waiter_count;
+    uint8_t reserved;
     uint64_t next_tty_request_id;
     uint64_t last_image_token;
     uint64_t last_descriptor_token;

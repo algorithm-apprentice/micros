@@ -229,7 +229,7 @@ void vfs_pty_open(
         .access = access, .open_flags = access | (flags & MICROS_VFS_STATUS_SETTABLE_MASK),
     };
     proc->descriptors[descriptor] = (uint16_t)(file_slot + 1);
-    proc->descriptor_flags[descriptor] = (flags & MICROS_VFS_OPEN_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0;
+    proc->descriptor_flags[descriptor] = vfs_open_flags_to_fd_flags(flags);
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
     action->descriptor = (uint32_t)descriptor;
     action->mode = master ? PTY_MASTER_MODE : PTY_SLAVE_MODE;

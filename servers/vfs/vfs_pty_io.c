@@ -616,7 +616,7 @@ enum micros_vfs_core_error vfs_pty_wake(
             progress = true;
         }
     } while (progress);
-    return MICROS_VFS_CORE_OK;
+    return vfs_poll_wake(state, io);
 }
 
 enum micros_vfs_core_error vfs_pty_cancel(

@@ -342,6 +342,27 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
     EXPECT_TRUE(micros_vfs_service_decode_tty_result(context->tty_endpoint, &tty_request, &message,
                                                      &tty_response) ==
                 MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    tty_request = (struct micros_vfs_tty_request){
+        .operation = MICROS_VFS_TTY_POLL,
+        .request_id = UINT64_MAX,
+    };
+    EXPECT_TRUE(micros_vfs_service_build_tty_call(&tty_request, &message) == MICROS_VFS_SERVICE_OK &&
+                message.type == MICROS_TTY_MESSAGE_POLL);
+    memset(&message, 0, sizeof(message));
+    message.source = context->tty_endpoint;
+    message.type = MICROS_TTY_MESSAGE_RESULT;
+    vfs_service_test_write_u32_le(&message.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    vfs_service_test_write_u32_le(&message.payload[4], MICROS_TTY_MESSAGE_POLL);
+    vfs_service_test_write_u32_le(&message.payload[8], (uint32_t)(int32_t)MICROS_TTY_RESULT_OK);
+    vfs_service_test_write_u64_le(&message.payload[16], UINT64_MAX);
+    vfs_service_test_write_u64_le(&message.payload[24], 1);
+    EXPECT_TRUE(micros_vfs_service_decode_tty_result(context->tty_endpoint, &tty_request, &message,
+                                                     &tty_response) == MICROS_VFS_SERVICE_OK &&
+                tty_response.result == MICROS_TTY_RESULT_OK && tty_response.transferred_count == 1);
+    vfs_service_test_write_u64_le(&message.payload[24], 2);
+    EXPECT_TRUE(micros_vfs_service_decode_tty_result(context->tty_endpoint, &tty_request, &message,
+                                                     &tty_response) ==
+                MICROS_VFS_SERVICE_ERROR_INVARIANT);
     {
         struct micros_vfs_result_action stat_sym = {
             .active = true,
@@ -405,6 +426,34 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
         flock_res.uid = 0;
         flock_res.gid = 0;
         EXPECT_TRUE(micros_vfs_service_build_result(&flock_res, &built) == MICROS_VFS_SERVICE_OK);
+
+        /* POLL decode & build_result validation. */
+        struct micros_ipc_message poll_msg = {
+            .source = UINT32_C(0x1007),
+            .type = MICROS_VFS_MESSAGE_POLL,
+            .reply_token = 80,
+        };
+        struct micros_vfs_request poll_req;
+        vfs_service_test_write_u32_le(&poll_msg.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+        vfs_service_test_write_u32_le(&poll_msg.payload[4], MICROS_VFS_POLL_BLOCK);
+        vfs_service_test_write_u32_le(&poll_msg.payload[8], UINT32_C(0x00080005));
+        vfs_service_test_write_u32_le(&poll_msg.payload[12], UINT32_C(0x000f));
+        EXPECT_TRUE(micros_vfs_service_decode_request(&poll_msg, &poll_req) == MICROS_VFS_PROTOCOL_OK
+                    && poll_req.flags == MICROS_VFS_POLL_BLOCK
+                    && poll_req.command == UINT32_C(0x00080005)
+                    && poll_req.count == UINT32_C(0x000f));
+        struct micros_vfs_result_action poll_res = {
+            .active = true,
+            .request_type = MICROS_VFS_MESSAGE_POLL,
+            .reply_token = 80,
+            .result = MICROS_VFS_RESULT_OK,
+            .transferred_count = 0x0004,
+            .position = UINT64_C(0x0001000200080001),
+        };
+        EXPECT_TRUE(micros_vfs_service_build_result(&poll_res, &built) == MICROS_VFS_SERVICE_OK);
+        poll_res.transferred_count = UINT64_C(0x10000);
+        EXPECT_TRUE(micros_vfs_service_build_result(&poll_res, &built)
+                    == MICROS_VFS_SERVICE_ERROR_INVARIANT);
     }
     return true;
 }

@@ -243,7 +243,7 @@ static enum micros_vfs_core_error validate_processes(
                 MICROS_VFS_VNODE_CAPACITY
             )
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
-            || process->waiter_kind > MICROS_VFS_WAITER_FLOCK
+            || process->waiter_kind > MICROS_VFS_WAITER_POLL
             || (process->bg_ttin_pending != (process->waiter_kind == MICROS_VFS_WAITER_BG_JOB))
             || process->ngroups > MICROS_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
@@ -359,7 +359,8 @@ static enum micros_vfs_core_error validate_open_file_shape(
         ) != 0
         || (
             open_file->open_flags
-                & ~(MICROS_VFS_OPEN_DEFINED_MASK & ~MICROS_VFS_OPEN_CLOEXEC)
+                & ~(MICROS_VFS_OPEN_DEFINED_MASK
+                    & ~(MICROS_VFS_OPEN_CLOEXEC | MICROS_VFS_OPEN_CLOFORK))
         ) != 0
         || open_file->access
             != (
@@ -1359,6 +1360,7 @@ enum micros_vfs_core_error vfs_state_validate_runtime(
     if (state->phase == MICROS_VFS_PHASE_READY_UNMOUNTED) {
         if (
             state->console_tostop
+            || state->poll_waiter_count != 0
             || !vfs_bytes_are_zero(
                 state->waiters,
                 sizeof(state->waiters)
@@ -1422,7 +1424,7 @@ enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_sta
 
     if (error == MICROS_VFS_CORE_OK
         && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state)
-            || !vfs_flock_state_is_valid(state))) {
+            || !vfs_flock_state_is_valid(state) || !vfs_poll_state_is_valid(state))) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return error;

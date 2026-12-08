@@ -82,6 +82,7 @@ static bool request_type_is_known(uint32_t type)
         || type == MICROS_TTY_MESSAGE_DRAIN
         || type == MICROS_TTY_MESSAGE_FLOW
         || type == MICROS_TTY_MESSAGE_CLOCK
+        || type == MICROS_TTY_MESSAGE_POLL
     );
 }
 
@@ -246,6 +247,7 @@ enum micros_tty_core_error micros_tty_build_result(
                 || request_type == MICROS_TTY_MESSAGE_CLOCK
                     ? false
                     : (request_type == MICROS_TTY_MESSAGE_SET_WINSIZE
+                           || request_type == MICROS_TTY_MESSAGE_POLL
                            ? (transferred_count > 1)
                            : (transferred_count != 0))
             )

@@ -24,7 +24,8 @@ static inline bool micros_vfs_request_flags_are_valid(uint32_t type, uint32_t fl
 {
     uint32_t allowed = type == MICROS_VFS_MESSAGE_READ
         ? MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE
-        : (type == MICROS_VFS_MESSAGE_STAT ? MICROS_VFS_STAT_NOFOLLOW : 0U);
+        : (type == MICROS_VFS_MESSAGE_STAT ? MICROS_VFS_STAT_NOFOLLOW
+           : (type == MICROS_VFS_MESSAGE_POLL ? MICROS_VFS_POLL_BLOCK : 0U));
 
     return (flags & ~allowed) == 0
         && ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0 || (flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0);
@@ -104,6 +105,8 @@ static inline bool micros_vfs_success_fields_are_valid(
         }
         return (descriptor == MICROS_VFS_LOCK_RD || descriptor == MICROS_VFS_LOCK_WR)
             && position <= INT64_MAX && count <= INT64_MAX;
+    case MICROS_VFS_MESSAGE_POLL:
+        return descriptor == 0 && mode == 0 && count <= UINT16_MAX;
     case MICROS_VFS_MESSAGE_LSEEK:
         return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
     case MICROS_VFS_MESSAGE_STAT:

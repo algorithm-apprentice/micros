@@ -212,6 +212,8 @@ static uint32_t tty_message_type(
         return MICROS_TTY_MESSAGE_FLOW;
     case MICROS_VFS_TTY_CLOCK:
         return MICROS_TTY_MESSAGE_CLOCK;
+    case MICROS_VFS_TTY_POLL:
+        return MICROS_TTY_MESSAGE_POLL;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
         return MICROS_TTY_TEST_MESSAGE_DRAIN;
@@ -585,6 +587,7 @@ static bool tty_request_is_exact(
     case MICROS_VFS_TTY_GET_WINSIZE:
     case MICROS_VFS_TTY_DRAIN:
     case MICROS_VFS_TTY_CLOCK:
+    case MICROS_VFS_TTY_POLL:
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
 #endif
@@ -944,6 +947,13 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
             ? (int64_t)raw_len : -1 - (int64_t)(UINT64_MAX - raw_len);
         break;
     }
+    case MICROS_VFS_MESSAGE_POLL:
+        if (!bytes_are_zero(&message->payload[16], 32)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.command = read_u32_le(&message->payload[8]);
+        decoded.count = read_u32_le(&message->payload[12]);
+        break;
     default:
         return MICROS_VFS_PROTOCOL_INVARIANT;
     }
@@ -1711,6 +1721,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
         case MICROS_VFS_TTY_CLOCK:
             break;
         case MICROS_VFS_TTY_SET_WINSIZE:
+        case MICROS_VFS_TTY_POLL:
             if (decoded.transferred_count > 1) {
                 return MICROS_VFS_SERVICE_ERROR_INVARIANT;
             }

@@ -473,7 +473,37 @@ enum micros_vfs_core_error vfs_flock_cancel_waiter(
     bool notify_interrupted
 );
 
+static inline uint8_t vfs_open_flags_to_fd_flags(uint32_t open_flags)
+{
+    return (uint8_t)(
+        ((open_flags & MICROS_VFS_OPEN_CLOEXEC) != 0 ? MICROS_VFS_FD_CLOEXEC : 0U)
+        | ((open_flags & MICROS_VFS_OPEN_CLOFORK) != 0 ? MICROS_VFS_FD_CLOFORK : 0U)
+    );
+}
+
 bool vfs_flock_state_is_valid(const struct micros_vfs_state *state);
+
+enum micros_vfs_core_error vfs_poll_handle(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_poll_wake(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+
+enum micros_vfs_core_error vfs_poll_cancel_waiter(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_io *io,
+    bool notify_interrupted
+);
+
+bool vfs_poll_state_is_valid(const struct micros_vfs_state *state);
 
 enum micros_vfs_core_error vfs_console_handle_read(
     struct micros_vfs_state *state,

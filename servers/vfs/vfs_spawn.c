@@ -1561,11 +1561,12 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         uint32_t occurrences = 0;
         uint32_t scan;
 
-        if (file_ref == 0) {
+        if (file_ref == 0 || (parent->descriptor_flags[descriptor] & MICROS_VFS_FD_CLOFORK) != 0) {
             continue;
         }
         for (scan = 0; scan < MICROS_VFS_DESCRIPTOR_CAPACITY; ++scan) {
-            if (parent->descriptors[scan] == file_ref) {
+            if (parent->descriptors[scan] == file_ref
+                && (parent->descriptor_flags[scan] & MICROS_VFS_FD_CLOFORK) == 0) {
                 ++occurrences;
             }
         }
@@ -1593,11 +1594,12 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         uint16_t file_ref = parent->descriptors[descriptor];
 
+        if (file_ref == 0 || (parent->descriptor_flags[descriptor] & MICROS_VFS_FD_CLOFORK) != 0) {
+            continue;
+        }
         child->descriptors[descriptor] = file_ref;
         child->descriptor_flags[descriptor] = parent->descriptor_flags[descriptor];
-        if (file_ref != 0) {
-            ++state->open_files[file_ref - 1].reference_count;
-        }
+        ++state->open_files[file_ref - 1].reference_count;
     }
     vfs_prepare_control_result(
         request, MICROS_VFS_CONTROL_RESULT_OK, action
