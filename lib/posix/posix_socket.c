@@ -6,6 +6,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -298,7 +299,13 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
     if (address != NULL && address_len == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    if (sock_wait_for_io(sockfd, false, 0) != 0) {
+    int acceptconn = 0;
+    socklen_t alen = (socklen_t)sizeof(acceptconn);
+
+    if (getsockopt(sockfd, SOL_SOCKET, SO_ACCEPTCONN, &acceptconn, &alen) != 0) {
+        return -1;
+    }
+    if (acceptconn != 0 && sock_wait_for_io(sockfd, false, 0) != 0) {
         return -1;
     }
     int slot = -1;
@@ -436,6 +443,9 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
         if (message->msg_iov[i].iov_len > 0 && message->msg_iov[i].iov_base == NULL) {
             return micros_posix_set_errno(EFAULT);
         }
+        if (message->msg_iov[i].iov_len > (size_t)INT64_MAX - total_len) {
+            return micros_posix_set_errno(EINVAL);
+        }
         total_len += message->msg_iov[i].iov_len;
     }
     if (total_len > MICROS_VFS_SOCKET_PAYLOAD_MAX) {
@@ -469,14 +479,22 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
     }
     /* Parse SCM_RIGHTS control messages if present. */
     if (message->msg_control != NULL && message->msg_controllen > 0) {
+        const unsigned char *ctrl_base = (const unsigned char *)message->msg_control;
+        const unsigned char *ctrl_end = ctrl_base + (size_t)message->msg_controllen;
+
         for (struct cmsghdr *cm = CMSG_FIRSTHDR(message);
              cm != NULL;
              cm = CMSG_NXTHDR(message, cm)) {
+            const unsigned char *cm_ptr = (const unsigned char *)cm;
+
+            if (cm_ptr < ctrl_base
+                || (size_t)(ctrl_end - cm_ptr) < sizeof(struct cmsghdr)
+                || (size_t)cm->cmsg_len < CMSG_LEN(0)
+                || (size_t)cm->cmsg_len > (size_t)(ctrl_end - cm_ptr)) {
+                micros_posix_release_client(slot);
+                return micros_posix_set_errno(EINVAL);
+            }
             if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS) {
-                if ((size_t)cm->cmsg_len < CMSG_LEN(0)) {
-                    micros_posix_release_client(slot);
-                    return micros_posix_set_errno(EINVAL);
-                }
                 size_t datalen = (size_t)cm->cmsg_len - CMSG_LEN(0);
                 size_t n = datalen / sizeof(int);
 
@@ -553,7 +571,9 @@ ssize_t send(int sockfd, const void *buffer, size_t length, int flags)
     return sendto(sockfd, buffer, length, flags, NULL, 0);
 }
 
-static ssize_t recvmsg_once(int sockfd, struct msghdr *message, int flags, size_t max_bytes)
+static ssize_t recvmsg_once(
+    int sockfd, struct msghdr *message, int flags, size_t max_bytes, size_t iov_skip
+)
 {
     bool ok = false;
     uint32_t vfs_flags = map_recv_flags(flags, &ok);
@@ -601,17 +621,27 @@ static ssize_t recvmsg_once(int sockfd, struct msghdr *message, int flags, size_
         copy_len = cap;
     }
     size_t off = 0;
+    size_t skip = iov_skip;
 
     for (int i = 0; i < message->msg_iovlen && off < copy_len; ++i) {
-        size_t chunk = message->msg_iov[i].iov_len;
+        size_t ilen = message->msg_iov[i].iov_len;
+
+        if (skip >= ilen) {
+            skip -= ilen;
+            continue;
+        }
+        size_t chunk = ilen - skip;
 
         if (chunk > copy_len - off) {
             chunk = copy_len - off;
         }
         if (chunk > 0) {
-            (void)micros_runtime_memcpy(message->msg_iov[i].iov_base, src + off, chunk);
+            (void)micros_runtime_memcpy(
+                (uint8_t *)message->msg_iov[i].iov_base + skip, src + off, chunk
+            );
             off += chunk;
         }
+        skip = 0;
     }
     if (message->msg_name != NULL && message->msg_namelen > 0) {
         socklen_t nlen = message->msg_namelen;
@@ -630,8 +660,12 @@ static ssize_t recvmsg_once(int sockfd, struct msghdr *message, int flags, size_
         if (wire->fd_count > 0) {
             struct cmsghdr *cm = (struct cmsghdr *)message->msg_control;
             size_t data_bytes = (size_t)wire->fd_count * sizeof(int);
+            size_t write_len = CMSG_SPACE(data_bytes);
 
-            (void)micros_runtime_memset(message->msg_control, 0, CMSG_SPACE(data_bytes));
+            if (write_len > (size_t)message->msg_controllen) {
+                write_len = (size_t)message->msg_controllen;
+            }
+            (void)micros_runtime_memset(message->msg_control, 0, write_len);
             cm->cmsg_len = (socklen_t)CMSG_LEN(data_bytes);
             cm->cmsg_level = SOL_SOCKET;
             cm->cmsg_type = SCM_RIGHTS;
@@ -642,7 +676,7 @@ static ssize_t recvmsg_once(int sockfd, struct msghdr *message, int flags, size_
 
                 (void)micros_runtime_memcpy(p + k * sizeof(int), &fd_val, sizeof(int));
             }
-            message->msg_controllen = (socklen_t)CMSG_SPACE(data_bytes);
+            message->msg_controllen = (socklen_t)write_len;
         } else {
             message->msg_controllen = 0;
         }
@@ -672,9 +706,64 @@ ssize_t recvmsg(int sockfd, struct msghdr *message, int flags)
         if (message->msg_iov[i].iov_len > 0 && message->msg_iov[i].iov_base == NULL) {
             return micros_posix_set_errno(EFAULT);
         }
+        if (message->msg_iov[i].iov_len > (size_t)INT64_MAX - total) {
+            return micros_posix_set_errno(EINVAL);
+        }
         total += message->msg_iov[i].iov_len;
     }
-    return recvmsg_once(sockfd, message, flags, total);
+    if ((flags & MSG_WAITALL) != 0 && (flags & MSG_PEEK) == 0 && total > 0) {
+        int stype = 0;
+        socklen_t slen = (socklen_t)sizeof(stype);
+
+        if (getsockopt(sockfd, SOL_SOCKET, SO_TYPE, &stype, &slen) == 0 && stype == SOCK_STREAM) {
+            size_t got = 0;
+            bool got_ctrl = false;
+            socklen_t orig_namelen = message->msg_namelen;
+            socklen_t orig_ctrllen = message->msg_controllen;
+            int acc_flags = 0;
+
+            while (got < total) {
+                struct msghdr step = *message;
+
+                step.msg_namelen = orig_namelen;
+                if (got_ctrl) {
+                    step.msg_control = NULL;
+                    step.msg_controllen = 0;
+                } else {
+                    step.msg_controllen = orig_ctrllen;
+                }
+                ssize_t n = recvmsg_once(sockfd, &step, flags, total - got, got);
+
+                if (n < 0) {
+                    if (got > 0) {
+                        break;
+                    }
+                    return -1;
+                }
+                if (got == 0) {
+                    message->msg_namelen = step.msg_namelen;
+                }
+                acc_flags |= step.msg_flags;
+                if (!got_ctrl && step.msg_controllen > 0) {
+                    message->msg_controllen = step.msg_controllen;
+                    got_ctrl = true;
+                }
+                if (n == 0) {
+                    break;
+                }
+                got += (size_t)n;
+                if (got_ctrl) {
+                    break;
+                }
+            }
+            if (!got_ctrl && message->msg_control != NULL) {
+                message->msg_controllen = 0;
+            }
+            message->msg_flags = acc_flags;
+            return (ssize_t)got;
+        }
+    }
+    return recvmsg_once(sockfd, message, flags, total, 0);
 }
 
 ssize_t recvfrom(
@@ -687,40 +776,6 @@ ssize_t recvfrom(
     }
     if (address != NULL && address_len == NULL) {
         return micros_posix_set_errno(EFAULT);
-    }
-    if ((flags & MSG_WAITALL) != 0 && (flags & MSG_PEEK) == 0 && length > 0) {
-        int stype = 0;
-        socklen_t slen = (socklen_t)sizeof(stype);
-
-        if (getsockopt(sockfd, SOL_SOCKET, SO_TYPE, &stype, &slen) == 0 && stype == SOCK_STREAM) {
-            size_t got = 0;
-
-            while (got < length) {
-                struct iovec iov = {
-                    .iov_base = (uint8_t *)buffer + got,
-                    .iov_len = length - got,
-                };
-                struct msghdr msg = {
-                    .msg_name = address,
-                    .msg_namelen = address_len != NULL ? *address_len : 0,
-                    .msg_iov = &iov,
-                    .msg_iovlen = 1,
-                };
-                ssize_t n = recvmsg_once(sockfd, &msg, flags, length - got);
-
-                if (n < 0) {
-                    return got > 0 ? (ssize_t)got : -1;
-                }
-                if (address_len != NULL) {
-                    *address_len = msg.msg_namelen;
-                }
-                if (n == 0) {
-                    break;
-                }
-                got += (size_t)n;
-            }
-            return (ssize_t)got;
-        }
     }
     struct iovec iov = {.iov_base = buffer, .iov_len = length};
     struct msghdr msg = {
@@ -967,6 +1022,8 @@ int sockatmark(int s)
 
 ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
 {
+    uint8_t small_buf[256];
+
     if (iovcnt <= 0 || iovcnt > IOV_MAX) {
         return micros_posix_set_errno(EINVAL);
     }
@@ -987,27 +1044,43 @@ ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
     if (total_req == 0) {
         return 0;
     }
-    ssize_t total_read = 0;
+    if (iovcnt == 1) {
+        return read(fd, iov[0].iov_base, iov[0].iov_len);
+    }
+    size_t chunk = total_req > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : total_req;
+    uint8_t *buf = chunk <= sizeof(small_buf) ? small_buf : (uint8_t *)malloc(chunk);
 
-    for (int i = 0; i < iovcnt; ++i) {
-        if (iov[i].iov_len == 0) {
-            continue;
-        }
-        ssize_t n = read(fd, iov[i].iov_base, iov[i].iov_len);
+    if (buf == NULL) {
+        return micros_posix_set_errno(ENOMEM);
+    }
+    ssize_t n = read(fd, buf, chunk);
 
-        if (n < 0) {
-            return total_read > 0 ? total_read : -1;
-        }
-        total_read += n;
-        if ((size_t)n < iov[i].iov_len) {
-            break;
+    if (n > 0) {
+        size_t copied = 0;
+        size_t to_scatter = (size_t)n;
+
+        for (int i = 0; i < iovcnt && copied < to_scatter; ++i) {
+            size_t take = iov[i].iov_len;
+
+            if (take > to_scatter - copied) {
+                take = to_scatter - copied;
+            }
+            if (take > 0) {
+                (void)micros_runtime_memcpy(iov[i].iov_base, buf + copied, take);
+                copied += take;
+            }
         }
     }
-    return total_read;
+    if (buf != small_buf) {
+        free(buf);
+    }
+    return n;
 }
 
 ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
 {
+    uint8_t small_buf[256];
+
     if (iovcnt <= 0 || iovcnt > IOV_MAX) {
         return micros_posix_set_errno(EINVAL);
     }
@@ -1028,21 +1101,60 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
     if (total_req == 0) {
         return 0;
     }
-    ssize_t total_written = 0;
+    if (iovcnt == 1) {
+        return write(fd, iov[0].iov_base, iov[0].iov_len);
+    }
+    size_t chunk_cap = total_req > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : total_req;
+    uint8_t *buf = chunk_cap <= sizeof(small_buf) ? small_buf : (uint8_t *)malloc(chunk_cap);
 
-    for (int i = 0; i < iovcnt; ++i) {
-        if (iov[i].iov_len == 0) {
-            continue;
+    if (buf == NULL) {
+        return micros_posix_set_errno(ENOMEM);
+    }
+    ssize_t total_written = 0;
+    int idx = 0;
+    size_t elem_off = 0;
+
+    while (idx < iovcnt) {
+        size_t gathered = 0;
+
+        while (idx < iovcnt && gathered < chunk_cap) {
+            size_t avail = iov[idx].iov_len - elem_off;
+
+            if (avail == 0) {
+                ++idx;
+                elem_off = 0;
+                continue;
+            }
+            size_t take = avail > (chunk_cap - gathered) ? (chunk_cap - gathered) : avail;
+
+            (void)micros_runtime_memcpy(
+                buf + gathered, (const uint8_t *)iov[idx].iov_base + elem_off, take
+            );
+            gathered += take;
+            elem_off += take;
+            if (elem_off == iov[idx].iov_len) {
+                ++idx;
+                elem_off = 0;
+            }
         }
-        ssize_t n = write(fd, iov[i].iov_base, iov[i].iov_len);
+        if (gathered == 0) {
+            break;
+        }
+        ssize_t n = write(fd, buf, gathered);
 
         if (n < 0) {
+            if (buf != small_buf) {
+                free(buf);
+            }
             return total_written > 0 ? total_written : -1;
         }
         total_written += n;
-        if ((size_t)n < iov[i].iov_len) {
+        if ((size_t)n < gathered) {
             break;
         }
+    }
+    if (buf != small_buf) {
+        free(buf);
     }
     return total_written;
 }

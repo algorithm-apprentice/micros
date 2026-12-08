@@ -89,6 +89,18 @@ static bool rights_would_cycle(
                 queue[qt++] = f->socket;
             }
         }
+        for (uint16_t k = 0; k < cur->accept_count; ++k) {
+            uint16_t idx = (uint16_t)((cur->accept_head + k) % MICROS_VFS_SOCKET_BACKLOG_MAX);
+            uint16_t cref = cur->accept_queue[idx];
+
+            if (cref == target_sock_ref) {
+                return true;
+            }
+            if (!visited[cref - 1]) {
+                visited[cref - 1] = 1;
+                queue[qt++] = cref;
+            }
+        }
     }
     return false;
 }
@@ -158,56 +170,126 @@ static size_t stream_tracked_bytes(const struct micros_vfs_socket *sock)
     return sum;
 }
 
-static enum micros_vfs_core_error deliver_rights_to_app(
+struct socket_recv_plan {
+    bool is_stream;
+    bool peek;
+    bool cloexec;
+    bool transition_connecting;
+    bool pop_dgram;
+    bool wake_poll;
+    uint8_t rights_count;
+    uint8_t delivered_count;
+    uint16_t dec_head_port;
+    uint16_t leftover_to_next;
+    uint16_t wake_peer;
+    uint16_t chosen_fds[MICROS_VFS_SOCKET_SCM_RIGHTS_MAX];
+    uint32_t drop_bytes;
+    uint32_t ret_len;
+    uint32_t copy_len;
+};
+
+static void plan_rights_delivery(
+    const struct micros_vfs_process_record *proc,
+    uint8_t rights_count,
+    uint8_t max_fds,
+    struct micros_vfs_socket_wire *wire_out,
+    struct socket_recv_plan *plan
+)
+{
+    uint8_t limit = rights_count < max_fds ? rights_count : max_fds;
+    uint8_t delivered = 0;
+    size_t next_fd = 0;
+
+    plan->rights_count = rights_count;
+    for (uint8_t i = 0; i < limit; ++i) {
+        size_t fd = 0;
+
+        if (!vfs_find_free_descriptor(proc, next_fd, &fd)) {
+            break;
+        }
+        plan->chosen_fds[delivered] = (uint16_t)fd;
+        if (wire_out != NULL) {
+            wire_out->fds[delivered] = (int32_t)fd;
+        }
+        ++delivered;
+        next_fd = fd + 1U;
+    }
+    plan->delivered_count = delivered;
+    if (wire_out != NULL) {
+        wire_out->fd_count = delivered;
+        if (delivered < rights_count) {
+            wire_out->flags |= MICROS_VFS_MSG_CTRUNC;
+        }
+    }
+}
+
+static enum micros_vfs_core_error commit_recv_plan(
     struct micros_vfs_state *state,
     size_t process_slot,
     struct micros_vfs_socket *sock,
-    uint8_t rights_count,
-    uint8_t max_fds,
-    bool cloexec,
-    const struct micros_vfs_io *io,
-    struct micros_vfs_socket_wire *wire_out
+    const struct socket_recv_plan *plan,
+    const struct micros_vfs_io *io
 )
 {
     struct micros_vfs_process_record *proc = &state->processes[process_slot];
-    uint16_t popped[MICROS_VFS_SOCKET_SCM_RIGHTS_MAX] = {0};
 
-    for (uint8_t i = 0; i < rights_count; ++i) {
-        uint16_t idx = (uint16_t)((sock->rights_head + i) % MICROS_VFS_SOCKET_RIGHTS_MAX);
-
-        popped[i] = sock->rights_files[idx];
-        sock->rights_files[idx] = 0;
+    if (plan->transition_connecting) {
+        sock->state = sock->peer != 0 ? MICROS_VFS_SOCK_CONNECTED : MICROS_VFS_SOCK_CLOSED_PEER;
     }
-    sock->rights_head = (uint16_t)(
-        (sock->rights_head + rights_count) % MICROS_VFS_SOCKET_RIGHTS_MAX
-    );
-    sock->rights_count = (uint16_t)(sock->rights_count - rights_count);
-
-    uint32_t delivered = 0;
-    bool truncated = false;
-
-    for (uint8_t i = 0; i < rights_count; ++i) {
-        size_t fd = 0;
-
-        if (delivered < max_fds && vfs_find_free_descriptor(proc, 0, &fd)) {
-            proc->descriptors[fd] = popped[i];
-            proc->descriptor_flags[fd] = cloexec ? MICROS_VFS_FD_CLOEXEC : 0U;
-            if (wire_out != NULL) {
-                wire_out->fds[delivered] = (int32_t)fd;
-            }
-            ++delivered;
-        } else {
-            truncated = true;
-            if (vfs_release_open_file_reference(state, (size_t)(popped[i] - 1U), io)
-                != MICROS_VFS_CORE_OK) {
-                return MICROS_VFS_CORE_ERROR_INVARIANT;
+    if (plan->peek) {
+        return MICROS_VFS_CORE_OK;
+    }
+    if (plan->drop_bytes > 0) {
+        ring_drop(sock, plan->drop_bytes);
+    }
+    if (plan->is_stream) {
+        if (plan->dec_head_port > 0) {
+            sock->dgrams[sock->dgram_head].port = (uint16_t)(
+                sock->dgrams[sock->dgram_head].port - plan->dec_head_port
+            );
+        } else if (plan->pop_dgram) {
+            vfs_zero_bytes(&sock->dgrams[sock->dgram_head], sizeof(sock->dgrams[sock->dgram_head]));
+            sock->dgram_head = (uint16_t)(
+                (sock->dgram_head + 1U) % MICROS_VFS_SOCKET_DGRAM_MAX
+            );
+            --sock->dgram_count;
+            if (plan->leftover_to_next > 0 && sock->dgram_count > 0) {
+                sock->dgrams[sock->dgram_head].port = (uint16_t)(
+                    sock->dgrams[sock->dgram_head].port + plan->leftover_to_next
+                );
             }
         }
+    } else if (plan->pop_dgram) {
+        vfs_zero_bytes(&sock->dgrams[sock->dgram_head], sizeof(sock->dgrams[sock->dgram_head]));
+        sock->dgram_head = (uint16_t)((sock->dgram_head + 1U) % MICROS_VFS_SOCKET_DGRAM_MAX);
+        --sock->dgram_count;
     }
-    if (wire_out != NULL) {
-        wire_out->fd_count = delivered;
-        if (truncated) {
-            wire_out->flags |= MICROS_VFS_MSG_CTRUNC;
+    if (plan->rights_count > 0) {
+        uint16_t popped[MICROS_VFS_SOCKET_SCM_RIGHTS_MAX] = {0};
+
+        for (uint8_t i = 0; i < plan->rights_count; ++i) {
+            uint16_t idx = (uint16_t)((sock->rights_head + i) % MICROS_VFS_SOCKET_RIGHTS_MAX);
+
+            popped[i] = sock->rights_files[idx];
+            sock->rights_files[idx] = 0;
+        }
+        sock->rights_head = (uint16_t)(
+            (sock->rights_head + plan->rights_count) % MICROS_VFS_SOCKET_RIGHTS_MAX
+        );
+        sock->rights_count = (uint16_t)(sock->rights_count - plan->rights_count);
+        for (uint8_t i = 0; i < plan->rights_count; ++i) {
+            if (i < plan->delivered_count) {
+                uint16_t fd = plan->chosen_fds[i];
+
+                if (fd >= MICROS_VFS_DESCRIPTOR_CAPACITY || proc->descriptors[fd] != 0) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                proc->descriptors[fd] = popped[i];
+                proc->descriptor_flags[fd] = plan->cloexec ? MICROS_VFS_FD_CLOEXEC : 0U;
+            } else if (vfs_release_open_file_reference(state, (size_t)(popped[i] - 1U), io)
+                       != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
         }
     }
     return MICROS_VFS_CORE_OK;
@@ -529,43 +611,40 @@ static enum micros_vfs_core_error deliver_dgram_payload(
     return MICROS_VFS_CORE_OK;
 }
 
-static enum micros_vfs_core_error perform_recv_now(
-    struct micros_vfs_state *state,
+static enum micros_vfs_core_error plan_recv_now(
+    const struct micros_vfs_state *state,
     size_t process_slot,
     struct micros_vfs_socket *sock,
     uint32_t max_payload,
     uint32_t msg_flags,
     uint8_t max_fds,
     bool nonblock,
-    const struct micros_vfs_io *io,
     struct micros_vfs_socket_wire *wire_out,
     uint8_t *payload_out,
     enum micros_vfs_result *res_out,
-    uint32_t *ret_len_out,
-    uint32_t *copy_len_out,
     bool *would_block,
-    uint16_t *wake_peer_out,
-    bool *wake_poll_out
+    struct socket_recv_plan *plan
 )
 {
+    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
     bool peek = (msg_flags & MICROS_VFS_MSG_PEEK) != 0;
-    bool cloexec = (msg_flags & MICROS_VFS_MSG_CMSG_CLOEXEC) != 0;
+    enum micros_vfs_socket_state eff_state = (enum micros_vfs_socket_state)sock->state;
 
     *res_out = MICROS_VFS_RESULT_OK;
-    *ret_len_out = 0;
-    *copy_len_out = 0;
     *would_block = false;
-    *wake_peer_out = 0;
-    *wake_poll_out = false;
+    vfs_zero_bytes(plan, sizeof(*plan));
+    plan->is_stream = sock->sock_type == MICROS_VFS_SOCK_STREAM;
+    plan->peek = peek;
+    plan->cloexec = (msg_flags & MICROS_VFS_MSG_CMSG_CLOEXEC) != 0;
     if (wire_out != NULL) {
         vfs_zero_bytes(wire_out, sizeof(*wire_out));
     }
-    if (sock->state == MICROS_VFS_SOCK_CONNECTING) {
-        sock->state = sock->peer != 0 ? MICROS_VFS_SOCK_CONNECTED : MICROS_VFS_SOCK_CLOSED_PEER;
+    if (eff_state == MICROS_VFS_SOCK_CONNECTING) {
+        plan->transition_connecting = true;
+        eff_state = sock->peer != 0 ? MICROS_VFS_SOCK_CONNECTED : MICROS_VFS_SOCK_CLOSED_PEER;
     }
-    if (sock->sock_type == MICROS_VFS_SOCK_STREAM) {
-        if (sock->state != MICROS_VFS_SOCK_CONNECTED
-            && sock->state != MICROS_VFS_SOCK_CLOSED_PEER) {
+    if (plan->is_stream) {
+        if (eff_state != MICROS_VFS_SOCK_CONNECTED && eff_state != MICROS_VFS_SOCK_CLOSED_PEER) {
             *res_out = MICROS_VFS_RESULT_NOT_CONN;
             return MICROS_VFS_CORE_OK;
         }
@@ -574,13 +653,16 @@ static enum micros_vfs_core_error perform_recv_now(
         }
         if (sock->rx_count == 0 && sock->dgram_count == 0) {
             if (sock->peer_reset) {
+                if (plan->transition_connecting) {
+                    sock->state = eff_state;
+                }
                 if (!peek) {
                     sock->peer_reset = 0;
                 }
                 *res_out = MICROS_VFS_RESULT_CONN_RESET;
                 return MICROS_VFS_CORE_OK;
             }
-            if (sock->peer_shut_wr || sock->shut_rd || sock->state == MICROS_VFS_SOCK_CLOSED_PEER) {
+            if (sock->peer_shut_wr || sock->shut_rd || eff_state == MICROS_VFS_SOCK_CLOSED_PEER) {
                 return MICROS_VFS_CORE_OK;
             }
             if (nonblock) {
@@ -595,7 +677,7 @@ static enum micros_vfs_core_error perform_recv_now(
         uint8_t rights_n = 0;
 
         if (sock->dgram_count > 0) {
-            struct micros_vfs_socket_dgram *head = &sock->dgrams[sock->dgram_head];
+            const struct micros_vfs_socket_dgram *head = &sock->dgrams[sock->dgram_head];
 
             if (head->port > 0) {
                 if (to_read > head->port) {
@@ -615,41 +697,27 @@ static enum micros_vfs_core_error perform_recv_now(
             ring_peek(sock, payload_out, to_read);
         }
         if (!peek) {
-            ring_drop(sock, to_read);
+            plan->drop_bytes = to_read;
             if (sock->dgram_count > 0) {
-                struct micros_vfs_socket_dgram *head = &sock->dgrams[sock->dgram_head];
+                const struct micros_vfs_socket_dgram *head = &sock->dgrams[sock->dgram_head];
 
                 if (head->port > 0) {
-                    head->port = (uint16_t)(head->port - to_read);
+                    plan->dec_head_port = (uint16_t)to_read;
                 } else if (deliver_rights) {
-                    uint16_t leftover = head->length > to_read
+                    plan->pop_dgram = true;
+                    plan->leftover_to_next = head->length > to_read
                         ? (uint16_t)(head->length - to_read) : 0U;
-
-                    vfs_zero_bytes(head, sizeof(*head));
-                    sock->dgram_head = (uint16_t)(
-                        (sock->dgram_head + 1U) % MICROS_VFS_SOCKET_DGRAM_MAX
-                    );
-                    --sock->dgram_count;
-                    if (leftover > 0 && sock->dgram_count > 0) {
-                        sock->dgrams[sock->dgram_head].port = (uint16_t)(
-                            sock->dgrams[sock->dgram_head].port + leftover
-                        );
-                    }
-                    if (deliver_rights_to_app(
-                            state, process_slot, sock, rights_n, max_fds, cloexec, io, wire_out
-                        ) != MICROS_VFS_CORE_OK) {
-                        return MICROS_VFS_CORE_ERROR_INVARIANT;
-                    }
+                    plan_rights_delivery(proc, rights_n, max_fds, wire_out, plan);
                 }
             }
-            *wake_peer_out = sock->peer;
-            *wake_poll_out = true;
+            plan->wake_peer = sock->peer;
+            plan->wake_poll = true;
         }
         if (wire_out != NULL) {
             wire_out->data_len = to_read;
         }
-        *ret_len_out = to_read;
-        *copy_len_out = to_read;
+        plan->ret_len = to_read;
+        plan->copy_len = to_read;
         return MICROS_VFS_CORE_OK;
     }
 
@@ -689,21 +757,15 @@ static enum micros_vfs_core_error perform_recv_now(
         ring_peek(sock, payload_out, to_copy);
     }
     if (!peek) {
-        ring_drop(sock, dg.length);
-        vfs_zero_bytes(&sock->dgrams[sock->dgram_head], sizeof(sock->dgrams[sock->dgram_head]));
-        sock->dgram_head = (uint16_t)((sock->dgram_head + 1U) % MICROS_VFS_SOCKET_DGRAM_MAX);
-        --sock->dgram_count;
+        plan->drop_bytes = dg.length;
+        plan->pop_dgram = true;
         if (dg.rights_count > 0) {
-            if (deliver_rights_to_app(
-                    state, process_slot, sock, dg.rights_count, max_fds, cloexec, io, wire_out
-                ) != MICROS_VFS_CORE_OK) {
-                return MICROS_VFS_CORE_ERROR_INVARIANT;
-            }
+            plan_rights_delivery(proc, dg.rights_count, max_fds, wire_out, plan);
         }
-        *wake_poll_out = true;
+        plan->wake_poll = true;
     }
-    *copy_len_out = to_copy;
-    *ret_len_out = (msg_flags & MICROS_VFS_MSG_TRUNC) != 0 ? dg.length : to_copy;
+    plan->copy_len = to_copy;
+    plan->ret_len = (msg_flags & MICROS_VFS_MSG_TRUNC) != 0 ? dg.length : to_copy;
     return MICROS_VFS_CORE_OK;
 }
 
@@ -785,11 +847,6 @@ enum micros_vfs_core_error vfs_socket_handle_send(
             }
             return err;
         }
-        if (drop_quietly) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
-            action->transferred_count = wire.data_len;
-            return MICROS_VFS_CORE_OK;
-        }
         state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         if (wire.data_len > 0) {
             cr = io->client_copy(
@@ -807,6 +864,12 @@ enum micros_vfs_core_error vfs_socket_handle_send(
                 state->client_page_owner = MICROS_VFS_PAGE_FREE;
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
+        }
+        if (drop_quietly) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+            action->transferred_count = wire.data_len;
+            return MICROS_VFS_CORE_OK;
         }
         err = deliver_dgram_payload(
             state, process_slot, sock, dst_ref, state->client_page, wire.data_len,
@@ -919,17 +982,14 @@ enum micros_vfs_core_error vfs_socket_handle_recv(
         || (msg_flags & MICROS_VFS_MSG_DONTWAIT) != 0;
     struct micros_vfs_socket_wire wire = {0};
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
-    uint32_t ret_len = 0;
-    uint32_t copy_len = 0;
     bool would_block = false;
-    uint16_t wake_peer = 0;
-    bool wake_poll = false;
+    struct socket_recv_plan plan = {0};
 
     state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
-    enum micros_vfs_core_error err = perform_recv_now(
-        state, process_slot, sock, max_payload, msg_flags, (uint8_t)max_fds, nonblock, io,
+    enum micros_vfs_core_error err = plan_recv_now(
+        state, process_slot, sock, max_payload, msg_flags, (uint8_t)max_fds, nonblock,
         &wire, state->client_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE,
-        &res, &ret_len, &copy_len, &would_block, &wake_peer, &wake_poll
+        &res, &would_block, &plan
     );
 
     if (err != MICROS_VFS_CORE_OK) {
@@ -974,7 +1034,7 @@ enum micros_vfs_core_error vfs_socket_handle_recv(
     enum micros_vfs_client_result cr = io->client_copy(
         io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
         request->source, request->grant, request->grant_offset,
-        state->client_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + copy_len
+        state->client_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + plan.copy_len
     );
     state->client_page_owner = MICROS_VFS_PAGE_FREE;
     if (cr == MICROS_VFS_CLIENT_REJECTED) {
@@ -984,14 +1044,17 @@ enum micros_vfs_core_error vfs_socket_handle_recv(
     if (cr != MICROS_VFS_CLIENT_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (wake_peer != 0 && vfs_socket_wake(state, wake_peer, io) != MICROS_VFS_CORE_OK) {
+    if (commit_recv_plan(state, process_slot, sock, &plan, io) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (wake_poll && vfs_poll_wake(state, io) != MICROS_VFS_CORE_OK) {
+    if (plan.wake_peer != 0 && vfs_socket_wake(state, plan.wake_peer, io) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (plan.wake_poll && vfs_poll_wake(state, io) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
-    action->transferred_count = ret_len;
+    action->transferred_count = plan.ret_len;
     return MICROS_VFS_CORE_OK;
 }
 
@@ -1016,11 +1079,8 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
     if (is_read) {
         enum micros_vfs_result val_res = MICROS_VFS_RESULT_OK;
         enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
-        uint32_t ret_len = 0;
-        uint32_t copy_len = 0;
         bool would_block = false;
-        uint16_t wake_peer = 0;
-        bool wake_poll = false;
+        struct socket_recv_plan plan = {0};
 
         if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &val_res)
             != MICROS_VFS_CORE_OK) {
@@ -1031,10 +1091,9 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
             return MICROS_VFS_CORE_OK;
         }
         state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
-        enum micros_vfs_core_error err = perform_recv_now(
-            state, process_slot, sock, request->count, 0U, 0U, nonblock, io,
-            NULL, state->client_page, &res, &ret_len, &copy_len,
-            &would_block, &wake_peer, &wake_poll
+        enum micros_vfs_core_error err = plan_recv_now(
+            state, process_slot, sock, request->count, 0U, 0U, nonblock,
+            NULL, state->client_page, &res, &would_block, &plan
         );
 
         if (err != MICROS_VFS_CORE_OK) {
@@ -1071,11 +1130,11 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
             vfs_prepare_result(request, res, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (copy_len > 0) {
+        if (plan.copy_len > 0) {
             enum micros_vfs_client_result cr = io->client_copy(
                 io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
                 request->source, request->grant, request->grant_offset,
-                state->client_page, copy_len
+                state->client_page, plan.copy_len
             );
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
@@ -1088,14 +1147,18 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
         } else {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
         }
-        if (wake_peer != 0 && vfs_socket_wake(state, wake_peer, io) != MICROS_VFS_CORE_OK) {
+        if (commit_recv_plan(state, process_slot, sock, &plan, io) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (wake_poll && vfs_poll_wake(state, io) != MICROS_VFS_CORE_OK) {
+        if (plan.wake_peer != 0
+            && vfs_socket_wake(state, plan.wake_peer, io) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (plan.wake_poll && vfs_poll_wake(state, io) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
-        action->transferred_count = ret_len;
+        action->transferred_count = plan.ret_len;
         return MICROS_VFS_CORE_OK;
     }
 
@@ -1127,11 +1190,6 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
             }
             return err;
         }
-        if (drop_quietly) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
-            action->transferred_count = request->count;
-            return MICROS_VFS_CORE_OK;
-        }
         state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         enum micros_vfs_client_result cr = io->client_copy(
             io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
@@ -1147,6 +1205,12 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
         if (cr != MICROS_VFS_CLIENT_OK) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (drop_quietly) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+            action->transferred_count = request->count;
+            return MICROS_VFS_CORE_OK;
         }
         err = deliver_dgram_payload(
             state, process_slot, sock, dst_ref, state->client_page, request->count,

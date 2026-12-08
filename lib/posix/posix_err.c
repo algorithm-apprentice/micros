@@ -94,9 +94,9 @@ static const uint8_t vm_errno_map[] = {
 
 static inline int lookup_neg_map(int result, const uint8_t *map, size_t len)
 {
-    int idx = -result;
+    unsigned int idx = 0U - (unsigned int)result;
 
-    return (idx >= 0 && (size_t)idx < len) ? map[idx] : MICROS_POSIX_EINVAL;
+    return (result <= 0 && idx < len) ? map[idx] : MICROS_POSIX_EINVAL;
 }
 
 int micros_posix_errno_from_pm(enum micros_pm_result result)

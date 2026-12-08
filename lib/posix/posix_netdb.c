@@ -246,7 +246,7 @@ int getnameinfo(
     int flags
 )
 {
-    if (sa == NULL) {
+    if (sa == NULL || (size_t)salen < sizeof(sa_family_t)) {
         return EAI_FAIL;
     }
     if (sa->sa_family != AF_INET) {
@@ -378,6 +378,9 @@ struct servent *getservbyname(const char *name, const char *proto)
 
 struct servent *getservbyport(int port, const char *proto)
 {
+    if (proto != NULL && !streq_ci(proto, "tcp") && !streq_ci(proto, "udp")) {
+        return NULL;
+    }
     bool dgram = proto != NULL && streq_ci(proto, "udp");
     const char *name = micros_posix_service_name_for_port(ntohs((uint16_t)port), dgram);
 

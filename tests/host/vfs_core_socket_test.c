@@ -689,9 +689,266 @@ static bool sock_randomized_model(struct vfs_core_test_context *ctx)
     return true;
 }
 
+static bool sock_review_regressions(struct vfs_core_test_context *ctx)
+{
+    struct micros_vfs_result_action act;
+    enum micros_vfs_trusted_result trusted = MICROS_VFS_TRUSTED_OK;
+    uint8_t rbuf[MICROS_VFS_TRANSFER_MAX];
+    struct micros_vfs_socket_wire w = {0};
+
+    CHECK(vfs_core_test_initialize_full(ctx));
+    micros_endpoint_t ep1 = ctx->application_endpoint;
+    micros_endpoint_t ep2 = make_ep(11, 2);
+
+    CHECK(micros_vfs_attach_console(&ctx->state, ep2, 0, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+    /* Give ep1 and ep2 distinct semantic PIDs/UIDs/GIDs so SO_PEERCRED distinguishes them. */
+    for (size_t i = 0; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+        if (ctx->state.processes[i].state == MICROS_VFS_PROCESS_ACTIVE) {
+            if (ctx->state.processes[i].endpoint == ep1) {
+                ctx->state.processes[i].semantic_pid = 11;
+                ctx->state.processes[i].euid = 0;
+                ctx->state.processes[i].egid = 0;
+                ctx->state.processes[i].umask = 0;
+            } else if (ctx->state.processes[i].endpoint == ep2) {
+                ctx->state.processes[i].semantic_pid = 22;
+                ctx->state.processes[i].euid = 1002;
+                ctx->state.processes[i].egid = 2002;
+            }
+        }
+    }
+
+    /* B1: SCM_RIGHTS cycle through listener accept_queue must return ELOOP (no leak). */
+    uint32_t lsock = 0;
+    uint32_t csock = 0;
+    CHECK(sock_create(ctx, ep1, MICROS_VFS_AF_UNIX, MICROS_VFS_SOCK_STREAM, 0,
+                      MICROS_VFS_RESULT_OK, &lsock));
+    memset(&w, 0, sizeof(w));
+    w.addr.family = MICROS_VFS_AF_UNIX;
+    w.addr.path_len = 7;
+    memcpy(w.addr.path, "/cyc.sk", 8);
+    CHECK(sock_wire_in(ctx, ep1, lsock, MICROS_VFS_SOCKET_BIND, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    struct micros_vfs_request lreq = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_SOCKET);
+    lreq.source = ep1;
+    lreq.descriptor = lsock;
+    lreq.command = MICROS_VFS_SOCKET_LISTEN;
+    lreq.argument = 4;
+    CHECK(dispatch(ctx, &lreq, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+
+    CHECK(sock_create(ctx, ep1, MICROS_VFS_AF_UNIX, MICROS_VFS_SOCK_STREAM, 0,
+                      MICROS_VFS_RESULT_OK, &csock));
+    CHECK(sock_wire_in(ctx, ep1, csock, MICROS_VFS_SOCKET_CONNECT, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    /* csock's peer is unaccepted child queued in lsock->accept_queue; sending lsock must fail! */
+    memset(&w, 0, sizeof(w));
+    w.data_len = 1;
+    w.fd_count = 1;
+    w.fds[0] = (int32_t)lsock;
+    const uint8_t b = 'Z';
+    CHECK(sock_wire_in(ctx, ep1, csock, MICROS_VFS_SOCKET_SEND, 0, &w, &b, 1, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_LOOP);
+
+    /* B6(1): Cross-process AF_UNIX SO_PEERCRED on connecting client returns listener creds! */
+    uint32_t c2 = 0;
+    CHECK(sock_create(ctx, ep2, MICROS_VFS_AF_UNIX, MICROS_VFS_SOCK_STREAM, 0,
+                      MICROS_VFS_RESULT_OK, &c2));
+    memset(&w, 0, sizeof(w));
+    w.addr.family = MICROS_VFS_AF_UNIX;
+    w.addr.path_len = 7;
+    memcpy(w.addr.path, "/cyc.sk", 8);
+    CHECK(sock_wire_in(ctx, ep2, c2, MICROS_VFS_SOCKET_CONNECT, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(sock_wire_out(ctx, ep2, c2, MICROS_VFS_SOCKET_GETSOCKOPT,
+                        (MICROS_VFS_SOL_SOCKET << 16) | MICROS_VFS_SO_PEERCRED,
+                        0, rbuf, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    memcpy(&w, rbuf, sizeof(w));
+    uint64_t peer_pid = (uint64_t)w.opt_val[0] | ((uint64_t)w.opt_val[1] << 32);
+    CHECK(peer_pid == 11 && w.opt_val[2] == 0 && w.opt_val[3] == 0);
+
+    CHECK(close_fd(ctx, ep1, lsock));
+    CHECK(close_fd(ctx, ep1, csock));
+    CHECK(close_fd(ctx, ep2, c2));
+    struct micros_vfs_request ureq = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_UNLINK);
+    ureq.source = ep1;
+    ureq.path_length = 8;
+    ureq.grant = vfs_test_fixture_add_application_grant(
+        &ctx->fixture, ep1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"/cyc.sk", 8
+    );
+    CHECK(dispatch(ctx, &ureq, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, ureq.grant));
+    CHECK(micros_vfs_state_validate(&ctx->state) == MICROS_VFS_CORE_OK);
+
+    /* B2: AF_UNIX SOCK_DGRAM self-connect preserves invariants and transfers data. */
+    uint32_t sdg = 0;
+    CHECK(sock_create(ctx, ep1, MICROS_VFS_AF_UNIX, MICROS_VFS_SOCK_DGRAM, 0,
+                      MICROS_VFS_RESULT_OK, &sdg));
+    memset(&w, 0, sizeof(w));
+    w.addr.family = MICROS_VFS_AF_UNIX;
+    w.addr.path_len = 7;
+    memcpy(w.addr.path, "/slf.dg", 8);
+    CHECK(sock_wire_in(ctx, ep1, sdg, MICROS_VFS_SOCKET_BIND, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(sock_wire_in(ctx, ep1, sdg, MICROS_VFS_SOCKET_CONNECT, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(micros_vfs_state_validate(&ctx->state) == MICROS_VFS_CORE_OK);
+    memset(&w, 0, sizeof(w));
+    w.data_len = 4;
+    CHECK(sock_wire_in(ctx, ep1, sdg, MICROS_VFS_SOCKET_SEND, 0, &w,
+                       (const uint8_t *)"self", 4, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 4);
+    CHECK(sock_wire_out(ctx, ep1, sdg, MICROS_VFS_SOCKET_RECV, 0, 16, rbuf, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 4
+          && memcmp(rbuf + sizeof(w), "self", 4) == 0);
+    CHECK(close_fd(ctx, ep1, sdg));
+    ureq = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_UNLINK);
+    ureq.source = ep1;
+    ureq.path_length = 8;
+    ureq.grant = vfs_test_fixture_add_application_grant(
+        &ctx->fixture, ep1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"/slf.dg", 8
+    );
+    CHECK(dispatch(ctx, &ureq, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, ureq.grant));
+    CHECK(micros_vfs_state_validate(&ctx->state) == MICROS_VFS_CORE_OK);
+
+    /* B6(2) + B7(SO_ERROR atomic) + M3(no port leak on refused connect). */
+    uint32_t t_srv = 0;
+    uint32_t t_cli = 0;
+    CHECK(sock_create(ctx, ep1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0,
+                      MICROS_VFS_RESULT_OK, &t_srv));
+    CHECK(sock_create(ctx, ep1, MICROS_VFS_AF_INET,
+                      MICROS_VFS_SOCK_STREAM | MICROS_VFS_SOCK_FLAG_NONBLOCK, 0,
+                      MICROS_VFS_RESULT_OK, &t_cli));
+    /* M3: Refused connect must leave client local_port == 0. */
+    memset(&w, 0, sizeof(w));
+    w.addr.family = MICROS_VFS_AF_INET;
+    w.addr.ipv4 = hton32(UINT32_C(0x7f000001));
+    w.addr.port = hton16(54321);
+    CHECK(sock_wire_in(ctx, ep1, t_cli, MICROS_VFS_SOCKET_CONNECT, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_CONN_REFUSED);
+    CHECK(sock_wire_out(ctx, ep1, t_cli, MICROS_VFS_SOCKET_GETSOCKNAME, 0, 0, rbuf, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    memcpy(&w, rbuf, sizeof(w));
+    CHECK(w.addr.port == 0);
+
+    /* Bind+listen t_srv, nonblocking connect t_cli -> EINPROGRESS, then close t_srv before accept. */
+    memset(&w, 0, sizeof(w));
+    w.addr.family = MICROS_VFS_AF_INET;
+    w.addr.ipv4 = hton32(UINT32_C(0x7f000001));
+    w.addr.port = hton16(54322);
+    CHECK(sock_wire_in(ctx, ep1, t_srv, MICROS_VFS_SOCKET_BIND, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    lreq = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_SOCKET);
+    lreq.source = ep1;
+    lreq.descriptor = t_srv;
+    lreq.command = MICROS_VFS_SOCKET_LISTEN;
+    lreq.argument = 4;
+    CHECK(dispatch(ctx, &lreq, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(sock_wire_in(ctx, ep1, t_cli, MICROS_VFS_SOCKET_CONNECT, 0, &w, NULL, 0, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(close_fd(ctx, ep1, t_srv));
+    /* B7: Rejected client_copy on GETSOCKOPT(SO_ERROR) must preserve so_error! */
+    ctx->fixture.reject_client_copy = true;
+    CHECK(sock_wire_out(ctx, ep1, t_cli, MICROS_VFS_SOCKET_GETSOCKOPT,
+                        (MICROS_VFS_SOL_SOCKET << 16) | MICROS_VFS_SO_ERROR,
+                        0, rbuf, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_GRANT);
+    ctx->fixture.reject_client_copy = false;
+    /* Valid GETSOCKOPT(SO_ERROR) now retrieves CONN_RESET (B6(2))! */
+    CHECK(sock_wire_out(ctx, ep1, t_cli, MICROS_VFS_SOCKET_GETSOCKOPT,
+                        (MICROS_VFS_SOL_SOCKET << 16) | MICROS_VFS_SO_ERROR,
+                        0, rbuf, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    memcpy(&w, rbuf, sizeof(w));
+    CHECK((int32_t)w.opt_val[0] == MICROS_VFS_RESULT_CONN_RESET);
+    CHECK(close_fd(ctx, ep1, t_cli));
+
+    /* B7: Atomic RECV on client_copy failure preserves both payload bytes and SCM_RIGHTS FDs. */
+    uint32_t sp0 = 0;
+    uint32_t sp1 = 0;
+    uint32_t extra = 0;
+    CHECK(sock_pair(ctx, ep1, MICROS_VFS_SOCK_STREAM, &sp0, &sp1));
+    CHECK(sock_create(ctx, ep1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0,
+                      MICROS_VFS_RESULT_OK, &extra));
+    memset(&w, 0, sizeof(w));
+    w.data_len = 3;
+    w.fd_count = 1;
+    w.fds[0] = (int32_t)extra;
+    CHECK(sock_wire_in(ctx, ep1, sp0, MICROS_VFS_SOCKET_SEND, 0, &w,
+                       (const uint8_t *)"ATM", 3, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK);
+    ctx->fixture.reject_client_copy = true;
+    CHECK(sock_wire_out(ctx, ep1, sp1, MICROS_VFS_SOCKET_RECV, (1U << 16), 16, rbuf, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_GRANT);
+    ctx->fixture.reject_client_copy = false;
+    CHECK(micros_vfs_state_validate(&ctx->state) == MICROS_VFS_CORE_OK);
+    /* Retry valid RECV: bytes and FD must still be intact! */
+    CHECK(sock_wire_out(ctx, ep1, sp1, MICROS_VFS_SOCKET_RECV, (1U << 16), 16, rbuf, &act, NULL)
+          && act.active && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 3
+          && memcmp(rbuf + sizeof(w), "ATM", 3) == 0);
+    memcpy(&w, rbuf, sizeof(w));
+    CHECK(w.fd_count == 1 && w.fds[0] >= 0);
+    CHECK(close_fd(ctx, ep1, (uint32_t)w.fds[0]));
+    CHECK(close_fd(ctx, ep1, extra));
+    CHECK(close_fd(ctx, ep1, sp0));
+    CHECK(close_fd(ctx, ep1, sp1));
+
+    /* B7: Unconnected UDP drop_quietly must still validate/copy payload grant. */
+    uint32_t ufd = 0;
+    CHECK(sock_create(ctx, ep1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0,
+                      MICROS_VFS_RESULT_OK, &ufd));
+    memset(&w, 0, sizeof(w));
+    w.addr.family = MICROS_VFS_AF_INET;
+    w.addr.ipv4 = hton32(UINT32_C(0x7f000001));
+    w.addr.port = hton16(54399);
+    w.data_len = 4;
+    {
+        struct micros_vfs_request sreq = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_SOCKET);
+
+        sreq.source = ep1;
+        sreq.descriptor = ufd;
+        sreq.command = MICROS_VFS_SOCKET_SEND;
+        sreq.count = MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 4;
+        /* Grant covers ONLY the 192-byte header, NOT the 4-byte payload! */
+        sreq.grant = vfs_test_fixture_add_application_grant(
+            &ctx->fixture, ep1, MICROS_GRANT_PERMISSION_READ,
+            (const uint8_t *)&w, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE
+        );
+        CHECK(dispatch(ctx, &sreq, &act) && act.active && act.result == MICROS_VFS_RESULT_GRANT);
+        CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, sreq.grant));
+    }
+    CHECK(close_fd(ctx, ep1, ufd));
+
+    /* M2: CLOSED_PEER empty AF_UNIX SOCK_DGRAM must not report POLLIN. */
+    uint32_t dp0 = 0;
+    uint32_t dp1 = 0;
+    CHECK(sock_pair(ctx, ep1, MICROS_VFS_SOCK_DGRAM, &dp0, &dp1));
+    CHECK(close_fd(ctx, ep1, dp0));
+    uint16_t dp1_bit = (uint16_t)(UINT16_C(1) << dp1);
+    struct micros_vfs_request preq = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_POLL);
+    preq.source = ep1;
+    preq.command = dp1_bit; /* want_in */
+    preq.count = dp1_bit;   /* check_valid */
+    CHECK(dispatch(ctx, &preq, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
+    uint16_t got_in = (uint16_t)(act.position & UINT16_MAX);
+    uint16_t got_hup = (uint16_t)((act.position >> 32) & UINT16_MAX);
+    CHECK((got_hup & dp1_bit) != 0 && (got_in & dp1_bit) == 0);
+    CHECK(close_fd(ctx, ep1, dp1));
+
+    CHECK(micros_vfs_detach(&ctx->state, ep2, &ctx->fixture.io, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+    CHECK(micros_vfs_state_validate(&ctx->state) == MICROS_VFS_CORE_OK);
+    for (size_t s = 0; s < MICROS_VFS_SOCKET_CAPACITY; ++s) {
+        CHECK(ctx->state.sockets[s].state == MICROS_VFS_SOCK_FREE);
+    }
+    return true;
+}
+
 bool vfs_core_socket_run(struct vfs_core_test_context *context)
 {
     return sock_unix_stream_and_scm_rights(context)
         && sock_inet_tcp_udp_poll_and_eintr(context)
+        && sock_review_regressions(context)
         && sock_randomized_model(context);
 }

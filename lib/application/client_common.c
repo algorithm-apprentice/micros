@@ -115,60 +115,6 @@ enum micros_application_client_error application_client_pm_call(
         : MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
 }
 
-static inline uint32_t ipc_payload_read_u32(
-    const struct micros_ipc_message *message,
-    size_t offset
-)
-{
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-#if defined(__has_builtin)
-#if __has_builtin(__builtin_assume_aligned)
-    uint32_t value;
-
-    __builtin_memcpy(
-        &value,
-        __builtin_assume_aligned(&message->payload[offset], 4),
-        sizeof(value)
-    );
-    return value;
-#else
-    return application_client_read_u32(&message->payload[offset]);
-#endif
-#else
-    return application_client_read_u32(&message->payload[offset]);
-#endif
-#else
-    return application_client_read_u32(&message->payload[offset]);
-#endif
-}
-
-static inline uint64_t ipc_payload_read_u64(
-    const struct micros_ipc_message *message,
-    size_t offset
-)
-{
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-#if defined(__has_builtin)
-#if __has_builtin(__builtin_assume_aligned)
-    uint64_t value;
-
-    __builtin_memcpy(
-        &value,
-        __builtin_assume_aligned(&message->payload[offset], 8),
-        sizeof(value)
-    );
-    return value;
-#else
-    return application_client_read_u64(&message->payload[offset]);
-#endif
-#else
-    return application_client_read_u64(&message->payload[offset]);
-#endif
-#else
-    return application_client_read_u64(&message->payload[offset]);
-#endif
-}
-
 enum micros_application_client_error application_client_vfs_call(
     struct micros_ipc_message *message,
     uint32_t request_type,
@@ -190,26 +136,26 @@ enum micros_application_client_error application_client_vfs_call(
             ? MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             : MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
-    service_result = (int32_t)ipc_payload_read_u32(message, 8);
+    service_result = (int32_t)application_client_payload_read_u32(message, 8);
     if (
         message->source != micros_application_vfs_endpoint
         || message->type != MICROS_VFS_MESSAGE_RESULT
         || message->reply_token != 0
-        || ipc_payload_read_u32(message, 0) != MICROS_VFS_PROTOCOL_VERSION
-        || ipc_payload_read_u32(message, 4) != request_type
+        || application_client_payload_read_u32(message, 0) != MICROS_VFS_PROTOCOL_VERSION
+        || application_client_payload_read_u32(message, 4) != request_type
         || !micros_vfs_result_is_defined(service_result)
-        || ipc_payload_read_u32(message, 12) != 0
+        || application_client_payload_read_u32(message, 12) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
 
     candidate.result = (enum micros_vfs_result)service_result;
-    candidate.descriptor = ipc_payload_read_u32(message, 16);
-    candidate.mode = ipc_payload_read_u32(message, 20);
-    candidate.count = ipc_payload_read_u64(message, 24);
-    candidate.position = ipc_payload_read_u64(message, 32);
-    candidate.uid = ipc_payload_read_u32(message, 40);
-    candidate.gid = ipc_payload_read_u32(message, 44);
+    candidate.descriptor = application_client_payload_read_u32(message, 16);
+    candidate.mode = application_client_payload_read_u32(message, 20);
+    candidate.count = application_client_payload_read_u64(message, 24);
+    candidate.position = application_client_payload_read_u64(message, 32);
+    candidate.uid = application_client_payload_read_u32(message, 40);
+    candidate.gid = application_client_payload_read_u32(message, 44);
     if (
         (candidate.uid | candidate.gid) != 0
         && (

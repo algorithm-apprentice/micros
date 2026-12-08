@@ -403,6 +403,9 @@ static enum micros_vfs_core_error sock_detach_peer_on_close(
         if (force_reset || had_unread) {
             peer->peer_reset = 1;
         }
+        if (peer->state == MICROS_VFS_SOCK_CONNECTING && peer->so_error == 0) {
+            peer->so_error = MICROS_VFS_RESULT_CONN_RESET;
+        }
         if (peer->state == MICROS_VFS_SOCK_CONNECTED
             || peer->state == MICROS_VFS_SOCK_CONNECTING) {
             peer->state = MICROS_VFS_SOCK_CLOSED_PEER;
@@ -546,7 +549,9 @@ void vfs_socket_poll_masks(
         break;
     case MICROS_VFS_SOCK_CLOSED_PEER:
         *got_hup = true;
-        if (want_in) {
+        if (want_in
+            && (sock->sock_type == MICROS_VFS_SOCK_STREAM
+                || sock->dgram_count > 0 || sock->shut_rd)) {
             *got_in = true;
         }
         break;
@@ -865,11 +870,13 @@ static enum micros_vfs_core_error handle_bind(
 
 static enum micros_vfs_core_error handle_listen(
     struct micros_vfs_state *state,
+    size_t process_slot,
     struct micros_vfs_socket *sock,
     const struct micros_vfs_request *request,
     struct micros_vfs_result_action *action
 )
 {
+    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
     uint32_t backlog = request->argument;
 
     if (request->grant != 0 || request->grant_offset != 0 || request->count != 0) {
@@ -906,6 +913,11 @@ static enum micros_vfs_core_error handle_listen(
         backlog = MICROS_VFS_SOCKET_BACKLOG_MAX;
     }
     sock->backlog_limit = (uint16_t)backlog;
+    if (sock->domain == MICROS_VFS_AF_UNIX) {
+        sock->peer_pid = proc->semantic_pid;
+        sock->peer_uid = proc->euid;
+        sock->peer_gid = proc->egid;
+    }
     sock->state = MICROS_VFS_SOCK_LISTENING;
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
     return MICROS_VFS_CORE_OK;
@@ -1160,9 +1172,9 @@ static enum micros_vfs_core_error handle_connect(
         sock->peer = child_ref;
         sock->peer_path_len = target->local_path_len;
         sock_copy_bytes(sock->peer_path, target->local_path, target->local_path_len);
-        sock->peer_pid = proc->semantic_pid;
-        sock->peer_uid = proc->euid;
-        sock->peer_gid = proc->egid;
+        sock->peer_pid = target->peer_pid;
+        sock->peer_uid = target->peer_uid;
+        sock->peer_gid = target->peer_gid;
         sock->state = MICROS_VFS_SOCK_CONNECTED;
 
         uint16_t tail = (uint16_t)(
@@ -1188,19 +1200,21 @@ static enum micros_vfs_core_error handle_connect(
     }
     uint32_t dst_ip = sock_ipv4_resolve_dest(wire.addr.ipv4);
 
-    if (sock->local_port == 0) {
-        uint16_t port = 0;
-
-        if (!sock_alloc_ephemeral_port(state, sock->sock_type, sock_loopback_ipv4_nbo(), &port)) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_ADDR_IN_USE, action);
-            return MICROS_VFS_CORE_OK;
-        }
-        sock->local_ipv4 = sock_loopback_ipv4_nbo();
-        sock->local_port = port;
-    } else if (sock->local_ipv4 == 0) {
-        sock->local_ipv4 = sock_loopback_ipv4_nbo();
-    }
     if (sock->sock_type == MICROS_VFS_SOCK_DGRAM) {
+        if (sock->local_port == 0) {
+            uint16_t port = 0;
+
+            if (!sock_alloc_ephemeral_port(
+                    state, sock->sock_type, sock_loopback_ipv4_nbo(), &port
+                )) {
+                vfs_prepare_result(request, MICROS_VFS_RESULT_ADDR_IN_USE, action);
+                return MICROS_VFS_CORE_OK;
+            }
+            sock->local_ipv4 = sock_loopback_ipv4_nbo();
+            sock->local_port = port;
+        } else if (sock->local_ipv4 == 0) {
+            sock->local_ipv4 = sock_loopback_ipv4_nbo();
+        }
         sock->peer = 0;
         sock->peer_ipv4 = dst_ip;
         sock->peer_port = wire.addr.port;
@@ -1208,7 +1222,7 @@ static enum micros_vfs_core_error handle_connect(
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
         return MICROS_VFS_CORE_OK;
     }
-    /* AF_INET TCP connect */
+    /* AF_INET TCP connect: validate listener, backlog, and slot before allocating ephemeral port. */
     uint16_t listener_ref = 0;
 
     if (!sock_find_inet_listener(state, dst_ip, wire.addr.port, &listener_ref)) {
@@ -1226,6 +1240,18 @@ static enum micros_vfs_core_error handle_connect(
     if (!sock_find_free(state, &child_slot)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_NO_BUFS, action);
         return MICROS_VFS_CORE_OK;
+    }
+    if (sock->local_port == 0) {
+        uint16_t port = 0;
+
+        if (!sock_alloc_ephemeral_port(state, sock->sock_type, sock_loopback_ipv4_nbo(), &port)) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_ADDR_IN_USE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        sock->local_ipv4 = sock_loopback_ipv4_nbo();
+        sock->local_port = port;
+    } else if (sock->local_ipv4 == 0) {
+        sock->local_ipv4 = sock_loopback_ipv4_nbo();
     }
     uint16_t child_ref = (uint16_t)(child_slot + 1U);
     struct micros_vfs_socket *child = &state->sockets[child_slot];
@@ -1320,6 +1346,7 @@ static enum micros_vfs_core_error handle_getname(
     struct micros_vfs_socket_wire wire = {0};
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+    bool finish_connecting = false;
 
     if (request->argument != 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
@@ -1327,9 +1354,8 @@ static enum micros_vfs_core_error handle_getname(
     }
     if (peer_addr) {
         if (sock->state == MICROS_VFS_SOCK_CONNECTING) {
-            sock->state = MICROS_VFS_SOCK_CONNECTED;
-        }
-        if (sock->state != MICROS_VFS_SOCK_CONNECTED) {
+            finish_connecting = true;
+        } else if (sock->state != MICROS_VFS_SOCK_CONNECTED) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_CONN, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -1338,6 +1364,9 @@ static enum micros_vfs_core_error handle_getname(
     err = copy_wire_to_app(request, io, &wire, &res);
     if (err != MICROS_VFS_CORE_OK) {
         return err;
+    }
+    if (res == MICROS_VFS_RESULT_OK && finish_connecting) {
+        sock->state = sock->peer != 0 ? MICROS_VFS_SOCK_CONNECTED : MICROS_VFS_SOCK_CLOSED_PEER;
     }
     vfs_prepare_result(request, res, action);
     return MICROS_VFS_CORE_OK;
@@ -1355,6 +1384,7 @@ static enum micros_vfs_core_error handle_getsockopt(
     struct micros_vfs_socket_wire wire = {0};
     enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
     enum micros_vfs_core_error err;
+    bool clear_so_error = false;
 
     if (level == MICROS_VFS_SOL_SOCKET) {
         switch (opt) {
@@ -1373,17 +1403,10 @@ static enum micros_vfs_core_error handle_getsockopt(
         case MICROS_VFS_SO_ACCEPTCONN:
             wire.opt_val[0] = sock->state == MICROS_VFS_SOCK_LISTENING ? 1U : 0U;
             break;
-        case MICROS_VFS_SO_ERROR: {
-            int32_t pending_err = sock->so_error;
-
-            if (sock->state == MICROS_VFS_SOCK_CONNECTING) {
-                sock->state = sock->peer != 0
-                    ? MICROS_VFS_SOCK_CONNECTED : MICROS_VFS_SOCK_CLOSED_PEER;
-            }
-            sock->so_error = 0;
-            wire.opt_val[0] = (uint32_t)pending_err;
+        case MICROS_VFS_SO_ERROR:
+            wire.opt_val[0] = (uint32_t)sock->so_error;
+            clear_so_error = true;
             break;
-        }
         case MICROS_VFS_SO_BROADCAST:
             wire.opt_val[0] = sock->broadcast;
             break;
@@ -1439,6 +1462,13 @@ static enum micros_vfs_core_error handle_getsockopt(
     err = copy_wire_to_app(request, io, &wire, &res);
     if (err != MICROS_VFS_CORE_OK) {
         return err;
+    }
+    if (res == MICROS_VFS_RESULT_OK && clear_so_error) {
+        if (sock->state == MICROS_VFS_SOCK_CONNECTING) {
+            sock->state = sock->peer != 0
+                ? MICROS_VFS_SOCK_CONNECTED : MICROS_VFS_SOCK_CLOSED_PEER;
+        }
+        sock->so_error = 0;
     }
     vfs_prepare_result(request, res, action);
     return MICROS_VFS_CORE_OK;
@@ -1571,7 +1601,7 @@ enum micros_vfs_core_error vfs_socket_handle(
     case MICROS_VFS_SOCKET_BIND:
         return handle_bind(state, process_slot, sock, (size_t)(sock_ref - 1U), request, io, action);
     case MICROS_VFS_SOCKET_LISTEN:
-        return handle_listen(state, sock, request, action);
+        return handle_listen(state, process_slot, sock, request, action);
     case MICROS_VFS_SOCKET_ACCEPT:
         return handle_accept(state, process_slot, open_file, sock, sock_ref, request, io, action);
     case MICROS_VFS_SOCKET_CONNECT:
@@ -1707,10 +1737,10 @@ bool vfs_socket_state_is_valid(const struct micros_vfs_state *state)
         } else if (sock->listener != 0) {
             return false;
         }
-        /* Symmetric stream peer check */
+        /* Symmetric stream peer check (SOCK_DGRAM may self-connect to own path) */
         if (sock->peer != 0) {
             if (!vfs_reference_is_valid(sock->peer, MICROS_VFS_SOCKET_CAPACITY)
-                || sock->peer == self_ref) {
+                || (sock->sock_type == MICROS_VFS_SOCK_STREAM && sock->peer == self_ref)) {
                 return false;
             }
             const struct micros_vfs_socket *peer = &state->sockets[sock->peer - 1];

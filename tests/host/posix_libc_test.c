@@ -78,6 +78,9 @@ static bool test_errno_and_strerror(void)
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_DEADLK) == MICROS_POSIX_EDEADLK
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NO_LOCKS) == MICROS_POSIX_ENOLCK
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_OVERFLOW) == MICROS_POSIX_EOVERFLOW
+        && micros_posix_errno_from_vfs((enum micros_vfs_result)INT_MIN) == MICROS_POSIX_EINVAL
+        && micros_posix_errno_from_pm((enum micros_pm_result)INT_MIN) == MICROS_POSIX_EINVAL
+        && micros_posix_errno_from_vm((enum micros_vm_user_result)INT_MIN) == MICROS_POSIX_EINVAL
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_EDEADLK), "Resource deadlock avoided") == 0
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOLCK), "No locks available") == 0
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_EMSGSIZE), "Message too long") == 0

@@ -84,11 +84,13 @@ added.
   - bounded `AF_UNIX` path (`108` bytes) and generation-tagged `bound_node`, or
     `AF_INET` loopback IPv4 (`127.0.0.1` / `0.0.0.0`) and 16-bit port with
     ephemeral port allocation (`49152..65535`) and `SO_REUSEADDR`;
-  - full loopback TCP connection states (`CLOSED`, `LISTEN`, `SYN_SENT`,
-    `ESTABLISHED`, `FIN_WAIT_1`, `FIN_WAIT_2`, `CLOSE_WAIT`, `LAST_ACK`,
-    `TIME_WAIT`), independent half-close (`SHUT_RD`, `SHUT_WR`, `SHUT_RDWR`),
-    `SO_ERROR` async error reporting, `ECONNRESET` on close with unread bytes,
-    and per-socket `SO_RCVTIMEO` / `SO_SNDTIMEO` / `SO_LINGER` / `TCP_NODELAY`.
+  - bounded 7-state socket lifecycle (`FREE`, `UNBOUND`, `BOUND`, `LISTENING`,
+    `CONNECTING`, `CONNECTED`, `CLOSED_PEER`) with independent directional
+    half-close (`SHUT_RD`, `SHUT_WR`, `SHUT_RDWR`), peer-reset tracking,
+    `SO_ERROR` async error reporting, `ECONNRESET` on close with unread bytes
+    or unaccepted queued connections, immediate slot reclamation on final
+    close, and per-socket `SO_RCVTIMEO` / `SO_SNDTIMEO` / `SO_LINGER` /
+    `TCP_NODELAY`.
 - Add `MICROS_VFS_MESSAGE_SOCKET = 0x00040028` with 13 sub-commands (`CREATE`,
   `PAIR`, `BIND`, `LISTEN`, `ACCEPT`, `CONNECT`, `SEND`, `RECV`, `SHUTDOWN`,
   `GETSOCKNAME`, `GETPEERNAME`, `GETSOCKOPT`, `SETSOCKOPT`) using a fixed

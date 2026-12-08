@@ -57,12 +57,14 @@ static void fail_line(int line, int err)
     _exit(1);
 }
 
-#define CHECK(expr) \
-    do { \
-        if (!(expr)) { \
-            fail_line(__LINE__, errno); \
-        } \
-    } while (0)
+static void check_at(int ok, int line)
+{
+    if (!ok) {
+        fail_line(line, errno);
+    }
+}
+
+#define CHECK(expr) check_at((expr) != 0, __LINE__)
 
 static volatile sig_atomic_t got_sigpipe;
 static volatile sig_atomic_t got_sigusr1;
@@ -166,6 +168,97 @@ static void test_unix_socketpair_and_scm_rights(void)
     memset(buf, 0, sizeof(buf));
     CHECK(recv(sv[1], buf, 11, MSG_WAITALL) == 11 && memcmp(buf, "hello unix!", 11) == 0);
 
+    /* B8: readv with 2 iovecs must not block on iov[1] after iov[0] fills; recvmsg MSG_WAITALL */
+    CHECK(send(sv[0], "ABCD", 4, 0) == 4);
+    char rv0[4] = {0};
+    char rv1[4] = {0};
+    struct iovec rviov[2] = {
+        {.iov_base = rv0, .iov_len = 4},
+        {.iov_base = rv1, .iov_len = 4},
+    };
+    CHECK(readv(sv[1], rviov, 2) == 4 && memcmp(rv0, "ABCD", 4) == 0);
+    CHECK(send(sv[0], "123", 3, 0) == 3);
+    CHECK(send(sv[0], "456", 3, 0) == 3);
+    struct msghdr wmsg;
+    memset(&wmsg, 0, sizeof(wmsg));
+    rviov[0].iov_len = 3;
+    rviov[1].iov_len = 3;
+    wmsg.msg_iov = rviov;
+    wmsg.msg_iovlen = 2;
+    CHECK(recvmsg(sv[1], &wmsg, MSG_WAITALL) == 6
+          && memcmp(rv0, "123", 3) == 0 && memcmp(rv1, "456", 3) == 0);
+    /* F1: partial MSG_WAITALL|MSG_DONTWAIT with msg_control must zero msg_controllen */
+    {
+        char cbuf[CMSG_SPACE(sizeof(int))];
+        memset(cbuf, 0x5A, sizeof(cbuf));
+        CHECK(send(sv[0], "PQ", 2, 0) == 2);
+        memset(&wmsg, 0, sizeof(wmsg));
+        wmsg.msg_iov = rviov;
+        wmsg.msg_iovlen = 2;
+        wmsg.msg_control = cbuf;
+        wmsg.msg_controllen = (socklen_t)sizeof(cbuf);
+        CHECK(recvmsg(sv[1], &wmsg, MSG_WAITALL | MSG_DONTWAIT) == 2
+              && memcmp(rv0, "PQ", 2) == 0 && wmsg.msg_controllen == 0);
+    }
+
+    /* B4: malformed cmsg_len > msg_controllen and overflowing iov_len sum -> EINVAL */
+    {
+        char bad_ctrl[CMSG_SPACE(sizeof(int))];
+        struct msghdr bmsg;
+        struct iovec biov[2] = {
+            {.iov_base = rv0, .iov_len = (size_t)INT64_MAX},
+            {.iov_base = rv1, .iov_len = 1},
+        };
+        memset(bad_ctrl, 0, sizeof(bad_ctrl));
+        memset(&bmsg, 0, sizeof(bmsg));
+        bmsg.msg_iov = biov;
+        bmsg.msg_iovlen = 2;
+        CHECK(sendmsg(sv[0], &bmsg, 0) == -1 && errno == EINVAL);
+        CHECK(recvmsg(sv[1], &bmsg, 0) == -1 && errno == EINVAL);
+        biov[0].iov_len = 1;
+        bmsg.msg_iovlen = 1;
+        bmsg.msg_control = bad_ctrl;
+        bmsg.msg_controllen = (socklen_t)CMSG_LEN(0);
+        struct cmsghdr *bcm = CMSG_FIRSTHDR(&bmsg);
+        bcm->cmsg_level = SOL_SOCKET;
+        bcm->cmsg_type = SCM_RIGHTS;
+        bcm->cmsg_len = (socklen_t)CMSG_LEN(sizeof(int) * 4);
+        CHECK(sendmsg(sv[0], &bmsg, 0) == -1 && errno == EINVAL);
+    }
+
+    /* B3: recvmsg with exact CMSG_LEN(sizeof(int)) control buffer must not overflow canary */
+    {
+        int pfd_b3[2] = {-1, -1};
+        CHECK(pipe(pfd_b3) == 0);
+        CHECK(send_fd_with_byte(sv[0], pfd_b3[0], 'B') == 1);
+        union {
+            unsigned char bytes[CMSG_SPACE(sizeof(int)) + 8];
+            struct cmsghdr align;
+        } exact_ctrl;
+        memset(exact_ctrl.bytes, 0xA5, sizeof(exact_ctrl.bytes));
+        char btag = 0;
+        struct iovec biov = {.iov_base = &btag, .iov_len = 1};
+        struct msghdr bmsg;
+        memset(&bmsg, 0, sizeof(bmsg));
+        bmsg.msg_iov = &biov;
+        bmsg.msg_iovlen = 1;
+        bmsg.msg_control = exact_ctrl.bytes;
+        bmsg.msg_controllen = (socklen_t)CMSG_LEN(sizeof(int));
+        CHECK(recvmsg(sv[1], &bmsg, 0) == 1 && btag == 'B'
+              && bmsg.msg_controllen == (socklen_t)CMSG_LEN(sizeof(int)));
+        for (size_t k = CMSG_LEN(sizeof(int)); k < sizeof(exact_ctrl.bytes); ++k) {
+            CHECK(exact_ctrl.bytes[k] == 0xA5);
+        }
+        struct cmsghdr *cm = CMSG_FIRSTHDR(&bmsg);
+        int got_fd = -1;
+        CHECK(cm != NULL && cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS);
+        memcpy(&got_fd, CMSG_DATA(cm), sizeof(int));
+        CHECK(got_fd >= 0);
+        close(got_fd);
+        close(pfd_b3[0]);
+        close(pfd_b3[1]);
+    }
+
     /* SCM_RIGHTS FD passing across fork() + MSG_CMSG_CLOEXEC + MSG_CTRUNC */
     int pfd[2] = {-1, -1};
     CHECK(pipe(pfd) == 0);
@@ -203,7 +296,7 @@ static void test_unix_socketpair_and_scm_rights(void)
     int status = 0;
     CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 
-    /* SIGPIPE check: MSG_NOSIGNAL suppresses signal; plain send raises SIGPIPE */
+    /* SIGPIPE check: MSG_NOSIGNAL suppresses; plain send and write raise SIGPIPE */
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = sigpipe_handler;
@@ -211,6 +304,8 @@ static void test_unix_socketpair_and_scm_rights(void)
     got_sigpipe = 0;
     CHECK(send(sv[0], "x", 1, MSG_NOSIGNAL) == -1 && errno == EPIPE && got_sigpipe == 0);
     CHECK(send(sv[0], "x", 1, 0) == -1 && errno == EPIPE && got_sigpipe == 1);
+    got_sigpipe = 0;
+    CHECK(write(sv[0], "x", 1) == -1 && errno == EPIPE && got_sigpipe == 1);
     sa.sa_handler = SIG_DFL;
     CHECK(sigaction(SIGPIPE, &sa, NULL) == 0);
     close(sv[0]);
@@ -246,15 +341,20 @@ static void test_unix_bound_and_dgram(void)
     socklen_t aclen = (socklen_t)sizeof(acceptconn);
     CHECK(getsockopt(srv, SOL_SOCKET, SO_ACCEPTCONN, &acceptconn, &aclen) == 0 && acceptconn == 1);
 
+    pid_t parent_pid = getpid();
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (pid == 0) {
         close(srv);
         int cli = socket(AF_UNIX, SOCK_STREAM, 0);
         char buf[16] = {0};
+        struct ucred cuc;
+        socklen_t cuclen = (socklen_t)sizeof(cuc);
 
         CHECK(cli >= 0);
         CHECK(connect(cli, (struct sockaddr *)&addr, (socklen_t)sizeof(addr)) == 0);
+        CHECK(getsockopt(cli, SOL_SOCKET, SO_PEERCRED, &cuc, &cuclen) == 0
+              && cuc.pid == parent_pid && cuc.uid == geteuid() && cuc.gid == getegid());
         CHECK(send(cli, "ping", 4, 0) == 4);
         CHECK(shutdown(cli, SHUT_WR) == 0);
         CHECK(recv(cli, buf, 4, MSG_WAITALL) == 4 && memcmp(buf, "pong", 4) == 0);
@@ -456,12 +556,14 @@ static void test_inet_udp_and_netdb(void)
     CHECK(getnameinfo(ai->ai_addr, ai->ai_addrlen, hbuf, sizeof(hbuf), sbuf, sizeof(sbuf),
                       NI_NUMERICHOST | NI_NUMERICSERV) == 0
           && strcmp(hbuf, "127.0.0.1") == 0 && strcmp(sbuf, "80") == 0);
+    CHECK(getnameinfo(ai->ai_addr, 0, hbuf, sizeof(hbuf), NULL, 0, 0) == EAI_FAIL);
     freeaddrinfo(ai);
 
     CHECK(getaddrinfo("no.such.host", "80", &hints, &ai) == EAI_NONAME);
     CHECK(gai_strerror(EAI_NONAME) != NULL && gai_strerror(EAI_NONAME)[0] != '\0');
     CHECK(getprotobyname("tcp") != NULL && getprotobyname("tcp")->p_proto == IPPROTO_TCP);
     CHECK(getservbyname("http", "tcp") != NULL && ntohs((uint16_t)getservbyname("http", "tcp")->s_port) == 80);
+    CHECK(getservbyport(htons(80), "bogus") == NULL);
 
     /* UDP bind, sendto, recvfrom, connect filter, AF_UNSPEC disconnect, SO_RCVTIMEO */
     int u1 = socket(AF_INET, SOCK_DGRAM, 0);
@@ -484,17 +586,22 @@ static void test_inet_udp_and_netdb(void)
           && memcmp(ubuf, "udp-hello", 9) == 0 && from.sin_port != 0);
     CHECK(getsockname(u2, (struct sockaddr *)&a2, &len2) == 0 && a2.sin_port == from.sin_port);
 
-    /* Connected UDP + AF_UNSPEC unconnect */
+    /* Connected UDP + atomic writev datagram + AF_UNSPEC unconnect */
     CHECK(connect(u2, (struct sockaddr *)&a1, len1) == 0);
-    CHECK(send(u2, "conn-udp", 8, 0) == 8);
+    struct iovec wiov[2] = {
+        {.iov_base = (void *)"conn-", .iov_len = 5},
+        {.iov_base = (void *)"udp", .iov_len = 3},
+    };
+    CHECK(writev(u2, wiov, 2) == 8);
     memset(ubuf, 0, sizeof(ubuf));
     CHECK(recv(u1, ubuf, sizeof(ubuf), 0) == 8 && memcmp(ubuf, "conn-udp", 8) == 0);
     struct sockaddr unspec = {.sa_family = AF_UNSPEC};
     CHECK(connect(u2, &unspec, (socklen_t)sizeof(unspec)) == 0);
 
-    /* SO_RCVTIMEO expires cleanly with EAGAIN */
+    /* SO_RCVTIMEO expires cleanly with EAGAIN; M1: accept on DGRAM fails immediately */
     struct timeval tv = {.tv_sec = 0, .tv_usec = 30000};
     CHECK(setsockopt(u1, SOL_SOCKET, SO_RCVTIMEO, &tv, (socklen_t)sizeof(tv)) == 0);
+    CHECK(accept(u1, NULL, NULL) == -1 && errno == EOPNOTSUPP);
     CHECK(recv(u1, ubuf, sizeof(ubuf), 0) == -1 && errno == EAGAIN);
 
     close(u1);
@@ -570,24 +677,21 @@ static void test_poll_eintr_and_pthread_tcp(void)
     CHECK(getsockname(srv, (struct sockaddr *)&sin, &slen) == 0 && sin.sin_port != 0);
     CHECK(listen(srv, 4) == 0);
 
+    /* Deterministic repeating ITIMER_REAL interrupts blocked accept() with EINTR */
     struct sigaction sa;
+    struct itimerval itv;
+
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = sigusr1_handler;
-    CHECK(sigaction(SIGUSR1, &sa, NULL) == 0);
+    CHECK(sigaction(SIGALRM, &sa, NULL) == 0);
     got_sigusr1 = 0;
-    pid_t parent = getpid();
-    pid_t child = fork();
-    CHECK(child >= 0);
-    if (child == 0) {
-        close(srv);
-        struct timespec ts = {.tv_sec = 0, .tv_nsec = 30000000L};
-        nanosleep(&ts, NULL);
-        (void)kill(parent, SIGUSR1);
-        _exit(0);
-    }
-    CHECK(accept(srv, NULL, NULL) == -1 && errno == EINTR && got_sigusr1 == 1);
-    int status = 0;
-    CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    memset(&itv, 0, sizeof(itv));
+    itv.it_value.tv_usec = 20000;
+    itv.it_interval.tv_usec = 20000;
+    CHECK(setitimer(ITIMER_REAL, &itv, NULL) == 0);
+    CHECK(accept(srv, NULL, NULL) == -1 && errno == EINTR && got_sigusr1 >= 1);
+    memset(&itv, 0, sizeof(itv));
+    CHECK(setitimer(ITIMER_REAL, &itv, NULL) == 0);
 
     /* Multithreaded <pthread.h> TCP echo server + client in one process */
     struct mt_tcp_arg arg = {.srv_fd = srv, .port_nbo = sin.sin_port};

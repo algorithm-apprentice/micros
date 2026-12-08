@@ -3635,7 +3635,28 @@ if(
     OR MICROS_BUILD_INIT_SHELL
     OR MICROS_BUILD_RS_SERVICE_TEST
 )
+    get_filename_component(_micros_app_llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+    get_filename_component(_micros_app_clang_name "${CMAKE_C_COMPILER}" NAME)
+    set(_micros_objcopy_names llvm-objcopy)
+    if(_micros_app_clang_name MATCHES "clang(-[0-9]+)$")
+        list(PREPEND _micros_objcopy_names "llvm-objcopy${CMAKE_MATCH_1}")
+    endif()
+    find_program(
+        _MICROS_LLVM_OBJCOPY
+        NAMES ${_micros_objcopy_names}
+        HINTS "${_micros_app_llvm_bin}"
+        NO_CMAKE_FIND_ROOT_PATH
+    )
     function(micros_add_application target output_name)
+        set(_app_discard_locals FALSE)
+        set(_app_sources ${ARGN})
+        if(_app_sources)
+            list(GET _app_sources 0 _app_first_arg)
+            if(_app_first_arg STREQUAL "DISCARD_LOCAL_SYMBOLS")
+                set(_app_discard_locals TRUE)
+                list(REMOVE_AT _app_sources 0)
+            endif()
+        endif()
         add_executable(
             "${target}"
             lib/runtime/application.c
@@ -3645,7 +3666,7 @@ if(
             lib/runtime/memory_symbols.c
             lib/runtime/raw_syscall.S
             lib/runtime/runtime.c
-            ${ARGN}
+            ${_app_sources}
         )
         set_target_properties(
             "${target}"
@@ -3695,6 +3716,20 @@ if(
                 -Wl,-z,max-page-size=4096
                 -Wl,-z,common-page-size=4096
         )
+        if(_app_discard_locals)
+            target_link_options("${target}" PRIVATE -Wl,--discard-all)
+            if(_MICROS_LLVM_OBJCOPY)
+                add_custom_command(
+                    TARGET "${target}"
+                    POST_BUILD
+                    COMMAND "${_MICROS_LLVM_OBJCOPY}" --discard-all "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.stripped"
+                    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target}>.stripped" "$<TARGET_FILE:${target}>"
+                    COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_FILE:${target}>.stripped"
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                    VERBATIM
+                )
+            endif()
+        endif()
         add_custom_command(
             TARGET "${target}"
             POST_BUILD
@@ -3768,20 +3803,15 @@ if(
             lib/posix/posix_regex.c
             lib/posix/posix_pwdgrp.c
         )
-        get_filename_component(_micros_posix_llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
-        find_program(
-            _MICROS_LLVM_OBJCOPY
-            NAMES llvm-objcopy
-            HINTS "${_micros_posix_llvm_bin}"
-            NO_CMAKE_FIND_ROOT_PATH
-        )
         function(micros_discard_local_symbols target)
             target_link_options("${target}" PRIVATE -Wl,--discard-all)
             if(_MICROS_LLVM_OBJCOPY)
                 add_custom_command(
                     TARGET "${target}"
                     POST_BUILD
-                    COMMAND "${_MICROS_LLVM_OBJCOPY}" --discard-all "$<TARGET_FILE:${target}>"
+                    COMMAND "${_MICROS_LLVM_OBJCOPY}" --discard-all "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.stripped"
+                    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target}>.stripped" "$<TARGET_FILE:${target}>"
+                    COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_FILE:${target}>.stripped"
                     COMMAND
                         "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_application_elf.py"
@@ -3795,6 +3825,7 @@ if(
             micros_add_application(
                 "${target}"
                 "${output_name}"
+                DISCARD_LOCAL_SYMBOLS
                 ${MICROS_USERLAND_APPLICATION_SOURCES}
                 ${MICROS_POSIX_LIBC_SOURCES}
                 ${ARGN}
@@ -3808,7 +3839,6 @@ if(
                 "${target}"
                 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>
             )
-            micros_discard_local_symbols("${target}")
         endfunction()
         micros_add_application(
             micros_init
@@ -3966,8 +3996,8 @@ if(
         if(MICROS_BUILD_POSIX_SHELL_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
+                DISCARD_LOCAL_SYMBOLS
                 ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/posix_shell_unlink.c)
-            micros_discard_local_symbols(micros_posix_shell_unlink)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-shell-unlink-elf "$<TARGET_FILE:micros_posix_shell_unlink>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_shell_unlink)
         endif()
