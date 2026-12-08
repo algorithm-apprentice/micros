@@ -200,6 +200,7 @@ static enum micros_vfs_result seek_file(
     case MICROS_VFS_OBJECT_PIPE:
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
+    case MICROS_VFS_OBJECT_SOCKET:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         node = &state->vnodes[file->vnode - 1];
@@ -282,6 +283,14 @@ static enum micros_vfs_result stat_file(
         }
         return MICROS_VFS_RESULT_OK;
     }
+    case MICROS_VFS_OBJECT_SOCKET: {
+        const struct micros_vfs_socket *sock = &state->sockets[file->socket - 1];
+
+        action->mode = MICROS_VFS_MODE_SOCK | 0777;
+        action->position = sock->bound_node != 0
+            ? sock->bound_node : (uint64_t)file->socket + 1024U;
+        return MICROS_VFS_RESULT_OK;
+    }
     case MICROS_VFS_OBJECT_NONE:
         break;
     }
@@ -308,6 +317,7 @@ static enum micros_vfs_result ftruncate_file(
     case MICROS_VFS_OBJECT_PIPE:
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
+    case MICROS_VFS_OBJECT_SOCKET:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         node = &state->vnodes[file->vnode - 1];
@@ -344,6 +354,7 @@ static enum micros_vfs_result fsync_file(
     case MICROS_VFS_OBJECT_PIPE:
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
+    case MICROS_VFS_OBJECT_SOCKET:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         break;

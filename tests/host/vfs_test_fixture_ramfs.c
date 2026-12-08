@@ -1015,6 +1015,7 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         break;
     case MICROS_VFS_RAMFS_MKDIR:
     case MICROS_VFS_RAMFS_MKFIFO:
+    case MICROS_VFS_RAMFS_MKSOCK:
         result = fixture_create(
             fixture,
             request,

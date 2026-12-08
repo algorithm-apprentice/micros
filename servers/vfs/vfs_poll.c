@@ -139,6 +139,30 @@ static bool poll_evaluate_process(
                 }
             }
             break;
+        case MICROS_VFS_OBJECT_SOCKET: {
+            bool gi = false;
+            bool go = false;
+            bool gh = false;
+            bool ge = false;
+
+            vfs_socket_poll_masks(
+                state, file->socket, (want_in & bit) != 0, (want_out & bit) != 0,
+                &gi, &go, &gh, &ge
+            );
+            if (gi) {
+                out->got_in |= bit;
+            }
+            if (go) {
+                out->got_out |= bit;
+            }
+            if (gh) {
+                out->got_hup |= bit;
+            }
+            if (ge) {
+                out->got_err |= bit;
+            }
+            break;
+        }
         case MICROS_VFS_OBJECT_NONE:
             return false;
         }

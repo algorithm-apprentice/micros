@@ -455,6 +455,40 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
         EXPECT_TRUE(micros_vfs_service_build_result(&poll_res, &built)
                     == MICROS_VFS_SERVICE_ERROR_INVARIANT);
     }
+    {
+        struct micros_ipc_message sock_msg = {
+            .type = MICROS_VFS_MESSAGE_SOCKET,
+            .source = context->application_endpoint,
+            .reply_token = 81,
+        };
+        struct micros_vfs_request sock_req;
+        vfs_service_test_write_u32_le(&sock_msg.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+        vfs_service_test_write_u32_le(&sock_msg.payload[8], 4);
+        vfs_service_test_write_u32_le(&sock_msg.payload[12], MICROS_VFS_SOCKET_SEND);
+        vfs_service_test_write_u32_le(&sock_msg.payload[16], MICROS_VFS_MSG_DONTWAIT);
+        vfs_service_test_write_u32_le(&sock_msg.payload[20], 9);
+        vfs_service_test_write_u32_le(&sock_msg.payload[32], MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 8);
+        EXPECT_TRUE(micros_vfs_service_decode_request(&sock_msg, &sock_req) == MICROS_VFS_PROTOCOL_OK
+                    && sock_req.descriptor == 4 && sock_req.command == MICROS_VFS_SOCKET_SEND
+                    && sock_req.argument == MICROS_VFS_MSG_DONTWAIT && sock_req.grant == 9
+                    && sock_req.count == MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 8);
+        sock_msg.payload[40] = 1;
+        EXPECT_TRUE(micros_vfs_service_decode_request(&sock_msg, &sock_req)
+                    == MICROS_VFS_PROTOCOL_MALFORMED);
+        struct micros_ipc_message built;
+        struct micros_vfs_result_action sock_res = {
+            .active = true,
+            .request_type = MICROS_VFS_MESSAGE_SOCKET,
+            .reply_token = 81,
+            .result = MICROS_VFS_RESULT_OK,
+            .descriptor = 3,
+            .mode = 4,
+        };
+        EXPECT_TRUE(micros_vfs_service_build_result(&sock_res, &built) == MICROS_VFS_SERVICE_OK);
+        sock_res.descriptor = 5;
+        EXPECT_TRUE(micros_vfs_service_build_result(&sock_res, &built)
+                    == MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    }
     return true;
 }
 

@@ -734,6 +734,8 @@ set(
     servers/vfs/vfs_descriptor.c
     servers/vfs/vfs_flock.c
     servers/vfs/vfs_poll.c
+    servers/vfs/vfs_socket.c
+    servers/vfs/vfs_socket_io.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_tty_ioctl.c
@@ -745,7 +747,8 @@ set(
     servers/vfs/vfs_spawn.c
 )
 set_source_files_properties(
-    servers/vfs/vfs_descriptor.c servers/vfs/vfs_flock.c servers/vfs/vfs_poll.c servers/vfs/vfs_io.c
+    servers/vfs/vfs_descriptor.c servers/vfs/vfs_flock.c servers/vfs/vfs_poll.c
+    servers/vfs/vfs_socket.c servers/vfs/vfs_socket_io.c servers/vfs/vfs_io.c
     servers/vfs/vfs_ownership.c servers/vfs/vfs_state.c
     PROPERTIES COMPILE_OPTIONS -Wswitch-enum
 )
@@ -769,6 +772,7 @@ set(
     tests/host/vfs_core_directory_test.c
     tests/host/vfs_core_console_test.c
     tests/host/vfs_core_posix_test.c
+    tests/host/vfs_core_socket_test.c
 )
 
 set(
@@ -4504,7 +4508,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                80
+                128
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

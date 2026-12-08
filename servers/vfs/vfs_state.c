@@ -251,7 +251,7 @@ static enum micros_vfs_core_error validate_processes(
                 MICROS_VFS_VNODE_CAPACITY
             )
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
-            || process->waiter_kind > MICROS_VFS_WAITER_POLL
+            || process->waiter_kind > MICROS_VFS_WAITER_SOCKET
             || (process->bg_ttin_pending != (process->waiter_kind == MICROS_VFS_WAITER_BG_JOB))
             || process->ngroups > MICROS_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
@@ -427,6 +427,17 @@ static enum micros_vfs_core_error validate_open_file_shape(
         }
         return MICROS_VFS_CORE_OK;
     }
+    case MICROS_VFS_OBJECT_SOCKET:
+        if (open_file->vnode != 0
+            || open_file->access != (MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE)
+            || (open_file->open_flags & ~MICROS_VFS_STATUS_SETTABLE_MASK) != open_file->access
+            || open_file->position != 0
+            || !vfs_reference_is_valid(open_file->socket, MICROS_VFS_SOCKET_CAPACITY)
+            || state->sockets[open_file->socket - 1].state == MICROS_VFS_SOCK_FREE
+            || state->sockets[open_file->socket - 1].open_refs == 0) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_NONE:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     case MICROS_VFS_OBJECT_RAMFS:
@@ -1406,6 +1417,10 @@ enum micros_vfs_core_error vfs_state_validate_runtime(
                 sizeof(state->locks)
             )
             || !vfs_bytes_are_zero(
+                state->sockets,
+                sizeof(state->sockets)
+            )
+            || !vfs_bytes_are_zero(
                 &state->pending,
                 sizeof(state->pending)
             )
@@ -1448,7 +1463,8 @@ enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_sta
 
     if (error == MICROS_VFS_CORE_OK
         && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state)
-            || !vfs_flock_state_is_valid(state) || !vfs_poll_state_is_valid(state))) {
+            || !vfs_flock_state_is_valid(state) || !vfs_poll_state_is_valid(state)
+            || !vfs_socket_state_is_valid(state))) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return error;

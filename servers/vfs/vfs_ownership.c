@@ -52,6 +52,20 @@ size_t vfs_descriptor_user_count(
             }
         }
     }
+    for (size_t s = 0; s < MICROS_VFS_SOCKET_CAPACITY; ++s) {
+        const struct micros_vfs_socket *sock = &state->sockets[s];
+
+        if (sock->state == MICROS_VFS_SOCK_FREE) {
+            continue;
+        }
+        for (uint16_t k = 0; k < sock->rights_count; ++k) {
+            uint16_t idx = (uint16_t)((sock->rights_head + k) % MICROS_VFS_SOCKET_RIGHTS_MAX);
+
+            if (sock->rights_files[idx] == open_file_slot + 1) {
+                ++count;
+            }
+        }
+    }
     return count;
 }
 
@@ -321,6 +335,8 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
         return vfs_pty_release(state, &closing, io);
+    case MICROS_VFS_OBJECT_SOCKET:
+        return vfs_socket_release(state, (size_t)(closing.socket - 1U), io);
     case MICROS_VFS_OBJECT_CONSOLE:
         return MICROS_VFS_CORE_OK;
     case MICROS_VFS_OBJECT_NONE:
