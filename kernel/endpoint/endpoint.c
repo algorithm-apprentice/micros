@@ -103,6 +103,8 @@ enum micros_endpoint_error micros_endpoint_authorize_target(
     if (
         operation != MICROS_PRIVILEGE_OPERATION_CALL
         && operation != MICROS_PRIVILEGE_OPERATION_SEND
+        && operation != MICROS_PRIVILEGE_OPERATION_SENDNB
+        && operation != MICROS_PRIVILEGE_OPERATION_SENDA
         && operation != MICROS_PRIVILEGE_OPERATION_NOTIFY
     ) {
         return MICROS_ENDPOINT_ERROR_ARGUMENT;

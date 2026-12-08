@@ -43,9 +43,11 @@ and drivers require:
 
 - Add two syscall operations in `include/micros/syscall_abi.h`:
   - `MICROS_SYSCALL_ABI_SENDNB = 21`: nonblocking one-way send matching `SEND`
-    register layout (`a0 = destination`, `a1 = message_ptr`, `a2..a6 = 0`).
+    register layout (`a0 = destination`, `a1 = message_ptr`, `a2..a3 = 0`).
   - `MICROS_SYSCALL_ABI_SENDA = 22`: asynchronous batch IPC and control
-    (`a0 = command`, `a1..a4 = command arguments`, `a5..a6 = 0`).
+    (`a0 = command`, `a1..a4 = command arguments`, `a5..a6 = 0`). All four
+    `SENDA` commands (`SUBMIT`, `CANCEL`, `STATUS`, `CANCEL_DEST`) enforce
+    `MICROS_PRIVILEGE_OPERATION_SENDA` before touching pool slots or counters.
 - Add `MICROS_SYSCALL_ABI_WOULD_BLOCK = -13` (`MICROS_IPC_ABI_WOULD_BLOCK`,
   `MICROS_IPC_ERROR_WOULD_BLOCK`) and map `MICROS_IPC_ERROR_CAPACITY` to
   `MICROS_SYSCALL_ABI_CAPACITY = -10` (`MICROS_IPC_ABI_CAPACITY`).
@@ -68,7 +70,9 @@ and drivers require:
 - If a matching receiver is queued on `destination->receiver_head`, delivers
   immediately via `ipc_deliver_selected_sender(..., reply_token=0,
   reply_buffer=0)`, wakes the receiver, stages immediate `OK` completion on the
-  sender, and runs `micros_scheduler_select_user_return()`.
+  sender, returns `MICROS_SYSCALL_RETURN_CAPTURED`, and runs
+  `micros_scheduler_select_captured_user_return()` for immediate priority
+  preemption.
 - If no matching receiver is waiting, performs no state mutation and returns
   `MICROS_SYSCALL_ABI_WOULD_BLOCK` immediately. `SENDNB` never blocks and never
   triggers deadlock detection.
@@ -125,17 +129,24 @@ owns all asynchronous message state without enlarging
     - Otherwise: allocates from `free_head` in `O(1)`, links into destination
       inbound FIFO and sender outbound list, packs `async_id`, marks `QUEUED`,
       `result = OK`, increments `accepted_count`.
-    Writes updated entries back to the caller's user buffer and returns
-    `accepted_count` (`>= 0`) in `a0`.
-  - `MICROS_IPC_SENDA_CANCEL = 2`: `a1 = async_id`. Validates handle shape,
-    live state + generation (`STATE` if stale/already delivered), and exact
-    sender ownership (`UNAUTHORIZED` if foreign); unlinks in `O(1)`, increments
+    Captures the caller via `micros_user_execution_store_context` and
+    `micros_scheduler_begin_current_ipc` before executing the batch, writes
+    updated entries back to the caller's user buffer, records `a0 =
+    accepted_count` in the captured user context, wakes and commits the caller's
+    IPC guard, and returns `MICROS_SYSCALL_RETURN_CAPTURED` so any
+    higher-priority woken receiver preempts immediately.
+  - `MICROS_IPC_SENDA_CANCEL = 2`: `a1 = async_id`. Enforces
+    `MICROS_PRIVILEGE_OPERATION_SENDA`, validates handle shape, live state +
+    generation (`STATE` if stale/already delivered), and exact sender ownership
+    (`UNAUTHORIZED` if foreign); unlinks in `O(1)`, increments
     `canceled_count`, reclaims slot, returns `OK`.
-  - `MICROS_IPC_SENDA_STATUS = 3`: `a1 = status_out_ptr`. Populates
+  - `MICROS_IPC_SENDA_STATUS = 3`: `a1 = status_out_ptr` (4-byte aligned).
+    Enforces `MICROS_PRIVILEGE_OPERATION_SENDA` and populates
     `struct micros_ipc_async_status` for the caller's endpoint (`OK`).
   - `MICROS_IPC_SENDA_CANCEL_DEST = 4`: `a1 = destination` (or
-    `MICROS_ENDPOINT_ANY` for all outbound entries owned by caller). Unlinks
-    all matching outbound entries in `O(owned)` and returns the count canceled.
+    `MICROS_ENDPOINT_ANY` for all outbound entries owned by caller). Enforces
+    `MICROS_PRIVILEGE_OPERATION_SENDA`, unlinks all matching outbound entries
+    in `O(owned)`, and returns the count canceled.
 
 ### 4. Receive Precedence and Endpoint Close
 
@@ -149,13 +160,15 @@ owns all asynchronous message state without enlarging
      incrementing the sender's `delivered_count` and reclaiming the slot);
   4. Deadlock check and receive wait (`IPC_RECEIVE`).
 - `micros_ipc_async_close_endpoint(async_reg, closing_endpoint)` runs on
-  endpoint close (`PM_CONTROL_EXIT_DETACH` and runtime teardown):
-  - `O(1)` fast path when both `inbound_head == 0` and `outbound_head == 0`;
+  endpoint sealing and close (`PM_CONTROL_EXIT_BEGIN`, `PM_CONTROL_KILL_BEGIN`,
+  and idempotently at `PM_CONTROL_EXIT_DETACH` and runtime teardown):
+  - `O(1)` fast path when the endpoint has no queued inbound or outbound
+    entries;
   - Unlinks and reclaims every queued inbound message targeting the closing
-    endpoint (incrementing each sender's `dead_endpoint_count`) and every
-    queued outbound message sent by the closing endpoint (incrementing
-    `canceled_count`), guaranteeing zero stale endpoint references across the
-    async pool.
+    endpoint (incrementing each surviving sender's `dead_endpoint_count`) and
+    every queued outbound message sent by the closing endpoint, then clears the
+    closing endpoint's async record, guaranteeing zero stale or `SOURCE_ONLY`
+    endpoint references across the async pool.
 
 ## Consequences
 

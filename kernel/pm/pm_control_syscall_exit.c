@@ -60,6 +60,9 @@ static enum micros_syscall_return handle_exit_begin(
         runtime->registry,
         &begin
     );
+    if (!micros_ipc_async_runtime_close_endpoint(request->endpoint)) {
+        micros_pm_control_syscall_fail(runtime);
+    }
     if (runtime->handoff->faults[begin.process.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED) {
         runtime->handoff->faults[begin.process.slot] = (struct micros_vm_fault_record){0};
     }

@@ -8,11 +8,15 @@
 #include "kernel/ipc/ipc_async_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/ipc_abi.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_object_runtime.h"
+#include "micros/panic.h"
+#include "micros/scheduler_core.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
+#include "micros/user_execution.h"
 
 struct ipc_async_user_span {
     uintptr_t physical_address;
@@ -106,14 +110,20 @@ static void copy_to_spans(
     }
 }
 
-static uint64_t map_ipc_result_u64(enum micros_ipc_error err)
+static uint64_t map_ipc_result_u64(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    enum micros_ipc_error err
+)
 {
     uint64_t mapped = 0;
 
-    if (micros_ipc_abi_map_error(err, &mapped)) {
-        return mapped;
+    if (!micros_ipc_abi_map_error(err, &mapped)) {
+        MICROS_TRAP_PANIC(
+            hart == NULL ? 0 : hart->hardware_id, "ipc-async-invariant", frame
+        );
     }
-    return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+    return mapped;
 }
 
 enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
@@ -131,7 +141,6 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
         micros_kernel_object_runtime_authoritative_registry();
     micros_endpoint_t caller_endpoint = MICROS_ENDPOINT_NONE;
 
-    (void)hart;
     if (frame == NULL || context == NULL || arguments == NULL) {
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
@@ -152,6 +161,7 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
     case MICROS_IPC_SENDA_SUBMIT: {
         struct micros_ipc_async_entry entries[MICROS_IPC_ASYNC_BATCH_MAX];
         struct ipc_async_user_span spans[2];
+        struct micros_scheduler_current_ipc_guard guard = {0};
         size_t span_count = 0;
         size_t count;
         size_t accepted = 0;
@@ -178,16 +188,41 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
             break;
         }
         copy_from_spans((uint8_t *)entries, spans, span_count);
+        if (micros_user_execution_store_context(
+                context->current, (const struct micros_user_context *)frame
+            ) != MICROS_USER_EXECUTION_OK
+            || micros_scheduler_begin_current_ipc(objects, context->hart, &guard)
+                != MICROS_KERNEL_OBJECT_OK) {
+            MICROS_TRAP_PANIC(
+                hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-begin", frame
+            );
+        }
         ipc_err = micros_ipc_senda_batch(
             registry, async_reg, objects, context->current, entries, count, &accepted
         );
         if (ipc_err != MICROS_IPC_OK) {
-            frame->a0 = map_ipc_result_u64(ipc_err);
+            if (micros_scheduler_rollback_current_ipc(objects, &guard)
+                    != MICROS_KERNEL_OBJECT_OK) {
+                MICROS_TRAP_PANIC(
+                    hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-rollback", frame
+                );
+            }
+            frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
             break;
         }
         copy_to_spans(spans, span_count, (const uint8_t *)entries);
         frame->a0 = (uint64_t)accepted;
-        break;
+        objects->threads[context->current.slot].user_context.a0 = (uint64_t)accepted;
+        if (micros_scheduler_commit_ipc_wake(
+                objects, context->current, MICROS_THREAD_RTS_INACTIVE
+            ) != MICROS_KERNEL_OBJECT_OK
+            || micros_scheduler_commit_current_ipc(objects, &guard)
+                != MICROS_KERNEL_OBJECT_OK) {
+            MICROS_TRAP_PANIC(
+                hart == NULL ? 0 : hart->hardware_id, "ipc-async-wake-return", frame
+            );
+        }
+        return MICROS_SYSCALL_RETURN_CAPTURED;
     }
     case MICROS_IPC_SENDA_CANCEL: {
         enum micros_ipc_error ipc_err;
@@ -199,7 +234,7 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
         ipc_err = micros_ipc_async_cancel(
             async_reg, registry, objects, caller_endpoint, arguments->a1
         );
-        frame->a0 = map_ipc_result_u64(ipc_err);
+        frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
         break;
     }
     case MICROS_IPC_SENDA_STATUS: {
@@ -209,7 +244,8 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
         enum micros_ipc_error ipc_err;
         enum micros_syscall_abi_result span_res;
 
-        if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
+        if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0
+            || (arguments->a1 % _Alignof(struct micros_ipc_async_status)) != 0) {
             frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
             break;
         }
@@ -217,7 +253,7 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
             async_reg, registry, objects, caller_endpoint, &status
         );
         if (ipc_err != MICROS_IPC_OK) {
-            frame->a0 = map_ipc_result_u64(ipc_err);
+            frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
             break;
         }
         span_res = resolve_user_spans(
@@ -250,7 +286,7 @@ enum micros_syscall_return micros_ipc_async_handle_captured_user_ecall(
             (micros_endpoint_t)arguments->a1, &canceled
         );
         if (ipc_err != MICROS_IPC_OK) {
-            frame->a0 = map_ipc_result_u64(ipc_err);
+            frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
         } else {
             frame->a0 = (uint64_t)canceled;
         }

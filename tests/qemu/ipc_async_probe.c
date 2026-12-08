@@ -45,12 +45,19 @@ static void run_receiver(void)
     struct micros_ipc_async_entry bad_batch[1];
     micros_ipc_async_id_t foreign_id = 0;
 
-    /* Phase 1: block in RECEIVE(ANY) for SENDER's immediate SENDNB */
+    /* Phase 1: block in RECEIVE(ANY) for SENDER's immediate SENDNB, then again for
+     * SENDER's immediate SENDA wake (verifying priority-7 preemption of priority-8 SENDER!). */
     clear_bytes(&msg, sizeof(msg));
     if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != sender_ep || msg.type != 0x101U || msg.reply_token != 0
         || msg.payload[0] != 0x11U || msg.payload[47] != (0x11U ^ 0x5aU)) {
         fail(101, msg.type);
+    }
+    clear_bytes(&msg, sizeof(msg));
+    if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg) != MICROS_SYSCALL_ABI_OK
+        || msg.source != sender_ep || msg.type != 0x109U || msg.reply_token != 0
+        || msg.payload[0] != 0x19U || msg.payload[47] != (0x19U ^ 0x5aU)) {
+        fail(111, msg.type);
     }
 
     /* Call SENDER -> blocks RECEIVER in IPC_SEND (NOT IPC_RECEIVE!) so SENDER tests
@@ -65,16 +72,23 @@ static void run_receiver(void)
         foreign_id |= (uint64_t)msg.payload[i] << (i * 8);
     }
 
-    /* Negative privilege checks from RECV_ONLY (lacks SENDA bit) + foreign cancel check */
+    /* Negative privilege checks from RECV_ONLY (lacks SENDA bit) across ALL 4 SENDA commands */
     clear_bytes(bad_batch, sizeof(bad_batch));
     bad_batch[0].destination = sender_ep;
     bad_batch[0].flags = MICROS_IPC_ASYNC_FLAG_VALID;
     bad_batch[0].message = make_msg(0x1ffU, 0);
-    if (micros_runtime_senda(bad_batch, 1) != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
-        fail(103, 0);
-    }
-    if (micros_runtime_senda_cancel(foreign_id) != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
-        fail(104, foreign_id);
+    {
+        struct micros_ipc_async_status bad_st;
+
+        clear_bytes(&bad_st, sizeof(bad_st));
+        if (micros_runtime_senda(bad_batch, 1) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            || micros_runtime_senda_status(&bad_st) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            || micros_runtime_senda_cancel_dest(MICROS_ENDPOINT_ANY)
+                != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            || micros_runtime_senda_cancel(UINT64_C(0x100)) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            || micros_runtime_senda_cancel(foreign_id) != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+            fail(103, foreign_id);
+        }
     }
 
     /* Phase 3 precedence: 1) NOTIFICATION (0x77), 2) async FIFO 0x204, 3) async FIFO 0x299 */
@@ -173,8 +187,21 @@ static void run_sender(void)
         fail(4, 0);
     }
 
-    /* RECEIVER preempted us, verified msg 0x101, and is now blocked in CALL(SENDER) ->
-     * SENDNB(RECEIVER) must return WOULD_BLOCK! */
+    /* Phase 1b: SENDA immediate wake + strict priority preemption!
+     * RECEIVER (priority 7) blocked again in RECEIVE(ANY); SENDA(0x109) wakes RECEIVER
+     * immediately (DONE, OK, async_id == 0) AND preempts priority-8 SENDER so RECEIVER
+     * runs and blocks in CALL(SENDER, 0x102) BEFORE SENDER executes the next line! */
+    set_entry(&batch[0], recv_ep, MICROS_IPC_ASYNC_FLAG_VALID, 0x109U, 0x19U);
+    if (micros_runtime_senda(batch, 1) != 1
+        || (batch[0].flags & (MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR))
+            != MICROS_IPC_ASYNC_FLAG_DONE
+        || batch[0].result != MICROS_SYSCALL_ABI_OK
+        || batch[0].async_id != MICROS_IPC_ASYNC_ID_NONE) {
+        fail(6, (uint64_t)batch[0].flags);
+    }
+
+    /* Because RECEIVER preempted us and is now blocked in CALL(SENDER) (NOT RECEIVE!),
+     * SENDNB(RECEIVER) must immediately return WOULD_BLOCK! */
     if (micros_runtime_sendnb(recv_ep, &msg) != MICROS_SYSCALL_ABI_WOULD_BLOCK) {
         fail(5, 0);
     }
@@ -298,8 +325,15 @@ static void run_sender(void)
         }
     }
 
-    /* Phase 4: queue 2 async messages to EPHEMERAL, trigger kernel endpoint close,
-     * verify dead_endpoint_count == 2, pool_used == 0, and DEAD_ENDPOINT on SENDNB/SENDA! */
+    /* Phase 4: verify non-empty CANCEL_DEST(eph_ep), then queue 2 async messages to EPHEMERAL,
+     * trigger kernel endpoint close, verify dead_endpoint_count == 2, pool_used == 0,
+     * and DEAD_ENDPOINT on SENDNB/SENDA! */
+    set_entry(&batch[0], eph_ep, MICROS_IPC_ASYNC_FLAG_VALID, 0x400U, 0x40U);
+    set_entry(&batch[1], eph_ep, MICROS_IPC_ASYNC_FLAG_VALID, 0x400U, 0x40U);
+    if (micros_runtime_senda(batch, 2) != 2
+        || micros_runtime_senda_cancel_dest(eph_ep) != 2) {
+        fail(29, 0);
+    }
     set_entry(&batch[0], eph_ep, MICROS_IPC_ASYNC_FLAG_VALID, 0x401U, 0x41U);
     set_entry(&batch[1], eph_ep, MICROS_IPC_ASYNC_FLAG_VALID, 0x402U, 0x42U);
     if (micros_runtime_senda(batch, 2) != 2) {

@@ -7,6 +7,11 @@
 
 #define MICROS_IPC_ASYNC_REGISTRY_MAGIC UINT64_C(0x4950434153594e43)
 
+_Static_assert(
+    MICROS_IPC_ASYNC_POOL_CAPACITY <= 64,
+    "async pool validation bitmasks require capacity <= 64"
+);
+
 static micros_ipc_async_id_t async_pack_id(size_t slot, uint32_t generation)
 {
     return ((uint64_t)generation << MICROS_IPC_ASYNC_SLOT_BITS) | (uint64_t)slot;
@@ -31,17 +36,20 @@ static bool async_unpack_id(
     return true;
 }
 
-static void async_bind_endpoint_slot(
+static bool async_bind_endpoint_slot(
     struct micros_ipc_async_endpoint *ep_rec,
     micros_endpoint_t endpoint
 )
 {
     if (ep_rec->endpoint != endpoint) {
-        if (ep_rec->inbound_count == 0 && ep_rec->outbound_count == 0) {
-            ipc_clear_bytes(ep_rec, sizeof(*ep_rec));
-            ep_rec->endpoint = endpoint;
+        if (ep_rec->inbound_count != 0 || ep_rec->outbound_count != 0
+            || ep_rec->inbound_head != 0 || ep_rec->outbound_head != 0) {
+            return false;
         }
+        ipc_clear_bytes(ep_rec, sizeof(*ep_rec));
+        ep_rec->endpoint = endpoint;
     }
+    return true;
 }
 
 static bool async_alloc_slot(
@@ -65,7 +73,7 @@ static bool async_alloc_slot(
     return true;
 }
 
-static void async_link_slot(
+static bool async_link_slot(
     struct micros_ipc_async_registry *async_reg,
     size_t slot_index,
     uint16_t sender_slot,
@@ -80,8 +88,10 @@ static void async_link_slot(
     struct micros_ipc_async_endpoint *dest_ep = &async_reg->endpoints[dest_slot];
     uint16_t ref = (uint16_t)(slot_index + 1U);
 
-    async_bind_endpoint_slot(sender_ep, sender_endpoint);
-    async_bind_endpoint_slot(dest_ep, dest_endpoint);
+    if (!async_bind_endpoint_slot(sender_ep, sender_endpoint)
+        || !async_bind_endpoint_slot(dest_ep, dest_endpoint)) {
+        return false;
+    }
 
     slot->state = MICROS_IPC_ASYNC_SLOT_QUEUED;
     slot->sender_slot = sender_slot;
@@ -113,6 +123,7 @@ static void async_link_slot(
     ++sender_ep->outbound_count;
 
     ++async_reg->active_count;
+    return true;
 }
 
 static void async_unlink_and_reclaim(
@@ -223,7 +234,8 @@ bool micros_ipc_async_registry_validate(
             }
             expected_free |= UINT64_C(1) << i;
         } else if (s->state == MICROS_IPC_ASYNC_SLOT_QUARANTINED) {
-            if (s->generation != UINT32_MAX || s->next_dest != 0 || s->prev_dest != 0
+            if (s->generation != UINT32_MAX || s->sender_slot != 0 || s->dest_slot != 0
+                || s->next_dest != 0 || s->prev_dest != 0
                 || s->prev_sender != 0 || s->next_sender != 0
                 || s->sender_endpoint != 0 || s->dest_endpoint != 0) {
                 return false;
@@ -312,6 +324,26 @@ bool micros_ipc_async_registry_validate(
                 || s->dest_slot != p || s->dest_endpoint != ep->endpoint
                 || s->prev_dest != prev) {
                 return false;
+            }
+            /* No queued async message may coexist with a matching blocked receiver. */
+            if (registry != NULL && objects != NULL) {
+                struct micros_thread_handle rcur = registry->endpoints[p].receiver_head;
+                size_t rsteps = 0;
+
+                while (rcur.slot != 0 || rcur.generation != 0) {
+                    if (rcur.slot >= MICROS_THREAD_CAPACITY
+                        || rsteps >= MICROS_THREAD_CAPACITY) {
+                        return false;
+                    }
+                    const struct micros_thread *rt = &objects->threads[rcur.slot];
+
+                    if (rt->ipc_receive_source == MICROS_ENDPOINT_ANY
+                        || rt->ipc_receive_source == s->sender_endpoint) {
+                        return false;
+                    }
+                    rcur = rt->ipc_next;
+                    ++rsteps;
+                }
             }
             seen_dest |= bit;
             prev = cur;
@@ -528,7 +560,9 @@ enum micros_ipc_error micros_ipc_senda_batch(
     sender_slot = sender.endpoint.record->owner.slot;
     sender_ep = sender.endpoint.record->value;
     sender_async = &async_reg->endpoints[sender_slot];
-    async_bind_endpoint_slot(sender_async, sender_ep);
+    if (!async_bind_endpoint_slot(sender_async, sender_ep)) {
+        return MICROS_IPC_ERROR_INVARIANT;
+    }
 
     for (size_t i = 0; i < count; ++i) {
         struct micros_ipc_async_entry *entry = &entries[i];
@@ -536,6 +570,7 @@ enum micros_ipc_error micros_ipc_senda_batch(
         struct ipc_queue_selection receiver;
         struct micros_ipc_message snapshot;
         uint32_t in_flags = entry->flags;
+        uint32_t clean_flags = in_flags & MICROS_IPC_ASYNC_INPUT_FLAGS_MASK;
 
         if ((in_flags & MICROS_IPC_ASYNC_FLAG_VALID) == 0) {
             continue;
@@ -543,13 +578,16 @@ enum micros_ipc_error micros_ipc_senda_batch(
         entry->async_id = MICROS_IPC_ASYNC_ID_NONE;
         if ((in_flags & ~MICROS_IPC_ASYNC_INPUT_FLAGS_MASK) != 0
             || (entry->message.type & MICROS_IPC_TYPE_KERNEL_MASK) != 0) {
-            entry->flags = in_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
+            entry->flags = clean_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
             entry->result = MICROS_SYSCALL_ABI_ARGUMENT;
             continue;
         }
         error = ipc_admit_active_endpoint(registry, objects, entry->destination, &target);
+        if (error == MICROS_IPC_ERROR_INVARIANT) {
+            return error;
+        }
         if (error != MICROS_IPC_OK) {
-            entry->flags = in_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
+            entry->flags = clean_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
             entry->result = map_ipc_error_to_abi_i64(error);
             continue;
         }
@@ -559,8 +597,11 @@ enum micros_ipc_error micros_ipc_senda_batch(
             MICROS_PRIVILEGE_OPERATION_SENDA,
             (uint8_t)target.process->privilege_profile
         ));
+        if (error == MICROS_IPC_ERROR_INVARIANT) {
+            return error;
+        }
         if (error != MICROS_IPC_OK) {
-            entry->flags = in_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
+            entry->flags = clean_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
             entry->result = map_ipc_error_to_abi_i64(error);
             continue;
         }
@@ -582,9 +623,14 @@ enum micros_ipc_error micros_ipc_senda_batch(
                 );
 
             if (sched_err != MICROS_KERNEL_OBJECT_OK) {
+                enum micros_ipc_error wake_err = ipc_scheduler_error_to_ipc(sched_err);
+
+                if (wake_err == MICROS_IPC_ERROR_INVARIANT) {
+                    return wake_err;
+                }
                 entry->flags =
-                    in_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
-                entry->result = map_ipc_error_to_abi_i64(ipc_scheduler_error_to_ipc(sched_err));
+                    clean_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
+                entry->result = map_ipc_error_to_abi_i64(wake_err);
                 continue;
             }
             ipc_unlink_thread(
@@ -597,7 +643,7 @@ enum micros_ipc_error micros_ipc_senda_batch(
             ipc_stage_delivery(recv_thread, recv_buf, &snapshot);
 
             ++sender_async->delivered_count;
-            entry->flags = in_flags | MICROS_IPC_ASYNC_FLAG_DONE;
+            entry->flags = clean_flags | MICROS_IPC_ASYNC_FLAG_DONE;
             entry->result = MICROS_SYSCALL_ABI_OK;
             entry->async_id = MICROS_IPC_ASYNC_ID_NONE;
             ++accepted;
@@ -608,8 +654,8 @@ enum micros_ipc_error micros_ipc_senda_batch(
         }
 
         /* No receiver waiting: honor DONT_QUEUE or bounded kernel enqueue. */
-        if ((in_flags & MICROS_IPC_ASYNC_FLAG_DONT_QUEUE) != 0) {
-            entry->flags = in_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
+        if ((clean_flags & MICROS_IPC_ASYNC_FLAG_DONT_QUEUE) != 0) {
+            entry->flags = clean_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
             entry->result = MICROS_SYSCALL_ABI_WOULD_BLOCK;
             continue;
         }
@@ -617,26 +663,59 @@ enum micros_ipc_error micros_ipc_senda_batch(
         struct micros_ipc_async_endpoint *dest_async = &async_reg->endpoints[dest_slot];
         size_t slot_index = 0;
 
-        async_bind_endpoint_slot(dest_async, target.record->value);
+        if (!async_bind_endpoint_slot(dest_async, target.record->value)) {
+            return MICROS_IPC_ERROR_INVARIANT;
+        }
         if (async_reg->active_count >= MICROS_IPC_ASYNC_POOL_CAPACITY
             || sender_async->outbound_count >= MICROS_IPC_ASYNC_PER_SENDER_LIMIT
             || dest_async->inbound_count >= MICROS_IPC_ASYNC_PER_DEST_LIMIT
             || !async_alloc_slot(async_reg, &slot_index)) {
-            entry->flags = in_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
+            entry->flags = clean_flags | MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR;
             entry->result = MICROS_SYSCALL_ABI_CAPACITY;
             continue;
         }
-        async_link_slot(
-            async_reg, slot_index, sender_slot, sender_ep,
-            dest_slot, target.record->value, &snapshot
-        );
-        entry->flags = in_flags | MICROS_IPC_ASYNC_FLAG_QUEUED;
+        if (!async_link_slot(
+                async_reg, slot_index, sender_slot, sender_ep,
+                dest_slot, target.record->value, &snapshot
+            )) {
+            return MICROS_IPC_ERROR_INVARIANT;
+        }
+        entry->flags = clean_flags | MICROS_IPC_ASYNC_FLAG_QUEUED;
         entry->result = MICROS_SYSCALL_ABI_OK;
         entry->async_id = async_pack_id(slot_index, async_reg->slots[slot_index].generation);
         ++accepted;
     }
 
     *accepted_out = accepted;
+    return MICROS_IPC_OK;
+}
+
+static enum micros_ipc_error resolve_senda_authorized_endpoint(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_t caller_endpoint,
+    const struct micros_endpoint_record **record_out
+)
+{
+    const struct micros_endpoint_record *rec = NULL;
+    const struct micros_process *proc = NULL;
+    enum micros_endpoint_error ep_err;
+
+    ep_err = micros_endpoint_resolve_active(registry, objects, caller_endpoint, &rec);
+    if (ep_err != MICROS_ENDPOINT_OK) {
+        return ipc_endpoint_error_to_ipc(ep_err);
+    }
+    if (micros_process_resolve(objects, rec->owner, &proc) != MICROS_KERNEL_OBJECT_OK
+        || proc == NULL) {
+        return MICROS_IPC_ERROR_INVARIANT;
+    }
+    ep_err = micros_privilege_profile_allows_operation(
+        registry, (uint8_t)proc->privilege_profile, MICROS_PRIVILEGE_OPERATION_SENDA
+    );
+    if (ep_err != MICROS_ENDPOINT_OK) {
+        return ipc_endpoint_error_to_ipc(ep_err);
+    }
+    *record_out = rec;
     return MICROS_IPC_OK;
 }
 
@@ -649,20 +728,21 @@ enum micros_ipc_error micros_ipc_async_cancel(
 )
 {
     const struct micros_endpoint_record *rec = NULL;
+    enum micros_ipc_error auth_err;
     size_t slot_index = 0;
     uint32_t gen = 0;
     struct micros_ipc_async_slot *slot;
 
     if (async_reg == NULL || registry == NULL || objects == NULL
         || async_reg->magic != MICROS_IPC_ASYNC_REGISTRY_MAGIC) {
-        return MICROS_IPC_ERROR_STATE;
+        return MICROS_IPC_ERROR_INVARIANT;
+    }
+    auth_err = resolve_senda_authorized_endpoint(registry, objects, caller_endpoint, &rec);
+    if (auth_err != MICROS_IPC_OK) {
+        return auth_err;
     }
     if (!async_unpack_id(async_id, &slot_index, &gen)) {
         return MICROS_IPC_ERROR_ARGUMENT;
-    }
-    if (micros_endpoint_resolve_active(registry, objects, caller_endpoint, &rec)
-            != MICROS_ENDPOINT_OK) {
-        return MICROS_IPC_ERROR_DEAD_ENDPOINT;
     }
     slot = &async_reg->slots[slot_index];
     if (slot->state != MICROS_IPC_ASYNC_SLOT_QUEUED || slot->generation != gen) {
@@ -686,20 +766,21 @@ enum micros_ipc_error micros_ipc_async_cancel_dest(
 )
 {
     const struct micros_endpoint_record *rec = NULL;
+    enum micros_ipc_error auth_err;
     struct micros_ipc_async_endpoint *sender_ep;
     uint16_t cur;
     size_t canceled = 0;
 
     if (async_reg == NULL || registry == NULL || objects == NULL || canceled_out == NULL
         || async_reg->magic != MICROS_IPC_ASYNC_REGISTRY_MAGIC) {
-        return MICROS_IPC_ERROR_STATE;
+        return MICROS_IPC_ERROR_INVARIANT;
     }
     if (destination == MICROS_ENDPOINT_NONE) {
         return MICROS_IPC_ERROR_ARGUMENT;
     }
-    if (micros_endpoint_resolve_active(registry, objects, caller_endpoint, &rec)
-            != MICROS_ENDPOINT_OK) {
-        return MICROS_IPC_ERROR_DEAD_ENDPOINT;
+    auth_err = resolve_senda_authorized_endpoint(registry, objects, caller_endpoint, &rec);
+    if (auth_err != MICROS_IPC_OK) {
+        return auth_err;
     }
     sender_ep = &async_reg->endpoints[rec->owner.slot];
     if (sender_ep->endpoint != caller_endpoint) {
@@ -732,18 +813,19 @@ enum micros_ipc_error micros_ipc_async_status(
 )
 {
     const struct micros_endpoint_record *rec = NULL;
+    enum micros_ipc_error auth_err;
     const struct micros_ipc_async_endpoint *ep;
 
     if (async_reg == NULL || registry == NULL || objects == NULL
         || async_reg->magic != MICROS_IPC_ASYNC_REGISTRY_MAGIC) {
-        return MICROS_IPC_ERROR_STATE;
+        return MICROS_IPC_ERROR_INVARIANT;
     }
     if (status_out == NULL) {
         return MICROS_IPC_ERROR_ARGUMENT;
     }
-    if (micros_endpoint_resolve_active(registry, objects, caller_endpoint, &rec)
-            != MICROS_ENDPOINT_OK) {
-        return MICROS_IPC_ERROR_DEAD_ENDPOINT;
+    auth_err = resolve_senda_authorized_endpoint(registry, objects, caller_endpoint, &rec);
+    if (auth_err != MICROS_IPC_OK) {
+        return auth_err;
     }
     ep = &async_reg->endpoints[rec->owner.slot];
     if (ep->endpoint != caller_endpoint) {
@@ -774,6 +856,7 @@ bool micros_ipc_async_close_endpoint(
 {
     struct micros_process_handle owner_proc;
     struct micros_ipc_async_endpoint *ep;
+    size_t steps = 0;
 
     if (async_reg == NULL || async_reg->magic != MICROS_IPC_ASYNC_REGISTRY_MAGIC) {
         return false;
@@ -786,16 +869,18 @@ bool micros_ipc_async_close_endpoint(
         return true;
     }
     ep = &async_reg->endpoints[owner_proc.slot];
-    if (ep->endpoint != closing_endpoint
-        && ep->inbound_head == 0 && ep->outbound_head == 0) {
-        return true;
-    }
     if (ep->endpoint != closing_endpoint) {
-        return true;
+        /* Fail closed if another generation still owns live queued entries in this slot. */
+        return ep->inbound_head == 0 && ep->outbound_head == 0
+            && ep->inbound_count == 0 && ep->outbound_count == 0;
     }
 
     /* Drop all inbound async messages targeting this closing endpoint. */
     while (ep->inbound_head != 0) {
+        if (steps >= MICROS_IPC_ASYNC_POOL_CAPACITY
+            || ep->inbound_head > MICROS_IPC_ASYNC_POOL_CAPACITY) {
+            return false;
+        }
         size_t idx = (size_t)(ep->inbound_head - 1U);
         struct micros_ipc_async_slot *slot = &async_reg->slots[idx];
         struct micros_ipc_async_endpoint *sender_ep = &async_reg->endpoints[slot->sender_slot];
@@ -804,13 +889,20 @@ bool micros_ipc_async_close_endpoint(
             ++sender_ep->dead_endpoint_count;
         }
         async_unlink_and_reclaim(async_reg, idx);
+        ++steps;
     }
 
-    /* Cancel all undelivered outbound async messages sent by this closing endpoint. */
+    /* Reclaim all undelivered outbound async messages sent by this closing endpoint. */
+    steps = 0;
     while (ep->outbound_head != 0) {
+        if (steps >= MICROS_IPC_ASYNC_POOL_CAPACITY
+            || ep->outbound_head > MICROS_IPC_ASYNC_POOL_CAPACITY) {
+            return false;
+        }
         size_t idx = (size_t)(ep->outbound_head - 1U);
 
         async_unlink_and_reclaim(async_reg, idx);
+        ++steps;
     }
 
     ipc_clear_bytes(ep, sizeof(*ep));

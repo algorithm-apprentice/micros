@@ -278,7 +278,7 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
     const struct micros_frame_ownership *ledger = micros_frame_ownership_runtime_ledger();
     const struct micros_kernel_address_space_report *kernel_as =
         micros_kernel_address_space_report();
-    struct micros_scheduler_current_ipc_guard guard;
+    struct micros_scheduler_current_ipc_guard guard = {0};
     uint64_t released = 0;
 
     if (kernel_as == NULL) {

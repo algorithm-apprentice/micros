@@ -156,7 +156,20 @@ static bool test_sendnb_and_senda_unit_contracts(void)
     /* Indices: 0..5 = FULL, 6 = RECV_ONLY (SENDNB->1 only, no SENDA), 7 = TARGET_B, 8 = FORBIDDEN */
     CHECK(env_init(&env, 9));
 
-    /* 1. SENDNB: WOULD_BLOCK when receiver not waiting; UNAUTHORIZED to FORBIDDEN; OK when waiting */
+    /* 1. Endpoint authorization & SENDNB: WOULD_BLOCK when receiver not waiting;
+     * UNAUTHORIZED to FORBIDDEN; OK when waiting */
+    CHECK(micros_endpoint_authorize_target(
+              &env.registry, &env.objects, env.eps[0], MICROS_PRIVILEGE_OPERATION_SENDNB, env.eps[6]
+          ) == MICROS_ENDPOINT_OK);
+    CHECK(micros_endpoint_authorize_target(
+              &env.registry, &env.objects, env.eps[0], MICROS_PRIVILEGE_OPERATION_SENDA, env.eps[7]
+          ) == MICROS_ENDPOINT_OK);
+    CHECK(micros_endpoint_authorize_target(
+              &env.registry, &env.objects, env.eps[0], MICROS_PRIVILEGE_OPERATION_SENDA, env.eps[8]
+          ) == MICROS_ENDPOINT_ERROR_UNAUTHORIZED);
+    CHECK(micros_endpoint_authorize_target(
+              &env.registry, &env.objects, env.eps[6], MICROS_PRIVILEGE_OPERATION_SENDA, env.eps[0]
+          ) == MICROS_ENDPOINT_ERROR_UNAUTHORIZED);
     msg = make_msg(0x101, 0x11);
     CHECK(hold_thread(&env, env.threads[0]));
     CHECK(micros_ipc_sendnb(&env.registry, &env.objects, env.threads[0], env.eps[6], &msg)
@@ -181,13 +194,24 @@ static bool test_sendnb_and_senda_unit_contracts(void)
     CHECK(got.source == env.eps[0] && got.type == 0x101 && got.reply_token == 0
           && got.payload[0] == 0x11 && got.payload[47] == (0x11 ^ 0xa5U));
 
-    /* 2. SENDA privilege: RECV_ONLY lacks MICROS_PRIVILEGE_OPERATION_SENDA */
+    /* 2. SENDA privilege: RECV_ONLY lacks MICROS_PRIVILEGE_OPERATION_SENDA on ALL commands
+     * (SUBMIT, STATUS, CANCEL_DEST, and CANCEL for both stale and live foreign handles). */
     memset(batch, 0, sizeof(batch));
     batch[0].destination = env.eps[0];
     batch[0].flags = MICROS_IPC_ASYNC_FLAG_VALID;
     batch[0].message = make_msg(0x201, 1);
     CHECK(micros_ipc_senda_batch(
               &env.registry, &env.async_reg, &env.objects, env.threads[6], batch, 1, &accepted
+          ) == MICROS_IPC_ERROR_UNAUTHORIZED);
+    CHECK(micros_ipc_async_status(
+              &env.async_reg, &env.registry, &env.objects, env.eps[6], &st
+          ) == MICROS_IPC_ERROR_UNAUTHORIZED);
+    CHECK(micros_ipc_async_cancel_dest(
+              &env.async_reg, &env.registry, &env.objects, env.eps[6],
+              MICROS_ENDPOINT_ANY, &canceled
+          ) == MICROS_IPC_ERROR_UNAUTHORIZED);
+    CHECK(micros_ipc_async_cancel(
+              &env.async_reg, &env.registry, &env.objects, env.eps[6], UINT64_C(0x100)
           ) == MICROS_IPC_ERROR_UNAUTHORIZED);
 
     /* 3. SENDA mixed batch: immediate wake (dest 6 blocked), queued (dest 7), DONT_QUEUE (dest 7),
@@ -226,7 +250,7 @@ static bool test_sendnb_and_senda_unit_contracts(void)
     };
     batch[5] = (struct micros_ipc_async_entry){
         .destination = env.eps[7],
-        .flags = MICROS_IPC_ASYNC_FLAG_VALID | MICROS_IPC_ASYNC_FLAG_DONE, /* invalid input flag */
+        .flags = MICROS_IPC_ASYNC_FLAG_VALID | MICROS_IPC_ASYNC_FLAG_QUEUED, /* invalid input flag */
         .message = make_msg(0x305, 0x25),
     };
 
@@ -243,7 +267,14 @@ static bool test_sendnb_and_senda_unit_contracts(void)
           && batch[2].result == MICROS_SYSCALL_ABI_WOULD_BLOCK);
     CHECK(batch[3].result == MICROS_SYSCALL_ABI_UNAUTHORIZED);
     CHECK(batch[4].flags == 0);
-    CHECK(batch[5].result == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(batch[5].result == MICROS_SYSCALL_ABI_ARGUMENT
+          && (batch[5].flags & MICROS_IPC_ASYNC_FLAG_QUEUED) == 0
+          && (batch[5].flags & (MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR))
+              == (MICROS_IPC_ASYNC_FLAG_DONE | MICROS_IPC_ASYNC_FLAG_ERROR));
+    /* RECV_ONLY (lacks SENDA) gets UNAUTHORIZED even for a live foreign async_id */
+    CHECK(micros_ipc_async_cancel(
+              &env.async_reg, &env.registry, &env.objects, env.eps[6], batch[1].async_id
+          ) == MICROS_IPC_ERROR_UNAUTHORIZED);
 
     consume_staged(&env, env.threads[6], &got);
     CHECK(got.type == 0x300 && got.payload[0] == 0x20);
