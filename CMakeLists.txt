@@ -170,6 +170,7 @@ option(MICROS_BUILD_CREDENTIALS_TEST "Build the POSIX credentials and permission
 option(MICROS_BUILD_TIMERS_TEST "Build the POSIX clocks, sleeps, and timers integration image" OFF)
 option(MICROS_BUILD_TERMIOS_TEST "Build the POSIX terminal integration image" OFF)
 option(MICROS_BUILD_PTHREAD_TEST "Build the POSIX threads integration image" OFF)
+option(MICROS_BUILD_SOCKETS_TEST "Build the POSIX sockets and networking integration image" OFF)
 option(MICROS_BUILD_POSIX_LIBC_TEST "Build the public POSIX headers and libc integration image" OFF)
 option(MICROS_BUILD_POSIX_SHELL_TEST "Build the POSIX shell language integration image" OFF)
 option(MICROS_BUILD_POSIX_UTILS_TEST "Build the mandatory POSIX utilities integration image" OFF)
@@ -356,8 +357,11 @@ endif()
 if(MICROS_BUILD_TERMIOS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
     message(FATAL_ERROR "The POSIX terminal test requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_PTHREAD_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
+if(MICROS_BUILD_PTHREAD_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
     message(FATAL_ERROR "The POSIX threads test requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_SOCKETS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
+    message(FATAL_ERROR "The POSIX sockets test requires the RAMFS shell test image")
 endif()
 
 set(MICROS_PYTHON_ARGS -E -S -B)
@@ -734,6 +738,8 @@ set(
     servers/vfs/vfs_descriptor.c
     servers/vfs/vfs_flock.c
     servers/vfs/vfs_poll.c
+    servers/vfs/vfs_socket.c
+    servers/vfs/vfs_socket_io.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_tty_ioctl.c
@@ -745,7 +751,8 @@ set(
     servers/vfs/vfs_spawn.c
 )
 set_source_files_properties(
-    servers/vfs/vfs_descriptor.c servers/vfs/vfs_flock.c servers/vfs/vfs_poll.c servers/vfs/vfs_io.c
+    servers/vfs/vfs_descriptor.c servers/vfs/vfs_flock.c servers/vfs/vfs_poll.c
+    servers/vfs/vfs_socket.c servers/vfs/vfs_socket_io.c servers/vfs/vfs_io.c
     servers/vfs/vfs_ownership.c servers/vfs/vfs_state.c
     PROPERTIES COMPILE_OPTIONS -Wswitch-enum
 )
@@ -769,6 +776,7 @@ set(
     tests/host/vfs_core_directory_test.c
     tests/host/vfs_core_console_test.c
     tests/host/vfs_core_posix_test.c
+    tests/host/vfs_core_socket_test.c
 )
 
 set(
@@ -3290,6 +3298,7 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_str.c
         lib/posix/posix_ipc_core.c
         lib/posix/posix_pthread_core.c
+        lib/posix/posix_net_core.c
     )
     add_executable(
         posix_sysdb_test
@@ -3626,7 +3635,28 @@ if(
     OR MICROS_BUILD_INIT_SHELL
     OR MICROS_BUILD_RS_SERVICE_TEST
 )
+    get_filename_component(_micros_app_llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+    get_filename_component(_micros_app_clang_name "${CMAKE_C_COMPILER}" NAME)
+    set(_micros_objcopy_names llvm-objcopy)
+    if(_micros_app_clang_name MATCHES "clang(-[0-9]+)$")
+        list(PREPEND _micros_objcopy_names "llvm-objcopy${CMAKE_MATCH_1}")
+    endif()
+    find_program(
+        _MICROS_LLVM_OBJCOPY
+        NAMES ${_micros_objcopy_names}
+        HINTS "${_micros_app_llvm_bin}"
+        NO_CMAKE_FIND_ROOT_PATH
+    )
     function(micros_add_application target output_name)
+        set(_app_discard_locals FALSE)
+        set(_app_sources ${ARGN})
+        if(_app_sources)
+            list(GET _app_sources 0 _app_first_arg)
+            if(_app_first_arg STREQUAL "DISCARD_LOCAL_SYMBOLS")
+                set(_app_discard_locals TRUE)
+                list(REMOVE_AT _app_sources 0)
+            endif()
+        endif()
         add_executable(
             "${target}"
             lib/runtime/application.c
@@ -3636,7 +3666,7 @@ if(
             lib/runtime/memory_symbols.c
             lib/runtime/raw_syscall.S
             lib/runtime/runtime.c
-            ${ARGN}
+            ${_app_sources}
         )
         set_target_properties(
             "${target}"
@@ -3686,6 +3716,20 @@ if(
                 -Wl,-z,max-page-size=4096
                 -Wl,-z,common-page-size=4096
         )
+        if(_app_discard_locals)
+            target_link_options("${target}" PRIVATE -Wl,--discard-all)
+            if(_MICROS_LLVM_OBJCOPY)
+                add_custom_command(
+                    TARGET "${target}"
+                    POST_BUILD
+                    COMMAND "${_MICROS_LLVM_OBJCOPY}" --discard-all "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.stripped"
+                    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target}>.stripped" "$<TARGET_FILE:${target}>"
+                    COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_FILE:${target}>.stripped"
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                    VERBATIM
+                )
+            endif()
+        endif()
         add_custom_command(
             TARGET "${target}"
             POST_BUILD
@@ -3741,6 +3785,9 @@ if(
             lib/posix/posix_pthread_sync.c
             lib/posix/posix_fcntl.c
             lib/posix/posix_poll.c
+            lib/posix/posix_net_core.c
+            lib/posix/posix_socket.c
+            lib/posix/posix_netdb.c
             lib/posix/posix_stat.c
             lib/posix/posix_wait.c
             lib/posix/posix_signal.c
@@ -3756,10 +3803,29 @@ if(
             lib/posix/posix_regex.c
             lib/posix/posix_pwdgrp.c
         )
+        function(micros_discard_local_symbols target)
+            target_link_options("${target}" PRIVATE -Wl,--discard-all)
+            if(_MICROS_LLVM_OBJCOPY)
+                add_custom_command(
+                    TARGET "${target}"
+                    POST_BUILD
+                    COMMAND "${_MICROS_LLVM_OBJCOPY}" --discard-all "$<TARGET_FILE:${target}>" "$<TARGET_FILE:${target}>.stripped"
+                    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${target}>.stripped" "$<TARGET_FILE:${target}>"
+                    COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_FILE:${target}>.stripped"
+                    COMMAND
+                        "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_application_elf.py"
+                        --elf "$<TARGET_FILE:${target}>"
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                    VERBATIM
+                )
+            endif()
+        endfunction()
         function(micros_add_posix_application target output_name)
             micros_add_application(
                 "${target}"
                 "${output_name}"
+                DISCARD_LOCAL_SYMBOLS
                 ${MICROS_USERLAND_APPLICATION_SOURCES}
                 ${MICROS_POSIX_LIBC_SOURCES}
                 ${ARGN}
@@ -3773,7 +3839,6 @@ if(
                 "${target}"
                 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>
             )
-            target_link_options("${target}" PRIVATE -Wl,--discard-all)
         endfunction()
         micros_add_application(
             micros_init
@@ -3901,7 +3966,7 @@ if(
         endif()
         if(MICROS_BUILD_POSIX_LIBC_TEST)
             foreach(_app micros_init micros_shell micros_echo micros_cat micros_ls micros_ps)
-                target_link_options("${_app}" PRIVATE -Wl,--discard-all)
+                micros_discard_local_symbols("${_app}")
             endforeach()
             micros_add_posix_application(micros_posix_libc_probe posixtest
                 tests/qemu/posix_libc_probe.c)
@@ -3923,16 +3988,21 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --pthread-elf "$<TARGET_FILE:micros_pthread_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_pthread_probe)
         endif()
+        if(MICROS_BUILD_SOCKETS_TEST)
+            micros_add_posix_application(micros_sockets_probe socktest tests/qemu/sockets_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --sockets-elf "$<TARGET_FILE:micros_sockets_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_sockets_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
-            target_link_options(micros_init PRIVATE -Wl,--discard-all)
+            micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
+                DISCARD_LOCAL_SYMBOLS
                 ${MICROS_USERLAND_APPLICATION_SOURCES} tests/qemu/posix_shell_unlink.c)
-            target_link_options(micros_posix_shell_unlink PRIVATE -Wl,--discard-all)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-shell-unlink-elf "$<TARGET_FILE:micros_posix_shell_unlink>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_shell_unlink)
         endif()
         if(MICROS_BUILD_POSIX_UTILS_TEST)
-            target_link_options(micros_init PRIVATE -Wl,--discard-all)
+            micros_discard_local_symbols(micros_init)
             micros_add_posix_application(
                 micros_posix_utils
                 putils
@@ -3971,7 +4041,7 @@ if(
             # Retain cat for the probe's exec tests and leave room for writable fixtures.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
-        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_PTHREAD_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -4504,7 +4574,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                80
+                128
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -4722,6 +4792,7 @@ if(
             micros_mfs_service micros-mfs-service
             ${MICROS_MFS_CORE_SOURCES} servers/mfs/mfs_service.c
         )
+        target_compile_options(micros_mfs_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
         if(MICROS_BUILD_MFS_ROOT)
             target_compile_definitions(
                 micros_mfs_service PRIVATE
@@ -4780,6 +4851,7 @@ if(
             tests/qemu/vm_self_fault.S
             ${MICROS_VM_SERVICE_QEMU_SOURCES}
         )
+        target_compile_options(micros_vm_server PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
         if(MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST)
             target_sources(
                 micros_vm_server
@@ -6151,6 +6223,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_PTHREAD_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_PTHREAD_TEST=1)
     endif()
+    if(MICROS_BUILD_SOCKETS_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_SOCKETS_TEST=1)
+    endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
     endif()
@@ -7400,6 +7475,42 @@ elseif(MICROS_BUILD_PTHREAD_TEST)
             --exact-transcript-line "MICROS_PTHREAD_PROBE_PASS"
             --exact-transcript-line [=[micros$ exit]=]
             --exact-transcript-line "MICROS_PTHREAD_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 60
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_SOCKETS_TEST)
+    add_custom_target(
+        test-qemu-sockets
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_SOCKETS_PROBE_PASS"
+            --marker "MICROS_SOCKETS_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736f636b746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/socktest]=]
+            --exact-transcript-line "MICROS_SOCKETS_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_SOCKETS_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

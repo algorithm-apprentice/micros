@@ -863,6 +863,29 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
     msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 6);
     EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
 
+    /* 3b. MKSOCK: lookup sees SOCKET mode; read/write/truncate rejected; unlink reclaims. */
+    EXPECT_TRUE(ramfs_test_create_node(
+        fixture, MICROS_RAMFS_MESSAGE_MKSOCK, root,
+        MICROS_RAMFS_MODE_SOCKET | UINT32_C(0750), "sock0", &action
+    ));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "/sock0", 7);
+    msg = ramfs_test_lookup_request(root, root, 7, 0);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    fifo_h = ramfs_test_read_u64_le(&action.message.payload[16]);
+    EXPECT_TRUE(
+        ramfs_test_read_u32_le(&action.message.payload[44])
+            == (MICROS_RAMFS_MODE_SOCKET | UINT32_C(0750))
+    );
+    msg = ramfs_test_truncate_request(fifo_h, 0);
+    EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_STATE));
+    msg = ramfs_test_putnode_request(fifo_h, 1);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "sock0", 6);
+    msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 6);
+    EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+
     /* 4. Directory rename, cycle rejection, non-empty rmdir rejection, clean teardown. */
     EXPECT_TRUE(ramfs_test_create_node(
         fixture, MICROS_RAMFS_MESSAGE_MKDIR, root,

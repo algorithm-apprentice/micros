@@ -264,7 +264,8 @@ static void serve_request(
     if (request->source != service_state.client || service_state.failed
         || mfs_read_u32_le(request->payload) != MICROS_MFS_PROTOCOL_VERSION
         || ((request->type < MICROS_MFS_MESSAGE_MKFS || request->type >= MICROS_MFS_MESSAGE_RESULT)
-            && request->type != MICROS_MFS_MESSAGE_MKFIFO)
+            && request->type != MICROS_MFS_MESSAGE_MKFIFO
+            && request->type != MICROS_MFS_MESSAGE_MKSOCK)
         || (!service_state.mounted && request->type != MICROS_MFS_MESSAGE_MKFS
             && request->type != MICROS_MFS_MESSAGE_MOUNT)) {
         micros_mfs_handle_request(&service_state, backend, request, reply);

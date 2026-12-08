@@ -27,6 +27,11 @@ enum {
     MICROS_VFS_PIPE_CAPACITY = 8,
     MICROS_VFS_LOCK_CAPACITY = 128,
     MICROS_VFS_PTY_OUTPUT_CAPACITY = 512,
+    MICROS_VFS_SOCKET_CAPACITY = 16,
+    MICROS_VFS_SOCKET_BUF_SIZE = 2048,
+    MICROS_VFS_SOCKET_DGRAM_MAX = 8,
+    MICROS_VFS_SOCKET_RIGHTS_MAX = 8,
+    MICROS_VFS_SOCKET_BACKLOG_MAX = 8,
 };
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 #define MICROS_VFS_TEST_MESSAGE_DRAIN UINT32_C(0x0004ff01)
@@ -66,6 +71,7 @@ enum micros_vfs_object_kind {
     MICROS_VFS_OBJECT_PIPE,
     MICROS_VFS_OBJECT_PTY_MASTER,
     MICROS_VFS_OBJECT_PTY_SLAVE,
+    MICROS_VFS_OBJECT_SOCKET,
 };
 
 enum micros_vfs_pending_state {
@@ -133,6 +139,7 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_SETATTR,
     MICROS_VFS_RAMFS_SYMLINK,
     MICROS_VFS_RAMFS_READLINK,
+    MICROS_VFS_RAMFS_MKSOCK,
 };
 
 enum micros_vfs_tty_operation {
@@ -170,6 +177,7 @@ enum micros_vfs_waiter_kind {
     MICROS_VFS_WAITER_BG_JOB = 3,
     MICROS_VFS_WAITER_FLOCK = 4,
     MICROS_VFS_WAITER_POLL = 5,
+    MICROS_VFS_WAITER_SOCKET = 6,
 };
 
 #define MICROS_VFS_MAP_PIN_WRITABLE UINT16_C(0x8000)
@@ -213,6 +221,7 @@ struct micros_vfs_open_file {
     union {
         uint16_t pipe;
         uint16_t pty;
+        uint16_t socket;
     };
     uint8_t state;
     uint8_t kind;
@@ -402,17 +411,121 @@ struct micros_vfs_poll_waiter {
     uint8_t reserved1[28];
 };
 
+enum micros_vfs_socket_state {
+    MICROS_VFS_SOCK_FREE = 0,
+    MICROS_VFS_SOCK_UNBOUND,
+    MICROS_VFS_SOCK_BOUND,
+    MICROS_VFS_SOCK_LISTENING,
+    MICROS_VFS_SOCK_CONNECTING,
+    MICROS_VFS_SOCK_CONNECTED,
+    MICROS_VFS_SOCK_CLOSED_PEER,
+};
+
+enum micros_vfs_socket_waiter_op {
+    MICROS_VFS_SOCK_WAIT_NONE = 0,
+    MICROS_VFS_SOCK_WAIT_ACCEPT = 1,
+    MICROS_VFS_SOCK_WAIT_RECV = 2,
+    MICROS_VFS_SOCK_WAIT_SEND = 3,
+};
+
+struct micros_vfs_socket_dgram {
+    uint16_t length;
+    uint8_t rights_count;
+    uint8_t family;
+    uint16_t port;
+    uint16_t path_len;
+    uint32_t ipv4;
+    uint8_t path[MICROS_VFS_SOCKET_UNIX_PATH_MAX];
+};
+
+struct micros_vfs_socket {
+    uint8_t state;
+    uint8_t domain;
+    uint8_t sock_type;
+    uint8_t protocol;
+    uint16_t open_refs;
+    uint16_t peer;
+    uint16_t listener;
+    uint16_t backlog_limit;
+    uint16_t accept_head;
+    uint16_t accept_count;
+    uint16_t accept_queue[MICROS_VFS_SOCKET_BACKLOG_MAX];
+    uint64_t bound_node;
+    uint32_t local_ipv4;
+    uint16_t local_port;
+    uint16_t peer_port;
+    uint32_t peer_ipv4;
+    uint16_t local_path_len;
+    uint16_t peer_path_len;
+    uint8_t local_path[MICROS_VFS_SOCKET_UNIX_PATH_MAX];
+    uint8_t peer_path[MICROS_VFS_SOCKET_UNIX_PATH_MAX];
+    uint8_t shut_rd;
+    uint8_t shut_wr;
+    uint8_t peer_shut_wr;
+    uint8_t peer_reset;
+    uint8_t reuseaddr;
+    uint8_t tcp_nodelay;
+    uint8_t keepalive;
+    uint8_t broadcast;
+    uint8_t linger_onoff;
+    uint8_t reserved_flags[3];
+    uint32_t linger_sec;
+    int32_t so_error;
+    uint32_t sndbuf;
+    uint32_t rcvbuf;
+    uint64_t rcvtimeo_sec;
+    uint64_t rcvtimeo_usec;
+    uint64_t sndtimeo_sec;
+    uint64_t sndtimeo_usec;
+    uint64_t peer_pid;
+    uint32_t peer_uid;
+    uint32_t peer_gid;
+    uint16_t rx_head;
+    uint16_t rx_count;
+    uint16_t dgram_head;
+    uint16_t dgram_count;
+    uint16_t rights_head;
+    uint16_t rights_count;
+    uint16_t rights_files[MICROS_VFS_SOCKET_RIGHTS_MAX];
+    uint16_t rx_waiter_first;
+    uint16_t rx_waiter_last;
+    uint16_t tx_waiter_first;
+    uint16_t tx_waiter_last;
+    struct micros_vfs_socket_dgram dgrams[MICROS_VFS_SOCKET_DGRAM_MAX];
+    uint8_t rx_buf[MICROS_VFS_SOCKET_BUF_SIZE];
+};
+
+struct micros_vfs_socket_waiter {
+    uint64_t reply_token;
+    uint64_t grant_offset;
+    micros_endpoint_t endpoint;
+    micros_grant_t grant;
+    uint32_t count;
+    uint32_t msg_flags;
+    uint32_t req_type;
+    uint16_t socket;
+    uint16_t descriptor;
+    uint16_t previous;
+    uint16_t next;
+    uint8_t op;
+    uint8_t max_fds;
+    uint8_t fd_flags;
+    uint8_t reserved;
+};
+
 union micros_vfs_waiter {
     struct micros_vfs_pipe_waiter pipe;
     struct micros_vfs_pty_waiter pty;
     struct micros_vfs_bg_job bg_job;
     struct micros_vfs_lock_waiter flock;
     struct micros_vfs_poll_waiter poll;
+    struct micros_vfs_socket_waiter socket;
 };
 
 _Static_assert(sizeof(struct micros_vfs_bg_job) == 32, "bg_job stays bounded");
 _Static_assert(sizeof(struct micros_vfs_lock_waiter) == 48, "lock_waiter stays bounded");
 _Static_assert(sizeof(struct micros_vfs_poll_waiter) == 48, "poll_waiter stays bounded");
+_Static_assert(sizeof(struct micros_vfs_socket_waiter) == 48, "socket_waiter stays bounded");
 _Static_assert(sizeof(union micros_vfs_waiter) == 48, "unified waiter stays bounded");
 
 struct micros_vfs_state {
@@ -432,6 +545,8 @@ struct micros_vfs_state {
     uint64_t last_descriptor_token;
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
+    uint16_t next_ephemeral_port;
+    uint16_t socket_reserved[3];
     enum micros_vfs_page_owner client_page_owner;
     enum micros_vfs_page_owner backend_page_owner;
     struct micros_vfs_pending_operation pending;
@@ -446,6 +561,7 @@ struct micros_vfs_state {
     struct micros_vfs_pipe pipes[MICROS_VFS_PIPE_CAPACITY];
     struct micros_vfs_pty ptys[MICROS_VFS_PTY_CAPACITY];
     struct micros_vfs_flock_entry locks[MICROS_VFS_LOCK_CAPACITY];
+    struct micros_vfs_socket sockets[MICROS_VFS_SOCKET_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t

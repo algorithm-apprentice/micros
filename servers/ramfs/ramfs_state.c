@@ -175,7 +175,7 @@ static bool node_blocks_are_canonical(
 {
     size_t logical;
 
-    if (ramfs_node_is_directory(node) || ramfs_node_is_fifo(node)) {
+    if (ramfs_node_is_directory(node) || ramfs_node_is_fifo(node) || ramfs_node_is_socket(node)) {
         if (node->size != 0) {
             return false;
         }

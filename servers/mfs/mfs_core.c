@@ -55,7 +55,8 @@ static enum micros_mfs_result dispatch(struct mfs_request *request)
     case MICROS_MFS_MESSAGE_CREATE:
     case MICROS_MFS_MESSAGE_MKDIR:
     case MICROS_MFS_MESSAGE_SYMLINK:
-    case MICROS_MFS_MESSAGE_MKFIFO: return mfs_create(request);
+    case MICROS_MFS_MESSAGE_MKFIFO:
+    case MICROS_MFS_MESSAGE_MKSOCK: return mfs_create(request);
     case MICROS_MFS_MESSAGE_READLINK: return mfs_readlink(request);
     case MICROS_MFS_MESSAGE_LINK: return mfs_link(request);
     case MICROS_MFS_MESSAGE_UNLINK:
@@ -100,6 +101,7 @@ void micros_mfs_handle_request(
     } else if (
         (type < MICROS_MFS_MESSAGE_MKFS || type >= MICROS_MFS_MESSAGE_RESULT)
         && type != MICROS_MFS_MESSAGE_MKFIFO
+        && type != MICROS_MFS_MESSAGE_MKSOCK
     ) {
         result = MICROS_MFS_RESULT_BAD_TYPE;
     } else if (state->failed) {

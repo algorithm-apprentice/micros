@@ -120,10 +120,11 @@ static bool decode_node(const struct mfs_reply *wire, struct micros_vfs_ramfs_re
         return false;
     }
     if (type != MICROS_MFS_MODE_REGULAR && type != MICROS_MFS_MODE_DIRECTORY
-        && type != MICROS_MFS_MODE_SYMLINK && type != MICROS_MFS_MODE_FIFO) {
+        && type != MICROS_MFS_MODE_SYMLINK && type != MICROS_MFS_MODE_FIFO
+        && type != MICROS_MFS_MODE_SOCKET) {
         return false;
     }
-    if (type == MICROS_MFS_MODE_FIFO && wire->size != 0) {
+    if ((type == MICROS_MFS_MODE_FIFO || type == MICROS_MFS_MODE_SOCKET) && wire->size != 0) {
         return false;
     }
     if (type == MICROS_MFS_MODE_SYMLINK && (wire->size == 0 || wire->size > MICROS_MFS_SYMLINK_MAX)) {
@@ -259,8 +260,10 @@ static bool create_node(const struct micros_vfs_mfs *mount,
 {
     bool directory = request->operation == MICROS_VFS_RAMFS_MKDIR;
     bool fifo = request->operation == MICROS_VFS_RAMFS_MKFIFO;
+    bool sock = request->operation == MICROS_VFS_RAMFS_MKSOCK;
     uint32_t mfs_type = directory ? MICROS_MFS_MESSAGE_MKDIR
-        : (fifo ? MICROS_MFS_MESSAGE_MKFIFO : MICROS_MFS_MESSAGE_CREATE);
+        : (fifo ? MICROS_MFS_MESSAGE_MKFIFO
+            : (sock ? MICROS_MFS_MESSAGE_MKSOCK : MICROS_MFS_MESSAGE_CREATE));
     struct micros_ipc_message message = make_request(mfs_type, request->node);
     struct mfs_reply wire;
 
@@ -288,7 +291,7 @@ static bool create_node(const struct micros_vfs_mfs *mount,
         || reply->mode != request->mode || reply->file_size != 0) {
         return false;
     }
-    if (directory || fifo) {
+    if (directory || fifo || sock) {
         bool released = put_node(mount, reply->node, 1);
 
         *reply = (struct micros_vfs_ramfs_response){0};
@@ -734,7 +737,8 @@ enum micros_vfs_backend_status micros_vfs_mfs_call(
     case MICROS_VFS_RAMFS_LOOKUP: ok = mfs_lookup_path(mount, request, response); break;
     case MICROS_VFS_RAMFS_CREATE:
     case MICROS_VFS_RAMFS_MKDIR:
-    case MICROS_VFS_RAMFS_MKFIFO: ok = create_node(mount, request, response); break;
+    case MICROS_VFS_RAMFS_MKFIFO:
+    case MICROS_VFS_RAMFS_MKSOCK: ok = create_node(mount, request, response); break;
     case MICROS_VFS_RAMFS_UNLINK:
     case MICROS_VFS_RAMFS_RMDIR: ok = unlink_or_rmdir(mount, request, response); break;
     case MICROS_VFS_RAMFS_RENAME: ok = rename_node(mount, request, response); break;

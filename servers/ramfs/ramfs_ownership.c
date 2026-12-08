@@ -20,7 +20,8 @@ bool ramfs_mode_is_canonical(uint32_t mode)
         (type == MICROS_RAMFS_MODE_DIRECTORY
             || type == MICROS_RAMFS_MODE_REGULAR
             || type == MICROS_RAMFS_MODE_FIFO
-            || type == MICROS_RAMFS_MODE_SYMLINK)
+            || type == MICROS_RAMFS_MODE_SYMLINK
+            || type == MICROS_RAMFS_MODE_SOCKET)
         && (
             mode
             & ~(
@@ -57,6 +58,13 @@ bool ramfs_node_is_symlink(const struct micros_ramfs_node *node)
     return (
         node->mode & MICROS_RAMFS_MODE_TYPE_MASK
     ) == MICROS_RAMFS_MODE_SYMLINK;
+}
+
+bool ramfs_node_is_socket(const struct micros_ramfs_node *node)
+{
+    return (
+        node->mode & MICROS_RAMFS_MODE_TYPE_MASK
+    ) == MICROS_RAMFS_MODE_SOCKET;
 }
 
 void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot)

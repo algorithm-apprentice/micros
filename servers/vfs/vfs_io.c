@@ -117,6 +117,7 @@ enum micros_vfs_core_error vfs_io_handle_close(
         return MICROS_VFS_CORE_OK;
     }
     if (open_file->kind != MICROS_VFS_OBJECT_PIPE && !vfs_kind_is_pty(open_file->kind)
+        && open_file->kind != MICROS_VFS_OBJECT_SOCKET
         && state->pending.state != MICROS_VFS_PENDING_NONE) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
         return MICROS_VFS_CORE_OK;
@@ -473,6 +474,7 @@ static uint32_t mfs_directory_mode(uint32_t type)
     case MICROS_MFS_DTYPE_DIR: return MICROS_MFS_MODE_DIRECTORY;
     case MICROS_MFS_DTYPE_SYMLINK: return MICROS_VFS_MODE_SYMLINK;
     case MICROS_MFS_DTYPE_FIFO: return MICROS_VFS_MODE_FIFO;
+    case MICROS_MFS_DTYPE_SOCK: return MICROS_VFS_MODE_SOCK;
     default: return 0;
     }
 }
@@ -891,6 +893,7 @@ static enum micros_vfs_core_error resolve_transfer_target(
             || (
                 (*open_file)->kind != MICROS_VFS_OBJECT_PIPE
                 && !vfs_kind_is_pty((*open_file)->kind)
+                && (*open_file)->kind != MICROS_VFS_OBJECT_SOCKET
                 && !(
                     (*open_file)->kind == MICROS_VFS_OBJECT_CONSOLE
                     && (request->type == MICROS_VFS_MESSAGE_READ
@@ -1055,6 +1058,8 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
         return vfs_pty_transfer(state, process_slot, open_file, request, io, false, action);
+    case MICROS_VFS_OBJECT_SOCKET:
+        return vfs_socket_handle_rw(state, process_slot, open_file, request, io, action);
     case MICROS_VFS_OBJECT_NONE:
         break;
     }
@@ -1313,7 +1318,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
         }
         struct micros_vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
         if (vfs_mode_is_directory(vnode->mode) || vfs_mode_is_fifo(vnode->mode)
-            || vfs_mode_is_symlink(vnode->mode)
+            || vfs_mode_is_symlink(vnode->mode) || vfs_mode_is_socket(vnode->mode)
             || (open_file->access & MICROS_VFS_ACCESS_READ) == 0
             || ((request->argument & (MICROS_VFS_MAP_IO_AUTH_SHARED | MICROS_VFS_MAP_IO_AUTH_WRITE))
                     == (MICROS_VFS_MAP_IO_AUTH_SHARED | MICROS_VFS_MAP_IO_AUTH_WRITE)

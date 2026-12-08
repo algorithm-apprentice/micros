@@ -33,7 +33,7 @@ bool vfs_core_state_constants_and_initialization_run(
         && MICROS_VFS_DIRECTORY_RECORD_SIZE == 80
         && MICROS_VFS_BACKEND_REFERENCE_THRESHOLD == 256
         && MICROS_VFS_PENDING_OPERATION_CAPACITY == 1
-        && MICROS_VFS_RESIDENT_PAGE_LIMIT == 80
+        && MICROS_VFS_RESIDENT_PAGE_LIMIT == 128
     );
     EXPECT_TRUE(
         MICROS_VFS_RESULT_BAD_TYPE == -1

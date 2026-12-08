@@ -50,6 +50,8 @@ static bool same_process(
     );
 }
 
+#define SAME_HANDLE(a, b) ((a).slot == (b).slot && (a).generation == (b).generation)
+
 static bool same_thread(
     const struct micros_thread *a, const struct micros_thread *b
 )
@@ -58,7 +60,7 @@ static bool same_thread(
         a->slot_state == b->slot_state
         && (a->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
             || a->generation == b->generation)
-        && SAME(a, b, owner)
+        && SAME_HANDLE(a->owner, b->owner)
         && a->context_attached == b->context_attached
         && a->kernel_stack_bottom == b->kernel_stack_bottom
         && a->kernel_stack_top == b->kernel_stack_top
@@ -66,12 +68,12 @@ static bool same_thread(
         && a->scheduler_assigned == b->scheduler_assigned
         && a->scheduler_preemptible == b->scheduler_preemptible
         && a->scheduler_priority == b->scheduler_priority
-        && SAME(a, b, scheduler_hart)
+        && SAME_HANDLE(a->scheduler_hart, b->scheduler_hart)
         && a->quantum_counter_ticks == b->quantum_counter_ticks
         && a->ready_linked == b->ready_linked
-        && SAME(a, b, ready_next)
+        && SAME_HANDLE(a->ready_next, b->ready_next)
         && a->ipc_queue_kind == b->ipc_queue_kind
-        && SAME(a, b, ipc_next)
+        && SAME_HANDLE(a->ipc_next, b->ipc_next)
         && SAME(a, b, ipc_outbound_message)
         && a->ipc_send_destination == b->ipc_send_destination
         && a->ipc_receive_source == b->ipc_receive_source
@@ -82,8 +84,7 @@ static bool same_thread(
         && a->ipc_reply_token == b->ipc_reply_token
         && a->ipc_reply_callee == b->ipc_reply_callee
         && a->ipc_reply_phase == b->ipc_reply_phase
-        && a->ipc_request_receiver.slot == b->ipc_request_receiver.slot
-        && a->ipc_request_receiver.generation == b->ipc_request_receiver.generation
+        && SAME_HANDLE(a->ipc_request_receiver, b->ipc_request_receiver)
     );
 }
 
@@ -91,29 +92,65 @@ static bool same_hart(
     const struct micros_hart *a, const struct micros_hart *b
 )
 {
-    return (
-        a->slot_state == b->slot_state
-        && (a->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-            || a->generation == b->generation)
-        && a->hardware_id == b->hardware_id
-        && a->trap_installed == b->trap_installed
-        && a->idle_primary_stack_bottom == b->idle_primary_stack_bottom
-        && a->idle_primary_stack_top == b->idle_primary_stack_top
-        && a->trap.primary_stack_bottom == b->trap.primary_stack_bottom
-        && a->trap.primary_stack_top == b->trap.primary_stack_top
-        && a->trap.emergency_stack_bottom == b->trap.emergency_stack_bottom
-        && a->trap.emergency_stack_top == b->trap.emergency_stack_top
-        && SAME(a, b, current_thread)
-        && SAME(a, b, ready_head)
-        && SAME(a, b, ready_tail)
-        && a->interrupt_depth == b->interrupt_depth
-        && a->preempt_disable_count == b->preempt_disable_count
-        && a->reschedule_pending == b->reschedule_pending
-        && a->timer.initialized == b->timer.initialized
-        && a->timer.active == b->timer.active
-        && a->timer.interval == b->timer.interval
-        && a->timer.test_stop_after == b->timer.test_stop_after
-    );
+    size_t prio;
+
+    if (
+        a->slot_state != b->slot_state
+        || (a->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && a->generation != b->generation)
+        || a->hardware_id != b->hardware_id
+        || a->trap_installed != b->trap_installed
+        || a->idle_primary_stack_bottom != b->idle_primary_stack_bottom
+        || a->idle_primary_stack_top != b->idle_primary_stack_top
+        || a->trap.primary_stack_bottom != b->trap.primary_stack_bottom
+        || a->trap.primary_stack_top != b->trap.primary_stack_top
+        || a->trap.emergency_stack_bottom != b->trap.emergency_stack_bottom
+        || a->trap.emergency_stack_top != b->trap.emergency_stack_top
+        || !SAME_HANDLE(a->current_thread, b->current_thread)
+        || a->interrupt_depth != b->interrupt_depth
+        || a->preempt_disable_count != b->preempt_disable_count
+        || a->reschedule_pending != b->reschedule_pending
+        || a->timer.initialized != b->timer.initialized
+        || a->timer.active != b->timer.active
+        || a->timer.interval != b->timer.interval
+        || a->timer.test_stop_after != b->timer.test_stop_after
+    ) {
+        return false;
+    }
+    for (prio = 0; prio < MICROS_SCHEDULER_PRIORITY_COUNT; ++prio) {
+        if (!SAME_HANDLE(a->ready_head[prio], b->ready_head[prio])
+            || !SAME_HANDLE(a->ready_tail[prio], b->ready_tail[prio])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool same_endpoints(
+    const struct micros_endpoint_record *a,
+    const struct micros_endpoint_record *b
+)
+{
+    size_t i;
+
+    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        if (
+            a[i].state != b[i].state
+            || !SAME_HANDLE(a[i].owner, b[i].owner)
+            || a[i].value != b[i].value
+            || !SAME_HANDLE(a[i].sender_head, b[i].sender_head)
+            || !SAME_HANDLE(a[i].receiver_head, b[i].receiver_head)
+            || !SAME_HANDLE(a[i].receiver_tail, b[i].receiver_tail)
+            || a[i].pending_notification_sources != b[i].pending_notification_sources
+            || a[i].pending_kernel_events != b[i].pending_kernel_events
+            || !micros_elf_spawn_resource_bytes_equal(
+                a[i].pending_events, b[i].pending_events, sizeof(a[i].pending_events)
+            )
+        ) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool same_objects(
@@ -258,19 +295,71 @@ static bool same_frame_owners(
     );
 }
 
+static bool same_vm_mapping(
+    const struct micros_vm_kernel_mapping_record *a,
+    const struct micros_vm_kernel_mapping_record *b
+)
+{
+    return (
+        a->load_token == b->load_token
+        && a->mapping_generation == b->mapping_generation
+        && a->exit_token == b->exit_token
+        && SAME_HANDLE(a->process, b->process)
+        && a->phase == b->phase
+        && a->entry_count == b->entry_count
+        && a->root_physical_address == b->root_physical_address
+        && SAME(a, b, table_frames)
+        && a->entry == b->entry
+        && a->stack_pointer == b->stack_pointer
+        && a->file_page == b->file_page
+        && a->dynamic_page_count == b->dynamic_page_count
+        && a->dynamic_table_count == b->dynamic_table_count
+        && a->hidden_page_count == b->hidden_page_count
+        && a->shared_mapped_count == b->shared_mapped_count
+        && a->shared_hidden_count == b->shared_hidden_count
+        && a->dynamic_reserved == b->dynamic_reserved
+        && SAME(a, b, entries)
+    );
+}
+
 static bool same_kernel_vm(
     const struct micros_vm_handoff_state *a, const struct micros_vm_handoff_state *b
 )
 {
-    return (
-        micros_elf_spawn_resource_bytes_equal(
-            a, b, offsetof(struct micros_vm_handoff_state, last_load_token)
-        )
-        && b->last_load_token >= a->last_load_token
-        && b->last_mapping_generation >= a->last_mapping_generation
-        && SAME(a, b, load)
-        && SAME(a, b, mappings)
-    );
+    size_t i;
+
+    if (
+        a->initialization_magic != b->initialization_magic
+        || a->phase != b->phase
+        || a->service_id != b->service_id
+        || a->endpoint != b->endpoint
+        || a->image_id != b->image_id
+        || a->profile_id != b->profile_id
+        || !SAME_HANDLE(a->process, b->process)
+        || !SAME_HANDLE(a->thread, b->thread)
+        || a->root_physical_address != b->root_physical_address
+        || a->boot_info_address != b->boot_info_address
+        || a->boot_info_size != b->boot_info_size
+        || a->reserved != b->reserved
+        || !SAME(a, b, summary)
+        || b->last_load_token < a->last_load_token
+        || b->last_mapping_generation < a->last_mapping_generation
+        || a->load.phase != b->load.phase
+        || a->load.scratch_phase != b->load.scratch_phase
+        || a->load.process_reservation_token != b->load.process_reservation_token
+        || a->load.load_token != b->load.load_token
+        || !SAME_HANDLE(a->load.process, b->load.process)
+        || a->load.reserved != b->load.reserved
+        || !SAME(&a->load, &b->load, scratch)
+    ) {
+        return false;
+    }
+    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        if (!same_vm_mapping(&a->mappings[i], &b->mappings[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool same_kernel_pm(
@@ -278,19 +367,48 @@ static bool same_kernel_pm(
 )
 {
     return (
-        micros_elf_spawn_resource_bytes_equal(
-            a, b, offsetof(struct micros_pm_control_state, last_transaction)
-        )
+        a->initialization_magic == b->initialization_magic
+        && a->service_id == b->service_id
+        && a->endpoint == b->endpoint
+        && a->profile_id == b->profile_id
+        && a->reserved == b->reserved
+        && SAME_HANDLE(a->process, b->process)
+        && SAME_HANDLE(a->thread, b->thread)
         && b->last_transaction >= a->last_transaction
         && b->last_prepared_token >= a->last_prepared_token
         && b->last_exit_token >= a->last_exit_token
         && a->reservation_origin < MICROS_PROCESS_CAPACITY
         && b->reservation_origin < MICROS_PROCESS_CAPACITY
         && a->active_transaction == b->active_transaction
-        && SAME(a, b, reserved_process)
-        && SAME(a, b, prepared)
-        && SAME(a, b, exit)
-        && SAME(a, b, exec)
+        && SAME_HANDLE(a->reserved_process, b->reserved_process)
+        && a->prepared.token == b->prepared.token
+        && a->prepared.reservation_token == b->prepared.reservation_token
+        && a->prepared.load_token == b->prepared.load_token
+        && a->prepared.mapping_generation == b->prepared.mapping_generation
+        && a->prepared.initial_sstatus == b->prepared.initial_sstatus
+        && SAME_HANDLE(a->prepared.process, b->prepared.process)
+        && SAME_HANDLE(a->prepared.thread, b->prepared.thread)
+        && SAME_HANDLE(a->prepared.hart, b->prepared.hart)
+        && a->prepared.endpoint == b->prepared.endpoint
+        && a->prepared.fork_parent_endpoint == b->prepared.fork_parent_endpoint
+        && a->exit.phase == b->exit.phase
+        && a->exit.reserved == b->exit.reserved
+        && a->exit.token == b->exit.token
+        && a->exit.load_token == b->exit.load_token
+        && a->exit.mapping_generation == b->exit.mapping_generation
+        && SAME_HANDLE(a->exit.process, b->exit.process)
+        && SAME_HANDLE(a->exit.thread, b->exit.thread)
+        && a->exit.endpoint == b->exit.endpoint
+        && a->exit.reserved_tail == b->exit.reserved_tail
+        && a->exec.phase == b->exec.phase
+        && a->exec.caller_endpoint == b->exec.caller_endpoint
+        && SAME_HANDLE(a->exec.caller, b->exec.caller)
+        && SAME_HANDLE(a->exec.caller_thread, b->exec.caller_thread)
+        && a->exec.old_load_token == b->exec.old_load_token
+        && a->exec.old_mapping_generation == b->exec.old_mapping_generation
+        && a->exec.staging_load_token == b->exec.staging_load_token
+        && a->exec.staging_mapping_generation == b->exec.staging_mapping_generation
+        && a->exec.final_load_token == b->exec.final_load_token
     );
 }
 
@@ -306,7 +424,7 @@ bool micros_elf_spawn_same_kernel_resources(
         && SAME(&baseline->endpoints, &current->endpoints, profile_count)
         && current->endpoints.last_reply_token >= baseline->endpoints.last_reply_token
         && SAME(&baseline->endpoints, &current->endpoints, profiles)
-        && SAME(&baseline->endpoints, &current->endpoints, endpoints)
+        && same_endpoints(baseline->endpoints.endpoints, current->endpoints.endpoints)
         && same_grants(&baseline->grants, &current->grants)
         && SAME(baseline, current, allocator)
         && same_frame_owners(&baseline->ownership, &current->ownership)

@@ -164,6 +164,11 @@ ssize_t write(int fd, const void *buf, size_t count)
     err = micros_application_write(client, (uint32_t)fd, (const uint8_t *)buf, chunk, &res);
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_BROKEN_PIPE) {
+            struct micros_application_pm_result pm_res = {0};
+
+            (void)micros_application_kill((uint64_t)getpid(), SIGPIPE, &pm_res);
+        }
         return fail_transfer(err, res.result);
     }
     return (ssize_t)res.count;

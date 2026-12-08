@@ -170,6 +170,8 @@ static uint32_t ramfs_message_type(
         return MICROS_RAMFS_MESSAGE_TRUNCATE;
     case MICROS_VFS_RAMFS_MKFIFO:
         return MICROS_RAMFS_MESSAGE_MKFIFO;
+    case MICROS_VFS_RAMFS_MKSOCK:
+        return MICROS_RAMFS_MESSAGE_MKSOCK;
     case MICROS_VFS_RAMFS_SETATTR:
         return MICROS_RAMFS_MESSAGE_SETATTR;
     case MICROS_VFS_RAMFS_SYMLINK:
@@ -277,6 +279,7 @@ static bool ramfs_request_is_exact(
     case MICROS_VFS_RAMFS_CREATE:
     case MICROS_VFS_RAMFS_MKDIR:
     case MICROS_VFS_RAMFS_MKFIFO:
+    case MICROS_VFS_RAMFS_MKSOCK:
         return (
             request->node != 0
             && request->start == 0
@@ -289,7 +292,9 @@ static bool ramfs_request_is_exact(
                     ? MICROS_RAMFS_MODE_REGULAR
                     : (request->operation == MICROS_VFS_RAMFS_MKDIR
                         ? MICROS_RAMFS_MODE_DIRECTORY
-                        : MICROS_RAMFS_MODE_FIFO)
+                        : (request->operation == MICROS_VFS_RAMFS_MKFIFO
+                            ? MICROS_RAMFS_MODE_FIFO
+                            : MICROS_RAMFS_MODE_SOCKET))
             )
             && request->grant != 0
             && request->grant != MICROS_GRANT_NONE
@@ -479,6 +484,10 @@ static bool ramfs_response_fields_are_exact(
                     response->mode,
                     MICROS_RAMFS_MODE_FIFO
                 )
+                || ramfs_mode_is_canonical(
+                    response->mode,
+                    MICROS_RAMFS_MODE_SOCKET
+                )
                 || (request->operation == MICROS_VFS_RAMFS_LOOKUP
                     && ramfs_mode_is_canonical(
                         response->mode,
@@ -498,6 +507,7 @@ static bool ramfs_response_fields_are_exact(
         );
     case MICROS_VFS_RAMFS_MKDIR:
     case MICROS_VFS_RAMFS_MKFIFO:
+    case MICROS_VFS_RAMFS_MKSOCK:
     case MICROS_VFS_RAMFS_SYMLINK:
     case MICROS_VFS_RAMFS_PUTNODE:
     case MICROS_VFS_RAMFS_UNLINK:
@@ -970,6 +980,17 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.count = (uint32_t)raw_cnt;
         break;
     }
+    case MICROS_VFS_MESSAGE_SOCKET:
+        if (!bytes_are_zero(&message->payload[36], 12)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.descriptor = read_u32_le(&message->payload[8]);
+        decoded.command = read_u32_le(&message->payload[12]);
+        decoded.argument = read_u32_le(&message->payload[16]);
+        decoded.grant = read_u32_le(&message->payload[20]);
+        decoded.grant_offset = read_u64_le(&message->payload[24]);
+        decoded.count = read_u32_le(&message->payload[32]);
+        break;
     default:
         return MICROS_VFS_PROTOCOL_INVARIANT;
     }
@@ -1478,6 +1499,7 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
     case MICROS_VFS_RAMFS_CREATE:
     case MICROS_VFS_RAMFS_MKDIR:
     case MICROS_VFS_RAMFS_MKFIFO:
+    case MICROS_VFS_RAMFS_MKSOCK:
         write_u64_le(&built.payload[8], request->node);
         write_u32_le(&built.payload[16], request->mode);
         write_u32_le(&built.payload[20], request->grant);

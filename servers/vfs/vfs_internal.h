@@ -32,6 +32,8 @@ bool vfs_mode_is_fifo(uint32_t mode);
 
 bool vfs_mode_is_symlink(uint32_t mode);
 
+bool vfs_mode_is_socket(uint32_t mode);
+
 bool vfs_reference_is_valid(
     uint16_t reference,
     size_t capacity
@@ -518,6 +520,118 @@ enum micros_vfs_core_error vfs_poll_cancel_waiter(
 );
 
 bool vfs_poll_state_is_valid(const struct micros_vfs_state *state);
+
+enum micros_vfs_core_error vfs_namespace_create_socket_node(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t path_len,
+    const struct micros_vfs_io *io,
+    uint64_t *node_out,
+    enum micros_vfs_result *result
+);
+
+enum micros_vfs_core_error vfs_namespace_lookup_socket_node(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const uint8_t *path,
+    uint32_t path_len,
+    const struct micros_vfs_io *io,
+    uint64_t *node_out,
+    enum micros_vfs_result *result
+);
+
+enum micros_vfs_core_error vfs_socket_handle(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_socket_handle_rw(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_open_file *open_file,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_socket_handle_send(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    struct micros_vfs_open_file *open_file,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_socket_handle_recv(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    struct micros_vfs_open_file *open_file,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_socket_release(
+    struct micros_vfs_state *state,
+    size_t socket_slot,
+    const struct micros_vfs_io *io
+);
+
+enum micros_vfs_core_error vfs_socket_cancel_waiter(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_io *io,
+    bool notify_interrupted
+);
+
+enum micros_vfs_core_error vfs_socket_wake(
+    struct micros_vfs_state *state,
+    uint16_t socket_ref,
+    const struct micros_vfs_io *io
+);
+
+void vfs_socket_poll_masks(
+    const struct micros_vfs_state *state,
+    uint16_t socket_ref,
+    bool want_in,
+    bool want_out,
+    bool *got_in,
+    bool *got_out,
+    bool *got_hup,
+    bool *got_err
+);
+
+void vfs_socket_enqueue_waiter(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    uint16_t socket_ref,
+    bool is_tx,
+    const struct micros_vfs_socket_waiter *waiter
+);
+
+void vfs_socket_unlink_waiter(
+    struct micros_vfs_state *state,
+    size_t process_slot
+);
+
+bool vfs_socket_find_unix_bound(
+    const struct micros_vfs_state *state,
+    uint64_t node,
+    uint16_t *socket_ref
+);
+
+void vfs_socket_fill_addr_wire(
+    const struct micros_vfs_socket *sock,
+    bool peer_addr,
+    struct micros_vfs_socket_addr_wire *out
+);
+
+bool vfs_socket_state_is_valid(const struct micros_vfs_state *state);
 
 enum micros_vfs_core_error vfs_console_handle_read(
     struct micros_vfs_state *state,

@@ -193,3 +193,4 @@ to make the project appear more consistent than it was.
 | [0175](0175-posix-shared-memory-and-file-backed-mmap.md) | POSIX shared memory, file-backed mmap, msync, and shm_open/shm_unlink | Accepted |
 | [0176](0176-posix-semaphores-and-message-queues.md) | POSIX semaphores and message queues | Accepted |
 | [0177](0177-posix-threads-and-synchronization.md) | POSIX threads, synchronization, TLS, cancellation, and signals | Accepted |
+| [0178](0178-posix-sockets-and-networking.md) | POSIX sockets, Unix domain rights passing, and loopback networking | Accepted |

@@ -12,7 +12,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_OVERFLOW && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_IN_PROGRESS && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t count)
@@ -115,6 +115,17 @@ static inline bool micros_vfs_success_fields_are_valid(
                 && (position >> 32) != 0;
         }
         return descriptor == 0 && count <= MICROS_VFS_TRANSFER_MAX && position == 0;
+    case MICROS_VFS_MESSAGE_SOCKET:
+        if (position != 0 || count > MICROS_VFS_SOCKET_PAYLOAD_MAX) {
+            return false;
+        }
+        if (mode != 0) {
+            return descriptor < mode && mode < MICROS_SPAWN_DESCRIPTOR_CAPACITY && count == 0;
+        }
+        if (count != 0) {
+            return descriptor == 0;
+        }
+        return descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY;
     case MICROS_VFS_MESSAGE_LSEEK:
         return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
     case MICROS_VFS_MESSAGE_STAT:
@@ -130,6 +141,7 @@ static inline bool micros_vfs_success_fields_are_valid(
         case MICROS_VFS_MODE_CHAR:
             return position != 0 && (position >> 32) == 0 && count == 0;
         case MICROS_VFS_MODE_FIFO:
+        case MICROS_VFS_MODE_SOCK:
             if (count != 0 || position == 0) {
                 return false;
             }

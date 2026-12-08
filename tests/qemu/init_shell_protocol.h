@@ -32,6 +32,8 @@ enum {
     MICROS_INIT_SHELL_FINAL_PID = 11,
 #elif defined(MICROS_BUILD_PTHREAD_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 5,
+#elif defined(MICROS_BUILD_SOCKETS_TEST)
+    MICROS_INIT_SHELL_FINAL_PID = 8,
 #elif defined(MICROS_BUILD_POSIX_LIBC_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 14,
 #elif defined(MICROS_BUILD_POSIX_SHELL_TEST)
@@ -81,6 +83,9 @@ enum {
 #elif defined(MICROS_BUILD_PTHREAD_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_PTHREAD_TEST_PASS init=production shell=foreground resources=baseline\n"
+#elif defined(MICROS_BUILD_SOCKETS_TEST)
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_SOCKETS_TEST_PASS init=production shell=foreground resources=baseline\n"
 #elif defined(MICROS_BUILD_POSIX_LIBC_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_POSIX_LIBC_TEST_PASS init=production shell=foreground resources=baseline\n"

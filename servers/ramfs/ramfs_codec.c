@@ -74,7 +74,7 @@ static bool request_type_is_known(uint32_t type)
         (type >= MICROS_RAMFS_MESSAGE_MOUNT
             && type <= MICROS_RAMFS_MESSAGE_PUTNODE)
         || (type >= MICROS_RAMFS_MESSAGE_UNLINK
-            && type <= MICROS_RAMFS_MESSAGE_READLINK)
+            && type <= MICROS_RAMFS_MESSAGE_MKSOCK)
     );
 }
 
@@ -138,6 +138,7 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
     case MICROS_RAMFS_MESSAGE_CREATE:
     case MICROS_RAMFS_MESSAGE_MKDIR:
     case MICROS_RAMFS_MESSAGE_MKFIFO:
+    case MICROS_RAMFS_MESSAGE_MKSOCK:
         if (!ramfs_bytes_are_zero(&message->payload[44], 4)) {
             return MICROS_RAMFS_PROTOCOL_MALFORMED;
         }
