@@ -609,6 +609,87 @@ bool test_ipc_async_wrappers(void)
     return true;
 }
 
+bool test_ipc_filter_wrappers(void)
+{
+    struct micros_ipc_filter_element els[2];
+    struct micros_ipc_filter_status status = {0};
+    struct micros_ipc_message msg = {0};
+    const micros_endpoint_t src = UINT32_C(0x00001002);
+
+    memset(els, 0, sizeof(els));
+    els[0].flags = MICROS_IPC_FILTER_MATCH_SOURCE;
+    els[0].source = src;
+
+    /* Invalid local arguments reject without issuing a raw syscall */
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_BLACKLIST, NULL, 1)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_BLACKLIST, els, 0)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_ipc_filter_add(
+            MICROS_IPC_FILTER_TYPE_BLACKLIST, els, MICROS_IPC_FILTER_MAX_ELEMENTS + 1U
+        ) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_NONE, els, 1)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_ipc_filter_status(NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_receive_timed(src, 0, false, 0, &msg) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_receive_timed(src, 0, false, 1000, NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_receive_timed(MICROS_ENDPOINT_NONE, 0, false, 1000, &msg)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_receive_timed(src, 0x10U, false, 1000, &msg)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && runtime_test_capture()->calls == 0
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_BLACKLIST, els, 1)
+            == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IPC_FILTER_ADD_BLACKLIST, (uint64_t)(uintptr_t)els, 1, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_IPC_FILTER
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_WHITELIST, els, 2)
+            == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IPC_FILTER_ADD_WHITELIST, (uint64_t)(uintptr_t)els, 2, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_IPC_FILTER
+        )
+    );
+
+    runtime_test_reset_capture(2);
+    EXPECT_TRUE(
+        micros_runtime_ipc_filter_clear() == 2
+        && runtime_test_arguments_match(
+            MICROS_IPC_FILTER_CLEAR, 0, 0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_IPC_FILTER
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_ipc_filter_status(&status) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IPC_FILTER_STATUS, (uint64_t)(uintptr_t)&status, 0, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_IPC_FILTER
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_ipc_filter_set_alarm(UINT64_C(5000000)) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IPC_FILTER_SET_ALARM, UINT64_C(5000000), 0, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_IPC_FILTER
+        )
+    );
+    return true;
+}
+
 bool test_bootstrap_launcher_console_begin(void)
 {
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);

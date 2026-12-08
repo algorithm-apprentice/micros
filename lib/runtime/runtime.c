@@ -1,6 +1,7 @@
 #include "micros/runtime.h"
 
 #include "lib/runtime/raw_syscall.h"
+#include "micros/bootstrap.h"
 
 static micros_runtime_result_t runtime_syscall(
     uint64_t a0,
@@ -425,4 +426,162 @@ micros_runtime_result_t micros_runtime_senda_status(
         0,
         MICROS_SYSCALL_ABI_SENDA
     );
+}
+
+micros_runtime_result_t micros_runtime_ipc_filter_add(
+    uint32_t filter_type,
+    const struct micros_ipc_filter_element *elements,
+    size_t count
+)
+{
+    uint64_t cmd;
+
+    if (elements == NULL || count == 0 || count > MICROS_IPC_FILTER_MAX_ELEMENTS) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (filter_type == MICROS_IPC_FILTER_TYPE_BLACKLIST) {
+        cmd = MICROS_IPC_FILTER_ADD_BLACKLIST;
+    } else if (filter_type == MICROS_IPC_FILTER_TYPE_WHITELIST) {
+        cmd = MICROS_IPC_FILTER_ADD_WHITELIST;
+    } else {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        cmd,
+        (uint64_t)(uintptr_t)elements,
+        (uint64_t)count,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IPC_FILTER
+    );
+}
+
+micros_runtime_result_t micros_runtime_ipc_filter_clear(void)
+{
+    return runtime_syscall(
+        MICROS_IPC_FILTER_CLEAR,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IPC_FILTER
+    );
+}
+
+micros_runtime_result_t micros_runtime_ipc_filter_status(
+    struct micros_ipc_filter_status *status_out
+)
+{
+    if (status_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_IPC_FILTER_STATUS,
+        (uint64_t)(uintptr_t)status_out,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IPC_FILTER
+    );
+}
+
+micros_runtime_result_t micros_runtime_ipc_filter_set_alarm(
+    uint64_t timeout_ns
+)
+{
+    return runtime_syscall(
+        MICROS_IPC_FILTER_SET_ALARM,
+        timeout_ns,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IPC_FILTER
+    );
+}
+
+micros_runtime_result_t micros_runtime_receive_timed(
+    micros_endpoint_t source,
+    uint32_t msg_type,
+    bool match_type,
+    uint64_t timeout_ns,
+    struct micros_ipc_message *message
+)
+{
+    struct micros_ipc_filter_status st;
+    bool installed_filter = false;
+    micros_runtime_result_t res;
+
+    if (
+        message == NULL
+        || timeout_ns == 0
+        || source == MICROS_ENDPOINT_NONE
+        || (!match_type && msg_type != 0)
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    st = (struct micros_ipc_filter_status){0};
+    res = micros_runtime_ipc_filter_status(&st);
+    if (res != MICROS_SYSCALL_ABI_OK) {
+        return res;
+    }
+    if (st.active_filters != 0) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (source != MICROS_ENDPOINT_ANY || match_type) {
+        struct micros_ipc_filter_element els[2];
+
+        els[0] = (struct micros_ipc_filter_element){
+            .flags = (source != MICROS_ENDPOINT_ANY ? MICROS_IPC_FILTER_MATCH_SOURCE : 0U)
+                | (match_type ? MICROS_IPC_FILTER_MATCH_TYPE : 0U),
+            .source = source != MICROS_ENDPOINT_ANY ? source : 0U,
+            .msg_type = match_type ? msg_type : 0U,
+            .reserved = 0U,
+        };
+        els[1] = (struct micros_ipc_filter_element){
+            .flags = MICROS_IPC_FILTER_MATCH_SOURCE | MICROS_IPC_FILTER_MATCH_TYPE,
+            .source = MICROS_ENDPOINT_NONE,
+            .msg_type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION,
+            .reserved = 0U,
+        };
+        res = micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_WHITELIST, els, 2U);
+        if (res != MICROS_SYSCALL_ABI_OK) {
+            return res;
+        }
+        installed_filter = true;
+    }
+    res = micros_runtime_ipc_filter_set_alarm(timeout_ns);
+    if (res != MICROS_SYSCALL_ABI_OK) {
+        if (installed_filter) {
+            (void)micros_runtime_ipc_filter_clear();
+        }
+        return res;
+    }
+    res = micros_runtime_receive(MICROS_ENDPOINT_ANY, message);
+    (void)micros_runtime_ipc_filter_set_alarm(0);
+    if (installed_filter) {
+        (void)micros_runtime_ipc_filter_clear();
+    }
+    if (
+        res == MICROS_SYSCALL_ABI_OK
+        && message->source == MICROS_ENDPOINT_NONE
+        && message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+    ) {
+        uint64_t ev = 0;
+
+        for (size_t i = 0; i < 8; ++i) {
+            ev |= (uint64_t)message->payload[i] << (i * 8);
+        }
+        if ((ev & MICROS_KERNEL_EVENT_IPC_ALARM) != 0) {
+            return MICROS_SYSCALL_ABI_TIMED_OUT;
+        }
+    }
+    return res;
 }

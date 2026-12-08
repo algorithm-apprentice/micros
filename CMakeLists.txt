@@ -854,6 +854,8 @@ set(
     MICROS_IPC_SYSCALL_SOURCES
     kernel/ipc/ipc_async_runtime.c
     kernel/ipc/ipc_async_syscall.c
+    kernel/ipc/ipc_filter_runtime.c
+    kernel/ipc/ipc_filter_syscall.c
     kernel/ipc/ipc_syscall_result.c
     kernel/ipc/ipc_syscall_request.c
     kernel/ipc/ipc_syscall.c

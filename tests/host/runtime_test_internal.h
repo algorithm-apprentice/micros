@@ -60,6 +60,7 @@ bool test_ipc_wrappers(void);
 bool test_grant_wrappers(void);
 bool test_irq_wrappers(void);
 bool test_ipc_async_wrappers(void);
+bool test_ipc_filter_wrappers(void);
 bool test_bootstrap_launcher_console_begin(void);
 bool test_memory_support(void);
 
