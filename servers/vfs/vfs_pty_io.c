@@ -29,10 +29,12 @@ static bool pty_ready(
 {
     switch (queue) {
     case MICROS_VFS_PTY_MASTER_READ:
-        return pair->output_count != 0 || pair->slave_closed;
+        return (pair->output_count != 0 && !pair->line.output_stopped) || pair->slave_closed;
     case MICROS_VFS_PTY_MASTER_WRITE:
         return pair->slave_closed || pty_input_can_progress(&pair->line)
-            || (!waiting_for_input_space && (pair->line.termios.c_lflag & MICROS_TERMIOS_ISIG) != 0);
+            || (!waiting_for_input_space
+                && ((pair->line.termios.c_lflag & MICROS_TERMIOS_ISIG) != 0
+                    || (pair->line.termios.c_iflag & MICROS_TERMIOS_IXON) != 0));
     case MICROS_VFS_PTY_SLAVE_READ:
         if (!pair->master_open) {
             return true;
@@ -129,7 +131,7 @@ static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, si
         uint8_t output[2 * sizeof(effects.echo)];
         size_t converted;
 
-        if (!pty_input_can_progress(&pair->line) && micros_tty_ldisc_signal_character(&pair->line, input[accepted]) == 0) {
+        if (!pty_input_can_progress(&pair->line) && !micros_tty_ldisc_is_immediate_control(&pair->line, input[accepted])) {
             break;
         }
         if (!micros_tty_ldisc_stream_byte(&pair->line, input[accepted], &effects) || effects.input_dropped) {
@@ -139,13 +141,8 @@ static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, si
             if ((pair->line.termios.c_lflag & MICROS_TERMIOS_NOFLSH) == 0) {
                 pair->output_head = pair->output_count = 0;
             }
-            if (pair->session != 0) {
-                bool notify = pair->input_signals == 0;
-
-                pair->input_signals |= effects.signal_event;
-                if (notify && (io->notify_pm == NULL || !io->notify_pm(io->context, MICROS_VFS_PM_EVENT_PTY))) {
-                    return false;
-                }
+            if (!vfs_pty_post_signal(pair, effects.signal_event, io)) {
+                return false;
             }
         }
         micros_tty_ldisc_output_bytes(&pair->line, effects.echo, effects.echo_count, output,
@@ -457,7 +454,8 @@ enum micros_vfs_core_error vfs_pty_cancel(
 
 enum micros_vfs_core_error vfs_pty_transfer(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file,
-    const struct micros_vfs_request *request, const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io, bool allow_bg,
+    struct micros_vfs_result_action *action
 )
 {
     uint16_t reference = file->pty;
@@ -477,6 +475,15 @@ enum micros_vfs_core_error vfs_pty_transfer(
             vfs_prepare_result(request, result, action);
         }
         return error;
+    }
+    if (!allow_bg && vfs_is_background_tty(state, process_slot, file)
+        && (read || (pair->line.termios.c_lflag & MICROS_TERMIOS_TOSTOP) != 0)) {
+        if (vfs_park_bg_job(state, process_slot, file, request, !read, io, &result)) {
+            vfs_zero_bytes(action, sizeof(*action));
+        } else {
+            vfs_prepare_result(request, result, action);
+        }
+        return MICROS_VFS_CORE_OK;
     }
     uint16_t committed = 0;
     bool first = pair->first_waiter[queue] == 0;

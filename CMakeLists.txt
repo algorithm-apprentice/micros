@@ -7312,6 +7312,7 @@ elseif(MICROS_BUILD_TERMIOS_TEST)
             --marker "MICROS_TERMIOS_CONSOLE_PASS"
             --marker "MICROS_TERMIOS_PTY_PASS"
             --marker "MICROS_TERMIOS_PTY_SESSION_PASS"
+            --marker "MICROS_TERMIOS_JOB_FLOW_PASS"
             --marker "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "${_termios_probe_input}"
@@ -7333,6 +7334,7 @@ elseif(MICROS_BUILD_TERMIOS_TEST)
             --exact-transcript-line "MICROS_TERMIOS_CONSOLE_PASS"
             --exact-transcript-line "MICROS_TERMIOS_PTY_PASS"
             --exact-transcript-line "MICROS_TERMIOS_PTY_SESSION_PASS"
+            --exact-transcript-line "MICROS_TERMIOS_JOB_FLOW_PASS"
             --exact-transcript-line [=[micros$ ]=]
             --exact-transcript-line "MICROS_TERMIOS_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript

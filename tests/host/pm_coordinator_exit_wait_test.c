@@ -311,8 +311,10 @@ struct signal_mock_ctx {
     bool stage_busy;
     int32_t check_tty_result;
     micros_endpoint_t pending_bg_ttin_ep;
+    uint64_t pending_bg_ttin_flags;
     uint32_t bg_ttin_reply_io_count;
     uint32_t bg_ttin_reply_eintr_count;
+    uint32_t bg_ttin_reply_allow_count;
     uint32_t vfs_sync_count;
     uint64_t pty_session;
     uint64_t pty_foreground;
@@ -472,12 +474,19 @@ static micros_runtime_result_t sig_mock_call(
 
             if (action == MICROS_VFS_BG_TTIN_PEEK) {
                 out0 = ctx->pending_bg_ttin_ep;
+                out1 = out0 != 0 ? ctx->pending_bg_ttin_flags : 0;
             } else if (action == MICROS_VFS_BG_TTIN_REPLY_IO) {
                 ++ctx->bg_ttin_reply_io_count;
                 ctx->pending_bg_ttin_ep = 0;
+                ctx->pending_bg_ttin_flags = 0;
             } else if (action == MICROS_VFS_BG_TTIN_REPLY_EINTR) {
                 ++ctx->bg_ttin_reply_eintr_count;
                 ctx->pending_bg_ttin_ep = 0;
+                ctx->pending_bg_ttin_flags = 0;
+            } else if (action == MICROS_VFS_BG_TTIN_REPLY_ALLOW) {
+                ++ctx->bg_ttin_reply_allow_count;
+                ctx->pending_bg_ttin_ep = 0;
+                ctx->pending_bg_ttin_flags = 0;
             }
         }
     }
@@ -1354,6 +1363,126 @@ static bool coordinator_job_control_edge_cases(void)
         && ctx.bg_ttin_reply_io_count == 1
         && ctx.stop_count == 0
         && (fixture.table.records[p4.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+    );
+
+    /* 2b. PTY BG_TTIN, console & PTY BG_TTOU (stop, ignored/blocked REPLY_ALLOW even if orphaned,
+     * NOT_BG REPLY_ALLOW, orphaned REPLY_IO), and SIGWINCH (console + PTY, default ignore vs caught). */
+    /* Console SIGWINCH: default ignore on p2 leaves stage_count == 0; installing handler delivers it. */
+    ctx.stage_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGWINCH
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.stage_count == 0
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_RUNNING
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 2998;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGWINCH);
+    write_u32_sig(&msg.payload[8], MICROS_SA_NODEFER);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_USER_VIRTUAL_BASE + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_USER_VIRTUAL_BASE + 0x200);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGWINCH
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == MICROS_SIGWINCH
+    );
+    /* PTY SIGWINCH routed via MICROS_VFS_PM_EVENT_PTY + MICROS_TTY_EVENT_SIGWINCH. */
+    ctx.pty_session = 1;
+    ctx.pty_foreground = 2;
+    ctx.pty_signals = MICROS_TTY_EVENT_SIGWINCH;
+    ctx.stage_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == MICROS_SIGWINCH
+    );
+    write_u32_sig(&msg.payload[12], MICROS_SIG_DFL);
+    write_u64_sig(&msg.payload[16], 0);
+    write_u64_sig(&msg.payload[24], 0);
+    msg.reply_token = 2999;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+
+    /* PTY BG_TTOU on non-orphaned p3 -> REPLY_EINTR + SIGTTOU stops p3 (and p5). */
+    fixture.table.records[p3.slot].signals.flags &=
+        (uint8_t)~(MICROS_PM_SIGNAL_FLAG_STOPPED | MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED);
+    fixture.table.records[p3.slot].signals.stop_signal = 0;
+    fixture.table.records[p5.slot].signals.flags &=
+        (uint8_t)~(MICROS_PM_SIGNAL_FLAG_STOPPED | MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED);
+    fixture.table.records[p5.slot].signals.stop_signal = 0;
+    ctx.pending_bg_ttin_ep = ep3;
+    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_eintr_count == 3
+        && (fixture.table.records[p3.slot].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+        && fixture.table.records[p3.slot].signals.stop_signal == MICROS_SIGTTOU
+    );
+    /* PTY BG_TTOU on orphaned p4: default -> REPLY_IO; ignoring SIGTTOU -> REPLY_ALLOW! */
+    ctx.pending_bg_ttin_ep = ep4;
+    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_io_count == 2
+        && ctx.bg_ttin_reply_allow_count == 0
+    );
+    fixture.table.records[p4.slot].signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    ctx.pending_bg_ttin_ep = ep4;
+    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_allow_count == 1
+    );
+    /* Console BG_TTOU on blocked SIGTTOU -> REPLY_ALLOW; PTY BG_TTOU with NOT_BG -> REPLY_ALLOW. */
+    fixture.table.records[p4.slot].signals.ignored &= ~MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.mask |= MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    ctx.pending_bg_ttin_ep = ep4;
+    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_TTOU;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_allow_count == 2
+    );
+    fixture.table.records[p4.slot].signals.mask &= ~MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    ctx.pending_bg_ttin_ep = ep4;
+    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU | MICROS_VFS_BG_JOB_NOT_BG;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_allow_count == 3
+    );
+    /* PTY BG_TTIN with NOT_BG -> REPLY_EINTR without signal. */
+    ctx.pending_bg_ttin_ep = ep4;
+    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_NOT_BG;
+    ctx.stop_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_vfs_notification(
+            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+        ) == MICROS_PM_COORDINATOR_OK
+        && ctx.bg_ttin_reply_eintr_count == 4 && ctx.stop_count == 0
     );
 
     /* 3. Finding 3: moving p2 into already-orphaned pgrp=4 (with stopped p4) does NOT re-send

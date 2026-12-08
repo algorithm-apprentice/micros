@@ -80,6 +80,10 @@ struct vfs_test_fixture {
     bool tty_output_busy;
     bool defer_tty_write;
     bool tty_test_drain_armed;
+    bool tty_output_stopped;
+    uint64_t tty_winsize_packed;
+    uint32_t tty_last_flow_action;
+    uint32_t tty_drain_calls;
     /* Last completed source payload, not a model of the physical UART FIFO. */
     uint8_t tty_output[MICROS_TTY_TRANSFER_MAX];
     size_t tty_output_length;

@@ -12,10 +12,31 @@
 #include <unistd.h>
 
 static volatile sig_atomic_t alarm_received;
+static volatile sig_atomic_t winch_received;
 
 static void record_alarm(int signo)
 {
     alarm_received = signo;
+}
+
+static void record_winch(int signo)
+{
+    (void)signo;
+    ++winch_received;
+}
+
+static int wait_for_winch(const sigset_t *original, int expected)
+{
+    alarm_received = 0;
+    (void)alarm(2);
+    while (winch_received < expected && alarm_received == 0) {
+        if (sigsuspend(original) != -1 || errno != EINTR) {
+            (void)alarm(0);
+            return -1;
+        }
+    }
+    (void)alarm(0);
+    return winch_received == expected && alarm_received == 0 ? 0 : -1;
 }
 
 static long long elapsed_ns(const struct timespec *start, const struct timespec *stop)
@@ -39,17 +60,37 @@ static int check_controls(int fd)
         || tcgetsid(fd) != getsid(0) || ttyname_r(fd, name, 2) != ERANGE) {
         return 1;
     }
-    if (ioctl(fd, TIOCGWINSZ, &original) != 0 || original.ws_row != 24 || original.ws_col != 80
-        || ioctl(fd, TIOCSWINSZ, &current) != 0 || ioctl(fd, TIOCGWINSZ, &current) != 0
+    sigset_t winch_mask, old_mask;
+    struct sigaction sa = {.sa_handler = record_winch};
+
+    winch_received = 0;
+    if (sigemptyset(&sa.sa_mask) != 0 || sigaction(SIGWINCH, &sa, NULL) != 0
+        || signal(SIGALRM, record_alarm) == SIG_ERR
+        || sigemptyset(&winch_mask) != 0 || sigaddset(&winch_mask, SIGWINCH) != 0
+        || sigprocmask(SIG_BLOCK, &winch_mask, &old_mask) != 0) {
+        return 2;
+    }
+    if (tcgetwinsize(fd, &original) != 0 || original.ws_row != 24 || original.ws_col != 80
+        || tcsetwinsize(fd, &current) != 0 || wait_for_winch(&old_mask, 1) != 0
+        || tcgetwinsize(fd, &current) != 0
         || current.ws_row != 45 || current.ws_col != 110 || current.ws_xpixel != 640 || current.ws_ypixel != 480
-        || ioctl(fd, TIOCSWINSZ, &original) != 0) {
+        || sigprocmask(SIG_SETMASK, &old_mask, NULL) != 0
+        || tcsetwinsize(fd, &current) != 0 || kill(getpid(), 0) != 0 || winch_received != 1
+        || sigprocmask(SIG_BLOCK, &winch_mask, &old_mask) != 0
+        || tcsetwinsize(fd, &original) != 0 || wait_for_winch(&old_mask, 2) != 0
+        || sigprocmask(SIG_SETMASK, &old_mask, NULL) != 0 || signal(SIGWINCH, SIG_DFL) == SIG_ERR
+        || tcflow(fd, TCOOFF) != 0 || tcflow(fd, TCOON) != 0
+        || tcflow(fd, 99) != -1 || errno != EINVAL || tcsendbreak(fd, 0) != 0) {
         return 2;
     }
     if (pipe(pipes) != 0) {
         return 3;
     }
     struct termios attributes;
-    int status = (tcgetattr(pipes[0], &attributes) == -1 && errno == ENOTTY) ? 0 : 4;
+    int status = (tcgetattr(pipes[0], &attributes) == -1 && errno == ENOTTY
+                  && grantpt(pipes[0]) == -1 && errno == EINVAL
+                  && unlockpt(pipes[0]) == -1 && errno == EINVAL
+                  && ptsname_r(pipes[0], name, sizeof(name)) == EINVAL) ? 0 : 4;
 
     if (close(pipes[0]) != 0 || close(pipes[1]) != 0) {
         return 5;
@@ -466,6 +507,169 @@ static int check_pty_session(int close_manager)
     return 0;
 }
 
+static int check_pty_job_flow_winch(void)
+{
+    int master = posix_openpt(O_RDWR | O_NOCTTY);
+    int ready[2];
+    int go[2];
+    char buf[8];
+    struct termios t;
+
+    if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0
+        || pipe(ready) != 0 || pipe(go) != 0) {
+        return 50;
+    }
+    int slave = open("/dev/pts/0", O_RDWR | O_NOCTTY);
+    if (slave < 0 || tcgetattr(slave, &t) != 0) {
+        return 51;
+    }
+    t.c_iflag |= IXON;
+    t.c_lflag |= TOSTOP;
+    if (tcsetattr(slave, TCSANOW, &t) != 0 || tcgetattr(slave, &t) != 0
+        || (t.c_iflag & IXON) == 0 || (t.c_lflag & TOSTOP) == 0) {
+        return 52;
+    }
+    /* PTY software flow control: TCOOFF/VSTART, VSTOP/TCOON, and tcsendbreak. */
+    if (fcntl(master, F_SETFL, O_NONBLOCK) != 0
+        || write(slave, "ab", 2) != 2 || tcflow(slave, TCOOFF) != 0
+        || read(master, buf, sizeof(buf)) != -1 || errno != EAGAIN
+        || write(master, "\021", 1) != 1 || read(master, buf, sizeof(buf)) != 2 || memcmp(buf, "ab", 2) != 0
+        || write(slave, "cd", 2) != 2 || write(master, "\023", 1) != 1
+        || read(master, buf, sizeof(buf)) != -1 || errno != EAGAIN
+        || tcflow(slave, TCOON) != 0 || read(master, buf, sizeof(buf)) != 2 || memcmp(buf, "cd", 2) != 0
+        || tcsendbreak(slave, 0) != 0 || fcntl(master, F_SETFL, 0) != 0) {
+        return 53;
+    }
+
+    pid_t leader = fork();
+    if (leader == 0) {
+        int bg_go[2];
+        int fg_go[2];
+        int st;
+        char ch;
+
+        if (setsid() != getpid() || close(master) != 0 || close(ready[0]) != 0 || close(go[1]) != 0
+            || ioctl(slave, TIOCSCTTY, 0) != 0 || pipe(bg_go) != 0 || pipe(fg_go) != 0) {
+            _exit(54);
+        }
+        /* Non-orphaned background child: SIGTTIN stop, TOSTOP SIGTTOU stop, tcsetattr SIGTTOU stop,
+         * and SIGTTOU SIG_IGN allow for write/tcsetattr/tcflow/tcsendbreak. */
+        pid_t bg = fork();
+        if (bg == 0) {
+            struct termios ct;
+            if (setpgid(0, 0) != 0 || close(bg_go[1]) != 0 || close(fg_go[0]) != 0 || close(fg_go[1]) != 0
+                || close(ready[1]) != 0 || close(go[0]) != 0
+                || read(bg_go[0], &ch, 1) != 1 || close(bg_go[0]) != 0 || tcgetattr(slave, &ct) != 0) {
+                _exit(55);
+            }
+            if (read(slave, &ch, 1) != -1 || errno != EINTR) {
+                _exit(56);
+            }
+            if (write(slave, "X", 1) != -1 || errno != EINTR) {
+                _exit(57);
+            }
+            if (tcsetattr(slave, TCSANOW, &ct) != -1 || errno != EINTR) {
+                _exit(58);
+            }
+            if (signal(SIGTTOU, SIG_IGN) == SIG_ERR
+                || write(slave, "Z", 1) != 1
+                || tcsetattr(slave, TCSANOW, &ct) != 0
+                || tcflow(slave, TCOON) != 0
+                || tcsendbreak(slave, 0) != 0) {
+                _exit(59);
+            }
+            _exit(0);
+        }
+        if (bg < 0 || close(bg_go[0]) != 0 || setpgid(bg, bg) != 0
+            || write(bg_go[1], "b", 1) != 1 || close(bg_go[1]) != 0) {
+            _exit(60);
+        }
+        if (waitpid(bg, &st, WUNTRACED) != bg || !WIFSTOPPED(st) || WSTOPSIG(st) != SIGTTIN
+            || kill(-bg, SIGCONT) != 0) {
+            _exit(61);
+        }
+        if (waitpid(bg, &st, WUNTRACED) != bg || !WIFSTOPPED(st) || WSTOPSIG(st) != SIGTTOU
+            || kill(-bg, SIGCONT) != 0) {
+            _exit(62);
+        }
+        if (waitpid(bg, &st, WUNTRACED) != bg || !WIFSTOPPED(st) || WSTOPSIG(st) != SIGTTOU
+            || kill(-bg, SIGCONT) != 0) {
+            _exit(63);
+        }
+        if (waitpid(bg, &st, 0) != bg || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+            _exit(WIFEXITED(st) ? WEXITSTATUS(st) : 64);
+        }
+
+        /* PTY SIGWINCH: delivered once on change, not on identical tcsetwinsize. */
+        sigset_t wmask, omask;
+        struct sigaction wsa = {.sa_handler = record_winch};
+        struct winsize rb = {0};
+
+        winch_received = 0;
+        if (sigemptyset(&wsa.sa_mask) != 0 || sigaction(SIGWINCH, &wsa, NULL) != 0
+            || signal(SIGALRM, record_alarm) == SIG_ERR
+            || sigemptyset(&wmask) != 0 || sigaddset(&wmask, SIGWINCH) != 0
+            || sigprocmask(SIG_BLOCK, &wmask, &omask) != 0
+            || write(ready[1], "r", 1) != 1
+            || wait_for_winch(&omask, 1) != 0
+            || sigprocmask(SIG_SETMASK, &omask, NULL) != 0
+            || write(ready[1], "a", 1) != 1 || close(ready[1]) != 0
+            || read(go[0], &ch, 1) != 1 || close(go[0]) != 0
+            || kill(getpid(), 0) != 0 || winch_received != 1
+            || tcgetwinsize(slave, &rb) != 0 || rb.ws_row != 33 || rb.ws_col != 99) {
+            _exit(65);
+        }
+
+        /* Orphaned background group: leader's parent is in another session, so once fg_child
+         * owns foreground, leader's pgrp is orphaned -> EIO on read, TOSTOP write, tcflush,
+         * and allowed write + tcsetpgrp when SIGTTOU is ignored! */
+        pid_t fg = fork();
+        if (fg == 0) {
+            if (setpgid(0, 0) != 0 || close(fg_go[1]) != 0 || read(fg_go[0], &ch, 1) != 1) {
+                _exit(66);
+            }
+            _exit(0);
+        }
+        if (fg < 0 || close(fg_go[0]) != 0 || setpgid(fg, fg) != 0 || tcsetpgrp(slave, fg) != 0) {
+            _exit(67);
+        }
+        if (read(slave, &ch, 1) != -1 || errno != EIO
+            || write(slave, "O", 1) != -1 || errno != EIO
+            || tcflush(slave, TCIFLUSH) != -1 || errno != EIO
+            || signal(SIGTTOU, SIG_IGN) == SIG_ERR
+            || write(slave, "I", 1) != 1
+            || tcsetpgrp(slave, getpid()) != 0
+            || write(fg_go[1], "q", 1) != 1 || close(fg_go[1]) != 0
+            || waitpid(fg, &st, 0) != fg || !WIFEXITED(st) || WEXITSTATUS(st) != 0
+            || close(slave) != 0) {
+            _exit(68);
+        }
+        _exit(0);
+    }
+    if (leader < 0 || close(slave) != 0 || close(ready[1]) != 0 || close(go[0]) != 0) {
+        return 69;
+    }
+    struct winsize resized = {.ws_row = 33, .ws_col = 99};
+    int status;
+    char ch;
+    if (read(ready[0], &ch, 1) != 1 || ch != 'r'
+        || tcsetwinsize(master, &resized) != 0
+        || read(ready[0], &ch, 1) != 1 || ch != 'a' || close(ready[0]) != 0
+        || tcsetwinsize(master, &resized) != 0
+        || kill(leader, 0) != 0 || write(go[1], "w", 1) != 1 || close(go[1]) != 0
+        || waitpid(leader, &status, 0) != leader || !WIFEXITED(status)) {
+        return 70;
+    }
+    if (WEXITSTATUS(status) != 0) {
+        return WEXITSTATUS(status);
+    }
+    if (read(master, buf, sizeof(buf)) != 2 || memcmp(buf, "ZI", 2) != 0 || close(master) != 0) {
+        return 71;
+    }
+    puts("MICROS_TERMIOS_JOB_FLOW_PASS");
+    return 0;
+}
+
 int main(void)
 {
     struct termios original;
@@ -513,6 +717,7 @@ int main(void)
             status = 39;
         } else {
             puts("MICROS_TERMIOS_PTY_SESSION_PASS");
+            status = check_pty_job_flow_winch();
         }
     }
     if (status != 0) {

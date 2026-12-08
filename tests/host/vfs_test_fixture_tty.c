@@ -242,11 +242,31 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
             sizeof(struct micros_termios_wire)
         ) != NULL ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_GRANT;
         break;
+    case MICROS_VFS_TTY_SET_WINSIZE:
+        response->result = MICROS_TTY_RESULT_OK;
+        response->transferred_count = request->count != fixture->tty_winsize_packed ? 1 : 0;
+        fixture->tty_winsize_packed = request->count;
+        break;
+    case MICROS_VFS_TTY_GET_WINSIZE:
+        response->result = MICROS_TTY_RESULT_OK;
+        response->transferred_count = fixture->tty_winsize_packed;
+        break;
+    case MICROS_VFS_TTY_DRAIN:
+        ++fixture->tty_drain_calls;
+        response->result = fixture->tty_output_busy ? MICROS_TTY_RESULT_AGAIN : MICROS_TTY_RESULT_OK;
+        break;
+    case MICROS_VFS_TTY_FLOW:
+        fixture->tty_last_flow_action = request->flags;
+        if (request->flags == MICROS_TERMIOS_TCOOFF) {
+            fixture->tty_output_stopped = true;
+        } else if (request->flags == MICROS_TERMIOS_TCOON) {
+            fixture->tty_output_stopped = false;
+        }
+        response->result = request->flags <= MICROS_TERMIOS_TCION
+            ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_MALFORMED;
+        break;
     case MICROS_VFS_TTY_GET_TERMIOS:
     case MICROS_VFS_TTY_FLUSH:
-    case MICROS_VFS_TTY_GET_WINSIZE:
-    case MICROS_VFS_TTY_SET_WINSIZE:
-    case MICROS_VFS_TTY_DRAIN:
         response->result = MICROS_TTY_RESULT_BAD_TYPE;
         break;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)

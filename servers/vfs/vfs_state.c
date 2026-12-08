@@ -213,7 +213,8 @@ static enum micros_vfs_core_error validate_processes(
         size_t other_slot;
 
         if (process->state == MICROS_VFS_PROCESS_FREE) {
-            if (!free_process_is_canonical(process)) {
+            if (!free_process_is_canonical(process)
+                || !vfs_bytes_are_zero(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]))) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             continue;
@@ -241,6 +242,48 @@ static enum micros_vfs_core_error validate_processes(
             || process->cred_reserved != 0
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (!process->bg_ttin_pending) {
+            if (!vfs_bytes_are_zero(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]))) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        } else {
+            const struct micros_vfs_bg_job *job = &state->bg_jobs[process_slot];
+
+            if (!vfs_bytes_are_zero(job->reserved, sizeof(job->reserved))
+                || job->pty > MICROS_VFS_PTY_CAPACITY
+                || job->descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY
+                || state->pipe_waiters[process_slot].reply_token != 0
+                || state->pty_waiters[process_slot].pair != 0
+                || state->pending.endpoint == process->endpoint
+                || (job->is_ttou
+                    ? ((job->type != MICROS_VFS_MESSAGE_WRITE || job->count == 0
+                        || job->count > MICROS_VFS_TRANSFER_MAX
+                        || job->grant == 0 || job->grant == MICROS_GRANT_NONE
+                        || job->count > UINT64_MAX - job->grant_offset)
+                       && job->type != MICROS_VFS_MESSAGE_TTY_IOCTL)
+                    : (job->type != 0 && job->type != MICROS_VFS_MESSAGE_READ))) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            if (job->type != 0) {
+                uint16_t file_ref = process->descriptors[job->descriptor];
+
+                if (!vfs_reference_is_valid(file_ref, MICROS_VFS_OPEN_FILE_CAPACITY)) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                const struct micros_vfs_open_file *file = &state->open_files[file_ref - 1];
+
+                if (file->state != MICROS_VFS_OPEN_FILE_ACTIVE
+                    || (job->pty == 0
+                        ? file->kind != MICROS_VFS_OBJECT_CONSOLE
+                        : (file->kind != MICROS_VFS_OBJECT_PTY_SLAVE || file->pty != job->pty))
+                    || (job->type == MICROS_VFS_MESSAGE_WRITE
+                        && (file->access & MICROS_VFS_ACCESS_WRITE) == 0)
+                    || (job->type == MICROS_VFS_MESSAGE_READ
+                        && (file->access & MICROS_VFS_ACCESS_READ) == 0)) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+            }
         }
         for (size_t g = process->ngroups; g < MICROS_CRED_GROUPS_MAX; ++g) {
             if (process->groups[g] != 0) {
@@ -1298,13 +1341,18 @@ enum micros_vfs_core_error vfs_state_validate_runtime(
         || state->pm_endpoint == state->ramfs_endpoint
         || state->pm_endpoint == state->tty_endpoint
         || state->ramfs_endpoint == state->tty_endpoint
-        || state->reserved != 0 || state->reserved_padding != 0
+        || state->reserved != 0
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (state->phase == MICROS_VFS_PHASE_READY_UNMOUNTED) {
         if (
-            !vfs_bytes_are_zero(
+            state->console_tostop
+            || !vfs_bytes_are_zero(
+                state->bg_jobs,
+                sizeof(state->bg_jobs)
+            )
+            || !vfs_bytes_are_zero(
                 state->processes,
                 sizeof(state->processes)
             )

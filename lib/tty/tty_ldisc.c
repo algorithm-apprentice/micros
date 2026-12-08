@@ -157,18 +157,17 @@ void micros_tty_ldisc_set_termios(
     }
     was_canon = ld_is_canon(ld);
     ld->termios.c_iflag = supported_flags(ld->termios.c_iflag, t->c_iflag,
-        MICROS_TERMIOS_ISTRIP | MICROS_TERMIOS_IGNCR | MICROS_TERMIOS_ICRNL | MICROS_TERMIOS_INLCR);
+        MICROS_TERMIOS_ISTRIP | MICROS_TERMIOS_IGNCR | MICROS_TERMIOS_ICRNL | MICROS_TERMIOS_INLCR
+        | MICROS_TERMIOS_IXON | MICROS_TERMIOS_IXANY);
     ld->termios.c_oflag = supported_flags(ld->termios.c_oflag, t->c_oflag,
         MICROS_TERMIOS_OPOST | MICROS_TERMIOS_ONLCR | MICROS_TERMIOS_OCRNL);
     ld->termios.c_lflag = supported_flags(ld->termios.c_lflag, t->c_lflag,
         MICROS_TERMIOS_ISIG | MICROS_TERMIOS_ICANON | MICROS_TERMIOS_ECHO | MICROS_TERMIOS_ECHOE
-        | MICROS_TERMIOS_ECHOK | MICROS_TERMIOS_ECHONL | MICROS_TERMIOS_NOFLSH);
+        | MICROS_TERMIOS_ECHOK | MICROS_TERMIOS_ECHONL | MICROS_TERMIOS_NOFLSH | MICROS_TERMIOS_TOSTOP);
     ld->termios.c_ispeed = t->c_ispeed;
     ld->termios.c_ospeed = t->c_ospeed;
     for (size_t i = MICROS_TERMIOS_VEOF; i <= MICROS_TERMIOS_VTIME; ++i) {
-        if (i != MICROS_TERMIOS_VSTART && i != MICROS_TERMIOS_VSTOP) {
-            ld->termios.c_cc[i] = t->c_cc[i];
-        }
+        ld->termios.c_cc[i] = t->c_cc[i];
     }
     now_canon = ld_is_canon(ld);
     if (flush_input) {
@@ -252,6 +251,19 @@ uint8_t micros_tty_ldisc_signal_character(const struct micros_tty_ldisc *ld, uin
     return ld_translate_byte(ld->termios.c_iflag, &byte) ? ld_signal(ld, byte) : 0;
 }
 
+bool micros_tty_ldisc_is_immediate_control(const struct micros_tty_ldisc *ld, uint8_t byte)
+{
+    if (!ld_translate_byte(ld->termios.c_iflag, &byte)) {
+        return false;
+    }
+    if ((ld->termios.c_iflag & MICROS_TERMIOS_IXON) != 0
+        && (ld_cc_matches(ld, MICROS_TERMIOS_VSTOP, byte)
+            || ld_cc_matches(ld, MICROS_TERMIOS_VSTART, byte))) {
+        return true;
+    }
+    return ld_signal(ld, byte) != 0;
+}
+
 static bool ld_push_entry(
     struct micros_tty_ldisc *ld,
     uint8_t byte,
@@ -328,6 +340,28 @@ static bool ld_input_byte(
 
     if (!ld_translate_byte(iflag, &byte)) {
         return true;
+    }
+
+    /* Software output flow control (IXON/IXANY), checked before ISIG per MINIX baseline. */
+    if ((iflag & MICROS_TERMIOS_IXON) != 0) {
+        if (ld_cc_matches(ld, MICROS_TERMIOS_VSTOP, byte)) {
+            if (!ld->output_stopped) {
+                ld->output_stopped = true;
+                effects->output_flow_changed = true;
+            }
+            return true;
+        }
+        if (ld_cc_matches(ld, MICROS_TERMIOS_VSTART, byte)) {
+            if (ld->output_stopped) {
+                ld->output_stopped = false;
+                effects->output_flow_changed = true;
+            }
+            return true;
+        }
+        if (ld->output_stopped && (iflag & MICROS_TERMIOS_IXANY) != 0) {
+            ld->output_stopped = false;
+            effects->output_flow_changed = true;
+        }
     }
 
     /* ISIG signal characters (active in both canonical and noncanonical modes if ISIG is set). */

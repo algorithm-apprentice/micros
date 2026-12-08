@@ -24,6 +24,7 @@ struct micros_tty_ldisc_effects {
     uint8_t echo[4];
     uint8_t signal_event;
     bool input_dropped;
+    bool output_flow_changed;
 };
 
 struct micros_tty_ldisc {
@@ -34,6 +35,7 @@ struct micros_tty_ldisc {
     uint16_t input_count;
     uint16_t current_line_length;
     uint16_t completed_line_count;
+    bool output_stopped;
 };
 
 void micros_tty_termios_init_default(struct micros_termios_wire *termios);
@@ -65,6 +67,7 @@ bool micros_tty_ldisc_stream_byte(
 );
 
 uint8_t micros_tty_ldisc_signal_character(const struct micros_tty_ldisc *ldisc, uint8_t byte);
+bool micros_tty_ldisc_is_immediate_control(const struct micros_tty_ldisc *ldisc, uint8_t byte);
 
 bool micros_tty_ldisc_read_ready(
     const struct micros_tty_ldisc *ldisc,

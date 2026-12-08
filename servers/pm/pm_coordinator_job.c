@@ -739,7 +739,7 @@ static enum micros_pm_coordinator_error post_pty_input_signals(
     const struct micros_pm_coordinator_control_result *event
 )
 {
-    static const uint32_t signals[] = {MICROS_SIGINT, MICROS_SIGQUIT, MICROS_SIGTSTP};
+    static const uint32_t signals[] = {MICROS_SIGINT, MICROS_SIGQUIT, MICROS_SIGTSTP, MICROS_SIGWINCH};
     const struct micros_pm_process_handle none = {0};
 
     for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); ++i) {
@@ -1077,8 +1077,11 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
         uint64_t pid = 0;
         uint64_t reply_args[5] = {0, 0, 0, 0, 0};
         struct micros_pm_coordinator_control_result reply_res;
-        bool reject_io = true;
-        bool send_sigttin = false;
+        uint64_t job_flags;
+        bool is_pty;
+        bool is_ttou;
+        uint64_t reply_mode = MICROS_VFS_BG_TTIN_REPLY_IO;
+        uint32_t send_signal = 0;
         uint64_t target_pgid = 0;
         uint64_t target_sid = 0;
 
@@ -1095,30 +1098,32 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
             return MICROS_PM_COORDINATOR_OK;
         }
         ep = (micros_endpoint_t)peek_res.output[0];
+        job_flags = peek_res.output[1];
+        is_pty = (job_flags & MICROS_VFS_BG_JOB_PTY) != 0;
+        is_ttou = (job_flags & MICROS_VFS_BG_JOB_TTOU) != 0;
         if (micros_pm_find_running_by_endpoint(table, ep, &target, &pid) == MICROS_PM_MODEL_OK) {
             const struct micros_pm_process_record *rec = &table->records[target.slot];
-            uint64_t ttin_bit = MICROS_SIGNAL_BIT(MICROS_SIGTTIN);
+            uint32_t signo = is_ttou ? MICROS_SIGTTOU : MICROS_SIGTTIN;
+            uint64_t sig_bit = MICROS_SIGNAL_BIT(signo);
+            bool not_bg = is_pty
+                ? ((job_flags & MICROS_VFS_BG_JOB_NOT_BG) != 0)
+                : (!rec->has_ctty
+                   || table->ctty_sid == 0
+                   || rec->sid != table->ctty_sid
+                   || rec->pgid == table->ctty_fg_pgid);
 
             target_pgid = rec->pgid;
             target_sid = rec->sid;
-            if (
-                !rec->has_ctty
-                || table->ctty_sid == 0
-                || rec->sid != table->ctty_sid
-                || rec->pgid == table->ctty_fg_pgid
-            ) {
-                reject_io = false;
-                send_sigttin = false;
-            } else if (
-                (rec->signals.ignored & ttin_bit) == 0
-                && (rec->signals.mask & ttin_bit) == 0
-                && !pm_job_is_pgrp_orphaned(table, target_pgid, target_sid)
-            ) {
-                reject_io = false;
-                send_sigttin = true;
+            if (not_bg) {
+                reply_mode = is_ttou ? MICROS_VFS_BG_TTIN_REPLY_ALLOW : MICROS_VFS_BG_TTIN_REPLY_EINTR;
+            } else if ((rec->signals.ignored & sig_bit) != 0 || (rec->signals.mask & sig_bit) != 0) {
+                reply_mode = is_ttou ? MICROS_VFS_BG_TTIN_REPLY_ALLOW : MICROS_VFS_BG_TTIN_REPLY_IO;
+            } else if (!pm_job_is_pgrp_orphaned(table, target_pgid, target_sid)) {
+                reply_mode = MICROS_VFS_BG_TTIN_REPLY_EINTR;
+                send_signal = signo;
             }
         }
-        reply_args[0] = reject_io ? MICROS_VFS_BG_TTIN_REPLY_IO : MICROS_VFS_BG_TTIN_REPLY_EINTR;
+        reply_args[0] = reply_mode;
         reply_args[1] = ep;
         if (
             pm_coordinator_vfs_exchange(
@@ -1129,10 +1134,10 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
-        if (send_sigttin && target_pgid != 0) {
+        if (send_signal != 0 && target_pgid != 0) {
             enum micros_pm_coordinator_error err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context, target_pgid, target_sid,
-                MICROS_SIGTTIN, none, 0, NULL, false, NULL, NULL, NULL
+                send_signal, none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
@@ -1193,6 +1198,16 @@ enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGTSTP,
+                none, 0, NULL, false, NULL, NULL, NULL
+            );
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+        }
+        if ((events & MICROS_VFS_PM_EVENT_SIGWINCH) != 0) {
+            err = pm_job_post_signal_to_pgrp(
+                coordinator, backend, backend_context,
+                table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGWINCH,
                 none, 0, NULL, false, NULL, NULL, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {

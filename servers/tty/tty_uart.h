@@ -41,6 +41,8 @@ struct micros_tty_uart_state {
     uint64_t initialization_magic;
     uint8_t interrupt_enable;
     uint8_t modem_control;
+    bool output_stopped;
+    uint8_t reserved;
     uint16_t raw_head;
     uint16_t raw_tail;
     uint16_t raw_count;
@@ -131,6 +133,13 @@ enum micros_tty_uart_error micros_tty_uart_flush(
     struct micros_tty_uart_state *uart,
     const struct micros_tty_uart_bus *bus,
     uint32_t queue
+);
+
+enum micros_tty_uart_error micros_tty_uart_set_output_stopped(
+    struct micros_tty_uart_state *uart,
+    const struct micros_tty_uart_bus *bus,
+    struct micros_tty_state *terminal,
+    bool stopped
 );
 
 enum micros_tty_uart_error micros_tty_uart_drain(

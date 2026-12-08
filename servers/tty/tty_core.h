@@ -48,6 +48,7 @@ struct micros_tty_effects {
     uint8_t echo_count;
     uint8_t echo[3];
     uint8_t signal_event;
+    bool output_flow_changed;
 };
 
 struct micros_tty_state {

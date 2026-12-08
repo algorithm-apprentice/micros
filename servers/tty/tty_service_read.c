@@ -234,6 +234,13 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
 
         state->terminal.input_ticks[index] = arrival;
     }
+    if (effects.output_flow_changed) {
+        if (micros_tty_uart_set_output_stopped(
+                io->uart, io->bus, &state->terminal, state->terminal.ldisc.output_stopped
+            ) != MICROS_TTY_UART_OK) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+    }
     for (size_t index = 0; index < effects.echo_count; ++index) {
         struct micros_tty_uart_output_effects output;
         uint64_t dropped;
@@ -254,7 +261,16 @@ enum micros_tty_service_error micros_tty_service_receive_byte(
             return MICROS_TTY_SERVICE_ERROR_INVARIANT;
         }
     }
-    *notification = effects.signal_event;
+    if (effects.output_flow_changed && !state->terminal.ldisc.output_stopped && state->pending_write.active) {
+        uint64_t write_notification = 0;
+
+        error = micros_tty_service_complete_write(state, io, &write_notification);
+        if (error != MICROS_TTY_SERVICE_OK) {
+            return error;
+        }
+        *notification |= write_notification;
+    }
+    *notification |= effects.signal_event;
     if (previous_count < MICROS_TTY_INPUT_CAPACITY && state->terminal.ldisc.input_count == MICROS_TTY_INPUT_CAPACITY) {
         uint64_t read_notification = 0;
 

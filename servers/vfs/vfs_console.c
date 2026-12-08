@@ -115,7 +115,6 @@ enum micros_vfs_core_error vfs_console_handle_read(
         .interval = request->read_interval,
     };
     struct micros_vfs_tty_response response = {0};
-    struct micros_vfs_process_record *proc = &state->processes[process_slot];
     enum micros_vfs_result result;
     micros_grant_t grant = MICROS_GRANT_NONE;
 
@@ -123,29 +122,10 @@ enum micros_vfs_core_error vfs_console_handle_read(
         tty_request.flags |= MICROS_TTY_READ_FLAG_DEADLINE;
     }
 
-    if (
-        proc->has_ctty
-        && state->ctty_sid != 0
-        && proc->sid == state->ctty_sid
-        && proc->pgid != state->ctty_fg_pgid
-    ) {
-        if (proc->bg_ttin_pending) {
-            *immediate_result = MICROS_VFS_RESULT_BUSY;
-            return MICROS_VFS_CORE_OK;
-        }
-        if (io == NULL || io->notify_pm == NULL) {
-            *immediate_result = MICROS_VFS_RESULT_IO;
-            return MICROS_VFS_CORE_OK;
-        }
-        proc->bg_ttin_pending = true;
-        proc->bg_ttin_reply_token = request->reply_token;
-        if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_BG_TTIN)) {
-            proc->bg_ttin_pending = false;
-            proc->bg_ttin_reply_token = 0;
-            *immediate_result = MICROS_VFS_RESULT_IO;
-            return MICROS_VFS_CORE_OK;
-        }
-        *immediate_result = MICROS_VFS_RESULT_OK;
+    if (vfs_is_background_tty(state, process_slot, &state->open_files[open_file_slot])) {
+        (void)vfs_park_bg_job(
+            state, process_slot, &state->open_files[open_file_slot], request, false, io, immediate_result
+        );
         return MICROS_VFS_CORE_OK;
     }
 
@@ -350,6 +330,7 @@ enum micros_vfs_core_error vfs_console_handle_write(
     size_t open_file_slot,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
+    bool allow_bg,
     enum micros_vfs_result *immediate_result
 )
 {
@@ -362,6 +343,21 @@ enum micros_vfs_core_error vfs_console_handle_write(
     enum micros_vfs_core_error error;
     enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
     micros_grant_t grant = MICROS_GRANT_NONE;
+
+    if (!allow_bg && state->console_tostop
+        && vfs_is_background_tty(state, process_slot, &state->open_files[open_file_slot])) {
+        error = vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result);
+        if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+            if (error == MICROS_VFS_CORE_OK) {
+                *immediate_result = result;
+            }
+            return error;
+        }
+        (void)vfs_park_bg_job(
+            state, process_slot, &state->open_files[open_file_slot], request, true, io, immediate_result
+        );
+        return MICROS_VFS_CORE_OK;
+    }
 
     error = prepare_console_write_transfer(
         state,
@@ -687,6 +683,9 @@ enum micros_vfs_core_error vfs_console_handle_notification(
         }
         if ((signal_events & MICROS_TTY_EVENT_SIGTSTP) != 0) {
             pm_events |= MICROS_VFS_PM_EVENT_SIGTSTP;
+        }
+        if ((signal_events & MICROS_TTY_EVENT_SIGWINCH) != 0) {
+            pm_events |= MICROS_VFS_PM_EVENT_SIGWINCH;
         }
         if (pm_events != 0) {
             (void)io->notify_pm(io->context, pm_events);

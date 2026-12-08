@@ -186,6 +186,7 @@ static bool init_shell_terminal_empty(
         && uart->output_count == 0
         && uart->output_head == uart->output_tail
         && uart->output_head < MICROS_TTY_UART_OUTPUT_CAPACITY
+        && !uart->output_stopped
         && (uart->interrupt_enable & UINT8_C(0x02)) == 0;
 }
 

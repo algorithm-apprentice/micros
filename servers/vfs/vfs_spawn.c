@@ -1433,6 +1433,8 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
         || !vfs_find_process(state, request->child_endpoint, &process_slot)
         || state->pending.endpoint == request->child_endpoint
         || state->pipe_waiters[process_slot].pipe != 0
+        || state->pty_waiters[process_slot].pair != 0
+        || state->processes[process_slot].bg_ttin_pending
     ) {
         vfs_prepare_control_result(
             request,

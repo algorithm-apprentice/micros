@@ -191,6 +191,15 @@ bool vfs_pty_path_is_selected(const uint8_t *path, uint32_t length);
 bool vfs_ctty_path_is_selected(const uint8_t *path, uint32_t length);
 uint16_t vfs_pty_for_session(const struct micros_vfs_state *state, uint64_t session);
 bool vfs_has_console(const struct micros_vfs_state *state, const struct micros_vfs_process_record *process);
+bool vfs_is_background_tty(
+    const struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file
+);
+bool vfs_park_bg_job(
+    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file,
+    const struct micros_vfs_request *request, bool is_ttou, const struct micros_vfs_io *io,
+    enum micros_vfs_result *immediate_result
+);
+bool vfs_pty_post_signal(struct micros_vfs_pty *pair, uint8_t signal_event, const struct micros_vfs_io *io);
 enum micros_vfs_core_error vfs_pty_detach_session(
     struct micros_vfs_pty *pair, const struct micros_vfs_io *io, bool manager_closed
 );
@@ -220,7 +229,8 @@ enum micros_vfs_core_error vfs_pty_ioctl(
 );
 enum micros_vfs_core_error vfs_pty_transfer(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_open_file *file,
-    const struct micros_vfs_request *request, const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io, bool allow_bg,
+    struct micros_vfs_result_action *action
 );
 enum micros_vfs_core_error vfs_pty_release(
     struct micros_vfs_state *state, const struct micros_vfs_open_file *file, const struct micros_vfs_io *io
@@ -243,7 +253,7 @@ enum micros_vfs_core_error vfs_copy_tty_control_buffer(
 );
 enum micros_vfs_core_error vfs_tty_handle_ioctl(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_request *request,
-    const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+    const struct micros_vfs_io *io, bool allow_bg, struct micros_vfs_result_action *action
 );
 
 enum micros_vfs_core_error vfs_console_call(
@@ -439,6 +449,7 @@ enum micros_vfs_core_error vfs_console_handle_write(
     size_t open_file_slot,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
+    bool allow_bg,
     enum micros_vfs_result *immediate_result
 );
 
