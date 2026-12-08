@@ -351,7 +351,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
     }
     if (
         open_file->state != MICROS_VFS_OPEN_FILE_ACTIVE
-        || open_file->reserved != 0
+        || !vfs_bytes_are_zero(open_file->reserved, sizeof(open_file->reserved))
         || open_file->access == 0
         || (
             open_file->access
@@ -1066,6 +1066,7 @@ validate_spawn_descriptor_state(
             || spawn->child_endpoint == state->tty_endpoint
             || child->state != MICROS_VFS_PROCESS_ACTIVE
             || child->endpoint != spawn->child_endpoint
+            || child->semantic_pid != spawn->semantic_pid
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }

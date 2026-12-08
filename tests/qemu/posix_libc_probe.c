@@ -441,7 +441,19 @@ static int check_fs_and_errno(void)
 
                 (void)close(c2p[0]);
                 (void)close(p2c[1]);
-                /* Verify fork did NOT inherit locks: F_GETLK sees parent's WRLCK + PID. */
+                /* Verify fork did NOT inherit locks: F_GETLK sees parent's WRLCK + PID,
+                 * and F_GETLK on unlocked range sets ONLY l_type=F_UNLCK leaving other fields intact. */
+                memset(&cfl, 0, sizeof(cfl));
+                cfl.l_type = F_WRLCK;
+                cfl.l_whence = SEEK_CUR;
+                cfl.l_start = 100;
+                cfl.l_len = 10;
+                cfl.l_pid = 777;
+                if (fcntl(lfd, F_GETLK, &cfl) != 0 || cfl.l_type != F_UNLCK
+                    || cfl.l_whence != SEEK_CUR || cfl.l_start != 100
+                    || cfl.l_len != 10 || cfl.l_pid != 777) {
+                    _exit(80);
+                }
                 memset(&cfl, 0, sizeof(cfl));
                 cfl.l_type = F_RDLCK;
                 cfl.l_whence = SEEK_SET;
@@ -516,6 +528,7 @@ static int check_fs_and_errno(void)
                     lsev.sigev_value.sival_int = 0;
                     memset(&lits, 0, sizeof(lits));
                     lits.it_value.tv_nsec = 20000000L;
+                    lits.it_interval.tv_nsec = 20000000L;
                     cfl.l_type = F_WRLCK;
                     cfl.l_start = 0;
                     cfl.l_len = 10;

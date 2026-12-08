@@ -211,7 +211,7 @@ struct micros_vfs_open_file {
     uint8_t state;
     uint8_t kind;
     uint8_t access;
-    uint8_t reserved;
+    uint8_t reserved[3];
 };
 
 _Static_assert(
@@ -365,7 +365,7 @@ struct micros_vfs_bg_job {
 
 struct micros_vfs_flock_entry {
     uint64_t start;
-    uint64_t end; /* Inclusive end byte offset, or UINT64_MAX for to-EOF. */
+    uint64_t end; /* Inclusive end byte offset (INT64_MAX represents to-EOF). */
     uint16_t vnode; /* 0 = free; 1..MICROS_VFS_VNODE_CAPACITY. */
     uint16_t owner_slot; /* 1..MICROS_VFS_PROCESS_CAPACITY (one-based). */
     uint8_t lock_type; /* MICROS_VFS_LOCK_RD or MICROS_VFS_LOCK_WR. */

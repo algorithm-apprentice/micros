@@ -3241,14 +3241,33 @@ static bool advisory_record_locks_test(struct vfs_core_test_context *context)
     /* Splitting [0, 2] by unlocking [1, 1] needs 1 extra slot -> NO_LOCKS, leaving [0, 2] untouched! */
     req = flock_request(p1, 1400, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 1, 1);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NO_LOCKS);
-    /* Adding a 129th segment also returns NO_LOCKS; unlocking [0, EOF] frees all 128 slots! */
+    /* Adding a 129th disjoint segment returns NO_LOCKS; prefix/suffix re-locks and bridging succeed! */
     req = flock_request(p1, 1401, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 1000, 1);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NO_LOCKS);
+    req = flock_request(p1, 14010, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 2);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p1, 14011, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 1, 2);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    /* Bridging [0, 2] and [4, 6] via adjacent [3, 3] merges into [0, 6] and frees 1 slot! */
+    req = flock_request(p1, 14012, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 3, 1);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = flock_request(p1, 1402, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 0, 0);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
 
-    /* 6. Coalesced [0, INT64_MAX] reports l_len = 0 cleanly in F_GETLK! */
+    /* 6. Unlocking INT64_MAX on a to-EOF lock trims cleanly to [0, INT64_MAX - 1];
+     * coalesced [0, INT64_MAX] reports l_len = 0 cleanly in F_GETLK! */
     CHECK(fork_test_process(context, p1, p2, 21, 1403));
+    req = flock_request(p1, 14030, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p1, 14031, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, INT64_MAX, 1);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    req = flock_request(p2, 14032, fd_rw, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == MICROS_VFS_LOCK_WR && act.position == 0 && act.transferred_count == (uint64_t)INT64_MAX);
+    req = flock_request(p1, 14033, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 0, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
     req = flock_request(p1, 1404, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 1);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = flock_request(p1, 1405, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 1, INT64_MAX);
@@ -3256,7 +3275,58 @@ static bool advisory_record_locks_test(struct vfs_core_test_context *context)
     req = flock_request(p2, 1406, fd_rw, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 1);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
           && act.descriptor == MICROS_VFS_LOCK_WR && act.position == 0 && act.transferred_count == 0);
-    CHECK(exit_process(context, p2));
+
+    /* 7. dup2(fd, fd) preserves lock, while dup2(fd1, fd2) on same open file description releases locks
+     * and wakes parked F_SETLKW waiter; EXIT_PROCESS of holder also wakes parked waiter! */
+    {
+        struct micros_vfs_request dreq = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP);
+        uint32_t fd_dup;
+
+        dreq.source = p1;
+        dreq.reply_token = 1410;
+        dreq.descriptor = fd_rw;
+        CHECK(dispatch(context, &dreq, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd_dup = act.descriptor;
+
+        /* dup2(fd_rw, fd_rw) is a no-op and preserves p1's lock! */
+        dreq = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+        dreq.source = p1;
+        dreq.reply_token = 1411;
+        dreq.descriptor = fd_rw;
+        dreq.target_descriptor = fd_rw;
+        CHECK(dispatch(context, &dreq, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = flock_request(p2, 1412, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 5);
+        CHECK(dispatch(context, &req, &act) && !act.active);
+
+        /* dup2(fd_rw, fd_dup) closes fd_dup (same open file!) -> releases p1's lock and wakes p2! */
+        context->fixture.async_reply_count = 0;
+        dreq.reply_token = 1413;
+        dreq.descriptor = fd_rw;
+        dreq.target_descriptor = fd_dup;
+        CHECK(dispatch(context, &dreq, &act) && act.result == MICROS_VFS_RESULT_OK
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 1412
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_dup, MICROS_VFS_RESULT_OK));
+
+        /* p2 now holds [0, 4]; p1 parks in F_SETLKW; EXIT_PROCESS of p2 wakes p1! */
+        req = flock_request(p1, 1414, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 5);
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        /* Negative validator checks while lock and waiter are live. */
+        context->state.locks[0].reserved[0] = 1;
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+        context->state.locks[0].reserved[0] = 0;
+        context->state.locks[0].start = context->state.locks[0].end + 1;
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+        context->state.locks[0].start = 0;
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+
+        context->fixture.async_reply_count = 0;
+        CHECK(exit_process(context, p2)
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 1414
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK);
+    }
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_rw, MICROS_VFS_RESULT_OK));
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_wo, MICROS_VFS_RESULT_OK));
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
@@ -3365,7 +3435,7 @@ static bool advisory_record_locks_randomized_model(struct vfs_core_test_context 
                 }
                 CHECK(p_idx < MODEL_PROCS);
                 size_t lo = e->start >= MODEL_BYTES ? MODEL_BYTES : (size_t)e->start;
-                size_t hi = e->end == UINT64_MAX ? MODEL_BYTES
+                size_t hi = e->end == (uint64_t)INT64_MAX ? MODEL_BYTES
                     : (e->end >= MODEL_BYTES ? MODEL_BYTES : (size_t)e->end);
                 for (size_t b = lo; b <= hi; ++b) {
                     CHECK(actual[p_idx][b] == 0);

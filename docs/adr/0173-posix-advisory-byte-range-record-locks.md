@@ -13,8 +13,9 @@
 `SOM-12` requires complete POSIX.1-2024 descriptor, metadata, link, pipe/FIFO,
 sync, `getcwd()`, and advisory record-locking semantics. With ADR-0156,
 ADR-0159, and ADR-0172 merged, advisory byte-range record locking (`fcntl()`
-commands `F_GETLK`, `F_SETLK`, `F_SETLKW` with `struct flock`) is the final
-remaining omission in `SOM-12`.
+commands `F_GETLK`, `F_SETLK`, `F_SETLKW` with `struct flock`) completes the
+filesystem record-locking contract under `SOM-12` (leaving only `O_CLOFORK` and
+`select`/`poll` multiplexing deferred under `SOM-12` as noted in ADR-0168).
 
 Implementing POSIX advisory record locks cleanly inside `VFS` must:
 
@@ -74,7 +75,7 @@ Implementing POSIX advisory record locks cleanly inside `VFS` must:
   one 4,096-byte page (`0x38000`) and keeping MFS VFS within `<= 79/80`
   resident pages.
 - Add `uint64_t semantic_pid` to `struct micros_vfs_process_record` (populated
-  on `PUBLISH_CHILD` and `FORK_PROCESS`) and reuse the existing 4-byte
+  on `COMMIT_HIDDEN` and `FORK_PROCESS`) and reuse the existing 4-byte
   `reserved1` in `struct micros_vfs_vnode` for per-vnode FIFO lock-waiter links
   `lock_waiter_first`/`lock_waiter_last`.
 - Extend `enum micros_vfs_waiter_kind` with `MICROS_VFS_WAITER_FLOCK = 4` and
@@ -93,7 +94,7 @@ Implementing POSIX advisory record locks cleanly inside `VFS` must:
 - Byte ranges normalize relative to `SEEK_SET` (`0`), `SEEK_CUR`
   (`file->position`), or `SEEK_END` (`vnode->size`):
   - `l_len > 0`: `[pos, pos + l_len - 1]`
-  - `l_len == 0`: `[pos, UINT64_MAX]` (to-EOF)
+  - `l_len == 0`: `[pos, INT64_MAX]` (inclusive to-EOF)
   - `l_len < 0`: `[pos + l_len, pos - 1]`
   Signed addition overflow returns `EOVERFLOW`; resulting negative start returns
   `EINVAL`.

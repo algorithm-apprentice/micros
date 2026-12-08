@@ -1,5 +1,12 @@
 #include "servers/vfs/vfs_internal.h"
 
+_Static_assert(
+    MICROS_VFS_PROCESS_CAPACITY <= 64,
+    "wait-for-graph visited bitmask assumes at most 64 VFS process slots"
+);
+
+static const uint64_t FLOCK_EOF = (uint64_t)INT64_MAX;
+
 static bool flock_mode_is_regular(uint32_t mode)
 {
     return (mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_RAMFS_MODE_REGULAR;
@@ -87,7 +94,7 @@ static enum micros_vfs_result flock_normalize_range(
             return MICROS_VFS_RESULT_MALFORMED;
         }
         *start_out = (uint64_t)pos;
-        *end_out = UINT64_MAX;
+        *end_out = FLOCK_EOF;
         return MICROS_VFS_RESULT_OK;
     }
     if (l_len > 0) {
@@ -120,34 +127,6 @@ static bool flock_alloc_slot(const struct micros_vfs_state *state, size_t *slot_
     return false;
 }
 
-static void flock_coalesce_owner(struct micros_vfs_state *state, uint16_t vnode, uint16_t owner_slot)
-{
-    bool merged;
-
-    do {
-        merged = false;
-        for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
-            struct micros_vfs_flock_entry *a = &state->locks[i];
-
-            if (a->vnode != vnode || a->owner_slot != owner_slot || a->end == UINT64_MAX) {
-                continue;
-            }
-            for (size_t j = 0; j < MICROS_VFS_LOCK_CAPACITY; ++j) {
-                struct micros_vfs_flock_entry *b = &state->locks[j];
-
-                if (i == j || b->vnode != vnode || b->owner_slot != owner_slot
-                    || b->lock_type != a->lock_type || a->end + 1 != b->start) {
-                    continue;
-                }
-                a->end = b->end;
-                vfs_zero_bytes(b, sizeof(*b));
-                merged = true;
-                break;
-            }
-        }
-    } while (merged);
-}
-
 static enum micros_vfs_result flock_apply_owner_range(
     struct micros_vfs_state *state, uint16_t vnode, uint16_t owner_slot,
     uint8_t lock_type, uint64_t start, uint64_t end
@@ -156,6 +135,36 @@ static enum micros_vfs_result flock_apply_owner_range(
     size_t free_slots = 0;
     int32_t delta = lock_type == MICROS_VFS_LOCK_UN ? 0 : 1;
 
+    /* Absorb any overlapping or adjacent same-type segments owned by the caller first so
+     * delta computes the exact post-coalesce slot requirement and no post-pass is needed. */
+    if (lock_type != MICROS_VFS_LOCK_UN) {
+        bool expanded;
+
+        do {
+            expanded = false;
+            for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
+                const struct micros_vfs_flock_entry *e = &state->locks[i];
+
+                if (e->vnode != vnode || e->owner_slot != owner_slot || e->lock_type != lock_type) {
+                    continue;
+                }
+                bool touches = (e->start <= end || (end < FLOCK_EOF && end + 1 == e->start))
+                    && (start <= e->end || (e->end < FLOCK_EOF && e->end + 1 == start));
+
+                if (!touches) {
+                    continue;
+                }
+                if (e->start < start) {
+                    start = e->start;
+                    expanded = true;
+                }
+                if (e->end > end) {
+                    end = e->end;
+                    expanded = true;
+                }
+            }
+        } while (expanded);
+    }
     for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
         const struct micros_vfs_flock_entry *e = &state->locks[i];
 
@@ -168,9 +177,6 @@ static enum micros_vfs_result flock_apply_owner_range(
             continue;
         }
         if (e->start < start && e->end > end) {
-            if (e->lock_type == lock_type) {
-                return MICROS_VFS_RESULT_OK;
-            }
             ++delta;
         } else if (e->start >= start && e->end <= end) {
             --delta;
@@ -223,7 +229,6 @@ static enum micros_vfs_result flock_apply_owner_range(
             .owner_slot = owner_slot,
             .lock_type = lock_type,
         };
-        flock_coalesce_owner(state, vnode, owner_slot);
     }
     return MICROS_VFS_RESULT_OK;
 }
@@ -453,8 +458,7 @@ enum micros_vfs_core_error vfs_flock_handle(
 
         action->descriptor = c->lock_type;
         action->position = c->start;
-        action->transferred_count = (c->end == UINT64_MAX || c->end - c->start >= (uint64_t)INT64_MAX)
-            ? 0 : (c->end - c->start + 1);
+        action->transferred_count = c->end == FLOCK_EOF ? 0 : (c->end - c->start + 1);
         action->uid = (uint32_t)pid;
         action->gid = (uint32_t)(pid >> 32);
         return MICROS_VFS_CORE_OK;
@@ -551,8 +555,8 @@ bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
             || !vfs_reference_is_valid(e->owner_slot, MICROS_VFS_PROCESS_CAPACITY)
             || !flock_type_is_lock(e->lock_type)
             || !vfs_bytes_are_zero(e->reserved, sizeof(e->reserved))
-            || e->start > (uint64_t)INT64_MAX
-            || (e->end != UINT64_MAX && e->end > (uint64_t)INT64_MAX)
+            || e->start > FLOCK_EOF
+            || e->end > FLOCK_EOF
             || e->start > e->end
             || state->vnodes[e->vnode - 1].state != MICROS_VFS_VNODE_ACTIVE
             || !flock_mode_is_regular(state->vnodes[e->vnode - 1].mode)
@@ -575,8 +579,8 @@ bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
                     return false;
                 }
                 if (e->lock_type == o->lock_type
-                    && ((e->end != UINT64_MAX && e->end + 1 == o->start)
-                        || (o->end != UINT64_MAX && o->end + 1 == e->start))) {
+                    && ((e->end < FLOCK_EOF && e->end + 1 == o->start)
+                        || (o->end < FLOCK_EOF && o->end + 1 == e->start))) {
                     return false;
                 }
             }
@@ -612,8 +616,8 @@ bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
                 || w->reply_token == 0 || w->endpoint != proc->endpoint
                 || w->vnode != (uint16_t)(v + 1) || w->previous != prev
                 || !flock_type_is_lock(w->lock_type)
-                || w->start > (uint64_t)INT64_MAX
-                || (w->end != UINT64_MAX && w->end > (uint64_t)INT64_MAX)
+                || w->start > FLOCK_EOF
+                || w->end > FLOCK_EOF
                 || w->start > w->end
                 || w->descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY) {
                 return false;

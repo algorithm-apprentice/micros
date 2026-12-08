@@ -94,6 +94,11 @@ static enum micros_vfs_result duplicate(
         }
         process->descriptors[target] = reference;
         ++source->reference_count;
+    } else if (source->kind == MICROS_VFS_OBJECT_RAMFS && source->vnode != 0) {
+        *error = vfs_flock_release_process_vnode(state, process_slot, source->vnode, io);
+        if (*error != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_RESULT_STATE;
+        }
     }
     process->descriptor_flags[target] = (uint8_t)request->argument;
     action->descriptor = (uint32_t)target;

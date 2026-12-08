@@ -499,7 +499,7 @@ enum micros_application_client_error micros_application_flock(
     struct micros_application_vfs_result reply;
     enum micros_application_client_error error;
 
-    if (result == NULL) {
+    if (result == NULL || (uint32_t)lock_type > UINT16_MAX || (uint32_t)whence > UINT16_MAX) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
