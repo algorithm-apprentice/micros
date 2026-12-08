@@ -24,6 +24,25 @@ static enum micros_vfs_backend_status fixture_reply_application(
     return MICROS_VFS_BACKEND_OK;
 }
 
+static bool fixture_vm_authorize_shared(
+    void *context,
+    micros_endpoint_t caller,
+    uint64_t backing_key,
+    uint32_t max_prot
+)
+{
+    struct vfs_test_fixture *fixture = context;
+
+    if (fixture == NULL || fixture->fail_vm_authorize) {
+        return false;
+    }
+    ++fixture->vm_authorize_calls;
+    fixture->last_vm_auth_caller = caller;
+    fixture->last_vm_auth_key = backing_key;
+    fixture->last_vm_auth_max_prot = max_prot;
+    return true;
+}
+
 void vfs_test_fixture_initialize(
     struct vfs_test_fixture *fixture,
     micros_endpoint_t vfs_endpoint,
@@ -49,6 +68,7 @@ void vfs_test_fixture_initialize(
     fixture->io.ramfs_call = vfs_test_fixture_ramfs_call;
     fixture->io.tty_call = vfs_test_fixture_tty_call;
     fixture->io.reply_application = fixture_reply_application;
+    fixture->io.vm_authorize_shared = fixture_vm_authorize_shared;
     fixture->io.context = fixture;
     vfs_test_fixture_seed_ramfs(fixture);
 }

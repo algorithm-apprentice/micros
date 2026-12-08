@@ -105,6 +105,11 @@ static enum micros_vfs_core_error release_process_owned_state(
             process_slot,
             io
         ) != MICROS_VFS_CORE_OK
+        || vfs_release_process_map_pins(
+            state,
+            process_slot,
+            io
+        ) != MICROS_VFS_CORE_OK
         || release_process_directories(
             state,
             process,

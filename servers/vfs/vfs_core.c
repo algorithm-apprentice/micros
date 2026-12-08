@@ -41,6 +41,7 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_READLINK:
     case MICROS_VFS_MESSAGE_FLOCK:
     case MICROS_VFS_MESSAGE_POLL:
+    case MICROS_VFS_MESSAGE_MAP_IO:
         return true;
     default:
         return false;
@@ -601,6 +602,8 @@ static enum micros_vfs_core_error dispatch_application_request(
         return vfs_flock_handle(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_POLL:
         return vfs_poll_handle(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_MAP_IO:
+        return vfs_io_handle_map_io(state, process_slot, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

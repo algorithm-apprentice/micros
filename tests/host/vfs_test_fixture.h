@@ -118,6 +118,11 @@ struct vfs_test_fixture {
     enum micros_tty_result injected_tty_result;
     struct micros_vfs_result_action async_replies[32];
     size_t async_reply_count;
+    bool fail_vm_authorize;
+    uint32_t vm_authorize_calls;
+    micros_endpoint_t last_vm_auth_caller;
+    uint64_t last_vm_auth_key;
+    uint32_t last_vm_auth_max_prot;
 };
 
 void vfs_test_fixture_initialize(

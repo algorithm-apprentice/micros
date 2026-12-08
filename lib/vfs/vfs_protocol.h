@@ -107,6 +107,14 @@ static inline bool micros_vfs_success_fields_are_valid(
             && position <= INT64_MAX && count <= INT64_MAX;
     case MICROS_VFS_MESSAGE_POLL:
         return descriptor == 0 && mode == 0 && count <= UINT16_MAX;
+    case MICROS_VFS_MESSAGE_MAP_IO:
+        if (mode != 0) {
+            return descriptor < MICROS_VFS_MAP_PIN_CAPACITY
+                && (mode & ~MICROS_VFS_ACCESS_DEFINED_MASK) == 0
+                && count <= MICROS_MFS_FILE_SIZE_MAX
+                && (position >> 32) != 0;
+        }
+        return descriptor == 0 && count <= MICROS_VFS_TRANSFER_MAX && position == 0;
     case MICROS_VFS_MESSAGE_LSEEK:
         return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
     case MICROS_VFS_MESSAGE_STAT:

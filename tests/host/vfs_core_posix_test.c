@@ -3675,6 +3675,172 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    struct micros_vfs_control_request ctrl;
+    struct micros_vfs_control_result_action cact;
+    micros_endpoint_t p1;
+    micros_endpoint_t p2;
+    uint32_t rw_fd;
+    uint32_t ro_fd;
+    uint32_t pin_rw;
+    uint32_t pin_ro;
+    uint64_t ino;
+    micros_grant_t g;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    p1 = context->application_endpoint;
+    p2 = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 22U;
+
+    /* Create /mapf with 8 bytes "ABCDEFGH". */
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/mapf",
+        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    rw_fd = act.descriptor;
+    req = transfer(context, p1, rw_fd, 4001, (const uint8_t *)"ABCDEFGH", 8);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* User-fd PREAD / PWRITE do NOT advance open_file->position (still 8)! */
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, NULL, 4
+    );
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4002, .command = MICROS_VFS_MAP_IO_PREAD,
+        .descriptor = rw_fd, .argument = MICROS_VFS_MAP_IO_USER_FD,
+        .grant = g, .seek_offset = 2, .count = 4,
+    };
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 4
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, g), "CDEF", 4) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"xy", 2
+    );
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4003, .command = MICROS_VFS_MAP_IO_PWRITE,
+        .descriptor = rw_fd, .argument = MICROS_VFS_MAP_IO_USER_FD,
+        .grant = g, .seek_offset = 1, .count = 2,
+    };
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 2);
+
+    /* Confirm lseek(SEEK_CUR) is still 8! */
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_LSEEK, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4004, .descriptor = rw_fd,
+        .command = MICROS_VFS_SEEK_CUR, .seek_offset = 0,
+    };
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.position == 8);
+
+    /* Open O_RDONLY -> AUTH_PIN with AUTH_SHARED | AUTH_WRITE rejected with ACCESS;
+     * AUTH_PIN with AUTH_SHARED (read-only) calls vm_authorize_shared without WRITE! */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/mapf", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    ro_fd = act.descriptor;
+
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4005, .command = MICROS_VFS_MAP_IO_AUTH_PIN,
+        .descriptor = ro_fd,
+        .argument = MICROS_VFS_MAP_IO_AUTH_SHARED | MICROS_VFS_MAP_IO_AUTH_WRITE,
+    };
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS
+          && context->fixture.vm_authorize_calls == 0);
+
+    req.reply_token = 4006;
+    req.argument = MICROS_VFS_MAP_IO_AUTH_SHARED;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && context->fixture.vm_authorize_calls == 1
+          && (context->fixture.last_vm_auth_max_prot & 2U) == 0);
+    pin_ro = act.descriptor;
+    ino = act.position;
+
+    /* AUTH_PIN on rw_fd -> close(rw_fd) -> PWRITE with CLAMP_EOF still writes back
+     * without extending past EOF! */
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4007, .command = MICROS_VFS_MAP_IO_AUTH_PIN,
+        .descriptor = rw_fd,
+        .argument = MICROS_VFS_MAP_IO_AUTH_SHARED | MICROS_VFS_MAP_IO_AUTH_WRITE,
+    };
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.position == ino && act.transferred_count == 8
+          && context->fixture.vm_authorize_calls == 2
+          && (context->fixture.last_vm_auth_max_prot & 2U) != 0);
+    pin_rw = act.descriptor;
+
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, rw_fd, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, ro_fd, MICROS_VFS_RESULT_OK));
+
+    /* Writing through read-only pin rejected with ACCESS. */
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"ZZZZ", 4
+    );
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4008, .command = MICROS_VFS_MAP_IO_PWRITE,
+        .descriptor = pin_ro, .argument = MICROS_VFS_MAP_IO_CLAMP_EOF,
+        .grant = g, .seek_offset = 6, .count = 4,
+    };
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+    /* Writing 4 bytes at offset 6 with CLAMP_EOF on 8-byte file writes ONLY 2 bytes! */
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"9876", 4
+    );
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4009, .command = MICROS_VFS_MAP_IO_PWRITE,
+        .descriptor = pin_rw, .argument = MICROS_VFS_MAP_IO_CLAMP_EOF | MICROS_VFS_MAP_IO_FSYNC,
+        .grant = g, .seek_offset = 6, .count = 4,
+    };
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 2);
+
+    /* FORK inherits pins (increments vnode refcount), EXIT releases child's pins cleanly! */
+    ctrl = (struct micros_vfs_control_request){
+        .version = MICROS_VFS_PROTOCOL_VERSION, .command = MICROS_VFS_CONTROL_FORK_PROCESS,
+        .source = context->fixture.pm_endpoint, .reply_token = 4010, .lifecycle_token = 4010,
+        .semantic_pid = 22, .parent_endpoint = p1, .child_endpoint = p2,
+    };
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK
+          && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+
+    /* Child reads back "AxyDEF98" through inherited pin_ro! */
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, p2, MICROS_GRANT_PERMISSION_WRITE, NULL, 8
+    );
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p2, .reply_token = 4011, .command = MICROS_VFS_MAP_IO_PREAD,
+        .descriptor = pin_ro, .grant = g, .seek_offset = 0, .count = 8,
+    };
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 8
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, g), "AxyDEF98", 8) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+    /* Exit p2 releases its 2 pins; UNPIN releases p1's 2 pins! */
+    CHECK(exit_process(context, p2));
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 4012, .command = MICROS_VFS_MAP_IO_UNPIN, .descriptor = pin_ro,
+    };
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req.reply_token = 4013;
+    req.descriptor = pin_rw;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -3697,5 +3863,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && symlinks_test(context)
         && advisory_record_locks_test(context)
         && advisory_record_locks_randomized_model(context)
-        && clofork_and_poll_test(context);
+        && clofork_and_poll_test(context)
+        && map_io_pins_and_pread_pwrite_test(context);
 }
