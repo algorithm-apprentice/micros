@@ -551,7 +551,9 @@ static enum micros_vfs_core_error pty_set_attributes(
         if (flush) {
             pty_flush_queues(pair, master, MICROS_TERMIOS_TCIFLUSH);
         }
-        if (((pair->line.termios.c_lflag ^ attributes.c_lflag) & MICROS_TERMIOS_ICANON) != 0) {
+        if (((pair->line.termios.c_lflag ^ attributes.c_lflag) & MICROS_TERMIOS_ICANON) != 0
+            || (attributes.c_lflag & MICROS_TERMIOS_ICANON) != 0
+            || attributes.c_cc[MICROS_TERMIOS_VTIME] == 0) {
             pair->tick_base = 0;
             vfs_zero_bytes(pair->input_tick_delta, sizeof(pair->input_tick_delta));
         }

@@ -803,7 +803,10 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
         }
         if (pair->output_head >= MICROS_VFS_PTY_OUTPUT_CAPACITY || pair->output_count > MICROS_VFS_PTY_OUTPUT_CAPACITY
             || !micros_tty_ldisc_validate(&pair->line)
-            || (pair->line.input_count == 0 && pair->tick_base != 0)
+            || ((pair->line.input_count == 0
+                 || (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) != 0
+                 || pair->line.termios.c_cc[MICROS_TERMIOS_VTIME] == 0)
+                && pair->tick_base != 0)
             || (pair->slave_refs != 0 && (!pair->granted || !pair->unlocked || pair->slave_closed))
             || (!pair->master_open && pair->output_count != 0)) {
             return false;

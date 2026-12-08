@@ -244,6 +244,16 @@ static bool tty_calls_encode_exactly(void) {
     tty_request.grant = 1;
     EXPECT_TRUE(micros_vfs_service_build_tty_call(&tty_request, &message) ==
                 MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    tty_request = (struct micros_vfs_tty_request){
+        .operation = MICROS_VFS_TTY_CLOCK,
+        .request_id = UINT64_MAX,
+    };
+    EXPECT_TRUE(micros_vfs_service_build_tty_call(&tty_request, &message) == MICROS_VFS_SERVICE_OK &&
+                message.type == MICROS_TTY_MESSAGE_CLOCK &&
+                vfs_service_test_read_u64_le(&message.payload[8]) == UINT64_MAX);
+    tty_request.flags = 1;
+    EXPECT_TRUE(micros_vfs_service_build_tty_call(&tty_request, &message) ==
+                MICROS_VFS_SERVICE_ERROR_INVARIANT);
     return true;
 }
 
@@ -274,6 +284,26 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
                 MICROS_VFS_SERVICE_ERROR_INVARIANT);
     message.payload[32] = 0;
     vfs_service_test_write_u64_le(&message.payload[24], 1);
+    EXPECT_TRUE(micros_vfs_service_decode_tty_result(context->tty_endpoint, &tty_request, &message,
+                                                     &tty_response) ==
+                MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    tty_request = (struct micros_vfs_tty_request){
+        .operation = MICROS_VFS_TTY_CLOCK,
+        .request_id = UINT64_MAX,
+    };
+    memset(&message, 0, sizeof(message));
+    message.source = context->tty_endpoint;
+    message.type = MICROS_TTY_MESSAGE_RESULT;
+    vfs_service_test_write_u32_le(&message.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    vfs_service_test_write_u32_le(&message.payload[4], MICROS_TTY_MESSAGE_CLOCK);
+    vfs_service_test_write_u32_le(&message.payload[8], (uint32_t)(int32_t)MICROS_TTY_RESULT_OK);
+    vfs_service_test_write_u64_le(&message.payload[16], UINT64_MAX);
+    vfs_service_test_write_u64_le(&message.payload[24], UINT64_C(0x123456789abcdef));
+    EXPECT_TRUE(micros_vfs_service_decode_tty_result(context->tty_endpoint, &tty_request, &message,
+                                                     &tty_response) == MICROS_VFS_SERVICE_OK &&
+                tty_response.result == MICROS_TTY_RESULT_OK &&
+                tty_response.transferred_count == UINT64_C(0x123456789abcdef));
+    vfs_service_test_write_u64_le(&message.payload[40], 1);
     EXPECT_TRUE(micros_vfs_service_decode_tty_result(context->tty_endpoint, &tty_request, &message,
                                                      &tty_response) ==
                 MICROS_VFS_SERVICE_ERROR_INVARIANT);
