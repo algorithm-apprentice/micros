@@ -57,6 +57,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-sched",
     "test-qemu-rs",
     "test-qemu-blk",
+    "test-qemu-irq-routing",
     "test-qemu-mfs",
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
@@ -1628,6 +1629,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-sched",
     "test-qemu-rs",
     "test-qemu-blk",
+    "test-qemu-irq-routing",
     "test-qemu-mfs",
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
@@ -2432,6 +2434,26 @@ GATE_INPUTS["test-qemu-blk"] = (
         "tests/qemu/blk_service_report.S",
         "tools/generate_blk_service_fixture.py",
         "tools/run_qemu_blk_reboot.py",
+    )
+)
+GATE_INPUTS["test-qemu-irq-routing"] = (
+    GATE_INPUTS["test-qemu-tty"]
+    + (
+        "arch/riscv64/platform.h",
+        "include/micros/irq.h",
+        "include/micros/blk.h",
+        "kernel/irq/",
+        "kernel/blk/",
+        "kernel/tests/irq/",
+        "tests/host/irq_core_test.c",
+        "tests/qemu/irq_routing_protocol.h",
+        "tests/qemu/irq_routing_blk.c",
+        "tests/qemu/irq_routing_peer.c",
+        "tests/qemu/irq_routing_rs.c",
+        "tests/qemu/irq_routing_client.c",
+        "tests/qemu/irq_routing_report.S",
+        "tools/generate_irq_routing_fixture.py",
+        "tools/run_qemu_irq_routing.py",
     )
 )
 GATE_INPUTS["test-qemu-mfs"] = (

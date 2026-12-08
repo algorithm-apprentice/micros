@@ -51,6 +51,9 @@
 #ifdef MICROS_BUILD_BLK_SERVICE_TEST
 #include "kernel/tests/blk/blk_service_test.h"
 #endif
+#ifdef MICROS_BUILD_IRQ_ROUTING_TEST
+#include "kernel/tests/irq/irq_routing_test.h"
+#endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
 #include "kernel/tests/mfs/mfs_service_test.h"
 #endif
@@ -303,6 +306,14 @@ bool trap_test_hooks_user_faults(
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
         micros_blk_service_test_handle_trap(hart, frame);
+    }
+#endif
+#ifdef MICROS_BUILD_IRQ_ROUTING_TEST
+    if (
+        !user_timer
+        && cause_code != MICROS_EXCEPTION_USER_ECALL
+    ) {
+        micros_irq_routing_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST

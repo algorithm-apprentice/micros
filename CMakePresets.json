@@ -432,6 +432,15 @@
       }
     },
     {
+      "name": "riscv64-irq-routing-test",
+      "displayName": "RISC-V 64 dynamic IRQ routing and shared interrupt integration test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-irq-routing-test",
+      "cacheVariables": {
+        "MICROS_BUILD_IRQ_ROUTING_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-mfs-service-test",
       "inherits": "riscv64-debug",
       "binaryDir": "${sourceDir}/build/riscv64-mfs-service-test",
@@ -899,6 +908,13 @@
       "configurePreset": "riscv64-blk-service-test",
       "targets": [
         "test-qemu-blk"
+      ]
+    },
+    {
+      "name": "test-qemu-irq-routing",
+      "configurePreset": "riscv64-irq-routing-test",
+      "targets": [
+        "test-qemu-irq-routing"
       ]
     },
     {
@@ -1669,6 +1685,20 @@
         {
           "type": "build",
           "name": "test-qemu-blk"
+        }
+      ]
+    },
+    {
+      "name": "test-qemu-irq-routing",
+      "displayName": "Build and run the QEMU dynamic IRQ routing and shared interrupt test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-irq-routing-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-irq-routing"
         }
       ]
     },

@@ -476,11 +476,18 @@ held TTY root. TTY initializes the UART, commits ownership through authorized
 operation 14, and only then reports ready.
 
 The kernel maps no PLIC page into user space. For each supervisor-external
-interrupt it claims source 10, records the source in service, injects or
-coalesces one source-`NONE` event to exact TTY, and does not complete the
-source. TTY handles one IIR snapshot, retains received bytes in its raw ring,
-and invokes exact `IRQ_COMPLETE(10)` before foreground line processing,
-grant-backed reads and notifications. The kernel checks the selected owner,
+interrupt the unified PLIC dispatcher claims the pending source (`1..31`).
+Sources with dynamic routes registered via `IRQ_CONTROL` (operation 20,
+[ADR-0179](../adr/0179-dynamic-irq-routing-and-shared-interrupts.md)) are
+masked in PLIC, fanned out to all enabled shared owners via source-`NONE`
+kernel notifications (`bits 16..47`), and completed (with enable-before-complete
+to satisfy RISC-V PLIC semantics) only once all awaiting owners re-enable,
+mask, unregister, are revoked by `RS` (`SET_POLICY`), or exit. Unrouted source
+10 continues to dispatch directly to exact TTY: the kernel records the source
+in service, injects or coalesces one source-`NONE` event to exact TTY, and does
+not complete the source until TTY drains one IIR snapshot and invokes exact
+`IRQ_COMPLETE(10)` before foreground line processing, grant-backed reads, and
+notifications. The kernel checks the selected owner,
 device path and in-service state before PLIC completion. A newer condition
 may already be claimed while that foreground work proceeds; the ordering
 guarantee is per handled claim. The [selected TTY contract](selected-tty-input.md)

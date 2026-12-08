@@ -950,6 +950,7 @@ bool micros_irq_router_detach_endpoint(
     const struct micros_irq_ops *ops
 )
 {
+    struct micros_process_handle owner_proc;
     uint16_t owner_slot;
     uint32_t affected_sources = 0;
 
@@ -959,7 +960,10 @@ bool micros_irq_router_detach_endpoint(
     if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
         return true;
     }
-    owner_slot = (uint16_t)(endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+    if (micros_endpoint_unpack(endpoint, &owner_proc) != MICROS_ENDPOINT_OK) {
+        return true;
+    }
+    owner_slot = owner_proc.slot;
     if (owner_slot >= MICROS_PROCESS_CAPACITY) {
         return true;
     }
