@@ -172,12 +172,16 @@ enum micros_vfs_waiter_kind {
     MICROS_VFS_WAITER_POLL = 5,
 };
 
+#define MICROS_VFS_MAP_PIN_WRITABLE UINT16_C(0x8000)
+#define MICROS_VFS_MAP_PIN_VNODE_MASK UINT16_C(0x7fff)
+
 struct micros_vfs_process_record {
     enum micros_vfs_process_state state;
     micros_endpoint_t endpoint;
     uint16_t root_vnode;
     uint16_t working_directory_vnode;
     uint16_t descriptors[MICROS_VFS_DESCRIPTOR_CAPACITY];
+    uint16_t map_pins[MICROS_VFS_MAP_PIN_CAPACITY];
     uint8_t descriptor_flags[MICROS_VFS_DESCRIPTOR_CAPACITY];
     bool has_ctty;
     bool bg_ttin_pending;
@@ -197,7 +201,7 @@ struct micros_vfs_process_record {
 };
 
 _Static_assert(
-    sizeof(struct micros_vfs_process_record) == 152,
+    sizeof(struct micros_vfs_process_record) == 168,
     "micros_vfs_process_record must remain tightly packed without unnamed padding"
 );
 
@@ -222,22 +226,21 @@ _Static_assert(
 );
 
 struct micros_vfs_vnode {
-    enum micros_vfs_vnode_state state;
-    bool mount_root;
-    uint8_t reserved0[3];
     uint64_t node;
+    uint64_t size;
     uint32_t mode;
     uint32_t local_reference_count;
     uint32_t backend_reference_count;
     uint32_t uid;
-    uint64_t size;
     uint32_t gid;
-    uint16_t lock_waiter_first; /* One-based process slot waiting in F_SETLKW. */
-    uint16_t lock_waiter_last;
+    uint8_t state;
+    bool mount_root;
+    uint8_t lock_waiter_first; /* One-based process slot waiting in F_SETLKW. */
+    uint8_t lock_waiter_last;
 };
 
 _Static_assert(
-    sizeof(struct micros_vfs_vnode) == 48,
+    sizeof(struct micros_vfs_vnode) == 40,
     "micros_vfs_vnode must remain tightly packed without unnamed padding"
 );
 
@@ -632,6 +635,14 @@ struct micros_vfs_io {
     bool (*notify_pm)(void *context, uint64_t events);
     enum micros_vfs_backend_status (*reply_application)(
         void *context, const struct micros_vfs_result_action *result
+    );
+    bool (*vm_authorize_shared)(
+        void *context, micros_endpoint_t caller, uint64_t backing_key, uint32_t max_prot
+    );
+    bool (*vm_populate_shared)(
+        void *context, micros_endpoint_t caller, uint64_t virtual_address,
+        micros_grant_t grant, uint32_t flags, uint64_t backing_key,
+        uint64_t file_page_index, int32_t *vm_result
     );
     void *context;
 };

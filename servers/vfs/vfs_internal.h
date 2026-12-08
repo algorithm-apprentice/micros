@@ -264,6 +264,20 @@ enum micros_vfs_core_error vfs_console_call(
 );
 
 
+enum micros_vfs_core_error vfs_io_handle_map_io(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_release_process_map_pins(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_io *io
+);
+
 enum micros_vfs_core_error vfs_namespace_handle_mkdir(
     struct micros_vfs_state *state,
     size_t process_slot,

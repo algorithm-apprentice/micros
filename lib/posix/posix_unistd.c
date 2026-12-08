@@ -161,6 +161,81 @@ ssize_t write(int fd, const void *buf, size_t count)
     return (ssize_t)res.count;
 }
 
+ssize_t pread(int fd, void *buf, size_t count, off_t offset)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client = NULL;
+    size_t chunk;
+    int slot = -1;
+
+    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        return micros_posix_set_errno(EBADF);
+    }
+    if (offset < 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (count > 0 && buf == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    chunk = count > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : count;
+    if (chunk > 0) {
+        client = micros_posix_acquire_client(&slot);
+        if (client == NULL) {
+            return -1;
+        }
+    }
+    err = micros_application_map_pread(
+        client, (uint32_t)fd, MICROS_VFS_MAP_IO_USER_FD, offset, chunk, &res
+    );
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK && res.count > 0) {
+        (void)micros_runtime_memcpy(buf, client->page, res.count);
+    }
+    if (slot >= 0) {
+        micros_posix_release_client(slot);
+    }
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return fail_transfer(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : MICROS_VFS_RESULT_IO);
+    }
+    return (ssize_t)res.count;
+}
+
+ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client = NULL;
+    size_t chunk;
+    int slot = -1;
+
+    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        return micros_posix_set_errno(EBADF);
+    }
+    if (offset < 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (count > 0 && buf == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    chunk = count > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : count;
+    if (chunk > 0) {
+        client = micros_posix_acquire_client(&slot);
+        if (client == NULL) {
+            return -1;
+        }
+    }
+    err = micros_application_map_pwrite(
+        client, (uint32_t)fd, MICROS_VFS_MAP_IO_USER_FD, offset, (const uint8_t *)buf, chunk, &res
+    );
+    if (slot >= 0) {
+        micros_posix_release_client(slot);
+    }
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return fail_transfer(err, err == MICROS_APPLICATION_CLIENT_OK ? res.result : MICROS_VFS_RESULT_IO);
+    }
+    return (ssize_t)res.count;
+}
+
 int close(int fd)
 {
     struct micros_application_vfs_result res = {0};

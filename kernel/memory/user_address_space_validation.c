@@ -425,20 +425,26 @@ static enum micros_user_address_space_error mark_managed_leaf(
             leaf->physical_address,
             &frame_index
         )
-        || scratch_bitmap_contains(
-            lease,
-            lease->reachable_bitmap,
-            frame_index
-        )
-        || !scratch_bitmap_add(
-            lease,
-            lease->reachable_bitmap,
-            frame_index
-        )
     ) {
         return error == MICROS_USER_ADDRESS_SPACE_OK
             ? MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
             : error;
+    }
+    if (observed.kind != MICROS_FRAME_OWNER_VM_SHARED_RW) {
+        if (
+            scratch_bitmap_contains(
+                lease,
+                lease->reachable_bitmap,
+                frame_index
+            )
+            || !scratch_bitmap_add(
+                lease,
+                lease->reachable_bitmap,
+                frame_index
+            )
+        ) {
+            return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
+        }
     }
     return MICROS_USER_ADDRESS_SPACE_OK;
 }
@@ -802,6 +808,7 @@ validate_owned_frame_set(
             context->ledger->owners[frame_index];
         bool exact_process = (
             owner.kind != MICROS_FRAME_OWNER_VM_SHARED
+            && owner.kind != MICROS_FRAME_OWNER_VM_SHARED_RW
             && owner.slot == context->process.slot
             && owner.generation == context->process.generation
         );

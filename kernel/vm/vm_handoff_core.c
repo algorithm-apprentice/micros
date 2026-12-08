@@ -487,7 +487,10 @@ enum micros_vm_handoff_error micros_vm_handoff_frame_membership_prevalidated(
     }
     if (reference.owner.kind == MICROS_FRAME_OWNER_VM_TRANSFERABLE) {
         slot = state->load.process.slot;
-    } else if (reference.owner.kind == MICROS_FRAME_OWNER_VM_SHARED) {
+    } else if (
+        reference.owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+        || reference.owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+    ) {
         *present = true;
         return MICROS_VM_HANDOFF_OK;
     } else if (reference.owner.kind == MICROS_FRAME_OWNER_VM_WIRED

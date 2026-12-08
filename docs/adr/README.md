@@ -190,3 +190,4 @@ to make the project appear more consistent than it was.
 | [0172](0172-posix-symlinks-and-authoritative-getcwd.md) | POSIX symbolic links, O_NOFOLLOW/lstat/readlink, and authoritative getcwd | Accepted |
 | [0173](0173-posix-advisory-byte-range-record-locks.md) | POSIX advisory byte-range record locking | Accepted |
 | [0174](0174-posix-clofork-and-poll-select.md) | POSIX O_CLOFORK and poll/ppoll/select/pselect I/O multiplexing | Accepted |
+| [0175](0175-posix-shared-memory-and-file-backed-mmap.md) | POSIX shared memory, file-backed mmap, msync, and shm_open/shm_unlink | Accepted |

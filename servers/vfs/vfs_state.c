@@ -514,6 +514,23 @@ static enum micros_vfs_core_error validate_descriptor_references(
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
         }
+        for (size_t pin = 0; pin < MICROS_VFS_MAP_PIN_CAPACITY; ++pin) {
+            uint16_t raw = process->map_pins[pin];
+            uint16_t vref = (uint16_t)(raw & MICROS_VFS_MAP_PIN_VNODE_MASK);
+
+            if (raw == 0) {
+                continue;
+            }
+            if (
+                !vfs_reference_is_valid(vref, MICROS_VFS_VNODE_CAPACITY)
+                || state->vnodes[vref - 1].state != MICROS_VFS_VNODE_ACTIVE
+                || vfs_mode_is_directory(state->vnodes[vref - 1].mode)
+                || vfs_mode_is_fifo(state->vnodes[vref - 1].mode)
+                || vfs_mode_is_symlink(state->vnodes[vref - 1].mode)
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        }
     }
     return MICROS_VFS_CORE_OK;
 }
@@ -618,10 +635,6 @@ static enum micros_vfs_core_error validate_vnodes(
         if (
             vnode->state != MICROS_VFS_VNODE_ACTIVE
             || vnode->mount_root != (vnode_slot == 0)
-            || !vfs_bytes_are_zero(
-                vnode->reserved0,
-                sizeof(vnode->reserved0)
-            )
             || !vfs_filesystem_node_is_valid(state, vnode->node)
             || (
                 vnode_slot == 0

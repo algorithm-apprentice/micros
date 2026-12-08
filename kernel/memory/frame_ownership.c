@@ -90,7 +90,10 @@ bool micros_frame_owner_is_valid(struct micros_frame_owner owner)
             }
         );
     }
-    if (owner.kind == MICROS_FRAME_OWNER_VM_SHARED) {
+    if (
+        owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+        || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+    ) {
         return owner.slot == 0 && owner.generation != 0;
     }
     return owner.slot == 0 && owner.generation == 0;

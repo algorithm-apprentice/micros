@@ -31,16 +31,27 @@ enum {
 #define MICROS_VM_MAP_ANONYMOUS UINT32_C(0x00000002)
 #define MICROS_VM_MAP_FIXED UINT32_C(0x00000004)
 #define MICROS_VM_MAP_POPULATE UINT32_C(0x00000008)
+#define MICROS_VM_MAP_SHARED UINT32_C(0x00000010)
+#define MICROS_VM_MAP_FIXED_REPLACE UINT32_C(0x00000020)
 #define MICROS_VM_MAP_DEFINED_MASK \
     ( \
         MICROS_VM_MAP_PRIVATE \
         | MICROS_VM_MAP_ANONYMOUS \
         | MICROS_VM_MAP_FIXED \
         | MICROS_VM_MAP_POPULATE \
+        | MICROS_VM_MAP_SHARED \
+        | MICROS_VM_MAP_FIXED_REPLACE \
     )
+
+#define MICROS_VM_POPULATE_OVERWRITE UINT32_C(0x00000001)
 
 #define MICROS_VM_DYNAMIC_MAP_ZERO_NEW UINT32_C(0)
 #define MICROS_VM_DYNAMIC_MAP_RESTORE_HIDDEN UINT32_C(1)
+#define MICROS_VM_DYNAMIC_MAP_SHARED_NEW UINT32_C(2)
+#define MICROS_VM_DYNAMIC_MAP_SHARED_ATTACH UINT32_C(3)
+#define MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE UINT32_C(4)
+#define MICROS_VM_DYNAMIC_MAP_LOAD_SHARED UINT32_C(5)
+#define MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED UINT32_C(6)
 
 #define MICROS_VM_DYNAMIC_UNMAP_MAPPED UINT32_C(0)
 #define MICROS_VM_DYNAMIC_UNMAP_HIDDEN UINT32_C(1)
@@ -55,6 +66,9 @@ enum {
 #define MICROS_VM_MESSAGE_MUNMAP UINT32_C(0x00050011)
 #define MICROS_VM_MESSAGE_MPROTECT UINT32_C(0x00050012)
 #define MICROS_VM_MESSAGE_USER_RESULT UINT32_C(0x00050013)
+#define MICROS_VM_MESSAGE_POPULATE_PAGE UINT32_C(0x00050014)
+#define MICROS_VM_MESSAGE_MSYNC_CHECK UINT32_C(0x00050015)
+#define MICROS_VM_MESSAGE_AUTHORIZE_SHARED UINT32_C(0x00050016)
 
 enum micros_vm_dynamic_kernel_command {
     MICROS_VM_DYNAMIC_FAULT_DEQUEUE = 1,
@@ -70,6 +84,7 @@ enum micros_vm_dynamic_kernel_command {
     MICROS_VM_DYNAMIC_FORK_INSTALL_TABLE = 11,
     MICROS_VM_DYNAMIC_FORK_SHARE_PAGE = 12,
     MICROS_VM_DYNAMIC_COW_SPLIT = 13,
+    MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME = 14,
 };
 
 enum micros_vm_user_result {
@@ -118,6 +133,8 @@ struct micros_vm_user_request {
     uint32_t reserved;
     uint64_t address;
     uint64_t length;
+    uint64_t backing_key;
+    uint64_t object_page_offset;
 };
 
 struct micros_vm_user_reply {
@@ -136,6 +153,16 @@ void micros_vm_user_encode_mmap(
     struct micros_ipc_message *message
 );
 
+void micros_vm_user_encode_mmap_backing(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t object_page_offset,
+    struct micros_ipc_message *message
+);
+
 void micros_vm_user_encode_munmap(
     uint64_t address,
     uint64_t length,
@@ -146,6 +173,36 @@ void micros_vm_user_encode_mprotect(
     uint64_t address,
     uint64_t length,
     uint32_t prot,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_populate_page(
+    uint64_t virtual_address,
+    uint32_t grant,
+    uint32_t flags,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_populate_page_for(
+    micros_endpoint_t target_endpoint,
+    uint64_t virtual_address,
+    uint32_t grant,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t file_page_index,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_msync_check(
+    uint64_t address,
+    uint64_t length,
+    struct micros_ipc_message *message
+);
+
+void micros_vm_user_encode_authorize_shared(
+    micros_endpoint_t caller_endpoint,
+    uint64_t backing_key,
+    uint32_t max_prot,
     struct micros_ipc_message *message
 );
 

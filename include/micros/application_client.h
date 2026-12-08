@@ -578,4 +578,65 @@ enum micros_application_client_error micros_application_timer_delete(
     struct micros_application_time_result *result
 );
 
+enum micros_application_client_error micros_application_mmap_backing(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t object_page_offset,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_populate_page(
+    struct micros_application_client *client,
+    uint64_t virtual_address,
+    uint32_t flags,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_vm_msync_check(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+);
+
+enum micros_application_client_error micros_application_map_auth_pin(
+    uint32_t descriptor,
+    uint32_t flags,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_map_unpin(
+    uint32_t pin_id,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_map_pread(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    uint32_t flags,
+    int64_t offset,
+    size_t count,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_map_pwrite(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    uint32_t flags,
+    int64_t offset,
+    const uint8_t *bytes,
+    size_t count,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_map_populate(
+    uint32_t pin_id,
+    uint32_t flags,
+    int64_t file_offset,
+    uint64_t virtual_address,
+    struct micros_application_vfs_result *result
+);
+
 #endif

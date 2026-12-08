@@ -64,11 +64,13 @@ bool micros_vm_prot_is_valid(uint32_t prot)
     return true;
 }
 
-void micros_vm_user_encode_mmap(
+void micros_vm_user_encode_mmap_backing(
     uint64_t address,
     uint64_t length,
     uint32_t prot,
     uint32_t flags,
+    uint64_t backing_key,
+    uint64_t object_page_offset,
     struct micros_ipc_message *message
 )
 {
@@ -79,6 +81,19 @@ void micros_vm_user_encode_mmap(
     write_u64_le(&message->payload[16], length);
     write_u32_le(&message->payload[24], prot);
     write_u32_le(&message->payload[28], flags);
+    write_u64_le(&message->payload[32], backing_key);
+    write_u64_le(&message->payload[40], object_page_offset);
+}
+
+void micros_vm_user_encode_mmap(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    uint32_t flags,
+    struct micros_ipc_message *message
+)
+{
+    micros_vm_user_encode_mmap_backing(address, length, prot, flags, 0, 0, message);
 }
 
 void micros_vm_user_encode_munmap(
@@ -109,6 +124,65 @@ void micros_vm_user_encode_mprotect(
     write_u32_le(&message->payload[24], prot);
 }
 
+void micros_vm_user_encode_populate_page_for(
+    micros_endpoint_t target_endpoint,
+    uint64_t virtual_address,
+    uint32_t grant,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t file_page_index,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_POPULATE_PAGE;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[4], flags);
+    write_u64_le(&message->payload[8], virtual_address);
+    write_u32_le(&message->payload[16], grant);
+    write_u32_le(&message->payload[20], target_endpoint);
+    write_u64_le(&message->payload[24], backing_key);
+    write_u64_le(&message->payload[32], file_page_index);
+}
+
+void micros_vm_user_encode_populate_page(
+    uint64_t virtual_address,
+    uint32_t grant,
+    uint32_t flags,
+    struct micros_ipc_message *message
+)
+{
+    micros_vm_user_encode_populate_page_for(0, virtual_address, grant, flags, 0, 0, message);
+}
+
+void micros_vm_user_encode_msync_check(
+    uint64_t address,
+    uint64_t length,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_MSYNC_CHECK;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u64_le(&message->payload[8], address);
+    write_u64_le(&message->payload[16], length);
+}
+
+void micros_vm_user_encode_authorize_shared(
+    micros_endpoint_t caller_endpoint,
+    uint64_t backing_key,
+    uint32_t max_prot,
+    struct micros_ipc_message *message
+)
+{
+    clear_bytes(message, sizeof(*message));
+    message->type = MICROS_VM_MESSAGE_AUTHORIZE_SHARED;
+    write_u32_le(&message->payload[0], MICROS_VM_DYNAMIC_PROTOCOL_VERSION);
+    write_u32_le(&message->payload[4], caller_endpoint);
+    write_u64_le(&message->payload[8], backing_key);
+    write_u32_le(&message->payload[16], max_prot);
+}
+
 enum micros_vm_user_result micros_vm_user_decode_request(
     const struct micros_ipc_message *message,
     struct micros_vm_user_request *request
@@ -125,6 +199,9 @@ enum micros_vm_user_result micros_vm_user_decode_request(
         message->type != MICROS_VM_MESSAGE_MMAP
         && message->type != MICROS_VM_MESSAGE_MUNMAP
         && message->type != MICROS_VM_MESSAGE_MPROTECT
+        && message->type != MICROS_VM_MESSAGE_POPULATE_PAGE
+        && message->type != MICROS_VM_MESSAGE_MSYNC_CHECK
+        && message->type != MICROS_VM_MESSAGE_AUTHORIZE_SHARED
     ) {
         return MICROS_VM_USER_RESULT_BAD_TYPE;
     }
@@ -132,21 +209,38 @@ enum micros_vm_user_result micros_vm_user_decode_request(
     if (version != MICROS_VM_DYNAMIC_PROTOCOL_VERSION) {
         return MICROS_VM_USER_RESULT_BAD_VERSION;
     }
-    if (read_u32_le(&message->payload[4]) != 0) {
-        return MICROS_VM_USER_RESULT_MALFORMED;
-    }
     request->type = message->type;
-    request->address = read_u64_le(&message->payload[8]);
-    request->length = read_u64_le(&message->payload[16]);
-    if (message->type == MICROS_VM_MESSAGE_MMAP) {
-        request->prot = read_u32_le(&message->payload[24]);
-        request->flags = read_u32_le(&message->payload[28]);
-        zero_start = 32;
-    } else if (message->type == MICROS_VM_MESSAGE_MPROTECT) {
-        request->prot = read_u32_le(&message->payload[24]);
-        zero_start = 28;
+    if (message->type == MICROS_VM_MESSAGE_POPULATE_PAGE) {
+        request->flags = read_u32_le(&message->payload[4]);
+        request->address = read_u64_le(&message->payload[8]);
+        request->reserved = read_u32_le(&message->payload[16]);
+        request->prot = read_u32_le(&message->payload[20]);
+        request->backing_key = read_u64_le(&message->payload[24]);
+        request->object_page_offset = read_u64_le(&message->payload[32]);
+        zero_start = 40;
+    } else if (message->type == MICROS_VM_MESSAGE_AUTHORIZE_SHARED) {
+        request->reserved = read_u32_le(&message->payload[4]);
+        request->backing_key = read_u64_le(&message->payload[8]);
+        request->prot = read_u32_le(&message->payload[16]);
+        zero_start = 20;
     } else {
-        zero_start = 24;
+        if (read_u32_le(&message->payload[4]) != 0) {
+            return MICROS_VM_USER_RESULT_MALFORMED;
+        }
+        request->address = read_u64_le(&message->payload[8]);
+        request->length = read_u64_le(&message->payload[16]);
+        if (message->type == MICROS_VM_MESSAGE_MMAP) {
+            request->prot = read_u32_le(&message->payload[24]);
+            request->flags = read_u32_le(&message->payload[28]);
+            request->backing_key = read_u64_le(&message->payload[32]);
+            request->object_page_offset = read_u64_le(&message->payload[40]);
+            zero_start = 48;
+        } else if (message->type == MICROS_VM_MESSAGE_MPROTECT) {
+            request->prot = read_u32_le(&message->payload[24]);
+            zero_start = 28;
+        } else {
+            zero_start = 24;
+        }
     }
     if (!bytes_are_zero(message->payload, zero_start, sizeof(message->payload))) {
         clear_bytes(request, sizeof(*request));

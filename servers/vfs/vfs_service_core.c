@@ -954,6 +954,22 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.command = read_u32_le(&message->payload[8]);
         decoded.count = read_u32_le(&message->payload[12]);
         break;
+    case MICROS_VFS_MESSAGE_MAP_IO: {
+        uint64_t raw_off = read_u64_le(&message->payload[24]);
+        uint64_t raw_cnt = read_u64_le(&message->payload[40]);
+
+        if (raw_cnt > UINT32_MAX) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.command = read_u32_le(&message->payload[8]);
+        decoded.descriptor = read_u32_le(&message->payload[12]);
+        decoded.argument = read_u32_le(&message->payload[16]);
+        decoded.grant = read_u32_le(&message->payload[20]);
+        decoded.seek_offset = (int64_t)raw_off;
+        decoded.grant_offset = read_u64_le(&message->payload[32]);
+        decoded.count = (uint32_t)raw_cnt;
+        break;
+    }
     default:
         return MICROS_VFS_PROTOCOL_INVARIANT;
     }

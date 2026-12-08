@@ -31,6 +31,7 @@ char **environ;
 static int crt_errno_value;
 static void (*crt_atexit_funcs[ATEXIT_MAX])(void);
 static size_t crt_atexit_count;
+void (*micros_posix_mman_exit_hook)(void);
 
 struct micros_application_client *micros_posix_acquire_client(int *slot_out)
 {
@@ -146,6 +147,9 @@ _Noreturn void exit(int status)
             fn();
         }
     }
+    if (micros_posix_mman_exit_hook != NULL) {
+        micros_posix_mman_exit_hook();
+    }
     micros_posix_stdio_flush_all();
     _exit(status);
 }
@@ -176,20 +180,24 @@ _Noreturn void __micros_assert_fail(const char *expr, const char *file, int line
 
 int micros_application_main(int argc, char *argv[], char *envp[])
 {
-    void *mapped;
+    struct micros_application_vm_result vm_res = {0};
     int status;
 
     crt_errno_value = 0;
     crt_client_busy[0] = 0;
     crt_client_busy[1] = 0;
-    mapped = mmap(
-        NULL, 2U * sizeof(*crt_clients), PROT_READ | PROT_WRITE,
-        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
-    );
-    if (mapped == MAP_FAILED) {
+    if (
+        micros_application_mmap(
+            0, 2U * sizeof(*crt_clients),
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+            &vm_res
+        ) != MICROS_APPLICATION_CLIENT_OK
+        || vm_res.result != MICROS_VM_USER_RESULT_OK
+    ) {
         _exit(127);
     }
-    crt_clients = (struct micros_application_client *)mapped;
+    crt_clients = (struct micros_application_client *)(uintptr_t)vm_res.address;
     *(volatile uint8_t *)&crt_clients[0].page[0] = 0;
     *(volatile uint8_t *)&crt_clients[1].page[0] = 0;
     micros_posix_heap_init();

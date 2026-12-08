@@ -15,6 +15,7 @@
 
 enum {
     TEST_FRAME_POOL_CAPACITY = 64,
+    TEST_VFS_ENDPOINT = (1U << MICROS_ENDPOINT_SLOT_BITS) | 5,
     TEST_APP_SLOT = 6,
     TEST_APP_ENDPOINT = (1U << MICROS_ENDPOINT_SLOT_BITS) | TEST_APP_SLOT,
     TEST_CHILD_SLOT = 7,
@@ -37,6 +38,12 @@ struct fake_vm_env {
     uint32_t fork_share_page_calls;
     uint32_t cow_split_calls;
     uint32_t cow_promote_calls;
+    uint32_t copy_from_grant_calls;
+    uint32_t load_page_calls;
+    uint32_t overwrite_calls;
+    uint32_t last_map_flags;
+    uint32_t last_load_flags;
+    bool fail_copy_grant;
     uint32_t resume_calls;
     uint32_t kill_calls;
     uint32_t last_kill_cause;
@@ -296,6 +303,45 @@ static enum micros_syscall_abi_result fake_cow_split(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static bool fake_is_vfs_endpoint(void *ctx, micros_endpoint_t ep)
+{
+    (void)ctx;
+    return ep == TEST_VFS_ENDPOINT;
+}
+
+static bool fake_copy_from_grant(void *ctx, micros_endpoint_t ep, uint32_t grant)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)grant;
+    ++env->copy_from_grant_calls;
+    return !env->fail_copy_grant;
+}
+
+static enum micros_syscall_abi_result fake_load_page(
+    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags
+)
+{
+    struct fake_vm_env *env = ctx;
+    (void)ep;
+    (void)va;
+    (void)prot;
+    ++env->load_page_calls;
+    env->last_load_flags = flags;
+    env->last_mapped_pa = pa;
+    if (flags == MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED) {
+        ++env->overwrite_calls;
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result fake_release_shared_frame(void *ctx, uint64_t pa)
+{
+    (void)ctx;
+    (void)pa;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 static const struct micros_vm_dynamic_backend fake_backend = {
     .alloc_frame = fake_alloc_frame,
     .free_frame = fake_free_frame,
@@ -313,6 +359,10 @@ static const struct micros_vm_dynamic_backend fake_backend = {
     .fork_install_table = fake_fork_install_table,
     .fork_share_page = fake_fork_share_page,
     .cow_split = fake_cow_split,
+    .is_vfs_endpoint = fake_is_vfs_endpoint,
+    .copy_from_grant = fake_copy_from_grant,
+    .load_page = fake_load_page,
+    .release_shared_frame = fake_release_shared_frame,
 };
 
 static struct micros_vm_region_store store;
@@ -332,14 +382,35 @@ static bool test_protocol_codec(void)
     EXPECT_TRUE(req.address == MICROS_VM_DYNAMIC_BASE && req.length == 8192);
     EXPECT_TRUE(req.prot == (MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE));
 
-    /* Non-zero tail rejected as malformed. */
-    msg.payload[47] = 1;
+    /* Non-zero reserved field on MMAP and non-zero tail on MUNMAP rejected as malformed. */
+    msg.payload[4] = 1;
     EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_MALFORMED);
+    msg.payload[4] = 0;
 
     /* Bad version rejected. */
-    msg.payload[47] = 0;
     msg.payload[0] = 2;
     EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_BAD_VERSION);
+
+    /* MUNMAP/POPULATE_PAGE/MSYNC_CHECK/AUTHORIZE_SHARED codecs and tail checks. */
+    micros_vm_user_encode_munmap(MICROS_VM_DYNAMIC_BASE, 4096, &msg);
+    msg.payload[47] = 1;
+    EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_MALFORMED);
+    micros_vm_user_encode_populate_page(MICROS_VM_DYNAMIC_BASE, 9, MICROS_VM_POPULATE_OVERWRITE, &msg);
+    EXPECT_TRUE(
+        micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_OK
+        && req.type == MICROS_VM_MESSAGE_POPULATE_PAGE && req.address == MICROS_VM_DYNAMIC_BASE
+        && req.reserved == 9 && req.flags == MICROS_VM_POPULATE_OVERWRITE
+    );
+    msg.payload[47] = 1;
+    EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_MALFORMED);
+    micros_vm_user_encode_authorize_shared(TEST_APP_ENDPOINT, UINT64_C(0x55), MICROS_VM_PROT_READ, &msg);
+    EXPECT_TRUE(
+        micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_OK
+        && req.type == MICROS_VM_MESSAGE_AUTHORIZE_SHARED && req.reserved == TEST_APP_ENDPOINT
+        && req.backing_key == UINT64_C(0x55) && req.prot == MICROS_VM_PROT_READ
+    );
+    msg.payload[47] = 1;
+    EXPECT_TRUE(micros_vm_user_decode_request(&msg, &req) == MICROS_VM_USER_RESULT_MALFORMED);
 
     micros_vm_user_encode_reply(
         MICROS_VM_MESSAGE_MMAP, MICROS_VM_USER_RESULT_OK, MICROS_VM_DYNAMIC_BASE, &msg
@@ -916,6 +987,335 @@ static bool test_cow_fork_failure_preflight_and_invariants(void)
     return true;
 }
 
+static bool test_shared_objects_auth_populate_msync_and_splits(void)
+{
+    struct fake_vm_env env;
+    struct micros_ipc_message req;
+    struct micros_ipc_message reply;
+    struct micros_vm_user_reply rep;
+    struct micros_vm_page_fault_info fault = {
+        .version = MICROS_VM_PAGE_FAULT_INFO_VERSION,
+        .size = MICROS_VM_PAGE_FAULT_INFO_SIZE,
+    };
+    enum micros_vm_control_result clone_result = MICROS_VM_CONTROL_RESULT_STATE;
+    uint64_t anon_base;
+    uint64_t file_base_a;
+    uint64_t file_base_b;
+    uint64_t pa0;
+    uint64_t pa1;
+
+    micros_vm_region_store_init(&store);
+    fake_env_init(&env, 32);
+    env.child_active = true;
+
+    /* 1. Anonymous MAP_SHARED (3 pages), fault page 0, fork(), verify parent & child BOTH
+     * stay writable (NOT stripped to COW RO!), child faults page 1 -> parent faults page 1
+     * -> BOTH map the EXACT SAME physical frame! */
+    micros_vm_user_encode_mmap(
+        0, 3U * MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_SHARED | MICROS_VM_MAP_ANONYMOUS,
+        &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    anon_base = rep.address;
+    EXPECT_TRUE(store.used_objects == 1 && micros_vm_region_store_validate(&store));
+
+    fault.endpoint = TEST_APP_ENDPOINT;
+    fault.cause = 15;
+    fault.fault_token = 1;
+    fault.fault_address = anon_base;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    pa0 = env.last_mapped_pa;
+    EXPECT_TRUE(store.used_object_pages == 1 && micros_vm_region_store_validate(&store));
+
+    EXPECT_TRUE(
+        micros_vm_dynamic_clone_fork(
+            &store, &fake_backend, &env, TEST_APP_SLOT, TEST_CHILD_SLOT,
+            TEST_APP_ENDPOINT, UINT64_C(0x901), UINT64_C(0x31), &clone_result
+        )
+        && clone_result == MICROS_VM_CONTROL_RESULT_OK
+        && micros_vm_region_store_validate(&store)
+    );
+    {
+        uint16_t p_node = micros_vm_page_find(&store, TEST_APP_SLOT, anon_base);
+        uint16_t c_node = micros_vm_page_find(&store, TEST_CHILD_SLOT, anon_base);
+        EXPECT_TRUE(
+            p_node != MICROS_VM_NODE_NONE && c_node != MICROS_VM_NODE_NONE
+            && (store.pages[p_node].prot & MICROS_VM_PROT_WRITE) != 0
+            && (store.pages[c_node].prot & MICROS_VM_PROT_WRITE) != 0
+            && store.pages[p_node].phys_block == store.pages[c_node].phys_block
+            && store.phys_blocks[store.pages[p_node].phys_block].ref_count == 3
+        );
+    }
+
+    /* Post-fork demand fault on page 1 in child, then in parent -> SAME physical frame! */
+    fault.endpoint = TEST_CHILD_ENDPOINT;
+    fault.fault_token = 2;
+    fault.fault_address = anon_base + MICROS_VM_DYNAMIC_PAGE_SIZE;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    pa1 = env.last_mapped_pa;
+
+    fault.endpoint = TEST_APP_ENDPOINT;
+    fault.fault_token = 3;
+    fault.fault_address = anon_base + MICROS_VM_DYNAMIC_PAGE_SIZE;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    EXPECT_TRUE(env.last_mapped_pa == pa1 && pa1 != pa0);
+    {
+        uint16_t p1 = micros_vm_page_find(&store, TEST_APP_SLOT, anon_base + MICROS_VM_DYNAMIC_PAGE_SIZE);
+        uint16_t c1 = micros_vm_page_find(&store, TEST_CHILD_SLOT, anon_base + MICROS_VM_DYNAMIC_PAGE_SIZE);
+        EXPECT_TRUE(
+            p1 != MICROS_VM_NODE_NONE && c1 != MICROS_VM_NODE_NONE
+            && store.pages[p1].phys_block == store.pages[c1].phys_block
+            && store.phys_blocks[store.pages[p1].phys_block].ref_count == 3
+            && micros_vm_region_store_validate(&store)
+        );
+    }
+
+    /* Middle hole munmap + mprotect split on child's anonymous MAP_SHARED region! */
+    micros_vm_user_encode_munmap(anon_base + MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    EXPECT_TRUE(store.processes[TEST_CHILD_SLOT].region_count == 2 && micros_vm_region_store_validate(&store));
+
+    /* MSYNC_CHECK: mapped range succeeds, hole fails with NOT_MAPPED! */
+    micros_vm_user_encode_msync_check(anon_base, MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_msync_check(anon_base, 3U * MICROS_VM_DYNAMIC_PAGE_SIZE, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_NOT_MAPPED);
+
+    /* 2. Authority enforcement for file-backed MAP_SHARED:
+     *    - Non-VFS AUTHORIZE_SHARED rejected with CALLER
+     *    - Forged backing_key without AUTHORIZE_SHARED rejected with ACCESS
+     *    - O_RDONLY authorization rejects PROT_WRITE on MMAP and on MPROTECT! */
+    micros_vm_user_encode_authorize_shared(TEST_APP_ENDPOINT, UINT64_C(0x100000042), MICROS_VM_PROT_READ, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_CALLER);
+
+    micros_vm_user_encode_mmap_backing(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ, MICROS_VM_MAP_SHARED,
+        UINT64_C(0x100000042), 0, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* Authorize child READ-ONLY on backing_key 0x100000042: rejects RW mmap! */
+    micros_vm_user_encode_authorize_shared(TEST_CHILD_ENDPOINT, UINT64_C(0x100000042), MICROS_VM_PROT_READ, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_mmap_backing(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_SHARED, UINT64_C(0x100000042), 0, &req
+    );
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* One-shot auth was consumed — replay with PROT_READ must also be rejected! */
+    micros_vm_user_encode_mmap_backing(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ,
+        MICROS_VM_MAP_SHARED, UINT64_C(0x100000042), 0, &req
+    );
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* Authorize APP (R|W) and CHILD (R) for 0x100000042 -> POPULATE_PAGE loads once,
+     * CHILD attaches WITHOUT clobbering, CHILD mprotect(R|W) rejected with ACCESS,
+     * OVERWRITE updates shared frame! */
+    micros_vm_user_encode_authorize_shared(
+        TEST_APP_ENDPOINT, UINT64_C(0x100000042), MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_mmap_backing(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_SHARED, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    file_base_a = rep.address;
+
+    /* Direct application POPULATE_PAGE on MAP_SHARED (initial or OVERWRITE) MUST be rejected
+     * with ACCESS (only VFS with matching backing_key + file_page_index is authorized)! */
+    micros_vm_user_encode_populate_page(file_base_a, 7, 0, &req);
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS
+        && env.copy_from_grant_calls == 0
+    );
+
+    /* VFS with wrong backing_key or wrong file_page_index is also rejected with ACCESS! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 7, 0, UINT64_C(0x100000099), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 7, 0, UINT64_C(0x100000042), 5, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* Authentic VFS POPULATE_PAGE loads page 2 into shared object! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 7, 0, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK
+        && env.copy_from_grant_calls == 1 && env.load_page_calls == 1
+        && env.last_load_flags == MICROS_VM_DYNAMIC_MAP_LOAD_SHARED
+    );
+
+    micros_vm_user_encode_authorize_shared(TEST_CHILD_ENDPOINT, UINT64_C(0x100000042), MICROS_VM_PROT_READ, &req);
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+
+    micros_vm_user_encode_mmap_backing(
+        0, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ,
+        MICROS_VM_MAP_SHARED, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
+    file_base_b = rep.address;
+
+    /* O_RDONLY CHILD direct POPULATE_OVERWRITE MUST be rejected with ACCESS! */
+    micros_vm_user_encode_populate_page(file_base_b, 8, MICROS_VM_POPULATE_OVERWRITE, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* Bad grant on VFS OVERWRITE attach rolls back cleanly without attaching page! */
+    env.fail_copy_grant = true;
+    micros_vm_user_encode_populate_page_for(
+        TEST_CHILD_ENDPOINT, file_base_b, 8, MICROS_VM_POPULATE_OVERWRITE, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    env.fail_copy_grant = false;
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS
+        && micros_vm_page_find(&store, TEST_CHILD_SLOT, file_base_b) == MICROS_VM_NODE_NONE
+        && micros_vm_region_store_validate(&store)
+    );
+    env.copy_from_grant_calls = 1;
+
+    /* VFS POPULATE_PAGE for CHILD attaches without reading grant (preserving APP's live memory)! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_CHILD_ENDPOINT, file_base_b, 8, 0, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK
+        && env.copy_from_grant_calls == 1
+        && micros_vm_region_store_validate(&store)
+    );
+    {
+        uint16_t pa_node = micros_vm_page_find(&store, TEST_APP_SLOT, file_base_a);
+        uint16_t pb_node = micros_vm_page_find(&store, TEST_CHILD_SLOT, file_base_b);
+        EXPECT_TRUE(
+            pa_node != MICROS_VM_NODE_NONE && pb_node != MICROS_VM_NODE_NONE
+            && store.pages[pa_node].phys_block == store.pages[pb_node].phys_block
+            && store.phys_blocks[store.pages[pa_node].phys_block].ref_count == 3
+        );
+    }
+
+    /* Child cannot mprotect its O_RDONLY MAP_SHARED mapping to PROT_WRITE! */
+    micros_vm_user_encode_mprotect(file_base_b, MICROS_VM_DYNAMIC_PAGE_SIZE,
+        MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE, &req);
+    req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* VFS POPULATE_OVERWRITE updates the shared frame cleanly (MS_INVALIDATE)! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 9, MICROS_VM_POPULATE_OVERWRITE, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK
+        && env.overwrite_calls == 1
+    );
+
+    /* MAP_FIXED_REPLACE cleanly replaces an overlapping mapping! */
+    micros_vm_user_encode_mmap(
+        file_base_a, MICROS_VM_DYNAMIC_PAGE_SIZE, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+        MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS | MICROS_VM_MAP_FIXED | MICROS_VM_MAP_FIXED_REPLACE,
+        &req
+    );
+    req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK
+        && rep.address == file_base_a && micros_vm_region_store_validate(&store)
+    );
+
+    /* Child faults page 2, then EXITS before parent ever faults page 2 ->
+     * object-owned reference keeps page 2 alive so parent faults the EXACT same frame! */
+    uint64_t pa2;
+    fault.endpoint = TEST_CHILD_ENDPOINT;
+    fault.fault_token = 4;
+    fault.fault_address = anon_base + 2U * MICROS_VM_DYNAMIC_PAGE_SIZE;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    pa2 = env.last_mapped_pa;
+
+    EXPECT_TRUE(
+        micros_vm_dynamic_release_process_exit(
+            &store, &fake_backend, &env, TEST_CHILD_SLOT, UINT64_C(1), UINT64_C(2), UINT64_C(3)
+        )
+        && micros_vm_region_store_validate(&store)
+    );
+    fault.endpoint = TEST_APP_ENDPOINT;
+    fault.fault_token = 5;
+    fault.fault_address = anon_base + 2U * MICROS_VM_DYNAMIC_PAGE_SIZE;
+    EXPECT_TRUE(
+        micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault)
+        && env.last_mapped_pa == pa2
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* Full teardown of APP returns every single frame, object, and page to 0! */
+    EXPECT_TRUE(
+        micros_vm_dynamic_release_process_exit(
+            &store, &fake_backend, &env, TEST_APP_SLOT, UINT64_C(4), UINT64_C(5), UINT64_C(6)
+        )
+        && store.used_regions == 0
+        && store.used_pages == 0
+        && store.used_blocks == 0
+        && store.used_tables == 0
+        && store.used_objects == 0
+        && store.used_object_pages == 0
+        && env.free_frames == 32
+        && micros_vm_region_store_validate(&store)
+    );
+    return true;
+}
+
 int main(void)
 {
     if (!test_protocol_codec()
@@ -924,7 +1324,8 @@ int main(void)
         || !test_mprotect_failure_rollback()
         || !test_exec_dynamic_release()
         || !test_cow_fork_split_promote_and_teardown()
-        || !test_cow_fork_failure_preflight_and_invariants()) {
+        || !test_cow_fork_failure_preflight_and_invariants()
+        || !test_shared_objects_auth_populate_msync_and_splits()) {
         return 1;
     }
     printf("vm_dynamic_test: PASS\n");

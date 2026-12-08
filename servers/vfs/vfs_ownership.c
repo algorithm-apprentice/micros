@@ -105,6 +105,11 @@ size_t vfs_vnode_user_count(
         ) {
             ++count;
         }
+        for (size_t pin = 0; pin < MICROS_VFS_MAP_PIN_CAPACITY; ++pin) {
+            if ((process->map_pins[pin] & MICROS_VFS_MAP_PIN_VNODE_MASK) == vnode_slot + 1) {
+                ++count;
+            }
+        }
     }
     for (
         open_file_slot = 0;

@@ -548,6 +548,25 @@ static bool selected_reference_checks_its_index(
                 &context->ownership, fixture->data_frames[0], &reference
             )
         );
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] =
+            saved_transferable - 1;
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_SHARED_RW] = 1;
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
+            micros_frame_ownership_validate_metadata(&context->ownership)
+        );
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_SHARED_RW] = 0;
+        context->ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] =
+            saved_transferable;
+        context->ownership.owners[0] = (struct micros_frame_owner){
+            .generation = 1, .slot = 0, .kind = MICROS_FRAME_OWNER_VM_SHARED_RW, .reserved = 0
+        };
+        EXPECT_ERROR(
+            MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT,
+            micros_frame_ownership_lookup_prevalidated(
+                &context->ownership, fixture->data_frames[0], &reference
+            )
+        );
         context->ownership.owners[0] = saved_owner;
         context->ownership.phase = saved_phase;
     }

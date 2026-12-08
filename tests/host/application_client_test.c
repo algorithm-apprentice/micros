@@ -1382,8 +1382,10 @@ static bool test_failure_publication(void)
 
 static bool test_vm_clients(void)
 {
+    struct micros_application_client client;
     struct micros_application_vm_result res = {0};
 
+    clear_bytes(&client, sizeof(client));
     fake_reset(FAKE_VM_USER);
     EXPECT_TRUE(
         micros_application_mmap(
@@ -1393,6 +1395,28 @@ static bool test_vm_clients(void)
         ) == MICROS_APPLICATION_CLIENT_OK
         && res.result == MICROS_VM_USER_RESULT_OK
         && res.address == MICROS_VM_DYNAMIC_BASE
+    );
+    EXPECT_TRUE(
+        micros_application_mmap_backing(
+            0, MICROS_VM_DYNAMIC_PAGE_SIZE,
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_SHARED, UINT64_C(0x100000007), 3, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+        && res.address == MICROS_VM_DYNAMIC_BASE
+    );
+    EXPECT_TRUE(
+        micros_application_vm_populate_page(
+            &client, MICROS_VM_DYNAMIC_BASE, 0, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+        && !runtime.grant_active
+    );
+    EXPECT_TRUE(
+        micros_application_vm_msync_check(
+            MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_PAGE_SIZE, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
     );
     EXPECT_TRUE(
         micros_application_mprotect(

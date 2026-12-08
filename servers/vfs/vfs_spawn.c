@@ -1466,6 +1466,9 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
         if (io->file_exit != NULL && !io->file_exit(io->context, request->child_endpoint)) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
+        if (vfs_release_process_map_pins(state, process_slot, io) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
         for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
             if (state->processes[process_slot].descriptors[descriptor] != 0) {
                 if ((state->processes[process_slot].descriptor_flags[descriptor]
@@ -1580,6 +1583,32 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         }
     }
 
+    for (size_t pin = 0; pin < MICROS_VFS_MAP_PIN_CAPACITY; ++pin) {
+        uint16_t vref = (uint16_t)(parent->map_pins[pin] & MICROS_VFS_MAP_PIN_VNODE_MASK);
+        uint32_t occ = 0;
+
+        if (vref == 0) {
+            continue;
+        }
+        if (parent->root_vnode == vref) {
+            ++occ;
+        }
+        if (parent->working_directory_vnode == vref) {
+            ++occ;
+        }
+        for (size_t s = 0; s < MICROS_VFS_MAP_PIN_CAPACITY; ++s) {
+            if ((parent->map_pins[s] & MICROS_VFS_MAP_PIN_VNODE_MASK) == vref) {
+                ++occ;
+            }
+        }
+        if (state->vnodes[vref - 1].local_reference_count > UINT32_MAX - occ) {
+            vfs_prepare_control_result(
+                request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
+            );
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+
     child = &state->processes[child_slot];
     vfs_zero_bytes(child, sizeof(*child));
     child->state = MICROS_VFS_PROCESS_ACTIVE;
@@ -1602,6 +1631,15 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         child->descriptors[descriptor] = file_ref;
         child->descriptor_flags[descriptor] = parent->descriptor_flags[descriptor];
         ++state->open_files[file_ref - 1].reference_count;
+    }
+    for (size_t pin = 0; pin < MICROS_VFS_MAP_PIN_CAPACITY; ++pin) {
+        uint16_t raw = parent->map_pins[pin];
+
+        if (raw == 0) {
+            continue;
+        }
+        child->map_pins[pin] = raw;
+        ++state->vnodes[(raw & MICROS_VFS_MAP_PIN_VNODE_MASK) - 1].local_reference_count;
     }
     vfs_prepare_control_result(
         request, MICROS_VFS_CONTROL_RESULT_OK, action

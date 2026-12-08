@@ -295,12 +295,12 @@ static void flock_unlink_waiter(struct micros_vfs_state *state, size_t process_s
     if (prev != 0) {
         state->waiters[prev - 1].flock.next = next;
     } else {
-        vnode->lock_waiter_first = next;
+        vnode->lock_waiter_first = (uint8_t)next;
     }
     if (next != 0) {
         state->waiters[next - 1].flock.previous = prev;
     } else {
-        vnode->lock_waiter_last = prev;
+        vnode->lock_waiter_last = (uint8_t)prev;
     }
     vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
     state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_NONE;
@@ -498,9 +498,9 @@ enum micros_vfs_core_error vfs_flock_handle(
         if (prev != 0) {
             state->waiters[prev - 1].flock.next = owner;
         } else {
-            vnode->lock_waiter_first = owner;
+            vnode->lock_waiter_first = (uint8_t)owner;
         }
-        vnode->lock_waiter_last = owner;
+        vnode->lock_waiter_last = (uint8_t)owner;
         process->waiter_kind = MICROS_VFS_WAITER_FLOCK;
         vfs_zero_bytes(action, sizeof(*action));
         return MICROS_VFS_CORE_OK;

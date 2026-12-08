@@ -1,6 +1,7 @@
 #include "lib/application/client_internal.h"
 
 #include "micros/application_runtime.h"
+#include "micros/grant.h"
 #include "micros/runtime.h"
 #include "micros/vm_dynamic.h"
 
@@ -70,4 +71,70 @@ enum micros_application_client_error micros_application_mprotect(
 
     micros_vm_user_encode_mprotect(address, length, prot, &message);
     return call_vm_user(&message, MICROS_VM_MESSAGE_MPROTECT, result);
+}
+
+enum micros_application_client_error micros_application_mmap_backing(
+    uint64_t address,
+    uint64_t length,
+    uint32_t prot,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t object_page_offset,
+    struct micros_application_vm_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    micros_vm_user_encode_mmap_backing(
+        address, length, prot, flags, backing_key, object_page_offset, &message
+    );
+    return call_vm_user(&message, MICROS_VM_MESSAGE_MMAP, result);
+}
+
+enum micros_application_client_error micros_application_vm_populate_page(
+    struct micros_application_client *client,
+    uint64_t virtual_address,
+    uint32_t flags,
+    struct micros_application_vm_result *result
+)
+{
+    struct micros_ipc_message message;
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    enum micros_application_client_error error;
+    bool revoked;
+
+    if (client == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    if (
+        micros_runtime_grant_create(
+            micros_application_vm_endpoint,
+            (uintptr_t)client->page,
+            sizeof(client->page),
+            MICROS_GRANT_PERMISSION_READ,
+            &grant
+        ) != MICROS_SYSCALL_ABI_OK
+        || grant == MICROS_GRANT_NONE
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+    }
+    micros_vm_user_encode_populate_page(virtual_address, grant, flags, &message);
+    error = call_vm_user(&message, MICROS_VM_MESSAGE_POPULATE_PAGE, result);
+    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    if (!revoked) {
+        return MICROS_APPLICATION_CLIENT_ERROR_INVARIANT;
+    }
+    return error;
+}
+
+enum micros_application_client_error micros_application_vm_msync_check(
+    uint64_t address,
+    uint64_t length,
+    struct micros_application_vm_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    micros_vm_user_encode_msync_check(address, length, &message);
+    return call_vm_user(&message, MICROS_VM_MESSAGE_MSYNC_CHECK, result);
 }

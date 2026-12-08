@@ -213,7 +213,8 @@ static bool complete_file_mapping(
     size_t open_slot;
     struct micros_vfs_open_file *resolved;
 
-    if (pending->application.reply_token == 0 || pending->open_file == 0 || message->reply_token != 0
+    if (state->client_page_owner != MICROS_VFS_PAGE_FREE
+        || pending->application.reply_token == 0 || pending->open_file == 0 || message->reply_token != 0
         || message->payload[0] != MICROS_VM_FILE_NOTIFY_VFS || !vfs_bytes_are_zero(message->payload + 1, 47)
         || !vfs_find_process(state, pending->application.source, &process)
         || vfs_resolve_descriptor(state, process, pending->application.descriptor, &open_slot, &resolved)

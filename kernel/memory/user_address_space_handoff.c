@@ -69,6 +69,7 @@ static bool build_handoff_summary(
         if (
             owner.kind == MICROS_FRAME_OWNER_FREE
             || owner.kind == MICROS_FRAME_OWNER_VM_SHARED
+            || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
             || owner.slot >= MICROS_PROCESS_CAPACITY
         ) {
             continue;
