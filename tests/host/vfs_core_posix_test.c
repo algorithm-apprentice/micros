@@ -4091,7 +4091,17 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
           && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
 
-    /* 7. SYNC succeeds cleanly, and QUIESCE marks VFS read-only rejecting further mutations (EROFS)! */
+    /* 7. SYNC succeeds cleanly, and QUIESCE drains TTY (nonzero request_id + AGAIN polling)
+     *    and marks VFS read-only rejecting ALL mutating paths (MKDIR, OPEN-W, regular WRITE,
+     *    MAP_IO_PWRITE, AF_UNIX bind, and VFS_CONTROL_WRITE_CORE)! */
+    {
+        struct micros_vfs_request open_rw = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/coredir/core",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0
+        );
+        CHECK(dispatch_and_revoke(context, &open_rw, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd = act.descriptor;
+    }
     req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SYNC);
     req.reply_token = 5012;
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
@@ -4116,8 +4126,76 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
         MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644
     );
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    /* Regular-file WRITE rejected with EROFS while QUIESCING. */
+    {
+        const uint8_t payload[4] = {'X', 'Y', 'Z', 'W'};
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+        req.descriptor = fd;
+        req.count = sizeof(payload);
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, payload, sizeof(payload)
+        );
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY
+              && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    }
+    /* MAP_IO_PWRITE rejected with EROFS while QUIESCING. */
+    {
+        const uint8_t payload[4] = {'P', 'W', 'R', 'T'};
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_MAP_IO);
+        req.command = MICROS_VFS_MAP_IO_PWRITE;
+        req.argument = MICROS_VFS_MAP_IO_USER_FD;
+        req.descriptor = fd;
+        req.seek_offset = 0;
+        req.count = sizeof(payload);
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, payload, sizeof(payload)
+        );
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY
+              && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    }
+    /* AF_UNIX bind rejected with EROFS while QUIESCING. */
+    {
+        struct micros_vfs_socket_wire w = {0};
+        uint32_t sfd = 0;
+
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SOCKET);
+        req.descriptor = MICROS_VFS_AF_UNIX;
+        req.command = MICROS_VFS_SOCKET_CREATE;
+        req.argument = MICROS_VFS_SOCK_STREAM;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        sfd = act.descriptor;
+
+        w.addr.family = MICROS_VFS_AF_UNIX;
+        w.addr.path_len = 15;
+        memcpy(w.addr.path, "/coredir/q.sock", 15);
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SOCKET);
+        req.descriptor = sfd;
+        req.command = MICROS_VFS_SOCKET_BIND;
+        req.count = sizeof(w);
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&w, sizeof(w)
+        );
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY
+              && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, sfd, MICROS_VFS_RESULT_OK));
+    }
+    /* VFS_CONTROL_WRITE_CORE rejected with CONTROL_RESULT_STATE while QUIESCING. */
+    {
+        struct micros_vfs_control_request wctrl = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_WRITE_CORE,
+            .source = pm,
+            .reply_token = 5015,
+            .child_endpoint = p1,
+            .request_grant = 1,
+            .request_size = 4,
+        };
+        CHECK(micros_vfs_handle_control(&context->state, &wctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_STATE);
+    }
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/coredir/core", 0, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
     context->state.shutdown_flags = 0;
 
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;

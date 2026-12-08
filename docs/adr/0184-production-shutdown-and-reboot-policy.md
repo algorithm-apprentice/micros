@@ -75,8 +75,8 @@ adds one strictly bounded, PM-exclusive mechanism under `PM_CONTROL`
     -> `MICROS_MFS_MESSAGE_UNMOUNT`, which commits the journal, marks the
     superblock `MICROS_MFS_STATE_CLEAN`, and flushes `BLK` (`MICROS_BLK_MESSAGE_FLUSH`)
     so the next cold boot mounts cleanly without dirty recovery.
-  - On RAMFS root (`!state->mfs_root`), quiesces active descriptors cleanly and
-    replies `MICROS_VFS_CONTROL_RESULT_OK`.
+  - On RAMFS root (`!state->mfs_root`), locks mutating operations read-only
+    (`EROFS`), drains TTY, and replies `MICROS_VFS_CONTROL_RESULT_OK`.
 - **`MICROS_VFS_MESSAGE_SYNC` (`0x00040029`, application-callable `sync()`):**
   - On MFS root, invokes whole-volume `MICROS_VFS_RAMFS_FSYNC` (`node = 0` ->
     `mfs_fsync` -> `commit_volume(false)` + `BLK_FLUSH`).

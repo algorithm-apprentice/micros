@@ -3160,6 +3160,10 @@ enum micros_vfs_core_error vfs_namespace_create_socket_node(
 
     *node_out = 0;
     *result = MICROS_VFS_RESULT_OK;
+    if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0) {
+        *result = MICROS_VFS_RESULT_READ_ONLY;
+        return MICROS_VFS_CORE_OK;
+    }
     if (path == NULL || path_len == 0 || path_len >= MICROS_VFS_SOCKET_UNIX_PATH_MAX) {
         *result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
@@ -3391,7 +3395,8 @@ enum micros_vfs_core_error vfs_namespace_write_core(
         return MICROS_VFS_CORE_OK;
     }
     if (
-        !vfs_find_process(state, request->child_endpoint, &process_slot)
+        (state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0
+        || !vfs_find_process(state, request->child_endpoint, &process_slot)
         || state->client_page_owner != MICROS_VFS_PAGE_FREE
         || state->backend_page_owner != MICROS_VFS_PAGE_FREE
     ) {
@@ -3640,16 +3645,30 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
     struct micros_vfs_control_result_action *action
 )
 {
+    if (state->phase != MICROS_VFS_PHASE_MOUNTED) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+        return MICROS_VFS_CORE_OK;
+    }
     state->shutdown_flags |= MICROS_VFS_SHUTDOWN_QUIESCING;
 
-    /* Best-effort drain of any pending console output before hardware reset. */
+    /* Best-effort drain of any pending console output before hardware reset.
+     * MICROS_TTY_MESSAGE_DRAIN requires a nonzero request_id and returns AGAIN
+     * while UART output is still draining, so poll in a bounded loop. */
     if (io != NULL && io->tty_call != NULL) {
-        struct micros_vfs_tty_request drain_req = {
-            .operation = MICROS_VFS_TTY_DRAIN,
-        };
-        struct micros_vfs_tty_response drain_resp = {0};
+        for (size_t attempt = 0; attempt < 64; ++attempt) {
+            struct micros_vfs_tty_request drain_req = {
+                .operation = MICROS_VFS_TTY_DRAIN,
+                .request_id = UINT64_MAX,
+            };
+            struct micros_vfs_tty_response drain_resp = {0};
 
-        (void)io->tty_call(io->context, &drain_req, &drain_resp);
+            if (io->tty_call(io->context, &drain_req, &drain_resp) != MICROS_VFS_BACKEND_OK) {
+                break;
+            }
+            if (drain_resp.result != MICROS_TTY_RESULT_AGAIN) {
+                break;
+            }
+        }
     }
 
     if (state->mfs_root) {
@@ -3665,8 +3684,27 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
         if (io == NULL || io->ramfs_call == NULL) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        /* Release all non-root vnode references held by remaining processes (init / caller)
-         * so MFS sees open_refs[ROOT] == 1 and open_refs[2..N] == 0 and marks volume CLEAN. */
+        /* Release all active non-console waiters and non-root vnode references held by
+         * remaining processes (init / caller / deferred-kill tasks) so MFS sees
+         * open_refs[ROOT] == 1 and open_refs[2..N] == 0 and marks the volume CLEAN. */
+        for (size_t p = 0; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
+            struct micros_vfs_process_record *proc = &state->processes[p];
+            uint16_t pipe = 0;
+
+            if (proc->state != MICROS_VFS_PROCESS_ACTIVE) {
+                continue;
+            }
+            if (
+                vfs_flock_cancel_waiter(state, p, io, false) != MICROS_VFS_CORE_OK
+                || vfs_poll_cancel_waiter(state, p, io, false) != MICROS_VFS_CORE_OK
+                || vfs_socket_cancel_waiter(state, p, io, false) != MICROS_VFS_CORE_OK
+                || vfs_pty_cancel(state, p, io, false) != MICROS_VFS_CORE_OK
+                || vfs_pipe_cancel_wait(state, p, io, &pipe) != MICROS_VFS_CORE_OK
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            (void)pipe;
+        }
         for (size_t p = 0; p < MICROS_VFS_PROCESS_CAPACITY; ++p) {
             struct micros_vfs_process_record *proc = &state->processes[p];
 

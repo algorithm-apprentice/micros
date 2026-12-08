@@ -58,11 +58,7 @@ void micros_service_main(void)
     }
     pm_service_configure_coordinator(context);
 #ifdef MICROS_PM_SERVICE_TEST
-    pm_service_copy_bytes(
-        &context->initial_table,
-        &context->process_table,
-        sizeof(context->process_table)
-    );
+    pm_service_record_initial_table(&context->process_table);
 #endif
     if (!pm_service_send_ready()) {
         __builtin_trap();
@@ -88,13 +84,7 @@ void micros_service_main(void)
                 }
                 if ((events & MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED) != 0) {
 #ifdef MICROS_PM_SERVICE_TEST
-                    if (
-                        !pm_service_bytes_equal(
-                            &context->process_table,
-                            &context->initial_table,
-                            sizeof(context->process_table)
-                        )
-                    ) {
+                    if (!pm_service_matches_initial_table(&context->process_table)) {
                         __builtin_trap();
                     }
 #endif

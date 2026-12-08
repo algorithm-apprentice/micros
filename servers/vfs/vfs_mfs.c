@@ -102,8 +102,13 @@ static bool map_result(enum micros_mfs_result result, struct micros_vfs_ramfs_re
     case MICROS_MFS_RESULT_MALFORMED: reply->result = MICROS_RAMFS_RESULT_MALFORMED; break;
     case MICROS_MFS_RESULT_IO:
     case MICROS_MFS_RESULT_CORRUPT:
+    case MICROS_MFS_RESULT_STATE:
         reply->result = MICROS_RAMFS_RESULT_STATE;
         reply->failure = MICROS_VFS_RESULT_IO;
+        break;
+    case MICROS_MFS_RESULT_BUSY:
+        reply->result = MICROS_RAMFS_RESULT_STATE;
+        reply->failure = MICROS_VFS_RESULT_BUSY;
         break;
     default: return false;
     }
@@ -466,7 +471,8 @@ static bool unmount_volume(const struct micros_vfs_mfs *mount,
     if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
         return false;
     }
-    return wire.result != MICROS_MFS_RESULT_OK || zero_bytes(message.payload + 12, 36);
+    return wire.result != MICROS_MFS_RESULT_OK
+        || (zero_bytes(message.payload + 12, 12) && zero_bytes(message.payload + 32, 16));
 }
 
 static bool transfer(const struct micros_vfs_mfs *mount,

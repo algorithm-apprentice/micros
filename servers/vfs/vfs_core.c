@@ -508,6 +508,15 @@ static enum micros_vfs_core_error prepare_application_request(
         );
         return MICROS_VFS_CORE_OK;
     }
+    if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_UNMOUNTED) != 0) {
+        if (
+            request->type != MICROS_VFS_MESSAGE_SYNC
+            && request->type != MICROS_VFS_MESSAGE_CLOSE
+        ) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
     if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0) {
         bool mutating =
             (request->type == MICROS_VFS_MESSAGE_OPEN

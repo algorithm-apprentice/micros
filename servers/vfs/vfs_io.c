@@ -1056,6 +1056,13 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
             action
         );
     case MICROS_VFS_OBJECT_RAMFS:
+        if (
+            request->type == MICROS_VFS_MESSAGE_WRITE
+            && (state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0
+        ) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
+            return MICROS_VFS_CORE_OK;
+        }
         return route_regular_transfer(state, open_file, request, io, action);
     case MICROS_VFS_OBJECT_PIPE:
         return vfs_pipe_handle_transfer(state, process_slot, open_file, request, io, action);
@@ -1397,6 +1404,10 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
         }
         if (request->seek_offset < 0 || request->count > MICROS_VFS_TRANSFER_MAX) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (is_write && (state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
             return MICROS_VFS_CORE_OK;
         }
         if (state->pending.state != MICROS_VFS_PENDING_NONE) {

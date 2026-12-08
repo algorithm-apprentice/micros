@@ -115,29 +115,47 @@ def run_phase2_live_cold_reboot(args) -> int:
                             break
                         search_offset = pos + len(trigger)
                         if proc.stdin is not None:
-                            proc.stdin.write(payload)
-                            proc.stdin.flush()
+                            try:
+                                proc.stdin.write(payload)
+                                proc.stdin.flush()
+                            except BrokenPipeError:
+                                pass
                         step_idx += 1
         finally:
             if proc.stdin is not None:
-                proc.stdin.close()
+                try:
+                    proc.stdin.close()
+                except BrokenPipeError:
+                    pass
             if proc.poll() is None:
                 proc.kill()
             rc = proc.wait(timeout=10)
 
     text = output.decode("utf-8", errors="replace").replace("\r\n", "\n")
     boot_count = text.count("MICROS_BOOT 0.1.0")
+    pos_boot1 = text.find("MICROS_BOOT 0.1.0")
+    pos_reboot_begin = text.find("MICROS_SHUTDOWN_REBOOT_BEGIN", max(pos_boot1, 0))
+    pos_mode_reboot = text.find("MICROS_SYSTEM_SHUTDOWN mode=reboot", max(pos_reboot_begin, 0))
+    pos_boot2 = text.find("MICROS_BOOT 0.1.0", max(pos_mode_reboot, 0))
+    pos_second_pass = text.find("MICROS_SHUTDOWN_SECOND_BOOT_PASS", max(pos_boot2, 0))
+    pos_mode_poweroff = text.find("MICROS_SYSTEM_SHUTDOWN mode=poweroff", max(pos_second_pass, 0))
+    ordered = (
+        pos_boot1 >= 0
+        and pos_reboot_begin > pos_boot1
+        and pos_mode_reboot > pos_reboot_begin
+        and pos_boot2 > pos_mode_reboot
+        and pos_second_pass > pos_boot2
+        and pos_mode_poweroff > pos_second_pass
+    )
     ok = (
         not timed_out
         and rc == 0
         and step_idx == len(steps)
         and "MICROS_PANIC" not in text
+        and "MICROS_TEST_FAILURE" not in text
         and "MICROS_SHUTDOWN_PROBE_FAIL" not in text
-        and "MICROS_SHUTDOWN_REBOOT_BEGIN" in text
-        and "MICROS_SYSTEM_SHUTDOWN mode=reboot" in text
         and boot_count == 2
-        and "MICROS_SHUTDOWN_SECOND_BOOT_PASS" in text
-        and "MICROS_SYSTEM_SHUTDOWN mode=poweroff" in text
+        and ordered
     )
     print("TAP version 13")
     if ok:

@@ -334,13 +334,16 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
     real_ns = pm_tmr_realtime_ns(mono_ns, table->realtime_offset_ns);
     {
         uint64_t saved_deadline = table->kernel_timer_deadline_ns;
+        uint64_t saved_shutdown_deadline = coordinator->shutdown_deadline_ns;
 
         /* Suppress reentrant kernel timer re-arms while expired entries are still being swept. */
         table->kernel_timer_deadline_ns = 0;
+        coordinator->shutdown_deadline_ns = 0;
 
         err = pm_tmr_sweep_cpu_itimers(coordinator, backend, backend_context);
         if (err != MICROS_PM_COORDINATOR_OK) {
             table->kernel_timer_deadline_ns = saved_deadline;
+            coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
             return err;
         }
 
@@ -443,6 +446,9 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                     );
                     if (err != MICROS_PM_COORDINATOR_OK) {
                         table->kernel_timer_deadline_ns = saved_deadline;
+                        if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE) {
+                            coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
+                        }
                         return err;
                     }
                     (void)died;
@@ -463,11 +469,17 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                 status = backend->reply(backend_context, reply_token, &reply);
                 if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
                     table->kernel_timer_deadline_ns = saved_deadline;
+                    if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE) {
+                        coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
+                    }
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }
         }
         table->kernel_timer_deadline_ns = saved_deadline;
+        if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE) {
+            coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
+        }
     }
     if (
         coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE

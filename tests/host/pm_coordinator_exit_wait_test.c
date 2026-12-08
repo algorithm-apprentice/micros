@@ -3510,6 +3510,26 @@ static bool coordinator_production_shutdown_lifecycle(void)
     );
     fixture.table.records[p4.slot].signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGTERM);
 
+    /* Root p2 shutdown rejected with BUSY if a spawn transaction is already pending */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    msg.reply_token = 80029;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SHUTDOWN_POWEROFF);
+    write_u32_sig(&msg.payload[12], 100);
+    fixture.coordinator.spawn_pending = true;
+    fixture.coordinator.pending_parent_reply = 1;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_shutdown_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_BUSY
+        && fixture.coordinator.shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_IDLE
+    );
+    fixture.coordinator.spawn_pending = false;
+    fixture.coordinator.pending_parent_reply = 0;
+
     /* Root p2 initiates orderly POWEROFF with 100ms grace */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;

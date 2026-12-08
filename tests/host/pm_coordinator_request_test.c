@@ -531,6 +531,24 @@ bool test_coordinator_exec_rollback_and_commit(void)
     struct micros_ipc_message req;
     struct micros_pm_coordinator_response resp;
 
+    /* 0. EXEC rejected with BUSY while shutdown is in progress (SOM-27). */
+    COORDINATOR_EXPECT(init_exec_mock_env(&env, "/bin/sh"));
+    env.coordinator.shutdown_phase = MICROS_PM_SHUTDOWN_PHASE_GRACE;
+    memset(&req, 0, sizeof(req));
+    req.source = UINT32_C(0x00001007);
+    req.type = MICROS_PM_MESSAGE_EXEC;
+    req.reply_token = UINT64_C(0x500);
+    exec_mock_write_u64(&req.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    exec_mock_write_u64(&req.payload[8], ((uint64_t)env.request_size << 32) | 99);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_exec_request(&env.coordinator, &backend, &env, &req, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && !env.violation
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && coordinator_spawn_fixture_result_code(&resp.message) == MICROS_PM_RESULT_BUSY
+        && env.reserve_calls == 0 && env.vfs_prepare_calls == 0
+    );
+
     /* 1. VFS NOT_FOUND rolls back kernel reservation and replies NOT_FOUND. */
     COORDINATOR_EXPECT(init_exec_mock_env(&env, "/bin/missing"));
     env.vfs_prepare_result = MICROS_VFS_CONTROL_RESULT_NOT_FOUND;

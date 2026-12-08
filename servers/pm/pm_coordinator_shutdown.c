@@ -175,7 +175,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_shutdown_request(
             MICROS_PM_EXIT_NONE, 0, response
         );
     }
-    if (coordinator->shutdown_phase != MICROS_PM_SHUTDOWN_PHASE_IDLE) {
+    if (
+        coordinator->shutdown_phase != MICROS_PM_SHUTDOWN_PHASE_IDLE
+        || coordinator->spawn_pending
+        || !pm_common_handle_is_none(table->spawning)
+    ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_SHUTDOWN, message->reply_token, MICROS_PM_RESULT_BUSY, 0,
             MICROS_PM_EXIT_NONE, 0, response

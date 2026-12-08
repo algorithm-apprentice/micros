@@ -688,6 +688,7 @@ class ValidationPlanTests(unittest.TestCase):
             "servers/pm/pm_control.h",
             "servers/pm/pm_core.c",
             "servers/pm/pm_core.h",
+            "servers/pm/pm_coordinator_shutdown.c",
             "servers/pm/pm_service.c",
             "tests/host/pm_control_test.c",
             "tests/host/pm_test.c",

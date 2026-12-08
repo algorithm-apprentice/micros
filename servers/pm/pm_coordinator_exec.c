@@ -193,6 +193,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
     if (
         coordinator->spawn_pending
         || !pm_common_handle_is_none(coordinator->table->spawning)
+        || coordinator->shutdown_phase != MICROS_PM_SHUTDOWN_PHASE_IDLE
     ) {
         return pm_coordinator_reply_response(
             MICROS_PM_MESSAGE_EXEC, request.reply_token, MICROS_PM_RESULT_BUSY, 0,
