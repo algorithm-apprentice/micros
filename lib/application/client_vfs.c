@@ -530,6 +530,25 @@ enum micros_application_client_error micros_application_flock(
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
+enum micros_application_client_error micros_application_poll(
+    uint16_t want_in, uint16_t want_out, uint16_t check_valid, uint32_t flags,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_POLL};
+
+    if (result == NULL || (flags & ~MICROS_VFS_POLL_BLOCK) != 0) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], flags);
+    application_client_write_u32(
+        &message.payload[8], (uint32_t)want_in | ((uint32_t)want_out << 16)
+    );
+    application_client_write_u32(&message.payload[12], check_valid);
+    return application_client_vfs_call(&message, MICROS_VFS_MESSAGE_POLL, result);
+}
+
 enum micros_application_client_error micros_application_lseek(
     uint32_t descriptor, int64_t offset, enum micros_vfs_seek_whence whence,
     struct micros_application_vfs_result *result

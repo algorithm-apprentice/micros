@@ -16,9 +16,11 @@
 #define O_NONBLOCK 0x0800
 #define O_DIRECTORY 0x10000
 #define O_NOFOLLOW 0x20000
+#define O_CLOFORK 0x40000
 #define O_CLOEXEC 0x80000
 
 #define FD_CLOEXEC 1
+#define FD_CLOFORK 2
 
 #define F_DUPFD 0
 #define F_GETFD 1
@@ -29,6 +31,7 @@
 #define F_SETLK 6
 #define F_SETLKW 7
 #define F_DUPFD_CLOEXEC 1030
+#define F_DUPFD_CLOFORK 1031
 
 #define F_RDLCK 0
 #define F_WRLCK 1
