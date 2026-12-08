@@ -1,6 +1,7 @@
 #include "kernel/ipc/ipc_async.h"
 
 #include "kernel/endpoint/endpoint_internal.h"
+#include "kernel/ipc/ipc_filter.h"
 #include "kernel/ipc/ipc_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "micros/ipc_abi.h"
@@ -202,8 +203,9 @@ void micros_ipc_async_registry_initialize(
     async_reg->free_head = 1U;
 }
 
-bool micros_ipc_async_registry_validate(
+bool micros_ipc_async_registry_validate_with_filter(
     const struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
@@ -337,8 +339,20 @@ bool micros_ipc_async_registry_validate(
                     }
                     const struct micros_thread *rt = &objects->threads[rcur.slot];
 
-                    if (rt->ipc_receive_source == MICROS_ENDPOINT_ANY
-                        || rt->ipc_receive_source == s->sender_endpoint) {
+                    if (
+                        (rt->ipc_receive_source == MICROS_ENDPOINT_ANY
+                            || rt->ipc_receive_source == s->sender_endpoint)
+                        && (
+                            filter_reg == NULL
+                            || micros_ipc_filter_allows(
+                                filter_reg,
+                                (uint16_t)p,
+                                ep->endpoint,
+                                s->sender_endpoint,
+                                s->message.type
+                            )
+                        )
+                    ) {
                         return false;
                     }
                     rcur = rt->ipc_next;
@@ -383,8 +397,20 @@ bool micros_ipc_async_registry_validate(
     return seen_dest == expected_queued && seen_sender == expected_queued;
 }
 
-enum micros_ipc_error micros_ipc_sendnb(
+bool micros_ipc_async_registry_validate(
+    const struct micros_ipc_async_registry *async_reg,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects
+)
+{
+    return micros_ipc_async_registry_validate_with_filter(
+        async_reg, NULL, registry, objects
+    );
+}
+
+enum micros_ipc_error micros_ipc_sendnb_with_filter(
     struct micros_endpoint_registry *registry,
+    const struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     micros_endpoint_t destination,
@@ -419,9 +445,9 @@ enum micros_ipc_error micros_ipc_sendnb(
     if (error != MICROS_IPC_OK) {
         return error;
     }
-    error = ipc_select_queue(
-        registry, objects, &target, MICROS_IPC_QUEUE_RECEIVER,
-        sender.endpoint.record->value, &receiver
+    error = ipc_select_queue_filtered(
+        registry, filter_reg, objects, &target, MICROS_IPC_QUEUE_RECEIVER,
+        sender.endpoint.record->value, message->type, &receiver
     );
     if (error == MICROS_IPC_ERROR_NOT_READY) {
         return MICROS_IPC_ERROR_WOULD_BLOCK;
@@ -432,6 +458,20 @@ enum micros_ipc_error micros_ipc_sendnb(
     ipc_canonicalize_message(&snapshot, message, sender.endpoint.record->value, 0);
     return ipc_deliver_selected_sender(
         registry, objects, &sender, &target, &receiver, &snapshot, 0, 0
+    );
+}
+
+enum micros_ipc_error micros_ipc_sendnb(
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle handle,
+    micros_endpoint_t destination,
+    const struct micros_ipc_message *message
+)
+{
+    return micros_ipc_sendnb_with_filter(
+        registry, micros_ipc_filter_bound_runtime_registry(),
+        objects, handle, destination, message
     );
 }
 
@@ -521,9 +561,10 @@ static int64_t map_ipc_error_to_abi_i64(enum micros_ipc_error err)
     }
 }
 
-enum micros_ipc_error micros_ipc_senda_batch(
+enum micros_ipc_error micros_ipc_senda_batch_with_filter(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle sender_handle,
     struct micros_ipc_async_entry *entries,
@@ -611,8 +652,9 @@ enum micros_ipc_error micros_ipc_senda_batch(
         ipc_canonicalize_message(&snapshot, &entry->message, sender_ep, 0);
 
         /* Fast path: deliver immediately if a matching receiver is already blocked. */
-        error = ipc_select_queue(
-            registry, objects, &target, MICROS_IPC_QUEUE_RECEIVER, sender_ep, &receiver
+        error = ipc_select_queue_filtered(
+            registry, filter_reg, objects, &target, MICROS_IPC_QUEUE_RECEIVER,
+            sender_ep, snapshot.type, &receiver
         );
         if (error == MICROS_IPC_OK) {
             struct micros_endpoint_record *dest_rec =
@@ -690,6 +732,22 @@ enum micros_ipc_error micros_ipc_senda_batch(
 
     *accepted_out = accepted;
     return MICROS_IPC_OK;
+}
+
+enum micros_ipc_error micros_ipc_senda_batch(
+    struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle sender_handle,
+    struct micros_ipc_async_entry *entries,
+    size_t count,
+    size_t *accepted_out
+)
+{
+    return micros_ipc_senda_batch_with_filter(
+        registry, async_reg, micros_ipc_filter_bound_runtime_registry(),
+        objects, sender_handle, entries, count, accepted_out
+    );
 }
 
 static enum micros_ipc_error resolve_senda_authorized_endpoint(
@@ -912,8 +970,9 @@ bool micros_ipc_async_close_endpoint(
     return true;
 }
 
-enum micros_ipc_error micros_ipc_async_find_pending(
+enum micros_ipc_error micros_ipc_async_find_pending_with_filter(
     const struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     micros_endpoint_t destination_endpoint,
@@ -953,7 +1012,19 @@ enum micros_ipc_error micros_ipc_async_find_pending(
             || slot->dest_endpoint != destination_endpoint) {
             return MICROS_IPC_ERROR_INVARIANT;
         }
-        if (source_filter == MICROS_ENDPOINT_ANY || slot->sender_endpoint == source_filter) {
+        if (
+            (source_filter == MICROS_ENDPOINT_ANY || slot->sender_endpoint == source_filter)
+            && (
+                filter_reg == NULL
+                || micros_ipc_filter_allows(
+                    filter_reg,
+                    dest_proc.slot,
+                    destination_endpoint,
+                    slot->sender_endpoint,
+                    slot->message.type
+                )
+            )
+        ) {
             const struct micros_endpoint_record *sender_rec = NULL;
 
             if (micros_endpoint_resolve_active(registry, objects, slot->sender_endpoint, &sender_rec)
@@ -969,6 +1040,22 @@ enum micros_ipc_error micros_ipc_async_find_pending(
         ++steps;
     }
     return MICROS_IPC_ERROR_NOT_READY;
+}
+
+enum micros_ipc_error micros_ipc_async_find_pending(
+    const struct micros_ipc_async_registry *async_reg,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_t destination_endpoint,
+    micros_endpoint_t source_filter,
+    uint16_t *slot_ref_out,
+    struct micros_ipc_message *message_out
+)
+{
+    return micros_ipc_async_find_pending_with_filter(
+        async_reg, NULL, registry, objects, destination_endpoint,
+        source_filter, slot_ref_out, message_out
+    );
 }
 
 void micros_ipc_async_consume_pending(

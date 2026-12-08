@@ -1,4 +1,5 @@
 #include "kernel/ipc/ipc_async.h"
+#include "kernel/ipc/ipc_filter.h"
 #include "kernel/ipc/ipc_internal.h"
 
 #include "kernel/scheduler/scheduler_core_internal.h"
@@ -142,9 +143,10 @@ static void publish_reply_receive(
     }
 }
 
-enum micros_ipc_error micros_ipc_reply_receive_with_async(
+enum micros_ipc_error micros_ipc_reply_receive_with_async_and_filter(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle replier,
     uint64_t reply_token,
@@ -168,8 +170,9 @@ enum micros_ipc_error micros_ipc_reply_receive_with_async(
     if (error != MICROS_IPC_OK) {
         return error;
     }
-    error = ipc_select_receive_with_async(
-        registry, async_reg, objects, &reply.replier, source, receive_buffer, &selection.receive
+    error = ipc_select_receive_with_async_and_filter(
+        registry, async_reg, filter_reg, objects, &reply.replier,
+        source, receive_buffer, &selection.receive
     );
     if (error != MICROS_IPC_OK) {
         return error;
@@ -182,6 +185,23 @@ enum micros_ipc_error micros_ipc_reply_receive_with_async(
     return MICROS_IPC_OK;
 }
 
+enum micros_ipc_error micros_ipc_reply_receive_with_async(
+    struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle replier,
+    uint64_t reply_token,
+    const struct micros_ipc_message *reply_message,
+    micros_endpoint_t source,
+    uintptr_t receive_buffer
+)
+{
+    return micros_ipc_reply_receive_with_async_and_filter(
+        registry, async_reg, micros_ipc_filter_bound_runtime_registry(),
+        objects, replier, reply_token, reply_message, source, receive_buffer
+    );
+}
+
 enum micros_ipc_error micros_ipc_reply_receive(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
@@ -192,7 +212,8 @@ enum micros_ipc_error micros_ipc_reply_receive(
     uintptr_t receive_buffer
 )
 {
-    return micros_ipc_reply_receive_with_async(
-        registry, NULL, objects, replier, reply_token, reply_message, source, receive_buffer
+    return micros_ipc_reply_receive_with_async_and_filter(
+        registry, NULL, micros_ipc_filter_bound_runtime_registry(),
+        objects, replier, reply_token, reply_message, source, receive_buffer
     );
 }
