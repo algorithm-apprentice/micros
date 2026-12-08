@@ -5,7 +5,6 @@
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -289,11 +288,21 @@ int getnameinfo(
             }
             memcpy(service, sname, slen);
         } else {
-            int n = snprintf(service, (size_t)servicelen, "%u", (unsigned int)port_host);
+            char tmp[8];
+            size_t n = 0;
+            unsigned int v = port_host;
 
-            if (n < 0 || (size_t)n >= (size_t)servicelen) {
+            do {
+                tmp[n++] = (char)('0' + (v % 10U));
+                v /= 10U;
+            } while (v != 0);
+            if (n + 1 > (size_t)servicelen) {
                 return EAI_OVERFLOW;
             }
+            for (size_t i = 0; i < n; ++i) {
+                service[i] = tmp[n - 1 - i];
+            }
+            service[n] = '\0';
         }
     }
     return 0;

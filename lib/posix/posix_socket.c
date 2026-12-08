@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "lib/runtime/memory.h"
+#include "micros/grant.h"
 
 static bool encode_sock_flags(int posix_flags, uint32_t *vfs_flags_out)
 {

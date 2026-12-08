@@ -141,6 +141,7 @@ static inline bool micros_vfs_success_fields_are_valid(
         case MICROS_VFS_MODE_CHAR:
             return position != 0 && (position >> 32) == 0 && count == 0;
         case MICROS_VFS_MODE_FIFO:
+        case MICROS_VFS_MODE_SOCK:
             if (count != 0 || position == 0) {
                 return false;
             }
@@ -148,11 +149,6 @@ static inline bool micros_vfs_success_fields_are_valid(
         case MICROS_VFS_MODE_SYMLINK:
             return type == MICROS_VFS_MESSAGE_STAT && (position >> 32) != 0
                 && count >= 1 && count <= MICROS_VFS_SYMLINK_MAX;
-        case MICROS_VFS_MODE_SOCK:
-            if (count != 0 || position == 0) {
-                return false;
-            }
-            return type == MICROS_VFS_MESSAGE_FSTAT || (position >> 32) != 0;
         default:
             return false;
         }
