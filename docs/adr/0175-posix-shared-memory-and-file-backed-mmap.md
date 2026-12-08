@@ -48,16 +48,23 @@ Completing `SOM-14` requires:
     permissions (`R`, `R|W`, `X`, `R|X`), including IPC/grant translations.
 - Extend `MICROS_VM_DYNAMIC_MAP_PAGE` (`command 6`) flags (`a5`) with optional
   VM-wired source page pointer (`a6`, zero unless loading):
-  - `MICROS_VM_DYNAMIC_MAP_SHARED_NEW = 2`: `FREE -> VM_SHARED_RW(1)`,
+  - `MICROS_VM_DYNAMIC_MAP_SHARED_NEW = 2`: `FREE -> VM_SHARED_RW(2)` (one
+    reference held by the VM shared object, one by the initial mapping),
     zero-fill, install leaf (or track hidden when `prot == PROT_NONE`).
   - `MICROS_VM_DYNAMIC_MAP_SHARED_ATTACH = 3`: increment `VM_SHARED_RW(k)` to
     `k + 1`, install leaf (or track hidden when `prot == PROT_NONE`).
   - `MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE = 4`: `FREE -> VM_WIRED`/`VM_HIDDEN`,
     copy 4096 bytes from verified VM-wired `a6`, install leaf when
     `prot != PROT_NONE`.
-  - `MICROS_VM_DYNAMIC_MAP_LOAD_SHARED = 5`: `FREE -> VM_SHARED_RW(1)`, copy
+  - `MICROS_VM_DYNAMIC_MAP_LOAD_SHARED = 5`: `FREE -> VM_SHARED_RW(2)`, copy
     4096 bytes from verified VM-wired `a6`, install leaf (or track hidden when
     `prot == PROT_NONE`).
+  - `MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED = 6`: overwrite an existing
+    `VM_SHARED_RW` page from verified VM-wired `a6` (for `msync(MS_INVALIDATE)`).
+- Add `MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME = 14`: releases a VM shared
+  object's sole remaining `VM_SHARED_RW(1) -> FREE` reference when the last
+  region attached to that shared object is unmapped or exits, proving in the
+  kernel that zero process PTEs still reference the frame before freeing.
 - Extend `PROTECT_PAGE`, `UNMAP_PAGE`/`EXIT_UNMAP_PAGE`, and `FORK_SHARE_PAGE`
   for `VM_SHARED_RW`: `PROTECT_PAGE` allows any W^X-valid `prot` (and hides on
   `PROT_NONE`), `UNMAP_PAGE` releases the reference without requiring read-only

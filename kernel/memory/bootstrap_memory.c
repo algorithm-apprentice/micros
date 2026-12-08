@@ -1483,8 +1483,9 @@ void micros_frame_ownership_runtime_shared_rw_create_commit(uint64_t index)
 
     require_vm_ownership_commit("vm-shared-rw-create");
     micros_frame_ownership_allocator_mark_allocated(ownership->allocator, index);
+    /* Initial generation = 2: one reference for the VM shared object + one for the initial mapping. */
     ownership->owners[index] = (struct micros_frame_owner){
-        1, 0, MICROS_FRAME_OWNER_VM_SHARED_RW, 0,
+        2, 0, MICROS_FRAME_OWNER_VM_SHARED_RW, 0,
     };
     ownership->handoff_targets[index] = MICROS_FRAME_HANDOFF_NONE;
     --ownership->allocator->free_frame_count;

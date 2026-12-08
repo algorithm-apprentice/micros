@@ -108,7 +108,14 @@ release, and `fork()`/`exec()` semantics) is live under `SOM-12`
 `test-qemu-posix-libc`), and `O_CLOFORK`/`FD_CLOFORK`/`F_DUPFD_CLOFORK` plus
 `poll()`/`ppoll()`/`select()`/`pselect()` I/O multiplexing complete `SOM-12`
 ([ADR-0174](adr/0174-posix-clofork-and-poll-select.md),
-`test-qemu-posix-libc`).
+`test-qemu-posix-libc`). Under `SOM-14`, kernel writable shared frames
+(`MICROS_FRAME_OWNER_VM_SHARED_RW`), VM shared objects with VFS-authenticated
+`AUTHORIZE_SHARED` and `max_prot` enforcement, `MAP_SHARED` (anonymous and
+file-backed) plus `MAP_PRIVATE` file-backed `mmap()`, `MAP_FIXED` replacement,
+`msync()` (`MS_SYNC`, `MS_ASYNC`, `MS_INVALIDATE`), `shm_open()`/`shm_unlink()`,
+and `pread()`/`pwrite()` complete `SOM-14` across both `RAMFS` and durable
+`MFS` ([ADR-0175](adr/0175-posix-shared-memory-and-file-backed-mmap.md),
+`test-qemu-posix-libc`, `test-qemu-mfs-root`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

@@ -13,6 +13,7 @@
 
 extern struct micros_posix_allocator micros_posix_heap;
 extern volatile sig_atomic_t micros_posix_signal_epoch;
+extern void (*micros_posix_mman_exit_hook)(void);
 
 struct micros_application_client *micros_posix_acquire_client(int *slot_out);
 void micros_posix_release_client(int slot);

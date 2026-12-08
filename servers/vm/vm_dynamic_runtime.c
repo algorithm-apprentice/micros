@@ -370,6 +370,18 @@ static enum micros_syscall_abi_result rt_load_page(
     return (enum micros_syscall_abi_result)result;
 }
 
+static enum micros_syscall_abi_result rt_release_shared_frame(
+    void *context,
+    uint64_t physical_address
+)
+{
+    (void)context;
+    return (enum micros_syscall_abi_result)micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME, physical_address,
+        0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+}
+
 static const struct micros_vm_dynamic_backend runtime_backend = {
     .alloc_frame = rt_alloc_frame,
     .free_frame = rt_free_frame,
@@ -390,6 +402,7 @@ static const struct micros_vm_dynamic_backend runtime_backend = {
     .is_vfs_endpoint = rt_is_vfs_endpoint,
     .copy_from_grant = rt_copy_from_grant,
     .load_page = rt_load_page,
+    .release_shared_frame = rt_release_shared_frame,
 };
 
 void micros_vm_dynamic_runtime_init(void)

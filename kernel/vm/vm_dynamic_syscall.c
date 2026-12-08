@@ -1645,6 +1645,32 @@ enum micros_syscall_return micros_vm_dynamic_syscall_handle(
             );
         }
         break;
+    case MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME: {
+        const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+        struct micros_frame_owner owner;
+        uint64_t frame_index = 0;
+
+        if (args->a1 == 0 || (args->a1 & (MICROS_SV39_PAGE_SIZE - 1U)) != 0
+            || args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+        } else if (
+            ownership == NULL
+            || micros_user_address_space_active_root() != vm->root_physical_address
+            || micros_frame_ownership_lookup(ownership, args->a1, &owner) != MICROS_FRAME_OWNERSHIP_OK
+            || owner.kind != MICROS_FRAME_OWNER_VM_SHARED_RW
+            || owner.slot != 0
+            || owner.generation != 1
+            || owner.reserved != 0
+            || micros_frame_ownership_runtime_shared_release_preflight(args->a1, &frame_index)
+                != MICROS_FRAME_OWNERSHIP_OK
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+        } else {
+            micros_frame_ownership_runtime_shared_release_commit(frame_index);
+            result = MICROS_SYSCALL_ABI_OK;
+        }
+        break;
+    }
     default:
         result = MICROS_SYSCALL_ABI_ARGUMENT;
         break;

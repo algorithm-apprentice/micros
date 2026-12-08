@@ -84,6 +84,7 @@ enum micros_vm_dynamic_kernel_command {
     MICROS_VM_DYNAMIC_FORK_INSTALL_TABLE = 11,
     MICROS_VM_DYNAMIC_FORK_SHARE_PAGE = 12,
     MICROS_VM_DYNAMIC_COW_SPLIT = 13,
+    MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME = 14,
 };
 
 enum micros_vm_user_result {

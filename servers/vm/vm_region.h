@@ -225,6 +225,13 @@ bool micros_vm_object_page_remove(
     uint32_t page_index
 );
 
+bool micros_vm_object_page_pop_first(
+    struct micros_vm_region_store *store,
+    uint16_t obj_id,
+    uint64_t *freed_physical_out,
+    bool *phys_block_freed_out
+);
+
 bool micros_vm_page_insert_shared_rw(
     struct micros_vm_region_store *store,
     uint16_t process_slot,

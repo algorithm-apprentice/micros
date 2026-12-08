@@ -32,17 +32,41 @@ static bool sym_env_owned;
 
 static void *sym_page_alloc(void *ctx, size_t size)
 {
-    void *p;
+    struct micros_application_vm_result res = {0};
+    size_t aligned;
 
     (void)ctx;
-    p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    return p == MAP_FAILED ? NULL : p;
+    if (size == 0 || size > SIZE_MAX - 4095U) {
+        return NULL;
+    }
+    aligned = (size + 4095U) & ~(size_t)4095U;
+    if (
+        micros_application_mmap(
+            0, aligned, MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS, &res
+        ) != MICROS_APPLICATION_CLIENT_OK
+        || res.result != MICROS_VM_USER_RESULT_OK
+    ) {
+        return NULL;
+    }
+    return (void *)(uintptr_t)res.address;
 }
 
 static int sym_page_free(void *ctx, void *addr, size_t size)
 {
+    struct micros_application_vm_result res = {0};
+    size_t aligned;
+
     (void)ctx;
-    return munmap(addr, size);
+    if (addr == NULL || size == 0 || size > SIZE_MAX - 4095U) {
+        return -1;
+    }
+    aligned = (size + 4095U) & ~(size_t)4095U;
+    return (
+        micros_application_munmap((uint64_t)(uintptr_t)addr, aligned, &res)
+            == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VM_USER_RESULT_OK
+    ) ? 0 : -1;
 }
 
 void micros_posix_heap_init(void)

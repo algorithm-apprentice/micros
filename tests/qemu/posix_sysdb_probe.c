@@ -10,8 +10,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int check_locale_and_sysconf(void)
@@ -288,14 +290,291 @@ cleanup:
     return ok;
 }
 
-int main(void)
+static int run_shm_worker(void)
 {
+    struct stat st;
+    int fd;
+    char *p;
+
+    fd = shm_open("/s14", O_RDWR, 0);
+    if (fd < 0 || fcntl(fd, F_GETFD) != FD_CLOEXEC
+        || fstat(fd, &st) != 0 || st.st_size != 8192) {
+        return 71;
+    }
+    p = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (p == MAP_FAILED || close(fd) != 0) {
+        return 72;
+    }
+    if (memcmp(p, "PARENT_SHM", 10) != 0) {
+        (void)munmap(p, 8192);
+        return 73;
+    }
+    memcpy(p + 4096, "WORKER_SHM", 10);
+    if (munmap(p, 8192) != 0) {
+        return 74;
+    }
+    return 0;
+}
+
+static int mmap_fail_step;
+#define MFAIL(n) do { mmap_fail_step = (n); return 0; } while (0)
+
+static int check_mmap_shared_msync_and_shm(void)
+{
+    pid_t pid;
+    int status = 0;
+
+    /* 1. MAP_SHARED | MAP_ANONYMOUS across fork(): pre-faulted page 0 + post-fork-faulted page 1,
+     * per-process mprotect isolation, partial munmap, and MAP_FIXED replacement. */
+    {
+        char *anon = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+
+        if (anon == MAP_FAILED) {
+            MFAIL(1);
+        }
+        memcpy(anon, "PRE0", 4);
+        pid = fork();
+        if (pid < 0) {
+            (void)munmap(anon, 8192);
+            MFAIL(2);
+        }
+        if (pid == 0) {
+            if (memcmp(anon, "PRE0", 4) != 0) {
+                _exit(61);
+            }
+            memcpy(anon + 4, "CHD0", 4);
+            memcpy(anon + 4096, "POST1", 5);
+            if (mprotect(anon, 4096, PROT_READ) != 0) {
+                _exit(62);
+            }
+            if (memcmp(anon, "PRE0CHD0", 8) != 0) {
+                _exit(63);
+            }
+            _exit(0);
+        }
+        if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+            (void)munmap(anon, 8192);
+            MFAIL(300 + (WIFEXITED(status) ? WEXITSTATUS(status) : 99));
+        }
+        if (memcmp(anon, "PRE0CHD0", 8) != 0 || memcmp(anon + 4096, "POST1", 5) != 0) {
+            (void)munmap(anon, 8192);
+            MFAIL(4);
+        }
+        /* Parent retains PROT_WRITE despite child mprotect(PROT_READ); partial munmap + MAP_FIXED! */
+        anon[0] = 'X';
+        if (anon[0] != 'X' || munmap(anon, 4096) != 0 || memcmp(anon + 4096, "POST1", 5) != 0) {
+            (void)munmap(anon, 8192);
+            MFAIL(5);
+        }
+        char *rep = mmap(
+            anon + 4096, 4096, PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0
+        );
+        if (rep != anon + 4096 || rep[0] != 0 || munmap(rep, 4096) != 0) {
+            MFAIL(6);
+        }
+    }
+
+    /* 2. shm_open / shm_unlink: validation, FD_CLOEXEC, ftruncate, cross-process fork+exec sharing,
+     * and unlink-while-mapped lifetime + distinct recreate. */
+    {
+        int sfd;
+        int sfd2;
+        char *sp;
+        char *sp2;
+
+        errno = 0;
+        if (shm_open("noslash", O_RDWR | O_CREAT, 0600) != -1 || errno != EINVAL) MFAIL(7);
+        errno = 0;
+        if (shm_open("/a/b", O_RDWR | O_CREAT, 0600) != -1 || errno != EINVAL) MFAIL(8);
+        errno = 0;
+        if (shm_open("/s14", O_WRONLY | O_CREAT, 0600) != -1 || errno != EINVAL) MFAIL(9);
+
+        sfd = shm_open("/s14", O_CREAT | O_EXCL | O_RDWR, 0600);
+        if (sfd < 0 || fcntl(sfd, F_GETFD) != FD_CLOEXEC || ftruncate(sfd, 8192) != 0) {
+            if (sfd >= 0) (void)close(sfd);
+            (void)shm_unlink("/s14");
+            MFAIL(10);
+        }
+        errno = 0;
+        if (shm_open("/s14", O_CREAT | O_EXCL | O_RDWR, 0600) != -1 || errno != EEXIST) {
+            (void)close(sfd);
+            (void)shm_unlink("/s14");
+            MFAIL(11);
+        }
+        sp = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, sfd, 0);
+        if (sp == MAP_FAILED || close(sfd) != 0) {
+            (void)shm_unlink("/s14");
+            MFAIL(12);
+        }
+        memcpy(sp, "PARENT_SHM", 10);
+
+        /* Spawn an UNRELATED process image via fork+exec to open "/s14" and mutate page 1! */
+        pid = fork();
+        if (pid < 0) {
+            (void)munmap(sp, 8192);
+            (void)shm_unlink("/s14");
+            MFAIL(13);
+        }
+        if (pid == 0) {
+            char *const args[] = {"sysdbtest", "shm_worker", NULL};
+            (void)execv("/sbin/sysdbtest", args);
+            _exit(79);
+        }
+        if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
+            || memcmp(sp + 4096, "WORKER_SHM", 10) != 0) {
+            (void)munmap(sp, 8192);
+            (void)shm_unlink("/s14");
+            MFAIL(400 + (WIFEXITED(status) ? WEXITSTATUS(status) : 99));
+        }
+
+        /* Unlink while still mapped: ENOENT on open, recreate yields distinct object, old map intact! */
+        if (shm_unlink("/s14") != 0) {
+            (void)munmap(sp, 8192);
+            MFAIL(14);
+        }
+        errno = 0;
+        if (shm_open("/s14", O_RDWR, 0) != -1 || errno != ENOENT) {
+            (void)munmap(sp, 8192);
+            MFAIL(15);
+        }
+        sfd2 = shm_open("/s14", O_CREAT | O_EXCL | O_RDWR, 0600);
+        if (sfd2 < 0 || ftruncate(sfd2, 4096) != 0) {
+            if (sfd2 >= 0) (void)close(sfd2);
+            (void)munmap(sp, 8192);
+            (void)shm_unlink("/s14");
+            MFAIL(16);
+        }
+        sp2 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, sfd2, 0);
+        if (sp2 == MAP_FAILED || close(sfd2) != 0) {
+            (void)munmap(sp, 8192);
+            (void)shm_unlink("/s14");
+            MFAIL(17);
+        }
+        if (sp2[0] != 0 || memcmp(sp, "PARENT_SHM", 10) != 0
+            || munmap(sp2, 4096) != 0 || munmap(sp, 8192) != 0 || shm_unlink("/s14") != 0) {
+            MFAIL(18);
+        }
+    }
+
+    /* 3. File-backed MAP_PRIVATE & MAP_SHARED, pread/pwrite seek preservation,
+     * O_RDONLY EACCES on MAP_SHARED+PROT_WRITE and mprotect(PROT_WRITE),
+     * close(fd) before write + msync(MS_SYNC) + MS_INVALIDATE + error checks! */
+    {
+        int fd;
+        int rofd;
+        char buf[16] = {0};
+        char *mp;
+        char *ms;
+        char *ro_m;
+
+        fd = open("/mmap14.dat", O_CREAT | O_EXCL | O_RDWR, 0644);
+        if (fd < 0 || write(fd, "0123456789AB", 12) != 12) {
+            if (fd >= 0) (void)close(fd);
+            (void)unlink("/mmap14.dat");
+            MFAIL(19);
+        }
+        /* pread / pwrite preserve lseek(SEEK_CUR) == 12! */
+        if (pread(fd, buf, 4, 2) != 4 || memcmp(buf, "2345", 4) != 0
+            || pwrite(fd, "XY", 2, 4) != 2 || lseek(fd, 0, SEEK_CUR) != 12) {
+            (void)close(fd);
+            (void)unlink("/mmap14.dat");
+            MFAIL(20);
+        }
+        /* MAP_PRIVATE on O_RDONLY fd allows PROT_WRITE without mutating file; preserves seek! */
+        rofd = open("/mmap14.dat", O_RDONLY);
+        if (rofd < 0 || lseek(rofd, 3, SEEK_SET) != 3) {
+            if (rofd >= 0) (void)close(rofd);
+            (void)close(fd);
+            (void)unlink("/mmap14.dat");
+            MFAIL(21);
+        }
+        mp = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE, rofd, 0);
+        if (mp == MAP_FAILED || lseek(rofd, 0, SEEK_CUR) != 3
+            || memcmp(mp, "0123XY6789AB", 12) != 0 || mp[12] != 0) {
+            if (mp != MAP_FAILED) (void)munmap(mp, 4096);
+            (void)close(rofd);
+            (void)close(fd);
+            (void)unlink("/mmap14.dat");
+            MFAIL(22);
+        }
+        memcpy(mp, "PRIV", 4);
+        if (munmap(mp, 4096) != 0) {
+            (void)close(rofd);
+            (void)close(fd);
+            (void)unlink("/mmap14.dat");
+            MFAIL(23);
+        }
+        /* O_RDONLY fd rejects MAP_SHARED+PROT_WRITE and rejects mprotect(PROT_WRITE)! */
+        errno = 0;
+        if (mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, rofd, 0) != MAP_FAILED
+            || errno != EACCES) {
+            (void)close(rofd);
+            (void)close(fd);
+            (void)unlink("/mmap14.dat");
+            MFAIL(24);
+        }
+        ro_m = mmap(NULL, 4096, PROT_READ, MAP_SHARED, rofd, 0);
+        if (ro_m == MAP_FAILED
+            || (errno = 0, mprotect(ro_m, 4096, PROT_READ | PROT_WRITE) != -1 || errno != EACCES)
+            || memcmp(ro_m, "0123XY6789AB", 12) != 0
+            || munmap(ro_m, 4096) != 0 || close(rofd) != 0) {
+            if (ro_m != MAP_FAILED) (void)munmap(ro_m, 4096);
+            (void)close(rofd);
+            (void)close(fd);
+            (void)unlink("/mmap14.dat");
+            MFAIL(25);
+        }
+        /* MAP_SHARED on O_RDWR -> close(fd) BEFORE write -> msync(MS_SYNC) -> verify on disk! */
+        ms = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (ms == MAP_FAILED || close(fd) != 0) {
+            if (ms != MAP_FAILED) (void)munmap(ms, 4096);
+            (void)unlink("/mmap14.dat");
+            MFAIL(26);
+        }
+        /* msync error validation: MS_ASYNC|MS_SYNC -> EINVAL, unaligned -> EINVAL! */
+        errno = 0;
+        if (msync(ms, 4096, MS_ASYNC | MS_SYNC) != -1 || errno != EINVAL
+            || (errno = 0, msync(ms + 1, 4096, MS_SYNC) != -1 || errno != EINVAL)) {
+            (void)munmap(ms, 4096);
+            (void)unlink("/mmap14.dat");
+            MFAIL(27);
+        }
+        memcpy(ms, "SYNCED_DATA!", 12);
+        ms[100] = 'Z'; /* Past EOF — CLAMP_EOF must NOT extend file size past 12! */
+        if (msync(ms, 4096, MS_SYNC) != 0) {
+            (void)munmap(ms, 4096);
+            (void)unlink("/mmap14.dat");
+            MFAIL(28);
+        }
+        /* External pwrite + msync(MS_INVALIDATE) refreshes mapped bytes! */
+        fd = open("/mmap14.dat", O_RDWR);
+        if (fd < 0 || pread(fd, buf, 16, 0) != 12 || memcmp(buf, "SYNCED_DATA!", 12) != 0
+            || pwrite(fd, "INVAL", 5, 0) != 5 || close(fd) != 0
+            || msync(ms, 4096, MS_INVALIDATE) != 0
+            || memcmp(ms, "INVALD_DATA!", 12) != 0
+            || munmap(ms, 4096) != 0
+            || (errno = 0, msync(ms, 4096, MS_SYNC) != -1 || errno != ENOMEM)
+            || unlink("/mmap14.dat") != 0) {
+            (void)unlink("/mmap14.dat");
+            MFAIL(29);
+        }
+    }
+    return 1;
+}
+
+int main(int argc, char *argv[])
+{
+    if (argc == 2 && strcmp(argv[1], "shm_worker") == 0) {
+        return run_shm_worker();
+    }
     if (
         !check_locale_and_sysconf()
         || !check_fnmatch_glob_and_regex()
         || !check_pwd_and_grp()
+        || !check_mmap_shared_msync_and_shm()
     ) {
-        fprintf(stderr, "MICROS_POSIX_SYSDB_FAIL\n");
+        fprintf(stderr, "MICROS_POSIX_SYSDB_FAIL step=%d errno=%d\n", mmap_fail_step, errno);
         return 1;
     }
     printf("MICROS_POSIX_LIBC_SYSDB_PASS\n");

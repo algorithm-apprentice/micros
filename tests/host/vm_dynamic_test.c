@@ -335,6 +335,13 @@ static enum micros_syscall_abi_result fake_load_page(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static enum micros_syscall_abi_result fake_release_shared_frame(void *ctx, uint64_t pa)
+{
+    (void)ctx;
+    (void)pa;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 static const struct micros_vm_dynamic_backend fake_backend = {
     .alloc_frame = fake_alloc_frame,
     .free_frame = fake_free_frame,
@@ -355,6 +362,7 @@ static const struct micros_vm_dynamic_backend fake_backend = {
     .is_vfs_endpoint = fake_is_vfs_endpoint,
     .copy_from_grant = fake_copy_from_grant,
     .load_page = fake_load_page,
+    .release_shared_frame = fake_release_shared_frame,
 };
 
 static struct micros_vm_region_store store;
@@ -1039,7 +1047,7 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
             && (store.pages[p_node].prot & MICROS_VM_PROT_WRITE) != 0
             && (store.pages[c_node].prot & MICROS_VM_PROT_WRITE) != 0
             && store.pages[p_node].phys_block == store.pages[c_node].phys_block
-            && store.phys_blocks[store.pages[p_node].phys_block].ref_count == 2
+            && store.phys_blocks[store.pages[p_node].phys_block].ref_count == 3
         );
     }
 
@@ -1061,7 +1069,7 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
         EXPECT_TRUE(
             p1 != MICROS_VM_NODE_NONE && c1 != MICROS_VM_NODE_NONE
             && store.pages[p1].phys_block == store.pages[c1].phys_block
-            && store.phys_blocks[store.pages[p1].phys_block].ref_count == 2
+            && store.phys_blocks[store.pages[p1].phys_block].ref_count == 3
             && micros_vm_region_store_validate(&store)
         );
     }
@@ -1181,7 +1189,7 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
         EXPECT_TRUE(
             pa_node != MICROS_VM_NODE_NONE && pb_node != MICROS_VM_NODE_NONE
             && store.pages[pa_node].phys_block == store.pages[pb_node].phys_block
-            && store.phys_blocks[store.pages[pa_node].phys_block].ref_count == 2
+            && store.phys_blocks[store.pages[pa_node].phys_block].ref_count == 3
         );
     }
 
@@ -1214,12 +1222,33 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
         && rep.address == file_base_a && micros_vm_region_store_validate(&store)
     );
 
-    /* Full teardown of BOTH processes returns every single frame, object, and page to 0! */
+    /* Child faults page 2, then EXITS before parent ever faults page 2 ->
+     * object-owned reference keeps page 2 alive so parent faults the EXACT same frame! */
+    uint64_t pa2;
+    fault.endpoint = TEST_CHILD_ENDPOINT;
+    fault.fault_token = 4;
+    fault.fault_address = anon_base + 2U * MICROS_VM_DYNAMIC_PAGE_SIZE;
+    EXPECT_TRUE(micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault));
+    pa2 = env.last_mapped_pa;
+
     EXPECT_TRUE(
         micros_vm_dynamic_release_process_exit(
             &store, &fake_backend, &env, TEST_CHILD_SLOT, UINT64_C(1), UINT64_C(2), UINT64_C(3)
         )
-        && micros_vm_dynamic_release_process_exit(
+        && micros_vm_region_store_validate(&store)
+    );
+    fault.endpoint = TEST_APP_ENDPOINT;
+    fault.fault_token = 5;
+    fault.fault_address = anon_base + 2U * MICROS_VM_DYNAMIC_PAGE_SIZE;
+    EXPECT_TRUE(
+        micros_vm_dynamic_handle_page_fault(&store, &fake_backend, &env, &fault)
+        && env.last_mapped_pa == pa2
+        && micros_vm_region_store_validate(&store)
+    );
+
+    /* Full teardown of APP returns every single frame, object, and page to 0! */
+    EXPECT_TRUE(
+        micros_vm_dynamic_release_process_exit(
             &store, &fake_backend, &env, TEST_APP_SLOT, UINT64_C(4), UINT64_C(5), UINT64_C(6)
         )
         && store.used_regions == 0

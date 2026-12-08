@@ -136,19 +136,34 @@ static bool page_block_is_shared_rw(
         && (store->phys_blocks[block].flags & MICROS_VM_PHYS_BLOCK_SHARED_RW) != 0;
 }
 
-static void detach_freed_object_page(
+static bool remove_region_and_drain_object(
     struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
     uint16_t slot,
-    uint64_t va
+    uint16_t reg
 )
 {
-    uint16_t reg = micros_vm_region_find_containing(store, slot, va);
+    uint16_t sobj = store->regions[reg].shared_object;
 
-    if (reg != MICROS_VM_NODE_NONE && store->regions[reg].shared_object != MICROS_VM_NODE_NONE) {
-        uint32_t page_idx = store->regions[reg].object_page_offset
-            + (uint32_t)((va - store->regions[reg].base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
-        (void)micros_vm_object_page_remove(store, store->regions[reg].shared_object, page_idx);
+    if (sobj != MICROS_VM_NODE_NONE && store->shared_objects[sobj].ref_count == 1) {
+        while (store->shared_objects[sobj].page_root != MICROS_VM_NODE_NONE) {
+            uint64_t freed_pa = 0;
+            bool block_freed = false;
+
+            if (!micros_vm_object_page_pop_first(store, sobj, &freed_pa, &block_freed)) {
+                return false;
+            }
+            if (block_freed && freed_pa != 0) {
+                if (backend->release_shared_frame == NULL
+                    || backend->release_shared_frame(context, freed_pa) != MICROS_SYSCALL_ABI_OK) {
+                    return false;
+                }
+                backend->free_frame(context, freed_pa);
+            }
+        }
     }
+    return micros_vm_region_remove(store, slot, reg);
 }
 
 static bool materialize_page(
@@ -394,11 +409,8 @@ static bool unmap_resident_pages_in_range(
                 }
             }
         }
-        if (block_freed) {
-            detach_freed_object_page(store, slot, va);
-            if (freed_pa != 0) {
-                backend->free_frame(context, freed_pa);
-            }
+        if (block_freed && freed_pa != 0) {
+            backend->free_frame(context, freed_pa);
         }
         cur = next;
     }
@@ -574,7 +586,7 @@ static enum micros_vm_user_result handle_mmap(
             uint64_t page_va = base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE;
             if (!materialize_page(store, backend, context, endpoint, slot, reg, page_va, req->prot, false)) {
                 unmap_resident_pages_in_range(store, backend, context, endpoint, slot, base, page_va);
-                (void)micros_vm_region_remove(store, slot, reg);
+                (void)remove_region_and_drain_object(store, backend, context, slot, reg);
                 return MICROS_VM_USER_RESULT_NO_SPACE;
             }
         }
@@ -676,7 +688,7 @@ static enum micros_vm_user_result handle_munmap(
             break;
         } else {
             /* Completely covered by [start, end). */
-            (void)micros_vm_region_remove(store, slot, cur);
+            (void)remove_region_and_drain_object(store, backend, context, slot, cur);
             cur = micros_vm_region_first_overlapping(store, slot, req->address, end);
         }
     }
@@ -1238,11 +1250,8 @@ static bool release_process_dynamic_state(
                 --store->tables[tbl].leaf_count;
             }
         }
-        if (block_freed) {
-            detach_freed_object_page(store, process_slot, va);
-            if (freed_pa != 0) {
-                backend->free_frame(context, freed_pa);
-            }
+        if (block_freed && freed_pa != 0) {
+            backend->free_frame(context, freed_pa);
         }
         cur = next;
     }
@@ -1271,10 +1280,10 @@ static bool release_process_dynamic_state(
         backend->free_frame(context, pa);
     }
 
-    /* 3. Remove all remaining region nodes and reset hint + shared_auth. */
+    /* 3. Remove all remaining region nodes (draining sole-ref shared objects) and reset hint + shared_auth. */
     while (store->processes[process_slot].region_root != MICROS_VM_NODE_NONE) {
         uint16_t reg = store->processes[process_slot].region_root;
-        if (!micros_vm_region_remove(store, process_slot, reg)) {
+        if (!remove_region_and_drain_object(store, backend, context, process_slot, reg)) {
             return false;
         }
     }

@@ -124,6 +124,10 @@ struct micros_vm_dynamic_backend {
         uint32_t prot,
         uint32_t flags
     );
+    enum micros_syscall_abi_result (*release_shared_frame)(
+        void *context,
+        uint64_t physical_address
+    );
 };
 
 void micros_vm_dynamic_handle_user_message(

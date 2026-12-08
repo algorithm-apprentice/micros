@@ -580,6 +580,7 @@ bool micros_vm_object_page_insert(
         || phys_block >= MICROS_VM_PHYS_BLOCK_CAPACITY
         || (store->phys_blocks[phys_block].flags & MICROS_VM_PHYS_BLOCK_SHARED_RW) == 0
         || store->phys_blocks[phys_block].ref_count == 0
+        || store->phys_blocks[phys_block].ref_count == UINT32_MAX
     ) {
         return false;
     }
@@ -597,6 +598,7 @@ bool micros_vm_object_page_insert(
     if (idx == MICROS_VM_NODE_NONE) {
         return false;
     }
+    ++store->phys_blocks[phys_block].ref_count;
     store->object_pages[idx].page_index = page_index;
     store->object_pages[idx].phys_block = phys_block;
     store->object_pages[idx].parent = parent;
@@ -619,13 +621,64 @@ bool micros_vm_object_page_remove(
 )
 {
     uint16_t idx = micros_vm_object_page_find(store, obj_id, page_index);
+    uint16_t b_idx;
 
     if (idx == MICROS_VM_NODE_NONE || store->shared_objects[obj_id].page_count == 0) {
         return false;
     }
+    b_idx = store->object_pages[idx].phys_block;
     objp_bst_unlink(store->object_pages, &store->shared_objects[obj_id].page_root, idx);
     free_object_page_node(store, idx);
     --store->shared_objects[obj_id].page_count;
+    if (b_idx < MICROS_VM_PHYS_BLOCK_CAPACITY && store->phys_blocks[b_idx].ref_count > 0) {
+        --store->phys_blocks[b_idx].ref_count;
+        if (store->phys_blocks[b_idx].ref_count == 0) {
+            free_phys_block(store, b_idx);
+        }
+    }
+    return true;
+}
+
+bool micros_vm_object_page_pop_first(
+    struct micros_vm_region_store *store,
+    uint16_t obj_id,
+    uint64_t *freed_physical_out,
+    bool *phys_block_freed_out
+)
+{
+    uint16_t idx;
+    uint16_t b_idx;
+    uint64_t pa = 0;
+    bool freed = false;
+
+    if (
+        store == NULL
+        || obj_id >= MICROS_VM_SHARED_OBJECT_CAPACITY
+        || !store->shared_objects[obj_id].in_use
+        || store->shared_objects[obj_id].page_root == MICROS_VM_NODE_NONE
+        || store->shared_objects[obj_id].page_count == 0
+    ) {
+        return false;
+    }
+    idx = objp_min(store->object_pages, store->shared_objects[obj_id].page_root);
+    b_idx = store->object_pages[idx].phys_block;
+    objp_bst_unlink(store->object_pages, &store->shared_objects[obj_id].page_root, idx);
+    free_object_page_node(store, idx);
+    --store->shared_objects[obj_id].page_count;
+    if (b_idx < MICROS_VM_PHYS_BLOCK_CAPACITY && store->phys_blocks[b_idx].ref_count > 0) {
+        --store->phys_blocks[b_idx].ref_count;
+        if (store->phys_blocks[b_idx].ref_count == 0) {
+            pa = store->phys_blocks[b_idx].physical_address;
+            free_phys_block(store, b_idx);
+            freed = true;
+        }
+    }
+    if (freed_physical_out != NULL) {
+        *freed_physical_out = pa;
+    }
+    if (phys_block_freed_out != NULL) {
+        *phys_block_freed_out = freed;
+    }
     return true;
 }
 
@@ -1523,19 +1576,31 @@ static bool check_region_node(
     return true;
 }
 
+struct obj_page_validate_ctx {
+    const struct micros_vm_region_store *store;
+    uint16_t *block_refs;
+};
+
 static bool check_object_page_node(
     const struct micros_vm_object_page *node,
     const struct micros_vm_object_page *prev,
     void *ctx
 )
 {
-    const struct micros_vm_region_store *store = ctx;
+    struct obj_page_validate_ctx *octx = ctx;
+    const struct micros_vm_region_store *store = octx->store;
 
     (void)prev;
-    return node->phys_block < MICROS_VM_PHYS_BLOCK_CAPACITY
-        && store->phys_blocks[node->phys_block].ref_count != 0
-        && (store->phys_blocks[node->phys_block].flags & MICROS_VM_PHYS_BLOCK_SHARED_RW) != 0
-        && (store->phys_blocks[node->phys_block].flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) == 0;
+    if (
+        node->phys_block >= MICROS_VM_PHYS_BLOCK_CAPACITY
+        || store->phys_blocks[node->phys_block].ref_count == 0
+        || (store->phys_blocks[node->phys_block].flags & MICROS_VM_PHYS_BLOCK_SHARED_RW) == 0
+        || (store->phys_blocks[node->phys_block].flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) != 0
+    ) {
+        return false;
+    }
+    ++octx->block_refs[node->phys_block];
+    return true;
 }
 
 static bool check_page_node(
@@ -1630,6 +1695,29 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
     if (total_regions != store->used_regions || total_pages != store->used_pages || total_tables != store->used_tables) {
         return false;
     }
+    for (size_t i = 0; i < MICROS_VM_SHARED_OBJECT_CAPACITY; ++i) {
+        const struct micros_vm_shared_object *obj = &store->shared_objects[i];
+        struct obj_page_validate_ctx octx = {store, block_refs};
+
+        if (obj->in_use) {
+            if (obj->ref_count == 0 || obj->ref_count != obj_refs[i]) {
+                return false;
+            }
+            if (!objp_validate_tree(
+                store->object_pages, obj->page_root, obj->page_count,
+                check_object_page_node, &octx
+            )) {
+                return false;
+            }
+            ++total_objects;
+            total_obj_pages += obj->page_count;
+        } else if (obj_refs[i] != 0 || obj->ref_count != 0 || obj->page_count != 0) {
+            return false;
+        }
+    }
+    if (total_objects != store->used_objects || total_obj_pages != store->used_object_pages) {
+        return false;
+    }
     for (size_t i = 0; i < MICROS_VM_PHYS_BLOCK_CAPACITY; ++i) {
         if (store->phys_blocks[i].ref_count != block_refs[i]) {
             return false;
@@ -1675,29 +1763,6 @@ bool micros_vm_region_store_validate(const struct micros_vm_region_store *store)
         ++free_count;
     }
     if (free_count + store->used_tables != MICROS_VM_DYNAMIC_TABLE_CAPACITY) {
-        return false;
-    }
-
-    for (size_t i = 0; i < MICROS_VM_SHARED_OBJECT_CAPACITY; ++i) {
-        const struct micros_vm_shared_object *obj = &store->shared_objects[i];
-
-        if (obj->in_use) {
-            if (obj->ref_count == 0 || obj->ref_count != obj_refs[i]) {
-                return false;
-            }
-            if (!objp_validate_tree(
-                store->object_pages, obj->page_root, obj->page_count,
-                check_object_page_node, (void *)store
-            )) {
-                return false;
-            }
-            ++total_objects;
-            total_obj_pages += obj->page_count;
-        } else if (obj_refs[i] != 0 || obj->ref_count != 0 || obj->page_count != 0) {
-            return false;
-        }
-    }
-    if (total_objects != store->used_objects || total_obj_pages != store->used_object_pages) {
         return false;
     }
 
