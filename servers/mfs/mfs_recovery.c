@@ -35,7 +35,7 @@ static bool inode_shape_valid(const struct micros_mfs_disk_inode *inode, uint16_
     if (type == MICROS_MFS_DTYPE_SYMLINK) {
         return inode->size != 0 && inode->size <= MICROS_MFS_SYMLINK_MAX;
     }
-    if (type == MICROS_MFS_DTYPE_FIFO) {
+    if (type == MICROS_MFS_DTYPE_FIFO || type == MICROS_MFS_DTYPE_SOCK) {
         return inode->size == 0;
     }
     return true;

@@ -85,6 +85,7 @@ bool vfs_mode_is_canonical(uint32_t mode)
             type == MICROS_RAMFS_MODE_DIRECTORY
             || type == MICROS_RAMFS_MODE_REGULAR
             || type == MICROS_RAMFS_MODE_FIFO
+            || type == MICROS_RAMFS_MODE_SOCKET
         )
         && (
             mode
@@ -115,6 +116,13 @@ bool vfs_mode_is_symlink(uint32_t mode)
     return (
         mode & MICROS_RAMFS_MODE_TYPE_MASK
     ) == MICROS_VFS_MODE_SYMLINK;
+}
+
+bool vfs_mode_is_socket(uint32_t mode)
+{
+    return (
+        mode & MICROS_RAMFS_MODE_TYPE_MASK
+    ) == MICROS_VFS_MODE_SOCK;
 }
 
 bool vfs_reference_is_valid(
@@ -438,6 +446,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
     if (
         vnode->state != MICROS_VFS_VNODE_ACTIVE
         || vfs_mode_is_fifo(vnode->mode)
+        || vfs_mode_is_socket(vnode->mode)
         || (
             vfs_mode_is_directory(vnode->mode)
             && (
@@ -527,6 +536,7 @@ static enum micros_vfs_core_error validate_descriptor_references(
                 || vfs_mode_is_directory(state->vnodes[vref - 1].mode)
                 || vfs_mode_is_fifo(state->vnodes[vref - 1].mode)
                 || vfs_mode_is_symlink(state->vnodes[vref - 1].mode)
+                || vfs_mode_is_socket(state->vnodes[vref - 1].mode)
             ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
@@ -647,7 +657,8 @@ static enum micros_vfs_core_error validate_vnodes(
             || vnode->backend_reference_count
                 >= MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
             || (
-                (vfs_mode_is_directory(vnode->mode) || vfs_mode_is_fifo(vnode->mode))
+                (vfs_mode_is_directory(vnode->mode) || vfs_mode_is_fifo(vnode->mode)
+                    || vfs_mode_is_socket(vnode->mode))
                 && vnode->size != 0
             )
             || vnode->size > vfs_file_size_limit(state)

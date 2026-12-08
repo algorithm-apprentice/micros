@@ -44,6 +44,7 @@ static enum micros_ramfs_core_error dispatch_request(
     case MICROS_RAMFS_MESSAGE_CREATE:
     case MICROS_RAMFS_MESSAGE_MKDIR:
     case MICROS_RAMFS_MESSAGE_MKFIFO:
+    case MICROS_RAMFS_MESSAGE_MKSOCK:
         error = ramfs_handle_create_or_mkdir(
             state,
             request,

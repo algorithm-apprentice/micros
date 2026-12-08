@@ -32,6 +32,8 @@ bool vfs_mode_is_fifo(uint32_t mode);
 
 bool vfs_mode_is_symlink(uint32_t mode);
 
+bool vfs_mode_is_socket(uint32_t mode);
+
 bool vfs_reference_is_valid(
     uint16_t reference,
     size_t capacity

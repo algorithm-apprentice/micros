@@ -53,7 +53,8 @@ bool vfs_namespace_response_node_is_valid(
                 && response->file_size != 0 && response->file_size <= MICROS_VFS_SYMLINK_MAX))
         && response->file_size <= vfs_file_size_limit(state)
         && (
-            !(vfs_mode_is_directory(response->mode) || vfs_mode_is_fifo(response->mode))
+            !(vfs_mode_is_directory(response->mode) || vfs_mode_is_fifo(response->mode)
+                || vfs_mode_is_socket(response->mode))
             || response->file_size == 0
         )
     );
@@ -1300,6 +1301,8 @@ static enum micros_vfs_core_error validate_open_target(
         *result = MICROS_VFS_RESULT_EXISTS;
     } else if (vfs_mode_is_symlink(response->mode)) {
         *result = MICROS_VFS_RESULT_LOOP;
+    } else if (vfs_mode_is_socket(response->mode)) {
+        *result = MICROS_VFS_RESULT_NO_DEVICE;
     } else if (vfs_mode_is_directory(response->mode)) {
         if (
             (request->open_flags & MICROS_VFS_OPEN_WRITE) != 0
@@ -2856,7 +2859,7 @@ enum micros_vfs_core_error vfs_namespace_handle_truncate(
     }
     if (vfs_mode_is_directory(response.mode)) {
         result = MICROS_VFS_RESULT_IS_DIRECTORY;
-    } else if (vfs_mode_is_fifo(response.mode)) {
+    } else if (vfs_mode_is_fifo(response.mode) || vfs_mode_is_socket(response.mode)) {
         result = MICROS_VFS_RESULT_NOT_SEEKABLE;
     } else if (
         !vfs_cred_check_permission(

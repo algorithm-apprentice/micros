@@ -434,6 +434,33 @@ static void test_fifo_persistence_and_rejection(void)
     CHECK(name_call(MICROS_MFS_MESSAGE_RMDIR, root, "myfifo") == MICROS_MFS_RESULT_NOT_DIRECTORY);
     CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "myfifo") == MICROS_MFS_RESULT_OK);
     CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "myfifo") == MICROS_MFS_RESULT_NOT_FOUND);
+
+    /* Socket node persistence, reboot recovery, and regular-file I/O rejection. */
+    CHECK(name_call(MICROS_MFS_MESSAGE_MKSOCK, root, "mysock") == MICROS_MFS_RESULT_OK);
+    fifo = mfs_test_reply_node(&reply);
+    info = stat_node(fifo);
+    CHECK((info.mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_SOCKET
+        && info.size == 0 && info.blocks == 0 && info.nlink == 1);
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, fifo, 0, &byte, 1,
+        MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_INVALID_OP);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, fifo, 0, &byte, 1,
+        MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_INVALID_OP);
+    request = mfs_test_request(MICROS_MFS_MESSAGE_TRUNCATE, fifo);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_INVALID_OP);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, fifo) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "mysock") == MICROS_MFS_RESULT_OK);
+    fifo = mfs_test_reply_node(&reply);
+    CHECK((stat_node(fifo).mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_SOCKET);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, fifo) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_RMDIR, root, "mysock") == MICROS_MFS_RESULT_NOT_DIRECTORY);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "mysock") == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "mysock") == MICROS_MFS_RESULT_NOT_FOUND);
     CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
 }
 

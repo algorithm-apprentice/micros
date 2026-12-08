@@ -133,6 +133,7 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_SETATTR,
     MICROS_VFS_RAMFS_SYMLINK,
     MICROS_VFS_RAMFS_READLINK,
+    MICROS_VFS_RAMFS_MKSOCK,
 };
 
 enum micros_vfs_tty_operation {

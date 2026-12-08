@@ -527,7 +527,9 @@ enum micros_ramfs_core_error ramfs_handle_create_or_mkdir(
     uint32_t expected_type = mkdir_request
         ? MICROS_RAMFS_MODE_DIRECTORY
         : (request->type == MICROS_RAMFS_MESSAGE_MKFIFO
-            ? MICROS_RAMFS_MODE_FIFO : MICROS_RAMFS_MODE_REGULAR);
+            ? MICROS_RAMFS_MODE_FIFO
+            : (request->type == MICROS_RAMFS_MESSAGE_MKSOCK
+                ? MICROS_RAMFS_MODE_SOCKET : MICROS_RAMFS_MODE_REGULAR));
     enum micros_ramfs_copy_result copy_result;
 
     *result = ramfs_resolve_referenced_node(

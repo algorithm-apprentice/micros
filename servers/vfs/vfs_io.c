@@ -473,6 +473,7 @@ static uint32_t mfs_directory_mode(uint32_t type)
     case MICROS_MFS_DTYPE_DIR: return MICROS_MFS_MODE_DIRECTORY;
     case MICROS_MFS_DTYPE_SYMLINK: return MICROS_VFS_MODE_SYMLINK;
     case MICROS_MFS_DTYPE_FIFO: return MICROS_VFS_MODE_FIFO;
+    case MICROS_MFS_DTYPE_SOCK: return MICROS_VFS_MODE_SOCK;
     default: return 0;
     }
 }
@@ -1313,7 +1314,7 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
         }
         struct micros_vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
         if (vfs_mode_is_directory(vnode->mode) || vfs_mode_is_fifo(vnode->mode)
-            || vfs_mode_is_symlink(vnode->mode)
+            || vfs_mode_is_symlink(vnode->mode) || vfs_mode_is_socket(vnode->mode)
             || (open_file->access & MICROS_VFS_ACCESS_READ) == 0
             || ((request->argument & (MICROS_VFS_MAP_IO_AUTH_SHARED | MICROS_VFS_MAP_IO_AUTH_WRITE))
                     == (MICROS_VFS_MAP_IO_AUTH_SHARED | MICROS_VFS_MAP_IO_AUTH_WRITE)
