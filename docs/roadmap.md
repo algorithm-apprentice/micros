@@ -115,7 +115,16 @@ file-backed) plus `MAP_PRIVATE` file-backed `mmap()`, `MAP_FIXED` replacement,
 `msync()` (`MS_SYNC`, `MS_ASYNC`, `MS_INVALIDATE`), `shm_open()`/`shm_unlink()`,
 and `pread()`/`pwrite()` complete `SOM-14` across both `RAMFS` and durable
 `MFS` ([ADR-0175](adr/0175-posix-shared-memory-and-file-backed-mmap.md),
-`test-qemu-posix-libc`, `test-qemu-mfs-root`).
+`test-qemu-posix-libc`, `test-qemu-mfs-root`). Under `SOM-15`, POSIX unnamed
+and named semaphores (`<semaphore.h>`: `sem_init`, `sem_destroy`, `sem_open`,
+`sem_close`, `sem_unlink`, `sem_wait`, `sem_trywait`, `sem_timedwait`,
+`sem_clockwait`, `sem_post`, `sem_getvalue`) and priority-ordered POSIX message
+queues (`<mqueue.h>`: `mq_open`, `mq_close`, `mq_unlink`, `mq_getattr`,
+`mq_setattr`, `mq_send`, `mq_timedsend`, `mq_receive`, `mq_timedreceive`,
+`mq_notify`) complete `SOM-15` over `MAP_SHARED` writable shared frames and
+RISC-V hardware atomics
+([ADR-0176](adr/0176-posix-semaphores-and-message-queues.md),
+`posix-libc`, `test-qemu-posix-libc`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

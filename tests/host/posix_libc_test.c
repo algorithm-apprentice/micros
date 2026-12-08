@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "lib/posix/posix_core.h"
+#include "lib/posix/posix_ipc_core.h"
 
 #define EXPECT_TRUE(expr) \
     do { \
@@ -77,6 +78,8 @@ static bool test_errno_and_strerror(void)
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_OVERFLOW) == MICROS_POSIX_EOVERFLOW
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_EDEADLK), "Resource deadlock avoided") == 0
         && strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOLCK), "No locks available") == 0
+        && strcmp(micros_posix_strerror_text(MICROS_POSIX_EMSGSIZE), "Message too long") == 0
+        && strcmp(micros_posix_strerror_text(MICROS_POSIX_ETIMEDOUT), "Connection timed out") == 0
         && micros_posix_errno_from_vm(MICROS_VM_USER_RESULT_NO_SPACE) == MICROS_POSIX_ENOMEM
         && micros_posix_errno_from_client(MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT)
             == MICROS_POSIX_EINVAL
@@ -347,6 +350,217 @@ static bool test_strtol_sort_getopt_and_path(void)
     return true;
 }
 
+static bool test_sem_and_mq_core_and_randomized_model(void)
+{
+    struct micros_posix_sem_state sem;
+    int val = -1;
+    char path[64];
+
+    /* 1. IPC name validation */
+    EXPECT_TRUE(
+        micros_posix_ipc_format_path("/ok1", "/.sem_", path, sizeof(path)) == 0
+        && strcmp(path, "/.sem_ok1") == 0
+        && micros_posix_ipc_format_path("noslash", "/.sem_", path, sizeof(path)) == MICROS_POSIX_EINVAL
+        && micros_posix_ipc_format_path("/", "/.sem_", path, sizeof(path)) == MICROS_POSIX_EINVAL
+        && micros_posix_ipc_format_path("/.", "/.sem_", path, sizeof(path)) == MICROS_POSIX_EINVAL
+        && micros_posix_ipc_format_path("/..", "/.sem_", path, sizeof(path)) == MICROS_POSIX_EINVAL
+        && micros_posix_ipc_format_path("/a/b", "/.sem_", path, sizeof(path)) == MICROS_POSIX_EINVAL
+        && micros_posix_ipc_format_path(
+            "/012345678901234567890123456789012345678901234567891", "/.sem_", path, sizeof(path)
+        ) == MICROS_POSIX_ENAMETOOLONG
+    );
+
+    /* 2. Semaphore state machine: init, trywait, post, EOVERFLOW, EBUSY destroy */
+    EXPECT_TRUE(
+        micros_posix_sem_init_state(&sem, true, (unsigned int)MICROS_POSIX_SEM_VALUE_MAX + 1U)
+            == MICROS_POSIX_EINVAL
+        && micros_posix_sem_init_state(&sem, true, 1) == 0
+        && micros_posix_sem_getvalue_state(&sem, &val) == 0 && val == 1
+        && micros_posix_sem_trywait_state(&sem) == 0
+        && micros_posix_sem_getvalue_state(&sem, &val) == 0 && val == 0
+        && micros_posix_sem_trywait_state(&sem) == MICROS_POSIX_EAGAIN
+        && micros_posix_sem_post_state(&sem) == 0
+        && micros_posix_sem_getvalue_state(&sem, &val) == 0 && val == 1
+    );
+    sem.value = MICROS_POSIX_SEM_VALUE_MAX;
+    EXPECT_TRUE(micros_posix_sem_post_state(&sem) == MICROS_POSIX_EOVERFLOW);
+    sem.waiters = 1;
+    EXPECT_TRUE(micros_posix_sem_destroy_state(&sem) == MICROS_POSIX_EBUSY);
+    sem.waiters = 0;
+    EXPECT_TRUE(
+        micros_posix_sem_destroy_state(&sem) == 0
+        && micros_posix_sem_trywait_state(&sem) == MICROS_POSIX_EINVAL
+    );
+
+    /* 3. Message queue unit + notification suppression + 1,000-step randomized priority model */
+    {
+        static _Alignas(8) uint8_t backing[MICROS_POSIX_MQ_SHM_MAX_BYTES];
+        struct micros_posix_mq_shm *shm = (struct micros_posix_mq_shm *)backing;
+        size_t map_bytes = 0;
+        uint32_t stride = 0;
+        int64_t npid = 0;
+        uint32_t nsig = 0;
+        int64_t exist_pid = 0;
+        char buf[64];
+        unsigned int prio = 0;
+        size_t rlen = 0;
+
+        EXPECT_TRUE(
+            !micros_posix_mq_compute_size(0, 16, &map_bytes, &stride)
+            && !micros_posix_mq_compute_size(33, 16, &map_bytes, &stride)
+            && !micros_posix_mq_compute_size(10, 0, &map_bytes, &stride)
+            && micros_posix_mq_compute_size(10, 256, &map_bytes, &stride) && map_bytes == 4096
+            && micros_posix_mq_init_shm(shm, 8, 32) == 0
+        );
+        EXPECT_TRUE(
+            micros_posix_mq_try_send(shm, "x", 33, 0, &npid, &nsig) == MICROS_POSIX_EMSGSIZE
+            && micros_posix_mq_try_send(shm, "x", 1, MICROS_POSIX_MQ_PRIO_MAX, &npid, &nsig)
+                == MICROS_POSIX_EINVAL
+            && micros_posix_mq_try_receive(shm, buf, 16, &prio, &rlen) == MICROS_POSIX_EMSGSIZE
+            && micros_posix_mq_try_receive(shm, buf, 32, &prio, &rlen) == MICROS_POSIX_EAGAIN
+        );
+
+        /* Notification: EBUSY on duplicate, suppressed when recv_waiters > 0, fires & clears on 0->1! */
+        EXPECT_TRUE(
+            micros_posix_mq_notify_set(shm, 10, 100, true, 10, 0, &exist_pid) == 0
+            && micros_posix_mq_notify_set(shm, 11, 101, true, 12, 0, &exist_pid) == MICROS_POSIX_EBUSY
+            && exist_pid == 10
+        );
+        shm->recv_waiters = 1;
+        EXPECT_TRUE(
+            micros_posix_mq_try_send(shm, "A", 1, 1, &npid, &nsig) == 0
+            && npid == 0 && nsig == 0 && shm->notify_pid == 10
+            && micros_posix_mq_try_receive(shm, buf, 32, &prio, &rlen) == 0
+        );
+        shm->recv_waiters = 0;
+        EXPECT_TRUE(
+            micros_posix_mq_try_send(shm, "B", 1, 2, &npid, &nsig) == 0
+            && npid == 10 && nsig == 10 && shm->notify_pid == 0
+            && micros_posix_mq_try_receive(shm, buf, 32, &prio, &rlen) == 0
+        );
+        /* Close of non-owner does not clear; close of owner clears! */
+        EXPECT_TRUE(micros_posix_mq_notify_set(shm, 10, 200, true, 12, 0, &exist_pid) == 0);
+        micros_posix_mq_clear_owner_notify(shm, 11, 200);
+        EXPECT_TRUE(shm->notify_pid == 10);
+        micros_posix_mq_clear_owner_notify(shm, 10, 200);
+        EXPECT_TRUE(shm->notify_pid == 0);
+
+        /* Explicit deregistration (own vs non-owner) and stale-registrant PID reclaim! */
+        EXPECT_TRUE(micros_posix_mq_notify_set(shm, 20, 300, true, 10, 0, &exist_pid) == 0);
+        EXPECT_TRUE(micros_posix_mq_notify_set(shm, 21, 301, false, 0, 0, NULL) == 0);
+        EXPECT_TRUE(shm->notify_pid == 20);
+        EXPECT_TRUE(micros_posix_mq_notify_set(shm, 20, 300, false, 0, 0, NULL) == 0);
+        EXPECT_TRUE(shm->notify_pid == 0);
+        EXPECT_TRUE(micros_posix_mq_notify_set(shm, 22, 302, true, 10, 0, &exist_pid) == 0);
+        micros_posix_mq_reclaim_stale_notify(shm, 99);
+        EXPECT_TRUE(shm->notify_pid == 22);
+        micros_posix_mq_reclaim_stale_notify(shm, 22);
+        EXPECT_TRUE(shm->notify_pid == 0);
+
+        /* 1,000-step replayable randomized priority-queue model vs exact reference oracle! */
+        struct ref_msg {
+            bool used;
+            unsigned int prio;
+            uint64_t seq;
+            size_t len;
+            uint8_t data[32];
+        } ref[8];
+        memset(ref, 0, sizeof(ref));
+        const uint64_t seed = UINT64_C(0x50150000c0ffee01);
+        uint64_t rng = seed;
+        uint64_t ref_seq = 0;
+        size_t ref_count = 0;
+
+        for (unsigned int step = 0; step < 1000U; ++step) {
+            rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+            bool do_send = ((rng >> 62) & 1U) == 0 || ref_count == 0;
+            if (ref_count == 8 && ((rng >> 61) & 1U) != 0) {
+                do_send = false;
+            }
+            if (do_send) {
+                unsigned int p = (unsigned int)((rng >> 16) % MICROS_POSIX_MQ_PRIO_MAX);
+                size_t l = (size_t)((rng >> 24) % 33U);
+                uint8_t msg[32];
+                for (size_t k = 0; k < l; ++k) {
+                    msg[k] = (uint8_t)((step + k * 7U) & 0xffU);
+                }
+                int rc = micros_posix_mq_try_send(shm, msg, l, p, &npid, &nsig);
+                if (ref_count == 8) {
+                    if (rc != MICROS_POSIX_EAGAIN) {
+                        fprintf(
+                            stderr,
+                            "mq model seed=0x%" PRIx64 " step=%u op=send(full) rc=%d\n",
+                            seed, step, rc
+                        );
+                        return false;
+                    }
+                } else {
+                    if (rc != 0) {
+                        fprintf(
+                            stderr,
+                            "mq model seed=0x%" PRIx64 " step=%u op=send(p=%u,l=%zu) rc=%d\n",
+                            seed, step, p, l, rc
+                        );
+                        return false;
+                    }
+                    for (size_t s = 0; s < 8; ++s) {
+                        if (!ref[s].used) {
+                            ref[s].used = true;
+                            ref[s].prio = p;
+                            ref[s].seq = ++ref_seq;
+                            ref[s].len = l;
+                            if (l != 0) memcpy(ref[s].data, msg, l);
+                            ++ref_count;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                int rc = micros_posix_mq_try_receive(shm, buf, 32, &prio, &rlen);
+                if (ref_count == 0) {
+                    if (rc != MICROS_POSIX_EAGAIN) {
+                        fprintf(
+                            stderr,
+                            "mq model seed=0x%" PRIx64 " step=%u op=recv(empty) rc=%d\n",
+                            seed, step, rc
+                        );
+                        return false;
+                    }
+                } else {
+                    size_t best = 8;
+                    for (size_t s = 0; s < 8; ++s) {
+                        if (!ref[s].used) continue;
+                        if (best == 8 || ref[s].prio > ref[best].prio
+                            || (ref[s].prio == ref[best].prio && ref[s].seq < ref[best].seq)) {
+                            best = s;
+                        }
+                    }
+                    if (rc != 0 || best >= 8 || prio != ref[best].prio || rlen != ref[best].len
+                        || (rlen != 0 && memcmp(buf, ref[best].data, rlen) != 0)) {
+                        fprintf(
+                            stderr,
+                            "mq model seed=0x%" PRIx64 " step=%u op=recv rc=%d got=(%u,%zu)\n",
+                            seed, step, rc, prio, rlen
+                        );
+                        return false;
+                    }
+                    ref[best].used = false;
+                    --ref_count;
+                }
+            }
+            if (shm->curmsgs != ref_count) {
+                fprintf(
+                    stderr,
+                    "mq model seed=0x%" PRIx64 " step=%u curmsgs=%u ref=%zu\n",
+                    seed, step, shm->curmsgs, ref_count
+                );
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -354,6 +568,7 @@ int main(void)
         || !test_allocator_unit_and_randomized()
         || !test_vsnprintf_and_snprintf()
         || !test_strtol_sort_getopt_and_path()
+        || !test_sem_and_mq_core_and_randomized_model()
     ) {
         return 1;
     }

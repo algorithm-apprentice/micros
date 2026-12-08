@@ -48,7 +48,9 @@ enum {
     MICROS_POSIX_ENOTEMPTY = 39,
     MICROS_POSIX_ELOOP = 40,
     MICROS_POSIX_EOVERFLOW = 75,
+    MICROS_POSIX_EMSGSIZE = 90,
     MICROS_POSIX_ENOTSUP = 95,
+    MICROS_POSIX_ETIMEDOUT = 110,
 };
 
 int micros_posix_errno_from_pm(enum micros_pm_result result);

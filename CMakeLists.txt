@@ -3284,6 +3284,7 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_alloc.c
         lib/posix/posix_fmt.c
         lib/posix/posix_str.c
+        lib/posix/posix_ipc_core.c
     )
     add_executable(
         posix_sysdb_test
@@ -3726,6 +3727,9 @@ if(
             lib/posix/posix_crt.c
             lib/posix/posix_libc_symbols.c
             lib/posix/posix_mman.c
+            lib/posix/posix_ipc_core.c
+            lib/posix/posix_sem.c
+            lib/posix/posix_mq.c
             lib/posix/posix_fcntl.c
             lib/posix/posix_poll.c
             lib/posix/posix_stat.c
@@ -3755,6 +3759,10 @@ if(
                 "${target}"
                 SYSTEM PRIVATE
                     "${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
+            )
+            target_compile_options(
+                "${target}"
+                PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>
             )
             target_link_options("${target}" PRIVATE -Wl,--discard-all)
         endfunction()
@@ -3890,8 +3898,6 @@ if(
                 tests/qemu/posix_libc_probe.c)
             micros_add_posix_application(micros_posix_sysdb_probe sysdbtest
                 tests/qemu/posix_sysdb_probe.c)
-            # The system database probe and its scratch files share the bounded RAMFS seed.
-            target_compile_options(micros_posix_sysdb_probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz>)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
                 --posix-libc-probe-elf "$<TARGET_FILE:micros_posix_libc_probe>"
                 --posix-sysdb-probe-elf "$<TARGET_FILE:micros_posix_sysdb_probe>")

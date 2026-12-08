@@ -193,7 +193,9 @@ const char *micros_posix_strerror_text(int errnum)
     case MICROS_POSIX_ENOTEMPTY: return "Directory not empty";
     case MICROS_POSIX_ELOOP: return "Too many levels of symbolic links";
     case MICROS_POSIX_EOVERFLOW: return "Value too large for defined data type";
+    case MICROS_POSIX_EMSGSIZE: return "Message too long";
     case MICROS_POSIX_ENOTSUP: return "Operation not supported";
+    case MICROS_POSIX_ETIMEDOUT: return "Connection timed out";
     default: return "Unknown error";
     }
 }

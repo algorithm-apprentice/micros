@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <signal.h>
+#include <time.h>
 
 #include "lib/posix/posix_core.h"
 #include "micros/application_client.h"
@@ -36,6 +37,13 @@ int micros_posix_fail_vfs(
 int micros_posix_fail_vm(
     enum micros_application_client_error err,
     enum micros_vm_user_result res
+);
+
+int micros_posix_timed_wait_step(
+    clockid_t clock_id,
+    bool has_timeout,
+    const struct timespec *abstime,
+    sig_atomic_t signal_epoch
 );
 
 #endif
