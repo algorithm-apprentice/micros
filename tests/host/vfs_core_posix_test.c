@@ -3639,16 +3639,38 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
           && context->fixture.async_reply_count == 1
           && context->fixture.async_replies[0].reply_token == 3030
           && (uint16_t)context->fixture.async_replies[0].position == b_master);
-    /* p2 parks on slave POLLIN -> p1 closes master -> wakes p2 with POLLHUP! */
-    req = poll_request(p2, 3032, b_p2_slave, 0, b_p2_slave, MICROS_VFS_POLL_BLOCK);
-    CHECK(dispatch(context, &req, &act) && !act.active && context->state.poll_waiter_count == 1);
-    context->fixture.async_reply_count = 0;
-    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK)
-          && context->state.poll_waiter_count == 0
-          && context->fixture.async_reply_count == 1
-          && context->fixture.async_replies[0].reply_token == 3032
-          && (uint16_t)(context->fixture.async_replies[0].position >> 32) == b_p2_slave);
+    /* Master writes a line to slave, then closes master -> hung-up slave has BOTH POLLIN and POLLHUP
+     * (and NOT POLLOUT)! */
+    req = transfer(context, p1, master, 30310, (const uint8_t *)"ln\n", 3);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
+    req = poll_request(p2, 3032, b_p2_slave, b_p2_slave, b_p2_slave, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && (uint16_t)act.position == b_p2_slave
+          && (uint16_t)(act.position >> 16) == 0
+          && (uint16_t)(act.position >> 32) == b_p2_slave);
     CHECK(exit_process(context, p2));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
+
+    /* PTY master after slave close reports POLLHUP WITHOUT POLLOUT (mutually exclusive!);
+     * exiting while actively parked in MICROS_VFS_WAITER_POLL cleans up poll_waiter_count! */
+    CHECK(pty_open_pair(context, &master, &slave));
+    b_master = (uint16_t)(1U << master);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
+    req = poll_request(p1, 3033, b_master, b_master, b_master, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && (uint16_t)(act.position >> 16) == 0
+          && (uint16_t)(act.position >> 32) == b_master);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
+
+    CHECK(pty_open_pair(context, &master, &slave));
+    CHECK(share_end(context, slave, p2));
+    p2_slave = slave;
+    b_p2_slave = (uint16_t)(1U << p2_slave);
+    req = poll_request(p2, 3034, b_p2_slave, 0, b_p2_slave, MICROS_VFS_POLL_BLOCK);
+    CHECK(dispatch(context, &req, &act) && !act.active && context->state.poll_waiter_count == 1);
+    CHECK(exit_process(context, p2) && context->state.poll_waiter_count == 0);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }

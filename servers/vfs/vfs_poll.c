@@ -87,14 +87,15 @@ static bool poll_evaluate_process(
         }
         case MICROS_VFS_OBJECT_PTY_MASTER: {
             const struct micros_vfs_pty *pty = &state->ptys[file->pty - 1];
+            bool hung_up = pty->slave_closed && pty->slave_refs == 0;
 
             if (!pty->line.output_stopped && pty->output_count != 0 && (want_in & bit) != 0) {
                 out->got_in |= bit;
             }
-            if (pty->slave_closed && pty->slave_refs == 0) {
+            if (hung_up) {
                 out->got_hup |= bit;
-            }
-            if (pty->line.input_count < MICROS_TTY_LDISC_INPUT_CAPACITY && (want_out & bit) != 0) {
+            } else if (pty->line.input_count < MICROS_TTY_LDISC_INPUT_CAPACITY
+                       && (want_out & bit) != 0) {
                 out->got_out |= bit;
             }
             break;
@@ -104,6 +105,12 @@ static bool poll_evaluate_process(
 
             if (!pty->master_open) {
                 out->got_hup |= bit;
+                if ((want_in & bit) != 0
+                    && ((pty->line.termios.c_lflag & MICROS_TERMIOS_ICANON) != 0
+                        ? pty->line.completed_line_count != 0
+                        : pty->line.input_count != 0)) {
+                    out->got_in |= bit;
+                }
                 break;
             }
             if ((want_in & bit) != 0
@@ -303,6 +310,7 @@ bool vfs_poll_state_is_valid(const struct micros_vfs_state *state)
         const struct micros_vfs_poll_waiter *w = &state->waiters[p].poll;
 
         if (w->reply_token == 0 || w->endpoint != proc->endpoint
+            || state->pending.endpoint == proc->endpoint
             || w->check_valid == 0
             || ((w->want_in | w->want_out) & (uint16_t)~w->check_valid) != 0
             || w->reserved0 != 0

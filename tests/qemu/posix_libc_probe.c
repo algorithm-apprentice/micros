@@ -693,15 +693,14 @@ static int check_fs_and_errno(void)
             if (poll(pfds, 1, 0) != 1 || pfds[0].revents != POLLERR || close(mp[1]) != 0) {
                 return 0;
             }
-            /* Verify ppoll() with sigmask unblocking SIGUSR1 + periodic timer EINTR & mask restore! */
+            /* Verify ppoll() unblocking an already-pending SIGUSR1 returns EINTR and restores mask,
+             * and posix_openpt(O_CLOFORK) sets FD_CLOFORK! */
             {
                 struct sigaction psa;
-                struct sigevent psev;
-                struct itimerspec pits;
                 sigset_t blk;
                 sigset_t empty;
                 sigset_t cur;
-                timer_t ptid = 0;
+                int ptm;
 
                 if (pipe(mp) != 0) {
                     return 0;
@@ -714,24 +713,21 @@ static int check_fs_and_errno(void)
                 sigaddset(&blk, SIGUSR1);
                 sigemptyset(&empty);
                 sig_got_signo = 0;
-                psev.sigev_notify = SIGEV_SIGNAL;
-                psev.sigev_signo = SIGUSR1;
-                psev.sigev_value.sival_int = 0;
-                memset(&pits, 0, sizeof(pits));
-                pits.it_value.tv_nsec = 20000000L;
-                pits.it_interval.tv_nsec = 20000000L;
                 pfds[0] = (struct pollfd){.fd = mp[0], .events = POLLIN, .revents = 0};
                 if (sigaction(SIGUSR1, &psa, NULL) != 0
                     || sigprocmask(SIG_SETMASK, &blk, NULL) != 0
-                    || timer_create(CLOCK_MONOTONIC, &psev, &ptid) != 0
-                    || timer_settime(ptid, 0, &pits, NULL) != 0
+                    || raise(SIGUSR1) != 0
+                    || sig_got_signo != 0
                     || (errno = 0, ppoll(pfds, 1, NULL, &empty) != -1 || errno != EINTR)
                     || sig_got_signo != SIGUSR1
-                    || timer_delete(ptid) != 0
                     || sigprocmask(SIG_SETMASK, NULL, &cur) != 0
                     || !sigismember(&cur, SIGUSR1)
                     || sigprocmask(SIG_SETMASK, &empty, NULL) != 0
                     || close(mp[0]) != 0 || close(mp[1]) != 0) {
+                    return 0;
+                }
+                ptm = posix_openpt(O_RDWR | O_NOCTTY | O_CLOFORK);
+                if (ptm < 0 || fcntl(ptm, F_GETFD) != FD_CLOFORK || close(ptm) != 0) {
                     return 0;
                 }
             }

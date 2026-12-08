@@ -36,11 +36,12 @@ multiplexing IPC, and exact `resources=baseline` restoration.
 - In `vfs_spawn_fork_process()` (`MICROS_VFS_CONTROL_FORK_PROCESS`), omit any
   parent descriptor with `MICROS_VFS_FD_CLOFORK` set from the child descriptor
   table (and omit it from open-file reference counts).
-- Preserve `MICROS_VFS_FD_CLOFORK` across `EXEC_COMMIT` when
-  `MICROS_VFS_FD_CLOEXEC` is not set; clear both flags on plain `dup()`/`dup2()`
-  and `F_DUPFD`.
+- In `EXEC_COMMIT`, close descriptors with `MICROS_VFS_FD_CLOEXEC` set and
+  clear `MICROS_VFS_FD_CLOFORK` on every surviving open descriptor per
+  POSIX.1-2024; clear both flags on plain `dup()`/`dup2()` and `F_DUPFD`.
 - Expose `O_CLOFORK`, `FD_CLOFORK`, and `F_DUPFD_CLOFORK` in
-  `include/posix/fcntl.h` and `lib/posix/posix_fcntl.c`.
+  `include/posix/fcntl.h`, `lib/posix/posix_fcntl.c`, and `posix_openpt()` in
+  `lib/posix/posix_termios.c`.
 
 ### 2. Zero-Grant VFS and TTY Readiness Multiplexing (`MICROS_VFS_MESSAGE_POLL`)
 
@@ -69,13 +70,13 @@ multiplexing IPC, and exact `resources=baseline` restoration.
     when `writer_count == 0` (on `READ` end), `POLLERR` when `reader_count == 0`
     (on `WRITE` end), `POLLOUT` when `count < MICROS_VFS_PIPE_BUF` and
     `reader_count > 0` (on `WRITE` end).
-  - PTY master: `POLLIN` when `!output_stopped && output_count > 0`, `POLLHUP`
-    when `slave_closed && output_count == 0` (and `POLLHUP` alongside `POLLIN`
-    when `slave_closed && output_count > 0`), `POLLOUT` when
-    `line.input_count < MICROS_TTY_LDISC_INPUT_CAPACITY`.
-  - PTY slave: `POLLHUP` when `!master_open`; otherwise `POLLIN` when
-    `micros_tty_ldisc_read_ready(&pty->line, 1, ...)` is true and `POLLOUT`
-    when `output_count < MICROS_VFS_PTY_OUTPUT_CAPACITY`.
+  - PTY master: `POLLIN` when `!output_stopped && output_count > 0`; `POLLHUP`
+    when `slave_closed && slave_refs == 0` (mutually exclusive with `POLLOUT`);
+    otherwise `POLLOUT` when `line.input_count < MICROS_TTY_LDISC_INPUT_CAPACITY`.
+  - PTY slave: when `!master_open`, reports `POLLHUP` (mutually exclusive with
+    `POLLOUT`) plus `POLLIN` if readable buffered input remains; otherwise
+    `POLLIN` when `micros_tty_ldisc_read_ready(&pty->line, 1, ...)` is true and
+    `POLLOUT` when `output_count < MICROS_VFS_PTY_OUTPUT_CAPACITY`.
   - Console: `POLLOUT` ready on `WRITE` end; `POLLIN` queries TTY via
     `MICROS_TTY_MESSAGE_POLL`.
 - Blocking waits:
@@ -102,20 +103,24 @@ multiplexing IPC, and exact `resources=baseline` restoration.
 - Implement `lib/posix/posix_poll.c` over `micros_application_poll()`:
   - Handles negative fds (`revents = 0`), out-of-range fds (`POLLNVAL` for
     `poll`, `EBADF` for `select`), duplicate `pollfd` entries, `nfds == 0`
-    pure-sleep mode, finite timeouts via `CLOCK_MONOTONIC` + interruptible
-    `nanosleep`, infinite blocking via VFS `MICROS_VFS_POLL_BLOCK`, and atomic
-    signal-mask swap/restore for `ppoll()`/`pselect()`.
+    pure-sleep mode (using `sigsuspend()` for infinite `ppoll()` with
+    `sigmask`), finite timeouts via `CLOCK_MONOTONIC` + interruptible
+    `clock_nanosleep()`, infinite blocking via VFS `MICROS_VFS_POLL_BLOCK`, and
+    signal-mask swap/restore with `micros_posix_signal_epoch` tracking for
+    `ppoll()`/`pselect()`.
 
 ## Verification
 
-- Native ASan/UBSan tests in `tty-service`, `vfs-core`, `vfs-service-core`,
-  and `posix-libc` verify `O_CLOFORK`/`FD_CLOFORK`/`F_DUPFD_CLOFORK` across
-  `fork()`, `exec()`, `dup()`/`dup2()`, `MICROS_TTY_MESSAGE_POLL`,
-  `MICROS_VFS_MESSAGE_POLL` nonblocking/blocking readiness, `POLLHUP`,
-  `POLLERR`, `POLLNVAL`, PTY master/slave readiness, `EINTR` cancellation, and
-  exit cleanup.
+- Native ASan/UBSan tests in `tty-service-core`, `vfs-core`, and
+  `vfs-service-core` verify `O_CLOFORK`/`FD_CLOFORK`/`F_DUPFD_CLOFORK` across
+  `fork()`, `exec()` (clearing `FD_CLOFORK` on surviving fds), `dup()`/`dup2()`,
+  `MICROS_TTY_MESSAGE_POLL`, `MICROS_VFS_MESSAGE_POLL` nonblocking/blocking
+  readiness, `POLLHUP`, `POLLERR`, `POLLNVAL`, PTY master/slave readiness
+  (including `POLLHUP`/`POLLOUT` mutual exclusion and hung-up slave unread
+  `POLLIN | POLLHUP`), `EINTR` cancellation, and parked-waiter exit cleanup.
 - Real RISC-V64 QEMU `test-qemu-posix-libc` verifies `O_CLOFORK` /
-  `F_DUPFD_CLOFORK` across `fork()` and `exec()`, `poll()` / `ppoll()` /
-  `select()` / `pselect()` across pipes, blocking wakeups, `POLLHUP`, `POLLERR`,
-  `POLLNVAL`, finite timeouts, and `EINTR` with `resources=baseline` and MFS
-  VFS `<= 80` resident pages.
+  `F_DUPFD_CLOFORK` / `posix_openpt(O_CLOFORK)` across `fork()`, `poll()` /
+  `ppoll()` / `select()` / `pselect()` across pipes, blocking wakeups,
+  `POLLHUP`, `POLLERR`, `POLLNVAL`, finite timeouts, already-pending unblocked
+  signal `EINTR` with mask restore, and `resources=baseline` with MFS VFS
+  `<= 80` resident pages.

@@ -1467,13 +1467,15 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
-            if (
-                state->processes[process_slot].descriptors[descriptor] != 0
-                && (state->processes[process_slot].descriptor_flags[descriptor]
-                    & MICROS_VFS_FD_CLOEXEC) != 0
-            ) {
-                if (vfs_close_descriptor(state, process_slot, descriptor, io) != MICROS_VFS_CORE_OK) {
-                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+            if (state->processes[process_slot].descriptors[descriptor] != 0) {
+                if ((state->processes[process_slot].descriptor_flags[descriptor]
+                     & MICROS_VFS_FD_CLOEXEC) != 0) {
+                    if (vfs_close_descriptor(state, process_slot, descriptor, io) != MICROS_VFS_CORE_OK) {
+                        return MICROS_VFS_CORE_ERROR_INVARIANT;
+                    }
+                } else {
+                    state->processes[process_slot].descriptor_flags[descriptor] &=
+                        (uint8_t)~MICROS_VFS_FD_CLOFORK;
                 }
             }
         }
