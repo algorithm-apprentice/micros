@@ -77,7 +77,7 @@ bool vfs_park_bg_job(
 {
     struct micros_vfs_process_record *proc = &state->processes[process_slot];
 
-    if (proc->bg_ttin_pending || state->pending.endpoint == proc->endpoint) {
+    if (proc->waiter_kind != MICROS_VFS_WAITER_NONE || state->pending.endpoint == proc->endpoint) {
         *immediate_result = MICROS_VFS_RESULT_BUSY;
         return false;
     }
@@ -87,7 +87,9 @@ bool vfs_park_bg_job(
     }
     proc->bg_ttin_pending = true;
     proc->bg_ttin_reply_token = request->reply_token;
-    state->bg_jobs[process_slot] = (struct micros_vfs_bg_job){
+    proc->waiter_kind = MICROS_VFS_WAITER_BG_JOB;
+    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
+    state->waiters[process_slot].bg_job = (struct micros_vfs_bg_job){
         .grant_offset = request->grant_offset,
         .grant = request->grant,
         .count = request->count,
@@ -100,7 +102,8 @@ bool vfs_park_bg_job(
     if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_BG_TTIN)) {
         proc->bg_ttin_pending = false;
         proc->bg_ttin_reply_token = 0;
-        vfs_zero_bytes(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]));
+        proc->waiter_kind = MICROS_VFS_WAITER_NONE;
+        vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
         *immediate_result = MICROS_VFS_RESULT_IO;
         return false;
     }
@@ -444,6 +447,8 @@ enum micros_vfs_core_error vfs_pty_release(
         pair->output_count = 0;
     } else if (--pair->slave_refs == 0) {
         pair->slave_closed = true;
+        pair->tick_base = 0;
+        vfs_zero_bytes(pair->input_tick_delta, sizeof(pair->input_tick_delta));
         micros_tty_ldisc_init(&pair->line);
     }
     enum micros_vfs_core_error error = vfs_pty_wake(state, file->pty, io);
@@ -517,6 +522,8 @@ static void pty_flush_queues(struct micros_vfs_pty *pair, bool master, uint64_t 
      * transmitted into the slave's input. A retained suffix is still in
      * the calling process's grant, not a write queued for transmission. */
     if (!master && flush_input) {
+        pair->tick_base = 0;
+        vfs_zero_bytes(pair->input_tick_delta, sizeof(pair->input_tick_delta));
         micros_tty_ldisc_flush_input(&pair->line);
     }
 }
@@ -536,13 +543,17 @@ static enum micros_vfs_core_error pty_set_attributes(
     }
     if (attributes.c_ispeed > MICROS_TERMIOS_B115200 || attributes.c_ospeed > MICROS_TERMIOS_B115200) {
         action->result = MICROS_VFS_RESULT_MALFORMED;
-    } else if ((attributes.c_lflag & MICROS_TERMIOS_ICANON) == 0 && attributes.c_cc[MICROS_TERMIOS_VTIME] != 0) {
-        action->result = MICROS_VFS_RESULT_NOT_SUPPORTED;
     } else if (request->command != MICROS_VFS_TTY_IOCTL_TCSETS && !pty_output_drained(pair, master)) {
         action->result = MICROS_VFS_RESULT_TRY_DRAIN;
     } else {
-        if (request->command == MICROS_VFS_TTY_IOCTL_TCSETSF) {
+        bool flush = request->command == MICROS_VFS_TTY_IOCTL_TCSETSF;
+
+        if (flush) {
             pty_flush_queues(pair, master, MICROS_TERMIOS_TCIFLUSH);
+        }
+        if (((pair->line.termios.c_lflag ^ attributes.c_lflag) & MICROS_TERMIOS_ICANON) != 0) {
+            pair->tick_base = 0;
+            vfs_zero_bytes(pair->input_tick_delta, sizeof(pair->input_tick_delta));
         }
         micros_tty_ldisc_set_termios(&pair->line, &attributes, false);
     }
@@ -626,7 +637,7 @@ enum micros_vfs_core_error vfs_pty_ioctl(
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             /* The new settings can make the first unaccepted byte a signal. */
-            state->pty_waiters[waiter - 1].waiting_for_input_space = false;
+            state->waiters[waiter - 1].pty.waiting_for_input_space = false;
         }
         wake = true;
         break;

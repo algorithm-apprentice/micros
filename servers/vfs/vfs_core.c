@@ -497,11 +497,7 @@ static enum micros_vfs_core_error prepare_application_request(
         );
         return MICROS_VFS_CORE_OK;
     }
-    if (
-        state->pipe_waiters[*process_slot].reply_token != 0
-        || state->pty_waiters[*process_slot].pair != 0
-        || state->processes[*process_slot].bg_ttin_pending
-    ) {
+    if (state->processes[*process_slot].waiter_kind != MICROS_VFS_WAITER_NONE) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
     }
     return MICROS_VFS_CORE_OK;

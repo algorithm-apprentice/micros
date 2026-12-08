@@ -471,7 +471,7 @@ static bool pipe_queue_checks_selected_links(struct vfs_core_test_context *conte
         ++waiting_slot;
         CHECK(waiting_slot < MICROS_VFS_PROCESS_CAPACITY);
     }
-    struct micros_vfs_pipe_waiter *waiter = &context->state.pipe_waiters[waiting_slot];
+    struct micros_vfs_pipe_waiter *waiter = &context->state.waiters[waiting_slot].pipe;
     waiter->previous = (uint16_t)(waiting_slot + 1);
     CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
 
@@ -2491,12 +2491,12 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
             ++owner_slot;
         }
         CHECK(owner_slot < MICROS_VFS_PROCESS_CAPACITY);
-        uint16_t saved_desc = context->state.bg_jobs[owner_slot].descriptor;
-        context->state.bg_jobs[owner_slot].descriptor = 15;
+        uint16_t saved_desc = context->state.waiters[owner_slot].bg_job.descriptor;
+        context->state.waiters[owner_slot].bg_job.descriptor = 15;
         CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
-        context->state.bg_jobs[owner_slot].descriptor = 0; /* read-only console fd for WRITE job */
+        context->state.waiters[owner_slot].bg_job.descriptor = 0; /* read-only console fd for WRITE job */
         CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
-        context->state.bg_jobs[owner_slot].descriptor = saved_desc;
+        context->state.waiters[owner_slot].bg_job.descriptor = saved_desc;
         CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
         bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_IO;
         bg.child_endpoint = owner;
@@ -2504,6 +2504,167 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
               == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
     }
 
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
+static bool pty_timed_reads_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_result_action action;
+    struct micros_vfs_request req;
+    struct micros_termios_wire attrs;
+    uint32_t master;
+    uint32_t slave;
+    const micros_endpoint_t owner = context->application_endpoint;
+
+    CHECK(pty_open_pair(context, &master, &slave));
+
+    /* 1. VMIN=0, VTIME=1: empty read returns TIMED_WAIT; poll before deadline -> AGAIN;
+     * arrival before deadline returns byte + timestamp; late byte >= deadline is left buffered! */
+    micros_tty_termios_init_default(&attrs);
+    attrs.c_lflag &= ~(MICROS_TERMIOS_ICANON | MICROS_TERMIOS_ECHO | MICROS_TERMIOS_ISIG);
+    attrs.c_cc[MICROS_TERMIOS_VMIN] = 0;
+    attrs.c_cc[MICROS_TERMIOS_VTIME] = 1;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    req.descriptor = slave;
+    req.count = sizeof(attrs);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+
+    context->fixture.tty_ticks = 500;
+    req = transfer(context, owner, slave, 901, NULL, 4);
+    CHECK(dispatch(context, &req, &action) && action.active
+          && action.result == MICROS_VFS_RESULT_TIMED_WAIT
+          && action.mode == 1
+          && action.position == 500 + MICROS_TTY_TICKS_PER_DECISECOND);
+    uint64_t deadline = action.position;
+
+    /* Poll before deadline with empty buffer -> AGAIN. */
+    context->fixture.tty_ticks = deadline - 10;
+    req = transfer(context, owner, slave, 902, NULL, 4);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE;
+    req.read_deadline = deadline;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_AGAIN);
+
+    /* Byte arrives past deadline: timed poll returns 0 and leaves the late byte buffered! */
+    context->fixture.tty_ticks = deadline + 5;
+    req = transfer(context, owner, master, 903, (const uint8_t *)"L", 1);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 1);
+    req = transfer(context, owner, slave, 904, NULL, 4);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE;
+    req.read_deadline = deadline;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 0);
+    /* Ordinary VMIN=0, VTIME=1 read immediately collects the buffered 'L'. */
+    req = transfer(context, owner, slave, 905, NULL, 4);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == 1 && action.mode == 0
+          && vfs_test_fixture_application_bytes(&context->fixture, req.grant)[0] == 'L');
+
+    /* 2. VMIN=3, VTIME=1: blocking read waits for byte 1, then returns interbyte timing;
+     * byte 2 arrives before deadline, byte 3 arrives after deadline and stays buffered. */
+    attrs.c_cc[MICROS_TERMIOS_VMIN] = 3;
+    attrs.c_cc[MICROS_TERMIOS_VTIME] = 1;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    req.descriptor = slave;
+    req.count = sizeof(attrs);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+
+    CHECK(share_end(context, slave, first_writer));
+    context->fixture.tty_ticks = 2000;
+    req = transfer(context, first_writer, slave, 906, NULL, 8);
+    CHECK(dispatch(context, &req, &action) && !action.active);
+    context->fixture.async_reply_count = 0;
+    context->fixture.tty_ticks = 2500;
+    req = transfer(context, owner, master, 907, (const uint8_t *)"a", 1);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 906
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_replies[0].transferred_count == 1
+          && context->fixture.async_replies[0].mode == (uint32_t)micros_termios_read_timing(3, 1)
+          && context->fixture.async_replies[0].position == 2500 + MICROS_TTY_TICKS_PER_DECISECOND);
+    deadline = context->fixture.async_replies[0].position;
+
+    /* Second byte arrives before deadline -> timed poll returns 'b' with its arrival timestamp. */
+    context->fixture.tty_ticks = deadline - 1;
+    req = transfer(context, owner, master, 908, (const uint8_t *)"b", 1);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+    context->fixture.tty_ticks = deadline + 50;
+    req = transfer(context, first_writer, slave, 909, NULL, 7);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE;
+    req.read_deadline = deadline;
+    req.read_interval = 1;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == 1 && action.position == deadline - 1
+          && vfs_test_fixture_application_bytes(&context->fixture, req.grant)[0] == 'b');
+
+    /* Third byte arrives past next interbyte deadline -> poll returns 0, leaving 'c' buffered. */
+    deadline = action.position + MICROS_TTY_TICKS_PER_DECISECOND;
+    context->fixture.tty_ticks = deadline + 1;
+    req = transfer(context, owner, master, 910, (const uint8_t *)"c", 1);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+    req = transfer(context, first_writer, slave, 911, NULL, 6);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE;
+    req.read_deadline = deadline;
+    req.read_interval = 1;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 0);
+
+    /* 3. Gaps between already-buffered bytes (even across > UINT32_MAX tick_base slide!)
+     * do not shorten a new VMIN=3, VTIME=1 read. */
+    context->fixture.tty_ticks += UINT64_C(0x100000010);
+    req = transfer(context, owner, master, 912, (const uint8_t *)"d", 1);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+    context->fixture.tty_ticks += 2 * MICROS_TTY_TICKS_PER_DECISECOND;
+    req = transfer(context, owner, master, 913, (const uint8_t *)"e", 1);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    req = transfer(context, first_writer, slave, 914, NULL, 8);
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && action.transferred_count == 3 && action.mode == 0
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "cde", 3) == 0);
+
+    /* 4. TCSETS switching a parked canonical reader to VMIN=0, VTIME=2 wakes it with TIMED_WAIT. */
+    micros_tty_termios_init_default(&attrs);
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    req.descriptor = slave;
+    req.count = sizeof(attrs);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+    req = transfer(context, first_writer, slave, 915, NULL, 8);
+    CHECK(dispatch(context, &req, &action) && !action.active);
+    attrs.c_lflag &= ~MICROS_TERMIOS_ICANON;
+    attrs.c_cc[MICROS_TERMIOS_VMIN] = 0;
+    attrs.c_cc[MICROS_TERMIOS_VTIME] = 2;
+    context->fixture.async_reply_count = 0;
+    context->fixture.tty_ticks = 9000;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+    req.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+    req.descriptor = slave;
+    req.count = sizeof(attrs);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 915
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_TIMED_WAIT
+          && context->fixture.async_replies[0].mode == 2
+          && context->fixture.async_replies[0].position == 9000 + 2 * MICROS_TTY_TICKS_PER_DECISECOND);
+
+    /* 5. Master close turns a timed poll into EOF (OK, 0) instead of AGAIN. */
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
+    req = transfer(context, first_writer, slave, 916, NULL, 4);
+    req.flags = MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE;
+    req.read_deadline = 9000 + 2 * MICROS_TTY_TICKS_PER_DECISECOND;
+    CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 0);
+
+    CHECK(exit_process(context, first_writer));
+    CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
@@ -2524,5 +2685,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && pty_close_order_model(context) && pty_permissions(context) && pty_manager_drain_and_flush(context)
         && pty_session_lifetime(context, true) && pty_session_lifetime(context, false)
         && pty_signal_target_and_flush(context, false) && pty_signal_target_and_flush(context, true)
-        && pty_and_console_job_control_flow_winch_test(context);
+        && pty_and_console_job_control_flow_winch_test(context)
+        && pty_timed_reads_test(context);
 }

@@ -89,7 +89,8 @@ static enum micros_vfs_core_error release_process_owned_state(
 {
     struct micros_vfs_process_record *process =
         &state->processes[process_slot];
-    uint16_t pty = state->pty_waiters[process_slot].pair;
+    uint16_t pty = process->waiter_kind == MICROS_VFS_WAITER_PTY
+        ? state->waiters[process_slot].pty.pair : 0;
     uint16_t pipe;
 
     if (vfs_console_cleanup_pending_operation(state, endpoint, io, debt) != MICROS_VFS_CORE_OK) {
@@ -111,7 +112,7 @@ static enum micros_vfs_core_error release_process_owned_state(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     vfs_zero_bytes(process, sizeof(*process));
-    vfs_zero_bytes(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]));
+    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
     /* Removing a large waiting write may make the next write ready. Check
      * after closing descriptors, including any read end owned by the exiter. */
     if (pty != 0 && vfs_pty_wake(state, pty, io) != MICROS_VFS_CORE_OK) {
@@ -461,9 +462,9 @@ enum micros_vfs_core_error vfs_process_interrupt(
         vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (!console_only && state->processes[process_slot].bg_ttin_pending) {
-        uint32_t req_type = state->bg_jobs[process_slot].type != 0
-            ? state->bg_jobs[process_slot].type : MICROS_VFS_MESSAGE_READ;
+    if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_BG_JOB) {
+        uint32_t req_type = state->waiters[process_slot].bg_job.type != 0
+            ? state->waiters[process_slot].bg_job.type : MICROS_VFS_MESSAGE_READ;
         struct micros_vfs_request req = {
             .type = req_type,
             .source = request->child_endpoint,
@@ -476,17 +477,18 @@ enum micros_vfs_core_error vfs_process_interrupt(
         }
         state->processes[process_slot].bg_ttin_pending = false;
         state->processes[process_slot].bg_ttin_reply_token = 0;
-        vfs_zero_bytes(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]));
+        state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_NONE;
+        vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
         vfs_prepare_result(&req, MICROS_VFS_RESULT_INTERRUPTED, &reply);
         if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-    } else if (!console_only && state->pty_waiters[process_slot].pair != 0) {
+    } else if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_PTY) {
         if (vfs_pty_cancel(state, process_slot, io, true) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-    } else if (!console_only && state->pipe_waiters[process_slot].pipe != 0) {
-        const struct micros_vfs_pipe_waiter waiter = state->pipe_waiters[process_slot];
+    } else if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_PIPE) {
+        const struct micros_vfs_pipe_waiter waiter = state->waiters[process_slot].pipe;
         struct micros_vfs_request req = {
             .type = waiter.type,
             .source = waiter.endpoint,
@@ -674,8 +676,8 @@ enum micros_vfs_core_error vfs_process_pop_bg_ttin(
         for (size_t i = 0; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
             const struct micros_vfs_process_record *proc = &state->processes[i];
 
-            if (proc->state == MICROS_VFS_PROCESS_ACTIVE && proc->bg_ttin_pending) {
-                const struct micros_vfs_bg_job *job = &state->bg_jobs[i];
+            if (proc->state == MICROS_VFS_PROCESS_ACTIVE && proc->waiter_kind == MICROS_VFS_WAITER_BG_JOB) {
+                const struct micros_vfs_bg_job *job = &state->waiters[i].bg_job;
 
                 found = proc->endpoint;
                 if (job->pty != 0) {
@@ -708,9 +710,9 @@ enum micros_vfs_core_error vfs_process_pop_bg_ttin(
     }
     if (
         vfs_find_process(state, request->child_endpoint, &process_slot)
-        && state->processes[process_slot].bg_ttin_pending
+        && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_BG_JOB
     ) {
-        struct micros_vfs_bg_job job = state->bg_jobs[process_slot];
+        struct micros_vfs_bg_job job = state->waiters[process_slot].bg_job;
         uint32_t req_type = job.type != 0 ? job.type : MICROS_VFS_MESSAGE_READ;
         struct micros_vfs_request req = {
             .type = req_type,
@@ -734,7 +736,8 @@ enum micros_vfs_core_error vfs_process_pop_bg_ttin(
         }
         state->processes[process_slot].bg_ttin_pending = false;
         state->processes[process_slot].bg_ttin_reply_token = 0;
-        vfs_zero_bytes(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]));
+        state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_NONE;
+        vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
         if (request->lifecycle_token == MICROS_VFS_BG_TTIN_REPLY_ALLOW) {
             enum micros_vfs_core_error error = MICROS_VFS_CORE_OK;
 

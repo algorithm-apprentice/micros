@@ -176,6 +176,15 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
         return tty_service_prepare_reply(request->reply_token, request->type, output_drain_status(state, io),
                                          request->request_id, 0, action);
     }
+    if (request->type == MICROS_TTY_MESSAGE_CLOCK) {
+        if (io == NULL || io->clock_read == NULL) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_OK,
+            request->request_id, io->clock_read(io->context), action
+        );
+    }
     if (request->type == MICROS_TTY_MESSAGE_FLOW) {
         uint64_t notification = 0;
 
@@ -340,6 +349,7 @@ enum micros_tty_service_error micros_tty_service_handle_call(
     case MICROS_TTY_MESSAGE_SET_WINSIZE:
     case MICROS_TTY_MESSAGE_DRAIN:
     case MICROS_TTY_MESSAGE_FLOW:
+    case MICROS_TTY_MESSAGE_CLOCK:
         return tty_service_handle_termios_ctl(state, &request, io, action);
     default:
         return MICROS_TTY_SERVICE_ERROR_INVARIANT;

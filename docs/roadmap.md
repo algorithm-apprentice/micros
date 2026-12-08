@@ -95,7 +95,8 @@ mutating controls, orphaned `EIO`, ignored/blocked allow), `SIGWINCH`,
 `tcgetwinsize`/`tcsetwinsize`/`tcflow`/`tcsendbreak`, and console/PTY software
 flow control (`IXON`/`IXANY`/`VSTART`/`VSTOP`)
 ([ADR-0171](adr/0171-terminal-background-control-sigwinch-and-flow.md)). Timed
-PTY reads remain in `SOM-13`.
+PTY reads complete `SOM-13` across all four noncanonical `VMIN`/`VTIME` regimes
+on both `/dev/console` and `/dev/pts/N` (`test-qemu-termios`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

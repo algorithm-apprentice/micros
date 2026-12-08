@@ -859,7 +859,9 @@ static enum micros_vfs_core_error resolve_transfer_target(
     }
     if (((*open_file)->access & required_access) == 0) {
         *result = MICROS_VFS_RESULT_ACCESS;
-    } else if (request->read_deadline != 0 && (*open_file)->kind != MICROS_VFS_OBJECT_CONSOLE) {
+    } else if (request->read_deadline != 0
+               && (*open_file)->kind != MICROS_VFS_OBJECT_CONSOLE
+               && (*open_file)->kind != MICROS_VFS_OBJECT_PTY_SLAVE) {
         *result = MICROS_VFS_RESULT_NOT_TTY;
     } else if (request->type == MICROS_VFS_MESSAGE_GETDENTS) {
         if (

@@ -81,6 +81,7 @@ static bool request_type_is_known(uint32_t type)
         || type == MICROS_TTY_MESSAGE_SET_WINSIZE
         || type == MICROS_TTY_MESSAGE_DRAIN
         || type == MICROS_TTY_MESSAGE_FLOW
+        || type == MICROS_TTY_MESSAGE_CLOCK
     );
 }
 
@@ -218,13 +219,14 @@ enum micros_tty_core_error micros_tty_build_result(
 )
 {
     struct micros_ipc_message built;
-    bool winsize_payload = (request_type == MICROS_TTY_MESSAGE_GET_WINSIZE);
+    bool full_u64_payload = (request_type == MICROS_TTY_MESSAGE_GET_WINSIZE
+                             || request_type == MICROS_TTY_MESSAGE_CLOCK);
 
     if (
         message == NULL
         || (request_type & MICROS_IPC_TYPE_KERNEL_MASK) != 0
         || !result_is_defined(result)
-        || (!winsize_payload && transferred_count > MICROS_TTY_TRANSFER_MAX)
+        || (!full_u64_payload && transferred_count > MICROS_TTY_TRANSFER_MAX)
         || (
             result != MICROS_TTY_RESULT_OK
             && transferred_count != 0
@@ -241,6 +243,7 @@ enum micros_tty_core_error micros_tty_build_result(
                 request_type == MICROS_TTY_MESSAGE_COLLECT
                 || request_type == MICROS_TTY_MESSAGE_GET_TERMIOS
                 || request_type == MICROS_TTY_MESSAGE_GET_WINSIZE
+                || request_type == MICROS_TTY_MESSAGE_CLOCK
                     ? false
                     : (request_type == MICROS_TTY_MESSAGE_SET_WINSIZE
                            ? (transferred_count > 1)

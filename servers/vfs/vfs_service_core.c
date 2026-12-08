@@ -206,6 +206,8 @@ static uint32_t tty_message_type(
         return MICROS_TTY_MESSAGE_DRAIN;
     case MICROS_VFS_TTY_FLOW:
         return MICROS_TTY_MESSAGE_FLOW;
+    case MICROS_VFS_TTY_CLOCK:
+        return MICROS_TTY_MESSAGE_CLOCK;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
         return MICROS_TTY_TEST_MESSAGE_DRAIN;
@@ -533,6 +535,7 @@ static bool tty_request_is_exact(
     case MICROS_VFS_TTY_COLLECT:
     case MICROS_VFS_TTY_GET_WINSIZE:
     case MICROS_VFS_TTY_DRAIN:
+    case MICROS_VFS_TTY_CLOCK:
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
 #endif
@@ -1625,6 +1628,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
             }
             break;
         case MICROS_VFS_TTY_GET_WINSIZE:
+        case MICROS_VFS_TTY_CLOCK:
             break;
         case MICROS_VFS_TTY_SET_WINSIZE:
             if (decoded.transferred_count > 1) {

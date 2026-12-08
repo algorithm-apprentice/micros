@@ -144,6 +144,7 @@ enum micros_vfs_tty_operation {
     MICROS_VFS_TTY_SET_WINSIZE,
     MICROS_VFS_TTY_DRAIN,
     MICROS_VFS_TTY_FLOW,
+    MICROS_VFS_TTY_CLOCK,
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     MICROS_VFS_TTY_TEST_DRAIN,
 #endif
@@ -158,6 +159,13 @@ enum micros_vfs_trusted_result {
     MICROS_VFS_TRUSTED_PENDING,
 };
 
+enum micros_vfs_waiter_kind {
+    MICROS_VFS_WAITER_NONE = 0,
+    MICROS_VFS_WAITER_PIPE = 1,
+    MICROS_VFS_WAITER_PTY = 2,
+    MICROS_VFS_WAITER_BG_JOB = 3,
+};
+
 struct micros_vfs_process_record {
     enum micros_vfs_process_state state;
     micros_endpoint_t endpoint;
@@ -168,7 +176,7 @@ struct micros_vfs_process_record {
     bool has_ctty;
     bool bg_ttin_pending;
     uint8_t ngroups;
-    uint8_t job_reserved;
+    uint8_t waiter_kind;
     uint64_t pgid;
     uint64_t sid;
     uint64_t bg_ttin_reply_token;
@@ -308,16 +316,19 @@ struct micros_vfs_pty {
     uint16_t last_waiter[MICROS_VFS_PTY_QUEUE_COUNT];
     uint16_t output_head;
     uint16_t output_count;
+    uint64_t tick_base;
     struct micros_tty_ldisc line;
+    uint32_t input_tick_delta[MICROS_TTY_LDISC_INPUT_CAPACITY];
     uint8_t output[MICROS_VFS_PTY_OUTPUT_CAPACITY];
 };
 
 struct micros_vfs_pty_waiter {
     uint64_t reply_token;
     uint64_t grant_offset;
+    uint64_t admitted_at;
     micros_endpoint_t endpoint;
     micros_grant_t grant;
-    uint32_t count;
+    uint16_t count;
     uint16_t committed;
     uint16_t descriptor;
     uint16_t pair;
@@ -325,6 +336,7 @@ struct micros_vfs_pty_waiter {
     uint16_t next;
     uint8_t queue;
     bool waiting_for_input_space;
+    uint8_t reserved[2];
 };
 
 struct micros_vfs_bg_job {
@@ -339,7 +351,14 @@ struct micros_vfs_bg_job {
     uint8_t reserved[3];
 };
 
-_Static_assert(sizeof(struct micros_vfs_bg_job) == 32, "bg_job fits within vfs_state alignment");
+union micros_vfs_waiter {
+    struct micros_vfs_pipe_waiter pipe;
+    struct micros_vfs_pty_waiter pty;
+    struct micros_vfs_bg_job bg_job;
+};
+
+_Static_assert(sizeof(struct micros_vfs_bg_job) == 32, "bg_job stays bounded");
+_Static_assert(sizeof(union micros_vfs_waiter) == 48, "unified waiter stays bounded");
 
 struct micros_vfs_state {
     uint64_t initialization_magic;
@@ -366,12 +385,10 @@ struct micros_vfs_state {
     struct micros_vfs_open_file
         open_files[MICROS_VFS_OPEN_FILE_CAPACITY];
     struct micros_vfs_vnode vnodes[MICROS_VFS_VNODE_CAPACITY];
-    struct micros_vfs_pipe_waiter
-        pipe_waiters[MICROS_VFS_PROCESS_CAPACITY];
+    union micros_vfs_waiter
+        waiters[MICROS_VFS_PROCESS_CAPACITY];
     struct micros_vfs_pipe pipes[MICROS_VFS_PIPE_CAPACITY];
     struct micros_vfs_pty ptys[MICROS_VFS_PTY_CAPACITY];
-    struct micros_vfs_pty_waiter pty_waiters[MICROS_VFS_PROCESS_CAPACITY];
-    struct micros_vfs_bg_job bg_jobs[MICROS_VFS_PROCESS_CAPACITY];
     _Alignas(4096) uint8_t client_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[MICROS_VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t
