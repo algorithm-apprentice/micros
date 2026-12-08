@@ -300,7 +300,7 @@ enum micros_endpoint_error endpoint_canonicalize_profile(
             destination->send_targets != 0
             && (
                 destination->operations
-                & MICROS_PRIVILEGE_OPERATION_SEND
+                & MICROS_PRIVILEGE_OPERATION_SEND_FAMILY_MASK
             ) == 0
         )
         || (
