@@ -108,9 +108,9 @@ compatibility with direct grants while keeping all storage statically bounded.
   - `struct micros_grant_ext_info` (48 bytes, 8-byte aligned): `version`,
     `kind`, `permissions`, `flags`, `grantee`, `target_endpoint`,
     `parent_grant`, `base_or_offset`, `length`.
-  - `struct micros_grant_vec_entry` (48 bytes, 8-byte aligned):
+  - `struct micros_grant_vec_entry` (56 bytes, 8-byte aligned):
     `remote_endpoint`, `direction` (`COPY_FROM = 1`, `COPY_TO = 2`), `flags`,
-    `grant`, `grant_offset`, `local_address`, `length`, `result`.
+    `reserved`, `grant`, `grant_offset`, `local_address`, `length`, `result`.
 - Commands (`a0`):
   1. `MICROS_GRANT_EXT_CREATE = 1`: `a1 = create_ptr` (8-byte aligned),
      `a2..a6 = 0`. Validates Sv39 `READ` span, arguments, privilege bits,

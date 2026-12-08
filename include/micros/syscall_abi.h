@@ -30,6 +30,7 @@ enum micros_syscall_abi_operation {
     MICROS_SYSCALL_ABI_SENDNB = 21,
     MICROS_SYSCALL_ABI_SENDA = 22,
     MICROS_SYSCALL_ABI_IPC_FILTER = 23,
+    MICROS_SYSCALL_ABI_GRANT_EXT = 24,
 };
 
 enum micros_vm_handoff_command {
