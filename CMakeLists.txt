@@ -1478,6 +1478,9 @@ set(
     kernel/blk/virtio_blk_mmio.c
     kernel/blk/blk_control_core.c
     kernel/blk/blk_control_syscall.c
+    kernel/irq/irq_core.c
+    kernel/irq/irq_runtime.c
+    kernel/irq/irq_syscall.c
 )
 
 set(

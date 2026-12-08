@@ -303,6 +303,92 @@ enum micros_syscall_return micros_blk_control_handle_captured_user_ecall(
             context->process
         );
         break;
+    case MICROS_BLK_CONTROL_IRQ_INFO: {
+        struct blk_user_span spans[2];
+        size_t span_count = 0;
+        uint32_t irq_source = 0;
+
+        if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        result = micros_blk_control_irq_source(
+            &blk_control_state, registry, objects, context->process, &irq_source
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        result = resolve_user_spans(
+            context->process, arguments->a1, sizeof(irq_source),
+            MICROS_SV39_PERMISSION_WRITE, spans, &span_count
+        );
+        if (result == MICROS_SYSCALL_ABI_OK) {
+            copy_to_spans(spans, span_count, (const uint8_t *)&irq_source);
+        }
+        break;
+    }
+    case MICROS_BLK_CONTROL_SUBMIT_READ: {
+        uint64_t lba = arguments->a1;
+        uint64_t sector_count = arguments->a2;
+
+        if (arguments->a3 != 0 || arguments->a4 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        result = micros_blk_control_validate_transfer(
+            &blk_control_state, registry, objects, context->process,
+            MICROS_BLK_TRANSFER_READ, lba, sector_count
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        result = micros_virtio_blk_submit_read(
+            &blk_control_state.device, &k_riscv_virtio_ops, lba, (uint32_t)sector_count
+        ) ? MICROS_SYSCALL_ABI_OK : MICROS_SYSCALL_ABI_STATE;
+        break;
+    }
+    case MICROS_BLK_CONTROL_COMPLETE_READ: {
+        struct blk_user_span spans[2];
+        size_t span_count = 0;
+        uint32_t sectors = 0;
+        size_t byte_length;
+        enum micros_virtio_blk_async_status async_status;
+
+        if (arguments->a3 != 0 || arguments->a4 != 0) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        result = micros_blk_control_authorize(registry, objects, context->process);
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        if (!blk_control_state.device.initialized || !blk_control_state.device.async_pending) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        if (arguments->a1 != blk_control_state.device.async_sector_count) {
+            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        byte_length = (size_t)blk_control_state.device.async_sector_count * MICROS_BLK_SECTOR_SIZE;
+        result = resolve_user_spans(
+            context->process, arguments->a2, byte_length,
+            MICROS_SV39_PERMISSION_WRITE, spans, &span_count
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        async_status = micros_virtio_blk_complete_read(
+            &blk_control_state.device, &k_riscv_virtio_ops, &sectors
+        );
+        if (async_status == MICROS_VIRTIO_BLK_ASYNC_OK) {
+            copy_to_spans(spans, span_count, blk_dma.bounce);
+            result = MICROS_SYSCALL_ABI_OK;
+        } else {
+            result = MICROS_SYSCALL_ABI_STATE;
+        }
+        break;
+    }
     default:
         result = MICROS_SYSCALL_ABI_ARGUMENT;
         break;

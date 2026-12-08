@@ -183,7 +183,9 @@ static bool irq_reconcile_source_after_change(
             return true;
         }
         if (src->route_count == 0) {
-            if (!ops->plic_complete(ops->context, source)
+            /* RISC-V PLIC silently ignores completions for disabled sources. */
+            if (!ops->plic_unmask(ops->context, source)
+                || !ops->plic_complete(ops->context, source)
                 || !ops->plic_unconfigure(ops->context, source)) {
                 return false;
             }
@@ -196,8 +198,11 @@ static bool irq_reconcile_source_after_change(
                 return false;
             }
         } else {
+            /* Unmask briefly in S-mode so PLIC accepts completion before masking. */
             src->phase = MICROS_IRQ_SOURCE_MASKED;
-            if (!ops->plic_complete(ops->context, source)) {
+            if (!ops->plic_unmask(ops->context, source)
+                || !ops->plic_complete(ops->context, source)
+                || !ops->plic_mask(ops->context, source)) {
                 return false;
             }
         }
@@ -886,7 +891,9 @@ enum micros_irq_dispatch_result micros_irq_router_dispatch_claimed(
         return MICROS_IRQ_DISPATCH_UNROUTED;
     }
     if (src->phase == MICROS_IRQ_SOURCE_MASKED) {
-        if (!ops->plic_complete(ops->context, source)) {
+        if (!ops->plic_unmask(ops->context, source)
+            || !ops->plic_complete(ops->context, source)
+            || !ops->plic_mask(ops->context, source)) {
             return MICROS_IRQ_DISPATCH_ERROR;
         }
         return MICROS_IRQ_DISPATCH_SPURIOUS;

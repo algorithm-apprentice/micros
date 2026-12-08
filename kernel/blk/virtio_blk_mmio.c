@@ -305,6 +305,7 @@ bool micros_virtio_blk_probe_and_init(
         uintptr_t base = mmio_base + (uintptr_t)(slot * slot_stride);
 
         if (virtio_init_slot(device, dma, ops, base)) {
+            device->slot_index = (uint32_t)slot;
             return true;
         }
     }
@@ -324,6 +325,7 @@ bool micros_virtio_blk_transfer(
     if (
         device == NULL
         || !device->initialized
+        || device->async_pending
         || device->dma == NULL
         || ops == NULL
         || sector_count == 0
@@ -373,6 +375,116 @@ bool micros_virtio_blk_transfer(
     return virtio_submit_and_wait(device, ops, 0);
 }
 
+bool micros_virtio_blk_submit_read(
+    struct micros_virtio_blk_device *device,
+    const struct micros_virtio_mmio_ops *ops,
+    uint64_t lba,
+    uint32_t sector_count
+)
+{
+    struct micros_virtio_blk_dma *dma;
+
+    if (
+        device == NULL
+        || !device->initialized
+        || device->async_pending
+        || device->dma == NULL
+        || ops == NULL
+        || sector_count == 0
+        || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS
+        || lba > device->info.capacity_sectors
+        || (uint64_t)sector_count > device->info.capacity_sectors - lba
+    ) {
+        return false;
+    }
+    dma = device->dma;
+    dma->header.type = MICROS_VIRTIO_BLK_T_IN;
+    dma->header.reserved = 0;
+    dma->header.sector = lba;
+    dma->status = 0xff;
+
+    dma->desc[0].addr = ops->virt_to_phys(ops->context, &dma->header);
+    dma->desc[0].len = sizeof(dma->header);
+    dma->desc[0].flags = MICROS_VIRTQ_DESC_F_NEXT;
+    dma->desc[0].next = 1;
+
+    dma->desc[1].addr = ops->virt_to_phys(ops->context, dma->bounce);
+    dma->desc[1].len = sector_count * MICROS_BLK_SECTOR_SIZE;
+    dma->desc[1].flags = MICROS_VIRTQ_DESC_F_NEXT | MICROS_VIRTQ_DESC_F_WRITE;
+    dma->desc[1].next = 2;
+
+    dma->desc[2].addr = ops->virt_to_phys(ops->context, (const void *)&dma->status);
+    dma->desc[2].len = sizeof(dma->status);
+    dma->desc[2].flags = MICROS_VIRTQ_DESC_F_WRITE;
+    dma->desc[2].next = 0;
+
+    dma->avail.ring[device->avail_idx % MICROS_VIRTIO_BLK_QUEUE_SIZE] = 0;
+    ops->fence(ops->context);
+    device->avail_idx = (uint16_t)(device->avail_idx + 1u);
+    dma->avail.idx = device->avail_idx;
+    ops->fence(ops->context);
+    device->async_pending = true;
+    device->async_sector_count = sector_count;
+    ops->write32(ops->context, device->mmio_base, MICROS_VIRTIO_MMIO_REG_QUEUE_NOTIFY, 0);
+    return true;
+}
+
+enum micros_virtio_blk_async_status micros_virtio_blk_complete_read(
+    struct micros_virtio_blk_device *device,
+    const struct micros_virtio_mmio_ops *ops,
+    uint32_t *sector_count_out
+)
+{
+    struct micros_virtio_blk_dma *dma;
+    volatile const struct micros_virtq_used *used;
+    uint16_t prev_used;
+    uint16_t expected_used;
+    uint32_t used_id;
+    uint8_t status_val;
+    uint32_t isr;
+    uint32_t sectors;
+
+    if (
+        device == NULL
+        || !device->initialized
+        || !device->async_pending
+        || device->dma == NULL
+        || ops == NULL
+        || sector_count_out == NULL
+    ) {
+        return MICROS_VIRTIO_BLK_ASYNC_ERROR;
+    }
+    dma = device->dma;
+    used = &dma->used;
+    prev_used = device->last_used_idx;
+    expected_used = (uint16_t)(prev_used + 1u);
+    ops->fence(ops->context);
+    if (used->idx != expected_used) {
+        return MICROS_VIRTIO_BLK_ASYNC_PENDING;
+    }
+    ops->fence(ops->context);
+    used_id = used->ring[prev_used % MICROS_VIRTIO_BLK_QUEUE_SIZE].id;
+    status_val = *(const volatile uint8_t *)&dma->status;
+    isr = ops->read32(ops->context, device->mmio_base, MICROS_VIRTIO_MMIO_REG_INTERRUPT_STATUS);
+    if (isr != 0) {
+        ops->write32(ops->context, device->mmio_base, MICROS_VIRTIO_MMIO_REG_INTERRUPT_ACK, isr);
+        ops->fence(ops->context);
+    }
+    sectors = device->async_sector_count;
+    device->async_pending = false;
+    device->async_sector_count = 0;
+    if (used_id != 0) {
+        virtio_fail_closed(device, ops);
+        return MICROS_VIRTIO_BLK_ASYNC_ERROR;
+    }
+    device->last_used_idx = expected_used;
+    if (status_val != MICROS_VIRTIO_BLK_S_OK) {
+        return MICROS_VIRTIO_BLK_ASYNC_ERROR;
+    }
+    *sector_count_out = sectors;
+    return MICROS_VIRTIO_BLK_ASYNC_OK;
+}
+
 bool micros_virtio_blk_flush(
     struct micros_virtio_blk_device *device,
     const struct micros_virtio_mmio_ops *ops
@@ -380,7 +492,8 @@ bool micros_virtio_blk_flush(
 {
     struct micros_virtio_blk_dma *dma;
 
-    if (device == NULL || !device->initialized || device->dma == NULL || ops == NULL) {
+    if (device == NULL || !device->initialized || device->async_pending
+        || device->dma == NULL || ops == NULL) {
         return false;
     }
     if ((device->info.flags & MICROS_BLK_INFO_FLAG_FLUSH) == 0) {

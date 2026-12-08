@@ -114,8 +114,17 @@ struct micros_virtio_blk_dma {
     volatile uint8_t status;
 };
 
+enum micros_virtio_blk_async_status {
+    MICROS_VIRTIO_BLK_ASYNC_OK = 0,
+    MICROS_VIRTIO_BLK_ASYNC_PENDING = 1,
+    MICROS_VIRTIO_BLK_ASYNC_ERROR = 2,
+};
+
 struct micros_virtio_blk_device {
     bool initialized;
+    bool async_pending;
+    uint32_t slot_index;
+    uint32_t async_sector_count;
     uintptr_t mmio_base;
     struct micros_blk_device_info info;
     uint16_t avail_idx;
@@ -140,6 +149,19 @@ bool micros_virtio_blk_transfer(
     enum micros_blk_transfer_direction direction,
     uint64_t lba,
     uint32_t sector_count
+);
+
+bool micros_virtio_blk_submit_read(
+    struct micros_virtio_blk_device *device,
+    const struct micros_virtio_mmio_ops *ops,
+    uint64_t lba,
+    uint32_t sector_count
+);
+
+enum micros_virtio_blk_async_status micros_virtio_blk_complete_read(
+    struct micros_virtio_blk_device *device,
+    const struct micros_virtio_mmio_ops *ops,
+    uint32_t *sector_count_out
 );
 
 bool micros_virtio_blk_flush(

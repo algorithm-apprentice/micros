@@ -8,6 +8,7 @@
 #include "micros/endpoint.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
+#include "micros/irq.h"
 #include "micros/syscall_abi.h"
 
 typedef int64_t micros_runtime_result_t;
@@ -110,6 +111,29 @@ micros_runtime_result_t micros_runtime_grant_validate(
     size_t grant_offset,
     size_t length,
     uint32_t required_permission
+);
+
+micros_runtime_result_t micros_runtime_irq_register(
+    uint32_t source,
+    uint32_t flags,
+    uint64_t notify_bit,
+    micros_irq_hook_t *hook_out
+);
+
+micros_runtime_result_t micros_runtime_irq_unregister(micros_irq_hook_t hook);
+
+micros_runtime_result_t micros_runtime_irq_reenable(micros_irq_hook_t hook);
+
+micros_runtime_result_t micros_runtime_irq_mask(micros_irq_hook_t hook);
+
+micros_runtime_result_t micros_runtime_irq_set_policy(
+    micros_endpoint_t target_endpoint,
+    uint32_t allowed_irq_mask
+);
+
+micros_runtime_result_t micros_runtime_irq_query(
+    uint32_t source,
+    struct micros_irq_source_info *info_out
 );
 
 #endif

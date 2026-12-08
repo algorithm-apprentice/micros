@@ -100,7 +100,7 @@ enum micros_syscall_abi_result micros_blk_control_validate_transfer(
     if (auth != MICROS_SYSCALL_ABI_OK) {
         return auth;
     }
-    if (!state->device.initialized) {
+    if (!state->device.initialized || state->device.async_pending) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (
@@ -145,11 +145,35 @@ enum micros_syscall_abi_result micros_blk_control_flush(
     if (auth != MICROS_SYSCALL_ABI_OK) {
         return auth;
     }
-    if (!state->device.initialized) {
+    if (!state->device.initialized || state->device.async_pending) {
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (!micros_virtio_blk_flush(&state->device, ops)) {
         return MICROS_SYSCALL_ABI_STATE;
     }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result micros_blk_control_irq_source(
+    const struct micros_blk_control_state *state,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    uint32_t *irq_source_out
+)
+{
+    enum micros_syscall_abi_result auth;
+
+    if (state == NULL || irq_source_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    auth = micros_blk_control_authorize(registry, objects, caller_process);
+    if (auth != MICROS_SYSCALL_ABI_OK) {
+        return auth;
+    }
+    if (!state->device.initialized) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    *irq_source_out = 1U + state->device.slot_index;
     return MICROS_SYSCALL_ABI_OK;
 }

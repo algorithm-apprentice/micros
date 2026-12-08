@@ -71,12 +71,15 @@ static bool env_plic_complete(void *ctx, uint32_t source)
 {
     struct irq_test_env *env = ctx;
 
+    /* RISC-V PLIC spec Section 7: completion is ignored if source is disabled. */
+    if (source == 0 || source > MICROS_IRQ_SOURCE_MAX
+        || (env->plic_enable & (UINT32_C(1) << source)) == 0) {
+        return false;
+    }
     if (micros_plic_controller_complete(&env->plic, source) != MICROS_PLIC_OK) {
         return false;
     }
-    if (source <= MICROS_IRQ_SOURCE_MAX) {
-        ++env->complete_count[source];
-    }
+    ++env->complete_count[source];
     return true;
 }
 

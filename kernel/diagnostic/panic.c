@@ -7,6 +7,7 @@
 #include "tests/qemu/terminal_failure_kernel.h"
 #include "kernel/diagnostic/panic_control.h"
 #include "arch/riscv64/trap_context.h"
+#include "kernel/irq/irq_runtime.h"
 #include "kernel/platform/plic.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "kernel/diagnostic/diagnostic_history.h"
@@ -24,6 +25,7 @@ void micros_panic_seize(void)
 
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
+    micros_irq_runtime_panic_disable();
     plic_disabled = micros_plic_panic_disable();
     tty_panicked = (
         micros_tty_handoff_runtime_panic()
