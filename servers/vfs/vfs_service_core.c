@@ -1062,7 +1062,7 @@ micros_vfs_service_decode_pm_control(
         decoded.extra = read_u64_le(&message->payload[40]);
         break;
     case MICROS_VFS_CONTROL_PTY_JOB:
-        if (decoded.lifecycle_token == MICROS_VFS_PTY_POP_HANGUP) {
+        if (decoded.lifecycle_token == MICROS_VFS_PTY_POP_EVENT) {
             if (!bytes_are_zero(&message->payload[16], 32)) {
                 return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
             }
@@ -1167,6 +1167,12 @@ static bool pm_control_result_is_canonical(
     const struct micros_vfs_control_result_action *result
 )
 {
+    if (result->signal_events != 0
+        && (result->command != MICROS_VFS_CONTROL_PTY_JOB || result->result != MICROS_VFS_CONTROL_RESULT_OK
+            || result->descriptor_token == 0 || result->image_token == 0
+            || (result->signal_events & ~MICROS_TTY_EVENT_SIGNAL_MASK) != 0)) {
+        return false;
+    }
     if (result->result != MICROS_VFS_CONTROL_RESULT_OK) {
         return pm_control_result_fields_are_zero(result);
     }
@@ -1271,6 +1277,7 @@ static void encode_pm_control_result_payload(
     } else if (result->command == MICROS_VFS_CONTROL_PTY_JOB || result->command == MICROS_VFS_CONTROL_CHECK_TTY) {
         write_u64_le(&message->payload[16], result->descriptor_token);
         write_u64_le(&message->payload[24], result->image_token);
+        write_u64_le(&message->payload[32], result->signal_events);
     } else if (
         (result->command == MICROS_VFS_CONTROL_EXEC_COMMIT
             || result->command == MICROS_VFS_CONTROL_COMMIT_HIDDEN)

@@ -295,10 +295,16 @@ static int check_pty(void)
 }
 
 static volatile sig_atomic_t hangup_received;
+static volatile sig_atomic_t interrupt_received;
 
 static void record_hangup(int signo)
 {
     hangup_received = signo;
+}
+
+static void record_interrupt(int signo)
+{
+    interrupt_received = signo;
 }
 
 static int wait_for_hangup(const sigset_t *original)
@@ -332,8 +338,10 @@ static int pty_session_child(int master, int slave, int ready, int outcome, int 
     }
     struct sigaction action = {.sa_handler = record_hangup};
     if (sigemptyset(&action.sa_mask) != 0 || sigaction(SIGHUP, &action, NULL) != 0
+        || signal(SIGINT, record_interrupt) == SIG_ERR
         || signal(SIGALRM, record_alarm) == SIG_ERR || sigemptyset(&blocked) != 0
-        || sigaddset(&blocked, SIGHUP) != 0 || sigprocmask(SIG_BLOCK, &blocked, &original) != 0) {
+        || sigaddset(&blocked, SIGHUP) != 0 || sigaddset(&blocked, SIGINT) != 0
+        || sigprocmask(SIG_BLOCK, &blocked, &original) != 0) {
         return 42;
     }
     int acknowledged[2] = {-1, -1};
@@ -342,8 +350,27 @@ static int pty_session_child(int master, int slave, int ready, int outcome, int 
     }
     pid_t foreground = fork();
     if (foreground == 0) {
-        int status = close(ready) == 0 ? 0 : 45;
         char byte;
+        int status = 0;
+
+        if (close_manager) {
+            sigset_t mask = original;
+            if (sigaddset(&mask, SIGHUP) != 0) {
+                status = 49;
+            }
+            while (status == 0 && interrupt_received == 0) {
+                if (sigsuspend(&mask) != -1 || errno != EINTR) {
+                    status = 49;
+                    break;
+                }
+            }
+            if (status == 0 && (interrupt_received != SIGINT || write(ready, "i", 1) != 1)) {
+                status = 49;
+            }
+        }
+        if (close(ready) != 0) {
+            status = 45;
+        }
 
         if (status == 0 && close_manager) {
             if (close(acknowledged[1]) != 0 || read(acknowledged[0], &byte, 1) != 1 || byte != 'h'
@@ -375,7 +402,8 @@ static int pty_session_child(int master, int slave, int ready, int outcome, int 
         return hangup;
     }
     char byte;
-    if (write(acknowledged[1], "h", 1) != 1 || close(acknowledged[1]) != 0
+    if (sigprocmask(SIG_SETMASK, &original, NULL) != 0 || interrupt_received != 0
+        || write(acknowledged[1], "h", 1) != 1 || close(acknowledged[1]) != 0
         || read(tty, &byte, 1) != 0 || open("/dev/tty", O_RDWR) != -1 || errno != ENXIO) {
         return 48;
     }
@@ -418,15 +446,18 @@ static int check_pty_session(int close_manager)
         return 36;
     }
     ssize_t received = read(ready[0], &byte, 1);
+    if (received != 1 || byte != 'r') {
+        return 38;
+    }
+    if (close_manager && (write(master, "\003", 1) != 1 || read(ready[0], &byte, 1) != 1 || byte != 'i')) {
+        return 49;
+    }
     if (close(ready[0]) != 0 || (close_manager && close(master) != 0)
         || waitpid(child, &status, 0) != child || !WIFEXITED(status)) {
         return 37;
     }
     if (WEXITSTATUS(status) != 0) {
         return WEXITSTATUS(status);
-    }
-    if (received != 1 || byte != 'r') {
-        return 38;
     }
     if (read(outcome[0], &byte, 1) != 1 || byte != 0 || close(outcome[0]) != 0
         || (!close_manager && close(master) != 0)) {

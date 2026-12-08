@@ -243,16 +243,31 @@ enum micros_vfs_core_error vfs_pty_detach_session(
     pair->hangup_group = manager_closed ? 0 : pair->foreground;
     uint64_t foreground = pair->foreground;
 
+    if (pair->input_signals != 0) {
+        pair->input_signal_group = foreground;
+    }
     pair->session = 0;
     pair->foreground = 0;
-    if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_PTY_HANGUP)) {
+    if (!io->notify_pm(io->context, MICROS_VFS_PM_EVENT_PTY)) {
         pair->session = pair->hangup_session;
         pair->foreground = foreground;
         pair->hangup_session = 0;
         pair->hangup_group = 0;
+        pair->input_signal_group = 0;
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return MICROS_VFS_CORE_OK;
+}
+
+static void pty_take_input_signals(struct micros_vfs_pty *pair, struct micros_vfs_control_result_action *action)
+{
+    if (pair->input_signals != 0) {
+        action->descriptor_token = pair->session != 0 ? pair->session : pair->hangup_session;
+        action->image_token = pair->session != 0 ? pair->foreground : pair->input_signal_group;
+        action->signal_events = pair->input_signals;
+        pair->input_signals = 0;
+        pair->input_signal_group = 0;
+    }
 }
 
 enum micros_vfs_core_error vfs_pty_job(
@@ -270,7 +285,7 @@ enum micros_vfs_core_error vfs_pty_job(
         action->result = MICROS_VFS_CONTROL_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
-    if (request->lifecycle_token == MICROS_VFS_PTY_POP_HANGUP) {
+    if (request->lifecycle_token == MICROS_VFS_PTY_POP_EVENT) {
         if (request->child_endpoint != 0 || request->request_size != 0 || request->semantic_pid != 0
             || request->image_token != 0) {
             action->result = MICROS_VFS_CONTROL_RESULT_MALFORMED;
@@ -279,6 +294,10 @@ enum micros_vfs_core_error vfs_pty_job(
         for (size_t i = 0; i < MICROS_VFS_PTY_CAPACITY; ++i) {
             struct micros_vfs_pty *pair = &state->ptys[i];
 
+            if (pair->input_signals != 0) {
+                pty_take_input_signals(pair, action);
+                break;
+            }
             if (pair->hangup_session != 0) {
                 action->descriptor_token = pair->hangup_session;
                 action->image_token = pair->hangup_group;
@@ -329,6 +348,8 @@ enum micros_vfs_core_error vfs_pty_job(
     } else if (pair->session != process->sid) {
         action->result = MICROS_VFS_CONTROL_RESULT_STATE;
         return MICROS_VFS_CORE_OK;
+    } else if (pair->foreground != request->image_token) {
+        pty_take_input_signals(pair, action);
     }
     pair->foreground = request->image_token;
     return MICROS_VFS_CORE_OK;
@@ -357,12 +378,9 @@ enum micros_vfs_core_error vfs_pty_release(
     enum micros_vfs_core_error error = vfs_pty_wake(state, file->pty, io);
 
     if (error == MICROS_VFS_CORE_OK && !pair->master_open && pair->slave_refs == 0) {
-        uint64_t session = pair->hangup_session;
-        uint64_t group = pair->hangup_group;
+        size_t control_size = offsetof(struct micros_vfs_pty, master_open);
 
-        vfs_zero_bytes(pair, sizeof(*pair));
-        pair->hangup_session = session;
-        pair->hangup_group = group;
+        vfs_zero_bytes((uint8_t *)pair + control_size, sizeof(*pair) - control_size);
     }
     return error;
 }
@@ -527,6 +545,16 @@ enum micros_vfs_core_error vfs_pty_ioctl(
     case MICROS_VFS_TTY_IOCTL_TCSETSW:
     case MICROS_VFS_TTY_IOCTL_TCSETSF:
         error = pty_set_attributes(pair, pty_endpoint_is_master(file), request, io, action);
+        if (error == MICROS_VFS_CORE_OK && action->result == MICROS_VFS_RESULT_OK
+            && pair->first_waiter[MICROS_VFS_PTY_MASTER_WRITE] != 0) {
+            uint16_t waiter = pair->first_waiter[MICROS_VFS_PTY_MASTER_WRITE];
+
+            if (!vfs_reference_is_valid(waiter, MICROS_VFS_PROCESS_CAPACITY)) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            /* The new settings can make the first unaccepted byte a signal. */
+            state->pty_waiters[waiter - 1].waiting_for_input_space = false;
+        }
         wake = true;
         break;
     case MICROS_VFS_TTY_IOCTL_TIOCGWINSZ:

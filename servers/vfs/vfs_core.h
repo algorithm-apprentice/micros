@@ -294,6 +294,8 @@ struct micros_vfs_pty {
     uint64_t foreground;
     uint64_t hangup_session;
     uint64_t hangup_group;
+    uint64_t input_signal_group; /* Captured at detach; live signals use foreground. */
+    uint8_t input_signals; /* TTY signal bits; survives close until PM consumes them. */
     bool master_open;
     uint16_t slave_refs;
     bool granted;
@@ -321,6 +323,7 @@ struct micros_vfs_pty_waiter {
     uint16_t previous;
     uint16_t next;
     uint8_t queue;
+    bool waiting_for_input_space;
 };
 
 struct micros_vfs_state {
@@ -425,6 +428,7 @@ struct micros_vfs_control_result_action {
     micros_grant_t request_grant;
     uint32_t request_size;
     uint64_t descriptor_token;
+    uint64_t signal_events;
 };
 
 struct micros_vfs_ramfs_request {

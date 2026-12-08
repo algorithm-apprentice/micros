@@ -64,6 +64,8 @@ bool micros_tty_ldisc_stream_byte(
     struct micros_tty_ldisc_effects *effects
 );
 
+uint8_t micros_tty_ldisc_signal_character(const struct micros_tty_ldisc *ldisc, uint8_t byte);
+
 bool micros_tty_ldisc_read_ready(
     const struct micros_tty_ldisc *ldisc,
     size_t requested,
