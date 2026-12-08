@@ -196,6 +196,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
     }
     if (
         coordinator->spawn_pending
+        || coordinator->shutdown_phase != MICROS_PM_SHUTDOWN_PHASE_IDLE
         || !pm_common_handle_is_none(coordinator->table->spawning)
     ) {
         return pm_coordinator_reply_response(

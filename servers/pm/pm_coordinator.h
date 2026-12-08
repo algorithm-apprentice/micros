@@ -19,6 +19,13 @@ struct micros_pm_coordinator_bindings {
     uint32_t reserved;
 };
 
+enum micros_pm_shutdown_phase {
+    MICROS_PM_SHUTDOWN_PHASE_IDLE = 0,
+    MICROS_PM_SHUTDOWN_PHASE_GRACE = 1,
+    MICROS_PM_SHUTDOWN_PHASE_KILLING = 2,
+    MICROS_PM_SHUTDOWN_PHASE_COMPLETED = 3,
+};
+
 struct micros_pm_coordinator {
     uint64_t initialization_magic;
     struct micros_pm_table *table;
@@ -28,7 +35,12 @@ struct micros_pm_coordinator {
     bool spawn_pending;
     bool parent_lost;
     bool ptrace_exit_active;
-    uint8_t reserved[5];
+    uint8_t shutdown_phase;
+    uint8_t shutdown_action;
+    uint8_t shutdown_flags;
+    uint8_t reserved[2];
+    struct micros_pm_process_handle shutdown_caller;
+    uint64_t shutdown_deadline_ns;
     uint64_t ptrace_exit_pending_mask;
     uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
 };
@@ -110,6 +122,7 @@ struct micros_pm_coordinator_backend {
         void *buffer, uint32_t length
     );
     micros_runtime_result_t (*trace_resume)(void *context, micros_endpoint_t endpoint);
+    micros_runtime_result_t (*system_shutdown)(void *context, uint32_t mode);
     micros_runtime_result_t (*grant_create)(
         void *context, micros_endpoint_t grantee, uintptr_t base,
         size_t length, uint32_t permissions, micros_grant_t *grant
@@ -146,6 +159,7 @@ enum micros_pm_coordinator_response_kind {
     MICROS_PM_COORDINATOR_RESPONSE_WAIT_REPLY_COMPLETED,
     MICROS_PM_COORDINATOR_RESPONSE_EXEC_COMMITTED,
     MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED,
+    MICROS_PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING,
 };
 
 struct micros_pm_coordinator_response {
@@ -297,6 +311,14 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
     struct micros_pm_coordinator_response *response
 );
 enum micros_pm_coordinator_error micros_pm_coordinator_ptrace_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
+
+enum micros_pm_coordinator_error micros_pm_coordinator_shutdown_request(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,

@@ -23,7 +23,7 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 static bool vfs_command_is_defined(uint32_t command)
 {
     return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_WRITE_CORE;
+        && command <= MICROS_VFS_CONTROL_QUIESCE;
 }
 
 static bool vm_command_is_defined(uint32_t command)

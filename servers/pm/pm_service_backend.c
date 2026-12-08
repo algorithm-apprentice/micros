@@ -175,6 +175,14 @@ static micros_runtime_result_t service_backend_trace_resume(
     return micros_pm_control_trace_resume(endpoint);
 }
 
+static micros_runtime_result_t service_backend_system_shutdown(
+    void *context, uint32_t mode
+)
+{
+    (void)context;
+    return micros_pm_control_shutdown(mode);
+}
+
 static micros_runtime_result_t service_backend_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
     uint32_t permissions, micros_grant_t *grant
@@ -248,6 +256,7 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .trace_regs = service_backend_trace_regs,
         .trace_mem = service_backend_trace_mem,
         .trace_resume = service_backend_trace_resume,
+        .system_shutdown = service_backend_system_shutdown,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

@@ -290,5 +290,16 @@ enum micros_pm_coordinator_error pm_ptrace_on_tracee_exit(
     struct micros_pm_process_handle exiting_tracee,
     struct micros_pm_process_handle former_tracer
 );
+enum micros_pm_coordinator_error pm_shutdown_on_process_exit(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+);
+enum micros_pm_coordinator_error pm_shutdown_on_timer_tick(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    uint64_t mono_ns
+);
 
 #endif

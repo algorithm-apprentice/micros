@@ -1221,6 +1221,7 @@ set(
     servers/pm/pm_coordinator_timer.c
     servers/pm/pm_coordinator_rusage.c
     servers/pm/pm_coordinator_ptrace.c
+    servers/pm/pm_coordinator_shutdown.c
     servers/pm/pm_coordinator_rollback.c
     servers/pm/pm_coordinator_requests.c
     servers/pm/pm_coordinator_frontend.c

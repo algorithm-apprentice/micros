@@ -606,6 +606,30 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
     );
     pm_test_write_u32_le(&msg.payload[12], 99);
     EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    /* MICROS_PM_MESSAGE_SHUTDOWN decode */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = 7;
+    msg.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    msg.reply_token = 740;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_SHUTDOWN_POWEROFF);
+    pm_test_write_u32_le(&msg.payload[8], MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE);
+    pm_test_write_u32_le(&msg.payload[12], 500);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
+        && context->request.time_arg0 == MICROS_PM_SHUTDOWN_POWEROFF
+        && context->request.flags == MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE
+        && context->request.signal_number == 500
+    );
+    pm_test_write_u32_le(&msg.payload[4], 0);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_SHUTDOWN_REBOOT);
+    pm_test_write_u32_le(&msg.payload[8], 0x2);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+    pm_test_write_u32_le(&msg.payload[8], 0);
+    pm_test_write_u32_le(&msg.payload[12], MICROS_PM_SHUTDOWN_GRACE_MAX_MS + 1);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
     return true;
 }
 
