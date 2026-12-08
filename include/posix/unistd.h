@@ -37,6 +37,8 @@ int fsync(int fd);
 int unlink(const char *pathname);
 int rmdir(const char *pathname);
 int link(const char *oldpath, const char *newpath);
+int symlink(const char *target, const char *linkpath);
+ssize_t readlink(const char *restrict path, char *restrict buf, size_t bufsize);
 int truncate(const char *path, off_t length);
 int ftruncate(int fd, off_t length);
 int chdir(const char *path);

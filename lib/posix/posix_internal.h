@@ -12,7 +12,6 @@
 #include "micros/application_runtime.h"
 
 extern struct micros_posix_allocator micros_posix_heap;
-extern char micros_posix_cwd[256];
 extern volatile sig_atomic_t micros_posix_signal_epoch;
 
 struct micros_application_client *micros_posix_acquire_client(int *slot_out);

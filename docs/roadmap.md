@@ -96,7 +96,12 @@ mutating controls, orphaned `EIO`, ignored/blocked allow), `SIGWINCH`,
 flow control (`IXON`/`IXANY`/`VSTART`/`VSTOP`)
 ([ADR-0171](adr/0171-terminal-background-control-sigwinch-and-flow.md)). Timed
 PTY reads complete `SOM-13` across all four noncanonical `VMIN`/`VTIME` regimes
-on both `/dev/console` and `/dev/pts/N` (`test-qemu-termios`).
+on both `/dev/console` and `/dev/pts/N` (`test-qemu-termios`). Under `SOM-12`,
+symbolic links (`symlink()`, `readlink()`, `lstat()`, `O_NOFOLLOW`, `ELOOP`
+bounded traversal across both `RAMFS` and durable `MFS`) and authoritative
+`..`-walking `getcwd()` across `exec()` and directory `rename()` are live
+([ADR-0172](adr/0172-posix-symlinks-and-authoritative-getcwd.md),
+`test-qemu-posix-libc`, `test-qemu-mfs-root`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

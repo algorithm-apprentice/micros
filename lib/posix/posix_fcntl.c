@@ -13,7 +13,7 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     if (
         (oflag & ~(
             O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND
-            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_NOCTTY
+            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_NOCTTY | O_NOFOLLOW
         )) != 0
     ) {
         return false;
@@ -50,6 +50,9 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     }
     if ((oflag & O_NOCTTY) != 0) {
         out |= MICROS_VFS_OPEN_NOCTTY;
+    }
+    if ((oflag & O_NOFOLLOW) != 0) {
+        out |= MICROS_VFS_OPEN_NOFOLLOW;
     }
     *vfs_flags_out = out;
     return true;

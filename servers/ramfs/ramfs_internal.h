@@ -33,6 +33,8 @@ bool ramfs_node_is_regular(const struct micros_ramfs_node *node);
 
 bool ramfs_node_is_fifo(const struct micros_ramfs_node *node);
 
+bool ramfs_node_is_symlink(const struct micros_ramfs_node *node);
+
 void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot);
 
 bool ramfs_decode_handle(
@@ -165,6 +167,21 @@ enum micros_ramfs_core_error ramfs_handle_rename(
 enum micros_ramfs_core_error ramfs_handle_setattr(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
+    struct ramfs_result_fields *fields,
+    enum micros_ramfs_result *result
+);
+
+enum micros_ramfs_core_error ramfs_handle_symlink(
+    struct micros_ramfs_state *state,
+    const struct micros_ramfs_request *request,
+    const struct micros_ramfs_io *io,
+    enum micros_ramfs_result *result
+);
+
+enum micros_ramfs_core_error ramfs_handle_readlink(
+    struct micros_ramfs_state *state,
+    const struct micros_ramfs_request *request,
+    const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum micros_ramfs_result *result
 );

@@ -156,7 +156,7 @@ static enum micros_vfs_core_error call_spawn_lookup(
     micros_grant_t grant = MICROS_GRANT_NONE;
     bool called;
 
-    if (caller_proc != NULL && caller_proc->euid != MICROS_CRED_UID_ROOT) {
+    if (caller_proc != NULL) {
         enum micros_vfs_result vfs_res = MICROS_VFS_RESULT_OK;
         enum micros_vfs_core_error err = vfs_namespace_lookup_path_checked(
             state, caller_proc, path, decoded->path.size, false, false,

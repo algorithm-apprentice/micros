@@ -980,6 +980,84 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
         msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 5);
         EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
     }
+
+    /* 6. SYMLINK + READLINK (full & truncated) + LOOKUP (leaf, intermediate, trailing slash) + UNLINK. */
+    {
+        static const uint8_t sym_payload[] = "slink\0/etc/motd";
+        static const uint8_t sym_path[] = "/slink";
+        static const uint8_t sym_slash[] = "/slink/";
+        static const uint8_t sym_child[] = "/slink/child";
+        uint64_t sym_h;
+
+        ramfs_test_reset_bus(fixture);
+        memcpy(fixture->bus.storage, sym_payload, sizeof(sym_payload) - 1);
+        memset(&msg, 0, sizeof(msg));
+        msg.source = fixture->state.vfs_endpoint;
+        msg.type = MICROS_RAMFS_MESSAGE_SYMLINK;
+        msg.reply_token = 560;
+        ramfs_test_write_u32_le(&msg.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
+        ramfs_test_write_u64_le(&msg.payload[8], root);
+        ramfs_test_write_u32_le(&msg.payload[16], 9); /* target length "/etc/motd" */
+        ramfs_test_write_u32_le(&msg.payload[20], 1); /* grant */
+        ramfs_test_write_u64_le(&msg.payload[24], 0); /* grant_offset */
+        ramfs_test_write_u32_le(&msg.payload[32], 6); /* name length "slink\0" */
+        ramfs_test_write_u32_le(&msg.payload[36], 1000);
+        ramfs_test_write_u32_le(&msg.payload[40], 2000);
+        EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+        /* Duplicate symlink name returns EXISTS without mutating state. */
+        EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_EXISTS));
+        /* Direct leaf lookup succeeds and returns SYMLINK mode + size + uid/gid. */
+        EXPECT_TRUE(
+            ramfs_test_lookup_path(fixture, root, root, sym_path, sizeof(sym_path),
+                                   MICROS_RAMFS_RESULT_OK, &action)
+            && ramfs_test_read_u32_le(&action.message.payload[44])
+                == (MICROS_RAMFS_MODE_SYMLINK | UINT32_C(0777))
+            && ramfs_test_read_u64_le(&action.message.payload[24]) == 9
+            && ramfs_test_read_u64_le(&action.message.payload[32])
+                == (UINT64_C(1000) | (UINT64_C(2000) << 32))
+        );
+        sym_h = ramfs_test_read_u64_le(&action.message.payload[16]);
+        /* Intermediate and trailing-slash lookup returns MICROS_RAMFS_RESULT_SYMLINK. */
+        EXPECT_TRUE(ramfs_test_lookup_path(
+            fixture, root, root, sym_slash, sizeof(sym_slash), MICROS_RAMFS_RESULT_SYMLINK, &action));
+        EXPECT_TRUE(ramfs_test_lookup_path(
+            fixture, root, root, sym_child, sizeof(sym_child), MICROS_RAMFS_RESULT_SYMLINK, &action));
+        /* Full READLINK and truncated READLINK. */
+        ramfs_test_reset_bus(fixture);
+        memset(&msg, 0, sizeof(msg));
+        msg.source = fixture->state.vfs_endpoint;
+        msg.type = MICROS_RAMFS_MESSAGE_READLINK;
+        msg.reply_token = 561;
+        ramfs_test_write_u32_le(&msg.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
+        ramfs_test_write_u64_le(&msg.payload[8], sym_h);
+        ramfs_test_write_u64_le(&msg.payload[16], 0);
+        ramfs_test_write_u32_le(&msg.payload[24], 1);
+        ramfs_test_write_u32_le(&msg.payload[28], 32);
+        EXPECT_TRUE(
+            ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+            && ramfs_test_read_u32_le(&action.message.payload[40]) == 9
+            && memcmp(fixture->bus.storage, "/etc/motd", 9) == 0
+        );
+        ramfs_test_reset_bus(fixture);
+        ramfs_test_write_u32_le(&msg.payload[28], 4);
+        EXPECT_TRUE(
+            ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+            && ramfs_test_read_u32_le(&action.message.payload[40]) == 4
+            && memcmp(fixture->bus.storage, "/etc", 4) == 0
+        );
+        /* READLINK on non-symlink (root) rejected with MALFORMED. */
+        ramfs_test_write_u64_le(&msg.payload[8], root);
+        EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_MALFORMED));
+        /* RMDIR rejects symlink with NOT_DIRECTORY; UNLINK removes symlink cleanly. */
+        msg = ramfs_test_putnode_request(sym_h, 1);
+        EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+        ramfs_test_reset_bus(fixture);
+        memcpy(fixture->bus.storage, "slink", 6);
+        msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_RMDIR, root, 6);
+        EXPECT_TRUE(ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_NOT_DIRECTORY));
+        msg = ramfs_test_unlink_request(MICROS_RAMFS_MESSAGE_UNLINK, root, 6);
+        EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+    }
     EXPECT_TRUE(
         fixture->state.node_count == baseline_nodes
         && fixture->state.allocated_block_count == baseline_blocks

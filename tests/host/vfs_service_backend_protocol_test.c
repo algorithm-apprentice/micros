@@ -81,6 +81,41 @@ static bool ramfs_create_calls_encode_exactly(void) {
     EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
                     MICROS_VFS_SERVICE_OK &&
                 message.type == MICROS_RAMFS_MESSAGE_MKDIR);
+    ramfs_request = (struct micros_vfs_ramfs_request){
+        .operation = MICROS_VFS_RAMFS_SYMLINK,
+        .node = UINT64_C(0x100000001),
+        .grant = 11,
+        .length = 6,
+        .count = 9,
+        .grant_offset = 0,
+        .uid = 1000,
+        .gid = 2000,
+    };
+    EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
+                    MICROS_VFS_SERVICE_OK &&
+                message.type == MICROS_RAMFS_MESSAGE_SYMLINK &&
+                vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
+                vfs_service_test_read_u32_le(&message.payload[16]) == 9 &&
+                vfs_service_test_read_u32_le(&message.payload[20]) == 11 &&
+                vfs_service_test_read_u64_le(&message.payload[24]) == 0 &&
+                vfs_service_test_read_u32_le(&message.payload[32]) == 6 &&
+                vfs_service_test_read_u32_le(&message.payload[36]) == 1000 &&
+                vfs_service_test_read_u32_le(&message.payload[40]) == 2000);
+    ramfs_request = (struct micros_vfs_ramfs_request){
+        .operation = MICROS_VFS_RAMFS_READLINK,
+        .node = UINT64_C(0x100000002),
+        .grant = 12,
+        .count = 32,
+        .grant_offset = 0,
+    };
+    EXPECT_TRUE(micros_vfs_service_build_ramfs_call(&ramfs_request, &message) ==
+                    MICROS_VFS_SERVICE_OK &&
+                message.type == MICROS_RAMFS_MESSAGE_READLINK &&
+                vfs_service_test_read_u64_le(&message.payload[8]) == ramfs_request.node &&
+                vfs_service_test_read_u64_le(&message.payload[16]) == 0 &&
+                vfs_service_test_read_u32_le(&message.payload[24]) == 12 &&
+                vfs_service_test_read_u32_le(&message.payload[28]) == 32 &&
+                vfs_service_test_read_u64_le(&message.payload[32]) == 0);
     return true;
 }
 
@@ -307,6 +342,31 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
     EXPECT_TRUE(micros_vfs_service_decode_tty_result(context->tty_endpoint, &tty_request, &message,
                                                      &tty_response) ==
                 MICROS_VFS_SERVICE_ERROR_INVARIANT);
+    {
+        struct micros_vfs_result_action stat_sym = {
+            .active = true,
+            .request_type = MICROS_VFS_MESSAGE_STAT,
+            .reply_token = 77,
+            .result = MICROS_VFS_RESULT_OK,
+            .mode = MICROS_VFS_MODE_SYMLINK | 0777U,
+            .transferred_count = 5,
+            .position = (UINT64_C(1) << 32) | 3U,
+        };
+        struct micros_ipc_message built;
+
+        EXPECT_TRUE(micros_vfs_service_build_result(&stat_sym, &built) == MICROS_VFS_SERVICE_OK);
+        stat_sym.request_type = MICROS_VFS_MESSAGE_FSTAT;
+        EXPECT_TRUE(micros_vfs_service_build_result(&stat_sym, &built)
+                    == MICROS_VFS_SERVICE_ERROR_INVARIANT);
+        stat_sym = (struct micros_vfs_result_action){
+            .active = true,
+            .request_type = MICROS_VFS_MESSAGE_READLINK,
+            .reply_token = 78,
+            .result = MICROS_VFS_RESULT_OK,
+            .transferred_count = 5,
+        };
+        EXPECT_TRUE(micros_vfs_service_build_result(&stat_sym, &built) == MICROS_VFS_SERVICE_OK);
+    }
     return true;
 }
 

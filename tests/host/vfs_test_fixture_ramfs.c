@@ -202,7 +202,8 @@ static enum micros_ramfs_result lookup_walk_component(
         return MICROS_RAMFS_RESULT_RANGE;
     }
     if (!mode_is_directory(fixture->nodes[*current_slot].mode)) {
-        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        return (fixture->nodes[*current_slot].mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_RAMFS_MODE_SYMLINK
+            ? MICROS_RAMFS_RESULT_SYMLINK : MICROS_RAMFS_RESULT_NOT_DIRECTORY;
     }
     if (
         component_length == 1
@@ -296,7 +297,8 @@ static enum micros_ramfs_result lookup_publish(
         selected->trailing_separator
         && !mode_is_directory(node->mode)
     ) {
-        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        return (node->mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_RAMFS_MODE_SYMLINK
+            ? MICROS_RAMFS_RESULT_SYMLINK : MICROS_RAMFS_RESULT_NOT_DIRECTORY;
     }
     ++node->backend_references;
     response->node = node_handle(
@@ -1050,6 +1052,102 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         response->file_size = node->size;
         response->mode = node->mode;
         response->position = (uint64_t)node->uid | ((uint64_t)node->gid << 32);
+        result = MICROS_RAMFS_RESULT_OK;
+        break;
+    }
+    case MICROS_VFS_RAMFS_SYMLINK: {
+        struct vfs_test_node *parent = resolve_node(fixture, request->node);
+        struct vfs_test_backend_grant *grant = vfs_test_fixture_lookup_backend_grant(
+            fixture, request->grant, fixture->ramfs_endpoint, MICROS_GRANT_PERMISSION_READ,
+            (size_t)request->length + (size_t)request->count
+        );
+        size_t parent_slot;
+        uint32_t parent_gen;
+        size_t existing;
+        size_t free_slot;
+
+        if (grant == NULL) {
+            result = MICROS_RAMFS_RESULT_GRANT;
+            break;
+        }
+        if (parent == NULL || parent->backend_references == 0) {
+            result = MICROS_RAMFS_RESULT_NODE;
+            break;
+        }
+        if (!mode_is_directory(parent->mode)) {
+            result = MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+            break;
+        }
+        if (parent->unlinked) {
+            result = MICROS_RAMFS_RESULT_NOT_FOUND;
+            break;
+        }
+        if (request->length < 2 || request->length > MICROS_RAMFS_NAME_MAX + 1
+            || request->count == 0 || request->count > MICROS_RAMFS_SYMLINK_MAX) {
+            result = MICROS_RAMFS_RESULT_RANGE;
+            break;
+        }
+        size_t name_len = request->length - 1;
+        if (grant->local[name_len] != 0 || memchr(grant->local, 0, name_len) != NULL
+            || memchr(grant->local, '/', name_len) != NULL
+            || memchr(grant->local + request->length, 0, request->count) != NULL) {
+            result = MICROS_RAMFS_RESULT_MALFORMED;
+            break;
+        }
+        if (!decode_handle(request->node, &parent_slot, &parent_gen)) {
+            result = MICROS_RAMFS_RESULT_NODE;
+            break;
+        }
+        if (find_child(fixture, parent_slot, grant->local, name_len, &existing)) {
+            result = MICROS_RAMFS_RESULT_EXISTS;
+            break;
+        }
+        for (free_slot = 1; free_slot < MICROS_RAMFS_NODE_CAPACITY; ++free_slot) {
+            if (!fixture->nodes[free_slot].live) {
+                break;
+            }
+        }
+        if (free_slot == MICROS_RAMFS_NODE_CAPACITY) {
+            result = MICROS_RAMFS_RESULT_NO_SPACE;
+            break;
+        }
+        uint32_t next_gen = fixture->nodes[free_slot].generation + 1;
+        memset(&fixture->nodes[free_slot], 0, sizeof(fixture->nodes[free_slot]));
+        fixture->nodes[free_slot].live = true;
+        fixture->nodes[free_slot].generation = next_gen;
+        fixture->nodes[free_slot].mode = MICROS_RAMFS_MODE_SYMLINK | UINT32_C(0777);
+        fixture->nodes[free_slot].uid = request->uid;
+        fixture->nodes[free_slot].gid = request->gid;
+        fixture->nodes[free_slot].size = request->count;
+        fixture->nodes[free_slot].parent = (uint16_t)parent_slot;
+        fixture->nodes[free_slot].name_length = (uint16_t)name_len;
+        memcpy(fixture->nodes[free_slot].name, grant->local, name_len);
+        memcpy(fixture->nodes[free_slot].data, grant->local + request->length, request->count);
+        result = MICROS_RAMFS_RESULT_OK;
+        break;
+    }
+    case MICROS_VFS_RAMFS_READLINK: {
+        struct vfs_test_node *node = resolve_node(fixture, request->node);
+        struct vfs_test_backend_grant *grant = vfs_test_fixture_lookup_backend_grant(
+            fixture, request->grant, fixture->ramfs_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+            request->count
+        );
+
+        if (grant == NULL) {
+            result = MICROS_RAMFS_RESULT_GRANT;
+            break;
+        }
+        if (node == NULL || node->backend_references == 0) {
+            result = MICROS_RAMFS_RESULT_NODE;
+            break;
+        }
+        if ((node->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_SYMLINK) {
+            result = MICROS_RAMFS_RESULT_MALFORMED;
+            break;
+        }
+        uint32_t copied = node->size < request->count ? (uint32_t)node->size : request->count;
+        memcpy(grant->local, node->data, copied);
+        response->count = copied;
         result = MICROS_RAMFS_RESULT_OK;
         break;
     }

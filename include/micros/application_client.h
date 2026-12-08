@@ -181,6 +181,9 @@ enum micros_application_client_error micros_application_fstat(
 enum micros_application_client_error micros_application_stat(
     struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_lstat(
+    struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_mkdir(
     struct micros_application_client *client, const char *path, uint32_t mode,
     struct micros_application_vfs_result *result
@@ -207,6 +210,14 @@ enum micros_application_client_error micros_application_rename(
 );
 enum micros_application_client_error micros_application_link(
     struct micros_application_client *client, const char *old_path, const char *new_path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_symlink(
+    struct micros_application_client *client, const char *target, const char *link_path,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_readlink(
+    struct micros_application_client *client, const char *path, size_t count,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_truncate(

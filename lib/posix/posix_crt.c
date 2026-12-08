@@ -26,7 +26,6 @@ _Static_assert(sizeof(struct micros_application_client) == 4096, "client must be
 /* Two dynamically mapped bounce clients: slot 0 for normal execution, slot 1 for signals. */
 static struct micros_application_client *crt_clients;
 static volatile sig_atomic_t crt_client_busy[2];
-char micros_posix_cwd[256] = "/";
 char **environ;
 
 static int crt_errno_value;

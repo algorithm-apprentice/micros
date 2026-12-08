@@ -30,6 +30,8 @@ bool vfs_mode_is_directory(uint32_t mode);
 
 bool vfs_mode_is_fifo(uint32_t mode);
 
+bool vfs_mode_is_symlink(uint32_t mode);
+
 bool vfs_reference_is_valid(
     uint16_t reference,
     size_t capacity
@@ -279,6 +281,22 @@ enum micros_vfs_core_error vfs_namespace_handle_chdir(
 );
 
 enum micros_vfs_core_error vfs_namespace_handle_stat(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_symlink(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_readlink(
     struct micros_vfs_state *state,
     size_t process_slot,
     const struct micros_vfs_request *request,

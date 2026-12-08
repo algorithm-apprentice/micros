@@ -400,6 +400,29 @@ enum micros_vfs_core_error vfs_process_exit(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     (void)debt;
+    {
+        size_t active = 0;
+
+        for (size_t i = 0; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
+            if (state->processes[i].state == MICROS_VFS_PROCESS_ACTIVE) {
+                ++active;
+            }
+        }
+        if (active <= 1) {
+            for (size_t i = 0; i < MICROS_VFS_VNODE_CAPACITY; ++i) {
+                if (state->vnodes[i].state == MICROS_VFS_VNODE_ACTIVE
+                    && state->vnodes[i].backend_reference_count > 1) {
+                    if (vfs_putnode(
+                            io, state->vnodes[i].node,
+                            state->vnodes[i].backend_reference_count - 1
+                        ) != MICROS_VFS_CORE_OK) {
+                        return MICROS_VFS_CORE_ERROR_INVARIANT;
+                    }
+                    state->vnodes[i].backend_reference_count = 1;
+                }
+            }
+        }
+    }
     vfs_prepare_control_result(
         request,
         MICROS_VFS_CONTROL_RESULT_OK,

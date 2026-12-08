@@ -1,5 +1,6 @@
 #include "lib/posix/posix_internal.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <signal.h>
@@ -370,6 +371,87 @@ int link(const char *oldpath, const char *newpath)
     return 0;
 }
 
+int symlink(const char *target, const char *linkpath)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
+
+    if (target == NULL || linkpath == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    if (target[0] == '\0' || linkpath[0] == '\0') {
+        return micros_posix_set_errno(ENOENT);
+    }
+    {
+        size_t tlen = strlen(target);
+        size_t llen = strlen(linkpath);
+
+        if (tlen > MICROS_VFS_SYMLINK_MAX || llen >= MICROS_VFS_PATH_MAX
+            || tlen + 1U + llen + 1U > MICROS_VFS_TRANSFER_MAX) {
+            return micros_posix_set_errno(ENAMETOOLONG);
+        }
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_symlink(client, target, linkpath, &res);
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return 0;
+}
+
+ssize_t readlink(const char *restrict path, char *restrict buf, size_t bufsize)
+{
+    struct micros_application_vfs_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    size_t path_len;
+    size_t clear_len;
+    int slot = -1;
+
+    if (!micros_posix_check_path(path)) {
+        return -1;
+    }
+    path_len = strlen(path);
+    if (path_len >= MICROS_VFS_PATH_MAX) {
+        return micros_posix_set_errno(ENAMETOOLONG);
+    }
+    if (buf == NULL && bufsize != 0) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    if (bufsize == 0) {
+        struct stat st;
+
+        if (lstat(path, &st) != 0) {
+            return -1;
+        }
+        return S_ISLNK(st.st_mode) ? 0 : micros_posix_set_errno(EINVAL);
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_readlink(client, path, bufsize, &res);
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK && res.count > 0) {
+        (void)micros_runtime_memcpy(buf, client->page, res.count);
+    }
+    clear_len = res.count > path_len + 1U ? (size_t)res.count : path_len + 1U;
+    if (clear_len > sizeof(client->page)) {
+        clear_len = sizeof(client->page);
+    }
+    (void)micros_runtime_memset(client->page, 0, clear_len);
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return (ssize_t)res.count;
+}
+
 int truncate(const char *path, off_t length)
 {
     struct micros_application_vfs_result res = {0};
@@ -419,7 +501,6 @@ int chdir(const char *path)
     enum micros_application_client_error err;
     struct micros_application_client *client;
     int slot = -1;
-    char next_cwd[256];
 
     if (!micros_posix_check_path(path)) {
         return -1;
@@ -433,36 +514,146 @@ int chdir(const char *path)
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
-    if (micros_posix_normalize_path(micros_posix_cwd, path, next_cwd, sizeof(next_cwd))) {
-        (void)strcpy(micros_posix_cwd, next_cwd);
-    }
     return 0;
 }
 
 char *getcwd(char *buf, size_t size)
 {
-    size_t len = strlen(micros_posix_cwd);
+    enum { GETCWD_HALF = 512 };
+    struct stat cur;
+    struct stat par;
+    struct stat ent;
+    char *tmp;
+    char *probe;
+    char *rev;
+    size_t probe_len = 0;
+    size_t rev_pos = GETCWD_HALF - 1U;
+    size_t out_len;
+    bool reached_root = false;
+    int saved_errno = errno;
 
+    if (buf != NULL && size == 0) {
+        errno = EINVAL;
+        return NULL;
+    }
+    if (stat(".", &cur) != 0) {
+        return NULL;
+    }
+    tmp = (char *)malloc(2U * GETCWD_HALF);
+    if (tmp == NULL) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    probe = tmp;
+    rev = tmp + GETCWD_HALF;
+    probe[0] = '\0';
+    rev[rev_pos] = '\0';
+
+    for (size_t depth = 0; depth < 128U; ++depth) {
+        DIR *dir;
+        struct dirent *entry;
+        bool found = false;
+
+        if (probe_len + 4U > GETCWD_HALF) {
+            free(tmp);
+            errno = ERANGE;
+            return NULL;
+        }
+        if (probe_len != 0) {
+            probe[probe_len++] = '/';
+        }
+        probe[probe_len++] = '.';
+        probe[probe_len++] = '.';
+        probe[probe_len] = '\0';
+        if (stat(probe, &par) != 0) {
+            int err = errno;
+
+            free(tmp);
+            errno = err;
+            return NULL;
+        }
+        if (cur.st_ino == par.st_ino && cur.st_dev == par.st_dev) {
+            reached_root = true;
+            break;
+        }
+        dir = opendir(probe);
+        if (dir == NULL) {
+            int err = errno;
+
+            free(tmp);
+            errno = err;
+            return NULL;
+        }
+        while ((entry = readdir(dir)) != NULL) {
+            size_t nlen = strlen(entry->d_name);
+
+            if ((nlen == 1U && entry->d_name[0] == '.')
+                || (nlen == 2U && entry->d_name[0] == '.' && entry->d_name[1] == '.')) {
+                continue;
+            }
+            if (probe_len + 1U + nlen + 1U > GETCWD_HALF) {
+                (void)closedir(dir);
+                free(tmp);
+                errno = ERANGE;
+                return NULL;
+            }
+            probe[probe_len] = '/';
+            (void)micros_runtime_memcpy(probe + probe_len + 1U, entry->d_name, nlen + 1U);
+            if (lstat(probe, &ent) == 0 && S_ISDIR(ent.st_mode)
+                && ent.st_ino == cur.st_ino && ent.st_dev == cur.st_dev) {
+                if (rev_pos < nlen + 1U) {
+                    (void)closedir(dir);
+                    free(tmp);
+                    errno = ERANGE;
+                    return NULL;
+                }
+                rev_pos -= nlen;
+                (void)micros_runtime_memcpy(rev + rev_pos, entry->d_name, nlen);
+                rev[--rev_pos] = '/';
+                found = true;
+                break;
+            }
+        }
+        probe[probe_len] = '\0';
+        (void)closedir(dir);
+        if (!found) {
+            free(tmp);
+            errno = ENOENT;
+            return NULL;
+        }
+        cur = par;
+    }
+    if (!reached_root) {
+        free(tmp);
+        errno = ELOOP;
+        return NULL;
+    }
+    if (rev_pos == GETCWD_HALF - 1U) {
+        rev[--rev_pos] = '/';
+    }
+    out_len = (GETCWD_HALF - 1U) - rev_pos;
     if (buf == NULL) {
-        size_t alloc_sz = size != 0 ? size : (len + 1U);
+        size_t alloc_sz = size != 0 ? size : (out_len + 1U);
 
-        if (alloc_sz < len + 1U) {
+        if (alloc_sz < out_len + 1U) {
+            free(tmp);
             errno = ERANGE;
             return NULL;
         }
         buf = (char *)malloc(alloc_sz);
         if (buf == NULL) {
+            free(tmp);
             errno = ENOMEM;
             return NULL;
         }
-    } else if (size == 0) {
-        errno = EINVAL;
-        return NULL;
-    } else if (size < len + 1U) {
+    } else if (size < out_len + 1U) {
+        free(tmp);
         errno = ERANGE;
         return NULL;
     }
-    (void)micros_runtime_memcpy(buf, micros_posix_cwd, len + 1U);
+    (void)micros_runtime_memcpy(buf, rev + rev_pos, out_len + 1U);
+    free(tmp);
+    errno = saved_errno;
     return buf;
 }
 
