@@ -283,8 +283,7 @@ enum micros_pm_coordinator_error pm_ptrace_on_tracer_exit(
             ++slot;
         }
         coordinator->ptrace_exit_pending_mask &= ~(UINT64_C(1) << slot);
-        cur_tracer.slot = slot;
-        cur_tracer.generation = table->records[slot].generation;
+        cur_tracer = pm_common_record_handle(slot, &table->records[slot]);
 
         for (uint16_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
             struct micros_pm_process_record *rec = &table->records[i];
@@ -310,6 +309,7 @@ enum micros_pm_coordinator_error pm_ptrace_on_tracer_exit(
                         sig != 0 ? (uint32_t)sig : MICROS_SIGTRAP, &deferred
                     );
                     if (err != MICROS_PM_COORDINATOR_OK) {
+                        coordinator->ptrace_exit_pending_mask = 0;
                         coordinator->ptrace_exit_active = false;
                         return err;
                     }
@@ -324,6 +324,7 @@ enum micros_pm_coordinator_error pm_ptrace_on_tracer_exit(
                     if (backend->signal_stop == NULL
                         || backend->signal_stop(backend_context, rec->endpoint, false)
                             != MICROS_SYSCALL_ABI_OK) {
+                        coordinator->ptrace_exit_pending_mask = 0;
                         coordinator->ptrace_exit_active = false;
                         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                     }
@@ -331,6 +332,7 @@ enum micros_pm_coordinator_error pm_ptrace_on_tracer_exit(
                         coordinator, backend, backend_context, tracee, false, &died
                     );
                     if (err != MICROS_PM_COORDINATOR_OK) {
+                        coordinator->ptrace_exit_pending_mask = 0;
                         coordinator->ptrace_exit_active = false;
                         return err;
                     }

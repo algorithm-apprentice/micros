@@ -512,7 +512,7 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
                     coordinator, backend, backend_context, target_handle,
                     MICROS_SIGCONT, false, false, target_died, &stop_loop, NULL
                 );
-                if (err != MICROS_PM_COORDINATOR_OK || *target_died) {
+                if (err != MICROS_PM_COORDINATOR_OK || stop_loop || *target_died) {
                     return err;
                 }
             }
