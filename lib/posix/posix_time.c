@@ -211,14 +211,14 @@ int setitimer(
     enum micros_application_client_error err;
 
     if (
-        which != ITIMER_REAL
+        (which != ITIMER_REAL && which != ITIMER_VIRTUAL && which != ITIMER_PROF)
         || new_value == NULL
         || !tim_tv_to_ns(&new_value->it_value, &val_ns)
         || !tim_tv_to_ns(&new_value->it_interval, &int_ns)
     ) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_setitimer(MICROS_ITIMER_REAL, val_ns, int_ns, &tr);
+    err = micros_application_setitimer((uint32_t)which, val_ns, int_ns, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != MICROS_PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }
@@ -234,10 +234,13 @@ int getitimer(int which, struct itimerval *curr_value)
     struct micros_application_time_result tr = {0};
     enum micros_application_client_error err;
 
-    if (which != ITIMER_REAL || curr_value == NULL) {
+    if (
+        (which != ITIMER_REAL && which != ITIMER_VIRTUAL && which != ITIMER_PROF)
+        || curr_value == NULL
+    ) {
         return micros_posix_set_errno(EINVAL);
     }
-    err = micros_application_getitimer(MICROS_ITIMER_REAL, &tr);
+    err = micros_application_getitimer((uint32_t)which, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK || tr.result != MICROS_PM_RESULT_OK) {
         return micros_posix_fail_pm(err, tr.result);
     }

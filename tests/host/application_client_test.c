@@ -28,6 +28,7 @@ enum fake_operation {
     FAKE_JOB_CONTROL,
     FAKE_CREDENTIALS,
     FAKE_TIMERS,
+    FAKE_SOM26,
     FAKE_PROCESS_LIST,
     FAKE_OPEN,
     FAKE_CLOSE,
@@ -567,6 +568,95 @@ micros_runtime_result_t micros_runtime_call(
                 message, MICROS_PM_MESSAGE_FORK, MICROS_PM_RESULT_OK,
                 0, MICROS_PM_EXIT_NONE, 0
             );
+        }
+        break;
+    case FAKE_SOM26:
+        valid = destination == micros_application_pm_endpoint
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION;
+        if (valid && message->type == MICROS_PM_MESSAGE_WAIT) {
+            valid = (read_u32(message->payload + 4) & MICROS_PM_WAIT_RUSAGE) != 0
+                && read_u32(message->payload + 24) == runtime.grant
+                && runtime.grant_active
+                && runtime.grant_length == sizeof(struct micros_pm_rusage_snapshot);
+            if (valid) {
+                struct micros_pm_rusage_snapshot snap = {
+                    .version = MICROS_PM_RUSAGE_SNAPSHOT_VERSION,
+                    .size = MICROS_PM_RUSAGE_SNAPSHOT_SIZE,
+                    .utime_ns = 9000,
+                    .stime_ns = 2000,
+                    .maxrss_kib = 48,
+                };
+                copy_bytes((void *)runtime.grant_base, &snap, sizeof(snap));
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_WAIT, MICROS_PM_RESULT_OK,
+                    9, MICROS_PM_EXIT_SIGNALED, MICROS_SIGSEGV | MICROS_PM_EXIT_FLAG_COREDUMP
+                );
+            }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_GETRUSAGE) {
+            uint32_t g = read_u32(message->payload + 8);
+            if (g != 0) {
+                valid = g == runtime.grant && runtime.grant_active
+                    && runtime.grant_length == sizeof(struct micros_pm_rusage_snapshot);
+                if (valid) {
+                    struct micros_pm_rusage_snapshot snap = {
+                        .version = MICROS_PM_RUSAGE_SNAPSHOT_VERSION,
+                        .size = MICROS_PM_RUSAGE_SNAPSHOT_SIZE,
+                        .utime_ns = 12345,
+                        .stime_ns = 6789,
+                        .maxrss_kib = 64,
+                    };
+                    copy_bytes((void *)runtime.grant_base, &snap, sizeof(snap));
+                }
+            }
+            if (valid) {
+                clear_bytes(message, sizeof(*message));
+                message->source = micros_application_pm_endpoint;
+                message->type = MICROS_PM_MESSAGE_RESULT;
+                write_u32(message->payload, MICROS_PM_PROTOCOL_VERSION);
+                write_u32(message->payload + 4, MICROS_PM_MESSAGE_GETRUSAGE);
+                write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
+                write_u64(message->payload + 16, 100);
+                write_u64(message->payload + 24, 200);
+                write_u64(message->payload + 32, 300);
+                write_u64(message->payload + 40, 400);
+            }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_RLIMIT) {
+            clear_bytes(message, sizeof(*message));
+            message->source = micros_application_pm_endpoint;
+            message->type = MICROS_PM_MESSAGE_RESULT;
+            write_u32(message->payload, MICROS_PM_PROTOCOL_VERSION);
+            write_u32(message->payload + 4, MICROS_PM_MESSAGE_RLIMIT);
+            write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
+            write_u64(message->payload + 16, 4096);
+            write_u64(message->payload + 24, 65536);
+        } else if (valid && message->type == MICROS_PM_MESSAGE_PTRACE) {
+            uint32_t req = read_u32(message->payload + 4);
+            uint64_t word = 0;
+
+            if (req == MICROS_PM_PTRACE_GETREGS) {
+                valid = read_u32(message->payload + 32) == runtime.grant
+                    && runtime.grant_active
+                    && runtime.grant_length == sizeof(struct micros_user_context);
+                if (valid) {
+                    struct micros_user_context ctx = {0};
+                    ctx.sepc = UINT64_C(0x40001234);
+                    ctx.a0 = UINT64_C(0xfeedface);
+                    copy_bytes((void *)runtime.grant_base, &ctx, sizeof(ctx));
+                }
+            } else if (req == MICROS_PM_PTRACE_PEEKDATA) {
+                word = UINT64_C(0x123456789abcdef0);
+            }
+            if (valid) {
+                clear_bytes(message, sizeof(*message));
+                message->source = micros_application_pm_endpoint;
+                message->type = MICROS_PM_MESSAGE_RESULT;
+                write_u32(message->payload, MICROS_PM_PROTOCOL_VERSION);
+                write_u32(message->payload + 4, MICROS_PM_MESSAGE_PTRACE);
+                write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
+                write_u64(message->payload + 16, word);
+            }
+        } else {
+            valid = false;
         }
         break;
     case FAKE_WAIT:
@@ -1438,10 +1528,62 @@ static bool test_vm_clients(void)
     return true;
 }
 
+static bool test_pm_som26_clients(void)
+{
+    struct micros_application_pm_result pm = {0};
+    struct micros_pm_rusage_snapshot ru = {0};
+    struct micros_user_context regs = {0};
+    uint64_t u = 0, s = 0, cu = 0, cs = 0, cur = 0, max = 0, word = 0;
+
+    fake_reset(FAKE_SOM26);
+    EXPECT_TRUE(
+        micros_application_wait_rusage(9, 0, &ru, &pm) == MICROS_APPLICATION_CLIENT_OK
+        && pm.result == MICROS_PM_RESULT_OK && pm.pid == 9
+        && pm.exit_code == (MICROS_SIGSEGV | MICROS_PM_EXIT_FLAG_COREDUMP)
+        && ru.utime_ns == 9000 && ru.stime_ns == 2000 && ru.maxrss_kib == 48
+        && !runtime.grant_active
+    );
+    EXPECT_TRUE(
+        micros_application_getrusage(MICROS_PM_RUSAGE_SELF, &ru, &pm)
+            == MICROS_APPLICATION_CLIENT_OK
+        && pm.result == MICROS_PM_RESULT_OK
+        && ru.utime_ns == 12345 && ru.stime_ns == 6789 && ru.maxrss_kib == 64
+        && !runtime.grant_active
+    );
+    EXPECT_TRUE(
+        micros_application_times(&u, &s, &cu, &cs, &pm) == MICROS_APPLICATION_CLIENT_OK
+        && pm.result == MICROS_PM_RESULT_OK
+        && u == 100 && s == 200 && cu == 300 && cs == 400
+    );
+    EXPECT_TRUE(
+        micros_application_getrlimit(MICROS_PM_RLIMIT_CORE, &cur, &max, &pm)
+            == MICROS_APPLICATION_CLIENT_OK
+        && pm.result == MICROS_PM_RESULT_OK && cur == 4096 && max == 65536
+        && micros_application_setrlimit(MICROS_PM_RLIMIT_CORE, 4096, 65536, &pm)
+            == MICROS_APPLICATION_CLIENT_OK
+    );
+    EXPECT_TRUE(
+        micros_application_ptrace(
+            MICROS_PM_PTRACE_GETREGS, 9, 0, 0, &regs, NULL, &pm
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && pm.result == MICROS_PM_RESULT_OK
+        && regs.sepc == UINT64_C(0x40001234) && regs.a0 == UINT64_C(0xfeedface)
+        && !runtime.grant_active
+    );
+    EXPECT_TRUE(
+        micros_application_ptrace(
+            MICROS_PM_PTRACE_PEEKDATA, 9, UINT64_C(0x40001000), 0, NULL, &word, &pm
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && pm.result == MICROS_PM_RESULT_OK && word == UINT64_C(0x123456789abcdef0)
+    );
+    return true;
+}
+
 int main(void)
 {
     if (
         !test_pm_clients()
+        || !test_pm_som26_clients()
         || !test_vfs_clients()
         || !test_open_publishes_after_staging_cleanup()
         || !test_vm_clients()

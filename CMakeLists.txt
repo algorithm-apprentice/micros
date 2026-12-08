@@ -3878,6 +3878,8 @@ if(
             lib/posix/posix_netdb.c
             lib/posix/posix_stat.c
             lib/posix/posix_wait.c
+            lib/posix/posix_resource.c
+            lib/posix/posix_ptrace.c
             lib/posix/posix_signal.c
             lib/posix/posix_time.c
             lib/posix/posix_termios.c
