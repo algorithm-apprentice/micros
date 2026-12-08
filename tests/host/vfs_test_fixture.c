@@ -43,6 +43,40 @@ static bool fixture_vm_authorize_shared(
     return true;
 }
 
+static bool fixture_vm_populate_shared(
+    void *context,
+    micros_endpoint_t caller,
+    uint64_t virtual_address,
+    micros_grant_t grant,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t file_page_index,
+    int32_t *vm_result
+)
+{
+    struct vfs_test_fixture *fixture = context;
+
+    (void)caller;
+    (void)flags;
+    if (fixture == NULL || grant < UINT32_C(0x100)
+        || (size_t)(grant - UINT32_C(0x100)) >= MICROS_GRANT_CAPACITY) {
+        return false;
+    }
+    size_t slot = (size_t)(grant - UINT32_C(0x100));
+    if (!fixture->backend_grants[slot].active
+        || fixture->backend_grants[slot].endpoint != fixture->vm_endpoint
+        || fixture->backend_grants[slot].length != MICROS_VFS_TRANSFER_MAX) {
+        return false;
+    }
+    ++fixture->vm_populate_calls;
+    fixture->last_vm_pop_va = virtual_address;
+    fixture->last_vm_pop_key = backing_key;
+    fixture->last_vm_pop_page_idx = file_page_index;
+    memcpy(fixture->last_vm_pop_bytes, fixture->backend_grants[slot].local, 16);
+    *vm_result = 0;
+    return true;
+}
+
 void vfs_test_fixture_initialize(
     struct vfs_test_fixture *fixture,
     micros_endpoint_t vfs_endpoint,
@@ -69,6 +103,7 @@ void vfs_test_fixture_initialize(
     fixture->io.tty_call = vfs_test_fixture_tty_call;
     fixture->io.reply_application = fixture_reply_application;
     fixture->io.vm_authorize_shared = fixture_vm_authorize_shared;
+    fixture->io.vm_populate_shared = fixture_vm_populate_shared;
     fixture->io.context = fixture;
     vfs_test_fixture_seed_ramfs(fixture);
 }

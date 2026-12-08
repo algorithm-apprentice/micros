@@ -3828,6 +3828,20 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
           && memcmp(vfs_test_fixture_application_bytes(&context->fixture, g), "AxyDEF98", 8) == 0
           && vfs_test_fixture_revoke_application_grant(&context->fixture, g));
 
+    /* MAP_IO_POPULATE reads authentic file bytes via VFS and pushes them to VM with exact key & index! */
+    req = (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_MAP_IO, .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = p1, .reply_token = 40110, .command = MICROS_VFS_MAP_IO_POPULATE,
+        .descriptor = pin_ro, .argument = MICROS_VFS_MAP_IO_POPULATE_OVERWRITE,
+        .seek_offset = 0, .grant_offset = UINT64_C(0x40200000),
+    };
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && context->fixture.vm_populate_calls == 1
+          && context->fixture.last_vm_pop_va == UINT64_C(0x40200000)
+          && context->fixture.last_vm_pop_key == ino
+          && context->fixture.last_vm_pop_page_idx == 0
+          && memcmp(context->fixture.last_vm_pop_bytes, "AxyDEF98", 8) == 0);
+
     /* Exit p2 releases its 2 pins; UNPIN releases p1's 2 pins! */
     CHECK(exit_process(context, p2));
     req = (struct micros_vfs_request){

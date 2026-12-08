@@ -505,7 +505,20 @@ static int check_mmap_shared_msync_and_shm(void)
             (void)unlink("/mmap14.dat");
             MFAIL(23);
         }
-        /* O_RDONLY fd rejects MAP_SHARED+PROT_WRITE and rejects mprotect(PROT_WRITE)! */
+        /* MAP_PRIVATE with PROT_NONE on non-empty file -> mprotect(PROT_READ) sees file bytes! */
+        {
+            char *pn = mmap(NULL, 4096, PROT_NONE, MAP_PRIVATE, rofd, 0);
+            if (pn == MAP_FAILED || mprotect(pn, 4096, PROT_READ) != 0
+                || memcmp(pn, "0123XY6789AB", 12) != 0 || munmap(pn, 4096) != 0) {
+                if (pn != MAP_FAILED) (void)munmap(pn, 4096);
+                (void)close(rofd);
+                (void)close(fd);
+                (void)unlink("/mmap14.dat");
+                MFAIL(30);
+            }
+        }
+        /* O_RDONLY fd rejects MAP_SHARED+PROT_WRITE and rejects mprotect(PROT_WRITE);
+         * MS_SYNC | MS_INVALIDATE on O_RDONLY MAP_SHARED refreshes external file writes! */
         errno = 0;
         if (mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, rofd, 0) != MAP_FAILED
             || errno != EACCES) {
@@ -518,6 +531,9 @@ static int check_mmap_shared_msync_and_shm(void)
         if (ro_m == MAP_FAILED
             || (errno = 0, mprotect(ro_m, 4096, PROT_READ | PROT_WRITE) != -1 || errno != EACCES)
             || memcmp(ro_m, "0123XY6789AB", 12) != 0
+            || pwrite(fd, "ROUP", 4, 0) != 4
+            || msync(ro_m, 4096, MS_SYNC | MS_INVALIDATE) != 0
+            || memcmp(ro_m, "ROUPXY6789AB", 12) != 0
             || munmap(ro_m, 4096) != 0 || close(rofd) != 0) {
             if (ro_m != MAP_FAILED) (void)munmap(ro_m, 4096);
             (void)close(rofd);
@@ -525,9 +541,11 @@ static int check_mmap_shared_msync_and_shm(void)
             (void)unlink("/mmap14.dat");
             MFAIL(25);
         }
-        /* MAP_SHARED on O_RDWR -> close(fd) BEFORE write -> msync(MS_SYNC) -> verify on disk! */
+        /* Same-process dual MAP_SHARED aliases + close(fd) BEFORE write -> msync(MS_SYNC)! */
         ms = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (ms == MAP_FAILED || close(fd) != 0) {
+        char *ms2 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (ms == MAP_FAILED || ms2 == MAP_FAILED || ms == ms2 || close(fd) != 0) {
+            if (ms2 != MAP_FAILED) (void)munmap(ms2, 4096);
             if (ms != MAP_FAILED) (void)munmap(ms, 4096);
             (void)unlink("/mmap14.dat");
             MFAIL(26);
@@ -536,11 +554,17 @@ static int check_mmap_shared_msync_and_shm(void)
         errno = 0;
         if (msync(ms, 4096, MS_ASYNC | MS_SYNC) != -1 || errno != EINVAL
             || (errno = 0, msync(ms + 1, 4096, MS_SYNC) != -1 || errno != EINVAL)) {
+            (void)munmap(ms2, 4096);
             (void)munmap(ms, 4096);
             (void)unlink("/mmap14.dat");
             MFAIL(27);
         }
         memcpy(ms, "SYNCED_DATA!", 12);
+        if (memcmp(ms2, "SYNCED_DATA!", 12) != 0 || munmap(ms2, 4096) != 0) {
+            (void)munmap(ms, 4096);
+            (void)unlink("/mmap14.dat");
+            MFAIL(31);
+        }
         ms[100] = 'Z'; /* Past EOF — CLAMP_EOF must NOT extend file size past 12! */
         if (msync(ms, 4096, MS_SYNC) != 0) {
             (void)munmap(ms, 4096);

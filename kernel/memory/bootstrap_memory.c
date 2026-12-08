@@ -1020,6 +1020,7 @@ static bool dynamic_page_transition_is_allowed(
 )
 {
     return (from_kind == MICROS_FRAME_OWNER_FREE && to_kind == MICROS_FRAME_OWNER_VM_WIRED)
+        || (from_kind == MICROS_FRAME_OWNER_FREE && to_kind == MICROS_FRAME_OWNER_VM_HIDDEN)
         || (from_kind == MICROS_FRAME_OWNER_VM_WIRED && to_kind == MICROS_FRAME_OWNER_VM_HIDDEN)
         || (from_kind == MICROS_FRAME_OWNER_VM_HIDDEN && to_kind == MICROS_FRAME_OWNER_VM_WIRED)
         || (from_kind == MICROS_FRAME_OWNER_VM_WIRED && to_kind == MICROS_FRAME_OWNER_FREE)

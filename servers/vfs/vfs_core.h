@@ -639,6 +639,11 @@ struct micros_vfs_io {
     bool (*vm_authorize_shared)(
         void *context, micros_endpoint_t caller, uint64_t backing_key, uint32_t max_prot
     );
+    bool (*vm_populate_shared)(
+        void *context, micros_endpoint_t caller, uint64_t virtual_address,
+        micros_grant_t grant, uint32_t flags, uint64_t backing_key,
+        uint64_t file_page_index, int32_t *vm_result
+    );
     void *context;
 };
 

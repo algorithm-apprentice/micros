@@ -631,4 +631,12 @@ enum micros_application_client_error micros_application_map_pwrite(
     struct micros_application_vfs_result *result
 );
 
+enum micros_application_client_error micros_application_map_populate(
+    uint32_t pin_id,
+    uint32_t flags,
+    int64_t file_offset,
+    uint64_t virtual_address,
+    struct micros_application_vfs_result *result
+);
+
 #endif

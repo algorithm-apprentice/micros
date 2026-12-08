@@ -1097,3 +1097,32 @@ enum micros_application_client_error micros_application_map_pwrite(
     *result = candidate;
     return MICROS_APPLICATION_CLIENT_OK;
 }
+
+enum micros_application_client_error micros_application_map_populate(
+    uint32_t pin_id,
+    uint32_t flags,
+    int64_t file_offset,
+    uint64_t virtual_address,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || pin_id >= MICROS_VFS_MAP_PIN_CAPACITY
+        || (flags & ~MICROS_VFS_MAP_IO_POPULATE_OVERWRITE) != 0
+        || file_offset < 0
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_MAP_IO;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[8], MICROS_VFS_MAP_IO_POPULATE);
+    application_client_write_u32(&message.payload[12], pin_id);
+    application_client_write_u32(&message.payload[16], flags);
+    application_client_write_u64(&message.payload[24], (uint64_t)file_offset);
+    application_client_write_u64(&message.payload[32], virtual_address);
+    return application_client_vfs_call(&message, message.type, result);
+}

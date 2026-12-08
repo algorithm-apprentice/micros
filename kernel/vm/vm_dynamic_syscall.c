@@ -14,6 +14,7 @@
 #include "micros/scheduler_core.h"
 #include "micros/sv39.h"
 #include "micros/trap.h"
+#include "micros/vfs.h"
 #include "micros/vm_dynamic.h"
 
 static bool prot_to_sv39(uint32_t prot, uint32_t *permissions_out)
@@ -63,11 +64,19 @@ static bool target_thread_allows_vm_mutation(
 
     if (
         flags == MICROS_THREAD_RTS_IPC_REPLY
-        && thread->ipc_reply_callee == vm->endpoint
         && thread->ipc_reply_token != 0
         && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
     ) {
-        return true;
+        if (thread->ipc_reply_callee == vm->endpoint) {
+            return true;
+        }
+        const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+        const struct micros_bootstrap_binding *vfs = bootstrap != NULL
+            ? micros_bootstrap_control_find_binding(bootstrap, MICROS_VFS_SERVICE_ID)
+            : NULL;
+        if (vfs != NULL && thread->ipc_reply_callee == vfs->endpoint) {
+            return true;
+        }
     }
     if (
         flags == MICROS_THREAD_RTS_PAGEFAULT
@@ -673,6 +682,9 @@ static enum micros_syscall_abi_result do_unmap_page(
     ) {
         bool is_cow = owner.kind == MICROS_FRAME_OWNER_VM_SHARED;
 
+        if (!is_cow && owner.generation < 2) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
         if (flags == MICROS_VM_DYNAMIC_UNMAP_HIDDEN) {
             const uint64_t *middle_entries =
                 (const uint64_t *)(uintptr_t)mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE];

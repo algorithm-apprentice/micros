@@ -423,6 +423,34 @@ static enum micros_vfs_backend_status reply_application(
         ? MICROS_VFS_BACKEND_OK : MICROS_VFS_BACKEND_INVARIANT;
 }
 
+static bool vfs_call_vm_user(
+    const struct vfs_service_runtime *runtime,
+    struct micros_ipc_message *message,
+    int32_t *result_out
+)
+{
+    uint32_t req_type = message->type;
+    uint32_t ver;
+    uint32_t cmd;
+
+    if (micros_runtime_call(runtime->endpoints.vm, message) != MICROS_SYSCALL_ABI_OK
+        || message->source != runtime->endpoints.vm
+        || message->reply_token != 0
+        || message->type != MICROS_VM_MESSAGE_USER_RESULT) {
+        return false;
+    }
+    ver = (uint32_t)message->payload[0] | ((uint32_t)message->payload[1] << 8)
+        | ((uint32_t)message->payload[2] << 16) | ((uint32_t)message->payload[3] << 24);
+    cmd = (uint32_t)message->payload[4] | ((uint32_t)message->payload[5] << 8)
+        | ((uint32_t)message->payload[6] << 16) | ((uint32_t)message->payload[7] << 24);
+    if (ver != MICROS_VM_DYNAMIC_PROTOCOL_VERSION || cmd != req_type) {
+        return false;
+    }
+    *result_out = (int32_t)((uint32_t)message->payload[8] | ((uint32_t)message->payload[9] << 8)
+        | ((uint32_t)message->payload[10] << 16) | ((uint32_t)message->payload[11] << 24));
+    return true;
+}
+
 static bool vm_authorize_shared(
     void *context,
     micros_endpoint_t caller,
@@ -432,9 +460,7 @@ static bool vm_authorize_shared(
 {
     const struct vfs_service_runtime *runtime = context;
     struct micros_ipc_message message;
-    uint32_t ver;
-    uint32_t cmd;
-    int32_t res;
+    int32_t res = MICROS_VM_USER_RESULT_STATE;
 
     runtime_clear_bytes(&message, sizeof(message));
     message.type = MICROS_VM_MESSAGE_AUTHORIZE_SHARED;
@@ -446,21 +472,37 @@ static bool vm_authorize_shared(
     for (size_t i = 0; i < 8; ++i) {
         message.payload[8 + i] = (uint8_t)(backing_key >> (i * 8));
     }
-    if (micros_runtime_call(runtime->endpoints.vm, &message) != MICROS_SYSCALL_ABI_OK
-        || message.source != runtime->endpoints.vm
-        || message.reply_token != 0
-        || message.type != MICROS_VM_MESSAGE_USER_RESULT) {
-        return false;
+    return vfs_call_vm_user(runtime, &message, &res) && res == MICROS_VM_USER_RESULT_OK;
+}
+
+static bool vm_populate_shared(
+    void *context,
+    micros_endpoint_t caller,
+    uint64_t virtual_address,
+    micros_grant_t grant,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t file_page_index,
+    int32_t *vm_result
+)
+{
+    const struct vfs_service_runtime *runtime = context;
+    struct micros_ipc_message message;
+
+    runtime_clear_bytes(&message, sizeof(message));
+    message.type = MICROS_VM_MESSAGE_POPULATE_PAGE;
+    message.payload[0] = (uint8_t)MICROS_VM_DYNAMIC_PROTOCOL_VERSION;
+    for (size_t i = 0; i < 4; ++i) {
+        message.payload[4 + i] = (uint8_t)(flags >> (i * 8));
+        message.payload[16 + i] = (uint8_t)(grant >> (i * 8));
+        message.payload[20 + i] = (uint8_t)(caller >> (i * 8));
     }
-    ver = (uint32_t)message.payload[0] | ((uint32_t)message.payload[1] << 8)
-        | ((uint32_t)message.payload[2] << 16) | ((uint32_t)message.payload[3] << 24);
-    cmd = (uint32_t)message.payload[4] | ((uint32_t)message.payload[5] << 8)
-        | ((uint32_t)message.payload[6] << 16) | ((uint32_t)message.payload[7] << 24);
-    res = (int32_t)((uint32_t)message.payload[8] | ((uint32_t)message.payload[9] << 8)
-        | ((uint32_t)message.payload[10] << 16) | ((uint32_t)message.payload[11] << 24));
-    return ver == MICROS_VM_DYNAMIC_PROTOCOL_VERSION
-        && cmd == MICROS_VM_MESSAGE_AUTHORIZE_SHARED
-        && res == MICROS_VM_USER_RESULT_OK;
+    for (size_t i = 0; i < 8; ++i) {
+        message.payload[8 + i] = (uint8_t)(virtual_address >> (i * 8));
+        message.payload[24 + i] = (uint8_t)(backing_key >> (i * 8));
+        message.payload[32 + i] = (uint8_t)(file_page_index >> (i * 8));
+    }
+    return vfs_call_vm_user(runtime, &message, vm_result);
 }
 
 void micros_service_main(void)
@@ -480,6 +522,7 @@ void micros_service_main(void)
         .notify_pm = notify_pm,
         .reply_application = reply_application,
         .vm_authorize_shared = vm_authorize_shared,
+        .vm_populate_shared = vm_populate_shared,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,

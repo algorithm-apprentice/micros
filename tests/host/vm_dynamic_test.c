@@ -1151,8 +1151,36 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
     EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
     file_base_a = rep.address;
 
+    /* Direct application POPULATE_PAGE on MAP_SHARED (initial or OVERWRITE) MUST be rejected
+     * with ACCESS (only VFS with matching backing_key + file_page_index is authorized)! */
     micros_vm_user_encode_populate_page(file_base_a, 7, 0, &req);
     req.source = TEST_APP_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS
+        && env.copy_from_grant_calls == 0
+    );
+
+    /* VFS with wrong backing_key or wrong file_page_index is also rejected with ACCESS! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 7, 0, UINT64_C(0x100000099), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 7, 0, UINT64_C(0x100000042), 5, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* Authentic VFS POPULATE_PAGE loads page 2 into shared object! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 7, 0, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
     micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
     EXPECT_TRUE(
         micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK
@@ -1174,9 +1202,32 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
     EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK);
     file_base_b = rep.address;
 
-    /* Child POPULATE_PAGE attaches without reading grant (preserving APP's live memory)! */
-    micros_vm_user_encode_populate_page(file_base_b, 8, 0, &req);
+    /* O_RDONLY CHILD direct POPULATE_OVERWRITE MUST be rejected with ACCESS! */
+    micros_vm_user_encode_populate_page(file_base_b, 8, MICROS_VM_POPULATE_OVERWRITE, &req);
     req.source = TEST_CHILD_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
+
+    /* Bad grant on VFS OVERWRITE attach rolls back cleanly without attaching page! */
+    env.fail_copy_grant = true;
+    micros_vm_user_encode_populate_page_for(
+        TEST_CHILD_ENDPOINT, file_base_b, 8, MICROS_VM_POPULATE_OVERWRITE, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
+    micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
+    env.fail_copy_grant = false;
+    EXPECT_TRUE(
+        micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS
+        && micros_vm_page_find(&store, TEST_CHILD_SLOT, file_base_b) == MICROS_VM_NODE_NONE
+        && micros_vm_region_store_validate(&store)
+    );
+    env.copy_from_grant_calls = 1;
+
+    /* VFS POPULATE_PAGE for CHILD attaches without reading grant (preserving APP's live memory)! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_CHILD_ENDPOINT, file_base_b, 8, 0, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
     micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
     EXPECT_TRUE(
         micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK
@@ -1200,9 +1251,11 @@ static bool test_shared_objects_auth_populate_msync_and_splits(void)
     micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
     EXPECT_TRUE(micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_ACCESS);
 
-    /* Explicit POPULATE_OVERWRITE updates the shared frame! */
-    micros_vm_user_encode_populate_page(file_base_a, 9, MICROS_VM_POPULATE_OVERWRITE, &req);
-    req.source = TEST_APP_ENDPOINT;
+    /* VFS POPULATE_OVERWRITE updates the shared frame cleanly (MS_INVALIDATE)! */
+    micros_vm_user_encode_populate_page_for(
+        TEST_APP_ENDPOINT, file_base_a, 9, MICROS_VM_POPULATE_OVERWRITE, UINT64_C(0x100000042), 2, &req
+    );
+    req.source = TEST_VFS_ENDPOINT;
     micros_vm_dynamic_handle_user_message(&store, &fake_backend, &env, &req, &reply);
     EXPECT_TRUE(
         micros_vm_user_decode_reply(&reply, &rep) && rep.result == MICROS_VM_USER_RESULT_OK

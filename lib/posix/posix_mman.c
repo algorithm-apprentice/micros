@@ -59,6 +59,48 @@ static size_t mmn_free_slot_count(void)
     return count;
 }
 
+static size_t mmn_prune_splits_needed(uintptr_t start, uintptr_t end)
+{
+    size_t needed = 0;
+
+    for (size_t i = 0; i < MMN_TRACK_CAPACITY; ++i) {
+        if (!mmn_maps[i].in_use) {
+            continue;
+        }
+        uintptr_t e_base = mmn_maps[i].base;
+        uintptr_t e_end = e_base + mmn_maps[i].length;
+
+        if (e_base < start && end < e_end) {
+            ++needed;
+        }
+    }
+    return needed;
+}
+
+static size_t mmn_mprotect_splits_needed(uintptr_t start, uintptr_t end, int new_prot)
+{
+    size_t needed = 0;
+
+    for (size_t i = 0; i < MMN_TRACK_CAPACITY; ++i) {
+        if (!mmn_maps[i].in_use || mmn_maps[i].prot == new_prot) {
+            continue;
+        }
+        uintptr_t e_base = mmn_maps[i].base;
+        uintptr_t e_end = e_base + mmn_maps[i].length;
+
+        if (e_end <= start || e_base >= end) {
+            continue;
+        }
+        if (e_base < start) {
+            ++needed;
+        }
+        if (e_end > end) {
+            ++needed;
+        }
+    }
+    return needed;
+}
+
 static int mmn_alloc_slot(void)
 {
     for (int i = 0; i < MMN_TRACK_CAPACITY; ++i) {
@@ -246,9 +288,6 @@ static void mmn_update_prot_range(uintptr_t start, uintptr_t end, int new_prot)
 
 static int mmn_invalidate_range(uintptr_t start, uintptr_t end)
 {
-    int slot = -1;
-    struct micros_application_client *client = NULL;
-
     for (size_t i = 0; i < MMN_TRACK_CAPACITY; ++i) {
         const struct mmn_shared_map *e = &mmn_maps[i];
 
@@ -262,37 +301,18 @@ static int mmn_invalidate_range(uintptr_t start, uintptr_t end)
         if (ov_start >= ov_end) {
             continue;
         }
-        if (client == NULL) {
-            client = micros_posix_acquire_client(&slot);
-            if (client == NULL) {
-                return -1;
-            }
-        }
         for (uintptr_t va = ov_start; va < ov_end; va += 4096U) {
-            struct micros_application_vfs_result rres = {0};
-            struct micros_application_vm_result pres = {0};
+            struct micros_application_vfs_result pres = {0};
             enum micros_application_client_error err;
             int64_t foff = e->file_offset + (int64_t)(va - e->base);
 
-            (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
-            err = micros_application_map_pread(client, e->pin_id, 0, foff, 4096U, &rres);
-            if (err != MICROS_APPLICATION_CLIENT_OK || rres.result != MICROS_VFS_RESULT_OK) {
-                (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
-                micros_posix_release_client(slot);
-                return micros_posix_fail_vfs(err, rres.result);
-            }
-            err = micros_application_vm_populate_page(
-                client, (uint64_t)va, MICROS_VM_POPULATE_OVERWRITE, &pres
+            err = micros_application_map_populate(
+                e->pin_id, MICROS_VFS_MAP_IO_POPULATE_OVERWRITE, foff, (uint64_t)va, &pres
             );
-            (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
-            if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VM_USER_RESULT_OK) {
-                micros_posix_release_client(slot);
-                return micros_posix_fail_vm(err, pres.result);
+            if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VFS_RESULT_OK) {
+                return micros_posix_fail_vfs(err, pres.result);
             }
         }
-    }
-    if (slot >= 0) {
-        micros_posix_release_client(slot);
     }
     return 0;
 }
@@ -309,6 +329,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     struct micros_application_vm_result res = {0};
     enum micros_application_client_error err;
     size_t aligned;
+    size_t fixed_splits = 0;
 
     if (!prot_ok || length == 0 || offset < 0 || ((uint64_t)offset % 4096U) != 0) {
         errno = EINVAL;
@@ -340,6 +361,11 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         if (fstart < MICROS_VM_DYNAMIC_BASE || fstart >= MICROS_VM_DYNAMIC_LIMIT
             || aligned > MICROS_VM_DYNAMIC_LIMIT - fstart) {
             errno = EINVAL;
+            return MAP_FAILED;
+        }
+        fixed_splits = mmn_prune_splits_needed(fstart, fstart + aligned);
+        if (mmn_free_slot_count() < fixed_splits + ((!is_anon && is_shared) ? 1U : 0U)) {
+            errno = ENOMEM;
             return MAP_FAILED;
         }
     }
@@ -380,7 +406,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         errno = EOVERFLOW;
         return MAP_FAILED;
     }
-    if (is_shared && mmn_free_slot_count() < (is_fixed ? 2U : 1U)) {
+    if (is_shared && mmn_free_slot_count() < fixed_splits + 1U) {
         errno = ENOMEM;
         return MAP_FAILED;
     }
@@ -427,42 +453,69 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         mmn_prune_range(mapped_base, mapped_base + aligned);
     }
 
-    /* Populate file pages overlapping [offset, file_size) without disturbing fd seek offset. */
+    /* Populate file pages overlapping [offset, file_size) without disturbing fd seek offset.
+     * MAP_SHARED pages are populated directly by VFS -> VM (VFS-authenticated authentic bytes). */
     if ((uint64_t)offset < file_size) {
-        int cslot = -1;
-        struct micros_application_client *client = micros_posix_acquire_client(&cslot);
-        bool pop_ok = client != NULL;
+        bool pop_ok = true;
         int pop_errno = ENOMEM;
 
-        for (size_t off_in_map = 0; pop_ok && off_in_map < aligned; off_in_map += 4096U) {
-            uint64_t page_foff = (uint64_t)offset + off_in_map;
-            struct micros_application_vfs_result rres = {0};
-            struct micros_application_vm_result pres = {0};
+        if (is_shared) {
+            for (size_t off_in_map = 0; off_in_map < aligned; off_in_map += 4096U) {
+                uint64_t page_foff = (uint64_t)offset + off_in_map;
+                struct micros_application_vfs_result pres = {0};
 
-            if (page_foff >= file_size) {
-                break;
+                if (page_foff >= file_size) {
+                    break;
+                }
+                err = micros_application_map_populate(
+                    pin_id, 0, (int64_t)page_foff, (uint64_t)(mapped_base + off_in_map), &pres
+                );
+                if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VFS_RESULT_OK) {
+                    if (err == MICROS_APPLICATION_CLIENT_OK && pres.result == MICROS_VFS_RESULT_NO_SPACE) {
+                        pop_errno = ENOMEM;
+                    } else {
+                        (void)micros_posix_fail_vfs(err, pres.result);
+                        pop_errno = errno;
+                    }
+                    pop_ok = false;
+                    break;
+                }
             }
-            (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
-            err = micros_application_map_pread(client, pin_id, 0, (int64_t)page_foff, 4096U, &rres);
-            if (err != MICROS_APPLICATION_CLIENT_OK || rres.result != MICROS_VFS_RESULT_OK) {
-                (void)micros_posix_fail_vfs(err, rres.result);
-                pop_errno = errno;
-                pop_ok = false;
-                break;
+        } else {
+            int cslot = -1;
+            struct micros_application_client *client = micros_posix_acquire_client(&cslot);
+            pop_ok = client != NULL;
+
+            for (size_t off_in_map = 0; pop_ok && off_in_map < aligned; off_in_map += 4096U) {
+                uint64_t page_foff = (uint64_t)offset + off_in_map;
+                struct micros_application_vfs_result rres = {0};
+                struct micros_application_vm_result pres = {0};
+
+                if (page_foff >= file_size) {
+                    break;
+                }
+                (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
+                err = micros_application_map_pread(client, pin_id, 0, (int64_t)page_foff, 4096U, &rres);
+                if (err != MICROS_APPLICATION_CLIENT_OK || rres.result != MICROS_VFS_RESULT_OK) {
+                    (void)micros_posix_fail_vfs(err, rres.result);
+                    pop_errno = errno;
+                    pop_ok = false;
+                    break;
+                }
+                err = micros_application_vm_populate_page(
+                    client, (uint64_t)(mapped_base + off_in_map), 0, &pres
+                );
+                if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VM_USER_RESULT_OK) {
+                    (void)micros_posix_fail_vm(err, pres.result);
+                    pop_errno = errno;
+                    pop_ok = false;
+                    break;
+                }
             }
-            err = micros_application_vm_populate_page(
-                client, (uint64_t)(mapped_base + off_in_map), 0, &pres
-            );
-            if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VM_USER_RESULT_OK) {
-                (void)micros_posix_fail_vm(err, pres.result);
-                pop_errno = errno;
-                pop_ok = false;
-                break;
+            if (client != NULL) {
+                (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
+                micros_posix_release_client(cslot);
             }
-        }
-        if (client != NULL) {
-            (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
-            micros_posix_release_client(cslot);
         }
         if (!pop_ok) {
             struct micros_application_vm_result unmap_res = {0};
@@ -514,6 +567,9 @@ int munmap(void *addr, size_t length)
     }
     aligned = (length + 4095U) & ~(size_t)4095U;
     start = (uintptr_t)addr;
+    if (mmn_free_slot_count() < mmn_prune_splits_needed(start, start + aligned)) {
+        return micros_posix_set_errno(ENOMEM);
+    }
     if (mmn_flush_range(start, start + aligned, false) != 0) {
         return -1;
     }
@@ -542,6 +598,9 @@ int mprotect(void *addr, size_t length, int prot)
     }
     aligned = (length + 4095U) & ~(size_t)4095U;
     start = (uintptr_t)addr;
+    if (mmn_free_slot_count() < mmn_mprotect_splits_needed(start, start + aligned, prot)) {
+        return micros_posix_set_errno(ENOMEM);
+    }
     if ((prot & PROT_READ) == 0) {
         if (mmn_flush_range(start, start + aligned, false) != 0) {
             return -1;
@@ -581,10 +640,15 @@ int msync(void *addr, size_t length, int flags)
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VM_USER_RESULT_OK) {
         return micros_posix_fail_vm(err, res.result);
     }
-    if ((flags & MS_INVALIDATE) != 0 && (flags & (MS_SYNC | MS_ASYNC)) == 0) {
+    if ((flags & (MS_SYNC | MS_ASYNC)) != 0) {
+        if (mmn_flush_range(start, start + aligned, (flags & MS_SYNC) != 0) != 0) {
+            return -1;
+        }
+    }
+    if ((flags & MS_INVALIDATE) != 0) {
         return mmn_invalidate_range(start, start + aligned);
     }
-    return mmn_flush_range(start, start + aligned, (flags & MS_SYNC) != 0);
+    return 0;
 }
 
 static int mmn_format_shm_path(const char *name, char out[64])

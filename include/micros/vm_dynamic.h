@@ -183,6 +183,16 @@ void micros_vm_user_encode_populate_page(
     struct micros_ipc_message *message
 );
 
+void micros_vm_user_encode_populate_page_for(
+    micros_endpoint_t target_endpoint,
+    uint64_t virtual_address,
+    uint32_t grant,
+    uint32_t flags,
+    uint64_t backing_key,
+    uint64_t file_page_index,
+    struct micros_ipc_message *message
+);
+
 void micros_vm_user_encode_msync_check(
     uint64_t address,
     uint64_t length,

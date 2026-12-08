@@ -320,6 +320,9 @@ static bool materialize_page(
             store, slot, page_va, data_pa, prot, true, NULL, &block_idx
         )) {
             (void)backend->unmap_page(context, endpoint, page_va, data_pa, MICROS_VM_DYNAMIC_UNMAP_MAPPED);
+            if (backend->release_shared_frame != NULL) {
+                (void)backend->release_shared_frame(context, data_pa);
+            }
             if (table_created) {
                 release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
             }
@@ -329,6 +332,9 @@ static bool materialize_page(
         if (!micros_vm_object_page_insert(store, obj_id, page_idx, block_idx)) {
             uint16_t p_node = micros_vm_page_find(store, slot, page_va);
             (void)backend->unmap_page(context, endpoint, page_va, data_pa, MICROS_VM_DYNAMIC_UNMAP_MAPPED);
+            if (backend->release_shared_frame != NULL) {
+                (void)backend->release_shared_frame(context, data_pa);
+            }
             if (p_node != MICROS_VM_NODE_NONE) {
                 (void)micros_vm_page_remove(store, slot, p_node, NULL, NULL);
             }
@@ -860,14 +866,16 @@ static enum micros_vm_user_result handle_populate_page(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
-    uint16_t slot,
+    micros_endpoint_t grant_source,
+    bool from_vfs,
     const struct micros_vm_user_request *req
 )
 {
     uint64_t va = req->address;
     uint32_t grant = req->reserved;
     bool overwrite = (req->flags & MICROS_VM_POPULATE_OVERWRITE) != 0;
+    micros_endpoint_t target_ep = from_vfs ? (micros_endpoint_t)req->prot : grant_source;
+    uint16_t slot = 0;
     uint16_t reg;
     uint16_t existing;
     uint32_t prot;
@@ -879,6 +887,15 @@ static enum micros_vm_user_result handle_populate_page(
 
     if ((req->flags & ~MICROS_VM_POPULATE_OVERWRITE) != 0 || grant == 0) {
         return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (!from_vfs && (req->prot != 0 || req->backing_key != 0 || req->object_page_offset != 0)) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (from_vfs && (req->prot == 0 || req->backing_key == 0)) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (!backend->resolve_application(context, target_ep, &slot)) {
+        return MICROS_VM_USER_RESULT_CALLER;
     }
     if (
         va < MICROS_VM_DYNAMIC_BASE
@@ -897,6 +914,24 @@ static enum micros_vm_user_result handle_populate_page(
     prot = store->regions[reg].prot;
     mapped = prot != MICROS_VM_PROT_NONE;
     obj_id = store->regions[reg].shared_object;
+    /* Authority boundary: MAP_SHARED file pages may ONLY be populated or overwritten by VFS
+     * for the exact matching (backing_key, file_page_index); applications may only populate
+     * their own MAP_PRIVATE regions without overwrite. */
+    if (obj_id != MICROS_VM_NODE_NONE) {
+        uint64_t expected_idx = (uint64_t)store->regions[reg].object_page_offset
+            + ((va - store->regions[reg].base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
+        if (
+            !from_vfs
+            || store->shared_objects[obj_id].backing_key != req->backing_key
+            || req->object_page_offset != expected_idx
+        ) {
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
+    } else {
+        if (from_vfs || overwrite) {
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
+    }
     middle_index = va_middle_index(va);
     existing = micros_vm_page_find(store, slot, va);
 
@@ -911,11 +946,11 @@ static enum micros_vm_user_result handle_populate_page(
         uint32_t cur_prot = store->pages[existing].mapped != 0
             ? store->pages[existing].prot : MICROS_VM_PROT_NONE;
 
-        if (!backend->copy_from_grant(context, endpoint, grant)) {
+        if (!backend->copy_from_grant(context, grant_source, grant)) {
             return MICROS_VM_USER_RESULT_ACCESS;
         }
         if (backend->load_page(
-            context, endpoint, va, pa, cur_prot, MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED
+            context, target_ep, va, pa, cur_prot, MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED
         ) != MICROS_SYSCALL_ABI_OK) {
             return MICROS_VM_USER_RESULT_STATE;
         }
@@ -936,24 +971,30 @@ static enum micros_vm_user_result handle_populate_page(
                 return MICROS_VM_USER_RESULT_NO_SPACE;
             }
             if (mapped
-                && !ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+                && !ensure_l0_table(store, backend, context, target_ep, slot, middle_index, &tbl, &table_created)) {
                 return MICROS_VM_USER_RESULT_NO_SPACE;
             }
+            if (overwrite && !backend->copy_from_grant(context, grant_source, grant)) {
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
+                }
+                return MICROS_VM_USER_RESULT_ACCESS;
+            }
             if (backend->map_page(
-                context, endpoint, va, pa, prot, MICROS_VM_DYNAMIC_MAP_SHARED_ATTACH
+                context, target_ep, va, pa, prot, MICROS_VM_DYNAMIC_MAP_SHARED_ATTACH
             ) != MICROS_SYSCALL_ABI_OK) {
                 if (table_created) {
-                    release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                    release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
                 }
                 return MICROS_VM_USER_RESULT_STATE;
             }
             if (!micros_vm_page_insert_shared(store, slot, va, block_idx, prot, mapped, NULL)) {
                 (void)backend->unmap_page(
-                    context, endpoint, va, pa,
+                    context, target_ep, va, pa,
                     mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
                 );
                 if (table_created) {
-                    release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                    release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
                 }
                 return MICROS_VM_USER_RESULT_NO_SPACE;
             }
@@ -961,11 +1002,8 @@ static enum micros_vm_user_result handle_populate_page(
                 ++store->tables[tbl].leaf_count;
             }
             if (overwrite) {
-                if (!backend->copy_from_grant(context, endpoint, grant)) {
-                    return MICROS_VM_USER_RESULT_ACCESS;
-                }
                 if (backend->load_page(
-                    context, endpoint, va, pa, prot, MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED
+                    context, target_ep, va, pa, prot, MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED
                 ) != MICROS_SYSCALL_ABI_OK) {
                     return MICROS_VM_USER_RESULT_STATE;
                 }
@@ -983,22 +1021,26 @@ static enum micros_vm_user_result handle_populate_page(
         uint64_t data_pa = 0;
         uint16_t block_idx = MICROS_VM_NODE_NONE;
 
-        if (!backend->copy_from_grant(context, endpoint, grant)) {
-            return MICROS_VM_USER_RESULT_ACCESS;
-        }
         if (!backend->alloc_frame(context, &data_pa)) {
             return MICROS_VM_USER_RESULT_NO_SPACE;
         }
         if (mapped
-            && !ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+            && !ensure_l0_table(store, backend, context, target_ep, slot, middle_index, &tbl, &table_created)) {
             backend->free_frame(context, data_pa);
             return MICROS_VM_USER_RESULT_NO_SPACE;
         }
+        if (!backend->copy_from_grant(context, grant_source, grant)) {
+            if (table_created) {
+                release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
+            }
+            backend->free_frame(context, data_pa);
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
         if (backend->load_page(
-            context, endpoint, va, data_pa, prot, MICROS_VM_DYNAMIC_MAP_LOAD_SHARED
+            context, target_ep, va, data_pa, prot, MICROS_VM_DYNAMIC_MAP_LOAD_SHARED
         ) != MICROS_SYSCALL_ABI_OK) {
             if (table_created) {
-                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
             }
             backend->free_frame(context, data_pa);
             return MICROS_VM_USER_RESULT_STATE;
@@ -1007,11 +1049,14 @@ static enum micros_vm_user_result handle_populate_page(
             store, slot, va, data_pa, prot, mapped, NULL, &block_idx
         )) {
             (void)backend->unmap_page(
-                context, endpoint, va, data_pa,
+                context, target_ep, va, data_pa,
                 mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
             );
+            if (backend->release_shared_frame != NULL) {
+                (void)backend->release_shared_frame(context, data_pa);
+            }
             if (table_created) {
-                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
             }
             backend->free_frame(context, data_pa);
             return MICROS_VM_USER_RESULT_NO_SPACE;
@@ -1019,14 +1064,17 @@ static enum micros_vm_user_result handle_populate_page(
         if (!micros_vm_object_page_insert(store, obj_id, page_idx, block_idx)) {
             uint16_t p_node = micros_vm_page_find(store, slot, va);
             (void)backend->unmap_page(
-                context, endpoint, va, data_pa,
+                context, target_ep, va, data_pa,
                 mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
             );
+            if (backend->release_shared_frame != NULL) {
+                (void)backend->release_shared_frame(context, data_pa);
+            }
             if (p_node != MICROS_VM_NODE_NONE) {
                 (void)micros_vm_page_remove(store, slot, p_node, NULL, NULL);
             }
             if (table_created) {
-                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
             }
             backend->free_frame(context, data_pa);
             return MICROS_VM_USER_RESULT_NO_SPACE;
@@ -1042,33 +1090,37 @@ static enum micros_vm_user_result handle_populate_page(
     }
     uint64_t data_pa = 0;
 
-    if (!backend->copy_from_grant(context, endpoint, grant)) {
-        return MICROS_VM_USER_RESULT_ACCESS;
-    }
     if (!backend->alloc_frame(context, &data_pa)) {
         return MICROS_VM_USER_RESULT_NO_SPACE;
     }
     if (mapped
-        && !ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+        && !ensure_l0_table(store, backend, context, target_ep, slot, middle_index, &tbl, &table_created)) {
         backend->free_frame(context, data_pa);
         return MICROS_VM_USER_RESULT_NO_SPACE;
     }
+    if (!backend->copy_from_grant(context, grant_source, grant)) {
+        if (table_created) {
+            release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
+        }
+        backend->free_frame(context, data_pa);
+        return MICROS_VM_USER_RESULT_ACCESS;
+    }
     if (backend->load_page(
-        context, endpoint, va, data_pa, prot, MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE
+        context, target_ep, va, data_pa, prot, MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE
     ) != MICROS_SYSCALL_ABI_OK) {
         if (table_created) {
-            release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
         }
         backend->free_frame(context, data_pa);
         return MICROS_VM_USER_RESULT_STATE;
     }
     if (!micros_vm_page_insert(store, slot, va, data_pa, prot, mapped, NULL)) {
         (void)backend->unmap_page(
-            context, endpoint, va, data_pa,
+            context, target_ep, va, data_pa,
             mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
         );
         if (table_created) {
-            release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            release_empty_l0_table(store, backend, context, target_ep, slot, middle_index);
         }
         backend->free_frame(context, data_pa);
         return MICROS_VM_USER_RESULT_NO_SPACE;
@@ -1147,6 +1199,13 @@ void micros_vm_dynamic_handle_user_message(
         micros_vm_user_encode_reply(decoded.type, result, 0, reply);
         return;
     }
+    if (decoded.type == MICROS_VM_MESSAGE_POPULATE_PAGE) {
+        bool from_vfs = backend->is_vfs_endpoint != NULL
+            && backend->is_vfs_endpoint(context, request->source);
+        result = handle_populate_page(store, backend, context, request->source, from_vfs, &decoded);
+        micros_vm_user_encode_reply(decoded.type, result, 0, reply);
+        return;
+    }
     if (!backend->resolve_application(context, request->source, &slot)) {
         micros_vm_user_encode_reply(decoded.type, MICROS_VM_USER_RESULT_CALLER, 0, reply);
         return;
@@ -1157,8 +1216,6 @@ void micros_vm_dynamic_handle_user_message(
         result = handle_munmap(store, backend, context, request->source, slot, &decoded);
     } else if (decoded.type == MICROS_VM_MESSAGE_MPROTECT) {
         result = handle_mprotect(store, backend, context, request->source, slot, &decoded);
-    } else if (decoded.type == MICROS_VM_MESSAGE_POPULATE_PAGE) {
-        result = handle_populate_page(store, backend, context, request->source, slot, &decoded);
     } else {
         result = handle_msync_check(store, slot, &decoded);
     }

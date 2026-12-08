@@ -89,14 +89,22 @@ Completing `SOM-14` requires:
     (`0x00050016`, accepted exclusively from `bindings.vfs`), enforcing
     `(prot & ~max_prot) == 0` on both `MMAP` and `MPROTECT`.
   - `mprotect()` and partial `munmap()` region splits update `object_page_offset`
-    and `shared_object->ref_count` exactly; unmapping the last reference to a
-    shared page removes it from `obj->page_root` and returns the frame to VM's
-    free pool.
+    and `shared_object->ref_count` exactly; resident pages stay cached in
+    `obj->page_root` (holding an object-owned `+1` reference) until the last
+    region attached to that shared object is unmapped or exits, at which point
+    VM drains `obj->page_root` via `MICROS_VM_DYNAMIC_RELEASE_SHARED_FRAME` and
+    returns every frame to VM's free pool.
 - Add `MICROS_VM_MESSAGE_POPULATE_PAGE` (`0x00050014`, 4096-byte READ grant)
   and `MICROS_VM_MESSAGE_MSYNC_CHECK` (`0x00050015`, zero-grant range coverage
-  check). On a `MAP_SHARED` region, `POPULATE_PAGE` attaches directly to an
-  already-resident shared object page without overwriting unsynced memory writes
-  (unless explicit `MICROS_VM_POPULATE_OVERWRITE` is requested for `MS_INVALIDATE`).
+  check). For `MAP_SHARED` regions, `POPULATE_PAGE` is accepted exclusively
+  from `bindings.vfs` (matching exact `(target_endpoint, backing_key,
+  file_page_index)`) via `MICROS_VFS_MAP_IO_POPULATE`, ensuring even an
+  `O_RDONLY` mapper can never spoof initial or `MS_INVALIDATE` shared-object
+  bytes; `POPULATE_PAGE` attaches directly to an already-resident shared object
+  page without overwriting unsynced memory writes unless explicit
+  `MICROS_VM_POPULATE_OVERWRITE` is requested for `MS_INVALIDATE`. Applications
+  may call `POPULATE_PAGE` directly only for their own `MAP_PRIVATE` regions
+  without overwrite.
 
 ### 3. VFS vnode packing, mapping pins, and `MICROS_VFS_MESSAGE_MAP_IO`
 
@@ -109,7 +117,7 @@ Completing `SOM-14` requires:
   bit 15 = writable, bits `0..14` = 1-based vnode index) to
   `struct micros_vfs_process_record`, cloned on `FORK_PROCESS` and released on
   `EXEC_COMMIT` and `EXIT_PROCESS`/`detach`.
-- Add `MICROS_VFS_MESSAGE_MAP_IO` (`0x00040027`) with four sub-commands:
+- Add `MICROS_VFS_MESSAGE_MAP_IO` (`0x00040027`) with five sub-commands:
   - `AUTH_PIN`: validates regular-file descriptor access, pins the vnode in
     `process->map_pins[]`, calls VM `AUTHORIZE_SHARED` for `MAP_SHARED`, and
     returns `(pin_id, access, file_size, vnode->node)`.
@@ -118,6 +126,9 @@ Completing `SOM-14` requires:
     via `MICROS_VFS_MAP_IO_USER_FD` flag) without modifying `open_file->position`;
     `PWRITE` supports `CLAMP_EOF` (preventing `msync` from extending a file past
     EOF) and `FSYNC` (`MS_SYNC`).
+  - `POPULATE`: reads the authentic backing file page from RAMFS/MFS into
+    `backend_page`, grants VM read access, and calls VM `POPULATE_PAGE` with
+    `(caller, virtual_address, grant, flags, vnode->node, file_page_index)`.
 
 ### 4. Public POSIX `<sys/mman.h>` and `<unistd.h>`
 

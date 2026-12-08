@@ -123,6 +123,11 @@ struct vfs_test_fixture {
     micros_endpoint_t last_vm_auth_caller;
     uint64_t last_vm_auth_key;
     uint32_t last_vm_auth_max_prot;
+    uint32_t vm_populate_calls;
+    uint64_t last_vm_pop_va;
+    uint64_t last_vm_pop_key;
+    uint64_t last_vm_pop_page_idx;
+    uint8_t last_vm_pop_bytes[16];
 };
 
 void vfs_test_fixture_initialize(
