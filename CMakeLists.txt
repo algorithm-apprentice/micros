@@ -191,6 +191,7 @@ option(MICROS_BUILD_TIMERS_TEST "Build the POSIX clocks, sleeps, and timers inte
 option(MICROS_BUILD_TERMIOS_TEST "Build the POSIX terminal integration image" OFF)
 option(MICROS_BUILD_PTHREAD_TEST "Build the POSIX threads integration image" OFF)
 option(MICROS_BUILD_SOCKETS_TEST "Build the POSIX sockets and networking integration image" OFF)
+option(MICROS_BUILD_PTRACE_COREDUMP_TEST "Build the ptrace, rusage, and ELF core-dump integration image" OFF)
 option(MICROS_BUILD_POSIX_LIBC_TEST "Build the public POSIX headers and libc integration image" OFF)
 option(MICROS_BUILD_POSIX_SHELL_TEST "Build the POSIX shell language integration image" OFF)
 option(MICROS_BUILD_POSIX_UTILS_TEST "Build the mandatory POSIX utilities integration image" OFF)
@@ -384,8 +385,11 @@ endif()
 if(MICROS_BUILD_PTHREAD_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
     message(FATAL_ERROR "The POSIX threads test requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_SOCKETS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
+if(MICROS_BUILD_SOCKETS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
     message(FATAL_ERROR "The POSIX sockets test requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_PTRACE_COREDUMP_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST))
+    message(FATAL_ERROR "The ptrace/rusage/coredump test requires the RAMFS shell test image")
 endif()
 
 set(MICROS_PYTHON_ARGS -E -S -B)
@@ -4083,6 +4087,11 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --sockets-elf "$<TARGET_FILE:micros_sockets_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_sockets_probe)
         endif()
+        if(MICROS_BUILD_PTRACE_COREDUMP_TEST)
+            micros_add_posix_application(micros_ptrace_coredump_probe ptracetest tests/qemu/ptrace_coredump_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --ptrace-coredump-elf "$<TARGET_FILE:micros_ptrace_coredump_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_ptrace_coredump_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -4131,7 +4140,7 @@ if(
             # Retain cat for the probe's exec tests and leave room for writable fixtures.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
-        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -6569,6 +6578,9 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_SOCKETS_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_SOCKETS_TEST=1)
     endif()
+    if(MICROS_BUILD_PTRACE_COREDUMP_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_PTRACE_COREDUMP_TEST=1)
+    endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
     endif()
@@ -7986,6 +7998,42 @@ elseif(MICROS_BUILD_SOCKETS_TEST)
             --require-frame-ownership-ready
             --require-objects-ready
             --timeout 60
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_PTRACE_COREDUMP_TEST)
+    add_custom_target(
+        test-qemu-ptrace-coredump
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_PTRACE_COREDUMP_PROBE_PASS"
+            --marker "MICROS_PTRACE_COREDUMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f707472616365746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/ptracetest]=]
+            --exact-transcript-line "MICROS_PTRACE_COREDUMP_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_PTRACE_COREDUMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 90
         DEPENDS micros
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         USES_TERMINAL

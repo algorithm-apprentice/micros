@@ -462,6 +462,24 @@ pages copy-on-write under kernel-refcounted `MICROS_FRAME_OWNER_VM_SHARED`
 frames (always mapped non-writable in Sv39 and split or promoted in place on
 store page faults via `MICROS_VM_DYNAMIC_COW_SPLIT`).
 
+[ADR-0183](../adr/0183-process-tracing-resource-usage-and-core-dumps.md)
+(`SOM-26`) completes process tracing, resource-usage accounting, virtual/profile
+CPU interval timers, and ELF64 core dumps without adding policy to the kernel.
+The kernel maintains per-thread user/system CPU ticks, voluntary/involuntary
+context-switch counts, and minor-fault counts, and exposes four PM-exclusive
+`PM_CONTROL` (operation 13) commands: `RUSAGE_READ` (19), `TRACE_REGS` (20,
+canonicalizing `sstatus` and checking `sepc`), `TRACE_MEM` (21, checked Sv39
+copy excluding TTY device pages and rejecting RO/COW writes, issuing `fence.i`
+on executable writes), and `TRACE_RESUME` (22, resuming `PM_CLAIMED`
+fault-stopped threads). PM owns tracer/tracee relationships (`PTRACE_TRACEME`,
+`ATTACH`, `DETACH`, `CONT`, `KILL`, `PEEKDATA`, `POKEDATA`, `GETREGS`,
+`SETREGS`), `exec` and `ebreak` `SIGTRAP` stops, tracer-exit auto-detach
+cleanup, cumulative `getrusage`/`times`/`wait4` accounting, `getrlimit`/
+`setrlimit`, `ITIMER_VIRTUAL`/`ITIMER_PROF`, and RISC-V64 ELF64 `ET_CORE`
+generation (`PT_NOTE` `NT_PRSTATUS` + `PT_LOAD` stack snapshot) persisted via
+VFS `MICROS_VFS_CONTROL_WRITE_CORE` (16) with `O_NOFOLLOW`, regular-file,
+non-dumpable credential, and `0600 & ~umask` enforcement.
+
 On MFS, VFS walks individual components and releases each temporary inode
 reference as it goes. MFS uses separate grants to BLK and journals each
 mutation before acknowledging it. Applications keep the same descriptor and

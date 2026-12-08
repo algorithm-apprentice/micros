@@ -42,7 +42,7 @@ def build_userland_seed(images, *, mfs_root=False):
             ("shell", "/bin/sh"),
             ("posix_utils", "/bin/putils"),
         )
-    elif ("pthread" in images or "sockets" in images) and not any(
+    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
         paths = (
@@ -81,6 +81,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("pthread", "/sbin/pthreadtest"),)
     if "sockets" in images:
         paths += (("sockets", "/sbin/socktest"),)
+    if "ptrace_coredump" in images:
+        paths += (("ptrace_coredump", "/sbin/ptracetest"),)
     if "posix_libc_probe" in images:
         paths += (("posix_libc_probe", "/sbin/posixtest"),)
     if "posix_sysdb_probe" in images:
@@ -151,6 +153,7 @@ def main(argv=None):
     parser.add_argument("--termios-elf", type=Path)
     parser.add_argument("--pthread-elf", type=Path)
     parser.add_argument("--sockets-elf", type=Path)
+    parser.add_argument("--ptrace-coredump-elf", type=Path)
     parser.add_argument("--posix-libc-probe-elf", type=Path)
     parser.add_argument("--posix-sysdb-probe-elf", type=Path)
     parser.add_argument("--posix-shell-unlink-elf", type=Path)
@@ -187,6 +190,8 @@ def main(argv=None):
             images["pthread"] = check_application_elf.load_validated_elf(arguments.pthread_elf)
         if arguments.sockets_elf is not None:
             images["sockets"] = check_application_elf.load_validated_elf(arguments.sockets_elf)
+        if arguments.ptrace_coredump_elf is not None:
+            images["ptrace_coredump"] = check_application_elf.load_validated_elf(arguments.ptrace_coredump_elf)
         if arguments.posix_libc_probe_elf is not None:
             images["posix_libc_probe"] = check_application_elf.load_validated_elf(arguments.posix_libc_probe_elf)
         if arguments.posix_sysdb_probe_elf is not None:
