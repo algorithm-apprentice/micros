@@ -53,6 +53,9 @@
 #ifdef MICROS_BUILD_IRQ_ROUTING_TEST
 #include "kernel/tests/irq/irq_routing_test.h"
 #endif
+#ifdef MICROS_BUILD_IPC_ASYNC_TEST
+#include "kernel/tests/ipc/ipc_async_test.h"
+#endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
 #include "kernel/tests/mfs/mfs_service_test.h"
 #endif
@@ -346,6 +349,9 @@ void boot_test_services(const struct boot_context *boot)
 #ifdef MICROS_BUILD_IRQ_ROUTING_TEST
     micros_irq_routing_test_run(boot->hart_id);
     MICROS_PANIC(boot->hart_id, "irq-routing-test-returned");
+#endif
+#ifdef MICROS_BUILD_IPC_ASYNC_TEST
+    micros_ipc_async_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
     micros_mfs_service_test_launch();

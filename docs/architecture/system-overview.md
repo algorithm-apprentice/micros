@@ -242,12 +242,18 @@ token so a future multithreaded process can have several concurrent calls
 without reply ambiguity. Pointers inside a message have no cross-process
 meaning.
 
-One RISC-V `ecall` namespace exposes IPC operations 1 through 6 and reserves
-grant create, revoke, copy-from, and copy-to as operations 7 through 10.
-Existing IPC register layouts and results remain unchanged. Grant create
-returns one nonnegative opaque token in `a0`; every failure is one stable
-negative result. The kernel ABI remains independent from user-language
-startup and wrapper policy.
+One RISC-V `ecall` namespace exposes synchronous IPC operations 1 through 6,
+grant create/revoke/copy-from/copy-to/validate as operations 7 through 10 and
+15, nonblocking rendezvous send (`SENDNB`) as operation 21 (`WOULD_BLOCK` when
+no matching receiver is blocked), and bounded kernel asynchronous batch IPC
+(`SENDA`: `SUBMIT`/`CANCEL`/`STATUS`/`CANCEL_DEST`, [ADR-0180](../adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md))
+as operation 22. `RECEIVE` and `REPLY_RECEIVE` honor MINIX 3 delivery
+precedence: notifications first, queued synchronous senders second, queued
+asynchronous messages third (FIFO), and blocking wait last. Existing IPC
+register layouts and results remain unchanged. Grant create returns one
+nonnegative opaque token in `a0`; every failure is one stable negative result.
+The kernel ABI remains independent from user-language startup and wrapper
+policy.
 
 ### User-service runtime
 

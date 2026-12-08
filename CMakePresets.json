@@ -441,6 +441,15 @@
       }
     },
     {
+      "name": "riscv64-ipc-async-test",
+      "displayName": "RISC-V 64 asynchronous and nonblocking IPC integration test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-ipc-async-test",
+      "cacheVariables": {
+        "MICROS_BUILD_IPC_ASYNC_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-mfs-service-test",
       "inherits": "riscv64-debug",
       "binaryDir": "${sourceDir}/build/riscv64-mfs-service-test",
@@ -915,6 +924,13 @@
       "configurePreset": "riscv64-irq-routing-test",
       "targets": [
         "test-qemu-irq-routing"
+      ]
+    },
+    {
+      "name": "test-qemu-ipc-async",
+      "configurePreset": "riscv64-ipc-async-test",
+      "targets": [
+        "test-qemu-ipc-async"
       ]
     },
     {
@@ -1699,6 +1715,20 @@
         {
           "type": "build",
           "name": "test-qemu-irq-routing"
+        }
+      ]
+    },
+    {
+      "name": "test-qemu-ipc-async",
+      "displayName": "Build and run the QEMU asynchronous and nonblocking IPC test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-ipc-async-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-ipc-async"
         }
       ]
     },

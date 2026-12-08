@@ -305,6 +305,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-ipc` | Blocking, tokens, notify, deadlock, close and baseline restoration |
 | `cmake --workflow --preset test-qemu-ipc-ecall-core` | Real trap routing, guard commit/rollback and registers |
 | `cmake --workflow --preset test-qemu-ipc-syscall` | Complete six-operation cross-address-space acceptance and actual selected syscall/completion work |
+| `cmake --workflow --preset test-qemu-ipc-async` | Asynchronous and nonblocking microkernel IPC gate ([ADR-0180](adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md)): four isolated Sv39 U-mode processes verifying `SENDNB` (operation 21: immediate wake, `WOULD_BLOCK`, `UNAUTHORIZED`, `ARGUMENT`, `MEMORY_FAULT`, `DEAD_ENDPOINT`), `SENDA` (operation 22: mixed batch, `DONT_QUEUE`, `CAPACITY` backpressure, `CANCEL`/`CANCEL_DEST`, stale/foreign handle rejection, `STATUS`), notification/sync/async FIFO precedence, selective source receive, `REPLY_RECEIVE` async pop, endpoint-close reclamation, and exact frame/object baseline cleanup |
 | `cmake --workflow --preset test-qemu-ipc-syscall-panic` | Revoked accepted receive mapping fails before return commit |
 | `cmake --workflow --preset test-qemu-nested-trap` | Per-hart emergency-stack route |
 | `cmake --workflow --preset test-qemu-frame-ownership` | Typed generation authority and failure-atomic handoff |

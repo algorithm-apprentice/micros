@@ -58,6 +58,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-rs",
     "test-qemu-blk",
     "test-qemu-irq-routing",
+    "test-qemu-ipc-async",
     "test-qemu-mfs",
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
@@ -1630,6 +1631,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-rs",
     "test-qemu-blk",
     "test-qemu-irq-routing",
+    "test-qemu-ipc-async",
     "test-qemu-mfs",
     "test-qemu-mfs-root",
     "test-qemu-vm-fault",
@@ -2454,6 +2456,26 @@ GATE_INPUTS["test-qemu-irq-routing"] = (
         "tests/qemu/irq_routing_report.S",
         "tools/generate_irq_routing_fixture.py",
         "tools/run_qemu_irq_routing.py",
+    )
+)
+GATE_INPUTS["test-qemu-ipc-async"] = (
+    GATE_INPUTS["test-qemu-ipc-syscall"]
+    + (
+        "include/micros/ipc_async.h",
+        "kernel/ipc/ipc_async.h",
+        "kernel/ipc/ipc_async.c",
+        "kernel/ipc/ipc_async_runtime.h",
+        "kernel/ipc/ipc_async_runtime.c",
+        "kernel/ipc/ipc_async_syscall.h",
+        "kernel/ipc/ipc_async_syscall.c",
+        "kernel/tests/ipc/ipc_async_test.h",
+        "kernel/tests/ipc/ipc_async_test_image.h",
+        "kernel/tests/ipc/ipc_async_test.c",
+        "tests/host/ipc_async_test.c",
+        "tests/qemu/ipc_async_protocol.h",
+        "tests/qemu/ipc_async_probe.S",
+        "tests/qemu/ipc_async_probe.c",
+        "tools/generate_ipc_async_fixture.py",
     )
 )
 GATE_INPUTS["test-qemu-mfs"] = (

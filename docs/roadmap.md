@@ -153,7 +153,15 @@ dynamic `RS` `SET_POLICY` grant and mid-service revocation, automatic exit
 teardown, and live `TTY` UART source `10` coexistence) complete dynamic IRQ
 ownership over real QEMU VirtIO-MMIO and UART0 hardware interrupts
 ([ADR-0179](adr/0179-dynamic-irq-routing-and-shared-interrupts.md), `irq-core`,
-`blk-control`, `test-qemu-irq-routing`).
+`blk-control`, `test-qemu-irq-routing`). Under `SOM-23`, nonblocking rendezvous
+`SENDNB` (operation 21, `WOULD_BLOCK`) and bounded kernel asynchronous batch
+IPC `SENDA` (operation 22: `SUBMIT`/`CANCEL`/`STATUS`/`CANCEL_DEST`, 64-slot
+`O(1)` pool, per-sender/per-destination backpressure limits, generation-checked
+handles with quarantine, MINIX 3 receive precedence across `RECEIVE` and
+`REPLY_RECEIVE`, and fail-closed endpoint-close reclamation) extend microkernel
+IPC without altering synchronous IPC semantics
+([ADR-0180](adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md),
+`ipc-async`, `user-runtime`, `test-qemu-ipc-async`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
