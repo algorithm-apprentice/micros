@@ -218,71 +218,6 @@ static enum micros_grant_error ext_sv39_copy_cb(
     return MICROS_GRANT_OK;
 }
 
-static bool check_device_exclusion_on_create(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
-    const struct micros_grant_ext_create *desc
-)
-{
-    struct micros_tty_device_authority device_authority;
-    enum micros_tty_device_authority_status device_status;
-    const struct micros_process *caller_proc = NULL;
-    const struct micros_privilege_profile *caller_prof = NULL;
-    struct micros_process_handle owner_process = caller_process;
-
-    if (desc->kind != MICROS_GRANT_EXT_KIND_DIRECT
-        && desc->kind != MICROS_GRANT_EXT_KIND_MAGIC) {
-        return true;
-    }
-    if (desc->length == 0 || desc->base_or_offset < MICROS_USER_VIRTUAL_BASE
-        || desc->base_or_offset >= MICROS_USER_VIRTUAL_END
-        || desc->length > MICROS_USER_VIRTUAL_END - desc->base_or_offset) {
-        return true;
-    }
-    if (micros_process_resolve(objects, caller_process, &caller_proc) != MICROS_KERNEL_OBJECT_OK
-        || micros_privilege_profile_resolve(
-            endpoint_registry, (uint8_t)caller_proc->privilege_profile, &caller_prof
-        ) != MICROS_ENDPOINT_OK) {
-        return true;
-    }
-    if (desc->grantee == MICROS_ENDPOINT_ANY
-        && (caller_prof->kernel_operations & MICROS_KERNEL_OPERATION_GRANT_WILDCARD) == 0) {
-        return true;
-    }
-    if (desc->kind == MICROS_GRANT_EXT_KIND_MAGIC) {
-        const struct micros_endpoint_record *owner_rec = NULL;
-
-        if ((caller_prof->kernel_operations & MICROS_KERNEL_OPERATION_GRANT_MAGIC) == 0) {
-            return true;
-        }
-        if (micros_endpoint_resolve_active(
-                endpoint_registry, objects, desc->target_endpoint, &owner_rec
-            ) != MICROS_ENDPOINT_OK) {
-            return true;
-        }
-        owner_process = owner_rec->owner;
-    }
-    device_status = micros_tty_handoff_runtime_inspect_device_binding(
-        objects, &device_authority
-    );
-    if (device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
-        MICROS_TRAP_PANIC(
-            hart == NULL ? 0 : hart->hardware_id, "grant-ext-device-invariant", frame
-        );
-    }
-    if (device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
-        && micros_tty_device_range_intersects(
-            &device_authority, owner_process,
-            (uintptr_t)desc->base_or_offset, (size_t)desc->length
-        )) {
-        return false;
-    }
-    return true;
-}
-
 enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -310,6 +245,7 @@ enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
     switch (arguments->a0) {
     case MICROS_GRANT_EXT_CREATE: {
         struct micros_grant_ext_create desc;
+        struct micros_grant_ext_create_plan plan;
         struct grant_ext_user_span spans[2];
         size_t span_count = 0;
         micros_grant_ext_t created = MICROS_GRANT_EXT_NONE;
@@ -331,20 +267,38 @@ enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
             break;
         }
         copy_from_spans((uint8_t *)&desc, spans, span_count);
-        if (!check_device_exclusion_on_create(
-                hart, frame, endpoint_registry, objects, context->process, &desc
-            )) {
-            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_MEMORY_FAULT;
-            break;
-        }
-        grant_err = micros_grant_ext_create(
-            ext_reg, endpoint_registry, objects, context->process, &desc, &created
+        grant_err = micros_grant_ext_prepare_create(
+            ext_reg, endpoint_registry, objects, context->process, &desc, &plan
         );
         if (grant_err != MICROS_GRANT_OK) {
             frame->a0 = map_grant_result_u64(hart, frame, grant_err);
-        } else {
-            frame->a0 = created;
+            break;
         }
+        if (plan.desc.kind == MICROS_GRANT_EXT_KIND_DIRECT
+            || plan.desc.kind == MICROS_GRANT_EXT_KIND_MAGIC) {
+            struct micros_tty_device_authority device_authority;
+            enum micros_tty_device_authority_status device_status =
+                micros_tty_handoff_runtime_inspect_device_binding(
+                    objects, &device_authority
+                );
+
+            if (device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+                MICROS_TRAP_PANIC(
+                    hart == NULL ? 0 : hart->hardware_id,
+                    "grant-ext-device-invariant", frame
+                );
+            }
+            if (device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+                && micros_tty_device_range_intersects(
+                    &device_authority, plan.owner_process,
+                    (uintptr_t)plan.desc.base_or_offset, (size_t)plan.desc.length
+                )) {
+                frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_MEMORY_FAULT;
+                break;
+            }
+        }
+        micros_grant_ext_commit_create_prevalidated(ext_reg, &plan, &created);
+        frame->a0 = created;
         break;
     }
     case MICROS_GRANT_EXT_REVOKE: {

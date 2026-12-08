@@ -1,6 +1,7 @@
 #include "kernel/boot/bootstrap_syscall_internal.h"
 
 #include "kernel/endpoint/endpoint_internal.h"
+#include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
 
 enum micros_syscall_return bootstrap_syscall_handle_complete(
@@ -75,6 +76,19 @@ enum micros_syscall_return bootstrap_syscall_handle_complete(
     controller = &state->bindings[
         plan.controller_binding_index
     ];
+    {
+        const struct micros_grant_ext_registry *ext_grants =
+            micros_grant_ext_runtime_registry();
+
+        if (ext_grants != NULL
+            && controller->process.slot < MICROS_PROCESS_CAPACITY
+            && ext_grants->endpoint_slots[controller->process.slot] != 0) {
+            return bootstrap_syscall_return_result(
+                frame,
+                MICROS_SYSCALL_ABI_STATE
+            );
+        }
+    }
     if (
         micros_scheduler_begin_current_ipc(
             context->objects,

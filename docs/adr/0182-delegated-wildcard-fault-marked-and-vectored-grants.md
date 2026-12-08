@@ -152,8 +152,11 @@ compatibility with direct grants while keeping all storage statically bounded.
   and `MAGIC`/`INDIRECT` `target_endpoint`:
   - `micros_grant_ext_close_endpoint()` runs in `O(1)` when `mask == 0` and
     `O(owned)` otherwise, automatically revoking grants on
-    `PM_CONTROL_EXIT_BEGIN`, `PM_CONTROL_KILL_BEGIN`, and
-    `PM_CONTROL_EXIT_DETACH` (plus idempotent runtime cleanup).
+    `PM_CONTROL_EXIT_BEGIN`, `PM_CONTROL_KILL_BEGIN`, `PM_CONTROL_EXIT_DETACH`,
+    `PM_CONTROL_EXEC_BEGIN`, and `PM_CONTROL_EXEC_FINISH` (preserving ADR-0157
+    transactional `exec()` revocation across image/privilege replacement),
+    while bootstrap completion rejects sealing the launcher endpoint into
+    `SOURCE_ONLY` if any active extended grant references it.
 
 ## Consequences
 

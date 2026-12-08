@@ -338,27 +338,16 @@ static _Noreturn void run_delegator(void)
         h6 = read_u64(&tmsg.payload[0]);
 
         /* Also construct a real 2-node indirect cycle with TRUSTED and verify STATE! */
-        micros_grant_ext_t dummy = 0;
         micros_grant_ext_t cyc_tru = 0;
         micros_grant_ext_t cyc_del = 0;
-
-        /* Create and revoke a scratch slot to know exact next (slot, gen+1) deterministically! */
-        desc.grantee = tru_ep;
-        desc.target_endpoint = own_ep;
-        desc.parent_grant = g_direct;
-        if (micros_runtime_grant_ext_create(&desc, &dummy) != MICROS_SYSCALL_ABI_OK
-            || micros_runtime_grant_ext_revoke(dummy) != MICROS_GRANT_EXT_REVOKE_OK) {
-            fail(110, 0);
-        }
-        micros_grant_ext_t predicted_del = dummy + (UINT64_C(1) << MICROS_GRANT_EXT_SLOT_BITS);
-
-        /* Wait: TRUSTED allocates first -> give TRUSTED dummy+1 as predicted_del? No:
-         * allocate cyc_del on the second pop: let TRUSTED allocate cyc_tru first pointing to
-         * predicted_del? Wait: pop order is LIFO! So scratch1 -> scratch2 -> revoke scratch2 -> revoke scratch1:
-         * free_head = scratch1, next = scratch2! */
         micros_grant_ext_t s1 = 0;
         micros_grant_ext_t s2 = 0;
 
+        /* LIFO free_head order: create s1, create s2, revoke s2, revoke s1 =>
+         * next pop is s1 (gen+1), second pop is s2 (gen+1)! */
+        desc.grantee = tru_ep;
+        desc.target_endpoint = own_ep;
+        desc.parent_grant = g_direct;
         if (micros_runtime_grant_ext_create(&desc, &s1) != MICROS_SYSCALL_ABI_OK
             || micros_runtime_grant_ext_create(&desc, &s2) != MICROS_SYSCALL_ABI_OK
             || micros_runtime_grant_ext_revoke(s2) != MICROS_GRANT_EXT_REVOKE_OK
@@ -388,7 +377,6 @@ static _Noreturn void run_delegator(void)
         if (micros_runtime_grant_ext_revoke(cyc_del) != MICROS_GRANT_EXT_REVOKE_OK) {
             fail(115, 0);
         }
-        (void)predicted_del;
     }
 
     pack_msg(&rep, 0x102U, g_narrow, h5, h6, 0, 0, 0);

@@ -78,6 +78,31 @@ bool micros_grant_ext_registry_validate(
     const struct micros_kernel_objects *objects
 );
 
+struct micros_grant_ext_create_plan {
+    bool active;
+    size_t slot_idx;
+    uint32_t generation;
+    struct micros_process_handle caller_process;
+    micros_endpoint_t caller_endpoint;
+    struct micros_process_handle owner_process;
+    struct micros_grant_ext_create desc;
+};
+
+enum micros_grant_error micros_grant_ext_prepare_create(
+    const struct micros_grant_ext_registry *ext_reg,
+    const struct micros_endpoint_registry *endpoint_registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    const struct micros_grant_ext_create *desc,
+    struct micros_grant_ext_create_plan *plan_out
+);
+
+void micros_grant_ext_commit_create_prevalidated(
+    struct micros_grant_ext_registry *ext_reg,
+    struct micros_grant_ext_create_plan *plan,
+    micros_grant_ext_t *grant_out
+);
+
 enum micros_grant_error micros_grant_ext_create(
     struct micros_grant_ext_registry *ext_reg,
     const struct micros_endpoint_registry *endpoint_registry,

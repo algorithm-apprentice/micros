@@ -242,32 +242,35 @@ void micros_grant_ext_registry_initialize(
     }
 }
 
-enum micros_grant_error micros_grant_ext_create(
-    struct micros_grant_ext_registry *ext_reg,
+enum micros_grant_error micros_grant_ext_prepare_create(
+    const struct micros_grant_ext_registry *ext_reg,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *objects,
     struct micros_process_handle caller_process,
     const struct micros_grant_ext_create *desc,
-    micros_grant_ext_t *grant_out
+    struct micros_grant_ext_create_plan *plan_out
 )
 {
     const struct micros_endpoint_record *caller_rec = NULL;
     const struct micros_privilege_profile *caller_profile = NULL;
     const struct micros_endpoint_record *grantee_rec = NULL;
     const struct micros_endpoint_record *target_rec = NULL;
+    struct micros_process_handle owner_process = caller_process;
     enum micros_grant_error err;
     enum micros_endpoint_error ep_err;
     uint16_t slot_ref;
     size_t slot_idx;
-    struct micros_grant_ext_slot *s;
+    const struct micros_grant_ext_slot *s;
 
     if (ext_reg == NULL || endpoint_registry == NULL || objects == NULL
         || ext_reg->magic != MICROS_GRANT_EXT_REGISTRY_MAGIC) {
         return MICROS_GRANT_ERROR_INVARIANT;
     }
-    if (desc == NULL || grant_out == NULL) {
+    if (desc == NULL || plan_out == NULL) {
         return MICROS_GRANT_ERROR_ARGUMENT;
     }
+    ext_clear_bytes(plan_out, sizeof(*plan_out));
+
     err = resolve_active_caller(
         endpoint_registry, objects, caller_process, NULL, &caller_rec, &caller_profile
     );
@@ -312,6 +315,7 @@ enum micros_grant_error micros_grant_ext_create(
             || !ext_user_range_valid(desc->base_or_offset, desc->length)) {
             return MICROS_GRANT_ERROR_ARGUMENT;
         }
+        owner_process = caller_process;
     } else if (desc->kind == MICROS_GRANT_EXT_KIND_MAGIC) {
         if (desc->parent_grant != 0
             || desc->target_endpoint == MICROS_ENDPOINT_NONE
@@ -326,6 +330,7 @@ enum micros_grant_error micros_grant_ext_create(
         if (ep_err != MICROS_ENDPOINT_OK) {
             return ext_map_endpoint_error(ep_err);
         }
+        owner_process = target_rec->owner;
     } else {
         size_t unused_slot = 0;
         uint32_t unused_gen = 0;
@@ -377,27 +382,79 @@ enum micros_grant_error micros_grant_ext_create(
         || s->generation > MICROS_GRANT_EXT_GENERATION_MAX) {
         return MICROS_GRANT_ERROR_INVARIANT;
     }
-    ext_reg->free_head = s->free_next;
 
-    uint32_t gen = s->generation;
+    plan_out->active = true;
+    plan_out->slot_idx = slot_idx;
+    plan_out->generation = s->generation;
+    plan_out->caller_process = caller_process;
+    plan_out->caller_endpoint = caller_rec->value;
+    plan_out->owner_process = owner_process;
+    plan_out->desc.kind = desc->kind;
+    plan_out->desc.permissions = desc->permissions;
+    plan_out->desc.flags = desc->flags;
+    plan_out->desc.grantee = desc->grantee;
+    plan_out->desc.target_endpoint = desc->target_endpoint;
+    plan_out->desc.reserved = desc->reserved;
+    plan_out->desc.parent_grant = desc->parent_grant;
+    plan_out->desc.base_or_offset = desc->base_or_offset;
+    plan_out->desc.length = desc->length;
+    return MICROS_GRANT_OK;
+}
+
+void micros_grant_ext_commit_create_prevalidated(
+    struct micros_grant_ext_registry *ext_reg,
+    struct micros_grant_ext_create_plan *plan,
+    micros_grant_ext_t *grant_out
+)
+{
+    struct micros_grant_ext_slot *s = &ext_reg->slots[plan->slot_idx];
+    uint32_t gen = plan->generation;
+
+    ext_reg->free_head = s->free_next;
     ext_clear_bytes(s, sizeof(*s));
     s->state = MICROS_GRANT_SLOT_ACTIVE;
-    s->kind = (uint8_t)desc->kind;
+    s->kind = (uint8_t)plan->desc.kind;
     s->free_next = MICROS_GRANT_EXT_FREE_NONE;
     s->generation = gen;
-    s->permissions = desc->permissions;
-    s->flags = desc->flags;
-    s->grantor = caller_process;
-    s->grantor_endpoint = caller_rec->value;
-    s->grantee_endpoint = desc->grantee;
-    s->target_endpoint = desc->target_endpoint;
-    s->parent_grant = desc->parent_grant;
-    s->base_or_offset = desc->base_or_offset;
-    s->length = desc->length;
+    s->permissions = plan->desc.permissions;
+    s->flags = plan->desc.flags;
+    s->grantor = plan->caller_process;
+    s->grantor_endpoint = plan->caller_endpoint;
+    s->grantee_endpoint = plan->desc.grantee;
+    s->target_endpoint = plan->desc.target_endpoint;
+    s->parent_grant = plan->desc.parent_grant;
+    s->base_or_offset = plan->desc.base_or_offset;
+    s->length = plan->desc.length;
 
     ++ext_reg->active_count;
-    ext_index_slot(ext_reg, slot_idx, s);
-    return micros_grant_ext_pack(slot_idx, gen, grant_out);
+    ext_index_slot(ext_reg, plan->slot_idx, s);
+    (void)micros_grant_ext_pack(plan->slot_idx, gen, grant_out);
+    ext_clear_bytes(plan, sizeof(*plan));
+}
+
+enum micros_grant_error micros_grant_ext_create(
+    struct micros_grant_ext_registry *ext_reg,
+    const struct micros_endpoint_registry *endpoint_registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    const struct micros_grant_ext_create *desc,
+    micros_grant_ext_t *grant_out
+)
+{
+    struct micros_grant_ext_create_plan plan;
+    enum micros_grant_error err;
+
+    if (grant_out == NULL) {
+        return MICROS_GRANT_ERROR_ARGUMENT;
+    }
+    err = micros_grant_ext_prepare_create(
+        ext_reg, endpoint_registry, objects, caller_process, desc, &plan
+    );
+    if (err != MICROS_GRANT_OK) {
+        return err;
+    }
+    micros_grant_ext_commit_create_prevalidated(ext_reg, &plan, grant_out);
+    return MICROS_GRANT_OK;
 }
 
 enum micros_grant_error micros_grant_ext_revoke(
@@ -791,11 +848,12 @@ enum micros_grant_error micros_grant_ext_vsafecopy(
 
         e->result = MICROS_SYSCALL_ABI_OK;
         if (e->reserved != 0
-            || (e->flags & ~MICROS_GRANT_EXT_COPY_FLAG_TRY) != 0
-            || e->length > MICROS_GRANT_COPY_MAX) {
-            e->result = e->length > MICROS_GRANT_COPY_MAX
-                ? MICROS_SYSCALL_ABI_RANGE
-                : MICROS_SYSCALL_ABI_ARGUMENT;
+            || (e->flags & ~MICROS_GRANT_EXT_COPY_FLAG_TRY) != 0) {
+            e->result = MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        if (e->length > MICROS_GRANT_COPY_MAX) {
+            e->result = MICROS_SYSCALL_ABI_RANGE;
             break;
         }
         if (e->direction == MICROS_GRANT_VEC_COPY_FROM) {
@@ -950,8 +1008,10 @@ bool micros_grant_ext_registry_validate(
             if ((free_seen & bit) != 0 || s->free_next != MICROS_GRANT_EXT_FREE_NONE
                 || s->generation != MICROS_GRANT_EXT_GENERATION_MAX
                 || s->kind != 0 || s->permissions != 0 || s->flags != 0
+                || s->grantor.slot != 0 || s->grantor.generation != 0
                 || s->grantor_endpoint != 0 || s->grantee_endpoint != 0
-                || s->target_endpoint != 0 || s->parent_grant != 0
+                || s->target_endpoint != 0 || s->reserved != 0
+                || s->parent_grant != 0
                 || s->base_or_offset != 0 || s->length != 0) {
                 return false;
             }

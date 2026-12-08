@@ -453,6 +453,94 @@ static bool test_unit(void)
         CHECK(micros_grant_ext_revoke(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[7], magic_grant, &faulted
               ) == MICROS_GRANT_OK && !faulted);
+
+        /* 4b. Direct 0-hop 32-bit micros_grant_t in VALIDATE & VSAFECOPY,
+         * non-TRY clean revoke vs COPY_FLAG_TRY faulted revoke, and local-fault anti-spoof! */
+        micros_grant_ext_t plain_fault_g = 0;
+        micros_grant_ext_t try_local_g = 0;
+        struct micros_grant_vec_entry single[1];
+
+        CHECK(micros_grant_ext_validate_range(
+                  &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
+                  env.procs[1], env.eps[0], (uint64_t)direct_g, 32, 32, MICROS_GRANT_PERMISSION_READ
+              ) == MICROS_GRANT_OK);
+        memset(single, 0, sizeof(single));
+        single[0] = (struct micros_grant_vec_entry){
+            .remote_endpoint = env.eps[0],
+            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .grant = (uint64_t)direct_g,
+            .grant_offset = 32,
+            .local_address = SIM_BASE + 1024U,
+            .length = 32,
+        };
+        CHECK(micros_grant_ext_vsafecopy(
+                  &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
+                  env.procs[1], single, 1, sim_copy_cb, &env.sim, &completed
+              ) == MICROS_GRANT_OK && completed == 1 && single[0].result == MICROS_SYSCALL_ABI_OK);
+        CHECK(memcmp(&env.sim.mem[1][1024], &env.sim.mem[0][32], 32) == 0);
+
+        /* Non-TRY grant hitting remote fault with flags=0 stays clean (faulted=false),
+         * then hitting remote fault with COPY_FLAG_TRY becomes FAULTED (faulted=true)! */
+        memset(&desc, 0, sizeof(desc));
+        desc.kind = MICROS_GRANT_EXT_KIND_DIRECT;
+        desc.permissions = MICROS_GRANT_PERMISSION_READ;
+        desc.flags = 0;
+        desc.grantee = env.eps[2];
+        desc.base_or_offset = SIM_FAULT_VA;
+        desc.length = 64;
+        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &plain_fault_g)
+              == MICROS_GRANT_OK);
+        memset(single, 0, sizeof(single));
+        single[0] = (struct micros_grant_vec_entry){
+            .remote_endpoint = env.eps[0],
+            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .flags = 0,
+            .grant = plain_fault_g,
+            .grant_offset = 0,
+            .local_address = SIM_BASE,
+            .length = 32,
+        };
+        CHECK(micros_grant_ext_vsafecopy(
+                  &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
+                  env.procs[2], single, 1, sim_copy_cb, &env.sim, &completed
+              ) == MICROS_GRANT_OK && completed == 0
+              && single[0].result == MICROS_SYSCALL_ABI_MEMORY_FAULT);
+        CHECK(micros_grant_ext_inspect(
+                  &env.ext_reg, &env.registry, &env.objects, env.procs[0], plain_fault_g, &info
+              ) == MICROS_GRANT_OK && (info.flags & MICROS_GRANT_EXT_FLAG_FAULTED) == 0);
+        single[0].flags = MICROS_GRANT_EXT_COPY_FLAG_TRY;
+        CHECK(micros_grant_ext_vsafecopy(
+                  &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
+                  env.procs[2], single, 1, sim_copy_cb, &env.sim, &completed
+              ) == MICROS_GRANT_OK && completed == 0
+              && single[0].result == MICROS_SYSCALL_ABI_MEMORY_FAULT);
+        CHECK(micros_grant_ext_revoke(
+                  &env.ext_reg, &env.registry, &env.objects, env.procs[0], plain_fault_g, &faulted
+              ) == MICROS_GRANT_OK && faulted);
+
+        /* Healthy TRY grant hit with bad LOCAL address must NOT mark FAULTED (anti-spoof)! */
+        desc.flags = MICROS_GRANT_EXT_FLAG_TRY;
+        desc.base_or_offset = SIM_BASE;
+        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &try_local_g)
+              == MICROS_GRANT_OK);
+        memset(single, 0, sizeof(single));
+        single[0] = (struct micros_grant_vec_entry){
+            .remote_endpoint = env.eps[0],
+            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .flags = MICROS_GRANT_EXT_COPY_FLAG_TRY,
+            .grant = try_local_g,
+            .grant_offset = 0,
+            .local_address = SIM_BASE - 64U, /* invalid local buffer */
+            .length = 32,
+        };
+        CHECK(micros_grant_ext_vsafecopy(
+                  &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
+                  env.procs[2], single, 1, sim_copy_cb, &env.sim, &completed
+              ) == MICROS_GRANT_OK && completed == 0
+              && single[0].result == MICROS_SYSCALL_ABI_MEMORY_FAULT);
+        CHECK(micros_grant_ext_revoke(
+                  &env.ext_reg, &env.registry, &env.objects, env.procs[0], try_local_g, &faulted
+              ) == MICROS_GRANT_OK && !faulted);
     }
 
     /* 5. Quarantine at GENERATION_MAX + endpoint close teardown */
@@ -509,8 +597,135 @@ struct ref_slot {
     size_t grantor;
     size_t grantee; /* TEST_PROC_COUNT means ANY */
     size_t target;
+    micros_endpoint_t grantor_ep;
+    micros_endpoint_t grantee_ep;
+    micros_endpoint_t target_ep;
+    uint64_t parent_grant;
+    uint64_t base_or_offset;
+    uint64_t length;
     micros_grant_ext_t token;
 };
+
+static int64_t ref_predict_entry(
+    struct ref_slot ref[MICROS_GRANT_EXT_CAPACITY],
+    const micros_endpoint_t eps[TEST_PROC_COUNT],
+    size_t requester,
+    const struct micros_grant_vec_entry *e
+)
+{
+    uint32_t req_perm;
+    micros_endpoint_t cur_grantor_ep = e->remote_endpoint;
+    micros_endpoint_t cur_grantee_ep = eps[requester];
+    uint64_t cur_token = e->grant;
+    uint64_t acc_offset = e->grant_offset;
+    uint64_t acc_length = e->length;
+    uint32_t eff_perms = MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE;
+    uint64_t visited = 0;
+    size_t depth = 0;
+    uint8_t chain[MICROS_GRANT_EXT_MAX_DEPTH + 1U];
+    size_t chain_len = 0;
+    bool try_enabled = false;
+    bool copy_try = (e->flags & MICROS_GRANT_EXT_COPY_FLAG_TRY) != 0;
+
+    if (e->reserved != 0 || (e->flags & ~MICROS_GRANT_EXT_COPY_FLAG_TRY) != 0) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (e->length > MICROS_GRANT_COPY_MAX) {
+        return MICROS_SYSCALL_ABI_RANGE;
+    }
+    if (e->direction == MICROS_GRANT_VEC_COPY_FROM) {
+        req_perm = MICROS_GRANT_PERMISSION_READ;
+    } else if (e->direction == MICROS_GRANT_VEC_COPY_TO) {
+        req_perm = MICROS_GRANT_PERMISSION_WRITE;
+    } else {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (cur_grantor_ep == MICROS_ENDPOINT_NONE || cur_grantor_ep == MICROS_ENDPOINT_ANY
+        || UINT64_MAX - acc_offset < acc_length) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+
+    for (;;) {
+        size_t eslot = 0;
+        uint32_t egen = 0;
+
+        if (!micros_grant_ext_is_ext(cur_token)
+            || micros_grant_ext_unpack(cur_token, &eslot, &egen) != MICROS_GRANT_OK) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        if (!ref[eslot].active || ref[eslot].token != cur_token) {
+            return MICROS_SYSCALL_ABI_STALE_GRANT;
+        }
+        if ((visited & (UINT64_C(1) << eslot)) != 0) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        visited |= UINT64_C(1) << eslot;
+        if (ref[eslot].grantor_ep != cur_grantor_ep) {
+            return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+        }
+        if (ref[eslot].grantee_ep != MICROS_ENDPOINT_ANY
+            && ref[eslot].grantee_ep != cur_grantee_ep) {
+            return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+        }
+        eff_perms &= ref[eslot].perms;
+        if (chain_len > MICROS_GRANT_EXT_MAX_DEPTH) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        chain[chain_len++] = (uint8_t)eslot;
+        if (ref[eslot].try_flag) {
+            try_enabled = true;
+        }
+
+        if (ref[eslot].kind == MICROS_GRANT_EXT_KIND_DIRECT
+            || ref[eslot].kind == MICROS_GRANT_EXT_KIND_MAGIC) {
+            micros_endpoint_t owner_ep = (ref[eslot].kind == MICROS_GRANT_EXT_KIND_MAGIC)
+                ? ref[eslot].target_ep
+                : ref[eslot].grantor_ep;
+
+            if (owner_ep == eps[requester] || (eff_perms & req_perm) != req_perm) {
+                return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            }
+            if (acc_offset > ref[eslot].length || acc_length > ref[eslot].length - acc_offset) {
+                return MICROS_SYSCALL_ABI_RANGE;
+            }
+            uint64_t remote_va = ref[eslot].base_or_offset + acc_offset;
+            bool remote_fault = (remote_va >= SIM_FAULT_VA || remote_va < SIM_BASE
+                                 || (remote_va - SIM_BASE) > SIM_BUF_SIZE
+                                 || acc_length > SIM_BUF_SIZE - (remote_va - SIM_BASE));
+            if (remote_fault) {
+                if (copy_try || try_enabled) {
+                    for (size_t i = 0; i < chain_len; ++i) {
+                        if (ref[chain[i]].try_flag || (copy_try && i == 0)) {
+                            ref[chain[i]].faulted = true;
+                        }
+                    }
+                }
+                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            }
+            if (e->local_address < SIM_BASE
+                || (e->local_address - SIM_BASE) > SIM_BUF_SIZE
+                || acc_length > SIM_BUF_SIZE - (e->local_address - SIM_BASE)) {
+                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            }
+            return MICROS_SYSCALL_ABI_OK;
+        }
+
+        if (depth >= MICROS_GRANT_EXT_MAX_DEPTH) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        if (ref[eslot].length != 0) {
+            if (acc_offset > ref[eslot].length || acc_length > ref[eslot].length - acc_offset
+                || UINT64_MAX - ref[eslot].base_or_offset < acc_offset) {
+                return MICROS_SYSCALL_ABI_RANGE;
+            }
+            acc_offset += ref[eslot].base_or_offset;
+        }
+        cur_grantee_ep = ref[eslot].grantor_ep;
+        cur_grantor_ep = ref[eslot].target_ep;
+        cur_token = ref[eslot].parent_grant;
+        ++depth;
+    }
+}
 
 static uint64_t rng_next(uint64_t *s)
 {
@@ -613,6 +828,12 @@ static bool test_random_model(void)
                         .target = (kind == MICROS_GRANT_EXT_KIND_DIRECT)
                             ? TEST_PROC_COUNT
                             : (size_t)(d.target_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)),
+                        .grantor_ep = env.eps[a],
+                        .grantee_ep = d.grantee,
+                        .target_ep = d.target_endpoint,
+                        .parent_grant = d.parent_grant,
+                        .base_or_offset = d.base_or_offset,
+                        .length = d.length,
                         .token = tok,
                     };
                     ++ref_active;
@@ -686,18 +907,25 @@ static bool test_random_model(void)
             snprintf(trace[trace_pos % MODEL_TRACE_LEN], sizeof(trace[0]),
                      "step=%zu VSAFECOPY a=%zu n=%zu", step, a, n);
             ++trace_pos;
+            size_t exp_done = 0;
+            int64_t exp_res[3] = {0, 0, 0};
+
+            for (size_t i = 0; i < n; ++i) {
+                exp_res[i] = ref_predict_entry(ref, env.eps, a, &vec[i]);
+                if (exp_res[i] != MICROS_SYSCALL_ABI_OK) {
+                    break;
+                }
+                ++exp_done;
+            }
             if (micros_grant_ext_vsafecopy(
                     &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
                     env.procs[a], vec, n, sim_copy_cb, &env.sim, &done
-                ) != MICROS_GRANT_OK || done > n) {
+                ) != MICROS_GRANT_OK || done != exp_done) {
                 ok = false;
             }
-            /* Sync faulted flags from authoritative slots that have FAULTED set */
-            for (size_t i = 0; i < MICROS_GRANT_EXT_CAPACITY; ++i) {
-                if (ref[i].active) {
-                    if ((env.ext_reg.slots[i].flags & MICROS_GRANT_EXT_FLAG_FAULTED) != 0) {
-                        ref[i].faulted = true;
-                    }
+            for (size_t i = 0; ok && i < n; ++i) {
+                if (vec[i].result != exp_res[i]) {
+                    ok = false;
                 }
             }
         } else {
