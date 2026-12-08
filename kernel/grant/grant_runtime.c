@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include "arch/riscv64/interrupt.h"
+#include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_object_runtime.h"
@@ -87,6 +88,7 @@ enum micros_grant_error micros_grant_runtime_initialize(void)
         &initialization_scratch,
         sizeof(initialization_scratch)
     );
+    micros_grant_ext_runtime_initialize();
     runtime_ready = true;
 
 done:
@@ -132,6 +134,9 @@ enum micros_grant_error micros_grant_runtime_validate(void)
         endpoint_registry,
         objects
     );
+    if (error == MICROS_GRANT_OK && !micros_grant_ext_runtime_validate()) {
+        error = MICROS_GRANT_ERROR_INVARIANT;
+    }
 
 done:
     riscv_irq_restore(saved_status);

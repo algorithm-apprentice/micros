@@ -197,3 +197,4 @@ to make the project appear more consistent than it was.
 | [0179](0179-dynamic-irq-routing-and-shared-interrupts.md) | Dynamic IRQ routing and shared interrupt ownership (SOM-03) | Accepted |
 | [0180](0180-asynchronous-and-nonblocking-microkernel-ipc.md) | Asynchronous and nonblocking microkernel IPC (SOM-23) | Accepted |
 | [0181](0181-receiver-owned-ipc-filters-and-timed-receive.md) | Receiver-owned IPC blacklist/whitelist filters and timed selective receive (SOM-24) | Accepted |
+| [0182](0182-delegated-wildcard-fault-marked-and-vectored-grants.md) | Delegated, wildcard, fault-marked, and vectored grants (SOM-25) | Accepted |

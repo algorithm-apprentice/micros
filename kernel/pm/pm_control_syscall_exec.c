@@ -1,5 +1,6 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
+#include "kernel/grant/grant_ext_runtime.h"
 #include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/scheduler/sched_control_syscall.h"
@@ -54,6 +55,7 @@ static enum micros_syscall_return handle_exec_begin(
     if (
         micros_grant_commit_endpoint_cancel(grant_registry, &grants)
             != MICROS_GRANT_OK
+        || !micros_grant_ext_runtime_close_endpoint(begin.caller_endpoint)
     ) {
         micros_pm_control_syscall_fail(runtime);
     }
@@ -125,6 +127,7 @@ static enum micros_syscall_return handle_exec_finish(
     if (
         micros_grant_commit_endpoint_cancel(grant_registry, &grants)
             != MICROS_GRANT_OK
+        || !micros_grant_ext_runtime_close_endpoint(finish.caller_endpoint)
     ) {
         micros_pm_control_syscall_fail(runtime);
     }

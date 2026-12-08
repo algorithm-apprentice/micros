@@ -459,6 +459,15 @@
       }
     },
     {
+      "name": "riscv64-grant-ext-test",
+      "displayName": "RISC-V 64 delegated, wildcard, fault-marked, and vectored grant integration test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-grant-ext-test",
+      "cacheVariables": {
+        "MICROS_BUILD_GRANT_EXT_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-mfs-service-test",
       "inherits": "riscv64-debug",
       "binaryDir": "${sourceDir}/build/riscv64-mfs-service-test",
@@ -947,6 +956,13 @@
       "configurePreset": "riscv64-ipc-filter-test",
       "targets": [
         "test-qemu-ipc-filter"
+      ]
+    },
+    {
+      "name": "test-qemu-grant-ext",
+      "configurePreset": "riscv64-grant-ext-test",
+      "targets": [
+        "test-qemu-grant-ext"
       ]
     },
     {
@@ -1759,6 +1775,20 @@
         {
           "type": "build",
           "name": "test-qemu-ipc-filter"
+        }
+      ]
+    },
+    {
+      "name": "test-qemu-grant-ext",
+      "displayName": "Build and run the QEMU delegated, wildcard, fault-marked, and vectored grant test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-grant-ext-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-grant-ext"
         }
       ]
     },
