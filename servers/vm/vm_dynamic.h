@@ -107,6 +107,23 @@ struct micros_vm_dynamic_backend {
         uint32_t new_prot,
         uint32_t flags
     );
+    bool (*is_vfs_endpoint)(
+        void *context,
+        micros_endpoint_t endpoint
+    );
+    bool (*copy_from_grant)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint32_t grant
+    );
+    enum micros_syscall_abi_result (*load_page)(
+        void *context,
+        micros_endpoint_t endpoint,
+        uint64_t virtual_address,
+        uint64_t physical_address,
+        uint32_t prot,
+        uint32_t flags
+    );
 };
 
 void micros_vm_dynamic_handle_user_message(

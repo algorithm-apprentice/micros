@@ -114,7 +114,7 @@ static void release_empty_l0_table(
     }
 }
 
-static bool page_block_is_shared(
+static bool page_block_is_cow(
     const struct micros_vm_region_store *store,
     uint16_t page_node
 )
@@ -125,12 +125,39 @@ static bool page_block_is_shared(
         && (store->phys_blocks[block].flags & MICROS_VM_PHYS_BLOCK_KERNEL_SHARED) != 0;
 }
 
+static bool page_block_is_shared_rw(
+    const struct micros_vm_region_store *store,
+    uint16_t page_node
+)
+{
+    uint16_t block = store->pages[page_node].phys_block;
+
+    return block < MICROS_VM_PHYS_BLOCK_CAPACITY
+        && (store->phys_blocks[block].flags & MICROS_VM_PHYS_BLOCK_SHARED_RW) != 0;
+}
+
+static void detach_freed_object_page(
+    struct micros_vm_region_store *store,
+    uint16_t slot,
+    uint64_t va
+)
+{
+    uint16_t reg = micros_vm_region_find_containing(store, slot, va);
+
+    if (reg != MICROS_VM_NODE_NONE && store->regions[reg].shared_object != MICROS_VM_NODE_NONE) {
+        uint32_t page_idx = store->regions[reg].object_page_offset
+            + (uint32_t)((va - store->regions[reg].base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
+        (void)micros_vm_object_page_remove(store, store->regions[reg].shared_object, page_idx);
+    }
+}
+
 static bool materialize_page(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
     void *context,
     micros_endpoint_t endpoint,
     uint16_t slot,
+    uint16_t reg,
     uint64_t page_va,
     uint32_t prot,
     bool is_write_fault
@@ -145,9 +172,9 @@ static bool materialize_page(
         uint16_t block_idx = store->pages[existing].phys_block;
         uint64_t pa = store->phys_blocks[block_idx].physical_address;
         bool was_mapped = store->pages[existing].mapped != 0;
-        bool is_shared = page_block_is_shared(store, existing);
+        bool is_cow = page_block_is_cow(store, existing);
 
-        if (is_shared && is_write_fault) {
+        if (is_cow && is_write_fault) {
             uint32_t cow_flags = was_mapped
                 ? MICROS_VM_DYNAMIC_COW_FROM_MAPPED : MICROS_VM_DYNAMIC_COW_FROM_HIDDEN;
             uint64_t target_pa = pa;
@@ -193,7 +220,7 @@ static bool materialize_page(
         if (was_mapped) {
             return false;
         }
-        uint32_t effective_prot = is_shared ? (prot & ~MICROS_VM_PROT_WRITE) : prot;
+        uint32_t effective_prot = is_cow ? (prot & ~MICROS_VM_PROT_WRITE) : prot;
         if (effective_prot == MICROS_VM_PROT_NONE) {
             return false;
         }
@@ -210,6 +237,93 @@ static bool materialize_page(
         }
         ++store->tables[tbl].leaf_count;
         (void)micros_vm_page_set_state(store, slot, existing, effective_prot, true);
+        return true;
+    }
+
+    if (reg != MICROS_VM_NODE_NONE && store->regions[reg].shared_object != MICROS_VM_NODE_NONE) {
+        uint16_t obj_id = store->regions[reg].shared_object;
+        uint32_t page_idx = store->regions[reg].object_page_offset
+            + (uint32_t)((page_va - store->regions[reg].base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
+        uint16_t op = micros_vm_object_page_find(store, obj_id, page_idx);
+
+        if (op != MICROS_VM_NODE_NONE) {
+            uint16_t block_idx = store->object_pages[op].phys_block;
+            uint64_t pa = store->phys_blocks[block_idx].physical_address;
+
+            if (micros_vm_page_free_count(store) == 0
+                || store->phys_blocks[block_idx].ref_count == UINT32_MAX) {
+                return false;
+            }
+            if (!ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+                return false;
+            }
+            if (backend->map_page(
+                context, endpoint, page_va, pa, prot, MICROS_VM_DYNAMIC_MAP_SHARED_ATTACH
+            ) != MICROS_SYSCALL_ABI_OK) {
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                }
+                return false;
+            }
+            if (!micros_vm_page_insert_shared(store, slot, page_va, block_idx, prot, true, NULL)) {
+                (void)backend->unmap_page(context, endpoint, page_va, pa, MICROS_VM_DYNAMIC_UNMAP_MAPPED);
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                }
+                return false;
+            }
+            ++store->tables[tbl].leaf_count;
+            return true;
+        }
+        if (
+            micros_vm_page_free_count(store) == 0
+            || micros_vm_block_free_count(store) == 0
+            || micros_vm_object_page_free_count(store) == 0
+        ) {
+            return false;
+        }
+        uint64_t data_pa = 0;
+        uint16_t block_idx = MICROS_VM_NODE_NONE;
+
+        if (!backend->alloc_frame(context, &data_pa)) {
+            return false;
+        }
+        if (!ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+            backend->free_frame(context, data_pa);
+            return false;
+        }
+        if (backend->map_page(
+            context, endpoint, page_va, data_pa, prot, MICROS_VM_DYNAMIC_MAP_SHARED_NEW
+        ) != MICROS_SYSCALL_ABI_OK) {
+            if (table_created) {
+                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            }
+            backend->free_frame(context, data_pa);
+            return false;
+        }
+        if (!micros_vm_page_insert_shared_rw(
+            store, slot, page_va, data_pa, prot, true, NULL, &block_idx
+        )) {
+            (void)backend->unmap_page(context, endpoint, page_va, data_pa, MICROS_VM_DYNAMIC_UNMAP_MAPPED);
+            if (table_created) {
+                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            }
+            backend->free_frame(context, data_pa);
+            return false;
+        }
+        if (!micros_vm_object_page_insert(store, obj_id, page_idx, block_idx)) {
+            uint16_t p_node = micros_vm_page_find(store, slot, page_va);
+            (void)backend->unmap_page(context, endpoint, page_va, data_pa, MICROS_VM_DYNAMIC_UNMAP_MAPPED);
+            if (p_node != MICROS_VM_NODE_NONE) {
+                (void)micros_vm_page_remove(store, slot, p_node, NULL, NULL);
+            }
+            if (table_created) {
+                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            }
+            backend->free_frame(context, data_pa);
+            return false;
+        }
+        ++store->tables[tbl].leaf_count;
         return true;
     }
 
@@ -280,13 +394,25 @@ static bool unmap_resident_pages_in_range(
                 }
             }
         }
-        if (block_freed && freed_pa != 0) {
-            backend->free_frame(context, freed_pa);
+        if (block_freed) {
+            detach_freed_object_page(store, slot, va);
+            if (freed_pa != 0) {
+                backend->free_frame(context, freed_pa);
+            }
         }
         cur = next;
     }
     return true;
 }
+
+static enum micros_vm_user_result handle_munmap(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t slot,
+    const struct micros_vm_user_request *req
+);
 
 static enum micros_vm_user_result handle_mmap(
     struct micros_vm_region_store *store,
@@ -302,12 +428,33 @@ static enum micros_vm_user_result handle_mmap(
     uint64_t base = 0;
     uint64_t end = 0;
     uint16_t reg = MICROS_VM_NODE_NONE;
+    uint16_t shared_obj = MICROS_VM_NODE_NONE;
+    uint32_t max_prot = MICROS_VM_PROT_DEFINED_MASK;
+    uint32_t obj_page_off = 0;
+    bool is_priv;
+    bool is_shared;
+    bool is_anon;
+    bool is_fixed;
+    bool is_replace;
 
     if ((req->flags & ~MICROS_VM_MAP_DEFINED_MASK) != 0) {
         return MICROS_VM_USER_RESULT_MALFORMED;
     }
-    if ((req->flags & (MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS))
-        != (MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS)) {
+    is_priv = (req->flags & MICROS_VM_MAP_PRIVATE) != 0;
+    is_shared = (req->flags & MICROS_VM_MAP_SHARED) != 0;
+    is_anon = (req->flags & MICROS_VM_MAP_ANONYMOUS) != 0;
+    is_fixed = (req->flags & MICROS_VM_MAP_FIXED) != 0;
+    is_replace = (req->flags & MICROS_VM_MAP_FIXED_REPLACE) != 0;
+    if (is_priv == is_shared || (is_replace && !is_fixed)) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (is_anon && (req->backing_key != 0 || req->object_page_offset != 0)) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (is_priv && !is_anon && req->backing_key != 0) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (is_shared && !is_anon && req->backing_key == 0) {
         return MICROS_VM_USER_RESULT_MALFORMED;
     }
     if (!micros_vm_prot_is_valid(req->prot)) {
@@ -320,12 +467,19 @@ static enum micros_vm_user_result handle_mmap(
         return MICROS_VM_USER_RESULT_RANGE;
     }
     pages = (uint32_t)(req->length / MICROS_VM_DYNAMIC_PAGE_SIZE);
+    if (is_shared && !is_anon) {
+        if (req->object_page_offset > (uint64_t)(UINT32_MAX - pages)) {
+            return MICROS_VM_USER_RESULT_RANGE;
+        }
+        obj_page_off = (uint32_t)req->object_page_offset;
+    }
 
-    if ((req->flags & MICROS_VM_MAP_FIXED) != 0) {
+    if (is_fixed) {
         if (!align_range_in_dynamic_window(req->address, req->length, &end, &pages)) {
             return MICROS_VM_USER_RESULT_RANGE;
         }
-        if (micros_vm_region_first_overlapping(store, slot, req->address, end) != MICROS_VM_NODE_NONE) {
+        if (!is_replace
+            && micros_vm_region_first_overlapping(store, slot, req->address, end) != MICROS_VM_NODE_NONE) {
             return MICROS_VM_USER_RESULT_EXISTS;
         }
         base = req->address;
@@ -340,14 +494,85 @@ static enum micros_vm_user_result handle_mmap(
         end = base + req->length;
     }
 
-    if (!micros_vm_region_insert(store, slot, base, pages, req->prot, req->flags, &reg)) {
+    /* Validate VFS shared authorization before mutating any existing mapping! */
+    if (is_shared && !is_anon) {
+        struct micros_vm_process_dynamic *proc = &store->processes[slot];
+
+        if (!proc->shared_auth_active || proc->shared_auth_key != req->backing_key) {
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
+        max_prot = proc->shared_auth_max_prot;
+        proc->shared_auth_active = 0;
+        proc->shared_auth_key = 0;
+        proc->shared_auth_max_prot = 0;
+        if ((req->prot & ~max_prot) != 0) {
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
+    }
+
+    /* Pre-check region & shared-object capacity before MAP_FIXED_REPLACE unmaps anything. */
+    if (is_replace) {
+        uint16_t ov = micros_vm_region_first_overlapping(store, slot, base, end);
+        uint32_t needed_regs = 1;
+
+        if (ov != MICROS_VM_NODE_NONE) {
+            uint64_t ov_base = store->regions[ov].base;
+            uint64_t ov_end = ov_base + (uint64_t)store->regions[ov].page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
+            if (ov_base < base && end < ov_end) {
+                needed_regs = 2;
+            }
+        }
+        if (micros_vm_region_free_count(store) < needed_regs) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+    } else if (micros_vm_region_free_count(store) == 0) {
+        return MICROS_VM_USER_RESULT_NO_SPACE;
+    }
+
+    if (is_shared) {
+        uint16_t existing_obj = is_anon
+            ? MICROS_VM_NODE_NONE
+            : micros_vm_shared_object_find_by_key(store, req->backing_key);
+        if (existing_obj == MICROS_VM_NODE_NONE && micros_vm_shared_object_free_count(store) == 0) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+        if (existing_obj != MICROS_VM_NODE_NONE
+            && store->shared_objects[existing_obj].ref_count == UINT32_MAX) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+    }
+
+    if (is_replace && micros_vm_region_first_overlapping(store, slot, base, end) != MICROS_VM_NODE_NONE) {
+        struct micros_vm_user_request unmap_req = {
+            .type = MICROS_VM_MESSAGE_MUNMAP, .address = base, .length = req->length,
+        };
+        enum micros_vm_user_result ur = handle_munmap(store, backend, context, endpoint, slot, &unmap_req);
+
+        if (ur != MICROS_VM_USER_RESULT_OK) {
+            return ur;
+        }
+    }
+
+    if (is_shared) {
+        if (!micros_vm_shared_object_acquire(store, is_anon ? 0 : req->backing_key, &shared_obj)) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+    }
+
+    if (!micros_vm_region_insert_ext(
+        store, slot, base, pages, req->prot, max_prot,
+        req->flags & ~MICROS_VM_MAP_FIXED_REPLACE, shared_obj, obj_page_off, &reg
+    )) {
+        if (shared_obj != MICROS_VM_NODE_NONE) {
+            micros_vm_shared_object_release(store, shared_obj);
+        }
         return MICROS_VM_USER_RESULT_NO_SPACE;
     }
 
     if ((req->flags & MICROS_VM_MAP_POPULATE) != 0 && req->prot != MICROS_VM_PROT_NONE) {
         for (uint32_t i = 0; i < pages; ++i) {
             uint64_t page_va = base + (uint64_t)i * MICROS_VM_DYNAMIC_PAGE_SIZE;
-            if (!materialize_page(store, backend, context, endpoint, slot, page_va, req->prot, false)) {
+            if (!materialize_page(store, backend, context, endpoint, slot, reg, page_va, req->prot, false)) {
                 unmap_resident_pages_in_range(store, backend, context, endpoint, slot, base, page_va);
                 (void)micros_vm_region_remove(store, slot, reg);
                 return MICROS_VM_USER_RESULT_NO_SPACE;
@@ -376,14 +601,25 @@ static enum micros_vm_user_result handle_munmap(
     if (!align_range_in_dynamic_window(req->address, req->length, &end, &pages)) {
         return MICROS_VM_USER_RESULT_RANGE;
     }
-    /* Pre-check if splitting a single enclosing region requires 1 free node. */
+    /* Pre-check region split node & shared_object refcount capacity before mutating anything. */
     cur = micros_vm_region_first_overlapping(store, slot, req->address, end);
-    if (cur != MICROS_VM_NODE_NONE) {
+    while (cur != MICROS_VM_NODE_NONE && store->regions[cur].base < end) {
         uint64_t reg_base = store->regions[cur].base;
         uint64_t reg_end = reg_base + (uint64_t)store->regions[cur].page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
-        if (reg_base < req->address && end < reg_end && micros_vm_region_free_count(store) == 0) {
-            return MICROS_VM_USER_RESULT_NO_SPACE;
+        uint16_t sobj = store->regions[cur].shared_object;
+
+        if (reg_base < req->address && end < reg_end) {
+            if (micros_vm_region_free_count(store) == 0
+                || (sobj != MICROS_VM_NODE_NONE
+                    && store->shared_objects[sobj].ref_count == UINT32_MAX)) {
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
+        } else if (reg_base >= req->address && reg_end > end) {
+            if (sobj != MICROS_VM_NODE_NONE && store->shared_objects[sobj].ref_count == UINT32_MAX) {
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
         }
+        cur = micros_vm_region_next(store, cur);
     }
 
     if (!unmap_resident_pages_in_range(store, backend, context, endpoint, slot, req->address, end)) {
@@ -400,9 +636,20 @@ static enum micros_vm_user_result handle_munmap(
             uint16_t right = MICROS_VM_NODE_NONE;
             uint32_t right_pages = (uint32_t)((reg_end - end) / MICROS_VM_DYNAMIC_PAGE_SIZE);
             uint32_t prot = store->regions[cur].prot;
+            uint32_t max_prot = store->regions[cur].max_prot;
             uint32_t flags = store->regions[cur].flags;
+            uint16_t sobj = store->regions[cur].shared_object;
+            uint32_t right_off = sobj != MICROS_VM_NODE_NONE
+                ? store->regions[cur].object_page_offset
+                    + (uint32_t)((end - reg_base) / MICROS_VM_DYNAMIC_PAGE_SIZE)
+                : 0;
+            if (sobj != MICROS_VM_NODE_NONE) {
+                (void)micros_vm_shared_object_retain(store, sobj);
+            }
             store->regions[cur].page_count = (uint32_t)((req->address - reg_base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
-            (void)micros_vm_region_insert(store, slot, end, right_pages, prot, flags, &right);
+            (void)micros_vm_region_insert_ext(
+                store, slot, end, right_pages, prot, max_prot, flags, sobj, right_off, &right
+            );
             break;
         }
         if (reg_base < req->address) {
@@ -411,11 +658,21 @@ static enum micros_vm_user_result handle_munmap(
             cur = micros_vm_region_first_overlapping(store, slot, req->address, end);
         } else if (reg_end > end) {
             /* Trim left head of region: re-insert with shifted base to preserve AVL key order. */
+            uint32_t trim_pages = (uint32_t)((end - reg_base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
             uint32_t new_pages = (uint32_t)((reg_end - end) / MICROS_VM_DYNAMIC_PAGE_SIZE);
             uint32_t prot = store->regions[cur].prot;
+            uint32_t max_prot = store->regions[cur].max_prot;
             uint32_t flags = store->regions[cur].flags;
+            uint16_t sobj = store->regions[cur].shared_object;
+            uint32_t new_off = sobj != MICROS_VM_NODE_NONE
+                ? store->regions[cur].object_page_offset + trim_pages : 0;
+            if (sobj != MICROS_VM_NODE_NONE) {
+                (void)micros_vm_shared_object_retain(store, sobj);
+            }
             (void)micros_vm_region_remove(store, slot, cur);
-            (void)micros_vm_region_insert(store, slot, end, new_pages, prot, flags, NULL);
+            (void)micros_vm_region_insert_ext(
+                store, slot, end, new_pages, prot, max_prot, flags, sobj, new_off, NULL
+            );
             break;
         } else {
             /* Completely covered by [start, end). */
@@ -450,17 +707,28 @@ static enum micros_vm_user_result handle_mprotect(
         return MICROS_VM_USER_RESULT_NOT_MAPPED;
     }
 
-    /* Count boundary splits needed before mutating anything. */
+    /* Count boundary splits and enforce max_prot before mutating anything. */
     cur = micros_vm_region_first_overlapping(store, slot, req->address, end);
     while (cur != MICROS_VM_NODE_NONE && store->regions[cur].base < end) {
         uint64_t reg_base = store->regions[cur].base;
         uint64_t reg_end = reg_base + (uint64_t)store->regions[cur].page_count * MICROS_VM_DYNAMIC_PAGE_SIZE;
+        uint16_t sobj = store->regions[cur].shared_object;
+        uint32_t reg_splits = 0;
+
+        if ((req->prot & ~store->regions[cur].max_prot) != 0) {
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
         if (reg_base < req->address && store->regions[cur].prot != req->prot) {
-            ++splits_needed;
+            ++reg_splits;
         }
         if (reg_end > end && store->regions[cur].prot != req->prot) {
-            ++splits_needed;
+            ++reg_splits;
         }
+        if (sobj != MICROS_VM_NODE_NONE
+            && reg_splits > UINT32_MAX - store->shared_objects[sobj].ref_count) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+        splits_needed += reg_splits;
         cur = micros_vm_region_next(store, cur);
     }
     if (splits_needed > micros_vm_region_free_count(store)) {
@@ -474,8 +742,8 @@ static enum micros_vm_user_result handle_mprotect(
 
     while (p != MICROS_VM_NODE_NONE && store->pages[p].virtual_address < end) {
         if (store->pages[p].mapped == 1) {
-            bool is_shared = page_block_is_shared(store, p);
-            uint32_t target_prot = (req->prot == MICROS_VM_PROT_NONE || !is_shared)
+            bool is_cow = page_block_is_cow(store, p);
+            uint32_t target_prot = (req->prot == MICROS_VM_PROT_NONE || !is_cow)
                 ? req->prot : (req->prot & ~MICROS_VM_PROT_WRITE);
             if (store->pages[p].prot != target_prot) {
                 uint64_t va = store->pages[p].virtual_address;
@@ -511,8 +779,8 @@ static enum micros_vm_user_result handle_mprotect(
             } else if (store->pages[rb].mapped == 1) {
                 uint16_t reg = micros_vm_region_find_containing(store, slot, va);
                 if (reg != MICROS_VM_NODE_NONE) {
-                    bool is_shared = page_block_is_shared(store, rb);
-                    uint32_t orig_prot = is_shared
+                    bool is_cow = page_block_is_cow(store, rb);
+                    uint32_t orig_prot = is_cow
                         ? (store->regions[reg].prot & ~MICROS_VM_PROT_WRITE)
                         : store->regions[reg].prot;
                     if (store->pages[rb].prot != orig_prot) {
@@ -576,6 +844,274 @@ static enum micros_vm_user_result handle_mprotect(
     return MICROS_VM_USER_RESULT_OK;
 }
 
+static enum micros_vm_user_result handle_populate_page(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t endpoint,
+    uint16_t slot,
+    const struct micros_vm_user_request *req
+)
+{
+    uint64_t va = req->address;
+    uint32_t grant = req->reserved;
+    bool overwrite = (req->flags & MICROS_VM_POPULATE_OVERWRITE) != 0;
+    uint16_t reg;
+    uint16_t existing;
+    uint32_t prot;
+    bool mapped;
+    uint16_t obj_id;
+    uint16_t middle_index;
+    uint16_t tbl = MICROS_VM_NODE_NONE;
+    bool table_created = false;
+
+    if ((req->flags & ~MICROS_VM_POPULATE_OVERWRITE) != 0 || grant == 0) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (
+        va < MICROS_VM_DYNAMIC_BASE
+        || va >= MICROS_VM_DYNAMIC_LIMIT
+        || (va & (MICROS_VM_DYNAMIC_PAGE_SIZE - 1U)) != 0
+    ) {
+        return MICROS_VM_USER_RESULT_RANGE;
+    }
+    if (backend->copy_from_grant == NULL || backend->load_page == NULL) {
+        return MICROS_VM_USER_RESULT_STATE;
+    }
+    reg = micros_vm_region_find_containing(store, slot, va);
+    if (reg == MICROS_VM_NODE_NONE) {
+        return MICROS_VM_USER_RESULT_NOT_MAPPED;
+    }
+    prot = store->regions[reg].prot;
+    mapped = prot != MICROS_VM_PROT_NONE;
+    obj_id = store->regions[reg].shared_object;
+    middle_index = va_middle_index(va);
+    existing = micros_vm_page_find(store, slot, va);
+
+    if (existing != MICROS_VM_NODE_NONE) {
+        if (!overwrite) {
+            return MICROS_VM_USER_RESULT_OK;
+        }
+        if (!page_block_is_shared_rw(store, existing)) {
+            return MICROS_VM_USER_RESULT_STATE;
+        }
+        uint64_t pa = store->phys_blocks[store->pages[existing].phys_block].physical_address;
+        uint32_t cur_prot = store->pages[existing].mapped != 0
+            ? store->pages[existing].prot : MICROS_VM_PROT_NONE;
+
+        if (!backend->copy_from_grant(context, endpoint, grant)) {
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
+        if (backend->load_page(
+            context, endpoint, va, pa, cur_prot, MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED
+        ) != MICROS_SYSCALL_ABI_OK) {
+            return MICROS_VM_USER_RESULT_STATE;
+        }
+        return MICROS_VM_USER_RESULT_OK;
+    }
+
+    if (obj_id != MICROS_VM_NODE_NONE) {
+        uint32_t page_idx = store->regions[reg].object_page_offset
+            + (uint32_t)((va - store->regions[reg].base) / MICROS_VM_DYNAMIC_PAGE_SIZE);
+        uint16_t op = micros_vm_object_page_find(store, obj_id, page_idx);
+
+        if (op != MICROS_VM_NODE_NONE) {
+            uint16_t block_idx = store->object_pages[op].phys_block;
+            uint64_t pa = store->phys_blocks[block_idx].physical_address;
+
+            if (micros_vm_page_free_count(store) == 0
+                || store->phys_blocks[block_idx].ref_count == UINT32_MAX) {
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
+            if (mapped
+                && !ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
+            if (backend->map_page(
+                context, endpoint, va, pa, prot, MICROS_VM_DYNAMIC_MAP_SHARED_ATTACH
+            ) != MICROS_SYSCALL_ABI_OK) {
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                }
+                return MICROS_VM_USER_RESULT_STATE;
+            }
+            if (!micros_vm_page_insert_shared(store, slot, va, block_idx, prot, mapped, NULL)) {
+                (void)backend->unmap_page(
+                    context, endpoint, va, pa,
+                    mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
+                );
+                if (table_created) {
+                    release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+                }
+                return MICROS_VM_USER_RESULT_NO_SPACE;
+            }
+            if (mapped) {
+                ++store->tables[tbl].leaf_count;
+            }
+            if (overwrite) {
+                if (!backend->copy_from_grant(context, endpoint, grant)) {
+                    return MICROS_VM_USER_RESULT_ACCESS;
+                }
+                if (backend->load_page(
+                    context, endpoint, va, pa, prot, MICROS_VM_DYNAMIC_MAP_OVERWRITE_SHARED
+                ) != MICROS_SYSCALL_ABI_OK) {
+                    return MICROS_VM_USER_RESULT_STATE;
+                }
+            }
+            return MICROS_VM_USER_RESULT_OK;
+        }
+
+        if (
+            micros_vm_page_free_count(store) == 0
+            || micros_vm_block_free_count(store) == 0
+            || micros_vm_object_page_free_count(store) == 0
+        ) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+        uint64_t data_pa = 0;
+        uint16_t block_idx = MICROS_VM_NODE_NONE;
+
+        if (!backend->copy_from_grant(context, endpoint, grant)) {
+            return MICROS_VM_USER_RESULT_ACCESS;
+        }
+        if (!backend->alloc_frame(context, &data_pa)) {
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+        if (mapped
+            && !ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+            backend->free_frame(context, data_pa);
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+        if (backend->load_page(
+            context, endpoint, va, data_pa, prot, MICROS_VM_DYNAMIC_MAP_LOAD_SHARED
+        ) != MICROS_SYSCALL_ABI_OK) {
+            if (table_created) {
+                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            }
+            backend->free_frame(context, data_pa);
+            return MICROS_VM_USER_RESULT_STATE;
+        }
+        if (!micros_vm_page_insert_shared_rw(
+            store, slot, va, data_pa, prot, mapped, NULL, &block_idx
+        )) {
+            (void)backend->unmap_page(
+                context, endpoint, va, data_pa,
+                mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
+            );
+            if (table_created) {
+                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            }
+            backend->free_frame(context, data_pa);
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+        if (!micros_vm_object_page_insert(store, obj_id, page_idx, block_idx)) {
+            uint16_t p_node = micros_vm_page_find(store, slot, va);
+            (void)backend->unmap_page(
+                context, endpoint, va, data_pa,
+                mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
+            );
+            if (p_node != MICROS_VM_NODE_NONE) {
+                (void)micros_vm_page_remove(store, slot, p_node, NULL, NULL);
+            }
+            if (table_created) {
+                release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+            }
+            backend->free_frame(context, data_pa);
+            return MICROS_VM_USER_RESULT_NO_SPACE;
+        }
+        if (mapped) {
+            ++store->tables[tbl].leaf_count;
+        }
+        return MICROS_VM_USER_RESULT_OK;
+    }
+
+    if (micros_vm_page_free_count(store) == 0 || micros_vm_block_free_count(store) == 0) {
+        return MICROS_VM_USER_RESULT_NO_SPACE;
+    }
+    uint64_t data_pa = 0;
+
+    if (!backend->copy_from_grant(context, endpoint, grant)) {
+        return MICROS_VM_USER_RESULT_ACCESS;
+    }
+    if (!backend->alloc_frame(context, &data_pa)) {
+        return MICROS_VM_USER_RESULT_NO_SPACE;
+    }
+    if (mapped
+        && !ensure_l0_table(store, backend, context, endpoint, slot, middle_index, &tbl, &table_created)) {
+        backend->free_frame(context, data_pa);
+        return MICROS_VM_USER_RESULT_NO_SPACE;
+    }
+    if (backend->load_page(
+        context, endpoint, va, data_pa, prot, MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE
+    ) != MICROS_SYSCALL_ABI_OK) {
+        if (table_created) {
+            release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+        }
+        backend->free_frame(context, data_pa);
+        return MICROS_VM_USER_RESULT_STATE;
+    }
+    if (!micros_vm_page_insert(store, slot, va, data_pa, prot, mapped, NULL)) {
+        (void)backend->unmap_page(
+            context, endpoint, va, data_pa,
+            mapped ? MICROS_VM_DYNAMIC_UNMAP_MAPPED : MICROS_VM_DYNAMIC_UNMAP_HIDDEN
+        );
+        if (table_created) {
+            release_empty_l0_table(store, backend, context, endpoint, slot, middle_index);
+        }
+        backend->free_frame(context, data_pa);
+        return MICROS_VM_USER_RESULT_NO_SPACE;
+    }
+    if (mapped) {
+        ++store->tables[tbl].leaf_count;
+    }
+    return MICROS_VM_USER_RESULT_OK;
+}
+
+static enum micros_vm_user_result handle_msync_check(
+    const struct micros_vm_region_store *store,
+    uint16_t slot,
+    const struct micros_vm_user_request *req
+)
+{
+    uint64_t end = 0;
+    uint32_t pages = 0;
+
+    if (!align_range_in_dynamic_window(req->address, req->length, &end, &pages)) {
+        return MICROS_VM_USER_RESULT_NOT_MAPPED;
+    }
+    return micros_vm_region_range_is_covered(store, slot, req->address, end)
+        ? MICROS_VM_USER_RESULT_OK : MICROS_VM_USER_RESULT_NOT_MAPPED;
+}
+
+static enum micros_vm_user_result handle_authorize_shared(
+    struct micros_vm_region_store *store,
+    const struct micros_vm_dynamic_backend *backend,
+    void *context,
+    micros_endpoint_t source,
+    const struct micros_vm_user_request *req
+)
+{
+    uint16_t target_slot = 0;
+
+    if (backend->is_vfs_endpoint == NULL || !backend->is_vfs_endpoint(context, source)) {
+        return MICROS_VM_USER_RESULT_CALLER;
+    }
+    if (
+        req->backing_key == 0
+        || (req->prot & ~MICROS_VM_PROT_DEFINED_MASK) != 0
+        || (req->prot & MICROS_VM_PROT_READ) == 0
+    ) {
+        return MICROS_VM_USER_RESULT_MALFORMED;
+    }
+    if (!backend->resolve_application(context, (micros_endpoint_t)req->reserved, &target_slot)) {
+        return MICROS_VM_USER_RESULT_CALLER;
+    }
+    store->processes[target_slot].shared_auth_key = req->backing_key;
+    store->processes[target_slot].shared_auth_max_prot = (uint8_t)req->prot;
+    store->processes[target_slot].shared_auth_active = 1;
+    return MICROS_VM_USER_RESULT_OK;
+}
+
 void micros_vm_dynamic_handle_user_message(
     struct micros_vm_region_store *store,
     const struct micros_vm_dynamic_backend *backend,
@@ -594,6 +1130,11 @@ void micros_vm_dynamic_handle_user_message(
         micros_vm_user_encode_reply(request->type, result, 0, reply);
         return;
     }
+    if (decoded.type == MICROS_VM_MESSAGE_AUTHORIZE_SHARED) {
+        result = handle_authorize_shared(store, backend, context, request->source, &decoded);
+        micros_vm_user_encode_reply(decoded.type, result, 0, reply);
+        return;
+    }
     if (!backend->resolve_application(context, request->source, &slot)) {
         micros_vm_user_encode_reply(decoded.type, MICROS_VM_USER_RESULT_CALLER, 0, reply);
         return;
@@ -602,8 +1143,12 @@ void micros_vm_dynamic_handle_user_message(
         result = handle_mmap(store, backend, context, request->source, slot, &decoded, &mapped_address);
     } else if (decoded.type == MICROS_VM_MESSAGE_MUNMAP) {
         result = handle_munmap(store, backend, context, request->source, slot, &decoded);
-    } else {
+    } else if (decoded.type == MICROS_VM_MESSAGE_MPROTECT) {
         result = handle_mprotect(store, backend, context, request->source, slot, &decoded);
+    } else if (decoded.type == MICROS_VM_MESSAGE_POPULATE_PAGE) {
+        result = handle_populate_page(store, backend, context, request->source, slot, &decoded);
+    } else {
+        result = handle_msync_check(store, slot, &decoded);
     }
     micros_vm_user_encode_reply(decoded.type, result, mapped_address, reply);
 }
@@ -640,7 +1185,7 @@ bool micros_vm_dynamic_handle_page_fault(
             == MICROS_SYSCALL_ABI_OK;
     }
     if (!materialize_page(
-        store, backend, context, fault->endpoint, slot, page_va,
+        store, backend, context, fault->endpoint, slot, reg, page_va,
         store->regions[reg].prot, fault->cause == FAULT_CAUSE_STORE_PAGE
     )) {
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
@@ -693,8 +1238,11 @@ static bool release_process_dynamic_state(
                 --store->tables[tbl].leaf_count;
             }
         }
-        if (block_freed && freed_pa != 0) {
-            backend->free_frame(context, freed_pa);
+        if (block_freed) {
+            detach_freed_object_page(store, process_slot, va);
+            if (freed_pa != 0) {
+                backend->free_frame(context, freed_pa);
+            }
         }
         cur = next;
     }
@@ -723,7 +1271,7 @@ static bool release_process_dynamic_state(
         backend->free_frame(context, pa);
     }
 
-    /* 3. Remove all remaining region nodes and reset hint. */
+    /* 3. Remove all remaining region nodes and reset hint + shared_auth. */
     while (store->processes[process_slot].region_root != MICROS_VM_NODE_NONE) {
         uint16_t reg = store->processes[process_slot].region_root;
         if (!micros_vm_region_remove(store, process_slot, reg)) {
@@ -731,6 +1279,9 @@ static bool release_process_dynamic_state(
         }
     }
     store->processes[process_slot].next_hint = MICROS_VM_DYNAMIC_BASE;
+    store->processes[process_slot].shared_auth_active = 0;
+    store->processes[process_slot].shared_auth_key = 0;
+    store->processes[process_slot].shared_auth_max_prot = 0;
     return true;
 }
 
@@ -875,6 +1426,24 @@ bool micros_vm_dynamic_clone_fork(
         cur = next;
     }
 
+    /* Pre-check shared_object refcount overflow across all parent regions. */
+    cur = micros_vm_region_first_overlapping(
+        store, parent_slot, MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_LIMIT
+    );
+    while (cur != MICROS_VM_NODE_NONE) {
+        uint16_t sobj = store->regions[cur].shared_object;
+        if (sobj != MICROS_VM_NODE_NONE) {
+            if (sobj >= MICROS_VM_SHARED_OBJECT_CAPACITY || !store->shared_objects[sobj].in_use) {
+                return false;
+            }
+            if (store->shared_objects[sobj].ref_count > UINT32_MAX - parent->region_count) {
+                *result_out = MICROS_VM_CONTROL_RESULT_NO_SPACE;
+                return true;
+            }
+        }
+        cur = micros_vm_region_next(store, cur);
+    }
+
     /* Pre-allocate all dynamic L0 table frames up front so OOM cannot occur mid-clone. */
     for (alloc_count = 0; alloc_count < table_count; ++alloc_count) {
         store->fork_staging_tables[alloc_count] = 0;
@@ -922,7 +1491,7 @@ bool micros_vm_dynamic_clone_fork(
         return false;
     }
 
-    /* 2. Share every resident and hidden dynamic page COW under VM_SHARED. */
+    /* 2. Share every resident and hidden dynamic page (COW VM_SHARED or writable VM_SHARED_RW). */
     cur = micros_vm_page_lower_bound(store, parent_slot, MICROS_VM_DYNAMIC_BASE);
     while (cur != MICROS_VM_NODE_NONE) {
         uint16_t next = micros_vm_page_next(store, cur);
@@ -930,10 +1499,12 @@ bool micros_vm_dynamic_clone_fork(
         uint16_t phys_block = store->pages[cur].phys_block;
         uint64_t pa = store->phys_blocks[phys_block].physical_address;
         bool was_mapped = store->pages[cur].mapped != 0;
+        bool is_shared_rw = page_block_is_shared_rw(store, cur);
         uint32_t share_flags = was_mapped
             ? MICROS_VM_DYNAMIC_FORK_SHARE_MAPPED : MICROS_VM_DYNAMIC_FORK_SHARE_HIDDEN;
         uint32_t child_prot = was_mapped
-            ? (store->pages[cur].prot & ~MICROS_VM_PROT_WRITE) : MICROS_VM_PROT_NONE;
+            ? (is_shared_rw ? store->pages[cur].prot : (store->pages[cur].prot & ~MICROS_VM_PROT_WRITE))
+            : MICROS_VM_PROT_NONE;
 
         if (
             backend->fork_share_page(
@@ -947,7 +1518,7 @@ bool micros_vm_dynamic_clone_fork(
             }
             return false;
         }
-        if (was_mapped) {
+        if (was_mapped && !is_shared_rw) {
             store->pages[cur].prot = (uint8_t)child_prot;
         }
         if (!micros_vm_page_insert_shared(
@@ -973,10 +1544,18 @@ bool micros_vm_dynamic_clone_fork(
     while (cur != MICROS_VM_NODE_NONE) {
         uint16_t next = micros_vm_region_next(store, cur);
         const struct micros_vm_region_node *reg = &store->regions[cur];
+        uint16_t sobj = reg->shared_object;
 
-        if (!micros_vm_region_insert(
-            store, child_slot, reg->base, reg->page_count, reg->prot, reg->flags, NULL
+        if (sobj != MICROS_VM_NODE_NONE && !micros_vm_shared_object_retain(store, sobj)) {
+            return false;
+        }
+        if (!micros_vm_region_insert_ext(
+            store, child_slot, reg->base, reg->page_count, reg->prot, reg->max_prot,
+            reg->flags, sobj, reg->object_page_offset, NULL
         )) {
+            if (sobj != MICROS_VM_NODE_NONE) {
+                micros_vm_shared_object_release(store, sobj);
+            }
             return false;
         }
         cur = next;

@@ -8,6 +8,7 @@
 #include "servers/vm/vm_internal.h"
 
 static struct micros_vm_region_store vm_region_store;
+static uint8_t vm_populate_page[MICROS_VM_DYNAMIC_PAGE_SIZE];
 
 static size_t application_slot(micros_endpoint_t endpoint)
 {
@@ -138,7 +139,10 @@ static enum micros_syscall_abi_result rt_map_page(
         prot, flags, 0, MICROS_SYSCALL_ABI_VM_DYNAMIC
     );
 
-    if (result == MICROS_SYSCALL_ABI_OK && flags == MICROS_VM_DYNAMIC_MAP_ZERO_NEW) {
+    if (
+        result == MICROS_SYSCALL_ABI_OK
+        && (flags == MICROS_VM_DYNAMIC_MAP_ZERO_NEW || flags == MICROS_VM_DYNAMIC_MAP_SHARED_NEW)
+    ) {
         uint64_t frame = 0;
         if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
             __builtin_trap();
@@ -313,6 +317,59 @@ static enum micros_syscall_abi_result rt_cow_split(
     return (enum micros_syscall_abi_result)result;
 }
 
+static bool rt_is_vfs_endpoint(void *context, micros_endpoint_t endpoint)
+{
+    const struct micros_vm_service *service = context;
+
+    return service != NULL && endpoint == service->bindings.vfs;
+}
+
+static bool rt_copy_from_grant(void *context, micros_endpoint_t endpoint, uint32_t grant)
+{
+    micros_runtime_result_t status;
+
+    (void)context;
+    status = micros_runtime_grant_copy_from(
+        endpoint, grant, 0, (uintptr_t)vm_populate_page, sizeof(vm_populate_page)
+    );
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        vm_core_zero_bytes(vm_populate_page, sizeof(vm_populate_page));
+        return false;
+    }
+    return true;
+}
+
+static enum micros_syscall_abi_result rt_load_page(
+    void *context,
+    micros_endpoint_t endpoint,
+    uint64_t virtual_address,
+    uint64_t physical_address,
+    uint32_t prot,
+    uint32_t flags
+)
+{
+    struct micros_vm_service *service = context;
+    struct micros_vm_state *state = service->state;
+    micros_runtime_result_t result = micros_runtime_raw_syscall(
+        MICROS_VM_DYNAMIC_MAP_PAGE, endpoint, virtual_address, physical_address,
+        prot, flags, (uintptr_t)vm_populate_page, MICROS_SYSCALL_ABI_VM_DYNAMIC
+    );
+
+    vm_core_zero_bytes(vm_populate_page, sizeof(vm_populate_page));
+    if (
+        result == MICROS_SYSCALL_ABI_OK
+        && (flags == MICROS_VM_DYNAMIC_MAP_LOAD_PRIVATE || flags == MICROS_VM_DYNAMIC_MAP_LOAD_SHARED)
+    ) {
+        uint64_t frame = 0;
+        if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
+            __builtin_trap();
+        }
+        state->boot_info->frame_states[frame] = MICROS_VM_LOCAL_FRAME_PROCESS_WIRED;
+        ++state->dynamic_wired_count;
+    }
+    return (enum micros_syscall_abi_result)result;
+}
+
 static const struct micros_vm_dynamic_backend runtime_backend = {
     .alloc_frame = rt_alloc_frame,
     .free_frame = rt_free_frame,
@@ -330,6 +387,9 @@ static const struct micros_vm_dynamic_backend runtime_backend = {
     .fork_install_table = rt_fork_install_table,
     .fork_share_page = rt_fork_share_page,
     .cow_split = rt_cow_split,
+    .is_vfs_endpoint = rt_is_vfs_endpoint,
+    .copy_from_grant = rt_copy_from_grant,
+    .load_page = rt_load_page,
 };
 
 void micros_vm_dynamic_runtime_init(void)

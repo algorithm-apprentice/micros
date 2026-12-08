@@ -86,6 +86,9 @@ void micros_service_main(void)
             message.type == MICROS_VM_MESSAGE_MMAP
             || message.type == MICROS_VM_MESSAGE_MUNMAP
             || message.type == MICROS_VM_MESSAGE_MPROTECT
+            || message.type == MICROS_VM_MESSAGE_POPULATE_PAGE
+            || message.type == MICROS_VM_MESSAGE_MSYNC_CHECK
+            || message.type == MICROS_VM_MESSAGE_AUTHORIZE_SHARED
         ) {
             if (
                 context->control_mode != VM_SERVER_CONTROL_READY
