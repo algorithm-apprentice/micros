@@ -29,6 +29,7 @@ bool micros_ipc_abi_test_run(void)
         },
         {MICROS_IPC_ERROR_CAPACITY, MICROS_IPC_ABI_CAPACITY},
         {MICROS_IPC_ERROR_WOULD_BLOCK, MICROS_IPC_ABI_WOULD_BLOCK},
+        {MICROS_IPC_ERROR_TIMED_OUT, MICROS_IPC_ABI_TIMED_OUT},
     };
     uint64_t output;
     size_t index;
@@ -42,6 +43,7 @@ bool micros_ipc_abi_test_run(void)
         || MICROS_IPC_ABI_NOTIFY != 6
         || MICROS_IPC_ABI_SENDNB != 21
         || MICROS_IPC_ABI_SENDA != 22
+        || MICROS_IPC_ABI_IPC_FILTER != 23
     ) {
         return false;
     }

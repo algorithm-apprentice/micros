@@ -1,4 +1,5 @@
 #include "kernel/ipc/ipc_async.h"
+#include "kernel/ipc/ipc_filter.h"
 #include "kernel/ipc/ipc_internal.h"
 
 static enum micros_ipc_error prepare_authorized_sender(
@@ -28,6 +29,7 @@ static enum micros_ipc_error prepare_authorized_sender(
 
 static enum micros_ipc_error send_selected(
     struct micros_endpoint_registry *registry,
+    const struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     const struct ipc_participant *sender,
     const struct micros_endpoint_selection *destination,
@@ -38,9 +40,9 @@ static enum micros_ipc_error send_selected(
 {
     struct ipc_queue_selection receiver;
     struct micros_thread *tail;
-    enum micros_ipc_error error = ipc_select_queue(
-        registry, objects, destination, MICROS_IPC_QUEUE_RECEIVER,
-        sender->endpoint.record->value, &receiver
+    enum micros_ipc_error error = ipc_select_queue_filtered(
+        registry, filter_reg, objects, destination, MICROS_IPC_QUEUE_RECEIVER,
+        sender->endpoint.record->value, message->type, &receiver
     );
 
     if (error == MICROS_IPC_OK) {
@@ -66,8 +68,9 @@ static enum micros_ipc_error send_selected(
     return MICROS_IPC_OK;
 }
 
-enum micros_ipc_error micros_ipc_send(
+enum micros_ipc_error micros_ipc_send_with_filter(
     struct micros_endpoint_registry *registry,
+    const struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     micros_endpoint_t destination,
@@ -91,12 +94,26 @@ enum micros_ipc_error micros_ipc_send(
         return error;
     }
     ipc_canonicalize_message(&snapshot, message, sender.endpoint.record->value, 0);
-    return send_selected(registry, objects, &sender, &target, &snapshot, 0, 0);
+    return send_selected(registry, filter_reg, objects, &sender, &target, &snapshot, 0, 0);
 }
 
-enum micros_ipc_error micros_ipc_receive_with_async(
+enum micros_ipc_error micros_ipc_send(
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle handle,
+    micros_endpoint_t destination,
+    const struct micros_ipc_message *message
+)
+{
+    return micros_ipc_send_with_filter(
+        registry, micros_ipc_filter_bound_runtime_registry(), objects, handle, destination, message
+    );
+}
+
+enum micros_ipc_error micros_ipc_receive_with_async_and_filter(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
+    struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     micros_endpoint_t source,
@@ -122,14 +139,16 @@ enum micros_ipc_error micros_ipc_receive_with_async(
     if (error != MICROS_IPC_OK) {
         return error;
     }
-    error = ipc_select_receive_with_async(
-        registry, async_reg, objects, &receiver, source, receive_buffer, &selection
+    error = ipc_select_receive_with_async_and_filter(
+        registry, async_reg, filter_reg, objects, &receiver, source, receive_buffer, &selection
     );
     if (error != MICROS_IPC_OK) {
         return error;
     }
     if (selection.choice != IPC_RECEIVE_WAIT) {
-        return ipc_deliver_selected_receive_with_async(registry, async_reg, objects, &selection);
+        return ipc_deliver_selected_receive_with_async_and_filter(
+            registry, async_reg, filter_reg, objects, &selection
+        );
     }
     error = ipc_preflight_deadlock(registry, objects, handle, source, (struct micros_thread_handle){0, 0});
     if (error != MICROS_IPC_OK) {
@@ -143,6 +162,21 @@ enum micros_ipc_error micros_ipc_receive_with_async(
     return MICROS_IPC_OK;
 }
 
+enum micros_ipc_error micros_ipc_receive_with_async(
+    struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle handle,
+    micros_endpoint_t source,
+    uintptr_t receive_buffer
+)
+{
+    return micros_ipc_receive_with_async_and_filter(
+        registry, async_reg, micros_ipc_filter_bound_runtime_registry(),
+        objects, handle, source, receive_buffer
+    );
+}
+
 enum micros_ipc_error micros_ipc_receive(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
@@ -151,13 +185,15 @@ enum micros_ipc_error micros_ipc_receive(
     uintptr_t receive_buffer
 )
 {
-    return micros_ipc_receive_with_async(
-        registry, NULL, objects, handle, source, receive_buffer
+    return micros_ipc_receive_with_async_and_filter(
+        registry, NULL, micros_ipc_filter_bound_runtime_registry(),
+        objects, handle, source, receive_buffer
     );
 }
 
-enum micros_ipc_error micros_ipc_call(
+enum micros_ipc_error micros_ipc_call_with_filter(
     struct micros_endpoint_registry *registry,
+    const struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     micros_endpoint_t destination,
@@ -187,9 +223,26 @@ enum micros_ipc_error micros_ipc_call(
         return MICROS_IPC_ERROR_REPLY_TOKEN_EXHAUSTED;
     }
     ipc_canonicalize_message(&snapshot, request, caller.endpoint.record->value, reply_token);
-    error = send_selected(registry, objects, &caller, &target, &snapshot, reply_token, reply_buffer);
+    error = send_selected(
+        registry, filter_reg, objects, &caller, &target, &snapshot, reply_token, reply_buffer
+    );
     if (error == MICROS_IPC_OK) {
         registry->last_reply_token = reply_token;
     }
     return error;
+}
+
+enum micros_ipc_error micros_ipc_call(
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle handle,
+    micros_endpoint_t destination,
+    const struct micros_ipc_message *request,
+    uintptr_t reply_buffer
+)
+{
+    return micros_ipc_call_with_filter(
+        registry, micros_ipc_filter_bound_runtime_registry(),
+        objects, handle, destination, request, reply_buffer
+    );
 }

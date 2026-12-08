@@ -1,4 +1,5 @@
 #include "kernel/ipc/ipc_async.h"
+#include "kernel/ipc/ipc_filter.h"
 #include "kernel/ipc/ipc_internal.h"
 
 #include "kernel/scheduler/scheduler_core_internal.h"
@@ -140,8 +141,9 @@ enum micros_ipc_error micros_ipc_sender_enqueue(
     if (reply_token != 0) {
         return MICROS_IPC_ERROR_REPLY_TOKEN;
     }
-    error = ipc_select_queue(
-        registry, objects, &target, MICROS_IPC_QUEUE_RECEIVER, sender.endpoint.record->value, &receiver
+    error = ipc_select_queue_filtered(
+        registry, micros_ipc_filter_bound_runtime_registry(), objects, &target,
+        MICROS_IPC_QUEUE_RECEIVER, sender.endpoint.record->value, message->type, &receiver
     );
     if (error != MICROS_IPC_ERROR_NOT_READY) {
         return error == MICROS_IPC_OK ? MICROS_IPC_ERROR_NOT_READY : error;
@@ -178,8 +180,9 @@ enum micros_ipc_error micros_ipc_sender_commit_delivery(
     if (error != MICROS_IPC_OK) {
         return error;
     }
-    error = ipc_select_queue(
-        registry, objects, &target, MICROS_IPC_QUEUE_RECEIVER, sender.endpoint.record->value, &receiver
+    error = ipc_select_queue_filtered(
+        registry, micros_ipc_filter_bound_runtime_registry(), objects, &target,
+        MICROS_IPC_QUEUE_RECEIVER, sender.endpoint.record->value, message->type, &receiver
     );
     if (error != MICROS_IPC_OK) {
         return error;
@@ -192,9 +195,10 @@ enum micros_ipc_error micros_ipc_sender_commit_delivery(
     return error;
 }
 
-enum micros_ipc_error ipc_select_receive_with_async(
+enum micros_ipc_error ipc_select_receive_with_async_and_filter(
     const struct micros_endpoint_registry *registry,
     const struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     const struct micros_kernel_objects *objects,
     const struct ipc_participant *receiver,
     micros_endpoint_t source,
@@ -209,33 +213,49 @@ enum micros_ipc_error ipc_select_receive_with_async(
     candidate.receiver = *receiver;
     candidate.source = source;
     candidate.receive_buffer = receive_buffer;
-    error = ipc_find_pending_notification(
-        registry, objects, receiver->endpoint.record, source, &candidate.notification
+    error = micros_ipc_filter_find_pending_alarm(
+        filter_reg,
+        receiver->endpoint.record->owner.slot,
+        receiver->endpoint.record->value,
+        source,
+        &candidate.notification.message
     );
     if (error == MICROS_IPC_OK) {
-        candidate.choice = IPC_RECEIVE_NOTIFICATION;
+        candidate.choice = IPC_RECEIVE_ALARM;
+        candidate.notification.source_slot = receiver->endpoint.record->owner.slot;
     } else if (error == MICROS_IPC_ERROR_NOT_READY) {
-        error = ipc_select_queue(
-            registry, objects, &receiver->endpoint, MICROS_IPC_QUEUE_SENDER, source, &candidate.sender
+        error = ipc_find_pending_notification_filtered(
+            registry, filter_reg, objects, receiver->endpoint.record, source, &candidate.notification
         );
         if (error == MICROS_IPC_OK) {
-            candidate.choice = IPC_RECEIVE_SENDER;
+            candidate.choice = IPC_RECEIVE_NOTIFICATION;
         } else if (error == MICROS_IPC_ERROR_NOT_READY) {
-            uint16_t slot_ref = 0;
-
-            error = micros_ipc_async_find_pending(
-                async_reg,
-                registry,
-                objects,
-                receiver->endpoint.record->value,
-                source,
-                &slot_ref,
-                &candidate.notification.message
+            error = ipc_select_queue_filtered(
+                registry, filter_reg, objects, &receiver->endpoint,
+                MICROS_IPC_QUEUE_SENDER, source, 0, &candidate.sender
             );
             if (error == MICROS_IPC_OK) {
-                candidate.choice = IPC_RECEIVE_ASYNC;
-                candidate.notification.async_slot_ref = slot_ref;
-            } else if (error != MICROS_IPC_ERROR_NOT_READY) {
+                candidate.choice = IPC_RECEIVE_SENDER;
+            } else if (error == MICROS_IPC_ERROR_NOT_READY) {
+                uint16_t slot_ref = 0;
+
+                error = micros_ipc_async_find_pending_with_filter(
+                    async_reg,
+                    filter_reg,
+                    registry,
+                    objects,
+                    receiver->endpoint.record->value,
+                    source,
+                    &slot_ref,
+                    &candidate.notification.message
+                );
+                if (error == MICROS_IPC_OK) {
+                    candidate.choice = IPC_RECEIVE_ASYNC;
+                    candidate.notification.async_slot_ref = slot_ref;
+                } else if (error != MICROS_IPC_ERROR_NOT_READY) {
+                    return error;
+                }
+            } else {
                 return error;
             }
         } else {
@@ -246,6 +266,22 @@ enum micros_ipc_error ipc_select_receive_with_async(
     }
     ipc_copy_bytes(selection, &candidate, sizeof(*selection));
     return MICROS_IPC_OK;
+}
+
+enum micros_ipc_error ipc_select_receive_with_async(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_ipc_async_registry *async_reg,
+    const struct micros_kernel_objects *objects,
+    const struct ipc_participant *receiver,
+    micros_endpoint_t source,
+    uintptr_t receive_buffer,
+    struct ipc_receive_selection *selection
+)
+{
+    return ipc_select_receive_with_async_and_filter(
+        registry, async_reg, micros_ipc_filter_bound_runtime_registry(),
+        objects, receiver, source, receive_buffer, selection
+    );
 }
 
 enum micros_ipc_error ipc_select_receive(
@@ -280,9 +316,10 @@ void ipc_publish_receive_wait(
     ipc_append_thread(selection->receiver.handle, tail, &endpoint->receiver_head, &endpoint->receiver_tail);
 }
 
-enum micros_ipc_error ipc_deliver_selected_receive_with_async(
+enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
+    struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     const struct ipc_receive_selection *selection
 )
@@ -291,7 +328,20 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async(
         &registry->endpoints[selection->receiver.endpoint.record->owner.slot];
     enum micros_kernel_object_error error;
 
-    if (selection->choice == IPC_RECEIVE_NOTIFICATION) {
+    if (selection->choice == IPC_RECEIVE_ALARM) {
+        error = micros_scheduler_commit_ipc_wake(
+            objects, selection->receiver.handle, MICROS_THREAD_RTS_INACTIVE
+        );
+        if (error != MICROS_KERNEL_OBJECT_OK) {
+            return ipc_scheduler_error_to_ipc(error);
+        }
+        micros_ipc_filter_consume_pending_alarm(
+            filter_reg, (uint16_t)selection->notification.source_slot
+        );
+        ipc_stage_delivery(
+            selection->receiver.thread, selection->receive_buffer, &selection->notification.message
+        );
+    } else if (selection->choice == IPC_RECEIVE_NOTIFICATION) {
         error = micros_scheduler_commit_ipc_wake(
             objects, selection->receiver.handle, MICROS_THREAD_RTS_INACTIVE
         );
@@ -338,13 +388,27 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async(
     return MICROS_IPC_OK;
 }
 
+enum micros_ipc_error ipc_deliver_selected_receive_with_async(
+    struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
+    struct micros_kernel_objects *objects,
+    const struct ipc_receive_selection *selection
+)
+{
+    return ipc_deliver_selected_receive_with_async_and_filter(
+        registry, async_reg, micros_ipc_filter_bound_runtime_registry(), objects, selection
+    );
+}
+
 enum micros_ipc_error ipc_deliver_selected_receive(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     const struct ipc_receive_selection *selection
 )
 {
-    return ipc_deliver_selected_receive_with_async(registry, NULL, objects, selection);
+    return ipc_deliver_selected_receive_with_async_and_filter(
+        registry, NULL, micros_ipc_filter_bound_runtime_registry(), objects, selection
+    );
 }
 
 enum micros_ipc_error micros_ipc_receiver_commit_delivery(

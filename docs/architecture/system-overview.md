@@ -245,11 +245,16 @@ meaning.
 One RISC-V `ecall` namespace exposes synchronous IPC operations 1 through 6,
 grant create/revoke/copy-from/copy-to/validate as operations 7 through 10 and
 15, nonblocking rendezvous send (`SENDNB`) as operation 21 (`WOULD_BLOCK` when
-no matching receiver is blocked), and bounded kernel asynchronous batch IPC
+no matching receiver is blocked), bounded kernel asynchronous batch IPC
 (`SENDA`: `SUBMIT`/`CANCEL`/`STATUS`/`CANCEL_DEST`, [ADR-0180](../adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md))
-as operation 22. `RECEIVE` and `REPLY_RECEIVE` honor MINIX 3 delivery
+as operation 22, and receiver-owned blacklist/whitelist IPC filters with
+one-shot receive alarms (`IPC_FILTER`: `ADD_BLACKLIST`/`ADD_WHITELIST`/`CLEAR`/
+`STATUS`/`SET_ALARM`, [ADR-0181](../adr/0181-receiver-owned-ipc-filters-and-timed-receive.md))
+as operation 23. `RECEIVE` and `REPLY_RECEIVE` honor MINIX 3 delivery
 precedence: notifications first, queued synchronous senders second, queued
-asynchronous messages third (FIFO), and blocking wait last. Existing IPC
+asynchronous messages third (FIFO), and blocking wait last, skipping
+receiver-filtered messages without dropping or reordering them while keeping
+token-bound `REPLY` delivery unfiltered. Existing IPC
 register layouts and results remain unchanged. Grant create returns one
 nonnegative opaque token in `a0`; every failure is one stable negative result.
 The kernel ABI remains independent from user-language startup and wrapper

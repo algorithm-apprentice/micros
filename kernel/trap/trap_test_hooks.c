@@ -57,6 +57,9 @@
 #ifdef MICROS_BUILD_IPC_ASYNC_TEST
 #include "kernel/tests/ipc/ipc_async_test.h"
 #endif
+#ifdef MICROS_BUILD_IPC_FILTER_TEST
+#include "kernel/tests/ipc/ipc_filter_test.h"
+#endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
 #include "kernel/tests/mfs/mfs_service_test.h"
 #endif
@@ -324,6 +327,15 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
         && micros_ipc_async_test_handle_trap(hart, frame)
+    ) {
+        return true;
+    }
+#endif
+#ifdef MICROS_BUILD_IPC_FILTER_TEST
+    if (
+        !user_timer
+        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && micros_ipc_filter_test_handle_trap(hart, frame)
     ) {
         return true;
     }

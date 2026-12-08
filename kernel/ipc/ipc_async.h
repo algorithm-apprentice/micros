@@ -58,8 +58,17 @@ void micros_ipc_async_registry_initialize(
     struct micros_ipc_async_registry *async_reg
 );
 
+struct micros_ipc_filter_registry;
+
 bool micros_ipc_async_registry_validate(
     const struct micros_ipc_async_registry *async_reg,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects
+);
+
+bool micros_ipc_async_registry_validate_with_filter(
+    const struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );
@@ -73,10 +82,30 @@ enum micros_ipc_error micros_ipc_sendnb(
     const struct micros_ipc_message *message
 );
 
+enum micros_ipc_error micros_ipc_sendnb_with_filter(
+    struct micros_endpoint_registry *registry,
+    const struct micros_ipc_filter_registry *filter_reg,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle sender,
+    micros_endpoint_t destination,
+    const struct micros_ipc_message *message
+);
+
 /* Asynchronous batch submit (caller may be current OR scheduler-held/INACTIVE). */
 enum micros_ipc_error micros_ipc_senda_batch(
     struct micros_endpoint_registry *registry,
     struct micros_ipc_async_registry *async_reg,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle sender,
+    struct micros_ipc_async_entry *entries,
+    size_t count,
+    size_t *accepted_out
+);
+
+enum micros_ipc_error micros_ipc_senda_batch_with_filter(
+    struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle sender,
     struct micros_ipc_async_entry *entries,
@@ -117,6 +146,17 @@ bool micros_ipc_async_close_endpoint(
 /* Internal helpers used by receive / reply_receive with async support. */
 enum micros_ipc_error micros_ipc_async_find_pending(
     const struct micros_ipc_async_registry *async_reg,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_t destination_endpoint,
+    micros_endpoint_t source_filter,
+    uint16_t *slot_ref_out,
+    struct micros_ipc_message *message_out
+);
+
+enum micros_ipc_error micros_ipc_async_find_pending_with_filter(
+    const struct micros_ipc_async_registry *async_reg,
+    const struct micros_ipc_filter_registry *filter_reg,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     micros_endpoint_t destination_endpoint,

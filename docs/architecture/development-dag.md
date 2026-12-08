@@ -86,8 +86,8 @@ Remaining unmerged items in the
 [B01-B14 audit and correction register](../research/minix-complete-baseline-findings-and-correction-dag.md)
 (`TTY03`, `RAM01`-`RAM05`, `VFS01`-`VFS05`, `LIFE01`-`LIFE02`, `BASE01`,
 `STACK13`, `RECERT01`) are reclassified as non-blocking backlog rather than
-v0.1 or Step 16 barriers. B04-F005 retains its post-node `SOM-24` replacement
-point.
+v0.1 or Step 16 barriers. B04-F005 is now resolved under `SOM-24`
+([ADR-0181](../adr/0181-receiver-owned-ipc-filters-and-timed-receive.md)).
 
 ## Cycle-breaking substitutions
 
@@ -136,7 +136,7 @@ this graph:
 
 | Step | Required internal order and source of truth |
 | --- | --- |
-| 7 | Endpoint/IPC -> grant identity/lifetime -> checked copies -> wired post-handoff reads -> unified operations 1-10 -> [standalone service runtime](../adr/0042-freestanding-user-service-runtime.md) -> nonblocking `SENDNB` and bounded kernel asynchronous `SENDA` (`SOM-23`, [ADR-0180](../adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md), `ipc-async`, `test-qemu-ipc-async`). A callable test payload is not runtime completion. |
+| 7 | Endpoint/IPC -> grant identity/lifetime -> checked copies -> wired post-handoff reads -> unified operations 1-10 -> [standalone service runtime](../adr/0042-freestanding-user-service-runtime.md) -> nonblocking `SENDNB` and bounded kernel asynchronous `SENDA` (`SOM-23`, [ADR-0180](../adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md), `ipc-async`, `test-qemu-ipc-async`) -> receiver-owned blacklist/whitelist `IPC_FILTER` and timed selective receive (`SOM-24`, [ADR-0181](../adr/0181-receiver-owned-ipc-filters-and-timed-receive.md), `ipc-filter`, `test-qemu-ipc-filter`). A callable test payload is not runtime completion. |
 | 8 | Validate manifest -> prepare all held static images -> run launcher only -> exact profile/endpoint/scheduler release -> token-bound ready acknowledgment -> next dependency -> irreversible seal. [Bootstrap contract](../adr/0043-static-bootstrap-launcher.md). |
 | 9 | Build and validate the pointer-free database -> stage wired owners -> VM independently validates -> exact VM-only handoff commit -> post-handoff return -> VM ready -> launcher seal. [VM contract](../adr/0045-static-vm-bootstrap-and-handoff.md). No general mapping or non-VM fault protocol is implied. |
 | 10 | PM identity/lifecycle model -> bootstrap-sealed gate -> exact empty process reserve/abort -> protocol/rollback evidence. Successful dynamic spawn waits for step 14. [PM contract](../adr/0046-pm-process-lifecycle-and-spawn-metadata.md). |

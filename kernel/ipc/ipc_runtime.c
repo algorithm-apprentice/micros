@@ -6,6 +6,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "kernel/ipc/ipc_async_runtime.h"
+#include "kernel/ipc/ipc_filter_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "micros/kernel_object_runtime.h"
 
@@ -90,6 +91,7 @@ enum micros_endpoint_error micros_ipc_runtime_initialize(
         sizeof(initialization_scratch)
     );
     micros_ipc_async_runtime_initialize();
+    micros_ipc_filter_runtime_initialize();
     runtime_ready = true;
 
 done:
@@ -128,11 +130,14 @@ enum micros_endpoint_error micros_ipc_runtime_validate(void)
         error = MICROS_ENDPOINT_ERROR_INVARIANT;
         goto done;
     }
-    error = micros_endpoint_registry_validate_objects(
+    error = micros_endpoint_registry_validate_objects_with_filter(
         &authoritative_registry,
-        objects
+        objects,
+        micros_ipc_filter_endpoint_predicate,
+        micros_ipc_filter_runtime_registry()
     );
-    if (error == MICROS_ENDPOINT_OK && !micros_ipc_async_runtime_validate()) {
+    if (error == MICROS_ENDPOINT_OK
+        && (!micros_ipc_async_runtime_validate() || !micros_ipc_filter_runtime_validate())) {
         error = MICROS_ENDPOINT_ERROR_INVARIANT;
     }
 

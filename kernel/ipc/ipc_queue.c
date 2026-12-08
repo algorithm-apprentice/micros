@@ -1,3 +1,4 @@
+#include "kernel/ipc/ipc_filter.h"
 #include "kernel/ipc/ipc_internal.h"
 
 static enum micros_ipc_error preflight_queue_endpoints(
@@ -95,12 +96,14 @@ static bool successor_reenters_prefix(
     return false;
 }
 
-enum micros_ipc_error ipc_select_queue(
+enum micros_ipc_error ipc_select_queue_filtered(
     const struct micros_endpoint_registry *registry,
+    const struct micros_ipc_filter_registry *filter_reg,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_selection *destination,
     enum micros_ipc_queue_kind kind,
     micros_endpoint_t source,
+    uint32_t message_type,
     struct ipc_queue_selection *selection
 )
 {
@@ -118,6 +121,16 @@ enum micros_ipc_error ipc_select_queue(
     if (error != MICROS_IPC_OK || head == NULL) {
         return error != MICROS_IPC_OK ? error : MICROS_IPC_ERROR_NOT_READY;
     }
+    if (kind == MICROS_IPC_QUEUE_RECEIVER && filter_reg != NULL
+        && !micros_ipc_filter_allows(
+            filter_reg,
+            destination->record->owner.slot,
+            destination->record->value,
+            source,
+            message_type
+        )) {
+        return MICROS_IPC_ERROR_NOT_READY;
+    }
     for (size_t steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
         const struct micros_thread *thread;
         bool matches;
@@ -134,7 +147,19 @@ enum micros_ipc_error ipc_select_queue(
             return MICROS_IPC_ERROR_INVARIANT;
         }
         matches = kind == MICROS_IPC_QUEUE_SENDER
-            ? source == MICROS_ENDPOINT_ANY || thread->ipc_outbound_message.source == source
+            ? (
+                (source == MICROS_ENDPOINT_ANY || thread->ipc_outbound_message.source == source)
+                && (
+                    filter_reg == NULL
+                    || micros_ipc_filter_allows(
+                        filter_reg,
+                        destination->record->owner.slot,
+                        destination->record->value,
+                        thread->ipc_outbound_message.source,
+                        thread->ipc_outbound_message.type
+                    )
+                )
+            )
             : thread->ipc_receive_source == MICROS_ENDPOINT_ANY || thread->ipc_receive_source == source;
         if (matches) {
             const struct micros_thread *successor;
@@ -166,6 +191,20 @@ enum micros_ipc_error ipc_select_queue(
         current = thread->ipc_next;
     }
     return MICROS_IPC_ERROR_INVARIANT;
+}
+
+enum micros_ipc_error ipc_select_queue(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_selection *destination,
+    enum micros_ipc_queue_kind kind,
+    micros_endpoint_t source,
+    struct ipc_queue_selection *selection
+)
+{
+    return ipc_select_queue_filtered(
+        registry, NULL, objects, destination, kind, source, 0, selection
+    );
 }
 
 void ipc_append_thread(

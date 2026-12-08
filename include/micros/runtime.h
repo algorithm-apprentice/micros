@@ -9,6 +9,7 @@
 #include "micros/grant.h"
 #include "micros/ipc.h"
 #include "micros/ipc_async.h"
+#include "micros/ipc_filter.h"
 #include "micros/irq.h"
 #include "micros/syscall_abi.h"
 
@@ -157,6 +158,30 @@ micros_runtime_result_t micros_runtime_senda_cancel_dest(
 
 micros_runtime_result_t micros_runtime_senda_status(
     struct micros_ipc_async_status *status_out
+);
+
+micros_runtime_result_t micros_runtime_ipc_filter_add(
+    uint32_t filter_type,
+    const struct micros_ipc_filter_element *elements,
+    size_t count
+);
+
+micros_runtime_result_t micros_runtime_ipc_filter_clear(void);
+
+micros_runtime_result_t micros_runtime_ipc_filter_status(
+    struct micros_ipc_filter_status *status_out
+);
+
+micros_runtime_result_t micros_runtime_ipc_filter_set_alarm(
+    uint64_t timeout_ns
+);
+
+micros_runtime_result_t micros_runtime_receive_timed(
+    micros_endpoint_t source,
+    uint32_t msg_type,
+    bool match_type,
+    uint64_t timeout_ns,
+    struct micros_ipc_message *message
 );
 
 #endif

@@ -156,7 +156,9 @@ bool endpoint_queue_is_valid(
 bool endpoint_has_matchable_work(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_record *endpoint
+    const struct micros_endpoint_record *endpoint,
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
 );
 
 #endif
