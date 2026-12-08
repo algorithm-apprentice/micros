@@ -525,3 +525,24 @@ micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint)
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_shutdown(uint32_t mode)
+{
+    if (
+        mode != MICROS_PM_SHUTDOWN_POWEROFF
+        && mode != MICROS_PM_SHUTDOWN_REBOOT
+        && mode != MICROS_PM_SHUTDOWN_HALT
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SHUTDOWN,
+        mode,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

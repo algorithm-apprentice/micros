@@ -72,6 +72,7 @@ static enum micros_syscall_return dispatch_command(
     case MICROS_PM_CONTROL_TRACE_REGS:
     case MICROS_PM_CONTROL_TRACE_MEM:
     case MICROS_PM_CONTROL_TRACE_RESUME:
+    case MICROS_PM_CONTROL_SHUTDOWN:
         return micros_pm_control_syscall_handle_trace(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);

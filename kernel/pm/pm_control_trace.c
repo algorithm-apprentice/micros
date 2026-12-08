@@ -480,3 +480,36 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     );
     return MICROS_PM_CONTROL_OK;
 }
+
+enum micros_pm_control_error micros_pm_control_shutdown_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    bool bootstrap_sealed,
+    uint32_t shutdown_mode
+)
+{
+    if (state == NULL || objects == NULL || registry == NULL || vm == NULL) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (
+        shutdown_mode != MICROS_PM_SHUTDOWN_POWEROFF
+        && shutdown_mode != MICROS_PM_SHUTDOWN_REBOOT
+        && shutdown_mode != MICROS_PM_SHUTDOWN_HALT
+    ) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (
+        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
+        || !micros_pm_control_application_profile_is_exact(registry)
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (!bootstrap_sealed) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    return MICROS_PM_CONTROL_OK;
+}

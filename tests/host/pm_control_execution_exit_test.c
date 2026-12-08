@@ -1518,6 +1518,34 @@ static bool test_trace_and_rusage_lifecycle(
             child_endpoint, true, MICROS_APPLICATION_ENTRY, 8, &mem_plan
         ) == MICROS_PM_CONTROL_ERROR_STATE
     );
+
+    /* 6. PM_CONTROL_SHUTDOWN preflight: rejects pre-seal and invalid mode; accepts sealed modes. */
+    EXPECT_TRUE(
+        micros_pm_control_shutdown_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            false, MICROS_PM_SHUTDOWN_POWEROFF
+        ) == MICROS_PM_CONTROL_ERROR_STATE
+        && micros_pm_control_shutdown_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            true, 0
+        ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
+        && micros_pm_control_shutdown_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            true, 4
+        ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
+        && micros_pm_control_shutdown_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            true, MICROS_PM_SHUTDOWN_POWEROFF
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_shutdown_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            true, MICROS_PM_SHUTDOWN_REBOOT
+        ) == MICROS_PM_CONTROL_OK
+        && micros_pm_control_shutdown_preflight(
+            &context->control, &context->objects, &context->endpoints, &context->vm,
+            true, MICROS_PM_SHUTDOWN_HALT
+        ) == MICROS_PM_CONTROL_OK
+    );
     return true;
 }
 

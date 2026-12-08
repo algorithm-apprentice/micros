@@ -45,6 +45,8 @@ struct micros_pm_control_request {
     uint32_t trace_write;
     uint32_t trace_length;
     uint64_t trace_address;
+    uint32_t shutdown_mode;
+    uint32_t shutdown_reserved;
 };
 
 struct micros_pm_control_state {
@@ -572,6 +574,15 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     struct micros_kernel_objects *objects,
     struct micros_vm_handoff_state *vm,
     const struct micros_pm_control_trace_resume_plan *plan
+);
+
+enum micros_pm_control_error micros_pm_control_shutdown_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    bool bootstrap_sealed,
+    uint32_t shutdown_mode
 );
 
 #endif

@@ -125,4 +125,6 @@ micros_runtime_result_t micros_pm_control_trace_mem(
 
 micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint);
 
+micros_runtime_result_t micros_pm_control_shutdown(uint32_t mode);
+
 #endif
