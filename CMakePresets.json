@@ -450,6 +450,15 @@
       }
     },
     {
+      "name": "riscv64-ipc-filter-test",
+      "displayName": "RISC-V 64 receiver-owned IPC filter and timed receive integration test",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-ipc-filter-test",
+      "cacheVariables": {
+        "MICROS_BUILD_IPC_FILTER_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-mfs-service-test",
       "inherits": "riscv64-debug",
       "binaryDir": "${sourceDir}/build/riscv64-mfs-service-test",
@@ -931,6 +940,13 @@
       "configurePreset": "riscv64-ipc-async-test",
       "targets": [
         "test-qemu-ipc-async"
+      ]
+    },
+    {
+      "name": "test-qemu-ipc-filter",
+      "configurePreset": "riscv64-ipc-filter-test",
+      "targets": [
+        "test-qemu-ipc-filter"
       ]
     },
     {
@@ -1729,6 +1745,20 @@
         {
           "type": "build",
           "name": "test-qemu-ipc-async"
+        }
+      ]
+    },
+    {
+      "name": "test-qemu-ipc-filter",
+      "displayName": "Build and run the QEMU receiver-owned IPC filter and timed receive test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "riscv64-ipc-filter-test"
+        },
+        {
+          "type": "build",
+          "name": "test-qemu-ipc-filter"
         }
       ]
     },

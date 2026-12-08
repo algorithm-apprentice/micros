@@ -161,7 +161,16 @@ handles with quarantine, MINIX 3 receive precedence across `RECEIVE` and
 `REPLY_RECEIVE`, and fail-closed endpoint-close reclamation) extend microkernel
 IPC without altering synchronous IPC semantics
 ([ADR-0180](adr/0180-asynchronous-and-nonblocking-microkernel-ipc.md),
-`ipc-async`, `user-runtime`, `test-qemu-ipc-async`).
+`ipc-async`, `user-runtime`, `test-qemu-ipc-async`). Under `SOM-24`,
+receiver-owned blacklist/whitelist IPC filters (`IPC_FILTER`, operation 23:
+`ADD_BLACKLIST`/`ADD_WHITELIST`/`CLEAR`/`STATUS`/`SET_ALARM`, 32-slot `O(1)`
+pool, up to 4 homogeneous chained filters and 8 source/type rules per filter,
+matching across sync `SEND`/`CALL`/`SENDNB`, user/kernel `NOTIFY`, and async
+`SENDA` with unfiltered token-bound `REPLY`, plus `O(1)`-idle per-endpoint
+receive alarms `MICROS_KERNEL_EVENT_IPC_ALARM` and user-space
+`micros_runtime_receive_timed()` returning `TIMED_OUT`) close `B04-F005`
+([ADR-0181](adr/0181-receiver-owned-ipc-filters-and-timed-receive.md),
+`ipc-filter`, `user-runtime`, `test-qemu-ipc-filter`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
