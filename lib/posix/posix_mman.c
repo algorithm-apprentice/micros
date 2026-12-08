@@ -1,4 +1,5 @@
 #include "lib/posix/posix_internal.h"
+#include "lib/posix/posix_ipc_core.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -10,7 +11,6 @@
 
 enum {
     MMN_TRACK_CAPACITY = 24,
-    MMN_SHM_NAME_MAX = 50,
 };
 
 struct mmn_shared_map {
@@ -651,37 +651,14 @@ int msync(void *addr, size_t length, int flags)
     return 0;
 }
 
-static int mmn_format_shm_path(const char *name, char out[64])
-{
-    size_t nlen;
-
-    if (name == NULL || name[0] != '/' || name[1] == '\0') {
-        return micros_posix_set_errno(EINVAL);
-    }
-    nlen = strlen(name + 1);
-    if (nlen > MMN_SHM_NAME_MAX) {
-        return micros_posix_set_errno(ENAMETOOLONG);
-    }
-    if ((nlen == 1 && name[1] == '.') || (nlen == 2 && name[1] == '.' && name[2] == '.')) {
-        return micros_posix_set_errno(EINVAL);
-    }
-    for (size_t i = 0; i < nlen; ++i) {
-        if (name[1 + i] == '/') {
-            return micros_posix_set_errno(EINVAL);
-        }
-    }
-    (void)micros_runtime_memcpy(out, "/.shm_", 6);
-    (void)micros_runtime_memcpy(out + 6, name + 1, nlen + 1);
-    return 0;
-}
-
 int shm_open(const char *name, int oflag, mode_t mode)
 {
     char path[64];
     int acc = oflag & O_ACCMODE;
+    int rc = micros_posix_ipc_format_path(name, "/.shm_", path, sizeof(path));
 
-    if (mmn_format_shm_path(name, path) != 0) {
-        return -1;
+    if (rc != 0) {
+        return micros_posix_set_errno(rc);
     }
     if ((oflag & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC)) != 0
         || (acc != O_RDONLY && acc != O_RDWR)) {
@@ -693,9 +670,10 @@ int shm_open(const char *name, int oflag, mode_t mode)
 int shm_unlink(const char *name)
 {
     char path[64];
+    int rc = micros_posix_ipc_format_path(name, "/.shm_", path, sizeof(path));
 
-    if (mmn_format_shm_path(name, path) != 0) {
-        return -1;
+    if (rc != 0) {
+        return micros_posix_set_errno(rc);
     }
     return unlink(path);
 }

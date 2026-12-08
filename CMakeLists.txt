@@ -3731,6 +3731,10 @@ if(
             lib/posix/posix_ipc_core.c
             lib/posix/posix_sem.c
             lib/posix/posix_mq.c
+            lib/posix/posix_pthread_core.c
+            lib/posix/posix_pthread_ctx.S
+            lib/posix/posix_pthread.c
+            lib/posix/posix_pthread_sync.c
             lib/posix/posix_fcntl.c
             lib/posix/posix_poll.c
             lib/posix/posix_stat.c

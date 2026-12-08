@@ -382,9 +382,9 @@ static int check_mmap_shared_msync_and_shm(void)
      * and unlink-while-mapped lifetime + distinct recreate. */
     {
         int sfd;
-        int sfd2;
-        char *sp;
-        char *sp2;
+        int sfd2 = -1;
+        char *sp = MAP_FAILED;
+        char *sp2 = MAP_FAILED;
 
         errno = 0;
         if (shm_open("noslash", O_RDWR | O_CREAT, 0600) != -1 || errno != EINVAL) MFAIL(7);
@@ -399,26 +399,19 @@ static int check_mmap_shared_msync_and_shm(void)
             (void)shm_unlink("/s14");
             MFAIL(10);
         }
-        errno = 0;
-        if (shm_open("/s14", O_CREAT | O_EXCL | O_RDWR, 0600) != -1 || errno != EEXIST) {
-            (void)close(sfd);
-            (void)shm_unlink("/s14");
-            MFAIL(11);
+        int shm_step = 0;
+        int shm_linked = 1;
+
+        if ((errno = 0, shm_open("/s14", O_CREAT | O_EXCL | O_RDWR, 0600) != -1 || errno != EEXIST)) {
+            shm_step = 11; goto shm_cleanup;
         }
         sp = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, sfd, 0);
-        if (sp == MAP_FAILED || close(sfd) != 0) {
-            (void)shm_unlink("/s14");
-            MFAIL(12);
-        }
+        if (sp == MAP_FAILED || close(sfd) != 0) { shm_step = 12; goto shm_cleanup; }
+        sfd = -1;
         memcpy(sp, "PARENT_SHM", 10);
 
-        /* Spawn an UNRELATED process image via fork+exec to open "/s14" and mutate page 1! */
         pid = fork();
-        if (pid < 0) {
-            (void)munmap(sp, 8192);
-            (void)shm_unlink("/s14");
-            MFAIL(13);
-        }
+        if (pid < 0) { shm_step = 13; goto shm_cleanup; }
         if (pid == 0) {
             char *const args[] = {"sysdbtest", "shm_worker", NULL};
             (void)execv("/sbin/sysdbtest", args);
@@ -426,109 +419,79 @@ static int check_mmap_shared_msync_and_shm(void)
         }
         if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
             || memcmp(sp + 4096, "WORKER_SHM", 10) != 0) {
-            (void)munmap(sp, 8192);
-            (void)shm_unlink("/s14");
-            MFAIL(400 + (WIFEXITED(status) ? WEXITSTATUS(status) : 99));
+            shm_step = 400 + (WIFEXITED(status) ? WEXITSTATUS(status) : 99);
+            goto shm_cleanup;
         }
-
-        /* Unlink while still mapped: ENOENT on open, recreate yields distinct object, old map intact! */
-        if (shm_unlink("/s14") != 0) {
-            (void)munmap(sp, 8192);
-            MFAIL(14);
-        }
-        errno = 0;
-        if (shm_open("/s14", O_RDWR, 0) != -1 || errno != ENOENT) {
-            (void)munmap(sp, 8192);
-            MFAIL(15);
+        if (shm_unlink("/s14") != 0) { shm_step = 14; goto shm_cleanup; }
+        shm_linked = 0;
+        if ((errno = 0, shm_open("/s14", O_RDWR, 0) != -1 || errno != ENOENT)) {
+            shm_step = 15; goto shm_cleanup;
         }
         sfd2 = shm_open("/s14", O_CREAT | O_EXCL | O_RDWR, 0600);
         if (sfd2 < 0 || ftruncate(sfd2, 4096) != 0) {
-            if (sfd2 >= 0) (void)close(sfd2);
-            (void)munmap(sp, 8192);
-            (void)shm_unlink("/s14");
-            MFAIL(16);
+            shm_linked = sfd2 >= 0 ? 1 : 0;
+            shm_step = 16; goto shm_cleanup;
         }
+        shm_linked = 1;
         sp2 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, sfd2, 0);
-        if (sp2 == MAP_FAILED || close(sfd2) != 0) {
-            (void)munmap(sp, 8192);
-            (void)shm_unlink("/s14");
-            MFAIL(17);
-        }
+        if (sp2 == MAP_FAILED || close(sfd2) != 0) { shm_step = 17; goto shm_cleanup; }
+        sfd2 = -1;
         if (sp2[0] != 0 || memcmp(sp, "PARENT_SHM", 10) != 0
             || munmap(sp2, 4096) != 0 || munmap(sp, 8192) != 0 || shm_unlink("/s14") != 0) {
-            MFAIL(18);
+            shm_step = 18;
+        } else {
+            sp2 = MAP_FAILED;
+            sp = MAP_FAILED;
+            shm_linked = 0;
         }
+    shm_cleanup:
+        if (sp2 != MAP_FAILED) (void)munmap(sp2, 4096);
+        if (sp != MAP_FAILED) (void)munmap(sp, 8192);
+        if (sfd2 >= 0) (void)close(sfd2);
+        if (sfd >= 0) (void)close(sfd);
+        if (shm_linked) (void)shm_unlink("/s14");
+        if (shm_step != 0) MFAIL(shm_step);
     }
 
     /* 3. File-backed MAP_PRIVATE & MAP_SHARED, pread/pwrite seek preservation,
      * O_RDONLY EACCES on MAP_SHARED+PROT_WRITE and mprotect(PROT_WRITE),
      * close(fd) before write + msync(MS_SYNC) + MS_INVALIDATE + error checks! */
     {
-        int fd;
-        int rofd;
+        int fd = -1;
+        int rofd = -1;
         char buf[16] = {0};
-        char *mp;
-        char *ms;
-        char *ro_m;
+        char *mp = MAP_FAILED;
+        char *ms = MAP_FAILED;
+        char *ms2 = MAP_FAILED;
+        char *ro_m = MAP_FAILED;
+        char *pn = MAP_FAILED;
+        int fstep = 0;
 
         fd = open("/mmap14.dat", O_CREAT | O_EXCL | O_RDWR, 0644);
-        if (fd < 0 || write(fd, "0123456789AB", 12) != 12) {
-            if (fd >= 0) (void)close(fd);
-            (void)unlink("/mmap14.dat");
-            MFAIL(19);
-        }
-        /* pread / pwrite preserve lseek(SEEK_CUR) == 12! */
+        if (fd < 0 || write(fd, "0123456789AB", 12) != 12) { fstep = 19; goto file_cleanup; }
         if (pread(fd, buf, 4, 2) != 4 || memcmp(buf, "2345", 4) != 0
             || pwrite(fd, "XY", 2, 4) != 2 || lseek(fd, 0, SEEK_CUR) != 12) {
-            (void)close(fd);
-            (void)unlink("/mmap14.dat");
-            MFAIL(20);
+            fstep = 20; goto file_cleanup;
         }
-        /* MAP_PRIVATE on O_RDONLY fd allows PROT_WRITE without mutating file; preserves seek! */
         rofd = open("/mmap14.dat", O_RDONLY);
-        if (rofd < 0 || lseek(rofd, 3, SEEK_SET) != 3) {
-            if (rofd >= 0) (void)close(rofd);
-            (void)close(fd);
-            (void)unlink("/mmap14.dat");
-            MFAIL(21);
-        }
+        if (rofd < 0 || lseek(rofd, 3, SEEK_SET) != 3) { fstep = 21; goto file_cleanup; }
         mp = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE, rofd, 0);
         if (mp == MAP_FAILED || lseek(rofd, 0, SEEK_CUR) != 3
             || memcmp(mp, "0123XY6789AB", 12) != 0 || mp[12] != 0) {
-            if (mp != MAP_FAILED) (void)munmap(mp, 4096);
-            (void)close(rofd);
-            (void)close(fd);
-            (void)unlink("/mmap14.dat");
-            MFAIL(22);
+            fstep = 22; goto file_cleanup;
         }
         memcpy(mp, "PRIV", 4);
-        if (munmap(mp, 4096) != 0) {
-            (void)close(rofd);
-            (void)close(fd);
-            (void)unlink("/mmap14.dat");
-            MFAIL(23);
+        if (munmap(mp, 4096) != 0) { fstep = 23; goto file_cleanup; }
+        mp = MAP_FAILED;
+        pn = mmap(NULL, 4096, PROT_NONE, MAP_PRIVATE, rofd, 0);
+        if (pn == MAP_FAILED || mprotect(pn, 4096, PROT_READ) != 0
+            || memcmp(pn, "0123XY6789AB", 12) != 0 || munmap(pn, 4096) != 0) {
+            fstep = 30; goto file_cleanup;
         }
-        /* MAP_PRIVATE with PROT_NONE on non-empty file -> mprotect(PROT_READ) sees file bytes! */
-        {
-            char *pn = mmap(NULL, 4096, PROT_NONE, MAP_PRIVATE, rofd, 0);
-            if (pn == MAP_FAILED || mprotect(pn, 4096, PROT_READ) != 0
-                || memcmp(pn, "0123XY6789AB", 12) != 0 || munmap(pn, 4096) != 0) {
-                if (pn != MAP_FAILED) (void)munmap(pn, 4096);
-                (void)close(rofd);
-                (void)close(fd);
-                (void)unlink("/mmap14.dat");
-                MFAIL(30);
-            }
-        }
-        /* O_RDONLY fd rejects MAP_SHARED+PROT_WRITE and rejects mprotect(PROT_WRITE);
-         * MS_SYNC | MS_INVALIDATE on O_RDONLY MAP_SHARED refreshes external file writes! */
-        errno = 0;
-        if (mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, rofd, 0) != MAP_FAILED
-            || errno != EACCES) {
-            (void)close(rofd);
-            (void)close(fd);
-            (void)unlink("/mmap14.dat");
-            MFAIL(24);
+        pn = MAP_FAILED;
+        if ((errno = 0, mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, rofd, 0) != MAP_FAILED
+                || errno != EACCES)) {
+            fstep = 24; goto file_cleanup;
         }
         ro_m = mmap(NULL, 4096, PROT_READ, MAP_SHARED, rofd, 0);
         if (ro_m == MAP_FAILED
@@ -538,53 +501,51 @@ static int check_mmap_shared_msync_and_shm(void)
             || msync(ro_m, 4096, MS_SYNC | MS_INVALIDATE) != 0
             || memcmp(ro_m, "ROUPXY6789AB", 12) != 0
             || munmap(ro_m, 4096) != 0 || close(rofd) != 0) {
-            if (ro_m != MAP_FAILED) (void)munmap(ro_m, 4096);
-            (void)close(rofd);
-            (void)close(fd);
-            (void)unlink("/mmap14.dat");
-            MFAIL(25);
+            fstep = 25; goto file_cleanup;
         }
-        /* Same-process dual MAP_SHARED aliases + close(fd) BEFORE write -> msync(MS_SYNC)! */
+        ro_m = MAP_FAILED;
+        rofd = -1;
         ms = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        char *ms2 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        ms2 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
         if (ms == MAP_FAILED || ms2 == MAP_FAILED || ms == ms2 || close(fd) != 0) {
-            if (ms2 != MAP_FAILED) (void)munmap(ms2, 4096);
-            if (ms != MAP_FAILED) (void)munmap(ms, 4096);
-            (void)unlink("/mmap14.dat");
-            MFAIL(26);
+            fstep = 26; goto file_cleanup;
         }
-        /* msync error validation: MS_ASYNC|MS_SYNC -> EINVAL, unaligned -> EINVAL! */
-        errno = 0;
-        if (msync(ms, 4096, MS_ASYNC | MS_SYNC) != -1 || errno != EINVAL
+        fd = -1;
+        if ((errno = 0, msync(ms, 4096, MS_ASYNC | MS_SYNC) != -1 || errno != EINVAL)
             || (errno = 0, msync(ms + 1, 4096, MS_SYNC) != -1 || errno != EINVAL)) {
-            (void)munmap(ms2, 4096);
-            (void)munmap(ms, 4096);
-            (void)unlink("/mmap14.dat");
-            MFAIL(27);
+            fstep = 27; goto file_cleanup;
         }
         memcpy(ms, "SYNCED_DATA!", 12);
         if (memcmp(ms2, "SYNCED_DATA!", 12) != 0 || munmap(ms2, 4096) != 0) {
-            (void)munmap(ms, 4096);
-            (void)unlink("/mmap14.dat");
-            MFAIL(31);
+            fstep = 31; goto file_cleanup;
         }
-        ms[100] = 'Z'; /* Past EOF — CLAMP_EOF must NOT extend file size past 12! */
-        if (msync(ms, 4096, MS_SYNC) != 0) {
-            (void)munmap(ms, 4096);
-            (void)unlink("/mmap14.dat");
-            MFAIL(28);
-        }
-        /* External pwrite + msync(MS_INVALIDATE) refreshes mapped bytes! */
+        ms2 = MAP_FAILED;
+        ms[100] = 'Z';
+        if (msync(ms, 4096, MS_SYNC) != 0) { fstep = 28; goto file_cleanup; }
         fd = open("/mmap14.dat", O_RDWR);
         if (fd < 0 || pread(fd, buf, 16, 0) != 12 || memcmp(buf, "SYNCED_DATA!", 12) != 0
             || pwrite(fd, "INVAL", 5, 0) != 5 || close(fd) != 0
             || msync(ms, 4096, MS_INVALIDATE) != 0
             || memcmp(ms, "INVALD_DATA!", 12) != 0
             || munmap(ms, 4096) != 0
-            || (errno = 0, msync(ms, 4096, MS_SYNC) != -1 || errno != ENOMEM)
-            || unlink("/mmap14.dat") != 0) {
+            || (errno = 0, msync(ms, 4096, MS_SYNC) != -1 || errno != ENOMEM)) {
+            fstep = 29; goto file_cleanup;
+        }
+        fd = -1;
+        ms = MAP_FAILED;
+        if (unlink("/mmap14.dat") != 0) { fstep = 29; }
+
+    file_cleanup:
+        if (ms2 != MAP_FAILED) (void)munmap(ms2, 4096);
+        if (ms != MAP_FAILED) (void)munmap(ms, 4096);
+        if (ro_m != MAP_FAILED) (void)munmap(ro_m, 4096);
+        if (pn != MAP_FAILED) (void)munmap(pn, 4096);
+        if (mp != MAP_FAILED) (void)munmap(mp, 4096);
+        if (rofd >= 0) (void)close(rofd);
+        if (fd >= 0) (void)close(fd);
+        if (fstep != 0) {
             (void)unlink("/mmap14.dat");
-            MFAIL(29);
+            MFAIL(fstep);
         }
     }
     return 1;
@@ -624,7 +585,7 @@ static int run_ipc_worker(void)
     return 0;
 }
 
-static int check_sem_and_mqueue(void)
+static __attribute__((noinline)) int check_sem_and_mqueue(void)
 {
     pid_t pid;
     int status = 0;
@@ -637,57 +598,49 @@ static int check_sem_and_mqueue(void)
         } *shared = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
         struct timespec ts;
         int val = -1;
+        int sstep = 0;
 
         if (shared == MAP_FAILED) MFAIL(50);
         if (sem_init(&shared->sem, 1, 0) != 0 || sem_getvalue(&shared->sem, &val) != 0 || val != 0) {
-            (void)munmap(shared, 4096);
-            MFAIL(51);
+            sstep = 51; goto sem_shared_out;
         }
-        errno = 0;
-        if (sem_trywait(&shared->sem) != -1 || errno != EAGAIN) {
-            (void)munmap(shared, 4096);
-            MFAIL(52);
+        if ((errno = 0, sem_trywait(&shared->sem) != -1 || errno != EAGAIN)) {
+            sstep = 52; goto sem_shared_out;
         }
-        errno = 0;
-        if (sem_timedwait(&shared->sem, NULL) != -1 || errno != EINVAL) {
-            (void)munmap(shared, 4096);
-            MFAIL(53);
+        if ((errno = 0, sem_timedwait(&shared->sem, NULL) != -1 || errno != EINVAL)) {
+            sstep = 53; goto sem_shared_out;
         }
         if (clock_gettime(CLOCK_REALTIME, &ts) != 0
             || (errno = 0, sem_timedwait(&shared->sem, &ts) != -1 || errno != ETIMEDOUT)
             || clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
-            (void)munmap(shared, 4096);
-            MFAIL(54);
+            sstep = 54; goto sem_shared_out;
         }
         ts.tv_nsec += 5000000L;
         if (ts.tv_nsec >= 1000000000L) {
             ts.tv_nsec -= 1000000000L;
             ++ts.tv_sec;
         }
-        errno = 0;
-        if (sem_clockwait(&shared->sem, CLOCK_MONOTONIC, &ts) != -1 || errno != ETIMEDOUT) {
-            (void)munmap(shared, 4096);
-            MFAIL(55);
+        if ((errno = 0, sem_clockwait(&shared->sem, CLOCK_MONOTONIC, &ts) != -1 || errno != ETIMEDOUT)) {
+            sstep = 55; goto sem_shared_out;
         }
         pid = fork();
-        if (pid < 0) {
-            (void)munmap(shared, 4096);
-            MFAIL(56);
-        }
+        if (pid < 0) { sstep = 56; goto sem_shared_out; }
         if (pid == 0) {
             struct timespec nap = {.tv_sec = 0, .tv_nsec = 5000000L};
             (void)nanosleep(&nap, NULL);
             memcpy(shared->msg, "SEM_OK", 7);
-            if (sem_post(&shared->sem) != 0) {
-                _exit(85);
-            }
-            _exit(0);
+            _exit(sem_post(&shared->sem) == 0 ? 0 : 85);
         }
         if (sem_wait(&shared->sem) != 0 || strcmp(shared->msg, "SEM_OK") != 0
             || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0
-            || sem_destroy(&shared->sem) != 0 || munmap(shared, 4096) != 0) {
-            MFAIL(57);
+            || sem_destroy(&shared->sem) != 0) {
+            sstep = 57;
         }
+    sem_shared_out:
+        if (munmap(shared, 4096) != 0 && sstep == 0) {
+            sstep = 57;
+        }
+        if (sstep != 0) MFAIL(sstep);
     }
 
     /* 2. Named semaphore (idempotency, O_CREAT|O_EXCL, unlink-while-open) + POSIX message queue

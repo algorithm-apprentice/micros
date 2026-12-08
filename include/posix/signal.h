@@ -95,5 +95,7 @@ int sigsuspend(const sigset_t *mask);
 int kill(pid_t pid, int sig);
 int killpg(pid_t pgrp, int sig);
 int raise(int sig);
+int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset);
+int pthread_kill(pthread_t thread, int sig);
 
 #endif

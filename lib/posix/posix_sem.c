@@ -88,7 +88,10 @@ static int sem_wait_core(
 {
     struct micros_posix_sem_state *s = sem_state_ptr(sem);
     sig_atomic_t epoch = micros_posix_signal_epoch;
-    int rc = micros_posix_sem_trywait_state(s);
+    int rc;
+
+    micros_posix_testcancel_if_active();
+    rc = micros_posix_sem_trywait_state(s);
 
     if (rc == 0) {
         return 0;
@@ -116,6 +119,10 @@ static int sem_wait_core(
         int werr = micros_posix_timed_wait_step(clock_id, has_timeout, abstime, epoch);
         if (werr != 0) {
             __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+            if (werr < 0) {
+                micros_posix_testcancel_if_active();
+                return micros_posix_set_errno(EINTR);
+            }
             return micros_posix_set_errno(werr);
         }
     }

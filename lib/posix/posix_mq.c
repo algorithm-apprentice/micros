@@ -317,6 +317,7 @@ static int mq_send_core(
     uint32_t nsig = 0;
     int rc;
 
+    micros_posix_testcancel_if_active();
     if (d == NULL || (d->access_mode != O_WRONLY && d->access_mode != O_RDWR)) {
         return micros_posix_set_errno(EBADF);
     }
@@ -339,6 +340,10 @@ static int mq_send_core(
     for (;;) {
         int werr = micros_posix_timed_wait_step(CLOCK_REALTIME, has_timeout, abstime, epoch);
         if (werr != 0) {
+            if (werr < 0) {
+                micros_posix_testcancel_if_active();
+                return micros_posix_set_errno(EINTR);
+            }
             return micros_posix_set_errno(werr);
         }
         rc = micros_posix_mq_try_send(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig);
@@ -384,6 +389,7 @@ static ssize_t mq_receive_core(
     size_t got_len = 0;
     int rc;
 
+    micros_posix_testcancel_if_active();
     if (d == NULL || (d->access_mode != O_RDONLY && d->access_mode != O_RDWR)) {
         return micros_posix_set_errno(EBADF);
     }
@@ -414,6 +420,10 @@ static ssize_t mq_receive_core(
         int werr = micros_posix_timed_wait_step(CLOCK_REALTIME, has_timeout, abstime, epoch);
         if (werr != 0) {
             __atomic_fetch_sub(&d->shm->recv_waiters, 1U, __ATOMIC_ACQ_REL);
+            if (werr < 0) {
+                micros_posix_testcancel_if_active();
+                return micros_posix_set_errno(EINTR);
+            }
             return micros_posix_set_errno(werr);
         }
     }

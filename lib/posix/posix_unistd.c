@@ -109,6 +109,10 @@ ssize_t read(int fd, void *buf, size_t count)
     if (count > MICROS_VFS_TRANSFER_MAX) {
         count = MICROS_VFS_TRANSFER_MAX;
     }
+    if (micros_posix_pthread_hooks != NULL
+        && micros_posix_pthread_hooks->io_wait_hook(fd, false) != 0) {
+        return -1;
+    }
     client = micros_posix_acquire_client(&slot);
     if (client == NULL) {
         return -1;
@@ -149,6 +153,10 @@ ssize_t write(int fd, const void *buf, size_t count)
         return micros_posix_set_errno(EFAULT);
     }
     chunk = count > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : (uint32_t)count;
+    if (micros_posix_pthread_hooks != NULL
+        && micros_posix_pthread_hooks->io_wait_hook(fd, true) != 0) {
+        return -1;
+    }
     client = micros_posix_acquire_client(&slot);
     if (client == NULL) {
         return -1;
@@ -811,10 +819,21 @@ int isatty(int fd)
 pid_t fork(void)
 {
     struct micros_application_pm_result res = {0};
-    enum micros_application_client_error err = micros_application_fork(&res);
+    enum micros_application_client_error err;
 
+    if (micros_posix_pthread_hooks != NULL) {
+        micros_posix_pthread_hooks->atfork_prepare();
+    }
+    err = micros_application_fork(&res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
         return (pid_t)micros_posix_fail_pm(err, res.result);
+    }
+    if (micros_posix_pthread_hooks != NULL) {
+        if (res.pid == 0) {
+            micros_posix_pthread_hooks->atfork_child();
+        } else {
+            micros_posix_pthread_hooks->atfork_parent();
+        }
     }
     return (pid_t)res.pid;
 }
