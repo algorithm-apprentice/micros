@@ -63,6 +63,8 @@ static uint32_t lowest_signal_bit(uint64_t mask)
 }
 
 static bool signal_is_discarded_on_post(
+    const struct micros_pm_table *table,
+    uint16_t slot,
     const struct micros_pm_process_record *record,
     uint32_t signo
 )
@@ -72,6 +74,9 @@ static bool signal_is_discarded_on_post(
 
     if (micros_signal_is_uncatchable(signo)) {
         return record->reaper;
+    }
+    if (pm_ptrace_is_traced(table, slot)) {
+        return false;
     }
     if ((record->signals.caught & bit) != 0) {
         return false;
@@ -169,7 +174,10 @@ static enum micros_pm_coordinator_error deliver_pending_signals(
         }
         if ((target->signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGKILL)) != 0) {
             signo = MICROS_SIGKILL;
-        } else if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
+        } else if (
+            (target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+            || (table->ext[target_handle.slot].trace_flags & MICROS_PM_TRACE_FLAG_STOPPED) != 0
+        ) {
             return MICROS_PM_COORDINATOR_OK;
         } else {
             deliverable = target->signals.pending & ~target->signals.mask;
@@ -180,6 +188,22 @@ static enum micros_pm_coordinator_error deliver_pending_signals(
         }
         bit = MICROS_SIGNAL_BIT(signo);
         target->signals.pending &= ~bit;
+        if (signo != MICROS_SIGKILL && pm_ptrace_is_traced(table, target_handle.slot)) {
+            struct micros_pm_process_ext *ext = &table->ext[target_handle.slot];
+
+            if (
+                (ext->trace_flags & MICROS_PM_TRACE_FLAG_BYPASS_ONCE) != 0
+                && ext->trace_resume_signal == signo
+            ) {
+                ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_BYPASS_ONCE;
+                ext->trace_resume_signal = 0;
+            } else {
+                return pm_ptrace_stop_and_notify(
+                    coordinator, backend, backend_context, target_handle,
+                    signo, false, target_is_pm_caller
+                );
+            }
+        }
         dfl = micros_signal_default_action(signo);
 
         if ((target->signals.caught & bit) != 0) {
@@ -247,6 +271,7 @@ static enum micros_pm_coordinator_error deliver_pending_signals(
                 micros_runtime_result_t rep_status;
 
                 pm_common_clear_wait(&target->wait);
+                table->ext[target_handle.slot].wait_rusage_grant = 0;
                 if (
                     micros_pm_build_result(
                         MICROS_PM_MESSAGE_WAIT, MICROS_PM_RESULT_INTERRUPTED,
@@ -430,7 +455,7 @@ enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
         && (target->signals.caught & bit) == 0 && (target->signals.ignored & bit) == 0) {
         target->signals.pending &= ~MICROS_SIGNAL_BIT(MICROS_SIGCONT);
     }
-    if (signal_is_discarded_on_post(target, signo)) {
+    if (signal_is_discarded_on_post(coordinator->table, target_handle.slot, target, signo)) {
         return MICROS_PM_COORDINATOR_OK;
     }
     target->signals.pending |= bit;
@@ -454,7 +479,7 @@ enum micros_pm_coordinator_error pm_coordinator_post_signal(
                                             signo, target_is_pm_caller, target_died, NULL);
 }
 
-static uint32_t fault_cause_to_signal(int32_t cause_code)
+uint32_t pm_signal_fault_cause_to_signo(int32_t cause_code)
 {
     switch (cause_code) {
     case 0: /* INSTRUCTION_MISALIGNED */
@@ -488,7 +513,7 @@ bool pm_coordinator_try_deliver_fault_signal(
 {
     struct micros_pm_table *table = coordinator->table;
     struct micros_pm_process_record *target = &table->records[target_handle.slot];
-    uint32_t signo = fault_cause_to_signal(cause_code);
+    uint32_t signo = pm_signal_fault_cause_to_signo(cause_code);
     uint64_t bit;
     const struct micros_pm_sigaction_entry *entry;
     struct micros_pm_signal_delivery delivery;
@@ -557,13 +582,19 @@ static bool will_self_action_need_pre_reply_stop(
 }
 
 bool pm_coordinator_self_post_will_stop(
-    const struct micros_pm_process_record *record,
+    const struct micros_pm_table *table,
+    uint16_t slot,
     uint32_t signo
 )
 {
+    const struct micros_pm_process_record *record = &table->records[slot];
     uint64_t bit = MICROS_SIGNAL_BIT(signo);
 
-    return !signal_is_discarded_on_post(record, signo)
+    if (pm_ptrace_is_traced(table, slot) && signo != MICROS_SIGKILL
+        && (record->signals.mask & bit) == 0) {
+        return true;
+    }
+    return !signal_is_discarded_on_post(table, slot, record, signo)
         && will_self_action_need_pre_reply_stop(record, record->signals.pending | bit);
 }
 
@@ -703,10 +734,9 @@ static enum micros_pm_coordinator_error handle_kill(
                 return MICROS_PM_COORDINATOR_OK;
             }
             if (caller_included) {
-                struct micros_pm_process_record *rec = &table->records[caller.slot];
                 bool consumed = false;
 
-                if (pm_coordinator_self_post_will_stop(rec, request->signal_number)) {
+                if (pm_coordinator_self_post_will_stop(coordinator->table, caller.slot, request->signal_number)) {
                     struct micros_ipc_message ok_reply;
                     micros_runtime_result_t rep_status;
 
@@ -773,10 +803,9 @@ static enum micros_pm_coordinator_error handle_kill(
         );
     }
     if (self_target) {
-        struct micros_pm_process_record *rec = &coordinator->table->records[caller.slot];
-        uint64_t bit = MICROS_SIGNAL_BIT(request->signal_number);
-        bool will_stop = !signal_is_discarded_on_post(rec, request->signal_number)
-            && will_self_action_need_pre_reply_stop(rec, rec->signals.pending | bit);
+        bool will_stop = pm_coordinator_self_post_will_stop(
+            coordinator->table, caller.slot, request->signal_number
+        );
 
         if (will_stop) {
             struct micros_ipc_message ok_reply;

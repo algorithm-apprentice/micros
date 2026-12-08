@@ -147,6 +147,27 @@ void pm_common_clear_wait(struct micros_pm_wait_state *wait)
     pm_common_zero_bytes(wait, sizeof(*wait));
 }
 
+static uint64_t pm_sat_add_u64(uint64_t a, uint64_t b)
+{
+    return UINT64_MAX - a < b ? UINT64_MAX : a + b;
+}
+
+void pm_common_rusage_add(
+    struct micros_pm_rusage_counts *dst,
+    const struct micros_pm_rusage_counts *src
+)
+{
+    dst->utime_ns = pm_sat_add_u64(dst->utime_ns, src->utime_ns);
+    dst->stime_ns = pm_sat_add_u64(dst->stime_ns, src->stime_ns);
+    if (src->maxrss_kib > dst->maxrss_kib) {
+        dst->maxrss_kib = src->maxrss_kib;
+    }
+    dst->minflt = pm_sat_add_u64(dst->minflt, src->minflt);
+    dst->majflt = pm_sat_add_u64(dst->majflt, src->majflt);
+    dst->nvcsw = pm_sat_add_u64(dst->nvcsw, src->nvcsw);
+    dst->nivcsw = pm_sat_add_u64(dst->nivcsw, src->nivcsw);
+}
+
 bool pm_common_wait_matches_child(
     const struct micros_pm_wait_state *wait,
     const struct micros_pm_process_record *child
@@ -188,7 +209,9 @@ bool pm_common_has_matching_child(
             = &table->records[index];
 
         if (
-            pm_common_record_is_child_of(record, parent)
+            (pm_common_record_is_child_of(record, parent)
+             || (record->state == MICROS_PM_PROCESS_RUNNING
+                 && pm_common_handles_equal(table->ext[index].tracer, parent)))
             && pm_common_wait_matches_child(&probe, record)
         ) {
             return true;

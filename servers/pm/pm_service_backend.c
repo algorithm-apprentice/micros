@@ -142,6 +142,39 @@ static micros_runtime_result_t service_backend_timer_arm(void *context, uint64_t
     return micros_pm_control_timer_arm(deadline_ns);
 }
 
+static micros_runtime_result_t service_backend_rusage_read(
+    void *context, micros_endpoint_t endpoint, struct micros_pm_rusage_snapshot *result
+)
+{
+    (void)context;
+    return micros_pm_control_rusage_read(endpoint, result);
+}
+
+static micros_runtime_result_t service_backend_trace_regs(
+    void *context, micros_endpoint_t endpoint, bool write, struct micros_user_context *regs
+)
+{
+    (void)context;
+    return micros_pm_control_trace_regs(endpoint, write, regs);
+}
+
+static micros_runtime_result_t service_backend_trace_mem(
+    void *context, micros_endpoint_t endpoint, bool write, uint64_t target_va,
+    void *buffer, uint32_t length
+)
+{
+    (void)context;
+    return micros_pm_control_trace_mem(endpoint, write, target_va, buffer, length);
+}
+
+static micros_runtime_result_t service_backend_trace_resume(
+    void *context, micros_endpoint_t endpoint
+)
+{
+    (void)context;
+    return micros_pm_control_trace_resume(endpoint);
+}
+
 static micros_runtime_result_t service_backend_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
     uint32_t permissions, micros_grant_t *grant
@@ -211,6 +244,10 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .kill_begin = service_backend_kill_begin,
         .clock_read = service_backend_clock_read,
         .timer_arm = service_backend_timer_arm,
+        .rusage_read = service_backend_rusage_read,
+        .trace_regs = service_backend_trace_regs,
+        .trace_mem = service_backend_trace_mem,
+        .trace_resume = service_backend_trace_resume,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

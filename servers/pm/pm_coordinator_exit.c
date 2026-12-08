@@ -16,6 +16,8 @@ struct coordinator_exit_transaction {
     uint64_t exit_token;
     uint64_t load_token;
     uint64_t mapping_generation;
+    struct micros_pm_process_handle former_tracer;
+    uint32_t core_signal;
 };
 
 static void capture_exit_job_context(struct coordinator_exit_transaction *exit)
@@ -142,6 +144,18 @@ static enum micros_pm_coordinator_error run_stopped_exit(
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;
     }
+    error = pm_ptrace_on_tracer_exit(
+        exit->coordinator, exit->backend, exit->context, exit->process
+    );
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
+    error = pm_ptrace_on_tracee_exit(
+        exit->coordinator, exit->backend, exit->context, exit->process, exit->former_tracer
+    );
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
     error = pm_timer_rearm_kernel(exit->coordinator, exit->backend, exit->context);
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;
@@ -171,7 +185,7 @@ static bool exit_backend_is_complete(const struct micros_pm_coordinator_backend 
 }
 
 static enum micros_pm_coordinator_error stop_and_commit_exit(
-    struct coordinator_exit_transaction *exit, const struct pm_exit_begin_plan *plan,
+    struct coordinator_exit_transaction *exit, struct pm_exit_begin_plan *plan,
     bool *rejected
 )
 {
@@ -194,6 +208,27 @@ static enum micros_pm_coordinator_error stop_and_commit_exit(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     exit->exit_token = result.exit_token;
+    pm_rusage_snapshot_process(
+        exit->coordinator->table, exit->backend, exit->context,
+        exit->process.slot, exit->endpoint
+    );
+    if (
+        exit->core_signal != 0
+        && pm_core_dump_try_write(
+            exit->coordinator, exit->backend, exit->context,
+            exit->process, exit->endpoint, exit->core_signal
+        )
+    ) {
+        plan->exit_code |= MICROS_PM_EXIT_FLAG_COREDUMP;
+    }
+    exit->former_tracer = exit->coordinator->table->ext[exit->process.slot].tracer;
+    pm_common_zero_bytes(
+        &exit->coordinator->table->ext[exit->process.slot].tracer,
+        sizeof(exit->coordinator->table->ext[exit->process.slot].tracer)
+    );
+    exit->coordinator->table->ext[exit->process.slot].trace_flags = 0;
+    exit->coordinator->table->ext[exit->process.slot].trace_stop_signal = 0;
+    exit->coordinator->table->ext[exit->process.slot].trace_resume_signal = 0;
     capture_exit_job_context(exit);
     pm_exit_commit_begin(plan, result.exit_token, &effects);
     return MICROS_PM_COORDINATOR_OK;
@@ -309,15 +344,27 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fault_exit(
             kind = MICROS_PM_EXIT_SIGNALED;
             final_code = (int32_t)rec->signals.deferred_kill_signal;
             rec->signals.deferred_kill_signal = 0;
+            exit.core_signal = (uint32_t)final_code;
         } else if (exit_code == (int32_t)MICROS_FAULT_CAUSE_SIGNAL_STACK) {
             kind = MICROS_PM_EXIT_SIGNALED;
             final_code = (int32_t)MICROS_SIGSEGV;
+            exit.core_signal = MICROS_SIGSEGV;
+        } else if (
+            pm_ptrace_is_traced(coordinator->table, exit.process.slot)
+            && pm_signal_fault_cause_to_signo(exit_code) != 0
+        ) {
+            return pm_ptrace_stop_and_notify(
+                coordinator, backend, backend_context, exit.process,
+                pm_signal_fault_cause_to_signo(exit_code), true, false
+            );
         } else if (
             pm_coordinator_try_deliver_fault_signal(
                 coordinator, backend, backend_context, exit.process, exit_code, &error
             )
         ) {
             return error;
+        } else {
+            exit.core_signal = pm_signal_fault_cause_to_signo(exit_code);
         }
         model_error = pm_exit_prepare_begin(
             coordinator->table, exit.process, kind, final_code, &plan
@@ -397,6 +444,24 @@ enum micros_pm_coordinator_error pm_coordinator_kill_process(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     exit.exit_token = result.exit_token;
+    pm_rusage_snapshot_process(
+        coordinator->table, backend, backend_context, target.slot, exit.endpoint
+    );
+    if (
+        pm_core_dump_try_write(
+            coordinator, backend, backend_context, target, exit.endpoint, signo
+        )
+    ) {
+        plan.exit_code |= MICROS_PM_EXIT_FLAG_COREDUMP;
+    }
+    exit.former_tracer = coordinator->table->ext[target.slot].tracer;
+    pm_common_zero_bytes(
+        &coordinator->table->ext[target.slot].tracer,
+        sizeof(coordinator->table->ext[target.slot].tracer)
+    );
+    coordinator->table->ext[target.slot].trace_flags = 0;
+    coordinator->table->ext[target.slot].trace_stop_signal = 0;
+    coordinator->table->ext[target.slot].trace_resume_signal = 0;
     capture_exit_job_context(&exit);
     pm_exit_commit_begin(&plan, result.exit_token, &effects);
     return run_stopped_exit(&exit);

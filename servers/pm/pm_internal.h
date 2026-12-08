@@ -78,6 +78,16 @@ enum micros_pm_model_error pm_validation_child_scope(
 );
 void pm_common_release_record(struct micros_pm_process_record *record);
 void pm_common_clear_wait(struct micros_pm_wait_state *wait);
+void pm_common_rusage_add(
+    struct micros_pm_rusage_counts *dst,
+    const struct micros_pm_rusage_counts *src
+);
+bool pm_wait_notify_tracer_stop(
+    struct micros_pm_table *table,
+    struct micros_pm_process_handle tracee,
+    int32_t signal_code,
+    struct micros_pm_wait_outcome *outcome
+);
 bool pm_common_wait_matches_child(
     const struct micros_pm_wait_state *wait,
     const struct micros_pm_process_record *child

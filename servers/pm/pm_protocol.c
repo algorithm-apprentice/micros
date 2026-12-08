@@ -1,5 +1,6 @@
 #include "servers/pm/pm_internal.h"
 
+#include "micros/grant.h"
 #include "micros/spawn.h"
 
 static uint32_t read_u32_le(const uint8_t *bytes)
@@ -79,6 +80,9 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_NANOSLEEP
         && message->type != MICROS_PM_MESSAGE_ITIMER
         && message->type != MICROS_PM_MESSAGE_TIMER
+        && message->type != MICROS_PM_MESSAGE_GETRUSAGE
+        && message->type != MICROS_PM_MESSAGE_RLIMIT
+        && message->type != MICROS_PM_MESSAGE_PTRACE
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -103,11 +107,82 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
     } else if (message->type == MICROS_PM_MESSAGE_WAIT) {
+        uint32_t rusage_grant = read_u32_le(&message->payload[24]);
+        bool want_rusage = (flags & MICROS_PM_WAIT_RUSAGE) != 0;
+
         if (
             (flags & ~MICROS_PM_WAIT_DEFINED_MASK) != 0
-            || !pm_common_bytes_are_zero(&message->payload[16], 32)
+            || !pm_common_bytes_are_zero(&message->payload[16], 8)
+            || !pm_common_bytes_are_zero(&message->payload[28], 20)
+            || (want_rusage && (rusage_grant == 0 || rusage_grant == MICROS_GRANT_NONE))
+            || (!want_rusage && rusage_grant != 0)
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_GETRUSAGE) {
+        uint32_t grant = read_u32_le(&message->payload[8]);
+
+        if (
+            (flags != MICROS_PM_RUSAGE_SELF && flags != MICROS_PM_RUSAGE_CHILDREN)
+            || grant == MICROS_GRANT_NONE
+            || !pm_common_bytes_are_zero(&message->payload[12], 36)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_RLIMIT) {
+        uint32_t resource = read_u32_le(&message->payload[8]);
+        uint32_t pad = read_u32_le(&message->payload[12]);
+        uint64_t rlim_cur = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t rlim_max = pm_common_read_u64_le(&message->payload[24]);
+
+        if (
+            (flags != MICROS_PM_RLIMIT_GET && flags != MICROS_PM_RLIMIT_SET)
+            || resource > MICROS_PM_RLIMIT_AS
+            || pad != 0
+            || !pm_common_bytes_are_zero(&message->payload[32], 16)
+            || (flags == MICROS_PM_RLIMIT_GET && (rlim_cur != 0 || rlim_max != 0))
+            || (flags == MICROS_PM_RLIMIT_SET && rlim_cur > rlim_max)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_PTRACE) {
+        uint64_t target_pid = pm_common_read_u64_le(&message->payload[8]);
+        uint64_t addr = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t data = pm_common_read_u64_le(&message->payload[24]);
+        uint32_t grant = read_u32_le(&message->payload[32]);
+
+        if (
+            flags > MICROS_PM_PTRACE_SETREGS
+            || !pm_common_bytes_are_zero(&message->payload[36], 12)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+        if (flags == MICROS_PM_PTRACE_TRACEME) {
+            if (target_pid != 0 || addr != 0 || data != 0 || grant != 0) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_PTRACE_ATTACH || flags == MICROS_PM_PTRACE_KILL) {
+            if (target_pid == 0 || addr != 0 || data != 0 || grant != 0) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_PTRACE_CONT || flags == MICROS_PM_PTRACE_DETACH) {
+            if (target_pid == 0 || addr != 0 || data > MICROS_SIGNAL_MAX || grant != 0) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_PTRACE_PEEKDATA || flags == MICROS_PM_PTRACE_PEEKTEXT) {
+            if (target_pid == 0 || addr == 0 || data != 0 || grant != 0) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else if (flags == MICROS_PM_PTRACE_POKEDATA || flags == MICROS_PM_PTRACE_POKETEXT) {
+            if (target_pid == 0 || addr == 0 || grant != 0) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
+        } else {
+            /* GETREGS / SETREGS */
+            if (target_pid == 0 || addr != 0 || data != 0
+                || grant == 0 || grant == MICROS_GRANT_NONE) {
+                return MICROS_PM_PROTOCOL_MALFORMED;
+            }
         }
     } else if (message->type == MICROS_PM_MESSAGE_KILL) {
         uint32_t scope = read_u32_le(&message->payload[16]);
@@ -280,10 +355,11 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         if (
             pad != 0
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
-            || which != MICROS_ITIMER_REAL
+            || which > MICROS_ITIMER_PROF
             || (flags != MICROS_PM_ITIMER_GET
                 && flags != MICROS_PM_ITIMER_SET
                 && flags != MICROS_PM_ITIMER_ALARM)
+            || (flags == MICROS_PM_ITIMER_ALARM && which != MICROS_ITIMER_REAL)
             || (flags == MICROS_PM_ITIMER_GET && (val_ns != 0 || int_ns != 0))
             || (flags == MICROS_PM_ITIMER_ALARM && int_ns != 0)
             || val_ns > (uint64_t)INT64_MAX
@@ -380,6 +456,18 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         );
     } else if (message->type == MICROS_PM_MESSAGE_WAIT) {
         decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
+        decoded.grant = read_u32_le(&message->payload[24]);
+    } else if (message->type == MICROS_PM_MESSAGE_GETRUSAGE) {
+        decoded.grant = read_u32_le(&message->payload[8]);
+    } else if (message->type == MICROS_PM_MESSAGE_RLIMIT) {
+        decoded.time_arg0 = read_u32_le(&message->payload[8]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
+        decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
+    } else if (message->type == MICROS_PM_MESSAGE_PTRACE) {
+        decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
+        decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
+        decoded.grant = read_u32_le(&message->payload[32]);
     } else if (message->type == MICROS_PM_MESSAGE_KILL) {
         decoded.flags = 0;
         decoded.signal_number = flags;

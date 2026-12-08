@@ -100,8 +100,10 @@ narrow, PM-exclusive kernel inspection/resume mechanisms under `PM_CONTROL`
     and snapshotted on exit), cumulative reaped-children usage (accumulated
     atomically on zombie reap, using `max` for `maxrss_kib` and saturating
     sums for time/counters, including grandchildren already accumulated in the
-    reaped child), and `RLIMIT_CORE` (`cur`, `max`, default `65536` bytes,
-    inherited across `fork` and `exec`; only root `euid == 0` may raise `max`).
+    reaped child), and `RLIMIT_CORE` (`cur`, `max`, defaulting to `cur = 0`,
+    `max = 65536` bytes matching POSIX `ulimit -c 0`, enabled by `setrlimit`,
+    and inherited across `fork` and `exec`; only root `euid == 0` may raise
+    `max`).
   - Add PM IPC messages:
     - `MICROS_PM_MESSAGE_GETRUSAGE` (`0x0001001c`): `RUSAGE_SELF` (0) or
       `RUSAGE_CHILDREN` (-1), returning the 64-byte `rusage` snapshot via

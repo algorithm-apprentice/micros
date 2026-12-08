@@ -34,6 +34,22 @@ enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
+        {
+            micros_grant_t rgrant =
+                coordinator->table->ext[outcome->parent.slot].wait_rusage_grant;
+            bool rejected = false;
+
+            if (rgrant != 0) {
+                enum micros_pm_coordinator_error rerr = pm_rusage_copy_wait_grant(
+                    coordinator->table, backend, context,
+                    outcome->parent.slot, outcome->child.slot, rgrant, &rejected
+                );
+                if (rerr != MICROS_PM_COORDINATOR_OK) {
+                    return rerr;
+                }
+                (void)rejected;
+            }
+        }
         status = backend->reply(context, outcome->reply_token, &message);
         if (status != MICROS_SYSCALL_ABI_OK && !wait_reply_failure_is_expected(status)) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
@@ -88,6 +104,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
     if (outcome.action == MICROS_PM_WAIT_ACTION_BLOCKED) {
         bool died = false;
 
+        coordinator->table->ext[caller.slot].wait_rusage_grant = request.grant;
         if (coordinator->table->records[caller.slot].signals.pending != 0) {
             error = pm_coordinator_deliver_pending_signals(
                 coordinator, backend, backend_context, caller, true, &died
@@ -107,11 +124,37 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
         || outcome.exit_kind == MICROS_PM_EXIT_STOPPED
         || outcome.exit_kind == MICROS_PM_EXIT_CONTINUED
     ) {
+        coordinator->table->ext[caller.slot].wait_rusage_grant = 0;
         return pm_coordinator_reply_response(
             request.type, outcome.reply_token, outcome.result,
             outcome.child_pid, outcome.exit_kind, outcome.exit_code, response
         );
     }
+    if (request.grant != 0) {
+        bool grant_rejected = false;
+
+        error = pm_rusage_copy_wait_grant(
+            coordinator->table, backend, backend_context,
+            caller.slot, outcome.child.slot, request.grant, &grant_rejected
+        );
+        if (error != MICROS_PM_COORDINATOR_OK) {
+            return error;
+        }
+        if (grant_rejected) {
+            if (micros_pm_wait_reply_complete(
+                coordinator->table, caller, request.reply_token, false
+            ) != MICROS_PM_MODEL_OK) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            pm_common_clear_wait(&coordinator->table->records[caller.slot].wait);
+            coordinator->table->ext[caller.slot].wait_rusage_grant = 0;
+            return pm_coordinator_reply_response(
+                request.type, request.reply_token, MICROS_PM_RESULT_GRANT, 0,
+                MICROS_PM_EXIT_NONE, 0, response
+            );
+        }
+    }
+    coordinator->table->ext[caller.slot].wait_rusage_grant = 0;
     pm_common_zero_bytes(&outcomes, sizeof(outcomes));
     outcomes.count = 1;
     outcomes.entries[0] = outcome;

@@ -427,6 +427,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
         final_load_token = vm_result.output[0];
     }
 
+    /* Suppress setuid/setgid elevation when traced by a non-root tracer. */
+    if (exec_setid != 0
+        && pm_ptrace_is_traced(coordinator->table, caller.slot)
+        && !pm_ptrace_tracer_is_root(coordinator->table, caller.slot)) {
+        exec_setid = 0;
+    }
+
     /* Apply setuid/setgid BEFORE resuming execution so VFS sees updated creds immediately. */
     if (
         micros_pm_exec_complete(
@@ -446,6 +453,16 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
         ) != MICROS_SYSCALL_ABI_OK
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    if (pm_ptrace_is_traced(coordinator->table, caller.slot)) {
+        if (
+            pm_ptrace_stop_and_notify(
+                coordinator, backend, backend_context, caller,
+                MICROS_SIGTRAP, false, true
+            ) != MICROS_PM_COORDINATOR_OK
+        ) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
     }
     pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
     pm_coordinator_no_reply_response(
