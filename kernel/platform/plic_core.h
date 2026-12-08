@@ -1,9 +1,14 @@
 #ifndef MICROS_KERNEL_PLIC_CORE_H
 #define MICROS_KERNEL_PLIC_CORE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "micros/tty.h"
+
+enum {
+    MICROS_PLIC_SOURCE_MAX = 31,
+};
 
 enum micros_plic_error {
     MICROS_PLIC_OK = 0,
@@ -21,6 +26,7 @@ enum micros_plic_phase {
 
 struct micros_plic_registers {
     volatile uint32_t *priority;
+    volatile uint32_t *priority_base;
     volatile uint32_t *enable;
     volatile uint32_t *threshold;
     volatile uint32_t *claim_complete;
@@ -29,6 +35,8 @@ struct micros_plic_registers {
 struct micros_plic_controller {
     uint64_t magic;
     enum micros_plic_phase phase;
+    uint32_t dynamic_priority_mask;
+    uint32_t dynamic_enabled_mask;
     struct micros_plic_registers registers;
 };
 
@@ -63,6 +71,29 @@ enum micros_plic_error micros_plic_controller_enable_tty(
 );
 enum micros_plic_error micros_plic_controller_disable_tty(
     struct micros_plic_controller *controller
+);
+enum micros_plic_error micros_plic_controller_panic_disable(
+    struct micros_plic_controller *controller
+);
+enum micros_plic_error micros_plic_controller_configure_source(
+    struct micros_plic_controller *controller,
+    uint32_t source,
+    bool enable
+);
+enum micros_plic_error micros_plic_controller_unconfigure_source(
+    struct micros_plic_controller *controller,
+    uint32_t source
+);
+enum micros_plic_error micros_plic_controller_mask_source(
+    struct micros_plic_controller *controller,
+    uint32_t source
+);
+enum micros_plic_error micros_plic_controller_unmask_source(
+    struct micros_plic_controller *controller,
+    uint32_t source
+);
+bool micros_plic_controller_has_enabled_sources(
+    const struct micros_plic_controller *controller
 );
 enum micros_plic_error micros_plic_controller_claim(
     const struct micros_plic_controller *controller,

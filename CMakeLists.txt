@@ -157,6 +157,11 @@ option(
     "Build the real two-boot VirtIO-blk persistence integration image"
     OFF
 )
+option(
+    MICROS_BUILD_IRQ_ROUTING_TEST
+    "Build the real dynamic IRQ routing and shared interrupt integration image"
+    OFF
+)
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
@@ -288,6 +293,7 @@ set(
     MICROS_BUILD_RS_SERVICE_TEST
     MICROS_BUILD_BLK_SERVICE_IMAGE
     MICROS_BUILD_BLK_SERVICE_TEST
+    MICROS_BUILD_IRQ_ROUTING_TEST
     MICROS_BUILD_MFS_SERVICE_IMAGE
     MICROS_BUILD_MFS_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
@@ -1478,6 +1484,9 @@ set(
     kernel/blk/virtio_blk_mmio.c
     kernel/blk/blk_control_core.c
     kernel/blk/blk_control_syscall.c
+    kernel/irq/irq_core.c
+    kernel/irq/irq_runtime.c
+    kernel/irq/irq_syscall.c
 )
 
 set(
@@ -3414,6 +3423,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/rs_model_test.c
     )
     add_executable(
+        irq_core_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/platform/plic_core.c
+        kernel/irq/irq_core.c
+        tests/host/irq_core_test.c
+    )
+    add_executable(
         blk_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -3485,6 +3503,7 @@ if(MICROS_BUILD_HOST_TESTS)
             sched_model_test
             rs_core_test
             rs_model_test
+            irq_core_test
             blk_control_test
             blk_core_test
             blk_model_test
@@ -3534,6 +3553,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME sched-model COMMAND sched_model_test)
     add_test(NAME rs-core COMMAND rs_core_test)
     add_test(NAME rs-model COMMAND rs_model_test)
+    add_test(NAME irq-core COMMAND irq_core_test)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
@@ -3563,6 +3583,7 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        irq_core_test
         blk_control_test
         blk_core_test
         blk_model_test
@@ -3591,6 +3612,7 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        irq_core_test
         blk_control_test
         blk_core_test
         blk_model_test
@@ -4337,6 +4359,7 @@ if(
     OR MICROS_BUILD_RS_SERVICE_TEST
     OR MICROS_BUILD_BLK_SERVICE_IMAGE
     OR MICROS_BUILD_BLK_SERVICE_TEST
+    OR MICROS_BUILD_IRQ_ROUTING_TEST
     OR MICROS_BUILD_MFS_SERVICE_IMAGE
     OR MICROS_BUILD_MFS_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
@@ -4441,6 +4464,7 @@ if(
         OR MICROS_BUILD_INIT_SHELL
         OR MICROS_BUILD_DS_SERVICE_TEST
         OR MICROS_BUILD_SCHED_SERVICE_TEST
+        OR MICROS_BUILD_IRQ_ROUTING_TEST
     )
         micros_add_bootstrap_user(
             micros_tty_service
@@ -4457,10 +4481,17 @@ if(
             MICROS_BUILD_TTY_SERVICE_TEST OR MICROS_BUILD_RAMFS_SERVICE_TEST
             OR MICROS_BUILD_VFS_SERVICE_TEST OR MICROS_BUILD_ELF_SPAWN_TEST
             OR MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_DS_SERVICE_TEST
-            OR MICROS_BUILD_SCHED_SERVICE_TEST
+            OR MICROS_BUILD_SCHED_SERVICE_TEST OR MICROS_BUILD_IRQ_ROUTING_TEST
         )
             target_sources(micros_tty_service PRIVATE tests/qemu/tty_output_drain.c)
             target_compile_definitions(micros_tty_service PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
+        endif()
+        if(MICROS_BUILD_IRQ_ROUTING_TEST)
+            target_compile_definitions(
+                micros_tty_service
+                PRIVATE
+                    MICROS_TTY_CONFIGURED_VFS_SERVICE_ID=5
+            )
         endif()
         if(MICROS_BUILD_SCHED_SERVICE_TEST)
             target_compile_definitions(
@@ -4834,6 +4865,7 @@ if(
         OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_RS_SERVICE_TEST
         OR MICROS_BUILD_BLK_SERVICE_TEST
+        OR MICROS_BUILD_IRQ_ROUTING_TEST
         OR MICROS_BUILD_MFS_SERVICE_TEST
         OR MICROS_BUILD_VM_READY_EARLY_TEST
         OR MICROS_BUILD_VM_SELF_FAULT_TEST
@@ -4932,6 +4964,12 @@ if(
                 micros_vm_server
                 PRIVATE
                     MICROS_BLK_SERVICE_TEST=1
+            )
+        elseif(MICROS_BUILD_IRQ_ROUTING_TEST)
+            target_compile_definitions(
+                micros_vm_server
+                PRIVATE
+                    MICROS_IRQ_ROUTING_TEST=1
             )
         elseif(MICROS_BUILD_MFS_SERVICE_TEST)
             target_compile_definitions(micros_vm_server PRIVATE MICROS_MFS_SERVICE_TEST=1)
@@ -5564,6 +5602,64 @@ if(
                 "${MICROS_BLK_SERVICE_FIXTURE_SOURCE}"
                 PROPERTIES GENERATED TRUE
             )
+        elseif(MICROS_BUILD_IRQ_ROUTING_TEST)
+            micros_add_bootstrap_user(
+                micros_irq_routing_peer
+                micros-irq-routing-peer
+                tests/qemu/irq_routing_peer.c
+            )
+            micros_add_bootstrap_user(
+                micros_irq_routing_client
+                micros-irq-routing-client
+                tests/qemu/irq_routing_report.S
+                tests/qemu/irq_routing_client.c
+            )
+            micros_add_bootstrap_user(
+                micros_irq_routing_rs
+                micros-irq-routing-rs
+                tests/qemu/irq_routing_rs.c
+            )
+            micros_add_bootstrap_user(
+                micros_irq_routing_blk
+                micros-irq-routing-blk
+                tests/qemu/irq_routing_blk.c
+            )
+            set(
+                MICROS_IRQ_ROUTING_FIXTURE_SOURCE
+                "${CMAKE_BINARY_DIR}/generated/irq_routing_fixture.c"
+            )
+            add_custom_command(
+                OUTPUT "${MICROS_IRQ_ROUTING_FIXTURE_SOURCE}"
+                COMMAND
+                    "${MICROS_PYTHON}"
+                    ${MICROS_PYTHON_ARGS}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_irq_routing_fixture.py"
+                    --launcher-elf "$<TARGET_FILE:micros_bootstrap_launcher>"
+                    --vm-elf "$<TARGET_FILE:micros_vm_server>"
+                    --peer-elf "$<TARGET_FILE:micros_irq_routing_peer>"
+                    --tty-elf "$<TARGET_FILE:micros_tty_service>"
+                    --client-elf "$<TARGET_FILE:micros_irq_routing_client>"
+                    --rs-elf "$<TARGET_FILE:micros_irq_routing_rs>"
+                    --blk-elf "$<TARGET_FILE:micros_irq_routing_blk>"
+                    --output "${MICROS_IRQ_ROUTING_FIXTURE_SOURCE}"
+                DEPENDS
+                    micros_bootstrap_launcher
+                    micros_vm_server
+                    micros_irq_routing_peer
+                    micros_tty_service
+                    micros_irq_routing_client
+                    micros_irq_routing_rs
+                    micros_irq_routing_blk
+                    ${MICROS_USER_ELF_CHECKER_SOURCES}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_irq_routing_fixture.py"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                VERBATIM
+            )
+            set_source_files_properties(
+                "${MICROS_IRQ_ROUTING_FIXTURE_SOURCE}"
+                PROPERTIES GENERATED TRUE
+            )
         elseif(MICROS_BUILD_MFS_SERVICE_TEST)
             micros_add_bootstrap_user(
                 micros_mfs_service_client micros-mfs-service-client
@@ -6118,6 +6214,32 @@ if(MICROS_BUILD_BLK_SERVICE_TEST)
             kernel/tests/blk/blk_service_test.c
             kernel/tests/blk/blk_service_test_fixture.c
             kernel/tests/blk/blk_service_test_report.c
+    )
+endif()
+
+if(MICROS_BUILD_IRQ_ROUTING_TEST)
+    add_dependencies(
+        micros
+        micros_bootstrap_launcher
+        micros_vm_server
+        micros_irq_routing_peer
+        micros_tty_service
+        micros_irq_routing_client
+        micros_irq_routing_rs
+        micros_irq_routing_blk
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_IRQ_ROUTING_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_IRQ_ROUTING_FIXTURE_SOURCE}"
+            kernel/tests/irq/irq_routing_test.c
+            kernel/tests/irq/irq_routing_test_fixture.c
+            kernel/tests/irq/irq_routing_test_report.c
     )
 endif()
 
@@ -6935,6 +7057,27 @@ if(MICROS_BUILD_BLK_SERVICE_TEST)
             "MICROS_BLK_TEST_BOOT1_PASS discovery=ds auth=enforced virtio=modern eviction=ok fua=ok flush=ok bootstrap=sealed"
             --boot2-marker
             "MICROS_BLK_TEST_BOOT2_PASS discovery=ds reboot=durable verify=exact cache=hit bounds=enforced grants=exact bootstrap=sealed"
+            --timeout
+            180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_IRQ_ROUTING_TEST)
+    add_custom_target(
+        test-qemu-irq-routing
+        COMMAND
+            "${MICROS_PYTHON}"
+            ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_irq_routing.py"
+            --qemu
+            "${MICROS_QEMU}"
+            --kernel
+            "$<TARGET_FILE:micros>"
+            --disk-bytes
+            262144
             --timeout
             180
         DEPENDS micros

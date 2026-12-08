@@ -2,6 +2,7 @@
 
 #include "arch/riscv64/platform.h"
 #include "kernel/blk/blk_control_syscall.h"
+#include "kernel/irq/irq_runtime.h"
 #include "kernel/platform/plic.h"
 #include "micros/bootstrap_memory.h"
 #include "micros/frame_ownership_runtime.h"
@@ -171,6 +172,7 @@ void boot_initialize_memory(struct boot_context *boot)
     if (!micros_plic_initialize()) {
         MICROS_PANIC(boot->hart_id, "plic-init");
     }
+    micros_irq_runtime_initialize();
     boot->address_space = micros_kernel_address_space_report();
     if (boot->address_space == NULL) {
         MICROS_PANIC(boot->hart_id, "mmu-state");

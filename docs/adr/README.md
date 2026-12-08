@@ -194,3 +194,4 @@ to make the project appear more consistent than it was.
 | [0176](0176-posix-semaphores-and-message-queues.md) | POSIX semaphores and message queues | Accepted |
 | [0177](0177-posix-threads-and-synchronization.md) | POSIX threads, synchronization, TLS, cancellation, and signals | Accepted |
 | [0178](0178-posix-sockets-and-networking.md) | POSIX sockets, Unix domain rights passing, and loopback networking | Accepted |
+| [0179](0179-dynamic-irq-routing-and-shared-interrupts.md) | Dynamic IRQ routing and shared interrupt ownership (SOM-03) | Accepted |

@@ -910,6 +910,44 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             &fixture->plan
                         ) == MICROS_BOOTSTRAP_OK
                     );
+                    /* Verify RS IRQ_POLICY and BLK IRQ_CONTROL + VirtIO irq_mask acceptance & bounds */
+                    blk_profiles[9].kernel_operations = MICROS_KERNEL_OPERATION_IRQ_POLICY;
+                    blk_profiles[10].kernel_operations =
+                        MICROS_KERNEL_OPERATION_BLK_CONTROL
+                        | MICROS_KERNEL_OPERATION_IRQ_CONTROL;
+                    blk_profiles[10].irq_mask = MICROS_IRQ_VIRTIO_MASK;
+                    EXPECT_TRUE(
+                        micros_bootstrap_manifest_validate(
+                            &blk_manifest,
+                            blk_expected,
+                            7,
+                            blk_images,
+                            7,
+                            blk_profiles,
+                            11,
+                            48,
+                            &fixture->plan
+                        ) == MICROS_BOOTSTRAP_OK
+                    );
+                    /* Reject BLK requesting IRQ outside VirtIO range (e.g. UART IRQ 10) */
+                    blk_profiles[10].irq_mask = UINT32_C(1) << MICROS_BOOTSTRAP_UART_IRQ;
+                    EXPECT_TRUE(
+                        micros_bootstrap_manifest_validate(
+                            &blk_manifest,
+                            blk_expected,
+                            7,
+                            blk_images,
+                            7,
+                            blk_profiles,
+                            11,
+                            48,
+                            &fixture->plan
+                        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                    );
+                    /* Restore canonical BLK/RS before continuing */
+                    blk_profiles[9].kernel_operations = 0;
+                    blk_profiles[10].kernel_operations = MICROS_KERNEL_OPERATION_BLK_CONTROL;
+                    blk_profiles[10].irq_mask = 0;
                     /* Reject APPLICATION attempting to call BLK directly */
                     blk_profiles[6].call_targets |=
                         UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;

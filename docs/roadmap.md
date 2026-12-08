@@ -146,7 +146,14 @@ networking headers (`<sys/socket.h>`, `<sys/un.h>`, `<sys/uio.h>`,
 `<netinet/in.h>`, `<netinet/tcp.h>`, `<arpa/inet.h>`, `<netdb.h>`) complete
 `SOM-16` and close Milestone 9's mandatory POSIX system semantics
 ([ADR-0178](adr/0178-posix-sockets-and-networking.md), `vfs-core`, `posix-libc`,
-`test-qemu-sockets`).
+`test-qemu-sockets`). Under `SOM-03`, generalized multi-source PLIC routing
+(`1..31`) and the bounded kernel IRQ router (`IRQ_CONTROL` syscall 20, shared
+interrupt fan-out up to 4 hooks/source, `irq_mask` profile authorization,
+dynamic `RS` `SET_POLICY` grant and mid-service revocation, automatic exit
+teardown, and live `TTY` UART source `10` coexistence) complete dynamic IRQ
+ownership over real QEMU VirtIO-MMIO and UART0 hardware interrupts
+([ADR-0179](adr/0179-dynamic-irq-routing-and-shared-interrupts.md), `irq-core`,
+`blk-control`, `test-qemu-irq-routing`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

@@ -53,4 +53,12 @@ enum micros_syscall_abi_result micros_blk_control_flush(
     struct micros_process_handle caller_process
 );
 
+enum micros_syscall_abi_result micros_blk_control_irq_source(
+    const struct micros_blk_control_state *state,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    uint32_t *irq_source_out
+);
+
 #endif

@@ -18,6 +18,7 @@ bool micros_plic_initialize(void)
 {
     const struct micros_plic_registers registers = {
         .priority = plic_register(MICROS_RISCV_PLIC_UART0_PRIORITY),
+        .priority_base = plic_register(MICROS_RISCV_PLIC_PRIORITY_PAGE_BASE),
         .enable = plic_register(
             MICROS_RISCV_PLIC_SUPERVISOR_ENABLE_WORD
         ),
@@ -117,7 +118,87 @@ bool micros_plic_disable_tty(void)
 
 bool micros_plic_panic_disable(void)
 {
-    return !plic_initialized || micros_plic_disable_tty();
+    if (!plic_initialized) {
+        return true;
+    }
+    if (
+        micros_plic_controller_panic_disable(&plic_controller)
+        != MICROS_PLIC_OK
+    ) {
+        return false;
+    }
+    riscv_mmio_fence();
+    return micros_plic_validate(MICROS_PLIC_DISABLED);
+}
+
+bool micros_plic_configure_source(uint32_t source, bool enable)
+{
+    if (!plic_initialized) {
+        return false;
+    }
+    riscv_mmio_fence();
+    if (
+        micros_plic_controller_configure_source(&plic_controller, source, enable)
+        != MICROS_PLIC_OK
+    ) {
+        return false;
+    }
+    riscv_mmio_fence();
+    return micros_plic_controller_validate(&plic_controller) == MICROS_PLIC_OK;
+}
+
+bool micros_plic_unconfigure_source(uint32_t source)
+{
+    if (!plic_initialized) {
+        return false;
+    }
+    riscv_mmio_fence();
+    if (
+        micros_plic_controller_unconfigure_source(&plic_controller, source)
+        != MICROS_PLIC_OK
+    ) {
+        return false;
+    }
+    riscv_mmio_fence();
+    return micros_plic_controller_validate(&plic_controller) == MICROS_PLIC_OK;
+}
+
+bool micros_plic_mask_source(uint32_t source)
+{
+    if (!plic_initialized) {
+        return false;
+    }
+    riscv_mmio_fence();
+    if (
+        micros_plic_controller_mask_source(&plic_controller, source)
+        != MICROS_PLIC_OK
+    ) {
+        return false;
+    }
+    riscv_mmio_fence();
+    return micros_plic_controller_validate(&plic_controller) == MICROS_PLIC_OK;
+}
+
+bool micros_plic_unmask_source(uint32_t source)
+{
+    if (!plic_initialized) {
+        return false;
+    }
+    riscv_mmio_fence();
+    if (
+        micros_plic_controller_unmask_source(&plic_controller, source)
+        != MICROS_PLIC_OK
+    ) {
+        return false;
+    }
+    riscv_mmio_fence();
+    return micros_plic_controller_validate(&plic_controller) == MICROS_PLIC_OK;
+}
+
+bool micros_plic_has_enabled_sources(void)
+{
+    return plic_initialized
+        && micros_plic_controller_has_enabled_sources(&plic_controller);
 }
 
 bool micros_plic_claim(uint32_t *source)

@@ -113,7 +113,7 @@ service recovery.
 | POSIX sockets (`SOM-16`) | VFS / `RAMFS` / `MFS` / `lib/posix/` | VFS-owned `AF_UNIX` (`SOCK_STREAM`/`SOCK_DGRAM`, `S_IFSOCK` nodes, `SCM_RIGHTS` FD passing) and `AF_INET` loopback TCP/UDP sockets integrated with `poll`/`select`, `EINTR`, `fork`/`exec`, `<pthread.h>`, and public networking headers (`<sys/socket.h>`, `<sys/un.h>`, `<sys/uio.h>`, `<netinet/in.h>`, `<netinet/tcp.h>`, `<arpa/inet.h>`, `<netdb.h>`). See [ADR-0178](../adr/0178-posix-sockets-and-networking.md). |
 | DS server | User | Dynamic service name, typed key-value/endpoint publication, and async change notifications ([ADR-0148](../adr/0148-data-store-service-registry.md)) |
 | Scheduler server | User | Scheduling policy (`START`/`STOP`/`SET_NICE`/`QUERY`, `NO_QUANTUM` decay/renewal, periodic priority balancing) decoupled from the kernel scheduler mechanism ([ADR-0149](../adr/0149-user-space-scheduler-policy.md)) |
-| RS server | User | Service lifecycle (`UP`/`READY`/`HEARTBEAT`/`CRASH_REPORT`/`DOWN`/`QUERY`/`SUBSCRIBE`), crash-loop bounds, `PRESERVE`/`DISCARD` state recovery, and async dependency notifications with zero kernel operations ([ADR-0150](../adr/0150-reincarnation-server-lifecycle-and-recovery.md)) |
+| RS server | User | Service lifecycle (`UP`/`READY`/`HEARTBEAT`/`CRASH_REPORT`/`DOWN`/`QUERY`/`SUBSCRIBE`), crash-loop bounds, `PRESERVE`/`DISCARD` state recovery, and async dependency notifications with zero kernel operations by default ([ADR-0150](../adr/0150-reincarnation-server-lifecycle-and-recovery.md)) and optional `IRQ_POLICY` authority for dynamic per-endpoint IRQ grants/revocation ([ADR-0179](../adr/0179-dynamic-irq-routing-and-shared-interrupts.md)) |
 | BLK server | User | User-space block service with `O(1)` LRU write-back cache, exact-direction grant I/O, FUA/FLUSH barriers, DS publication, and bounded VirtIO-MMIO v2 transport via `BLK_CONTROL` syscall 17 ([ADR-0151](../adr/0151-virtio-block-layer-and-user-block-service.md)) |
 | MFS server | User | Persistent files and directories, inode references, POSIX metadata and link operations, and journal recovery over BLK grants ([ADR-0152](../adr/0152-persistent-minix-filesystem-and-durable-recovery.md)) |
 
@@ -476,11 +476,18 @@ held TTY root. TTY initializes the UART, commits ownership through authorized
 operation 14, and only then reports ready.
 
 The kernel maps no PLIC page into user space. For each supervisor-external
-interrupt it claims source 10, records the source in service, injects or
-coalesces one source-`NONE` event to exact TTY, and does not complete the
-source. TTY handles one IIR snapshot, retains received bytes in its raw ring,
-and invokes exact `IRQ_COMPLETE(10)` before foreground line processing,
-grant-backed reads and notifications. The kernel checks the selected owner,
+interrupt the unified PLIC dispatcher claims the pending source (`1..31`).
+Sources with dynamic routes registered via `IRQ_CONTROL` (operation 20,
+[ADR-0179](../adr/0179-dynamic-irq-routing-and-shared-interrupts.md)) are
+masked in PLIC, fanned out to all enabled shared owners via source-`NONE`
+kernel notifications (`bits 16..47`), and completed (with enable-before-complete
+to satisfy RISC-V PLIC semantics) only once all awaiting owners re-enable,
+mask, unregister, are revoked by `RS` (`SET_POLICY`), or exit. Unrouted source
+10 continues to dispatch directly to exact TTY: the kernel records the source
+in service, injects or coalesces one source-`NONE` event to exact TTY, and does
+not complete the source until TTY drains one IIR snapshot and invokes exact
+`IRQ_COMPLETE(10)` before foreground line processing, grant-backed reads, and
+notifications. The kernel checks the selected owner,
 device path and in-service state before PLIC completion. A newer condition
 may already be claimed while that foreground work proceeds; the ordering
 guarantee is per handled claim. The [selected TTY contract](selected-tty-input.md)

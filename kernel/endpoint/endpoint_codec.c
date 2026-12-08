@@ -280,10 +280,16 @@ enum micros_endpoint_error endpoint_canonicalize_profile(
     destination->call_targets = source->call_targets;
     destination->send_targets = source->send_targets;
     destination->notify_targets = source->notify_targets;
+    destination->irq_mask = source->irq_mask;
     destination->kernel_operations = source->kernel_operations;
 
     if (
-        (
+        (destination->irq_mask & UINT32_C(1)) != 0
+        || (
+            destination->irq_mask != 0
+            && (destination->operations & MICROS_PRIVILEGE_OPERATION_RECEIVE) == 0
+        )
+        || (
             destination->call_targets != 0
             && (
                 destination->operations

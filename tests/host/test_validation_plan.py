@@ -1127,6 +1127,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-sched": "kernel/tests/sched/sched_service_test.c",
             "test-qemu-rs": "kernel/tests/rs/rs_service_test.c",
             "test-qemu-blk": "kernel/tests/blk/blk_service_test.c",
+            "test-qemu-irq-routing": "kernel/tests/irq/irq_routing_test.c",
             "test-qemu-mfs": "kernel/tests/mfs/mfs_service_test.c",
             "test-qemu-mfs-root": "tests/qemu/mfs_root_probe.c",
             "test-qemu-vm-fault": "tests/qemu/vm_fault_probe.c",

@@ -5,6 +5,7 @@ int main(void)
     if (
         !test_ipc_wrappers()
         || !test_grant_wrappers()
+        || !test_irq_wrappers()
         || !test_bootstrap_launcher_console_begin()
         || !test_memory_support()
     ) {

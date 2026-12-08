@@ -22,6 +22,9 @@ enum micros_blk_control_command {
     MICROS_BLK_CONTROL_IDENTIFY = 1,
     MICROS_BLK_CONTROL_TRANSFER = 2,
     MICROS_BLK_CONTROL_FLUSH = 3,
+    MICROS_BLK_CONTROL_IRQ_INFO = 4,
+    MICROS_BLK_CONTROL_SUBMIT_READ = 5,
+    MICROS_BLK_CONTROL_COMPLETE_READ = 6,
 };
 
 enum micros_blk_transfer_direction {

@@ -153,6 +153,13 @@ bool micros_plic_validate(enum micros_plic_phase expected_phase)
     return fixture->plic_phase == expected_phase;
 }
 
+bool micros_plic_has_enabled_sources(void)
+{
+    struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
+
+    return fixture->plic_phase == MICROS_PLIC_ENABLED;
+}
+
 bool uart_console_handoff_is_active(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();

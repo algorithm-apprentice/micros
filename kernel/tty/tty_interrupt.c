@@ -51,9 +51,10 @@ static _Noreturn void fail_tty_interrupt(
     );
 }
 
-enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
+enum micros_tty_interrupt_result micros_tty_interrupt_dispatch_claimed(
     struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct micros_trap_frame *frame,
+    uint32_t source
 )
 {
     struct micros_tty_handoff_runtime_state *state;
@@ -62,19 +63,9 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
     struct micros_kernel_objects *objects;
     struct micros_tty_handoff claimed_handoff;
     struct micros_ipc_kernel_notification_plan notification;
-    uint32_t source;
 
     if (hart == NULL || frame == NULL) {
         fail_tty_interrupt(hart, frame, NULL);
-    }
-#ifdef MICROS_BUILD_SCHEDULER_TEST
-    if (micros_scheduler_test_handle_external_interrupt(hart, frame)) {
-        return MICROS_TTY_INTERRUPT_HANDLED;
-    }
-#endif
-    if (!micros_plic_claim(&source)) {
-        state = micros_tty_handoff_runtime_authoritative_state();
-        fail_tty_interrupt(hart, frame, state);
     }
     if (source == 0) {
         return MICROS_TTY_INTERRUPT_SPURIOUS;
@@ -146,4 +137,25 @@ enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
         fail_tty_interrupt(hart, frame, state);
     }
     return MICROS_TTY_INTERRUPT_HANDLED;
+}
+
+enum micros_tty_interrupt_result micros_tty_interrupt_dispatch(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame
+)
+{
+    uint32_t source;
+
+    if (hart == NULL || frame == NULL) {
+        fail_tty_interrupt(hart, frame, NULL);
+    }
+#ifdef MICROS_BUILD_SCHEDULER_TEST
+    if (micros_scheduler_test_handle_external_interrupt(hart, frame)) {
+        return MICROS_TTY_INTERRUPT_HANDLED;
+    }
+#endif
+    if (!micros_plic_claim(&source)) {
+        fail_tty_interrupt(hart, frame, micros_tty_handoff_runtime_authoritative_state());
+    }
+    return micros_tty_interrupt_dispatch_claimed(hart, frame, source);
 }

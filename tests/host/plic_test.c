@@ -237,6 +237,96 @@ static bool test_register_validation(void)
     return true;
 }
 
+static bool test_multi_source_routing(void)
+{
+    struct {
+        uint32_t priorities[32];
+        uint32_t enable;
+        uint32_t threshold;
+        uint32_t claim_complete;
+        struct micros_plic_controller controller;
+    } bank;
+    struct micros_plic_registers regs;
+    uint32_t claimed = 0;
+
+    memset(&bank, 0xa5, sizeof(bank));
+    memset(&bank.controller, 0, sizeof(bank.controller));
+    regs = (struct micros_plic_registers){
+        .priority = &bank.priorities[MICROS_TTY_UART_IRQ_SOURCE],
+        .priority_base = bank.priorities,
+        .enable = &bank.enable,
+        .threshold = &bank.threshold,
+        .claim_complete = &bank.claim_complete,
+    };
+    EXPECT_TRUE(
+        micros_plic_controller_initialize(&bank.controller, &regs) == MICROS_PLIC_OK
+        && bank.enable == 0
+        && bank.priorities[1] == 0
+        && bank.priorities[MICROS_TTY_UART_IRQ_SOURCE] == 0
+        && !micros_plic_controller_has_enabled_sources(&bank.controller)
+    );
+
+    /* Configure source 1 (enabled) and source 2 (masked) while TTY is disabled. */
+    EXPECT_TRUE(
+        micros_plic_controller_configure_source(&bank.controller, 0, true)
+            == MICROS_PLIC_ERROR_ARGUMENT
+        && micros_plic_controller_configure_source(&bank.controller, 32, true)
+            == MICROS_PLIC_ERROR_ARGUMENT
+        && micros_plic_controller_configure_source(&bank.controller, 1, true)
+            == MICROS_PLIC_OK
+        && micros_plic_controller_configure_source(&bank.controller, 2, false)
+            == MICROS_PLIC_OK
+        && bank.priorities[1] == 1
+        && bank.priorities[2] == 1
+        && bank.enable == (UINT32_C(1) << 1)
+        && micros_plic_controller_has_enabled_sources(&bank.controller)
+        && micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_OK
+    );
+
+    /* Coexist with TTY source 10; dynamic source 10 must be rejected while TTY owns it. */
+    EXPECT_TRUE(
+        micros_plic_controller_prepare_tty(&bank.controller) == MICROS_PLIC_OK
+        && micros_plic_controller_enable_tty(&bank.controller) == MICROS_PLIC_OK
+        && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))
+        && micros_plic_controller_configure_source(
+            &bank.controller, MICROS_TTY_UART_IRQ_SOURCE, true
+        ) == MICROS_PLIC_ERROR_STATE
+    );
+
+    /* Claim, mask, unmask, complete on source 1 and source 2.
+     * RISC-V PLIC Section 7 ignores completions while disabled, so complete
+     * while masked must return ERROR_STATE and succeed once unmasked. */
+    bank.claim_complete = 1;
+    EXPECT_TRUE(
+        micros_plic_controller_claim(&bank.controller, &claimed) == MICROS_PLIC_OK
+        && claimed == 1
+        && micros_plic_controller_mask_source(&bank.controller, 1) == MICROS_PLIC_OK
+        && bank.enable == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
+        && micros_plic_controller_complete(&bank.controller, 1) == MICROS_PLIC_ERROR_STATE
+        && micros_plic_controller_unmask_source(&bank.controller, 1) == MICROS_PLIC_OK
+        && micros_plic_controller_complete(&bank.controller, 1) == MICROS_PLIC_OK
+        && bank.claim_complete == 1
+        && micros_plic_controller_unmask_source(&bank.controller, 2) == MICROS_PLIC_OK
+        && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << 2)
+                           | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))
+        && micros_plic_controller_complete(&bank.controller, 3) == MICROS_PLIC_ERROR_ARGUMENT
+    );
+
+    /* Unconfiguring source 2 clears only source 2; panic_disable clears everything. */
+    EXPECT_TRUE(
+        micros_plic_controller_unconfigure_source(&bank.controller, 2) == MICROS_PLIC_OK
+        && bank.priorities[2] == 0
+        && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))
+        && micros_plic_controller_panic_disable(&bank.controller) == MICROS_PLIC_OK
+        && bank.enable == 0
+        && bank.priorities[1] == 0
+        && bank.priorities[MICROS_TTY_UART_IRQ_SOURCE] == 0
+        && !micros_plic_controller_has_enabled_sources(&bank.controller)
+        && micros_plic_controller_validate(&bank.controller) == MICROS_PLIC_OK
+    );
+    return true;
+}
+
 bool micros_plic_test_run(void)
 {
     return (
@@ -244,5 +334,6 @@ bool micros_plic_test_run(void)
         && test_prevalidated_enable_order()
         && test_failure_preservation()
         && test_register_validation()
+        && test_multi_source_routing()
     );
 }

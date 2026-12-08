@@ -1,6 +1,6 @@
 #include "kernel/trap/trap_internal.h"
 
-#include "kernel/tty/tty_interrupt.h"
+#include "kernel/irq/irq_runtime.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler.h"
@@ -47,7 +47,7 @@ void trap_handle_user_external(
     struct micros_trap_frame *frame
 )
 {
-    (void)micros_tty_interrupt_dispatch(hart, frame);
+    micros_irq_runtime_dispatch_external(hart, frame);
     if (
         micros_scheduler_select_user_return(hart, frame)
             != MICROS_SCHEDULER_OK
@@ -97,7 +97,7 @@ bool trap_handle_supervisor_interrupt(
                     frame
                 );
             }
-            (void)micros_tty_interrupt_dispatch(hart, frame);
+            micros_irq_runtime_dispatch_external(hart, frame);
             return true;
         }
         if (

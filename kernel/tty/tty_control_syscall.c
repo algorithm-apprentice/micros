@@ -69,6 +69,7 @@ static bool delivery_invariants_hold(
     default:
         return false;
     }
+    expected_external_enable = expected_external_enable || micros_plic_has_enabled_sources();
     return (
         micros_plic_validate(expected_plic_phase)
         && riscv_external_interrupt_is_enabled()
@@ -171,7 +172,7 @@ static enum micros_syscall_return handle_commit(
         return return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
     }
     if (
-        riscv_external_interrupt_is_enabled()
+        riscv_external_interrupt_is_enabled() != micros_plic_has_enabled_sources()
         || !micros_plic_prepare_tty_enable(&plic_plan)
     ) {
         fail_tty_control(

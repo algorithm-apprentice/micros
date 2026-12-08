@@ -234,3 +234,104 @@ micros_runtime_result_t micros_runtime_grant_validate(
         MICROS_SYSCALL_ABI_GRANT_VALIDATE
     );
 }
+
+micros_runtime_result_t micros_runtime_irq_register(
+    uint32_t source,
+    uint32_t flags,
+    uint64_t notify_bit,
+    micros_irq_hook_t *hook_out
+)
+{
+    if (hook_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_REGISTER,
+        (uint64_t)source,
+        (uint64_t)flags,
+        notify_bit,
+        (uint64_t)(uintptr_t)hook_out,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_irq_unregister(micros_irq_hook_t hook)
+{
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_UNREGISTER,
+        hook,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_irq_reenable(micros_irq_hook_t hook)
+{
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_REENABLE,
+        hook,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_irq_mask(micros_irq_hook_t hook)
+{
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_MASK,
+        hook,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_irq_set_policy(
+    micros_endpoint_t target_endpoint,
+    uint32_t allowed_irq_mask
+)
+{
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_SET_POLICY,
+        (uint64_t)target_endpoint,
+        (uint64_t)allowed_irq_mask,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_irq_query(
+    uint32_t source,
+    struct micros_irq_source_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_IRQ_CONTROL_QUERY,
+        (uint64_t)source,
+        (uint64_t)(uintptr_t)info_out,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_IRQ_CONTROL
+    );
+}

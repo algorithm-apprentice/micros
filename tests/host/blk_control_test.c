@@ -464,9 +464,98 @@ static bool test_virtio_probe_rw_flush_and_auth(void)
     return true;
 }
 
+static bool test_virtio_async_irq_read_and_info(void)
+{
+    static struct micros_kernel_objects objects;
+    static struct micros_endpoint_registry registry;
+    static struct sim_virtio_blk sim;
+    static struct micros_virtio_blk_dma dma;
+    struct micros_blk_control_state state;
+    struct micros_process_handle blk_proc;
+    struct micros_process_handle vfs_proc;
+    struct micros_blk_device_info info;
+    uint32_t irq_source = 0;
+    uint32_t completed_sectors = 0;
+    const struct micros_virtio_mmio_ops ops = {
+        .context = &sim,
+        .read32 = sim_read32,
+        .write32 = sim_write32,
+        .fence = sim_fence,
+        .virt_to_phys = sim_v2p,
+    };
+
+    EXPECT_TRUE(init_fixture(&objects, &registry, &blk_proc, &vfs_proc));
+    micros_blk_control_reset(&state);
+    memset(&sim, 0, sizeof(sim));
+    sim.present = true;
+    sim.active_slot_base = (uintptr_t)(SIM_MMIO_BASE + 3 * SIM_MMIO_STRIDE);
+    for (size_t i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
+        sim.disk[5 * MICROS_BLK_SECTOR_SIZE + i] = (uint8_t)((i * 13u + 7u) & 0xffu);
+    }
+
+    /* IRQ_INFO fails before identify and for non-BLK caller */
+    EXPECT_TRUE(
+        micros_blk_control_irq_source(&state, &registry, &objects, blk_proc, &irq_source)
+            == MICROS_SYSCALL_ABI_STATE
+    );
+    EXPECT_TRUE(
+        micros_blk_control_identify(
+            &state, &dma, &ops, SIM_MMIO_BASE, SIM_MMIO_STRIDE, SIM_MMIO_SLOTS,
+            &registry, &objects, blk_proc, &info
+        ) == MICROS_SYSCALL_ABI_OK
+    );
+    EXPECT_TRUE(
+        micros_blk_control_irq_source(&state, &registry, &objects, vfs_proc, &irq_source)
+            == MICROS_SYSCALL_ABI_UNAUTHORIZED
+    );
+    EXPECT_TRUE(
+        micros_blk_control_irq_source(&state, &registry, &objects, blk_proc, &irq_source)
+            == MICROS_SYSCALL_ABI_OK
+        && irq_source == 4U /* slot 3 -> PLIC IRQ 1 + 3 = 4 */
+    );
+
+    /* Pending async read blocks synchronous transfer and reports PENDING before device finishes */
+    sim.drop_notify = true;
+    EXPECT_TRUE(micros_virtio_blk_submit_read(&state.device, &ops, 5, 1));
+    EXPECT_TRUE(state.device.async_pending);
+    EXPECT_TRUE(
+        micros_blk_control_validate_transfer(
+            &state, &registry, &objects, blk_proc, MICROS_BLK_TRANSFER_READ, 0, 1
+        ) == MICROS_SYSCALL_ABI_STATE
+    );
+    EXPECT_TRUE(
+        !micros_virtio_blk_submit_read(&state.device, &ops, 5, 1)
+    );
+    EXPECT_TRUE(
+        micros_virtio_blk_complete_read(&state.device, &ops, &completed_sectors)
+            == MICROS_VIRTIO_BLK_ASYNC_PENDING
+    );
+
+    /* Device processes queue, sets ISR, complete_read drains data and acks ISR */
+    sim_handle_notify(&sim);
+    EXPECT_TRUE(sim.isr == 1);
+    EXPECT_TRUE(
+        micros_virtio_blk_complete_read(&state.device, &ops, &completed_sectors)
+            == MICROS_VIRTIO_BLK_ASYNC_OK
+        && completed_sectors == 1
+        && !state.device.async_pending
+        && sim.isr == 0
+    );
+    for (size_t i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
+        EXPECT_TRUE(dma.bounce[i] == (uint8_t)((i * 13u + 7u) & 0xffu));
+    }
+
+    /* Second complete without pending read returns ERROR */
+    EXPECT_TRUE(
+        micros_virtio_blk_complete_read(&state.device, &ops, &completed_sectors)
+            == MICROS_VIRTIO_BLK_ASYNC_ERROR
+    );
+    return true;
+}
+
 int main(void)
 {
-    if (!test_virtio_probe_rw_flush_and_auth()) {
+    if (!test_virtio_probe_rw_flush_and_auth() || !test_virtio_async_irq_read_and_info()) {
         return 1;
     }
     return 0;
