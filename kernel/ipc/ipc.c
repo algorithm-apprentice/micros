@@ -1,3 +1,4 @@
+#include "kernel/ipc/ipc_async.h"
 #include "kernel/ipc/ipc_internal.h"
 
 static enum micros_ipc_error prepare_authorized_sender(
@@ -93,8 +94,9 @@ enum micros_ipc_error micros_ipc_send(
     return send_selected(registry, objects, &sender, &target, &snapshot, 0, 0);
 }
 
-enum micros_ipc_error micros_ipc_receive(
+enum micros_ipc_error micros_ipc_receive_with_async(
     struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     micros_endpoint_t source,
@@ -120,12 +122,14 @@ enum micros_ipc_error micros_ipc_receive(
     if (error != MICROS_IPC_OK) {
         return error;
     }
-    error = ipc_select_receive(registry, objects, &receiver, source, receive_buffer, &selection);
+    error = ipc_select_receive_with_async(
+        registry, async_reg, objects, &receiver, source, receive_buffer, &selection
+    );
     if (error != MICROS_IPC_OK) {
         return error;
     }
     if (selection.choice != IPC_RECEIVE_WAIT) {
-        return ipc_deliver_selected_receive(registry, objects, &selection);
+        return ipc_deliver_selected_receive_with_async(registry, async_reg, objects, &selection);
     }
     error = ipc_preflight_deadlock(registry, objects, handle, source, (struct micros_thread_handle){0, 0});
     if (error != MICROS_IPC_OK) {
@@ -137,6 +141,19 @@ enum micros_ipc_error micros_ipc_receive(
     }
     ipc_publish_receive_wait(registry, &selection, tail);
     return MICROS_IPC_OK;
+}
+
+enum micros_ipc_error micros_ipc_receive(
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle handle,
+    micros_endpoint_t source,
+    uintptr_t receive_buffer
+)
+{
+    return micros_ipc_receive_with_async(
+        registry, NULL, objects, handle, source, receive_buffer
+    );
 }
 
 enum micros_ipc_error micros_ipc_call(

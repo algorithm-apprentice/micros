@@ -1,6 +1,7 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
 #include "kernel/grant/grant_runtime_internal.h"
+#include "kernel/ipc/ipc_async_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/pm/pm_control_runtime_core.h"
@@ -59,6 +60,9 @@ static enum micros_syscall_return handle_exit_begin(
         runtime->registry,
         &begin
     );
+    if (!micros_ipc_async_runtime_close_endpoint(request->endpoint)) {
+        micros_pm_control_syscall_fail(runtime);
+    }
     if (runtime->handoff->faults[begin.process.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED) {
         runtime->handoff->faults[begin.process.slot] = (struct micros_vm_fault_record){0};
     }
@@ -120,6 +124,7 @@ static enum micros_syscall_return handle_exit_detach(
             grant_registry,
             &grants
         ) != MICROS_GRANT_OK
+        || !micros_ipc_async_runtime_close_endpoint(request->endpoint)
         || !micros_irq_runtime_detach_endpoint(request->endpoint)
     ) {
         micros_pm_control_syscall_fail(runtime);

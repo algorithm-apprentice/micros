@@ -98,8 +98,11 @@ void ipc_stage_delivery(
     const struct micros_ipc_message *message
 );
 
+struct micros_ipc_async_registry;
+
 struct ipc_pending_notification_plan {
     bool kernel_origin;
+    uint16_t async_slot_ref;
     size_t source_slot;
     micros_endpoint_t source_endpoint;
     uint64_t event_mask;
@@ -110,6 +113,7 @@ enum ipc_receive_choice {
     IPC_RECEIVE_WAIT = 0,
     IPC_RECEIVE_NOTIFICATION,
     IPC_RECEIVE_SENDER,
+    IPC_RECEIVE_ASYNC,
 };
 
 struct ipc_receive_selection {
@@ -131,8 +135,23 @@ enum micros_ipc_error ipc_select_receive(
     uintptr_t receive_buffer,
     struct ipc_receive_selection *selection
 );
+enum micros_ipc_error ipc_select_receive_with_async(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_ipc_async_registry *async_reg,
+    const struct micros_kernel_objects *objects,
+    const struct ipc_participant *receiver,
+    micros_endpoint_t source,
+    uintptr_t receive_buffer,
+    struct ipc_receive_selection *selection
+);
 enum micros_ipc_error ipc_deliver_selected_receive(
     struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    const struct ipc_receive_selection *selection
+);
+enum micros_ipc_error ipc_deliver_selected_receive_with_async(
+    struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
     struct micros_kernel_objects *objects,
     const struct ipc_receive_selection *selection
 );

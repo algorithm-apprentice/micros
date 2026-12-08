@@ -1,3 +1,4 @@
+#include "kernel/ipc/ipc_async.h"
 #include "kernel/ipc/ipc_internal.h"
 
 #include "kernel/scheduler/scheduler_core_internal.h"
@@ -64,7 +65,8 @@ static enum micros_ipc_error commit_reply_receive_scheduler(
     enum micros_kernel_object_error scheduler_error;
     enum micros_ipc_error error;
 
-    if (receive->choice == IPC_RECEIVE_NOTIFICATION) {
+    if (receive->choice == IPC_RECEIVE_NOTIFICATION
+        || receive->choice == IPC_RECEIVE_ASYNC) {
         scheduler_error = micros_scheduler_commit_ipc_wake_pair(
             objects, reply->caller_handle, MICROS_THREAD_RTS_IPC_REPLY,
             receive->receiver.handle, MICROS_THREAD_RTS_INACTIVE
@@ -97,6 +99,7 @@ static enum micros_ipc_error commit_reply_receive_scheduler(
 
 static void publish_reply_receive(
     struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
     struct micros_kernel_objects *objects,
     const struct ipc_reply_preflight *reply,
     const struct reply_receive_selection *selection
@@ -110,6 +113,9 @@ static void publish_reply_receive(
     ipc_commit_reply_delivery(reply);
     if (receive->choice == IPC_RECEIVE_NOTIFICATION) {
         ipc_consume_pending_notification(endpoint, &receive->notification);
+        ipc_stage_delivery(replier, receive->receive_buffer, &receive->notification.message);
+    } else if (receive->choice == IPC_RECEIVE_ASYNC) {
+        micros_ipc_async_consume_pending(async_reg, receive->notification.async_slot_ref);
         ipc_stage_delivery(replier, receive->receive_buffer, &receive->notification.message);
     } else if (receive->choice == IPC_RECEIVE_SENDER) {
         struct micros_thread *sender = &objects->threads[receive->sender.handle.slot];
@@ -136,8 +142,9 @@ static void publish_reply_receive(
     }
 }
 
-enum micros_ipc_error micros_ipc_reply_receive(
+enum micros_ipc_error micros_ipc_reply_receive_with_async(
     struct micros_endpoint_registry *registry,
+    struct micros_ipc_async_registry *async_reg,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle replier,
     uint64_t reply_token,
@@ -161,8 +168,8 @@ enum micros_ipc_error micros_ipc_reply_receive(
     if (error != MICROS_IPC_OK) {
         return error;
     }
-    error = ipc_select_receive(
-        registry, objects, &reply.replier, source, receive_buffer, &selection.receive
+    error = ipc_select_receive_with_async(
+        registry, async_reg, objects, &reply.replier, source, receive_buffer, &selection.receive
     );
     if (error != MICROS_IPC_OK) {
         return error;
@@ -171,6 +178,21 @@ enum micros_ipc_error micros_ipc_reply_receive(
     if (error != MICROS_IPC_OK) {
         return error;
     }
-    publish_reply_receive(registry, objects, &reply, &selection);
+    publish_reply_receive(registry, async_reg, objects, &reply, &selection);
     return MICROS_IPC_OK;
+}
+
+enum micros_ipc_error micros_ipc_reply_receive(
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle replier,
+    uint64_t reply_token,
+    const struct micros_ipc_message *reply_message,
+    micros_endpoint_t source,
+    uintptr_t receive_buffer
+)
+{
+    return micros_ipc_reply_receive_with_async(
+        registry, NULL, objects, replier, reply_token, reply_message, source, receive_buffer
+    );
 }

@@ -89,6 +89,8 @@ enum micros_endpoint_error micros_privilege_profile_allows_target(
     if (
         operation != MICROS_PRIVILEGE_OPERATION_CALL
         && operation != MICROS_PRIVILEGE_OPERATION_SEND
+        && operation != MICROS_PRIVILEGE_OPERATION_SENDNB
+        && operation != MICROS_PRIVILEGE_OPERATION_SENDA
         && operation != MICROS_PRIVILEGE_OPERATION_NOTIFY
     ) {
         return MICROS_ENDPOINT_ERROR_ARGUMENT;
@@ -118,6 +120,8 @@ enum micros_endpoint_error micros_privilege_profile_allows_target(
         targets = source->call_targets;
         break;
     case MICROS_PRIVILEGE_OPERATION_SEND:
+    case MICROS_PRIVILEGE_OPERATION_SENDNB:
+    case MICROS_PRIVILEGE_OPERATION_SENDA:
         targets = source->send_targets;
         break;
     case MICROS_PRIVILEGE_OPERATION_NOTIFY:

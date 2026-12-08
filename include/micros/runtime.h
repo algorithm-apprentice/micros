@@ -8,6 +8,7 @@
 #include "micros/endpoint.h"
 #include "micros/grant.h"
 #include "micros/ipc.h"
+#include "micros/ipc_async.h"
 #include "micros/irq.h"
 #include "micros/syscall_abi.h"
 
@@ -134,6 +135,28 @@ micros_runtime_result_t micros_runtime_irq_set_policy(
 micros_runtime_result_t micros_runtime_irq_query(
     uint32_t source,
     struct micros_irq_source_info *info_out
+);
+
+micros_runtime_result_t micros_runtime_sendnb(
+    micros_endpoint_t destination,
+    const struct micros_ipc_message *message
+);
+
+micros_runtime_result_t micros_runtime_senda(
+    struct micros_ipc_async_entry *entries,
+    size_t count
+);
+
+micros_runtime_result_t micros_runtime_senda_cancel(
+    micros_ipc_async_id_t async_id
+);
+
+micros_runtime_result_t micros_runtime_senda_cancel_dest(
+    micros_endpoint_t destination
+);
+
+micros_runtime_result_t micros_runtime_senda_status(
+    struct micros_ipc_async_status *status_out
 );
 
 #endif

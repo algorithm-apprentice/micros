@@ -1,3 +1,4 @@
+#include "kernel/ipc/ipc_async_runtime.h"
 #include "kernel/pm/pm_control_syscall_internal.h"
 
 #include <stddef.h>
@@ -227,6 +228,9 @@ static enum micros_syscall_return handle_kill_begin(
     micros_pm_control_kill_begin_commit_prevalidated(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff, &begin
     );
+    if (!micros_ipc_async_runtime_close_endpoint(request->endpoint)) {
+        micros_pm_control_syscall_fail(runtime);
+    }
     micros_pm_control_output_commit_prevalidated(&output, &begin.result);
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }

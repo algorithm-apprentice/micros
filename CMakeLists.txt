@@ -162,6 +162,11 @@ option(
     "Build the real dynamic IRQ routing and shared interrupt integration image"
     OFF
 )
+option(
+    MICROS_BUILD_IPC_ASYNC_TEST
+    "Build the real asynchronous and nonblocking IPC integration image"
+    OFF
+)
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
@@ -294,6 +299,7 @@ set(
     MICROS_BUILD_BLK_SERVICE_IMAGE
     MICROS_BUILD_BLK_SERVICE_TEST
     MICROS_BUILD_IRQ_ROUTING_TEST
+    MICROS_BUILD_IPC_ASYNC_TEST
     MICROS_BUILD_MFS_SERVICE_IMAGE
     MICROS_BUILD_MFS_SERVICE_TEST
     MICROS_BUILD_RAMFS_SERVICE_TEST
@@ -839,11 +845,14 @@ set(
     kernel/ipc/ipc_rendezvous.c
     kernel/ipc/ipc_close.c
     kernel/ipc/ipc_reply.c
+    kernel/ipc/ipc_async.c
     kernel/ipc/ipc.c
 )
 
 set(
     MICROS_IPC_SYSCALL_SOURCES
+    kernel/ipc/ipc_async_runtime.c
+    kernel/ipc/ipc_async_syscall.c
     kernel/ipc/ipc_syscall_result.c
     kernel/ipc/ipc_syscall_request.c
     kernel/ipc/ipc_syscall.c
@@ -3432,6 +3441,14 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/irq_core_test.c
     )
     add_executable(
+        ipc_async_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        ${MICROS_IPC_CORE_SOURCES}
+        tests/host/ipc_async_test.c
+    )
+    add_executable(
         blk_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -3504,6 +3521,7 @@ if(MICROS_BUILD_HOST_TESTS)
             rs_core_test
             rs_model_test
             irq_core_test
+            ipc_async_test
             blk_control_test
             blk_core_test
             blk_model_test
@@ -3554,6 +3572,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME rs-core COMMAND rs_core_test)
     add_test(NAME rs-model COMMAND rs_model_test)
     add_test(NAME irq-core COMMAND irq_core_test)
+    add_test(NAME ipc-async COMMAND ipc_async_test)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
@@ -3584,6 +3603,7 @@ if(MICROS_BUILD_HOST_TESTS)
         rs_core_test
         rs_model_test
         irq_core_test
+        ipc_async_test
         blk_control_test
         blk_core_test
         blk_model_test
@@ -3613,6 +3633,7 @@ if(MICROS_BUILD_HOST_TESTS)
         rs_core_test
         rs_model_test
         irq_core_test
+        ipc_async_test
         blk_control_test
         blk_core_test
         blk_model_test
@@ -4360,6 +4381,7 @@ if(
     OR MICROS_BUILD_BLK_SERVICE_IMAGE
     OR MICROS_BUILD_BLK_SERVICE_TEST
     OR MICROS_BUILD_IRQ_ROUTING_TEST
+    OR MICROS_BUILD_IPC_ASYNC_TEST
     OR MICROS_BUILD_MFS_SERVICE_IMAGE
     OR MICROS_BUILD_MFS_SERVICE_TEST
     OR MICROS_BUILD_RAMFS_SERVICE_TEST
@@ -5785,6 +5807,37 @@ if(
                 PROPERTIES GENERATED TRUE
             )
         endif()
+    elseif(MICROS_BUILD_IPC_ASYNC_TEST)
+        micros_add_bootstrap_user(
+            micros_ipc_async_probe
+            micros-ipc-async-probe
+            tests/qemu/ipc_async_probe.S
+            tests/qemu/ipc_async_probe.c
+        )
+        set(
+            MICROS_IPC_ASYNC_FIXTURE_SOURCE
+            "${CMAKE_BINARY_DIR}/generated/ipc_async_fixture.c"
+        )
+        add_custom_command(
+            OUTPUT "${MICROS_IPC_ASYNC_FIXTURE_SOURCE}"
+            COMMAND
+                "${MICROS_PYTHON}"
+                ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ipc_async_fixture.py"
+                --elf "$<TARGET_FILE:micros_ipc_async_probe>"
+                --output "${MICROS_IPC_ASYNC_FIXTURE_SOURCE}"
+            DEPENDS
+                micros_ipc_async_probe
+                ${MICROS_USER_ELF_CHECKER_SOURCES}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_bootstrap_fixture.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ipc_async_fixture.py"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+        set_source_files_properties(
+            "${MICROS_IPC_ASYNC_FIXTURE_SOURCE}"
+            PROPERTIES GENERATED TRUE
+        )
     else()
         micros_add_bootstrap_user(
             micros_bootstrap_probe
@@ -6240,6 +6293,24 @@ if(MICROS_BUILD_IRQ_ROUTING_TEST)
             kernel/tests/irq/irq_routing_test.c
             kernel/tests/irq/irq_routing_test_fixture.c
             kernel/tests/irq/irq_routing_test_report.c
+    )
+endif()
+
+if(MICROS_BUILD_IPC_ASYNC_TEST)
+    add_dependencies(
+        micros
+        micros_ipc_async_probe
+    )
+    target_compile_definitions(
+        micros
+        PRIVATE
+            MICROS_BUILD_IPC_ASYNC_TEST=1
+    )
+    target_sources(
+        micros
+        PRIVATE
+            "${MICROS_IPC_ASYNC_FIXTURE_SOURCE}"
+            kernel/tests/ipc/ipc_async_test.c
     )
 endif()
 
@@ -7078,6 +7149,40 @@ if(MICROS_BUILD_IRQ_ROUTING_TEST)
             "$<TARGET_FILE:micros>"
             --disk-bytes
             262144
+            --timeout
+            180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+endif()
+
+if(MICROS_BUILD_IPC_ASYNC_TEST)
+    add_custom_target(
+        test-qemu-ipc-async
+        COMMAND
+            "${MICROS_PYTHON}"
+            ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu
+            "${MICROS_QEMU}"
+            --kernel
+            "$<TARGET_FILE:micros>"
+            --marker
+            "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker
+            "MICROS_FDT_READY"
+            --marker
+            "MICROS_TRAP_READY"
+            --marker
+            "MICROS_IPC_ASYNC_TEST_PASS sendnb=ok senda=ok backpressure=ok precedence=ok reply_receive=ok cancel=ok close=ok cleanup=complete"
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
             --timeout
             180
         DEPENDS micros

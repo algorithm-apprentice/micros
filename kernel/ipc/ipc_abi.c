@@ -43,6 +43,12 @@ bool micros_ipc_abi_map_error(
     case MICROS_IPC_ERROR_ENDPOINT_CLOSING:
         mapped = MICROS_IPC_ABI_ENDPOINT_CLOSING;
         break;
+    case MICROS_IPC_ERROR_CAPACITY:
+        mapped = MICROS_IPC_ABI_CAPACITY;
+        break;
+    case MICROS_IPC_ERROR_WOULD_BLOCK:
+        mapped = MICROS_IPC_ABI_WOULD_BLOCK;
+        break;
     case MICROS_IPC_ERROR_NOT_READY:
     case MICROS_IPC_ERROR_INVARIANT:
         return false;

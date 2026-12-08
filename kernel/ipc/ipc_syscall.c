@@ -26,6 +26,7 @@ static bool operation_stages_immediate_completion(
 {
     return (
         operation == MICROS_IPC_ABI_SEND
+        || operation == MICROS_IPC_ABI_SENDNB
         || operation == MICROS_IPC_ABI_REPLY
         || operation == MICROS_IPC_ABI_NOTIFY
     );
