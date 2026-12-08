@@ -18,7 +18,7 @@ static void stt_fill_stat(const struct micros_application_vfs_result *res, struc
     buf->st_blocks = (blkcnt_t)((res->count + 511U) / 512U);
 }
 
-int stat(const char *restrict path, struct stat *restrict buf)
+static int stt_stat_path(const char *path, struct stat *buf, bool nofollow)
 {
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
@@ -35,7 +35,8 @@ int stat(const char *restrict path, struct stat *restrict buf)
     if (client == NULL) {
         return -1;
     }
-    err = micros_application_stat(client, path, &res);
+    err = nofollow ? micros_application_lstat(client, path, &res)
+                   : micros_application_stat(client, path, &res);
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
@@ -44,9 +45,14 @@ int stat(const char *restrict path, struct stat *restrict buf)
     return 0;
 }
 
+int stat(const char *restrict path, struct stat *restrict buf)
+{
+    return stt_stat_path(path, buf, false);
+}
+
 int lstat(const char *restrict path, struct stat *restrict buf)
 {
-    return stat(path, buf);
+    return stt_stat_path(path, buf, true);
 }
 
 int fstat(int fd, struct stat *buf)

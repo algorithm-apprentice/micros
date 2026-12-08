@@ -456,17 +456,33 @@ static bool check_mfs_mutations_and_fifo(bool write)
             || micros_application_mkfifo(&client, "/mfsops/p0", 0640, &reply)
                 != MICROS_APPLICATION_CLIENT_OK
             || reply.result != MICROS_VFS_RESULT_OK
+            || micros_application_symlink(&client, "final", "/mfsops/slink", &reply)
+                != MICROS_APPLICATION_CLIENT_OK
+            || reply.result != MICROS_VFS_RESULT_OK
         ) {
             return false;
         }
         return true;
     }
 
-    /* Verify persisted mutations & FIFO across reboot, then clean up! */
+    /* Verify persisted mutations, FIFO, and symlink across reboot, then clean up! */
     if (
         micros_application_stat(&client, "/mfsops/final", &reply) != MICROS_APPLICATION_CLIENT_OK
         || reply.result != MICROS_VFS_RESULT_OK || reply.count != 5
-        || micros_application_open(&client, "/mfsops/final", MICROS_VFS_OPEN_READ, 0, &reply)
+        || micros_application_lstat(&client, "/mfsops/slink", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK
+        || reply.mode != (MICROS_VFS_MODE_SYMLINK | 0777U) || reply.count != 5
+        || micros_application_readlink(&client, "/mfsops/slink", 16, &reply)
+            != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK || reply.count != 5
+        || !micros_text_bytes_equal(client.page, (const uint8_t *)"final", 5)
+        || micros_application_open(
+            &client, "/mfsops/slink", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_NOFOLLOW, 0, &reply
+        ) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_LOOP
+        || micros_application_stat(&client, "/mfsops/slink", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK || reply.count != 5
+        || micros_application_open(&client, "/mfsops/slink", MICROS_VFS_OPEN_READ, 0, &reply)
             != MICROS_APPLICATION_CLIENT_OK
         || reply.result != MICROS_VFS_RESULT_OK
     ) {
@@ -501,6 +517,8 @@ static bool check_mfs_mutations_and_fifo(bool write)
         || reply.result != MICROS_VFS_RESULT_OK
         || micros_application_rmdir(&client, "/mfsops", &reply) != MICROS_APPLICATION_CLIENT_OK
         || reply.result != MICROS_VFS_RESULT_NOT_EMPTY
+        || micros_application_unlink(&client, "/mfsops/slink", &reply) != MICROS_APPLICATION_CLIENT_OK
+        || reply.result != MICROS_VFS_RESULT_OK
         || micros_application_unlink(&client, "/mfsops/p0", &reply) != MICROS_APPLICATION_CLIENT_OK
         || reply.result != MICROS_VFS_RESULT_OK
         || micros_application_unlink(&client, "/mfsops/final", &reply) != MICROS_APPLICATION_CLIENT_OK

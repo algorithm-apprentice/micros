@@ -334,12 +334,90 @@ static int check_fs_and_errno(void)
     if (closedir(dir) != 0 || !saw_item) {
         return 0;
     }
+    /* 4. Symlinks, readlink, lstat, O_NOFOLLOW, dangling O_CREAT/O_EXCL, ELOOP,
+     * authoritative getcwd() across dir-symlink, CWD rename, and exec via symlink! */
+    {
+        char lbuf[32];
+        pid_t cpid;
+        int cstatus = 0;
+
+        if (
+            symlink("item", "/pdir/slink") != 0
+            || lstat("/pdir/slink", &st) != 0
+            || !S_ISLNK(st.st_mode)
+            || st.st_size != 4
+            || stat("/pdir/slink", &st) != 0
+            || !S_ISREG(st.st_mode)
+            || st.st_size != 4
+            || readlink("/pdir/slink", lbuf, sizeof(lbuf)) != 4
+            || memcmp(lbuf, "item", 4) != 0
+            || readlink("/pdir/slink", lbuf, 2) != 2
+            || memcmp(lbuf, "it", 2) != 0
+            || readlink("/pdir/slink", lbuf, 0) != 0
+            || (errno = 0, readlink("/pdir/item", lbuf, sizeof(lbuf)) != -1 || errno != EINVAL)
+            || (errno = 0, readlink("/dev/console", lbuf, sizeof(lbuf)) != -1 || errno != EINVAL)
+            || (errno = 0, open("/pdir/slink", O_RDONLY | O_NOFOLLOW) != -1 || errno != ELOOP)
+        ) {
+            return 0;
+        }
+        fd = open("/pdir/slink", O_RDONLY);
+        if (fd < 0 || read(fd, buf, 4) != 4 || memcmp(buf, "abcd", 4) != 0 || close(fd) != 0) {
+            return 0;
+        }
+        if (
+            symlink("created", "/pdir/dangle") != 0
+            || (errno = 0, open("/pdir/dangle", O_WRONLY | O_CREAT | O_EXCL, 0644) != -1 || errno != EEXIST)
+        ) {
+            return 0;
+        }
+        fd = open("/pdir/dangle", O_WRONLY | O_CREAT, 0644);
+        if (fd < 0 || close(fd) != 0 || stat("/pdir/created", &st) != 0 || !S_ISREG(st.st_mode)) {
+            return 0;
+        }
+        if (
+            symlink("/pdir/cyc", "/pdir/cyc") != 0
+            || (errno = 0, stat("/pdir/cyc", &st) != -1 || errno != ELOOP)
+            || unlink("/pdir/cyc") != 0
+            || symlink("/pdir", "/dlink") != 0
+            || chdir("/dlink") != 0
+            || getcwd(cwd, sizeof(cwd)) == NULL
+            || strcmp(cwd, "/pdir") != 0
+            || rename("/pdir", "/pdir2") != 0
+            || getcwd(cwd, sizeof(cwd)) == NULL
+            || strcmp(cwd, "/pdir2") != 0
+            || symlink("/sbin/posixtest", "/pdir2/pt_sym") != 0
+        ) {
+            return 0;
+        }
+        cpid = fork();
+        if (cpid < 0) {
+            return 0;
+        }
+        if (cpid == 0) {
+            char *const cargv[] = {"pt_sym", "cwd_check", "/pdir2", NULL};
+
+            (void)execve("/pdir2/pt_sym", cargv, environ);
+            _exit(97);
+        }
+        if (waitpid(cpid, &cstatus, 0) != cpid || !WIFEXITED(cstatus) || WEXITSTATUS(cstatus) != 0) {
+            return 0;
+        }
+        if (
+            unlink("/dlink") != 0
+            || unlink("/pdir2/pt_sym") != 0
+            || unlink("/pdir2/dangle") != 0
+            || unlink("/pdir2/created") != 0
+            || unlink("/pdir2/slink") != 0
+        ) {
+            return 0;
+        }
+    }
     if (
         chdir("/etc") != 0
         || getcwd(cwd, sizeof(cwd)) == NULL
         || strcmp(cwd, "/etc") != 0
-        || unlink("/pdir/item") != 0
-        || rmdir("/pdir") != 0
+        || unlink("/pdir2/item") != 0
+        || rmdir("/pdir2") != 0
     ) {
         return 0;
     }
@@ -563,6 +641,11 @@ int main(int argc, char *argv[])
 {
     if (argc == 2 && strcmp(argv[1], "exec_ok") == 0) {
         return 42;
+    }
+    if (argc == 3 && strcmp(argv[1], "cwd_check") == 0) {
+        char got[64];
+
+        return (getcwd(got, sizeof(got)) != NULL && strcmp(got, argv[2]) == 0) ? 0 : 96;
     }
     if (argc == 2 && strcmp(argv[1], "pause_ready") == 0) {
         if (write(STDOUT_FILENO, "R", 1) != 1) {

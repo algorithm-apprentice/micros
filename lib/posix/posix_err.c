@@ -99,6 +99,8 @@ int micros_posix_errno_from_vfs(enum micros_vfs_result result)
     case MICROS_VFS_RESULT_TIMED_WAIT:
     case MICROS_VFS_RESULT_TRY_DRAIN:
         return MICROS_POSIX_EAGAIN;
+    case MICROS_VFS_RESULT_LOOP:
+        return MICROS_POSIX_ELOOP;
     }
     return MICROS_POSIX_EINVAL;
 }
