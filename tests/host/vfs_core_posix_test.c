@@ -2799,11 +2799,14 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     req = readlink_request(context, p1, 957, "/dev/console", 32);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
 
-    /* lstat vs stat. */
+    /* lstat vs stat (including trailing-slash resolution on symlinks). */
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 958, "/sym");
     req.flags = MICROS_VFS_STAT_NOFOLLOW;
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
           && act.mode == (MICROS_VFS_MODE_SYMLINK | 0777) && act.transferred_count == 5);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 9580, "/sym/");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 959, "/sym");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
           && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0644) && act.transferred_count == 5);
@@ -2868,6 +2871,13 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_RMDIR, 977, "/dlink");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
+    /* lstat("/dlink/") follows dir-symlink; rename("/dlink/", ...) rejects non-directory source! */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 9770, "/dlink/");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0755));
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 9771, "/dlink/", "/dlink_bad");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
     req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 978, "/dlink", "/dlink2");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_UNLINK, 979, "/dlink2");
@@ -2891,6 +2901,9 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 12
           && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant), "/dev/console", 12) == 0
           && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 9850, "/conlink");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
     {
         char max_target[MICROS_VFS_SYMLINK_MAX + 1];
 
@@ -2954,6 +2967,23 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 996, "/tosecret");
     req.open_flags = MICROS_VFS_OPEN_READ;
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* Non-root lstat("/priv/") enforces trailing-slash X_OK while lstat("/priv") succeeds. */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 9960, "/priv");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 9961, "/priv/");
+    req.flags = MICROS_VFS_STAT_NOFOLLOW;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    /* Long path (> 3840 bytes) through lookup_path_walk does not overflow backend_page. */
+    {
+        char long_path[MICROS_VFS_PATH_MAX];
+
+        memset(long_path, '/', 4000);
+        memcpy(long_path + 4000, "sym", 4);
+        req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 9962, long_path);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600));
+    }
     CHECK(sync_cred_ids(context, p1, 0, 0, 0, 0));
 
     /* 7. Opening "/" bumps batched root backend_reference_count; returning to single-process idle

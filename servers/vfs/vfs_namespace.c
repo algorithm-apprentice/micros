@@ -426,8 +426,8 @@ static enum micros_vfs_core_error lookup_path_walk(
     const struct micros_vfs_vnode *start;
     uint32_t uid = use_real_ids ? process->ruid : process->euid;
     bool use_backend_page = (scratch == NULL);
+    uint8_t comp_buf[MICROS_VFS_SYMLINK_MAX] = {0};
     uint8_t *work_path;
-    uint8_t *comp_buf;
     uint64_t cur_node;
     uint32_t cur_mode;
     uint32_t cur_uid;
@@ -494,13 +494,7 @@ static enum micros_vfs_core_error lookup_path_walk(
             return MICROS_VFS_CORE_OK;
         }
     }
-    if (use_backend_page) {
-        comp_buf = state->backend_page;
-        work_path = state->backend_page + MICROS_VFS_SYMLINK_MAX;
-    } else {
-        work_path = scratch;
-        comp_buf = scratch + MICROS_VFS_PATH_MAX;
-    }
+    work_path = use_backend_page ? state->backend_page : scratch;
     for (size_t i = 0; i <= end; ++i) {
         work_path[i] = path[i];
     }
@@ -671,8 +665,7 @@ static enum micros_vfs_core_error lookup_path_walk(
             goto walk_cleanup_scratch;
         }
         if (
-            !lookup_final_symlink
-            && !vfs_cred_check_permission(
+            !vfs_cred_check_permission(
                 process, cur_mode, cur_uid, cur_gid, MICROS_VFS_X_OK, use_real_ids
             )
         ) {
@@ -708,11 +701,8 @@ walk_fail_error:
         error = MICROS_VFS_CORE_ERROR_INVARIANT;
     }
 walk_cleanup_scratch:
-    if (use_backend_page) {
-        vfs_zero_bytes(work_path, MICROS_VFS_PATH_MAX);
-    } else {
-        vfs_zero_bytes(scratch, MICROS_VFS_PATH_MAX + MICROS_VFS_SYMLINK_MAX);
-    }
+    vfs_zero_bytes(comp_buf, sizeof(comp_buf));
+    vfs_zero_bytes(work_path, MICROS_VFS_PATH_MAX);
     return error;
 }
 
@@ -2578,14 +2568,10 @@ enum micros_vfs_core_error vfs_namespace_handle_rename(
     if (old_has_trailing_slash || new_has_trailing_slash) {
         struct micros_vfs_ramfs_response old_target = {0};
 
-        state->client_page_owner = MICROS_VFS_PAGE_FREE;
-        error = copy_path_slice(
-            state, request->source, request->grant, request->grant_offset,
-            request->path_length, io, &result
+        error = vfs_namespace_lookup_child(
+            state, old_parent, state->vnodes[process->root_vnode - 1].node,
+            old_name, old_name_len, io, &old_target, &result
         );
-        if (error == MICROS_VFS_CORE_OK && result == MICROS_VFS_RESULT_OK) {
-            error = lookup_path(state, request, process, true, io, &old_target, &result);
-        }
         if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (vfs_putnode(io, new_parent, 1) != MICROS_VFS_CORE_OK

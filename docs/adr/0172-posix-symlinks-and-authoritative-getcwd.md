@@ -98,12 +98,12 @@ links and `getcwd()` under `SOM-12` requires:
 
 ## Verification
 
-- Native ASan/UBSan tests in `ramfs-core`, `ramfs-model`, `vfs-core`,
-  `vfs-service-core`, `vfs-mfs`, and `posix-libc-host` exercise symlink
-  creation/readlink/unlink/rename, absolute/relative/chained symlinks, `ELOOP`,
-  `lstat` vs `stat` (with and without trailing slash), `O_NOFOLLOW`,
-  `O_CREAT | O_EXCL` and `O_CREAT` on dangling symlinks, and RAMFS/MFS
-  reference and block cleanup.
+- Native ASan/UBSan tests in `ramfs-core`, `vfs-core`, `vfs-service-core`,
+  `vfs-mfs`, and `posix-libc` exercise symlink creation/readlink/unlink/rename,
+  absolute/relative/chained symlinks, `ELOOP`, `lstat` vs `stat` (with and
+  without trailing slash), `O_NOFOLLOW`, `O_CREAT | O_EXCL` and `O_CREAT` on
+  dangling symlinks, active-spawn/long-path lookups, and RAMFS/MFS reference
+  and block cleanup.
 - Real RISC-V64 QEMU `test-qemu-posix-libc` and `test-qemu-mfs-root` verify
   `symlink()`, `readlink()`, `lstat()`, `stat()`, `O_NOFOLLOW`, `ELOOP`,
   dangling `O_CREAT`/`O_EXCL`, `getcwd()` across `chdir()` + `exec()` and

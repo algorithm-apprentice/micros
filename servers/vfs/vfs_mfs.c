@@ -675,7 +675,10 @@ static bool symlink_node(const struct micros_vfs_mfs *mount,
     if (wire.result != MICROS_MFS_RESULT_OK) {
         return true;
     }
-    if (!decode_node(&wire, reply) || !zero_bytes(message.payload + 40, 8)) {
+    if (!decode_node(&wire, reply)
+        || reply->mode != (MICROS_MFS_MODE_SYMLINK | UINT32_C(0777))
+        || reply->file_size != request->count
+        || !zero_bytes(message.payload + 40, 8)) {
         return false;
     }
     ok = put_node(mount, reply->node, 1);

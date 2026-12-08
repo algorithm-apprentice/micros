@@ -346,6 +346,7 @@ static int check_fs_and_errno(void)
             || lstat("/pdir/slink", &st) != 0
             || !S_ISLNK(st.st_mode)
             || st.st_size != 4
+            || (errno = 0, lstat("/pdir/slink/", &st) != -1 || errno != ENOTDIR)
             || stat("/pdir/slink", &st) != 0
             || !S_ISREG(st.st_mode)
             || st.st_size != 4

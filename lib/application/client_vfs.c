@@ -328,9 +328,18 @@ enum micros_application_client_error micros_application_readlink(
         client, &message, 8, 0, grant_size,
         MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, &candidate
     );
-    if (error == MICROS_APPLICATION_CLIENT_OK) {
-        *result = candidate;
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        application_client_clear(client->page, grant_size);
+        return error;
     }
+    if (candidate.result == MICROS_VFS_RESULT_OK && candidate.count > count) {
+        application_client_clear(client->page, grant_size);
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    if (candidate.result != MICROS_VFS_RESULT_OK) {
+        application_client_clear(client->page, path_size);
+    }
+    *result = candidate;
     return error;
 }
 

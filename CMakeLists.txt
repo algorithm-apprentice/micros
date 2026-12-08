@@ -3919,7 +3919,7 @@ if(
                 user/posix_utils/pu_sys.c
                 user/posix_utils/pu_main.c
             )
-            target_compile_options(micros_posix_utils PRIVATE -Oz -mno-outline)
+            target_compile_options(micros_posix_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-utils-elf "$<TARGET_FILE:micros_posix_utils>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_utils)
         endif()
@@ -4470,7 +4470,7 @@ if(
             servers/vfs/vfs_service_core.c
             servers/vfs/vfs_service.c
         )
-        target_compile_options(micros_vfs_service PRIVATE -Oz -mno-outline)
+        target_compile_options(micros_vfs_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
         add_custom_command(
             TARGET micros_vfs_service
             POST_BUILD

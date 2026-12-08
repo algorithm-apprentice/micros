@@ -71,6 +71,7 @@ static bool test_errno_and_strerror(void)
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NO_DEVICE) == MICROS_POSIX_ENXIO
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_AGAIN) == MICROS_POSIX_EAGAIN
         && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_EMPTY) == MICROS_POSIX_ENOTEMPTY
+        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_LOOP) == MICROS_POSIX_ELOOP
         && micros_posix_errno_from_vm(MICROS_VM_USER_RESULT_NO_SPACE) == MICROS_POSIX_ENOMEM
         && micros_posix_errno_from_client(MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT)
             == MICROS_POSIX_EINVAL
