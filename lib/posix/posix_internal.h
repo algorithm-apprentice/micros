@@ -12,9 +12,42 @@
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
 
+struct micros_posix_pthread_hooks {
+    int *(*errno_location)(void);
+    void (*testcancel)(void);
+    int (*wait_step_hook)(
+        clockid_t clock_id,
+        bool has_timeout,
+        const struct timespec *abstime
+    );
+    int (*sleep_hook)(
+        clockid_t clockid,
+        int flags,
+        const struct timespec *rqtp,
+        struct timespec *rmtp
+    );
+    int (*io_wait_hook)(int fd, bool for_write);
+    void (*atfork_prepare)(void);
+    void (*atfork_parent)(void);
+    void (*atfork_child)(void);
+    int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
+    bool (*cancel_pending)(void);
+};
+
 extern struct micros_posix_allocator micros_posix_heap;
-extern volatile sig_atomic_t micros_posix_signal_epoch;
+extern volatile sig_atomic_t *micros_posix_signal_epoch_slot;
+#define micros_posix_signal_epoch (*micros_posix_signal_epoch_slot)
 extern void (*micros_posix_mman_exit_hook)(void);
+extern const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
+
+void micros_posix_testcancel_if_active(void);
+bool micros_posix_signal_dispatch_user(int signum);
+int micros_posix_raw_clock_nanosleep(
+    clockid_t clockid,
+    int flags,
+    const struct timespec *rqtp,
+    struct timespec *rmtp
+);
 
 struct micros_application_client *micros_posix_acquire_client(int *slot_out);
 void micros_posix_release_client(int slot);
@@ -45,5 +78,7 @@ int micros_posix_timed_wait_step(
     const struct timespec *abstime,
     sig_atomic_t signal_epoch
 );
+int micros_posix_fail_wait(int werr);
+void micros_posix_sleep_1ms(void);
 
 #endif

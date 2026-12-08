@@ -351,6 +351,15 @@
       }
     },
     {
+      "name": "riscv64-pthread-test",
+      "displayName": "RISC-V 64 POSIX threads integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-pthread-test",
+      "cacheVariables": {
+        "MICROS_BUILD_PTHREAD_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-libc-test",
       "displayName": "RISC-V 64 public POSIX headers and libc integration test",
       "inherits": "riscv64-shell-test",
@@ -942,6 +951,11 @@
       "name": "test-qemu-termios",
       "configurePreset": "riscv64-termios-test",
       "targets": ["test-qemu-termios"]
+    },
+    {
+      "name": "test-qemu-pthread",
+      "configurePreset": "riscv64-pthread-test",
+      "targets": ["test-qemu-pthread"]
     },
     {
       "name": "test-qemu-posix-libc",
@@ -1727,6 +1741,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-termios-test" },
         { "type": "build", "name": "test-qemu-termios" }
+      ]
+    },
+    {
+      "name": "test-qemu-pthread",
+      "steps": [
+        { "type": "configure", "name": "riscv64-pthread-test" },
+        { "type": "build", "name": "test-qemu-pthread" }
       ]
     },
     {

@@ -88,7 +88,10 @@ static int sem_wait_core(
 {
     struct micros_posix_sem_state *s = sem_state_ptr(sem);
     sig_atomic_t epoch = micros_posix_signal_epoch;
-    int rc = micros_posix_sem_trywait_state(s);
+    int rc;
+
+    micros_posix_testcancel_if_active();
+    rc = micros_posix_sem_trywait_state(s);
 
     if (rc == 0) {
         return 0;
@@ -116,7 +119,7 @@ static int sem_wait_core(
         int werr = micros_posix_timed_wait_step(clock_id, has_timeout, abstime, epoch);
         if (werr != 0) {
             __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
-            return micros_posix_set_errno(werr);
+            return micros_posix_fail_wait(werr);
         }
     }
 }
@@ -265,8 +268,7 @@ sem_t *sem_open(const char *name, int oflag, ...)
         }
     } else {
         for (int tries = 0; st.st_size < 4096 && tries < 100; ++tries) {
-            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
-            (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
+            micros_posix_sleep_1ms();
             if (fstat(fd, &st) != 0) {
                 err = errno;
                 goto fail;
@@ -290,8 +292,7 @@ sem_t *sem_open(const char *name, int oflag, ...)
     } else {
         for (int tries = 0;
              __atomic_load_n(&s->ready, __ATOMIC_ACQUIRE) == 0 && tries < 100; ++tries) {
-            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
-            (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
+            micros_posix_sleep_1ms();
         }
         if (__atomic_load_n(&s->ready, __ATOMIC_ACQUIRE) == 0
             || __atomic_load_n(&s->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_SEM_MAGIC) {

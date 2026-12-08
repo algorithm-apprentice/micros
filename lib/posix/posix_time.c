@@ -110,7 +110,7 @@ int clock_getres(clockid_t clockid, struct timespec *res)
     return 0;
 }
 
-int clock_nanosleep(
+int micros_posix_raw_clock_nanosleep(
     clockid_t clockid,
     int flags,
     const struct timespec *rqtp,
@@ -118,19 +118,10 @@ int clock_nanosleep(
 )
 {
     struct micros_application_time_result tr = {0};
-    enum micros_application_client_error err;
-    uint64_t ignored;
-
-    if (
-        (clockid != CLOCK_REALTIME && clockid != CLOCK_MONOTONIC)
-        || (flags & ~TIMER_ABSTIME) != 0
-        || !tim_ts_to_ns(rqtp, &ignored)
-    ) {
-        return EINVAL;
-    }
-    err = micros_application_clock_nanosleep(
+    enum micros_application_client_error err = micros_application_clock_nanosleep(
         (uint32_t)clockid, (uint32_t)flags, (uint64_t)rqtp->tv_sec, (uint64_t)rqtp->tv_nsec, &tr
     );
+
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_errno_from_client(err);
     }
@@ -145,6 +136,28 @@ int clock_nanosleep(
         return micros_posix_errno_from_pm(tr.result);
     }
     return 0;
+}
+
+int clock_nanosleep(
+    clockid_t clockid,
+    int flags,
+    const struct timespec *rqtp,
+    struct timespec *rmtp
+)
+{
+    uint64_t ignored;
+
+    if (
+        (clockid != CLOCK_REALTIME && clockid != CLOCK_MONOTONIC)
+        || (flags & ~TIMER_ABSTIME) != 0
+        || !tim_ts_to_ns(rqtp, &ignored)
+    ) {
+        return EINVAL;
+    }
+    if (micros_posix_pthread_hooks != NULL) {
+        return micros_posix_pthread_hooks->sleep_hook(clockid, flags, rqtp, rmtp);
+    }
+    return micros_posix_raw_clock_nanosleep(clockid, flags, rqtp, rmtp);
 }
 
 int nanosleep(const struct timespec *rqtp, struct timespec *rmtp)
@@ -372,6 +385,23 @@ int micros_posix_timed_wait_step(
     sig_atomic_t signal_epoch
 )
 {
+    if (micros_posix_pthread_hooks != NULL) {
+        if (micros_posix_pthread_hooks->cancel_pending()) {
+            return -1;
+        }
+        if (micros_posix_signal_epoch != signal_epoch) {
+            return EINTR;
+        }
+        int wrc = micros_posix_pthread_hooks->wait_step_hook(clock_id, has_timeout, abstime);
+
+        if (wrc != 0) {
+            return wrc;
+        }
+        if (micros_posix_pthread_hooks->cancel_pending()) {
+            return -1;
+        }
+        return micros_posix_signal_epoch != signal_epoch ? EINTR : 0;
+    }
     struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
 
     if (micros_posix_signal_epoch != signal_epoch) {
@@ -404,12 +434,25 @@ int micros_posix_timed_wait_step(
             slice.tv_nsec = dnsec;
         }
     }
-    int sres = clock_nanosleep(CLOCK_MONOTONIC, 0, &slice, NULL);
+    int sres = micros_posix_raw_clock_nanosleep(CLOCK_MONOTONIC, 0, &slice, NULL);
     if (sres != 0) {
         return sres;
     }
-    if (micros_posix_signal_epoch != signal_epoch) {
-        return EINTR;
+    return micros_posix_signal_epoch != signal_epoch ? EINTR : 0;
+}
+
+int micros_posix_fail_wait(int werr)
+{
+    if (werr < 0) {
+        micros_posix_testcancel_if_active();
+        return micros_posix_set_errno(EINTR);
     }
-    return 0;
+    return micros_posix_set_errno(werr);
+}
+
+void micros_posix_sleep_1ms(void)
+{
+    struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
+
+    (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
 }

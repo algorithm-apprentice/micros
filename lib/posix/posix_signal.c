@@ -5,16 +5,72 @@
 #include <signal.h>
 #include <unistd.h>
 
-/* An interrupted polling operation can resume between two individual IPC calls. */
-volatile sig_atomic_t micros_posix_signal_epoch;
+/* Per-thread (or process-wide when single-threaded) signal epoch lives in posix_crt.c. */
 
 struct sig_handler_slot {
-    void (*handler)(int);
-    void (*sigaction_fn)(int, siginfo_t *, void *);
+    union {
+        void (*handler)(int);
+        void (*sigaction_fn)(int, siginfo_t *, void *);
+    } fn;
+    uint32_t mask;
     int flags;
 };
 
 static struct sig_handler_slot sig_table[NSIG];
+
+bool micros_posix_signal_dispatch_user(int signum)
+{
+    if (signum < 1 || signum >= NSIG) {
+        return false;
+    }
+    struct sig_handler_slot slot = sig_table[signum];
+
+    if (slot.fn.handler == SIG_IGN && (slot.flags & SA_SIGINFO) == 0) {
+        return true;
+    }
+    bool is_siginfo = (slot.flags & SA_SIGINFO) != 0 && slot.fn.sigaction_fn != NULL;
+    bool is_handler = !is_siginfo && slot.fn.handler != NULL
+        && slot.fn.handler != SIG_DFL && slot.fn.handler != SIG_IGN;
+
+    if (!is_siginfo && !is_handler) {
+        return false;
+    }
+    int saved_errno = errno;
+    sigset_t old_mask = 0;
+    sigset_t block_mask = (sigset_t)slot.mask;
+
+    if ((slot.flags & SA_NODEFER) == 0) {
+        block_mask |= MICROS_SIGNAL_BIT((uint32_t)signum);
+    }
+    if ((slot.flags & SA_RESETHAND) != 0) {
+        struct micros_application_sigaction_result ignored = {0};
+
+        sig_table[signum] = (struct sig_handler_slot){0};
+        (void)micros_application_sigaction((uint32_t)signum, MICROS_SIG_DFL, NULL, 0, 0, &ignored);
+    }
+    if (micros_posix_pthread_hooks != NULL) {
+        (void)micros_posix_pthread_hooks->sigmask_hook(SIG_BLOCK, &block_mask, &old_mask, false);
+    }
+    {
+        volatile sig_atomic_t *ep = micros_posix_signal_epoch_slot;
+        sig_atomic_t cur = *ep;
+
+        *ep = cur == INT_MAX ? 0 : cur + 1;
+    }
+    if (is_siginfo) {
+        siginfo_t info = {0};
+
+        info.si_signo = signum;
+        slot.fn.sigaction_fn(signum, &info, NULL);
+    } else {
+        slot.fn.handler(signum);
+    }
+    if (micros_posix_pthread_hooks != NULL) {
+        (void)micros_posix_pthread_hooks->sigmask_hook(SIG_SETMASK, &old_mask, NULL, false);
+    }
+    errno = saved_errno;
+    return true;
+}
 
 static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *frame)
 {
@@ -23,17 +79,22 @@ static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *
     if (signo >= 1U && signo < NSIG) {
         struct sig_handler_slot slot = sig_table[signo];
 
-        micros_posix_signal_epoch = micros_posix_signal_epoch == INT_MAX ? 0 : micros_posix_signal_epoch + 1;
+        {
+        volatile sig_atomic_t *ep = micros_posix_signal_epoch_slot;
+        sig_atomic_t cur = *ep;
+
+        *ep = cur == INT_MAX ? 0 : cur + 1;
+    }
         if ((slot.flags & SA_RESETHAND) != 0) {
             sig_table[signo] = (struct sig_handler_slot){0};
         }
-        if ((slot.flags & SA_SIGINFO) != 0 && slot.sigaction_fn != NULL) {
+        if ((slot.flags & SA_SIGINFO) != 0 && slot.fn.sigaction_fn != NULL) {
             siginfo_t info = {0};
 
             info.si_signo = (int)signo;
-            slot.sigaction_fn((int)signo, &info, frame);
-        } else if (slot.handler != NULL && slot.handler != SIG_DFL && slot.handler != SIG_IGN) {
-            slot.handler((int)signo);
+            slot.fn.sigaction_fn((int)signo, &info, frame);
+        } else if (slot.fn.handler != NULL && slot.fn.handler != SIG_DFL && slot.fn.handler != SIG_IGN) {
+            slot.fn.handler((int)signo);
         }
     }
     errno = saved_errno;
@@ -134,7 +195,8 @@ int sigaction(
             disp = MICROS_SIG_CATCH;
             fn = sig_dispatch_trampoline;
             pm_mask = act->sa_mask & MICROS_SIGNAL_ALL_MASK;
-            next.sigaction_fn = act->sa_sigaction;
+            next.fn.sigaction_fn = act->sa_sigaction;
+            next.mask = (uint32_t)pm_mask;
             next.flags = act->sa_flags;
         } else if (act->sa_handler == SIG_ERR) {
             return micros_posix_set_errno(EINVAL);
@@ -142,11 +204,13 @@ int sigaction(
             disp = MICROS_SIG_DFL;
         } else if (act->sa_handler == SIG_IGN) {
             disp = MICROS_SIG_IGN;
+            next.fn.handler = SIG_IGN;
         } else {
             disp = MICROS_SIG_CATCH;
             fn = sig_dispatch_trampoline;
             pm_mask = act->sa_mask & MICROS_SIGNAL_ALL_MASK;
-            next.handler = act->sa_handler;
+            next.fn.handler = act->sa_handler;
+            next.mask = (uint32_t)pm_mask;
             next.flags = act->sa_flags;
         }
         if (signum != SIGKILL && signum != SIGSTOP) {
@@ -206,10 +270,10 @@ int sigaction(
             oldact->sa_handler = SIG_IGN;
         } else if (res.disposition == MICROS_SIG_CATCH) {
             if ((prev.flags & SA_SIGINFO) != 0) {
-                oldact->sa_sigaction = prev.sigaction_fn;
+                oldact->sa_sigaction = prev.fn.sigaction_fn;
                 oldact->sa_flags |= SA_SIGINFO;
             } else {
-                oldact->sa_handler = prev.handler != NULL ? prev.handler : SIG_DFL;
+                oldact->sa_handler = prev.fn.handler != NULL ? prev.fn.handler : SIG_DFL;
             }
         }
     }
@@ -233,6 +297,11 @@ void (*signal(int signum, void (*handler)(int)))(int)
 
 int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset)
 {
+    if (micros_posix_pthread_hooks != NULL) {
+        int rc = micros_posix_pthread_hooks->sigmask_hook(how, set, oldset, true);
+
+        return rc == 0 ? 0 : micros_posix_set_errno(rc);
+    }
     struct micros_application_sigprocmask_result res = {0};
     enum micros_application_client_error err;
     uint32_t pm_how = MICROS_SIG_QUERY;

@@ -174,13 +174,25 @@ static int poll_core(
             }
         }
     } else if (timeout == NULL) {
+        uint32_t poll_flags = micros_posix_pthread_hooks != NULL ? 0U : MICROS_VFS_POLL_BLOCK;
+
         for (;;) {
+            micros_posix_testcancel_if_active();
             if (micros_posix_signal_epoch != signal_epoch) {
                 return micros_posix_set_errno(EINTR);
             }
             err = micros_application_poll(
-                want_in, want_out, check_valid, MICROS_VFS_POLL_BLOCK, &res
+                want_in, want_out, check_valid, poll_flags, &res
             );
+            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK
+                && poll_flags == 0U && (res.position | res.count) == 0) {
+                struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
+
+                if (poll_sleep_monotonic(&slice, signal_epoch) != 0) {
+                    return -1;
+                }
+                continue;
+            }
             if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_AGAIN) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 5000000L};
 

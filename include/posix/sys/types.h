@@ -22,5 +22,6 @@ typedef int64_t clock_t;
 typedef int32_t clockid_t;
 typedef int32_t timer_t;
 typedef uint32_t useconds_t;
+typedef uintptr_t pthread_t;
 
 #endif

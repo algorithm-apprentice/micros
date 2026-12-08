@@ -163,8 +163,7 @@ mqd_t mq_open(const char *name, int oflag, ...)
             goto fail;
         }
         for (int tries = 0; st.st_size < 4096 && tries < 100; ++tries) {
-            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
-            (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
+            micros_posix_sleep_1ms();
             if (fstat(fd, &st) != 0) {
                 err = errno;
                 goto fail;
@@ -196,8 +195,7 @@ mqd_t mq_open(const char *name, int oflag, ...)
 
         for (int tries = 0;
              __atomic_load_n(&shm->ready, __ATOMIC_ACQUIRE) == 0 && tries < 100; ++tries) {
-            struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};
-            (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
+            micros_posix_sleep_1ms();
         }
         if (__atomic_load_n(&shm->ready, __ATOMIC_ACQUIRE) == 0
             || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC
@@ -317,6 +315,7 @@ static int mq_send_core(
     uint32_t nsig = 0;
     int rc;
 
+    micros_posix_testcancel_if_active();
     if (d == NULL || (d->access_mode != O_WRONLY && d->access_mode != O_RDWR)) {
         return micros_posix_set_errno(EBADF);
     }
@@ -339,7 +338,7 @@ static int mq_send_core(
     for (;;) {
         int werr = micros_posix_timed_wait_step(CLOCK_REALTIME, has_timeout, abstime, epoch);
         if (werr != 0) {
-            return micros_posix_set_errno(werr);
+            return micros_posix_fail_wait(werr);
         }
         rc = micros_posix_mq_try_send(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig);
         if (rc == 0) {
@@ -384,6 +383,7 @@ static ssize_t mq_receive_core(
     size_t got_len = 0;
     int rc;
 
+    micros_posix_testcancel_if_active();
     if (d == NULL || (d->access_mode != O_RDONLY && d->access_mode != O_RDWR)) {
         return micros_posix_set_errno(EBADF);
     }
@@ -414,7 +414,7 @@ static ssize_t mq_receive_core(
         int werr = micros_posix_timed_wait_step(CLOCK_REALTIME, has_timeout, abstime, epoch);
         if (werr != 0) {
             __atomic_fetch_sub(&d->shm->recv_waiters, 1U, __ATOMIC_ACQ_REL);
-            return micros_posix_set_errno(werr);
+            return micros_posix_fail_wait(werr);
         }
     }
 }
