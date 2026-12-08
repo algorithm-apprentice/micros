@@ -82,6 +82,7 @@ struct vfs_test_fixture {
     bool tty_test_drain_armed;
     bool tty_output_stopped;
     uint64_t tty_winsize_packed;
+    uint64_t tty_ticks;
     uint32_t tty_last_flow_action;
     uint32_t tty_drain_calls;
     /* Last completed source payload, not a model of the physical UART FIFO. */

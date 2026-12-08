@@ -177,11 +177,16 @@ the input flush in `TCSAFLUSH`. Drain waits for that side's output: manager
 bytes already accepted by the slave line discipline count as transmitted and
 survive a manager output flush. An unaccepted write suffix still belongs to
 the blocked caller, which may be interrupted independently of flushing.
-The slave supports canonical and noncanonical `VTIME=0` reads. Requests for
-noncanonical `VTIME>0` fail with `ENOTSUP` until VFS has a clock source.
+The slave supports canonical and all four noncanonical `VMIN`/`VTIME` regimes
+(reading monotonic hardware ticks synchronously through `MICROS_TTY_MESSAGE_CLOCK`
+without kernel or privilege changes, and storing compact per-byte arrival deltas
+in `struct micros_vfs_pty` while unifying per-process pipe/PTY/background waiter
+slots so `sizeof(struct micros_vfs_state)` stays unchanged).
 Signal characters still undergo line processing. Session attachment and
 `/dev/tty` are owned by [ADR-0169](0169-pty-controlling-sessions.md).
-[ADR-0170](0170-pty-input-signal-delivery.md) defines PTY input signals.
+[ADR-0170](0170-pty-input-signal-delivery.md) defines PTY input signals and
+[ADR-0171](0171-terminal-background-control-sigwinch-and-flow.md) defines
+background terminal job control, `SIGWINCH`, and software flow control.
 
 ### 4. Public POSIX Headers and Libc (`include/posix/`, `lib/posix/`)
 
@@ -219,7 +224,9 @@ Signal characters still undergo line processing. Session attachment and
 ## Consequences
 
 - Console and PTY I/O leave the application and service page limits and the
-  authority to the TTY service and UART intact. Completion of `SOM-13` still
-  requires timed PTY reads and the outstanding terminal controls.
+  authority to the TTY service and UART intact, completing `SOM-13` alongside
+  [ADR-0169](0169-pty-controlling-sessions.md),
+  [ADR-0170](0170-pty-input-signal-delivery.md), and
+  [ADR-0171](0171-terminal-background-control-sigwinch-and-flow.md).
 - Interactive login daemons (`getty`/`login`) remain optional user-space
   programs outside mandatory POSIX System Interfaces.

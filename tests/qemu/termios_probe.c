@@ -215,8 +215,40 @@ static int pty_data(int master, int slave, struct termios *settings)
         return 31;
     }
     cfmakeraw(settings);
+    /* Timed PTY reads: VMIN=0/VTIME=1 overall timeout, SIGALRM EINTR, early arrival,
+     * and VMIN=3/VTIME=1 interbyte timeout returning partial count. */
+    struct timespec start;
+    struct timespec stop;
+
+    settings->c_cc[VMIN] = 0;
     settings->c_cc[VTIME] = 1;
-    if (tcsetattr(slave, TCSANOW, settings) != -1 || errno != ENOTSUP) {
+    if (tcsetattr(slave, TCSANOW, settings) != 0 || clock_gettime(CLOCK_MONOTONIC, &start) != 0
+        || read(slave, bytes, sizeof(bytes)) != 0 || clock_gettime(CLOCK_MONOTONIC, &stop) != 0
+        || elapsed_ns(&start, &stop) < 100000000LL) {
+        return 25;
+    }
+    settings->c_cc[VTIME] = 20;
+    alarm_received = 0;
+    if (tcsetattr(slave, TCSANOW, settings) != 0 || signal(SIGALRM, record_alarm) == SIG_ERR) {
+        return 25;
+    }
+    (void)alarm(1);
+    ssize_t timed_n = read(slave, bytes, sizeof(bytes));
+    int timed_err = errno;
+    (void)alarm(0);
+    if (timed_n != -1 || timed_err != EINTR || alarm_received != SIGALRM) {
+        return 25;
+    }
+    if (write(master, "q", 1) != 1 || read(slave, bytes, sizeof(bytes)) != 1 || bytes[0] != 'q') {
+        return 25;
+    }
+    settings->c_cc[VMIN] = 3;
+    settings->c_cc[VTIME] = 1;
+    if (tcsetattr(slave, TCSANOW, settings) != 0 || write(master, "k", 1) != 1
+        || clock_gettime(CLOCK_MONOTONIC, &start) != 0
+        || read(slave, bytes, sizeof(bytes)) != 1 || bytes[0] != 'k'
+        || clock_gettime(CLOCK_MONOTONIC, &stop) != 0
+        || elapsed_ns(&start, &stop) < 100000000LL) {
         return 25;
     }
     settings->c_cc[VTIME] = 0;

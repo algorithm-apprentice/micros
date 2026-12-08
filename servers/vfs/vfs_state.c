@@ -214,7 +214,7 @@ static enum micros_vfs_core_error validate_processes(
 
         if (process->state == MICROS_VFS_PROCESS_FREE) {
             if (!free_process_is_canonical(process)
-                || !vfs_bytes_are_zero(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]))) {
+                || !vfs_bytes_are_zero(&state->waiters[process_slot], sizeof(state->waiters[process_slot]))) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             continue;
@@ -236,25 +236,28 @@ static enum micros_vfs_core_error validate_processes(
                 MICROS_VFS_VNODE_CAPACITY
             )
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
-            || process->job_reserved != 0
+            || process->waiter_kind > MICROS_VFS_WAITER_BG_JOB
+            || (process->bg_ttin_pending != (process->waiter_kind == MICROS_VFS_WAITER_BG_JOB))
             || process->ngroups > MICROS_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
             || process->cred_reserved != 0
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (!process->bg_ttin_pending) {
-            if (!vfs_bytes_are_zero(&state->bg_jobs[process_slot], sizeof(state->bg_jobs[process_slot]))) {
+        if (process->waiter_kind == MICROS_VFS_WAITER_NONE) {
+            if (!vfs_bytes_are_zero(&state->waiters[process_slot], sizeof(state->waiters[process_slot]))) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
-        } else {
-            const struct micros_vfs_bg_job *job = &state->bg_jobs[process_slot];
+        } else if (process->waiter_kind == MICROS_VFS_WAITER_BG_JOB) {
+            const struct micros_vfs_bg_job *job = &state->waiters[process_slot].bg_job;
 
             if (!vfs_bytes_are_zero(job->reserved, sizeof(job->reserved))
+                || !vfs_bytes_are_zero(
+                    (const uint8_t *)&state->waiters[process_slot] + sizeof(*job),
+                    sizeof(state->waiters[process_slot]) - sizeof(*job)
+                )
                 || job->pty > MICROS_VFS_PTY_CAPACITY
                 || job->descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY
-                || state->pipe_waiters[process_slot].reply_token != 0
-                || state->pty_waiters[process_slot].pair != 0
                 || state->pending.endpoint == process->endpoint
                 || (job->is_ttou
                     ? ((job->type != MICROS_VFS_MESSAGE_WRITE || job->count == 0
@@ -1349,8 +1352,8 @@ enum micros_vfs_core_error vfs_state_validate_runtime(
         if (
             state->console_tostop
             || !vfs_bytes_are_zero(
-                state->bg_jobs,
-                sizeof(state->bg_jobs)
+                state->waiters,
+                sizeof(state->waiters)
             )
             || !vfs_bytes_are_zero(
                 state->processes,

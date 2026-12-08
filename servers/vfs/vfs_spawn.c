@@ -1432,9 +1432,7 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
         || request->child_endpoint != state->spawn.parent_endpoint
         || !vfs_find_process(state, request->child_endpoint, &process_slot)
         || state->pending.endpoint == request->child_endpoint
-        || state->pipe_waiters[process_slot].pipe != 0
-        || state->pty_waiters[process_slot].pair != 0
-        || state->processes[process_slot].bg_ttin_pending
+        || state->processes[process_slot].waiter_kind != MICROS_VFS_WAITER_NONE
     ) {
         vfs_prepare_control_result(
             request,
@@ -1529,8 +1527,7 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         || !vfs_find_process(state, request->parent_endpoint, &parent_slot)
         || vfs_find_process(state, request->child_endpoint, &child_slot)
         || state->pending.endpoint == request->parent_endpoint
-        || state->pipe_waiters[parent_slot].pipe != 0
-        || state->processes[parent_slot].bg_ttin_pending
+        || state->processes[parent_slot].waiter_kind != MICROS_VFS_WAITER_NONE
     ) {
         vfs_prepare_control_result(
             request, MICROS_VFS_CONTROL_RESULT_STATE, action

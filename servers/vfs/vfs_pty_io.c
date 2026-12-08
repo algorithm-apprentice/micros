@@ -63,6 +63,109 @@ static enum micros_vfs_client_result pty_copy(
                            request->source, request->grant, request->grant_offset, page, count);
 }
 
+static bool pty_read_clock(const struct micros_vfs_io *io, uint64_t *now)
+{
+    struct micros_vfs_tty_request request = {
+        .operation = MICROS_VFS_TTY_CLOCK,
+        .request_id = UINT64_MAX,
+    };
+    struct micros_vfs_tty_response response = {0};
+
+    if (vfs_console_call(io, &request, &response) != MICROS_VFS_CORE_OK
+        || response.request_id != UINT64_MAX || response.result != MICROS_TTY_RESULT_OK) {
+        return false;
+    }
+    *now = response.transferred_count;
+    return true;
+}
+
+static void pty_clear_ticks(struct micros_vfs_pty *pair)
+{
+    pair->tick_base = 0;
+    vfs_zero_bytes(pair->input_tick_delta, sizeof(pair->input_tick_delta));
+}
+
+static uint64_t pty_read_tick(const struct micros_vfs_pty *pair, size_t slot)
+{
+    uint32_t delta = pair->input_tick_delta[slot];
+
+    return delta == 0 ? 0 : pair->tick_base + (uint64_t)(delta - 1U);
+}
+
+static void pty_record_tick(struct micros_vfs_pty *pair, size_t slot, uint64_t arrival)
+{
+    if (arrival == 0) {
+        pair->input_tick_delta[slot] = 0;
+        return;
+    }
+    if (pair->tick_base == 0 || pair->line.input_count <= 1) {
+        pair->tick_base = arrival;
+        pair->input_tick_delta[slot] = 1U;
+        return;
+    }
+    if (arrival < pair->tick_base) {
+        pair->input_tick_delta[slot] = 1U;
+        return;
+    }
+    if (arrival - pair->tick_base >= (uint64_t)UINT32_MAX - 1U) {
+        uint64_t new_base = arrival > UINT32_C(0x80000000) ? arrival - UINT32_C(0x80000000) : 1U;
+
+        for (size_t k = 0; k + 1U < pair->line.input_count; ++k) {
+            size_t idx = (pair->line.input_head + k) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+
+            if (pair->input_tick_delta[idx] != 0) {
+                uint64_t ts = pair->tick_base + (uint64_t)(pair->input_tick_delta[idx] - 1U);
+
+                pair->input_tick_delta[idx] = ts >= new_base ? (uint32_t)(ts - new_base) + 1U : 0U;
+            }
+        }
+        pair->tick_base = new_base;
+    }
+    pair->input_tick_delta[slot] = (uint32_t)(arrival - pair->tick_base) + 1U;
+}
+
+static void pty_commit_input(struct micros_vfs_pty *pair, size_t entries)
+{
+    for (size_t k = 0; k < entries; ++k) {
+        pair->input_tick_delta[(pair->line.input_head + k) % MICROS_TTY_LDISC_INPUT_CAPACITY] = 0;
+    }
+    micros_tty_ldisc_read_commit(&pair->line, entries);
+    if (pair->line.input_count == 0) {
+        pair->tick_base = 0;
+    }
+}
+
+static size_t pty_read_eligible_prefix(
+    const struct micros_vfs_pty *pair, size_t count, uint64_t now, uint64_t deadline,
+    uint64_t interval, uint64_t admitted_at, uint64_t *last_arrival
+)
+{
+    const struct micros_tty_ldisc *line = &pair->line;
+    size_t eligible = 0;
+
+    while (eligible < count && eligible < line->input_count) {
+        size_t slot = (line->input_head + eligible) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+        uint64_t arrival = pty_read_tick(pair, slot);
+
+        arrival = arrival == 0 ? now : arrival;
+        if (arrival < admitted_at) {
+            arrival = admitted_at;
+        }
+        if (deadline != 0 && arrival >= deadline) {
+            break;
+        }
+        if (eligible != 0 && arrival < *last_arrival) {
+            arrival = *last_arrival;
+        }
+        *last_arrival = arrival;
+        if (interval != 0) {
+            deadline = arrival + interval;
+        }
+        ++eligible;
+    }
+    return eligible;
+}
+
 static void pty_append_output(struct micros_vfs_pty *pair, const uint8_t *bytes, size_t count)
 {
     size_t tail = (pair->output_head + pair->output_count) % MICROS_VFS_PTY_OUTPUT_CAPACITY;
@@ -75,22 +178,65 @@ static void pty_append_output(struct micros_vfs_pty *pair, const uint8_t *bytes,
 
 static enum micros_vfs_core_error pty_perform_read(
     struct micros_vfs_state *state, struct micros_vfs_pty *pair, enum micros_vfs_pty_queue queue,
-    const struct micros_vfs_request *request, const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io,
+    bool nonblocking, uint64_t admitted_at, struct micros_vfs_result_action *action
 )
 {
     uint8_t *buffer = state->client_page;
     size_t bytes = 0;
     size_t entries = 0;
+    uint32_t timing_mode = 0;
+    uint64_t timing_position = 0;
 
     if (queue == MICROS_VFS_PTY_MASTER_READ) {
         bytes = pair->output_count < request->count ? pair->output_count : request->count;
         for (size_t i = 0; i < bytes; ++i) {
             buffer[i] = pair->output[(pair->output_head + i) % MICROS_VFS_PTY_OUTPUT_CAPACITY];
         }
-    } else if (pair->master_open || pair->line.completed_line_count != 0
-               || (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0) {
-        if (!micros_tty_ldisc_read_stage(&pair->line, buffer, request->count, &bytes, &entries)) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+    } else {
+        const struct micros_termios_wire *attrs = &pair->line.termios;
+        uint8_t time = attrs->c_cc[MICROS_TERMIOS_VTIME];
+        uint8_t minimum = attrs->c_cc[MICROS_TERMIOS_VMIN];
+        bool timed_poll = request->read_deadline != 0;
+        bool interbyte = !nonblocking && !timed_poll && pair->master_open
+            && (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0 && time != 0 && minimum != 0;
+        uint8_t interval = timed_poll ? request->read_interval : (interbyte ? time : 0);
+        size_t limit = request->count;
+        uint64_t arrival = 0;
+
+        if (timed_poll || interbyte) {
+            uint64_t now;
+
+            if (!pty_read_clock(io, &now)) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            if (timed_poll && pair->line.input_count == 0
+                && (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0
+                && pair->master_open && now < request->read_deadline) {
+                vfs_prepare_result(request, MICROS_VFS_RESULT_AGAIN, action);
+                return MICROS_VFS_CORE_OK;
+            }
+            limit = (attrs->c_lflag & MICROS_TERMIOS_ICANON) != 0 ? 0
+                : pty_read_eligible_prefix(
+                    pair, limit, now, request->read_deadline,
+                    (uint64_t)interval * MICROS_TTY_TICKS_PER_DECISECOND, admitted_at, &arrival
+                );
+            if (limit == 0) {
+                vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+                return MICROS_VFS_CORE_OK;
+            }
+        }
+        if (pair->master_open || pair->line.completed_line_count != 0
+            || (attrs->c_lflag & MICROS_TERMIOS_ICANON) == 0) {
+            if (!micros_tty_ldisc_read_stage(&pair->line, buffer, limit, &bytes, &entries)) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+        if (timed_poll && bytes != 0) {
+            timing_position = arrival;
+        } else if (interbyte && bytes != 0 && bytes < minimum && bytes < request->count) {
+            timing_mode = (uint32_t)micros_termios_read_timing(minimum, time);
+            timing_position = arrival + (uint64_t)time * MICROS_TTY_TICKS_PER_DECISECOND;
         }
     }
     enum micros_vfs_client_result result = pty_copy(io, request, true, buffer, bytes);
@@ -103,10 +249,12 @@ static enum micros_vfs_core_error pty_perform_read(
         pair->output_head = (uint16_t)((pair->output_head + bytes) % MICROS_VFS_PTY_OUTPUT_CAPACITY);
         pair->output_count -= (uint16_t)bytes;
     } else {
-        micros_tty_ldisc_read_commit(&pair->line, entries);
+        pty_commit_input(pair, entries);
     }
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
     action->transferred_count = bytes;
+    action->mode = timing_mode;
+    action->position = timing_position;
     return MICROS_VFS_CORE_OK;
 }
 
@@ -125,11 +273,18 @@ static size_t pty_input_copy_limit(const struct micros_tty_ldisc *line)
 static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, size_t *count, const struct micros_vfs_io *io)
 {
     size_t accepted = 0;
+    bool stamp_ticks = (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
+        && pair->line.termios.c_cc[MICROS_TERMIOS_VTIME] != 0;
+    uint64_t arrival = 0;
 
+    if (stamp_ticks && !pty_read_clock(io, &arrival)) {
+        return false;
+    }
     while (accepted < *count) {
         struct micros_tty_ldisc_effects effects;
         uint8_t output[2 * sizeof(effects.echo)];
         size_t converted;
+        uint16_t previous_count = pair->line.input_count;
 
         if (!pty_input_can_progress(&pair->line) && !micros_tty_ldisc_is_immediate_control(&pair->line, input[accepted])) {
             break;
@@ -140,10 +295,15 @@ static bool pty_feed_slave(struct micros_vfs_pty *pair, const uint8_t *input, si
         if (effects.signal_event != 0) {
             if ((pair->line.termios.c_lflag & MICROS_TERMIOS_NOFLSH) == 0) {
                 pair->output_head = pair->output_count = 0;
+                pty_clear_ticks(pair);
             }
             if (!vfs_pty_post_signal(pair, effects.signal_event, io)) {
                 return false;
             }
+        } else if (stamp_ticks && pair->line.input_count > previous_count) {
+            size_t slot = (pair->line.input_head + previous_count) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+
+            pty_record_tick(pair, slot, arrival);
         }
         micros_tty_ldisc_output_bytes(&pair->line, effects.echo, effects.echo_count, output,
                                      sizeof(output), NULL, &converted);
@@ -197,7 +357,8 @@ static enum micros_vfs_core_error pty_perform_write(
 
 static enum micros_vfs_core_error pty_perform(
     struct micros_vfs_state *state, struct micros_vfs_pty *pair, enum micros_vfs_pty_queue queue,
-    const struct micros_vfs_request *request, const struct micros_vfs_io *io, struct micros_vfs_result_action *action
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io,
+    bool nonblocking, uint64_t admitted_at, struct micros_vfs_result_action *action
 )
 {
     if (io == NULL || io->client_copy == NULL || state->client_page_owner != MICROS_VFS_PAGE_FREE) {
@@ -208,7 +369,8 @@ static enum micros_vfs_core_error pty_perform(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
-    enum micros_vfs_core_error error = pty_read_queue(queue) ? pty_perform_read(state, pair, queue, request, io, action)
+    enum micros_vfs_core_error error = pty_read_queue(queue)
+        ? pty_perform_read(state, pair, queue, request, io, nonblocking, admitted_at, action)
         : pty_perform_write(state, pair, queue, request, io, action);
 
     state->client_page_owner = MICROS_VFS_PAGE_FREE;
@@ -218,7 +380,7 @@ static enum micros_vfs_core_error pty_perform(
 static enum micros_vfs_core_error pty_progress(
     struct micros_vfs_state *state, struct micros_vfs_pty *pair, enum micros_vfs_pty_queue queue,
     const struct micros_vfs_request *request, const struct micros_vfs_io *io,
-    bool nonblocking, uint16_t *committed, struct micros_vfs_result_action *action
+    bool nonblocking, uint64_t admitted_at, uint16_t *committed, struct micros_vfs_result_action *action
 )
 {
     struct micros_vfs_request suffix = *request;
@@ -226,7 +388,9 @@ static enum micros_vfs_core_error pty_progress(
     suffix.count -= *committed;
     suffix.grant_offset += *committed;
     while (pty_ready(pair, queue, suffix.count, nonblocking, false)) {
-        enum micros_vfs_core_error error = pty_perform(state, pair, queue, &suffix, io, action);
+        enum micros_vfs_core_error error = pty_perform(
+            state, pair, queue, &suffix, io, nonblocking, admitted_at, action
+        );
 
         if (error != MICROS_VFS_CORE_OK || pty_read_queue(queue)) {
             return error;
@@ -262,7 +426,7 @@ static enum micros_vfs_core_error pty_progress(
 
 static bool pty_enqueue(
     struct micros_vfs_state *state, uint16_t reference, enum micros_vfs_pty_queue queue,
-    size_t process_slot, const struct micros_vfs_request *request, uint16_t committed
+    size_t process_slot, const struct micros_vfs_request *request, uint16_t committed, uint64_t admitted_at
 )
 {
     struct micros_vfs_pty *pair = &state->ptys[reference - 1];
@@ -274,40 +438,46 @@ static bool pty_enqueue(
             return false;
         }
     } else if (!vfs_reference_is_valid(previous, MICROS_VFS_PROCESS_CAPACITY) || previous == slot
-               || state->pty_waiters[previous - 1].pair != reference
-               || state->pty_waiters[previous - 1].queue != queue || state->pty_waiters[previous - 1].next != 0) {
+               || state->processes[previous - 1].waiter_kind != MICROS_VFS_WAITER_PTY
+               || state->waiters[previous - 1].pty.pair != reference
+               || state->waiters[previous - 1].pty.queue != queue
+               || state->waiters[previous - 1].pty.next != 0) {
         return false;
     }
-    state->pty_waiters[process_slot] = (struct micros_vfs_pty_waiter){
+    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
+    state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_PTY;
+    state->waiters[process_slot].pty = (struct micros_vfs_pty_waiter){
         .reply_token = request->reply_token, .grant_offset = request->grant_offset,
-        .endpoint = request->source, .grant = request->grant,
-        .count = request->count, .committed = committed, .descriptor = (uint16_t)request->descriptor,
+        .admitted_at = admitted_at, .endpoint = request->source, .grant = request->grant,
+        .count = (uint16_t)request->count, .committed = committed, .descriptor = (uint16_t)request->descriptor,
         .pair = reference, .queue = queue, .previous = previous,
     };
     if (previous == 0) {
         pair->first_waiter[queue] = slot;
     } else {
-        state->pty_waiters[previous - 1].next = slot;
+        state->waiters[previous - 1].pty.next = slot;
     }
     pair->last_waiter[queue] = slot;
     return true;
 }
 
-static void pty_unlink_waiter(struct micros_vfs_state *state, struct micros_vfs_pty_waiter *waiter)
+static void pty_unlink_waiter(struct micros_vfs_state *state, size_t process_slot)
 {
+    struct micros_vfs_pty_waiter *waiter = &state->waiters[process_slot].pty;
     struct micros_vfs_pty *pair = &state->ptys[waiter->pair - 1];
 
     if (waiter->previous == 0) {
         pair->first_waiter[waiter->queue] = waiter->next;
     } else {
-        state->pty_waiters[waiter->previous - 1].next = waiter->next;
+        state->waiters[waiter->previous - 1].pty.next = waiter->next;
     }
     if (waiter->next == 0) {
         pair->last_waiter[waiter->queue] = waiter->previous;
     } else {
-        state->pty_waiters[waiter->next - 1].previous = waiter->previous;
+        state->waiters[waiter->next - 1].pty.previous = waiter->previous;
     }
-    vfs_zero_bytes(waiter, sizeof(*waiter));
+    state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_NONE;
+    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
 }
 
 static struct micros_vfs_request pty_restore_request(const struct micros_vfs_pty_waiter *waiter)
@@ -322,19 +492,22 @@ static struct micros_vfs_request pty_restore_request(const struct micros_vfs_pty
 
 static bool pty_waiter_is_owned(const struct micros_vfs_state *state, size_t slot)
 {
-    const struct micros_vfs_pty_waiter *waiter = &state->pty_waiters[slot];
+    const struct micros_vfs_pty_waiter *waiter = &state->waiters[slot].pty;
     const struct micros_vfs_process_record *process = &state->processes[slot];
     uint16_t fd = waiter->descriptor;
     uint32_t access = pty_read_queue(waiter->queue) ? MICROS_VFS_ACCESS_READ : MICROS_VFS_ACCESS_WRITE;
 
-    if (!vfs_reference_is_valid(waiter->pair, MICROS_VFS_PTY_CAPACITY) || fd >= MICROS_VFS_DESCRIPTOR_CAPACITY
+    if (process->waiter_kind != MICROS_VFS_WAITER_PTY
+        || !vfs_bytes_are_zero(waiter->reserved, sizeof(waiter->reserved))
+        || !vfs_reference_is_valid(waiter->pair, MICROS_VFS_PTY_CAPACITY) || fd >= MICROS_VFS_DESCRIPTOR_CAPACITY
         || !vfs_reference_is_valid(process->descriptors[fd], MICROS_VFS_OPEN_FILE_CAPACITY)
         || process->state != MICROS_VFS_PROCESS_ACTIVE || process->endpoint != waiter->endpoint
         || waiter->reply_token == 0 || waiter->count == 0
         || waiter->count > MICROS_VFS_TRANSFER_MAX || waiter->grant == 0 || waiter->grant == MICROS_GRANT_NONE
         || waiter->count > UINT64_MAX - waiter->grant_offset || waiter->committed >= waiter->count
         || (waiter->waiting_for_input_space && waiter->queue != MICROS_VFS_PTY_MASTER_WRITE)
-        || (pty_read_queue(waiter->queue) && waiter->committed != 0)) {
+        || (pty_read_queue(waiter->queue) && waiter->committed != 0)
+        || (waiter->queue != MICROS_VFS_PTY_SLAVE_READ && waiter->admitted_at != 0)) {
         return false;
     }
     const struct micros_vfs_open_file *file = &state->open_files[process->descriptors[fd] - 1];
@@ -345,7 +518,7 @@ static bool pty_waiter_is_owned(const struct micros_vfs_state *state, size_t slo
 
 static bool pty_waiter_links_are_valid(const struct micros_vfs_state *state, uint16_t reference)
 {
-    const struct micros_vfs_pty_waiter *waiter = &state->pty_waiters[reference - 1];
+    const struct micros_vfs_pty_waiter *waiter = &state->waiters[reference - 1].pty;
     const struct micros_vfs_pty *pair = &state->ptys[waiter->pair - 1];
     uint16_t previous = waiter->previous;
     uint16_t next = waiter->next;
@@ -355,16 +528,18 @@ static bool pty_waiter_links_are_valid(const struct micros_vfs_state *state, uin
             return false;
         }
     } else if (!vfs_reference_is_valid(previous, MICROS_VFS_PROCESS_CAPACITY) || previous == reference
-               || state->pty_waiters[previous - 1].next != reference
-               || state->pty_waiters[previous - 1].queue != waiter->queue
-               || state->pty_waiters[previous - 1].pair != waiter->pair) {
+               || state->processes[previous - 1].waiter_kind != MICROS_VFS_WAITER_PTY
+               || state->waiters[previous - 1].pty.next != reference
+               || state->waiters[previous - 1].pty.queue != waiter->queue
+               || state->waiters[previous - 1].pty.pair != waiter->pair) {
         return false;
     }
     return next == 0 ? pair->last_waiter[waiter->queue] == reference
         : vfs_reference_is_valid(next, MICROS_VFS_PROCESS_CAPACITY) && next != reference && next != previous
-            && state->pty_waiters[next - 1].previous == reference
-            && state->pty_waiters[next - 1].queue == waiter->queue
-            && state->pty_waiters[next - 1].pair == waiter->pair;
+            && state->processes[next - 1].waiter_kind == MICROS_VFS_WAITER_PTY
+            && state->waiters[next - 1].pty.previous == reference
+            && state->waiters[next - 1].pty.queue == waiter->queue
+            && state->waiters[next - 1].pty.pair == waiter->pair;
 }
 
 enum micros_vfs_core_error vfs_pty_wake(
@@ -388,13 +563,36 @@ enum micros_vfs_core_error vfs_pty_wake(
             if (!vfs_reference_is_valid(head, MICROS_VFS_PROCESS_CAPACITY) || !pty_waiter_is_owned(state, head - 1)) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
-            struct micros_vfs_pty_waiter *waiter = &state->pty_waiters[head - 1];
+            struct micros_vfs_pty_waiter *waiter = &state->waiters[head - 1].pty;
 
             if (waiter->queue != q || waiter->pair != reference || waiter->previous != 0
                 || !pty_waiter_links_are_valid(state, head)) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             if (!pty_ready(pair, q, waiter->count - waiter->committed, false, waiter->waiting_for_input_space)) {
+                if (q == MICROS_VFS_PTY_SLAVE_READ && pair->master_open) {
+                    bool timed_wait = false;
+                    uint8_t time = 0;
+
+                    (void)micros_tty_ldisc_read_ready(&pair->line, waiter->count, &timed_wait, NULL, &time);
+                    if (timed_wait) {
+                        uint64_t now;
+                        struct micros_vfs_request request = pty_restore_request(waiter);
+                        struct micros_vfs_result_action action;
+
+                        if (io == NULL || io->reply_application == NULL || !pty_read_clock(io, &now)) {
+                            return MICROS_VFS_CORE_ERROR_INVARIANT;
+                        }
+                        vfs_prepare_result(&request, MICROS_VFS_RESULT_TIMED_WAIT, &action);
+                        action.mode = time;
+                        action.position = now + (uint64_t)time * MICROS_TTY_TICKS_PER_DECISECOND;
+                        pty_unlink_waiter(state, head - 1);
+                        if (io->reply_application(io->context, &action) != MICROS_VFS_BACKEND_OK) {
+                            return MICROS_VFS_CORE_ERROR_INVARIANT;
+                        }
+                        progress = true;
+                    }
+                }
                 continue;
             }
             struct micros_vfs_request request = pty_restore_request(waiter);
@@ -402,7 +600,8 @@ enum micros_vfs_core_error vfs_pty_wake(
             uint16_t committed_before = waiter->committed;
 
             if (io == NULL || io->reply_application == NULL
-                || pty_progress(state, pair, q, &request, io, false, &waiter->committed, &action) != MICROS_VFS_CORE_OK) {
+                || pty_progress(state, pair, q, &request, io, false, waiter->admitted_at, &waiter->committed, &action)
+                    != MICROS_VFS_CORE_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             if (!action.active) {
@@ -410,7 +609,7 @@ enum micros_vfs_core_error vfs_pty_wake(
                 progress = progress || waiter->committed != committed_before;
                 continue;
             }
-            pty_unlink_waiter(state, waiter);
+            pty_unlink_waiter(state, head - 1);
             if (io->reply_application(io->context, &action) != MICROS_VFS_BACKEND_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
@@ -424,13 +623,13 @@ enum micros_vfs_core_error vfs_pty_cancel(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_io *io, bool interrupted
 )
 {
-    struct micros_vfs_pty_waiter *waiter = &state->pty_waiters[process_slot];
-    uint16_t reference = waiter->pair;
-
-    if (reference == 0) {
+    if (state->processes[process_slot].waiter_kind != MICROS_VFS_WAITER_PTY) {
         return MICROS_VFS_CORE_OK;
     }
-    if (!pty_waiter_is_owned(state, process_slot)
+    struct micros_vfs_pty_waiter *waiter = &state->waiters[process_slot].pty;
+    uint16_t reference = waiter->pair;
+
+    if (reference == 0 || !pty_waiter_is_owned(state, process_slot)
         || !pty_waiter_links_are_valid(state, (uint16_t)(process_slot + 1))
         || (interrupted && (io == NULL || io->reply_application == NULL))) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -438,7 +637,7 @@ enum micros_vfs_core_error vfs_pty_cancel(
     struct micros_vfs_request request = pty_restore_request(waiter);
     uint16_t committed = waiter->committed;
 
-    pty_unlink_waiter(state, waiter);
+    pty_unlink_waiter(state, process_slot);
     if (!interrupted) {
         return MICROS_VFS_CORE_OK;
     }
@@ -485,11 +684,61 @@ enum micros_vfs_core_error vfs_pty_transfer(
         }
         return MICROS_VFS_CORE_OK;
     }
+    if (queue == MICROS_VFS_PTY_SLAVE_READ && request->read_deadline != 0) {
+        if (pair->first_waiter[queue] != 0) {
+            uint64_t now;
+
+            if (!pty_read_clock(io, &now)) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vfs_prepare_result(
+                request,
+                now < request->read_deadline
+                    && (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
+                    ? MICROS_VFS_RESULT_AGAIN : MICROS_VFS_RESULT_OK,
+                action
+            );
+            return MICROS_VFS_CORE_OK;
+        }
+        error = pty_perform(state, pair, queue, request, io, true, 0, action);
+        if (error != MICROS_VFS_CORE_OK) {
+            return error;
+        }
+        return action->result == MICROS_VFS_RESULT_OK && action->transferred_count != 0
+            ? vfs_pty_wake(state, reference, io) : MICROS_VFS_CORE_OK;
+    }
+    uint64_t admitted_at = 0;
+    if (queue == MICROS_VFS_PTY_SLAVE_READ && !nonblock && pair->master_open
+        && (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) == 0
+        && pair->line.termios.c_cc[MICROS_TERMIOS_VMIN] != 0
+        && pair->line.termios.c_cc[MICROS_TERMIOS_VTIME] != 0) {
+        if (!pty_read_clock(io, &admitted_at)) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    }
     uint16_t committed = 0;
     bool first = pair->first_waiter[queue] == 0;
 
     if (first) {
-        error = pty_progress(state, pair, queue, request, io, nonblock, &committed, action);
+        if (queue == MICROS_VFS_PTY_SLAVE_READ && !nonblock && pair->master_open
+            && !pty_ready(pair, queue, request->count, false, false)) {
+            bool timed_wait = false;
+            uint8_t time = 0;
+
+            (void)micros_tty_ldisc_read_ready(&pair->line, request->count, &timed_wait, NULL, &time);
+            if (timed_wait) {
+                uint64_t now;
+
+                if (!pty_read_clock(io, &now)) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                vfs_prepare_result(request, MICROS_VFS_RESULT_TIMED_WAIT, action);
+                action->mode = time;
+                action->position = now + (uint64_t)time * MICROS_TTY_TICKS_PER_DECISECOND;
+                return MICROS_VFS_CORE_OK;
+            }
+        }
+        error = pty_progress(state, pair, queue, request, io, nonblock, admitted_at, &committed, action);
         if (error != MICROS_VFS_CORE_OK) {
             return error;
         }
@@ -501,11 +750,11 @@ enum micros_vfs_core_error vfs_pty_transfer(
         vfs_prepare_result(request, MICROS_VFS_RESULT_AGAIN, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (io->reply_application == NULL || state->pty_waiters[process_slot].pair != 0
-        || !pty_enqueue(state, reference, queue, process_slot, request, committed)) {
+    if (io->reply_application == NULL || state->processes[process_slot].waiter_kind != MICROS_VFS_WAITER_NONE
+        || !pty_enqueue(state, reference, queue, process_slot, request, committed, admitted_at)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    state->pty_waiters[process_slot].waiting_for_input_space = first && queue == MICROS_VFS_PTY_MASTER_WRITE;
+    state->waiters[process_slot].pty.waiting_for_input_space = first && queue == MICROS_VFS_PTY_MASTER_WRITE;
     vfs_zero_bytes(action, sizeof(*action));
     return committed != 0 ? vfs_pty_wake(state, reference, io) : MICROS_VFS_CORE_OK;
 }
@@ -554,23 +803,33 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
         }
         if (pair->output_head >= MICROS_VFS_PTY_OUTPUT_CAPACITY || pair->output_count > MICROS_VFS_PTY_OUTPUT_CAPACITY
             || !micros_tty_ldisc_validate(&pair->line)
+            || ((pair->line.input_count == 0
+                 || (pair->line.termios.c_lflag & MICROS_TERMIOS_ICANON) != 0
+                 || pair->line.termios.c_cc[MICROS_TERMIOS_VTIME] == 0)
+                && pair->tick_base != 0)
             || (pair->slave_refs != 0 && (!pair->granted || !pair->unlocked || pair->slave_closed))
             || (!pair->master_open && pair->output_count != 0)) {
             return false;
         }
+        for (size_t k = 0; k < MICROS_TTY_LDISC_INPUT_CAPACITY; ++k) {
+            size_t off = (k + MICROS_TTY_LDISC_INPUT_CAPACITY - pair->line.input_head) % MICROS_TTY_LDISC_INPUT_CAPACITY;
+
+            if (pair->input_tick_delta[k] != 0 && (pair->tick_base == 0 || off >= pair->line.input_count)) {
+                return false;
+            }
+        }
         for (size_t q = 0; q < MICROS_VFS_PTY_QUEUE_COUNT; ++q) {
             uint16_t previous = 0;
 
-            for (uint16_t ref = pair->first_waiter[q]; ref != 0; ref = state->pty_waiters[ref - 1].next) {
+            for (uint16_t ref = pair->first_waiter[q]; ref != 0; ref = state->waiters[ref - 1].pty.next) {
                 if (!vfs_reference_is_valid(ref, MICROS_VFS_PROCESS_CAPACITY) || seen[ref - 1]
                     || !pty_waiter_is_owned(state, ref - 1)) {
                     return false;
                 }
-                const struct micros_vfs_pty_waiter *waiter = &state->pty_waiters[ref - 1];
+                const struct micros_vfs_pty_waiter *waiter = &state->waiters[ref - 1].pty;
 
                 if (waiter->queue != q || waiter->pair != i + 1 || waiter->previous != previous
-                    || state->pipe_waiters[ref - 1].reply_token != 0
-                    || state->processes[ref - 1].bg_ttin_pending || state->pending.endpoint == waiter->endpoint) {
+                    || state->pending.endpoint == waiter->endpoint) {
                     return false;
                 }
                 seen[ref - 1] = true;
@@ -582,7 +841,7 @@ bool vfs_pty_state_is_valid(const struct micros_vfs_state *state)
         }
     }
     for (size_t i = 0; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
-        if (!seen[i] && !vfs_bytes_are_zero(&state->pty_waiters[i], sizeof(state->pty_waiters[i]))) {
+        if (!seen[i] && state->processes[i].waiter_kind == MICROS_VFS_WAITER_PTY) {
             return false;
         }
     }

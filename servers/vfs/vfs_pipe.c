@@ -35,11 +35,16 @@ static bool open_waiter_owner_is_valid(
 )
 {
     const struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
-    const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+    const struct micros_vfs_pipe_waiter *waiter = &state->waiters[process_slot].pipe;
     const struct micros_vfs_process_record *process = &state->processes[process_slot];
     uint32_t access = waiter->count & MICROS_VFS_ACCESS_DEFINED_MASK;
 
     return pipe->vnode != 0
+        && process->waiter_kind == MICROS_VFS_WAITER_PIPE
+        && vfs_bytes_are_zero(
+            (const uint8_t *)&state->waiters[process_slot] + sizeof(*waiter),
+            sizeof(state->waiters[process_slot]) - sizeof(*waiter)
+        )
         && waiter->type == MICROS_VFS_MESSAGE_OPEN
         && waiter->pipe == reference
         && waiter->reply_token != 0
@@ -61,7 +66,7 @@ static bool io_waiter_owner_is_valid(
     const struct micros_vfs_state *state, uint16_t reference, size_t process_slot
 )
 {
-    const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+    const struct micros_vfs_pipe_waiter *waiter = &state->waiters[process_slot].pipe;
     const struct micros_vfs_process_record *process = &state->processes[process_slot];
     bool read = waiter->type == MICROS_VFS_MESSAGE_READ;
     uint32_t required = read ? MICROS_VFS_ACCESS_READ : MICROS_VFS_ACCESS_WRITE;
@@ -69,7 +74,12 @@ static bool io_waiter_owner_is_valid(
     const struct micros_vfs_open_file *file;
 
     if (
-        (!read && waiter->type != MICROS_VFS_MESSAGE_WRITE)
+        process->waiter_kind != MICROS_VFS_WAITER_PIPE
+        || !vfs_bytes_are_zero(
+            (const uint8_t *)&state->waiters[process_slot] + sizeof(*waiter),
+            sizeof(state->waiters[process_slot]) - sizeof(*waiter)
+        )
+        || (!read && waiter->type != MICROS_VFS_MESSAGE_WRITE)
         || waiter->pipe != reference
         || waiter->count == 0
         || waiter->count > MICROS_VFS_PIPE_BUF
@@ -101,7 +111,7 @@ static bool waiter_links_are_valid(
 )
 {
     const struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
-    const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+    const struct micros_vfs_pipe_waiter *waiter = &state->waiters[process_slot].pipe;
     bool is_open = waiter->type == MICROS_VFS_MESSAGE_OPEN;
     uint16_t head = is_open ? pipe->open_waiter_first : pipe->first_waiter;
     uint16_t tail = is_open ? pipe->open_waiter_last : pipe->last_waiter;
@@ -114,15 +124,17 @@ static bool waiter_links_are_valid(
         return false;
     }
     const struct micros_vfs_pipe_waiter *before =
-        previous == 0 ? NULL : &state->pipe_waiters[previous - 1];
+        previous == 0 ? NULL : &state->waiters[previous - 1].pipe;
     const struct micros_vfs_pipe_waiter *after =
-        next == 0 ? NULL : &state->pipe_waiters[next - 1];
+        next == 0 ? NULL : &state->waiters[next - 1].pipe;
 
     return (before == NULL ? head == self
-            : (head != self && before->next == self && before->pipe == reference
+            : (head != self && state->processes[previous - 1].waiter_kind == MICROS_VFS_WAITER_PIPE
+                && before->next == self && before->pipe == reference
                 && before->type == waiter->type))
         && (after == NULL ? tail == self
-            : (tail != self && after->previous == self && after->pipe == reference
+            : (tail != self && state->processes[next - 1].waiter_kind == MICROS_VFS_WAITER_PIPE
+                && after->previous == self && after->pipe == reference
                 && after->type == waiter->type));
 }
 
@@ -134,7 +146,9 @@ static void enqueue_io(
     struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
     uint16_t waiter_ref = (uint16_t)(process_slot + 1);
 
-    state->pipe_waiters[process_slot] = (struct micros_vfs_pipe_waiter){
+    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
+    state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_PIPE;
+    state->waiters[process_slot].pipe = (struct micros_vfs_pipe_waiter){
         .reply_token = request->reply_token,
         .endpoint = request->source,
         .grant = request->grant,
@@ -146,7 +160,7 @@ static void enqueue_io(
         .previous = pipe->last_waiter,
     };
     if (pipe->last_waiter != 0) {
-        state->pipe_waiters[pipe->last_waiter - 1].next = waiter_ref;
+        state->waiters[pipe->last_waiter - 1].pipe.next = waiter_ref;
     } else {
         pipe->first_waiter = waiter_ref;
     }
@@ -161,7 +175,9 @@ static void enqueue_open(
     struct micros_vfs_pipe *pipe = &state->pipes[reference - 1];
     uint16_t waiter_ref = (uint16_t)(process_slot + 1);
 
-    state->pipe_waiters[process_slot] = (struct micros_vfs_pipe_waiter){
+    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
+    state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_PIPE;
+    state->waiters[process_slot].pipe = (struct micros_vfs_pipe_waiter){
         .reply_token = request->reply_token,
         .endpoint = request->source,
         .count = request->open_flags
@@ -173,7 +189,7 @@ static void enqueue_open(
         .previous = pipe->open_waiter_last,
     };
     if (pipe->open_waiter_last != 0) {
-        state->pipe_waiters[pipe->open_waiter_last - 1].next = waiter_ref;
+        state->waiters[pipe->open_waiter_last - 1].pipe.next = waiter_ref;
     } else {
         pipe->open_waiter_first = waiter_ref;
     }
@@ -182,7 +198,7 @@ static void enqueue_open(
 
 static void unlink_waiter(struct micros_vfs_state *state, size_t process_slot)
 {
-    struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+    struct micros_vfs_pipe_waiter *waiter = &state->waiters[process_slot].pipe;
     struct micros_vfs_pipe *pipe = &state->pipes[waiter->pipe - 1];
     bool is_open = waiter->type == MICROS_VFS_MESSAGE_OPEN;
     uint16_t *head = is_open ? &pipe->open_waiter_first : &pipe->first_waiter;
@@ -191,14 +207,15 @@ static void unlink_waiter(struct micros_vfs_state *state, size_t process_slot)
     if (waiter->previous == 0) {
         *head = waiter->next;
     } else {
-        state->pipe_waiters[waiter->previous - 1].next = waiter->next;
+        state->waiters[waiter->previous - 1].pipe.next = waiter->next;
     }
     if (waiter->next == 0) {
         *tail = waiter->previous;
     } else {
-        state->pipe_waiters[waiter->next - 1].previous = waiter->previous;
+        state->waiters[waiter->next - 1].pipe.previous = waiter->previous;
     }
-    vfs_zero_bytes(waiter, sizeof(*waiter));
+    state->processes[process_slot].waiter_kind = MICROS_VFS_WAITER_NONE;
+    vfs_zero_bytes(&state->waiters[process_slot], sizeof(state->waiters[process_slot]));
 }
 
 static enum micros_vfs_core_error maybe_reclaim_pipe(
@@ -233,8 +250,8 @@ static bool pipe_has_open_waiter(
     const struct micros_vfs_state *state, const struct micros_vfs_pipe *pipe, uint32_t access
 )
 {
-    for (uint16_t ref = pipe->open_waiter_first; ref != 0; ref = state->pipe_waiters[ref - 1].next) {
-        if ((state->pipe_waiters[ref - 1].count & MICROS_VFS_ACCESS_DEFINED_MASK) == access) {
+    for (uint16_t ref = pipe->open_waiter_first; ref != 0; ref = state->waiters[ref - 1].pipe.next) {
+        if ((state->waiters[ref - 1].pipe.count & MICROS_VFS_ACCESS_DEFINED_MASK) == access) {
             return true;
         }
     }
@@ -265,8 +282,8 @@ static enum micros_vfs_core_error wake_openers(
 
     while (ref != 0) {
         size_t process_slot = ref - 1;
-        uint16_t next = state->pipe_waiters[process_slot].next;
-        const struct micros_vfs_pipe_waiter waiter = state->pipe_waiters[process_slot];
+        uint16_t next = state->waiters[process_slot].pipe.next;
+        const struct micros_vfs_pipe_waiter waiter = state->waiters[process_slot].pipe;
         struct micros_vfs_process_record *process = &state->processes[process_slot];
         struct micros_vfs_request req = {
             .type = MICROS_VFS_MESSAGE_OPEN,
@@ -395,8 +412,9 @@ enum micros_vfs_core_error vfs_pipe_handle_fifo_open(
 
     if (needs_block) {
         if (io == NULL || io->reply_application == NULL
+            || process->waiter_kind != MICROS_VFS_WAITER_NONE
             || !vfs_bytes_are_zero(
-                &state->pipe_waiters[process_slot], sizeof(state->pipe_waiters[process_slot])
+                &state->waiters[process_slot], sizeof(state->waiters[process_slot])
             )) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -458,15 +476,18 @@ enum micros_vfs_core_error vfs_pipe_cancel_wait(
     uint16_t *reference
 )
 {
-    const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+    const struct micros_vfs_pipe_waiter *waiter = &state->waiters[process_slot].pipe;
     bool is_open;
     bool reclaimed = false;
     enum micros_vfs_core_error error;
 
+    if (state->processes[process_slot].waiter_kind != MICROS_VFS_WAITER_PIPE) {
+        *reference = 0;
+        return MICROS_VFS_CORE_OK;
+    }
     *reference = waiter->pipe;
     if (*reference == 0) {
-        return vfs_bytes_are_zero(waiter, sizeof(*waiter))
-            ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     is_open = waiter->type == MICROS_VFS_MESSAGE_OPEN;
     if (!vfs_reference_is_valid(*reference, MICROS_VFS_PIPE_CAPACITY)
@@ -571,7 +592,7 @@ enum micros_vfs_core_error vfs_pipe_wake(
     }
     while (pipe->first_waiter != 0) {
         size_t process_slot = pipe->first_waiter - 1;
-        const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[process_slot];
+        const struct micros_vfs_pipe_waiter *waiter = &state->waiters[process_slot].pipe;
         struct micros_vfs_result_action action;
 
         if (waiter->previous != 0 || !io_waiter_owner_is_valid(state, reference, process_slot)
@@ -619,9 +640,9 @@ enum micros_vfs_core_error vfs_pipe_handle_transfer(
     if (pipe->first_waiter != 0) {
         size_t first = pipe->first_waiter - 1;
 
-        if (state->pipe_waiters[first].previous != 0 || !io_waiter_owner_is_valid(state, reference, first)
+        if (state->waiters[first].pipe.previous != 0 || !io_waiter_owner_is_valid(state, reference, first)
             || !waiter_links_are_valid(state, reference, first)
-            || ready(pipe, state->pipe_waiters[first].type, state->pipe_waiters[first].count)) {
+            || ready(pipe, state->waiters[first].pipe.type, state->waiters[first].pipe.count)) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     }
@@ -644,20 +665,21 @@ enum micros_vfs_core_error vfs_pipe_handle_transfer(
     }
     if (!ready(pipe, request->type, request->count)
         || (pipe->first_waiter != 0
-            && state->pipe_waiters[pipe->first_waiter - 1].type == request->type)) {
+            && state->waiters[pipe->first_waiter - 1].pipe.type == request->type)) {
         if (nonblock) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_AGAIN, action);
             return MICROS_VFS_CORE_OK;
         }
         if (io->reply_application == NULL
-            || !vfs_bytes_are_zero(&state->pipe_waiters[process_slot], sizeof(state->pipe_waiters[process_slot]))) {
+            || state->processes[process_slot].waiter_kind != MICROS_VFS_WAITER_NONE
+            || !vfs_bytes_are_zero(&state->waiters[process_slot], sizeof(state->waiters[process_slot]))) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         if (pipe->last_waiter != 0) {
             size_t last = pipe->last_waiter - 1;
 
             if (!io_waiter_owner_is_valid(state, reference, last) || !waiter_links_are_valid(state, reference, last)
-                || state->pipe_waiters[last].next != 0 || state->pipe_waiters[last].type != request->type) {
+                || state->waiters[last].pipe.next != 0 || state->waiters[last].pipe.type != request->type) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
         }
@@ -767,11 +789,11 @@ bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state)
                 || pipe->first_waiter != 0 || pipe->last_waiter != 0)) {
             return false;
         }
-        for (uint16_t ref = pipe->first_waiter; ref != 0; ref = state->pipe_waiters[ref - 1].next) {
+        for (uint16_t ref = pipe->first_waiter; ref != 0; ref = state->waiters[ref - 1].pipe.next) {
             if (!vfs_reference_is_valid(ref, MICROS_VFS_PROCESS_CAPACITY) || queued[ref - 1]) {
                 return false;
             }
-            const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[ref - 1];
+            const struct micros_vfs_pipe_waiter *waiter = &state->waiters[ref - 1].pipe;
 
             if (!io_waiter_owner_is_valid(state, (uint16_t)(slot + 1), ref - 1)
                 || (previous != 0 && waiter->type != type) || waiter->previous != previous
@@ -786,11 +808,11 @@ bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state)
             return false;
         }
         previous = 0;
-        for (uint16_t ref = pipe->open_waiter_first; ref != 0; ref = state->pipe_waiters[ref - 1].next) {
+        for (uint16_t ref = pipe->open_waiter_first; ref != 0; ref = state->waiters[ref - 1].pipe.next) {
             if (!vfs_reference_is_valid(ref, MICROS_VFS_PROCESS_CAPACITY) || queued[ref - 1]) {
                 return false;
             }
-            const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[ref - 1];
+            const struct micros_vfs_pipe_waiter *waiter = &state->waiters[ref - 1].pipe;
 
             if (!open_waiter_owner_is_valid(state, (uint16_t)(slot + 1), ref - 1)
                 || waiter->previous != previous
@@ -805,9 +827,7 @@ bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state)
         }
     }
     for (size_t slot = 0; slot < MICROS_VFS_PROCESS_CAPACITY; ++slot) {
-        const struct micros_vfs_pipe_waiter *waiter = &state->pipe_waiters[slot];
-
-        if (!queued[slot] && !vfs_bytes_are_zero(waiter, sizeof(*waiter))) {
+        if (!queued[slot] && state->processes[slot].waiter_kind == MICROS_VFS_WAITER_PIPE) {
             return false;
         }
     }
