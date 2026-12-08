@@ -20,6 +20,11 @@ void micros_plic_commit_tty_enable_prevalidated(
 );
 bool micros_plic_disable_tty(void);
 bool micros_plic_panic_disable(void);
+bool micros_plic_configure_source(uint32_t source, bool enable);
+bool micros_plic_unconfigure_source(uint32_t source);
+bool micros_plic_mask_source(uint32_t source);
+bool micros_plic_unmask_source(uint32_t source);
+bool micros_plic_has_enabled_sources(void);
 bool micros_plic_claim(uint32_t *source);
 bool micros_plic_complete(uint32_t source);
 bool micros_plic_validate(enum micros_plic_phase expected_phase);
