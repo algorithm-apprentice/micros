@@ -335,3 +335,94 @@ micros_runtime_result_t micros_runtime_irq_query(
         MICROS_SYSCALL_ABI_IRQ_CONTROL
     );
 }
+
+micros_runtime_result_t micros_runtime_sendnb(
+    micros_endpoint_t destination,
+    const struct micros_ipc_message *message
+)
+{
+    if (message == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        (uint64_t)destination,
+        (uint64_t)(uintptr_t)message,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SENDNB
+    );
+}
+
+micros_runtime_result_t micros_runtime_senda(
+    struct micros_ipc_async_entry *entries,
+    size_t count
+)
+{
+    if (entries == NULL || count == 0 || count > MICROS_IPC_ASYNC_BATCH_MAX) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_IPC_SENDA_SUBMIT,
+        (uint64_t)(uintptr_t)entries,
+        (uint64_t)count,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SENDA
+    );
+}
+
+micros_runtime_result_t micros_runtime_senda_cancel(
+    micros_ipc_async_id_t async_id
+)
+{
+    return runtime_syscall(
+        MICROS_IPC_SENDA_CANCEL,
+        async_id,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SENDA
+    );
+}
+
+micros_runtime_result_t micros_runtime_senda_cancel_dest(
+    micros_endpoint_t destination
+)
+{
+    return runtime_syscall(
+        MICROS_IPC_SENDA_CANCEL_DEST,
+        (uint64_t)destination,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SENDA
+    );
+}
+
+micros_runtime_result_t micros_runtime_senda_status(
+    struct micros_ipc_async_status *status_out
+)
+{
+    if (status_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_IPC_SENDA_STATUS,
+        (uint64_t)(uintptr_t)status_out,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SENDA
+    );
+}

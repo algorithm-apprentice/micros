@@ -544,6 +544,71 @@ bool test_irq_wrappers(void)
     return true;
 }
 
+bool test_ipc_async_wrappers(void)
+{
+    struct micros_ipc_message msg = runtime_test_message_pattern(0x55, 0x10);
+    struct micros_ipc_async_entry entries[2];
+    struct micros_ipc_async_status status = {0};
+    const micros_endpoint_t dest = UINT32_C(0x00002004);
+    const micros_ipc_async_id_t aid = UINT64_C(0x0000000305);
+
+    memset(entries, 0, sizeof(entries));
+    /* NULL / invalid counts reject locally without issuing a raw syscall */
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_sendnb(dest, NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_senda(NULL, 1) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_senda(entries, 0) == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_senda(entries, MICROS_IPC_ASYNC_BATCH_MAX + 1)
+            == MICROS_SYSCALL_ABI_ARGUMENT
+        && micros_runtime_senda_status(NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+        && runtime_test_capture()->calls == 0
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_WOULD_BLOCK);
+    EXPECT_TRUE(
+        micros_runtime_sendnb(dest, &msg) == MICROS_SYSCALL_ABI_WOULD_BLOCK
+        && runtime_test_arguments_match(
+            dest, (uint64_t)(uintptr_t)&msg, 0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_SENDNB
+        )
+    );
+
+    runtime_test_reset_capture(2);
+    EXPECT_TRUE(
+        micros_runtime_senda(entries, 2) == 2
+        && runtime_test_arguments_match(
+            MICROS_IPC_SENDA_SUBMIT, (uint64_t)(uintptr_t)entries, 2, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_SENDA
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_senda_cancel(aid) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IPC_SENDA_CANCEL, aid, 0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_SENDA
+        )
+    );
+
+    runtime_test_reset_capture(3);
+    EXPECT_TRUE(
+        micros_runtime_senda_cancel_dest(dest) == 3
+        && runtime_test_arguments_match(
+            MICROS_IPC_SENDA_CANCEL_DEST, dest, 0, 0, 0, 0, 0, MICROS_SYSCALL_ABI_SENDA
+        )
+    );
+
+    runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+    EXPECT_TRUE(
+        micros_runtime_senda_status(&status) == MICROS_SYSCALL_ABI_OK
+        && runtime_test_arguments_match(
+            MICROS_IPC_SENDA_STATUS, (uint64_t)(uintptr_t)&status, 0, 0, 0, 0, 0,
+            MICROS_SYSCALL_ABI_SENDA
+        )
+    );
+    return true;
+}
+
 bool test_bootstrap_launcher_console_begin(void)
 {
     runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);

@@ -4,6 +4,7 @@
 #include "kernel/blk/blk_control_syscall.h"
 #include "kernel/boot/bootstrap_syscall.h"
 #include "kernel/grant/grant_syscall.h"
+#include "kernel/ipc/ipc_async_syscall.h"
 #include "kernel/ipc/ipc_syscall.h"
 #include "kernel/irq/irq_syscall.h"
 #include "kernel/pm/pm_control_syscall.h"
@@ -42,12 +43,20 @@ static enum micros_syscall_return syscall_dispatch_operation(
 {
     switch (arguments->a7) {
     case MICROS_SYSCALL_ABI_SEND:
+    case MICROS_SYSCALL_ABI_SENDNB:
     case MICROS_SYSCALL_ABI_RECEIVE:
     case MICROS_SYSCALL_ABI_CALL:
     case MICROS_SYSCALL_ABI_REPLY:
     case MICROS_SYSCALL_ABI_REPLY_RECEIVE:
     case MICROS_SYSCALL_ABI_NOTIFY:
         return micros_ipc_handle_captured_user_ecall(
+            hart,
+            frame,
+            context,
+            arguments
+        );
+    case MICROS_SYSCALL_ABI_SENDA:
+        return micros_ipc_async_handle_captured_user_ecall(
             hart,
             frame,
             context,

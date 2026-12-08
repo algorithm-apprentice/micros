@@ -1,3 +1,5 @@
+#include "kernel/ipc/ipc_async.h"
+#include "kernel/ipc/ipc_async_runtime.h"
 #include "kernel/ipc/ipc_syscall_internal.h"
 
 #include "micros/ipc_buffer.h"
@@ -31,6 +33,7 @@ enum micros_ipc_abi_result ipc_syscall_preflight_request(
     request->receive_buffer = (uintptr_t)arguments->a3;
     switch (request->operation) {
     case MICROS_IPC_ABI_SEND:
+    case MICROS_IPC_ABI_SENDNB:
         if (
             arguments->a2 != 0
             || arguments->a3 != 0
@@ -134,9 +137,18 @@ enum micros_ipc_error ipc_syscall_execute_portable(
             request->endpoint,
             &request->message
         );
-    case MICROS_IPC_ABI_RECEIVE:
-        return micros_ipc_receive(
+    case MICROS_IPC_ABI_SENDNB:
+        return micros_ipc_sendnb(
             registry,
+            objects,
+            thread,
+            request->endpoint,
+            &request->message
+        );
+    case MICROS_IPC_ABI_RECEIVE:
+        return micros_ipc_receive_with_async(
+            registry,
+            micros_ipc_async_runtime_authoritative_registry(),
             objects,
             thread,
             request->source,
@@ -160,8 +172,9 @@ enum micros_ipc_error ipc_syscall_execute_portable(
             &request->message
         );
     case MICROS_IPC_ABI_REPLY_RECEIVE:
-        return micros_ipc_reply_receive(
+        return micros_ipc_reply_receive_with_async(
             registry,
+            micros_ipc_async_runtime_authoritative_registry(),
             objects,
             thread,
             request->token,
