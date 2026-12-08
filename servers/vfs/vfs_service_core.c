@@ -95,7 +95,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_PTY_JOB
+        && command <= MICROS_VFS_CONTROL_WRITE_CORE
     );
 }
 
@@ -1197,6 +1197,27 @@ micros_vfs_service_decode_pm_control(
         decoded.semantic_pid = read_u64_le(&message->payload[24]);
         decoded.image_token = read_u64_le(&message->payload[32]);
         break;
+    case MICROS_VFS_CONTROL_WRITE_CORE: {
+        uint32_t grant = read_u32_le(&message->payload[16]);
+        uint32_t core_size = read_u32_le(&message->payload[20]);
+
+        if (
+            decoded.lifecycle_token == 0
+            || decoded.lifecycle_token > UINT32_MAX
+            || !endpoint_is_canonical((micros_endpoint_t)decoded.lifecycle_token)
+            || grant == 0
+            || grant == MICROS_GRANT_NONE
+            || core_size == 0
+            || core_size > MICROS_VFS_TRANSFER_MAX
+            || !bytes_are_zero(&message->payload[24], 24)
+        ) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        decoded.child_endpoint = (micros_endpoint_t)decoded.lifecycle_token;
+        decoded.request_grant = grant;
+        decoded.request_size = core_size;
+        break;
+    }
     }
     *request = decoded;
     return MICROS_VFS_CONTROL_PROTOCOL_OK;

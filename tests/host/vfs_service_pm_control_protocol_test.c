@@ -308,10 +308,37 @@ static bool invalid_pm_control_results_preserve_output(void) {
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
     result.result = MICROS_VFS_CONTROL_RESULT_OK;
-    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_PTY_JOB + 1);
+    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_WRITE_CORE + 1);
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
+    {
+        struct micros_ipc_message wc_msg = {
+            .source = 0x1001U,
+            .type = MICROS_VFS_MESSAGE_PM_CONTROL,
+            .reply_token = 0x7aU,
+        };
+        struct micros_vfs_control_request wc_dec = {0};
+
+        vfs_service_test_write_u32_le(&wc_msg.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+        vfs_service_test_write_u32_le(&wc_msg.payload[4], MICROS_VFS_CONTROL_WRITE_CORE);
+        vfs_service_test_write_u64_le(&wc_msg.payload[8], 0x1005U);
+        vfs_service_test_write_u32_le(&wc_msg.payload[16], 0x201U);
+        vfs_service_test_write_u32_le(&wc_msg.payload[20], 512U);
+        EXPECT_TRUE(
+            micros_vfs_service_decode_pm_control(0x1001U, &wc_msg, &wc_dec)
+                == MICROS_VFS_CONTROL_PROTOCOL_OK
+            && wc_dec.command == MICROS_VFS_CONTROL_WRITE_CORE
+            && wc_dec.child_endpoint == 0x1005U
+            && wc_dec.request_grant == 0x201U
+            && wc_dec.request_size == 512U
+        );
+        vfs_service_test_write_u32_le(&wc_msg.payload[20], MICROS_VFS_TRANSFER_MAX + 1U);
+        EXPECT_TRUE(
+            micros_vfs_service_decode_pm_control(0x1001U, &wc_msg, &wc_dec)
+                == MICROS_VFS_CONTROL_PROTOCOL_MALFORMED
+        );
+    }
     result.command = MICROS_VFS_CONTROL_PTY_JOB;
     result.image_token = 8;
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==

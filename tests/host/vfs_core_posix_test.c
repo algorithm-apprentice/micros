@@ -3855,6 +3855,165 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static bool write_core_control_test(struct vfs_core_test_context *context)
+{
+    micros_endpoint_t p1;
+    micros_endpoint_t pm;
+    struct micros_vfs_control_request ctrl = {0};
+    struct micros_vfs_control_result_action cact = {0};
+    struct micros_vfs_request req = {0};
+    struct micros_vfs_result_action act = {0};
+    const uint8_t core_v1[16] = {
+        0x7f, 'E', 'L', 'F', '_', 'C', 'O', 'R', 'E', '_', 'V', '1', '_', '1', '2', '3'
+    };
+    const uint8_t core_v2[8] = {0x7f, 'E', 'L', 'F', '_', 'V', '2', '!'};
+    uint8_t readback[32] = {0};
+    micros_grant_t g;
+    uint32_t fd = 0;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    p1 = context->application_endpoint;
+    pm = context->fixture.pm_endpoint;
+
+    /* Create /coredir and chdir into it */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/coredir", 0, 0755);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHDIR, "/coredir", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 1. WRITE_CORE creates ./core (0600 & ~umask) and writes exact bytes */
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+    );
+    ctrl = (struct micros_vfs_control_request){
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .command = MICROS_VFS_CONTROL_WRITE_CORE,
+        .source = pm,
+        .reply_token = 5001,
+        .lifecycle_token = p1,
+        .child_endpoint = p1,
+        .request_grant = g,
+        .request_size = sizeof(core_v1),
+    };
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/coredir/core", MICROS_VFS_OPEN_READ, 0
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+    req.descriptor = fd;
+    req.count = sizeof(readback);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+    );
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == sizeof(core_v1)
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant),
+                    core_v1, sizeof(core_v1)) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* 2. Overwriting existing regular ./core truncates cleanly to smaller size */
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v2, sizeof(core_v2)
+    );
+    ctrl.reply_token = 5002;
+    ctrl.request_grant = g;
+    ctrl.request_size = sizeof(core_v2);
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+    memset(readback, 0, sizeof(readback));
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/coredir/core", MICROS_VFS_OPEN_READ, 0
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+    req.descriptor = fd;
+    req.count = sizeof(readback);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+    );
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == sizeof(core_v2)
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant),
+                    core_v2, sizeof(core_v2)) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* 3. Replace ./core with symlink -> WRITE_CORE MUST refuse with ACCESS (O_NOFOLLOW)! */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_UNLINK, "/coredir/core", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/coredir/victim",
+        MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_READ, 0644
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
+    req.descriptor = fd;
+    req.count = 4;
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"SAFE", 4
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+    req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 5003, "/coredir/victim", "/coredir/core");
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+    );
+    ctrl.reply_token = 5004;
+    ctrl.request_grant = g;
+    ctrl.request_size = sizeof(core_v1);
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+    /* Victim file remains untouched! */
+    memset(readback, 0, sizeof(readback));
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/coredir/victim", MICROS_VFS_OPEN_READ, 0
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+    req.descriptor = fd;
+    req.count = sizeof(readback);
+    req.grant = vfs_test_fixture_add_application_grant(
+        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+    );
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.transferred_count == 4
+          && memcmp(vfs_test_fixture_application_bytes(&context->fixture, req.grant),
+                    "SAFE", 4) == 0
+          && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    /* 4. Directory at ./core -> WRITE_CORE refuses with ACCESS! */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_UNLINK, "/coredir/core", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/coredir/core", 0, 0755);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    g = vfs_test_fixture_add_application_grant(
+        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+    );
+    ctrl.reply_token = 5005;
+    ctrl.request_grant = g;
+    CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+          == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
+    CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -3878,5 +4037,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && advisory_record_locks_test(context)
         && advisory_record_locks_randomized_model(context)
         && clofork_and_poll_test(context)
-        && map_io_pins_and_pread_pwrite_test(context);
+        && map_io_pins_and_pread_pwrite_test(context)
+        && write_core_control_test(context);
 }
