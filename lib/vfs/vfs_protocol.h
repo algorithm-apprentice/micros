@@ -65,6 +65,7 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_SYMLINK:
     case MICROS_VFS_MESSAGE_MKFIFO:
     case MICROS_VFS_MESSAGE_FSYNC:
+    case MICROS_VFS_MESSAGE_SYNC:
     case MICROS_VFS_MESSAGE_CHMOD:
     case MICROS_VFS_MESSAGE_FCHMOD:
     case MICROS_VFS_MESSAGE_CHOWN:

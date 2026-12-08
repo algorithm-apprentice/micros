@@ -1137,3 +1137,18 @@ enum micros_application_client_error micros_application_map_populate(
     application_client_write_u64(&message.payload[32], virtual_address);
     return application_client_vfs_call(&message, message.type, result);
 }
+
+enum micros_application_client_error micros_application_sync(
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_SYNC;
+    application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    return application_client_vfs_call(&message, message.type, result);
+}

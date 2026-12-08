@@ -655,6 +655,27 @@ micros_runtime_result_t micros_runtime_call(
                 write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
                 write_u64(message->payload + 16, word);
             }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_SHUTDOWN) {
+            uint32_t act = read_u32(message->payload + 4);
+            uint32_t flg = read_u32(message->payload + 8);
+            uint32_t grace = read_u32(message->payload + 12);
+
+            valid = act == MICROS_PM_SHUTDOWN_POWEROFF
+                && flg == MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE
+                && grace == 250;
+            if (valid) {
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_SHUTDOWN, MICROS_PM_RESULT_ACCESS,
+                    0, MICROS_PM_EXIT_NONE, 0
+                );
+            }
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_SYNC
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+        ) {
+            valid = true;
+            build_vfs_result(message, MICROS_VFS_MESSAGE_SYNC, MICROS_VFS_RESULT_OK, 0, 0, 0);
         } else {
             valid = false;
         }
@@ -1576,6 +1597,20 @@ static bool test_pm_som26_clients(void)
         ) == MICROS_APPLICATION_CLIENT_OK
         && pm.result == MICROS_PM_RESULT_OK && word == UINT64_C(0x123456789abcdef0)
     );
+    {
+        struct micros_application_vfs_result vfs = {0};
+
+        EXPECT_TRUE(
+            micros_application_shutdown(
+                MICROS_PM_SHUTDOWN_POWEROFF, MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE, 250, &pm
+            ) == MICROS_APPLICATION_CLIENT_OK
+            && pm.result == MICROS_PM_RESULT_ACCESS
+            && micros_application_shutdown(0, 0, 0, &pm)
+                == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+            && micros_application_sync(&vfs) == MICROS_APPLICATION_CLIENT_OK
+            && vfs.result == MICROS_VFS_RESULT_OK
+        );
+    }
     return true;
 }
 

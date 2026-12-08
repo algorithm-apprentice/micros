@@ -693,4 +693,15 @@ enum micros_application_client_error micros_application_ptrace(
     struct micros_application_pm_result *result
 );
 
+enum micros_application_client_error micros_application_shutdown(
+    uint32_t action,
+    uint32_t flags,
+    uint32_t grace_ms,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_sync(
+    struct micros_application_vfs_result *result
+);
+
 #endif
