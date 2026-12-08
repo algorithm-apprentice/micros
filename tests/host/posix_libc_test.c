@@ -8,6 +8,7 @@
 
 #include "lib/posix/posix_core.h"
 #include "lib/posix/posix_ipc_core.h"
+#include "lib/posix/posix_net_core.h"
 #include "lib/posix/posix_pthread_core.h"
 
 #define EXPECT_TRUE(expr) \
@@ -810,6 +811,70 @@ static bool test_pthread_sync_and_tls_core_and_model(void)
     return true;
 }
 
+static bool test_socket_net_core_and_errnos(void)
+{
+    uint8_t ip4[4] = {0};
+    uint8_t ip6[16] = {0};
+    char buf[64];
+    uint16_t port = 0;
+
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_SOCK) == MICROS_POSIX_ENOTSOCK);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_ADDR_IN_USE) == MICROS_POSIX_EADDRINUSE);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_CONN_REFUSED) == MICROS_POSIX_ECONNREFUSED);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_CONN_RESET) == MICROS_POSIX_ECONNRESET);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_IN_PROGRESS) == MICROS_POSIX_EINPROGRESS);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_ALREADY) == MICROS_POSIX_EALREADY);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_IS_CONN) == MICROS_POSIX_EISCONN);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_CONN) == MICROS_POSIX_ENOTCONN);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_MSG_SIZE) == MICROS_POSIX_EMSGSIZE);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_AF_NO_SUPPORT) == MICROS_POSIX_EAFNOSUPPORT);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NO_PROTO_OPT) == MICROS_POSIX_ENOPROTOOPT);
+    EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_ECONNREFUSED), "Connection refused") == 0);
+    EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_EADDRINUSE), "Address already in use") == 0);
+
+    EXPECT_TRUE(micros_posix_bswap16(0x1234U) == 0x3412U);
+    EXPECT_TRUE(micros_posix_bswap32(UINT32_C(0x7f000001)) == UINT32_C(0x0100007f));
+
+    EXPECT_TRUE(micros_posix_inet_pton4("127.0.0.1", ip4)
+                && ip4[0] == 127 && ip4[1] == 0 && ip4[2] == 0 && ip4[3] == 1);
+    EXPECT_TRUE(micros_posix_inet_ntop4(ip4, buf, sizeof(buf)) && strcmp(buf, "127.0.0.1") == 0);
+    EXPECT_TRUE(!micros_posix_inet_ntop4(ip4, buf, 9));
+    EXPECT_TRUE(micros_posix_inet_pton4("0.0.0.0", ip4) && micros_posix_inet_ntop4(ip4, buf, sizeof(buf))
+                && strcmp(buf, "0.0.0.0") == 0);
+    EXPECT_TRUE(micros_posix_inet_pton4("255.255.255.255", ip4));
+    EXPECT_TRUE(!micros_posix_inet_pton4("256.0.0.1", ip4));
+    EXPECT_TRUE(!micros_posix_inet_pton4("01.0.0.1", ip4));
+    EXPECT_TRUE(!micros_posix_inet_pton4("127.0.0", ip4));
+    EXPECT_TRUE(!micros_posix_inet_pton4("127.0.0.1.2", ip4));
+    EXPECT_TRUE(!micros_posix_inet_pton4("127.0.0.1 ", ip4));
+
+    EXPECT_TRUE(micros_posix_inet_pton6("::", ip6)
+                && micros_posix_inet_ntop6(ip6, buf, sizeof(buf)) && strcmp(buf, "::") == 0);
+    EXPECT_TRUE(micros_posix_inet_pton6("::1", ip6) && ip6[15] == 1
+                && micros_posix_inet_ntop6(ip6, buf, sizeof(buf)) && strcmp(buf, "::1") == 0);
+    EXPECT_TRUE(micros_posix_inet_pton6("2001:0db8:0000:0000:0000:0000:0000:0001", ip6)
+                && micros_posix_inet_ntop6(ip6, buf, sizeof(buf)) && strcmp(buf, "2001:db8::1") == 0);
+    EXPECT_TRUE(micros_posix_inet_pton6("::ffff:127.0.0.1", ip6)
+                && ip6[10] == 0xff && ip6[11] == 0xff && ip6[12] == 127 && ip6[15] == 1);
+    EXPECT_TRUE(!micros_posix_inet_pton6("2001::db8::1", ip6));
+    EXPECT_TRUE(!micros_posix_inet_pton6(":1", ip6));
+    EXPECT_TRUE(!micros_posix_inet_pton6("1:2:3:4:5:6:7:8:9", ip6));
+
+    EXPECT_TRUE(micros_posix_parse_port_service("8080", "tcp", true, &port) && port == 8080);
+    EXPECT_TRUE(!micros_posix_parse_port_service("65536", "tcp", true, &port));
+    EXPECT_TRUE(!micros_posix_parse_port_service("http", "tcp", true, &port));
+    EXPECT_TRUE(micros_posix_parse_port_service("http", "tcp", false, &port) && port == 80);
+    EXPECT_TRUE(!micros_posix_parse_port_service("http", "udp", false, &port));
+    EXPECT_TRUE(micros_posix_parse_port_service("domain", "udp", false, &port) && port == 53);
+    EXPECT_TRUE(strcmp(micros_posix_service_name_for_port(80, false), "http") == 0);
+    EXPECT_TRUE(micros_posix_service_name_for_port(80, true) == NULL);
+    EXPECT_TRUE(micros_posix_proto_num_for_name("tcp") == 6
+                && micros_posix_proto_num_for_name("UDP") == 17
+                && strcmp(micros_posix_proto_name_for_num(6), "tcp") == 0);
+    EXPECT_TRUE(strcmp(micros_posix_gai_strerror_text(-2), "Name or service not known") == 0);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -819,6 +884,7 @@ int main(void)
         || !test_strtol_sort_getopt_and_path()
         || !test_sem_and_mq_core_and_randomized_model()
         || !test_pthread_sync_and_tls_core_and_model()
+        || !test_socket_net_core_and_errnos()
     ) {
         return 1;
     }

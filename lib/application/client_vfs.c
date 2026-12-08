@@ -830,6 +830,40 @@ enum micros_application_client_error micros_application_getdents(
     );
 }
 
+enum micros_application_client_error micros_application_socket_call(
+    struct micros_application_client *client,
+    uint32_t descriptor_or_domain,
+    enum micros_vfs_socket_command command,
+    uint32_t argument,
+    uint32_t grant_permission,
+    size_t grant_length,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message = {.type = MICROS_VFS_MESSAGE_SOCKET};
+
+    if (result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_write_u32(message.payload + 0, MICROS_VFS_PROTOCOL_VERSION);
+    application_client_write_u32(message.payload + 8, descriptor_or_domain);
+    application_client_write_u32(message.payload + 12, (uint32_t)command);
+    application_client_write_u32(message.payload + 16, argument);
+    if (grant_permission == 0) {
+        if (grant_length != 0) {
+            return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+        }
+        return application_client_vfs_call(&message, MICROS_VFS_MESSAGE_SOCKET, result);
+    }
+    if (client == NULL || grant_length == 0 || grant_length > sizeof(client->page)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_write_u32(message.payload + 32, (uint32_t)grant_length);
+    return application_client_vfs_grant_call(
+        client, &message, 20, 0, grant_length, grant_permission, result
+    );
+}
+
 enum micros_application_client_error micros_application_umask(
     uint32_t mask,
     struct micros_application_vfs_result *result

@@ -180,6 +180,15 @@ enum micros_application_client_error micros_application_poll(
     uint16_t want_in, uint16_t want_out, uint16_t check_valid, uint32_t flags,
     struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_socket_call(
+    struct micros_application_client *client,
+    uint32_t descriptor_or_domain,
+    enum micros_vfs_socket_command command,
+    uint32_t argument,
+    uint32_t grant_permission,
+    size_t grant_length,
+    struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_lseek(
     uint32_t descriptor, int64_t offset, enum micros_vfs_seek_whence whence,
     struct micros_application_vfs_result *result

@@ -3294,6 +3294,7 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_str.c
         lib/posix/posix_ipc_core.c
         lib/posix/posix_pthread_core.c
+        lib/posix/posix_net_core.c
     )
     add_executable(
         posix_sysdb_test
@@ -3745,6 +3746,9 @@ if(
             lib/posix/posix_pthread_sync.c
             lib/posix/posix_fcntl.c
             lib/posix/posix_poll.c
+            lib/posix/posix_net_core.c
+            lib/posix/posix_socket.c
+            lib/posix/posix_netdb.c
             lib/posix/posix_stat.c
             lib/posix/posix_wait.c
             lib/posix/posix_signal.c

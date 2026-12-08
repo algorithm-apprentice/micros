@@ -1,0 +1,379 @@
+#include "lib/posix/posix_internal.h"
+#include "lib/posix/posix_net_core.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+const struct in6_addr in6addr_any = IN6ADDR_ANY_INIT;
+const struct in6_addr in6addr_loopback = IN6ADDR_LOOPBACK_INIT;
+
+static char inet_ntoa_buf[INET_ADDRSTRLEN];
+
+uint32_t htonl(uint32_t hostlong)
+{
+    return micros_posix_bswap32(hostlong);
+}
+
+uint16_t htons(uint16_t hostshort)
+{
+    return micros_posix_bswap16(hostshort);
+}
+
+uint32_t ntohl(uint32_t netlong)
+{
+    return micros_posix_bswap32(netlong);
+}
+
+uint16_t ntohs(uint16_t netshort)
+{
+    return micros_posix_bswap16(netshort);
+}
+
+int inet_pton(int af, const char *restrict src, void *restrict dst)
+{
+    if (af == AF_INET) {
+        return micros_posix_inet_pton4(src, (uint8_t *)dst) ? 1 : 0;
+    }
+    if (af == AF_INET6) {
+        return micros_posix_inet_pton6(src, (uint8_t *)dst) ? 1 : 0;
+    }
+    (void)micros_posix_set_errno(EAFNOSUPPORT);
+    return -1;
+}
+
+const char *inet_ntop(int af, const void *restrict src, char *restrict dst, socklen_t size)
+{
+    bool ok = false;
+
+    if (af == AF_INET) {
+        ok = micros_posix_inet_ntop4((const uint8_t *)src, dst, (size_t)size);
+    } else if (af == AF_INET6) {
+        ok = micros_posix_inet_ntop6((const uint8_t *)src, dst, (size_t)size);
+    } else {
+        (void)micros_posix_set_errno(EAFNOSUPPORT);
+        return NULL;
+    }
+    if (!ok) {
+        (void)micros_posix_set_errno(ENOSPC);
+        return NULL;
+    }
+    return dst;
+}
+
+in_addr_t inet_addr(const char *cp)
+{
+    uint8_t octets[4];
+
+    if (!micros_posix_inet_pton4(cp, octets)) {
+        return INADDR_NONE;
+    }
+    in_addr_t out = 0;
+
+    memcpy(&out, octets, 4);
+    return out;
+}
+
+char *inet_ntoa(struct in_addr in)
+{
+    uint8_t octets[4];
+
+    memcpy(octets, &in.s_addr, 4);
+    if (!micros_posix_inet_ntop4(octets, inet_ntoa_buf, sizeof(inet_ntoa_buf))) {
+        inet_ntoa_buf[0] = '\0';
+    }
+    return inet_ntoa_buf;
+}
+
+const char *gai_strerror(int ecode)
+{
+    return micros_posix_gai_strerror_text(ecode);
+}
+
+static bool streq_ci(const char *a, const char *b)
+{
+    size_t i = 0;
+
+    if (a == NULL || b == NULL) {
+        return false;
+    }
+    while (a[i] != '\0' && b[i] != '\0') {
+        unsigned char ca = (unsigned char)a[i];
+        unsigned char cb = (unsigned char)b[i];
+
+        if (ca >= 'A' && ca <= 'Z') {
+            ca = (unsigned char)(ca - 'A' + 'a');
+        }
+        if (cb >= 'A' && cb <= 'Z') {
+            cb = (unsigned char)(cb - 'A' + 'a');
+        }
+        if (ca != cb) {
+            return false;
+        }
+        ++i;
+    }
+    return a[i] == '\0' && b[i] == '\0';
+}
+
+struct gai_node {
+    struct addrinfo ai;
+    struct sockaddr_in sin;
+    char canon[16];
+};
+
+int getaddrinfo(
+    const char *restrict nodename,
+    const char *restrict servname,
+    const struct addrinfo *restrict hints,
+    struct addrinfo **restrict res
+)
+{
+    int flags = hints != NULL ? hints->ai_flags : 0;
+    int family = hints != NULL ? hints->ai_family : AF_UNSPEC;
+    int socktype = hints != NULL ? hints->ai_socktype : 0;
+    int protocol = hints != NULL ? hints->ai_protocol : 0;
+    const int allowed_flags = AI_PASSIVE | AI_CANONNAME | AI_NUMERICHOST
+        | AI_NUMERICSERV | AI_V4MAPPED | AI_ALL | AI_ADDRCONFIG;
+
+    if (res == NULL) {
+        return EAI_FAIL;
+    }
+    *res = NULL;
+    if (nodename == NULL && servname == NULL) {
+        return EAI_NONAME;
+    }
+    if ((flags & ~allowed_flags) != 0) {
+        return EAI_BADFLAGS;
+    }
+    if (family != AF_UNSPEC && family != AF_INET) {
+        return EAI_FAMILY;
+    }
+    if (socktype != 0 && socktype != SOCK_STREAM && socktype != SOCK_DGRAM) {
+        return EAI_SOCKTYPE;
+    }
+    if (protocol != 0 && protocol != IPPROTO_TCP && protocol != IPPROTO_UDP) {
+        return EAI_SOCKTYPE;
+    }
+    if ((socktype == SOCK_STREAM && protocol == IPPROTO_UDP)
+        || (socktype == SOCK_DGRAM && protocol == IPPROTO_TCP)) {
+        return EAI_SOCKTYPE;
+    }
+    if (socktype == 0) {
+        socktype = protocol == IPPROTO_UDP ? SOCK_DGRAM : SOCK_STREAM;
+    }
+    if (protocol == 0) {
+        protocol = socktype == SOCK_DGRAM ? IPPROTO_UDP : IPPROTO_TCP;
+    }
+
+    uint16_t port_host = 0;
+
+    if (servname != NULL) {
+        const char *proto_str = socktype == SOCK_DGRAM ? "udp" : "tcp";
+
+        if (!micros_posix_parse_port_service(
+                servname, proto_str, (flags & AI_NUMERICSERV) != 0, &port_host
+            )) {
+            return EAI_SERVICE;
+        }
+    }
+
+    uint32_t ipv4_nbo = 0;
+    const char *canon = NULL;
+
+    if (nodename == NULL) {
+        ipv4_nbo = (flags & AI_PASSIVE) != 0 ? htonl(INADDR_ANY) : htonl(INADDR_LOOPBACK);
+        canon = (flags & AI_PASSIVE) != 0 ? "0.0.0.0" : "localhost";
+    } else {
+        uint8_t oct[4];
+
+        if (micros_posix_inet_pton4(nodename, oct)) {
+            memcpy(&ipv4_nbo, oct, 4);
+            canon = nodename;
+        } else if ((flags & AI_NUMERICHOST) == 0
+                   && (streq_ci(nodename, "localhost") || streq_ci(nodename, "localhost."))) {
+            ipv4_nbo = htonl(INADDR_LOOPBACK);
+            canon = "localhost";
+        } else {
+            return EAI_NONAME;
+        }
+    }
+
+    struct gai_node *node = (struct gai_node *)calloc(1, sizeof(*node));
+
+    if (node == NULL) {
+        return EAI_MEMORY;
+    }
+    node->sin.sin_family = AF_INET;
+    node->sin.sin_port = htons(port_host);
+    node->sin.sin_addr.s_addr = ipv4_nbo;
+    node->ai.ai_family = AF_INET;
+    node->ai.ai_socktype = socktype;
+    node->ai.ai_protocol = protocol;
+    node->ai.ai_addrlen = (socklen_t)sizeof(node->sin);
+    node->ai.ai_addr = (struct sockaddr *)&node->sin;
+    node->ai.ai_next = NULL;
+    if ((flags & AI_CANONNAME) != 0 && canon != NULL) {
+        size_t clen = strlen(canon);
+
+        if (clen >= sizeof(node->canon)) {
+            clen = sizeof(node->canon) - 1;
+        }
+        memcpy(node->canon, canon, clen);
+        node->canon[clen] = '\0';
+        node->ai.ai_canonname = node->canon;
+    }
+    *res = &node->ai;
+    return 0;
+}
+
+void freeaddrinfo(struct addrinfo *ai)
+{
+    while (ai != NULL) {
+        struct addrinfo *next = ai->ai_next;
+
+        free(ai);
+        ai = next;
+    }
+}
+
+int getnameinfo(
+    const struct sockaddr *restrict sa, socklen_t salen,
+    char *restrict node, socklen_t nodelen,
+    char *restrict service, socklen_t servicelen,
+    int flags
+)
+{
+    if (sa == NULL) {
+        return EAI_FAIL;
+    }
+    if (sa->sa_family != AF_INET) {
+        return EAI_FAMILY;
+    }
+    if ((size_t)salen < sizeof(struct sockaddr_in)) {
+        return EAI_FAIL;
+    }
+    struct sockaddr_in sin;
+
+    memcpy(&sin, sa, sizeof(sin));
+    if (node != NULL && nodelen > 0) {
+        if ((flags & NI_NUMERICHOST) == 0 && sin.sin_addr.s_addr == htonl(INADDR_LOOPBACK)) {
+            if ((size_t)nodelen < sizeof("localhost")) {
+                return EAI_OVERFLOW;
+            }
+            memcpy(node, "localhost", sizeof("localhost"));
+        } else if ((flags & NI_NAMEREQD) != 0 && (flags & NI_NUMERICHOST) == 0) {
+            return EAI_NONAME;
+        } else {
+            uint8_t oct[4];
+
+            memcpy(oct, &sin.sin_addr.s_addr, 4);
+            if (!micros_posix_inet_ntop4(oct, node, (size_t)nodelen)) {
+                return EAI_OVERFLOW;
+            }
+        }
+    }
+    if (service != NULL && servicelen > 0) {
+        uint16_t port_host = ntohs(sin.sin_port);
+        const char *sname = (flags & NI_NUMERICSERV) == 0
+            ? micros_posix_service_name_for_port(port_host, (flags & NI_DGRAM) != 0) : NULL;
+
+        if (sname != NULL) {
+            size_t slen = strlen(sname) + 1;
+
+            if (slen > (size_t)servicelen) {
+                return EAI_OVERFLOW;
+            }
+            memcpy(service, sname, slen);
+        } else {
+            int n = snprintf(service, (size_t)servicelen, "%u", (unsigned int)port_host);
+
+            if (n < 0 || (size_t)n >= (size_t)servicelen) {
+                return EAI_OVERFLOW;
+            }
+        }
+    }
+    return 0;
+}
+
+static char *empty_aliases[] = {NULL};
+static struct protoent proto_result;
+static struct servent serv_result;
+static char proto_name_buf[16];
+static char serv_name_buf[16];
+static char serv_proto_buf[8];
+
+struct protoent *getprotobyname(const char *name)
+{
+    int num = micros_posix_proto_num_for_name(name);
+
+    return num < 0 ? NULL : getprotobynumber(num);
+}
+
+struct protoent *getprotobynumber(int proto)
+{
+    const char *name = micros_posix_proto_name_for_num(proto);
+
+    if (name == NULL) {
+        return NULL;
+    }
+    size_t len = strlen(name);
+
+    if (len >= sizeof(proto_name_buf)) {
+        len = sizeof(proto_name_buf) - 1;
+    }
+    memcpy(proto_name_buf, name, len);
+    proto_name_buf[len] = '\0';
+    proto_result = (struct protoent){
+        .p_name = proto_name_buf,
+        .p_aliases = empty_aliases,
+        .p_proto = proto,
+    };
+    return &proto_result;
+}
+
+struct servent *getservbyname(const char *name, const char *proto)
+{
+    uint16_t port = 0;
+
+    if (name == NULL || (name[0] >= '0' && name[0] <= '9')
+        || !micros_posix_parse_port_service(name, proto, false, &port)) {
+        return NULL;
+    }
+    size_t nlen = strlen(name);
+
+    if (nlen >= sizeof(serv_name_buf)) {
+        nlen = sizeof(serv_name_buf) - 1;
+    }
+    memcpy(serv_name_buf, name, nlen);
+    serv_name_buf[nlen] = '\0';
+    const char *p = proto != NULL ? proto : "tcp";
+    size_t plen = strlen(p);
+
+    if (plen >= sizeof(serv_proto_buf)) {
+        plen = sizeof(serv_proto_buf) - 1;
+    }
+    memcpy(serv_proto_buf, p, plen);
+    serv_proto_buf[plen] = '\0';
+    serv_result = (struct servent){
+        .s_name = serv_name_buf,
+        .s_aliases = empty_aliases,
+        .s_port = (int)htons(port),
+        .s_proto = serv_proto_buf,
+    };
+    return &serv_result;
+}
+
+struct servent *getservbyport(int port, const char *proto)
+{
+    bool dgram = proto != NULL && streq_ci(proto, "udp");
+    const char *name = micros_posix_service_name_for_port(ntohs((uint16_t)port), dgram);
+
+    if (name == NULL) {
+        return NULL;
+    }
+    return getservbyname(name, dgram ? "udp" : "tcp");
+}
