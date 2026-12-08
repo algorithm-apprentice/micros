@@ -39,6 +39,7 @@ typedef uint32_t micros_endpoint_t;
 #define MICROS_PRIVILEGE_OPERATION_NOTIFY UINT32_C(0x00000020)
 #define MICROS_PRIVILEGE_OPERATION_SENDNB UINT32_C(0x00000040)
 #define MICROS_PRIVILEGE_OPERATION_SENDA UINT32_C(0x00000080)
+#define MICROS_PRIVILEGE_OPERATION_IPC_FILTER UINT32_C(0x00000100)
 #define MICROS_PRIVILEGE_OPERATION_SEND_FAMILY_MASK \
     ( \
         MICROS_PRIVILEGE_OPERATION_SEND \
@@ -55,6 +56,7 @@ typedef uint32_t micros_endpoint_t;
         | MICROS_PRIVILEGE_OPERATION_NOTIFY \
         | MICROS_PRIVILEGE_OPERATION_SENDNB \
         | MICROS_PRIVILEGE_OPERATION_SENDA \
+        | MICROS_PRIVILEGE_OPERATION_IPC_FILTER \
     )
 
 enum micros_endpoint_state {
@@ -137,9 +139,25 @@ enum micros_endpoint_error micros_endpoint_registry_validate(
     const struct micros_endpoint_registry *registry
 );
 
+typedef bool (*micros_endpoint_message_filter_fn)(
+    const void *context,
+    uint16_t receiver_slot,
+    micros_endpoint_t receiver_endpoint,
+    micros_endpoint_t source_endpoint,
+    uint32_t message_type
+);
+
 enum micros_endpoint_error micros_endpoint_registry_validate_objects(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
+);
+
+enum micros_endpoint_error
+micros_endpoint_registry_validate_objects_with_filter(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
 );
 
 enum micros_endpoint_error micros_endpoint_reserve(

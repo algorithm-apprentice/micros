@@ -319,7 +319,9 @@ bool endpoint_pending_notification_state_is_valid(
 static bool receiver_matches_pending_notification(
     const struct micros_endpoint_registry *registry,
     const struct micros_endpoint_record *endpoint,
-    const struct micros_thread *receiver
+    const struct micros_thread *receiver,
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
 )
 {
     struct micros_process_handle source;
@@ -333,10 +335,42 @@ static bool receiver_matches_pending_notification(
         return false;
     }
     if (receiver->ipc_receive_source == MICROS_ENDPOINT_ANY) {
-        return (
+        if (
             endpoint->pending_kernel_events != 0
-            || endpoint->pending_notification_sources != 0
-        );
+            && (
+                filter_fn == NULL
+                || filter_fn(
+                    filter_context,
+                    endpoint->owner.slot,
+                    endpoint->value,
+                    MICROS_ENDPOINT_NONE,
+                    MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+                )
+            )
+        ) {
+            return true;
+        }
+        if (endpoint->pending_notification_sources == 0) {
+            return false;
+        }
+        if (filter_fn == NULL) {
+            return true;
+        }
+        for (size_t s = 0; s < MICROS_PROCESS_CAPACITY; ++s) {
+            if ((endpoint->pending_notification_sources & (UINT64_C(1) << s)) == 0) {
+                continue;
+            }
+            if (filter_fn(
+                    filter_context,
+                    endpoint->owner.slot,
+                    endpoint->value,
+                    registry->endpoints[s].value,
+                    MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+                )) {
+                return true;
+            }
+        }
+        return false;
     }
     if (
         micros_endpoint_unpack(
@@ -351,14 +385,25 @@ static bool receiver_matches_pending_notification(
     ) {
         return false;
     }
-    return registry->endpoints[source.slot].value
-        == receiver->ipc_receive_source;
+    if (registry->endpoints[source.slot].value != receiver->ipc_receive_source) {
+        return false;
+    }
+    return filter_fn == NULL
+        || filter_fn(
+            filter_context,
+            endpoint->owner.slot,
+            endpoint->value,
+            receiver->ipc_receive_source,
+            MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        );
 }
 
 bool endpoint_has_matchable_work(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_record *endpoint
+    const struct micros_endpoint_record *endpoint,
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
 )
 {
     struct micros_thread_handle receiver_handle =
@@ -383,7 +428,9 @@ bool endpoint_has_matchable_work(
             receiver_matches_pending_notification(
                 registry,
                 endpoint,
-                receiver
+                receiver,
+                filter_fn,
+                filter_context
             )
         ) {
             return true;
@@ -398,10 +445,22 @@ bool endpoint_has_matchable_work(
                     &objects->threads[sender_handle.slot];
 
                 if (
-                    receiver->ipc_receive_source
-                        == MICROS_ENDPOINT_ANY
-                    || receiver->ipc_receive_source
-                        == sender->ipc_outbound_message.source
+                    (
+                        receiver->ipc_receive_source
+                            == MICROS_ENDPOINT_ANY
+                        || receiver->ipc_receive_source
+                            == sender->ipc_outbound_message.source
+                    )
+                    && (
+                        filter_fn == NULL
+                        || filter_fn(
+                            filter_context,
+                            endpoint->owner.slot,
+                            endpoint->value,
+                            sender->ipc_outbound_message.source,
+                            sender->ipc_outbound_message.type
+                        )
+                    )
                 ) {
                     return true;
                 }

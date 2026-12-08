@@ -49,6 +49,9 @@ bool micros_ipc_abi_map_error(
     case MICROS_IPC_ERROR_WOULD_BLOCK:
         mapped = MICROS_IPC_ABI_WOULD_BLOCK;
         break;
+    case MICROS_IPC_ERROR_TIMED_OUT:
+        mapped = MICROS_IPC_ABI_TIMED_OUT;
+        break;
     case MICROS_IPC_ERROR_NOT_READY:
     case MICROS_IPC_ERROR_INVARIANT:
         return false;

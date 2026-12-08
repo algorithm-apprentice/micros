@@ -512,6 +512,8 @@ static int64_t map_ipc_error_to_abi_i64(enum micros_ipc_error err)
         return MICROS_SYSCALL_ABI_CAPACITY;
     case MICROS_IPC_ERROR_WOULD_BLOCK:
         return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+    case MICROS_IPC_ERROR_TIMED_OUT:
+        return MICROS_SYSCALL_ABI_TIMED_OUT;
     case MICROS_IPC_ERROR_NOT_READY:
     case MICROS_IPC_ERROR_INVARIANT:
     default:

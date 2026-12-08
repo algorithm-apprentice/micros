@@ -29,6 +29,7 @@ enum micros_syscall_abi_operation {
     MICROS_SYSCALL_ABI_IRQ_CONTROL = 20,
     MICROS_SYSCALL_ABI_SENDNB = 21,
     MICROS_SYSCALL_ABI_SENDA = 22,
+    MICROS_SYSCALL_ABI_IPC_FILTER = 23,
 };
 
 enum micros_vm_handoff_command {
@@ -60,6 +61,7 @@ enum micros_syscall_abi_result {
     MICROS_SYSCALL_ABI_STALE_GRANT = -11,
     MICROS_SYSCALL_ABI_RANGE = -12,
     MICROS_SYSCALL_ABI_WOULD_BLOCK = -13,
+    MICROS_SYSCALL_ABI_TIMED_OUT = -14,
 };
 
 struct micros_syscall_arguments {

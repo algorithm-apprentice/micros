@@ -359,19 +359,23 @@ static bool rs_profile_matches(
     const uint32_t forbidden_notify =
         launcher_target | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS);
 
+    const uint32_t rs_base_ops =
+        MICROS_PRIVILEGE_OPERATION_RECEIVE
+        | MICROS_PRIVILEGE_OPERATION_CALL
+        | MICROS_PRIVILEGE_OPERATION_REPLY
+        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+        | MICROS_PRIVILEGE_OPERATION_NOTIFY;
+
     if (rs == NULL) {
         return true;
     }
     return rs->id == MICROS_PRIVILEGE_PROFILE_RS
         && bootstrap_manifest_fixed_name_matches_literal(rs->name, "RS")
-        && rs->operations
-            == (
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY
-            )
+        && (
+            rs->operations == rs_base_ops
+            || rs->operations
+                == (rs_base_ops | MICROS_PRIVILEGE_OPERATION_IPC_FILTER)
+        )
         && (rs->call_targets & launcher_target) == launcher_target
         && (rs->call_targets & ~(launcher_target | optional_calls)) == 0
         && rs->send_targets == 0

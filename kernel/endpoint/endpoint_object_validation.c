@@ -145,7 +145,9 @@ enum micros_endpoint_error endpoint_preflight_owned_threads(
 static bool process_relationships_are_canonical(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    bool queued_threads[MICROS_THREAD_CAPACITY]
+    bool queued_threads[MICROS_THREAD_CAPACITY],
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
 )
 {
     size_t index;
@@ -241,7 +243,9 @@ static bool process_relationships_are_canonical(
                 || endpoint_has_matchable_work(
                     registry,
                     objects,
-                    endpoint
+                    endpoint,
+                    filter_fn,
+                    filter_context
                 )
             )
         ) {
@@ -332,9 +336,12 @@ static bool thread_relationships_are_canonical(
     return true;
 }
 
-enum micros_endpoint_error micros_endpoint_registry_validate_objects(
+enum micros_endpoint_error
+micros_endpoint_registry_validate_objects_with_filter(
     const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct micros_kernel_objects *objects,
+    micros_endpoint_message_filter_fn filter_fn,
+    const void *filter_context
 )
 {
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
@@ -362,11 +369,23 @@ enum micros_endpoint_error micros_endpoint_registry_validate_objects(
         queued_threads[index] = false;
     }
 
-    if (!process_relationships_are_canonical(registry, objects, queued_threads)) {
+    if (!process_relationships_are_canonical(
+            registry, objects, queued_threads, filter_fn, filter_context
+        )) {
         return MICROS_ENDPOINT_ERROR_INVARIANT;
     }
     if (!thread_relationships_are_canonical(registry, objects, queued_threads)) {
         return MICROS_ENDPOINT_ERROR_INVARIANT;
     }
     return MICROS_ENDPOINT_OK;
+}
+
+enum micros_endpoint_error micros_endpoint_registry_validate_objects(
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects
+)
+{
+    return micros_endpoint_registry_validate_objects_with_filter(
+        registry, objects, NULL, NULL
+    );
 }
