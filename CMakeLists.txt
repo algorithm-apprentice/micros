@@ -3285,6 +3285,7 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_fmt.c
         lib/posix/posix_str.c
         lib/posix/posix_ipc_core.c
+        lib/posix/posix_pthread_core.c
     )
     add_executable(
         posix_sysdb_test

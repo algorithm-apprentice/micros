@@ -8,6 +8,7 @@
 
 #include "lib/posix/posix_core.h"
 #include "lib/posix/posix_ipc_core.h"
+#include "lib/posix/posix_pthread_core.h"
 
 #define EXPECT_TRUE(expr) \
     do { \
@@ -561,6 +562,254 @@ static bool test_sem_and_mq_core_and_randomized_model(void)
     return true;
 }
 
+struct tls_dtor_ctx {
+    struct micros_pthread_tls_table *table;
+    struct micros_pthread_tls_values *vals;
+    uint32_t key;
+    int calls;
+};
+
+static void tls_test_dtor(void *arg)
+{
+    struct tls_dtor_ctx *ctx = (struct tls_dtor_ctx *)arg;
+
+    ++ctx->calls;
+    if (ctx->calls < 2) {
+        (void)micros_pthread_tls_set_state(ctx->table, ctx->vals, ctx->key, ctx);
+    }
+}
+
+static bool test_pthread_sync_and_tls_core_and_model(void)
+{
+    /* 1. Mutex: static zero-init, NORMAL, ERRORCHECK, RECURSIVE, waiters EBUSY. */
+    {
+        struct micros_pthread_mutex_state m = {0};
+
+        EXPECT_TRUE(micros_pthread_mutex_try_lock_state(&m, 10, false) == 0);
+        EXPECT_TRUE(micros_pthread_mutex_try_lock_state(&m, 10, false) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_mutex_try_lock_state(&m, 20, true) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_mutex_destroy_state(&m) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_mutex_unlock_state(&m, 20) == MICROS_POSIX_EPERM);
+        EXPECT_TRUE(micros_pthread_mutex_unlock_state(&m, 10) == 0);
+        EXPECT_TRUE(micros_pthread_mutex_unlock_state(&m, 10) == MICROS_POSIX_EPERM);
+        micros_pthread_mutex_waiter_adjust(&m, 1);
+        EXPECT_TRUE(micros_pthread_mutex_destroy_state(&m) == MICROS_POSIX_EBUSY);
+        micros_pthread_mutex_waiter_adjust(&m, -1);
+        EXPECT_TRUE(micros_pthread_mutex_destroy_state(&m) == 0);
+
+        EXPECT_TRUE(
+            micros_pthread_mutex_init_state(
+                &m, MICROS_PTHREAD_MUTEX_ERRORCHECK, MICROS_PTHREAD_PROCESS_SHARED
+            ) == 0
+            && micros_pthread_mutex_try_lock_state(&m, 10, true) == 0
+            && micros_pthread_mutex_try_lock_state(&m, 10, false) == MICROS_POSIX_EBUSY
+            && micros_pthread_mutex_try_lock_state(&m, 10, true) == MICROS_POSIX_EDEADLK
+            && micros_pthread_mutex_unlock_state(&m, 20) == MICROS_POSIX_EPERM
+            && micros_pthread_mutex_unlock_state(&m, 10) == 0
+            && micros_pthread_mutex_destroy_state(&m) == 0
+        );
+
+        EXPECT_TRUE(
+            micros_pthread_mutex_init_state(
+                &m, MICROS_PTHREAD_MUTEX_RECURSIVE, MICROS_PTHREAD_PROCESS_PRIVATE
+            ) == 0
+            && micros_pthread_mutex_try_lock_state(&m, 10, true) == 0
+            && micros_pthread_mutex_try_lock_state(&m, 10, false) == 0
+            && micros_pthread_mutex_try_lock_state(&m, 20, true) == MICROS_POSIX_EBUSY
+            && micros_pthread_mutex_unlock_state(&m, 10) == 0
+            && m.recursion == 1
+            && micros_pthread_mutex_unlock_state(&m, 10) == 0
+            && m.recursion == 0
+            && micros_pthread_mutex_destroy_state(&m) == 0
+        );
+    }
+
+    /* 2. Condvar: no signal stealing by later arrivals, broadcast, abort clamp, EBUSY destroy. */
+    {
+        struct micros_pthread_cond_state c = {0};
+        uint32_t s1 = 0, b1 = 0, s2 = 0, b2 = 0, s3 = 0, b3 = 0;
+        bool woke = false;
+
+        EXPECT_TRUE(micros_pthread_cond_enter_wait(&c, &s1, &b1) == 0);
+        EXPECT_TRUE(micros_pthread_cond_destroy_state(&c) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_cond_signal_state(&c) == 0);
+        /* Waiter 2 arrives AFTER signal -> must NOT steal Waiter 1's signal! */
+        EXPECT_TRUE(micros_pthread_cond_enter_wait(&c, &s2, &b2) == 0);
+        EXPECT_TRUE(micros_pthread_cond_try_consume_wake(&c, s2, b2, &woke) == 0 && !woke);
+        EXPECT_TRUE(micros_pthread_cond_try_consume_wake(&c, s1, b1, &woke) == 0 && woke);
+        /* Waiter 3 joins Waiter 2; broadcast wakes both and NOT a later Waiter 4. */
+        EXPECT_TRUE(micros_pthread_cond_enter_wait(&c, &s3, &b3) == 0);
+        EXPECT_TRUE(micros_pthread_cond_broadcast_state(&c) == 0);
+        uint32_t s4 = 0, b4 = 0;
+        EXPECT_TRUE(micros_pthread_cond_enter_wait(&c, &s4, &b4) == 0);
+        EXPECT_TRUE(micros_pthread_cond_try_consume_wake(&c, s4, b4, &woke) == 0 && !woke);
+        EXPECT_TRUE(micros_pthread_cond_try_consume_wake(&c, s2, b2, &woke) == 0 && woke);
+        EXPECT_TRUE(micros_pthread_cond_try_consume_wake(&c, s3, b3, &woke) == 0 && woke);
+        micros_pthread_cond_abort_wait(&c);
+        EXPECT_TRUE(c.waiters == 0 && c.signal_credit == 0);
+        EXPECT_TRUE(micros_pthread_cond_destroy_state(&c) == 0);
+    }
+
+    /* 3. RWLock: concurrent readers, writer preference, EDEADLK, EPERM, EBUSY. */
+    {
+        struct micros_pthread_rwlock_state rw = {0};
+
+        EXPECT_TRUE(micros_pthread_rwlock_try_rdlock_state(&rw, 1, true) == 0);
+        EXPECT_TRUE(micros_pthread_rwlock_try_rdlock_state(&rw, 2, true) == 0);
+        EXPECT_TRUE(micros_pthread_rwlock_try_wrlock_state(&rw, 3, true) == MICROS_POSIX_EBUSY);
+        micros_pthread_rwlock_waiter_adjust(&rw, true, 1);
+        /* Writer preference blocks new readers while a writer waits! */
+        EXPECT_TRUE(micros_pthread_rwlock_try_rdlock_state(&rw, 4, false) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_rwlock_unlock_state(&rw, 1) == 0);
+        EXPECT_TRUE(micros_pthread_rwlock_unlock_state(&rw, 2) == 0);
+        micros_pthread_rwlock_waiter_adjust(&rw, true, -1);
+        EXPECT_TRUE(micros_pthread_rwlock_try_wrlock_state(&rw, 3, true) == 0);
+        EXPECT_TRUE(micros_pthread_rwlock_try_wrlock_state(&rw, 3, true) == MICROS_POSIX_EDEADLK);
+        EXPECT_TRUE(micros_pthread_rwlock_try_rdlock_state(&rw, 3, true) == MICROS_POSIX_EDEADLK);
+        EXPECT_TRUE(micros_pthread_rwlock_unlock_state(&rw, 4) == MICROS_POSIX_EPERM);
+        EXPECT_TRUE(micros_pthread_rwlock_unlock_state(&rw, 3) == 0);
+        EXPECT_TRUE(micros_pthread_rwlock_destroy_state(&rw) == 0);
+    }
+
+    /* 4. Barrier (reusable generations + active_waiters destroy guard) & Spinlock. */
+    {
+        struct micros_pthread_barrier_state b;
+        struct micros_pthread_spin_state sp;
+        bool serial = false;
+        uint32_t g1 = 0, g2 = 0, g3 = 0;
+
+        EXPECT_TRUE(micros_pthread_barrier_init_state(&b, 0, 0) == MICROS_POSIX_EINVAL);
+        EXPECT_TRUE(micros_pthread_barrier_init_state(&b, 3, MICROS_PTHREAD_PROCESS_SHARED) == 0);
+        EXPECT_TRUE(micros_pthread_barrier_arrive_state(&b, &serial, &g1) == 0 && !serial);
+        EXPECT_TRUE(micros_pthread_barrier_arrive_state(&b, &serial, &g2) == 0 && !serial);
+        EXPECT_TRUE(!micros_pthread_barrier_poll_release_state(&b, g1));
+        EXPECT_TRUE(micros_pthread_barrier_arrive_state(&b, &serial, &g3) == 0 && serial);
+        /* Must stay EBUSY until non-serial waiters observe release! */
+        EXPECT_TRUE(micros_pthread_barrier_destroy_state(&b) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_barrier_poll_release_state(&b, g1));
+        EXPECT_TRUE(micros_pthread_barrier_poll_release_state(&b, g2));
+        EXPECT_TRUE(micros_pthread_barrier_destroy_state(&b) == 0);
+
+        EXPECT_TRUE(micros_pthread_spin_init_state(&sp) == 0);
+        EXPECT_TRUE(micros_pthread_spin_trylock_state(&sp) == 0);
+        EXPECT_TRUE(micros_pthread_spin_trylock_state(&sp) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_spin_destroy_state(&sp) == MICROS_POSIX_EBUSY);
+        EXPECT_TRUE(micros_pthread_spin_unlock_state(&sp) == 0);
+        EXPECT_TRUE(micros_pthread_spin_unlock_state(&sp) == MICROS_POSIX_EPERM);
+        EXPECT_TRUE(micros_pthread_spin_destroy_state(&sp) == 0);
+    }
+
+    /* 5. Generation-safe TLS keys + multi-pass destructors. */
+    {
+        struct micros_pthread_tls_table table;
+        struct micros_pthread_tls_values vals;
+        uint32_t k1 = 0, k2 = 0;
+        struct tls_dtor_ctx dctx;
+
+        memset(&table, 0, sizeof(table));
+        memset(&vals, 0, sizeof(vals));
+        EXPECT_TRUE(micros_pthread_tls_key_create_state(&table, &k1, NULL) == 0);
+        EXPECT_TRUE(micros_pthread_tls_set_state(&table, &vals, k1, (void *)0x1234) == 0);
+        EXPECT_TRUE(micros_pthread_tls_get_state(&table, &vals, k1) == (void *)0x1234);
+        EXPECT_TRUE(micros_pthread_tls_key_delete_state(&table, k1) == 0);
+        EXPECT_TRUE(micros_pthread_tls_get_state(&table, &vals, k1) == NULL);
+        /* Reusing deleted slot MUST NOT expose stale 0x1234! */
+        EXPECT_TRUE(micros_pthread_tls_key_create_state(&table, &k2, tls_test_dtor) == 0);
+        EXPECT_TRUE(k2 == k1 && micros_pthread_tls_get_state(&table, &vals, k2) == NULL);
+        dctx = (struct tls_dtor_ctx){.table = &table, .vals = &vals, .key = k2, .calls = 0};
+        EXPECT_TRUE(micros_pthread_tls_set_state(&table, &vals, k2, &dctx) == 0);
+        micros_pthread_tls_run_destructors(&table, &vals);
+        EXPECT_TRUE(dctx.calls == 2 && micros_pthread_tls_get_state(&table, &vals, k2) == NULL);
+    }
+
+    /* 6. 1,000-step replayable randomized mutex + rwlock model vs reference oracle. */
+    {
+        struct micros_pthread_mutex_state m;
+        struct micros_pthread_rwlock_state rw;
+        uint64_t m_owner = 0;
+        uint32_t m_depth = 0;
+        int32_t rw_readers[4] = {0, 0, 0, 0};
+        uint64_t rw_writer = 0;
+        const uint64_t seed = UINT64_C(0x50080000deadbeef);
+        uint64_t rng = seed;
+
+        EXPECT_TRUE(micros_pthread_mutex_init_state(&m, MICROS_PTHREAD_MUTEX_RECURSIVE, 0) == 0);
+        EXPECT_TRUE(micros_pthread_rwlock_init_state(&rw, 0) == 0);
+        for (unsigned int step = 0; step < 1000U; ++step) {
+            rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+            uint64_t tid = ((rng >> 16) & 3U) + 1U;
+            unsigned int op = (unsigned int)((rng >> 24) % 5U);
+
+            if (op == 0) {
+                int rc = micros_pthread_mutex_try_lock_state(&m, tid, false);
+                bool expect_ok = (m_owner == 0 || m_owner == tid);
+                if (expect_ok != (rc == 0)) {
+                    fprintf(stderr, "pthread model seed=0x%" PRIx64 " step=%u op=mlock tid=%" PRIu64 " rc=%d\n",
+                            seed, step, tid, rc);
+                    return false;
+                }
+                if (rc == 0) {
+                    m_owner = tid;
+                    ++m_depth;
+                }
+            } else if (op == 1) {
+                int rc = micros_pthread_mutex_unlock_state(&m, tid);
+                bool expect_ok = (m_owner == tid && m_depth > 0);
+                if (expect_ok != (rc == 0)) {
+                    fprintf(stderr, "pthread model seed=0x%" PRIx64 " step=%u op=munlock tid=%" PRIu64 " rc=%d\n",
+                            seed, step, tid, rc);
+                    return false;
+                }
+                if (rc == 0 && --m_depth == 0) {
+                    m_owner = 0;
+                }
+            } else if (op == 2) {
+                int rc = micros_pthread_rwlock_try_rdlock_state(&rw, tid, false);
+                bool expect_ok = (rw_writer == 0);
+                if (expect_ok != (rc == 0)) {
+                    fprintf(stderr, "pthread model seed=0x%" PRIx64 " step=%u op=rdlock tid=%" PRIu64 " rc=%d\n",
+                            seed, step, tid, rc);
+                    return false;
+                }
+                if (rc == 0) {
+                    ++rw_readers[tid - 1U];
+                }
+            } else if (op == 3) {
+                int rc = micros_pthread_rwlock_try_wrlock_state(&rw, tid, false);
+                int32_t total_r = rw_readers[0] + rw_readers[1] + rw_readers[2] + rw_readers[3];
+                bool expect_ok = (rw_writer == 0 && total_r == 0);
+                if (expect_ok != (rc == 0)) {
+                    fprintf(stderr, "pthread model seed=0x%" PRIx64 " step=%u op=wrlock tid=%" PRIu64 " rc=%d\n",
+                            seed, step, tid, rc);
+                    return false;
+                }
+                if (rc == 0) {
+                    rw_writer = tid;
+                }
+            } else {
+                if (rw_writer == tid) {
+                    int rc = micros_pthread_rwlock_unlock_state(&rw, tid);
+                    if (rc != 0) {
+                        fprintf(stderr, "pthread model seed=0x%" PRIx64 " step=%u op=wrunlock rc=%d\n",
+                                seed, step, rc);
+                        return false;
+                    }
+                    rw_writer = 0;
+                } else if (rw_readers[tid - 1U] > 0) {
+                    int rc = micros_pthread_rwlock_unlock_state(&rw, tid);
+                    if (rc != 0) {
+                        fprintf(stderr, "pthread model seed=0x%" PRIx64 " step=%u op=rdunlock rc=%d\n",
+                                seed, step, rc);
+                        return false;
+                    }
+                    --rw_readers[tid - 1U];
+                }
+            }
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -569,6 +818,7 @@ int main(void)
         || !test_vsnprintf_and_snprintf()
         || !test_strtol_sort_getopt_and_path()
         || !test_sem_and_mq_core_and_randomized_model()
+        || !test_pthread_sync_and_tls_core_and_model()
     ) {
         return 1;
     }
