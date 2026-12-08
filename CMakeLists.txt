@@ -3414,6 +3414,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/rs_model_test.c
     )
     add_executable(
+        irq_core_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/platform/plic_core.c
+        kernel/irq/irq_core.c
+        tests/host/irq_core_test.c
+    )
+    add_executable(
         blk_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -3485,6 +3494,7 @@ if(MICROS_BUILD_HOST_TESTS)
             sched_model_test
             rs_core_test
             rs_model_test
+            irq_core_test
             blk_control_test
             blk_core_test
             blk_model_test
@@ -3534,6 +3544,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME sched-model COMMAND sched_model_test)
     add_test(NAME rs-core COMMAND rs_core_test)
     add_test(NAME rs-model COMMAND rs_model_test)
+    add_test(NAME irq-core COMMAND irq_core_test)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
@@ -3563,6 +3574,7 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        irq_core_test
         blk_control_test
         blk_core_test
         blk_model_test
@@ -3591,6 +3603,7 @@ if(MICROS_BUILD_HOST_TESTS)
         sched_model_test
         rs_core_test
         rs_model_test
+        irq_core_test
         blk_control_test
         blk_core_test
         blk_model_test
