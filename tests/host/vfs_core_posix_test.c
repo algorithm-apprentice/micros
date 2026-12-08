@@ -3007,6 +3007,385 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static struct micros_vfs_request flock_request(
+    micros_endpoint_t ep, uint64_t token, uint32_t fd,
+    enum micros_vfs_flock_command cmd, enum micros_vfs_lock_type type,
+    enum micros_vfs_seek_whence whence, int64_t start, int64_t len
+)
+{
+    return (struct micros_vfs_request){
+        .type = MICROS_VFS_MESSAGE_FLOCK,
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .source = ep,
+        .reply_token = token,
+        .descriptor = fd,
+        .command = (uint32_t)cmd,
+        .argument = ((uint32_t)whence << 16) | (uint32_t)type,
+        .seek_offset = start,
+        .lock_length = len,
+    };
+}
+
+static bool fork_test_process(
+    struct vfs_core_test_context *context, micros_endpoint_t parent, micros_endpoint_t child,
+    uint64_t pid, uint64_t token
+)
+{
+    struct micros_vfs_control_request ctrl = {
+        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .command = MICROS_VFS_CONTROL_FORK_PROCESS,
+        .source = context->state.pm_endpoint,
+        .reply_token = token,
+        .lifecycle_token = token,
+        .parent_endpoint = parent,
+        .child_endpoint = child,
+        .semantic_pid = pid,
+    };
+    struct micros_vfs_control_result_action act;
+
+    return micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &act)
+        == MICROS_VFS_CORE_OK
+        && act.result == MICROS_VFS_CONTROL_RESULT_OK;
+}
+
+static bool advisory_record_locks_test(struct vfs_core_test_context *context)
+{
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    const micros_endpoint_t p1 = context->application_endpoint;
+    const micros_endpoint_t p2 = UINT32_C(0x0001100b);
+    const micros_endpoint_t p3 = UINT32_C(0x0001100c);
+    uint32_t fd_rw;
+    uint32_t fd_ro;
+    uint32_t fd_wo;
+    uint32_t fd_dir;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    context->state.processes[0].semantic_pid = UINT64_C(0x100000001);
+
+    /* 1. Open mode checks, non-regular rejections, and range normalization (SEEK_CUR/END, negative l_len, overflow). */
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 1100, "/lk");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_rw = act.descriptor;
+    {
+        uint8_t zeros[100] = {0};
+
+        req = transfer(context, p1, fd_rw, 1101, zeros, sizeof(zeros));
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 1102, "/lk");
+    req.open_flags = MICROS_VFS_OPEN_READ;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_ro = act.descriptor;
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 1103, "/lk");
+    req.open_flags = MICROS_VFS_OPEN_WRITE;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_wo = act.descriptor;
+    req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 1104, "/etc");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd_dir = act.descriptor;
+
+    /* Non-regular (console fd 0, directory fd_dir) -> MALFORMED; wrong access -> DESCRIPTOR. */
+    req = flock_request(p1, 1105, 0, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+    req = flock_request(p1, 1106, fd_dir, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_dir, MICROS_VFS_RESULT_OK));
+    req = flock_request(p1, 1107, fd_ro, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR);
+    req = flock_request(p1, 1108, fd_wo, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_DESCRIPTOR);
+    /* F_GETLK with F_WRLCK succeeds even on O_RDONLY fd! */
+    req = flock_request(p1, 1109, fd_ro, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == MICROS_VFS_LOCK_UN);
+    /* Invalid ranges & overflow. */
+    req = flock_request(p1, 1110, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, -1, 5);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+    req = flock_request(p1, 1111, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 5, INT64_MIN);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+    req = flock_request(p1, 1112, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_END, INT64_MAX, 1);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OVERFLOW);
+    req = flock_request(p1, 1113, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, INT64_MAX, 2);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OVERFLOW);
+
+    /* 2. Negative l_len, SEEK_CUR, SEEK_END, split/coalesce, and fork non-inheritance + 64-bit PID F_GETLK. */
+    /* fd_rw position is 100 and file size is 100; SEEK_END -10, len -10 -> [80, 89]. */
+    req = flock_request(p1, 1114, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_END, -10, -10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    /* Lock [0, 99], unlock [20, 39] (splits into [0, 19] and [40, 99]), downgrade [50, 59] to RDLCK. */
+    req = flock_request(p1, 1115, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 100);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p1, 1116, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 20, 20);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p1, 1117, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 50, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+
+    /* Fork p2 and p3: children do NOT inherit p1's locks! */
+    CHECK(fork_test_process(context, p1, p2, 20, 1120));
+    CHECK(fork_test_process(context, p1, p3, 30, 1121));
+
+    /* p2 F_GETLK sees p1's [0, 19] WRLCK with full 64-bit semantic_pid, sees [20, 39] UNLCK, sees [50, 59] RDLCK! */
+    req = flock_request(p2, 1122, fd_rw, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 30);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == MICROS_VFS_LOCK_WR && act.position == 0 && act.transferred_count == 20
+          && ((uint64_t)act.uid | ((uint64_t)act.gid << 32)) == UINT64_C(0x100000001));
+    req = flock_request(p2, 1123, fd_rw, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 20, 20);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == MICROS_VFS_LOCK_UN);
+    req = flock_request(p2, 1124, fd_rw, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 50, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == MICROS_VFS_LOCK_RD && act.position == 50 && act.transferred_count == 10);
+    /* p2 can share RDLCK on [50, 59], but WRLCK on [50, 59] fails with AGAIN. */
+    req = flock_request(p2, 1125, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 50, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p2, 1126, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 50, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_AGAIN);
+
+    /* 3. Close-any-fd release: p1 closes fd_ro -> releases ALL p1 locks on /lk even though fd_rw & fd_wo remain open! */
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_ro, MICROS_VFS_RESULT_OK));
+    req = flock_request(p2, 1127, fd_rw, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == MICROS_VFS_LOCK_UN);
+    req = flock_request(p2, 1128, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 0, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 4. F_SETLKW blocking, 2-process & 3-process EDEADLK, EINTR, and cascading downgrade wakeup! */
+    /* p1 locks [0, 9] WR; p2 locks [10, 19] WR; p3 locks [20, 29] WR. */
+    req = flock_request(p1, 1130, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p2, 1131, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 10, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p3, 1132, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 20, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* p2 parks waiting for [0, 9] (held by p1); p3 parks waiting for [10, 19] (held by p2). */
+    req = flock_request(p2, 1133, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    /* Direct 2-process deadlock: p1 waiting for [10, 19] -> DEADLK! */
+    req = flock_request(p1, 1134, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 10, 10);
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_DEADLK);
+    /* 3-process cycle: p3 waits for [10, 19], then p1 waits for [20, 29] -> p1->p3->p2->p1 -> DEADLK! */
+    req = flock_request(p3, 1135, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 10, 10);
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    req = flock_request(p1, 1136, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 20, 10);
+    CHECK(dispatch(context, &req, &act) && act.active && act.result == MICROS_VFS_RESULT_DEADLK);
+
+    /* CONSOLE_ONLY interrupt leaves p3 parked; INTERRUPT_ALL cancels p3 with INTERRUPTED! */
+    {
+        struct micros_vfs_control_request intr = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS,
+            .source = context->state.pm_endpoint,
+            .reply_token = 1137,
+            .lifecycle_token = MICROS_VFS_INTERRUPT_CONSOLE_ONLY,
+            .child_endpoint = p3,
+        };
+        struct micros_vfs_control_result_action ctrl_act;
+
+        context->fixture.async_reply_count = 0;
+        CHECK(micros_vfs_handle_control(&context->state, &intr, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && context->fixture.async_reply_count == 0);
+        intr.reply_token = 1138;
+        intr.lifecycle_token = MICROS_VFS_INTERRUPT_ALL;
+        CHECK(micros_vfs_handle_control(&context->state, &intr, &context->fixture.io, &ctrl_act)
+                  == MICROS_VFS_CORE_OK
+              && context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 1135
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
+    }
+
+    /* Unlocking p1's [0, 9] wakes p2! */
+    context->fixture.async_reply_count = 0;
+    req = flock_request(p1, 1139, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_reply_count == 1
+          && context->fixture.async_replies[0].reply_token == 1133
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK);
+
+    /* Cascading downgrade wakeup: p1 locks [0, 9] after p2 unlocks [0, 9], p2 holds [10, 19] WR,
+     * p3 waits for RD [10, 19], p2 waits for RD [0, 19]; p1 unlocks [0, 9] -> wakes p2 (downgrades [10, 19])
+     * -> immediately wakes p3 on next pass! */
+    req = flock_request(p2, 1140, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p1, 1141, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p3, 1142, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 10, 10);
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    req = flock_request(p2, 1143, fd_rw, MICROS_VFS_FLOCK_SETLKW, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 20);
+    CHECK(dispatch(context, &req, &act) && !act.active);
+    context->fixture.async_reply_count = 0;
+    req = flock_request(p1, 1144, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 0, 10);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_reply_count == 2
+          && context->fixture.async_replies[0].reply_token == 1143
+          && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
+          && context->fixture.async_replies[1].reply_token == 1142
+          && context->fixture.async_replies[1].result == MICROS_VFS_RESULT_OK);
+
+    /* 5. ENOLCK atomicity: fill all 128 lock slots (disjoint 1-byte segments), verify split fails atomically! */
+    CHECK(exit_process(context, p2));
+    CHECK(exit_process(context, p3));
+    for (int64_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
+        req = flock_request(
+            p1, 1200 + (uint64_t)i, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR,
+            MICROS_VFS_SEEK_SET, i * 4, 3
+        );
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    }
+    /* Splitting [0, 2] by unlocking [1, 1] needs 1 extra slot -> NO_LOCKS, leaving [0, 2] untouched! */
+    req = flock_request(p1, 1400, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 1, 1);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NO_LOCKS);
+    /* Adding a 129th segment also returns NO_LOCKS; unlocking [0, EOF] frees all 128 slots! */
+    req = flock_request(p1, 1401, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 1000, 1);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NO_LOCKS);
+    req = flock_request(p1, 1402, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_UN, MICROS_VFS_SEEK_SET, 0, 0);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+    /* 6. Coalesced [0, INT64_MAX] reports l_len = 0 cleanly in F_GETLK! */
+    CHECK(fork_test_process(context, p1, p2, 21, 1403));
+    req = flock_request(p1, 1404, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 1);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p1, 1405, fd_rw, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 1, INT64_MAX);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    req = flock_request(p2, 1406, fd_rw, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 1);
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.descriptor == MICROS_VFS_LOCK_WR && act.position == 0 && act.transferred_count == 0);
+    CHECK(exit_process(context, p2));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_rw, MICROS_VFS_RESULT_OK));
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd_wo, MICROS_VFS_RESULT_OK));
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
+static bool advisory_record_locks_randomized_model(struct vfs_core_test_context *context)
+{
+    /* Bytes 0..31 represent offsets 0..31; byte 32 represents the [32..EOF] tail! */
+    enum { MODEL_PROCS = 4, MODEL_BYTES = 32, MODEL_SLOTS = 33, MODEL_STEPS = 1200 };
+    const micros_endpoint_t eps[MODEL_PROCS] = {
+        context->application_endpoint,
+        UINT32_C(0x0001100b),
+        UINT32_C(0x0001100c),
+        UINT32_C(0x0001100d),
+    };
+    uint8_t ground[MODEL_PROCS][MODEL_SLOTS] = {{0}}; /* 0=UN, 1=RD, 2=WR */
+    uint64_t rng = UINT64_C(0x464c4f434b31);
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+    uint32_t fd;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    context->state.processes[0].semantic_pid = 1;
+    req = path_request(context, eps[0], MICROS_VFS_MESSAGE_OPEN, 1500, "/rmod");
+    req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
+    req.mode = 0644;
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    for (size_t p = 1; p < MODEL_PROCS; ++p) {
+        CHECK(fork_test_process(context, eps[0], eps[p], p + 1, 1500 + p));
+    }
+    for (size_t step = 0; step < MODEL_STEPS; ++step) {
+        rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+        size_t proc = (size_t)((rng >> 32) % MODEL_PROCS);
+        uint32_t op_sel = (uint32_t)((rng >> 40) % 4);
+        enum micros_vfs_lock_type ltype = op_sel == 0 ? MICROS_VFS_LOCK_UN
+            : (op_sel == 1 ? MICROS_VFS_LOCK_RD : MICROS_VFS_LOCK_WR);
+        bool is_get = (op_sel == 3);
+        if (is_get) {
+            ltype = ((rng >> 48) & 1) ? MICROS_VFS_LOCK_WR : MICROS_VFS_LOCK_RD;
+        }
+        int64_t start = (int64_t)((rng >> 16) % MODEL_BYTES);
+        int64_t len = (int64_t)((rng >> 24) % 8); /* 0..7, where 0 means to-EOF! */
+        if (len > 0 && start + len > MODEL_BYTES) {
+            len = MODEL_BYTES - start;
+        }
+        size_t end_byte = len == 0 ? (MODEL_SLOTS - 1) : (size_t)(start + len - 1);
+
+        bool expect_conflict = false;
+        if (ltype != MICROS_VFS_LOCK_UN) {
+            for (size_t other = 0; other < MODEL_PROCS && !expect_conflict; ++other) {
+                if (other == proc) {
+                    continue;
+                }
+                for (size_t b = (size_t)start; b <= end_byte; ++b) {
+                    if (ground[other][b] == MICROS_VFS_LOCK_WR
+                        || (ltype == MICROS_VFS_LOCK_WR && ground[other][b] != 0)) {
+                        expect_conflict = true;
+                        break;
+                    }
+                }
+            }
+        }
+        req = flock_request(
+            eps[proc], 2000 + step, fd,
+            is_get ? MICROS_VFS_FLOCK_GETLK : MICROS_VFS_FLOCK_SETLK,
+            ltype, MICROS_VFS_SEEK_SET, start, len
+        );
+        CHECK(dispatch(context, &req, &act) && act.active);
+        if (is_get) {
+            if (act.result != MICROS_VFS_RESULT_OK
+                || (expect_conflict ? (act.descriptor == MICROS_VFS_LOCK_UN)
+                                    : (act.descriptor != MICROS_VFS_LOCK_UN))) {
+                fprintf(stderr, "flock model GETLK mismatch seed=0x464c4f434b31 step=%zu\n", step);
+                return false;
+            }
+        } else if (expect_conflict) {
+            if (act.result != MICROS_VFS_RESULT_AGAIN) {
+                fprintf(stderr, "flock model conflict mismatch seed=0x464c4f434b31 step=%zu\n", step);
+                return false;
+            }
+        } else {
+            if (act.result != MICROS_VFS_RESULT_OK) {
+                fprintf(stderr, "flock model apply mismatch seed=0x464c4f434b31 step=%zu res=%d\n",
+                        step, (int)act.result);
+                return false;
+            }
+            for (size_t b = (size_t)start; b <= end_byte; ++b) {
+                ground[proc][b] = ltype == MICROS_VFS_LOCK_UN ? 0 : (uint8_t)ltype;
+            }
+        }
+        /* Cross-check ground-truth byte array against VFS lock table every 16 steps + final step. */
+        if ((step & 15U) == 15U || step + 1 == MODEL_STEPS) {
+            uint8_t actual[MODEL_PROCS][MODEL_SLOTS] = {{0}};
+
+            for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
+                const struct micros_vfs_flock_entry *e = &context->state.locks[i];
+
+                if (e->vnode == 0) {
+                    continue;
+                }
+                size_t p_idx = 0;
+                while (p_idx < MODEL_PROCS
+                       && context->state.processes[e->owner_slot - 1].endpoint != eps[p_idx]) {
+                    ++p_idx;
+                }
+                CHECK(p_idx < MODEL_PROCS);
+                size_t lo = e->start >= MODEL_BYTES ? MODEL_BYTES : (size_t)e->start;
+                size_t hi = e->end == UINT64_MAX ? MODEL_BYTES
+                    : (e->end >= MODEL_BYTES ? MODEL_BYTES : (size_t)e->end);
+                for (size_t b = lo; b <= hi; ++b) {
+                    CHECK(actual[p_idx][b] == 0);
+                    actual[p_idx][b] = e->lock_type;
+                }
+            }
+            if (memcmp(ground, actual, sizeof(ground)) != 0
+                || micros_vfs_state_validate(&context->state) != MICROS_VFS_CORE_OK) {
+                fprintf(stderr, "flock model state mismatch seed=0x464c4f434b31 step=%zu\n", step);
+                return false;
+            }
+        }
+    }
+    for (size_t p = 1; p < MODEL_PROCS; ++p) {
+        CHECK(exit_process(context, eps[p]));
+    }
+    CHECK(fd_call(context, eps[0], MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -3026,5 +3405,7 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && pty_signal_target_and_flush(context, false) && pty_signal_target_and_flush(context, true)
         && pty_and_console_job_control_flow_winch_test(context)
         && pty_timed_reads_test(context)
-        && symlinks_test(context);
+        && symlinks_test(context)
+        && advisory_record_locks_test(context)
+        && advisory_record_locks_randomized_model(context);
 }

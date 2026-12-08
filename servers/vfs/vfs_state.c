@@ -243,7 +243,7 @@ static enum micros_vfs_core_error validate_processes(
                 MICROS_VFS_VNODE_CAPACITY
             )
             || (process->bg_ttin_pending != (process->bg_ttin_reply_token != 0))
-            || process->waiter_kind > MICROS_VFS_WAITER_BG_JOB
+            || process->waiter_kind > MICROS_VFS_WAITER_FLOCK
             || (process->bg_ttin_pending != (process->waiter_kind == MICROS_VFS_WAITER_BG_JOB))
             || process->ngroups > MICROS_CRED_GROUPS_MAX
             || (process->umask & ~UINT32_C(0777)) != 0
@@ -351,6 +351,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
     }
     if (
         open_file->state != MICROS_VFS_OPEN_FILE_ACTIVE
+        || open_file->reserved != 0
         || open_file->access == 0
         || (
             open_file->access
@@ -388,7 +389,7 @@ static enum micros_vfs_core_error validate_open_file_shape(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    switch (open_file->kind) {
+    switch ((enum micros_vfs_object_kind)open_file->kind) {
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
         return vfs_pty_file_is_valid(state, open_file) ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -631,7 +632,6 @@ static enum micros_vfs_core_error validate_vnodes(
             || (state->mfs_root && vnode->backend_reference_count != 1)
             || vnode->backend_reference_count
                 >= MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
-            || vnode->reserved1 != 0
             || (
                 (vfs_mode_is_directory(vnode->mode) || vfs_mode_is_fifo(vnode->mode))
                 && vnode->size != 0
@@ -1375,6 +1375,10 @@ enum micros_vfs_core_error vfs_state_validate_runtime(
                 sizeof(state->vnodes)
             )
             || !vfs_bytes_are_zero(
+                state->locks,
+                sizeof(state->locks)
+            )
+            || !vfs_bytes_are_zero(
                 &state->pending,
                 sizeof(state->pending)
             )
@@ -1415,7 +1419,9 @@ enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_sta
 {
     enum micros_vfs_core_error error = vfs_state_validate_runtime(state);
 
-    if (error == MICROS_VFS_CORE_OK && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state))) {
+    if (error == MICROS_VFS_CORE_OK
+        && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state)
+            || !vfs_flock_state_is_valid(state))) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return error;

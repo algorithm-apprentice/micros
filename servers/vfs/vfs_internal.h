@@ -451,6 +451,30 @@ enum micros_vfs_core_error vfs_io_handle_transfer(
     struct micros_vfs_result_action *action
 );
 
+enum micros_vfs_core_error vfs_flock_handle(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error vfs_flock_release_process_vnode(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    uint16_t vnode,
+    const struct micros_vfs_io *io
+);
+
+enum micros_vfs_core_error vfs_flock_cancel_waiter(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_io *io,
+    bool notify_interrupted
+);
+
+bool vfs_flock_state_is_valid(const struct micros_vfs_state *state);
+
 enum micros_vfs_core_error vfs_console_handle_read(
     struct micros_vfs_state *state,
     size_t process_slot,

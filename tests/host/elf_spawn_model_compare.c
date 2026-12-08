@@ -225,6 +225,7 @@ static size_t expected_vfs_process(
         if (process->vfs_slot == vfs_slot) {
             record->state = MICROS_VFS_PROCESS_ACTIVE;
             record->endpoint = reference_endpoint(process);
+            record->semantic_pid = process->pid;
             record->root_vnode = 1;
             record->working_directory_vnode = 1;
             record->pgid = 1;

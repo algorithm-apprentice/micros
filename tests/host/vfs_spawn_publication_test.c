@@ -107,6 +107,7 @@ static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
     selected->process_reference = context->state.spawn.child_process_reference;
     selected->expected.state = MICROS_VFS_PROCESS_ACTIVE;
     selected->expected.endpoint = child_endpoint;
+    selected->expected.semantic_pid = context->state.spawn.semantic_pid;
     selected->expected.root_vnode = context->state.spawn.child_root_vnode;
     selected->expected.working_directory_vnode = context->state.spawn.child_working_directory_vnode;
     selected->expected.pgid = 1;

@@ -96,7 +96,8 @@ static enum micros_vfs_core_error release_process_owned_state(
     if (vfs_console_cleanup_pending_operation(state, endpoint, io, debt) != MICROS_VFS_CORE_OK) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (vfs_pty_cancel(state, process_slot, io, false) != MICROS_VFS_CORE_OK
+    if (vfs_flock_cancel_waiter(state, process_slot, io, false) != MICROS_VFS_CORE_OK
+        || vfs_pty_cancel(state, process_slot, io, false) != MICROS_VFS_CORE_OK
         || vfs_pipe_cancel_wait(state, process_slot, io, &pipe) != MICROS_VFS_CORE_OK
         || release_process_descriptors(
             state,
@@ -508,6 +509,10 @@ enum micros_vfs_core_error vfs_process_interrupt(
         }
     } else if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_PTY) {
         if (vfs_pty_cancel(state, process_slot, io, true) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    } else if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_FLOCK) {
+        if (vfs_flock_cancel_waiter(state, process_slot, io, true) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     } else if (!console_only && state->processes[process_slot].waiter_kind == MICROS_VFS_WAITER_PIPE) {

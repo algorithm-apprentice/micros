@@ -1232,6 +1232,7 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
     ];
     child->state = MICROS_VFS_PROCESS_ACTIVE;
     child->endpoint = request->child_endpoint;
+    child->semantic_pid = state->spawn.semantic_pid;
     child->root_vnode = state->spawn.child_root_vnode;
     child->working_directory_vnode =
         state->spawn.child_working_directory_vnode;
@@ -1580,6 +1581,7 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     vfs_zero_bytes(child, sizeof(*child));
     child->state = MICROS_VFS_PROCESS_ACTIVE;
     child->endpoint = request->child_endpoint;
+    child->semantic_pid = request->semantic_pid;
     child->root_vnode = parent->root_vnode;
     child->working_directory_vnode = parent->working_directory_vnode;
     child->pgid = parent->pgid;
