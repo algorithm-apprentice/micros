@@ -839,6 +839,7 @@ set(
     kernel/ipc/ipc_rendezvous.c
     kernel/ipc/ipc_close.c
     kernel/ipc/ipc_reply.c
+    kernel/ipc/ipc_async.c
     kernel/ipc/ipc.c
 )
 
@@ -3432,6 +3433,14 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/irq_core_test.c
     )
     add_executable(
+        ipc_async_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        ${MICROS_IPC_CORE_SOURCES}
+        tests/host/ipc_async_test.c
+    )
+    add_executable(
         blk_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -3504,6 +3513,7 @@ if(MICROS_BUILD_HOST_TESTS)
             rs_core_test
             rs_model_test
             irq_core_test
+            ipc_async_test
             blk_control_test
             blk_core_test
             blk_model_test
@@ -3554,6 +3564,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME rs-core COMMAND rs_core_test)
     add_test(NAME rs-model COMMAND rs_model_test)
     add_test(NAME irq-core COMMAND irq_core_test)
+    add_test(NAME ipc-async COMMAND ipc_async_test)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
@@ -3584,6 +3595,7 @@ if(MICROS_BUILD_HOST_TESTS)
         rs_core_test
         rs_model_test
         irq_core_test
+        ipc_async_test
         blk_control_test
         blk_core_test
         blk_model_test
@@ -3613,6 +3625,7 @@ if(MICROS_BUILD_HOST_TESTS)
         rs_core_test
         rs_model_test
         irq_core_test
+        ipc_async_test
         blk_control_test
         blk_core_test
         blk_model_test
