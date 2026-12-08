@@ -258,10 +258,31 @@ static enum micros_vfs_core_error validate_processes(
                 || state->pending.endpoint == process->endpoint
                 || (job->is_ttou
                     ? ((job->type != MICROS_VFS_MESSAGE_WRITE || job->count == 0
-                        || job->count > MICROS_VFS_TRANSFER_MAX)
+                        || job->count > MICROS_VFS_TRANSFER_MAX
+                        || job->grant == 0 || job->grant == MICROS_GRANT_NONE
+                        || job->count > UINT64_MAX - job->grant_offset)
                        && job->type != MICROS_VFS_MESSAGE_TTY_IOCTL)
                     : (job->type != 0 && job->type != MICROS_VFS_MESSAGE_READ))) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            if (job->type != 0) {
+                uint16_t file_ref = process->descriptors[job->descriptor];
+
+                if (!vfs_reference_is_valid(file_ref, MICROS_VFS_OPEN_FILE_CAPACITY)) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                const struct micros_vfs_open_file *file = &state->open_files[file_ref - 1];
+
+                if (file->state != MICROS_VFS_OPEN_FILE_ACTIVE
+                    || (job->pty == 0
+                        ? file->kind != MICROS_VFS_OBJECT_CONSOLE
+                        : (file->kind != MICROS_VFS_OBJECT_PTY_SLAVE || file->pty != job->pty))
+                    || (job->type == MICROS_VFS_MESSAGE_WRITE
+                        && (file->access & MICROS_VFS_ACCESS_WRITE) == 0)
+                    || (job->type == MICROS_VFS_MESSAGE_READ
+                        && (file->access & MICROS_VFS_ACCESS_READ) == 0)) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
             }
         }
         for (size_t g = process->ngroups; g < MICROS_CRED_GROUPS_MAX; ++g) {

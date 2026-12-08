@@ -15,11 +15,13 @@
 #define MICROS_VFS_SERVICE_DATA_MAGIC \
     UINT64_C(0x5646535345525643)
 enum {
-    MICROS_VFS_SERVICE_DATA_WORDS = 4096 / sizeof(uint64_t),
+    MICROS_VFS_SERVICE_DATA_WORDS =
+        (4096 - sizeof(struct micros_bootstrap_service_config)) / sizeof(uint64_t),
 };
 
+__attribute__((section(".data")))
 volatile struct micros_bootstrap_service_config
-    micros_bootstrap_service_config;
+    micros_bootstrap_service_config = {0};
 
 static struct micros_vfs_state vfs_state;
 #ifdef MICROS_VFS_MFS_ROOT

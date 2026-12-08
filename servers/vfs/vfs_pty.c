@@ -77,7 +77,7 @@ bool vfs_park_bg_job(
 {
     struct micros_vfs_process_record *proc = &state->processes[process_slot];
 
-    if (proc->bg_ttin_pending) {
+    if (proc->bg_ttin_pending || state->pending.endpoint == proc->endpoint) {
         *immediate_result = MICROS_VFS_RESULT_BUSY;
         return false;
     }

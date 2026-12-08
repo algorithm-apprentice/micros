@@ -27,15 +27,16 @@ static void record_winch(int signo)
 
 static int wait_for_winch(const sigset_t *original, int expected)
 {
+    alarm_received = 0;
     (void)alarm(2);
-    while (winch_received < expected) {
+    while (winch_received < expected && alarm_received == 0) {
         if (sigsuspend(original) != -1 || errno != EINTR) {
             (void)alarm(0);
             return -1;
         }
     }
     (void)alarm(0);
-    return winch_received == expected ? 0 : -1;
+    return winch_received == expected && alarm_received == 0 ? 0 : -1;
 }
 
 static long long elapsed_ns(const struct timespec *start, const struct timespec *stop)
@@ -86,7 +87,10 @@ static int check_controls(int fd)
         return 3;
     }
     struct termios attributes;
-    int status = (tcgetattr(pipes[0], &attributes) == -1 && errno == ENOTTY) ? 0 : 4;
+    int status = (tcgetattr(pipes[0], &attributes) == -1 && errno == ENOTTY
+                  && grantpt(pipes[0]) == -1 && errno == EINVAL
+                  && unlockpt(pipes[0]) == -1 && errno == EINVAL
+                  && ptsname_r(pipes[0], name, sizeof(name)) == EINVAL) ? 0 : 4;
 
     if (close(pipes[0]) != 0 || close(pipes[1]) != 0) {
         return 5;
@@ -606,9 +610,10 @@ static int check_pty_job_flow_winch(void)
             || signal(SIGALRM, record_alarm) == SIG_ERR
             || sigemptyset(&wmask) != 0 || sigaddset(&wmask, SIGWINCH) != 0
             || sigprocmask(SIG_BLOCK, &wmask, &omask) != 0
-            || write(ready[1], "r", 1) != 1 || close(ready[1]) != 0
+            || write(ready[1], "r", 1) != 1
             || wait_for_winch(&omask, 1) != 0
             || sigprocmask(SIG_SETMASK, &omask, NULL) != 0
+            || write(ready[1], "a", 1) != 1 || close(ready[1]) != 0
             || read(go[0], &ch, 1) != 1 || close(go[0]) != 0
             || kill(getpid(), 0) != 0 || winch_received != 1
             || tcgetwinsize(slave, &rb) != 0 || rb.ws_row != 33 || rb.ws_col != 99) {
@@ -647,8 +652,10 @@ static int check_pty_job_flow_winch(void)
     struct winsize resized = {.ws_row = 33, .ws_col = 99};
     int status;
     char ch;
-    if (read(ready[0], &ch, 1) != 1 || ch != 'r' || close(ready[0]) != 0
-        || tcsetwinsize(master, &resized) != 0 || tcsetwinsize(master, &resized) != 0
+    if (read(ready[0], &ch, 1) != 1 || ch != 'r'
+        || tcsetwinsize(master, &resized) != 0
+        || read(ready[0], &ch, 1) != 1 || ch != 'a' || close(ready[0]) != 0
+        || tcsetwinsize(master, &resized) != 0
         || kill(leader, 0) != 0 || write(go[1], "w", 1) != 1 || close(go[1]) != 0
         || waitpid(leader, &status, 0) != leader || !WIFEXITED(status)) {
         return 70;

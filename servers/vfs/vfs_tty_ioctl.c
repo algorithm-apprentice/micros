@@ -183,7 +183,14 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
         return MICROS_VFS_CORE_OK;
     }
     pty = vfs_kind_is_pty(file->kind);
-    if (!pty && file->kind != MICROS_VFS_OBJECT_CONSOLE) {
+    if (request->command == MICROS_VFS_TTY_IOCTL_GRANTPT
+        || request->command == MICROS_VFS_TTY_IOCTL_UNLOCKPT
+        || request->command == MICROS_VFS_TTY_IOCTL_PTSNAME) {
+        if (!pty) {
+            action->result = MICROS_VFS_RESULT_MALFORMED;
+            return MICROS_VFS_CORE_OK;
+        }
+    } else if (!pty && file->kind != MICROS_VFS_OBJECT_CONSOLE) {
         action->result = MICROS_VFS_RESULT_NOT_TTY;
         return MICROS_VFS_CORE_OK;
     }
@@ -231,10 +238,6 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
     case MICROS_VFS_TTY_IOCTL_PTSNAME:
     case MICROS_VFS_TTY_IOCTL_GRANTPT:
     case MICROS_VFS_TTY_IOCTL_UNLOCKPT:
-        if (!pty) {
-            action->result = MICROS_VFS_RESULT_MALFORMED;
-            return MICROS_VFS_CORE_OK;
-        }
         variable_size = request->command == MICROS_VFS_TTY_IOCTL_PTSNAME;
         break;
     case MICROS_VFS_TTY_IOCTL_TCGETSID:
@@ -255,6 +258,15 @@ enum micros_vfs_core_error vfs_tty_handle_ioctl(
     if (mutating && !allow_bg && vfs_is_background_tty(state, process_slot, file)) {
         enum micros_vfs_result park_result = MICROS_VFS_RESULT_OK;
 
+        if (size != 0) {
+            enum micros_vfs_core_error grant_error = vfs_validate_application_range(
+                request, io, MICROS_GRANT_PERMISSION_READ, &action->result
+            );
+
+            if (grant_error != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
+                return grant_error;
+            }
+        }
         if (vfs_park_bg_job(state, process_slot, file, request, true, io, &park_result)) {
             vfs_zero_bytes(action, sizeof(*action));
         } else {

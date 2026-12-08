@@ -2415,6 +2415,95 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
           && context->fixture.async_replies[0].reply_token == 822
           && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK);
 
+    /* 5. Review regressions:
+     * (a) GRANTPT/UNLOCKPT/PTSNAME on a non-terminal (pipe) return MALFORMED (EINVAL), not NOT_TTY.
+     * (b) Background TCSETS with a write-only grant fails immediately with GRANT without parking.
+     * (c) Background mutating TTY_IOCTL while same endpoint holds state->pending returns BUSY cleanly.
+     * (d) micros_vfs_state_validate rejects a bg_job pointing at an invalid or mismatched descriptor. */
+    {
+        uint32_t pr;
+        uint32_t pw;
+        uint32_t bad_grant;
+
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+        CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_OK);
+        pr = action.descriptor;
+        pw = action.mode;
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+        req.descriptor = pr;
+        req.command = MICROS_VFS_TTY_IOCTL_GRANTPT;
+        CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+        req.command = MICROS_VFS_TTY_IOCTL_UNLOCKPT;
+        CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+        req.command = MICROS_VFS_TTY_IOCTL_PTSNAME;
+        req.count = 16;
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, owner, MICROS_GRANT_PERMISSION_WRITE, NULL, 16);
+        CHECK(dispatch(context, &req, &action) && action.result == MICROS_VFS_RESULT_MALFORMED);
+        CHECK(fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, pr, MICROS_VFS_RESULT_OK)
+              && fd_call(context, owner, MICROS_VFS_MESSAGE_CLOSE, pw, MICROS_VFS_RESULT_OK));
+
+        /* (b) Background TCSETS with write-only grant -> immediate GRANT, no PM notification. */
+        recorded_pm_notifications = 0;
+        bad_grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, owner, MICROS_GRANT_PERMISSION_WRITE, NULL, sizeof(attrs));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+        req.descriptor = 1;
+        req.command = MICROS_VFS_TTY_IOCTL_TCSETS;
+        req.count = sizeof(attrs);
+        req.grant = bad_grant;
+        CHECK(dispatch(context, &req, &action) && action.active
+              && action.result == MICROS_VFS_RESULT_GRANT && recorded_pm_notifications == 0);
+
+        /* (c) Endpoint holds pending console read (started while foreground), then becomes background
+         * and issues mutating TCFLOW -> returns BUSY instead of invariant failure! */
+        ctrl.semantic_pid = 1;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+              == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+        req = transfer(context, owner, 0, 823, NULL, 4);
+        CHECK(dispatch(context, &req, &action) && !action.active
+              && context->state.pending.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION);
+        ctrl.semantic_pid = 9;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &response)
+              == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+        req.descriptor = 1;
+        req.command = MICROS_VFS_TTY_IOCTL_TCFLOW;
+        req.grant_offset = MICROS_TERMIOS_TCOOFF;
+        CHECK(dispatch(context, &req, &action) && action.active && action.result == MICROS_VFS_RESULT_BUSY);
+        /* Clean up pending console read via INTERRUPT_PROCESS. */
+        struct micros_vfs_control_request intr = {
+            .source = context->fixture.pm_endpoint, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .reply_token = 824, .command = MICROS_VFS_CONTROL_INTERRUPT_PROCESS,
+            .lifecycle_token = MICROS_VFS_INTERRUPT_CONSOLE_ONLY, .child_endpoint = owner,
+        };
+        context->fixture.async_reply_count = 0;
+        CHECK(micros_vfs_handle_control(&context->state, &intr, &context->fixture.io, &response)
+              == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK
+              && context->state.pending.state == MICROS_VFS_PENDING_NONE);
+
+        /* (d) Park console WRITE, mutate descriptor to closed slot -> validate_state must reject. */
+        req = transfer(context, owner, 1, 825, (const uint8_t *)"ok", 2);
+        CHECK(dispatch(context, &req, &action) && !action.active);
+        size_t owner_slot = 0;
+        while (owner_slot < MICROS_VFS_PROCESS_CAPACITY
+               && context->state.processes[owner_slot].endpoint != owner) {
+            ++owner_slot;
+        }
+        CHECK(owner_slot < MICROS_VFS_PROCESS_CAPACITY);
+        uint16_t saved_desc = context->state.bg_jobs[owner_slot].descriptor;
+        context->state.bg_jobs[owner_slot].descriptor = 15;
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+        context->state.bg_jobs[owner_slot].descriptor = 0; /* read-only console fd for WRITE job */
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+        context->state.bg_jobs[owner_slot].descriptor = saved_desc;
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+        bg.lifecycle_token = MICROS_VFS_BG_TTIN_REPLY_IO;
+        bg.child_endpoint = owner;
+        CHECK(micros_vfs_handle_control(&context->state, &bg, &context->fixture.io, &response)
+              == MICROS_VFS_CORE_OK && response.result == MICROS_VFS_CONTROL_RESULT_OK);
+    }
+
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 

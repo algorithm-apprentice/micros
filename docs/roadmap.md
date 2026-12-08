@@ -89,8 +89,13 @@ canonical/raw I/O, and wait cancellation and close/reopen semantics. The
 third slice adds `TIOCSCTTY`, `/dev/tty`, per-PTY foreground groups and
 session-scoped hangup ([ADR-0169](adr/0169-pty-controlling-sessions.md)).
 The next slice delivers PTY input-generated signals to the selected foreground
-group ([ADR-0170](adr/0170-pty-input-signal-delivery.md)). Timed PTY reads,
-background job-control rules, and other terminal controls remain in `SOM-13`.
+group ([ADR-0170](adr/0170-pty-input-signal-delivery.md)). The fifth slice
+adds background controlling-terminal `SIGTTIN`/`SIGTTOU` enforcement (`TOSTOP`,
+mutating controls, orphaned `EIO`, ignored/blocked allow), `SIGWINCH`,
+`tcgetwinsize`/`tcsetwinsize`/`tcflow`/`tcsendbreak`, and console/PTY software
+flow control (`IXON`/`IXANY`/`VSTART`/`VSTOP`)
+([ADR-0171](adr/0171-terminal-background-control-sigwinch-and-flow.md)). Timed
+PTY reads remain in `SOM-13`.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
