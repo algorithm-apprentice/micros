@@ -78,6 +78,7 @@ void micros_pm_control_activate_commit_prevalidated(
         MICROS_VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT;
     thread->runtime_flags = 0;
     thread->ready_linked = true;
+    ++hart->ready_count;
     if (micros_pm_control_thread_handle_is_zero(*head)) {
         *head = plan->thread;
     } else {

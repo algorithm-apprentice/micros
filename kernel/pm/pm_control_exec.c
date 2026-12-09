@@ -444,6 +444,7 @@ void micros_pm_control_exec_finish_commit_prevalidated(
     thread->remaining_counter_ticks = thread->quantum_counter_ticks;
     thread->runtime_flags = 0;
     thread->ready_linked = true;
+    ++hart->ready_count;
     thread->ready_next = (struct micros_thread_handle){0, 0};
     if (micros_pm_control_thread_handle_is_zero(*head)) {
         *head = plan->caller_thread;

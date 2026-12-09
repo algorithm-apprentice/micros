@@ -3,6 +3,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "micros/kernel_address_space.h"
 #include "micros/kernel_object_runtime.h"
@@ -44,14 +45,23 @@ enum micros_scheduler_error micros_scheduler_initialize(
         riscv_irq_restore(saved_status);
         return MICROS_SCHEDULER_ERROR_TIMER;
     }
-    error = micros_scheduler_accounting_initialize(
-        objects,
-        hart_handle,
-        riscv_read_time()
-    );
-    if (error != MICROS_KERNEL_OBJECT_OK) {
-        riscv_irq_restore(saved_status);
-        return scheduler_runtime_map_object_error(error);
+    {
+        uint64_t boot_counter = riscv_read_time();
+
+        error = micros_scheduler_accounting_initialize(
+            objects,
+            hart_handle,
+            boot_counter
+        );
+        if (error != MICROS_KERNEL_OBJECT_OK) {
+            riscv_irq_restore(saved_status);
+            return scheduler_runtime_map_object_error(error);
+        }
+        micros_load_accounting_initialize(
+            micros_load_accounting_runtime_state(),
+            boot_counter,
+            MICROS_LOAD_SAMPLE_INTERVAL_TICKS
+        );
     }
     runtime->scheduler_preemption_interval = preemption_interval;
     runtime->scheduler_kernel_root = kernel_report->root_physical_address;

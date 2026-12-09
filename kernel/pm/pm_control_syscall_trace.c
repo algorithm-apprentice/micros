@@ -5,6 +5,7 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/scheduler/load_accounting.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "lib/runtime/memory.h"
 #include "micros/frame_ownership.h"
@@ -41,7 +42,7 @@ static enum micros_syscall_abi_result translate_user_spans(
     }
     if (
         total_len == 0
-        || total_len > MICROS_PM_TRACE_MEM_MAX
+        || total_len > MICROS_SV39_PAGE_SIZE
         || user_va < MICROS_USER_VIRTUAL_BASE
         || total_len > MICROS_USER_VIRTUAL_END
         || user_va > MICROS_USER_VIRTUAL_END - total_len
@@ -396,6 +397,111 @@ static enum micros_syscall_return handle_shutdown(
     }
 }
 
+static struct micros_kernel_system_snapshot pm_system_snapshot_scratch;
+
+static enum micros_syscall_return handle_query_load(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_load_info info;
+    struct trace_user_span spans[2];
+    size_t span_count = 0;
+    enum micros_pm_control_error err;
+    enum micros_syscall_abi_result abi_res;
+    bool sealed = runtime->bootstrap != NULL
+        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+
+    err = micros_pm_control_query_load_preflight(
+        runtime->state, runtime->objects, runtime->registry, runtime->handoff, sealed
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    if (
+        !micros_load_accounting_snapshot(
+            micros_load_accounting_runtime_state(),
+            runtime->objects,
+            riscv_read_time(),
+            &info
+        )
+    ) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    abi_res = translate_user_spans(
+        runtime, runtime->context->process, request->output_address, sizeof(info),
+        MICROS_SV39_PERMISSION_WRITE, false, spans, &span_count, NULL
+    );
+    if (abi_res != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, abi_res);
+    }
+    copy_to_spans(spans, span_count, (const uint8_t *)&info);
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
+static enum micros_syscall_return handle_system_snapshot(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    struct micros_load_info load_info;
+    struct trace_user_span spans[2];
+    size_t span_count = 0;
+    enum micros_pm_control_error err;
+    enum micros_syscall_abi_result abi_res;
+    uint64_t uptime_ns = 0;
+    bool sealed = runtime->bootstrap != NULL
+        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+
+    if (
+        micros_load_accounting_snapshot(
+            micros_load_accounting_runtime_state(),
+            runtime->objects,
+            riscv_read_time(),
+            &load_info
+        )
+    ) {
+        uptime_ns = load_info.uptime_ns;
+    }
+    err = micros_pm_control_system_snapshot_fill(
+        runtime->state,
+        runtime->objects,
+        runtime->registry,
+        runtime->handoff,
+        sealed,
+        runtime->bootstrap != NULL ? runtime->bootstrap->manifest.entries : NULL,
+        runtime->bootstrap != NULL ? runtime->bootstrap->bindings : NULL,
+        runtime->bootstrap != NULL ? runtime->bootstrap->entry_count : 0,
+        uptime_ns,
+        &pm_system_snapshot_scratch
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    abi_res = translate_user_spans(
+        runtime, runtime->context->process, request->output_address,
+        sizeof(pm_system_snapshot_scratch), MICROS_SV39_PERMISSION_WRITE, false,
+        spans, &span_count, NULL
+    );
+    if (abi_res != MICROS_SYSCALL_ABI_OK) {
+        return micros_pm_control_syscall_return_result(runtime, abi_res);
+    }
+    copy_to_spans(spans, span_count, (const uint8_t *)&pm_system_snapshot_scratch);
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_trace(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -412,6 +518,10 @@ enum micros_syscall_return micros_pm_control_syscall_handle_trace(
         return handle_trace_resume(runtime, request);
     case MICROS_PM_CONTROL_SHUTDOWN:
         return handle_shutdown(runtime, request);
+    case MICROS_PM_CONTROL_QUERY_LOAD:
+        return handle_query_load(runtime, request);
+    case MICROS_PM_CONTROL_SYSTEM_SNAPSHOT:
+        return handle_system_snapshot(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);
     }

@@ -1,8 +1,10 @@
+#include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch/riscv64/platform.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
@@ -57,27 +59,30 @@ bool micros_sched_control_consume_user_timer_tick(void)
     return pending;
 }
 
-static enum micros_syscall_abi_result copy_event_to_user(
+static enum micros_syscall_abi_result copy_bytes_to_user(
     struct micros_process_handle caller_process,
     uint64_t user_address,
-    const struct micros_sched_quantum_event *event
+    const void *data,
+    size_t length
 )
 {
     /*
-     * sizeof(*event) == 32 bytes, so any aligned user buffer spans at most
-     * two 4 KiB pages. Resolve all spans before writing for failure atomicity
-     * without walking the page table twice.
+     * Any aligned user buffer <= 4 KiB spans at most two 4 KiB pages.
+     * Resolve all spans before writing for failure atomicity.
      */
     struct sched_user_span spans[2];
     size_t span_count = 0;
-    const uint8_t *src = (const uint8_t *)event;
-    size_t remaining = sizeof(*event);
+    const uint8_t *src = data;
+    size_t remaining = length;
     uint64_t virtual_cursor = user_address;
     size_t offset = 0;
     size_t span_index;
 
     if (
-        user_address < MICROS_USER_VIRTUAL_BASE
+        data == NULL
+        || length == 0
+        || length > MICROS_SV39_PAGE_SIZE
+        || user_address < MICROS_USER_VIRTUAL_BASE
         || remaining > MICROS_USER_VIRTUAL_END
         || user_address > MICROS_USER_VIRTUAL_END - remaining
     ) {
@@ -338,10 +343,11 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             &event
         );
         if (result == MICROS_SYSCALL_ABI_OK) {
-            result = copy_event_to_user(
+            result = copy_bytes_to_user(
                 context->process,
                 request.user_buffer,
-                &event
+                &event,
+                sizeof(event)
             );
             if (result == MICROS_SYSCALL_ABI_OK) {
                 result = micros_sched_control_pop_event(
@@ -366,6 +372,45 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             pending_user_timer_tick = false;
         }
         break;
+    case MICROS_SCHED_CONTROL_QUERY_LOAD: {
+        const struct micros_bootstrap_control_state *bootstrap =
+            micros_bootstrap_runtime_state();
+        struct micros_load_info info;
+
+        result = micros_sched_control_authorize_load_query(
+            objects,
+            registry,
+            context->process
+        );
+        if (result != MICROS_SYSCALL_ABI_OK) {
+            break;
+        }
+        if (
+            bootstrap == NULL
+            || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        if (
+            !micros_load_accounting_snapshot(
+                micros_load_accounting_runtime_state(),
+                objects,
+                riscv_read_time(),
+                &info
+            )
+        ) {
+            result = MICROS_SYSCALL_ABI_STATE;
+            break;
+        }
+        result = copy_bytes_to_user(
+            context->process,
+            request.user_buffer,
+            &info,
+            sizeof(info)
+        );
+        break;
+    }
     default:
         result = MICROS_SYSCALL_ABI_ARGUMENT;
         break;

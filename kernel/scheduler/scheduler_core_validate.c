@@ -86,6 +86,7 @@ static enum micros_kernel_object_error validate_hart_queues(
 )
 {
     size_t priority;
+    uint32_t total_ready = 0;
 
     for (
         priority = 0;
@@ -131,6 +132,7 @@ static enum micros_kernel_object_error validate_hart_queues(
                 return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
             }
             seen[cursor.slot] = true;
+            ++total_ready;
             last = cursor;
             cursor = thread->ready_next;
         }
@@ -142,6 +144,9 @@ static enum micros_kernel_object_error validate_hart_queues(
         ) {
             return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
         }
+    }
+    if (hart->ready_count != total_ready) {
+        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
     }
     return MICROS_KERNEL_OBJECT_OK;
 }

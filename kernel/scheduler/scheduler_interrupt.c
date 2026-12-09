@@ -5,6 +5,7 @@
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/ipc/ipc_filter_runtime.h"
 #include "kernel/pm/pm_control_runtime.h"
+#include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/timer.h"
@@ -76,7 +77,17 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
     timer_result = micros_timer_handle_interrupt(hart);
     error = handle_timer_result(timer_result);
     if (error == MICROS_SCHEDULER_OK) {
-        micros_bootstrap_runtime_check_deadline(riscv_read_time());
+        uint64_t now = riscv_read_time();
+        struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
+
+        micros_bootstrap_runtime_check_deadline(now);
+        if (objects != NULL) {
+            micros_load_accounting_on_tick(
+                micros_load_accounting_runtime_state(),
+                objects,
+                now
+            );
+        }
     }
     if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
         micros_sched_control_note_user_timer_tick();

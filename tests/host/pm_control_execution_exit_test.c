@@ -1,5 +1,6 @@
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "tests/host/pm_control_execution_test_internal.h"
+#include "kernel/boot/bootstrap_control_internal.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -1546,6 +1547,56 @@ static bool test_trace_and_rusage_lifecycle(
             true, MICROS_PM_SHUTDOWN_HALT
         ) == MICROS_PM_CONTROL_OK
     );
+
+    /* 7. PM_CONTROL_QUERY_LOAD & SYSTEM_SNAPSHOT preflight/fill (SOM-21, SOM-22). */
+    {
+        struct micros_kernel_system_snapshot sys_snap;
+        struct micros_bootstrap_manifest_entry manifest_entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        struct micros_bootstrap_binding bindings[1];
+        bool found_pm = false;
+        bool found_child = false;
+
+        memset(manifest_entries, 0, sizeof(manifest_entries));
+        memcpy(manifest_entries[0].service_name, "pm", 3);
+        memset(bindings, 0, sizeof(bindings));
+        bindings[0].manifest_index = 0;
+        bindings[0].service_id = context->control.service_id;
+        bindings[0].process = context->control.process;
+        bindings[0].prepared_page_count = 12;
+
+        EXPECT_TRUE(
+            micros_pm_control_query_load_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm, false
+            ) == MICROS_PM_CONTROL_ERROR_STATE
+            && micros_pm_control_query_load_preflight(
+                &context->control, &context->objects, &context->endpoints, &context->vm, true
+            ) == MICROS_PM_CONTROL_OK
+            && micros_pm_control_system_snapshot_fill(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                false, manifest_entries, bindings, 1, 99999, &sys_snap
+            ) == MICROS_PM_CONTROL_ERROR_STATE
+            && micros_pm_control_system_snapshot_fill(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                true, manifest_entries, bindings, 1, 99999, &sys_snap
+            ) == MICROS_PM_CONTROL_OK
+            && sys_snap.version == MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION
+            && sys_snap.size == MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
+            && sys_snap.uptime_ns == 99999
+            && sys_snap.record_count == context->objects.live_process_count
+        );
+        for (uint32_t i = 0; i < sys_snap.record_count; ++i) {
+            if (sys_snap.records[i].endpoint == context->control.endpoint) {
+                found_pm = sys_snap.records[i].name_length == 2
+                    && memcmp(sys_snap.records[i].name, "pm", 2) == 0
+                    && sys_snap.records[i].rss_kib == 48;
+            }
+            if (sys_snap.records[i].endpoint == child_endpoint) {
+                found_child = sys_snap.records[i].thread_count == 1
+                    && sys_snap.records[i].privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION;
+            }
+        }
+        EXPECT_TRUE(found_pm && found_child);
+    }
     return true;
 }
 

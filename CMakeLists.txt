@@ -1501,6 +1501,7 @@ set(
     kernel/scheduler/scheduler_core_return_plan.c
     kernel/scheduler/scheduler_core_return.c
     kernel/scheduler/scheduler_core_accounting.c
+    kernel/scheduler/load_accounting.c
 )
 
 set(
@@ -3432,6 +3433,12 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/ds_model_test.c
     )
     add_executable(
+        load_accounting_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        tests/host/load_accounting_test.c
+    )
+    add_executable(
         sched_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -3564,7 +3571,9 @@ if(MICROS_BUILD_HOST_TESTS)
             shell_resource_test
             ds_core_test
             ds_model_test
-            sched_control_test
+            load_accounting_test
+            load_accounting_test
+        sched_control_test
             sched_core_test
             sched_model_test
             rs_core_test
@@ -3617,6 +3626,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME shell-resource COMMAND shell_resource_test)
     add_test(NAME ds-core COMMAND ds_core_test)
     add_test(NAME ds-model COMMAND ds_model_test)
+    add_test(NAME load-accounting COMMAND load_accounting_test)
     add_test(NAME sched-control COMMAND sched_control_test)
     add_test(NAME sched-core COMMAND sched_core_test)
     add_test(NAME sched-model COMMAND sched_model_test)
@@ -3650,6 +3660,7 @@ if(MICROS_BUILD_HOST_TESTS)
         shell_resource_test
         ds_core_test
         ds_model_test
+        load_accounting_test
         sched_control_test
         sched_core_test
         sched_model_test
@@ -3682,6 +3693,7 @@ if(MICROS_BUILD_HOST_TESTS)
         shell_resource_test
         ds_core_test
         ds_model_test
+        load_accounting_test
         sched_control_test
         sched_core_test
         sched_model_test
