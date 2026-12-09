@@ -737,6 +737,43 @@ static bool readlink_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
+static bool statvfs_volume(const struct micros_vfs_mfs *mount,
+                           struct micros_vfs_ramfs_response *reply)
+{
+    struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_STATVFS, 0);
+    struct mfs_reply wire;
+    uint32_t bsize;
+    uint32_t namemax;
+    uint32_t total_blocks;
+    uint32_t free_blocks;
+    uint32_t total_files;
+    uint32_t free_files;
+
+    if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
+        return false;
+    }
+    if (wire.result != MICROS_MFS_RESULT_OK) {
+        return true;
+    }
+    bsize = wire.count;
+    namemax = wire.generation;
+    total_blocks = (uint32_t)wire.size;
+    free_blocks = (uint32_t)(wire.size >> 32);
+    total_files = (uint32_t)wire.owner;
+    free_files = (uint32_t)(wire.owner >> 32);
+    if (bsize != MICROS_MFS_BLOCK_SIZE || namemax != MICROS_MFS_NAME_MAX
+        || (wire.mode & 0xffffU) == 0 || free_blocks > total_blocks
+        || free_files > total_files || load64(message.payload + 40) != 0) {
+        return false;
+    }
+    reply->node = (uint64_t)bsize | ((uint64_t)total_blocks << 32);
+    reply->file_size = (uint64_t)free_blocks | ((uint64_t)free_blocks << 32);
+    reply->position = (uint64_t)total_files | ((uint64_t)free_files << 32);
+    reply->count = namemax;
+    reply->mode = wire.mode;
+    return true;
+}
+
 enum micros_vfs_backend_status micros_vfs_mfs_call(
     const struct micros_vfs_mfs *mount,
     const struct micros_vfs_ramfs_request *request,
@@ -775,6 +812,9 @@ enum micros_vfs_backend_status micros_vfs_mfs_call(
         break;
     case MICROS_VFS_RAMFS_UNMOUNT:
         ok = unmount_volume(mount, response);
+        break;
+    case MICROS_VFS_RAMFS_STATVFS:
+        ok = statvfs_volume(mount, response);
         break;
     default:
         return MICROS_VFS_BACKEND_INVARIANT;

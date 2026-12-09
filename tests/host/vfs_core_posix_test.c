@@ -1236,6 +1236,67 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
         context->fixture.io.notify_pm = NULL;
     }
 
+    /* STATVFS and FSTATVFS: live backend stats on root/file, synthetic stats on console, ENOENT on missing. */
+    {
+        struct micros_vfs_statvfs sv = {0};
+        struct micros_vfs_statvfs sv_dev = {0};
+        uint8_t sv_buf[sizeof(struct micros_vfs_statvfs)] = {0};
+
+        sv_buf[0] = '/';
+        sv_buf[1] = '\0';
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_VFS_PROTOCOL_VERSION;
+        req.type = MICROS_VFS_MESSAGE_STATVFS;
+        req.source = p1;
+        req.reply_token = 270;
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            sv_buf, sizeof(sv_buf)
+        );
+        req.path_length = 2;
+        req.count = sizeof(struct micros_vfs_statvfs);
+        CHECK(dispatch(context, &req, &act)
+              && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == sizeof(struct micros_vfs_statvfs));
+        memcpy(&sv, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(sv));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+        CHECK(sv.bsize == MICROS_RAMFS_BLOCK_SIZE && sv.frsize == MICROS_RAMFS_BLOCK_SIZE
+              && sv.blocks == MICROS_RAMFS_BLOCK_CAPACITY && sv.bfree <= sv.blocks
+              && sv.files == MICROS_RAMFS_NODE_CAPACITY && sv.ffree <= sv.files
+              && sv.fsid == MICROS_RAMFS_SERVICE_ID && sv.namemax == MICROS_RAMFS_NAME_MAX);
+
+        memset(sv_buf, 0, sizeof(sv_buf));
+        memcpy(sv_buf, "/missing_sv", 12);
+        req.reply_token = 271;
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            sv_buf, sizeof(sv_buf)
+        );
+        req.path_length = 12;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+
+        /* FSTATVFS on console fd 0 returns synthetic VFS dev stats. */
+        memset(sv_buf, 0, sizeof(sv_buf));
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_VFS_PROTOCOL_VERSION;
+        req.type = MICROS_VFS_MESSAGE_FSTATVFS;
+        req.source = p1;
+        req.reply_token = 272;
+        req.descriptor = 0;
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, sv_buf, sizeof(sv_buf)
+        );
+        req.count = sizeof(struct micros_vfs_statvfs);
+        CHECK(dispatch(context, &req, &act)
+              && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == sizeof(struct micros_vfs_statvfs));
+        memcpy(&sv_dev, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(sv_dev));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+        CHECK(sv_dev.bsize == MICROS_VFS_TRANSFER_MAX && sv_dev.blocks == 0
+              && sv_dev.fsid == MICROS_VFS_SERVICE_ID);
+    }
+
     CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
     return true;
 }

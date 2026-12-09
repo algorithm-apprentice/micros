@@ -178,6 +178,8 @@ static uint32_t ramfs_message_type(
         return MICROS_RAMFS_MESSAGE_SYMLINK;
     case MICROS_VFS_RAMFS_READLINK:
         return MICROS_RAMFS_MESSAGE_READLINK;
+    case MICROS_VFS_RAMFS_STATVFS:
+        return MICROS_RAMFS_MESSAGE_STATVFS;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
     case MICROS_VFS_RAMFS_UNMOUNT:
@@ -251,6 +253,7 @@ static bool ramfs_request_is_exact(
     }
     switch (request->operation) {
     case MICROS_VFS_RAMFS_MOUNT:
+    case MICROS_VFS_RAMFS_STATVFS:
         return (
             request->node == 0
             && request->start == 0
@@ -560,6 +563,23 @@ static bool ramfs_response_fields_are_exact(
                 % MICROS_RAMFS_DIRECTORY_RECORD_SIZE == 0
             && response->mode == 0
         );
+    case MICROS_VFS_RAMFS_STATVFS: {
+        uint32_t bsize = (uint32_t)response->node;
+        uint32_t blocks = (uint32_t)(response->node >> 32);
+        uint32_t bfree = (uint32_t)response->file_size;
+        uint32_t bavail = (uint32_t)(response->file_size >> 32);
+        uint32_t files = (uint32_t)response->position;
+        uint32_t ffree = (uint32_t)(response->position >> 32);
+
+        return (
+            bsize != 0
+            && bfree <= blocks
+            && bavail <= blocks
+            && ffree <= files
+            && response->count != 0
+            && (response->mode & UINT32_C(0xffff)) != 0
+        );
+    }
     }
     return false;
 }
@@ -875,11 +895,21 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
     case MICROS_VFS_MESSAGE_LINK:
     case MICROS_VFS_MESSAGE_SYMLINK:
     case MICROS_VFS_MESSAGE_READLINK:
+    case MICROS_VFS_MESSAGE_STATVFS:
         if (!bytes_are_zero(&message->payload[28], 20)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
         decoded.grant = read_u32_le(&message->payload[8]);
         decoded.path_length = read_u32_le(&message->payload[12]);
+        decoded.grant_offset = read_u64_le(&message->payload[16]);
+        decoded.count = read_u32_le(&message->payload[24]);
+        break;
+    case MICROS_VFS_MESSAGE_FSTATVFS:
+        if (!bytes_are_zero(&message->payload[28], 20)) {
+            return MICROS_VFS_PROTOCOL_MALFORMED;
+        }
+        decoded.descriptor = read_u32_le(&message->payload[8]);
+        decoded.grant = read_u32_le(&message->payload[12]);
         decoded.grant_offset = read_u64_le(&message->payload[16]);
         decoded.count = read_u32_le(&message->payload[24]);
         break;
@@ -1520,6 +1550,7 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
     );
     switch (request->operation) {
     case MICROS_VFS_RAMFS_MOUNT:
+    case MICROS_VFS_RAMFS_STATVFS:
         break;
     case MICROS_VFS_RAMFS_LOOKUP:
         write_u64_le(&built.payload[8], request->start);

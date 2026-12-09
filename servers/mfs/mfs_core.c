@@ -66,6 +66,7 @@ static enum micros_mfs_result dispatch(struct mfs_request *request)
     case MICROS_MFS_MESSAGE_WRITE: return mfs_write(request);
     case MICROS_MFS_MESSAGE_TRUNCATE: return mfs_truncate(request);
     case MICROS_MFS_MESSAGE_STAT: return mfs_stat(request);
+    case MICROS_MFS_MESSAGE_STATVFS: return mfs_statvfs(request);
     case MICROS_MFS_MESSAGE_SETATTR: return mfs_setattr(request);
     case MICROS_MFS_MESSAGE_GETDENTS: return mfs_getdents(request);
     case MICROS_MFS_MESSAGE_LOCK: return mfs_lock(request);
@@ -102,6 +103,7 @@ void micros_mfs_handle_request(
         (type < MICROS_MFS_MESSAGE_MKFS || type >= MICROS_MFS_MESSAGE_RESULT)
         && type != MICROS_MFS_MESSAGE_MKFIFO
         && type != MICROS_MFS_MESSAGE_MKSOCK
+        && type != MICROS_MFS_MESSAGE_STATVFS
     ) {
         result = MICROS_MFS_RESULT_BAD_TYPE;
     } else if (state->failed) {

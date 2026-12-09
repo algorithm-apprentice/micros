@@ -464,6 +464,60 @@ static void test_fifo_persistence_and_rejection(void)
     CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
 }
 
+static void test_statvfs_live_accounting(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node file;
+    uint8_t buf[MICROS_MFS_BLOCK_SIZE];
+    uint32_t bsize;
+    uint32_t namemax;
+    uint32_t fsid;
+    uint32_t total_blocks;
+    uint32_t free_before;
+    uint32_t free_after;
+    uint32_t total_files;
+    uint32_t ffree_before;
+    uint32_t ffree_after;
+
+    memset(&disk, 0, sizeof(disk));
+    memset(buf, 0x42, sizeof(buf));
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+
+    CHECK(simple(MICROS_MFS_MESSAGE_STATVFS, no_node) == MICROS_MFS_RESULT_OK);
+    bsize = mfs_test_get32(&reply.payload[12]);
+    namemax = mfs_test_get32(&reply.payload[16]);
+    fsid = mfs_test_get32(&reply.payload[20]);
+    total_blocks = (uint32_t)mfs_test_get64(&reply.payload[24]);
+    free_before = (uint32_t)(mfs_test_get64(&reply.payload[24]) >> 32);
+    total_files = (uint32_t)mfs_test_get64(&reply.payload[32]);
+    ffree_before = (uint32_t)(mfs_test_get64(&reply.payload[32]) >> 32);
+    CHECK(bsize == MICROS_MFS_BLOCK_SIZE && namemax == MICROS_MFS_NAME_MAX
+        && fsid == MICROS_MFS_FSID && total_blocks > 0 && free_before < total_blocks
+        && total_files == MICROS_MFS_INODE_CAPACITY - 1U
+        && ffree_before == total_files - 1U);
+
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "blkfile") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, 0, buf, sizeof(buf),
+        MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+
+    CHECK(simple(MICROS_MFS_MESSAGE_STATVFS, no_node) == MICROS_MFS_RESULT_OK);
+    free_after = (uint32_t)(mfs_test_get64(&reply.payload[24]) >> 32);
+    ffree_after = (uint32_t)(mfs_test_get64(&reply.payload[32]) >> 32);
+    CHECK(free_after + 1U == free_before && ffree_after + 1U == ffree_before);
+
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "blkfile") == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_STATVFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK((uint32_t)(mfs_test_get64(&reply.payload[24]) >> 32) == free_before
+        && (uint32_t)(mfs_test_get64(&reply.payload[32]) >> 32) == ffree_before);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+}
+
 int main(void)
 {
     test_orphan_recovery_and_sparse_io();
@@ -473,5 +527,6 @@ int main(void)
     test_sparse_growth_clears_imported_tail(200);
     test_sparse_growth_clears_imported_tail(2 * MICROS_MFS_BLOCK_SIZE + 200);
     test_fifo_persistence_and_rejection();
+    test_statvfs_live_accounting();
     return EXIT_SUCCESS;
 }
