@@ -11,12 +11,19 @@
 enum {
     PSH_JOB_CAP = 16,
     PSH_REDIR_SAVE_CAP = 16,
+    PSH_MAX_FUNC_DEPTH = 32,
 };
 
 struct psh_var {
     char *name;
-    char *value; /* NULL allowed when exported before assignment */
+    char *value; /* NULL allowed when exported/readonly before assignment */
     bool exported;
+    bool readonly;
+};
+
+struct psh_func {
+    char *name;
+    struct psh_node *body;
 };
 
 struct psh_job {
@@ -34,6 +41,10 @@ struct psh_shell {
     struct psh_var *vars;
     size_t var_count;
     size_t var_cap;
+
+    struct psh_func *funcs;
+    size_t func_count;
+    size_t func_cap;
 
     struct psh_job jobs[PSH_JOB_CAP];
     int next_job_id;
@@ -57,19 +68,28 @@ struct psh_shell {
     bool in_condition;
 
     int loop_depth;
+    int func_depth;
+    int dot_depth;
     int break_count;
     int continue_count;
+    bool return_requested;
+    int return_code;
     bool exit_requested;
     int exit_code;
 };
 
-/* Variables (psh_vars.c) */
+/* Variables and functions (psh_vars.c) */
 void psh_vars_init(struct psh_shell *sh);
 void psh_vars_free(struct psh_shell *sh);
 const char *psh_var_get(const struct psh_shell *sh, const char *name);
 bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool mark_export);
 bool psh_var_unset(struct psh_shell *sh, const char *name);
 bool psh_var_export(struct psh_shell *sh, const char *name);
+bool psh_var_readonly(struct psh_shell *sh, const char *name);
+bool psh_var_is_readonly(const struct psh_shell *sh, const char *name);
+bool psh_func_set(struct psh_shell *sh, const char *name, const struct psh_node *body);
+const struct psh_node *psh_func_get(const struct psh_shell *sh, const char *name);
+bool psh_func_unset(struct psh_shell *sh, const char *name);
 char **psh_vars_build_envp(
     const struct psh_shell *sh,
     char *const *extra_names,
@@ -96,6 +116,7 @@ void psh_trap_run_exit(struct psh_shell *sh);
 int psh_status_from_wait(int wstatus);
 
 /* Builtins (psh_builtins.c) */
+bool psh_is_special_builtin(const char *name);
 bool psh_is_builtin(const char *name);
 int psh_run_builtin(struct psh_shell *sh, int argc, char **argv);
 
@@ -103,6 +124,8 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv);
 int psh_exec_node(struct psh_shell *sh, const struct psh_node *node);
 int psh_eval_string(struct psh_shell *sh, const char *script);
 int psh_exec_file_direct(struct psh_shell *sh, int argc, char **argv, char **envp);
+int psh_exec_external_cmd(struct psh_shell *sh, int argc, char **argv);
+char *psh_find_in_path(const struct psh_shell *sh, const char *cmd);
 char *psh_read_fd_all(int fd);
 
 #endif

@@ -479,7 +479,13 @@ static __attribute__((noinline)) int blt_dot(struct psh_shell *sh, int argc, cha
     if (buf == NULL) {
         return 1;
     }
+    ++sh->dot_depth;
     rc = psh_eval_string(sh, buf);
+    --sh->dot_depth;
+    if (sh->return_requested) {
+        rc = sh->return_code;
+        sh->return_requested = false;
+    }
     free(buf);
     return rc;
 }
@@ -645,12 +651,120 @@ static __attribute__((noinline)) int blt_trap(struct psh_shell *sh, int argc, ch
     }
 }
 
+static __attribute__((noinline)) int blt_readonly(struct psh_shell *sh, int argc, char **argv)
+{
+    int rc = 0;
+    int i = 1;
+
+    if (i < argc && strcmp(argv[i], "-p") == 0) {
+        ++i;
+    }
+    if (i >= argc) {
+        for (size_t k = 0; k < sh->var_count; ++k) {
+            if (sh->vars[k].readonly) {
+                if (sh->vars[k].value != NULL) {
+                    (void)printf("readonly %s=%s\n", sh->vars[k].name, sh->vars[k].value);
+                } else {
+                    (void)printf("readonly %s\n", sh->vars[k].name);
+                }
+            }
+        }
+        return fflush(stdout) == 0 ? 0 : 1;
+    }
+    for (; i < argc; ++i) {
+        const char *eq = strchr(argv[i], '=');
+
+        if (eq != NULL) {
+            size_t nlen = (size_t)(eq - argv[i]);
+            char *name = (char *)malloc(nlen + 1U);
+
+            if (name == NULL) {
+                return 1;
+            }
+            memcpy(name, argv[i], nlen);
+            name[nlen] = '\0';
+            if (!psh_var_set(sh, name, eq + 1, false) || !psh_var_readonly(sh, name)) {
+                rc = 1;
+            }
+            free(name);
+        } else if (!psh_var_readonly(sh, argv[i])) {
+            (void)fprintf(stderr, "sh: readonly: %s: bad variable name\n", argv[i]);
+            rc = 1;
+        }
+    }
+    return rc;
+}
+
+static __attribute__((noinline)) int blt_command(struct psh_shell *sh, int argc, char **argv)
+{
+    bool describe = false;
+    int i = 1;
+
+    while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+        if (strcmp(argv[i], "--") == 0) {
+            ++i;
+            break;
+        }
+        if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "-V") == 0) {
+            describe = true;
+            ++i;
+        } else if (strcmp(argv[i], "-p") == 0) {
+            ++i;
+        } else {
+            (void)fprintf(stderr, "sh: command: unknown option %s\n", argv[i]);
+            return 2;
+        }
+    }
+    if (i >= argc) {
+        return 0;
+    }
+    if (describe) {
+        const char *name = argv[i];
+        char *resolved;
+
+        if (psh_is_builtin(name) || psh_func_get(sh, name) != NULL) {
+            (void)printf("%s\n", name);
+            return fflush(stdout) == 0 ? 0 : 1;
+        }
+        resolved = psh_find_in_path(sh, name);
+        if (resolved != NULL) {
+            (void)printf("%s\n", resolved);
+            free(resolved);
+            return fflush(stdout) == 0 ? 0 : 1;
+        }
+        return 127;
+    }
+    if (psh_is_builtin(argv[i])) {
+        return psh_run_builtin(sh, argc - i, argv + i);
+    }
+    return psh_exec_external_cmd(sh, argc - i, argv + i);
+}
+
+bool psh_is_special_builtin(const char *name)
+{
+    static const char *const names[] = {
+        ":", ".", "break", "continue", "eval", "exec", "exit",
+        "export", "readonly", "return", "set", "shift", "trap", "unset",
+    };
+
+    if (name == NULL) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        if (strcmp(name, names[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool psh_is_builtin(const char *name)
 {
     static const char *const names[] = {
-        ":", "true", "false", "exit", "cd", "pwd", "echo", "export", "unset",
-        "set", "shift", "break", "continue", "umask", "eval", ".", "exec",
-        "test", "[", "read", "kill", "jobs", "fg", "bg", "wait", "trap",
+        ":", "true", "false", "exit", "return", "cd", "pwd", "echo", "export",
+        "readonly", "unset", "set", "shift", "break", "continue", "umask",
+        "eval", ".", "exec", "command", "test", "[", "read", "kill", "jobs",
+        "fg", "bg", "wait", "trap",
     };
 
     if (name == NULL) {
@@ -680,18 +794,47 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
         sh->exit_code = (int)(code & 0xff);
         return sh->exit_code;
     }
+    if (strcmp(cmd, "return") == 0) {
+        long code = sh->last_status;
+
+        if (argc > 1 && !blt_parse_long(argv[1], &code)) {
+            code = 2;
+        }
+        if (sh->func_depth > 0 || sh->dot_depth > 0) {
+            sh->return_requested = true;
+            sh->return_code = (int)(code & 0xff);
+        } else {
+            sh->exit_requested = true;
+            sh->exit_code = (int)(code & 0xff);
+        }
+        return (int)(code & 0xff);
+    }
     if (strcmp(cmd, "cd") == 0) return blt_cd(sh, argc, argv);
     if (strcmp(cmd, "pwd") == 0) return blt_pwd();
     if (strcmp(cmd, "echo") == 0) return blt_echo(argc, argv);
     if (strcmp(cmd, "export") == 0) return blt_export(sh, argc, argv);
+    if (strcmp(cmd, "readonly") == 0) return blt_readonly(sh, argc, argv);
     if (strcmp(cmd, "unset") == 0) {
-        int i = (argc > 1 && strcmp(argv[1], "-v") == 0) ? 2 : 1;
+        bool unset_func = false;
+        int i = 1;
+        int rc = 0;
 
-        for (; i < argc; ++i) {
-            (void)psh_var_unset(sh, argv[i]);
+        if (i < argc && strcmp(argv[i], "-f") == 0) {
+            unset_func = true;
+            ++i;
+        } else if (i < argc && strcmp(argv[i], "-v") == 0) {
+            ++i;
         }
-        return 0;
+        for (; i < argc; ++i) {
+            if (unset_func) {
+                if (!psh_func_unset(sh, argv[i])) rc = 1;
+            } else {
+                if (!psh_var_unset(sh, argv[i])) rc = 1;
+            }
+        }
+        return rc;
     }
+    if (strcmp(cmd, "command") == 0) return blt_command(sh, argc, argv);
     if (strcmp(cmd, "set") == 0) return blt_set(sh, argc, argv);
     if (strcmp(cmd, "shift") == 0) {
         long n = 1;

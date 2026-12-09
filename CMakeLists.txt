@@ -4174,8 +4174,8 @@ if(
             --shell-elf "$<TARGET_FILE:micros_shell>"
         )
         set(MICROS_USERLAND_BASE_DEPENDENCIES micros_init micros_shell)
-        if(MICROS_BUILD_POSIX_LIBC_TEST)
-            # Retain cat for the probe's exec tests and leave room for writable fixtures.
+        if(MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST)
+            # Retain cat for exec/pipeline tests and leave room for writable fixtures.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
         elseif(MICROS_BUILD_SYSINFO_TEST)
