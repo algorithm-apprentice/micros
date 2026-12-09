@@ -1389,6 +1389,7 @@ enum micros_vfs_core_error vfs_state_validate_runtime(
         || state->pm_endpoint == state->tty_endpoint
         || state->ramfs_endpoint == state->tty_endpoint
         || state->reserved != 0
+        || (state->shutdown_flags & ~MICROS_VFS_SHUTDOWN_DEFINED_MASK) != 0
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

@@ -19,6 +19,45 @@ void pm_service_clear_bytes(void *storage, size_t size)
 }
 
 #ifdef MICROS_PM_SERVICE_TEST
+static uint64_t pm_service_initial_digest[4];
+
+static void pm_service_compute_digest(const void *storage, size_t size, uint64_t out[4])
+{
+    const uint8_t *bytes = storage;
+    uint64_t h0 = UINT64_C(0xcbf29ce484222325);
+    uint64_t h1 = UINT64_C(0x100000001b3a5c79);
+    uint64_t h2 = UINT64_C(0x9e3779b97f4a7c15);
+    uint64_t h3 = UINT64_C(0xbf58476d1ce4e5b9);
+
+    for (size_t i = 0; i < size; ++i) {
+        uint64_t b = bytes[i];
+        h0 = (h0 ^ b) * UINT64_C(0x100000001b3);
+        h1 = (h1 ^ (b + (uint64_t)i)) * UINT64_C(0x9e3779b185ebca87);
+        h2 = ((h2 << 7) | (h2 >> 57)) ^ (b * UINT64_C(0x94d049bb133111eb));
+        h3 += (b + 1) * ((uint64_t)i + 1);
+    }
+    out[0] = h0;
+    out[1] = h1;
+    out[2] = h2;
+    out[3] = h3;
+}
+
+void pm_service_record_initial_table(const struct micros_pm_table *table)
+{
+    pm_service_compute_digest(table, sizeof(*table), pm_service_initial_digest);
+}
+
+bool pm_service_matches_initial_table(const struct micros_pm_table *table)
+{
+    uint64_t current[4];
+
+    pm_service_compute_digest(table, sizeof(*table), current);
+    return current[0] == pm_service_initial_digest[0]
+        && current[1] == pm_service_initial_digest[1]
+        && current[2] == pm_service_initial_digest[2]
+        && current[3] == pm_service_initial_digest[3];
+}
+
 void pm_service_copy_bytes(
     void *destination,
     const void *source,

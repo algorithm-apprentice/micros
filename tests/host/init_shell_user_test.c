@@ -8,6 +8,7 @@
 #include "micros/application_runtime.h"
 #include "micros/mfs.h"
 #include "micros/ramfs.h"
+#include "micros/signal.h"
 #include "user/commands/commands_internal.h"
 #include "user/init/init_internal.h"
 #include "user/shell/shell_internal.h"
@@ -25,6 +26,8 @@ struct fake_userland {
     enum fake_scenario scenario;
     enum micros_pm_result spawn_result;
     enum micros_pm_exit_kind wait_kind;
+    int32_t wait_exit_code;
+    uint32_t orphan_reaps_remaining;
     uint64_t next_pid;
     uint64_t waited_pid;
     uint32_t spawn_calls;
@@ -181,7 +184,7 @@ enum micros_application_client_error micros_application_wait(
     result->result = MICROS_PM_RESULT_OK;
     result->pid = pid;
     result->exit_kind = fake.wait_kind;
-    result->exit_code = 0;
+    result->exit_code = fake.wait_exit_code;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -196,6 +199,18 @@ enum micros_application_client_error micros_application_wait_flags(
     }
     memset(result, 0, sizeof(*result));
     if (pid == 0 && flags == MICROS_PM_WAIT_NOHANG) {
+        result->result = MICROS_PM_RESULT_NO_CHILD;
+        return MICROS_APPLICATION_CLIENT_OK;
+    }
+    if (pid == 0 && flags == 0) {
+        if (fake.orphan_reaps_remaining > 0) {
+            --fake.orphan_reaps_remaining;
+            ++fake.wait_calls;
+            result->result = MICROS_PM_RESULT_OK;
+            result->pid = 99;
+            result->exit_kind = MICROS_PM_EXIT_NORMAL;
+            return MICROS_APPLICATION_CLIENT_OK;
+        }
         result->result = MICROS_PM_RESULT_NO_CHILD;
         return MICROS_APPLICATION_CLIENT_OK;
     }
@@ -450,6 +465,27 @@ static bool test_init_policy(void)
     );
     fake.wait_kind = MICROS_PM_EXIT_FAULT;
     EXPECT_TRUE(!micros_init_run_session(&client));
+    /* SOM-27: shell terminated by SIGTERM/SIGKILL during shutdown reaps orphans cleanly. */
+    fake_reset(FAKE_INIT);
+    fake.wait_kind = MICROS_PM_EXIT_SIGNALED;
+    fake.wait_exit_code = MICROS_SIGTERM;
+    fake.orphan_reaps_remaining = 2;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.wait_calls == 3
+        && fake.orphan_reaps_remaining == 0
+        && fake.reaped_checkpoints == 0
+    );
+    /* SOM-27: spawn returning BUSY during shutdown reaps orphans cleanly without trapping PID 1. */
+    fake_reset(FAKE_INIT);
+    fake.spawn_result = MICROS_PM_RESULT_BUSY;
+    fake.orphan_reaps_remaining = 1;
+    EXPECT_TRUE(
+        micros_init_run_session(&client)
+        && fake.wait_calls == 1
+        && fake.orphan_reaps_remaining == 0
+        && fake.reaped_checkpoints == 0
+    );
     return true;
 }
 

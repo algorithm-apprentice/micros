@@ -263,6 +263,11 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_SHUTDOWN:
+        error = micros_pm_coordinator_shutdown_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     default:
         error = micros_pm_coordinator_spawn_request(
             &context->coordinator, backend, context, request, &response
@@ -290,13 +295,7 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
     enum micros_pm_coordinator_response_kind kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
 
 #ifdef MICROS_PM_SERVICE_TEST
-    if (
-        !pm_service_bytes_equal(
-            &context->process_table,
-            &context->initial_table,
-            sizeof(context->process_table)
-        )
-    ) {
+    if (!pm_service_matches_initial_table(&context->process_table)) {
         __builtin_trap();
     }
 #endif
@@ -386,13 +385,7 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
         __builtin_trap();
     }
 #ifdef MICROS_PM_SERVICE_TEST
-    if (
-        !pm_service_bytes_equal(
-            &context->process_table,
-            &context->initial_table,
-            sizeof(context->process_table)
-        )
-    ) {
+    if (!pm_service_matches_initial_table(&context->process_table)) {
         __builtin_trap();
     }
 #endif

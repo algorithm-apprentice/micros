@@ -2549,6 +2549,10 @@ struct som26_mock_ctx {
     uint32_t core_write_count;
     bool core_write_fail;
     bool fail_rusage_grant;
+    uint32_t vfs_quiesce_count;
+    bool vfs_quiesce_fail;
+    uint32_t system_shutdown_count;
+    uint32_t last_shutdown_mode;
     uint8_t last_core[4096];
     uint32_t last_core_size;
     struct micros_pm_rusage_snapshot last_rusage_copied;
@@ -2730,7 +2734,32 @@ static micros_runtime_result_t som26_call(
         );
         return MICROS_SYSCALL_ABI_OK;
     }
+    if (msg->type == MICROS_VFS_MESSAGE_PM_CONTROL
+        && read_u32_sig(&msg->payload[4]) == MICROS_VFS_CONTROL_QUIESCE) {
+        ++m->vfs_quiesce_count;
+        memset(msg, 0, sizeof(*msg));
+        msg->source = peer;
+        msg->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
+        write_u32_sig(&msg->payload[0], MICROS_VFS_PROTOCOL_VERSION);
+        write_u32_sig(&msg->payload[4], MICROS_VFS_CONTROL_QUIESCE);
+        write_u32_sig(
+            &msg->payload[8],
+            (uint32_t)(int32_t)(m->vfs_quiesce_fail
+                                ? MICROS_VFS_CONTROL_RESULT_IO
+                                : MICROS_VFS_CONTROL_RESULT_OK)
+        );
+        return MICROS_SYSCALL_ABI_OK;
+    }
     return sig_mock_call(&m->base, peer, msg);
+}
+
+static micros_runtime_result_t som26_system_shutdown(void *c, uint32_t mode)
+{
+    struct som26_mock_ctx *m = c;
+
+    ++m->system_shutdown_count;
+    m->last_shutdown_mode = mode;
+    return MICROS_SYSCALL_ABI_OK;
 }
 
 static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
@@ -3397,6 +3426,238 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     return true;
 }
 
+static bool coordinator_production_shutdown_lifecycle(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    static struct som26_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin,
+        .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release,
+        .signal_stage = som26_signal_stage,
+        .signal_return = sig_mock_return,
+        .signal_stop = som26_signal_stop,
+        .kill_begin = sig_mock_kill_begin,
+        .clock_read = sig_mock_clock_read,
+        .timer_arm = sig_mock_timer_arm,
+        .rusage_read = som26_rusage_read,
+        .trace_regs = som26_trace_regs,
+        .trace_mem = som26_trace_mem,
+        .trace_resume = som26_trace_resume,
+        .system_shutdown = som26_system_shutdown,
+        .grant_create = som26_grant_create,
+        .grant_revoke = som26_grant_revoke,
+        .grant_copy_from = som26_grant_copy_from,
+        .grant_copy_to = som26_grant_copy_to,
+        .call = som26_call,
+        .reply = sig_mock_reply,
+    };
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    struct micros_pm_process_handle p2;
+    struct micros_pm_process_handle p3;
+    struct micros_pm_process_handle p4;
+    micros_endpoint_t ep2;
+    micros_endpoint_t ep3;
+    micros_endpoint_t ep4;
+
+    /* Scenario 1: non-root EPERM, orderly SIGTERM grace + SIG_IGN SIGKILL timeout escalation + BUSY */
+    memset(&ctx, 0, sizeof(ctx));
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.base.coordinator = &fixture.coordinator;
+    ctx.base.mock_mono_ns = UINT64_C(3000000000);
+    ep2 = fixture.table.records[1].endpoint;
+    p2 = (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation};
+    ep3 = ep2 + 1U;
+    ep4 = ep2 + 2U;
+    COORDINATOR_EXPECT(
+        micros_pm_fork_complete(&fixture.table, p2, &fixture.table.records[1].command, 3, ep3, 220, 1, &p3)
+            == MICROS_PM_MODEL_OK
+        && micros_pm_fork_complete(&fixture.table, p2, &fixture.table.records[1].command, 4, ep4, 221, 2, &p4)
+            == MICROS_PM_MODEL_OK
+    );
+
+    /* Non-root p3 cannot shut down -> ACCESS (EPERM), zero side effects */
+    fixture.table.records[p3.slot].euid = 1000;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    msg.reply_token = 8001;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SHUTDOWN_POWEROFF);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_shutdown_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+        && fixture.coordinator.shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_IDLE
+        && ctx.system_shutdown_count == 0
+    );
+
+    /* p3 catches SIGTERM (exits gracefully during grace); p4 ignores SIGTERM (must be SIGKILLed at timeout) */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 8002;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    fixture.table.records[p4.slot].signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGTERM);
+
+    /* Root p2 shutdown rejected with BUSY if a spawn transaction is already pending */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    msg.reply_token = 80029;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SHUTDOWN_POWEROFF);
+    write_u32_sig(&msg.payload[12], 100);
+    fixture.coordinator.spawn_pending = true;
+    fixture.coordinator.pending_parent_reply = 1;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_shutdown_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_BUSY
+        && fixture.coordinator.shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_IDLE
+    );
+    fixture.coordinator.spawn_pending = false;
+    fixture.coordinator.pending_parent_reply = 0;
+
+    /* Root p2 initiates orderly POWEROFF with 100ms grace */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    msg.reply_token = 8003;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SHUTDOWN_POWEROFF);
+    write_u32_sig(&msg.payload[12], 100);
+    ctx.base.stage_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_shutdown_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING
+        && fixture.coordinator.shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE
+        && ctx.base.stage_count == 1
+        && ctx.base.last_stage.signo == MICROS_SIGTERM
+        && ctx.base.last_armed_ns == UINT64_C(3100000000)
+        && ctx.system_shutdown_count == 0
+    );
+
+    /* Concurrent duplicate shutdown during grace rejected with BUSY */
+    msg.source = ep4;
+    msg.reply_token = 8004;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_shutdown_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_BUSY
+    );
+
+    /* p3 exits cleanly during grace -> p4 still alive so reset waits for deadline */
+    msg = exit_wait_test_message(ep3, MICROS_PM_MESSAGE_EXIT, 8005, 0);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_exit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.coordinator.shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE
+        && ctx.system_shutdown_count == 0
+    );
+
+    /* Hardware timer hits grace deadline -> PM SIGKILLs stubborn p4, quiesces VFS, resets POWEROFF! */
+    ctx.base.mock_mono_ns = UINT64_C(3100000000);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p4.slot].state == MICROS_PM_PROCESS_ZOMBIE
+        && fixture.table.records[p4.slot].exit_kind == MICROS_PM_EXIT_SIGNALED
+        && fixture.table.records[p4.slot].exit_code == MICROS_SIGKILL
+        && ctx.vfs_quiesce_count == 1
+        && ctx.system_shutdown_count == 1
+        && ctx.last_shutdown_mode == MICROS_PM_SHUTDOWN_POWEROFF
+        && fixture.coordinator.shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_COMPLETED
+    );
+
+    /* Scenario 2: early exit before deadline triggers immediate reset without waiting for timer */
+    memset(&ctx, 0, sizeof(ctx));
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.base.coordinator = &fixture.coordinator;
+    ctx.base.mock_mono_ns = UINT64_C(4000000000);
+    ep2 = fixture.table.records[1].endpoint;
+    p2 = (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation};
+    ep3 = ep2 + 1U;
+    COORDINATOR_EXPECT(
+        micros_pm_fork_complete(&fixture.table, p2, &fixture.table.records[1].command, 3, ep3, 222, 1, &p3)
+            == MICROS_PM_MODEL_OK
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep3;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 8010;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGTERM);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    msg.reply_token = 8011;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SHUTDOWN_HALT);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_shutdown_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.coordinator.shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE
+    );
+    msg = exit_wait_test_message(ep3, MICROS_PM_MESSAGE_EXIT, 8012, 0);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_exit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && ctx.vfs_quiesce_count == 1
+        && ctx.system_shutdown_count == 1
+        && ctx.last_shutdown_mode == MICROS_PM_SHUTDOWN_HALT
+    );
+
+    /* Scenario 3: IMMEDIATE REBOOT + VFS quiesce failure still completes hardware reset cleanly */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.vfs_quiesce_fail = true;
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.base.coordinator = &fixture.coordinator;
+    ep2 = fixture.table.records[1].endpoint;
+    p2 = (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation};
+    ep3 = ep2 + 1U;
+    COORDINATOR_EXPECT(
+        micros_pm_fork_complete(&fixture.table, p2, &fixture.table.records[1].command, 3, ep3, 223, 1, &p3)
+            == MICROS_PM_MODEL_OK
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    msg.reply_token = 8020;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SHUTDOWN_REBOOT);
+    write_u32_sig(&msg.payload[8], MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_shutdown_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && fixture.table.records[p3.slot].state == MICROS_PM_PROCESS_ZOMBIE
+        && ctx.vfs_quiesce_count == 1
+        && ctx.system_shutdown_count == 1
+        && ctx.last_shutdown_mode == MICROS_PM_SHUTDOWN_REBOOT
+    );
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
@@ -3409,5 +3670,6 @@ bool test_coordinator_nested_independent_wait_replies(void)
         && coordinator_credentials_lifecycle()
         && coordinator_clocks_and_timers_lifecycle()
         && coordinator_ptrace_rusage_and_coredump_lifecycle()
-        && coordinator_ptrace_rusage_review_regressions();
+        && coordinator_ptrace_rusage_review_regressions()
+        && coordinator_production_shutdown_lifecycle();
 }

@@ -35,6 +35,7 @@ int dup(int oldfd);
 int dup2(int oldfd, int newfd);
 int pipe(int pipefd[2]);
 int fsync(int fd);
+void sync(void);
 
 int unlink(const char *pathname);
 int rmdir(const char *pathname);

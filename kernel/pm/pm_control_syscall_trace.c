@@ -3,9 +3,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "arch/riscv64/interrupt.h"
+#include "arch/riscv64/platform.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "lib/runtime/memory.h"
 #include "micros/frame_ownership.h"
+#include "micros/panic.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
@@ -351,6 +354,48 @@ static enum micros_syscall_return handle_trace_resume(
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
+static enum micros_syscall_return handle_shutdown(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    enum micros_pm_control_error err;
+    bool sealed = runtime->bootstrap != NULL
+        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+
+    err = micros_pm_control_shutdown_preflight(
+        runtime->state, runtime->objects, runtime->registry, runtime->handoff,
+        sealed, request->shutdown_mode
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+
+    riscv_timer_interrupt_disable();
+    micros_panic_seize();
+    if (request->shutdown_mode == MICROS_PM_SHUTDOWN_POWEROFF) {
+        uart_write("MICROS_SYSTEM_SHUTDOWN mode=poweroff\n");
+        uart_flush();
+        (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);
+    } else if (request->shutdown_mode == MICROS_PM_SHUTDOWN_REBOOT) {
+        uart_write("MICROS_SYSTEM_SHUTDOWN mode=reboot\n");
+        uart_flush();
+        (void)sbi_system_reset(SBI_RESET_TYPE_COLD_REBOOT, SBI_RESET_REASON_NONE);
+    } else {
+        uart_write("MICROS_SYSTEM_SHUTDOWN mode=halt\n");
+        uart_flush();
+    }
+    for (;;) {
+        __asm__ volatile("wfi");
+    }
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_trace(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -365,6 +410,8 @@ enum micros_syscall_return micros_pm_control_syscall_handle_trace(
         return handle_trace_mem(runtime, request);
     case MICROS_PM_CONTROL_TRACE_RESUME:
         return handle_trace_resume(runtime, request);
+    case MICROS_PM_CONTROL_SHUTDOWN:
+        return handle_shutdown(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);
     }

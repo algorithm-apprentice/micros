@@ -187,7 +187,14 @@ exit auto-detach), cumulative resource usage (`getrusage`, `times`, `wait4`/
 and safe `O_NOFOLLOW` RISC-V64 ELF64 `ET_CORE` dumps (`WCOREDUMP`, VFS
 `WRITE_CORE`) complete the process-lifecycle observability boundary
 ([ADR-0183](adr/0183-process-tracing-resource-usage-and-core-dumps.md),
-`pm-coordinator`, `posix-libc`, `test-qemu-ptrace-coredump`).
+`pm-coordinator`, `posix-libc`, `test-qemu-ptrace-coredump`). Under `SOM-27`,
+production shutdown and reboot (`<sys/reboot.h>` `reboot()`, `<unistd.h>`
+`sync()`, PM root-authorized `SIGTERM` grace -> `SIGKILL` escalation, VFS/MFS
+`QUIESCE` clean unmount, RS reverse-dependency `SHUTDOWN`, and post-seal
+PM-only `PM_CONTROL_SHUTDOWN` OpenSBI SRST poweroff/cold-reboot/halt) replace
+test-only shutdown hooks with full production lifecycle teardown
+([ADR-0184](adr/0184-production-shutdown-and-reboot-policy.md),
+`pm-coordinator`, `vfs-mfs`, `rs-core`, `test-qemu-shutdown`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

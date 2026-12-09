@@ -8,6 +8,8 @@
 #include "micros/mfs.h"
 #include "micros/runtime.h"
 #include "servers/vfs/vfs_file.h"
+#include "servers/vfs/vfs_service_core.h"
+#include "tests/host/mfs_test.h"
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
@@ -834,6 +836,366 @@ static void test_fsync_errors_and_map_file_truncate(void)
     }
 }
 
+static unsigned quiesce_putnodes;
+static unsigned quiesce_fsyncs;
+static unsigned quiesce_unmounts;
+static bool quiesce_fail_unmount_busy;
+
+static micros_runtime_result_t exchange_quiesce(
+    micros_endpoint_t peer, struct micros_ipc_message *message
+)
+{
+    uint32_t type = message->type;
+
+    CHECK(peer == endpoint && load32(message->payload) == MICROS_MFS_PROTOCOL_VERSION);
+    if (type == MICROS_MFS_MESSAGE_FSYNC) {
+        CHECK(load32(message->payload + 8) == 0 && load32(message->payload + 12) == 0);
+        ++quiesce_fsyncs;
+        result_message(message, MICROS_MFS_RESULT_OK);
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (type == MICROS_MFS_MESSAGE_PUTNODE) {
+        ++quiesce_putnodes;
+        result_message(message, MICROS_MFS_RESULT_OK);
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (type == MICROS_MFS_MESSAGE_UNMOUNT) {
+        CHECK(load32(message->payload + 8) == 0 && load32(message->payload + 12) == 0);
+        ++quiesce_unmounts;
+        result_message(message, quiesce_fail_unmount_busy ? MICROS_MFS_RESULT_BUSY : MICROS_MFS_RESULT_OK);
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    CHECK(false);
+    return MICROS_SYSCALL_ABI_STATE;
+}
+
+static enum micros_vfs_backend_status quiesce_mfs_ramfs(
+    void *context, const struct micros_vfs_ramfs_request *request,
+    struct micros_vfs_ramfs_response *response
+)
+{
+    const struct micros_vfs_mfs *mount = context;
+
+    return micros_vfs_mfs_call(mount, request, response);
+}
+
+static struct micros_mfs_state real_mfs_state;
+static struct mfs_test_disk real_mfs_disk;
+static struct micros_mfs_backend real_mfs_backend;
+static uint8_t real_client_buf[256];
+static size_t real_client_len;
+static unsigned real_tty_drain_calls;
+
+static enum micros_vfs_client_result real_client_validate(
+    void *context, micros_endpoint_t source, micros_grant_t grant,
+    size_t offset, size_t length, uint32_t permission
+)
+{
+    (void)context;
+    (void)source;
+    (void)grant;
+    (void)offset;
+    (void)length;
+    (void)permission;
+    return MICROS_VFS_CLIENT_OK;
+}
+
+static enum micros_vfs_backend_status real_async_reply(
+    void *context, const struct micros_vfs_result_action *action
+)
+{
+    (void)context;
+    (void)action;
+    return MICROS_VFS_BACKEND_OK;
+}
+
+static enum micros_vfs_backend_status real_tty_call(
+    void *context, const struct micros_vfs_tty_request *request,
+    struct micros_vfs_tty_response *response
+)
+{
+    struct micros_ipc_message wire = {0};
+
+    (void)context;
+    CHECK(request != NULL && response != NULL && request->operation == MICROS_VFS_TTY_DRAIN);
+    /* Proves QUIESCE builds a wire-valid TTY_DRAIN request (nonzero request_id). */
+    CHECK(micros_vfs_service_build_tty_call(request, &wire) == MICROS_VFS_SERVICE_OK);
+    ++real_tty_drain_calls;
+    *response = (struct micros_vfs_tty_response){
+        .result = real_tty_drain_calls < 3 ? MICROS_TTY_RESULT_AGAIN : MICROS_TTY_RESULT_OK,
+    };
+    return MICROS_VFS_BACKEND_OK;
+}
+
+static enum micros_vfs_backend_grant_result real_grant_create(
+    void *context, micros_endpoint_t grantee, uint8_t *data, size_t length,
+    uint32_t direction, micros_grant_t *grant
+)
+{
+    (void)context;
+    CHECK(grantee == endpoint);
+    real_mfs_disk.grants[1] = (struct mfs_test_grant){data, length, direction};
+    *grant = 1;
+    return MICROS_VFS_BACKEND_GRANT_OK;
+}
+
+static enum micros_vfs_backend_status real_grant_revoke(void *context, micros_grant_t grant)
+{
+    (void)context;
+    CHECK(grant == 1);
+    real_mfs_disk.grants[1] = (struct mfs_test_grant){0};
+    return MICROS_VFS_BACKEND_OK;
+}
+
+static enum micros_vfs_client_result real_client_copy(
+    void *context, enum micros_vfs_client_direction direction, micros_endpoint_t source,
+    micros_grant_t grant, size_t offset, uint8_t *bytes, size_t length
+)
+{
+    (void)context;
+    (void)source;
+    (void)grant;
+    CHECK(offset + length <= sizeof(real_client_buf));
+    if (direction == MICROS_VFS_CLIENT_FROM_APPLICATION) {
+        memcpy(bytes, real_client_buf + offset, length);
+    } else {
+        memcpy(real_client_buf + offset, bytes, length);
+        real_client_len = offset + length;
+    }
+    return MICROS_VFS_CLIENT_OK;
+}
+
+static micros_runtime_result_t real_mfs_exchange(
+    micros_endpoint_t peer, struct micros_ipc_message *message
+)
+{
+    struct micros_ipc_message reply;
+
+    CHECK(peer == endpoint);
+    message->source = MFS_TEST_CLIENT;
+    micros_mfs_handle_request(&real_mfs_state, &real_mfs_backend, message, &reply);
+    reply.source = endpoint;
+    *message = reply;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static void test_mfs_sync_and_quiesce_unmount(void)
+{
+    static struct micros_vfs_state vstate;
+    struct micros_vfs_io mount_backend = io;
+    struct micros_vfs_mfs mount = {.endpoint = endpoint, .io = &io, .exchange = exchange_quiesce};
+    struct micros_vfs_io quiesce_io = {.context = &mount, .ramfs_call = quiesce_mfs_ramfs};
+    struct micros_vfs_result_action action;
+    struct micros_vfs_control_result_action cact;
+    enum micros_vfs_trusted_result attached;
+    const micros_endpoint_t pm_ep = (micros_endpoint_t)0x20001U;
+    const micros_endpoint_t app = (micros_endpoint_t)0x50001U;
+    const micros_endpoint_t app2 = (micros_endpoint_t)0x60001U;
+    const uint64_t reg_node = (UINT64_C(2) << 32) | 4U;
+
+    /* 1. Pre-mount QUIESCE rejected cleanly with CONTROL_RESULT_STATE. */
+    CHECK(micros_vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
+          == MICROS_VFS_CORE_OK);
+    {
+        struct micros_vfs_control_request pre = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_QUIESCE,
+            .source = pm_ep,
+            .reply_token = 9,
+        };
+        CHECK(micros_vfs_handle_control(&vstate, &pre, &quiesce_io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_STATE);
+    }
+
+    /* 2. BUSY unmount fallback triggers whole-volume FSYNC and returns CONTROL_RESULT_IO cleanly. */
+    mount_backend.ramfs_call = test_filesystem_call;
+    vstate.mfs_root = true;
+    calls = 0;
+    bad_root_stat = false;
+    CHECK(micros_vfs_mount(&vstate, &mount_backend) == MICROS_VFS_CORE_OK);
+    CHECK(micros_vfs_attach_console(&vstate, app, 0, &attached) == MICROS_VFS_CORE_OK
+          && attached == MICROS_VFS_TRUSTED_OK);
+    vstate.vnodes[1] = (struct micros_vfs_vnode){
+        .state = MICROS_VFS_VNODE_ACTIVE, .node = reg_node, .mode = MICROS_RAMFS_MODE_REGULAR | 0644U,
+        .local_reference_count = 1, .backend_reference_count = 1, .size = 64,
+    };
+    vstate.open_files[3] = (struct micros_vfs_open_file){
+        .state = MICROS_VFS_OPEN_FILE_ACTIVE, .kind = MICROS_VFS_OBJECT_RAMFS,
+        .access = MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE,
+        .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
+        .reference_count = 1, .vnode = 2,
+    };
+    vstate.processes[0].descriptors[3] = 4;
+
+    quiesce_putnodes = 0;
+    quiesce_fsyncs = 0;
+    quiesce_unmounts = 0;
+    quiesce_fail_unmount_busy = true;
+    {
+        struct micros_vfs_control_request qctrl = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_QUIESCE,
+            .source = pm_ep,
+            .reply_token = 10,
+        };
+        CHECK(micros_vfs_handle_control(&vstate, &qctrl, &quiesce_io, &cact) == MICROS_VFS_CORE_OK
+              && cact.result == MICROS_VFS_CONTROL_RESULT_IO
+              && quiesce_putnodes == 1 && quiesce_unmounts == 1 && quiesce_fsyncs == 1
+              && (vstate.shutdown_flags & MICROS_VFS_SHUTDOWN_UNMOUNTED) == 0
+              && micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
+    }
+    quiesce_fail_unmount_busy = false;
+
+    /* 3. Real end-to-end VFS -> vfs_mfs -> real micros_mfs_handle_request -> mfs_test_disk:
+     *    open file + active pipe waiter -> SYNC -> QUIESCE -> real MFS UNMOUNT (nonzero commit_seq)
+     *    -> post-unmount non-mutating STAT rejected cleanly -> cold reboot -> clean MFS remount
+     *    with MICROS_MFS_MOUNT_FLAG_RECOVERED == 0 and persisted data intact! */
+    memset(&real_mfs_disk, 0, sizeof(real_mfs_disk));
+    real_mfs_backend = mfs_test_backend(&real_mfs_disk);
+    CHECK(micros_mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    {
+        struct micros_ipc_message req = mfs_test_request(MICROS_MFS_MESSAGE_MKFS, (struct mfs_test_node){0});
+        struct micros_ipc_message rep;
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+    }
+    {
+        struct micros_vfs_io real_vfs_io = {
+            .backend_grant_create = real_grant_create,
+            .backend_grant_revoke = real_grant_revoke,
+            .client_validate = real_client_validate,
+            .client_copy = real_client_copy,
+            .tty_call = real_tty_call,
+            .reply_application = real_async_reply,
+        };
+        real_tty_drain_calls = 0;
+        struct micros_vfs_mfs real_mount = {
+            .endpoint = endpoint,
+            .io = &real_vfs_io,
+            .exchange = real_mfs_exchange,
+        };
+        real_vfs_io.context = &real_mount;
+        real_vfs_io.ramfs_call = quiesce_mfs_ramfs;
+
+        CHECK(micros_vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
+              == MICROS_VFS_CORE_OK);
+        vstate.mfs_root = true;
+        CHECK(micros_vfs_mount(&vstate, &real_vfs_io) == MICROS_VFS_CORE_OK);
+        CHECK(micros_vfs_attach_console(&vstate, app, 0, &attached) == MICROS_VFS_CORE_OK
+              && attached == MICROS_VFS_TRUSTED_OK);
+        CHECK(micros_vfs_attach_console(&vstate, app2, 0, &attached) == MICROS_VFS_CORE_OK
+              && attached == MICROS_VFS_TRUSTED_OK);
+
+        /* Open and create /hello, write "CLEAN", leave FD open. */
+        memcpy(real_client_buf, "/hello", 7);
+        {
+            struct micros_vfs_request req = {
+                .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 20,
+                .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+                .mode = 0644, .grant = 1, .path_length = 7,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK && action.descriptor == 3);
+        }
+        memcpy(real_client_buf, "CLEAN", 5);
+        {
+            struct micros_vfs_request req = {
+                .type = MICROS_VFS_MESSAGE_WRITE, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 21, .descriptor = 3, .grant = 1, .count = 5,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK && action.transferred_count == 5);
+        }
+        /* Create a pipe on app2 and park app2 as a blocking pipe reader waiter so QUIESCE must cancel it! */
+        {
+            struct micros_vfs_request req = {
+                .type = MICROS_VFS_MESSAGE_PIPE, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app2, .reply_token = 22,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+            uint32_t rfd = action.descriptor;
+            req = (struct micros_vfs_request){
+                .type = MICROS_VFS_MESSAGE_READ, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app2, .reply_token = 23, .descriptor = rfd, .grant = 1, .count = 4,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && !action.active && vstate.processes[1].waiter_kind == MICROS_VFS_WAITER_PIPE);
+        }
+        /* SYNC against real MFS. */
+        {
+            struct micros_vfs_request req = {
+                .type = MICROS_VFS_MESSAGE_SYNC, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 24,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_OK);
+        }
+        /* QUIESCE cancels pipe waiter, closes open MFS file, calls real MFS UNMOUNT (nonzero commit_seq!). */
+        {
+            struct micros_vfs_control_request qctrl = {
+                .version = MICROS_VFS_PROTOCOL_VERSION,
+                .command = MICROS_VFS_CONTROL_QUIESCE,
+                .source = pm_ep,
+                .reply_token = 25,
+            };
+            CHECK(micros_vfs_handle_control(&vstate, &qctrl, &real_vfs_io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK
+                  && real_tty_drain_calls == 3
+                  && (vstate.shutdown_flags & MICROS_VFS_SHUTDOWN_UNMOUNTED) != 0
+                  && !real_mfs_state.mounted
+                  && vstate.processes[0].descriptors[3] == 0
+                  && vstate.processes[1].waiter_kind == MICROS_VFS_WAITER_NONE
+                  && micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
+            /* Idempotent second QUIESCE succeeds without calling unmounted MFS. */
+            qctrl.reply_token = 26;
+            CHECK(micros_vfs_handle_control(&vstate, &qctrl, &real_vfs_io, &cact) == MICROS_VFS_CORE_OK
+                  && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        }
+        /* Post-unmount non-mutating STAT rejected cleanly (never touches unmounted MFS or traps). */
+        memcpy(real_client_buf, "/hello", 7);
+        {
+            struct micros_vfs_request req = {
+                .type = MICROS_VFS_MESSAGE_STAT, .version = MICROS_VFS_PROTOCOL_VERSION,
+                .source = app, .reply_token = 27, .grant = 1, .path_length = 7,
+            };
+            CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+                  && action.active && action.result == MICROS_VFS_RESULT_READ_ONLY);
+        }
+        /* Simulate cold power-cycle (drops unflushed live blocks, keeps only flushed stable blocks)
+         * and remount MFS: must mount cleanly with MICROS_MFS_MOUNT_FLAG_RECOVERED == 0! */
+        mfs_test_reboot(&real_mfs_disk);
+        CHECK(micros_mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+        {
+            struct micros_ipc_message req = mfs_test_request(MICROS_MFS_MESSAGE_MOUNT, (struct mfs_test_node){0});
+            struct micros_ipc_message rep;
+            struct mfs_test_node root_node;
+            struct mfs_test_node file_node;
+            char name[] = "hello";
+            char readback[8] = {0};
+
+            CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+            CHECK((mfs_test_get32(&rep.payload[20]) & MICROS_MFS_MOUNT_FLAG_RECOVERED) == 0);
+            root_node = mfs_test_reply_node(&rep);
+
+            req = mfs_test_request(MICROS_MFS_MESSAGE_LOOKUP, root_node);
+            real_mfs_disk.grants[1] = (struct mfs_test_grant){name, 5, MICROS_GRANT_PERMISSION_READ};
+            mfs_test_put32(&req.payload[16], 1);
+            mfs_test_put32(&req.payload[20], 5);
+            CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+            file_node = mfs_test_reply_node(&rep);
+
+            req = mfs_test_request(MICROS_MFS_MESSAGE_READ, file_node);
+            real_mfs_disk.grants[1] = (struct mfs_test_grant){readback, 5, MICROS_GRANT_PERMISSION_WRITE};
+            mfs_test_put64(&req.payload[16], 0);
+            mfs_test_put32(&req.payload[24], 5);
+            mfs_test_put32(&req.payload[28], 1);
+            CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+            CHECK(memcmp(readback, "CLEAN", 5) == 0);
+        }
+    }
+}
+
 int main(void)
 {
     test_lookup();
@@ -841,5 +1203,6 @@ int main(void)
     test_symlink_policy();
     test_mfs_mutations_and_fifo();
     test_fsync_errors_and_map_file_truncate();
+    test_mfs_sync_and_quiesce_unmount();
     return EXIT_SUCCESS;
 }

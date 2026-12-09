@@ -31,9 +31,6 @@ struct pm_service_context {
     volatile uint64_t pm_service_data;
     struct micros_pm_coordinator coordinator;
     enum pm_service_coordinator_mode coordinator_mode;
-#ifdef MICROS_PM_SERVICE_TEST
-    struct micros_pm_table initial_table;
-#endif
     _Alignas(4096) uint8_t
         process_snapshot_page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE];
 };
@@ -68,6 +65,8 @@ void pm_service_write_u64_le(uint8_t *bytes, uint64_t value);
 #ifdef MICROS_PM_SERVICE_TEST
 void pm_service_copy_bytes(void *destination, const void *source, size_t size);
 bool pm_service_bytes_equal(const void *left, const void *right, size_t size);
+void pm_service_record_initial_table(const struct micros_pm_table *table);
+bool pm_service_matches_initial_table(const struct micros_pm_table *table);
 void pm_service_fill_bytes(void *storage, size_t size, uint8_t value);
 bool pm_service_bytes_have_value(const void *storage, size_t size, uint8_t value);
 uint64_t pm_service_read_u64_le(const uint8_t *bytes);

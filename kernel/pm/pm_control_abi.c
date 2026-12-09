@@ -439,6 +439,22 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         || arguments->a0 == MICROS_PM_CONTROL_TRACE_RESUME
     ) {
         result = decode_trace_command(arguments, &candidate);
+    } else if (arguments->a0 == MICROS_PM_CONTROL_SHUTDOWN) {
+        if (
+            (arguments->a1 != MICROS_PM_SHUTDOWN_POWEROFF
+                && arguments->a1 != MICROS_PM_SHUTDOWN_REBOOT
+                && arguments->a1 != MICROS_PM_SHUTDOWN_HALT)
+            || arguments->a2 != 0
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate.command = MICROS_PM_CONTROL_SHUTDOWN;
+        candidate.shutdown_mode = (uint32_t)arguments->a1;
+        result = MICROS_SYSCALL_ABI_OK;
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

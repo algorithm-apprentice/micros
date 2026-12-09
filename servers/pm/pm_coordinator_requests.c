@@ -186,6 +186,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_spawn_request(
     if (coordinator->spawn_pending) {
         return MICROS_PM_COORDINATOR_ERROR_STATE;
     }
+    if (coordinator->shutdown_phase != MICROS_PM_SHUTDOWN_PHASE_IDLE) {
+        return build_spawn_response(
+            request.type, request.reply_token, MICROS_PM_RESULT_BUSY, 0, response
+        );
+    }
     pm_common_zero_bytes(&spawn, sizeof(spawn));
     spawn.coordinator = coordinator;
     spawn.backend = backend;

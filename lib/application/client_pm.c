@@ -72,6 +72,7 @@ static bool application_client_pm_result_is_valid(
         || request_type == MICROS_PM_MESSAGE_SETUID
         || request_type == MICROS_PM_MESSAGE_SETGID
         || request_type == MICROS_PM_MESSAGE_GROUPS
+        || request_type == MICROS_PM_MESSAGE_SHUTDOWN
     ) {
         if (
             candidate.pid != 0
@@ -1985,4 +1986,32 @@ enum micros_application_client_error micros_application_ptrace(
         }
     }
     return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_shutdown(
+    uint32_t action,
+    uint32_t flags,
+    uint32_t grace_ms,
+    struct micros_application_pm_result *result
+)
+{
+    struct micros_ipc_message message;
+
+    if (
+        result == NULL
+        || (action != MICROS_PM_SHUTDOWN_POWEROFF
+            && action != MICROS_PM_SHUTDOWN_REBOOT
+            && action != MICROS_PM_SHUTDOWN_HALT)
+        || (flags & ~MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE) != 0
+        || grace_ms > MICROS_PM_SHUTDOWN_GRACE_MAX_MS
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_SHUTDOWN;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], action);
+    application_client_write_u32(&message.payload[8], flags);
+    application_client_write_u32(&message.payload[12], grace_ms);
+    return application_client_pm_job_call(&message, result);
 }

@@ -12,7 +12,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_IN_PROGRESS && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_READ_ONLY && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t count)
@@ -65,6 +65,7 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_SYMLINK:
     case MICROS_VFS_MESSAGE_MKFIFO:
     case MICROS_VFS_MESSAGE_FSYNC:
+    case MICROS_VFS_MESSAGE_SYNC:
     case MICROS_VFS_MESSAGE_CHMOD:
     case MICROS_VFS_MESSAGE_FCHMOD:
     case MICROS_VFS_MESSAGE_CHOWN:

@@ -226,7 +226,7 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_cpu_itimers(
 }
 
 static enum micros_pm_coordinator_error pm_tmr_arm_earliest(
-    struct micros_pm_table *table,
+    struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t mono_ns,
@@ -234,6 +234,7 @@ static enum micros_pm_coordinator_error pm_tmr_arm_earliest(
     bool force_arm
 )
 {
+    struct micros_pm_table *table = coordinator->table;
     bool has_next = false;
     uint64_t min_rem_ns = UINT64_MAX;
     uint64_t next_mono_ns = 0;
@@ -284,6 +285,18 @@ static enum micros_pm_coordinator_error pm_tmr_arm_earliest(
             min_rem_ns = cpu_poll_ns;
         }
     }
+    if (
+        coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE
+        && coordinator->shutdown_deadline_ns != 0
+    ) {
+        uint64_t rem = coordinator->shutdown_deadline_ns > mono_ns
+            ? coordinator->shutdown_deadline_ns - mono_ns : 0;
+
+        if (!has_next || rem < min_rem_ns) {
+            has_next = true;
+            min_rem_ns = rem;
+        }
+    }
     if (has_next) {
         next_mono_ns = UINT64_MAX - mono_ns < min_rem_ns ? UINT64_MAX : mono_ns + min_rem_ns;
         if (next_mono_ns == 0) {
@@ -321,13 +334,16 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
     real_ns = pm_tmr_realtime_ns(mono_ns, table->realtime_offset_ns);
     {
         uint64_t saved_deadline = table->kernel_timer_deadline_ns;
+        uint64_t saved_shutdown_deadline = coordinator->shutdown_deadline_ns;
 
         /* Suppress reentrant kernel timer re-arms while expired entries are still being swept. */
         table->kernel_timer_deadline_ns = 0;
+        coordinator->shutdown_deadline_ns = 0;
 
         err = pm_tmr_sweep_cpu_itimers(coordinator, backend, backend_context);
         if (err != MICROS_PM_COORDINATOR_OK) {
             table->kernel_timer_deadline_ns = saved_deadline;
+            coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
             return err;
         }
 
@@ -430,6 +446,9 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                     );
                     if (err != MICROS_PM_COORDINATOR_OK) {
                         table->kernel_timer_deadline_ns = saved_deadline;
+                        if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE) {
+                            coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
+                        }
                         return err;
                     }
                     (void)died;
@@ -450,13 +469,28 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                 status = backend->reply(backend_context, reply_token, &reply);
                 if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
                     table->kernel_timer_deadline_ns = saved_deadline;
+                    if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE) {
+                        coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
+                    }
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }
         }
         table->kernel_timer_deadline_ns = saved_deadline;
+        if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE) {
+            coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
+        }
     }
-    return pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, force_arm);
+    if (
+        coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE
+        && mono_ns >= coordinator->shutdown_deadline_ns
+    ) {
+        err = pm_shutdown_on_timer_tick(coordinator, backend, backend_context, mono_ns);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+    }
+    return pm_tmr_arm_earliest(coordinator, backend, backend_context, mono_ns, real_ns, force_arm);
 }
 
 enum micros_pm_coordinator_error pm_timer_rearm_kernel(
@@ -470,7 +504,8 @@ enum micros_pm_coordinator_error pm_timer_rearm_kernel(
     enum micros_pm_coordinator_error err;
 
     if (
-        coordinator->table->kernel_timer_deadline_ns == 0
+        (coordinator->table->kernel_timer_deadline_ns == 0
+            && coordinator->shutdown_deadline_ns == 0)
         || backend == NULL
         || backend->clock_read == NULL
         || backend->timer_arm == NULL
@@ -483,7 +518,7 @@ enum micros_pm_coordinator_error pm_timer_rearm_kernel(
     }
     real_ns = pm_tmr_realtime_ns(info.monotonic_ns, coordinator->table->realtime_offset_ns);
     return pm_tmr_arm_earliest(
-        coordinator->table, backend, backend_context, info.monotonic_ns, real_ns, false
+        coordinator, backend, backend_context, info.monotonic_ns, real_ns, false
     );
 }
 
@@ -702,7 +737,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
             );
             return MICROS_PM_COORDINATOR_OK;
         }
-        err = pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, false);
+        err = pm_tmr_arm_earliest(coordinator, backend, backend_context, mono_ns, real_ns, false);
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }
@@ -797,7 +832,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_nanosleep(
             return MICROS_PM_COORDINATOR_OK;
         }
     }
-    err = pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, false);
+    err = pm_tmr_arm_earliest(coordinator, backend, backend_context, mono_ns, real_ns, false);
     if (err != MICROS_PM_COORDINATOR_OK) {
         proc->sleep_reply_token = 0;
         proc->sleep_deadline_ns = 0;
@@ -860,7 +895,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_itimer(
                 }
                 *iv = request->time_val1;
             }
-            err = pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, false);
+            err = pm_tmr_arm_earliest(coordinator, backend, backend_context, mono_ns, real_ns, false);
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
             }
@@ -923,7 +958,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_itimer(
             .interval_ns = request->flags == MICROS_PM_ITIMER_ALARM ? 0 : request->time_val1,
         };
     }
-    err = pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, false);
+    err = pm_tmr_arm_earliest(coordinator, backend, backend_context, mono_ns, real_ns, false);
     if (err != MICROS_PM_COORDINATOR_OK) {
         return err;
     }
@@ -1100,7 +1135,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_posix_timer(
                 );
                 return MICROS_PM_COORDINATOR_OK;
             }
-            err = pm_tmr_arm_earliest(table, backend, backend_context, mono_ns, real_ns, false);
+            err = pm_tmr_arm_earliest(coordinator, backend, backend_context, mono_ns, real_ns, false);
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
             }

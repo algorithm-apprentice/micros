@@ -480,6 +480,21 @@ generation (`PT_NOTE` `NT_PRSTATUS` + `PT_LOAD` stack snapshot) persisted via
 VFS `MICROS_VFS_CONTROL_WRITE_CORE` (16) with `O_NOFOLLOW`, regular-file,
 non-dumpable credential, and `0600 & ~umask` enforcement.
 
+[ADR-0184](../adr/0184-production-shutdown-and-reboot-policy.md) (`SOM-27`)
+adds production shutdown and reboot authority without moving policy into the
+kernel. Root (`euid == 0`) callers invoke `reboot()` (`<sys/reboot.h>`) via
+`MICROS_PM_MESSAGE_SHUTDOWN` (`0x0001001f`). PM rejects non-root callers with
+`EPERM` and duplicate requests or concurrent `spawn`/`fork` with `EBUSY`, fans
+out `SIGTERM` with a bounded hardware-timer grace period (escalating stubborn
+processes to `SIGKILL`), invokes `MICROS_VFS_CONTROL_QUIESCE` (17) to drain
+TTY, lock VFS read-only (`EROFS`), and cleanly unmount MFS (`MICROS_MFS_STATE_CLEAN`
++ `BLK_FLUSH`), and finishes through PM-exclusive post-seal
+`MICROS_PM_CONTROL_SHUTDOWN` (23), which disables timer/PLIC interrupts,
+flushes UART, and invokes OpenSBI SRST (`SHUTDOWN`, `COLD_REBOOT`, or masked
+`HALT`). RS independently supports admin-authorized `MICROS_RS_MESSAGE_SHUTDOWN`
+(`0x0008000a`) to stop managed services in reverse dependency order and
+suppress restarts.
+
 On MFS, VFS walks individual components and releases each temporary inode
 reference as it goes. MFS uses separate grants to BLK and journals each
 mutation before acknowledging it. Applications keep the same descriptor and

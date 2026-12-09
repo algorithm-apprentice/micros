@@ -83,6 +83,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_GETRUSAGE
         && message->type != MICROS_PM_MESSAGE_RLIMIT
         && message->type != MICROS_PM_MESSAGE_PTRACE
+        && message->type != MICROS_PM_MESSAGE_SHUTDOWN
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -418,6 +419,20 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
+    } else if (message->type == MICROS_PM_MESSAGE_SHUTDOWN) {
+        uint32_t sd_flags = read_u32_le(&message->payload[8]);
+        uint32_t grace_ms = read_u32_le(&message->payload[12]);
+
+        if (
+            (flags != MICROS_PM_SHUTDOWN_POWEROFF
+                && flags != MICROS_PM_SHUTDOWN_REBOOT
+                && flags != MICROS_PM_SHUTDOWN_HALT)
+            || (sd_flags & ~MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE) != 0
+            || grace_ms > MICROS_PM_SHUTDOWN_GRACE_MAX_MS
+            || !pm_common_bytes_are_zero(&message->payload[16], 32)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
     } else if (
         message->type == MICROS_PM_MESSAGE_SPAWN
         || message->type == MICROS_PM_MESSAGE_EXEC
@@ -468,6 +483,10 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
         decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
         decoded.grant = read_u32_le(&message->payload[32]);
+    } else if (message->type == MICROS_PM_MESSAGE_SHUTDOWN) {
+        decoded.time_arg0 = flags;
+        decoded.flags = read_u32_le(&message->payload[8]);
+        decoded.signal_number = read_u32_le(&message->payload[12]);
     } else if (message->type == MICROS_PM_MESSAGE_KILL) {
         decoded.flags = 0;
         decoded.signal_number = flags;
@@ -582,6 +601,7 @@ enum micros_pm_model_error micros_pm_build_result(
             || request_type == MICROS_PM_MESSAGE_SETUID
             || request_type == MICROS_PM_MESSAGE_SETGID
             || request_type == MICROS_PM_MESSAGE_GROUPS
+            || request_type == MICROS_PM_MESSAGE_SHUTDOWN
             || request_type == MICROS_PM_MESSAGE_CLOCK
             || request_type == MICROS_PM_MESSAGE_NANOSLEEP
             || request_type == MICROS_PM_MESSAGE_ITIMER

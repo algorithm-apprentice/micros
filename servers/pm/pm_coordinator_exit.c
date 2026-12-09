@@ -171,11 +171,15 @@ static enum micros_pm_coordinator_error run_stopped_exit(
             return error;
         }
     }
-    return pm_job_on_process_exit(
+    error = pm_job_on_process_exit(
         exit->coordinator, exit->backend, exit->context,
         exit->pid, exit->pgid, exit->sid, exit->had_ctty,
         exit->self_was_orphaned, exit->child_slot_mask
     );
+    if (error != MICROS_PM_COORDINATOR_OK) {
+        return error;
+    }
+    return pm_shutdown_on_process_exit(exit->coordinator, exit->backend, exit->context);
 }
 
 static bool exit_backend_is_complete(const struct micros_pm_coordinator_backend *backend)
