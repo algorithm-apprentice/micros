@@ -318,12 +318,16 @@ directory-descriptor (`dirfd`/`dirfd2`) resolution for all POSIX.1-2024
 `symlinkat`, `readlinkat`, `utimensat`, `futimens`, `AT_FDCWD`, `O_SEARCH`,
 `O_EXEC`), real `RAMFS`/`MFS` nanosecond timestamps and `st_nlink` reported by
 extended `STAT`/`FSTAT`, `fchdir()`, and atomic flag creation (`pipe2`,
-`dup3`, `accept4`) while keeping `SOM-28: subprofile_verified` and tracking
-the remaining mandatory Base rows `NYI-11`..`NYI-13`
-([ADR-0198](adr/0198-dirfd-at-syscalls-timestamps-and-atomic-flags.md),
+`dup3`, `accept4`) ([ADR-0198](adr/0198-dirfd-at-syscalls-timestamps-and-atomic-flags.md),
 `ramfs-core`, `vfs-core`, `vfs-service-core`, `vfs-mfs`, `application-client`,
 `posix-libc`, `test-qemu-posix-libc`, `test-qemu-mfs-root`,
-`test-qemu-sockets`).
+`test-qemu-sockets`); and closed `NYI-11` with RV64IMAC assembly non-local
+jumps (`<setjmp.h>`: `setjmp`, `longjmp`, `sigsetjmp`, `siglongjmp`) and shell
+word expansion (`<wordexp.h>`: `wordexp`, `wordfree`) while keeping
+`SOM-28: subprofile_verified` and tracking the remaining mandatory Base rows
+`NYI-12`..`NYI-13`
+([ADR-0199](adr/0199-nonlocal-jumps-and-word-expansion.md), `posix-wordexp`,
+`test-qemu-rt-signals`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
@@ -332,7 +336,7 @@ the remaining mandatory Base rows `NYI-11`..`NYI-13`
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 55 `include/posix/` headers, 22 System Interfaces families, 24 complete Option Groups (zero `subprofile_gaps`), 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)..[ADR-0198](adr/0198-dirfd-at-syscalls-timestamps-and-atomic-flags.md)); full ADR-0081 complete-POSIX exit awaits closing `NYI-11`..`NYI-13` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 57 `include/posix/` headers, 23 System Interfaces families, 24 complete Option Groups (zero `subprofile_gaps`), 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)..[ADR-0199](adr/0199-nonlocal-jumps-and-word-expansion.md)); full ADR-0081 complete-POSIX exit awaits closing `NYI-12`..`NYI-13` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

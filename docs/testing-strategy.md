@@ -440,8 +440,8 @@ ADRs, real `include/posix/` headers and declared symbols, matching `<unistd.h>`
 workflows, zero private-header leaks across pure-POSIX targets, and honest
 ADR-0081 classification (`SOM-28` cannot claim complete conformance while any
 `not_yet_implemented` mandatory Base row or option `subprofile_gaps` remain).
-Unimplemented mandatory Base surfaces (`NYI-11`..`NYI-13`, remaining after
-closing `NYI-01`..`NYI-08`, `NYI-07b`, and `NYI-10`), unclaimed optional/XSI option groups,
+Unimplemented mandatory Base surfaces (`NYI-12`..`NYI-13`, remaining after
+closing `NYI-01`..`NYI-08`, `NYI-07b`, `NYI-10`, and `NYI-11`), unclaimed optional/XSI option groups,
 normative ISO C conditional surfaces, and future platform extensions are
 enumerated separately rather than hidden.
 
