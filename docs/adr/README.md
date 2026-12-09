@@ -214,3 +214,4 @@ to make the project appear more consistent than it was.
 | [0196](0196-complete-posix-2024-base-utilities-and-full-conformance.md) | Complete POSIX.1-2024 Base utilities and full conformance milestone | Accepted |
 | [0197](0197-statvfs-process-priority-and-complete-posix-2024-conformance.md) | Service-backed `statvfs`, process priority, and mandatory Base audit | Accepted |
 | [0198](0198-dirfd-at-syscalls-timestamps-and-atomic-flags.md) | Directory-relative `*at()` VFS interfaces, file timestamps, `fchdir`, and atomic flag syscalls | Accepted |
+| [0199](0199-nonlocal-jumps-and-word-expansion.md) | Non-local jumps (`<setjmp.h>`) and shell word expansion (`<wordexp.h>`) | Accepted |
