@@ -991,7 +991,48 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
             && ramfs_test_read_u64_le(&action.message.payload[32])
                 == (UINT64_C(500) | (UINT64_C(600) << 32))
         );
+        /* SETATTR timestamps (ATIME + MTIME) + STAT metadata query + zero-when-clear check. */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = fixture->state.vfs_endpoint;
+        msg.type = MICROS_RAMFS_MESSAGE_SETATTR;
+        msg.reply_token = 556;
+        ramfs_test_write_u32_le(&msg.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
+        ramfs_test_write_u64_le(&msg.payload[8], cred_h);
+        ramfs_test_write_u32_le(
+            &msg.payload[16], MICROS_RAMFS_SETATTR_ATIME | MICROS_RAMFS_SETATTR_MTIME
+        );
+        ramfs_test_write_u64_le(&msg.payload[32], UINT64_C(1700000001000000123));
+        ramfs_test_write_u64_le(&msg.payload[40], UINT64_C(1700000002000000456));
+        EXPECT_TRUE(ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action));
+        /* Clearing MTIME bit while leaving non-zero mtime_ns is rejected as MALFORMED. */
+        ramfs_test_write_u32_le(&msg.payload[16], MICROS_RAMFS_SETATTR_ATIME);
+        EXPECT_TRUE(
+            ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_MALFORMED)
+        );
+        /* MICROS_RAMFS_MESSAGE_STAT returns stored atime/mtime/ctime, link_count, and mode. */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = fixture->state.vfs_endpoint;
+        msg.type = MICROS_RAMFS_MESSAGE_STAT;
+        msg.reply_token = 557;
+        ramfs_test_write_u32_le(&msg.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
+        ramfs_test_write_u64_le(&msg.payload[8], cred_h);
+        EXPECT_TRUE(
+            ramfs_test_call_expect(fixture, &msg, MICROS_RAMFS_RESULT_OK, &action)
+            && ramfs_test_read_u64_le(&action.message.payload[16]) == UINT64_C(1700000001000000123)
+            && ramfs_test_read_u64_le(&action.message.payload[24]) == UINT64_C(1700000002000000456)
+            && ramfs_test_read_u64_le(&action.message.payload[32]) == UINT64_C(1700000002000000456)
+            && ramfs_test_read_u32_le(&action.message.payload[40]) == 1U
+            && ramfs_test_read_u32_le(&action.message.payload[44])
+                == (MICROS_RAMFS_MODE_REGULAR | UINT32_C(04755))
+        );
         /* Invalid mode bit outside 0x0fff rejected. */
+        memset(&msg, 0, sizeof(msg));
+        msg.source = fixture->state.vfs_endpoint;
+        msg.type = MICROS_RAMFS_MESSAGE_SETATTR;
+        msg.reply_token = 558;
+        ramfs_test_write_u32_le(&msg.payload[0], MICROS_RAMFS_PROTOCOL_VERSION);
+        ramfs_test_write_u64_le(&msg.payload[8], cred_h);
+        ramfs_test_write_u32_le(&msg.payload[16], MICROS_RAMFS_SETATTR_MODE);
         ramfs_test_write_u32_le(&msg.payload[20], UINT32_C(0x1000));
         EXPECT_TRUE(
             ramfs_test_failure_preserves_state(fixture, &msg, MICROS_RAMFS_RESULT_MALFORMED)

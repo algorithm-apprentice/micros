@@ -142,6 +142,7 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_MKSOCK,
     MICROS_VFS_RAMFS_UNMOUNT,
     MICROS_VFS_RAMFS_STATVFS,
+    MICROS_VFS_RAMFS_STAT_META,
 };
 
 enum micros_vfs_tty_operation {
@@ -658,6 +659,8 @@ struct micros_vfs_ramfs_request {
     uint32_t uid;
     uint32_t gid;
     uint32_t attr_mask;
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
     micros_grant_t grant;
     uint32_t length;
     uint32_t count;

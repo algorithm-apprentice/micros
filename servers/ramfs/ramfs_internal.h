@@ -112,6 +112,12 @@ enum micros_ramfs_result ramfs_handle_statvfs(
     struct ramfs_result_fields *fields
 );
 
+enum micros_ramfs_result ramfs_handle_stat(
+    const struct micros_ramfs_state *state,
+    const struct micros_ramfs_request *request,
+    struct ramfs_result_fields *fields
+);
+
 enum micros_ramfs_core_error ramfs_handle_lookup(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,

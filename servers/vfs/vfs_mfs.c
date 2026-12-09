@@ -611,13 +611,17 @@ static bool setattr_node(const struct micros_vfs_mfs *mount,
     struct mfs_reply wire;
 
     if (!node_is_valid(request->node)
-        || (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) != 0) {
+        || (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) != 0
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) == 0 && request->atime_ns != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) == 0 && request->mtime_ns != 0)) {
         return false;
     }
     store32(message.payload + 4, request->attr_mask);
     store32(message.payload + 16, request->mode);
     store32(message.payload + 20, request->uid);
     store32(message.payload + 24, request->gid);
+    store64(message.payload + 32, request->atime_ns);
+    store64(message.payload + 40, request->mtime_ns);
     if (!mfs_exchange(mount, &message, &wire) || !map_result(wire.result, reply)) {
         return false;
     }
@@ -631,6 +635,62 @@ static bool setattr_node(const struct micros_vfs_mfs *mount,
         .result = MICROS_RAMFS_RESULT_OK,
         .node = request->node,
     };
+    return true;
+}
+
+static bool stat_meta_node(const struct micros_vfs_mfs *mount,
+                           const struct micros_vfs_ramfs_request *request,
+                           struct micros_vfs_ramfs_response *reply)
+{
+    struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_STAT, request->node);
+    struct mfs_reply wire;
+    struct micros_mfs_stat info = {0};
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    enum micros_vfs_backend_grant_result grant_result;
+    uint32_t type;
+    bool ok;
+
+    if (!node_is_valid(request->node)) {
+        return false;
+    }
+    grant_result = mount->io->backend_grant_create(
+        mount->io->context, mount->endpoint, (uint8_t *)&info, sizeof(info),
+        MICROS_GRANT_PERMISSION_WRITE, &grant
+    );
+    if (grant_result == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
+        *reply = (struct micros_vfs_ramfs_response){.result = MICROS_RAMFS_RESULT_NO_SPACE};
+        return true;
+    }
+    if (grant_result != MICROS_VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
+        return false;
+    }
+    store32(message.payload + 16, grant);
+    store32(message.payload + 20, sizeof(info));
+    ok = mfs_exchange(mount, &message, &wire);
+    if (mount->io->backend_grant_revoke(mount->io->context, grant) != MICROS_VFS_BACKEND_OK
+        || !ok || !map_result(wire.result, reply)) {
+        return false;
+    }
+    if (wire.result != MICROS_MFS_RESULT_OK) {
+        return true;
+    }
+    type = info.mode & MICROS_MFS_MODE_TYPE_MASK;
+    if (!zero_bytes(message.payload + 12, 36)
+        || info.ino != (uint32_t)request->node + 1U
+        || info.generation != (uint32_t)(request->node >> 32)
+        || (type != MICROS_MFS_MODE_REGULAR && type != MICROS_MFS_MODE_DIRECTORY
+            && type != MICROS_MFS_MODE_SYMLINK && type != MICROS_MFS_MODE_FIFO
+            && type != MICROS_MFS_MODE_SOCKET)
+        || (info.mode & ~(MICROS_MFS_MODE_TYPE_MASK | MICROS_MFS_MODE_PERMISSIONS)) != 0
+        || info.reserved[0] != 0 || info.reserved[1] != 0) {
+        return false;
+    }
+    reply->result = MICROS_RAMFS_RESULT_OK;
+    reply->node = info.atime;
+    reply->file_size = info.mtime;
+    reply->position = info.ctime;
+    reply->count = info.nlink;
+    reply->mode = type | (info.mode & MICROS_RAMFS_MODE_PERMISSIONS);
     return true;
 }
 
@@ -815,6 +875,9 @@ enum micros_vfs_backend_status micros_vfs_mfs_call(
         break;
     case MICROS_VFS_RAMFS_STATVFS:
         ok = statvfs_volume(mount, response);
+        break;
+    case MICROS_VFS_RAMFS_STAT_META:
+        ok = stat_meta_node(mount, request, response);
         break;
     default:
         return MICROS_VFS_BACKEND_INVARIANT;

@@ -59,6 +59,8 @@ struct micros_ramfs_request {
     uint32_t uid;
     uint32_t gid;
     uint32_t attr_mask;
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
     micros_grant_t grant;
     uint32_t length;
     uint32_t count;
@@ -75,6 +77,9 @@ struct micros_ramfs_node {
     uint16_t reserved1;
     uint64_t parent;
     uint64_t size;
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
+    uint64_t ctime_ns;
     uint32_t uid;
     uint32_t gid;
     uint8_t name[MICROS_RAMFS_NAME_MAX];

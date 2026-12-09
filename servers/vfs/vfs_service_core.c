@@ -180,6 +180,8 @@ static uint32_t ramfs_message_type(
         return MICROS_RAMFS_MESSAGE_READLINK;
     case MICROS_VFS_RAMFS_STATVFS:
         return MICROS_RAMFS_MESSAGE_STATVFS;
+    case MICROS_VFS_RAMFS_STAT_META:
+        return MICROS_RAMFS_MESSAGE_STAT;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
     case MICROS_VFS_RAMFS_UNMOUNT:
@@ -366,6 +368,26 @@ static bool ramfs_request_is_exact(
                 : request->mode == 0)
             && ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) != 0 || request->uid == 0)
             && ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 || request->gid == 0)
+            && ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0 || request->atime_ns == 0)
+            && ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0 || request->mtime_ns == 0)
+        );
+    case MICROS_VFS_RAMFS_STAT_META:
+        return (
+            request->node != 0
+            && request->start == 0
+            && request->root == 0
+            && request->file_offset == 0
+            && request->cursor == 0
+            && request->grant_offset == 0
+            && request->mode == 0
+            && request->uid == 0
+            && request->gid == 0
+            && request->attr_mask == 0
+            && request->atime_ns == 0
+            && request->mtime_ns == 0
+            && request->grant == 0
+            && request->length == 0
+            && request->count == 0
         );
     case MICROS_VFS_RAMFS_SYMLINK:
         return (
@@ -493,12 +515,19 @@ static bool ramfs_response_fields_are_exact(
                     response->mode,
                     MICROS_RAMFS_MODE_SOCKET
                 )
-                || (request->operation == MICROS_VFS_RAMFS_LOOKUP
-                    && ramfs_mode_is_canonical(
-                        response->mode,
-                        MICROS_RAMFS_MODE_SYMLINK
-                    ))
+                || ramfs_mode_is_canonical(
+                    response->mode,
+                    MICROS_RAMFS_MODE_SYMLINK
+                )
             )
+        );
+    case MICROS_VFS_RAMFS_STAT_META:
+        return (
+            ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_REGULAR)
+            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_DIRECTORY)
+            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_FIFO)
+            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_SOCKET)
+            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_SYMLINK)
         );
     case MICROS_VFS_RAMFS_CREATE:
         return (
@@ -1583,6 +1612,11 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
         write_u32_le(&built.payload[20], request->mode);
         write_u32_le(&built.payload[24], request->uid);
         write_u32_le(&built.payload[28], request->gid);
+        write_u64_le(&built.payload[32], request->atime_ns);
+        write_u64_le(&built.payload[40], request->mtime_ns);
+        break;
+    case MICROS_VFS_RAMFS_STAT_META:
+        write_u64_le(&built.payload[8], request->node);
         break;
     case MICROS_VFS_RAMFS_UNLINK:
     case MICROS_VFS_RAMFS_RMDIR:

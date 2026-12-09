@@ -290,6 +290,28 @@ enum micros_ramfs_result ramfs_handle_statvfs(
     return MICROS_RAMFS_RESULT_OK;
 }
 
+enum micros_ramfs_result ramfs_handle_stat(
+    const struct micros_ramfs_state *state,
+    const struct micros_ramfs_request *request,
+    struct ramfs_result_fields *fields
+)
+{
+    const struct micros_ramfs_node *node;
+    uint16_t slot;
+    enum micros_ramfs_result result;
+
+    result = ramfs_resolve_referenced_node(state, request->node, &slot, &node);
+    if (result != MICROS_RAMFS_RESULT_OK) {
+        return result;
+    }
+    fields->node = node->atime_ns;
+    fields->file_size = node->mtime_ns;
+    fields->position = node->ctime_ns;
+    fields->count = node->link_count;
+    fields->mode = node->mode;
+    return MICROS_RAMFS_RESULT_OK;
+}
+
 enum micros_ramfs_result ramfs_handle_putnode(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request
