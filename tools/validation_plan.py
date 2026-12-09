@@ -1577,6 +1577,10 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/test_kernel_directory_layout.py',
  'tests/host/application_client_test.c',
  'tests/host/posix_libc_test.c',
+ 'docs/conformance/posix-2024-capability-matrix.json',
+ 'docs/conformance/posix-2024-capability-matrix.md',
+ 'tools/check_posix_conformance.py',
+ 'tests/host/test_check_posix_conformance.py',
  'tests/host/posix_sysdb_test.c',
  'tests/host/tty_ldisc_test.c',
  'tests/host/posix_shell_test.c',
@@ -2919,6 +2923,8 @@ def append_unique(commands, command):
 
 
 def is_document(path):
+    if path == "docs/conformance/posix-2024-capability-matrix.md":
+        return False
     return path.endswith(".md") or path.startswith(".github/instructions/")
 
 

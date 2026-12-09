@@ -821,6 +821,17 @@ int isatty(int fd)
     return 1;
 }
 
+pid_t _Fork(void)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err = micros_posix_fork_call(&res);
+
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return (pid_t)res.pid;
+}
+
 pid_t fork(void)
 {
     struct micros_application_pm_result res = {0};

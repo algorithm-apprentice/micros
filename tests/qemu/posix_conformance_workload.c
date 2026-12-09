@@ -98,6 +98,14 @@ struct tcp_frame_hdr {
     uint32_t csum;
 };
 
+static void tcp_srv_fail(struct tcp_srv_ctx *ctx)
+{
+    (void)pthread_mutex_lock(&ctx->mu);
+    ctx->failed = 1;
+    (void)pthread_cond_signal(&ctx->cv);
+    (void)pthread_mutex_unlock(&ctx->mu);
+}
+
 static void *tcp_server_thread(void *arg)
 {
     struct tcp_srv_ctx *ctx = (struct tcp_srv_ctx *)arg;
@@ -105,38 +113,47 @@ static void *tcp_server_thread(void *arg)
     char go = 'R';
 
     if (write_full_fd(ctx->ready_pipe_w, &go, 1) != 0) {
-        ctx->failed = 1;
+        tcp_srv_fail(ctx);
         return NULL;
     }
     for (int round = 0; round < 2; ++round) {
         struct pollfd pfd = {.fd = ctx->listen_fd, .events = POLLIN, .revents = 0};
+        int prc;
         int cfd;
 
-        if (poll(&pfd, 1, 5000) != 1 || (pfd.revents & POLLIN) == 0) {
-            ctx->failed = 1;
-            break;
+        do {
+            prc = poll(&pfd, 1, 5000);
+        } while (prc < 0 && errno == EINTR);
+        if (prc != 1 || (pfd.revents & POLLIN) == 0) {
+            tcp_srv_fail(ctx);
+            return NULL;
         }
-        cfd = accept(ctx->listen_fd, NULL, NULL);
+        do {
+            cfd = accept(ctx->listen_fd, NULL, NULL);
+        } while (cfd < 0 && errno == EINTR);
         if (cfd < 0) {
-            ctx->failed = 1;
-            break;
+            tcp_srv_fail(ctx);
+            return NULL;
         }
         for (int msg = 0; msg < 3; ++msg) {
             struct tcp_frame_hdr hdr;
             uint32_t expect;
 
             if (read_full_fd(cfd, &hdr, sizeof(hdr)) != 0 || hdr.len > sizeof(payload)) {
-                ctx->failed = 1;
-                break;
+                (void)close(cfd);
+                tcp_srv_fail(ctx);
+                return NULL;
             }
             if (read_full_fd(cfd, payload, hdr.len) != 0) {
-                ctx->failed = 1;
-                break;
+                (void)close(cfd);
+                tcp_srv_fail(ctx);
+                return NULL;
             }
             expect = fnv1a_u32(payload, hdr.len);
             if (expect != hdr.csum) {
-                ctx->failed = 1;
-                break;
+                (void)close(cfd);
+                tcp_srv_fail(ctx);
+                return NULL;
             }
             for (size_t i = 0; i < hdr.len; ++i) {
                 payload[i] ^= 0x5AU;
@@ -146,8 +163,9 @@ static void *tcp_server_thread(void *arg)
                 write_full_fd(cfd, &hdr, sizeof(hdr)) != 0
                 || write_full_fd(cfd, payload, hdr.len) != 0
             ) {
-                ctx->failed = 1;
-                break;
+                (void)close(cfd);
+                tcp_srv_fail(ctx);
+                return NULL;
             }
         }
         (void)close(cfd);
@@ -159,16 +177,65 @@ static void *tcp_server_thread(void *arg)
     return NULL;
 }
 
+static __attribute__((noinline)) bool verify_sigpipe_epipe(void)
+{
+    int sp[2] = {-1, -1};
+    char byte = 'x';
+    ssize_t w;
+
+    if (pipe(sp) != 0) return false;
+    (void)close(sp[0]);
+    errno = 0;
+    w = write(sp[1], &byte, 1);
+    (void)close(sp[1]);
+    return w == -1 && errno == EPIPE;
+}
+
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+static __attribute__((noinline)) bool verify_rwlock_clocklock(void)
+{
+    pthread_rwlock_t rw;
+    struct timespec dl;
+
+    if (pthread_rwlock_init(&rw, NULL) != 0) return false;
+    if (clock_gettime(CLOCK_MONOTONIC, &dl) != 0) {
+        (void)pthread_rwlock_destroy(&rw);
+        return false;
+    }
+    dl.tv_sec += 1;
+    if (pthread_rwlock_clockrdlock(&rw, CLOCK_MONOTONIC, &dl) != 0) {
+        (void)pthread_rwlock_destroy(&rw);
+        return false;
+    }
+    if (pthread_rwlock_unlock(&rw) != 0) {
+        (void)pthread_rwlock_destroy(&rw);
+        return false;
+    }
+    if (pthread_rwlock_clockwrlock(&rw, CLOCK_MONOTONIC, &dl) != 0) {
+        (void)pthread_rwlock_destroy(&rw);
+        return false;
+    }
+    if (pthread_rwlock_unlock(&rw) != 0) {
+        (void)pthread_rwlock_destroy(&rw);
+        return false;
+    }
+    return pthread_rwlock_destroy(&rw) == 0;
+}
+#endif
+
 static __attribute__((noinline)) bool workload_mt_tcp_service(void)
 {
     struct sigaction sa;
+    struct sigaction old_sa;
+    bool sigpipe_saved = false;
     struct sockaddr_in addr;
     socklen_t alen = (socklen_t)sizeof(addr);
     int pfd[2] = {-1, -1};
     int lfd = -1;
     struct tcp_srv_ctx ctx;
+    bool mu_init = false;
+    bool cv_init = false;
     pthread_t th;
-    bool joined = false;
     bool ok = false;
     char ready = 0;
     int opt = 1;
@@ -176,10 +243,16 @@ static __attribute__((noinline)) bool workload_mt_tcp_service(void)
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = SIG_IGN;
     (void)sigemptyset(&sa.sa_mask);
-    if (sigaction(SIGPIPE, &sa, NULL) != 0) return false;
+    if (sigaction(SIGPIPE, &sa, &old_sa) != 0) return false;
+    sigpipe_saved = true;
+
+    if (!verify_sigpipe_epipe()) goto done;
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+    if (!verify_rwlock_clocklock()) goto done;
+#endif
 
     lfd = socket(AF_INET, SOCK_STREAM, 0);
-    if (lfd < 0) return false;
+    if (lfd < 0) goto done;
     (void)setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &opt, (socklen_t)sizeof(opt));
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -197,14 +270,11 @@ static __attribute__((noinline)) bool workload_mt_tcp_service(void)
     memset(&ctx, 0, sizeof(ctx));
     ctx.listen_fd = lfd;
     ctx.ready_pipe_w = pfd[1];
-    if (pthread_mutex_init(&ctx.mu, NULL) != 0 || pthread_cond_init(&ctx.cv, NULL) != 0) {
-        goto done;
-    }
-    if (pthread_create(&th, NULL, tcp_server_thread, &ctx) != 0) {
-        (void)pthread_cond_destroy(&ctx.cv);
-        (void)pthread_mutex_destroy(&ctx.mu);
-        goto done;
-    }
+    if (pthread_mutex_init(&ctx.mu, NULL) != 0) goto done;
+    mu_init = true;
+    if (pthread_cond_init(&ctx.cv, NULL) != 0) goto done;
+    cv_init = true;
+    if (pthread_create(&th, NULL, tcp_server_thread, &ctx) != 0) goto done;
     if (read_full_fd(pfd[0], &ready, 1) != 0 || ready != 'R') {
         goto join_out;
     }
@@ -212,9 +282,17 @@ static __attribute__((noinline)) bool workload_mt_tcp_service(void)
     ok = true;
     for (int round = 0; round < 2 && ok; ++round) {
         int cfd = socket(AF_INET, SOCK_STREAM, 0);
+        int crc;
 
-        if (cfd < 0 || connect(cfd, (const struct sockaddr *)&addr, (socklen_t)sizeof(addr)) != 0) {
-            if (cfd >= 0) (void)close(cfd);
+        if (cfd < 0) {
+            ok = false;
+            break;
+        }
+        do {
+            crc = connect(cfd, (const struct sockaddr *)&addr, (socklen_t)sizeof(addr));
+        } while (crc != 0 && errno == EINTR);
+        if (crc != 0) {
+            (void)close(cfd);
             ok = false;
             break;
         }
@@ -258,22 +336,19 @@ static __attribute__((noinline)) bool workload_mt_tcp_service(void)
         (void)pthread_cond_wait(&ctx.cv, &ctx.mu);
     }
     (void)pthread_mutex_unlock(&ctx.mu);
-    if (ctx.failed || ctx.served != 2) {
-        ok = false;
-    }
 
 join_out:
     (void)pthread_join(th, NULL);
-    joined = true;
-    (void)pthread_cond_destroy(&ctx.cv);
-    (void)pthread_mutex_destroy(&ctx.mu);
-done:
-    if (!joined) {
-        /* Already cleaned up */
+    if (ctx.failed || ctx.served != 2) {
+        ok = false;
     }
+done:
+    if (cv_init) (void)pthread_cond_destroy(&ctx.cv);
+    if (mu_init) (void)pthread_mutex_destroy(&ctx.mu);
     if (pfd[0] >= 0) (void)close(pfd[0]);
     if (pfd[1] >= 0) (void)close(pfd[1]);
     if (lfd >= 0) (void)close(lfd);
+    if (sigpipe_saved) (void)sigaction(SIGPIPE, &old_sa, NULL);
     return ok;
 }
 
@@ -298,6 +373,38 @@ static int lock_region(int fd, short type, off_t start, off_t len)
         return -1;
     }
     return 0;
+}
+
+static __attribute__((noinline)) bool verify_ledger_contents(int ledger_fd)
+{
+    unsigned char raw[50];
+    bool seen[2][5];
+
+    memset(seen, 0, sizeof(seen));
+    if (lseek(ledger_fd, 0, SEEK_SET) != 0 || read_full_fd(ledger_fd, raw, sizeof(raw)) != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < 10; ++i) {
+        const unsigned char *rec = raw + i * 5U;
+        int w;
+        int iter;
+
+        if (rec[0] != 'W' || rec[2] != ':' || rec[4] != '\n') {
+            return false;
+        }
+        w = (int)(rec[1] - '0');
+        iter = (int)(rec[3] - '0');
+        if (w < 0 || w > 1 || iter < 0 || iter > 4 || seen[w][iter]) {
+            return false;
+        }
+        seen[w][iter] = true;
+    }
+    for (int w = 0; w < 2; ++w) {
+        for (int iter = 0; iter < 5; ++iter) {
+            if (!seen[w][iter]) return false;
+        }
+    }
+    return true;
 }
 
 static __attribute__((noinline)) bool workload_mp_shm_sem_flock(const char *scratch_dir)
@@ -341,7 +448,11 @@ static __attribute__((noinline)) bool workload_mp_shm_sem_flock(const char *scra
 
         (void)fflush(stdout);
         (void)fflush(stderr);
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+        pid = (w == 1) ? _Fork() : fork();
+#else
         pid = fork();
+#endif
         if (pid < 0) goto reap;
         if (pid == 0) {
             /* Mutate private COW variable; parent must retain original value. */
@@ -390,7 +501,13 @@ reap:
             || board->worker_sum[1] != 15U
             || fstat(ledger_fd, &lst) != 0
             || lst.st_size != 50
+            || S_TYPEISSHM(&lst) != 0
+            || S_TYPEISSEM(&lst) != 0
+            || S_TYPEISMQ(&lst) != 0
+            || !verify_ledger_contents(ledger_fd)
             || getrusage(RUSAGE_CHILDREN, &ru) != 0
+            || ru.ru_utime.tv_sec < 0 || ru.ru_utime.tv_usec < 0 || ru.ru_utime.tv_usec >= 1000000
+            || ru.ru_stime.tv_sec < 0 || ru.ru_stime.tv_usec < 0 || ru.ru_stime.tv_usec >= 1000000
         ) {
             ok = false;
         }
@@ -425,14 +542,61 @@ static bool check_posix_option(int sc_name, long compile_val)
     return rt > 0 || (rt == -1 && errno == 0);
 }
 
+static __attribute__((noinline)) bool workload_uname_check(void)
+{
+    struct utsname *uts = (struct utsname *)malloc(sizeof(*uts));
+    bool ok;
+
+    if (uts == NULL) return false;
+    ok = (uname(uts) == 0 && uts->sysname[0] != '\0');
+    free(uts);
+    return ok;
+}
+
+#if defined(_POSIX_MESSAGE_PASSING) && _POSIX_MESSAGE_PASSING > 0
+static __attribute__((noinline)) bool workload_mqueue_check(void)
+{
+    char mq_name[64];
+    struct mq_attr attr;
+    mqd_t mq;
+    char msg_buf[64];
+    unsigned int prio = 0;
+    ssize_t rlen;
+    bool mq_ok = false;
+
+    if (sysconf(_SC_MESSAGE_PASSING) < 200809L) {
+        return false;
+    }
+    (void)snprintf(mq_name, sizeof(mq_name), "/mc_%ld_mq", (long)getpid());
+    (void)mq_unlink(mq_name);
+    memset(&attr, 0, sizeof(attr));
+    attr.mq_maxmsg = 8;
+    attr.mq_msgsize = 64;
+    mq = mq_open(mq_name, O_RDWR | O_CREAT | O_EXCL, 0600, &attr);
+    if (mq == (mqd_t)-1) return false;
+    if (mq_send(mq, "low", 3, 1U) == 0 && mq_send(mq, "high", 4, 9U) == 0) {
+        rlen = mq_receive(mq, msg_buf, sizeof(msg_buf), &prio);
+        if (rlen == 4 && memcmp(msg_buf, "high", 4) == 0 && prio == 9U) {
+            rlen = mq_receive(mq, msg_buf, sizeof(msg_buf), &prio);
+            if (rlen == 3 && memcmp(msg_buf, "low", 3) == 0 && prio == 1U) {
+                mq_ok = true;
+            }
+        }
+    }
+    (void)mq_close(mq);
+    (void)mq_unlink(mq_name);
+    return mq_ok;
+}
+#endif
+
 static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
 {
     regex_t re;
     regmatch_t pm[3];
-    struct utsname uts;
     struct timespec t0;
     struct timespec t1;
     struct timespec req = {.tv_sec = 0, .tv_nsec = 10000000L};
+    struct timespec rem;
 
     /* Verify core POSIX.1-2024 compile-time vs runtime sysconf consistency. */
     if (
@@ -472,8 +636,7 @@ static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
         || !check_posix_option(_SC_SPAWN, _POSIX_SPAWN)
         || !check_posix_option(_SC_MEMLOCK, _POSIX_MEMLOCK)
         || !check_posix_option(_SC_TYPED_MEMORY_OBJECTS, _POSIX_TYPED_MEMORY_OBJECTS)
-        || uname(&uts) != 0
-        || uts.sysname[0] == '\0'
+        || !workload_uname_check()
     ) {
         return false;
     }
@@ -483,37 +646,8 @@ static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
     }
 
 #if defined(_POSIX_MESSAGE_PASSING) && _POSIX_MESSAGE_PASSING > 0
-    if (sysconf(_SC_MESSAGE_PASSING) < 200809L) {
+    if (!workload_mqueue_check()) {
         return false;
-    }
-    {
-        char mq_name[64];
-        struct mq_attr attr;
-        mqd_t mq;
-        char msg_buf[64];
-        unsigned int prio = 0;
-        ssize_t rlen;
-        bool mq_ok = false;
-
-        (void)snprintf(mq_name, sizeof(mq_name), "/mc_%ld_mq", (long)getpid());
-        (void)mq_unlink(mq_name);
-        memset(&attr, 0, sizeof(attr));
-        attr.mq_maxmsg = 8;
-        attr.mq_msgsize = 64;
-        mq = mq_open(mq_name, O_RDWR | O_CREAT | O_EXCL, 0600, &attr);
-        if (mq == (mqd_t)-1) return false;
-        if (mq_send(mq, "low", 3, 1U) == 0 && mq_send(mq, "high", 4, 9U) == 0) {
-            rlen = mq_receive(mq, msg_buf, sizeof(msg_buf), &prio);
-            if (rlen == 4 && memcmp(msg_buf, "high", 4) == 0 && prio == 9U) {
-                rlen = mq_receive(mq, msg_buf, sizeof(msg_buf), &prio);
-                if (rlen == 3 && memcmp(msg_buf, "low", 3) == 0 && prio == 1U) {
-                    mq_ok = true;
-                }
-            }
-        }
-        (void)mq_close(mq);
-        (void)mq_unlink(mq_name);
-        if (!mq_ok) return false;
     }
 #endif
 
@@ -533,12 +667,15 @@ static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
     }
     regfree(&re);
 
-    /* Monotonic clock + nanosleep */
-    if (
-        clock_gettime(CLOCK_MONOTONIC, &t0) != 0
-        || nanosleep(&req, NULL) != 0
-        || clock_gettime(CLOCK_MONOTONIC, &t1) != 0
-    ) {
+    /* Monotonic clock + nanosleep (with EINTR remainder retry) */
+    if (clock_gettime(CLOCK_MONOTONIC, &t0) != 0) {
+        return false;
+    }
+    while (nanosleep(&req, &rem) != 0) {
+        if (errno != EINTR) return false;
+        req = rem;
+    }
+    if (clock_gettime(CLOCK_MONOTONIC, &t1) != 0) {
         return false;
     }
     if ((t1.tv_sec - t0.tv_sec) * INT64_C(1000000000) + (t1.tv_nsec - t0.tv_nsec) < INT64_C(10000000)) {

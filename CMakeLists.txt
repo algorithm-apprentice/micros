@@ -3407,6 +3407,11 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_options(posix_conformance_workload_test PRIVATE -pthread)
     target_link_options(posix_conformance_workload_test PRIVATE -pthread)
+    include(CheckLibraryExists)
+    check_library_exists(rt mq_open "" MICROS_HOST_HAVE_LIBRT)
+    if(MICROS_HOST_HAVE_LIBRT)
+        target_link_libraries(posix_conformance_workload_test PRIVATE rt)
+    endif()
     add_executable(
         pm_service_request_test
         tests/host/pm_service_request_test.c

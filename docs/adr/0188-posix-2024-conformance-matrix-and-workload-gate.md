@@ -1,8 +1,8 @@
-# ADR-0188: Versioned POSIX.1-2024 Conformance Matrix, Profile, and Unchanged Workload Gate (SOM-28)
+# ADR-0188: Versioned POSIX.1-2024 Capability Matrix, Subprofile Baseline, and Unchanged Workload Gate (SOM-28)
 
 - Status: Accepted
 - Date: 2026-12-09
-- Milestone: Milestone 11 (Complete POSIX Conformance, `SOM-28`)
+- Milestone: Milestone 11 (POSIX Conformance Infrastructure and Subprofile Baseline, `SOM-28`)
 - Related:
   - [ADR-0080](0080-minix-structural-and-algorithmic-baseline.md)
   - [ADR-0081](0081-complete-posix-compatible-system-goal.md)
@@ -16,137 +16,184 @@
 
 With `SOM-01` through `SOM-27` completed across Milestones 7-10, `micros`
 delivers the microkernel, dynamic control-plane services (`DS`, `SCHED`, `RS`,
-`IRQ`), persistent `BLK`/`MFS` storage, full Milestone 9 POSIX System
-Interfaces (`fork` COW, `exec`, signals, job control, credentials, clocks and
-CPU timers, descriptors/locks/symlinks/`poll`/`select`, termios/PTYs,
+`IRQ`), persistent `BLK`/`MFS` storage, Milestone 9 POSIX System Interfaces
+(`fork`/`_Fork` COW, `exec`, signals, job control, credentials, clocks and CPU
+timers, descriptors/locks/symlinks/`poll`/`select`, termios/PTYs,
 `mmap`/`shm_open`, semaphores/mqueues, `<pthread.h>`, `AF_UNIX`/`AF_INET`
-sockets, `ptrace`/`rusage`/ELF64 core dumps, production shutdown/reboot,
-load accounting and system inspection), the complete POSIX.1-2024 shell
-(`user/posix_sh/`), and both core (`user/posix_utils/`) and specialized
-(`user/posix_ext_utils/`) POSIX utilities suites.
+sockets, `ptrace`/`rusage`/ELF64 core dumps, production shutdown/reboot, load
+accounting and system inspection), the pure-POSIX shell (`user/posix_sh/`),
+core (`user/posix_utils/`) and specialized (`user/posix_ext_utils/`) POSIX
+utilities suites, and `/bin/ps`.
 
-[ADR-0081](0081-complete-posix-compatible-system-goal.md) requires that
-Milestone 11 (`SOM-28`) replace prose summaries with:
+[ADR-0081](0081-complete-posix-compatible-system-goal.md) requires replacing
+prose status claims with a versioned, machine-audited POSIX.1-2024
+(`IEEE Std 1003.1-2024` / Base Specifications Issue 8) capability matrix that:
 
-1. a versioned POSIX.1-2024 (`IEEE Std 1003.1-2024` / Base Specifications
-   Issue 8) capability matrix linking every claimed capability row to real
-   headers, implementation files, Accepted ADRs, native tests, and RISC-V64
-   QEMU gates;
-2. an explicit conformance profile naming claimed option groups and honestly
-   marking unimplemented optional, XSI, or future extension surfaces without
-   unsupported claims;
-3. compile-time `<unistd.h>` `_POSIX_*` feature-test macros and runtime
-   `sysconf(_SC_*)` queries matching the declared conformance profile; and
-4. representative unchanged standard POSIX C17 applications (zero `micros/*.h`
-   includes, zero `#ifdef __micros__` branches) that compile and execute
-   identically on both host Linux and RISC-V64 `micros` under QEMU.
+1. links every verified capability row to real headers, symbols, implementation
+   paths, Accepted ADRs, native tests, and RISC-V64 QEMU workflows;
+2. explicitly marks every unimplemented mandatory Base interface or bounded
+   limit as `not_yet_implemented` (never disguising mandatory Base gaps as
+   optional or conditionally inapplicable);
+3. explicitly distinguishes verified subprofile conformance from full ADR-0081
+   complete-POSIX exit, which remains gated on closing every remaining
+   `not_yet_implemented` mandatory Base row; and
+4. proves representative unchanged standard POSIX C17 applications (zero
+   project-private includes, zero `#ifdef __micros__` branches) compile and
+   execute identically on both host Linux and RISC-V64 `micros` under QEMU.
 
 ## Decision
 
-### 1. Explicit POSIX.1-2024 Feature-Test Macros and `sysconf()` Queries
+### 1. Explicit POSIX.1-2024 Feature-Test Macros, `sysconf()` Queries, and Missing Core Symbols
 
-Extend `include/posix/unistd.h` and `lib/posix/posix_sysconf.c` with the
-standard POSIX.1-2024 feature-test macros matching every completely implemented
-option group (`_POSIX_VERSION = 202405L`, `_POSIX2_VERSION = 202405L`,
-`_POSIX_JOB_CONTROL = 1`, `_POSIX_SAVED_IDS = 1`, `_POSIX_THREADS = 202405L`,
-`_POSIX_THREAD_ATTR_STACKADDR = 202405L`,
-`_POSIX_THREAD_ATTR_STACKSIZE = 202405L`,
-`_POSIX_THREAD_PROCESS_SHARED = 202405L`, `_POSIX_TIMERS = 202405L`,
-`_POSIX_MONOTONIC_CLOCK = 202405L`, `_POSIX_CLOCK_SELECTION = 202405L`,
-`_POSIX_TIMEOUTS = 202405L`, `_POSIX_MAPPED_FILES = 202405L`,
-`_POSIX_MEMORY_PROTECTION = 202405L`, `_POSIX_SHARED_MEMORY_OBJECTS = 202405L`,
-`_POSIX_SEMAPHORES = 202405L`, `_POSIX_MESSAGE_PASSING = 202405L`,
-`_POSIX_FSYNC = 202405L`, `_POSIX_BARRIERS = 202405L`,
-`_POSIX_SPIN_LOCKS = 202405L`, `_POSIX_READER_WRITER_LOCKS = 202405L`,
-`_POSIX_REGEXP = 1`, `_POSIX_SHELL = 1`) and explicit `-1` macros and matching
-`sysconf(_SC_*)` queries (returning `-1` without setting `errno`) for unclaimed
-or partial optional groups (`_POSIX_THREAD_SAFE_FUNCTIONS`, `_POSIX_CPUTIME`,
-`_POSIX_THREAD_CPUTIME`, `_POSIX_REALTIME_SIGNALS`, `_POSIX_ASYNCHRONOUS_IO`,
-`_POSIX_PRIORITIZED_IO`, `_POSIX_SYNCHRONIZED_IO`, `_POSIX_RAW_SOCKETS`,
-`_POSIX_IPV6`, `_POSIX_SPAWN`, `_POSIX_MEMLOCK`,
-`_POSIX_TYPED_MEMORY_OBJECTS`), without defining `_XOPEN_UNIX`.
+Extend `include/posix/` and `lib/posix/` with:
 
-Every claimed option group is audited against its exact IEEE Std 1003.1-2024
-required function set: partially implemented optional groups (for example,
-`CLOCK_PROCESS_CPUTIME_ID`/`CLOCK_THREAD_CPUTIME_ID` without
-`clock_getcpuclockid`/`pthread_getcpuclockid`, or reentrant `*_r` lookup/string
-functions without calendar `gmtime_r`/`localtime_r` and `flockfile`) remain
-explicitly `-1` rather than overclaimed.
+- Standard POSIX.1-2024 feature-test macros in `include/posix/unistd.h` and
+  matching `sysconf(_SC_*)` handlers in `lib/posix/posix_sysconf.c`:
+  - 23 positive profile macros (`_POSIX_VERSION = 202405L`,
+    `_POSIX2_VERSION = 202405L`, `_POSIX_JOB_CONTROL = 1`,
+    `_POSIX_SAVED_IDS = 1`, `_POSIX_THREADS = 202405L`,
+    `_POSIX_THREAD_ATTR_STACKADDR = 202405L`,
+    `_POSIX_THREAD_ATTR_STACKSIZE = 202405L`,
+    `_POSIX_THREAD_PROCESS_SHARED = 202405L`, `_POSIX_TIMERS = 202405L`,
+    `_POSIX_MONOTONIC_CLOCK = 202405L`, `_POSIX_CLOCK_SELECTION = 202405L`,
+    `_POSIX_TIMEOUTS = 202405L`, `_POSIX_MAPPED_FILES = 202405L`,
+    `_POSIX_MEMORY_PROTECTION = 202405L`, `_POSIX_SHARED_MEMORY_OBJECTS = 202405L`,
+    `_POSIX_SEMAPHORES = 202405L`, `_POSIX_MESSAGE_PASSING = 202405L`,
+    `_POSIX_FSYNC = 202405L`, `_POSIX_BARRIERS = 202405L`,
+    `_POSIX_SPIN_LOCKS = 202405L`, `_POSIX_READER_WRITER_LOCKS = 202405L`,
+    `_POSIX_REGEXP = 1`, `_POSIX_SHELL = 1`), and
+  - 12 explicit `(-1)` macros whose `sysconf(_SC_*)` queries return `-1`
+    without modifying `errno` (`_POSIX_THREAD_SAFE_FUNCTIONS`, `_POSIX_CPUTIME`,
+    `_POSIX_THREAD_CPUTIME`, `_POSIX_REALTIME_SIGNALS`,
+    `_POSIX_ASYNCHRONOUS_IO`, `_POSIX_PRIORITIZED_IO`,
+    `_POSIX_SYNCHRONIZED_IO`, `_POSIX_RAW_SOCKETS`, `_POSIX_IPV6`,
+    `_POSIX_SPAWN`, `_POSIX_MEMLOCK`, `_POSIX_TYPED_MEMORY_OBJECTS`), while
+    leaving `_XOPEN_UNIX` undefined and returning `-1` with `errno = EINVAL`
+    for unknown `_SC_*` names.
+- Missing Issue 8 symbols closing gaps in the verified option groups:
+  - `S_TYPEISMQ(buf)`, `S_TYPEISSEM(buf)`, and `S_TYPEISSHM(buf)` in
+    `include/posix/sys/stat.h`;
+  - `pthread_rwlock_clockrdlock()` and `pthread_rwlock_clockwrlock()` in
+    `include/posix/pthread.h` and `lib/posix/posix_pthread_sync.c`; and
+  - async-signal-safe `_Fork()` in `include/posix/unistd.h` and
+    `lib/posix/posix_unistd.c`.
+
+Within the 21 positive option groups, 17 (`JOB`, `SAVED_IDS`, `TSA`, `TSS`,
+`TSH`, `MON`, `CS`, `TMO`, `MF`, `MPR`, `SHM`, `SEM`, `FSC`, `BAR`, `SPI`,
+`RWL`, `REGEXP`) are symbol-complete in the subprofile, while 4 (`THR`, `TMR`,
+`MSG`, `SHELL`) carry explicitly enumerated `subprofile_gaps` (`sigwait` and
+robust mutexes for `THR`, `SIGEV_THREAD` for `TMR`/`MSG`, and libc `system()`/
+`popen()`/`pclose()` for `SHELL`) recorded directly in the capability matrix.
 
 ### 2. Machine-Auditable Versioned Capability Matrix (`docs/conformance/`)
 
 Commit the canonical machine-readable capability matrix and synchronized
-human-readable report:
+pure-ASCII Markdown report:
 
 - `docs/conformance/posix-2024-capability-matrix.json` (schema version `1.0`,
-  targeting `IEEE Std 1003.1-2024`, Issue 8)
-- `docs/conformance/posix-2024-capability-matrix.md` (pure ASCII rendered table
-  covering System Interfaces, Option Groups, Shell & Utilities, Unclaimed
-  Optional/XSI/Future Surfaces, and `SOM-01`..`SOM-28` closure mapping)
+  `conformance_scope: "posix_2024_subprofile_baseline"`)
+- `docs/conformance/posix-2024-capability-matrix.md` (rendered deterministically
+  from the JSON source)
 - `tools/check_posix_conformance.py` and
-  `tests/host/test_check_posix_conformance.py`: programmatically verify on
-  every host test run that:
-  - every claimed ADR exists and is `Accepted`;
-  - every claimed public header exists under `include/posix/` and declares
-    every claimed symbol/macro;
-  - every claimed `_POSIX_*` / `_SC_*` option constant in the profile matches
-    `include/posix/unistd.h` and `lib/posix/posix_sysconf.c`;
-  - every claimed implementation path, native CTest (in `CMakeLists.txt`), and
-    QEMU workflow (in `CMakePresets.json` and `tools/validation_plan.py`)
-    actually exists;
-  - every `SOM-01`..`SOM-28` entry is accounted for in the manifest and matrix;
-  - zero `micros/*.h` includes appear in the pure-POSIX userland suites or
-    unchanged POSIX probes/workloads; and
-  - the Markdown report stays synchronized with the JSON matrix.
+  `tests/host/test_check_posix_conformance.py` (wired into both `--tier fast`
+  and `tools/validation_plan.py` `HOST_UNIT_ONLY_INPUTS`): programmatically
+  verify on every run that:
+  - every cited ADR exists in `docs/adr/README.md` with status `Accepted`;
+  - every `.h` file under `include/posix/` is covered by at least one
+    `system_interfaces` row and declares every claimed symbol/macro;
+  - every `_POSIX_*`/`_POSIX2_*` feature-test macro in `include/posix/unistd.h`
+    (excluding `_POSIX_VDISABLE`) is accounted for in `profile` with exact
+    compile-time values, matching `sysconf(_SC_*)` return values, no `errno`
+    mutation on known `_SC_*` queries, and `errno = EINVAL` on `default`;
+  - every evidence list (`adrs`, `headers`, `required_symbols`,
+    `implementations`, `native_tests`, `qemu_workflows`, `applets`) is
+    non-empty and resolves to live files, CTests in `CMakeLists.txt`, and QEMU
+    workflows in `CMakePresets.json` and `tools/validation_plan.py`;
+  - zero project-private `#include` paths or `__micros__` target guards appear
+    in any listed pure-POSIX target (`user/posix_sh/`, `user/posix_utils/`,
+    `user/posix_ext_utils/`, and the pure-POSIX QEMU probes/workloads);
+  - the **ADR-0081 honesty invariant** holds: neither `conformance_scope` nor
+    `SOM-28` may claim `"posix_2024_complete"` / `"complete"` while any
+    `not_yet_implemented` mandatory Base row or `subprofile` option gap exists;
+    and
+  - `docs/conformance/posix-2024-capability-matrix.md` matches the rendered
+    JSON output byte-for-byte.
 
-### 3. Honest Conformance Boundary (Zero Unsupported Claims)
+### 3. Honest Conformance Boundary Under ADR-0081
 
-Per [ADR-0081](0081-complete-posix-compatible-system-goal.md), the capability
-matrix explicitly separates:
+Per [ADR-0081](0081-complete-posix-compatible-system-goal.md), the matrix
+strictly separates five non-verified classifications without mislabeling
+mandatory Base items as optional:
 
-- **Verified Implemented Rows**: every mandatory microkernel/service/libc/shell/
-  utility family and claimed POSIX.1-2024 option group backed by live native
-  and RISC-V64 QEMU evidence.
-- **Conditionally Inapplicable / Unclaimed Optional & XSI Surfaces**:
-  explicitly enumerated with normative IEEE Std 1003.1-2024 conditions/option
-  codes (including `<math.h>`/`<fenv.h>` floating-point math on RV64IMAC
-  without FPU/soft-float, `<dlfcn.h>` dynamic linking, `<aio.h>`/`<spawn.h>`/
-  `<iconv.h>`, IPv6 and external NIC packet transport beyond loopback,
-  non-`C`/`POSIX` multibyte locales, XSI-only utilities such as `vi`/`ed`/`m4`/
-  `make`/`c17`, and multi-hart SMP). These remain tracked as optional/future
-  extensions rather than hidden omissions.
+- **`not_yet_implemented` (mandatory IEEE Std 1003.1-2024 Base surfaces
+  remaining before complete ADR-0081 exit, `NYI-01`..`NYI-08`)**: `<aio.h>`,
+  realtime signals (`sigqueue`/`sigtimedwait`/`sigwaitinfo`/`SIGRTMIN..MAX`),
+  remaining Base thread/signal/timer/shell-libc gaps (`sigpending`, `sigwait`,
+  `SIGEV_THREAD`, robust mutexes, `system`, `popen`/`pclose`), broken-down
+  calendar time (`struct tm`/`gmtime_r`/`localtime_r`/`mktime`/`strftime`/
+  `tzset`) and stdio stream locking (`flockfile`/`getc_unlocked`/`rand_r`/
+  `getlogin_r`), floating-point math/environment (`<math.h>`, `<fenv.h>`,
+  `%f`/`%e`/`%g`), `<dlfcn.h>`/`<iconv.h>`/`<wchar.h>`/`<wctype.h>`, remaining
+  mandatory Base utilities beyond `/bin/sh`, `/bin/putils`, `/bin/xutils`, and
+  `/bin/ps` (`ed`, `bc`, `m4`, `lp`, `mailx`, `dd`, `od`, `expr`, `printf`,
+  `date`, `chown`, `chgrp`, `uname`, `tty`, `stty`, `nohup`, `nice`, `df`,
+  `du`, `comm`, `join`, `paste`, `fold`, `split`, `expand`, `unexpand`,
+  `cksum`, `getconf`, `patch`, `realpath`, `readlink`, `file`, `pr`, `tsort`,
+  `locale`, `logger`, `mkfifo`, `pathchk`, etc.), and bounded educational limits
+  below POSIX minimums (`OPEN_MAX=16`, `_SC_CHILD_MAX=16`, `SEM_NSEMS_MAX=8`,
+  `PTHREAD_KEYS_MAX=32`, `PTHREAD_THREADS_MAX=16`).
+- **`unclaimed_optional` (`OPT-01`..`OPT-05`)**: genuinely optional Option
+  Groups (`PIO`, `SIO`, `SPN`, `ML`, `TYM`, `IP6`, `RS`, `CPT`, `TCT`, and
+  `SD`/`CD`/`UP`/`BE` utilities `c17`/`make`/`lex`/`yacc`/`vi`/`uucp`).
+- **`unclaimed_xsi` (`XSI-01`)**: X/Open System Interfaces (`_XOPEN_UNIX`
+  undefined).
+- **`conditionally_inapplicable` (`COND-01`..`COND-02`)**: strictly limited to
+  normative ISO C17 / IEEE Std 1003.1-2024 optional conditions
+  (`__STDC_NO_COMPLEX__` for `<complex.h>` and ISO C Annex F
+  `__STDC_IEC_559__`).
+- **`future_platform_extension` (`FUT-01`)**: external VirtIO/physical NIC
+  driver beyond loopback and multi-hart SMP / 1:1 kernel threads (permanent
+  non-prerequisites per ADR-0081).
 
 ### 4. Dual-Target Unchanged Representative Workload (`posix-conformance-workload` & `test-qemu-posix-conformance`)
 
 Add a representative, unchanged standard POSIX C17 multi-subsystem application
-`tests/qemu/posix_conformance_workload.c` (zero `micros/*.h`, zero target
-`#ifdef`s) that compiles and passes identically on **both**:
+`tests/qemu/posix_conformance_workload.c` (zero project-private includes, zero
+`#ifdef __micros__` branches) that compiles and passes identically on **both**:
 
 1. host Linux under ASan/UBSan (`posix-conformance-workload` CTest), and
 2. RISC-V64 `micros` under QEMU (`test-qemu-posix-conformance`, verifying
    exact `resources=baseline`).
 
-The workload exercises three integrated real-world application patterns:
+The workload exercises:
 
-1. **Multithreaded loopback TCP + pipe service**: `<pthread.h>` worker and
-   client threads exchanging framed messages over `AF_INET` loopback TCP
-   (`socket`/`bind`/`listen`/`accept`/`connect`/`poll`) with `pthread_mutex_t`
-   and `pthread_cond_t` coordination and `SIGPIPE` isolation.
+1. **Multithreaded loopback TCP + pipe service**: `<pthread.h>` server/client
+   exchanging framed FNV-1a checksummed messages over `AF_INET` loopback TCP
+   (`socket`/`bind`/`listen`/`accept`/`connect`/`poll`) with mutex/condvar
+   coordination, `SIGPIPE`/`EPIPE` isolation with disposition save/restore, and
+   `pthread_rwlock_clockrdlock`/`pthread_rwlock_clockwrlock` when
+   `_POSIX_VERSION >= 202405L`.
 2. **Multiprocess COW worker pool with shared memory, named semaphores, and
-   advisory record locks**: `fork()` workers coordinating through `shm_open()`
-   + `MAP_SHARED` `mmap()`, named `<semaphore.h>` (`sem_open`/`sem_wait`/
-   `sem_post`/`sem_unlink`), `fcntl(F_SETLKW)` cross-process byte-range locks
-   on a shared ledger file, `waitpid()`, and `getrusage(RUSAGE_CHILDREN)`.
+   advisory record locks**: `fork()` and `_Fork()` workers coordinating through
+   `shm_open()` + `MAP_SHARED` `mmap()`, named `<semaphore.h>`, `fcntl(F_SETLKW)`
+   cross-process byte-range locks with full 50-byte record content verification,
+   `S_TYPEISSHM`/`S_TYPEISSEM`/`S_TYPEISMQ`, `waitpid()`, and
+   `getrusage(RUSAGE_CHILDREN)` field validation.
 3. **POSIX profile, IPC, regex/glob, and timer runtime check**: `<mqueue.h>`
    priority message queue round-trip, `<regex.h>` ERE capture + `<fnmatch.h>`
-   matching, `<time.h>` `clock_gettime`/`nanosleep`, and runtime `sysconf()`
-   verification of all claimed POSIX.1-2024 option queries.
+   matching, `<time.h>` `clock_gettime`/`nanosleep` with `EINTR` remainder
+   retry, and compile-time `_POSIX_*` vs runtime `sysconf(_SC_*)` consistency
+   across all 35 profile macros.
 
 ## Consequences
 
-- Closes `SOM-28` and completes Milestone 11's machine-audited POSIX.1-2024
-  conformance matrix and unchanged cross-platform workload evidence.
-- Any future removal or regression of a claimed header symbol, CTest, QEMU
-  workflow, or pure-POSIX boundary fails `test_check_posix_conformance.py`
-  automatically.
+- Establishes Milestone 11's machine-audited POSIX.1-2024 capability matrix,
+  verified subprofile baseline (`SOM-28: subprofile_verified`), and unchanged
+  dual-target workload gate without making an unsupported complete-POSIX claim
+  under [ADR-0081](0081-complete-posix-compatible-system-goal.md).
+- Any future removal or regression of a claimed header symbol, profile macro,
+  CTest, QEMU workflow, pure-POSIX boundary, or Markdown sync fails
+  `test_check_posix_conformance.py` automatically, and full ADR-0081 completion
+  cannot be declared until `NYI-01`..`NYI-08` and all option `subprofile_gaps`
+  are resolved.
 - Zero changes to kernel, VM, PM, VFS, TTY, RAMFS, or MFS ABI boundaries.

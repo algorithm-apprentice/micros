@@ -144,6 +144,20 @@ class ValidationPlanTests(unittest.TestCase):
             validation_plan.plan(["docs/testing-strategy.md"], "pr"),
         )
 
+    def test_posix_conformance_matrix_markdown_and_json_select_host_units(self):
+        for path in (
+            "docs/conformance/posix-2024-capability-matrix.md",
+            "docs/conformance/posix-2024-capability-matrix.json",
+            "tools/check_posix_conformance.py",
+            "tests/host/test_check_posix_conformance.py",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual([], validation_plan.affected_workflows([path]))
+                self.assertIn(
+                    validation_plan.workflow("test-unit-fast"),
+                    validation_plan.plan([path], "fast"),
+                )
+
     def test_fast_ipc_runs_one_component(self):
         commands = validation_plan.plan(["kernel/ipc.c"], "fast")
         self.assertEqual(validation_plan.UNIT_FAST, commands[0])

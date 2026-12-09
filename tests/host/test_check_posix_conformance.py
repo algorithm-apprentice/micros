@@ -21,11 +21,13 @@ def build_minimal_repo(root: Path) -> dict:
     )
     (root / "docs/research").mkdir(parents=True)
     (root / "docs/research/posix-staged-omission-manifest.md").write_text(
-        "| SOM-01 | Test item | a | b | c | d | e |\n",
+        "| SOM-01 | Test item | a | Complete (ADR-0188) | c | d | e |\n"
+        "| SOM-28 | Conformance | a | Subprofile baseline verified (ADR-0188) | c | d | e |\n",
         encoding="ascii",
     )
     (root / "include/posix").mkdir(parents=True)
     (root / "include/posix/unistd.h").write_text(
+        "#define _POSIX_VDISABLE 0\n"
         "#define _POSIX_VERSION 202405L\n"
         "#define _POSIX2_VERSION 202405L\n"
         "#define _POSIX_SHELL 1\n"
@@ -39,6 +41,12 @@ def build_minimal_repo(root: Path) -> dict:
     )
     (root / "lib/posix").mkdir(parents=True)
     (root / "lib/posix/posix_sysconf.c").write_text(
+        "static long helper(int name) {\n"
+        "    switch (name) {\n"
+        "    case _SC_SHELL: return -99;\n"
+        "    default: return -1;\n"
+        "    }\n"
+        "}\n"
         "long sysconf(int name) {\n"
         "    switch (name) {\n"
         "    case _SC_VERSION:\n"
@@ -50,6 +58,7 @@ def build_minimal_repo(root: Path) -> dict:
         "    case _SC_SPAWN:\n"
         "        return -1;\n"
         "    default:\n"
+        "        errno = EINVAL;\n"
         "        return -1;\n"
         "    }\n"
         "}\n",
@@ -76,6 +85,7 @@ def build_minimal_repo(root: Path) -> dict:
     matrix = {
         "schema_version": "1.0",
         "standard": "IEEE Std 1003.1-2024",
+        "conformance_scope": "posix_2024_subprofile_baseline",
         "architecture": "riscv64",
         "conformance_adr": "0188",
         "profile": {
@@ -112,6 +122,7 @@ def build_minimal_repo(root: Path) -> dict:
                 "code": "SHELL",
                 "macro": "_POSIX_SHELL",
                 "sysconf": "_SC_SHELL",
+                "conformance": "complete",
                 "adrs": ["0188"],
                 "headers": ["include/posix/unistd.h"],
                 "required_symbols": ["_POSIX_SHELL"],
@@ -133,11 +144,17 @@ def build_minimal_repo(root: Path) -> dict:
         ],
         "unclaimed_and_conditional": [
             {
-                "id": "UNCLAIMED-01",
+                "id": "NYI-01",
+                "surface": "Async I/O",
+                "posix_condition": "Mandatory Base",
+                "classification": "not_yet_implemented",
+            },
+            {
+                "id": "OPT-01",
                 "surface": "POSIX Spawn",
                 "posix_condition": "Optional group SPN (_POSIX_SPAWN = -1)",
                 "classification": "unclaimed_optional",
-            }
+            },
         ],
         "som_closure": [
             {
@@ -146,7 +163,14 @@ def build_minimal_repo(root: Path) -> dict:
                 "adrs": ["0188"],
                 "native_tests": ["posix-conformance-workload"],
                 "qemu_workflows": ["test-qemu-posix-conformance"],
-            }
+            },
+            {
+                "som_id": "SOM-28",
+                "status": "subprofile_verified",
+                "adrs": ["0188"],
+                "native_tests": ["posix-conformance-workload"],
+                "qemu_workflows": ["test-qemu-posix-conformance"],
+            },
         ],
     }
     write_matrix_and_markdown(root, matrix)
@@ -154,13 +178,14 @@ def build_minimal_repo(root: Path) -> dict:
 
 
 def write_matrix_and_markdown(root: Path, matrix: dict) -> None:
+    adr_index = check_posix_conformance.parse_adr_index(root)
     (root / "docs/conformance").mkdir(parents=True, exist_ok=True)
     (root / check_posix_conformance.MATRIX_RELATIVE_PATH).write_text(
         json.dumps(matrix, indent=2) + "\n",
         encoding="ascii",
     )
     (root / check_posix_conformance.MARKDOWN_RELATIVE_PATH).write_text(
-        check_posix_conformance.render_markdown(matrix),
+        check_posix_conformance.render_markdown(matrix, adr_index),
         encoding="ascii",
     )
 
@@ -170,7 +195,7 @@ class PosixConformanceMatrixTest(unittest.TestCase):
         errors = check_posix_conformance.validate_repository(ROOT)
         self.assertEqual([], errors)
 
-    def test_synthetic_baseline_passes(self):
+    def test_synthetic_baseline_passes_with_helper_switch_above_sysconf(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build_minimal_repo(root)
@@ -193,7 +218,7 @@ class PosixConformanceMatrixTest(unittest.TestCase):
             errors = check_posix_conformance.validate_repository(root)
             self.assertTrue(any("nonexistent_api" in e for e in errors))
 
-    def test_detects_macro_and_sysconf_return_mismatch(self):
+    def test_detects_macro_and_sysconf_return_and_errno_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build_minimal_repo(root)
@@ -203,7 +228,7 @@ class PosixConformanceMatrixTest(unittest.TestCase):
                 "    case _SC_VERSION: return _POSIX_VERSION;\n"
                 "    case _SC_2_VERSION: return _POSIX2_VERSION;\n"
                 "    case _SC_SHELL: return -1;\n"
-                "    case _SC_SPAWN: return 202405L;\n"
+                "    case _SC_SPAWN: errno = ENOSYS; return -1;\n"
                 "    default: return -1;\n"
                 "    }\n"
                 "}\n",
@@ -211,7 +236,42 @@ class PosixConformanceMatrixTest(unittest.TestCase):
             )
             errors = check_posix_conformance.validate_repository(root)
             self.assertTrue(any("_SC_SHELL" in e for e in errors))
-            self.assertTrue(any("_SC_SPAWN" in e for e in errors))
+            self.assertTrue(any("_SC_SPAWN" in e and "must not modify errno" in e for e in errors))
+            self.assertTrue(any("default branch must set errno = EINVAL" in e for e in errors))
+
+    def test_detects_uncovered_unistd_posix_macro(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build_minimal_repo(root)
+            unistd = root / "include/posix/unistd.h"
+            unistd.write_text(
+                unistd.read_text(encoding="ascii") + "#define _POSIX_UNTRACKED 1\n",
+                encoding="ascii",
+            )
+            errors = check_posix_conformance.validate_repository(root)
+            self.assertTrue(any("_POSIX_UNTRACKED" in e for e in errors))
+
+    def test_detects_premature_complete_claim_while_nyi_remains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            matrix = build_minimal_repo(root)
+            matrix["conformance_scope"] = "posix_2024_complete"
+            matrix["som_closure"][1]["status"] = "complete"
+            write_matrix_and_markdown(root, matrix)
+            errors = check_posix_conformance.validate_repository(root)
+            self.assertTrue(any("cannot be 'posix_2024_complete'" in e for e in errors))
+            self.assertTrue(any("SOM-28" in e and "subprofile_verified" in e for e in errors))
+
+    def test_detects_empty_evidence_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            matrix = build_minimal_repo(root)
+            matrix["system_interfaces"][0]["native_tests"] = []
+            matrix["option_groups"][0]["qemu_workflows"] = []
+            write_matrix_and_markdown(root, matrix)
+            errors = check_posix_conformance.validate_repository(root)
+            self.assertTrue(any("system_interfaces.POSIX-SI-01" in e and "native_tests" in e for e in errors))
+            self.assertTrue(any("option_groups.SHELL" in e and "qemu_workflows" in e for e in errors))
 
     def test_detects_non_accepted_adr_and_missing_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -231,11 +291,12 @@ class PosixConformanceMatrixTest(unittest.TestCase):
             root = Path(tmp)
             build_minimal_repo(root)
             (root / "user/posix_sh/sh.c").write_text(
-                '#include "micros/runtime.h"\n#ifdef __micros__\n#endif\nconst char *a = "true";\n',
+                '#include "lib/posix/posix_internal.h"\n#include "../common.h"\n'
+                '#ifdef __micros__\n#endif\nconst char *a = "true";\n',
                 encoding="ascii",
             )
             errors = check_posix_conformance.validate_repository(root)
-            self.assertTrue(any("private micros/ include" in e for e in errors))
+            self.assertTrue(any("project-private include" in e for e in errors))
             self.assertTrue(any("__micros__ guard" in e for e in errors))
 
     def test_detects_markdown_out_of_sync(self):

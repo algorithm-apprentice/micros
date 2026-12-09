@@ -220,20 +220,24 @@ arithmetic, `find` with `-exec {} +` and `-L` loop detection, `xargs`,
 Myers-SES `diff`, and `ustar`/`cpio` `pax` with `-s` and path-traversal
 hardening) completes Milestone 10
 ([ADR-0187](adr/0187-specialized-posix-utilities-xutils.md), `posix-ext-utils`,
-`test-qemu-posix-ext-utils`). Under `SOM-28`, Milestone 11 delivers the
+`test-qemu-posix-ext-utils`). Under `SOM-28`, Milestone 11 Phase 1 delivers the
 machine-audited versioned POSIX.1-2024 capability matrix
 ([`posix-2024-capability-matrix.md`](conformance/posix-2024-capability-matrix.md),
 [`posix-2024-capability-matrix.json`](conformance/posix-2024-capability-matrix.json)),
 explicit `<unistd.h>` `_POSIX_*` feature-test macros and `sysconf(_SC_*)`
-runtime profile (honestly marking unclaimed/partial optional groups `-1` and
-leaving `_XOPEN_UNIX` undefined), automated matrix and zero-private-header
-verification (`tools/check_posix_conformance.py`,
+runtime profile (honestly marking unclaimed/unimplemented groups `-1` and
+leaving `_XOPEN_UNIX` undefined), missing Issue 8 symbols (`S_TYPEIS*`,
+`pthread_rwlock_clock{rd,wr}lock`, `_Fork`), automated matrix and
+zero-private-header verification (`tools/check_posix_conformance.py`,
 `tests/host/test_check_posix_conformance.py`), and the dual-target unchanged
 representative POSIX.1-2024 workload (`tests/qemu/posix_conformance_workload.c`,
 passing identically as both the host ASan/UBSan `posix-conformance-workload`
 CTest and the RISC-V64 QEMU `test-qemu-posix-conformance` gate with exact
-`resources=baseline`), closing all 28 staged-omission items `SOM-01`..`SOM-28`
-([ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)).
+`resources=baseline`), establishing a verified POSIX.1-2024 subprofile baseline
+with `SOM-01`..`SOM-27` complete while honestly tracking the remaining mandatory
+Base rows (`NYI-01`..`NYI-08`) and option `subprofile_gaps` open before full
+[ADR-0081](adr/0081-complete-posix-compatible-system-goal.md) complete-POSIX
+exit ([ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
@@ -242,7 +246,7 @@ CTest and the RISC-V64 QEMU `test-qemu-posix-conformance` gate with exact
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestones 7-11 (`SOM-01`..`SOM-28`) complete: `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, full Milestone 9 POSIX System Interfaces, pure-POSIX shell (`/bin/sh`) and utility suites (`/bin/putils`, `/bin/xutils`, `/bin/ps`), and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)) | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, Milestone 9 POSIX System Interfaces, 3 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)); full ADR-0081 complete-POSIX exit awaits `NYI-01`..`NYI-08` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

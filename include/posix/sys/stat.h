@@ -19,6 +19,10 @@
 #define S_ISLNK(m) (((m) & S_IFMT) == S_IFLNK)
 #define S_ISSOCK(m) (((m) & S_IFMT) == S_IFSOCK)
 
+#define S_TYPEISMQ(buf) ((void)(buf), 0)
+#define S_TYPEISSEM(buf) ((void)(buf), 0)
+#define S_TYPEISSHM(buf) ((void)(buf), 0)
+
 #define S_ISUID 04000U
 #define S_ISGID 02000U
 #define S_ISVTX 01000U

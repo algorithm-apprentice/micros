@@ -56,6 +56,7 @@ int ttyname_r(int fd, char *name, size_t size);
 #define _POSIX_VDISABLE 0
 
 pid_t fork(void);
+pid_t _Fork(void);
 _Noreturn void _exit(int status);
 int execve(const char *pathname, char *const argv[], char *const envp[]);
 int execv(const char *pathname, char *const argv[]);
