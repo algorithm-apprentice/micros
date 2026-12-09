@@ -7,6 +7,7 @@
 #include <time.h>
 
 uint64_t micros_pthread_owner_id(bool pshared);
+bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx);
 bool micros_pthread_cancel_is_pending(void);
 void micros_pthread_mark_progress(void);
 int micros_pthread_wait_step(

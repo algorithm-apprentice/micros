@@ -189,7 +189,9 @@ int micros_posix_errno_from_client(enum micros_application_client_error error)
     X(MICROS_POSIX_ECONNREFUSED, "Connection refused") \
     X(MICROS_POSIX_EHOSTUNREACH, "No route to host") \
     X(MICROS_POSIX_EALREADY, "Operation already in progress") \
-    X(MICROS_POSIX_EINPROGRESS, "Operation now in progress")
+    X(MICROS_POSIX_EINPROGRESS, "Operation now in progress") \
+    X(MICROS_POSIX_EOWNERDEAD, "Owner died") \
+    X(MICROS_POSIX_ENOTRECOVERABLE, "State not recoverable")
 
 static const uint8_t strerror_codes[] = {
 #define ERRSTR_CODE(code, msg) (uint8_t)(code),

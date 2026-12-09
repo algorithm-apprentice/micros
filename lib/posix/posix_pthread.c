@@ -443,6 +443,133 @@ static int pt_sigmask_hook(int how, const sigset_t *set, sigset_t *oldset, bool 
     return pt_sigmask_update(how, set, oldset, deliver);
 }
 
+static sigset_t pt_sigpending_hook(void)
+{
+    if (pthread_current != NULL) {
+        return pthread_current->sig_pending & MICROS_SIGNAL_ALL_MASK;
+    }
+    return 0;
+}
+
+static int pt_consume_local_pending(sigset_t wait_set, siginfo_t *info_out)
+{
+    if (pthread_current == NULL) {
+        return 0;
+    }
+    sigset_t ready = pthread_current->sig_pending & wait_set & MICROS_SIGNAL_ALL_MASK;
+
+    if (ready == 0) {
+        return 0;
+    }
+    for (int s = 1; s < NSIG; ++s) {
+        if ((ready & MICROS_SIGNAL_BIT((uint32_t)s)) != 0) {
+            pthread_current->sig_pending &= ~MICROS_SIGNAL_BIT((uint32_t)s);
+            if (info_out != NULL) {
+                memset(info_out, 0, sizeof(*info_out));
+                info_out->si_signo = s;
+                info_out->si_code = SI_USER;
+                info_out->si_pid = getpid();
+                info_out->si_uid = geteuid();
+            }
+            return s;
+        }
+    }
+    return 0;
+}
+
+static int pt_sigwait_hook(
+    sigset_t wait_set,
+    bool has_timeout,
+    const struct timespec *timeout,
+    siginfo_t *info_out
+)
+{
+    struct micros_application_sigwait_result res = {0};
+    enum micros_application_client_error err;
+    uint64_t tsec = has_timeout ? (uint64_t)timeout->tv_sec : 0;
+    uint64_t tnsec = has_timeout ? (uint64_t)timeout->tv_nsec : 0;
+
+    pthread_testcancel();
+    if (pt_consume_local_pending(wait_set, info_out) != 0) {
+        micros_pthread_mark_progress();
+        return 0;
+    }
+    if (pthread_live_count <= 1) {
+        err = micros_application_sigtimedwait(wait_set, has_timeout, tsec, tnsec, &res);
+        pthread_testcancel();
+        if (err != MICROS_APPLICATION_CLIENT_OK) {
+            return micros_posix_errno_from_client(err);
+        }
+        if (res.result != MICROS_PM_RESULT_OK) {
+            return micros_posix_errno_from_pm(res.result);
+        }
+        if (info_out != NULL) {
+            memset(info_out, 0, sizeof(*info_out));
+            info_out->si_signo = (int)res.signo;
+            info_out->si_code = res.si_code;
+            info_out->si_pid = (pid_t)res.si_pid;
+            info_out->si_uid = (uid_t)res.si_uid;
+            info_out->si_value.sival_ptr = (void *)(uintptr_t)res.si_value;
+        }
+        return 0;
+    }
+
+    struct timespec deadline = {0, 0};
+    sig_atomic_t epoch = micros_posix_signal_epoch;
+
+    if (has_timeout) {
+        struct timespec now = {0, 0};
+
+        (void)clock_gettime(CLOCK_MONOTONIC, &now);
+        deadline.tv_sec = now.tv_sec + timeout->tv_sec;
+        deadline.tv_nsec = now.tv_nsec + timeout->tv_nsec;
+        if (deadline.tv_nsec >= 1000000000L) {
+            deadline.tv_sec += 1;
+            deadline.tv_nsec -= 1000000000L;
+        }
+    }
+    for (;;) {
+        pthread_testcancel();
+        if (pt_consume_local_pending(wait_set, info_out) != 0) {
+            micros_pthread_mark_progress();
+            return 0;
+        }
+        err = micros_application_sigtimedwait(wait_set, true, 0, 0, &res);
+        if (err != MICROS_APPLICATION_CLIENT_OK) {
+            return micros_posix_errno_from_client(err);
+        }
+        if (res.result == MICROS_PM_RESULT_OK) {
+            if (info_out != NULL) {
+                memset(info_out, 0, sizeof(*info_out));
+                info_out->si_signo = (int)res.signo;
+                info_out->si_code = res.si_code;
+                info_out->si_pid = (pid_t)res.si_pid;
+                info_out->si_uid = (uid_t)res.si_uid;
+                info_out->si_value.sival_ptr = (void *)(uintptr_t)res.si_value;
+            }
+            micros_pthread_mark_progress();
+            return 0;
+        }
+        if (res.result != MICROS_PM_RESULT_AGAIN) {
+            return micros_posix_errno_from_pm(res.result);
+        }
+        if (micros_posix_signal_epoch != epoch) {
+            return EINTR;
+        }
+        if (has_timeout && tsec == 0 && tnsec == 0) {
+            return EAGAIN;
+        }
+        int wrc = micros_pthread_wait_step(CLOCK_MONOTONIC, has_timeout, &deadline);
+
+        if (wrc == ETIMEDOUT) {
+            return EAGAIN;
+        }
+        if (wrc != 0) {
+            return wrc;
+        }
+    }
+}
+
 static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .errno_location = pt_errno_hook,
     .testcancel = pthread_testcancel,
@@ -453,6 +580,8 @@ static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .atfork_parent = pt_atfork_parent_hook,
     .atfork_child = pt_atfork_child_hook,
     .sigmask_hook = pt_sigmask_hook,
+    .sigpending_hook = pt_sigpending_hook,
+    .sigwait_hook = pt_sigwait_hook,
     .cancel_pending = micros_pthread_cancel_is_pending,
     .thread_key_hook = pt_thread_key_hook,
 };
@@ -504,6 +633,31 @@ uint64_t micros_pthread_owner_id(bool pshared)
         return (uint64_t)tid_low;
     }
     return ((uint64_t)(uint32_t)getpid() << 32) | (uint64_t)tid_low;
+}
+
+bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
+{
+    uint32_t owner_pid = pshared ? (uint32_t)(owner_id >> 32) : 0U;
+    uint32_t owner_tid = (uint32_t)(owner_id & UINT64_C(0xffffffff));
+    uint32_t my_pid = pshared ? (uint32_t)getpid() : 0U;
+
+    (void)ctx;
+    if (pshared && owner_pid != 0 && owner_pid != my_pid) {
+        int saved_errno = errno;
+        bool dead = (kill((pid_t)owner_pid, 0) == -1 && errno == ESRCH);
+
+        errno = saved_errno;
+        return dead;
+    }
+    if (!pthread_initialized || pthread_slots == NULL) {
+        return owner_tid != 0x100U;
+    }
+    struct micros_pthread_tcb *t = pt_lookup((pthread_t)owner_tid);
+
+    if (t == NULL) {
+        return true;
+    }
+    return t->state != PT_RUNNABLE;
 }
 
 bool micros_pthread_cancel_is_pending(void)

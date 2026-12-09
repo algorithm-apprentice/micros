@@ -12,7 +12,7 @@ struct sig_handler_slot {
         void (*handler)(int);
         void (*sigaction_fn)(int, siginfo_t *, void *);
     } fn;
-    uint32_t mask;
+    sigset_t mask;
     int flags;
 };
 
@@ -37,7 +37,7 @@ bool micros_posix_signal_dispatch_user(int signum)
     }
     int saved_errno = errno;
     sigset_t old_mask = 0;
-    sigset_t block_mask = (sigset_t)slot.mask;
+    sigset_t block_mask = slot.mask;
 
     if ((slot.flags & SA_NODEFER) == 0) {
         block_mask |= MICROS_SIGNAL_BIT((uint32_t)signum);
@@ -92,6 +92,12 @@ static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *
             siginfo_t info = {0};
 
             info.si_signo = (int)signo;
+            if (frame != NULL) {
+                info.si_code = frame->si_code;
+                info.si_pid = (pid_t)frame->si_pid;
+                info.si_uid = (uid_t)frame->si_uid;
+                info.si_value.sival_ptr = (void *)(uintptr_t)frame->si_value;
+            }
             slot.fn.sigaction_fn((int)signo, &info, frame);
         } else if (slot.fn.handler != NULL && slot.fn.handler != SIG_DFL && slot.fn.handler != SIG_IGN) {
             slot.fn.handler((int)signo);
@@ -196,7 +202,7 @@ int sigaction(
             fn = sig_dispatch_trampoline;
             pm_mask = act->sa_mask & MICROS_SIGNAL_ALL_MASK;
             next.fn.sigaction_fn = act->sa_sigaction;
-            next.mask = (uint32_t)pm_mask;
+            next.mask = pm_mask;
             next.flags = act->sa_flags;
         } else if (act->sa_handler == SIG_ERR) {
             return micros_posix_set_errno(EINVAL);
@@ -210,7 +216,7 @@ int sigaction(
             fn = sig_dispatch_trampoline;
             pm_mask = act->sa_mask & MICROS_SIGNAL_ALL_MASK;
             next.fn.handler = act->sa_handler;
-            next.mask = (uint32_t)pm_mask;
+            next.mask = pm_mask;
             next.flags = act->sa_flags;
         }
         if (signum != SIGKILL && signum != SIGSTOP) {
@@ -324,6 +330,27 @@ int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset
     return 0;
 }
 
+int sigpending(sigset_t *set)
+{
+    struct micros_application_sigprocmask_result res = {0};
+    enum micros_application_client_error err;
+    sigset_t pending;
+
+    if (set == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    pending = res.pending_mask & MICROS_SIGNAL_ALL_MASK;
+    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->sigpending_hook != NULL) {
+        pending |= micros_posix_pthread_hooks->sigpending_hook();
+    }
+    *set = pending;
+    return 0;
+}
+
 int sigsuspend(const sigset_t *mask)
 {
     struct micros_application_pm_result res = {0};
@@ -339,6 +366,120 @@ int sigsuspend(const sigset_t *mask)
     return micros_posix_set_errno(
         res.result == MICROS_PM_RESULT_INTERRUPTED ? EINTR : micros_posix_errno_from_pm(res.result)
     );
+}
+
+int sigtimedwait(
+    const sigset_t *restrict set,
+    siginfo_t *restrict info,
+    const struct timespec *restrict timeout
+)
+{
+    sigset_t wait_set;
+    siginfo_t got = {0};
+
+    if (set == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (timeout != NULL) {
+        if (
+            timeout->tv_sec < 0
+            || timeout->tv_nsec < 0
+            || timeout->tv_nsec >= 1000000000L
+            || (uint64_t)timeout->tv_sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+        ) {
+            return micros_posix_set_errno(EINVAL);
+        }
+    }
+    wait_set = *set & MICROS_SIGNAL_ALL_MASK;
+    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->sigwait_hook != NULL) {
+        int rc = micros_posix_pthread_hooks->sigwait_hook(wait_set, timeout != NULL, timeout, &got);
+
+        if (rc != 0) {
+            return micros_posix_set_errno(rc);
+        }
+        if (info != NULL) {
+            *info = got;
+        }
+        return got.si_signo;
+    }
+    {
+        struct micros_application_sigwait_result res = {0};
+        enum micros_application_client_error err = micros_application_sigtimedwait(
+            wait_set,
+            timeout != NULL,
+            timeout != NULL ? (uint64_t)timeout->tv_sec : 0,
+            timeout != NULL ? (uint64_t)timeout->tv_nsec : 0,
+            &res
+        );
+
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+            return micros_posix_fail_pm(err, res.result);
+        }
+        got.si_signo = (int)res.signo;
+        got.si_code = res.si_code;
+        got.si_pid = (pid_t)res.si_pid;
+        got.si_uid = (uid_t)res.si_uid;
+        got.si_value.sival_ptr = (void *)(uintptr_t)res.si_value;
+        if (info != NULL) {
+            *info = got;
+        }
+        return got.si_signo;
+    }
+}
+
+int sigwaitinfo(const sigset_t *restrict set, siginfo_t *restrict info)
+{
+    return sigtimedwait(set, info, NULL);
+}
+
+int sigwait(const sigset_t *restrict set, int *restrict sig)
+{
+    int saved_errno = errno;
+
+    if (set == NULL || sig == NULL) {
+        return EINVAL;
+    }
+    for (;;) {
+        siginfo_t got = {0};
+        int signo = sigtimedwait(set, &got, NULL);
+
+        if (signo > 0) {
+            *sig = signo;
+            errno = saved_errno;
+            return 0;
+        }
+        int err = errno;
+
+        if (err == EINTR) {
+            continue;
+        }
+        errno = saved_errno;
+        return err != 0 ? err : EINVAL;
+    }
+}
+
+int sigqueue(pid_t pid, int signo, const union sigval value)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (signo < 0 || signo >= NSIG) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    if (pid <= 0) {
+        return micros_posix_set_errno(ESRCH);
+    }
+    err = micros_application_sigqueue(
+        (uint64_t)pid,
+        (uint32_t)signo,
+        MICROS_SI_QUEUE,
+        (uint64_t)(uintptr_t)value.sival_ptr,
+        &res
+    );
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return 0;
 }
 
 int kill(pid_t pid, int sig)

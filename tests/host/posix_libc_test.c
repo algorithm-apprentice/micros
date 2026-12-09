@@ -909,6 +909,109 @@ static bool test_pm_rusage_and_ptrace_contracts(void)
     return true;
 }
 
+static bool mock_owner_dead(uint64_t owner_id, bool pshared, void *ctx)
+{
+    const uint64_t *dead_id = (const uint64_t *)ctx;
+
+    (void)pshared;
+    return dead_id != NULL && owner_id == *dead_id;
+}
+
+static bool test_robust_mutex_and_mq_thread_notify(void)
+{
+    struct micros_pthread_mutex_state m;
+    uint64_t dead_owner = 0x101ULL;
+    uint64_t live_owner = 0x202ULL;
+    uint64_t third_owner = 0x303ULL;
+
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_AGAIN) == MICROS_POSIX_EAGAIN);
+    EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_EOWNERDEAD), "Owner died") == 0);
+    EXPECT_TRUE(
+        strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOTRECOVERABLE), "State not recoverable")
+        == 0
+    );
+
+    /* Case 1: dead owner -> EOWNERDEAD -> consistent -> normal recovery */
+    EXPECT_TRUE(
+        micros_pthread_mutex_init_state_ex(
+            &m, MICROS_PTHREAD_MUTEX_NORMAL, MICROS_PTHREAD_PROCESS_PRIVATE,
+            MICROS_PTHREAD_MUTEX_ROBUST
+        ) == 0
+    );
+    EXPECT_TRUE(micros_pthread_mutex_try_lock_robust(&m, dead_owner, true, NULL, NULL) == 0);
+    EXPECT_TRUE(
+        micros_pthread_mutex_try_lock_robust(&m, dead_owner, true, NULL, NULL)
+        == MICROS_POSIX_EDEADLK
+    );
+    EXPECT_TRUE(
+        micros_pthread_mutex_try_lock_robust(&m, live_owner, true, mock_owner_dead, &dead_owner)
+        == MICROS_POSIX_EOWNERDEAD
+    );
+    EXPECT_TRUE(micros_pthread_mutex_consistent_state(&m, third_owner) == MICROS_POSIX_EINVAL);
+    EXPECT_TRUE(micros_pthread_mutex_consistent_state(&m, live_owner) == 0);
+    EXPECT_TRUE(micros_pthread_mutex_consistent_state(&m, live_owner) == MICROS_POSIX_EINVAL);
+    EXPECT_TRUE(micros_pthread_mutex_unlock_state(&m, live_owner) == 0);
+    EXPECT_TRUE(micros_pthread_mutex_try_lock_robust(&m, third_owner, true, NULL, NULL) == 0);
+    EXPECT_TRUE(micros_pthread_mutex_unlock_state(&m, third_owner) == 0);
+
+    /* Case 2: dead owner -> EOWNERDEAD -> unlock without consistent -> ENOTRECOVERABLE */
+    EXPECT_TRUE(micros_pthread_mutex_try_lock_robust(&m, dead_owner, true, NULL, NULL) == 0);
+    EXPECT_TRUE(
+        micros_pthread_mutex_try_lock_robust(&m, live_owner, true, mock_owner_dead, &dead_owner)
+        == MICROS_POSIX_EOWNERDEAD
+    );
+    EXPECT_TRUE(micros_pthread_mutex_unlock_state(&m, live_owner) == 0);
+    EXPECT_TRUE(
+        micros_pthread_mutex_try_lock_robust(&m, third_owner, true, mock_owner_dead, &dead_owner)
+        == MICROS_POSIX_ENOTRECOVERABLE
+    );
+    EXPECT_TRUE(
+        micros_pthread_mutex_try_lock_robust(&m, third_owner, false, NULL, NULL)
+        == MICROS_POSIX_ENOTRECOVERABLE
+    );
+    EXPECT_TRUE(micros_pthread_mutex_destroy_state(&m) == 0);
+
+    /* Case 3: mq_notify SIGEV_THREAD seq bump & SIGEV_SIGNAL 64-bit sival */
+    {
+        uint8_t shm_buf[4096];
+        struct micros_posix_mq_shm *shm = (struct micros_posix_mq_shm *)shm_buf;
+        int64_t npid = 0;
+        uint32_t nsig = 0;
+        uint64_t nsival = 0;
+        const char msg1[4] = "abc";
+
+        EXPECT_TRUE(micros_posix_mq_init_shm(shm, 4, 32) == 0);
+        EXPECT_TRUE(
+            micros_posix_mq_notify_set_ex(
+                shm, 77, 1, true, MICROS_POSIX_MQ_NOTIFY_THREAD, 0, UINT64_C(0x123456789abcdef0),
+                NULL
+            ) == 0
+        );
+        EXPECT_TRUE(shm->notify_thread_seq == 0);
+        EXPECT_TRUE(
+            micros_posix_mq_try_send_ex(shm, msg1, 3, 1, &npid, &nsig, &nsival) == 0
+            && npid == 0 && nsig == 0 && shm->notify_thread_seq == 1U && shm->notify_pid == 0
+        );
+        /* Drain then test SIGEV_SIGNAL with 64-bit sival */
+        char out[32];
+        size_t out_len = 0;
+
+        EXPECT_TRUE(micros_posix_mq_try_receive(shm, out, sizeof(out), NULL, &out_len) == 0);
+        EXPECT_TRUE(
+            micros_posix_mq_notify_set_ex(
+                shm, 88, 2, true, MICROS_POSIX_MQ_NOTIFY_SIGNAL, 32, UINT64_C(0xdeadbeefcafe0001),
+                NULL
+            ) == 0
+        );
+        EXPECT_TRUE(
+            micros_posix_mq_try_send_ex(shm, msg1, 3, 2, &npid, &nsig, &nsival) == 0
+            && npid == 88 && nsig == 32 && nsival == UINT64_C(0xdeadbeefcafe0001)
+            && shm->notify_pid == 0
+        );
+    }
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -920,6 +1023,7 @@ int main(void)
         || !test_pthread_sync_and_tls_core_and_model()
         || !test_socket_net_core_and_errnos()
         || !test_pm_rusage_and_ptrace_contracts()
+        || !test_robust_mutex_and_mq_thread_notify()
     ) {
         return 1;
     }

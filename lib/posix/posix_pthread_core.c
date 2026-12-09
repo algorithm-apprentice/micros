@@ -22,15 +22,16 @@ static void spin_unlock(uint32_t *flag)
     __atomic_store_n(flag, 0U, __ATOMIC_RELEASE);
 }
 
-int micros_pthread_mutex_init_state(
-    struct micros_pthread_mutex_state *m, uint32_t type, uint32_t pshared
+int micros_pthread_mutex_init_state_ex(
+    struct micros_pthread_mutex_state *m, uint32_t type, uint32_t pshared, uint32_t robust
 )
 {
     if (m == NULL
         || (type != MICROS_PTHREAD_MUTEX_NORMAL && type != MICROS_PTHREAD_MUTEX_ERRORCHECK
             && type != MICROS_PTHREAD_MUTEX_RECURSIVE)
         || (pshared != MICROS_PTHREAD_PROCESS_PRIVATE
-            && pshared != MICROS_PTHREAD_PROCESS_SHARED)) {
+            && pshared != MICROS_PTHREAD_PROCESS_SHARED)
+        || (robust != MICROS_PTHREAD_MUTEX_STALLED && robust != MICROS_PTHREAD_MUTEX_ROBUST)) {
         return MICROS_POSIX_EINVAL;
     }
     *m = (struct micros_pthread_mutex_state){
@@ -41,9 +42,18 @@ int micros_pthread_mutex_init_state(
         .owner_id = 0,
         .waiters = 0,
         .destroyed = 0,
+        .robust = (uint8_t)robust,
+        .robust_state = MICROS_PTHREAD_MUTEX_CONSISTENT,
     };
     __atomic_thread_fence(__ATOMIC_RELEASE);
     return 0;
+}
+
+int micros_pthread_mutex_init_state(
+    struct micros_pthread_mutex_state *m, uint32_t type, uint32_t pshared
+)
+{
+    return micros_pthread_mutex_init_state_ex(m, type, pshared, MICROS_PTHREAD_MUTEX_STALLED);
 }
 
 int micros_pthread_mutex_destroy_state(struct micros_pthread_mutex_state *m)
@@ -65,8 +75,95 @@ int micros_pthread_mutex_destroy_state(struct micros_pthread_mutex_state *m)
     return rc;
 }
 
+int micros_pthread_mutex_try_lock_robust(
+    struct micros_pthread_mutex_state *m,
+    uint64_t caller_owner,
+    bool is_blocking,
+    micros_pthread_owner_dead_fn owner_dead_fn,
+    void *owner_dead_ctx
+)
+{
+    if (m == NULL || caller_owner == 0) {
+        return MICROS_POSIX_EINVAL;
+    }
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        uint64_t check_owner = 0;
+        bool check_pshared = false;
+        int rc = 0;
+
+        spin_lock(&m->spin);
+        if (m->destroyed != 0) {
+            rc = MICROS_POSIX_EINVAL;
+        } else if (
+            m->robust == MICROS_PTHREAD_MUTEX_ROBUST
+            && m->robust_state == MICROS_PTHREAD_MUTEX_NOTRECOVERABLE
+        ) {
+            rc = MICROS_POSIX_ENOTRECOVERABLE;
+        } else if (m->recursion == 0) {
+            m->recursion = 1U;
+            m->owner_id = caller_owner;
+        } else if (m->owner_id == caller_owner) {
+            if (m->type == MICROS_PTHREAD_MUTEX_RECURSIVE) {
+                if (m->recursion == UINT32_MAX) {
+                    rc = MICROS_POSIX_EAGAIN;
+                } else {
+                    ++m->recursion;
+                }
+            } else if (
+                is_blocking
+                && (m->type == MICROS_PTHREAD_MUTEX_ERRORCHECK
+                    || m->robust == MICROS_PTHREAD_MUTEX_ROBUST)
+            ) {
+                rc = MICROS_POSIX_EDEADLK;
+            } else {
+                rc = MICROS_POSIX_EBUSY;
+            }
+        } else {
+            if (attempt == 0 && m->robust == MICROS_PTHREAD_MUTEX_ROBUST && owner_dead_fn != NULL) {
+                check_owner = m->owner_id;
+                check_pshared = (m->pshared == MICROS_PTHREAD_PROCESS_SHARED);
+            }
+            rc = MICROS_POSIX_EBUSY;
+        }
+        spin_unlock(&m->spin);
+
+        if (check_owner == 0) {
+            return rc;
+        }
+        if (!owner_dead_fn(check_owner, check_pshared, owner_dead_ctx)) {
+            return MICROS_POSIX_EBUSY;
+        }
+        /* Re-verify under spinlock that the dead owner still holds the mutex. */
+        spin_lock(&m->spin);
+        if (m->destroyed != 0) {
+            rc = MICROS_POSIX_EINVAL;
+        } else if (m->robust_state == MICROS_PTHREAD_MUTEX_NOTRECOVERABLE) {
+            rc = MICROS_POSIX_ENOTRECOVERABLE;
+        } else if (m->recursion != 0 && m->owner_id == check_owner) {
+            m->owner_id = caller_owner;
+            m->recursion = 1U;
+            m->robust_state = MICROS_PTHREAD_MUTEX_OWNERDEAD;
+            rc = MICROS_POSIX_EOWNERDEAD;
+        } else {
+            /* Ownership changed concurrently; retry once on the next iteration. */
+            spin_unlock(&m->spin);
+            continue;
+        }
+        spin_unlock(&m->spin);
+        return rc;
+    }
+    return MICROS_POSIX_EBUSY;
+}
+
 int micros_pthread_mutex_try_lock_state(
     struct micros_pthread_mutex_state *m, uint64_t caller_owner, bool is_blocking
+)
+{
+    return micros_pthread_mutex_try_lock_robust(m, caller_owner, is_blocking, NULL, NULL);
+}
+
+int micros_pthread_mutex_consistent_state(
+    struct micros_pthread_mutex_state *m, uint64_t caller_owner
 )
 {
     int rc = 0;
@@ -75,25 +172,16 @@ int micros_pthread_mutex_try_lock_state(
         return MICROS_POSIX_EINVAL;
     }
     spin_lock(&m->spin);
-    if (m->destroyed != 0) {
+    if (
+        m->destroyed != 0
+        || m->robust != MICROS_PTHREAD_MUTEX_ROBUST
+        || m->robust_state != MICROS_PTHREAD_MUTEX_OWNERDEAD
+        || m->recursion == 0
+        || m->owner_id != caller_owner
+    ) {
         rc = MICROS_POSIX_EINVAL;
-    } else if (m->recursion == 0) {
-        m->recursion = 1U;
-        m->owner_id = caller_owner;
-    } else if (m->owner_id == caller_owner) {
-        if (m->type == MICROS_PTHREAD_MUTEX_RECURSIVE) {
-            if (m->recursion == UINT32_MAX) {
-                rc = MICROS_POSIX_EAGAIN;
-            } else {
-                ++m->recursion;
-            }
-        } else if (is_blocking && m->type == MICROS_PTHREAD_MUTEX_ERRORCHECK) {
-            rc = MICROS_POSIX_EDEADLK;
-        } else {
-            rc = MICROS_POSIX_EBUSY;
-        }
     } else {
-        rc = MICROS_POSIX_EBUSY;
+        m->robust_state = MICROS_PTHREAD_MUTEX_CONSISTENT;
     }
     spin_unlock(&m->spin);
     return rc;
@@ -128,6 +216,12 @@ int micros_pthread_mutex_unlock_state(struct micros_pthread_mutex_state *m, uint
     } else {
         --m->recursion;
         if (m->recursion == 0) {
+            if (
+                m->robust == MICROS_PTHREAD_MUTEX_ROBUST
+                && m->robust_state == MICROS_PTHREAD_MUTEX_OWNERDEAD
+            ) {
+                m->robust_state = MICROS_PTHREAD_MUTEX_NOTRECOVERABLE;
+            }
             m->owner_id = 0;
         }
     }

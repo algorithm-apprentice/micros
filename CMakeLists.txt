@@ -4004,6 +4004,7 @@ if(
             lib/posix/posix_unistd.c
             lib/posix/posix_dirent.c
             lib/posix/posix_stdio.c
+            lib/posix/posix_system.c
             lib/posix/posix_locale.c
             lib/posix/posix_sysconf.c
             lib/posix/posix_fnmatch.c

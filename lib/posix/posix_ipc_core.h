@@ -20,6 +20,10 @@ enum {
 #define MICROS_POSIX_SEM_MAGIC UINT32_C(0x53454d31)
 #define MICROS_POSIX_MQ_MAGIC UINT32_C(0x4d513031)
 
+#define MICROS_POSIX_MQ_NOTIFY_SIGNAL UINT32_C(0)
+#define MICROS_POSIX_MQ_NOTIFY_NONE UINT32_C(1)
+#define MICROS_POSIX_MQ_NOTIFY_THREAD UINT32_C(2)
+
 struct micros_posix_sem_state {
     uint32_t magic;
     uint32_t ready;
@@ -62,7 +66,11 @@ struct micros_posix_mq_shm {
     uint32_t notify_signo;
     uint32_t notify_sival_int;
     uint32_t map_bytes;
-    uint32_t reserved[15];
+    uint32_t notify_mode;
+    uint32_t notify_thread_seq;
+    uint32_t notify_reserved;
+    uint64_t notify_sival64;
+    uint32_t reserved[10];
 };
 
 _Static_assert(
@@ -110,6 +118,16 @@ int micros_posix_mq_try_send(
     uint32_t *notify_signo_out
 );
 
+int micros_posix_mq_try_send_ex(
+    struct micros_posix_mq_shm *shm,
+    const void *msg_ptr,
+    size_t msg_len,
+    unsigned int msg_prio,
+    int64_t *notify_pid_out,
+    uint32_t *notify_signo_out,
+    uint64_t *notify_sival64_out
+);
+
 int micros_posix_mq_try_receive(
     struct micros_posix_mq_shm *shm,
     void *msg_ptr,
@@ -125,6 +143,17 @@ int micros_posix_mq_notify_set(
     bool register_new,
     uint32_t signo,
     uint32_t sival_int,
+    int64_t *existing_pid_out
+);
+
+int micros_posix_mq_notify_set_ex(
+    struct micros_posix_mq_shm *shm,
+    int64_t caller_pid,
+    uint64_t owner_token,
+    bool register_new,
+    uint32_t notify_mode,
+    uint32_t signo,
+    uint64_t sival64,
     int64_t *existing_pid_out
 );
 

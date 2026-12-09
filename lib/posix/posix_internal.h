@@ -31,6 +31,13 @@ struct micros_posix_pthread_hooks {
     void (*atfork_parent)(void);
     void (*atfork_child)(bool run_handlers);
     int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
+    sigset_t (*sigpending_hook)(void);
+    int (*sigwait_hook)(
+        sigset_t wait_set,
+        bool has_timeout,
+        const struct timespec *timeout,
+        siginfo_t *info_out
+    );
     bool (*cancel_pending)(void);
     uint64_t (*thread_key_hook)(void);
 };

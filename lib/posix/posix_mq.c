@@ -5,6 +5,8 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <mqueue.h>
+#include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -20,7 +22,86 @@ struct mq_descriptor {
     int access_mode;
     long flags;
     bool in_use;
+    bool thread_notify_active;
+    bool thread_notify_has_attr;
+    uint32_t thread_notify_gen;
+    uint32_t thread_notify_seq;
+    void (*thread_notify_fn)(union sigval);
+    union sigval thread_notify_val;
+    pthread_attr_t thread_notify_attr;
+    pthread_t thread_notify_watcher;
 };
+
+struct mq_cb_args {
+    void (*fn)(union sigval);
+    union sigval val;
+};
+
+static void *mq_notify_cb_trampoline(void *arg)
+{
+    struct mq_cb_args *cb = (struct mq_cb_args *)arg;
+    void (*fn)(union sigval) = cb->fn;
+    union sigval val = cb->val;
+
+    free(cb);
+    fn(val);
+    return NULL;
+}
+
+static void *mq_notify_watcher_main(void *arg)
+{
+    struct mq_descriptor *d = (struct mq_descriptor *)arg;
+    uint32_t my_gen = d->thread_notify_gen;
+    uint32_t expect_seq = d->thread_notify_seq;
+
+    for (;;) {
+        if (!d->in_use || !d->thread_notify_active || d->thread_notify_gen != my_gen
+            || d->shm == NULL) {
+            return NULL;
+        }
+        uint32_t cur_seq = __atomic_load_n(&d->shm->notify_thread_seq, __ATOMIC_ACQUIRE);
+
+        if (cur_seq != expect_seq) {
+            void (*fn)(union sigval) = d->thread_notify_fn;
+            union sigval val = d->thread_notify_val;
+            bool has_attr = d->thread_notify_has_attr;
+            pthread_attr_t attr = d->thread_notify_attr;
+
+            d->thread_notify_active = false;
+            struct mq_cb_args *cb = (struct mq_cb_args *)malloc(sizeof(*cb));
+            pthread_t tid;
+
+            if (!has_attr) {
+                (void)pthread_attr_init(&attr);
+            }
+            (void)pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            if (cb != NULL) {
+                cb->fn = fn;
+                cb->val = val;
+                if (pthread_create(&tid, &attr, mq_notify_cb_trampoline, cb) != 0) {
+                    free(cb);
+                    fn(val);
+                }
+            } else {
+                fn(val);
+            }
+            return NULL;
+        }
+        struct timespec req = {0, 1000000L};
+
+        (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &req, NULL);
+    }
+}
+
+static void mq_stop_thread_notify(struct mq_descriptor *d)
+{
+    if (d->thread_notify_active) {
+        d->thread_notify_active = false;
+        ++d->thread_notify_gen;
+        (void)pthread_cancel(d->thread_notify_watcher);
+        (void)sched_yield();
+    }
+}
 
 static struct mq_descriptor *mq_table;
 static uint32_t mq_token_seq;
@@ -240,6 +321,7 @@ int mq_close(mqd_t mqdes)
     if (d == NULL) {
         return micros_posix_set_errno(EBADF);
     }
+    mq_stop_thread_notify(d);
     micros_posix_mq_clear_owner_notify(d->shm, (int64_t)getpid(), d->owner_token);
     addr = d->shm;
     len = d->map_len;
@@ -313,16 +395,21 @@ static int mq_send_core(
     sig_atomic_t epoch = micros_posix_signal_epoch;
     int64_t npid = 0;
     uint32_t nsig = 0;
+    uint64_t nsival = 0;
     int rc;
 
     micros_posix_testcancel_if_active();
     if (d == NULL || (d->access_mode != O_WRONLY && d->access_mode != O_RDWR)) {
         return micros_posix_set_errno(EBADF);
     }
-    rc = micros_posix_mq_try_send(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig);
+    rc = micros_posix_mq_try_send_ex(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig, &nsival);
     if (rc == 0) {
         if (npid > 0 && nsig > 0) {
-            (void)kill((pid_t)npid, (int)nsig);
+            struct micros_application_pm_result pm_res = {0};
+
+            (void)micros_application_sigqueue(
+                (uint64_t)npid, nsig, MICROS_SI_MESGQ, nsival, &pm_res
+            );
         }
         return 0;
     }
@@ -340,10 +427,14 @@ static int mq_send_core(
         if (werr != 0) {
             return micros_posix_fail_wait(werr);
         }
-        rc = micros_posix_mq_try_send(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig);
+        rc = micros_posix_mq_try_send_ex(d->shm, msg_ptr, msg_len, msg_prio, &npid, &nsig, &nsival);
         if (rc == 0) {
             if (npid > 0 && nsig > 0) {
-                (void)kill((pid_t)npid, (int)nsig);
+                struct micros_application_pm_result pm_res = {0};
+
+                (void)micros_application_sigqueue(
+                    (uint64_t)npid, nsig, MICROS_SI_MESGQ, nsival, &pm_res
+                );
             }
             return 0;
         }
@@ -439,9 +530,11 @@ int mq_notify(mqd_t mqdes, const struct sigevent *notification)
 {
     struct mq_descriptor *d = mq_lookup(mqdes);
     pid_t my_pid;
+    uint32_t mode = MICROS_POSIX_MQ_NOTIFY_NONE;
     uint32_t signo = 0;
-    uint32_t sival = 0;
+    uint64_t sival64 = 0;
     int64_t existing_pid = 0;
+    uint32_t seq_before = 0;
     int rc;
 
     if (d == NULL) {
@@ -449,30 +542,70 @@ int mq_notify(mqd_t mqdes, const struct sigevent *notification)
     }
     my_pid = getpid();
     if (notification == NULL) {
-        rc = micros_posix_mq_notify_set(d->shm, (int64_t)my_pid, d->owner_token, false, 0, 0, NULL);
+        mq_stop_thread_notify(d);
+        rc = micros_posix_mq_notify_set_ex(
+            d->shm, (int64_t)my_pid, d->owner_token, false, 0, 0, 0, NULL
+        );
         return rc == 0 ? 0 : micros_posix_set_errno(rc);
     }
     if (notification->sigev_notify == SIGEV_SIGNAL) {
         if (notification->sigev_signo < 1 || notification->sigev_signo >= NSIG) {
             return micros_posix_set_errno(EINVAL);
         }
+        mode = MICROS_POSIX_MQ_NOTIFY_SIGNAL;
         signo = (uint32_t)notification->sigev_signo;
-        sival = (uint32_t)notification->sigev_value.sival_int;
-    } else if (notification->sigev_notify != SIGEV_NONE) {
+        sival64 = (uint64_t)(uintptr_t)notification->sigev_value.sival_ptr;
+    } else if (notification->sigev_notify == SIGEV_THREAD) {
+        if (notification->sigev_notify_function == NULL) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        mode = MICROS_POSIX_MQ_NOTIFY_THREAD;
+        sival64 = (uint64_t)(uintptr_t)notification->sigev_value.sival_ptr;
+    } else if (notification->sigev_notify == SIGEV_NONE) {
+        mode = MICROS_POSIX_MQ_NOTIFY_NONE;
+    } else {
         return micros_posix_set_errno(EINVAL);
     }
-    rc = micros_posix_mq_notify_set(
-        d->shm, (int64_t)my_pid, d->owner_token, true, signo, sival, &existing_pid
+    seq_before = __atomic_load_n(&d->shm->notify_thread_seq, __ATOMIC_ACQUIRE);
+    rc = micros_posix_mq_notify_set_ex(
+        d->shm, (int64_t)my_pid, d->owner_token, true, mode, signo, sival64, &existing_pid
     );
     if (rc == MICROS_POSIX_EBUSY && existing_pid > 0 && existing_pid != (int64_t)my_pid) {
         int saved = errno;
         if (kill((pid_t)existing_pid, 0) == -1 && errno == ESRCH) {
             micros_posix_mq_reclaim_stale_notify(d->shm, existing_pid);
-            rc = micros_posix_mq_notify_set(
-                d->shm, (int64_t)my_pid, d->owner_token, true, signo, sival, &existing_pid
+            seq_before = __atomic_load_n(&d->shm->notify_thread_seq, __ATOMIC_ACQUIRE);
+            rc = micros_posix_mq_notify_set_ex(
+                d->shm, (int64_t)my_pid, d->owner_token, true, mode, signo, sival64, &existing_pid
             );
         }
         errno = saved;
     }
-    return rc == 0 ? 0 : micros_posix_set_errno(rc);
+    if (rc != 0) {
+        return micros_posix_set_errno(rc);
+    }
+    if (mode == MICROS_POSIX_MQ_NOTIFY_THREAD) {
+        pthread_attr_t wattr;
+
+        mq_stop_thread_notify(d);
+        ++d->thread_notify_gen;
+        d->thread_notify_seq = seq_before;
+        d->thread_notify_fn = notification->sigev_notify_function;
+        d->thread_notify_val = notification->sigev_value;
+        if (notification->sigev_notify_attributes != NULL) {
+            d->thread_notify_has_attr = true;
+            d->thread_notify_attr = *notification->sigev_notify_attributes;
+        } else {
+            d->thread_notify_has_attr = false;
+        }
+        d->thread_notify_active = true;
+        (void)pthread_attr_init(&wattr);
+        (void)pthread_attr_setdetachstate(&wattr, PTHREAD_CREATE_DETACHED);
+        if (pthread_create(&d->thread_notify_watcher, &wattr, mq_notify_watcher_main, d) != 0) {
+            d->thread_notify_active = false;
+            micros_posix_mq_clear_owner_notify(d->shm, (int64_t)my_pid, d->owner_token);
+            return micros_posix_set_errno(EAGAIN);
+        }
+    }
+    return 0;
 }

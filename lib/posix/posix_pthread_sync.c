@@ -50,6 +50,7 @@ int pthread_mutexattr_init(pthread_mutexattr_t *attr)
     }
     attr->__type = PTHREAD_MUTEX_DEFAULT;
     attr->__pshared = PTHREAD_PROCESS_PRIVATE;
+    attr->__robust = PTHREAD_MUTEX_STALLED;
     return 0;
 }
 
@@ -97,6 +98,32 @@ int pthread_mutexattr_setpshared(pthread_mutexattr_t *attr, int pshared)
     return 0;
 }
 
+int pthread_mutexattr_getrobust(const pthread_mutexattr_t *restrict attr, int *restrict robust)
+{
+    if (attr == NULL || robust == NULL) {
+        return EINVAL;
+    }
+    *robust = attr->__robust;
+    return 0;
+}
+
+int pthread_mutexattr_setrobust(pthread_mutexattr_t *attr, int robust)
+{
+    if (attr == NULL
+        || (robust != PTHREAD_MUTEX_STALLED && robust != PTHREAD_MUTEX_ROBUST)) {
+        return EINVAL;
+    }
+    attr->__robust = robust;
+    return 0;
+}
+
+int pthread_mutex_consistent(pthread_mutex_t *mutex)
+{
+    struct micros_pthread_mutex_state *m = m_ptr(mutex);
+
+    return micros_pthread_mutex_consistent_state(m, mutex_owner(m));
+}
+
 int pthread_mutex_init(
     pthread_mutex_t *restrict mutex,
     const pthread_mutexattr_t *restrict attr
@@ -104,12 +131,14 @@ int pthread_mutex_init(
 {
     uint32_t type = PTHREAD_MUTEX_DEFAULT;
     uint32_t pshared = PTHREAD_PROCESS_PRIVATE;
+    uint32_t robust = PTHREAD_MUTEX_STALLED;
 
     if (attr != NULL) {
         type = (uint32_t)attr->__type;
         pshared = (uint32_t)attr->__pshared;
+        robust = (uint32_t)attr->__robust;
     }
-    return micros_pthread_mutex_init_state(m_ptr(mutex), type, pshared);
+    return micros_pthread_mutex_init_state_ex(m_ptr(mutex), type, pshared, robust);
 }
 
 int pthread_mutex_destroy(pthread_mutex_t *mutex)
@@ -130,9 +159,11 @@ static uint64_t rwlock_owner(const struct micros_pthread_rwlock_state *rw)
 int pthread_mutex_trylock(pthread_mutex_t *mutex)
 {
     struct micros_pthread_mutex_state *m = m_ptr(mutex);
-    int rc = micros_pthread_mutex_try_lock_state(m, mutex_owner(m), false);
+    int rc = micros_pthread_mutex_try_lock_robust(
+        m, mutex_owner(m), false, micros_pthread_owner_is_dead, NULL
+    );
 
-    if (rc == 0) {
+    if (rc == 0 || rc == EOWNERDEAD) {
         micros_pthread_mark_progress();
     }
     return rc;
@@ -144,11 +175,13 @@ static int mutex_lock_core(
 {
     struct micros_pthread_mutex_state *m = m_ptr(mutex);
     uint64_t owner = mutex_owner(m);
-    int rc = micros_pthread_mutex_try_lock_state(m, owner, true);
+    int rc = micros_pthread_mutex_try_lock_robust(
+        m, owner, true, micros_pthread_owner_is_dead, NULL
+    );
 
-    if (rc == 0) {
+    if (rc == 0 || rc == EOWNERDEAD) {
         micros_pthread_mark_progress();
-        return 0;
+        return rc;
     }
     if (rc != EBUSY) {
         return rc;
@@ -161,11 +194,13 @@ static int mutex_lock_core(
     }
     micros_pthread_mutex_waiter_adjust(m, 1);
     for (;;) {
-        rc = micros_pthread_mutex_try_lock_state(m, owner, true);
-        if (rc == 0) {
+        rc = micros_pthread_mutex_try_lock_robust(
+            m, owner, true, micros_pthread_owner_is_dead, NULL
+        );
+        if (rc == 0 || rc == EOWNERDEAD) {
             micros_pthread_mutex_waiter_adjust(m, -1);
             micros_pthread_mark_progress();
-            return 0;
+            return rc;
         }
         if (rc != EBUSY) {
             micros_pthread_mutex_waiter_adjust(m, -1);
@@ -348,7 +383,13 @@ static int cond_wait_core(
                 return pthread_mutex_lock(mutex);
             }
             micros_pthread_cond_abort_wait(c);
-            (void)pthread_mutex_lock(mutex);
+            {
+                int lrc = pthread_mutex_lock(mutex);
+
+                if (lrc == EOWNERDEAD || lrc == ENOTRECOVERABLE) {
+                    return lrc;
+                }
+            }
             return wrc;
         }
     }
