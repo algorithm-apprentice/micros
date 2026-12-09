@@ -325,7 +325,7 @@ enum micros_pm_model_error micros_pm_wait_begin(
     committed.reply_token = reply_token;
     if (
         resolved->wait.active
-        || (resolved->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+        || (resolved->signals.flags & (MICROS_PM_SIGNAL_FLAG_SIGSUSPEND | MICROS_PM_SIGNAL_FLAG_SIGWAIT)) != 0
         || resolved->sleep_reply_token != 0
     ) {
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;

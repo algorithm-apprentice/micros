@@ -113,7 +113,11 @@ static bool pm_tmr_any_expired(
         bool expired = false;
         uint64_t overdue = 0;
 
-        if (rec->state == MICROS_PM_PROCESS_RUNNING && rec->sleep_reply_token != 0) {
+        if (
+            rec->state == MICROS_PM_PROCESS_RUNNING
+            && (rec->sleep_reply_token != 0
+                || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0)
+        ) {
             (void)pm_tmr_remaining_ns(
                 rec->sleep_clock_id, rec->sleep_deadline_ns, mono_ns, real_ns, &expired, &overdue
             );
@@ -245,7 +249,11 @@ static enum micros_pm_coordinator_error pm_tmr_arm_earliest(
         uint64_t overdue = 0;
         uint64_t rem;
 
-        if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->sleep_reply_token == 0) {
+        if (
+            rec->state != MICROS_PM_PROCESS_RUNNING
+            || (rec->sleep_reply_token == 0
+                && (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) == 0)
+        ) {
             continue;
         }
         rem = pm_tmr_remaining_ns(
@@ -380,7 +388,11 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                 bool expired = false;
                 uint64_t overdue = 0;
 
-                if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->sleep_reply_token == 0) {
+                if (
+                    rec->state != MICROS_PM_PROCESS_RUNNING
+                    || (rec->sleep_reply_token == 0
+                        && (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) == 0)
+                ) {
                     continue;
                 }
                 (void)pm_tmr_remaining_ns(
@@ -404,9 +416,12 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                 bool is_itimer = (t->flags & MICROS_PM_TIMER_FLAG_ITIMER_REAL) != 0;
                 bool send_sig = (t->flags & MICROS_PM_TIMER_FLAG_SIGEV_NONE) == 0 && signo != 0;
 
+                uint64_t t_sival = table->timer_sival[pick_index];
+
                 if (t->interval_ns == 0) {
                     if (is_itimer) {
                         pm_common_zero_bytes(t, sizeof(*t));
+                        table->timer_sival[pick_index] = 0;
                     } else {
                         t->flags &= (uint8_t)~(MICROS_PM_TIMER_FLAG_ARMED
                                                | MICROS_PM_TIMER_FLAG_ABSTIME);
@@ -426,6 +441,7 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                     ) {
                         if (is_itimer) {
                             pm_common_zero_bytes(t, sizeof(*t));
+                            table->timer_sival[pick_index] = 0;
                         } else {
                             t->flags &= (uint8_t)~(MICROS_PM_TIMER_FLAG_ARMED
                                                    | MICROS_PM_TIMER_FLAG_ABSTIME);
@@ -441,9 +457,17 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                         pm_common_record_handle(slot, &table->records[slot]);
                     bool died = false;
 
-                    err = pm_coordinator_post_signal(
-                        coordinator, backend, backend_context, target, signo, false, &died
-                    );
+                    if (is_itimer) {
+                        err = pm_coordinator_post_signal(
+                            coordinator, backend, backend_context, target, signo, false, &died
+                        );
+                    } else {
+                        err = pm_coordinator_post_signal_info(
+                            coordinator, backend, backend_context, target, signo,
+                            MICROS_SI_TIMER, table->records[slot].pid, table->records[slot].euid,
+                            t_sival, true, false, NULL, &died, NULL
+                        );
+                    }
                     if (err != MICROS_PM_COORDINATOR_OK) {
                         table->kernel_timer_deadline_ns = saved_deadline;
                         if (coordinator->shutdown_phase == MICROS_PM_SHUTDOWN_PHASE_GRACE) {
@@ -455,17 +479,37 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                 }
             } else {
                 struct micros_pm_process_record *rec = &table->records[pick_index];
-                uint64_t reply_token = rec->sleep_reply_token;
                 struct micros_ipc_message reply;
                 micros_runtime_result_t status;
+                uint64_t reply_token;
 
-                rec->sleep_reply_token = 0;
-                rec->sleep_deadline_ns = 0;
-                rec->sleep_clock_id = 0;
-                rec->sleep_flags = 0;
-                pm_tmr_build_reply(
-                    MICROS_PM_MESSAGE_NANOSLEEP, MICROS_PM_RESULT_OK, 0, 0, 0, &reply
-                );
+                if ((rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0) {
+                    reply_token = rec->signals.sigsuspend_reply_token;
+                    rec->signals.flags &= (uint8_t)~(
+                        MICROS_PM_SIGNAL_FLAG_SIGWAIT | MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT
+                    );
+                    rec->signals.sigsuspend_saved_mask = 0;
+                    rec->signals.sigsuspend_reply_token = 0;
+                    rec->sleep_deadline_ns = 0;
+                    rec->sleep_clock_id = 0;
+                    rec->sleep_flags = 0;
+                    if (
+                        micros_pm_build_sigwait_result(
+                            MICROS_PM_RESULT_AGAIN, 0, 0, 0, 0, 0, &reply
+                        ) != MICROS_PM_MODEL_OK
+                    ) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                } else {
+                    reply_token = rec->sleep_reply_token;
+                    rec->sleep_reply_token = 0;
+                    rec->sleep_deadline_ns = 0;
+                    rec->sleep_clock_id = 0;
+                    rec->sleep_flags = 0;
+                    pm_tmr_build_reply(
+                        MICROS_PM_MESSAGE_NANOSLEEP, MICROS_PM_RESULT_OK, 0, 0, 0, &reply
+                    );
+                }
                 status = backend->reply(backend_context, reply_token, &reply);
                 if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
                     table->kernel_timer_deadline_ns = saved_deadline;
@@ -771,7 +815,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_nanosleep(
 
     if (
         proc->wait.active
-        || (proc->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+        || (proc->signals.flags & (MICROS_PM_SIGNAL_FLAG_SIGSUSPEND | MICROS_PM_SIGNAL_FLAG_SIGWAIT)) != 0
         || proc->sleep_reply_token != 0
     ) {
         response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
@@ -1022,6 +1066,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_posix_timer(
             .flags = flags,
             .timer_id = new_id,
         };
+        table->timer_sival[entry - table->timers] = request->time_val1;
         response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = request->reply_token;
         pm_tmr_build_reply(
@@ -1050,6 +1095,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_posix_timer(
     if (request->flags == MICROS_PM_TIMER_DELETE) {
         bool was_armed = (entry->flags & MICROS_PM_TIMER_FLAG_ARMED) != 0;
 
+        table->timer_sival[entry - table->timers] = 0;
         pm_common_zero_bytes(entry, sizeof(*entry));
         if (was_armed) {
             err = pm_timer_rearm_kernel(coordinator, backend, backend_context);

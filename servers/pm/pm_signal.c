@@ -48,6 +48,11 @@ void pm_signal_clear_process(struct micros_pm_table *table, uint16_t slot)
             pm_common_zero_bytes(&table->signal_handlers[i], sizeof(table->signal_handlers[i]));
         }
     }
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        if (table->sigqueue[i].owner_slot == owner) {
+            pm_common_zero_bytes(&table->sigqueue[i], sizeof(table->sigqueue[i]));
+        }
+    }
 }
 
 void pm_signal_reset_on_exec(struct micros_pm_table *table, uint16_t slot)
@@ -208,9 +213,8 @@ enum micros_pm_result pm_signal_apply_sigaction(
             .owner_slot = (uint16_t)(slot + 1U),
             .signo = (uint8_t)signo,
             .flags = (uint8_t)sa_flags,
-            .sa_mask = (uint32_t)(
-                request->signal_mask & MICROS_SIGNAL_ALL_MASK & ~MICROS_SIGNAL_UNCATCHABLE_MASK
-            ),
+            .reserved = 0,
+            .sa_mask = request->signal_mask & MICROS_SIGNAL_ALL_MASK & ~MICROS_SIGNAL_UNCATCHABLE_MASK,
             .handler_pc = request->signal_handler_pc,
             .restorer_pc = request->signal_restorer_pc,
         };
@@ -224,10 +228,12 @@ enum micros_pm_result pm_signal_apply_sigaction(
         if (request->signal_disposition == MICROS_SIG_IGN) {
             signals->ignored |= bit;
             signals->pending &= ~bit;
+            pm_signal_queue_discard_signo(table, slot, signo);
         } else {
             signals->ignored &= ~bit;
             if (micros_signal_default_action(signo) == MICROS_SIGNAL_DEFAULT_IGNORE) {
                 signals->pending &= ~bit;
+                pm_signal_queue_discard_signo(table, slot, signo);
             }
         }
     }
@@ -296,6 +302,124 @@ bool pm_signal_find_running_by_pid(
     return false;
 }
 
+bool pm_signal_queue_push(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo,
+    int32_t si_code,
+    uint64_t sender_pid,
+    uint32_t sender_uid,
+    uint64_t si_value
+)
+{
+    uint16_t owner = (uint16_t)(slot + 1U);
+    size_t owned_count = 0;
+    size_t free_idx = MICROS_PM_SIGQUEUE_CAPACITY;
+
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        if (table->sigqueue[i].owner_slot == owner) {
+            ++owned_count;
+        } else if (table->sigqueue[i].owner_slot == 0 && free_idx == MICROS_PM_SIGQUEUE_CAPACITY) {
+            free_idx = i;
+        }
+    }
+    if (
+        owned_count >= MICROS_PM_SIGQUEUE_PER_PROCESS_MAX
+        || free_idx >= MICROS_PM_SIGQUEUE_CAPACITY
+        || table->next_sigqueue_seq == UINT64_MAX
+    ) {
+        return false;
+    }
+    ++table->next_sigqueue_seq;
+    table->sigqueue[free_idx] = (struct micros_pm_sigqueue_entry){
+        .owner_slot = owner,
+        .signo = (uint8_t)signo,
+        .reserved0 = 0,
+        .si_code = si_code,
+        .seq = table->next_sigqueue_seq,
+        .sender_pid = sender_pid,
+        .sender_uid = sender_uid,
+        .reserved1 = 0,
+        .si_value = si_value,
+    };
+    return true;
+}
+
+bool pm_signal_queue_peek(
+    const struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo,
+    int32_t *si_code,
+    uint32_t *si_pid,
+    uint32_t *si_uid,
+    uint64_t *si_value,
+    size_t *index_out
+)
+{
+    uint16_t owner = (uint16_t)(slot + 1U);
+    bool found = false;
+    size_t best_idx = 0;
+    uint64_t best_seq = 0;
+
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        const struct micros_pm_sigqueue_entry *e = &table->sigqueue[i];
+
+        if (e->owner_slot == owner && e->signo == (uint8_t)signo) {
+            if (!found || e->seq < best_seq) {
+                found = true;
+                best_idx = i;
+                best_seq = e->seq;
+            }
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    if (si_code != NULL) *si_code = table->sigqueue[best_idx].si_code;
+    if (si_pid != NULL) *si_pid = (uint32_t)table->sigqueue[best_idx].sender_pid;
+    if (si_uid != NULL) *si_uid = table->sigqueue[best_idx].sender_uid;
+    if (si_value != NULL) *si_value = table->sigqueue[best_idx].si_value;
+    if (index_out != NULL) *index_out = best_idx;
+    return true;
+}
+
+bool pm_signal_queue_pop_index(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo,
+    size_t index
+)
+{
+    uint16_t owner = (uint16_t)(slot + 1U);
+
+    if (index < MICROS_PM_SIGQUEUE_CAPACITY
+        && table->sigqueue[index].owner_slot == owner
+        && table->sigqueue[index].signo == (uint8_t)signo) {
+        pm_common_zero_bytes(&table->sigqueue[index], sizeof(table->sigqueue[index]));
+    }
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        if (table->sigqueue[i].owner_slot == owner && table->sigqueue[i].signo == (uint8_t)signo) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void pm_signal_queue_discard_signo(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo
+)
+{
+    uint16_t owner = (uint16_t)(slot + 1U);
+
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        if (table->sigqueue[i].owner_slot == owner && table->sigqueue[i].signo == (uint8_t)signo) {
+            pm_common_zero_bytes(&table->sigqueue[i], sizeof(table->sigqueue[i]));
+        }
+    }
+}
+
 bool pm_signal_state_is_clear(const struct micros_pm_signal_state *signals)
 {
     return pm_common_bytes_are_zero((const uint8_t *)signals, sizeof(*signals));
@@ -319,11 +443,21 @@ bool pm_signal_record_is_valid(
     if (record->sleep_reply_token != 0) {
         if (
             record->wait.active
-            || (s->flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+            || (s->flags & (MICROS_PM_SIGNAL_FLAG_SIGSUSPEND
+                            | MICROS_PM_SIGNAL_FLAG_SIGWAIT
+                            | MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT)) != 0
             || (record->sleep_clock_id != MICROS_CLOCK_REALTIME
                 && record->sleep_clock_id != MICROS_CLOCK_MONOTONIC)
             || (record->sleep_flags & ~MICROS_TIMER_ABSTIME) != 0
             || (record->sleep_flags == 0 && record->sleep_clock_id != MICROS_CLOCK_MONOTONIC)
+        ) {
+            return false;
+        }
+    } else if ((s->flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0) {
+        if (
+            (s->flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) == 0
+            || record->sleep_clock_id != MICROS_CLOCK_MONOTONIC
+            || record->sleep_flags != 0
         ) {
             return false;
         }
@@ -347,6 +481,14 @@ bool pm_signal_record_is_valid(
         return false;
     }
     if ((s->flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0) {
+        if (
+            (s->flags & (MICROS_PM_SIGNAL_FLAG_SIGWAIT | MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT)) != 0
+            || s->sigsuspend_reply_token == 0
+            || record->wait.active
+        ) {
+            return false;
+        }
+    } else if ((s->flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) != 0) {
         if (s->sigsuspend_reply_token == 0 || record->wait.active) {
             return false;
         }
@@ -398,7 +540,8 @@ bool pm_signal_pool_is_valid(const struct micros_pm_table *table)
             || !micros_signal_is_valid(entry->signo)
             || micros_signal_is_uncatchable(entry->signo)
             || (entry->flags & ~MICROS_SA_DEFINED_MASK) != 0
-            || ((uint64_t)entry->sa_mask
+            || entry->reserved != 0
+            || (entry->sa_mask
                 & (~MICROS_SIGNAL_ALL_MASK | MICROS_SIGNAL_UNCATCHABLE_MASK)) != 0
             || !signal_user_pc_is_valid(entry->handler_pc)
             || !signal_user_pc_is_valid(entry->restorer_pc)
@@ -417,6 +560,33 @@ bool pm_signal_pool_is_valid(const struct micros_pm_table *table)
                 return false;
             }
         } else if (seen[slot] != 0) {
+            return false;
+        }
+    }
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        const struct micros_pm_sigqueue_entry *q = &table->sigqueue[i];
+
+        if (q->owner_slot == 0) {
+            if (!pm_common_bytes_are_zero((const uint8_t *)q, sizeof(*q))) {
+                return false;
+            }
+            continue;
+        }
+        if (q->owner_slot > MICROS_PM_PROCESS_CAPACITY) {
+            return false;
+        }
+        uint16_t slot = (uint16_t)(q->owner_slot - 1U);
+
+        if (
+            table->records[slot].state != MICROS_PM_PROCESS_RUNNING
+            || !micros_signal_is_valid(q->signo)
+            || !micros_si_code_is_valid(q->si_code)
+            || q->reserved0 != 0
+            || q->reserved1 != 0
+            || q->seq == 0
+            || q->seq > table->next_sigqueue_seq
+            || (table->records[slot].signals.pending & MICROS_SIGNAL_BIT(q->signo)) == 0
+        ) {
             return false;
         }
     }
@@ -446,6 +616,7 @@ void pm_timer_clear_process(
             continue;
         }
         pm_common_zero_bytes(entry, sizeof(*entry));
+        table->timer_sival[i] = 0;
     }
 }
 
@@ -462,7 +633,10 @@ bool pm_timer_pool_is_valid(const struct micros_pm_table *table)
         const struct micros_pm_timer_entry *entry = &table->timers[i];
 
         if (entry->owner_slot == 0) {
-            if (!pm_common_bytes_are_zero((const uint8_t *)entry, sizeof(*entry))) {
+            if (
+                !pm_common_bytes_are_zero((const uint8_t *)entry, sizeof(*entry))
+                || table->timer_sival[i] != 0
+            ) {
                 return false;
             }
             continue;

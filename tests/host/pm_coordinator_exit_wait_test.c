@@ -3658,6 +3658,213 @@ static bool coordinator_production_shutdown_lifecycle(void)
     return true;
 }
 
+static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    struct signal_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin,
+        .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release,
+        .signal_stage = sig_mock_stage,
+        .signal_return = sig_mock_return,
+        .signal_stop = sig_mock_stop,
+        .kill_begin = sig_mock_kill_begin,
+        .clock_read = sig_mock_clock_read,
+        .timer_arm = sig_mock_timer_arm,
+        .call = sig_mock_call,
+        .reply = sig_mock_reply,
+    };
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    micros_endpoint_t ep;
+    uint64_t pid;
+
+    memset(&ctx, 0, sizeof(ctx));
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.coordinator = &fixture.coordinator;
+    ctx.mock_mono_ns = UINT64_C(5000000000);
+    ep = fixture.table.records[1].endpoint;
+    pid = fixture.table.records[1].pid;
+
+    /* Block SIGRTMIN and SIGRTMIN+2 */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGPROCMASK;
+    msg.reply_token = 9101;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
+    write_u64_sig(
+        &msg.payload[8],
+        MICROS_SIGNAL_BIT(MICROS_SIGRTMIN) | MICROS_SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* Queue SIGRTMIN+2 (200), SIGRTMIN (100), SIGRTMIN (101) */
+    const uint32_t q_sigs[3] = {MICROS_SIGRTMIN + 2U, MICROS_SIGRTMIN, MICROS_SIGRTMIN};
+    const uint64_t q_vals[3] = {200ULL, 100ULL, 101ULL};
+
+    for (size_t i = 0; i < 3; ++i) {
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep;
+        msg.type = MICROS_PM_MESSAGE_SIGQUEUE;
+        msg.reply_token = 9110 + i;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], q_sigs[i]);
+        write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+        write_u64_sig(&msg.payload[16], pid);
+        write_u64_sig(&msg.payload[24], q_vals[i]);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
+
+    /* Consume via SIGTIMEDWAIT: expect priority SIGRTMIN (100), FIFO SIGRTMIN (101), then SIGRTMIN+2 (200) */
+    const uint32_t exp_sigs[3] = {MICROS_SIGRTMIN, MICROS_SIGRTMIN, MICROS_SIGRTMIN + 2U};
+    const uint64_t exp_vals[3] = {100ULL, 101ULL, 200ULL};
+
+    for (size_t i = 0; i < 3; ++i) {
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep;
+        msg.type = MICROS_PM_MESSAGE_SIGTIMEDWAIT;
+        msg.reply_token = 9120 + i;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_PM_SIGWAIT_HAS_TIMEOUT);
+        write_u64_sig(
+            &msg.payload[8],
+            MICROS_SIGNAL_BIT(MICROS_SIGRTMIN) | MICROS_SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
+        );
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+            && read_u32_sig(&resp.message.payload[12]) == exp_sigs[i]
+            && (int32_t)read_u32_sig(&resp.message.payload[16]) == MICROS_SI_QUEUE
+            && read_u32_sig(&resp.message.payload[20]) == (uint32_t)pid
+            && read_u64_sig(&resp.message.payload[32]) == exp_vals[i]
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
+
+    /* Next non-blocking SIGTIMEDWAIT poll returns AGAIN */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGTIMEDWAIT;
+    msg.reply_token = 9130;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SIGWAIT_HAS_TIMEOUT);
+    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_AGAIN
+    );
+
+    /* Blocking SIGTIMEDWAIT with 10ms timeout expires -> AGAIN */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGTIMEDWAIT;
+    msg.reply_token = 9131;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SIGWAIT_HAS_TIMEOUT);
+    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[24], UINT64_C(10000000));
+    ctx.reply_count = 0;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    ctx.mock_mono_ns += UINT64_C(15000000);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_timer_tick(&fixture.coordinator, &backend, &ctx)
+            == MICROS_PM_COORDINATOR_OK
+        && ctx.reply_count == 1
+        && ctx.last_reply_token == 9131
+        && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == MICROS_PM_RESULT_AGAIN
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) == 0
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* Per-process queue capacity: 32 succeed, 33rd returns AGAIN */
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_PER_PROCESS_MAX; ++i) {
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep;
+        msg.type = MICROS_PM_MESSAGE_SIGQUEUE;
+        msg.reply_token = 9200 + i;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
+        write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+        write_u64_sig(&msg.payload[16], pid);
+        write_u64_sig(&msg.payload[24], (uint64_t)i);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        );
+    }
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGQUEUE;
+    msg.reply_token = 9299;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
+    write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+    write_u64_sig(&msg.payload[16], pid);
+    write_u64_sig(&msg.payload[24], 999ULL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_AGAIN
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* Unmasking SIGRTMIN delivers staged SA_SIGINFO with exact si_code/si_value */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 9300;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    ctx.stage_count = 0;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGPROCMASK;
+    msg.reply_token = 9301;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIG_UNBLOCK);
+    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && ctx.stage_count == 1
+        && ctx.last_stage.signo == MICROS_SIGRTMIN
+        && ctx.last_stage.si_code == MICROS_SI_QUEUE
+        && ctx.last_stage.si_value == 0ULL
+        && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGRTMIN)) != 0
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
@@ -3671,5 +3878,6 @@ bool test_coordinator_nested_independent_wait_replies(void)
         && coordinator_clocks_and_timers_lifecycle()
         && coordinator_ptrace_rusage_and_coredump_lifecycle()
         && coordinator_ptrace_rusage_review_regressions()
-        && coordinator_production_shutdown_lifecycle();
+        && coordinator_production_shutdown_lifecycle()
+        && coordinator_rt_signals_and_sigtimedwait_lifecycle();
 }

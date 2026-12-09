@@ -186,6 +186,8 @@ struct micros_pm_exit_effects {
 enum {
     MICROS_PM_SIGNAL_HANDLER_CAPACITY = 128,
     MICROS_PM_TIMER_CAPACITY = 32,
+    MICROS_PM_SIGQUEUE_CAPACITY = 64,
+    MICROS_PM_SIGQUEUE_PER_PROCESS_MAX = 32,
 };
 
 #define MICROS_PM_TIMER_FLAG_ACTIVE UINT8_C(0x01)
@@ -218,16 +220,40 @@ _Static_assert(
 #define MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED UINT8_C(0x04)
 #define MICROS_PM_SIGNAL_FLAG_SIGSUSPEND UINT8_C(0x08)
 #define MICROS_PM_SIGNAL_FLAG_NOCLDSTOP UINT8_C(0x10)
-#define MICROS_PM_SIGNAL_FLAG_DEFINED_MASK UINT8_C(0x1f)
+#define MICROS_PM_SIGNAL_FLAG_SIGWAIT UINT8_C(0x20)
+#define MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT UINT8_C(0x40)
+#define MICROS_PM_SIGNAL_FLAG_DEFINED_MASK UINT8_C(0x7f)
 
 struct micros_pm_sigaction_entry {
     uint16_t owner_slot;
     uint8_t signo;
     uint8_t flags;
-    uint32_t sa_mask;
+    uint32_t reserved;
+    uint64_t sa_mask;
     uint64_t handler_pc;
     uint64_t restorer_pc;
 };
+
+struct micros_pm_sigqueue_entry {
+    uint16_t owner_slot;
+    uint8_t signo;
+    uint8_t reserved0;
+    int32_t si_code;
+    uint64_t seq;
+    uint64_t sender_pid;
+    uint32_t sender_uid;
+    uint32_t reserved1;
+    uint64_t si_value;
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_sigaction_entry) == 32,
+    "PM sigaction entry must have zero unnamed padding"
+);
+_Static_assert(
+    sizeof(struct micros_pm_sigqueue_entry) == 40,
+    "PM sigqueue entry must have zero unnamed padding"
+);
 
 struct micros_pm_signal_state {
     uint64_t mask;
@@ -349,6 +375,10 @@ struct micros_pm_table {
         timers[MICROS_PM_TIMER_CAPACITY];
     struct micros_pm_process_ext
         ext[MICROS_PM_PROCESS_CAPACITY];
+    uint64_t next_sigqueue_seq;
+    struct micros_pm_sigqueue_entry
+        sigqueue[MICROS_PM_SIGQUEUE_CAPACITY];
+    uint64_t timer_sival[MICROS_PM_TIMER_CAPACITY];
 };
 
 _Static_assert(
@@ -356,7 +386,7 @@ _Static_assert(
     "PM process record must remain compact with zero unnamed padding"
 );
 _Static_assert(
-    sizeof(struct micros_pm_table) == 40664,
+    sizeof(struct micros_pm_table) == 44512,
     "PM table size changed unexpectedly"
 );
 
@@ -436,6 +466,16 @@ enum micros_pm_model_error micros_pm_build_sigprocmask_result(
     enum micros_pm_result result,
     uint64_t old_mask,
     uint64_t pending_mask,
+    struct micros_ipc_message *message
+);
+
+enum micros_pm_model_error micros_pm_build_sigwait_result(
+    enum micros_pm_result result,
+    uint32_t signo,
+    int32_t si_code,
+    uint32_t si_pid,
+    uint32_t si_uid,
+    uint64_t si_value,
     struct micros_ipc_message *message
 );
 
