@@ -3407,6 +3407,12 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_time_core.c
     )
     add_executable(
+        posix_wchar_iconv_test
+        tests/host/posix_wchar_iconv_test.c
+        lib/posix/posix_wchar_core.c
+        lib/posix/posix_iconv_core.c
+    )
+    add_executable(
         tty_ldisc_test
         tests/host/tty_ldisc_test.c
         lib/tty/tty_ldisc.c
@@ -3643,6 +3649,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_dlfcn_test
             posix_math_test
             posix_time_test
+            posix_wchar_iconv_test
             tty_ldisc_test
             posix_shell_test
             posix_utils_test
@@ -3702,6 +3709,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-dlfcn COMMAND posix_dlfcn_test)
     add_test(NAME posix-math COMMAND posix_math_test)
     add_test(NAME posix-time COMMAND posix_time_test)
+    add_test(NAME posix-wchar-iconv COMMAND posix_wchar_iconv_test)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
@@ -3741,6 +3749,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_dlfcn_test
         posix_math_test
         posix_time_test
+        posix_wchar_iconv_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -3779,6 +3788,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_dlfcn_test
         posix_math_test
         posix_time_test
+        posix_wchar_iconv_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
