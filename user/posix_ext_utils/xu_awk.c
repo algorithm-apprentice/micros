@@ -164,6 +164,9 @@ static awk_num_t awk_num_parse(const char *s, bool *is_pure_num)
         }
     }
     res = ip * AWK_SCALE + fp;
+    if (res > (uint64_t)INT64_MAX) {
+        res = (uint64_t)INT64_MAX;
+    }
     if (*p == 'e' || *p == 'E') {
         const char *ep = p + 1;
         bool eneg = false;
@@ -2819,10 +2822,16 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
         const struct awk_func *uf = &rt->prog->funcs[i];
 
         if (strcmp(uf->name, fn) == 0) {
+            struct awk_arr_tmp {
+                struct awk_arr_ent *elems;
+                size_t count;
+                size_t cap;
+            };
             struct awk_val *arg_vals = NULL;
             struct awk_var *saved = NULL;
             const char **caller_arr = NULL;
-            uint8_t *alias_mode = NULL; /* 0=local, 1=diff-name array alias, 2=same-name array alias */
+            struct awk_arr_tmp *tmp_arr = NULL;
+            bool *aliased = NULL;
             struct awk_val ret = av_undef();
 
             if (rt->call_depth >= AWK_MAX_CALL_DEPTH) {
@@ -2834,12 +2843,17 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
                 arg_vals = (struct awk_val *)calloc(uf->param_count, sizeof(*arg_vals));
                 saved = (struct awk_var *)calloc(uf->param_count, sizeof(*saved));
                 caller_arr = (const char **)calloc(uf->param_count, sizeof(*caller_arr));
-                alias_mode = (uint8_t *)calloc(uf->param_count, sizeof(*alias_mode));
-                if (arg_vals == NULL || saved == NULL || caller_arr == NULL || alias_mode == NULL) {
+                tmp_arr = (struct awk_arr_tmp *)calloc(uf->param_count, sizeof(*tmp_arr));
+                aliased = (bool *)calloc(uf->param_count, sizeof(*aliased));
+                if (
+                    arg_vals == NULL || saved == NULL || caller_arr == NULL
+                    || tmp_arr == NULL || aliased == NULL
+                ) {
                     free(arg_vals);
                     free(saved);
                     free(caller_arr);
-                    free(alias_mode);
+                    free(tmp_arr);
+                    free(aliased);
                     return av_undef();
                 }
                 for (size_t p = 0; p < uf->param_count; ++p) {
@@ -2848,49 +2862,49 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
                     }
                     arg_vals[p] = p < ac ? awk_eval(rt, n->list[p]) : av_undef();
                 }
+                /* Enter Phase 1: detach all non-duplicate caller arrays before touching any formal. */
                 for (size_t p = 0; p < uf->param_count; ++p) {
-                    struct awk_var *v;
                     bool dup_caller = false;
+                    struct awk_var *cv;
 
-                    if (caller_arr[p] != NULL) {
-                        for (size_t q = 0; q < p; ++q) {
-                            if (caller_arr[q] != NULL && strcmp(caller_arr[q], caller_arr[p]) == 0) {
-                                dup_caller = true;
-                                break;
-                            }
+                    if (caller_arr[p] == NULL) continue;
+                    for (size_t q = 0; q < p; ++q) {
+                        if (caller_arr[q] != NULL && strcmp(caller_arr[q], caller_arr[p]) == 0) {
+                            dup_caller = true;
+                            break;
                         }
                     }
-                    /* Ensure both caller and formal exist before moving pointers. */
-                    if (caller_arr[p] != NULL && !dup_caller) {
-                        (void)awk_var_find(rt, caller_arr[p], true);
+                    if (dup_caller) continue;
+                    cv = awk_var_find(rt, caller_arr[p], true);
+                    if (cv != NULL && (cv->elems != NULL || cv->val.kind == AV_UNDEF)) {
+                        aliased[p] = true;
+                        tmp_arr[p].elems = cv->elems;
+                        tmp_arr[p].count = cv->elem_count;
+                        tmp_arr[p].cap = cv->elem_cap;
+                        cv->elems = NULL;
+                        cv->elem_count = 0;
+                        cv->elem_cap = 0;
                     }
-                    v = awk_var_find(rt, uf->params[p], true);
+                }
+                /* Enter Phase 2: save each formal variable and bind scalar value + detached array. */
+                for (size_t p = 0; p < uf->param_count; ++p) {
+                    struct awk_var *v = awk_var_find(rt, uf->params[p], true);
+
                     if (v != NULL) {
                         saved[p] = *v;
-                        if (caller_arr[p] != NULL && !dup_caller) {
-                            struct awk_var *cv = awk_var_find(rt, caller_arr[p], false);
-
-                            if (cv != NULL && (cv->elems != NULL || cv->val.kind == AV_UNDEF)) {
-                                if (cv == v) {
-                                    alias_mode[p] = 2U;
-                                    v->val = arg_vals[p];
-                                } else {
-                                    alias_mode[p] = 1U;
-                                    v->val = arg_vals[p];
-                                    v->elems = cv->elems;
-                                    v->elem_count = cv->elem_count;
-                                    v->elem_cap = cv->elem_cap;
-                                    cv->elems = NULL;
-                                    cv->elem_count = 0;
-                                    cv->elem_cap = 0;
-                                }
-                                continue;
-                            }
-                        }
                         v->val = arg_vals[p];
-                        v->elems = NULL;
-                        v->elem_count = 0;
-                        v->elem_cap = 0;
+                        if (aliased[p]) {
+                            v->elems = tmp_arr[p].elems;
+                            v->elem_count = tmp_arr[p].count;
+                            v->elem_cap = tmp_arr[p].cap;
+                            tmp_arr[p].elems = NULL;
+                            tmp_arr[p].count = 0;
+                            tmp_arr[p].cap = 0;
+                        } else {
+                            v->elems = NULL;
+                            v->elem_count = 0;
+                            v->elem_cap = 0;
+                        }
                     } else {
                         av_free(&arg_vals[p]);
                     }
@@ -2906,43 +2920,51 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
                 rt->flow = AF_NONE;
             }
             if (saved != NULL) {
+                /* Exit Phase 1: detach updated aliased arrays from formals and restore saved formals. */
                 for (size_t p = uf->param_count; p > 0; --p) {
                     size_t idx = p - 1U;
                     struct awk_var *v = awk_var_find(rt, uf->params[idx], false);
 
                     if (v != NULL) {
-                        if (alias_mode[idx] == 1U) {
-                            struct awk_var *cv = awk_var_find(rt, caller_arr[idx], true);
-
-                            if (cv != NULL) {
-                                awk_arr_clear(cv);
-                                cv->elems = v->elems;
-                                cv->elem_count = v->elem_count;
-                                cv->elem_cap = v->elem_cap;
-                            } else {
-                                awk_arr_clear(v);
-                            }
-                            av_free(&v->val);
-                            v->val = saved[idx].val;
-                            v->elems = saved[idx].elems;
-                            v->elem_count = saved[idx].elem_count;
-                            v->elem_cap = saved[idx].elem_cap;
-                        } else if (alias_mode[idx] == 2U) {
-                            av_free(&v->val);
-                            v->val = saved[idx].val;
+                        if (aliased[idx]) {
+                            tmp_arr[idx].elems = v->elems;
+                            tmp_arr[idx].count = v->elem_count;
+                            tmp_arr[idx].cap = v->elem_cap;
                         } else {
-                            av_free(&v->val);
                             awk_arr_clear(v);
-                            v->val = saved[idx].val;
-                            v->elems = saved[idx].elems;
-                            v->elem_count = saved[idx].elem_count;
-                            v->elem_cap = saved[idx].elem_cap;
+                        }
+                        av_free(&v->val);
+                        v->val = saved[idx].val;
+                        v->elems = saved[idx].elems;
+                        v->elem_count = saved[idx].elem_count;
+                        v->elem_cap = saved[idx].elem_cap;
+                    }
+                }
+                /* Exit Phase 2: install detached updated arrays back into caller variables. */
+                for (size_t idx = 0; idx < uf->param_count; ++idx) {
+                    if (aliased[idx]) {
+                        struct awk_var *cv = awk_var_find(rt, caller_arr[idx], true);
+
+                        if (cv != NULL) {
+                            awk_arr_clear(cv);
+                            cv->elems = tmp_arr[idx].elems;
+                            cv->elem_count = tmp_arr[idx].count;
+                            cv->elem_cap = tmp_arr[idx].cap;
+                        } else {
+                            struct awk_var dummy;
+
+                            memset(&dummy, 0, sizeof(dummy));
+                            dummy.elems = tmp_arr[idx].elems;
+                            dummy.elem_count = tmp_arr[idx].count;
+                            dummy.elem_cap = tmp_arr[idx].cap;
+                            awk_arr_clear(&dummy);
                         }
                     }
                 }
                 free(saved);
                 free(caller_arr);
-                free(alias_mode);
+                free(tmp_arr);
+                free(aliased);
             }
             return ret;
         }

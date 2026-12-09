@@ -755,7 +755,21 @@ static bool test_review_regressions(const char *root)
         char *av_finc[] = {"awk", "{ $1++; print $0, length }", NULL};
         char *av_se[] = {"awk", "BEGIN { i=0; a[1]=10; a[++i]++; print i, a[1], (\"abc\" ~ /b/ == 1) }", NULL};
         char *av_end[] = {"awk", "END { print NR }", NULL};
-        char *av_arr[] = {"awk", "function fill(a) { a[1]=42; a[\"k\"]=7 } BEGIN { fill(arr); print arr[1], arr[\"k\"] }", NULL};
+        char *av_arr[] = {
+            "awk",
+            "function fill(a) { a[1]=42; a[\"k\"]=7 } "
+            "function copy(dst, src) { dst[1]=src[1] } "
+            "function swap_fill(a, b) { a[1]=10; b[1]=20 } "
+            "function sum_arr(a, n) { if (n<=0) return 0; return a[n] + sum_arr(a, n-1) } "
+            "BEGIN {"
+            "  fill(arr);"
+            "  dst[1]=99; copy(out, dst);"
+            "  a[1]=1; b[1]=2; swap_fill(b, a);"
+            "  v[1]=3; v[2]=4; v[3]=5;"
+            "  print arr[1], arr[\"k\"], out[1], dst[1], a[1], b[1], sum_arr(v, 3), (9223372036854.999999 > 0);"
+            "}",
+            NULL
+        };
         char *av_semi[] = {"awk", "BEGIN { if (0) ; print \"ok\" }", NULL};
         char *av_fnr[] = {"awk", "{ getline; print NR, FNR }", NULL};
 
@@ -769,7 +783,7 @@ static bool test_review_regressions(const char *root)
         EXPECT(run_io(xu_cmd_awk, 2, av_end, "a\nb\n", 4, root, out, sizeof(out)) == 0);
         EXPECT(strcmp(out, "2\n") == 0);
         EXPECT(run_io(xu_cmd_awk, 2, av_arr, "", 0, root, out, sizeof(out)) == 0);
-        EXPECT(strcmp(out, "42 7\n") == 0);
+        EXPECT(strcmp(out, "42 7 99 99 20 10 12 1\n") == 0);
         EXPECT(run_io(xu_cmd_awk, 2, av_semi, "", 0, root, out, sizeof(out)) == 0);
         EXPECT(strcmp(out, "ok\n") == 0);
         EXPECT(run_io(xu_cmd_awk, 2, av_fnr, "1\n2\n3\n", 6, root, out, sizeof(out)) == 0);
