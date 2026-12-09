@@ -10,7 +10,7 @@ repeated as status narratives in every guide.
 | Question | Canonical document | Keep elsewhere |
 | --- | --- | --- |
 | What is the project? | [Repository README](../README.md) | Detailed architecture, complete command catalogs |
-| What is delivered and what remains? | [Roadmap](roadmap.md#current-status) | Individual PR restart stories |
+| What is delivered and what remains? | [Roadmap](roadmap.md#current-status) and [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) | Individual PR restart stories |
 | Which audit findings are closed and which correction is next? | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) | Copied finding counts in several guides |
 | How do components and authorities interact? | [System overview](architecture/system-overview.md) | Implementation history and CLI instructions |
 | Which dependencies gate implementation? | [Development DAG](architecture/development-dag.md) | A second runtime/state-machine specification |

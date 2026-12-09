@@ -301,6 +301,7 @@ in [CMakePresets.json](../CMakePresets.json) and [CMakeLists.txt](../CMakeLists.
 | `cmake --workflow --preset test-qemu-posix-shell` | Verifies the pure standard POSIX C shell (`user/posix_sh/`, [ADR-0165](adr/0165-posix-shell-language-and-job-control.md)) spawned as `/bin/sh` by production `init`: quoting, variables/expansions, multi-stage pipelines, file redirections (`>`, `>>`, `<`), control flow (`if`/`for`/`while`/`test`), globbing, subshells, scripts/`-c`, `read`, `trap`, background jobs/`wait`, `cd`/`pwd`, and post-init resource baseline equality |
 | `cmake --workflow --preset test-qemu-posix-utils` | Verifies the pure standard POSIX C multi-call utilities suite (`user/posix_utils/`, [ADR-0166](adr/0166-mandatory-posix-utilities-suite.md)) paired with `user/posix_sh/`: filesystem mutations (`mkdir -p`, `touch`, `chmod` octal/symbolic, `cp -r`/`-p`, `mv`, `ln -s`, `ls -l`, `rmdir`, `rm -rf`), multi-stage text pipelines (`cat`, `tee`, `grep`, `sort`, `uniq`, `cut`, `tr`, `head`, `tail`, `wc`, `cmp`), `argv[0]` basename dispatch (`/etc/w/wc`), identity/env/sleep/path utilities (`basename`, `dirname`, `id`, `env -i`, `sleep`, `pwd`, `echo`, `true`, `false`), and post-init resource baseline equality |
 | `cmake --workflow --preset test-qemu-posix-ext-utils` | Verifies the specialized POSIX.1-2024 multi-call utilities suite (`user/posix_ext_utils/` -> `/bin/xutils`, [ADR-0187](adr/0187-specialized-posix-utilities-xutils.md)) using `/sbin/xutilstest` (`tests/qemu/posix_ext_utils_probe.c`, pure standard POSIX C17): `sed -E` regex backreferences and hold-space reversal, symlink `argv[0]` basename dispatch (`/etc/xu/sed`, `/etc/xu/find`, `/etc/xu/awk`, `/etc/xu/pax -> /bin/xutils`), `awk` fixed-point decimal arithmetic, associative arrays, and recursive user functions, `find` `-type`/`-perm`/`-exec {} +`, `xargs -n`, Myers-SES `diff -u`/`-q`, `pax` `ustar` and `cpio` archive creation/auto-detected listing/extraction with `-s` and `-p p`, and exact post-init resource baseline equality |
+| `cmake --workflow --preset test-qemu-posix-conformance` | Verifies the unchanged dual-target representative POSIX.1-2024 multi-subsystem workload (`/sbin/conftest` from `tests/qemu/posix_conformance_workload.c`, zero `micros/*.h` includes and zero `__micros__` branches, also passing identically as the host ASan/UBSan `posix-conformance-workload` CTest; [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)): multithreaded `<pthread.h>` `AF_INET` loopback TCP + pipe service with `poll()` and `SIGPIPE` isolation, multiprocess COW `fork()` + `shm_open()`/`MAP_SHARED` `mmap()` + named `<semaphore.h>` + cross-process `fcntl(F_SETLKW)` record locks + `getrusage(RUSAGE_CHILDREN)`, `<mqueue.h>` priority queue round-trip, `<regex.h>`/`<fnmatch.h>`, `CLOCK_MONOTONIC`/`nanosleep`, compile-time `_POSIX_*` vs runtime `sysconf(_SC_*)` consistency across all claimed and unclaimed options, and exact post-init resource baseline equality |
 | `cmake --workflow --preset test-qemu-vm-ready-early` | Exact pre-handoff readiness rejection |
 | `cmake --workflow --preset test-qemu-vm-self-fault` | Running-phase VM fault and fatal bootstrap ordering |
 | `cmake --workflow --preset test-qemu-vm-self-fault-sealed` | Sealed-phase VM fault without revived bootstrap failure |
@@ -422,17 +423,22 @@ system. Differential tests compare documented results, return values, and
 
 ## POSIX conformance evidence
 
-[ADR-0081](adr/0081-complete-posix-compatible-system-goal.md) requires a
-versioned POSIX.1-2024 capability matrix. Every unconditional mandatory row,
-every applicable conditionally mandatory row and every claimed optional/XSI
-group needs executable evidence. Conditional inapplicability must cite the
-standard's exact condition, not an internal MVP profile.
+[ADR-0081](adr/0081-complete-posix-compatible-system-goal.md) and
+[ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md) govern
+the versioned [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md)
+([JSON source](conformance/posix-2024-capability-matrix.json)).
+`tools/check_posix_conformance.py` and `tests/host/test_check_posix_conformance.py`
+enforce on every fast host test run that every claimed row maps to Accepted
+ADRs, real `include/posix/` headers and declared symbols, matching `<unistd.h>`
+`_POSIX_*` / `sysconf(_SC_*)` definitions, live CTests and RISC-V64 QEMU
+workflows, zero private-header leaks across pure-POSIX targets, and complete
+`SOM-01`..`SOM-28` closure. Unclaimed optional, XSI, conditionally inapplicable,
+and future surfaces remain explicitly enumerated rather than hidden.
 
-Complete compatibility also requires the shell/mandatory utilities and
-representative applications without project-private source changes.
-The [staged-omission manifest](research/posix-staged-omission-manifest.md)
-keeps every future replacement obligation explicit. Current native,
-integration or shell progress is not a complete-POSIX claim.
+The unchanged representative C17 workload (`tests/qemu/posix_conformance_workload.c`)
+executes identically under host ASan/UBSan (`posix-conformance-workload`) and
+RISC-V64 QEMU (`test-qemu-posix-conformance`), complementing the
+[staged-omission manifest](research/posix-staged-omission-manifest.md).
 
 ## Machine-readable output
 
