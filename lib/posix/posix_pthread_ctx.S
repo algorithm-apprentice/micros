@@ -38,6 +38,31 @@ micros_pthread_ctx_switch:
     ld s11, 104(a1)
     ret
 .size micros_pthread_ctx_switch, . - micros_pthread_ctx_switch
+
+.section .text.micros_posix_pivot_stack, "ax", @progbits
+.balign 4
+.globl micros_posix_pivot_stack
+.type micros_posix_pivot_stack, @function
+micros_posix_pivot_stack:
+    mv sp, a2
+    jr a3
+.size micros_posix_pivot_stack, . - micros_posix_pivot_stack
+
+.section .text.micros_posix_call_on_stack, "ax", @progbits
+.balign 4
+.globl micros_posix_call_on_stack
+.type micros_posix_call_on_stack, @function
+micros_posix_call_on_stack:
+    addi a0, a0, -16
+    sd ra, 8(a0)
+    sd sp, 0(a0)
+    mv sp, a0
+    mv a0, a2
+    jalr ra, a1, 0
+    ld ra, 8(sp)
+    ld sp, 0(sp)
+    ret
+.size micros_posix_call_on_stack, . - micros_posix_call_on_stack
 .option pop
 
 .section .note.GNU-stack, "", @progbits

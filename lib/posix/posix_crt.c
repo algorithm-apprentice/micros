@@ -195,12 +195,61 @@ _Noreturn void __micros_assert_fail(const char *expr, const char *file, int line
     abort();
 }
 
+extern _Noreturn void micros_posix_pivot_stack(
+    int argc,
+    char **argv,
+    uintptr_t new_sp,
+    void (*entry)(int, char **)
+);
+extern int micros_posix_call_on_stack(
+    uintptr_t new_sp,
+    int (*fn)(void *),
+    void *arg
+);
+
+static uintptr_t crt_static_fork_sp;
+
+static int crt_fork_trampoline(void *arg)
+{
+    struct micros_application_pm_result local_res = {0};
+    enum micros_application_client_error err = micros_application_fork(&local_res);
+
+    *(struct micros_application_pm_result *)arg = local_res;
+    return (int)err;
+}
+
+enum micros_application_client_error micros_posix_fork_call(
+    struct micros_application_pm_result *out
+)
+{
+    if (crt_static_fork_sp != 0) {
+        return (enum micros_application_client_error)micros_posix_call_on_stack(
+            crt_static_fork_sp, crt_fork_trampoline, out
+        );
+    }
+    return micros_application_fork(out);
+}
+
+static _Noreturn void crt_enter_main(int argc, char *argv[])
+{
+    int status = main(argc, argv);
+
+    exit(status);
+}
+
 int micros_application_main(int argc, char *argv[], char *envp[])
 {
     struct micros_application_vm_result vm_res = {0};
-    int status;
+    struct micros_application_vm_result stack_res = {0};
+    enum {
+        CRT_MAIN_STACK_PAGES = 8,
+        CRT_MAIN_STACK_TOTAL = (CRT_MAIN_STACK_PAGES + 1) * 4096,
+    };
+    uintptr_t cur_sp = 0;
+    uintptr_t stack_top;
 
     crt_errno_value = 0;
+    crt_static_fork_sp = 0;
     crt_client_busy[0] = 0;
     crt_client_busy[1] = 0;
     if (
@@ -220,6 +269,28 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     micros_posix_heap_init();
     micros_posix_env_init(envp);
     micros_posix_stdio_init();
-    status = main(argc, argv);
-    exit(status);
+
+    /* Pivot main() onto a 32 KiB demand-paged dynamic stack with a 4 KiB PROT_NONE guard page,
+     * preserving the idle lower portion of the static stack page as the private fork() trampoline. */
+    __asm__ volatile("mv %0, sp" : "=r"(cur_sp));
+    if (
+        cur_sp >= (uintptr_t)MICROS_APPLICATION_STACK_BASE + 512U
+        && cur_sp <= (uintptr_t)MICROS_APPLICATION_STACK_TOP
+        && micros_application_mmap(
+            0, CRT_MAIN_STACK_TOTAL,
+            MICROS_VM_PROT_READ | MICROS_VM_PROT_WRITE,
+            MICROS_VM_MAP_PRIVATE | MICROS_VM_MAP_ANONYMOUS,
+            &stack_res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && stack_res.result == MICROS_VM_USER_RESULT_OK
+    ) {
+        struct micros_application_vm_result prot_res = {0};
+
+        (void)micros_application_mprotect(stack_res.address, 4096, 0, &prot_res);
+        crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
+        stack_top = (uintptr_t)(stack_res.address + CRT_MAIN_STACK_TOTAL) & ~(uintptr_t)15U;
+        *(volatile uint8_t *)(stack_top - 16U) = 0;
+        micros_posix_pivot_stack(argc, argv, stack_top, crt_enter_main);
+    }
+    crt_enter_main(argc, argv);
 }

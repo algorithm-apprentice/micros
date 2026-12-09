@@ -64,7 +64,33 @@ table:
   `MICROS_APPLICATION_STACK_TOP` (`0x80000000`), `PT_LOAD` W^X / 3-segment
   policy, or kernel/VM/PM/VFS authority boundaries.
 
-### 2. Complete the POSIX.1-2024 Shell Command Language (`user/posix_sh/`, `SOM-18`)
+### 2. 32 KiB Demand-Paged Guarded Main Stack and Static-Stack `fork()` Trampoline
+
+Static application startup provides a single 4 KiB initial stack page
+(`0x7ffff000..0x80000000`), leaving ~3.5 KiB below `argv`/`envp`/`auxv` --
+insufficient for nested recursive command substitution (`$(...)` inside
+recursive shell functions) or deep recursive POSIX C programs. Meanwhile,
+kernel `fork()` (`prepare_fork`) validates `sp` and writes the child `pid=0`
+IPC reply into the private writable static stack page cloned during Phase 2
+(`FORK_STATIC`) before dynamic COW regions are cloned in Phase 5
+(`FORK_DYNAMIC`).
+
+To lift the 4 KiB stack ceiling for all POSIX applications with zero kernel
+changes and zero extra physical memory for shallow programs:
+
+- `lib/posix/posix_crt.c` allocates a 36 KiB anonymous `mmap` region at startup
+  (1 `PROT_NONE` 4 KiB guard page + 8 demand-paged RW stack pages = 32 KiB
+  usable main stack), records the idle lower portion of the static stack page
+  as `crt_static_fork_sp`, touches only the top stack page, and pivots `sp` via
+  `micros_posix_pivot_stack()` in `lib/posix/posix_pthread_ctx.S` before
+  invoking `main(argc, argv)`.
+- `lib/posix/posix_unistd.c` `fork()` invokes `micros_posix_fork_call()`, which
+  temporarily switches `sp` onto `crt_static_fork_sp` via
+  `micros_posix_call_on_stack()` (`lib/posix/posix_pthread_ctx.S`) across
+  `micros_application_fork()`, then restores the caller's dynamic `sp` in both
+  parent and child (also enabling `fork()` from `pthread_create()` stacks).
+
+### 3. Complete the POSIX.1-2024 Shell Command Language (`user/posix_sh/`, `SOM-18`)
 
 Complete all remaining POSIX.1-2024 Shell Command Language constructs strictly
 against `include/posix/` and `lib/posix/` (zero `micros/*.h` includes):
@@ -124,7 +150,7 @@ against `include/posix/` and `lib/posix/` (zero `micros/*.h` includes):
     `unset [-v|-f]`, `command [-v]` (bypassing shell functions), and
     `readonly` variable protection.
 
-### 3. Verification
+### 4. Verification
 
 - Host ASan/UBSan tests (`posix-shell`, `spawn-abi`, `vm-core`, `vm-handoff`,
   `frame-ownership`, `elf-spawn-model`, `test_check_application_elf.py`)

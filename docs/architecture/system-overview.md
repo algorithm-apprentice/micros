@@ -384,7 +384,13 @@ applications request anonymous `mmap`/`munmap`/`mprotect` regions from VM in
 `0x40200000..0x7fdfffff`; U-mode Sv39 page faults are forwarded asynchronously
 to VM, which either maps/restores pages and resumes execution or kills the
 offending process through PM (`MICROS_PM_EXIT_FAULT`) without panicking the
-kernel. Static service faults remain fatal.
+kernel. Static service faults remain fatal. Under
+[ADR-0186](../adr/0186-complete-posix-shell-and-31-page-application-images.md),
+static application images scale up to 31 pages (`0x40000000..0x4001f000`, 124
+KiB within the single static Sv39 L0 leaf table and unchanged 128 KiB
+executable file cap), and the POSIX CRT (`lib/posix/posix_crt.c`) pivots
+`main()` onto a 32 KiB demand-paged dynamic stack with a `PROT_NONE` guard page
+and static-stack `fork()` trampoline.
 
 The v0.1 application thread is fixed to hart 0, priority 9, a
 1,000,000-counter-tick quantum, and preemptible scheduling. Static services

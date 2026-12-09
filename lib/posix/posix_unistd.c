@@ -829,7 +829,7 @@ pid_t fork(void)
     if (micros_posix_pthread_hooks != NULL) {
         micros_posix_pthread_hooks->atfork_prepare();
     }
-    err = micros_application_fork(&res);
+    err = micros_posix_fork_call(&res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
         (void)micros_posix_fail_pm(err, res.result);
         if (micros_posix_pthread_hooks != NULL) {

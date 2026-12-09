@@ -133,6 +133,20 @@ class UserlandSeedTest(unittest.TestCase):
         with self.assertRaises(ElfFormatError):
             generate_userland_seed.build_userland_seed(minimal)
 
+    def test_posix_shell_minimal_seed_set(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "cat": parse_elf(build_application_elf()),
+            "posix_shell_unlink": parse_elf(build_application_elf()),
+        }
+        seed = generate_userland_seed.build_userland_seed(minimal)
+        files = seed_files(seed)
+        self.assertEqual(
+            {"/sbin/init", "/bin/sh", "/bin/cat", "/sbin/rmtmp", "/etc/motd"},
+            set(files),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

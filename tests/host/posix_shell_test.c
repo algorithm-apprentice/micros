@@ -404,6 +404,27 @@ static bool test_vars_export_unset(void)
     }
     EXPECT_TRUE(found_e1);
     psh_vars_free_envp(envp);
+
+    /* Readonly protection and function registry clone/overwrite/unset */
+    EXPECT_TRUE(psh_var_set(&sh, "RO1", "v1", false));
+    EXPECT_TRUE(psh_var_readonly(&sh, "RO1") && psh_var_is_readonly(&sh, "RO1"));
+    EXPECT_TRUE(!psh_var_set(&sh, "RO1", "v2", false));
+    EXPECT_TRUE(!psh_var_unset(&sh, "RO1"));
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "RO1"), "v1") == 0);
+    {
+        struct psh_node *body1 = NULL;
+        struct psh_node *body2 = NULL;
+
+        EXPECT_TRUE(psh_parse_string("{ echo one; }", &body1) == PSH_PARSE_OK);
+        EXPECT_TRUE(psh_parse_string("{ echo two; }", &body2) == PSH_PARSE_OK);
+        EXPECT_TRUE(psh_func_set(&sh, "myfn", body1));
+        psh_node_free(body1);
+        EXPECT_TRUE(psh_func_get(&sh, "myfn") != NULL);
+        EXPECT_TRUE(psh_func_set(&sh, "myfn", body2));
+        psh_node_free(body2);
+        EXPECT_TRUE(psh_func_unset(&sh, "myfn") && psh_func_get(&sh, "myfn") == NULL);
+    }
+
     psh_vars_free(&sh);
     return true;
 }

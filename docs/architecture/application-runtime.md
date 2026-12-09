@@ -170,7 +170,8 @@ fixture with a canonical initial stack.
 The selected small component image retains the existing three image pages
 plus one stack page; its fixture generator must reject a shape that does
 not fit those exact mappings. This is a component-image bound, not a
-restriction of the general fifteen-image-page application ABI.
+restriction of the general thirty-one-image-page application ABI (updated from
+fifteen pages by [ADR-0186](../adr/0186-complete-posix-shell-and-31-page-application-images.md)).
 Component metadata comes from exact PM and the existing isolated test peer;
 that peer is not production VFS and confers no additional application
 privilege. The fixture proves startup values and PM exit-wire behavior, not
