@@ -1,12 +1,10 @@
 #ifndef _MICROS_POSIX_SETJMP_H
 #define _MICROS_POSIX_SETJMP_H
 
-#include <stdint.h>
-
-typedef struct {
-    uint64_t __regs[14];
-    uint64_t __saved_mask;
-    uint64_t __has_mask;
+typedef struct __micros_jmp_buf_storage {
+    __UINT64_TYPE__ __regs[14];
+    __UINT64_TYPE__ __saved_mask;
+    __UINT64_TYPE__ __has_mask;
 } __micros_jmp_buf_storage;
 
 typedef __micros_jmp_buf_storage jmp_buf[1];

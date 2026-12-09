@@ -77,6 +77,9 @@ static int pwe_run_cmd(
                 _exit(127);
             }
             (void)close(pfd[1]);
+        } else if (fcntl(STDOUT_FILENO, F_SETFD, 0) < 0) {
+            /* Clear O_CLOEXEC if pipe2() returned STDOUT_FILENO directly. */
+            _exit(127);
         }
         if (!show_err) {
             int null_fd = open("/dev/null", O_WRONLY);
@@ -87,6 +90,11 @@ static int pwe_run_cmd(
                     (void)close(null_fd);
                 }
             } else {
+                /*
+                 * Without /dev/null, bind STDERR_FILENO to the read end of a
+                 * pipe so stderr writes fail immediately with EBADF (neither
+                 * blocking nor raising SIGPIPE) while keeping fd 2 occupied.
+                 */
                 int sink[2];
 
                 if (pipe(sink) == 0) {
@@ -112,7 +120,11 @@ static int pwe_run_cmd(
             if (errno == EINTR) {
                 continue;
             }
-            break;
+            free(buf);
+            (void)close(pfd[0]);
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+            }
+            return WRDE_NOSPACE;
         }
         if (n == 0) {
             break;

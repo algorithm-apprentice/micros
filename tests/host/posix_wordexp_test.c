@@ -406,11 +406,163 @@ static bool test_cmdsub_arith_and_flags(void)
     return true;
 }
 
+static bool test_review_regressions(void)
+{
+    struct mock_ctx mc = {0};
+    struct micros_wordexp_ops ops = make_ops(&mc);
+    micros_wordexp_t we;
+
+    mock_set_env(&mc, "HOME", "/home/dev");
+    mock_set_env(&mc, "P", "it's_ok");
+    mock_set_env(&mc, "X", " a ");
+    mock_set_env(&mc, "SP", " ");
+    mock_set_env(&mc, "N", "8");
+
+    /* Finding 1: caller populates WRDE_DOOFFS prefix slots with literals before APPEND + wordfree */
+    we.we_offs = 2U;
+    CHECK(micros_wordexp_run("arg1", &we, MICROS_WRDE_DOOFFS, &ops) == 0);
+    we.we_wordv[0] = "ls";
+    we.we_wordv[1] = "-la";
+    CHECK(micros_wordexp_run("arg2", &we, MICROS_WRDE_DOOFFS | MICROS_WRDE_APPEND, &ops) == 0);
+    CHECK(we.we_wordc == 2U
+          && strcmp(we.we_wordv[0], "ls") == 0
+          && strcmp(we.we_wordv[1], "-la") == 0
+          && strcmp(we.we_wordv[2], "arg1") == 0
+          && strcmp(we.we_wordv[3], "arg2") == 0
+          && we.we_wordv[4] == NULL);
+    micros_wordfree_run(&we);
+    CHECK(we.we_wordv == NULL && we.we_wordc == 0);
+
+    /* Finding 2: pre-scan rejects later WRDE_BADCHAR / WRDE_SYNTAX before any cmdsub or := */
+    mc.cmd_calls = 0;
+    CHECK(micros_wordexp_run("$(echo boom) | bad", &we, 0, &ops) == MICROS_WRDE_BADCHAR
+          && mc.cmd_calls == 0);
+    CHECK(micros_wordexp_run("$(echo boom) 'unclosed", &we, 0, &ops) == MICROS_WRDE_SYNTAX
+          && mc.cmd_calls == 0);
+    CHECK(micros_wordexp_run("${LATE_ASSIGN:=mutated} ; bad", &we, 0, &ops) == MICROS_WRDE_BADCHAR
+          && mock_get_env(&mc, "LATE_ASSIGN") == NULL);
+
+    /* Finding 3: deeply nested braces, unary chains, ternaries, and assignments -> WRDE_SYNTAX */
+    {
+        char deep[256];
+        size_t p = 0;
+
+        for (int k = 0; k < 30; ++k) {
+            deep[p++] = '$';
+            deep[p++] = '{';
+            deep[p++] = 'A';
+            deep[p++] = ':';
+            deep[p++] = '-';
+        }
+        deep[p++] = 'x';
+        for (int k = 0; k < 30; ++k) {
+            deep[p++] = '}';
+        }
+        deep[p] = '\0';
+        CHECK(micros_wordexp_run(deep, &we, 0, &ops) == MICROS_WRDE_SYNTAX);
+
+        p = 0;
+        deep[p++] = '$';
+        deep[p++] = '(';
+        deep[p++] = '(';
+        for (int k = 0; k < 40; ++k) {
+            deep[p++] = '-';
+        }
+        deep[p++] = '1';
+        deep[p++] = ')';
+        deep[p++] = ')';
+        deep[p] = '\0';
+        CHECK(micros_wordexp_run(deep, &we, 0, &ops) == MICROS_WRDE_SYNTAX);
+    }
+
+    /* Finding 5: compound shift & bitwise assignments <<= >>= &= ^= |= */
+    CHECK(micros_wordexp_run(
+        "$((N <<= 2)) $((N >>= 1)) $((N |= 3)) $((N &= 18)) $((N ^= 6))",
+        &we, MICROS_WRDE_UNDEF, &ops
+    ) == 0);
+    /* 8 << 2 = 32; 32 >> 1 = 16; 16 | 3 = 19; 19 & 18 = 18; 18 ^ 6 = 20 */
+    CHECK(we.we_wordc == 5U
+          && strcmp(we.we_wordv[0], "32") == 0
+          && strcmp(we.we_wordv[1], "16") == 0
+          && strcmp(we.we_wordv[2], "19") == 0
+          && strcmp(we.we_wordv[3], "18") == 0
+          && strcmp(we.we_wordv[4], "20") == 0
+          && strcmp(mock_get_env(&mc, "N"), "20") == 0);
+    micros_wordfree_run(&we);
+    CHECK(micros_wordexp_run("$((N <<= 64))", &we, 0, &ops) == MICROS_WRDE_SYNTAX);
+
+    /* Finding 6: quoting inside double-quoted ${...} */
+    CHECK(micros_wordexp_run(
+        "\"${UN:-it's}\" \"${UN:-\"a b\"}\" \"${UN:-\\\"a b\\\"}\" \"${UN:-a\\}b}\" \"${P#it's}\"",
+        &we, 0, &ops
+    ) == 0);
+    CHECK(we.we_wordc == 5U
+          && strcmp(we.we_wordv[0], "it's") == 0
+          && strcmp(we.we_wordv[1], "a b") == 0
+          && strcmp(we.we_wordv[2], "\"a b\"") == 0
+          && strcmp(we.we_wordv[3], "a}b") == 0
+          && strcmp(we.we_wordv[4], "_ok") == 0);
+    micros_wordfree_run(&we);
+
+    /* Finding 7: tilde expansion inside unquoted ${...} words & patterns, literal inside "..." */
+    mock_set_env(&mc, "HP", "/home/dev/work");
+    CHECK(micros_wordexp_run(
+        "${UN:-~/bin} ${HP#~/} ${TA:=~} \"${UN:-~/bin}\"",
+        &we, 0, &ops
+    ) == 0);
+    CHECK(we.we_wordc == 4U
+          && strcmp(we.we_wordv[0], "/home/dev/bin") == 0
+          && strcmp(we.we_wordv[1], "work") == 0
+          && strcmp(we.we_wordv[2], "/home/dev") == 0
+          && strcmp(we.we_wordv[3], "~/bin") == 0
+          && strcmp(mock_get_env(&mc, "TA"), "/home/dev") == 0);
+    micros_wordfree_run(&we);
+
+    /* Finding 8: positional empty quoted fields adjacent to IFS whitespace */
+    CHECK(micros_wordexp_run("\"\"$X", &we, 0, &ops) == 0
+          && we.we_wordc == 2U
+          && strcmp(we.we_wordv[0], "") == 0
+          && strcmp(we.we_wordv[1], "a") == 0);
+    micros_wordfree_run(&we);
+    CHECK(micros_wordexp_run("$X\"\"", &we, 0, &ops) == 0
+          && we.we_wordc == 2U
+          && strcmp(we.we_wordv[0], "a") == 0
+          && strcmp(we.we_wordv[1], "") == 0);
+    micros_wordfree_run(&we);
+    CHECK(micros_wordexp_run("\"\"$SP\"\"", &we, 0, &ops) == 0
+          && we.we_wordc == 2U
+          && strcmp(we.we_wordv[0], "") == 0
+          && strcmp(we.we_wordv[1], "") == 0);
+    micros_wordfree_run(&we);
+    CHECK(micros_wordexp_run("foo${SP}''", &we, 0, &ops) == 0
+          && we.we_wordc == 2U
+          && strcmp(we.we_wordv[0], "foo") == 0
+          && strcmp(we.we_wordv[1], "") == 0);
+    micros_wordfree_run(&we);
+
+    /* Finding 9: quoted bracket interior operators (-, !, ], ^) escaped for fnmatch/glob */
+    mc.glob_files[0] = "a";
+    mc.glob_files[1] = "b";
+    mc.glob_files[2] = "-";
+    mc.glob_files[3] = "!";
+    mc.glob_file_count = 4;
+    CHECK(micros_wordexp_run("[a\\-z] [\\!a]", &we, 0, &ops) == 0);
+    /* [a\-z] matches 'a' and '-' (NOT 'b'!), [\!a] matches 'a' and '!' (NOT 'b' or '-')! */
+    CHECK(we.we_wordc == 4U
+          && strcmp(we.we_wordv[0], "a") == 0
+          && strcmp(we.we_wordv[1], "-") == 0
+          && strcmp(we.we_wordv[2], "a") == 0
+          && strcmp(we.we_wordv[3], "!") == 0);
+    micros_wordfree_run(&we);
+    return true;
+}
+
 int main(void)
 {
     if (!test_quotes_tilde_and_badchar()
         || !test_params_ifs_and_glob()
-        || !test_cmdsub_arith_and_flags()) {
+        || !test_cmdsub_arith_and_flags()
+        || !test_review_regressions()) {
         return 1;
     }
     return 0;
