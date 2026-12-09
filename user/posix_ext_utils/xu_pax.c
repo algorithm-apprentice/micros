@@ -325,7 +325,23 @@ static void pax_write_octal(char *dst, size_t width, uint64_t val)
     }
 }
 
-static bool pax_ustar_write_header(FILE *fp, const struct pax_entry *e)
+static __attribute__((noinline)) bool pax_write_zeros(FILE *out, size_t n)
+{
+    unsigned char zeros[256];
+
+    memset(zeros, 0, sizeof(zeros));
+    while (n > 0) {
+        size_t chunk = n > sizeof(zeros) ? sizeof(zeros) : n;
+
+        if (fwrite(zeros, 1, chunk, out) != chunk) {
+            return false;
+        }
+        n -= chunk;
+    }
+    return true;
+}
+
+static __attribute__((noinline)) bool pax_ustar_write_header(FILE *fp, const struct pax_entry *e)
 {
     unsigned char hdr[512];
     size_t nlen = strlen(e->name);
@@ -377,7 +393,7 @@ static bool pax_ustar_write_header(FILE *fp, const struct pax_entry *e)
     return fwrite(hdr, 1, 512U, fp) == 512U;
 }
 
-static bool pax_cpio_write_header(FILE *fp, const struct pax_entry *e, uint64_t ino_num)
+static __attribute__((noinline)) bool pax_cpio_write_header(FILE *fp, const struct pax_entry *e, uint64_t ino_num)
 {
     char hdr[77];
     uint32_t ftype = S_IFREG;
@@ -451,7 +467,7 @@ static int pax_cmp_strptr(const void *a, const void *b)
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-static void pax_write_path(struct pax_cfg *cfg, FILE *out, const char *path, uint64_t *ino_seq, int depth)
+static __attribute__((noinline)) void pax_write_path(struct pax_cfg *cfg, FILE *out, const char *path, uint64_t *ino_seq, int depth)
 {
     struct stat st;
     struct pax_entry e;
@@ -549,7 +565,7 @@ static void pax_write_path(struct pax_cfg *cfg, FILE *out, const char *path, uin
 
     if (e.type == '0' && e.size > 0) {
         FILE *in = fopen(path, "r");
-        unsigned char buf[1024];
+        unsigned char buf[256];
         uint64_t rem = e.size;
 
         if (in == NULL) {
@@ -575,13 +591,8 @@ static void pax_write_path(struct pax_cfg *cfg, FILE *out, const char *path, uin
         if (cfg->fmt == PAX_FMT_USTAR) {
             size_t pad = (size_t)((512U - (e.size % 512U)) % 512U);
 
-            if (pad > 0) {
-                unsigned char zeros[512];
-
-                memset(zeros, 0, pad);
-                if (fwrite(zeros, 1, pad, out) != pad) {
-                    cfg->exit_code = 1;
-                }
+            if (pad > 0 && !pax_write_zeros(out, pad)) {
+                cfg->exit_code = 1;
             }
         }
     }
@@ -643,7 +654,7 @@ static void pax_write_path(struct pax_cfg *cfg, FILE *out, const char *path, uin
     }
 }
 
-static bool pax_ustar_read_header(const unsigned char hdr[512], struct pax_entry *e, bool *is_eof)
+static __attribute__((noinline)) bool pax_ustar_read_header(const unsigned char hdr[512], struct pax_entry *e, bool *is_eof)
 {
     bool all_zero = true;
     uint64_t expected_sum = 0;
@@ -703,7 +714,7 @@ static bool pax_ustar_read_header(const unsigned char hdr[512], struct pax_entry
     return true;
 }
 
-static bool pax_extract_entry(struct pax_cfg *cfg, FILE *in, const struct pax_entry *e, const char *dest_name, bool ustar_pad)
+static __attribute__((noinline)) bool pax_extract_entry(struct pax_cfg *cfg, FILE *in, const struct pax_entry *e, const char *dest_name, bool ustar_pad)
 {
     uint64_t pad = ustar_pad ? ((512U - (e->size % 512U)) % 512U) : 0U;
     struct stat existing;
@@ -775,7 +786,7 @@ static bool pax_extract_entry(struct pax_cfg *cfg, FILE *in, const struct pax_en
     }
     if (e->type == '0') {
         int fd;
-        unsigned char buf[1024];
+        unsigned char buf[512];
         uint64_t rem = e->size;
 
         if (exists) (void)unlink(dest_name);
@@ -807,7 +818,7 @@ static bool pax_extract_entry(struct pax_cfg *cfg, FILE *in, const struct pax_en
     return true;
 }
 
-static int pax_do_read_or_list(struct pax_cfg *cfg)
+static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
 {
     FILE *in = stdin;
     bool close_in = false;
@@ -1046,7 +1057,7 @@ static int pax_do_read_or_list(struct pax_cfg *cfg)
     return cfg->exit_code;
 }
 
-static void pax_copy_one(struct pax_cfg *cfg, const char *src, const char *dst_root, int depth)
+static __attribute__((noinline)) void pax_copy_one(struct pax_cfg *cfg, const char *src, const char *dst_root, int depth)
 {
     struct stat st;
     char *mapped;
@@ -1135,7 +1146,7 @@ static void pax_copy_one(struct pax_cfg *cfg, const char *src, const char *dst_r
         } else if (S_ISREG(st.st_mode)) {
             int in_fd = open(src, O_RDONLY);
             int out_fd = open(dest, O_WRONLY | O_CREAT | O_TRUNC, cfg->preserve_mode ? (st.st_mode & 07777U) : 0644);
-            unsigned char buf[1024];
+            unsigned char buf[512];
 
             if (in_fd < 0 || out_fd < 0) {
                 cfg->exit_code = 1;
@@ -1273,10 +1284,7 @@ int xu_cmd_pax(int argc, char **argv)
             xu_buf_free(&line);
         }
         if (cfg.fmt == PAX_FMT_USTAR) {
-            unsigned char zeros[1024];
-
-            memset(zeros, 0, sizeof(zeros));
-            if (fwrite(zeros, 1, sizeof(zeros), out) != sizeof(zeros)) {
+            if (!pax_write_zeros(out, 1024U)) {
                 cfg.exit_code = 1;
             }
         } else {

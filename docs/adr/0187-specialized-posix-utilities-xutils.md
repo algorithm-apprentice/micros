@@ -98,11 +98,13 @@ pure standard POSIX C17 multi-call binary `user/posix_ext_utils/` linked into
   `ustar`/`cpio` round-trip fidelity, path-traversal rejection, and
   deterministic randomized fuzzing for `sed`, `awk`, and `diff`.
 - Dedicated RISC-V64 QEMU integration workflow `test-qemu-posix-ext-utils`
-  seeding `/sbin/init`, `/bin/sh` (`SOM-18`), and `/bin/xutils` (fitting
-  within the 64-block bootstrap RAMFS budget with ample writable scratch space)
-  and verifying all six utilities end-to-end inside the interactive POSIX shell
-  including `ln -s`-style/multi-call dispatch and exact `resources=baseline`
-  reclamation.
+  seeding `/sbin/init`, `/bin/sh`, `/bin/xutils` (27 static ELF pages), and
+  `/sbin/xutilstest` (`tests/qemu/posix_ext_utils_probe.c`, pure standard POSIX
+  C17 with zero `micros/*.h` includes) within the 64-block bootstrap RAMFS
+  budget, verifying all six utilities end-to-end including symlink `argv[0]`
+  basename dispatch (`/etc/xu/sed`, `/etc/xu/find`, `/etc/xu/awk`,
+  `/etc/xu/pax -> /bin/xutils`), `ustar` and `cpio` round-trips, and exact
+  `resources=baseline` reclamation.
 - On persistent MFS root disks (Milestone 11 / `SOM-28`), `/bin/putils` and
   `/bin/xutils` coexist cleanly alongside `/bin/sh`.
 

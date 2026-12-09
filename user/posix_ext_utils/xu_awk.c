@@ -1492,7 +1492,7 @@ static struct awk_node *ap_parse_stmt(struct awk_parser *ap)
     }
 }
 
-static bool awk_parse_program(struct awk_prog *pr, const char *src)
+static __attribute__((noinline)) bool awk_parse_program(struct awk_prog *pr, const char *src)
 {
     struct awk_parser ap;
 
@@ -3158,7 +3158,7 @@ static bool awk_apply_var_assign(struct awk_rt *rt, const char *spec)
     return true;
 }
 
-static void awk_run_file(struct awk_rt *rt, FILE *fp, const char *filename)
+static __attribute__((noinline)) void awk_run_file(struct awk_rt *rt, FILE *fp, const char *filename)
 {
     struct xu_buf line;
     int64_t fnr = 0;
@@ -3198,7 +3198,7 @@ static void awk_run_file(struct awk_rt *rt, FILE *fp, const char *filename)
     xu_buf_free(&line);
 }
 
-static bool awk_load_file(const char *path, struct xu_buf *out)
+static __attribute__((noinline)) bool awk_load_file(const char *path, struct xu_buf *out)
 {
     FILE *fp = fopen(path, "r");
     char buf[512];

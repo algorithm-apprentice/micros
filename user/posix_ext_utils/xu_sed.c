@@ -313,10 +313,10 @@ static char *sed_parse_arg_word(const char **pp)
     return strndup(start, (size_t)(end - start));
 }
 
-static bool sed_compile_script(struct sed_prog *pr, const char *script)
+static __attribute__((noinline)) bool sed_compile_script(struct sed_prog *pr, const char *script)
 {
     const char *p = script;
-    size_t brace_stack[64];
+    size_t brace_stack[32];
     size_t brace_depth = 0;
 
     if (p[0] == '#' && p[1] == 'n') {
@@ -399,7 +399,7 @@ static bool sed_compile_script(struct sed_prog *pr, const char *script)
 
         switch (op) {
         case '{':
-            if (brace_depth >= 64U) {
+            if (brace_depth >= 32U) {
                 (void)fprintf(stderr, "sed: brace nesting too deep\n");
                 pr->error = true;
                 return false;
@@ -829,7 +829,7 @@ static void sed_print_pat(const struct sed_rt *rt)
     (void)putchar('\n');
 }
 
-static void sed_run(struct sed_rt *rt)
+static __attribute__((noinline)) void sed_run(struct sed_rt *rt)
 {
     struct sed_prog *pr = rt->prog;
 
@@ -1057,7 +1057,7 @@ restart_cycle:
     }
 }
 
-static bool sed_load_script_file(const char *path, struct xu_buf *out)
+static __attribute__((noinline)) bool sed_load_script_file(const char *path, struct xu_buf *out)
 {
     FILE *fp = fopen(path, "r");
     char buf[512];

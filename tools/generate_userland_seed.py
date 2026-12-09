@@ -42,6 +42,12 @@ def build_userland_seed(images, *, mfs_root=False):
             ("shell", "/bin/sh"),
             ("posix_utils", "/bin/putils"),
         )
+    elif "posix_ext_utils" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
+        paths = (
+            ("init", "/sbin/init"),
+            ("shell", "/bin/sh"),
+            ("posix_ext_utils", "/bin/xutils"),
+        )
     elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
@@ -63,6 +69,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths = APPLICATION_PATHS
         if "posix_utils" in images:
             paths += (("posix_utils", "/bin/putils"),)
+        if "posix_ext_utils" in images:
+            paths += (("posix_ext_utils", "/bin/xutils"),)
     if mfs_root and "mfs_probe" in images:
         paths += (("mfs_probe", "/sbin/persist"),)
     if "vm_fault_probe" in images:
@@ -99,6 +107,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("posix_sysdb_probe", "/sbin/sysdbtest"),)
     if "posix_shell_unlink" in images:
         paths += (("posix_shell_unlink", "/sbin/rmtmp"),)
+    if "posix_ext_utils_probe" in images:
+        paths += (("posix_ext_utils_probe", "/sbin/xutilstest"),)
     if set(images) != {role for role, _ in paths}:
         raise ElfFormatError("userland application set is incomplete")
     snapshots = {
@@ -170,6 +180,8 @@ def main(argv=None):
     parser.add_argument("--posix-sysdb-probe-elf", type=Path)
     parser.add_argument("--posix-shell-unlink-elf", type=Path)
     parser.add_argument("--posix-utils-elf", type=Path)
+    parser.add_argument("--posix-ext-utils-elf", type=Path)
+    parser.add_argument("--posix-ext-utils-probe-elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
@@ -216,6 +228,10 @@ def main(argv=None):
             images["posix_shell_unlink"] = check_application_elf.load_validated_elf(arguments.posix_shell_unlink_elf)
         if arguments.posix_utils_elf is not None:
             images["posix_utils"] = check_application_elf.load_validated_elf(arguments.posix_utils_elf)
+        if arguments.posix_ext_utils_elf is not None:
+            images["posix_ext_utils"] = check_application_elf.load_validated_elf(arguments.posix_ext_utils_elf)
+        if arguments.posix_ext_utils_probe_elf is not None:
+            images["posix_ext_utils_probe"] = check_application_elf.load_validated_elf(arguments.posix_ext_utils_probe_elf)
         seed = build_userland_seed(images, mfs_root=arguments.mfs_root)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)
