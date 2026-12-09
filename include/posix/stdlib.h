@@ -69,4 +69,6 @@ int unlockpt(int fd);
 char *ptsname(int fd);
 int ptsname_r(int fd, char *name, size_t size);
 
+int getloadavg(double loadavg[], int nelem);
+
 #endif

@@ -612,6 +612,43 @@ static bool test_trace_decodes(void)
     args.a1 = MICROS_PM_SHUTDOWN_POWEROFF;
     args.a2 = 1;
     EXPECT_TRUE(decode_failure_preserves_request(args));
+
+    /* QUERY_LOAD (command 24) & SYSTEM_SNAPSHOT (command 25) */
+    args = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_QUERY_LOAD,
+        .a1 = UINT64_C(0x40008000),
+        .a2 = MICROS_LOAD_INFO_SIZE,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_QUERY_LOAD
+        && request.output_address == args.a1
+        && request.trace_length == MICROS_LOAD_INFO_SIZE
+    );
+    args.a1 = UINT64_C(0x40008004);
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+    args.a1 = UINT64_C(0x40008000);
+    args.a2 = MICROS_LOAD_INFO_SIZE - 8;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+    args.a2 = MICROS_LOAD_INFO_SIZE;
+    args.a3 = 1;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
+
+    args = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_SYSTEM_SNAPSHOT,
+        .a1 = UINT64_C(0x40009000),
+        .a2 = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&args, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_SYSTEM_SNAPSHOT
+        && request.output_address == args.a1
+        && request.trace_length == MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
+    );
+    args.a2 = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE + 8;
+    EXPECT_TRUE(decode_failure_preserves_request(args));
     return true;
 }
 

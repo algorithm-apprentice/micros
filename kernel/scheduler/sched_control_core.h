@@ -115,4 +115,10 @@ void micros_sched_control_cancel_thread_event(
     micros_endpoint_t target_endpoint
 );
 
+enum micros_syscall_abi_result micros_sched_control_authorize_load_query(
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    struct micros_process_handle caller_process
+);
+
 #endif

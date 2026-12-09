@@ -309,6 +309,68 @@ static bool send_ready(void)
         && bytes_are_zero(&message.payload[20], sizeof(message.payload) - 20);
 }
 
+static void publish_u64_to_ds(
+    micros_endpoint_t ds_endpoint,
+    const char *key,
+    size_t key_len,
+    uint64_t value
+)
+{
+    micros_grant_t key_grant = MICROS_GRANT_NONE;
+    struct micros_ipc_message message;
+    size_t i;
+
+    if (ds_endpoint == MICROS_ENDPOINT_NONE || key_len == 0 || key_len > MICROS_DS_KEY_MAX) {
+        return;
+    }
+    clear_bytes(sched_ds_key_buffer, sizeof(sched_ds_key_buffer));
+    for (i = 0; i < key_len; ++i) {
+        sched_ds_key_buffer[i] = (uint8_t)key[i];
+    }
+    if (
+        micros_runtime_grant_create(
+            ds_endpoint,
+            (uintptr_t)sched_ds_key_buffer,
+            key_len,
+            MICROS_GRANT_PERMISSION_READ,
+            &key_grant
+        ) != MICROS_SYSCALL_ABI_OK
+    ) {
+        return;
+    }
+    clear_bytes(&message, sizeof(message));
+    message.type = MICROS_DS_MESSAGE_PUBLISH;
+    service_write_u32_le(&message.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    service_write_u32_le(&message.payload[4], MICROS_DS_TYPE_U64);
+    service_write_u32_le(&message.payload[8], MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE);
+    service_write_u32_le(&message.payload[12], key_grant);
+    service_write_u32_le(&message.payload[16], (uint32_t)key_len);
+    service_write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
+    service_write_u32_le(&message.payload[24], 0);
+    service_write_u32_le(&message.payload[28], MICROS_ENDPOINT_NONE);
+    service_write_u64_le(&message.payload[32], value);
+    (void)micros_runtime_call(ds_endpoint, &message);
+    (void)micros_runtime_grant_revoke(key_grant);
+}
+
+static int64_t backend_query_load(void *context, struct micros_load_info *info_out)
+{
+    (void)context;
+    return micros_sched_control_query_load_syscall(info_out);
+}
+
+static int64_t backend_grant_copy_to(
+    void *context,
+    micros_endpoint_t grantor,
+    micros_grant_t grant,
+    const void *src,
+    size_t size
+)
+{
+    (void)context;
+    return micros_runtime_grant_copy_to(grantor, grant, 0, (uintptr_t)src, size);
+}
+
 static int64_t backend_set_policy(
     void *context,
     micros_endpoint_t target_endpoint,
@@ -376,6 +438,8 @@ void micros_service_main(void)
     const struct micros_sched_backend backend = {
         .context = NULL,
         .set_policy = backend_set_policy,
+        .query_load = backend_query_load,
+        .grant_copy_to = backend_grant_copy_to,
     };
     struct micros_ipc_message message;
     struct micros_ipc_message reply;
@@ -431,7 +495,23 @@ void micros_service_main(void)
                 drain_quantum_events(&backend);
             }
             if ((events & MICROS_KERNEL_EVENT_SCHED_BALANCE) != 0) {
+                struct micros_load_info load_info;
+
                 micros_sched_balance_queues(&sched_state, &backend);
+                if (
+                    ds_endpoint != MICROS_ENDPOINT_NONE
+                    && micros_sched_control_query_load_syscall(&load_info) == MICROS_SYSCALL_ABI_OK
+                ) {
+                    static const char k_runnable[] = "sched.load.runnable";
+                    static const char k_samples[] = "sched.load.samples";
+
+                    publish_u64_to_ds(
+                        ds_endpoint, k_runnable, sizeof(k_runnable) - 1, load_info.current_runnable
+                    );
+                    publish_u64_to_ds(
+                        ds_endpoint, k_samples, sizeof(k_samples) - 1, load_info.sample_count
+                    );
+                }
             }
             clear_bytes(&message, sizeof(message));
             if (

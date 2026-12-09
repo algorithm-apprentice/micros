@@ -6,8 +6,10 @@
 #include <stdint.h>
 
 #include "micros/endpoint.h"
+#include "micros/grant.h"
 #include "micros/ipc.h"
 #include "micros/kernel_objects.h"
+#include "micros/load_info.h"
 #include "micros/sched.h"
 
 struct micros_sched_slot {
@@ -42,6 +44,17 @@ struct micros_sched_backend {
         uint8_t priority,
         uint64_t quantum_ticks,
         uint32_t flags
+    );
+    int64_t (*query_load)(
+        void *context,
+        struct micros_load_info *info_out
+    );
+    int64_t (*grant_copy_to)(
+        void *context,
+        micros_endpoint_t grantor,
+        micros_grant_t grant,
+        const void *src,
+        size_t size
     );
 };
 

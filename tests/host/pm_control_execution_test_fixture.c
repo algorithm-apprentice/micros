@@ -565,6 +565,9 @@ bool pm_control_execution_test_block_child_in_exit_call(
     hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] =
         (struct micros_thread_handle){0, 0};
     thread->ready_linked = false;
+    if (hart->ready_count > 0) {
+        --hart->ready_count;
+    }
     thread->runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
     thread->ipc_receive_buffer = MICROS_APPLICATION_STACK_BASE;
     thread->ipc_reply_token = ipc_fixture_next_token(context->endpoints.last_reply_token, thread_handle.slot);

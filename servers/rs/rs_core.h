@@ -59,6 +59,7 @@ struct micros_rs_state {
     int16_t endpoint_index[MICROS_PROCESS_CAPACITY];
     struct micros_rs_service services[MICROS_RS_SERVICE_CAPACITY];
     struct micros_rs_dependency dependencies[MICROS_RS_DEPENDENCY_CAPACITY];
+    struct micros_rs_service_info list_scratch[MICROS_RS_SERVICE_CAPACITY];
 };
 
 struct micros_rs_backend {
@@ -68,6 +69,13 @@ struct micros_rs_backend {
         micros_endpoint_t caller,
         micros_grant_t grant,
         uint8_t *dst,
+        size_t length
+    );
+    bool (*copy_to_caller)(
+        void *context,
+        micros_endpoint_t caller,
+        micros_grant_t grant,
+        const void *src,
         size_t length
     );
     bool (*ds_publish_endpoint)(

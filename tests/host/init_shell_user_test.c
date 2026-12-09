@@ -50,6 +50,7 @@ struct fake_userland {
     uint32_t last_write_descriptor;
     bool fail_stdout_write;
     struct micros_application_process_snapshot snapshot;
+    struct micros_application_system_process_snapshot sys_snapshot;
 };
 
 micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
@@ -228,6 +229,21 @@ enum micros_application_client_error micros_application_process_list(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     *snapshot = fake.snapshot;
+    *result = MICROS_PM_RESULT_OK;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_system_process_list(
+    struct micros_application_client *client,
+    struct micros_application_system_process_snapshot *snapshot,
+    enum micros_pm_result *result
+)
+{
+    (void)client;
+    if (snapshot == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    *snapshot = fake.sys_snapshot;
     *result = MICROS_PM_RESULT_OK;
     return MICROS_APPLICATION_CLIENT_OK;
 }
@@ -740,6 +756,91 @@ static bool test_ps(void)
     );
     fake.fail_stdout_write = true;
     EXPECT_TRUE(micros_ps_run(1, argv, envp) == 1);
+
+    /* SOM-22: system-wide ps -e, ps -ef, ps -p 1 -o pid,ppid,stat,comm */
+    fake_reset(FAKE_PS);
+    fake.sys_snapshot.record_count = 2;
+    fake.sys_snapshot.records[0] = (struct micros_pm_system_snapshot_record){
+        .version = MICROS_PM_SYSTEM_RECORD_VERSION,
+        .size = MICROS_PM_SYSTEM_RECORD_SIZE,
+        .state = MICROS_PM_PROCESS_PUBLIC_SLEEPING,
+        .flags = MICROS_PM_PROCESS_FLAG_SERVICE,
+        .pid = 0, .ppid = 0, .pgid = 0, .uid = 0, .endpoint = 0x1001,
+        .priority = 2, .thread_count = 1, .profile = 2, .command_length = 2,
+        .cpu_ms = 5000, .rss_kib = 96, .command = "vm",
+    };
+    fake.sys_snapshot.records[1] = (struct micros_pm_system_snapshot_record){
+        .version = MICROS_PM_SYSTEM_RECORD_VERSION,
+        .size = MICROS_PM_SYSTEM_RECORD_SIZE,
+        .state = MICROS_PM_PROCESS_PUBLIC_RUNNING,
+        .flags = MICROS_PM_PROCESS_FLAG_REAPER | MICROS_PM_PROCESS_FLAG_READY | MICROS_PM_PROCESS_FLAG_TTY,
+        .pid = 1, .ppid = 0, .pgid = 1, .uid = 0, .endpoint = 0x1007,
+        .priority = 7, .thread_count = 1, .profile = 11, .command_length = 4,
+        .cpu_ms = 65000, .rss_kib = 32, .command = "init",
+    };
+    {
+        char *e_argv[] = {"ps", "-e", NULL};
+        char *ef_argv[] = {"ps", "-ef", NULL};
+        char *o_argv[] = {"ps", "-p", "1", "-o", "pid,ppid,stat,comm", NULL};
+        char *bad_argv[] = {"ps", "-Z", NULL};
+
+        EXPECT_TRUE(
+            micros_ps_run(2, e_argv, envp) == 0
+            && output_is(
+                "PID PPID STATE COMMAND\n"
+                "0 0 SVC [vm]\n"
+                "1 0 RUN init\n"
+            )
+        );
+        fake.output_size = 0;
+        EXPECT_TRUE(
+            micros_ps_run(2, ef_argv, envp) == 0
+            && output_is(
+                "UID PID PPID PGID PRI TIME STAT COMMAND\n"
+                "0 0 0 0 2 0:05 SK [vm]\n"
+                "0 1 0 1 7 1:05 R+ init\n"
+            )
+        );
+        fake.output_size = 0;
+        EXPECT_TRUE(
+            micros_ps_run(5, o_argv, envp) == 0
+            && output_is(
+                "PID PPID STAT COMMAND\n"
+                "1 0 R+ init\n"
+            )
+        );
+        fake.output_size = 0;
+        EXPECT_TRUE(
+            micros_ps_run(2, bad_argv, envp) == 1
+            && output_is("ps: error\n")
+            && fake.last_write_descriptor == 2
+        );
+        /* Empty separator-only second -o argument must be rejected */
+        {
+            char *empty_o_argv[] = {"ps", "-o", "pid", "-o", ",,,", NULL};
+
+            fake.output_size = 0;
+            EXPECT_TRUE(
+                micros_ps_run(5, empty_o_argv, envp) == 1
+                && output_is("ps: error\n")
+                && fake.last_write_descriptor == 2
+            );
+        }
+        /* Worst-case 10-column -o output with 16-char service name must format cleanly without trapping */
+        {
+            char *wide_argv[] = {
+                "ps", "-e", "-o", "comm,comm,comm,comm,comm,comm,comm,comm,comm,comm", NULL
+            };
+
+            fake.sys_snapshot.records[0].command_length = 16;
+            memcpy(fake.sys_snapshot.records[0].command, "bootstrap-launch", 16);
+            fake.output_size = 0;
+            EXPECT_TRUE(
+                micros_ps_run(4, wide_argv, envp) == 0
+                && strstr((const char *)fake.output, "[bootstrap-launch]") != NULL
+            );
+        }
+    }
     return true;
 }
 

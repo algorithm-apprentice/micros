@@ -109,6 +109,7 @@ static bool same_hart(
         || !SAME_HANDLE(a->current_thread, b->current_thread)
         || a->interrupt_depth != b->interrupt_depth
         || a->preempt_disable_count != b->preempt_disable_count
+        || a->ready_count != b->ready_count
         || a->reschedule_pending != b->reschedule_pending
         || a->timer.initialized != b->timer.initialized
         || a->timer.active != b->timer.active

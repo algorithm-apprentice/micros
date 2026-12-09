@@ -560,6 +560,51 @@ static void handle_query(
     );
 }
 
+static void handle_query_load(
+    const struct micros_sched_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+)
+{
+    micros_grant_t grant;
+    uint32_t size;
+    struct micros_load_info info;
+    int64_t status;
+
+    if (
+        read_u32_le(&request->payload[4]) != 0
+        || !sched_bytes_are_zero(&request->payload[16], 32)
+    ) {
+        format_reply(response, MICROS_SCHED_MESSAGE_QUERY_LOAD, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    size = read_u32_le(&request->payload[12]);
+    if (grant == 0 || grant == MICROS_GRANT_NONE || size != MICROS_LOAD_INFO_SIZE) {
+        format_reply(response, MICROS_SCHED_MESSAGE_QUERY_LOAD, MICROS_SCHED_RESULT_MALFORMED, NULL);
+        return;
+    }
+    if (backend->query_load == NULL || backend->grant_copy_to == NULL) {
+        format_reply(response, MICROS_SCHED_MESSAGE_QUERY_LOAD, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    status = backend->query_load(backend->context, &info);
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(
+            response, MICROS_SCHED_MESSAGE_QUERY_LOAD, map_kernel_result(status), NULL
+        );
+        return;
+    }
+    status = backend->grant_copy_to(backend->context, request->source, grant, &info, sizeof(info));
+    if (status != MICROS_SYSCALL_ABI_OK) {
+        format_reply(response, MICROS_SCHED_MESSAGE_QUERY_LOAD, MICROS_SCHED_RESULT_STATE, NULL);
+        return;
+    }
+    format_reply(response, MICROS_SCHED_MESSAGE_QUERY_LOAD, MICROS_SCHED_RESULT_OK, NULL);
+    write_u32_le(&response->payload[16], info.current_runnable);
+    write_u64_le(&response->payload[24], info.sample_count);
+}
+
 void micros_sched_handle_request(
     struct micros_sched_state *state,
     const struct micros_sched_backend *backend,
@@ -619,6 +664,9 @@ void micros_sched_handle_request(
         break;
     case MICROS_SCHED_MESSAGE_QUERY:
         handle_query(state, request, response);
+        break;
+    case MICROS_SCHED_MESSAGE_QUERY_LOAD:
+        handle_query_load(backend, request, response);
         break;
     default:
         format_reply(

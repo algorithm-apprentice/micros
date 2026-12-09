@@ -8,6 +8,7 @@
 #include "micros/bootstrap.h"
 #include "micros/endpoint.h"
 #include "micros/kernel_objects.h"
+#include "micros/load_info.h"
 #include "micros/sched.h"
 #include "micros/scheduler_core.h"
 #include "micros/syscall_abi.h"
@@ -311,6 +312,27 @@ static bool test_decode(void)
     EXPECT_TRUE(
         micros_sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
     );
+
+    /* Valid QUERY_LOAD (5) + malformed alignment/size/trailing args */
+    memset(&args, 0, sizeof(args));
+    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a0 = MICROS_SCHED_CONTROL_QUERY_LOAD;
+    args.a1 = 0x40002000u;
+    args.a2 = MICROS_LOAD_INFO_SIZE;
+    EXPECT_TRUE(
+        micros_sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
+        && req.command == MICROS_SCHED_CONTROL_QUERY_LOAD
+        && req.user_buffer == args.a1
+        && req.user_buffer_size == MICROS_LOAD_INFO_SIZE
+    );
+    args.a1 = 0x40002004u;
+    EXPECT_TRUE(micros_sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    args.a1 = 0x40002000u;
+    args.a2 = 128;
+    EXPECT_TRUE(micros_sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    args.a2 = MICROS_LOAD_INFO_SIZE;
+    args.a3 = 1;
+    EXPECT_TRUE(micros_sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
     return true;
 }
 
@@ -337,6 +359,12 @@ static bool test_authority_and_policy(void)
         micros_sched_control_peek_event(
             &f->state, &f->objects, &f->registry, f->worker_a_proc, &ev
         ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        && micros_sched_control_authorize_load_query(
+            &f->objects, &f->registry, f->worker_a_proc
+        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        && micros_sched_control_authorize_load_query(
+            &f->objects, &f->registry, f->sched_proc
+        ) == MICROS_SYSCALL_ABI_OK
     );
     EXPECT_TRUE(
         micros_sched_control_detach(

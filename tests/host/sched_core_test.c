@@ -351,9 +351,82 @@ static bool test_lifecycle_decay_balance_and_cleanup(void)
     return true;
 }
 
+static int64_t mock_sched_query_load(void *ctx, struct micros_load_info *out)
+{
+    (void)ctx;
+    memset(out, 0, sizeof(*out));
+    out->version = MICROS_LOAD_INFO_VERSION;
+    out->size = MICROS_LOAD_INFO_SIZE;
+    out->fixed_scale = MICROS_LOAD_FIXED_SCALE;
+    out->history_capacity = MICROS_LOAD_HISTORY_SLOTS;
+    out->current_runnable = 3;
+    out->sample_count = 42;
+    out->avg_1m = 131072;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static struct micros_load_info mock_copied_load;
+
+static int64_t mock_sched_grant_copy_to(
+    void *ctx, micros_endpoint_t grantor, micros_grant_t grant, const void *src, size_t size
+)
+{
+    (void)ctx;
+    (void)grantor;
+    (void)grant;
+    if (size != sizeof(mock_copied_load)) {
+        return MICROS_SYSCALL_ABI_RANGE;
+    }
+    memcpy(&mock_copied_load, src, size);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static bool test_query_load_ipc(void)
+{
+    struct micros_sched_state state;
+    struct micros_sched_backend backend = {
+        .context = NULL,
+        .set_policy = NULL,
+        .query_load = mock_sched_query_load,
+        .grant_copy_to = mock_sched_grant_copy_to,
+    };
+    struct micros_ipc_message req;
+    struct micros_ipc_message rep;
+    micros_endpoint_t self_ep = make_endpoint(6, 1);
+    micros_endpoint_t ctrl_ep = make_endpoint(3, 1);
+    micros_endpoint_t caller = make_endpoint(10, 1);
+
+    /* set_policy must be non-null for handle_request */
+    backend.set_policy = mock_set_policy;
+    EXPECT_TRUE(micros_sched_state_initialize(&state, self_ep, ctrl_ep));
+
+    memset(&mock_copied_load, 0, sizeof(mock_copied_load));
+    memset(&req, 0, sizeof(req));
+    req.source = caller;
+    req.type = MICROS_SCHED_MESSAGE_QUERY_LOAD;
+    write_u32(&req.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 7);
+    write_u32(&req.payload[12], MICROS_LOAD_INFO_SIZE);
+    micros_sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_OK);
+    EXPECT_TRUE(read_u32(&rep.payload[16]) == 3);
+    EXPECT_TRUE(read_u64(&rep.payload[24]) == 42);
+    EXPECT_TRUE(mock_copied_load.current_runnable == 3 && mock_copied_load.avg_1m == 131072);
+
+    /* Malformed size rejected */
+    write_u32(&req.payload[12], 64);
+    micros_sched_handle_request(&state, &backend, &req, &rep);
+    EXPECT_TRUE(reply_code(&rep) == MICROS_SCHED_RESULT_MALFORMED);
+    return true;
+}
+
 int main(void)
 {
-    if (!test_validation_and_access() || !test_lifecycle_decay_balance_and_cleanup()) {
+    if (
+        !test_validation_and_access()
+        || !test_lifecycle_decay_balance_and_cleanup()
+        || !test_query_load_ipc()
+    ) {
         return 1;
     }
     return 0;

@@ -676,6 +676,62 @@ micros_runtime_result_t micros_runtime_call(
         ) {
             valid = true;
             build_vfs_result(message, MICROS_VFS_MESSAGE_SYNC, MICROS_VFS_RESULT_OK, 0, 0, 0);
+        } else if (valid && message->type == MICROS_PM_MESSAGE_LOAD_INFO) {
+            uint32_t grant = read_u32(message->payload + 8);
+            uint32_t req_size = read_u32(message->payload + 12);
+            struct micros_load_info li = {0};
+
+            valid = grant == runtime.grant && req_size == MICROS_LOAD_INFO_SIZE
+                && runtime.grant_active && runtime.grant_length == MICROS_LOAD_INFO_SIZE;
+            if (valid) {
+                li.version = MICROS_LOAD_INFO_VERSION;
+                li.size = MICROS_LOAD_INFO_SIZE;
+                li.fixed_scale = MICROS_LOAD_FIXED_SCALE;
+                li.history_capacity = MICROS_LOAD_HISTORY_SLOTS;
+                li.current_runnable = 4;
+                li.sample_count = 19;
+                li.live_processes = 7;
+                li.avg_1m = 98304;
+                li.avg_5m = 65536;
+                li.avg_15m = 32768;
+                copy_bytes((void *)runtime.grant_base, &li, sizeof(li));
+                build_pm_result(
+                    message, MICROS_PM_MESSAGE_LOAD_INFO, MICROS_PM_RESULT_OK,
+                    0, MICROS_PM_EXIT_NONE, 0
+                );
+            }
+        } else if (valid && message->type == MICROS_PM_MESSAGE_PROCESS_LIST) {
+            uint32_t flags = read_u32(message->payload + 4);
+            uint32_t grant = read_u32(message->payload + 8);
+            uint32_t req_size = read_u32(message->payload + 12);
+            struct micros_pm_system_snapshot_record rec = {0};
+
+            valid = flags == MICROS_PM_PROCESS_LIST_FLAG_SYSTEM
+                && grant == runtime.grant && req_size == MICROS_PM_PROCESS_LIST_BUFFER_SIZE
+                && runtime.grant_active && runtime.grant_length == MICROS_PM_PROCESS_LIST_BUFFER_SIZE;
+            if (valid) {
+                clear_bytes((void *)runtime.grant_base, MICROS_PM_PROCESS_LIST_BUFFER_SIZE);
+                rec.version = MICROS_PM_SYSTEM_RECORD_VERSION;
+                rec.size = MICROS_PM_SYSTEM_RECORD_SIZE;
+                rec.state = MICROS_PM_PROCESS_PUBLIC_RUNNING;
+                rec.flags = MICROS_PM_PROCESS_FLAG_SERVICE | MICROS_PM_PROCESS_FLAG_READY;
+                rec.endpoint = UINT32_C(0x1001);
+                rec.priority = 2;
+                rec.thread_count = 1;
+                rec.command_length = 2;
+                rec.command[0] = 'v';
+                rec.command[1] = 'm';
+                copy_bytes((void *)runtime.grant_base, &rec, sizeof(rec));
+                clear_bytes(message, sizeof(*message));
+                message->source = micros_application_pm_endpoint;
+                message->type = MICROS_PM_MESSAGE_RESULT;
+                write_u32(message->payload + 0, MICROS_PM_PROTOCOL_VERSION);
+                write_u32(message->payload + 4, MICROS_PM_MESSAGE_PROCESS_LIST);
+                write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
+                write_u64(message->payload + 16, 1);
+                write_u32(message->payload + 24, MICROS_PM_PROCESS_RECORD_SIZE);
+                write_u32(message->payload + 28, MICROS_PM_PROCESS_RECORD_CAPACITY);
+            }
         } else {
             valid = false;
         }
@@ -1599,7 +1655,12 @@ static bool test_pm_som26_clients(void)
     );
     {
         struct micros_application_vfs_result vfs = {0};
+        struct micros_load_info li = {0};
+        struct micros_application_client cli;
+        struct micros_application_system_process_snapshot ssnap = {0};
+        enum micros_pm_result pr = MICROS_PM_RESULT_STATE;
 
+        clear_bytes(&cli, sizeof(cli));
         EXPECT_TRUE(
             micros_application_shutdown(
                 MICROS_PM_SHUTDOWN_POWEROFF, MICROS_PM_SHUTDOWN_FLAG_IMMEDIATE, 250, &pm
@@ -1609,6 +1670,15 @@ static bool test_pm_som26_clients(void)
                 == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             && micros_application_sync(&vfs) == MICROS_APPLICATION_CLIENT_OK
             && vfs.result == MICROS_VFS_RESULT_OK
+            && micros_application_load_info(&li, &pm) == MICROS_APPLICATION_CLIENT_OK
+            && pm.result == MICROS_PM_RESULT_OK
+            && li.current_runnable == 4 && li.sample_count == 19 && li.avg_1m == 98304
+            && micros_application_system_process_list(&cli, &ssnap, &pr)
+                == MICROS_APPLICATION_CLIENT_OK
+            && pr == MICROS_PM_RESULT_OK && ssnap.record_count == 1
+            && (ssnap.records[0].flags & MICROS_PM_PROCESS_FLAG_SERVICE) != 0
+            && ssnap.records[0].command_length == 2
+            && ssnap.records[0].command[0] == 'v' && ssnap.records[0].command[1] == 'm'
         );
     }
     return true;

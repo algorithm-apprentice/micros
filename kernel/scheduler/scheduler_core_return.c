@@ -112,6 +112,7 @@ void micros_scheduler_apply_return_plan(
     }
     if (plan->publish_current) {
         objects->threads[plan->outgoing.slot].ready_linked = true;
+        ++hart->ready_count;
     }
     for (index = 0; index < plan->queue_count; ++index) {
         const struct micros_scheduler_return_queue *queue = &plan->queues[index];

@@ -73,6 +73,7 @@ static bool application_client_pm_result_is_valid(
         || request_type == MICROS_PM_MESSAGE_SETGID
         || request_type == MICROS_PM_MESSAGE_GROUPS
         || request_type == MICROS_PM_MESSAGE_SHUTDOWN
+        || request_type == MICROS_PM_MESSAGE_LOAD_INFO
     ) {
         if (
             candidate.pid != 0
@@ -431,6 +432,7 @@ static bool application_client_process_list_message(
 
 static enum micros_application_client_error application_client_fetch_process_list(
     struct micros_application_client *client,
+    uint32_t list_flags,
     enum micros_pm_result *service_result_out,
     uint32_t *record_count_out
 )
@@ -461,6 +463,7 @@ static enum micros_application_client_error application_client_fetch_process_lis
         &message.payload[0],
         MICROS_PM_PROTOCOL_VERSION
     );
+    application_client_write_u32(&message.payload[4], list_flags);
     application_client_write_u32(&message.payload[8], grant);
     application_client_write_u32(
         &message.payload[12],
@@ -521,6 +524,7 @@ enum micros_application_client_error micros_application_process_list(
     }
     error = application_client_fetch_process_list(
         client,
+        0,
         &service_result,
         &record_count
     );
@@ -534,6 +538,42 @@ enum micros_application_client_error micros_application_process_list(
             snapshot->records,
             client->page,
             (size_t)record_count * MICROS_PM_PROCESS_RECORD_SIZE
+        );
+    }
+    application_client_clear(client->page, sizeof(client->page));
+    *result = service_result;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_system_process_list(
+    struct micros_application_client *client,
+    struct micros_application_system_process_snapshot *snapshot,
+    enum micros_pm_result *result
+)
+{
+    enum micros_pm_result service_result;
+    enum micros_application_client_error error;
+    uint32_t record_count;
+
+    if (client == NULL || snapshot == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    error = application_client_fetch_process_list(
+        client,
+        MICROS_PM_PROCESS_LIST_FLAG_SYSTEM,
+        &service_result,
+        &record_count
+    );
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    application_client_clear(snapshot, sizeof(*snapshot));
+    snapshot->record_count = record_count;
+    if (record_count != 0) {
+        application_client_copy(
+            snapshot->records,
+            client->page,
+            (size_t)record_count * MICROS_PM_SYSTEM_RECORD_SIZE
         );
     }
     application_client_clear(client->page, sizeof(client->page));
@@ -557,6 +597,7 @@ enum micros_application_client_error micros_application_getppid(
     }
     error = application_client_fetch_process_list(
         client,
+        0,
         &service_result,
         &record_count
     );
@@ -2014,4 +2055,67 @@ enum micros_application_client_error micros_application_shutdown(
     application_client_write_u32(&message.payload[8], flags);
     application_client_write_u32(&message.payload[12], grace_ms);
     return application_client_pm_job_call(&message, result);
+}
+
+enum micros_application_client_error micros_application_load_info(
+    struct micros_load_info *info_out,
+    struct micros_application_pm_result *result
+)
+{
+    struct micros_load_info local_info;
+    struct micros_ipc_message message;
+    struct micros_application_pm_result candidate;
+    micros_grant_t grant = MICROS_GRANT_NONE;
+    enum micros_application_client_error error;
+    bool revoked;
+
+    if (info_out == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&local_info, sizeof(local_info));
+    if (
+        micros_runtime_grant_create(
+            micros_application_pm_endpoint,
+            (uintptr_t)&local_info,
+            sizeof(local_info),
+            MICROS_GRANT_PERMISSION_WRITE,
+            &grant
+        ) != MICROS_SYSCALL_ABI_OK
+        || grant == MICROS_GRANT_NONE
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_LOAD_INFO;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[8], grant);
+    application_client_write_u32(&message.payload[12], MICROS_LOAD_INFO_SIZE);
+    error = application_client_pm_call(&message);
+    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (!revoked) {
+        return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
+    }
+    if (
+        !application_client_pm_result_is_valid(
+            &message, MICROS_PM_MESSAGE_LOAD_INFO, 0, &candidate
+        )
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    if (candidate.result == MICROS_PM_RESULT_OK) {
+        if (
+            local_info.version != MICROS_LOAD_INFO_VERSION
+            || local_info.size != MICROS_LOAD_INFO_SIZE
+            || local_info.fixed_scale != MICROS_LOAD_FIXED_SCALE
+            || local_info.history_capacity != MICROS_LOAD_HISTORY_SLOTS
+        ) {
+            return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+        }
+        *info_out = local_info;
+    }
+    *result = candidate;
+    return MICROS_APPLICATION_CLIENT_OK;
 }

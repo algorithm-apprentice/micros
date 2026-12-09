@@ -1494,6 +1494,85 @@ static void rs_handle_query(
     );
 }
 
+static void rs_handle_list(
+    struct micros_rs_state *state,
+    const struct micros_rs_backend *backend,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *response
+)
+{
+    micros_grant_t grant;
+    uint32_t buffer_size;
+    uint32_t capacity;
+    uint32_t count = 0;
+    struct micros_rs_service_info *records = state->list_scratch;
+
+    if (
+        rs_read_u32_le(&request->payload[4]) != 0
+        || !rs_bytes_are_zero(&request->payload[16], 32)
+    ) {
+        rs_format_reply(response, MICROS_RS_MESSAGE_LIST, MICROS_RS_RESULT_MALFORMED, NULL, 0);
+        return;
+    }
+    grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
+    buffer_size = rs_read_u32_le(&request->payload[12]);
+    if (
+        grant == 0
+        || grant == MICROS_GRANT_NONE
+        || buffer_size < MICROS_RS_SERVICE_INFO_SIZE
+        || (buffer_size % MICROS_RS_SERVICE_INFO_SIZE) != 0
+        || buffer_size > MICROS_RS_SERVICE_CAPACITY * MICROS_RS_SERVICE_INFO_SIZE
+    ) {
+        rs_format_reply(response, MICROS_RS_MESSAGE_LIST, MICROS_RS_RESULT_MALFORMED, NULL, 0);
+        return;
+    }
+    if (backend->copy_to_caller == NULL) {
+        rs_format_reply(response, MICROS_RS_MESSAGE_LIST, MICROS_RS_RESULT_BACKEND, NULL, 0);
+        return;
+    }
+    capacity = buffer_size / MICROS_RS_SERVICE_INFO_SIZE;
+    rs_clear_bytes(records, sizeof(state->list_scratch));
+    for (uint16_t i = 0; i < state->service_count && count < capacity; ++i) {
+        const struct micros_rs_service *svc = &state->services[i];
+        struct micros_rs_service_info *dst;
+
+        if (!svc->in_use) {
+            continue;
+        }
+        dst = &records[count++];
+        dst->version = MICROS_RS_SERVICE_INFO_VERSION;
+        dst->size = MICROS_RS_SERVICE_INFO_SIZE;
+        dst->endpoint = svc->endpoint;
+        dst->instance_id = svc->instance_id;
+        dst->state = svc->state;
+        dst->restart_count = svc->restart_count;
+        dst->max_restarts = svc->max_restarts;
+        dst->sched_init_prio = svc->sched_init_prio;
+        dst->sched_max_prio = svc->sched_max_prio;
+        dst->label_length = svc->label_length;
+        dst->sched_quantum = svc->sched_quantum;
+        for (uint8_t k = 0; k < svc->label_length && k < MICROS_RS_LABEL_MAX_LENGTH; ++k) {
+            dst->label[k] = svc->label[k];
+        }
+    }
+    if (
+        count > 0
+        && !backend->copy_to_caller(
+            backend->context,
+            request->source,
+            grant,
+            records,
+            (size_t)count * sizeof(records[0])
+        )
+    ) {
+        rs_clear_bytes(records, sizeof(state->list_scratch));
+        rs_format_reply(response, MICROS_RS_MESSAGE_LIST, MICROS_RS_RESULT_GRANT, NULL, 0);
+        return;
+    }
+    rs_clear_bytes(records, sizeof(state->list_scratch));
+    rs_format_reply(response, MICROS_RS_MESSAGE_LIST, MICROS_RS_RESULT_OK, NULL, count);
+}
+
 void micros_rs_handle_request(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
@@ -1579,6 +1658,9 @@ void micros_rs_handle_request(
         break;
     case MICROS_RS_MESSAGE_QUERY:
         rs_handle_query(state, backend, request, response);
+        break;
+    case MICROS_RS_MESSAGE_LIST:
+        rs_handle_list(state, backend, request, response);
         break;
     case MICROS_RS_MESSAGE_SHUTDOWN:
         rs_handle_shutdown(state, backend, request, response);

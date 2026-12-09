@@ -466,6 +466,9 @@ static bool kernel_object_validation_free_hart_is_clear(
             return false;
         }
     }
+    if (hart->ready_count != 0) {
+        return false;
+    }
     return true;
 }
 

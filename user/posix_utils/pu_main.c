@@ -38,6 +38,7 @@ static const struct pum_applet pum_applets[] = {
     {"pwd", pu_cmd_pwd},
     {"true", pu_cmd_true},
     {"false", pu_cmd_false},
+    {"uptime", pu_cmd_uptime},
 };
 
 static const char *pum_basename_ptr(const char *path)

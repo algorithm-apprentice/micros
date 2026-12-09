@@ -61,6 +61,8 @@ static bool process_list_grant_failure_is_expected(
     }
 }
 
+static struct micros_kernel_system_snapshot pm_kernel_snapshot_scratch;
+
 enum micros_pm_coordinator_response_kind
 pm_service_serve_process_list(
     struct pm_service_context *context,
@@ -96,16 +98,46 @@ pm_service_serve_process_list(
         &decoded
     );
     if (result == MICROS_PM_RESULT_OK) {
-        error = micros_pm_process_snapshot_build(
-            &context->process_table,
-            context->process_snapshot_page,
-            &record_count
-        );
-        if (error == MICROS_PM_MODEL_ERROR_STATE) {
-            result = MICROS_PM_RESULT_STATE;
-            record_count = 0;
-        } else if (error != MICROS_PM_MODEL_OK) {
-            __builtin_trap();
+        if ((decoded.flags & MICROS_PM_PROCESS_LIST_FLAG_SYSTEM) != 0) {
+            if (backend->system_snapshot == NULL) {
+                result = MICROS_PM_RESULT_STATE;
+            } else {
+                pm_common_zero_bytes(
+                    &pm_kernel_snapshot_scratch, sizeof(pm_kernel_snapshot_scratch)
+                );
+                status = backend->system_snapshot(backend_context, &pm_kernel_snapshot_scratch);
+                if (status != MICROS_SYSCALL_ABI_OK) {
+                    result = MICROS_PM_RESULT_STATE;
+                } else {
+                    error = micros_pm_system_snapshot_build(
+                        &context->process_table,
+                        &pm_kernel_snapshot_scratch,
+                        context->process_snapshot_page,
+                        &record_count
+                    );
+                    if (error == MICROS_PM_MODEL_ERROR_STATE) {
+                        result = MICROS_PM_RESULT_STATE;
+                        record_count = 0;
+                    } else if (error != MICROS_PM_MODEL_OK) {
+                        __builtin_trap();
+                    }
+                }
+                pm_common_zero_bytes(
+                    &pm_kernel_snapshot_scratch, sizeof(pm_kernel_snapshot_scratch)
+                );
+            }
+        } else {
+            error = micros_pm_process_snapshot_build(
+                &context->process_table,
+                context->process_snapshot_page,
+                &record_count
+            );
+            if (error == MICROS_PM_MODEL_ERROR_STATE) {
+                result = MICROS_PM_RESULT_STATE;
+                record_count = 0;
+            } else if (error != MICROS_PM_MODEL_OK) {
+                __builtin_trap();
+            }
         }
     }
     if (result == MICROS_PM_RESULT_OK) {
@@ -138,6 +170,68 @@ pm_service_serve_process_list(
         context->process_snapshot_page,
         sizeof(context->process_snapshot_page)
     );
+    return MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+}
+
+enum micros_pm_coordinator_response_kind
+pm_service_serve_load_info(
+    struct pm_service_context *context,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *reply
+)
+{
+    struct micros_pm_request decoded;
+    struct micros_load_info info;
+    enum micros_pm_result result;
+    micros_runtime_result_t status;
+
+    if (
+        context == NULL
+        || backend == NULL
+        || backend->grant_copy_to == NULL
+        || request == NULL
+        || reply == NULL
+        || request->type != MICROS_PM_MESSAGE_LOAD_INFO
+    ) {
+        __builtin_trap();
+    }
+    pm_common_zero_bytes(&info, sizeof(info));
+    result = process_list_protocol_result(context, request, &decoded);
+    if (result == MICROS_PM_RESULT_OK) {
+        if (backend->query_load == NULL) {
+            result = MICROS_PM_RESULT_STATE;
+        } else {
+            status = backend->query_load(backend_context, &info);
+            if (status != MICROS_SYSCALL_ABI_OK) {
+                result = MICROS_PM_RESULT_STATE;
+            }
+        }
+    }
+    if (result == MICROS_PM_RESULT_OK) {
+        status = backend->grant_copy_to(
+            backend_context,
+            decoded.source,
+            decoded.grant,
+            0,
+            (uintptr_t)&info,
+            sizeof(info)
+        );
+        if (status != MICROS_SYSCALL_ABI_OK) {
+            if (!process_list_grant_failure_is_expected(status)) {
+                __builtin_trap();
+            }
+            result = MICROS_PM_RESULT_GRANT;
+        }
+    }
+    if (
+        micros_pm_build_result(
+            MICROS_PM_MESSAGE_LOAD_INFO, result, 0, MICROS_PM_EXIT_NONE, 0, reply
+        ) != MICROS_PM_MODEL_OK
+    ) {
+        __builtin_trap();
+    }
     return MICROS_PM_COORDINATOR_RESPONSE_REPLY;
 }
 
@@ -331,6 +425,20 @@ enum micros_pm_coordinator_response_kind pm_service_serve_request(
             __builtin_trap();
         }
         kind = pm_service_serve_process_list(
+            context,
+            backend,
+            context,
+            request,
+            reply
+        );
+    } else if (request->type == MICROS_PM_MESSAGE_LOAD_INFO) {
+        if (
+            context->coordinator_mode != PM_SERVICE_COORDINATOR_STATIC_ONLY
+            && context->coordinator_mode != PM_SERVICE_COORDINATOR_READY
+        ) {
+            __builtin_trap();
+        }
+        kind = pm_service_serve_load_info(
             context,
             backend,
             context,

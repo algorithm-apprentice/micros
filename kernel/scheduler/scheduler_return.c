@@ -11,6 +11,7 @@
 #include "kernel/diagnostic/diagnostic_history.h"
 #include "kernel/ipc/ipc_filter_runtime.h"
 #include "kernel/pm/pm_control_runtime.h"
+#include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/trap/trap_internal.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
@@ -313,6 +314,9 @@ static enum micros_scheduler_error select_user_return(
                 return scheduler_error;
             }
             micros_scheduler_apply_return_plan(objects, &plan);
+            micros_load_accounting_on_tick(
+                micros_load_accounting_runtime_state(), objects, riscv_read_time()
+            );
             publish_idle_return(runtime, hart, frame, &accounting);
         }
 
@@ -353,6 +357,9 @@ static enum micros_scheduler_error select_user_return(
         return scheduler_error;
     }
     micros_scheduler_apply_return_plan(objects, &plan);
+    micros_load_accounting_on_tick(
+        micros_load_accounting_runtime_state(), objects, riscv_read_time()
+    );
     scheduler_runtime_enter_selected_thread(
         runtime,
         hart,

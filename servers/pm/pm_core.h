@@ -381,6 +381,13 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
     uint32_t *record_count
 );
 
+enum micros_pm_model_error micros_pm_system_snapshot_build(
+    const struct micros_pm_table *table,
+    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
+    uint32_t *record_count
+);
+
 enum micros_pm_model_error micros_pm_build_result(
     uint32_t request_type,
     enum micros_pm_result result,

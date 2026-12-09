@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "micros/endpoint.h"
+#include "micros/load_info.h"
 #include "micros/runtime.h"
 #include "micros/sched.h"
 
@@ -23,5 +24,9 @@ micros_runtime_result_t micros_sched_control_poll_event_syscall(
 );
 
 micros_runtime_result_t micros_sched_control_detach_syscall(void);
+
+micros_runtime_result_t micros_sched_control_query_load_syscall(
+    struct micros_load_info *info_out
+);
 
 #endif

@@ -127,4 +127,12 @@ micros_runtime_result_t micros_pm_control_trace_resume(uint32_t endpoint);
 
 micros_runtime_result_t micros_pm_control_shutdown(uint32_t mode);
 
+micros_runtime_result_t micros_pm_control_query_load(
+    struct micros_load_info *info_out
+);
+
+micros_runtime_result_t micros_pm_control_system_snapshot(
+    struct micros_kernel_system_snapshot *snapshot_out
+);
+
 #endif

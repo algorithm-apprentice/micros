@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
 #include "kernel/scheduler/scheduler_core_private.h"
@@ -511,5 +512,145 @@ enum micros_pm_control_error micros_pm_control_shutdown_preflight(
     if (!bootstrap_sealed) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
+    return MICROS_PM_CONTROL_OK;
+}
+
+enum micros_pm_control_error micros_pm_control_query_load_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    bool bootstrap_sealed
+)
+{
+    if (state == NULL || objects == NULL || registry == NULL || vm == NULL) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (
+        micros_pm_control_validate_selected_objects(state, objects) != MICROS_PM_CONTROL_OK
+        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || micros_vm_handoff_validate_selected(vm) != MICROS_VM_HANDOFF_OK
+        || !micros_pm_control_application_profile_is_exact(registry)
+    ) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
+    if (!bootstrap_sealed) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    return MICROS_PM_CONTROL_OK;
+}
+
+_Static_assert(
+    MICROS_PROCESS_CAPACITY <= MICROS_KERNEL_SYSTEM_SNAPSHOT_CAPACITY,
+    "Kernel system snapshot capacity must cover all process slots"
+);
+
+enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_frame_ownership *ownership,
+    bool bootstrap_sealed,
+    const struct micros_bootstrap_manifest_entry *manifest_entries,
+    const struct micros_bootstrap_binding *bindings,
+    size_t binding_count,
+    uint64_t uptime_ns,
+    struct micros_kernel_system_snapshot *snapshot_out
+)
+{
+    enum micros_pm_control_error err;
+    uint32_t out_count = 0;
+
+    if (snapshot_out == NULL) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    err = micros_pm_control_query_load_preflight(
+        state, objects, registry, vm, bootstrap_sealed
+    );
+    if (err != MICROS_PM_CONTROL_OK) {
+        return err;
+    }
+    micros_pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
+    snapshot_out->version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
+    snapshot_out->size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
+    snapshot_out->live_threads = (uint32_t)objects->live_thread_count;
+    snapshot_out->uptime_ns = uptime_ns;
+
+    for (size_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+        const struct micros_process *proc = &objects->processes[slot];
+        struct micros_kernel_process_info *dst;
+
+        if (proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+            continue;
+        }
+        dst = &snapshot_out->records[out_count++];
+        dst->endpoint = proc->primary_endpoint;
+        dst->privilege_profile = proc->privilege_profile;
+        dst->thread_count = proc->live_thread_count > UINT8_MAX
+            ? UINT8_MAX : (uint8_t)proc->live_thread_count;
+        if (proc->live_thread_count > 0 && proc->sole_thread.slot < MICROS_THREAD_CAPACITY) {
+            const struct micros_thread *thread = &objects->threads[proc->sole_thread.slot];
+            if (
+                thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                && thread->generation == proc->sole_thread.generation
+            ) {
+                uint64_t total_ticks =
+                    UINT64_MAX - thread->cpu_counter_ticks < thread->sys_counter_ticks
+                        ? UINT64_MAX
+                        : thread->cpu_counter_ticks + thread->sys_counter_ticks;
+                uint64_t ms = total_ticks / UINT64_C(10000);
+
+                dst->runtime_flags = thread->runtime_flags;
+                dst->priority = thread->scheduler_priority;
+                dst->ready_linked = thread->ready_linked ? 1U : 0U;
+                dst->cpu_ms = ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
+                dst->rss_kib = thread->maxrss_kib;
+                dst->voluntary_switches = thread->voluntary_switches;
+                dst->involuntary_switches = thread->involuntary_switches;
+            }
+        }
+        if (ownership != NULL) {
+            uint64_t pages = ownership->process_frames[slot].count
+                + vm->mappings[slot].shared_mapped_count;
+            uint64_t kib = pages > (UINT32_MAX / 4U) ? UINT32_MAX : (pages * 4U);
+
+            if ((uint32_t)kib > dst->rss_kib) {
+                dst->rss_kib = (uint32_t)kib;
+            }
+        }
+        if (manifest_entries != NULL && bindings != NULL) {
+            size_t limit = binding_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+                ? MICROS_BOOTSTRAP_SERVICE_CAPACITY : binding_count;
+
+            for (size_t b = 0; b < limit; ++b) {
+                if (
+                    bindings[b].process.slot == (uint16_t)slot
+                    && bindings[b].process.generation == proc->generation
+                    && bindings[b].manifest_index < MICROS_BOOTSTRAP_SERVICE_CAPACITY
+                ) {
+                    const char *sname =
+                        manifest_entries[bindings[b].manifest_index].service_name;
+                    uint8_t len = 0;
+
+                    while (
+                        len < MICROS_KERNEL_PROCESS_NAME_CAPACITY
+                        && sname[len] != '\0'
+                    ) {
+                        uint8_t ch = (uint8_t)sname[len];
+                        dst->name[len] = (ch >= UINT8_C(0x21) && ch <= UINT8_C(0x7e))
+                            ? ch : (uint8_t)'?';
+                        ++len;
+                    }
+                    dst->name_length = len;
+                    if (dst->rss_kib == 0) {
+                        dst->rss_kib = bindings[b].prepared_page_count * 4U;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    snapshot_out->record_count = out_count;
     return MICROS_PM_CONTROL_OK;
 }

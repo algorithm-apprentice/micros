@@ -455,6 +455,38 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         candidate.command = MICROS_PM_CONTROL_SHUTDOWN;
         candidate.shutdown_mode = (uint32_t)arguments->a1;
         result = MICROS_SYSCALL_ABI_OK;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_QUERY_LOAD) {
+        if (
+            arguments->a1 == 0
+            || (arguments->a1 % _Alignof(struct micros_load_info)) != 0
+            || arguments->a2 != MICROS_LOAD_INFO_SIZE
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate.command = MICROS_PM_CONTROL_QUERY_LOAD;
+        candidate.output_address = arguments->a1;
+        candidate.trace_length = (uint32_t)arguments->a2;
+        result = MICROS_SYSCALL_ABI_OK;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_SYSTEM_SNAPSHOT) {
+        if (
+            arguments->a1 == 0
+            || (arguments->a1 % _Alignof(struct micros_kernel_system_snapshot)) != 0
+            || arguments->a2 != MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate.command = MICROS_PM_CONTROL_SYSTEM_SNAPSHOT;
+        candidate.output_address = arguments->a1;
+        candidate.trace_length = (uint32_t)arguments->a2;
+        result = MICROS_SYSCALL_ABI_OK;
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }

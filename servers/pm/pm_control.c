@@ -546,3 +546,41 @@ micros_runtime_result_t micros_pm_control_shutdown(uint32_t mode)
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_query_load(
+    struct micros_load_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_QUERY_LOAD,
+        (uint64_t)(uintptr_t)info_out,
+        MICROS_LOAD_INFO_SIZE,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_pm_control_system_snapshot(
+    struct micros_kernel_system_snapshot *snapshot_out
+)
+{
+    if (snapshot_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SYSTEM_SNAPSHOT,
+        (uint64_t)(uintptr_t)snapshot_out,
+        MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

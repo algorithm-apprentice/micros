@@ -123,6 +123,12 @@ struct micros_pm_coordinator_backend {
     );
     micros_runtime_result_t (*trace_resume)(void *context, micros_endpoint_t endpoint);
     micros_runtime_result_t (*system_shutdown)(void *context, uint32_t mode);
+    micros_runtime_result_t (*query_load)(
+        void *context, struct micros_load_info *info_out
+    );
+    micros_runtime_result_t (*system_snapshot)(
+        void *context, struct micros_kernel_system_snapshot *snapshot_out
+    );
     micros_runtime_result_t (*grant_create)(
         void *context, micros_endpoint_t grantee, uintptr_t base,
         size_t length, uint32_t permissions, micros_grant_t *grant

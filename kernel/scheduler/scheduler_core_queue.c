@@ -106,6 +106,9 @@ enum micros_kernel_object_error scheduler_core_queue_dequeue(
             }
             thread->ready_linked = false;
             thread->ready_next = scheduler_core_null_thread_handle();
+            if (hart->ready_count > 0) {
+                --hart->ready_count;
+            }
             return MICROS_KERNEL_OBJECT_OK;
         }
         previous = cursor;
@@ -126,6 +129,7 @@ static void queue_enqueue_tail_raw(
 
     thread->ready_linked = true;
     thread->ready_next = scheduler_core_null_thread_handle();
+    ++hart->ready_count;
     if (scheduler_core_thread_handle_is_null(hart->ready_head[priority])) {
         hart->ready_head[priority] = thread_handle;
         hart->ready_tail[priority] = thread_handle;
@@ -233,6 +237,9 @@ void scheduler_core_queue_enqueue_tail_prevalidated(
             }
             current->ready_linked = false;
             current->ready_next = scheduler_core_null_thread_handle();
+            if (hart->ready_count > 0) {
+                --hart->ready_count;
+            }
             current->runtime_flags |=
                 MICROS_THREAD_RTS_PREEMPTED;
         }
@@ -253,6 +260,7 @@ void scheduler_core_queue_enqueue_head_prevalidated(
 
     thread->ready_linked = true;
     thread->ready_next = old_head;
+    ++hart->ready_count;
     hart->ready_head[priority] = thread_handle;
     if (scheduler_core_thread_handle_is_null(hart->ready_tail[priority])) {
         hart->ready_tail[priority] = thread_handle;

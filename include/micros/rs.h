@@ -29,6 +29,7 @@ enum {
 #define MICROS_RS_MESSAGE_QUERY UINT32_C(0x00080008)
 #define MICROS_RS_MESSAGE_RESULT UINT32_C(0x00080009)
 #define MICROS_RS_MESSAGE_SHUTDOWN UINT32_C(0x0008000a)
+#define MICROS_RS_MESSAGE_LIST UINT32_C(0x0008000b)
 
 #define MICROS_RS_EVENT_UP UINT64_C(0x00000001)
 #define MICROS_RS_EVENT_RESTART UINT64_C(0x00000002)
@@ -72,5 +73,31 @@ enum micros_rs_result {
     MICROS_RS_RESULT_STALE = -11,
     MICROS_RS_RESULT_BACKEND = -12,
 };
+
+enum {
+    MICROS_RS_SERVICE_INFO_VERSION = 1,
+    MICROS_RS_SERVICE_INFO_SIZE = 64,
+};
+
+struct micros_rs_service_info {
+    uint32_t version;
+    uint32_t size;
+    micros_endpoint_t endpoint;
+    uint32_t instance_id;
+    uint8_t state;
+    uint8_t restart_count;
+    uint8_t max_restarts;
+    uint8_t sched_init_prio;
+    uint8_t sched_max_prio;
+    uint8_t label_length;
+    uint16_t reserved0;
+    uint64_t sched_quantum;
+    char label[MICROS_RS_LABEL_BUFFER_SIZE];
+};
+
+_Static_assert(
+    sizeof(struct micros_rs_service_info) == MICROS_RS_SERVICE_INFO_SIZE,
+    "RS service info ABI changed"
+);
 
 #endif

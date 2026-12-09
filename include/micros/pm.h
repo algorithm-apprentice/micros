@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "micros/load_info.h"
+
 #include "micros/kernel_objects.h"
 
 enum {
@@ -68,6 +70,7 @@ enum {
 #define MICROS_PM_MESSAGE_RLIMIT UINT32_C(0x0001001d)
 #define MICROS_PM_MESSAGE_PTRACE UINT32_C(0x0001001e)
 #define MICROS_PM_MESSAGE_SHUTDOWN UINT32_C(0x0001001f)
+#define MICROS_PM_MESSAGE_LOAD_INFO UINT32_C(0x00010020)
 #define MICROS_PM_SHUTDOWN_POWEROFF UINT32_C(1)
 #define MICROS_PM_SHUTDOWN_REBOOT UINT32_C(2)
 #define MICROS_PM_SHUTDOWN_HALT UINT32_C(3)
@@ -142,6 +145,10 @@ enum {
 #define MICROS_PM_KILL_TARGET_ALL UINT32_C(2)
 #define MICROS_PM_SIGACTION_QUERY_ONLY UINT32_C(0x80000000)
 #define MICROS_PM_PROCESS_FLAG_REAPER UINT32_C(0x00000001)
+#define MICROS_PM_PROCESS_FLAG_SERVICE UINT32_C(0x00000002)
+#define MICROS_PM_PROCESS_FLAG_READY UINT32_C(0x00000004)
+#define MICROS_PM_PROCESS_FLAG_TTY UINT32_C(0x00000008)
+#define MICROS_PM_PROCESS_LIST_FLAG_SYSTEM UINT32_C(0x00000001)
 
 enum micros_pm_result {
     MICROS_PM_RESULT_OK = 0,
@@ -177,6 +184,7 @@ enum micros_pm_process_public_state {
     MICROS_PM_PROCESS_PUBLIC_RUNNING = 1,
     MICROS_PM_PROCESS_PUBLIC_ZOMBIE = 2,
     MICROS_PM_PROCESS_PUBLIC_STOPPED = 3,
+    MICROS_PM_PROCESS_PUBLIC_SLEEPING = 4,
 };
 
 enum micros_pm_control_command {
@@ -203,6 +211,8 @@ enum micros_pm_control_command {
     MICROS_PM_CONTROL_TRACE_MEM = 21,
     MICROS_PM_CONTROL_TRACE_RESUME = 22,
     MICROS_PM_CONTROL_SHUTDOWN = 23,
+    MICROS_PM_CONTROL_QUERY_LOAD = 24,
+    MICROS_PM_CONTROL_SYSTEM_SNAPSHOT = 25,
 };
 
 struct micros_pm_process_handle {
@@ -407,6 +417,40 @@ _Static_assert(
             reserved
         ) == 16,
     "PM exit-begin result offsets changed"
+);
+
+enum {
+    MICROS_PM_SYSTEM_RECORD_VERSION = 1,
+    MICROS_PM_SYSTEM_RECORD_SIZE = 64,
+    MICROS_PM_SYSTEM_COMMAND_CAPACITY = 16,
+};
+
+struct micros_pm_system_snapshot_record {
+    uint32_t version;
+    uint32_t size;
+    uint32_t state;
+    uint32_t flags;
+    uint32_t pid;
+    uint32_t ppid;
+    uint32_t pgid;
+    uint32_t uid;
+    uint32_t endpoint;
+    uint8_t priority;
+    uint8_t thread_count;
+    uint8_t profile;
+    uint8_t command_length;
+    uint32_t cpu_ms;
+    uint32_t rss_kib;
+    uint8_t command[MICROS_PM_SYSTEM_COMMAND_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_pm_system_snapshot_record) == MICROS_PM_SYSTEM_RECORD_SIZE,
+    "PM system snapshot record ABI changed"
+);
+_Static_assert(
+    offsetof(struct micros_pm_system_snapshot_record, command) == 48,
+    "PM system snapshot record command offset changed"
 );
 
 #endif

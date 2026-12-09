@@ -584,6 +584,22 @@ static bool test_applet_regressions(void)
         ) {
             goto fail_log;
         }
+        /* SOM-21: uptime applet formats load average and rejects extra operands */
+        {
+            char *av_up[] = {"uptime", NULL};
+            char *av_up_bad[] = {"uptime", "extra", NULL};
+
+            if (
+                run_capturing_stdout(pu_cmd_uptime, 1, av_up, out_file, captured, sizeof(captured)) != 0
+                || strncmp(captured, "up ", 3) != 0
+                || strstr(captured, "load average:") == NULL
+            ) {
+                goto fail_log;
+            }
+            if (pu_cmd_uptime(2, av_up_bad) == 0) {
+                goto fail_log;
+            }
+        }
     }
 
     ok = true;

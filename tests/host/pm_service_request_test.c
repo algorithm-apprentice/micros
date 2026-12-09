@@ -50,7 +50,7 @@ static micros_runtime_result_t copy_snapshot(
         || grant != 3
         || offset != 0
         || local_address == 0
-        || length != MICROS_PM_PROCESS_LIST_BUFFER_SIZE
+        || (length != MICROS_PM_PROCESS_LIST_BUFFER_SIZE && length != MICROS_LOAD_INFO_SIZE)
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -284,14 +284,110 @@ static bool test_precedence_and_failures(void)
     return true;
 }
 
+static micros_runtime_result_t mock_pm_query_load(
+    void *ctx, struct micros_load_info *info_out
+)
+{
+    (void)ctx;
+    memset(info_out, 0, sizeof(*info_out));
+    info_out->version = MICROS_LOAD_INFO_VERSION;
+    info_out->size = MICROS_LOAD_INFO_SIZE;
+    info_out->fixed_scale = MICROS_LOAD_FIXED_SCALE;
+    info_out->history_capacity = MICROS_LOAD_HISTORY_SLOTS;
+    info_out->current_runnable = 2;
+    info_out->sample_count = 7;
+    info_out->avg_1m = 65536;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static micros_runtime_result_t mock_pm_system_snapshot(
+    void *ctx, struct micros_kernel_system_snapshot *out
+)
+{
+    (void)ctx;
+    memset(out, 0, sizeof(*out));
+    out->version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
+    out->size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
+    out->record_count = 1;
+    out->records[0].endpoint = UINT32_C(0x00001001);
+    out->records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_VM;
+    out->records[0].priority = 2;
+    out->records[0].thread_count = 1;
+    out->records[0].name_length = 2;
+    memcpy(out->records[0].name, "vm", 2);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static bool test_load_info_and_system_process_list(void)
+{
+    struct pm_service_context context;
+    struct snapshot_backend snapshot;
+    struct micros_pm_process_handle init;
+    struct micros_ipc_message request;
+    struct micros_ipc_message reply;
+    struct micros_load_info copied_load;
+    const struct micros_pm_system_snapshot_record *recs;
+
+    memset(&context, 0, sizeof(context));
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    EXPECT_TRUE(pm_test_initialize_running_init(&context.process_table, &init));
+
+    /* 1. MICROS_PM_MESSAGE_PROCESS_LIST with SYSTEM flag returns VM service + init. */
+    request = process_list_request();
+    pm_test_write_u32_le(&request.payload[4], MICROS_PM_PROCESS_LIST_FLAG_SYSTEM);
+    EXPECT_TRUE(
+        pm_service_serve_process_list(&context, &backend, &snapshot, &request, &reply)
+            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && result_is(&reply, MICROS_PM_RESULT_OK, 2)
+        && snapshot.call_count == 1
+    );
+    recs = (const struct micros_pm_system_snapshot_record *)snapshot.page;
+    EXPECT_TRUE(
+        recs[0].pid == 0 && memcmp(recs[0].command, "vm", 2) == 0
+        && recs[1].pid == 1
+        && recs[1].command_length == context.process_table.records[init.slot].command.length
+        && memcmp(
+            recs[1].command,
+            context.process_table.records[init.slot].command.bytes,
+            recs[1].command_length
+        ) == 0
+    );
+
+    /* 2. MICROS_PM_MESSAGE_LOAD_INFO copies micros_load_info to caller grant. */
+    memset(&snapshot, 0, sizeof(snapshot));
+    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    memset(&request, 0, sizeof(request));
+    request.source = UINT32_C(0x00001000);
+    request.type = MICROS_PM_MESSAGE_LOAD_INFO;
+    request.reply_token = 55;
+    pm_test_write_u32_le(&request.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&request.payload[8], 3);
+    pm_test_write_u32_le(&request.payload[12], MICROS_LOAD_INFO_SIZE);
+    EXPECT_TRUE(
+        pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
+            == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && reply.type == MICROS_PM_MESSAGE_RESULT
+        && pm_test_read_u32_le(&reply.payload[4]) == MICROS_PM_MESSAGE_LOAD_INFO
+        && (int32_t)pm_test_read_u32_le(&reply.payload[8]) == MICROS_PM_RESULT_OK
+        && snapshot.call_count == 1
+    );
+    memcpy(&copied_load, snapshot.page, sizeof(copied_load));
+    EXPECT_TRUE(copied_load.current_runnable == 2 && copied_load.sample_count == 7);
+    return true;
+}
+
 int main(void)
 {
     memset(&backend, 0, sizeof(backend));
     backend.grant_copy_to = copy_snapshot;
+    backend.query_load = mock_pm_query_load;
+    backend.system_snapshot = mock_pm_system_snapshot;
     if (
         !test_production_init_request()
         || !test_success()
         || !test_precedence_and_failures()
+        || !test_load_info_and_system_process_list()
     ) {
         return 1;
     }

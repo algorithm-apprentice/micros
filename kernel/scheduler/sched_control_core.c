@@ -1,6 +1,7 @@
 #include "kernel/scheduler/sched_control_core.h"
 
 #include "micros/bootstrap.h"
+#include "micros/load_info.h"
 #include "micros/scheduler_core.h"
 
 static void sched_clear_bytes(void *storage, size_t size)
@@ -278,6 +279,22 @@ enum micros_syscall_abi_result micros_sched_control_decode(
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
         request->command = MICROS_SCHED_CONTROL_DETACH;
+        return MICROS_SYSCALL_ABI_OK;
+    case MICROS_SCHED_CONTROL_QUERY_LOAD:
+        if (
+            arguments->a1 == 0
+            || (arguments->a1 % _Alignof(struct micros_load_info)) != 0
+            || arguments->a2 != MICROS_LOAD_INFO_SIZE
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        request->command = MICROS_SCHED_CONTROL_QUERY_LOAD;
+        request->user_buffer = arguments->a1;
+        request->user_buffer_size = arguments->a2;
         return MICROS_SYSCALL_ABI_OK;
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;
@@ -792,4 +809,19 @@ void micros_sched_control_cancel_thread_event(
             objects->threads[proc->sole_thread.slot].sched_event_queued = false;
         }
     }
+}
+
+enum micros_syscall_abi_result micros_sched_control_authorize_load_query(
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    struct micros_process_handle caller_process
+)
+{
+    if (objects == NULL || registry == NULL) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (!caller_has_sched_authority(objects, registry, caller_process)) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    return MICROS_SYSCALL_ABI_OK;
 }

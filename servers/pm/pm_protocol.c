@@ -84,6 +84,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_RLIMIT
         && message->type != MICROS_PM_MESSAGE_PTRACE
         && message->type != MICROS_PM_MESSAGE_SHUTDOWN
+        && message->type != MICROS_PM_MESSAGE_LOAD_INFO
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -447,8 +448,21 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
+    } else if (message->type == MICROS_PM_MESSAGE_LOAD_INFO) {
+        uint32_t grant = read_u32_le(&message->payload[8]);
+        uint32_t req_size = read_u32_le(&message->payload[12]);
+
+        if (
+            flags != 0
+            || grant == 0
+            || grant == MICROS_GRANT_NONE
+            || req_size != MICROS_LOAD_INFO_SIZE
+            || !pm_common_bytes_are_zero(&message->payload[16], 32)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
     } else if (
-        flags != 0
+        (flags & ~MICROS_PM_PROCESS_LIST_FLAG_SYSTEM) != 0
         || read_u32_le(&message->payload[12])
             != MICROS_PM_PROCESS_LIST_BUFFER_SIZE
         || pm_common_read_u64_le(&message->payload[16]) != 0
@@ -602,6 +616,7 @@ enum micros_pm_model_error micros_pm_build_result(
             || request_type == MICROS_PM_MESSAGE_SETGID
             || request_type == MICROS_PM_MESSAGE_GROUPS
             || request_type == MICROS_PM_MESSAGE_SHUTDOWN
+            || request_type == MICROS_PM_MESSAGE_LOAD_INFO
             || request_type == MICROS_PM_MESSAGE_CLOCK
             || request_type == MICROS_PM_MESSAGE_NANOSLEEP
             || request_type == MICROS_PM_MESSAGE_ITIMER

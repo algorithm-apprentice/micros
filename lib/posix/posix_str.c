@@ -430,3 +430,21 @@ bool micros_posix_normalize_path(
     }
     return true;
 }
+
+uint64_t micros_posix_q16_to_f64_bits(uint32_t fixed)
+{
+    unsigned int msb;
+    uint64_t exp;
+    uint64_t frac;
+
+    if (fixed == 0) {
+        return 0;
+    }
+    msb = 31U;
+    while ((fixed & (UINT32_C(1) << msb)) == 0) {
+        --msb;
+    }
+    exp = (uint64_t)(1007U + msb);
+    frac = ((uint64_t)(fixed & ((UINT32_C(1) << msb) - 1U))) << (52U - msb);
+    return (exp << 52) | frac;
+}

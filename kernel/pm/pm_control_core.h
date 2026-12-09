@@ -576,6 +576,9 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     const struct micros_pm_control_trace_resume_plan *plan
 );
 
+struct micros_bootstrap_manifest_entry;
+struct micros_bootstrap_binding;
+
 enum micros_pm_control_error micros_pm_control_shutdown_preflight(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects,
@@ -583,6 +586,28 @@ enum micros_pm_control_error micros_pm_control_shutdown_preflight(
     const struct micros_vm_handoff_state *vm,
     bool bootstrap_sealed,
     uint32_t shutdown_mode
+);
+
+enum micros_pm_control_error micros_pm_control_query_load_preflight(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    bool bootstrap_sealed
+);
+
+enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    const struct micros_frame_ownership *ownership,
+    bool bootstrap_sealed,
+    const struct micros_bootstrap_manifest_entry *manifest_entries,
+    const struct micros_bootstrap_binding *bindings,
+    size_t binding_count,
+    uint64_t uptime_ns,
+    struct micros_kernel_system_snapshot *snapshot_out
 );
 
 #endif

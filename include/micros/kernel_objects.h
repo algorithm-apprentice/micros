@@ -179,6 +179,7 @@ struct micros_hart {
     uint64_t idle_counter_ticks;
     uint32_t interrupt_depth;
     uint32_t preempt_disable_count;
+    uint32_t ready_count;
     bool reschedule_pending;
     struct micros_hart_timer_state timer;
 };
