@@ -14,6 +14,11 @@ enum {
     PFS_MAX_DEPTH = 32,
 };
 
+static __attribute__((noinline)) void pfs_perror(const char *cmd, const char *path)
+{
+    (void)fprintf(stderr, "%s: %s: %s\n", cmd, path, strerror(errno));
+}
+
 static unsigned int pfs_get_umask(void)
 {
     mode_t m = umask(0);
@@ -213,10 +218,10 @@ int pu_cmd_mkdir(int argc, char **argv)
             created = (res == 0);
         }
         if (res != 0) {
-            (void)fprintf(stderr, "mkdir: %s: %s\n", argv[i], strerror(errno));
+            pfs_perror("mkdir", argv[i]);
             rc = 1;
         } else if (has_mode && created && chmod(argv[i], (mode_t)mode) != 0) {
-            (void)fprintf(stderr, "mkdir: %s: %s\n", argv[i], strerror(errno));
+            pfs_perror("mkdir", argv[i]);
             rc = 1;
         }
     }
@@ -246,7 +251,7 @@ int pu_cmd_rmdir(int argc, char **argv)
     for (int i = optind; i < argc; ++i) {
         if (!parents) {
             if (rmdir(argv[i]) != 0) {
-                (void)fprintf(stderr, "rmdir: %s: %s\n", argv[i], strerror(errno));
+                pfs_perror("rmdir", argv[i]);
                 rc = 1;
             }
             continue;
@@ -264,7 +269,7 @@ int pu_cmd_rmdir(int argc, char **argv)
                     cur[--len] = '\0';
                 }
                 if (rmdir(cur) != 0) {
-                    (void)fprintf(stderr, "rmdir: %s: %s\n", cur, strerror(errno));
+                    pfs_perror("rmdir", cur);
                     rc = 1;
                     break;
                 }
@@ -379,7 +384,7 @@ static int pfs_rm_tree(const char *root_path, bool force, bool recursive)
             struct pfs_rm_frame f = stack[--sp];
 
             if (!f.child_failed && rmdir(f.path) != 0) {
-                (void)fprintf(stderr, "rm: %s: %s\n", f.path, strerror(errno));
+                pfs_perror("rm", f.path);
                 rc = 1;
                 if (f.has_parent) {
                     stack[f.parent_idx].child_failed = true;
@@ -396,12 +401,12 @@ static int pfs_rm_tree(const char *root_path, bool force, bool recursive)
 
             if (lstat(stack[idx].path, &st) != 0) {
                 if (!(force && errno == ENOENT)) {
-                    (void)fprintf(stderr, "rm: %s: %s\n", stack[idx].path, strerror(errno));
+                    pfs_perror("rm", stack[idx].path);
                     failed = true;
                 }
             } else if (!S_ISDIR(st.st_mode)) {
                 if (unlink(stack[idx].path) != 0 && !(force && errno == ENOENT)) {
-                    (void)fprintf(stderr, "rm: %s: %s\n", stack[idx].path, strerror(errno));
+                    pfs_perror("rm", stack[idx].path);
                     failed = true;
                 }
             } else if (!recursive) {
@@ -415,7 +420,7 @@ static int pfs_rm_tree(const char *root_path, bool force, bool recursive)
                 size_t count = 0;
 
                 if (!pfs_read_dir_names(stack[idx].path, true, false, &names, &count)) {
-                    (void)fprintf(stderr, "rm: %s: %s\n", stack[idx].path, strerror(errno));
+                    pfs_perror("rm", stack[idx].path);
                     failed = true;
                 } else {
                     int child_depth = stack[idx].depth + 1;
@@ -558,7 +563,7 @@ static int pfs_copy_file(const char *src, const char *dst, mode_t mode, bool pre
     int rc = 0;
 
     if (stat(src, &sst) != 0) {
-        (void)fprintf(stderr, "cp: %s: %s\n", src, strerror(errno));
+        pfs_perror("cp", src);
         return 1;
     }
     if (stat(dst, &dst_st) == 0 && pfs_same_inode(&sst, &dst_st)) {
@@ -567,12 +572,12 @@ static int pfs_copy_file(const char *src, const char *dst, mode_t mode, bool pre
     }
     in_fd = open(src, O_RDONLY);
     if (in_fd < 0) {
-        (void)fprintf(stderr, "cp: %s: %s\n", src, strerror(errno));
+        pfs_perror("cp", src);
         return 1;
     }
     out_fd = open(dst, O_WRONLY | O_CREAT | O_TRUNC, mode & 0777U);
     if (out_fd < 0) {
-        (void)fprintf(stderr, "cp: %s: %s\n", dst, strerror(errno));
+        pfs_perror("cp", dst);
         (void)close(in_fd);
         return 1;
     }
@@ -587,7 +592,7 @@ static int pfs_copy_file(const char *src, const char *dst, mode_t mode, bool pre
 
         if (n < 0) {
             if (errno == EINTR) continue;
-            (void)fprintf(stderr, "cp: %s: %s\n", src, strerror(errno));
+            pfs_perror("cp", src);
             rc = 1;
             break;
         }
@@ -595,7 +600,7 @@ static int pfs_copy_file(const char *src, const char *dst, mode_t mode, bool pre
             break;
         }
         if (!pfs_write_all(out_fd, buf, (size_t)n)) {
-            (void)fprintf(stderr, "cp: %s: %s\n", dst, strerror(errno));
+            pfs_perror("cp", dst);
             rc = 1;
             break;
         }
@@ -603,11 +608,11 @@ static int pfs_copy_file(const char *src, const char *dst, mode_t mode, bool pre
     free(buf);
     (void)close(in_fd);
     if (close(out_fd) != 0) {
-        (void)fprintf(stderr, "cp: %s: %s\n", dst, strerror(errno));
+        pfs_perror("cp", dst);
         rc = 1;
     }
     if (rc == 0 && preserve && chmod(dst, mode & 07777U) != 0) {
-        (void)fprintf(stderr, "cp: %s: %s\n", dst, strerror(errno));
+        pfs_perror("cp", dst);
         rc = 1;
     }
     return rc;
@@ -670,7 +675,7 @@ static int pfs_copy_tree(
     int rc = 0;
 
     if (stat(root_src, &root_st) != 0) {
-        (void)fprintf(stderr, "cp: %s: %s\n", root_src, strerror(errno));
+        pfs_perror("cp", root_src);
         return 1;
     }
     if (S_ISDIR(root_st.st_mode)) {
@@ -703,7 +708,7 @@ static int pfs_copy_tree(
 
         if (f.post_chmod) {
             if (chmod(f.dst, f.final_mode) != 0) {
-                (void)fprintf(stderr, "cp: %s: %s\n", f.dst, strerror(errno));
+                pfs_perror("cp", f.dst);
                 rc = 1;
             }
             free(f.src);
@@ -714,7 +719,7 @@ static int pfs_copy_tree(
             struct stat st;
 
             if (stat(f.src, &st) != 0) {
-                (void)fprintf(stderr, "cp: %s: %s\n", f.src, strerror(errno));
+                pfs_perror("cp", f.src);
                 rc = 1;
                 free(f.src);
                 free(f.dst);
@@ -744,7 +749,7 @@ static int pfs_copy_tree(
                     : (mode_t)((st.st_mode & 0777U) & ~cur_umask);
 
                 if (!pfs_read_dir_names(f.src, true, false, &names, &count)) {
-                    (void)fprintf(stderr, "cp: %s: %s\n", f.src, strerror(errno));
+                    pfs_perror("cp", f.src);
                     rc = 1;
                     free(f.src);
                     free(f.dst);
@@ -904,13 +909,13 @@ int pu_cmd_mv(int argc, char **argv)
                 (void)fprintf(stderr, "mv: %s: path error\n", argv[i]);
                 rc = 1;
             } else if (rename(argv[i], target) != 0) {
-                (void)fprintf(stderr, "mv: %s: %s\n", argv[i], strerror(errno));
+                pfs_perror("mv", argv[i]);
                 rc = 1;
             }
             free(target);
             free(base);
         } else if (rename(argv[i], dst) != 0) {
-            (void)fprintf(stderr, "mv: %s: %s\n", argv[i], strerror(errno));
+            pfs_perror("mv", argv[i]);
             rc = 1;
         }
     }
@@ -923,7 +928,7 @@ static int pfs_link_one(const char *src, const char *dest, bool force)
     struct stat dst_st;
 
     if (stat(src, &sst) != 0) {
-        (void)fprintf(stderr, "ln: %s: %s\n", src, strerror(errno));
+        pfs_perror("ln", src);
         return 1;
     }
     if (S_ISDIR(sst.st_mode)) {
@@ -937,13 +942,13 @@ static int pfs_link_one(const char *src, const char *dest, bool force)
         }
         if (force) {
             if (unlink(dest) != 0) {
-                (void)fprintf(stderr, "ln: %s: %s\n", dest, strerror(errno));
+                pfs_perror("ln", dest);
                 return 1;
             }
         }
     }
     if (link(src, dest) != 0) {
-        (void)fprintf(stderr, "ln: %s: %s\n", dest, strerror(errno));
+        pfs_perror("ln", dest);
         return 1;
     }
     return 0;
@@ -1031,7 +1036,7 @@ int pu_cmd_touch(int argc, char **argv)
         }
         if (no_create) {
             if (errno != ENOENT) {
-                (void)fprintf(stderr, "touch: %s: %s\n", argv[i], strerror(errno));
+                pfs_perror("touch", argv[i]);
                 rc = 1;
             }
             continue;
@@ -1040,10 +1045,10 @@ int pu_cmd_touch(int argc, char **argv)
             int fd = open(argv[i], O_WRONLY | O_CREAT, 0666);
 
             if (fd < 0) {
-                (void)fprintf(stderr, "touch: %s: %s\n", argv[i], strerror(errno));
+                pfs_perror("touch", argv[i]);
                 rc = 1;
             } else if (close(fd) != 0) {
-                (void)fprintf(stderr, "touch: %s: %s\n", argv[i], strerror(errno));
+                pfs_perror("touch", argv[i]);
                 rc = 1;
             }
         }
@@ -1071,7 +1076,7 @@ int pu_cmd_chmod(int argc, char **argv)
         unsigned int new_mode = 0;
 
         if (stat(argv[i], &st) != 0) {
-            (void)fprintf(stderr, "chmod: %s: %s\n", argv[i], strerror(errno));
+            pfs_perror("chmod", argv[i]);
             rc = 1;
             continue;
         }
@@ -1080,7 +1085,7 @@ int pu_cmd_chmod(int argc, char **argv)
             return 1;
         }
         if (chmod(argv[i], (mode_t)new_mode) != 0) {
-            (void)fprintf(stderr, "chmod: %s: %s\n", argv[i], strerror(errno));
+            pfs_perror("chmod", argv[i]);
             rc = 1;
         }
     }
@@ -1103,7 +1108,7 @@ static int pfs_print_ls_entry(const char *full_path, const char *display, bool l
         char mode_str[11];
 
         if (lstat(full_path, &st) != 0) {
-            (void)fprintf(stderr, "ls: %s: %s\n", full_path, strerror(errno));
+            pfs_perror("ls", full_path);
             return 1;
         }
         pu_format_ls_mode((unsigned int)st.st_mode, mode_str);
@@ -1147,7 +1152,7 @@ int pu_cmd_ls(int argc, char **argv)
         struct stat st;
 
         if (stat(paths[p], &st) != 0) {
-            (void)fprintf(stderr, "ls: %s: %s\n", paths[p], strerror(errno));
+            pfs_perror("ls", paths[p]);
             rc = 1;
             continue;
         }
@@ -1162,7 +1167,7 @@ int pu_cmd_ls(int argc, char **argv)
             size_t count = 0;
 
             if (!pfs_read_dir_names(paths[p], false, !show_all, &names, &count)) {
-                (void)fprintf(stderr, "ls: %s: %s\n", paths[p], strerror(errno));
+                pfs_perror("ls", paths[p]);
                 rc = 1;
                 continue;
             }
@@ -1203,7 +1208,7 @@ static int pfs_cat_fd(int fd, const char *name)
 
         if (n < 0) {
             if (errno == EINTR) continue;
-            (void)fprintf(stderr, "cat: %s: %s\n", name, strerror(errno));
+            pfs_perror("cat", name);
             rc = 1;
             break;
         }
@@ -1211,7 +1216,7 @@ static int pfs_cat_fd(int fd, const char *name)
             break;
         }
         if (!pfs_write_all(STDOUT_FILENO, buf, (size_t)n)) {
-            (void)fprintf(stderr, "cat: write error: %s\n", strerror(errno));
+            pfs_perror("cat", "write error");
             rc = 1;
             break;
         }
@@ -1243,7 +1248,7 @@ int pu_cmd_cat(int argc, char **argv)
             int fd = open(argv[i], O_RDONLY);
 
             if (fd < 0) {
-                (void)fprintf(stderr, "cat: %s: %s\n", argv[i], strerror(errno));
+                pfs_perror("cat", argv[i]);
                 rc = 1;
             } else {
                 if (pfs_cat_fd(fd, argv[i]) != 0) rc = 1;
