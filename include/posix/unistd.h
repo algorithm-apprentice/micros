@@ -56,6 +56,7 @@ int ttyname_r(int fd, char *name, size_t size);
 #define _POSIX_VDISABLE 0
 
 pid_t fork(void);
+pid_t _Fork(void);
 _Noreturn void _exit(int status);
 int execve(const char *pathname, char *const argv[], char *const envp[]);
 int execv(const char *pathname, char *const argv[]);
@@ -94,6 +95,44 @@ int pause(void);
 
 int getopt(int argc, char *const argv[], const char *optstring);
 
+#define _POSIX_VERSION 202405L
+#define _POSIX2_VERSION 202405L
+#define _POSIX_JOB_CONTROL 1
+#define _POSIX_SAVED_IDS 1
+#define _POSIX_THREADS 202405L
+#define _POSIX_THREAD_ATTR_STACKADDR 202405L
+#define _POSIX_THREAD_ATTR_STACKSIZE 202405L
+#define _POSIX_THREAD_PROCESS_SHARED 202405L
+#define _POSIX_TIMERS 202405L
+#define _POSIX_MONOTONIC_CLOCK 202405L
+#define _POSIX_CLOCK_SELECTION 202405L
+#define _POSIX_TIMEOUTS 202405L
+#define _POSIX_MAPPED_FILES 202405L
+#define _POSIX_MEMORY_PROTECTION 202405L
+#define _POSIX_SHARED_MEMORY_OBJECTS 202405L
+#define _POSIX_SEMAPHORES 202405L
+#define _POSIX_MESSAGE_PASSING 202405L
+#define _POSIX_FSYNC 202405L
+#define _POSIX_BARRIERS 202405L
+#define _POSIX_SPIN_LOCKS 202405L
+#define _POSIX_READER_WRITER_LOCKS 202405L
+#define _POSIX_REGEXP 1
+#define _POSIX_SHELL 1
+
+/* Explicitly unclaimed or partial optional groups (ADR-0188). */
+#define _POSIX_THREAD_SAFE_FUNCTIONS (-1)
+#define _POSIX_CPUTIME (-1)
+#define _POSIX_THREAD_CPUTIME (-1)
+#define _POSIX_REALTIME_SIGNALS (-1)
+#define _POSIX_ASYNCHRONOUS_IO (-1)
+#define _POSIX_PRIORITIZED_IO (-1)
+#define _POSIX_SYNCHRONIZED_IO (-1)
+#define _POSIX_RAW_SOCKETS (-1)
+#define _POSIX_IPV6 (-1)
+#define _POSIX_SPAWN (-1)
+#define _POSIX_MEMLOCK (-1)
+#define _POSIX_TYPED_MEMORY_OBJECTS (-1)
+
 #define _SC_ARG_MAX 1
 #define _SC_CHILD_MAX 2
 #define _SC_CLK_TCK 3
@@ -110,6 +149,40 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_GETGR_R_SIZE_MAX 13
 #define _SC_HOST_NAME_MAX 14
 #define _SC_RE_DUP_MAX 15
+#define _SC_JOB_CONTROL 16
+#define _SC_SAVED_IDS 17
+#define _SC_THREADS 18
+#define _SC_THREAD_SAFE_FUNCTIONS 19
+#define _SC_THREAD_ATTR_STACKADDR 20
+#define _SC_THREAD_ATTR_STACKSIZE 21
+#define _SC_THREAD_PROCESS_SHARED 22
+#define _SC_TIMERS 23
+#define _SC_MONOTONIC_CLOCK 24
+#define _SC_CPUTIME 25
+#define _SC_THREAD_CPUTIME 26
+#define _SC_CLOCK_SELECTION 27
+#define _SC_TIMEOUTS 28
+#define _SC_MAPPED_FILES 29
+#define _SC_MEMORY_PROTECTION 30
+#define _SC_SHARED_MEMORY_OBJECTS 31
+#define _SC_SEMAPHORES 32
+#define _SC_MESSAGE_PASSING 33
+#define _SC_FSYNC 34
+#define _SC_BARRIERS 35
+#define _SC_SPIN_LOCKS 36
+#define _SC_READER_WRITER_LOCKS 37
+#define _SC_REGEXP 38
+#define _SC_SHELL 39
+#define _SC_2_VERSION 40
+#define _SC_REALTIME_SIGNALS 41
+#define _SC_ASYNCHRONOUS_IO 42
+#define _SC_PRIORITIZED_IO 43
+#define _SC_SYNCHRONIZED_IO 44
+#define _SC_RAW_SOCKETS 45
+#define _SC_IPV6 46
+#define _SC_SPAWN 47
+#define _SC_MEMLOCK 48
+#define _SC_TYPED_MEMORY_OBJECTS 49
 
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2

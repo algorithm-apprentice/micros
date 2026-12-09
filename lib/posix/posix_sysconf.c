@@ -70,7 +70,9 @@ long sysconf(int name)
     case _SC_PAGESIZE:
         return 4096;
     case _SC_VERSION:
-        return 202405L;
+        return _POSIX_VERSION;
+    case _SC_2_VERSION:
+        return _POSIX2_VERSION;
     case _SC_NPROCESSORS_CONF:
     case _SC_NPROCESSORS_ONLN:
         return 1;
@@ -85,6 +87,61 @@ long sysconf(int name)
         return HOST_NAME_MAX;
     case _SC_RE_DUP_MAX:
         return RE_DUP_MAX;
+    case _SC_JOB_CONTROL:
+        return _POSIX_JOB_CONTROL;
+    case _SC_SAVED_IDS:
+        return _POSIX_SAVED_IDS;
+    case _SC_THREADS:
+        return _POSIX_THREADS;
+    case _SC_THREAD_ATTR_STACKADDR:
+        return _POSIX_THREAD_ATTR_STACKADDR;
+    case _SC_THREAD_ATTR_STACKSIZE:
+        return _POSIX_THREAD_ATTR_STACKSIZE;
+    case _SC_THREAD_PROCESS_SHARED:
+        return _POSIX_THREAD_PROCESS_SHARED;
+    case _SC_TIMERS:
+        return _POSIX_TIMERS;
+    case _SC_MONOTONIC_CLOCK:
+        return _POSIX_MONOTONIC_CLOCK;
+    case _SC_CLOCK_SELECTION:
+        return _POSIX_CLOCK_SELECTION;
+    case _SC_TIMEOUTS:
+        return _POSIX_TIMEOUTS;
+    case _SC_MAPPED_FILES:
+        return _POSIX_MAPPED_FILES;
+    case _SC_MEMORY_PROTECTION:
+        return _POSIX_MEMORY_PROTECTION;
+    case _SC_SHARED_MEMORY_OBJECTS:
+        return _POSIX_SHARED_MEMORY_OBJECTS;
+    case _SC_SEMAPHORES:
+        return _POSIX_SEMAPHORES;
+    case _SC_MESSAGE_PASSING:
+        return _POSIX_MESSAGE_PASSING;
+    case _SC_FSYNC:
+        return _POSIX_FSYNC;
+    case _SC_BARRIERS:
+        return _POSIX_BARRIERS;
+    case _SC_SPIN_LOCKS:
+        return _POSIX_SPIN_LOCKS;
+    case _SC_READER_WRITER_LOCKS:
+        return _POSIX_READER_WRITER_LOCKS;
+    case _SC_REGEXP:
+        return _POSIX_REGEXP;
+    case _SC_SHELL:
+        return _POSIX_SHELL;
+    case _SC_THREAD_SAFE_FUNCTIONS:
+    case _SC_CPUTIME:
+    case _SC_THREAD_CPUTIME:
+    case _SC_REALTIME_SIGNALS:
+    case _SC_ASYNCHRONOUS_IO:
+    case _SC_PRIORITIZED_IO:
+    case _SC_SYNCHRONIZED_IO:
+    case _SC_RAW_SOCKETS:
+    case _SC_IPV6:
+    case _SC_SPAWN:
+    case _SC_MEMLOCK:
+    case _SC_TYPED_MEMORY_OBJECTS:
+        return -1;
     default:
         errno = EINVAL;
         return -1;

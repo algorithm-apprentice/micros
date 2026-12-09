@@ -393,9 +393,9 @@ static void pt_atfork_parent_hook(void)
     }
 }
 
-static void pt_atfork_child_hook(void)
+static void pt_atfork_child_hook(bool run_handlers)
 {
-    /* POSIX fork() in a multithreaded process leaves only the calling thread alive. */
+    /* POSIX fork()/_Fork() in a multithreaded process leaves only the calling thread alive. */
     if (pthread_slots != NULL && pthread_current != NULL) {
         for (uint32_t i = 0; i < PTHREAD_THREADS_MAX; ++i) {
             struct micros_pthread_tcb *t = &pthread_slots[i];
@@ -403,7 +403,7 @@ static void pt_atfork_child_hook(void)
             if (t == pthread_current || t->state == PT_FREE) {
                 continue;
             }
-            if (t->stack_owned && t->map_base != NULL) {
+            if (run_handlers && t->stack_owned && t->map_base != NULL) {
                 (void)munmap(t->map_base, t->map_len);
             }
             uint32_t gen = t->generation;
@@ -417,6 +417,9 @@ static void pt_atfork_child_hook(void)
         pthread_current->sig_pending = 0;
         pthread_live_count = 1;
         pthread_idle_poll_streak = 0;
+    }
+    if (!run_handlers) {
+        return;
     }
     for (size_t i = 0; i < pthread_atfork_count; ++i) {
         if (pthread_atfork_entries[i].child != NULL) {

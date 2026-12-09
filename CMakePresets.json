@@ -432,6 +432,15 @@
       }
     },
     {
+      "name": "riscv64-posix-conformance-test",
+      "displayName": "RISC-V 64 unchanged POSIX.1-2024 conformance workload integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-posix-conformance-test",
+      "cacheVariables": {
+        "MICROS_BUILD_POSIX_CONFORMANCE_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -1105,6 +1114,11 @@
       "name": "test-qemu-posix-ext-utils",
       "configurePreset": "riscv64-posix-ext-utils-test",
       "targets": ["test-qemu-posix-ext-utils"]
+    },
+    {
+      "name": "test-qemu-posix-conformance",
+      "configurePreset": "riscv64-posix-conformance-test",
+      "targets": ["test-qemu-posix-conformance"]
     },
     {
       "name": "build-tty-service-image",
@@ -1994,6 +2008,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-posix-ext-utils-test" },
         { "type": "build", "name": "test-qemu-posix-ext-utils" }
+      ]
+    },
+    {
+      "name": "test-qemu-posix-conformance",
+      "steps": [
+        { "type": "configure", "name": "riscv64-posix-conformance-test" },
+        { "type": "build", "name": "test-qemu-posix-conformance" }
       ]
     },
     {

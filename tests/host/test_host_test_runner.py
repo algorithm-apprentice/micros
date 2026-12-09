@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 FAST_MODULES = (
-    "test_check_docs", "test_check_elf_sections", "test_embed_ramfs_seed",
-    "test_python_host_runtime", "test_validation_evidence", "test_source_snapshot",
-    "test_host_test_runner",
+    "test_check_docs", "test_check_elf_sections", "test_check_posix_conformance",
+    "test_embed_ramfs_seed", "test_python_host_runtime", "test_validation_evidence",
+    "test_source_snapshot", "test_host_test_runner",
 )
 
 

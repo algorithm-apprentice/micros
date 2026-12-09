@@ -476,7 +476,11 @@ int pthread_rwlock_trywrlock(pthread_rwlock_t *rwlock)
 }
 
 static int rwlock_lock_core(
-    pthread_rwlock_t *rwlock, bool is_writer, bool has_timeout, const struct timespec *abstime
+    pthread_rwlock_t *rwlock,
+    bool is_writer,
+    clockid_t clock_id,
+    bool has_timeout,
+    const struct timespec *abstime
 )
 {
     struct micros_pthread_rwlock_state *rw = rw_ptr(rwlock);
@@ -492,8 +496,11 @@ static int rwlock_lock_core(
     if (rc != EBUSY) {
         return rc;
     }
-    if (has_timeout && !abstime_valid(abstime)) {
-        return EINVAL;
+    if (has_timeout) {
+        if ((clock_id != CLOCK_REALTIME && clock_id != CLOCK_MONOTONIC)
+            || !abstime_valid(abstime)) {
+            return EINVAL;
+        }
     }
     micros_pthread_rwlock_waiter_adjust(rw, is_writer, 1);
     for (;;) {
@@ -509,7 +516,7 @@ static int rwlock_lock_core(
             micros_pthread_rwlock_waiter_adjust(rw, is_writer, -1);
             return rc;
         }
-        int wrc = micros_pthread_wait_step(CLOCK_REALTIME, has_timeout, abstime);
+        int wrc = micros_pthread_wait_step(clock_id, has_timeout, abstime);
 
         if (wrc != 0) {
             micros_pthread_rwlock_waiter_adjust(rw, is_writer, -1);
@@ -520,26 +527,44 @@ static int rwlock_lock_core(
 
 int pthread_rwlock_rdlock(pthread_rwlock_t *rwlock)
 {
-    return rwlock_lock_core(rwlock, false, false, NULL);
+    return rwlock_lock_core(rwlock, false, CLOCK_MONOTONIC, false, NULL);
 }
 
 int pthread_rwlock_timedrdlock(
     pthread_rwlock_t *restrict rwlock, const struct timespec *restrict abstime
 )
 {
-    return rwlock_lock_core(rwlock, false, true, abstime);
+    return rwlock_lock_core(rwlock, false, CLOCK_REALTIME, true, abstime);
+}
+
+int pthread_rwlock_clockrdlock(
+    pthread_rwlock_t *restrict rwlock,
+    clockid_t clock_id,
+    const struct timespec *restrict abstime
+)
+{
+    return rwlock_lock_core(rwlock, false, clock_id, true, abstime);
 }
 
 int pthread_rwlock_wrlock(pthread_rwlock_t *rwlock)
 {
-    return rwlock_lock_core(rwlock, true, false, NULL);
+    return rwlock_lock_core(rwlock, true, CLOCK_MONOTONIC, false, NULL);
 }
 
 int pthread_rwlock_timedwrlock(
     pthread_rwlock_t *restrict rwlock, const struct timespec *restrict abstime
 )
 {
-    return rwlock_lock_core(rwlock, true, true, abstime);
+    return rwlock_lock_core(rwlock, true, CLOCK_REALTIME, true, abstime);
+}
+
+int pthread_rwlock_clockwrlock(
+    pthread_rwlock_t *restrict rwlock,
+    clockid_t clock_id,
+    const struct timespec *restrict abstime
+)
+{
+    return rwlock_lock_core(rwlock, true, clock_id, true, abstime);
 }
 
 int pthread_rwlock_unlock(pthread_rwlock_t *rwlock)

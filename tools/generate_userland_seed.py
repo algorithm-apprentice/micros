@@ -48,7 +48,7 @@ def build_userland_seed(images, *, mfs_root=False):
             ("shell", "/bin/sh"),
             ("posix_ext_utils", "/bin/xutils"),
         )
-    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images) and not any(
+    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
         paths = (
@@ -109,6 +109,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("posix_shell_unlink", "/sbin/rmtmp"),)
     if "posix_ext_utils_probe" in images:
         paths += (("posix_ext_utils_probe", "/sbin/xutilstest"),)
+    if "posix_conformance" in images:
+        paths += (("posix_conformance", "/sbin/conftest"),)
     if set(images) != {role for role, _ in paths}:
         raise ElfFormatError("userland application set is incomplete")
     snapshots = {
@@ -182,6 +184,7 @@ def main(argv=None):
     parser.add_argument("--posix-utils-elf", type=Path)
     parser.add_argument("--posix-ext-utils-elf", type=Path)
     parser.add_argument("--posix-ext-utils-probe-elf", type=Path)
+    parser.add_argument("--posix-conformance-elf", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
@@ -232,6 +235,8 @@ def main(argv=None):
             images["posix_ext_utils"] = check_application_elf.load_validated_elf(arguments.posix_ext_utils_elf)
         if arguments.posix_ext_utils_probe_elf is not None:
             images["posix_ext_utils_probe"] = check_application_elf.load_validated_elf(arguments.posix_ext_utils_probe_elf)
+        if arguments.posix_conformance_elf is not None:
+            images["posix_conformance"] = check_application_elf.load_validated_elf(arguments.posix_conformance_elf)
         seed = build_userland_seed(images, mfs_root=arguments.mfs_root)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)

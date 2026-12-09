@@ -81,6 +81,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
+    "test-qemu-posix-conformance",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1576,6 +1577,10 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/test_kernel_directory_layout.py',
  'tests/host/application_client_test.c',
  'tests/host/posix_libc_test.c',
+ 'docs/conformance/posix-2024-capability-matrix.json',
+ 'docs/conformance/posix-2024-capability-matrix.md',
+ 'tools/check_posix_conformance.py',
+ 'tests/host/test_check_posix_conformance.py',
  'tests/host/posix_sysdb_test.c',
  'tests/host/tty_ldisc_test.c',
  'tests/host/posix_shell_test.c',
@@ -1686,6 +1691,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
+    "test-qemu-posix-conformance",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2730,6 +2736,11 @@ GATE_INPUTS["test-qemu-posix-ext-utils"] = GATE_INPUTS["test-qemu-shell"] + (
     "lib/posix/",
     "user/posix_ext_utils/",
 )
+GATE_INPUTS["test-qemu-posix-conformance"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/posix_conformance_workload.c",
+    "include/posix/",
+    "lib/posix/",
+)
 IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
     "CMakeLists.txt",
     "CMakePresets.json",
@@ -2912,6 +2923,8 @@ def append_unique(commands, command):
 
 
 def is_document(path):
+    if path == "docs/conformance/posix-2024-capability-matrix.md":
+        return False
     return path.endswith(".md") or path.startswith(".github/instructions/")
 
 
