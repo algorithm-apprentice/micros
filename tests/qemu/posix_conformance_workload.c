@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fenv.h>
 #include <fnmatch.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -804,17 +805,43 @@ static bool check_posix_limit_at_least(int sc_name, long min_val)
     return v >= min_val;
 }
 
-static void *ceiling_barrier_worker(void *arg)
-{
-    pthread_barrier_t *bar = (pthread_barrier_t *)arg;
+struct ceiling_gate {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    int arrived;
+    int release;
+    int fenv_failures;
+};
 
-    (void)pthread_barrier_wait(bar);
+static void *ceiling_gate_worker(void *arg)
+{
+    struct ceiling_gate *g = (struct ceiling_gate *)arg;
+    int bad = 0;
+
+    if (fesetround(FE_UPWARD) != 0 || fegetround() != FE_UPWARD) {
+        bad = 1;
+    }
+    (void)pthread_mutex_lock(&g->mu);
+    if (bad != 0) {
+        ++g->fenv_failures;
+    }
+    ++g->arrived;
+    (void)pthread_cond_broadcast(&g->cv);
+    while (g->release == 0) {
+        (void)pthread_cond_wait(&g->cv, &g->mu);
+    }
+    if (fegetround() != FE_UPWARD) {
+        ++g->fenv_failures;
+    }
+    (void)pthread_mutex_unlock(&g->mu);
     return NULL;
 }
 
 static __attribute__((noinline)) bool workload_minimum_ceilings(void)
 {
-    /* 1. Verify POSIX.1-2024 minimum constant ceilings via sysconf(). */
+    /* 1. Verify POSIX.1-2024 minimum constant ceilings via sysconf() and getrlimit(). */
+    struct rlimit rl;
+
     if (
         !check_posix_limit_at_least(_SC_OPEN_MAX, _POSIX_OPEN_MAX)
         || !check_posix_limit_at_least(_SC_CHILD_MAX, _POSIX_CHILD_MAX)
@@ -823,6 +850,8 @@ static __attribute__((noinline)) bool workload_minimum_ceilings(void)
         || !check_posix_limit_at_least(_SC_THREAD_THREADS_MAX, _POSIX_THREAD_THREADS_MAX)
         || !check_posix_limit_at_least(_SC_HOST_NAME_MAX, 64L)
         || !check_posix_limit_at_least(_SC_STREAM_MAX, _POSIX_STREAM_MAX)
+        || getrlimit(RLIMIT_NOFILE, &rl) != 0
+        || (rl.rlim_max != RLIM_INFINITY && rl.rlim_max < (rlim_t)_POSIX_OPEN_MAX)
     ) {
         return false;
     }
@@ -898,29 +927,72 @@ fd_cleanup:
         return false;
     }
 
-    /* 4. Run 18 simultaneous worker threads (exceeding old 16-slot limit) with barrier sync. */
-    enum { CEILING_WORKERS = 18 };
-    static pthread_t workers[CEILING_WORKERS];
-    pthread_barrier_t bar;
-    int spawned = 0;
+    /* 4. Create 256 simultaneous unnamed semaphores (>= _POSIX_SEM_NSEMS_MAX). */
+    static sem_t unnamed_sems[256];
+    int inited_sems = 0;
+    bool sems_ok = true;
 
-    if (pthread_barrier_init(&bar, NULL, (unsigned int)(CEILING_WORKERS + 1)) != 0) {
+    for (int i = 0; i < 256; ++i) {
+        if (sem_init(&unnamed_sems[i], 0, 0U) != 0) {
+            sems_ok = false;
+            break;
+        }
+        ++inited_sems;
+    }
+    if (sems_ok) {
+        if (
+            sem_post(&unnamed_sems[0]) != 0 || sem_wait(&unnamed_sems[0]) != 0
+            || sem_post(&unnamed_sems[255]) != 0 || sem_wait(&unnamed_sems[255]) != 0
+        ) {
+            sems_ok = false;
+        }
+    }
+    for (int i = 0; i < inited_sems; ++i) {
+        (void)sem_destroy(&unnamed_sems[i]);
+    }
+    if (!sems_ok) {
         return false;
     }
+
+    /* 5. Run 18 simultaneous workers (> old 16-slot limit) with deadlock-free gate and
+     *    <fenv.h> rounding isolation across thread slots >= 16! */
+    enum { CEILING_WORKERS = 18 };
+    static pthread_t workers[CEILING_WORKERS];
+    struct ceiling_gate gate;
+    int saved_round = fegetround();
+    int spawned = 0;
+    bool main_fenv_ok = false;
+
+    memset(&gate, 0, sizeof(gate));
+    if (pthread_mutex_init(&gate.mu, NULL) != 0) {
+        return false;
+    }
+    if (pthread_cond_init(&gate.cv, NULL) != 0) {
+        (void)pthread_mutex_destroy(&gate.mu);
+        return false;
+    }
+    (void)fesetround(FE_TOWARDZERO);
     for (int i = 0; i < CEILING_WORKERS; ++i) {
-        if (pthread_create(&workers[i], NULL, ceiling_barrier_worker, &bar) != 0) {
+        if (pthread_create(&workers[i], NULL, ceiling_gate_worker, &gate) != 0) {
             break;
         }
         ++spawned;
     }
-    if (spawned == CEILING_WORKERS) {
-        (void)pthread_barrier_wait(&bar);
+    (void)pthread_mutex_lock(&gate.mu);
+    while (gate.arrived < spawned) {
+        (void)pthread_cond_wait(&gate.cv, &gate.mu);
     }
+    main_fenv_ok = (fegetround() == FE_TOWARDZERO);
+    gate.release = 1;
+    (void)pthread_cond_broadcast(&gate.cv);
+    (void)pthread_mutex_unlock(&gate.mu);
     for (int i = 0; i < spawned; ++i) {
         (void)pthread_join(workers[i], NULL);
     }
-    (void)pthread_barrier_destroy(&bar);
-    return spawned == CEILING_WORKERS;
+    (void)fesetround(saved_round >= 0 ? saved_round : FE_TONEAREST);
+    (void)pthread_cond_destroy(&gate.cv);
+    (void)pthread_mutex_destroy(&gate.mu);
+    return spawned == CEILING_WORKERS && main_fenv_ok && gate.fenv_failures == 0;
 }
 
 int main(void)

@@ -3674,6 +3674,107 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
     CHECK(exit_process(context, p2) && context->state.poll_waiter_count == 0);
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
+
+    /* 4. Live bit-31 descriptor (fd == 31) poll: POLLOUT, blocking POLLIN wake, POLLHUP, POLLERR, POLLNVAL. */
+    {
+        uint32_t hi_pr;
+        uint32_t hi_pw;
+        const uint32_t bit31 = UINT32_C(1) << 31;
+
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+        req.source = p1;
+        req.reply_token = 3040;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        hi_pr = act.descriptor;
+        hi_pw = act.mode;
+
+        /* Move read end onto fd 31 (bit 31) via DUP2, close original read end. */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+        req.source = p1;
+        req.reply_token = 3041;
+        req.descriptor = hi_pr;
+        req.target_descriptor = 31;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.descriptor == 31);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, hi_pr, MICROS_VFS_RESULT_OK));
+
+        /* Share write end with p2 and close p1's write end so p2 drives wakeups + HUP. */
+        CHECK(share_end(context, hi_pw, p2));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, hi_pw, MICROS_VFS_RESULT_OK));
+        uint32_t p2_hi_pw = 0;
+        {
+            size_t s2 = 0;
+
+            while (s2 < MICROS_VFS_PROCESS_CAPACITY && context->state.processes[s2].endpoint != p2) {
+                ++s2;
+            }
+            CHECK(s2 < MICROS_VFS_PROCESS_CAPACITY);
+            for (uint32_t d = 0; d < MICROS_VFS_DESCRIPTOR_CAPACITY; ++d) {
+                uint16_t r = context->state.processes[s2].descriptors[d];
+                if (r != 0 && context->state.open_files[r - 1].kind == MICROS_VFS_OBJECT_PIPE) {
+                    p2_hi_pw = d;
+                    break;
+                }
+            }
+            CHECK(p2_hi_pw != 0);
+        }
+        /* Move p2's write end onto fd 31 too! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+        req.source = p2;
+        req.reply_token = 3042;
+        req.descriptor = p2_hi_pw;
+        req.target_descriptor = 31;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.descriptor == 31);
+        CHECK(fd_call(context, p2, MICROS_VFS_MESSAGE_CLOSE, p2_hi_pw, MICROS_VFS_RESULT_OK));
+
+        /* POLLOUT on p2's fd 31 */
+        req = poll_request(p2, 3043, 0, bit31, bit31, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && (uint32_t)(act.position >> 32) == bit31 && act.transferred_count == 0 && act.mode == 0);
+
+        /* Blocking POLLIN on p1's fd 31 woken by p2 write on fd 31 */
+        req = poll_request(p1, 3044, bit31, 0, bit31, MICROS_VFS_POLL_BLOCK);
+        CHECK(dispatch(context, &req, &act) && !act.active && context->state.poll_waiter_count == 1);
+        context->fixture.async_reply_count = 0;
+        req = transfer(context, p2, 31, 3045, (const uint8_t *)"Z", 1);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && context->state.poll_waiter_count == 0
+              && context->fixture.async_reply_count == 1
+              && (uint32_t)context->fixture.async_replies[0].position == bit31);
+
+        /* Close p2's fd 31 -> POLLHUP on p1's fd 31 (bit 31 of transferred_count) */
+        CHECK(fd_call(context, p2, MICROS_VFS_MESSAGE_CLOSE, 31, MICROS_VFS_RESULT_OK));
+        req = poll_request(p1, 3046, bit31, 0, bit31, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && (uint32_t)act.position == bit31
+              && (uint32_t)act.transferred_count == bit31);
+
+        /* Close p1's fd 31 -> POLLNVAL on fd 31 (bit 31 of mode) */
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, 31, MICROS_VFS_RESULT_OK));
+        req = poll_request(p1, 3047, bit31, 0, bit31, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.position == 0 && act.transferred_count == 0 && act.mode == bit31);
+
+        /* Separate pipe for POLLERR on bit 31 */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_PIPE);
+        req.source = p1;
+        req.reply_token = 3048;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        hi_pr = act.descriptor;
+        hi_pw = act.mode;
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP2);
+        req.source = p1;
+        req.reply_token = 3049;
+        req.descriptor = hi_pw;
+        req.target_descriptor = 31;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, hi_pw, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, hi_pr, MICROS_VFS_RESULT_OK));
+        req = poll_request(p1, 3050, 0, bit31, bit31, 0);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && (uint32_t)(act.transferred_count >> 32) == bit31);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, 31, MICROS_VFS_RESULT_OK));
+        CHECK(exit_process(context, p2));
+    }
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 

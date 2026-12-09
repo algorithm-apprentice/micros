@@ -1,6 +1,7 @@
 #include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_internal.h"
 
+#include "micros/spawn.h"
 #include "micros/user_address_space.h"
 #include "micros/vm_dynamic.h"
 
@@ -267,7 +268,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
         } else if (request.time_arg0 == MICROS_PM_RLIMIT_NOFILE) {
             cur = ext->rlim_nofile_cur;
             max = ext->rlim_nofile_max;
-            ceiling = 16;
+            ceiling = MICROS_SPAWN_DESCRIPTOR_CAPACITY;
         } else if (request.time_arg0 == MICROS_PM_RLIMIT_STACK) {
             cur = ext->rlim_stack_cur;
             max = ext->rlim_stack_max;

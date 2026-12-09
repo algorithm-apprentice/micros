@@ -3445,6 +3445,10 @@ if(MICROS_BUILD_HOST_TESTS)
     if(MICROS_HOST_HAVE_LIBRT)
         target_link_libraries(posix_conformance_workload_test PRIVATE rt)
     endif()
+    check_library_exists(m fegetround "" MICROS_HOST_HAVE_LIBM)
+    if(MICROS_HOST_HAVE_LIBM)
+        target_link_libraries(posix_conformance_workload_test PRIVATE m)
+    endif()
     add_executable(
         pm_service_request_test
         tests/host/pm_service_request_test.c

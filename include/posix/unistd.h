@@ -198,6 +198,9 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_THREAD_STACK_MIN 62
 #define _SC_STREAM_MAX 63
 #define _SC_ATEXIT_MAX 64
+#define _SC_TIMER_MAX 65
+#define _SC_DELAYTIMER_MAX 66
+#define _SC_TTY_NAME_MAX 67
 
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2

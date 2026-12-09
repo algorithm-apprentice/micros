@@ -164,6 +164,12 @@ long sysconf(int name)
         return FOPEN_MAX;
     case _SC_ATEXIT_MAX:
         return ATEXIT_MAX;
+    case _SC_TIMER_MAX:
+        return TIMER_MAX;
+    case _SC_DELAYTIMER_MAX:
+        return DELAYTIMER_MAX;
+    case _SC_TTY_NAME_MAX:
+        return TTY_NAME_MAX;
     case _SC_THREAD_SAFE_FUNCTIONS:
     case _SC_CPUTIME:
     case _SC_THREAD_CPUTIME:

@@ -725,6 +725,31 @@ static bool test_pthread_sync_and_tls_core_and_model(void)
         EXPECT_TRUE(micros_pthread_tls_set_state(&table, &vals, k2, &dctx) == 0);
         micros_pthread_tls_run_destructors(&table, &vals);
         EXPECT_TRUE(dctx.calls == 2 && micros_pthread_tls_get_state(&table, &vals, k2) == NULL);
+        EXPECT_TRUE(micros_pthread_tls_key_delete_state(&table, k2) == 0);
+
+        /* Exhaust all MICROS_PTHREAD_KEYS_MAX (128) keys and verify 129th fails with EAGAIN. */
+        uint32_t all_keys[MICROS_PTHREAD_KEYS_MAX];
+        uint32_t extra = 0;
+
+        EXPECT_TRUE(MICROS_PTHREAD_KEYS_MAX == 128);
+        for (uint32_t i = 0; i < MICROS_PTHREAD_KEYS_MAX; ++i) {
+            EXPECT_TRUE(micros_pthread_tls_key_create_state(&table, &all_keys[i], NULL) == 0);
+            EXPECT_TRUE(
+                micros_pthread_tls_set_state(&table, &vals, all_keys[i], (void *)(uintptr_t)(i + 1U))
+                    == 0
+            );
+        }
+        EXPECT_TRUE(
+            micros_pthread_tls_key_create_state(&table, &extra, NULL) == MICROS_POSIX_EAGAIN
+        );
+        EXPECT_TRUE(
+            micros_pthread_tls_get_state(&table, &vals, all_keys[0]) == (void *)(uintptr_t)1U
+            && micros_pthread_tls_get_state(&table, &vals, all_keys[127])
+                == (void *)(uintptr_t)128U
+        );
+        for (uint32_t i = 0; i < MICROS_PTHREAD_KEYS_MAX; ++i) {
+            EXPECT_TRUE(micros_pthread_tls_key_delete_state(&table, all_keys[i]) == 0);
+        }
     }
 
     /* 6. 1,000-step replayable randomized mutex + rwlock model vs reference oracle. */

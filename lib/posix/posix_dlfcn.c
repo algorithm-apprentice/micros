@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -15,7 +16,7 @@
 
 enum {
     MICROS_DL_MAX_OBJECTS = 16,
-    MICROS_DL_MAX_ERR_SLOTS = 16,
+    MICROS_DL_MAX_ERR_SLOTS = PTHREAD_THREADS_MAX,
     MICROS_DL_PATH_MAX = 256,
     MICROS_DL_ERR_MAX = 128,
 };
@@ -71,7 +72,7 @@ struct dl_resolve_ctx {
 #define DL_MAIN_HANDLE ((void *)(uintptr_t)0x20U)
 
 static struct dl_object dl_objects[MICROS_DL_MAX_OBJECTS];
-static struct dl_err_slot dl_err_slots[MICROS_DL_MAX_ERR_SLOTS];
+static struct dl_err_slot *dl_err_slots;
 static uint32_t dl_init_seq = 0;
 static uint32_t dl_search_seq = 0;
 
@@ -150,6 +151,17 @@ static struct dl_err_slot *dl_get_err_slot(bool create)
     struct dl_err_slot *free_slot = NULL;
     struct dl_err_slot *reclaim_slot = NULL;
 
+    if (dl_err_slots == NULL) {
+        if (!create) {
+            return NULL;
+        }
+        dl_err_slots = (struct dl_err_slot *)calloc(
+            MICROS_DL_MAX_ERR_SLOTS, sizeof(*dl_err_slots)
+        );
+        if (dl_err_slots == NULL) {
+            return NULL;
+        }
+    }
     for (size_t i = 0; i < MICROS_DL_MAX_ERR_SLOTS; ++i) {
         if (dl_err_slots[i].used && dl_err_slots[i].thread_key == key) {
             return &dl_err_slots[i];
