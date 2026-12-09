@@ -3383,6 +3383,17 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_utils/pu_sys.c
     )
     add_executable(
+        posix_ext_utils_test
+        tests/host/posix_ext_utils_test.c
+        user/posix_ext_utils/xu_common.c
+        user/posix_ext_utils/xu_sed.c
+        user/posix_ext_utils/xu_awk.c
+        user/posix_ext_utils/xu_find.c
+        user/posix_ext_utils/xu_xargs.c
+        user/posix_ext_utils/xu_diff.c
+        user/posix_ext_utils/xu_pax.c
+    )
+    add_executable(
         pm_service_request_test
         tests/host/pm_service_request_test.c
         tests/host/pm_test_fixture.c
@@ -3571,6 +3582,7 @@ if(MICROS_BUILD_HOST_TESTS)
             tty_ldisc_test
             posix_shell_test
             posix_utils_test
+            posix_ext_utils_test
             pm_service_request_test
             init_shell_user_test
             shell_resource_test
@@ -3625,6 +3637,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
+    add_test(NAME posix-ext-utils COMMAND posix_ext_utils_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
     add_test(NAME init-shell-user COMMAND init_shell_user_test)
     add_test(NAME shell-resource COMMAND shell_resource_test)
@@ -3659,6 +3672,7 @@ if(MICROS_BUILD_HOST_TESTS)
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
+        posix_ext_utils_test
         pm_service_request_test
         init_shell_user_test
         shell_resource_test
@@ -3692,6 +3706,7 @@ if(MICROS_BUILD_HOST_TESTS)
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
+        posix_ext_utils_test
         pm_service_request_test
         init_shell_user_test
         shell_resource_test
