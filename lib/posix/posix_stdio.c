@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -24,6 +25,10 @@
 #define SIO_FLAG_APPEND UINT32_C(0x80)
 #define SIO_FLAG_UNGET_WC UINT32_C(0x100)
 
+_Static_assert(SIO_FLAG_READ == MICROS_STDIO_OPEN_READ, "stdio read flag mismatch");
+_Static_assert(SIO_FLAG_WRITE == MICROS_STDIO_OPEN_WRITE, "stdio write flag mismatch");
+_Static_assert(SIO_FLAG_APPEND == MICROS_STDIO_OPEN_APPEND, "stdio append flag mismatch");
+
 struct sio_rlock {
     uint64_t owner;
     uint32_t count;
@@ -42,6 +47,8 @@ struct __micros_file {
     struct sio_rlock lock;
     int8_t orient;
     uint32_t unget_wc;
+    const struct micros_stdio_backend *backend;
+    void *backend_ctx;
 };
 
 static struct __micros_file sio_streams[FOPEN_MAX];
@@ -228,6 +235,70 @@ bool micros_posix_stdio_wide_state(
     return true;
 }
 
+bool micros_posix_stdio_is_readable_unlocked(struct __micros_file *stream)
+{
+    return stream != NULL
+        && (stream->flags & SIO_FLAG_OPEN) != 0
+        && (stream->flags & SIO_FLAG_READ) != 0;
+}
+
+void micros_posix_stdio_set_err_unlocked(struct __micros_file *stream)
+{
+    if (stream != NULL) {
+        stream->flags |= SIO_FLAG_ERR;
+    }
+}
+
+int micros_posix_stdio_ungetc_unlocked(int c, struct __micros_file *stream)
+{
+    if (stream == NULL || c == EOF || stream->unget_char >= 0) {
+        return EOF;
+    }
+    if (stream->orient == 0) {
+        stream->orient = -1;
+    }
+    stream->unget_char = (unsigned char)c;
+    stream->flags &= ~SIO_FLAG_EOF;
+    return (unsigned char)c;
+}
+
+struct __micros_file *micros_posix_stdio_open_backend(
+    uint32_t open_flags,
+    int8_t initial_orient,
+    const struct micros_stdio_backend *backend,
+    void *backend_ctx
+)
+{
+    FILE *slot = NULL;
+
+    if (backend == NULL) {
+        errno = EINVAL;
+        return NULL;
+    }
+    sio_rlock_acquire(&sio_table_rlock);
+    for (size_t i = 3; i < FOPEN_MAX; ++i) {
+        if ((sio_streams[i].flags & SIO_FLAG_OPEN) == 0 && sio_streams[i].lock.owner == 0) {
+            slot = &sio_streams[i];
+            *slot = (struct __micros_file){
+                .fd = -1,
+                .buf_mode = _IONBF,
+                .flags = SIO_FLAG_OPEN | (open_flags & (SIO_FLAG_READ | SIO_FLAG_WRITE | SIO_FLAG_APPEND)),
+                .unget_char = -1,
+                .orient = initial_orient,
+                .backend = backend,
+                .backend_ctx = backend_ctx,
+            };
+            break;
+        }
+    }
+    sio_rlock_release(&sio_table_rlock);
+    if (slot == NULL) {
+        errno = EMFILE;
+        return NULL;
+    }
+    return slot;
+}
+
 void micros_posix_stdio_init(void)
 {
     (void)micros_runtime_memset(sio_streams, 0, sizeof(sio_streams));
@@ -291,6 +362,60 @@ static int sio_write_all_fd(int fd, const uint8_t *data, size_t len, size_t *wri
     return 0;
 }
 
+static ssize_t sio_read_raw(FILE *stream, uint8_t *dst, size_t len)
+{
+    if (stream->backend != NULL) {
+        return stream->backend->read(stream->backend_ctx, dst, len);
+    }
+    return read(stream->fd, dst, len);
+}
+
+static off_t sio_seek_raw(FILE *stream, off_t offset, int whence)
+{
+    if (stream->backend != NULL) {
+        return stream->backend->seek(stream->backend_ctx, offset, whence);
+    }
+    return lseek(stream->fd, offset, whence);
+}
+
+static int sio_write_all_stream(
+    FILE *stream,
+    const uint8_t *data,
+    size_t len,
+    size_t *written_out
+)
+{
+    size_t off = 0;
+
+    while (off < len) {
+        ssize_t n = stream->backend != NULL
+            ? stream->backend->write(stream->backend_ctx, data + off, len - off)
+            : write(stream->fd, data + off, len - off);
+
+        if (n < 0) {
+            if (stream->backend == NULL && errno == EINTR) {
+                continue;
+            }
+            if (written_out != NULL) {
+                *written_out = off;
+            }
+            return -1;
+        }
+        if (n == 0) {
+            errno = EIO;
+            if (written_out != NULL) {
+                *written_out = off;
+            }
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    if (written_out != NULL) {
+        *written_out = off;
+    }
+    return 0;
+}
+
 static __attribute__((noinline)) int sio_flush_one_unlocked(FILE *stream)
 {
     if (stream == NULL || (stream->flags & SIO_FLAG_OPEN) == 0) {
@@ -299,7 +424,7 @@ static __attribute__((noinline)) int sio_flush_one_unlocked(FILE *stream)
     if (stream->wlen > 0) {
         size_t done = 0;
 
-        if (sio_write_all_fd(stream->fd, stream->buf, stream->wlen, &done) != 0) {
+        if (sio_write_all_stream(stream, stream->buf, stream->wlen, &done) != 0) {
             if (done > 0 && done < stream->wlen) {
                 (void)memmove(stream->buf, stream->buf + done, stream->wlen - done);
                 stream->wlen -= done;
@@ -310,6 +435,12 @@ static __attribute__((noinline)) int sio_flush_one_unlocked(FILE *stream)
             return EOF;
         }
         stream->wlen = 0;
+    }
+    if (stream->backend != NULL && stream->backend->flush != NULL) {
+        if (stream->backend->flush(stream->backend_ctx) != 0) {
+            stream->flags |= SIO_FLAG_ERR;
+            return EOF;
+        }
     }
     return 0;
 }
@@ -508,18 +639,41 @@ int fclose(FILE *stream)
     if ((stream->flags & SIO_FLAG_OWN_BUF) != 0) {
         owned_buf = stream->buf;
     }
-    if (close(fd) != 0 && rc == 0) {
+    if (stream->backend != NULL) {
+        if (stream->backend->close != NULL
+            && stream->backend->close(stream->backend_ctx) != 0
+            && rc == 0) {
+            rc = EOF;
+            saved_errno = errno;
+        }
+    } else if (close(fd) != 0 && rc == 0) {
         rc = EOF;
         saved_errno = errno;
     }
     if (owned_buf != NULL) {
         free(owned_buf);
     }
-    sio_lock_guard_leave(stream, &guard, false);
-    sio_rlock_acquire(&sio_table_rlock);
-    (void)micros_runtime_memset(stream, 0, sizeof(*stream));
-    stream->unget_char = -1;
-    sio_rlock_release(&sio_table_rlock);
+    if ((stream->flags & SIO_FLAG_STATIC_STREAM) != 0) {
+        stream->flags = SIO_FLAG_STATIC_STREAM;
+        stream->fd = -1;
+        stream->buf = NULL;
+        stream->buf_cap = 0;
+        stream->rpos = 0;
+        stream->rlen = 0;
+        stream->wlen = 0;
+        stream->unget_char = -1;
+        stream->orient = 0;
+        stream->unget_wc = 0;
+        stream->backend = NULL;
+        stream->backend_ctx = NULL;
+        sio_lock_guard_leave(stream, &guard, true);
+    } else {
+        sio_lock_guard_leave(stream, &guard, false);
+        sio_rlock_acquire(&sio_table_rlock);
+        (void)micros_runtime_memset(stream, 0, sizeof(*stream));
+        stream->unget_char = -1;
+        sio_rlock_release(&sio_table_rlock);
+    }
     if (rc != 0) {
         errno = saved_errno;
     }
@@ -573,10 +727,10 @@ static __attribute__((noinline)) size_t sio_fread_unlocked(
         stream->rpos = 0;
         stream->rlen = 0;
         if (stream->buf != NULL && stream->buf_mode != _IONBF && (total - got) < stream->buf_cap) {
-            ssize_t n = read(stream->fd, stream->buf, stream->buf_cap);
+            ssize_t n = sio_read_raw(stream, stream->buf, stream->buf_cap);
 
             if (n < 0) {
-                if (errno == EINTR) {
+                if (stream->backend == NULL && errno == EINTR) {
                     continue;
                 }
                 stream->flags |= SIO_FLAG_ERR;
@@ -588,10 +742,10 @@ static __attribute__((noinline)) size_t sio_fread_unlocked(
             }
             stream->rlen = (size_t)n;
         } else {
-            ssize_t n = read(stream->fd, dst + got, total - got);
+            ssize_t n = sio_read_raw(stream, dst + got, total - got);
 
             if (n < 0) {
-                if (errno == EINTR) {
+                if (stream->backend == NULL && errno == EINTR) {
                     continue;
                 }
                 stream->flags |= SIO_FLAG_ERR;
@@ -656,7 +810,7 @@ static __attribute__((noinline)) size_t sio_fwrite_unlocked(
     if (stream->buf == NULL || stream->buf_mode == _IONBF) {
         size_t done = 0;
 
-        if (sio_write_all_fd(stream->fd, src, total, &done) != 0) {
+        if (sio_write_all_stream(stream, src, total, &done) != 0) {
             stream->flags |= SIO_FLAG_ERR;
             return done / size;
         }
@@ -738,16 +892,7 @@ int ungetc(int c, FILE *stream)
         return EOF;
     }
     flockfile(stream);
-    if (stream->unget_char >= 0) {
-        rc = EOF;
-    } else {
-        if (stream->orient == 0) {
-            stream->orient = -1;
-        }
-        stream->unget_char = (unsigned char)c;
-        stream->flags &= ~SIO_FLAG_EOF;
-        rc = (unsigned char)c;
-    }
+    rc = micros_posix_stdio_ungetc_unlocked(c, stream);
     funlockfile(stream);
     return rc;
 }
@@ -863,7 +1008,7 @@ static __attribute__((noinline)) int sio_fseeko_unlocked(FILE *stream, off_t off
         size_t buffered = stream->rlen - stream->rpos + (stream->unget_char >= 0 ? 1U : 0U);
 
         if (buffered > 0) {
-            off_t cur = lseek(stream->fd, 0, SEEK_CUR);
+            off_t cur = sio_seek_raw(stream, 0, SEEK_CUR);
             off_t logical;
 
             if (cur == (off_t)-1) {
@@ -876,13 +1021,13 @@ static __attribute__((noinline)) int sio_fseeko_unlocked(FILE *stream, off_t off
             if (offset < 0 && (offset == INT64_MIN || logical < -offset)) {
                 return micros_posix_set_errno(EINVAL);
             }
-            if (lseek(stream->fd, logical + offset, SEEK_SET) == (off_t)-1) {
+            if (sio_seek_raw(stream, logical + offset, SEEK_SET) == (off_t)-1) {
                 return -1;
             }
-        } else if (lseek(stream->fd, offset, SEEK_CUR) == (off_t)-1) {
+        } else if (sio_seek_raw(stream, offset, SEEK_CUR) == (off_t)-1) {
             return -1;
         }
-    } else if (lseek(stream->fd, offset, whence) == (off_t)-1) {
+    } else if (sio_seek_raw(stream, offset, whence) == (off_t)-1) {
         return -1;
     }
     stream->rpos = 0;
@@ -930,7 +1075,7 @@ off_t ftello(FILE *stream)
             return (off_t)-1;
         }
     }
-    pos = lseek(stream->fd, 0, SEEK_CUR);
+    pos = sio_seek_raw(stream, 0, SEEK_CUR);
     if (pos == (off_t)-1) {
         sio_lock_guard_leave(stream, &guard, true);
         return (off_t)-1;
@@ -1008,7 +1153,7 @@ int fileno(FILE *stream)
         return micros_posix_set_errno(EBADF);
     }
     flockfile(stream);
-    if ((stream->flags & SIO_FLAG_OPEN) == 0) {
+    if ((stream->flags & SIO_FLAG_OPEN) == 0 || stream->fd < 0) {
         funlockfile(stream);
         return micros_posix_set_errno(EBADF);
     }
@@ -1246,4 +1391,446 @@ int remove(const char *pathname)
         return rmdir(pathname);
     }
     return -1;
+}
+
+FILE *freopen(const char *restrict pathname, const char *restrict mode, FILE *restrict stream)
+{
+    struct __micros_pthread_cleanup_node guard;
+    int oflags = 0;
+    uint32_t sflags = 0;
+    bool was_static;
+    int saved_errno = 0;
+
+    if (stream == NULL) {
+        errno = EBADF;
+        return NULL;
+    }
+    sio_lock_guard_enter(stream, &guard);
+    if ((stream->flags & SIO_FLAG_OPEN) == 0) {
+        sio_lock_guard_leave(stream, &guard, true);
+        errno = EBADF;
+        return NULL;
+    }
+    was_static = (stream->flags & SIO_FLAG_STATIC_STREAM) != 0;
+    (void)sio_flush_one_unlocked(stream);
+
+    if (pathname == NULL) {
+        int fd_fl;
+        int fd_acc;
+        int new_fl;
+        uint32_t keep_flags;
+
+        if (stream->backend != NULL || stream->fd < 0) {
+            saved_errno = EBADF;
+            goto close_and_fail;
+        }
+        if (!sio_parse_mode(mode, &oflags, &sflags)) {
+            saved_errno = EINVAL;
+            goto close_and_fail;
+        }
+        fd_fl = fcntl(stream->fd, F_GETFL);
+        if (fd_fl < 0) {
+            saved_errno = errno;
+            goto close_and_fail;
+        }
+        fd_acc = fd_fl & O_ACCMODE;
+        if (
+            ((sflags & SIO_FLAG_READ) != 0 && fd_acc == O_WRONLY)
+            || ((sflags & SIO_FLAG_WRITE) != 0 && fd_acc == O_RDONLY)
+        ) {
+            saved_errno = EBADF;
+            goto close_and_fail;
+        }
+        new_fl = (sflags & SIO_FLAG_APPEND) != 0 ? (fd_fl | O_APPEND) : (fd_fl & ~O_APPEND);
+        (void)fcntl(stream->fd, F_SETFL, new_fl);
+        if ((oflags & O_CLOEXEC) != 0) {
+            (void)fcntl(stream->fd, F_SETFD, FD_CLOEXEC);
+        }
+        {
+            size_t unread = stream->rlen - stream->rpos + (stream->unget_char >= 0 ? 1U : 0U);
+
+            if (unread > 0) {
+                int old_err = errno;
+                off_t cur = lseek(stream->fd, 0, SEEK_CUR);
+
+                if (cur != (off_t)-1) {
+                    off_t target = cur > (off_t)unread ? cur - (off_t)unread : 0;
+
+                    (void)lseek(stream->fd, target, SEEK_SET);
+                }
+                errno = old_err;
+            }
+        }
+        keep_flags = stream->flags & (SIO_FLAG_OPEN | SIO_FLAG_OWN_BUF | SIO_FLAG_STATIC_STREAM);
+        stream->flags = keep_flags | sflags;
+        stream->rpos = 0;
+        stream->rlen = 0;
+        stream->wlen = 0;
+        stream->unget_char = -1;
+        stream->orient = 0;
+        stream->unget_wc = 0;
+        sio_lock_guard_leave(stream, &guard, true);
+        return stream;
+    }
+
+    if (stream->backend != NULL) {
+        if (stream->backend->close != NULL) {
+            (void)stream->backend->close(stream->backend_ctx);
+        }
+        stream->backend = NULL;
+        stream->backend_ctx = NULL;
+    } else if (stream->fd >= 0) {
+        (void)close(stream->fd);
+        stream->fd = -1;
+    }
+    if ((stream->flags & SIO_FLAG_OWN_BUF) != 0 && stream->buf != NULL) {
+        free(stream->buf);
+        stream->buf = NULL;
+        stream->buf_cap = 0;
+        stream->flags &= ~SIO_FLAG_OWN_BUF;
+    }
+
+    if (!sio_parse_mode(mode, &oflags, &sflags)) {
+        saved_errno = EINVAL;
+        goto fail_already_closed;
+    }
+    if (!micros_posix_check_path(pathname)) {
+        saved_errno = errno;
+        goto fail_already_closed;
+    }
+    {
+        int new_fd = open(pathname, oflags, 0666);
+        uint8_t *buf = NULL;
+        size_t buf_cap = 0;
+        int buf_mode = _IOFBF;
+        uint32_t own_flag = 0;
+
+        if (new_fd < 0) {
+            saved_errno = errno;
+            goto fail_already_closed;
+        }
+        if (stream == &sio_streams[0]) {
+            buf = sio_stdin_buf;
+            buf_cap = sizeof(sio_stdin_buf);
+            buf_mode = _IOLBF;
+        } else if (stream == &sio_streams[1]) {
+            buf = sio_stdout_buf;
+            buf_cap = sizeof(sio_stdout_buf);
+            buf_mode = _IOLBF;
+        } else if (stream == &sio_streams[2]) {
+            buf = NULL;
+            buf_cap = 0;
+            buf_mode = _IONBF;
+        } else {
+            buf = (uint8_t *)malloc(BUFSIZ);
+            if (buf == NULL) {
+                (void)close(new_fd);
+                saved_errno = ENOMEM;
+                goto fail_already_closed;
+            }
+            buf_cap = BUFSIZ;
+            buf_mode = _IOFBF;
+            own_flag = SIO_FLAG_OWN_BUF;
+        }
+        stream->fd = new_fd;
+        stream->buf_mode = buf_mode;
+        stream->flags = SIO_FLAG_OPEN | sflags | own_flag | (was_static ? SIO_FLAG_STATIC_STREAM : 0U);
+        stream->unget_char = -1;
+        stream->buf = buf;
+        stream->buf_cap = buf_cap;
+        stream->rpos = 0;
+        stream->rlen = 0;
+        stream->wlen = 0;
+        stream->orient = 0;
+        stream->unget_wc = 0;
+        stream->backend = NULL;
+        stream->backend_ctx = NULL;
+        sio_lock_guard_leave(stream, &guard, true);
+        return stream;
+    }
+
+close_and_fail:
+    if (stream->backend != NULL) {
+        if (stream->backend->close != NULL) {
+            (void)stream->backend->close(stream->backend_ctx);
+        }
+        stream->backend = NULL;
+        stream->backend_ctx = NULL;
+    } else if (stream->fd >= 0) {
+        (void)close(stream->fd);
+        stream->fd = -1;
+    }
+    if ((stream->flags & SIO_FLAG_OWN_BUF) != 0 && stream->buf != NULL) {
+        free(stream->buf);
+        stream->buf = NULL;
+        stream->buf_cap = 0;
+    }
+
+fail_already_closed:
+    if (was_static) {
+        stream->flags = SIO_FLAG_STATIC_STREAM;
+        stream->fd = -1;
+        stream->buf = NULL;
+        stream->buf_cap = 0;
+        stream->rpos = 0;
+        stream->rlen = 0;
+        stream->wlen = 0;
+        stream->unget_char = -1;
+        stream->orient = 0;
+        stream->unget_wc = 0;
+        stream->backend = NULL;
+        stream->backend_ctx = NULL;
+        sio_lock_guard_leave(stream, &guard, true);
+    } else {
+        sio_lock_guard_leave(stream, &guard, false);
+        sio_rlock_acquire(&sio_table_rlock);
+        (void)micros_runtime_memset(stream, 0, sizeof(*stream));
+        stream->unget_char = -1;
+        sio_rlock_release(&sio_table_rlock);
+    }
+    errno = saved_errno;
+    return NULL;
+}
+
+int fgetpos(FILE *restrict stream, fpos_t *restrict pos)
+{
+    off_t off;
+
+    if (stream == NULL) {
+        return micros_posix_set_errno(EBADF);
+    }
+    if (pos == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    off = ftello(stream);
+    if (off == (off_t)-1) {
+        return -1;
+    }
+    pos->__offset = off;
+    return 0;
+}
+
+int fsetpos(FILE *stream, const fpos_t *pos)
+{
+    if (stream == NULL) {
+        return micros_posix_set_errno(EBADF);
+    }
+    if (pos == NULL || pos->__offset < 0) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    return fseeko(stream, pos->__offset, SEEK_SET);
+}
+
+ssize_t getdelim(char **restrict lineptr, size_t *restrict n, int delimiter, FILE *restrict stream)
+{
+    struct __micros_pthread_cleanup_node guard;
+    size_t pos = 0;
+    int target = (unsigned char)delimiter;
+
+    if (lineptr == NULL || n == NULL) {
+        return (ssize_t)micros_posix_set_errno(EINVAL);
+    }
+    if (stream == NULL) {
+        return (ssize_t)micros_posix_set_errno(EBADF);
+    }
+    sio_lock_guard_enter(stream, &guard);
+    if ((stream->flags & SIO_FLAG_OPEN) == 0 || (stream->flags & SIO_FLAG_READ) == 0) {
+        stream->flags |= SIO_FLAG_ERR;
+        sio_lock_guard_leave(stream, &guard, true);
+        return (ssize_t)micros_posix_set_errno(EBADF);
+    }
+    if (*lineptr == NULL || *n == 0) {
+        size_t init_cap = 128U;
+        char *nbuf = (char *)realloc(*lineptr, init_cap);
+
+        if (nbuf == NULL) {
+            stream->flags |= SIO_FLAG_ERR;
+            sio_lock_guard_leave(stream, &guard, true);
+            return (ssize_t)micros_posix_set_errno(ENOMEM);
+        }
+        *lineptr = nbuf;
+        *n = init_cap;
+    }
+    for (;;) {
+        int ch = sio_fgetc_unlocked(stream);
+
+        if (ch == EOF) {
+            (*lineptr)[pos] = '\0';
+            if (pos == 0 || (stream->flags & SIO_FLAG_ERR) != 0) {
+                sio_lock_guard_leave(stream, &guard, true);
+                return -1;
+            }
+            sio_lock_guard_leave(stream, &guard, true);
+            return (ssize_t)pos;
+        }
+        if (pos >= (size_t)SSIZE_MAX) {
+            (*lineptr)[pos] = '\0';
+            stream->flags |= SIO_FLAG_ERR;
+            sio_lock_guard_leave(stream, &guard, true);
+            return (ssize_t)micros_posix_set_errno(EOVERFLOW);
+        }
+        if (pos + 2U > *n) {
+            size_t ncap = *n;
+            char *grown;
+
+            if (ncap > SIZE_MAX / 2U) {
+                ncap = pos + 2U;
+            } else {
+                ncap *= 2U;
+                if (ncap < pos + 2U) {
+                    ncap = pos + 2U;
+                }
+            }
+            grown = (char *)realloc(*lineptr, ncap);
+            if (grown == NULL) {
+                (*lineptr)[pos] = '\0';
+                stream->flags |= SIO_FLAG_ERR;
+                sio_lock_guard_leave(stream, &guard, true);
+                return (ssize_t)micros_posix_set_errno(ENOMEM);
+            }
+            *lineptr = grown;
+            *n = ncap;
+        }
+        (*lineptr)[pos++] = (char)ch;
+        if (ch == target) {
+            (*lineptr)[pos] = '\0';
+            sio_lock_guard_leave(stream, &guard, true);
+            return (ssize_t)pos;
+        }
+    }
+}
+
+ssize_t getline(char **restrict lineptr, size_t *restrict n, FILE *restrict stream)
+{
+    return getdelim(lineptr, n, '\n', stream);
+}
+
+int vasprintf(char **restrict ptr, const char *restrict fmt, va_list ap)
+{
+    va_list ap_copy;
+    int needed;
+    char *buf;
+    int written;
+
+    if (ptr == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    *ptr = NULL;
+    if (fmt == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    va_copy(ap_copy, ap);
+    needed = micros_posix_vsnprintf(NULL, 0, fmt, ap);
+    if (needed < 0) {
+        va_end(ap_copy);
+        return -1;
+    }
+    buf = (char *)malloc((size_t)needed + 1U);
+    if (buf == NULL) {
+        va_end(ap_copy);
+        return micros_posix_set_errno(ENOMEM);
+    }
+    written = micros_posix_vsnprintf(buf, (size_t)needed + 1U, fmt, ap_copy);
+    va_end(ap_copy);
+    if (written < 0) {
+        free(buf);
+        return -1;
+    }
+    *ptr = buf;
+    return written;
+}
+
+int asprintf(char **restrict ptr, const char *restrict fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vasprintf(ptr, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static uint32_t sio_tmp_seq;
+
+FILE *tmpfile(void)
+{
+    static const char *const dirs[2] = {"/tmp", ""};
+    pid_t pid = getpid();
+
+    for (size_t d = 0; d < 2U; ++d) {
+        for (unsigned int attempt = 0; attempt < 64U; ++attempt) {
+            char path[L_tmpnam];
+            uint32_t seq = ++sio_tmp_seq;
+            int fd;
+            FILE *fp;
+
+            (void)micros_posix_snprintf(
+                path, sizeof(path), "%s/.tmpf_%lld_%u",
+                dirs[d], (long long)pid, (unsigned int)seq
+            );
+            fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
+            if (fd < 0) {
+                if (errno == EEXIST) {
+                    continue;
+                }
+                if (d == 0 && (errno == ENOENT || errno == ENOTDIR
+                               || errno == EACCES || errno == EROFS)) {
+                    break;
+                }
+                return NULL;
+            }
+            (void)unlink(path);
+            fp = fdopen(fd, "w+b");
+            if (fp == NULL) {
+                int saved = errno;
+
+                (void)close(fd);
+                errno = saved;
+                return NULL;
+            }
+            return fp;
+        }
+    }
+    errno = EEXIST;
+    return NULL;
+}
+
+char *tmpnam(char *s)
+{
+    static char static_buf[L_tmpnam];
+    char *dst = s != NULL ? s : static_buf;
+    int saved_errno = errno;
+    const char *dir = access("/tmp", W_OK | X_OK) == 0 ? "/tmp" : "";
+    pid_t pid = getpid();
+
+    errno = saved_errno;
+    for (unsigned int attempt = 0; attempt < 256U; ++attempt) {
+        char cand[L_tmpnam];
+        struct stat st;
+        uint32_t seq = ++sio_tmp_seq;
+
+        (void)micros_posix_snprintf(
+            cand, sizeof(cand), "%s/.tmpn_%lld_%u",
+            dir, (long long)pid, (unsigned int)seq
+        );
+        if (lstat(cand, &st) != 0 && errno == ENOENT) {
+            size_t len = strlen(cand);
+
+            memcpy(dst, cand, len + 1U);
+            errno = saved_errno;
+            return dst;
+        }
+    }
+    errno = EEXIST;
+    return NULL;
+}
+
+char *ctermid(char *s)
+{
+    static char static_buf[L_ctermid];
+    char *dst = s != NULL ? s : static_buf;
+
+    memcpy(dst, "/dev/tty", 9U);
+    return dst;
 }

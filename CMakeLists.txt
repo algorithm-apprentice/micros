@@ -3428,6 +3428,16 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_wordexp_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
+        posix_scanf_test
+        tests/host/posix_scanf_test.c
+        lib/posix/posix_scanf_core.c
+        lib/posix/posix_memstream_core.c
+        lib/posix/posix_fpfmt_core.c
+        lib/posix/posix_softfp_core.c
+        lib/posix/posix_wchar_core.c
+    )
+    target_compile_definitions(posix_scanf_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
         tty_ldisc_test
         tests/host/tty_ldisc_test.c
         lib/tty/tty_ldisc.c
@@ -3689,6 +3699,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_time_test
             posix_wchar_iconv_test
             posix_wordexp_test
+            posix_scanf_test
             tty_ldisc_test
             posix_shell_test
             posix_utils_test
@@ -3752,6 +3763,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-time COMMAND posix_time_test)
     add_test(NAME posix-wchar-iconv COMMAND posix_wchar_iconv_test)
     add_test(NAME posix-wordexp COMMAND posix_wordexp_test)
+    add_test(NAME posix-scanf COMMAND posix_scanf_test)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
@@ -3795,6 +3807,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_time_test
         posix_wchar_iconv_test
         posix_wordexp_test
+        posix_scanf_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -3837,6 +3850,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_time_test
         posix_wchar_iconv_test
         posix_wordexp_test
+        posix_scanf_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -4090,6 +4104,10 @@ if(
             lib/posix/posix_unistd.c
             lib/posix/posix_dirent.c
             lib/posix/posix_stdio.c
+            lib/posix/posix_memstream_core.c
+            lib/posix/posix_memstream.c
+            lib/posix/posix_scanf_core.c
+            lib/posix/posix_scanf.c
             lib/posix/posix_system.c
             lib/posix/posix_aio_core.c
             lib/posix/posix_aio.c
@@ -4586,7 +4604,7 @@ if(
             --shell-elf "$<TARGET_FILE:micros_shell>"
         )
         set(MICROS_USERLAND_BASE_DEPENDENCIES micros_init micros_shell)
-        if(MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST)
+        if(MICROS_BUILD_POSIX_SHELL_TEST)
             # Retain cat for exec/pipeline tests and leave room for writable fixtures.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
@@ -4594,7 +4612,7 @@ if(
             # Retain ps for system-wide process/service inspection tests.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
-        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"

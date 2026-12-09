@@ -352,6 +352,22 @@ int micros_posix_vsnprintf(
             if (alt) fp_flags |= MICROS_FPFMT_HASH;
             if (zero) fp_flags |= MICROS_FPFMT_ZERO;
             micros_fpfmt_format_f64(bits, spec, prec, fp_flags, width, pf_fp_emit, &out);
+        } else if (spec == 'n') {
+            if (len_mod == 5) {
+                *va_arg(ap, intmax_t *) = (intmax_t)out.pos;
+            } else if (len_mod == 4 || len_mod == 3) {
+                *va_arg(ap, ptrdiff_t *) = (ptrdiff_t)out.pos;
+            } else if (len_mod == 2) {
+                *va_arg(ap, long long *) = (long long)out.pos;
+            } else if (len_mod == 1) {
+                *va_arg(ap, long *) = (long)out.pos;
+            } else if (len_mod == -1) {
+                *va_arg(ap, short *) = (short)out.pos;
+            } else if (len_mod == -2) {
+                *va_arg(ap, signed char *) = (signed char)out.pos;
+            } else {
+                *va_arg(ap, int *) = (int)out.pos;
+            }
         } else {
             pf_putc(&out, '%');
             pf_putc(&out, spec);
