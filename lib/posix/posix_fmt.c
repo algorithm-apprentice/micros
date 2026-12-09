@@ -1,4 +1,7 @@
 #include "lib/posix/posix_core.h"
+#include "lib/posix/posix_fpfmt_core.h"
+
+#include <string.h>
 
 struct pf_out {
     char *buf;
@@ -12,6 +15,11 @@ static void pf_putc(struct pf_out *out, char c)
         out->buf[out->pos] = c;
     }
     ++out->pos;
+}
+
+static void pf_fp_emit(void *ctx, char c)
+{
+    pf_putc((struct pf_out *)ctx, c);
 }
 
 static void pf_pad(struct pf_out *out, char c, int count)
@@ -311,6 +319,21 @@ int micros_posix_vsnprintf(
             if (left) {
                 pf_pad(&out, ' ', pad);
             }
+        } else if (
+            spec == 'f' || spec == 'F' || spec == 'e' || spec == 'E'
+            || spec == 'g' || spec == 'G' || spec == 'a' || spec == 'A'
+        ) {
+            double dval = va_arg(ap, double);
+            uint64_t bits = 0;
+            unsigned int fp_flags = 0;
+
+            memcpy(&bits, &dval, sizeof(bits));
+            if (left) fp_flags |= MICROS_FPFMT_MINUS;
+            if (plus) fp_flags |= MICROS_FPFMT_PLUS;
+            if (space) fp_flags |= MICROS_FPFMT_SPACE;
+            if (alt) fp_flags |= MICROS_FPFMT_HASH;
+            if (zero) fp_flags |= MICROS_FPFMT_ZERO;
+            micros_fpfmt_format_f64(bits, spec, prec, fp_flags, width, pf_fp_emit, &out);
         } else {
             pf_putc(&out, '%');
             pf_putc(&out, spec);

@@ -1,0 +1,1668 @@
+#include "lib/posix/posix_softfp_core.h"
+
+#ifdef MICROS_HOST_MATH_TEST
+#include "lib/posix/posix_math_host.h"
+#include <errno.h>
+#include <float.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#define M_FN(name) micros_m_##name
+static struct micros_fenv_state host_test_fenv = {MICROS_FE_TONEAREST, 0};
+static struct micros_fenv_state *math_fenv(void) { return &host_test_fenv; }
+#define M_HUGE_VAL (__builtin_huge_val())
+#define M_HUGE_VALF (__builtin_huge_valf())
+#define M_INF (__builtin_inff())
+#define M_NAN (__builtin_nanf(""))
+#define M_FP_NAN 0
+#define M_FP_INFINITE 1
+#define M_FP_ZERO 2
+#define M_FP_SUBNORMAL 3
+#define M_FP_NORMAL 4
+#define M_FP_ILOGB0 (-2147483647 - 1)
+#define M_FP_ILOGBNAN (-2147483647 - 1)
+int micros_m_signgam = 0;
+#define M_SIGNGAM micros_m_signgam
+#else
+#include "lib/posix/posix_internal.h"
+#include <errno.h>
+#include <fenv.h>
+#include <limits.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#define M_FN(name) name
+static struct micros_fenv_state *math_fenv(void) { return micros_posix_fenv_current(); }
+#define M_HUGE_VAL HUGE_VAL
+#define M_HUGE_VALF HUGE_VALF
+#define M_INF INFINITY
+#define M_NAN NAN
+#define M_FP_NAN FP_NAN
+#define M_FP_INFINITE FP_INFINITE
+#define M_FP_ZERO FP_ZERO
+#define M_FP_SUBNORMAL FP_SUBNORMAL
+#define M_FP_NORMAL FP_NORMAL
+#define M_FP_ILOGB0 FP_ILOGB0
+#define M_FP_ILOGBNAN FP_ILOGBNAN
+int signgam = 0;
+#define M_SIGNGAM signgam
+#endif
+
+static uint64_t d2u(double x)
+{
+    uint64_t u;
+
+    memcpy(&u, &x, sizeof(u));
+    return u;
+}
+
+static double u2d(uint64_t u)
+{
+    double x;
+
+    memcpy(&x, &u, sizeof(x));
+    return x;
+}
+
+static uint32_t f2u(float x)
+{
+    uint32_t u;
+
+    memcpy(&u, &x, sizeof(u));
+    return u;
+}
+
+static float u2f(uint32_t u)
+{
+    float x;
+
+    memcpy(&x, &u, sizeof(x));
+    return x;
+}
+
+static void raise_ex(uint32_t ex)
+{
+    struct micros_fenv_state *st = math_fenv();
+
+    if (st != NULL) {
+        st->excepts |= (ex & MICROS_FE_ALL_EXCEPT);
+    }
+}
+
+static bool d_isnan(double x)
+{
+    uint64_t u = d2u(x) & UINT64_C(0x7fffffffffffffff);
+
+    return u > UINT64_C(0x7ff0000000000000);
+}
+
+static bool d_isinf(double x)
+{
+    return (d2u(x) & UINT64_C(0x7fffffffffffffff)) == UINT64_C(0x7ff0000000000000);
+}
+
+static bool d_signbit(double x)
+{
+    return (d2u(x) >> 63) != 0;
+}
+
+static bool f_isnan(float x)
+{
+    return (f2u(x) & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000);
+}
+
+static bool f_isinf(float x)
+{
+    return (f2u(x) & UINT32_C(0x7fffffff)) == UINT32_C(0x7f800000);
+}
+
+static bool f_signbit(float x)
+{
+    return (f2u(x) >> 31) != 0;
+}
+
+/* Forward declarations for internal reuse under M_FN */
+double M_FN(fabs)(double x);
+float M_FN(fabsf)(float x);
+double M_FN(copysign)(double x, double y);
+float M_FN(copysignf)(float x, float y);
+double M_FN(frexp)(double value, int *exp);
+double M_FN(scalbn)(double x, int n);
+double M_FN(floor)(double x);
+double M_FN(ceil)(double x);
+double M_FN(trunc)(double x);
+double M_FN(round)(double x);
+double M_FN(rint)(double x);
+double M_FN(fmod)(double x, double y);
+double M_FN(sqrt)(double x);
+double M_FN(exp)(double x);
+double M_FN(expm1)(double x);
+double M_FN(log)(double x);
+double M_FN(log1p)(double x);
+double M_FN(sin)(double x);
+double M_FN(cos)(double x);
+double M_FN(atan)(double x);
+double M_FN(atan2)(double y, double x);
+double M_FN(lgamma)(double x);
+double M_FN(tgamma)(double x);
+
+int M_FN(__micros_fpclassifyf)(float x);
+int M_FN(__micros_fpclassifyd)(double x);
+int M_FN(__micros_signbitf)(float x);
+int M_FN(__micros_signbitd)(double x);
+
+int M_FN(__micros_fpclassifyf)(float x)
+{
+    uint32_t u = f2u(x) & UINT32_C(0x7fffffff);
+
+    if (u == 0) return M_FP_ZERO;
+    if (u < UINT32_C(0x00800000)) return M_FP_SUBNORMAL;
+    if (u < UINT32_C(0x7f800000)) return M_FP_NORMAL;
+    if (u == UINT32_C(0x7f800000)) return M_FP_INFINITE;
+    return M_FP_NAN;
+}
+
+int M_FN(__micros_fpclassifyd)(double x)
+{
+    uint64_t u = d2u(x) & UINT64_C(0x7fffffffffffffff);
+
+    if (u == 0) return M_FP_ZERO;
+    if (u < UINT64_C(0x0010000000000000)) return M_FP_SUBNORMAL;
+    if (u < UINT64_C(0x7ff0000000000000)) return M_FP_NORMAL;
+    if (u == UINT64_C(0x7ff0000000000000)) return M_FP_INFINITE;
+    return M_FP_NAN;
+}
+
+int M_FN(__micros_signbitf)(float x)
+{
+    return (int)(f2u(x) >> 31);
+}
+
+int M_FN(__micros_signbitd)(double x)
+{
+    return (int)(d2u(x) >> 63);
+}
+
+/* ---------- Manipulation & classification ---------- */
+
+double M_FN(fabs)(double x)
+{
+    return u2d(d2u(x) & UINT64_C(0x7fffffffffffffff));
+}
+
+float M_FN(fabsf)(float x)
+{
+    return u2f(f2u(x) & UINT32_C(0x7fffffff));
+}
+
+double M_FN(copysign)(double x, double y)
+{
+    return u2d((d2u(x) & UINT64_C(0x7fffffffffffffff)) | (d2u(y) & UINT64_C(0x8000000000000000)));
+}
+
+float M_FN(copysignf)(float x, float y)
+{
+    return u2f((f2u(x) & UINT32_C(0x7fffffff)) | (f2u(y) & UINT32_C(0x80000000)));
+}
+
+double M_FN(nan)(const char *tagp)
+{
+    (void)tagp;
+    return u2d(UINT64_C(0x7ff8000000000000));
+}
+
+float M_FN(nanf)(const char *tagp)
+{
+    (void)tagp;
+    return u2f(UINT32_C(0x7fc00000));
+}
+
+double M_FN(nextafter)(double x, double y)
+{
+    if (d_isnan(x)) return x;
+    if (d_isnan(y)) return y;
+    if (x == y) return y;
+    uint64_t ux = d2u(x);
+    uint64_t mag = ux & UINT64_C(0x7fffffffffffffff);
+
+    if (mag == 0) {
+        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        return u2d((d2u(y) & UINT64_C(0x8000000000000000)) | UINT64_C(1));
+    }
+    bool inc = (x > 0.0) ? (y > x) : (y < x);
+
+    if (inc) {
+        ++ux;
+    } else {
+        --ux;
+    }
+    uint64_t exp = ux & UINT64_C(0x7ff0000000000000);
+
+    if (exp == UINT64_C(0x7ff0000000000000)) {
+        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+    } else if (exp == 0) {
+        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+    }
+    return u2d(ux);
+}
+
+float M_FN(nextafterf)(float x, float y)
+{
+    if (f_isnan(x)) return x;
+    if (f_isnan(y)) return y;
+    if (x == y) return y;
+    uint32_t ux = f2u(x);
+    uint32_t mag = ux & UINT32_C(0x7fffffff);
+
+    if (mag == 0) {
+        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        return u2f((f2u(y) & UINT32_C(0x80000000)) | UINT32_C(1));
+    }
+    bool inc = (x > 0.0f) ? (y > x) : (y < x);
+
+    if (inc) ++ux;
+    else --ux;
+    uint32_t exp = ux & UINT32_C(0x7f800000);
+
+    if (exp == UINT32_C(0x7f800000)) {
+        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+    } else if (exp == 0) {
+        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+    }
+    return u2f(ux);
+}
+
+double M_FN(frexp)(double value, int *exp)
+{
+    uint64_t u = d2u(value);
+    int raw_exp = (int)((u >> 52) & 0x7ffU);
+    uint64_t frac = u & UINT64_C(0x000fffffffffffff);
+
+    if (raw_exp == 0x7ff || (raw_exp == 0 && frac == 0)) {
+        if (exp != NULL) *exp = 0;
+        return value;
+    }
+    int e;
+
+    if (raw_exp == 0) {
+        int shift = 0;
+        uint64_t m = frac;
+
+        while ((m & UINT64_C(0x0010000000000000)) == 0) {
+            m <<= 1;
+            ++shift;
+        }
+        e = 1 - shift - 1022;
+        frac = m & UINT64_C(0x000fffffffffffff);
+    } else {
+        e = raw_exp - 1022;
+    }
+    if (exp != NULL) *exp = e;
+    return u2d((u & UINT64_C(0x8000000000000000)) | (UINT64_C(1022) << 52) | frac);
+}
+
+float M_FN(frexpf)(float value, int *exp)
+{
+    double r = M_FN(frexp)((double)value, exp);
+
+    return (float)r;
+}
+
+double M_FN(scalbn)(double x, int n)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0 || n == 0) {
+        return x;
+    }
+    if (n > 2100) n = 2100;
+    if (n < -2100) n = -2100;
+    while (n > 1023) {
+        x *= u2d(UINT64_C(0x7fe0000000000000)); /* 2^1023 */
+        n -= 1023;
+    }
+    while (n < -1022) {
+        x *= u2d(UINT64_C(0x0010000000000000)); /* 2^-1022 */
+        n += 1022;
+    }
+    double scale = u2d((uint64_t)(n + 1023) << 52);
+    double res = x * scale;
+
+    if (d_isinf(res) || res == 0.0) {
+        errno = ERANGE;
+    }
+    return res;
+}
+
+float M_FN(scalbnf)(float x, int n)
+{
+    if (f_isnan(x) || f_isinf(x) || x == 0.0f || n == 0) return x;
+    if (n > 300) n = 300;
+    if (n < -300) n = -300;
+    while (n > 127) {
+        x *= u2f(UINT32_C(0x7f000000));
+        n -= 127;
+    }
+    while (n < -126) {
+        x *= u2f(UINT32_C(0x00800000));
+        n += 126;
+    }
+    float res = x * u2f((uint32_t)(n + 127) << 23);
+
+    if (f_isinf(res) || res == 0.0f) errno = ERANGE;
+    return res;
+}
+
+double M_FN(scalbln)(double x, long n)
+{
+    if (n > 2100L) n = 2100L;
+    if (n < -2100L) n = -2100L;
+    return M_FN(scalbn)(x, (int)n);
+}
+
+float M_FN(scalblnf)(float x, long n)
+{
+    if (n > 300L) n = 300L;
+    if (n < -300L) n = -300L;
+    return M_FN(scalbnf)(x, (int)n);
+}
+
+double M_FN(ldexp)(double x, int exp) { return M_FN(scalbn)(x, exp); }
+float M_FN(ldexpf)(float x, int exp) { return M_FN(scalbnf)(x, exp); }
+
+int M_FN(ilogb)(double x)
+{
+    if (d_isnan(x)) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return M_FP_ILOGBNAN;
+    }
+    if (x == 0.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return M_FP_ILOGB0;
+    }
+    if (d_isinf(x)) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return INT_MAX;
+    }
+    int e = 0;
+
+    (void)M_FN(frexp)(x, &e);
+    return e - 1;
+}
+
+int M_FN(ilogbf)(float x)
+{
+    return M_FN(ilogb)((double)x);
+}
+
+double M_FN(logb)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) {
+        raise_ex(MICROS_FE_DIVBYZERO);
+        errno = ERANGE;
+        return -(double)M_INF;
+    }
+    if (d_isinf(x)) return (double)M_INF;
+    int e = 0;
+
+    (void)M_FN(frexp)(x, &e);
+    return (double)(e - 1);
+}
+
+float M_FN(logbf)(float x)
+{
+    return (float)M_FN(logb)((double)x);
+}
+
+double M_FN(modf)(double x, double *iptr)
+{
+    if (d_isnan(x)) {
+        if (iptr != NULL) *iptr = x;
+        return x;
+    }
+    if (d_isinf(x)) {
+        if (iptr != NULL) *iptr = x;
+        return M_FN(copysign)(0.0, x);
+    }
+    double t = M_FN(trunc)(x);
+
+    if (iptr != NULL) *iptr = t;
+    double frac = x - t;
+
+    return M_FN(copysign)(frac, x);
+}
+
+float M_FN(modff)(float x, float *iptr)
+{
+    double di = 0.0;
+    double df = M_FN(modf)((double)x, &di);
+
+    if (iptr != NULL) *iptr = (float)di;
+    return (float)df;
+}
+
+/* ---------- Rounding, remainder, min/max, fma ---------- */
+
+double M_FN(trunc)(double x)
+{
+    uint64_t u = d2u(x);
+    int exp = (int)((u >> 52) & 0x7ffU) - 1023;
+
+    if (exp >= 52) return x;
+    if (exp < 0) return u2d(u & UINT64_C(0x8000000000000000));
+    uint64_t mask = (UINT64_C(1) << (52 - exp)) - 1ULL;
+
+    return u2d(u & ~mask);
+}
+
+float M_FN(truncf)(float x)
+{
+    return (float)M_FN(trunc)((double)x);
+}
+
+double M_FN(floor)(double x)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0) return x;
+    double t = M_FN(trunc)(x);
+
+    if (t > x) return t - 1.0;
+    return t;
+}
+
+float M_FN(floorf)(float x)
+{
+    return (float)M_FN(floor)((double)x);
+}
+
+double M_FN(ceil)(double x)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0) return x;
+    double t = M_FN(trunc)(x);
+
+    if (t < x) return t + 1.0;
+    return t;
+}
+
+float M_FN(ceilf)(float x)
+{
+    return (float)M_FN(ceil)((double)x);
+}
+
+double M_FN(round)(double x)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0) return x;
+    double ax = M_FN(fabs)(x);
+    double t = M_FN(trunc)(ax);
+    double r = (ax - t >= 0.5) ? (t + 1.0) : t;
+
+    return M_FN(copysign)(r, x);
+}
+
+float M_FN(roundf)(float x)
+{
+    return (float)M_FN(round)((double)x);
+}
+
+static double rint_impl(double x, bool raise_inexact)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0) return x;
+    uint32_t rm = math_fenv()->round;
+    double r;
+
+    switch (rm) {
+    case MICROS_FE_TOWARDZERO:
+        r = M_FN(trunc)(x);
+        break;
+    case MICROS_FE_DOWNWARD:
+        r = M_FN(floor)(x);
+        break;
+    case MICROS_FE_UPWARD:
+        r = M_FN(ceil)(x);
+        break;
+    case MICROS_FE_TONEAREST:
+    default: {
+        double ax = M_FN(fabs)(x);
+        double t = M_FN(trunc)(ax);
+        double diff = ax - t;
+
+        if (diff > 0.5) {
+            r = t + 1.0;
+        } else if (diff < 0.5) {
+            r = t;
+        } else {
+            /* Tie to even: check if t is odd (only possible if t < 2^52). */
+            uint64_t ti = (ax < 4503599627370496.0) ? (uint64_t)t : 0ULL;
+
+            r = (ti & 1ULL) != 0 ? (t + 1.0) : t;
+        }
+        r = M_FN(copysign)(r, x);
+        break;
+    }
+    }
+    if (raise_inexact && r != x) {
+        raise_ex(MICROS_FE_INEXACT);
+    }
+    return r;
+}
+
+double M_FN(rint)(double x) { return rint_impl(x, true); }
+float M_FN(rintf)(float x) { return (float)rint_impl((double)x, true); }
+double M_FN(nearbyint)(double x) { return rint_impl(x, false); }
+float M_FN(nearbyintf)(float x) { return (float)rint_impl((double)x, false); }
+
+long long M_FN(llround)(double x)
+{
+    double r = M_FN(round)(x);
+
+    if (d_isnan(r) || r >= 9223372036854775808.0 || r < -9223372036854775808.0) {
+        raise_ex(MICROS_FE_INVALID);
+        return r < 0.0 ? LLONG_MIN : LLONG_MAX;
+    }
+    return (long long)r;
+}
+
+long long M_FN(llroundf)(float x) { return M_FN(llround)((double)x); }
+long M_FN(lround)(double x) { return (long)M_FN(llround)(x); }
+long M_FN(lroundf)(float x) { return (long)M_FN(llround)((double)x); }
+
+long long M_FN(llrint)(double x)
+{
+    double r = M_FN(rint)(x);
+
+    if (d_isnan(r) || r >= 9223372036854775808.0 || r < -9223372036854775808.0) {
+        raise_ex(MICROS_FE_INVALID);
+        return r < 0.0 ? LLONG_MIN : LLONG_MAX;
+    }
+    return (long long)r;
+}
+
+long long M_FN(llrintf)(float x) { return M_FN(llrint)((double)x); }
+long M_FN(lrint)(double x) { return (long)M_FN(llrint)(x); }
+long M_FN(lrintf)(float x) { return (long)M_FN(llrint)((double)x); }
+
+double M_FN(fmod)(double x, double y)
+{
+    if (d_isnan(x) || d_isnan(y)) return x + y;
+    if (d_isinf(x) || y == 0.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (d_isinf(y) || x == 0.0) return x;
+
+    uint64_t sign = d2u(x) & UINT64_C(0x8000000000000000);
+    double ax = M_FN(fabs)(x);
+    double ay = M_FN(fabs)(y);
+
+    if (ax < ay) return x;
+    if (ax == ay) return u2d(sign);
+
+    /* Bit-exact binary long division on unpacked significands. */
+    int ex = 0;
+    int ey = 0;
+    double mx_d = M_FN(frexp)(ax, &ex);
+    double my_d = M_FN(frexp)(ay, &ey);
+    uint64_t mx = (d2u(mx_d) & UINT64_C(0x000fffffffffffff)) | UINT64_C(0x0010000000000000);
+    uint64_t my = (d2u(my_d) & UINT64_C(0x000fffffffffffff)) | UINT64_C(0x0010000000000000);
+    int diff = ex - ey;
+
+    while (diff > 0) {
+        if (mx >= my) mx -= my;
+        mx <<= 1;
+        --diff;
+    }
+    if (mx >= my) mx -= my;
+    if (mx == 0) return u2d(sign);
+    int shift = 0;
+
+    while ((mx & UINT64_C(0x0010000000000000)) == 0) {
+        mx <<= 1;
+        ++shift;
+    }
+    double res = M_FN(scalbn)(u2d((UINT64_C(1022) << 52) | (mx & UINT64_C(0x000fffffffffffff))), ey - shift);
+
+    return u2d(sign | d2u(res));
+}
+
+float M_FN(fmodf)(float x, float y) { return (float)M_FN(fmod)((double)x, (double)y); }
+
+double M_FN(remquo)(double x, double y, int *quo)
+{
+    if (quo != NULL) *quo = 0;
+    if (d_isnan(x) || d_isnan(y)) return x + y;
+    if (d_isinf(x) || y == 0.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (d_isinf(y) || x == 0.0) return x;
+
+    bool qneg = d_signbit(x) != d_signbit(y);
+    bool xneg = d_signbit(x);
+    double ax = M_FN(fabs)(x);
+    double ay = M_FN(fabs)(y);
+
+    /* Exact binary division tracking low 3 bits of quotient. */
+    uint32_t q = 0;
+
+    if (ax >= ay) {
+        int ex = 0;
+        int ey = 0;
+        double mx_d = M_FN(frexp)(ax, &ex);
+        double my_d = M_FN(frexp)(ay, &ey);
+        uint64_t mx = (d2u(mx_d) & UINT64_C(0x000fffffffffffff)) | UINT64_C(0x0010000000000000);
+        uint64_t my = (d2u(my_d) & UINT64_C(0x000fffffffffffff)) | UINT64_C(0x0010000000000000);
+        int diff = ex - ey;
+
+        while (diff > 0) {
+            q <<= 1;
+            if (mx >= my) {
+                mx -= my;
+                q |= 1U;
+            }
+            mx <<= 1;
+            --diff;
+        }
+        q <<= 1;
+        if (mx >= my) {
+            mx -= my;
+            q |= 1U;
+        }
+        if (mx == 0) {
+            ax = 0.0;
+        } else {
+            int shift = 0;
+
+            while ((mx & UINT64_C(0x0010000000000000)) == 0) {
+                mx <<= 1;
+                ++shift;
+            }
+            ax = M_FN(scalbn)(u2d((UINT64_C(1022) << 52) | (mx & UINT64_C(0x000fffffffffffff))), ey - shift);
+        }
+    }
+    double half_y = ay * 0.5;
+
+    if (ax > half_y || (ax == half_y && (q & 1U) != 0)) {
+        ax -= ay;
+        ++q;
+    }
+    if (quo != NULL) {
+        int iq = (int)(q & 0x7fffffffU);
+
+        *quo = qneg ? -iq : iq;
+    }
+    return xneg ? -ax : ax;
+}
+
+float M_FN(remquof)(float x, float y, int *quo) { return (float)M_FN(remquo)((double)x, (double)y, quo); }
+double M_FN(remainder)(double x, double y) { int q; return M_FN(remquo)(x, y, &q); }
+float M_FN(remainderf)(float x, float y) { int q; return M_FN(remquof)(x, y, &q); }
+
+double M_FN(fmin)(double x, double y)
+{
+    if (d_isnan(x)) return y;
+    if (d_isnan(y)) return x;
+    if (x == 0.0 && y == 0.0) return d_signbit(x) ? x : y;
+    return x < y ? x : y;
+}
+
+float M_FN(fminf)(float x, float y)
+{
+    if (f_isnan(x)) return y;
+    if (f_isnan(y)) return x;
+    if (x == 0.0f && y == 0.0f) return f_signbit(x) ? x : y;
+    return x < y ? x : y;
+}
+
+double M_FN(fmax)(double x, double y)
+{
+    if (d_isnan(x)) return y;
+    if (d_isnan(y)) return x;
+    if (x == 0.0 && y == 0.0) return d_signbit(x) ? y : x;
+    return x > y ? x : y;
+}
+
+float M_FN(fmaxf)(float x, float y)
+{
+    if (f_isnan(x)) return y;
+    if (f_isnan(y)) return x;
+    if (x == 0.0f && y == 0.0f) return f_signbit(x) ? y : x;
+    return x > y ? x : y;
+}
+
+double M_FN(fdim)(double x, double y)
+{
+    if (d_isnan(x) || d_isnan(y)) return x + y;
+    return x > y ? (x - y) : 0.0;
+}
+
+float M_FN(fdimf)(float x, float y)
+{
+    if (f_isnan(x) || f_isnan(y)) return x + y;
+    return x > y ? (x - y) : 0.0f;
+}
+
+double M_FN(fma)(double x, double y, double z)
+{
+    return u2d(micros_sfp_f64_fma(d2u(x), d2u(y), d2u(z), math_fenv()));
+}
+
+float M_FN(fmaf)(float x, float y, float z)
+{
+    struct micros_fenv_state *env = math_fenv();
+    uint64_t r64 = micros_sfp_f64_fma(
+        micros_sfp_f32_to_f64(f2u(x), env),
+        micros_sfp_f32_to_f64(f2u(y), env),
+        micros_sfp_f32_to_f64(f2u(z), env),
+        env
+    );
+
+    return u2f(micros_sfp_f64_to_f32(r64, env));
+}
+
+/* ---------- Roots, powers, exponential & logarithmic ---------- */
+
+double M_FN(sqrt)(double x)
+{
+    if (x < 0.0) {
+        errno = EDOM;
+    }
+    return u2d(micros_sfp_f64_sqrt(d2u(x), math_fenv()));
+}
+
+float M_FN(sqrtf)(float x)
+{
+    if (x < 0.0f) {
+        errno = EDOM;
+    }
+    return u2f(micros_sfp_f32_sqrt(f2u(x), math_fenv()));
+}
+
+double M_FN(cbrt)(double x)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0) return x;
+    bool neg = d_signbit(x);
+    double ax = M_FN(fabs)(x);
+    int e = 0;
+    double m = M_FN(frexp)(ax, &e);
+    int q = e >= 0 ? (e / 3) : -((-e + 2) / 3);
+    int rem = e - 3 * q;
+
+    if (rem == 1) m *= 2.0;
+    else if (rem == 2) m *= 4.0;
+    /* m in [0.5, 4.0); initial guess + 5 Halley/Newton iterations for full 53-bit precision */
+    double y = 0.5 + 0.5 * m;
+
+    for (int i = 0; i < 6; ++i) {
+        double y2 = y * y;
+        double y3 = y2 * y;
+
+        y = y * (y3 + 2.0 * m) / (2.0 * y3 + m);
+    }
+    double r = M_FN(scalbn)(y, q);
+
+    return neg ? -r : r;
+}
+
+float M_FN(cbrtf)(float x) { return (float)M_FN(cbrt)((double)x); }
+
+double M_FN(hypot)(double x, double y)
+{
+    /* POSIX: hypot(Inf, NaN) == +Inf */
+    if (d_isinf(x) || d_isinf(y)) return (double)M_INF;
+    if (d_isnan(x) || d_isnan(y)) return x + y;
+    double ax = M_FN(fabs)(x);
+    double ay = M_FN(fabs)(y);
+
+    if (ax < ay) {
+        double t = ax; ax = ay; ay = t;
+    }
+    if (ax == 0.0) return 0.0;
+    double ratio = ay / ax;
+    double r = ax * M_FN(sqrt)(1.0 + ratio * ratio);
+
+    if (d_isinf(r)) {
+        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+    }
+    return r;
+}
+
+float M_FN(hypotf)(float x, float y)
+{
+    if (f_isinf(x) || f_isinf(y)) return M_INF;
+    if (f_isnan(x) || f_isnan(y)) return x + y;
+    double r = M_FN(hypot)((double)x, (double)y);
+    float rf = (float)r;
+
+    if (f_isinf(rf)) {
+        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+    }
+    return rf;
+}
+
+static const double LN2_HI = 6.93147180369123816490e-01;
+static const double LN2_LO = 1.90821492927058770002e-10;
+static const double INV_LN2 = 1.44269504088896338700e+00;
+
+static double exp_kernel(double r)
+{
+    /* Degree-13 Taylor polynomial on |r| <= 0.347 (error < 0.05 ULP). */
+    double p = 1.0 / 6227020800.0; /* 1/13! */
+
+    p = p * r + 1.0 / 479001600.0;
+    p = p * r + 1.0 / 39916800.0;
+    p = p * r + 1.0 / 3628800.0;
+    p = p * r + 1.0 / 362880.0;
+    p = p * r + 1.0 / 40320.0;
+    p = p * r + 1.0 / 5040.0;
+    p = p * r + 1.0 / 720.0;
+    p = p * r + 1.0 / 120.0;
+    p = p * r + 1.0 / 24.0;
+    p = p * r + 1.0 / 6.0;
+    p = p * r + 0.5;
+    return r + r * r * p;
+}
+
+double M_FN(exp)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) return 1.0;
+    if (d_isinf(x)) return d_signbit(x) ? 0.0 : x;
+    if (x > 709.78271289338397) {
+        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+        return M_HUGE_VAL;
+    }
+    if (x < -745.13321910194122) {
+        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+        return 0.0;
+    }
+    int k = (int)M_FN(round)(x * INV_LN2);
+    double r = (x - (double)k * LN2_HI) - (double)k * LN2_LO;
+    double y = 1.0 + exp_kernel(r);
+
+    return M_FN(scalbn)(y, k);
+}
+
+float M_FN(expf)(float x)
+{
+    if (f_isnan(x)) return x;
+    if (x == 0.0f) return 1.0f;
+    if (f_isinf(x)) return f_signbit(x) ? 0.0f : x;
+    double r = M_FN(exp)((double)x);
+    float rf = (float)r;
+
+    if (f_isinf(rf) || rf == 0.0f) errno = ERANGE;
+    return rf;
+}
+
+double M_FN(exp2)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) return 1.0;
+    if (d_isinf(x)) return d_signbit(x) ? 0.0 : x;
+    if (x >= 1024.0) {
+        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+        return M_HUGE_VAL;
+    }
+    if (x <= -1075.0) {
+        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+        return 0.0;
+    }
+    int k = (int)M_FN(round)(x);
+    double f = x - (double)k;
+    double r = f * LN2_HI + f * LN2_LO;
+
+    return M_FN(scalbn)(1.0 + exp_kernel(r), k);
+}
+
+float M_FN(exp2f)(float x)
+{
+    double r = M_FN(exp2)((double)x);
+    float rf = (float)r;
+
+    if (!f_isnan(x) && !f_isinf(x) && (f_isinf(rf) || (x < -150.0f && rf == 0.0f))) errno = ERANGE;
+    return rf;
+}
+
+double M_FN(expm1)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    if (d_isinf(x)) return d_signbit(x) ? -1.0 : x;
+    if (M_FN(fabs)(x) < 0.34657359027997265) {
+        return exp_kernel(x);
+    }
+    if (x < -56.0) return -1.0;
+    return M_FN(exp)(x) - 1.0;
+}
+
+float M_FN(expm1f)(float x) { return (float)M_FN(expm1)((double)x); }
+
+static double log_reduced(double m)
+{
+    /* m in [sqrt(0.5), sqrt(2)]: s = (m - 1) / (m + 1), |s| <= 0.1716 */
+    double s = (m - 1.0) / (m + 1.0);
+    double s2 = s * s;
+    double p = 1.0 / 19.0;
+
+    p = p * s2 + 1.0 / 17.0;
+    p = p * s2 + 1.0 / 15.0;
+    p = p * s2 + 1.0 / 13.0;
+    p = p * s2 + 1.0 / 11.0;
+    p = p * s2 + 1.0 / 9.0;
+    p = p * s2 + 1.0 / 7.0;
+    p = p * s2 + 1.0 / 5.0;
+    p = p * s2 + 1.0 / 3.0;
+    return 2.0 * s * (1.0 + s2 * p);
+}
+
+double M_FN(log)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) {
+        raise_ex(MICROS_FE_DIVBYZERO);
+        errno = ERANGE;
+        return -(double)M_INF;
+    }
+    if (x < 0.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (d_isinf(x)) return x;
+    if (x == 1.0) return 0.0;
+    int k = 0;
+    double m = M_FN(frexp)(x, &k);
+
+    if (m < 0.70710678118654752440) {
+        m *= 2.0;
+        --k;
+    }
+    return ((double)k * LN2_LO + log_reduced(m)) + (double)k * LN2_HI;
+}
+
+float M_FN(logf)(float x) { return (float)M_FN(log)((double)x); }
+
+double M_FN(log2)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) {
+        raise_ex(MICROS_FE_DIVBYZERO);
+        errno = ERANGE;
+        return -(double)M_INF;
+    }
+    if (x < 0.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (d_isinf(x)) return x;
+    if (x == 1.0) return 0.0;
+    int k = 0;
+    double m = M_FN(frexp)(x, &k);
+
+    if (m < 0.70710678118654752440) {
+        m *= 2.0;
+        --k;
+    }
+    return (double)k + log_reduced(m) * INV_LN2;
+}
+
+float M_FN(log2f)(float x) { return (float)M_FN(log2)((double)x); }
+
+double M_FN(log10)(double x)
+{
+    return M_FN(log)(x) * 0.43429448190325182765;
+}
+
+float M_FN(log10f)(float x) { return (float)M_FN(log10)((double)x); }
+
+double M_FN(log1p)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    if (x == -1.0) {
+        raise_ex(MICROS_FE_DIVBYZERO);
+        errno = ERANGE;
+        return -(double)M_INF;
+    }
+    if (x < -1.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (d_isinf(x)) return x;
+    if (M_FN(fabs)(x) < 0.25) {
+        double s = x / (2.0 + x);
+        double s2 = s * s;
+        double p = 1.0 / 19.0;
+
+        p = p * s2 + 1.0 / 17.0;
+        p = p * s2 + 1.0 / 15.0;
+        p = p * s2 + 1.0 / 13.0;
+        p = p * s2 + 1.0 / 11.0;
+        p = p * s2 + 1.0 / 9.0;
+        p = p * s2 + 1.0 / 7.0;
+        p = p * s2 + 1.0 / 5.0;
+        p = p * s2 + 1.0 / 3.0;
+        return 2.0 * s * (1.0 + s2 * p);
+    }
+    return M_FN(log)(1.0 + x);
+}
+
+float M_FN(log1pf)(float x) { return (float)M_FN(log1p)((double)x); }
+
+static bool is_odd_integer(double y)
+{
+    if (M_FN(fabs)(y) >= 9007199254740992.0) return false;
+    double ty = M_FN(trunc)(y);
+
+    if (ty != y) return false;
+    return (((uint64_t)M_FN(fabs)(ty)) & 1ULL) != 0;
+}
+
+double M_FN(pow)(double x, double y)
+{
+    /* POSIX special values */
+    if (y == 0.0 || x == 1.0) return 1.0;
+    if (d_isnan(x) || d_isnan(y)) return x + y;
+    if (d_isinf(y)) {
+        double ax = M_FN(fabs)(x);
+
+        if (ax == 1.0) return 1.0;
+        if ((ax > 1.0) == (y > 0.0)) return (double)M_INF;
+        return 0.0;
+    }
+    if (d_isinf(x)) {
+        if (x > 0.0) return y > 0.0 ? (double)M_INF : 0.0;
+        bool odd = is_odd_integer(y);
+
+        if (y > 0.0) return odd ? -(double)M_INF : (double)M_INF;
+        return odd ? -0.0 : 0.0;
+    }
+    if (x == 0.0) {
+        bool odd = is_odd_integer(y);
+
+        if (y < 0.0) {
+            raise_ex(MICROS_FE_DIVBYZERO);
+            errno = ERANGE;
+            return (odd && d_signbit(x)) ? -(double)M_INF : (double)M_INF;
+        }
+        return (odd && d_signbit(x)) ? -0.0 : 0.0;
+    }
+
+    bool neg_res = false;
+
+    if (x < 0.0) {
+        if (M_FN(trunc)(y) != y) {
+            raise_ex(MICROS_FE_INVALID);
+            errno = EDOM;
+            return (double)M_NAN;
+        }
+        neg_res = is_odd_integer(y);
+        x = -x;
+    }
+
+    /* Fast exact path for small integer exponents */
+    if (M_FN(trunc)(y) == y && M_FN(fabs)(y) <= 64.0) {
+        int e = (int)M_FN(fabs)(y);
+        double base = x;
+        double acc = 1.0;
+
+        while (e > 0) {
+            if ((e & 1) != 0) acc *= base;
+            e >>= 1;
+            if (e > 0) base *= base;
+        }
+        if (y < 0.0) acc = 1.0 / acc;
+        if (d_isinf(acc) || acc == 0.0) errno = ERANGE;
+        return neg_res ? -acc : acc;
+    }
+
+    double res = M_FN(exp)(y * M_FN(log)(x));
+
+    return neg_res ? -res : res;
+}
+
+float M_FN(powf)(float x, float y)
+{
+    if (y == 0.0f || x == 1.0f) return 1.0f;
+    double r = M_FN(pow)((double)x, (double)y);
+    float rf = (float)r;
+
+    if (!f_isnan(x) && !f_isnan(y) && !f_isinf(x) && !f_isinf(y) && x != 0.0f) {
+        if (f_isinf(rf) || rf == 0.0f) errno = ERANGE;
+    }
+    return rf;
+}
+
+/* ---------- Trigonometric & hyperbolic ---------- */
+
+/* 3-part Cody-Waite PI/2 constants (sum accurate to > 120 bits, exact for |k| <= 2^20). */
+static const double PIO2_1 = 1.57079632673412561417e+00;  /* 0x3ff921fb54400000 */
+static const double PIO2_2 = 6.07710050630396597660e-11;  /* 0x3dd0b4611a600000 */
+static const double PIO2_3 = 2.02226624879595063154e-21;  /* 0x3ba3198a2e037073 */
+static const double INV_PIO2 = 6.36619772367581382433e-01;
+
+static int trig_reduce(double x, double *r_out)
+{
+    double ax = M_FN(fabs)(x);
+
+    if (ax > 1048576.0) {
+        x = M_FN(fmod)(x, 6.28318530717958647693);
+    }
+    long long k = (long long)M_FN(round)(x * INV_PIO2);
+    double fk = (double)k;
+    double r = ((x - fk * PIO2_1) - fk * PIO2_2) - fk * PIO2_3;
+
+    *r_out = r;
+    return (int)(k & 3LL);
+}
+
+static double kernel_sin(double r)
+{
+    double r2 = r * r;
+    double p = 1.0 / 355687428096000.0; /* 1/17! */
+
+    p = -p * r2 + 1.0 / 1307674368000.0;  /* 1/15! */
+    p = -p * r2 + 1.0 / 6227020800.0;     /* 1/13! */
+    p = -p * r2 + 1.0 / 39916800.0;       /* 1/11! */
+    p = -p * r2 + 1.0 / 362880.0;         /* 1/9! */
+    p = -p * r2 + 1.0 / 5040.0;           /* 1/7! */
+    p = -p * r2 + 1.0 / 120.0;            /* 1/5! */
+    p = -p * r2 + 1.0 / 6.0;              /* 1/3! */
+    return r - r * r2 * p;
+}
+
+static double kernel_cos(double r)
+{
+    double r2 = r * r;
+    double p = 1.0 / 20922789888000.0; /* 1/16! */
+
+    p = -p * r2 + 1.0 / 87178291200.0;  /* 1/14! */
+    p = -p * r2 + 1.0 / 479001600.0;    /* 1/12! */
+    p = -p * r2 + 1.0 / 3628800.0;      /* 1/10! */
+    p = -p * r2 + 1.0 / 40320.0;        /* 1/8! */
+    p = -p * r2 + 1.0 / 720.0;          /* 1/6! */
+    p = -p * r2 + 1.0 / 24.0;           /* 1/4! */
+    p = -p * r2 + 0.5;                  /* 1/2! */
+    return 1.0 - r2 * p;
+}
+
+double M_FN(sin)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    if (d_isinf(x)) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    double r;
+    int q = trig_reduce(x, &r);
+
+    switch (q) {
+    case 0: return kernel_sin(r);
+    case 1: return kernel_cos(r);
+    case 2: return -kernel_sin(r);
+    default: return -kernel_cos(r);
+    }
+}
+
+float M_FN(sinf)(float x) { return (float)M_FN(sin)((double)x); }
+
+double M_FN(cos)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) return 1.0;
+    if (d_isinf(x)) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    double r;
+    int q = trig_reduce(x, &r);
+
+    switch (q) {
+    case 0: return kernel_cos(r);
+    case 1: return -kernel_sin(r);
+    case 2: return -kernel_cos(r);
+    default: return kernel_sin(r);
+    }
+}
+
+float M_FN(cosf)(float x) { return (float)M_FN(cos)((double)x); }
+
+double M_FN(tan)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    if (d_isinf(x)) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    double r;
+    int q = trig_reduce(x, &r);
+
+    if ((q & 1) == 0) {
+        return kernel_sin(r) / kernel_cos(r);
+    }
+    return -kernel_cos(r) / kernel_sin(r);
+}
+
+float M_FN(tanf)(float x) { return (float)M_FN(tan)((double)x); }
+
+double M_FN(atan)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    bool neg = d_signbit(x);
+    double ax = M_FN(fabs)(x);
+
+    if (d_isinf(ax)) return neg ? -1.57079632679489661923 : 1.57079632679489661923;
+    bool inv = false;
+    bool mid = false;
+
+    if (ax > 1.0) {
+        ax = 1.0 / ax;
+        inv = true;
+    }
+    if (ax > 0.26794919243112270647) { /* tan(pi/12) */
+        const double SQRT3 = 1.73205080756887729353;
+
+        ax = (ax * SQRT3 - 1.0) / (SQRT3 + ax);
+        mid = true;
+    }
+    double t2 = ax * ax;
+    double p = 1.0 / 25.0;
+
+    p = -p * t2 + 1.0 / 23.0;
+    p = -p * t2 + 1.0 / 21.0;
+    p = -p * t2 + 1.0 / 19.0;
+    p = -p * t2 + 1.0 / 17.0;
+    p = -p * t2 + 1.0 / 15.0;
+    p = -p * t2 + 1.0 / 13.0;
+    p = -p * t2 + 1.0 / 11.0;
+    p = -p * t2 + 1.0 / 9.0;
+    p = -p * t2 + 1.0 / 7.0;
+    p = -p * t2 + 1.0 / 5.0;
+    p = -p * t2 + 1.0 / 3.0;
+    double res = ax - ax * t2 * p;
+
+    if (mid) res += 0.52359877559829887308; /* pi/6 */
+    if (inv) res = 1.57079632679489661923 - res;
+    return neg ? -res : res;
+}
+
+float M_FN(atanf)(float x) { return (float)M_FN(atan)((double)x); }
+
+double M_FN(atan2)(double y, double x)
+{
+    const double PI = 3.14159265358979323846;
+    const double PIO2 = 1.57079632679489661923;
+    const double PIO4 = 0.78539816339744830962;
+
+    if (d_isnan(x) || d_isnan(y)) return x + y;
+    if (y == 0.0) {
+        if (d_signbit(x)) return d_signbit(y) ? -PI : PI;
+        return y;
+    }
+    if (x == 0.0) return d_signbit(y) ? -PIO2 : PIO2;
+    if (d_isinf(y) && d_isinf(x)) {
+        double a = d_signbit(x) ? (3.0 * PIO4) : PIO4;
+
+        return d_signbit(y) ? -a : a;
+    }
+    if (d_isinf(y)) return d_signbit(y) ? -PIO2 : PIO2;
+    if (d_isinf(x)) {
+        if (d_signbit(x)) return d_signbit(y) ? -PI : PI;
+        return d_signbit(y) ? -0.0 : 0.0;
+    }
+    double a = M_FN(atan)(y / x);
+
+    if (x < 0.0) {
+        return d_signbit(y) ? (a - PI) : (a + PI);
+    }
+    return a;
+}
+
+float M_FN(atan2f)(float y, float x) { return (float)M_FN(atan2)((double)y, (double)x); }
+
+double M_FN(asin)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    double ax = M_FN(fabs)(x);
+
+    if (ax > 1.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (ax <= 0.5) {
+        return M_FN(atan2)(x, M_FN(sqrt)(1.0 - x * x));
+    }
+    double r = 1.57079632679489661923 - 2.0 * M_FN(atan2)(M_FN(sqrt)(0.5 * (1.0 - ax)), M_FN(sqrt)(0.5 * (1.0 + ax)));
+
+    return d_signbit(x) ? -r : r;
+}
+
+float M_FN(asinf)(float x) { return (float)M_FN(asin)((double)x); }
+
+double M_FN(acos)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x < -1.0 || x > 1.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    return 2.0 * M_FN(atan2)(M_FN(sqrt)(1.0 - x), M_FN(sqrt)(1.0 + x));
+}
+
+float M_FN(acosf)(float x) { return (float)M_FN(acos)((double)x); }
+
+double M_FN(sinh)(double x)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0) return x;
+    double ax = M_FN(fabs)(x);
+    double r;
+
+    if (ax < 1.0) {
+        double t = M_FN(expm1)(ax);
+
+        r = 0.5 * (t + t / (1.0 + t));
+    } else if (ax < 709.78) {
+        double e = M_FN(exp)(ax);
+
+        r = 0.5 * (e - 1.0 / e);
+    } else {
+        double h = M_FN(exp)(ax - LN2_HI);
+
+        r = h;
+        if (d_isinf(r)) errno = ERANGE;
+    }
+    return d_signbit(x) ? -r : r;
+}
+
+float M_FN(sinhf)(float x) { return (float)M_FN(sinh)((double)x); }
+
+double M_FN(cosh)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) return 1.0;
+    double ax = M_FN(fabs)(x);
+
+    if (d_isinf(ax)) return ax;
+    if (ax < 709.78) {
+        double e = M_FN(exp)(ax);
+
+        return 0.5 * (e + 1.0 / e);
+    }
+    double r = M_FN(exp)(ax - LN2_HI);
+
+    if (d_isinf(r)) errno = ERANGE;
+    return r;
+}
+
+float M_FN(coshf)(float x) { return (float)M_FN(cosh)((double)x); }
+
+double M_FN(tanh)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    double ax = M_FN(fabs)(x);
+
+    if (ax >= 22.0) return d_signbit(x) ? -1.0 : 1.0;
+    double t = M_FN(expm1)(2.0 * ax);
+    double r = t / (t + 2.0);
+
+    return d_signbit(x) ? -r : r;
+}
+
+float M_FN(tanhf)(float x) { return (float)M_FN(tanh)((double)x); }
+
+double M_FN(asinh)(double x)
+{
+    if (d_isnan(x) || d_isinf(x) || x == 0.0) return x;
+    double ax = M_FN(fabs)(x);
+    double r;
+
+    if (ax > 1e8) {
+        r = M_FN(log)(ax) + LN2_HI;
+    } else if (ax < 0.5) {
+        r = M_FN(log1p)(ax + (ax * ax) / (1.0 + M_FN(sqrt)(1.0 + ax * ax)));
+    } else {
+        r = M_FN(log)(ax + M_FN(sqrt)(ax * ax + 1.0));
+    }
+    return d_signbit(x) ? -r : r;
+}
+
+float M_FN(asinhf)(float x) { return (float)M_FN(asinh)((double)x); }
+
+double M_FN(acosh)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x < 1.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (d_isinf(x)) return x;
+    if (x == 1.0) return 0.0;
+    if (x > 1e8) return M_FN(log)(x) + LN2_HI;
+    double t = x - 1.0;
+
+    return M_FN(log1p)(t + M_FN(sqrt)(2.0 * t + t * t));
+}
+
+float M_FN(acoshf)(float x) { return (float)M_FN(acosh)((double)x); }
+
+double M_FN(atanh)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    double ax = M_FN(fabs)(x);
+
+    if (ax == 1.0) {
+        raise_ex(MICROS_FE_DIVBYZERO);
+        errno = ERANGE;
+        return d_signbit(x) ? -(double)M_INF : (double)M_INF;
+    }
+    if (ax > 1.0) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    double r = 0.5 * M_FN(log1p)((2.0 * ax) / (1.0 - ax));
+
+    return d_signbit(x) ? -r : r;
+}
+
+float M_FN(atanhf)(float x) { return (float)M_FN(atanh)((double)x); }
+
+/* ---------- Error & Gamma functions ---------- */
+
+static double erf_series(double ax)
+{
+    /* Positive-term Kummer series: erf(x) = (2/sqrt(pi)) * x * exp(-x^2) * sum (2x^2)^n / (2n+1)!! */
+    const double TWO_OVER_SQRT_PI = 1.12837916709551257390;
+    double x2 = ax * ax;
+    double two_x2 = 2.0 * x2;
+    double term = 1.0;
+    double sum = 1.0;
+
+    for (int n = 1; n <= 60; ++n) {
+        term *= two_x2 / (double)(2 * n + 1);
+        sum += term;
+        if (term <= sum * 1e-17) {
+            break;
+        }
+    }
+    return TWO_OVER_SQRT_PI * ax * M_FN(exp)(-x2) * sum;
+}
+
+static double erfc_cf(double ax)
+{
+    /* Continued fraction for erfc(x) = exp(-x^2)/sqrt(pi) * (1/(x + (1/2)/(x + 1/(x + (3/2)/...)))) */
+    const double INV_SQRT_PI = 0.56418958354775628695;
+    int steps = ax < 2.5 ? 96 : 48;
+    double cf = ax;
+
+    for (int k = steps; k >= 1; --k) {
+        cf = ax + (0.5 * (double)k) / cf;
+    }
+    return (INV_SQRT_PI * M_FN(exp)(-ax * ax)) / cf;
+}
+
+double M_FN(erf)(double x)
+{
+    if (d_isnan(x) || x == 0.0) return x;
+    double ax = M_FN(fabs)(x);
+    double r;
+
+    if (d_isinf(ax) || ax >= 6.0) {
+        r = 1.0;
+    } else if (ax < 2.5) {
+        r = erf_series(ax);
+    } else {
+        r = 1.0 - erfc_cf(ax);
+    }
+    return d_signbit(x) ? -r : r;
+}
+
+float M_FN(erff)(float x) { return (float)M_FN(erf)((double)x); }
+
+double M_FN(erfc)(double x)
+{
+    if (d_isnan(x)) return x;
+    if (x == 0.0) return 1.0;
+    if (d_isinf(x)) return d_signbit(x) ? 2.0 : 0.0;
+    if (x < 0.0) {
+        if (x < -6.0) return 2.0;
+        return 2.0 - M_FN(erfc)(-x);
+    }
+    if (x < 1.25) return 1.0 - erf_series(x);
+    if (x >= 27.5) {
+        raise_ex(MICROS_FE_UNDERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+        return 0.0;
+    }
+    return erfc_cf(x);
+}
+
+float M_FN(erfcf)(float x) { return (float)M_FN(erfc)((double)x); }
+
+/* Lanczos approximation (g=7, N=9) for Gamma / lgamma */
+static double lanczos_sum(double z)
+{
+    static const double coeffs[9] = {
+        0.99999999999980993227684700473478,
+        676.520368121885098567009190444019,
+        -1259.13921672240287047156078755283,
+        771.3234287776530788486528258894,
+        -176.61502916214059906584551354,
+        12.507343278686904814458936853,
+        -0.13857109526572011689554707,
+        9.984369578019570859563e-6,
+        1.50563273514931155834e-7,
+    };
+    double s = coeffs[0];
+
+    for (int i = 1; i < 9; ++i) {
+        s += coeffs[i] / (z + (double)i);
+    }
+    return s;
+}
+
+double M_FN(lgamma)(double x)
+{
+    const double HALF_LN_2PI = 0.91893853320467274178;
+    const double PI = 3.14159265358979323846;
+
+    M_SIGNGAM = 1;
+    if (d_isnan(x)) return x;
+    if (d_isinf(x)) return (double)M_INF;
+    if (x <= 0.0 && M_FN(trunc)(x) == x) {
+        raise_ex(MICROS_FE_DIVBYZERO);
+        errno = ERANGE;
+        return (double)M_INF;
+    }
+    if (x < 0.5) {
+        double fx = M_FN(floor)(-x);
+        double frac = x - M_FN(floor)(x);
+        double s = M_FN(sin)(PI * frac);
+
+        M_SIGNGAM = ((((long long)fx) & 1LL) == 0) ? -1 : 1;
+        double r = M_FN(log)(PI / M_FN(fabs)(s)) - M_FN(lgamma)(1.0 - x);
+
+        M_SIGNGAM = ((((long long)fx) & 1LL) == 0) ? -1 : 1;
+        return r;
+    }
+    if (x == 1.0 || x == 2.0) return 0.0;
+    double z = x - 1.0;
+    double t = z + 7.5;
+
+    return HALF_LN_2PI + (z + 0.5) * M_FN(log)(t) - t + M_FN(log)(lanczos_sum(z));
+}
+
+float M_FN(lgammaf)(float x) { return (float)M_FN(lgamma)((double)x); }
+
+double M_FN(tgamma)(double x)
+{
+    const double PI = 3.14159265358979323846;
+
+    if (d_isnan(x)) return x;
+    if (x == 0.0) {
+        raise_ex(MICROS_FE_DIVBYZERO);
+        errno = ERANGE;
+        return d_signbit(x) ? -(double)M_INF : (double)M_INF;
+    }
+    if (d_isinf(x)) {
+        if (x < 0.0) {
+            raise_ex(MICROS_FE_INVALID);
+            errno = EDOM;
+            return (double)M_NAN;
+        }
+        return x;
+    }
+    if (x < 0.0 && M_FN(trunc)(x) == x) {
+        raise_ex(MICROS_FE_INVALID);
+        errno = EDOM;
+        return (double)M_NAN;
+    }
+    if (x > 0.0 && x <= 23.0 && M_FN(trunc)(x) == x) {
+        double acc = 1.0;
+        int n = (int)x;
+
+        for (int i = 2; i < n; ++i) {
+            acc *= (double)i;
+        }
+        return acc;
+    }
+    if (x > 171.62437695630272) {
+        raise_ex(MICROS_FE_OVERFLOW | MICROS_FE_INEXACT);
+        errno = ERANGE;
+        return M_HUGE_VAL;
+    }
+    if (x < 0.5) {
+        double frac = x - M_FN(floor)(x);
+        double s = M_FN(sin)(PI * frac);
+        long long n = (long long)M_FN(floor)(x);
+
+        if ((n & 1LL) != 0) s = -s;
+        return PI / (s * M_FN(tgamma)(1.0 - x));
+    }
+    int saved_sg = M_SIGNGAM;
+    double lg = M_FN(lgamma)(x);
+
+    M_SIGNGAM = saved_sg;
+    return M_FN(exp)(lg);
+}
+
+float M_FN(tgammaf)(float x) { return (float)M_FN(tgamma)((double)x); }

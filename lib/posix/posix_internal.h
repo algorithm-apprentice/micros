@@ -42,6 +42,9 @@ extern void (*micros_posix_dlfcn_exit_hook)(void);
 extern void (*micros_posix_mman_exit_hook)(void);
 extern const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
 
+struct micros_fenv_state;
+struct micros_fenv_state *micros_posix_fenv_current(void);
+
 void micros_posix_testcancel_if_active(void);
 bool micros_posix_signal_dispatch_user(int signum);
 int micros_posix_raw_clock_nanosleep(

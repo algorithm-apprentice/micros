@@ -3358,6 +3358,8 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_err.c
         lib/posix/posix_alloc.c
         lib/posix/posix_fmt.c
+        lib/posix/posix_fpfmt_core.c
+        lib/posix/posix_softfp_core.c
         lib/posix/posix_str.c
         lib/posix/posix_ipc_core.c
         lib/posix/posix_pthread_core.c
@@ -3377,6 +3379,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/posix_dlfcn_test.c
         lib/posix/posix_dlfcn_core.c
     )
+    add_executable(
+        posix_math_test
+        tests/host/posix_math_test.c
+        lib/posix/posix_softfp_core.c
+        lib/posix/posix_fpfmt_core.c
+        lib/posix/posix_math.c
+    )
+    target_compile_definitions(posix_math_test PRIVATE MICROS_HOST_MATH_TEST=1)
+    target_link_libraries(posix_math_test PRIVATE m)
     add_executable(
         tty_ldisc_test
         tests/host/tty_ldisc_test.c
@@ -3608,6 +3619,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_libc_test
             posix_sysdb_test
             posix_dlfcn_test
+            posix_math_test
             tty_ldisc_test
             posix_shell_test
             posix_utils_test
@@ -3665,6 +3677,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-libc COMMAND posix_libc_test)
     add_test(NAME posix-sysdb COMMAND posix_sysdb_test)
     add_test(NAME posix-dlfcn COMMAND posix_dlfcn_test)
+    add_test(NAME posix-math COMMAND posix_math_test)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
@@ -3702,6 +3715,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_libc_test
         posix_sysdb_test
         posix_dlfcn_test
+        posix_math_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -3738,6 +3752,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_libc_test
         posix_sysdb_test
         posix_dlfcn_test
+        posix_math_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
