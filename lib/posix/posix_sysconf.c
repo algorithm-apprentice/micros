@@ -93,8 +93,8 @@ long sysconf(int name)
         return _POSIX_SAVED_IDS;
     case _SC_THREADS:
         return _POSIX_THREADS;
-    case _SC_THREAD_SAFE_FUNCTIONS:
-        return _POSIX_THREAD_SAFE_FUNCTIONS;
+    case _SC_THREAD_ATTR_STACKADDR:
+        return _POSIX_THREAD_ATTR_STACKADDR;
     case _SC_THREAD_ATTR_STACKSIZE:
         return _POSIX_THREAD_ATTR_STACKSIZE;
     case _SC_THREAD_PROCESS_SHARED:
@@ -103,10 +103,6 @@ long sysconf(int name)
         return _POSIX_TIMERS;
     case _SC_MONOTONIC_CLOCK:
         return _POSIX_MONOTONIC_CLOCK;
-    case _SC_CPUTIME:
-        return _POSIX_CPUTIME;
-    case _SC_THREAD_CPUTIME:
-        return _POSIX_THREAD_CPUTIME;
     case _SC_CLOCK_SELECTION:
         return _POSIX_CLOCK_SELECTION;
     case _SC_TIMEOUTS:
@@ -133,6 +129,10 @@ long sysconf(int name)
         return _POSIX_REGEXP;
     case _SC_SHELL:
         return _POSIX_SHELL;
+    case _SC_THREAD_SAFE_FUNCTIONS:
+    case _SC_CPUTIME:
+    case _SC_THREAD_CPUTIME:
+    case _SC_REALTIME_SIGNALS:
     case _SC_ASYNCHRONOUS_IO:
     case _SC_PRIORITIZED_IO:
     case _SC_SYNCHRONIZED_IO:

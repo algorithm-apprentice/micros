@@ -46,24 +46,32 @@ Milestone 11 (`SOM-28`) replace prose summaries with:
 ### 1. Explicit POSIX.1-2024 Feature-Test Macros and `sysconf()` Queries
 
 Extend `include/posix/unistd.h` and `lib/posix/posix_sysconf.c` with the
-standard POSIX.1-2024 feature-test macros (`_POSIX_VERSION = 202405L`,
-`_POSIX2_VERSION = 202405L`, `_POSIX_JOB_CONTROL = 1`, `_POSIX_SAVED_IDS = 1`,
-`_POSIX_THREADS = 202405L`, `_POSIX_THREAD_SAFE_FUNCTIONS = 202405L`,
+standard POSIX.1-2024 feature-test macros matching every completely implemented
+option group (`_POSIX_VERSION = 202405L`, `_POSIX2_VERSION = 202405L`,
+`_POSIX_JOB_CONTROL = 1`, `_POSIX_SAVED_IDS = 1`, `_POSIX_THREADS = 202405L`,
 `_POSIX_THREAD_ATTR_STACKADDR = 202405L`,
 `_POSIX_THREAD_ATTR_STACKSIZE = 202405L`,
 `_POSIX_THREAD_PROCESS_SHARED = 202405L`, `_POSIX_TIMERS = 202405L`,
-`_POSIX_MONOTONIC_CLOCK = 202405L`, `_POSIX_CPUTIME = 202405L`,
-`_POSIX_THREAD_CPUTIME = 202405L`, `_POSIX_CLOCK_SELECTION = 202405L`,
+`_POSIX_MONOTONIC_CLOCK = 202405L`, `_POSIX_CLOCK_SELECTION = 202405L`,
 `_POSIX_TIMEOUTS = 202405L`, `_POSIX_MAPPED_FILES = 202405L`,
 `_POSIX_MEMORY_PROTECTION = 202405L`, `_POSIX_SHARED_MEMORY_OBJECTS = 202405L`,
 `_POSIX_SEMAPHORES = 202405L`, `_POSIX_MESSAGE_PASSING = 202405L`,
 `_POSIX_FSYNC = 202405L`, `_POSIX_BARRIERS = 202405L`,
 `_POSIX_SPIN_LOCKS = 202405L`, `_POSIX_READER_WRITER_LOCKS = 202405L`,
-`_POSIX_REGEXP = 1`, `_POSIX_SHELL = 1`) and explicit `-1` macros/queries for
-unclaimed optional groups (`_POSIX_ASYNCHRONOUS_IO`, `_POSIX_PRIORITIZED_IO`,
-`_POSIX_SYNCHRONIZED_IO`, `_POSIX_RAW_SOCKETS`, `_POSIX_IPV6`, `_POSIX_SPAWN`,
-`_POSIX_MEMLOCK`, `_POSIX_TYPED_MEMORY_OBJECTS`), without defining
-`_XOPEN_UNIX`.
+`_POSIX_REGEXP = 1`, `_POSIX_SHELL = 1`) and explicit `-1` macros and matching
+`sysconf(_SC_*)` queries (returning `-1` without setting `errno`) for unclaimed
+or partial optional groups (`_POSIX_THREAD_SAFE_FUNCTIONS`, `_POSIX_CPUTIME`,
+`_POSIX_THREAD_CPUTIME`, `_POSIX_REALTIME_SIGNALS`, `_POSIX_ASYNCHRONOUS_IO`,
+`_POSIX_PRIORITIZED_IO`, `_POSIX_SYNCHRONIZED_IO`, `_POSIX_RAW_SOCKETS`,
+`_POSIX_IPV6`, `_POSIX_SPAWN`, `_POSIX_MEMLOCK`,
+`_POSIX_TYPED_MEMORY_OBJECTS`), without defining `_XOPEN_UNIX`.
+
+Every claimed option group is audited against its exact IEEE Std 1003.1-2024
+required function set: partially implemented optional groups (for example,
+`CLOCK_PROCESS_CPUTIME_ID`/`CLOCK_THREAD_CPUTIME_ID` without
+`clock_getcpuclockid`/`pthread_getcpuclockid`, or reentrant `*_r` lookup/string
+functions without calendar `gmtime_r`/`localtime_r` and `flockfile`) remain
+explicitly `-1` rather than overclaimed.
 
 ### 2. Machine-Auditable Versioned Capability Matrix (`docs/conformance/`)
 
