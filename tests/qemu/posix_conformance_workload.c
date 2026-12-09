@@ -9,6 +9,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <regex.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -243,12 +244,13 @@ static void *underfork_sibling_thread(void *arg)
 
     (void)write_full_fd(ctx->ready_w, &ch, 1);
     for (;;) {
-        int prc = poll(&pfd, 1, 2);
+        int prc = poll(&pfd, 1, 20);
 
         if (prc > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
             break;
         }
         ctx->ticks += 1;
+        (void)sched_yield();
     }
     return NULL;
 }
