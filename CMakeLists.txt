@@ -3455,6 +3455,15 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_lang_utils_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
+        posix_base_utils_test
+        tests/host/posix_base_utils_test.c
+        user/posix_base_utils/bu_main.c
+        user/posix_base_utils/bu_text.c
+        user/posix_base_utils/bu_fmt.c
+        user/posix_base_utils/bu_sys.c
+    )
+    target_compile_definitions(posix_base_utils_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
         posix_conformance_workload_test
         tests/qemu/posix_conformance_workload.c
     )
@@ -3664,6 +3673,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_utils_test
             posix_ext_utils_test
             posix_lang_utils_test
+            posix_base_utils_test
             posix_conformance_workload_test
             pm_service_request_test
             init_shell_user_test
@@ -3725,6 +3735,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-utils COMMAND posix_utils_test)
     add_test(NAME posix-ext-utils COMMAND posix_ext_utils_test)
     add_test(NAME posix-lang-utils COMMAND posix_lang_utils_test)
+    add_test(NAME posix-base-utils COMMAND posix_base_utils_test)
     add_test(NAME posix-conformance-workload COMMAND posix_conformance_workload_test)
     add_test(NAME pm-service-requests COMMAND pm_service_request_test)
     add_test(NAME init-shell-user COMMAND init_shell_user_test)
@@ -3766,6 +3777,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_utils_test
         posix_ext_utils_test
         posix_lang_utils_test
+        posix_base_utils_test
         posix_conformance_workload_test
         pm_service_request_test
         init_shell_user_test
@@ -3806,6 +3818,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_utils_test
         posix_ext_utils_test
         posix_lang_utils_test
+        posix_base_utils_test
         posix_conformance_workload_test
         pm_service_request_test
         init_shell_user_test
