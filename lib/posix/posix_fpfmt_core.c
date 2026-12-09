@@ -157,29 +157,21 @@ static __attribute__((noinline)) void format_hex_float(
             body[blen++] = '.';
         }
         int zextra = precision > 0 ? precision : 0;
-        /* Emit directly if precision is huge */
-        char expbuf[8];
-        size_t elen = 0;
+        char expbuf[4];
 
-        expbuf[elen++] = upper ? 'P' : 'p';
-        expbuf[elen++] = '+';
-        expbuf[elen++] = '0';
-        int total = (int)(plen + blen + (size_t)zextra + elen);
+        expbuf[0] = upper ? 'P' : 'p';
+        expbuf[1] = '+';
+        expbuf[2] = '0';
+        int total = (int)(plen + blen + (size_t)zextra + 3U);
         int pad = width > total ? width - total : 0;
 
-        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
-            emit_rep(emit, ctx, ' ', pad);
-        }
+        if ((flags & (MICROS_FPFMT_MINUS | MICROS_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
         emit_str(emit, ctx, prefix, plen);
-        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) {
-            emit_rep(emit, ctx, '0', pad);
-        }
+        if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) emit_rep(emit, ctx, '0', pad);
         emit_str(emit, ctx, body, blen);
         emit_rep(emit, ctx, '0', zextra);
-        emit_str(emit, ctx, expbuf, elen);
-        if ((flags & MICROS_FPFMT_MINUS) != 0) {
-            emit_rep(emit, ctx, ' ', pad);
-        }
+        emit_str(emit, ctx, expbuf, 3U);
+        if ((flags & MICROS_FPFMT_MINUS) != 0) emit_rep(emit, ctx, ' ', pad);
         return;
     }
 
@@ -231,42 +223,30 @@ static __attribute__((noinline)) void format_hex_float(
 
     char expbuf[16];
     size_t elen = 0;
+    unsigned int ue = exp2 < 0 ? (unsigned int)(-exp2) : (unsigned int)exp2;
+    char tmp[12];
+    size_t tl = 0;
 
     expbuf[elen++] = upper ? 'P' : 'p';
-    if (exp2 < 0) {
-        expbuf[elen++] = '-';
-        unsigned int ue = (unsigned int)(-exp2);
-        char tmp[12];
-        size_t tl = 0;
-
-        do { tmp[tl++] = (char)('0' + (ue % 10U)); ue /= 10U; } while (ue != 0);
-        while (tl > 0) expbuf[elen++] = tmp[--tl];
-    } else {
-        expbuf[elen++] = '+';
-        unsigned int ue = (unsigned int)exp2;
-        char tmp[12];
-        size_t tl = 0;
-
-        do { tmp[tl++] = (char)('0' + (ue % 10U)); ue /= 10U; } while (ue != 0);
-        while (tl > 0) expbuf[elen++] = tmp[--tl];
+    expbuf[elen++] = exp2 < 0 ? '-' : '+';
+    do {
+        tmp[tl++] = (char)('0' + (ue % 10U));
+        ue /= 10U;
+    } while (ue != 0);
+    while (tl > 0) {
+        expbuf[elen++] = tmp[--tl];
     }
 
     int total = (int)(plen + blen + (size_t)trailing_zeros + elen);
     int pad = width > total ? width - total : 0;
 
-    if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
-        emit_rep(emit, ctx, ' ', pad);
-    }
+    if ((flags & (MICROS_FPFMT_MINUS | MICROS_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
     emit_str(emit, ctx, prefix, plen);
-    if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) {
-        emit_rep(emit, ctx, '0', pad);
-    }
+    if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) != 0) emit_rep(emit, ctx, '0', pad);
     emit_str(emit, ctx, body, blen);
     emit_rep(emit, ctx, '0', trailing_zeros);
     emit_str(emit, ctx, expbuf, elen);
-    if ((flags & MICROS_FPFMT_MINUS) != 0) {
-        emit_rep(emit, ctx, ' ', pad);
-    }
+    if ((flags & MICROS_FPFMT_MINUS) != 0) emit_rep(emit, ctx, ' ', pad);
 }
 
 /*
@@ -482,41 +462,27 @@ static __attribute__((noinline)) void format_decimal_float(
             }
 
             if (round_up) {
-                uint32_t carry = 0;
+                uint32_t carry = (round_digit_in_limb == 0) ? 1U : 0U;
 
-                if (round_digit_in_limb == 0) {
-                    carry = 1U;
-                    for (int k = round_limb - 1; k >= a && carry != 0; --k) {
-                        uint32_t s = big[k] + carry;
-
-                        if (s >= FP_BILLION) {
-                            big[k] = s - FP_BILLION;
-                            carry = 1U;
-                        } else {
-                            big[k] = s;
-                            carry = 0;
-                        }
-                    }
-                } else {
-                    uint32_t add_val = p10 * 10U;
-                    uint32_t s = big[round_limb] + add_val;
+                if (round_digit_in_limb != 0) {
+                    uint32_t s = big[round_limb] + (p10 * 10U);
 
                     if (s >= FP_BILLION) {
                         big[round_limb] = s - FP_BILLION;
                         carry = 1U;
                     } else {
                         big[round_limb] = s;
-                        carry = 0;
                     }
-                    for (int k = round_limb - 1; k >= a && carry != 0; --k) {
-                        s = big[k] + carry;
-                        if (s >= FP_BILLION) {
-                            big[k] = s - FP_BILLION;
-                            carry = 1U;
-                        } else {
-                            big[k] = s;
-                            carry = 0;
-                        }
+                }
+                for (int k = round_limb - 1; k >= a && carry != 0; --k) {
+                    uint32_t s = big[k] + carry;
+
+                    if (s >= FP_BILLION) {
+                        big[k] = s - FP_BILLION;
+                        carry = 1U;
+                    } else {
+                        big[k] = s;
+                        carry = 0;
                     }
                 }
                 if (carry != 0 && a > 0) {

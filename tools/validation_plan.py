@@ -83,6 +83,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-posix-ext-utils",
     "test-qemu-posix-conformance",
     "test-qemu-dlfcn",
+    "test-qemu-math",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1694,6 +1695,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-posix-ext-utils",
     "test-qemu-posix-conformance",
     "test-qemu-dlfcn",
+    "test-qemu-math",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2748,6 +2750,11 @@ GATE_INPUTS["test-qemu-dlfcn"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/dlfcn_lib_a.c",
     "tests/qemu/dlfcn_lib_b.c",
     "tests/qemu/dlfcn_lib_override.c",
+    "include/posix/",
+    "lib/posix/",
+)
+GATE_INPUTS["test-qemu-math"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/math_fenv_probe.c",
     "include/posix/",
     "lib/posix/",
 )

@@ -192,6 +192,19 @@ class UserlandSeedTest(unittest.TestCase):
             set(files),
         )
 
+    def test_math_minimal_seed_set(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "math": parse_elf(build_application_elf()),
+        }
+        seed = generate_userland_seed.build_userland_seed(minimal)
+        files = seed_files(seed)
+        self.assertEqual(
+            {"/sbin/init", "/bin/sh", "/sbin/mathtest", "/etc/motd"},
+            set(files),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,227 @@
+#include <errno.h>
+#include <fenv.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#pragma STDC FENV_ACCESS ON
+
+static bool near_d(double got, double want, double tol)
+{
+    return !isnan(got) && fabs(got - want) <= tol;
+}
+
+static void *fenv_worker(void *arg)
+{
+    int *ok = (int *)arg;
+
+    *ok = 0;
+    if (fegetround() != FE_TONEAREST || fetestexcept(FE_ALL_EXCEPT) != 0) {
+        return NULL;
+    }
+    if (fesetround(FE_UPWARD) != 0 || fegetround() != FE_UPWARD) {
+        return NULL;
+    }
+    volatile double a = 1.0;
+    volatile double b = 0.0;
+    volatile double inf = a / b;
+
+    if (!isinf(inf) || fetestexcept(FE_DIVBYZERO) == 0) {
+        return NULL;
+    }
+    *ok = 1;
+    return NULL;
+}
+
+static int check_softfp_and_fenv(void)
+{
+    volatile double one = 1.0;
+    volatile double three = 3.0;
+    volatile double zero = 0.0;
+    volatile double big = 1e300;
+    volatile double tiny = 1e-300;
+    volatile double q_down;
+    volatile double q_up;
+    fenv_t saved;
+    pthread_t th;
+    int worker_ok = 0;
+
+    if (fesetenv(FE_DFL_ENV) != 0) return 1;
+    if (fegetround() != FE_TONEAREST || fetestexcept(FE_ALL_EXCEPT) != 0) return 2;
+
+    if (fesetround(FE_DOWNWARD) != 0) return 3;
+    q_down = one / three;
+    if (fesetround(FE_UPWARD) != 0) return 4;
+    q_up = one / three;
+    if (!(q_down < q_up)) return 5;
+    if (rint(2.5) != 3.0 || rint(-2.5) != -2.0) return 6;
+    if (fesetround(FE_TOWARDZERO) != 0 || rint(-2.9) != -2.0) return 7;
+    if (fesetround(FE_TONEAREST) != 0 || rint(2.5) != 2.0 || rint(3.5) != 4.0) return 8;
+
+    /* Exception flags */
+    (void)feclearexcept(FE_ALL_EXCEPT);
+    volatile double r_inf = one / zero;
+    if (!isinf(r_inf) || fetestexcept(FE_DIVBYZERO) == 0) return 9;
+
+    (void)feclearexcept(FE_ALL_EXCEPT);
+    volatile double r_nan = zero / zero;
+    if (!isnan(r_nan) || fetestexcept(FE_INVALID) == 0) return 10;
+
+    (void)feclearexcept(FE_ALL_EXCEPT);
+    volatile double r_ov = big * big;
+    if (!isinf(r_ov) || fetestexcept(FE_OVERFLOW | FE_INEXACT) != (FE_OVERFLOW | FE_INEXACT)) return 11;
+
+    (void)feclearexcept(FE_ALL_EXCEPT);
+    volatile double r_uv = tiny * tiny;
+    if (r_uv != 0.0 || fetestexcept(FE_UNDERFLOW | FE_INEXACT) != (FE_UNDERFLOW | FE_INEXACT)) return 12;
+
+    /* feholdexcept + feupdateenv */
+    (void)feclearexcept(FE_ALL_EXCEPT);
+    (void)feraiseexcept(FE_INEXACT);
+    if (feholdexcept(&saved) != 0 || fetestexcept(FE_ALL_EXCEPT) != 0) return 13;
+    (void)feraiseexcept(FE_DIVBYZERO);
+    if (feupdateenv(&saved) != 0) return 14;
+    if (fetestexcept(FE_INEXACT | FE_DIVBYZERO) != (FE_INEXACT | FE_DIVBYZERO)) return 15;
+    (void)feclearexcept(FE_ALL_EXCEPT);
+
+    /* Per-thread fenv isolation */
+    if (pthread_create(&th, NULL, fenv_worker, &worker_ok) != 0) return 16;
+    if (pthread_join(th, NULL) != 0 || worker_ok != 1) return 17;
+    if (fegetround() != FE_TONEAREST || fetestexcept(FE_ALL_EXCEPT) != 0) return 18;
+
+    /* Float + integer + long double conversions */
+    volatile float fa = 1.5f;
+    volatile float fb = 2.25f;
+    volatile float fc = fa * fb + 0.125f;
+    if (fc != 3.5f || (int)fc != 3) return 19;
+    volatile long double ld = (long double)one + (long double)three;
+    if ((double)ld != 4.0) return 20;
+    return 0;
+}
+
+static int check_math_functions(void)
+{
+    int exp_i = 0;
+    double ip = 0.0;
+    int quo = 0;
+
+    if (fpclassify(0.0) != FP_ZERO || fpclassify((double)INFINITY) != FP_INFINITE
+        || fpclassify((double)NAN) != FP_NAN || fpclassify(1.0) != FP_NORMAL) {
+        return 30;
+    }
+    if (!signbit(-0.0) || signbit(0.0) || !isunordered(1.0, (double)NAN) || !isgreater(2.0, 1.0)) {
+        return 31;
+    }
+    if (!near_d(sqrt(2.0), M_SQRT2, 1e-15) || !near_d((double)sqrtf(9.0f), 3.0, 1e-6)) return 32;
+    if (!near_d(cbrt(27.0), 3.0, 1e-14) || !near_d(cbrt(-8.0), -2.0, 1e-14)) return 33;
+    if (!near_d(hypot(3.0, 4.0), 5.0, 1e-15) || !isinf(hypot((double)INFINITY, (double)NAN))) return 34;
+    if (!near_d(fma(1.0 + ldexp(1.0, -52), 1.0 + ldexp(1.0, -52), -1.0 - ldexp(1.0, -51)),
+                ldexp(1.0, -104), 1e-35)) {
+        return 35;
+    }
+    if (!near_d(exp(1.0), M_E, 1e-14) || !near_d(exp2(10.0), 1024.0, 1e-12)
+        || !near_d(expm1(1e-7), 1.00000005e-7, 1e-15)) {
+        return 36;
+    }
+    if (!near_d(log(M_E), 1.0, 1e-14) || !near_d(log2(1024.0), 10.0, 1e-13)
+        || !near_d(log10(1000.0), 3.0, 1e-13) || !near_d(log1p(1e-7), 9.9999995e-8, 1e-15)) {
+        return 37;
+    }
+    if (!near_d(pow(2.5, 3.5), 24.705294220065465, 1e-12) || pow(1.0, (double)NAN) != 1.0) return 38;
+    if (!near_d(sin(M_PI_2), 1.0, 1e-14) || !near_d(cos(M_PI), -1.0, 1e-14)
+        || !near_d(tan(M_PI_4), 1.0, 1e-14)) {
+        return 39;
+    }
+    if (!near_d(asin(0.5), M_PI / 6.0, 1e-14) || !near_d(acos(0.5), M_PI / 3.0, 1e-14)
+        || !near_d(atan(1.0), M_PI_4, 1e-14) || !near_d(atan2(1.0, -1.0), 3.0 * M_PI_4, 1e-14)) {
+        return 40;
+    }
+    if (!near_d(sinh(1.0), 1.1752011936438014, 1e-14) || !near_d(cosh(1.0), 1.5430806348152437, 1e-14)
+        || !near_d(tanh(1.0), 0.7615941559557649, 1e-14)) {
+        return 41;
+    }
+    if (!near_d(asinh(1.1752011936438014), 1.0, 1e-13) || !near_d(acosh(1.5430806348152437), 1.0, 1e-13)
+        || !near_d(atanh(0.5), 0.5493061443340548, 1e-14)) {
+        return 42;
+    }
+    if (!near_d(erf(1.0), 0.8427007929497149, 1e-13) || !near_d(erfc(2.0), 0.004677734981047266, 1e-14)) {
+        return 43;
+    }
+    if (!near_d(tgamma(5.0), 24.0, 1e-12) || !near_d(lgamma(5.0), log(24.0), 1e-12) || signgam != 1) {
+        return 44;
+    }
+    if (!near_d(frexp(12.0, &exp_i), 0.75, 1e-15) || exp_i != 4 || ldexp(0.75, 4) != 12.0) return 45;
+    if (!near_d(modf(-3.25, &ip), -0.25, 1e-15) || ip != -3.0) return 46;
+    if (!near_d(fmod(5.5, 2.0), 1.5, 1e-15) || !near_d(remquo(10.5, 3.0, &quo), -1.5, 1e-15)
+        || (quo & 7) != 4 || !near_d(remquo(10.3, 3.0, &quo), 1.3, 1e-14) || (quo & 7) != 3) {
+        return 47;
+    }
+    if (nextafter(1.0, 2.0) <= 1.0) return 48;
+
+    errno = 0;
+    if (!isnan(sqrt(-1.0)) || errno != EDOM) return 49;
+    return 0;
+}
+
+static int check_strtod_and_printf(void)
+{
+    char buf[64];
+    char *end = NULL;
+    double d;
+    float f;
+
+    errno = 0;
+    d = strtod("  -3.141592653589793xyz", &end);
+    if (!near_d(d, -M_PI, 1e-15) || strcmp(end, "xyz") != 0 || errno != 0) return 60;
+
+    d = strtod("0x1.8p+1", &end);
+    if (d != 3.0 || *end != '\0') return 61;
+
+    f = strtof("1.25e2", &end);
+    if (f != 125.0f || *end != '\0') return 62;
+
+    if (!near_d(atof("42.5"), 42.5, 1e-15)) return 63;
+
+    errno = 0;
+    d = strtod("1e500", &end);
+    if (!isinf(d) || errno != ERANGE) return 64;
+
+    if (snprintf(buf, sizeof(buf), "%.6f", M_PI) != 8 || strcmp(buf, "3.141593") != 0) return 65;
+    if (snprintf(buf, sizeof(buf), "%+8.2f", 9.999) != 8 || strcmp(buf, "  +10.00") != 0) return 66;
+    if (snprintf(buf, sizeof(buf), "%.3e", 0.000123456) != 9 || strcmp(buf, "1.235e-04") != 0) return 67;
+    if (snprintf(buf, sizeof(buf), "%.4g", 12.5) != 4 || strcmp(buf, "12.5") != 0) return 68;
+    if (snprintf(buf, sizeof(buf), "%a", 1.5) != 8 || strcmp(buf, "0x1.8p+0") != 0) return 69;
+    if (snprintf(buf, sizeof(buf), "%.2f %.2F", (double)INFINITY, (double)NAN) != 7
+        || strcmp(buf, "inf NAN") != 0) {
+        return 70;
+    }
+    return 0;
+}
+
+int main(void)
+{
+    int rc;
+
+    rc = check_softfp_and_fenv();
+    if (rc != 0) {
+        fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
+        return 1;
+    }
+    rc = check_math_functions();
+    if (rc != 0) {
+        fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
+        return 1;
+    }
+    rc = check_strtod_and_printf();
+    if (rc != 0) {
+        fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
+        return 1;
+    }
+    printf("MICROS_POSIX_MATH_FENV_PROBE_PASS\n");
+    fflush(stdout);
+    return 0;
+}
