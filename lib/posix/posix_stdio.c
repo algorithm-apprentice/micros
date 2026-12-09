@@ -22,6 +22,7 @@
 #define SIO_FLAG_OWN_BUF UINT32_C(0x20)
 #define SIO_FLAG_STATIC_STREAM UINT32_C(0x40)
 #define SIO_FLAG_APPEND UINT32_C(0x80)
+#define SIO_FLAG_UNGET_WC UINT32_C(0x100)
 
 struct sio_rlock {
     uint64_t owner;
@@ -39,6 +40,8 @@ struct __micros_file {
     size_t rlen;
     size_t wlen;
     struct sio_rlock lock;
+    int8_t orient;
+    uint32_t unget_wc;
 };
 
 static struct __micros_file sio_streams[FOPEN_MAX];
@@ -182,6 +185,45 @@ static __attribute__((noinline)) void sio_lock_guard_leave(
     } else if (unlock) {
         funlockfile(stream);
     }
+}
+
+void micros_posix_stdio_lock_enter(
+    struct __micros_file *stream,
+    struct __micros_pthread_cleanup_node *node
+)
+{
+    sio_lock_guard_enter(stream, node);
+}
+
+void micros_posix_stdio_lock_leave(
+    struct __micros_file *stream,
+    struct __micros_pthread_cleanup_node *node,
+    bool unlock
+)
+{
+    sio_lock_guard_leave(stream, node, unlock);
+}
+
+bool micros_posix_stdio_wide_state(
+    struct __micros_file *stream,
+    int8_t **orient_out,
+    uint32_t **unget_wc_out,
+    uint32_t **flags_out,
+    uint32_t *unget_wc_flag_out,
+    uint32_t *err_flag_out,
+    uint32_t *eof_flag_out
+)
+{
+    if (stream == NULL || (stream->flags & SIO_FLAG_OPEN) == 0) {
+        return false;
+    }
+    if (orient_out != NULL) *orient_out = &stream->orient;
+    if (unget_wc_out != NULL) *unget_wc_out = &stream->unget_wc;
+    if (flags_out != NULL) *flags_out = &stream->flags;
+    if (unget_wc_flag_out != NULL) *unget_wc_flag_out = SIO_FLAG_UNGET_WC;
+    if (err_flag_out != NULL) *err_flag_out = SIO_FLAG_ERR;
+    if (eof_flag_out != NULL) *eof_flag_out = SIO_FLAG_EOF;
+    return true;
 }
 
 void micros_posix_stdio_init(void)
@@ -601,6 +643,7 @@ static __attribute__((noinline)) size_t sio_fwrite_unlocked(
     stream->rpos = 0;
     stream->rlen = 0;
     stream->unget_char = -1;
+    stream->flags &= ~SIO_FLAG_UNGET_WC;
 
     if (stream->buf == NULL || stream->buf_mode == _IONBF) {
         size_t done = 0;
@@ -834,7 +877,7 @@ static __attribute__((noinline)) int sio_fseeko_unlocked(FILE *stream, off_t off
     stream->rpos = 0;
     stream->rlen = 0;
     stream->unget_char = -1;
-    stream->flags &= ~SIO_FLAG_EOF;
+    stream->flags &= ~(SIO_FLAG_EOF | SIO_FLAG_UNGET_WC);
     return 0;
 }
 

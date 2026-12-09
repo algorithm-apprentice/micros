@@ -7,6 +7,9 @@
 #define EXIT_FAILURE 1
 #define RAND_MAX 32767
 
+size_t __micros_mb_cur_max(void);
+#define MB_CUR_MAX (__micros_mb_cur_max())
+
 typedef struct {
     int quot;
     int rem;
@@ -76,5 +79,11 @@ int ptsname_r(int fd, char *name, size_t size);
 
 int getloadavg(double loadavg[], int nelem);
 int system(const char *command);
+
+int mblen(const char *s, size_t n);
+int mbtowc(wchar_t *restrict pwc, const char *restrict s, size_t n);
+int wctomb(char *s, wchar_t wc);
+size_t mbstowcs(wchar_t *restrict pwcs, const char *restrict s, size_t n);
+size_t wcstombs(char *restrict s, const wchar_t *restrict pwcs, size_t n);
 
 #endif

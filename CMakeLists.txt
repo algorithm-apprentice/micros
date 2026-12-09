@@ -4041,6 +4041,11 @@ if(
             lib/posix/posix_aio_core.c
             lib/posix/posix_aio.c
             lib/posix/posix_locale.c
+            lib/posix/posix_wchar_core.c
+            lib/posix/posix_wchar.c
+            lib/posix/posix_wctype.c
+            lib/posix/posix_iconv_core.c
+            lib/posix/posix_iconv.c
             lib/posix/posix_sysconf.c
             lib/posix/posix_fnmatch.c
             lib/posix/posix_glob.c

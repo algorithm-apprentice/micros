@@ -11,9 +11,9 @@ and verified automatically by `tools/check_posix_conformance.py` and
 - Governing ADR: [ADR-0188](../adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
 - `_XOPEN_UNIX` claimed: `no`
-- System interface families verified: `21`
+- System interface families verified: `22`
 - Claimed POSIX option groups verified: `24` (`24` complete, `0` subprofile)
-- Mandatory Base rows marked `not_yet_implemented`: `2`
+- Mandatory Base rows marked `not_yet_implemented`: `1`
 - Optional / XSI / conditional / future rows documented: `9`
 - Staged-omission manifest (`SOM-01`..`SOM-28`): `27/28` complete (`SOM-28`: `subprofile_verified`)
 
@@ -81,6 +81,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-SI-18` | Floating-Point Environment (<fenv.h>), Math Library (<math.h>), strtod/strtof, and Float Formatting (%f/%e/%g/%a) | `posix_mandatory` | `SOM-17`, `SOM-28` | ADR-0190 | `fenv.h`, `math.h`, `stdlib.h` | `posix-math`, `posix-libc` | `test-qemu-math` |
 | `POSIX-SI-19` | Realtime Signals, Synchronous Signal Waits, SIGEV_THREAD, Robust Mutexes, and Shell Libc Wrappers | `posix_mandatory` | `SOM-12`, `SOM-14`, `SOM-15`, `SOM-08`, `SOM-18`, `SOM-28` | ADR-0191 | `signal.h`, `pthread.h`, `errno.h`, `stdlib.h`, `stdio.h`, `time.h`, `mqueue.h` | `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-rt-signals` |
 | `POSIX-SI-20` | Asynchronous I/O (<aio.h>) | `posix_mandatory` | `SOM-08`, `SOM-12`, `SOM-17`, `SOM-28` | ADR-0192 | `aio.h`, `errno.h`, `fcntl.h`, `limits.h`, `unistd.h` | `posix-libc` | `test-qemu-aio` |
+| `POSIX-SI-21` | Wide/Multibyte Characters (<wchar.h>), Wide Character Classification (<wctype.h>), Character-Set Conversion (<iconv.h>), and C.UTF-8 Locale (<langinfo.h>) | `posix_mandatory` | `SOM-17`, `SOM-20`, `SOM-28` | ADR-0195 | `wchar.h`, `wctype.h`, `iconv.h`, `langinfo.h`, `locale.h`, `stdlib.h`, `errno.h`, `limits.h` | `posix-wchar-iconv`, `posix-conformance-workload` | `test-qemu-posix-conformance` |
 | `POSIX-EXT-01` | Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo) | `minix_posix_extension` | `SOM-21`, `SOM-22`, `SOM-26`, `SOM-27` | ADR-0183, ADR-0184, ADR-0185 | `sys/ptrace.h`, `sys/reboot.h`, `sys/sysinfo.h`, `stdlib.h`, `unistd.h` | `load-accounting`, `pm-coordinator`, `rs-core`, `sched-core`, `vfs-core`, `posix-libc` | `test-qemu-ptrace-coredump`, `test-qemu-shutdown`, `test-qemu-sysinfo` |
 
 ## Claimed POSIX.1-2024 Option Groups
@@ -125,7 +126,6 @@ and verified automatically by `tools/check_posix_conformance.py` and
 
 | ID | Classification | Surface | Normative POSIX.1-2024 Condition / Scope |
 | --- | --- | --- | --- |
-| `NYI-06` | `not_yet_implemented` | Character-Set Conversion (<iconv.h>) and Wide/Multibyte Characters (<wchar.h>, <wctype.h>) | Mandatory Base IEEE Std 1003.1-2024 interfaces (currently omitted under C/POSIX single-byte locale baseline; <dlfcn.h> is verified in POSIX-SI-17) |
 | `NYI-07` | `not_yet_implemented` | Remaining Mandatory Base Utilities (ed, bc, m4, lp, mailx, dd, od, expr, printf, date, chown, chgrp, uname, tty, stty, nohup, nice, df, du, comm, join, paste, fold, split, expand, unexpand, cksum, getconf, patch, realpath, readlink, file, pr, tsort, locale, logger, mkfifo, pathchk, etc.) | Mandatory Base Shell & Utilities in IEEE Std 1003.1-2024 beyond /bin/sh, /bin/putils, /bin/xutils, and /bin/ps |
 | `OPT-01` | `unclaimed_optional` | Prioritized and Synchronized I/O (O_DSYNC/O_RSYNC, fdatasync) | Optional IEEE Std 1003.1-2024 Option Groups PIO, SIO (_POSIX_PRIORITIZED_IO = -1, _POSIX_SYNCHRONIZED_IO = -1) |
 | `OPT-02` | `unclaimed_optional` | POSIX Spawn (<spawn.h>), Memory Locking (mlock/mlockall), and Typed Memory Objects | Optional IEEE Std 1003.1-2024 Option Groups SPN, ML, TYM (_POSIX_SPAWN = -1, _POSIX_MEMLOCK = -1, _POSIX_TYPED_MEMORY_OBJECTS = -1) |

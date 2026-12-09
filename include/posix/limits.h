@@ -2,6 +2,7 @@
 #define _MICROS_POSIX_LIMITS_H
 
 #define CHAR_BIT 8
+#define MB_LEN_MAX 4
 #define SCHAR_MIN (-128)
 #define SCHAR_MAX 127
 #define UCHAR_MAX 255
