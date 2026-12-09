@@ -178,14 +178,22 @@ int bu_cmd_od(int argc, char **argv)
             ++i;
         } else if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) {
             const char *s = argv[++i];
+            if (*s == '\0') return 1;
             while (*s != '\0' && nfmts < 8U) {
                 char t = *s++;
-                int w = (t == 'a' || t == 'c') ? 1 : 4;
-                if (*s == 'C') { w = 1; ++s; }
-                else if (*s == 'S') { w = 2; ++s; }
-                else if (*s == 'I') { w = 4; ++s; }
-                else if (*s == 'L') { w = 8; ++s; }
-                else if (*s == '1' || *s == '2' || *s == '4' || *s == '8') { w = *s++ - '0'; }
+                int w;
+                if (t != 'a' && t != 'c' && t != 'd' && t != 'o' && t != 'u' && t != 'x') {
+                    return 1;
+                }
+                w = (t == 'a' || t == 'c') ? 1 : 4;
+                if (t != 'a' && t != 'c') {
+                    if (*s == 'C') { w = 1; ++s; }
+                    else if (*s == 'S') { w = 2; ++s; }
+                    else if (*s == 'I') { w = 4; ++s; }
+                    else if (*s == 'L') { w = 8; ++s; }
+                    else if (*s == '1' || *s == '2' || *s == '4' || *s == '8') { w = *s++ - '0'; }
+                    else if (isdigit((unsigned char)*s)) return 1;
+                }
                 fmts[nfmts++] = (struct od_fmt){.type = t, .width = w};
             }
             ++i;
@@ -266,7 +274,7 @@ int bu_cmd_dd(int argc, char **argv)
     bool has_bs = false;
     size_t count = SIZE_MAX, skip = 0, seek = 0;
     bool conv_lcase = false, conv_ucase = false, conv_swab = false;
-    bool conv_notrunc = false, conv_sync = false;
+    bool conv_notrunc = false, conv_sync = false, conv_noerror = false;
 
     for (int i = 1; i < argc; ++i) {
         if (strncmp(argv[i], "if=", 3) == 0) if_path = argv[i] + 3;
@@ -295,7 +303,7 @@ int bu_cmd_dd(int argc, char **argv)
                 else if (len == 4 && memcmp(p, "swab", 4) == 0) conv_swab = true;
                 else if (len == 7 && memcmp(p, "notrunc", 7) == 0) conv_notrunc = true;
                 else if (len == 4 && memcmp(p, "sync", 4) == 0) conv_sync = true;
-                else if (len == 7 && memcmp(p, "noerror", 7) == 0) { /* accepted */ }
+                else if (len == 7 && memcmp(p, "noerror", 7) == 0) conv_noerror = true;
                 else return 1;
                 p = comma != NULL ? comma + 1 : p + len;
             }
@@ -304,7 +312,6 @@ int bu_cmd_dd(int argc, char **argv)
             return 1;
         }
     }
-    (void)has_bs;
     int in_fd = if_path != NULL ? open(if_path, O_RDONLY) : STDIN_FILENO;
     if (in_fd < 0) return 1;
     int out_flags = O_WRONLY | O_CREAT | (conv_notrunc ? 0 : O_TRUNC);
@@ -325,14 +332,32 @@ int bu_cmd_dd(int argc, char **argv)
         ssize_t r = read(in_fd, ibuf, ibs);
         if (r <= 0) break;
     }
-    if (seek > 0 && of_path != NULL) {
+    if (seek > 0) {
+        if (seek > (size_t)INT64_MAX / obs) {
+            free(ibuf); free(obuf);
+            if (if_path != NULL) (void)close(in_fd);
+            if (of_path != NULL) (void)close(out_fd);
+            return 1;
+        }
         (void)lseek(out_fd, (off_t)(seek * obs), SEEK_SET);
     }
     size_t in_full = 0, in_part = 0, out_full = 0, out_part = 0, opos = 0;
     int rc = 0;
     for (size_t blk = 0; blk < count; ++blk) {
         ssize_t n = read(in_fd, ibuf, ibs);
-        if (n < 0) { rc = 1; break; }
+        if (n < 0) {
+            rc = 1;
+            if (conv_noerror) {
+                if (conv_sync) {
+                    memset(ibuf, 0, ibs);
+                    n = (ssize_t)ibs;
+                } else {
+                    continue;
+                }
+            } else {
+                break;
+            }
+        }
         if (n == 0) break;
         size_t got = (size_t)n;
         if (got == ibs) ++in_full;
@@ -355,6 +380,13 @@ int bu_cmd_dd(int argc, char **argv)
         } else if (conv_ucase) {
             for (size_t k = 0; k < got; ++k) ibuf[k] = (uint8_t)toupper(ibuf[k]);
         }
+        if (has_bs && !conv_sync && !conv_swab && !conv_lcase && !conv_ucase) {
+            ssize_t w = write(out_fd, ibuf, got);
+            if (w != (ssize_t)got) { rc = 1; break; }
+            if (got == obs) ++out_full;
+            else ++out_part;
+            continue;
+        }
         size_t off = 0;
         while (off < got) {
             size_t take = obs - opos;
@@ -368,7 +400,7 @@ int bu_cmd_dd(int argc, char **argv)
                 opos = 0;
             }
         }
-        if (rc != 0) break;
+        if (rc != 0 && !conv_noerror) break;
     }
     if (rc == 0 && opos > 0) {
         if (write(out_fd, obuf, opos) != (ssize_t)opos) rc = 1;
@@ -421,6 +453,7 @@ int bu_cmd_iconv(int argc, char **argv)
         FILE *fp = nc ? fopen(files[f], "rb") : stdin;
         if (fp == NULL) { rc = 1; continue; }
         size_t rem = 0;
+        bool file_err = false;
         for (;;) {
             size_t got = fread(inbuf + rem, 1U, 512U - rem, fp);
             size_t total = rem + got;
@@ -442,11 +475,12 @@ int bu_cmd_iconv(int argc, char **argv)
                         --inleft;
                         continue;
                     }
+                    file_err = true;
                     rc = 1;
                     break;
                 }
             }
-            if (rc != 0) break;
+            if (file_err) break;
             if (inleft > 0 && got > 0) {
                 memmove(inbuf, pin, inleft);
                 rem = inleft;
@@ -564,39 +598,59 @@ int bu_cmd_printf(int argc, char **argv)
 
             char spec[64];
             size_t sl = 0;
+            bool seen_minus = false, seen_plus = false, seen_sp = false, seen_hash = false, seen_zero = false;
             spec[sl++] = *p++;
             while (*p == '-' || *p == '+' || *p == ' ' || *p == '#' || *p == '0') {
-                if (sl + 4U < sizeof(spec)) spec[sl++] = *p;
+                bool add = false;
+                if (*p == '-' && !seen_minus) { seen_minus = true; add = true; }
+                else if (*p == '+' && !seen_plus) { seen_plus = true; add = true; }
+                else if (*p == ' ' && !seen_sp) { seen_sp = true; add = true; }
+                else if (*p == '#' && !seen_hash) { seen_hash = true; add = true; }
+                else if (*p == '0' && !seen_zero) { seen_zero = true; add = true; }
+                if (add && sl + 6U < sizeof(spec)) spec[sl++] = *p;
                 ++p;
             }
             if (*p == '*') {
                 const char *wa = arg_idx < argc ? argv[arg_idx++] : "0";
-                int w = (int)pf_arg_ll(wa);
-                sl += (size_t)snprintf(spec + sl, sizeof(spec) - sl, "%d", w);
+                long long wll = pf_arg_ll(wa);
+                if (wll < 0) {
+                    if (!seen_minus && sl + 6U < sizeof(spec)) { spec[sl++] = '-'; seen_minus = true; }
+                    wll = (wll == LLONG_MIN) ? (long long)INT_MAX : -wll;
+                }
+                if (wll > INT_MAX) wll = INT_MAX;
+                int wn = snprintf(spec + sl, sizeof(spec) - sl, "%d", (int)wll);
+                if (wn < 0 || (size_t)wn + 6U >= sizeof(spec) - sl) return 1;
+                sl += (size_t)wn;
                 ++p;
             } else {
                 while (isdigit((unsigned char)*p)) {
-                    if (sl + 4U < sizeof(spec)) spec[sl++] = *p;
+                    if (sl + 16U < sizeof(spec)) spec[sl++] = *p;
                     ++p;
                 }
             }
             if (*p == '.') {
-                if (sl + 4U < sizeof(spec)) spec[sl++] = *p;
                 ++p;
                 if (*p == '*') {
                     const char *pa = arg_idx < argc ? argv[arg_idx++] : "0";
-                    int pr = (int)pf_arg_ll(pa);
-                    sl += (size_t)snprintf(spec + sl, sizeof(spec) - sl, "%d", pr);
+                    long long pr = pf_arg_ll(pa);
+                    if (pr >= 0) {
+                        if (pr > INT_MAX) pr = INT_MAX;
+                        int pn = snprintf(spec + sl, sizeof(spec) - sl, ".%d", (int)pr);
+                        if (pn < 0 || (size_t)pn + 6U >= sizeof(spec) - sl) return 1;
+                        sl += (size_t)pn;
+                    }
                     ++p;
                 } else {
+                    if (sl + 6U >= sizeof(spec)) return 1;
+                    spec[sl++] = '.';
                     while (isdigit((unsigned char)*p)) {
-                        if (sl + 4U < sizeof(spec)) spec[sl++] = *p;
+                        if (sl + 6U < sizeof(spec)) spec[sl++] = *p;
                         ++p;
                     }
                 }
             }
             char conv = *p;
-            if (conv == '\0') break;
+            if (conv == '\0' || sl + 4U >= sizeof(spec)) break;
             const char *arg = arg_idx < argc ? argv[arg_idx++] : "";
             if (conv == 'b') {
                 if (!pf_print_escaped(arg, true)) stop = true;
@@ -636,6 +690,7 @@ struct expr_ctx {
     int pos;
     bool syntax_err;
     bool eval_err;
+    bool suppress;
 };
 
 struct expr_val {
@@ -714,38 +769,44 @@ static struct expr_val ex_parse_colon(struct expr_ctx *c)
         struct expr_val res = ev_num(0);
 
         if (anchored != NULL) {
-            anchored[0] = '^';
-            memcpy(anchored + 1U, pat, plen + 1U);
-            regex_t re;
-            if (regcomp(&re, anchored, 0) == 0) {
-                regmatch_t pm[2];
-                if (regexec(&re, str, 2, pm, 0) == 0) {
-                    if (re.re_nsub > 0) {
-                        if (pm[1].rm_so >= 0 && pm[1].rm_eo >= pm[1].rm_so) {
-                            size_t mlen = (size_t)(pm[1].rm_eo - pm[1].rm_so);
-                            char *sub = (char *)malloc(mlen + 1U);
-                            if (sub != NULL) {
-                                memcpy(sub, str + pm[1].rm_so, mlen);
-                                sub[mlen] = '\0';
+            if (pat[0] == '^') {
+                memcpy(anchored, pat, plen + 1U);
+            } else {
+                anchored[0] = '^';
+                memcpy(anchored + 1U, pat, plen + 1U);
+            }
+            if (!c->suppress) {
+                regex_t re;
+                if (regcomp(&re, anchored, 0) == 0) {
+                    regmatch_t pm[2];
+                    if (regexec(&re, str, 2, pm, 0) == 0) {
+                        if (re.re_nsub > 0) {
+                            if (pm[1].rm_so >= 0 && pm[1].rm_eo >= pm[1].rm_so) {
+                                size_t mlen = (size_t)(pm[1].rm_eo - pm[1].rm_so);
+                                char *sub = (char *)malloc(mlen + 1U);
+                                if (sub != NULL) {
+                                    memcpy(sub, str + pm[1].rm_so, mlen);
+                                    sub[mlen] = '\0';
+                                    ev_free(&res);
+                                    res = ev_str(sub);
+                                    free(sub);
+                                }
+                            } else {
                                 ev_free(&res);
-                                res = ev_str(sub);
-                                free(sub);
+                                res = ev_str("");
                             }
                         } else {
                             ev_free(&res);
-                            res = ev_str("");
+                            res = ev_num((long long)(pm[0].rm_eo - pm[0].rm_so));
                         }
-                    } else {
+                    } else if (re.re_nsub > 0) {
                         ev_free(&res);
-                        res = ev_num((long long)(pm[0].rm_eo - pm[0].rm_so));
+                        res = ev_str("");
                     }
-                } else if (re.re_nsub > 0) {
-                    ev_free(&res);
-                    res = ev_str("");
+                    regfree(&re);
+                } else {
+                    c->syntax_err = true;
                 }
-                regfree(&re);
-            } else {
-                c->syntax_err = true;
             }
             free(anchored);
         }
@@ -763,12 +824,19 @@ static struct expr_val ex_parse_mul(struct expr_ctx *c)
         char op = ex_peek(c)[0];
         ++c->pos;
         struct expr_val rhs = ex_parse_colon(c);
-        if (!lhs.is_num || !rhs.is_num) { c->syntax_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0); }
         long long res = 0;
-        if (op == '*') res = lhs.num * rhs.num;
-        else if (rhs.num == 0) { c->eval_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0); }
-        else if (op == '/') res = lhs.num / rhs.num;
-        else res = lhs.num % rhs.num;
+        if (!c->suppress) {
+            if (!lhs.is_num || !rhs.is_num) { c->syntax_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0); }
+            if (op == '*') {
+                if (__builtin_mul_overflow(lhs.num, rhs.num, &res)) { c->eval_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0); }
+            } else if (rhs.num == 0 || (lhs.num == LLONG_MIN && rhs.num == -1)) {
+                c->eval_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0);
+            } else if (op == '/') {
+                res = lhs.num / rhs.num;
+            } else {
+                res = lhs.num % rhs.num;
+            }
+        }
         ev_free(&lhs);
         ev_free(&rhs);
         lhs = ev_num(res);
@@ -783,8 +851,14 @@ static struct expr_val ex_parse_add(struct expr_ctx *c)
         char op = ex_peek(c)[0];
         ++c->pos;
         struct expr_val rhs = ex_parse_mul(c);
-        if (!lhs.is_num || !rhs.is_num) { c->syntax_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0); }
-        long long res = (op == '+') ? (lhs.num + rhs.num) : (lhs.num - rhs.num);
+        long long res = 0;
+        if (!c->suppress) {
+            if (!lhs.is_num || !rhs.is_num) { c->syntax_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0); }
+            bool ovf = (op == '+')
+                ? __builtin_add_overflow(lhs.num, rhs.num, &res)
+                : __builtin_sub_overflow(lhs.num, rhs.num, &res);
+            if (ovf) { c->eval_err = true; ev_free(&lhs); ev_free(&rhs); return ev_num(0); }
+        }
         ev_free(&lhs);
         ev_free(&rhs);
         lhs = ev_num(res);
@@ -825,8 +899,11 @@ static struct expr_val ex_parse_and(struct expr_ctx *c)
 {
     struct expr_val lhs = ex_parse_rel(c);
     while (ex_peek(c) != NULL && strcmp(ex_peek(c), "&") == 0) {
+        bool prev_sup = c->suppress;
         ++c->pos;
+        if (!ev_truth(&lhs)) c->suppress = true;
         struct expr_val rhs = ex_parse_rel(c);
+        c->suppress = prev_sup;
         if (ev_truth(&lhs) && ev_truth(&rhs)) {
             ev_free(&rhs);
         } else {
@@ -842,13 +919,20 @@ static struct expr_val ex_parse_or(struct expr_ctx *c)
 {
     struct expr_val lhs = ex_parse_and(c);
     while (ex_peek(c) != NULL && strcmp(ex_peek(c), "|") == 0) {
+        bool prev_sup = c->suppress;
         ++c->pos;
+        if (ev_truth(&lhs)) c->suppress = true;
         struct expr_val rhs = ex_parse_and(c);
+        c->suppress = prev_sup;
         if (ev_truth(&lhs)) {
             ev_free(&rhs);
-        } else {
+        } else if (ev_truth(&rhs)) {
             ev_free(&lhs);
             lhs = rhs;
+        } else {
+            ev_free(&lhs);
+            ev_free(&rhs);
+            lhs = ev_num(0);
         }
     }
     return lhs;
@@ -917,11 +1001,45 @@ struct tst_ctx {
 
 static bool tst_or(struct tst_ctx *c);
 
+static bool tst_is_binop(const char *op)
+{
+    return strcmp(op, "=") == 0 || strcmp(op, "==") == 0 || strcmp(op, "!=") == 0
+        || strcmp(op, "-eq") == 0 || strcmp(op, "-ne") == 0 || strcmp(op, "-gt") == 0
+        || strcmp(op, "-ge") == 0 || strcmp(op, "-lt") == 0 || strcmp(op, "-le") == 0;
+}
+
+static bool tst_eval_binop(struct tst_ctx *c, const char *a, const char *op, const char *b)
+{
+    if (strcmp(op, "=") == 0 || strcmp(op, "==") == 0) return strcmp(a, b) == 0;
+    if (strcmp(op, "!=") == 0) return strcmp(a, b) != 0;
+    long la = 0, lb = 0;
+    if (!bu_parse_long(a, &la) || !bu_parse_long(b, &lb)) { c->err = true; return false; }
+    if (strcmp(op, "-eq") == 0) return la == lb;
+    if (strcmp(op, "-ne") == 0) return la != lb;
+    if (strcmp(op, "-gt") == 0) return la > lb;
+    if (strcmp(op, "-ge") == 0) return la >= lb;
+    if (strcmp(op, "-lt") == 0) return la < lb;
+    return la <= lb;
+}
+
 static bool tst_primary(struct tst_ctx *c)
 {
     if (c->pos >= c->argc) { c->err = true; return false; }
     const char *a = c->argv[c->pos];
+    int rem = c->argc - c->pos;
 
+    /* POSIX 1-argument rule: non-empty string is true even for "!" or "(". */
+    if (rem == 1) {
+        ++c->pos;
+        return a[0] != '\0';
+    }
+    /* Check binary primary BEFORE "!" / "(" so [ ! = ! ] and [ "(" = "(" ] work. */
+    if (rem >= 3 && tst_is_binop(c->argv[c->pos + 1])) {
+        const char *op = c->argv[c->pos + 1];
+        const char *b = c->argv[c->pos + 2];
+        c->pos += 3;
+        return tst_eval_binop(c, a, op, b);
+    }
     if (strcmp(a, "(") == 0) {
         ++c->pos;
         bool r = tst_or(c);
@@ -933,27 +1051,7 @@ static bool tst_primary(struct tst_ctx *c)
         ++c->pos;
         return !tst_primary(c);
     }
-    if (c->pos + 2 < c->argc) {
-        const char *op = c->argv[c->pos + 1];
-        const char *b = c->argv[c->pos + 2];
-        if (strcmp(op, "=") == 0 || strcmp(op, "==") == 0) { c->pos += 3; return strcmp(a, b) == 0; }
-        if (strcmp(op, "!=") == 0) { c->pos += 3; return strcmp(a, b) != 0; }
-        if (
-            strcmp(op, "-eq") == 0 || strcmp(op, "-ne") == 0 || strcmp(op, "-gt") == 0
-            || strcmp(op, "-ge") == 0 || strcmp(op, "-lt") == 0 || strcmp(op, "-le") == 0
-        ) {
-            long la = 0, lb = 0;
-            if (!bu_parse_long(a, &la) || !bu_parse_long(b, &lb)) { c->err = true; return false; }
-            c->pos += 3;
-            if (strcmp(op, "-eq") == 0) return la == lb;
-            if (strcmp(op, "-ne") == 0) return la != lb;
-            if (strcmp(op, "-gt") == 0) return la > lb;
-            if (strcmp(op, "-ge") == 0) return la >= lb;
-            if (strcmp(op, "-lt") == 0) return la < lb;
-            return la <= lb;
-        }
-    }
-    if (a[0] == '-' && a[1] != '\0' && a[2] == '\0' && c->pos + 1 < c->argc) {
+    if (a[0] == '-' && a[1] != '\0' && a[2] == '\0' && rem >= 2) {
         const char *arg = c->argv[c->pos + 1];
         struct stat st;
         char f = a[1];

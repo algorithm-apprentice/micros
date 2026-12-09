@@ -91,6 +91,9 @@ void psh_vars_init(struct psh_shell *sh)
     if (getcwd(cwd, sizeof(cwd)) != NULL) {
         (void)psh_var_set(sh, "PWD", cwd, false);
     }
+    if (psh_var_get(sh, "OPTIND") == NULL) {
+        (void)psh_var_set(sh, "OPTIND", "1", false);
+    }
 }
 
 void psh_vars_free(struct psh_shell *sh)
@@ -155,6 +158,10 @@ bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool
     v->value = vdup;
     if (mark_export) {
         v->exported = true;
+    }
+    if (!sh->in_getopts && strcmp(name, "OPTIND") == 0) {
+        sh->getopts_char_off = 0;
+        sh->getopts_last_ind = 0;
     }
     return true;
 }

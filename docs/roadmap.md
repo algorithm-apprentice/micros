@@ -282,17 +282,18 @@ and Unicode-pivoted `<iconv.h>` character-set conversion across UTF-8, ASCII,
 ISO-8859-1, ISO-8859-15, UTF-16*, UTF-32*, and UCS-2*
 ([ADR-0195](adr/0195-posix-wchar-wctype-iconv-and-utf8-locale.md),
 `posix-wchar-iconv`, `posix-conformance-workload`, `test-qemu-posix-conformance`).
-The eighth and final post-matrix closure closes `NYI-07` by completing `/bin/sh`
-Base builtins (`getopts`, `times`, `type`, `hash`, `alias`, `unalias`) and
-adding the pure-POSIX multi-call suites `/bin/lutils` (`ed`, `bc`, `m4`, 20
-pages) and `/bin/butils` (all 48 remaining mandatory Base text, binary,
-formatting, filesystem, terminal, locale, process, and spool/mail utilities, 29
-pages), promoting the capability matrix to `posix_2024_complete` and closing
-`SOM-28` with zero mandatory `not_yet_implemented` rows and zero option
-`subprofile_gaps`
+The eighth post-matrix closure delivers the remaining `/bin/sh` Base builtins
+(`getopts`, `times`, `type`, `hash`, `alias`, `unalias`) and adds the
+pure-POSIX multi-call suites `/bin/lutils` (`ed`, `bc`, `m4`, 22 pages) and
+`/bin/butils` (48 remaining mandatory Base text, binary, formatting,
+filesystem, terminal, locale, process, and spool/mail utilities, 30 pages),
+narrowing `NYI-07` to `NYI-07b` (service-backed `df` `statvfs` and
+`nice`/`renice` priority) while retaining honest `SOM-28: subprofile_verified`
+tracking per ADR-0081
 ([ADR-0196](adr/0196-complete-posix-2024-base-utilities-and-full-conformance.md),
-`posix-lang-utils`, `posix-base-utils`, `test-qemu-posix-shell`,
-`test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`).
+`posix-shell`, `posix-lang-utils`, `posix-base-utils`,
+`test-qemu-posix-shell`, `test-qemu-posix-lang-utils`,
+`test-qemu-posix-base-utils`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
@@ -301,7 +302,7 @@ pages), promoting the capability matrix to `posix_2024_complete` and closing
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestones 7-11 (`SOM-01`..`SOM-28`) complete (`posix_2024_complete`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 21 POSIX.1-2024 System Interfaces families and 24 claimed Option Groups, 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md), [ADR-0196](adr/0196-complete-posix-2024-base-utilities-and-full-conformance.md)) | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 22 System Interfaces families and 24 complete Option Groups, 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md), [ADR-0196](adr/0196-complete-posix-2024-base-utilities-and-full-conformance.md)); full ADR-0081 complete-POSIX exit awaits only `NYI-07b` (service-backed `df` `statvfs` and `nice`/`renice` priority) | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

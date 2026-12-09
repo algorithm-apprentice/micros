@@ -61,26 +61,31 @@ size margins and isolated host and QEMU verification.
      existing file-type predicates.
    - All new utilities compile strictly against `include/posix/` with zero
      project-private headers and stay within the 31-page static ELF budget
-     (`/bin/lutils`: 20 pages, `/bin/butils`: 29 pages).
+     (`/bin/lutils`: 22 pages, `/bin/butils`: 30 pages).
 
-4. **Dedicated native and RISC-V64 QEMU verification and full conformance exit**:
+4. **Dedicated native and RISC-V64 QEMU verification and honest ADR-0081 tracking**:
    - Add host ASan/UBSan CTest targets `posix_lang_utils_test`
-     (`posix-lang-utils`) and `posix_base_utils_test` (`posix-base-utils`).
+     (`posix-lang-utils`) and `posix_base_utils_test` (`posix-base-utils`),
+     and expand `posix_shell_test` (`posix-shell`) to test all new `/bin/sh`
+     builtins and alias expansion under ASan/UBSan.
    - Add RISC-V64 QEMU workflows `test-qemu-posix-lang-utils` (`/bin/lutils` +
-     `/sbin/lutilstest`) and `test-qemu-posix-base-utils` (`/bin/butils` +
-     `/sbin/butilstest`), verifying exact transcripts and `resources=baseline`.
-   - Remove `NYI-07` from `docs/conformance/posix-2024-capability-matrix.json`,
-     leaving zero mandatory Base `not_yet_implemented` rows and zero
-     `subprofile_gaps`, and promote `conformance_scope` to
-     `"posix_2024_complete"` and `SOM-28` to `"complete"` (retaining honest
-     classification of unclaimed optional groups `OPT-01`..`OPT-05`, XSI
-     `XSI-01`, ISO C conditional items `COND-01`..`COND-02`, and permanent
-     non-prerequisites `FUT-01` per ADR-0081).
+     `/sbin/lutilstest`, 22/31 pages) and `test-qemu-posix-base-utils`
+     (`/bin/butils` + `/sbin/butilstest`, 30/31 pages), verifying exact
+     transcripts and `resources=baseline`.
+   - Replace the broad `NYI-07` entry in
+     `docs/conformance/posix-2024-capability-matrix.json` with a narrowly
+     scoped `NYI-07b` row tracking the remaining server-backed system calls
+     needed for full non-stub `df` (`<sys/statvfs.h>` over VFS/RAMFS/MFS) and
+     `nice`/`renice` (PM/SCHED `SET_NICE` + `nice`/`getpriority`/`setpriority`),
+     honestly retaining `conformance_scope: "posix_2024_subprofile_baseline"`
+     and `SOM-28: "subprofile_verified"` per ADR-0081 until `NYI-07b` closes.
 
 ## Consequences
 
-- `micros` satisfies the complete mandatory Base IEEE Std 1003.1-2024
-  (POSIX.1-2024) System Interfaces and Shell & Utilities profile with
-  machine-audited matrix checks, native ASan/UBSan unit suites, dual-target
-  unchanged conformance workload, and RISC-V64 QEMU end-to-end evidence.
-- `SOM-01`..`SOM-28` are all marked `complete`.
+- All mandatory POSIX.1-2024 Base shell builtins and userland utilities exist
+  in pure standard POSIX C17 suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`,
+  `/bin/lutils`, `/bin/butils`) plus `/bin/ps`, verified by host ASan/UBSan
+  tests and RISC-V64 QEMU end-to-end workflows.
+- `NYI-07b` isolates the final server/libc dependency (`statvfs` + scheduling
+  priority) required before promoting `conformance_scope` to
+  `"posix_2024_complete"` and `SOM-28` to `"complete"`.

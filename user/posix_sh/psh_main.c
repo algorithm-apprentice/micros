@@ -62,6 +62,7 @@ char *psh_read_fd_all(int fd)
     return buf;
 }
 
+#ifndef MICROS_HOST_TEST
 static int psh_read_interactive_line(char *buf, size_t cap)
 {
     size_t len = 0;
@@ -206,3 +207,4 @@ int main(int argc, char *argv[])
     }
     return psh_finish(sh, exit_rc);
 }
+#endif

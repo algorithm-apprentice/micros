@@ -197,8 +197,10 @@ static void m4_set_macro(
             st->macros = nm;
             st->macro_cap = nc;
         }
+        char *ndup = m4_strdup(name, strlen(name));
+        if (ndup == NULL) return;
         m = &st->macros[st->macro_count++];
-        m->name = m4_strdup(name, strlen(name));
+        m->name = ndup;
         m->top = NULL;
     }
     if (!push && m->top != NULL) {
@@ -235,6 +237,7 @@ static void m4_undefine(struct m4_state *st, const char *name, bool pop_only)
 struct m4_eval_ctx {
     const char *p;
     bool err;
+    bool suppress;
 };
 
 static int64_t m4_eval_or(struct m4_eval_ctx *c);
@@ -256,8 +259,12 @@ static int64_t m4_eval_primary(struct m4_eval_ctx *c)
         return v;
     }
     if (*c->p == '+') { ++c->p; return m4_eval_primary(c); }
-    if (*c->p == '-') { ++c->p; return -m4_eval_primary(c); }
-    if (*c->p == '~') { ++c->p; return ~m4_eval_primary(c); }
+    if (*c->p == '-') {
+        ++c->p;
+        uint64_t uv = (uint64_t)m4_eval_primary(c);
+        return (int64_t)(0ULL - uv);
+    }
+    if (*c->p == '~') { ++c->p; return (int64_t)(~(uint64_t)m4_eval_primary(c)); }
     if (*c->p == '!') { ++c->p; return m4_eval_primary(c) == 0 ? 1 : 0; }
     if (isdigit((unsigned char)*c->p)) {
         char *end = NULL;
@@ -277,17 +284,22 @@ static int64_t m4_eval_mul(struct m4_eval_ctx *c)
         m4_eval_ws(c);
         if (*c->p == '*' && c->p[1] != '*') {
             ++c->p;
-            v *= m4_eval_primary(c);
+            int64_t r = m4_eval_primary(c);
+            v = (int64_t)((uint64_t)v * (uint64_t)r);
         } else if (*c->p == '/') {
             ++c->p;
             int64_t r = m4_eval_primary(c);
-            if (r == 0) { c->err = true; return 0; }
-            v /= r;
+            if (!c->suppress) {
+                if (r == 0 || (v == INT64_MIN && r == -1)) { c->err = true; return 0; }
+                v /= r;
+            }
         } else if (*c->p == '%') {
             ++c->p;
             int64_t r = m4_eval_primary(c);
-            if (r == 0) { c->err = true; return 0; }
-            v %= r;
+            if (!c->suppress) {
+                if (r == 0 || (v == INT64_MIN && r == -1)) { c->err = true; return 0; }
+                v %= r;
+            }
         } else {
             break;
         }
@@ -301,9 +313,17 @@ static int64_t m4_eval_add(struct m4_eval_ctx *c)
 
     for (;;) {
         m4_eval_ws(c);
-        if (*c->p == '+') { ++c->p; v += m4_eval_mul(c); }
-        else if (*c->p == '-') { ++c->p; v -= m4_eval_mul(c); }
-        else break;
+        if (*c->p == '+') {
+            ++c->p;
+            int64_t r = m4_eval_mul(c);
+            v = (int64_t)((uint64_t)v + (uint64_t)r);
+        } else if (*c->p == '-') {
+            ++c->p;
+            int64_t r = m4_eval_mul(c);
+            v = (int64_t)((uint64_t)v - (uint64_t)r);
+        } else {
+            break;
+        }
     }
     return v;
 }
@@ -351,6 +371,7 @@ static int64_t m4_eval_eq(struct m4_eval_ctx *c)
     for (;;) {
         m4_eval_ws(c);
         if (c->p[0] == '=' && c->p[1] == '=') { c->p += 2; v = v == m4_eval_rel(c) ? 1 : 0; }
+        else if (c->p[0] == '=') { ++c->p; v = v == m4_eval_rel(c) ? 1 : 0; }
         else if (c->p[0] == '!' && c->p[1] == '=') { c->p += 2; v = v != m4_eval_rel(c) ? 1 : 0; }
         else break;
     }
@@ -400,8 +421,11 @@ static int64_t m4_eval_and(struct m4_eval_ctx *c)
     for (;;) {
         m4_eval_ws(c);
         if (c->p[0] == '&' && c->p[1] == '&') {
+            bool prev_sup = c->suppress;
             c->p += 2;
+            if (v == 0) c->suppress = true;
             int64_t r = m4_eval_bitor(c);
+            c->suppress = prev_sup;
             v = (v != 0 && r != 0) ? 1 : 0;
         } else {
             break;
@@ -417,8 +441,11 @@ static int64_t m4_eval_or(struct m4_eval_ctx *c)
     for (;;) {
         m4_eval_ws(c);
         if (c->p[0] == '|' && c->p[1] == '|') {
+            bool prev_sup = c->suppress;
             c->p += 2;
+            if (v != 0) c->suppress = true;
             int64_t r = m4_eval_and(c);
+            c->suppress = prev_sup;
             v = (v != 0 || r != 0) ? 1 : 0;
         } else {
             break;
@@ -479,8 +506,8 @@ static void m4_invoke_builtin(
         }
         break;
     case MB_DEFN:
-        for (size_t i = 1; i < argc; ++i) {
-            struct m4_macro *m = m4_find_macro(st, argv[i]);
+        for (size_t i = argc; i > 1U; --i) {
+            struct m4_macro *m = m4_find_macro(st, argv[i - 1U]);
             if (m != NULL && m->top != NULL && !m->top->is_builtin && m->top->body != NULL) {
                 m4_pushback_str(st, st->rquote, strlen(st->rquote));
                 m4_pushback_str(st, m->top->body, strlen(m->top->body));
@@ -589,19 +616,17 @@ static void m4_invoke_builtin(
         m4_pushback_str(st, num, strlen(num));
         break;
     case MB_EVAL: {
-        struct m4_eval_ctx ec = {.p = a1, .err = false};
+        struct m4_eval_ctx ec = {.p = a1, .err = false, .suppress = false};
         int64_t v = m4_eval_or(&ec);
         int radix = (argc >= 3 && a2[0] != '\0') ? atoi(a2) : 10;
         int minw = (argc >= 4 && a3[0] != '\0') ? atoi(a3) : 1;
 
-        if (ec.err || radix < 2 || radix > 36) {
+        m4_eval_ws(&ec);
+        if (ec.err || *ec.p != '\0' || radix < 2 || radix > 36) {
             st->error = true;
             break;
         }
-        if (radix == 10) {
-            (void)snprintf(num, sizeof(num), "%0*lld", minw > 0 ? minw : 1, (long long)v);
-            m4_pushback_str(st, num, strlen(num));
-        } else {
+        {
             uint64_t mag = v < 0 ? (uint64_t)(-(v + 1)) + 1U : (uint64_t)v;
             char rev[68];
             int rn = 0;
@@ -923,10 +948,28 @@ static void m4_process_stream(struct m4_state *st, FILE *in, struct m4_buf *capt
             }
             struct m4_macro *m = m4_find_macro(st, ident.data);
             if (m != NULL && m->top != NULL && st->expansions < M4_MAX_EXPANSIONS) {
-                ++st->expansions;
                 /* Snapshot top before collecting args (args might redefine macros). */
                 bool is_b = m->top->is_builtin;
                 int bid = m->top->builtin_id;
+                bool needs_paren = is_b && (
+                    bid == MB_DEFINE || bid == MB_UNDEFINE || bid == MB_DEFN
+                    || bid == MB_PUSHDEF || bid == MB_POPDEF || bid == MB_IFDEF
+                    || bid == MB_IFELSE || bid == MB_SHIFT || bid == MB_EVAL
+                    || bid == MB_INCR || bid == MB_DECR || bid == MB_LEN
+                    || bid == MB_INDEX || bid == MB_SUBSTR || bid == MB_TRANSLIT
+                    || bid == MB_INCLUDE || bid == MB_SINCLUDE || bid == MB_SYSCMD
+                    || bid == MB_MAKETEMP || bid == MB_ERRPRINT || bid == MB_M4WRAP
+                );
+                if (needs_paren) {
+                    int peek = m4_getc(st, in);
+                    if (peek != EOF) m4_pushback_char(st, (char)peek);
+                    if (peek != '(') {
+                        m4_emit(st, capture, ident.data, ident.len);
+                        m4_buf_free(&ident);
+                        continue;
+                    }
+                }
+                ++st->expansions;
                 char *body_copy = (!is_b && m->top->body != NULL)
                     ? m4_strdup(m->top->body, strlen(m->top->body)) : NULL;
                 char **argv = NULL;

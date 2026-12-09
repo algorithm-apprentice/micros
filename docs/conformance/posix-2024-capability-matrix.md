@@ -6,16 +6,16 @@ and verified automatically by `tools/check_posix_conformance.py` and
 
 - Schema version: `1.0`
 - Target standard: `IEEE Std 1003.1-2024 (Base Specifications, Issue 8)`
-- Conformance scope: `posix_2024_complete`
+- Conformance scope: `posix_2024_subprofile_baseline`
 - Target architecture: `riscv64 (RV64IMAC, Sv39, single hart, QEMU virt + OpenSBI)`
-- Governing ADR: [ADR-0196](../adr/0196-complete-posix-2024-base-utilities-and-full-conformance.md)
+- Governing ADR: [ADR-0188](../adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
 - `_XOPEN_UNIX` claimed: `no`
 - System interface families verified: `22`
 - Claimed POSIX option groups verified: `24` (`24` complete, `0` subprofile)
-- Mandatory Base rows marked `not_yet_implemented`: `0`
+- Mandatory Base rows marked `not_yet_implemented`: `1`
 - Optional / XSI / conditional / future rows documented: `9`
-- Staged-omission manifest (`SOM-01`..`SOM-28`): `28/28` complete (`SOM-28`: `complete`)
+- Staged-omission manifest (`SOM-01`..`SOM-28`): `27/28` complete (`SOM-28`: `subprofile_verified`)
 
 ## Claimed Feature-Test Macros and `sysconf()` Profile
 
@@ -128,6 +128,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 
 | ID | Classification | Surface | Normative POSIX.1-2024 Condition / Scope |
 | --- | --- | --- | --- |
+| `NYI-07b` | `not_yet_implemented` | Service-backed filesystem capacity reporting for df (<sys/statvfs.h> statvfs/fstatvfs over VFS/RAMFS/MFS) and scheduling-priority backing for nice/renice (PM/SCHED SET_NICE + nice/getpriority/setpriority) | Mandatory Base utilities df, nice, and renice in IEEE Std 1003.1-2024 require live filesystem-usage and process-priority server interfaces beyond placeholder reporting |
 | `OPT-01` | `unclaimed_optional` | Prioritized and Synchronized I/O (O_DSYNC/O_RSYNC, fdatasync) | Optional IEEE Std 1003.1-2024 Option Groups PIO, SIO (_POSIX_PRIORITIZED_IO = -1, _POSIX_SYNCHRONIZED_IO = -1) |
 | `OPT-02` | `unclaimed_optional` | POSIX Spawn (<spawn.h>), Memory Locking (mlock/mlockall), and Typed Memory Objects | Optional IEEE Std 1003.1-2024 Option Groups SPN, ML, TYM (_POSIX_SPAWN = -1, _POSIX_MEMLOCK = -1, _POSIX_TYPED_MEMORY_OBJECTS = -1) |
 | `OPT-03` | `unclaimed_optional` | IPv6 Socket Transport and Raw Sockets | Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (_POSIX_IPV6 = -1, _POSIX_RAW_SOCKETS = -1); AF_INET loopback TCP/UDP and AF_UNIX are verified |
@@ -188,10 +189,10 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-14` | `complete` | ADR-0155, ADR-0158, ADR-0175 | `vm-core`, `vm-dynamic`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-mfs-root`, `test-qemu-posix-conformance` |
 | `SOM-15` | `complete` | ADR-0176 | `posix-libc`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
 | `SOM-16` | `complete` | ADR-0178 | `vfs-core`, `posix-libc`, `posix-conformance-workload` | `test-qemu-sockets`, `test-qemu-posix-conformance` |
-| `SOM-17` | `complete` | ADR-0164, ADR-0167, ADR-0174, ADR-0175, ADR-0176, ADR-0177, ADR-0178, ADR-0183, ADR-0184, ADR-0185 | `posix-libc`, `posix-sysdb`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
+| `SOM-17` | `complete` | ADR-0164, ADR-0167, ADR-0174, ADR-0175, ADR-0176, ADR-0177, ADR-0178, ADR-0183, ADR-0184, ADR-0185, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195 | `posix-libc`, `posix-sysdb`, `posix-dlfcn`, `posix-math`, `posix-time`, `posix-wchar-iconv`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-dlfcn`, `test-qemu-math`, `test-qemu-rt-signals`, `test-qemu-aio`, `test-qemu-posix-conformance` |
 | `SOM-18` | `complete` | ADR-0165, ADR-0186, ADR-0196 | `posix-shell` | `test-qemu-posix-shell` |
 | `SOM-19` | `complete` | ADR-0166, ADR-0185, ADR-0187, ADR-0196 | `posix-utils`, `posix-ext-utils`, `posix-lang-utils`, `posix-base-utils` | `test-qemu-posix-utils`, `test-qemu-posix-ext-utils`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-sysinfo` |
-| `SOM-20` | `complete` | ADR-0167 | `posix-sysdb` | `test-qemu-posix-libc` |
+| `SOM-20` | `complete` | ADR-0167, ADR-0195 | `posix-sysdb`, `posix-wchar-iconv` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
 | `SOM-21` | `complete` | ADR-0185 | `load-accounting`, `sched-control`, `sched-core`, `pm-service-requests`, `posix-libc`, `posix-utils` | `test-qemu-sysinfo` |
 | `SOM-22` | `complete` | ADR-0185 | `pm-lifecycle`, `pm-service-requests`, `rs-core`, `init-shell-user` | `test-qemu-sysinfo` |
 | `SOM-23` | `complete` | ADR-0180 | `ipc-async`, `user-runtime`, `endpoint-profile`, `ipc-model` | `test-qemu-ipc-async` |
@@ -199,4 +200,4 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-25` | `complete` | ADR-0182 | `grant-ext`, `user-runtime` | `test-qemu-grant-ext` |
 | `SOM-26` | `complete` | ADR-0183 | `kernel-objects`, `scheduler-core`, `vfs-core`, `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-ptrace-coredump` |
 | `SOM-27` | `complete` | ADR-0184 | `pm-lifecycle`, `pm-coordinator`, `vfs-core`, `vfs-service-core`, `vfs-mfs`, `rs-core`, `posix-libc` | `test-qemu-shutdown` |
-| `SOM-28` | `complete` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils` |
+| `SOM-28` | `subprofile_verified` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils` |

@@ -151,6 +151,15 @@ static bool join_split_fields(const char *line, char sep, struct join_rec *rec)
     return true;
 }
 
+static void join_free_all(struct join_rec *arr, size_t n)
+{
+    for (size_t i = 0; i < n; ++i) {
+        free(arr[i].raw);
+        free(arr[i].fields);
+    }
+    free(arr);
+}
+
 static bool join_read_all(FILE *fp, char sep, struct join_rec **out, size_t *n_out)
 {
     struct join_rec *arr = NULL;
@@ -159,31 +168,39 @@ static bool join_read_all(FILE *fp, char sep, struct join_rec **out, size_t *n_o
     size_t lcap = 0, llen = 0;
     int r;
 
+    *out = NULL;
+    *n_out = 0;
     while ((r = bu_read_line(fp, &lbuf, &lcap, &llen)) > 0) {
         bu_strip_nl(lbuf, &llen);
         if (n == cap) {
             size_t nc = cap == 0 ? 16U : cap * 2U;
             struct join_rec *na = (struct join_rec *)realloc(arr, nc * sizeof(*na));
-            if (na == NULL) { free(lbuf); return false; }
+            if (na == NULL) {
+                free(lbuf);
+                join_free_all(arr, n);
+                return false;
+            }
             arr = na;
             cap = nc;
         }
-        if (!join_split_fields(lbuf, sep, &arr[n])) { free(lbuf); return false; }
+        arr[n] = (struct join_rec){0};
+        if (!join_split_fields(lbuf, sep, &arr[n])) {
+            free(lbuf);
+            free(arr[n].raw);
+            free(arr[n].fields);
+            join_free_all(arr, n);
+            return false;
+        }
         ++n;
     }
     free(lbuf);
+    if (r < 0) {
+        join_free_all(arr, n);
+        return false;
+    }
     *out = arr;
     *n_out = n;
-    return r >= 0;
-}
-
-static void join_free_all(struct join_rec *arr, size_t n)
-{
-    for (size_t i = 0; i < n; ++i) {
-        free(arr[i].raw);
-        free(arr[i].fields);
-    }
-    free(arr);
+    return true;
 }
 
 static const char *join_field(const struct join_rec *r, size_t idx, const char *empty)
@@ -700,7 +717,7 @@ int bu_cmd_expand(int argc, char **argv)
             } else {
                 (void)putchar(ch);
                 if (ch == '\n') col = 0;
-                else if (ch == '\b' && col > 0) --col;
+                else if (ch == '\b') { if (col > 0) --col; }
                 else ++col;
             }
         }
@@ -744,18 +761,20 @@ int bu_cmd_unexpand(int argc, char **argv)
             while (p < llen) {
                 if ((leading || all) && (lbuf[p] == ' ' || lbuf[p] == '\t')) {
                     size_t start_col = col;
+                    size_t run_start = p;
+                    bool has_tab = false;
                     while (p < llen && (lbuf[p] == ' ' || lbuf[p] == '\t')) {
-                        if (lbuf[p] == '\t') col = next_tab_col(col, stops, nstops);
+                        if (lbuf[p] == '\t') { col = next_tab_col(col, stops, nstops); has_tab = true; }
                         else ++col;
                         ++p;
                     }
-                    if (col - start_col == 1U) {
-                        (void)putchar(' ');
+                    if (p - run_start == 1U) {
+                        (void)putchar(lbuf[run_start]);
                     } else {
                         size_t c = start_col;
                         while (c < col) {
                             size_t nxt = next_tab_col(c, stops, nstops);
-                            if (nxt <= col && nxt > c) {
+                            if (nxt <= col && (nxt - c > 1U || (has_tab && nxt > c))) {
                                 (void)putchar('\t');
                                 c = nxt;
                             } else {
@@ -767,7 +786,7 @@ int bu_cmd_unexpand(int argc, char **argv)
                 } else {
                     leading = false;
                     (void)putchar(lbuf[p]);
-                    if (lbuf[p] == '\b' && col > 0) --col;
+                    if (lbuf[p] == '\b') { if (col > 0) --col; }
                     else if (lbuf[p] != '\n') ++col;
                     ++p;
                 }
@@ -865,8 +884,10 @@ static size_t ts_intern(struct ts_node **nodes, size_t *count, size_t *cap, cons
         *nodes = nn;
         *cap = nc;
     }
+    char *ndup = bu_strdup(name, strlen(name));
+    if (ndup == NULL) return SIZE_MAX;
     size_t idx = (*count)++;
-    (*nodes)[idx] = (struct ts_node){.name = bu_strdup(name, strlen(name))};
+    (*nodes)[idx] = (struct ts_node){.name = ndup};
     return idx;
 }
 
@@ -1005,6 +1026,200 @@ static const char *patch_strip_path(const char *raw, int strip)
     return p;
 }
 
+static bool patch_parse_normal_hdr(
+    const char *s,
+    long *a1,
+    long *a2,
+    char *cmd_out,
+    long *b1,
+    long *b2
+)
+{
+    char *end = NULL;
+    if (!isdigit((unsigned char)*s)) return false;
+    *a1 = strtol(s, &end, 10);
+    *a2 = *a1;
+    if (*end == ',') {
+        s = end + 1;
+        if (!isdigit((unsigned char)*s)) return false;
+        *a2 = strtol(s, &end, 10);
+    }
+    if (*end != 'a' && *end != 'd' && *end != 'c') return false;
+    *cmd_out = *end++;
+    if (!isdigit((unsigned char)*end)) return false;
+    *b1 = strtol(end, &end, 10);
+    *b2 = *b1;
+    if (*end == ',') {
+        s = end + 1;
+        if (!isdigit((unsigned char)*s)) return false;
+        *b2 = strtol(s, &end, 10);
+    }
+    return *end == '\0';
+}
+
+static bool patch_apply_one_file(
+    const struct patch_lines *pl,
+    size_t start_idx,
+    size_t end_idx,
+    const char *target,
+    const char *out_path,
+    bool reverse
+)
+{
+    struct patch_lines orig = {0};
+    struct patch_lines res = {0};
+    FILE *tf = fopen(target, "r");
+    bool ok = true;
+
+    if (tf != NULL) {
+        char *lbuf = NULL;
+        size_t lcap = 0, llen = 0;
+        int rr;
+        while ((rr = bu_read_line(tf, &lbuf, &lcap, &llen)) > 0) {
+            bu_strip_nl(lbuf, &llen);
+            if (!pl_push(&orig, lbuf, llen)) { ok = false; break; }
+        }
+        if (rr < 0) ok = false;
+        free(lbuf);
+        (void)fclose(tf);
+    }
+
+    size_t orig_pos = 0;
+    size_t idx = start_idx;
+    while (ok && idx < end_idx) {
+        if (strncmp(pl->items[idx], "@@ ", 3) == 0) {
+            long a1 = 0, c1 = 1, a2 = 0, c2 = 1;
+            const char *p = pl->items[idx] + 3;
+            if (*p == '-') ++p;
+            a1 = strtol(p, (char **)&p, 10);
+            if (*p == ',') c1 = strtol(p + 1, (char **)&p, 10);
+            while (*p == ' ') ++p;
+            if (*p == '+') ++p;
+            a2 = strtol(p, (char **)&p, 10);
+            if (*p == ',') c2 = strtol(p + 1, (char **)&p, 10);
+
+            long rem_old = reverse ? c2 : c1;
+            long rem_new = reverse ? c1 : c2;
+            long base = reverse ? a2 : a1;
+            size_t start_line = (size_t)(base > 0 ? base - 1L : 0L);
+
+            if (rem_old < 0 || rem_new < 0 || start_line < orig_pos || start_line > orig.count) {
+                ok = false;
+                break;
+            }
+            while (orig_pos < start_line) {
+                if (!pl_push(&res, orig.items[orig_pos], strlen(orig.items[orig_pos]))) { ok = false; break; }
+                ++orig_pos;
+            }
+            ++idx;
+            while (ok && idx < end_idx && (rem_old > 0 || rem_new > 0)) {
+                const char *ln = pl->items[idx];
+                char tag = ln[0];
+                if (tag == '\\') { ++idx; continue; }
+                if (reverse) {
+                    if (tag == '+') tag = '-';
+                    else if (tag == '-') tag = '+';
+                }
+                if (tag == ' ') {
+                    if (rem_old <= 0 || rem_new <= 0 || orig_pos >= orig.count
+                        || strcmp(orig.items[orig_pos], ln + 1) != 0) {
+                        ok = false; break;
+                    }
+                    if (!pl_push(&res, orig.items[orig_pos], strlen(orig.items[orig_pos]))) { ok = false; break; }
+                    ++orig_pos;
+                    --rem_old;
+                    --rem_new;
+                } else if (tag == '-') {
+                    if (rem_old <= 0 || orig_pos >= orig.count
+                        || strcmp(orig.items[orig_pos], ln + 1) != 0) {
+                        ok = false; break;
+                    }
+                    ++orig_pos;
+                    --rem_old;
+                } else if (tag == '+') {
+                    if (rem_new <= 0) { ok = false; break; }
+                    if (!pl_push(&res, ln + 1, strlen(ln + 1))) { ok = false; break; }
+                    --rem_new;
+                } else {
+                    ok = false;
+                    break;
+                }
+                ++idx;
+            }
+            if (rem_old != 0 || rem_new != 0) ok = false;
+            continue;
+        }
+        /* Normal diff hunk: <a1>[,<a2>](a|d|c)<b1>[,<b2>] */
+        long a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+        char ncmd = 0;
+        if (patch_parse_normal_hdr(pl->items[idx], &a1, &a2, &ncmd, &b1, &b2)) {
+            long del_cnt = (ncmd == 'a') ? 0 : (a2 - a1 + 1L);
+            long add_cnt = (ncmd == 'd') ? 0 : (b2 - b1 + 1L);
+            size_t start_line;
+            if (!reverse) {
+                start_line = (ncmd == 'a') ? (size_t)a1 : (size_t)(a1 > 0 ? a1 - 1L : 0L);
+            } else {
+                start_line = (ncmd == 'd') ? (size_t)b1 : (size_t)(b1 > 0 ? b1 - 1L : 0L);
+            }
+            if (start_line < orig_pos || start_line > orig.count) { ok = false; break; }
+            while (orig_pos < start_line) {
+                if (!pl_push(&res, orig.items[orig_pos], strlen(orig.items[orig_pos]))) { ok = false; break; }
+                ++orig_pos;
+            }
+            ++idx;
+            struct patch_lines old_sec = {0}, new_sec = {0};
+            for (long k = 0; ok && k < del_cnt; ++k) {
+                if (idx >= end_idx || strncmp(pl->items[idx], "< ", 2) != 0) { ok = false; break; }
+                if (!pl_push(&old_sec, pl->items[idx] + 2, strlen(pl->items[idx] + 2))) { ok = false; break; }
+                ++idx;
+            }
+            if (ok && ncmd == 'c') {
+                if (idx >= end_idx || strcmp(pl->items[idx], "---") != 0) ok = false;
+                else ++idx;
+            }
+            for (long k = 0; ok && k < add_cnt; ++k) {
+                if (idx >= end_idx || strncmp(pl->items[idx], "> ", 2) != 0) { ok = false; break; }
+                if (!pl_push(&new_sec, pl->items[idx] + 2, strlen(pl->items[idx] + 2))) { ok = false; break; }
+                ++idx;
+            }
+            const struct patch_lines *expect = reverse ? &new_sec : &old_sec;
+            const struct patch_lines *insert = reverse ? &old_sec : &new_sec;
+            for (size_t k = 0; ok && k < expect->count; ++k) {
+                if (orig_pos >= orig.count || strcmp(orig.items[orig_pos], expect->items[k]) != 0) {
+                    ok = false; break;
+                }
+                ++orig_pos;
+            }
+            for (size_t k = 0; ok && k < insert->count; ++k) {
+                if (!pl_push(&res, insert->items[k], strlen(insert->items[k]))) { ok = false; break; }
+            }
+            pl_free(&old_sec);
+            pl_free(&new_sec);
+            continue;
+        }
+        ++idx;
+    }
+    while (ok && orig_pos < orig.count) {
+        if (!pl_push(&res, orig.items[orig_pos], strlen(orig.items[orig_pos]))) { ok = false; break; }
+        ++orig_pos;
+    }
+    if (ok) {
+        const char *dest = out_path != NULL ? out_path : target;
+        FILE *of = fopen(dest, "w");
+        if (of == NULL) {
+            ok = false;
+        } else {
+            for (size_t k = 0; k < res.count; ++k) {
+                if (fprintf(of, "%s\n", res.items[k]) < 0) { ok = false; break; }
+            }
+            if (fclose(of) != 0) ok = false;
+        }
+    }
+    pl_free(&orig);
+    pl_free(&res);
+    return ok;
+}
+
 int bu_cmd_patch(int argc, char **argv)
 {
     int strip = -1;
@@ -1042,125 +1257,75 @@ int bu_cmd_patch(int argc, char **argv)
     struct patch_lines pl = {0};
     char *lbuf = NULL;
     size_t lcap = 0, llen = 0;
-    while (bu_read_line(pf, &lbuf, &lcap, &llen) > 0) {
+    int rr;
+    while ((rr = bu_read_line(pf, &lbuf, &lcap, &llen)) > 0) {
         bu_strip_nl(lbuf, &llen);
         if (!pl_push(&pl, lbuf, llen)) { free(lbuf); pl_free(&pl); if (nc) (void)fclose(pf); return 1; }
     }
     free(lbuf);
     if (nc) (void)fclose(pf);
+    if (rr < 0) { pl_free(&pl); return 1; }
 
-    /* Find target filename from +++ header if not explicitly provided. */
-    char target_buf[256];
-    const char *target = explicit_target;
-    if (target == NULL) {
-        for (size_t k = 0; k < pl.count; ++k) {
-            if (strncmp(pl.items[k], "+++ ", 4) == 0) {
-                const char *s = pl.items[k] + 4;
-                size_t n = 0;
-                while (s[n] != '\0' && s[n] != '\t' && s[n] != ' ' && n + 1U < sizeof(target_buf)) {
-                    target_buf[n] = s[n];
-                    ++n;
-                }
-                target_buf[n] = '\0';
-                target = patch_strip_path(target_buf, strip);
-                break;
-            }
-        }
-    }
-    if (target == NULL || target[0] == '\0') {
+    if (explicit_target != NULL) {
+        bool ok = patch_apply_one_file(&pl, 0, pl.count, explicit_target, out_path, reverse);
         pl_free(&pl);
-        return 1;
+        return ok ? 0 : 1;
     }
 
-    struct patch_lines orig = {0};
-    FILE *tf = fopen(target, "r");
-    if (tf != NULL) {
-        lbuf = NULL; lcap = 0;
-        while (bu_read_line(tf, &lbuf, &lcap, &llen) > 0) {
-            bu_strip_nl(lbuf, &llen);
-            (void)pl_push(&orig, lbuf, llen);
-        }
-        free(lbuf);
-        (void)fclose(tf);
-    }
-
-    struct patch_lines res = {0};
-    size_t orig_pos = 0;
-    size_t idx = 0;
+    /* Multi-file unified patch dispatch by --- / +++ headers outside hunks. */
     bool ok = true;
-
-    while (idx < pl.count) {
-        if (strncmp(pl.items[idx], "@@ ", 3) != 0) {
-            ++idx;
-            continue;
-        }
-        long a1 = 0, c1 = 1, a2 = 0, c2 = 1;
-        const char *p = pl.items[idx] + 3;
-        if (*p == '-') ++p;
-        a1 = strtol(p, (char **)&p, 10);
-        if (*p == ',') c1 = strtol(p + 1, (char **)&p, 10);
-        while (*p == ' ') ++p;
-        if (*p == '+') ++p;
-        a2 = strtol(p, (char **)&p, 10);
-        if (*p == ',') c2 = strtol(p + 1, (char **)&p, 10);
-        (void)c1; (void)c2;
-
-        size_t start_line = (size_t)((reverse ? a2 : a1) > 0 ? (reverse ? a2 : a1) - 1L : 0L);
-        if (start_line < orig_pos || start_line > orig.count) { ok = false; break; }
-        while (orig_pos < start_line) {
-            (void)pl_push(&res, orig.items[orig_pos], strlen(orig.items[orig_pos]));
-            ++orig_pos;
-        }
-        ++idx;
-        while (idx < pl.count) {
-            const char *ln = pl.items[idx];
-            if (strncmp(ln, "@@ ", 3) == 0 || strncmp(ln, "--- ", 4) == 0 || strncmp(ln, "+++ ", 4) == 0) {
-                break;
+    bool any_file = false;
+    size_t pos = 0;
+    while (ok && pos < pl.count) {
+        if (pos + 1U < pl.count && strncmp(pl.items[pos], "--- ", 4) == 0 && strncmp(pl.items[pos + 1U], "+++ ", 4) == 0) {
+            char target_buf[256];
+            const char *s = pl.items[pos + 1U] + 4;
+            size_t n = 0;
+            while (s[n] != '\0' && s[n] != '\t' && s[n] != ' ' && n + 1U < sizeof(target_buf)) {
+                target_buf[n] = s[n];
+                ++n;
             }
-            char tag = ln[0];
-            if (tag == '\\') { ++idx; continue; }
-            if (reverse) {
-                if (tag == '+') tag = '-';
-                else if (tag == '-') tag = '+';
-            }
-            if (tag == ' ') {
-                if (orig_pos >= orig.count || strcmp(orig.items[orig_pos], ln + 1) != 0) {
-                    ok = false; break;
+            target_buf[n] = '\0';
+            const char *target = patch_strip_path(target_buf, strip);
+            size_t seg_start = pos + 2U;
+            size_t seg_end = seg_start;
+            while (seg_end < pl.count) {
+                if (strncmp(pl.items[seg_end], "@@ ", 3) == 0) {
+                    long c1 = 1, c2 = 1;
+                    const char *hp = pl.items[seg_end] + 3;
+                    if (*hp == '-') ++hp;
+                    (void)strtol(hp, (char **)&hp, 10);
+                    if (*hp == ',') c1 = strtol(hp + 1, (char **)&hp, 10);
+                    while (*hp == ' ') ++hp;
+                    if (*hp == '+') ++hp;
+                    (void)strtol(hp, (char **)&hp, 10);
+                    if (*hp == ',') c2 = strtol(hp + 1, (char **)&hp, 10);
+                    ++seg_end;
+                    while (seg_end < pl.count && (c1 > 0 || c2 > 0)) {
+                        char t = pl.items[seg_end][0];
+                        if (t == '\\') { ++seg_end; continue; }
+                        if (t == ' ') { --c1; --c2; }
+                        else if (t == '-') --c1;
+                        else if (t == '+') --c2;
+                        else break;
+                        ++seg_end;
+                    }
+                    continue;
                 }
-                (void)pl_push(&res, orig.items[orig_pos], strlen(orig.items[orig_pos]));
-                ++orig_pos;
-            } else if (tag == '-') {
-                if (orig_pos >= orig.count || strcmp(orig.items[orig_pos], ln + 1) != 0) {
-                    ok = false; break;
+                if (seg_end + 1U < pl.count && strncmp(pl.items[seg_end], "--- ", 4) == 0 && strncmp(pl.items[seg_end + 1U], "+++ ", 4) == 0) {
+                    break;
                 }
-                ++orig_pos;
-            } else if (tag == '+') {
-                (void)pl_push(&res, ln + 1, strlen(ln + 1));
-            } else {
-                break;
+                ++seg_end;
             }
-            ++idx;
-        }
-        if (!ok) break;
-    }
-    while (ok && orig_pos < orig.count) {
-        (void)pl_push(&res, orig.items[orig_pos], strlen(orig.items[orig_pos]));
-        ++orig_pos;
-    }
-    if (ok) {
-        const char *dest = out_path != NULL ? out_path : target;
-        FILE *of = fopen(dest, "w");
-        if (of == NULL) {
-            ok = false;
+            if (target[0] == '\0' || !patch_apply_one_file(&pl, seg_start, seg_end, target, out_path, reverse)) {
+                ok = false;
+            }
+            any_file = true;
+            pos = seg_end;
         } else {
-            for (size_t k = 0; k < res.count; ++k) {
-                (void)fprintf(of, "%s\n", res.items[k]);
-            }
-            if (fclose(of) != 0) ok = false;
+            ++pos;
         }
     }
     pl_free(&pl);
-    pl_free(&orig);
-    pl_free(&res);
-    return ok ? 0 : 1;
+    return (ok && any_file) ? 0 : 1;
 }

@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 
 #include "user/posix_base_utils/bu_core.h"
 
@@ -211,6 +211,26 @@ static void test_text_utils(void)
         EXPECT_TRUE(run_io(bu_cmd_patch, av_r, 5, NULL, out, sizeof(out)) == 0);
         read_file(f1, buf, sizeof(buf));
         EXPECT_STR_EQ(buf, "one\ntwo\nthree\n");
+
+        /* Patch deleting a "-- ..." line and adding a "++ ..." line + normal diff */
+        write_file(f1, "a\n-- old\nb\n");
+        write_file(pfile, "--- a/f1\n+++ b/f1\n@@ -1,3 +1,3 @@\n a\n--- old\n+++ new\n b\n");
+        EXPECT_TRUE(run_io(bu_cmd_patch, av, 4, NULL, out, sizeof(out)) == 0);
+        read_file(f1, buf, sizeof(buf));
+        EXPECT_STR_EQ(buf, "a\n++ new\nb\n");
+
+        write_file(f1, "alpha\nbeta\n");
+        write_file(pfile, "2c2\n< beta\n---\n> BETA\n");
+        EXPECT_TRUE(run_io(bu_cmd_patch, av, 4, NULL, out, sizeof(out)) == 0);
+        read_file(f1, buf, sizeof(buf));
+        EXPECT_STR_EQ(buf, "alpha\nBETA\n");
+    }
+
+    /* unexpand single-space rule & \b at col 0 */
+    {
+        char *av[] = {"unexpand", "-t", "2", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_unexpand, av, 3, "a  b\n", out, sizeof(out)) == 0);
+        EXPECT_STR_EQ(out, "a  b\n");
     }
 
     (void)unlink(f1);
@@ -277,7 +297,7 @@ static void test_fmt_utils(void)
         EXPECT_TRUE(strlen(out) == 5 && out[4] == '\n');
     }
 
-    /* test / [ */
+    /* test / [ including POSIX 1-arg and 3-arg disambiguation */
     {
         char *av1[] = {"test", "5", "-gt", "3", "-a", "ab", "=", "ab", NULL};
         EXPECT_TRUE(bu_cmd_test(8, av1) == 0);
@@ -285,6 +305,35 @@ static void test_fmt_utils(void)
         EXPECT_TRUE(bu_cmd_test(5, av2) == 0);
         char *av3[] = {"[", "2", "-eq", "3", "]", NULL};
         EXPECT_TRUE(bu_cmd_test(5, av3) == 1);
+        char *av4[] = {"test", "(", NULL};
+        EXPECT_TRUE(bu_cmd_test(2, av4) == 0);
+        char *av5[] = {"test", "!", NULL};
+        EXPECT_TRUE(bu_cmd_test(2, av5) == 0);
+        char *av6[] = {"[", "!", "=", "!", "]", NULL};
+        EXPECT_TRUE(bu_cmd_test(5, av6) == 0);
+        char *av7[] = {"[", "(", "=", "(", "]", NULL};
+        EXPECT_TRUE(bu_cmd_test(5, av7) == 0);
+    }
+
+    /* Regressions: printf stack-bounds & negative .* precision; expr ^-BRE, ""|"", short-circuit; od -t validation */
+    {
+        char *av1[] = {"printf", "%.*s", "-5", "abc", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_printf, av1, 4, NULL, out, sizeof(out)) == 0);
+        EXPECT_STR_EQ(out, "abc");
+        char *av2[] = {"printf", "%*d", "-4", "7", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_printf, av2, 4, NULL, out, sizeof(out)) == 0);
+        EXPECT_STR_EQ(out, "7   ");
+        char *av3[] = {"expr", "abc", ":", "^ab", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_expr, av3, 4, NULL, out, sizeof(out)) == 0);
+        EXPECT_STR_EQ(out, "2\n");
+        char *av4[] = {"expr", "", "|", "", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_expr, av4, 4, NULL, out, sizeof(out)) == 1);
+        EXPECT_STR_EQ(out, "0\n");
+        char *av5[] = {"expr", "1", "|", "1", "/", "0", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_expr, av5, 6, NULL, out, sizeof(out)) == 0);
+        EXPECT_STR_EQ(out, "1\n");
+        char *av6[] = {"od", "-t", "f4", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_od, av6, 3, "abcd", out, sizeof(out)) == 1);
     }
 }
 
@@ -386,6 +435,104 @@ static void test_sys_utils(void)
         char *av4[] = {"mailx", "-H", "-f", mbox, NULL};
         EXPECT_TRUE(run_io(bu_cmd_mailx, av4, 4, NULL, out, sizeof(out)) == 0);
         EXPECT_TRUE(strstr(out, "Greeting") != NULL);
+        char *av5[] = {"mailx", "-e", "-f", mbox, NULL};
+        EXPECT_TRUE(run_io(bu_cmd_mailx, av5, 4, NULL, out, sizeof(out)) == 0 && out[0] == '\0');
+
+        /* lp -n 2 with stdin */
+        (void)unlink(spool);
+        char *av6[] = {"lp", "-n", "2", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_lp, av6, 3, "LINE\n", out, sizeof(out)) == 0);
+        read_file(spool, buf, sizeof(buf));
+        EXPECT_STR_EQ(buf, "LINE\nLINE\n");
+    }
+
+    /* Regression checks: kill -l all signals + invalid, getconf error, realpath trailing slash,
+     * locale charmap, timeout 0/nan, stty on PTY, nohup/nice/newgrp in forked children */
+    {
+        char *av_k1[] = {"kill", "-l", "11", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_kill, av_k1, 3, NULL, out, sizeof(out)) == 0);
+        EXPECT_STR_EQ(out, "SEGV\n");
+        char *av_k2[] = {"kill", "-l", "9999", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_kill, av_k2, 3, NULL, out, sizeof(out)) == 1);
+        char *av_gc[] = {"getconf", "NAME_MAX", "/no_such_dir_xyz", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_getconf, av_gc, 3, NULL, out, sizeof(out)) == 1);
+        char fslash[140];
+        (void)snprintf(fslash, sizeof(fslash), "%s/", fpath);
+        char *av_rp[] = {"realpath", fslash, NULL};
+        EXPECT_TRUE(run_io(bu_cmd_realpath, av_rp, 2, NULL, out, sizeof(out)) == 1);
+        char *av_lc[] = {"locale", "charmap", NULL};
+        EXPECT_TRUE(run_io(bu_cmd_locale, av_lc, 2, NULL, out, sizeof(out)) == 0 && out[0] != '\0');
+        char *av_t0[] = {"timeout", "0", "/bin/true", NULL};
+        EXPECT_TRUE(bu_cmd_timeout(3, av_t0) == 0);
+        char *av_tnan[] = {"timeout", "nan", "/bin/true", NULL};
+        EXPECT_TRUE(bu_cmd_timeout(3, av_tnan) == 125);
+
+        /* stty round-trip -g on a real PTY */
+        int ptm = posix_openpt(O_RDWR | O_NOCTTY);
+        if (ptm >= 0 && grantpt(ptm) == 0 && unlockpt(ptm) == 0) {
+            const char *sname = ptsname(ptm);
+            int pts = sname != NULL ? open(sname, O_RDWR | O_NOCTTY) : -1;
+            if (pts >= 0) {
+                int sv_in = dup(STDIN_FILENO);
+                int sv_out = dup(STDOUT_FILENO);
+                char g_out[256];
+                char out_p[] = "/tmp/bu_stty_XXXXXX";
+                int ofd = mkstemp(out_p);
+                if (ofd >= 0) {
+                    (void)dup2(pts, STDIN_FILENO);
+                    (void)dup2(ofd, STDOUT_FILENO);
+                    char *av_g[] = {"stty", "-g", NULL};
+                    EXPECT_TRUE(bu_cmd_stty(2, av_g) == 0);
+                    (void)fflush(stdout);
+                    (void)lseek(ofd, 0, SEEK_SET);
+                    ssize_t n = read(ofd, g_out, sizeof(g_out) - 1U);
+                    g_out[n > 0 ? n : 0] = '\0';
+                    if (n > 0 && g_out[n - 1] == '\n') g_out[n - 1] = '\0';
+                    char *av_raw[] = {"stty", "-echo", NULL};
+                    EXPECT_TRUE(bu_cmd_stty(2, av_raw) == 0);
+                    char *av_rest[] = {"stty", g_out, NULL};
+                    EXPECT_TRUE(bu_cmd_stty(2, av_rest) == 0);
+                    (void)dup2(sv_in, STDIN_FILENO);
+                    (void)dup2(sv_out, STDOUT_FILENO);
+                    (void)close(ofd);
+                    (void)unlink(out_p);
+                }
+                (void)close(sv_in);
+                (void)close(sv_out);
+                (void)close(pts);
+            }
+            (void)close(ptm);
+        }
+
+        /* nohup, nice, newgrp via forked children */
+        {
+            pid_t pid = fork();
+            if (pid == 0) {
+                char *av[] = {"nohup", "/bin/true", NULL};
+                _exit(bu_cmd_nohup(2, av));
+            }
+            int st = 0;
+            EXPECT_TRUE(pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        }
+        {
+            pid_t pid = fork();
+            if (pid == 0) {
+                char *av[] = {"nice", "-n", "5", "/bin/true", NULL};
+                _exit(bu_cmd_nice(4, av));
+            }
+            int st = 0;
+            EXPECT_TRUE(pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        }
+        {
+            pid_t pid = fork();
+            if (pid == 0) {
+                (void)setenv("SHELL", "/bin/true", 1);
+                char *av[] = {"newgrp", NULL};
+                _exit(bu_cmd_newgrp(1, av));
+            }
+            int st = 0;
+            EXPECT_TRUE(pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+        }
     }
 
     /* timeout & time & renice */

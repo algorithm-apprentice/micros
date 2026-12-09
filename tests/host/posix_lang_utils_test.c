@@ -140,6 +140,34 @@ static void test_ed(void)
         EXPECT_TRUE(rc == 0);
         EXPECT_STR_EQ(out, "3\ngamma three\n1\talpha one\n2\t2-beta\n");
     }
+
+    /* 3. Regressions: empty buffer write clears dirty, e confirmation works, failed s preserves undo */
+    {
+        char *argv[] = {"ed", "-s", fpath, NULL};
+        const char *script =
+            "1,$d\n"
+            "w\n"
+            "q\n";
+        int rc = run_io(lu_cmd_ed, argv, 3, script, out, sizeof(out));
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(out, "");
+    }
+    {
+        char *argv[] = {"ed", "-s", fpath, NULL};
+        const char *script =
+            "a\nhello\n.\n"
+            "1s/nope/bad/\n"
+            "u\n"
+            "=\n"
+            "a\nsecond\n.\n"
+            "e\n"
+            "e\n"
+            "=\n"
+            "q\n";
+        int rc = run_io(lu_cmd_ed, argv, 3, script, out, sizeof(out));
+        EXPECT_TRUE(rc == 1); /* expected ? from failed s and first e warning */
+        EXPECT_STR_EQ(out, "?\n0\n?\n0\n");
+    }
     (void)unlink(fpath);
 }
 
@@ -220,6 +248,29 @@ static void test_bc(void)
         EXPECT_TRUE(strstr(out, ".2500\n") != NULL);
         EXPECT_TRUE(strstr(out, "\n2\n5\n") != NULL);
     }
+
+    /* 4. Regressions: single-digit ibase=A from ibase=2, non-10 fractional obase,
+     *    obase > 16 no leading space, scale(2^0)==0, array params & auto arrays, illegal char error */
+    {
+        char *argv[] = {"bc", NULL};
+        const char *script =
+            "ibase=2; ibase=A; 10\n"
+            "scale=5; 2^0\n"
+            "obase=16; scale=4; 0.5/1\n"
+            "obase=100; scale=0; 102\n"
+            "obase=10\n"
+            "define g(x[]) { auto a[]; a[0] = 99; return (x[1] + a[0]); }\n"
+            "a[0] = 7; v[1] = 10; g(v[])\n"
+            "a[0]\n";
+        int rc = run_io(lu_cmd_bc, argv, 1, script, out, sizeof(out));
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(out, "10\n1\n.8000\n01 02\n109\n7\n");
+    }
+    {
+        char *argv[] = {"bc", NULL};
+        int rc = run_io(lu_cmd_bc, argv, 1, "1 @ 2\n", out, sizeof(out));
+        EXPECT_TRUE(rc != 0);
+    }
 }
 
 static void test_m4(void)
@@ -282,6 +333,24 @@ static void test_m4(void)
 
         EXPECT_TRUE(rc == 7);
         EXPECT_STR_EQ(out, "a:b:c val 0\n");
+    }
+
+    /* 4. Regressions: bare arg-requiring builtins preserved as text, multi-arg defn order,
+     *    eval short-circuit, single '=', negative radix-10 min-width, trailing garbage error */
+    {
+        char *argv[] = {"m4", NULL};
+        const char *script =
+            "index len define include\n"
+            "define(`A', `1')define(`B', `2')defn(`A', `B')\n"
+            "eval(0 && 1/0) eval(1 || 1/0) eval(5 = 5) eval(-5, 10, 4)\n";
+        int rc = run_io(lu_cmd_m4, argv, 1, script, out, sizeof(out));
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(out, "index len define include\n12\n0 1 1 -0005\n");
+    }
+    {
+        char *argv[] = {"m4", NULL};
+        int rc = run_io(lu_cmd_m4, argv, 1, "eval(2 foo)\n", out, sizeof(out));
+        EXPECT_TRUE(rc != 0);
     }
 }
 

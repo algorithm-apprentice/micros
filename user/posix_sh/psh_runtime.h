@@ -60,7 +60,7 @@ struct psh_shell {
     size_t alias_count;
     size_t alias_cap;
     int alias_depth;
-    char *expanding_alias;
+    const char *active_aliases[16];
 
     struct psh_job jobs[PSH_JOB_CAP];
     int next_job_id;
@@ -93,6 +93,7 @@ struct psh_shell {
     int continue_count;
     long getopts_last_ind;
     size_t getopts_char_off;
+    bool in_getopts;
     bool return_requested;
     int return_code;
     bool exit_requested;

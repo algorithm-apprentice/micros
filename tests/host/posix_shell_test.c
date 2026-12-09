@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "user/posix_sh/psh_core.h"
 #include "user/posix_sh/psh_runtime.h"
@@ -889,6 +890,53 @@ static bool test_review_regressions(void)
     return true;
 }
 
+static bool test_builtins_and_aliases(void)
+{
+    struct psh_shell sh = {0};
+
+    psh_vars_init(&sh);
+    psh_jobs_init(&sh);
+    sh.root_pid = getpid();
+
+    /* OPTIND must start at "1" */
+    EXPECT_TRUE(psh_var_get(&sh, "OPTIND") != NULL && strcmp(psh_var_get(&sh, "OPTIND"), "1") == 0);
+
+    /* getopts clustered options, silent mode, missing optarg, and OPTIND=1 reset OOB regression */
+    EXPECT_TRUE(psh_eval_string(&sh, "getopts 'ab:' o -ab") == 0);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "o"), "a") == 0 && strcmp(psh_var_get(&sh, "OPTIND"), "1") == 0);
+    /* Reset OPTIND=1 and pass empty/short arg: must NOT read past cur[0] */
+    EXPECT_TRUE(psh_eval_string(&sh, "OPTIND=1; getopts 'ab' o ''") == 1);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "o"), "?") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "getopts 'ab' o -") == 1);
+    EXPECT_TRUE(psh_eval_string(&sh, "OPTIND=1; getopts ':ab:' o -b") == 0);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "o"), ":") == 0 && strcmp(psh_var_get(&sh, "OPTARG"), "b") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "readonly RO_OPT=x; getopts 'a' RO_OPT -a") == 2);
+
+    /* times, type, hash */
+    EXPECT_TRUE(psh_eval_string(&sh, "times >/dev/null") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "type -- times getopts >/dev/null") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "hash -r; hash sh") == 0);
+
+    /* alias, unalias, embedded quote escaping, command -v, prefix assignment preservation, mutual recursion */
+    EXPECT_TRUE(psh_eval_string(&sh, "alias -- hi=\"echo it's\"") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "command -v hi >/dev/null") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "alias g='RES=$PREFIX'; PREFIX=preserved g") == 0);
+    EXPECT_TRUE(psh_var_get(&sh, "RES") != NULL && strcmp(psh_var_get(&sh, "RES"), "preserved") == 0);
+    /* Mutual recursion terminates immediately on active alias and invokes function ma() */
+    EXPECT_TRUE(psh_eval_string(&sh, "ma() { MUTREC=ok; }; alias ma=mb; alias mb=ma; ma") == 0);
+    EXPECT_TRUE(psh_var_get(&sh, "MUTREC") != NULL && strcmp(psh_var_get(&sh, "MUTREC"), "ok") == 0);
+    EXPECT_TRUE(sh.alias_depth == 0);
+    /* Quoted command name does not expand alias */
+    EXPECT_TRUE(psh_eval_string(&sh, "alias qcmd='QVAL=expanded'; qcmd() { QVAL=literal; }; 'qcmd'") == 0);
+    EXPECT_TRUE(psh_var_get(&sh, "QVAL") != NULL && strcmp(psh_var_get(&sh, "QVAL"), "literal") == 0);
+    EXPECT_TRUE(psh_eval_string(&sh, "unalias hi g ma mb qcmd") == 0);
+    EXPECT_TRUE(psh_alias_get(&sh, "hi") == NULL);
+
+    psh_jobs_free(&sh);
+    psh_vars_free(&sh);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -899,6 +947,7 @@ int main(void)
         || !test_som18_grammar_and_heredocs()
         || !test_arith_and_advanced_expansions()
         || !test_review_regressions()
+        || !test_builtins_and_aliases()
         || !test_randomized_arith_fuzz()
         || !test_randomized_parser_fuzz()
     ) {

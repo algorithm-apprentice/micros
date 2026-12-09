@@ -151,6 +151,10 @@ static const char *__attribute__((noinline)) probe_text(char *out)
         char *av[] = {"/bin/butils", "patch", "-i", "/etc/bu_p", "/etc/bu_f1", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return "patch";
     }
+    (void)unlink("/etc/bu_f2");
+    (void)unlink("/etc/bu_p");
+    (void)unlink("/etc/bu_spaa");
+    (void)unlink("/etc/bu_spab");
     return NULL;
 }
 
@@ -251,11 +255,13 @@ static const char *__attribute__((noinline)) probe_sys(char *out)
         char *av[] = {"/bin/butils", "logger", "hello", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return "logger";
     }
+    (void)unlink("/etc/bu_log");
     (void)setenv("MICROS_LP_SPOOL", "/etc/bu_spool", 1);
     {
         char *av[] = {"/bin/butils", "lp", "-d", "p0", "/etc/bu_f1", NULL};
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strstr(out, "request id is p0-") == NULL) return "lp";
     }
+    (void)unlink("/etc/bu_spool");
     (void)setenv("MAIL", "/etc/bu_mbox", 1);
     {
         char *av1[] = {"/bin/butils", "mailx", "-s", "Hi", "root", NULL};

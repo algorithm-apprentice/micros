@@ -306,7 +306,7 @@ static bool ed_write_range(
         ed_error(ed, "write error");
         return false;
     }
-    if (!append && a1 == 1 && a2 == ed->count) {
+    if (!append && (ed->count == 0 || (a1 == 1 && a2 == ed->count))) {
         ed->dirty = false;
     }
     if (!ed->silent) {
@@ -724,7 +724,10 @@ static bool ed_cmd_substitute(struct ed_state *ed, size_t a1, size_t a2, const c
         }
     }
     if (pat[0] != '\0') {
-        memcpy(ed->last_re, pat, sizeof(ed->last_re));
+        size_t plen = strlen(pat);
+        if (plen >= sizeof(ed->last_re)) plen = sizeof(ed->last_re) - 1U;
+        memcpy(ed->last_re, pat, plen);
+        ed->last_re[plen] = '\0';
     }
     if (ed->last_re[0] == '\0') {
         free(pat);
@@ -732,16 +735,21 @@ static bool ed_cmd_substitute(struct ed_state *ed, size_t a1, size_t a2, const c
         return false;
     }
     if (strcmp(repl, "%") == 0) {
-        memcpy(repl, ed->last_repl, 256U);
+        size_t rlen = strlen(ed->last_repl);
+        if (rlen >= 256U) rlen = 255U;
+        memcpy(repl, ed->last_repl, rlen);
+        repl[rlen] = '\0';
     } else {
-        memcpy(ed->last_repl, repl, sizeof(ed->last_repl));
+        size_t rlen = strlen(repl);
+        if (rlen >= sizeof(ed->last_repl)) rlen = sizeof(ed->last_repl) - 1U;
+        memcpy(ed->last_repl, repl, rlen);
+        ed->last_repl[rlen] = '\0';
     }
     if (regcomp(&re, ed->last_re, 0) != 0) {
         free(pat);
         ed_error(ed, "invalid regular expression");
         return false;
     }
-    (void)ed_save_undo(ed);
     for (size_t i = a1 - 1U; i < a2; ++i) {
         char *new_text = NULL;
         bool matched = false;
@@ -753,6 +761,9 @@ static bool ed_cmd_substitute(struct ed_state *ed, size_t a1, size_t a2, const c
             return false;
         }
         if (matched) {
+            if (!any) {
+                (void)ed_save_undo(ed);
+            }
             free(ed->lines[i].text);
             ed->lines[i].text = new_text;
             ed->dot = i + 1U;
@@ -850,7 +861,7 @@ static bool ed_exec_cmd(struct ed_state *ed, const char *cmdline, FILE *in, bool
         return true;
     }
     ++p;
-    if (cmd != 'q') {
+    if (cmd != 'q' && cmd != 'e') {
         ed->warn_quit = false;
     }
 
@@ -1107,7 +1118,10 @@ static bool ed_exec_cmd(struct ed_state *ed, const char *cmdline, FILE *in, bool
         delim = *p++;
         (void)ed_extract_delim(&p, delim, pat, sizeof(pat));
         if (pat[0] != '\0') {
-            memcpy(ed->last_re, pat, sizeof(ed->last_re));
+            size_t plen = strlen(pat);
+            if (plen >= sizeof(ed->last_re)) plen = sizeof(ed->last_re) - 1U;
+            memcpy(ed->last_re, pat, plen);
+            ed->last_re[plen] = '\0';
         }
         if (ed->last_re[0] == '\0' || regcomp(&re, ed->last_re, 0) != 0) {
             ed_error(ed, "invalid regular expression");

@@ -8,6 +8,7 @@
 #include <langinfo.h>
 #include <limits.h>
 #include <locale.h>
+#include <math.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -56,16 +57,26 @@ static bool sys_parse_gid(const char *s, gid_t *out)
     return false;
 }
 
-static int chown_tree(const char *path, uid_t uid, gid_t gid, bool recursive, bool no_deref)
+static int chown_tree(
+    const char *path,
+    uid_t uid,
+    gid_t gid,
+    bool recursive,
+    bool no_deref,
+    char sym_mode,
+    int depth
+)
 {
     struct stat st;
     int rc = 0;
+    bool follow = (sym_mode == 'L') || (sym_mode == 'H' && depth == 0)
+        || (!recursive && !no_deref);
 
-    if (lstat(path, &st) != 0) {
+    if ((follow ? stat(path, &st) : lstat(path, &st)) != 0) {
         (void)fprintf(stderr, "chown: cannot stat %s\n", path);
         return 1;
     }
-    if (!(no_deref && S_ISLNK(st.st_mode))) {
+    if (!S_ISLNK(st.st_mode)) {
         if (chown(path, uid, gid) != 0) {
             (void)fprintf(stderr, "chown: cannot change %s\n", path);
             rc = 1;
@@ -81,7 +92,7 @@ static int chown_tree(const char *path, uid_t uid, gid_t gid, bool recursive, bo
             char *sub = (char *)malloc(len);
             if (sub == NULL) { rc = 1; break; }
             (void)snprintf(sub, len, "%s/%s", path, de->d_name);
-            if (chown_tree(sub, uid, gid, true, no_deref) != 0) rc = 1;
+            if (chown_tree(sub, uid, gid, true, no_deref, sym_mode, depth + 1) != 0) rc = 1;
             free(sub);
         }
         (void)closedir(dir);
@@ -92,6 +103,7 @@ static int chown_tree(const char *path, uid_t uid, gid_t gid, bool recursive, bo
 int bu_cmd_chown(int argc, char **argv)
 {
     bool recursive = false, no_deref = false;
+    char sym_mode = 'P';
     int i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
@@ -99,7 +111,7 @@ int bu_cmd_chown(int argc, char **argv)
         for (const char *p = argv[i] + 1; *p != '\0'; ++p) {
             if (*p == 'R') recursive = true;
             else if (*p == 'h') no_deref = true;
-            else if (*p == 'H' || *p == 'L' || *p == 'P') { /* accepted */ }
+            else if (*p == 'H' || *p == 'L' || *p == 'P') sym_mode = *p;
             else return 1;
         }
         ++i;
@@ -127,7 +139,7 @@ int bu_cmd_chown(int argc, char **argv)
     }
     int rc = 0;
     for (; i < argc; ++i) {
-        if (chown_tree(argv[i], uid, gid, recursive, no_deref) != 0) rc = 1;
+        if (chown_tree(argv[i], uid, gid, recursive, no_deref, sym_mode, 0) != 0) rc = 1;
     }
     return rc;
 }
@@ -135,6 +147,7 @@ int bu_cmd_chown(int argc, char **argv)
 int bu_cmd_chgrp(int argc, char **argv)
 {
     bool recursive = false, no_deref = false;
+    char sym_mode = 'P';
     int i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
@@ -142,7 +155,7 @@ int bu_cmd_chgrp(int argc, char **argv)
         for (const char *p = argv[i] + 1; *p != '\0'; ++p) {
             if (*p == 'R') recursive = true;
             else if (*p == 'h') no_deref = true;
-            else if (*p == 'H' || *p == 'L' || *p == 'P') { /* accepted */ }
+            else if (*p == 'H' || *p == 'L' || *p == 'P') sym_mode = *p;
             else return 1;
         }
         ++i;
@@ -152,7 +165,7 @@ int bu_cmd_chgrp(int argc, char **argv)
     if (!sys_parse_gid(argv[i++], &gid)) return 1;
     int rc = 0;
     for (; i < argc; ++i) {
-        if (chown_tree(argv[i], (uid_t)-1, gid, recursive, no_deref) != 0) rc = 1;
+        if (chown_tree(argv[i], (uid_t)-1, gid, recursive, no_deref, sym_mode, 0) != 0) rc = 1;
     }
     return rc;
 }
@@ -213,6 +226,48 @@ int bu_cmd_tty(int argc, char **argv)
     return 0;
 }
 
+static unsigned long stty_speed_to_baud(speed_t sp)
+{
+    static const struct { speed_t code; unsigned long baud; } tab[] = {
+        {B0, 0}, {B50, 50}, {B75, 75}, {B110, 110}, {B134, 134}, {B150, 150},
+        {B200, 200}, {B300, 300}, {B600, 600}, {B1200, 1200}, {B1800, 1800},
+        {B2400, 2400}, {B4800, 4800}, {B9600, 9600}, {B19200, 19200}, {B38400, 38400},
+    };
+    for (size_t i = 0; i < sizeof(tab) / sizeof(tab[0]); ++i) {
+        if (tab[i].code == sp) return tab[i].baud;
+    }
+    return 38400UL;
+}
+
+static bool stty_parse_g(const char *s, struct termios *t)
+{
+    unsigned long vals[9];
+    const char *p = s;
+
+    for (int k = 0; k < 9; ++k) {
+        char *end = NULL;
+        if (!isxdigit((unsigned char)*p)) return false;
+        vals[k] = strtoul(p, &end, 16);
+        if (end == p) return false;
+        if (k < 8) {
+            if (*end != ':') return false;
+            p = end + 1;
+        } else {
+            if (*end != '\0') return false;
+        }
+    }
+    t->c_iflag = (tcflag_t)vals[0];
+    t->c_oflag = (tcflag_t)vals[1];
+    t->c_cflag = (tcflag_t)vals[2];
+    t->c_lflag = (tcflag_t)vals[3];
+    t->c_cc[VINTR] = (cc_t)vals[4];
+    t->c_cc[VQUIT] = (cc_t)vals[5];
+    t->c_cc[VERASE] = (cc_t)vals[6];
+    t->c_cc[VKILL] = (cc_t)vals[7];
+    t->c_cc[VEOF] = (cc_t)vals[8];
+    return true;
+}
+
 int bu_cmd_stty(int argc, char **argv)
 {
     struct termios t;
@@ -222,72 +277,115 @@ int bu_cmd_stty(int argc, char **argv)
         return 1;
     }
     if (argc == 1 || strcmp(argv[1], "-a") == 0) {
+        unsigned long baud = stty_speed_to_baud(cfgetospeed(&t));
+        (void)printf("speed %lu baud;\n", baud);
         (void)printf(
-            "speed 38400 baud; %sicrnl %sonlcr %sisig %sicanon %secho\n",
+            "intr = ^%c; quit = ^%c; erase = ^%c; kill = ^%c; eof = ^%c;\n",
+            (char)((t.c_cc[VINTR] ^ 0x40U) & 0x7FU),
+            (char)((t.c_cc[VQUIT] ^ 0x40U) & 0x7FU),
+            (char)((t.c_cc[VERASE] ^ 0x40U) & 0x7FU),
+            (char)((t.c_cc[VKILL] ^ 0x40U) & 0x7FU),
+            (char)((t.c_cc[VEOF] ^ 0x40U) & 0x7FU)
+        );
+        (void)printf(
+            "%sicrnl %sinlcr %signcr %sixon %sopost %sonlcr %sisig %sicanon %secho %sechoe %sechok %stostop\n",
             (t.c_iflag & ICRNL) ? "" : "-",
+            (t.c_iflag & INLCR) ? "" : "-",
+            (t.c_iflag & IGNCR) ? "" : "-",
+            (t.c_iflag & IXON) ? "" : "-",
+            (t.c_oflag & OPOST) ? "" : "-",
             (t.c_oflag & ONLCR) ? "" : "-",
             (t.c_lflag & ISIG) ? "" : "-",
             (t.c_lflag & ICANON) ? "" : "-",
-            (t.c_lflag & ECHO) ? "" : "-"
+            (t.c_lflag & ECHO) ? "" : "-",
+            (t.c_lflag & ECHOE) ? "" : "-",
+            (t.c_lflag & ECHOK) ? "" : "-",
+            (t.c_lflag & TOSTOP) ? "" : "-"
         );
         (void)fflush(stdout);
         return 0;
     }
     if (strcmp(argv[1], "-g") == 0) {
         (void)printf(
-            "%lx:%lx:%lx:%lx\n",
+            "%lx:%lx:%lx:%lx:%x:%x:%x:%x:%x\n",
             (unsigned long)t.c_iflag,
             (unsigned long)t.c_oflag,
             (unsigned long)t.c_cflag,
-            (unsigned long)t.c_lflag
+            (unsigned long)t.c_lflag,
+            (unsigned int)t.c_cc[VINTR],
+            (unsigned int)t.c_cc[VQUIT],
+            (unsigned int)t.c_cc[VERASE],
+            (unsigned int)t.c_cc[VKILL],
+            (unsigned int)t.c_cc[VEOF]
         );
         (void)fflush(stdout);
         return 0;
     }
+    if (argc == 2 && strchr(argv[1], ':') != NULL) {
+        if (!stty_parse_g(argv[1], &t)) return 1;
+        return tcsetattr(STDIN_FILENO, TCSANOW, &t) == 0 ? 0 : 1;
+    }
     for (int i = 1; i < argc; ++i) {
         const char *op = argv[i];
-        if (strcmp(op, "echo") == 0) t.c_lflag |= (tcflag_t)ECHO;
-        else if (strcmp(op, "-echo") == 0) t.c_lflag &= ~(tcflag_t)ECHO;
-        else if (strcmp(op, "icanon") == 0) t.c_lflag |= (tcflag_t)ICANON;
-        else if (strcmp(op, "-icanon") == 0) t.c_lflag &= ~(tcflag_t)ICANON;
-        else if (strcmp(op, "isig") == 0) t.c_lflag |= (tcflag_t)ISIG;
-        else if (strcmp(op, "-isig") == 0) t.c_lflag &= ~(tcflag_t)ISIG;
-        else if (strcmp(op, "icrnl") == 0) t.c_iflag |= (tcflag_t)ICRNL;
-        else if (strcmp(op, "-icrnl") == 0) t.c_iflag &= ~(tcflag_t)ICRNL;
-        else if (strcmp(op, "onlcr") == 0) t.c_oflag |= (tcflag_t)ONLCR;
-        else if (strcmp(op, "-onlcr") == 0) t.c_oflag &= ~(tcflag_t)ONLCR;
-        else if (strcmp(op, "raw") == 0) {
+        bool neg = (op[0] == '-');
+        const char *nm = neg ? op + 1 : op;
+
+        if (!neg && strcmp(op, "raw") == 0) {
             t.c_iflag &= ~(tcflag_t)(ICRNL | IXON);
             t.c_oflag &= ~(tcflag_t)OPOST;
             t.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ISIG);
-        } else if (strcmp(op, "sane") == 0) {
+            continue;
+        }
+        if (!neg && strcmp(op, "sane") == 0) {
             t.c_iflag |= (tcflag_t)ICRNL;
             t.c_oflag |= (tcflag_t)(OPOST | ONLCR);
-            t.c_lflag |= (tcflag_t)(ICANON | ECHO | ISIG);
-        } else {
-            return 1;
+            t.c_lflag |= (tcflag_t)(ICANON | ECHO | ECHOE | ECHOK | ISIG);
+            continue;
         }
+        tcflag_t *fld = NULL;
+        tcflag_t bit = 0;
+        if (strcmp(nm, "icrnl") == 0) { fld = &t.c_iflag; bit = ICRNL; }
+        else if (strcmp(nm, "inlcr") == 0) { fld = &t.c_iflag; bit = INLCR; }
+        else if (strcmp(nm, "igncr") == 0) { fld = &t.c_iflag; bit = IGNCR; }
+        else if (strcmp(nm, "ixon") == 0) { fld = &t.c_iflag; bit = IXON; }
+        else if (strcmp(nm, "ixany") == 0) { fld = &t.c_iflag; bit = IXANY; }
+        else if (strcmp(nm, "opost") == 0) { fld = &t.c_oflag; bit = OPOST; }
+        else if (strcmp(nm, "onlcr") == 0) { fld = &t.c_oflag; bit = ONLCR; }
+        else if (strcmp(nm, "cread") == 0) { fld = &t.c_cflag; bit = CREAD; }
+        else if (strcmp(nm, "clocal") == 0) { fld = &t.c_cflag; bit = CLOCAL; }
+        else if (strcmp(nm, "isig") == 0) { fld = &t.c_lflag; bit = ISIG; }
+        else if (strcmp(nm, "icanon") == 0) { fld = &t.c_lflag; bit = ICANON; }
+        else if (strcmp(nm, "echo") == 0) { fld = &t.c_lflag; bit = ECHO; }
+        else if (strcmp(nm, "echoe") == 0) { fld = &t.c_lflag; bit = ECHOE; }
+        else if (strcmp(nm, "echok") == 0) { fld = &t.c_lflag; bit = ECHOK; }
+        else if (strcmp(nm, "echonl") == 0) { fld = &t.c_lflag; bit = ECHONL; }
+        else if (strcmp(nm, "noflsh") == 0) { fld = &t.c_lflag; bit = NOFLSH; }
+        else if (strcmp(nm, "tostop") == 0) { fld = &t.c_lflag; bit = TOSTOP; }
+        else return 1;
+        if (neg) *fld &= ~bit;
+        else *fld |= bit;
     }
     return tcsetattr(STDIN_FILENO, TCSANOW, &t) == 0 ? 0 : 1;
 }
 
 /* ==================== nohup / nice / renice / timeout / kill ==================== */
 
+static const struct { const char *name; int num; } sys_sigs[] = {
+    {"HUP", SIGHUP}, {"INT", SIGINT}, {"QUIT", SIGQUIT}, {"ILL", SIGILL},
+    {"ABRT", SIGABRT}, {"FPE", SIGFPE}, {"KILL", SIGKILL}, {"SEGV", SIGSEGV},
+    {"PIPE", SIGPIPE}, {"ALRM", SIGALRM}, {"TERM", SIGTERM},
+    {"USR1", SIGUSR1}, {"USR2", SIGUSR2}, {"CHLD", SIGCHLD},
+    {"CONT", SIGCONT}, {"STOP", SIGSTOP}, {"TSTP", SIGTSTP},
+};
+
 static int sys_parse_sig(const char *s)
 {
-    static const struct { const char *name; int num; } sigs[] = {
-        {"HUP", SIGHUP}, {"INT", SIGINT}, {"QUIT", SIGQUIT}, {"ILL", SIGILL},
-        {"ABRT", SIGABRT}, {"FPE", SIGFPE}, {"KILL", SIGKILL}, {"SEGV", SIGSEGV},
-        {"PIPE", SIGPIPE}, {"ALRM", SIGALRM}, {"TERM", SIGTERM},
-        {"USR1", SIGUSR1}, {"USR2", SIGUSR2}, {"CHLD", SIGCHLD},
-        {"CONT", SIGCONT}, {"STOP", SIGSTOP}, {"TSTP", SIGTSTP},
-    };
     long n = 0;
 
     if (bu_parse_long(s, &n) && n >= 0 && n < 64) return (int)n;
     if (strncmp(s, "SIG", 3) == 0) s += 3;
-    for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i) {
-        if (strcmp(s, sigs[i].name) == 0) return sigs[i].num;
+    for (size_t i = 0; i < sizeof(sys_sigs) / sizeof(sys_sigs[0]); ++i) {
+        if (strcmp(s, sys_sigs[i].name) == 0) return sys_sigs[i].num;
     }
     return -1;
 }
@@ -299,27 +397,19 @@ int bu_cmd_kill(int argc, char **argv)
 
     if (argc < 2) return 1;
     if (strcmp(argv[i], "-l") == 0) {
-        static const char *const names[] = {
-            "HUP", "INT", "QUIT", "ILL", "ABRT", "FPE", "KILL", "SEGV",
-            "PIPE", "ALRM", "TERM", "USR1", "USR2", "CHLD", "CONT", "STOP", "TSTP"
-        };
         if (i + 1 < argc) {
             long code = 0;
-            if (!bu_parse_long(argv[i + 1], &code)) return 1;
+            if (!bu_parse_long(argv[i + 1], &code) || code < 0) return 1;
             int s = (int)(code > 128 ? code - 128 : code);
-            const char *nm = "TERM";
-            if (s == SIGHUP) nm = "HUP";
-            else if (s == SIGINT) nm = "INT";
-            else if (s == SIGQUIT) nm = "QUIT";
-            else if (s == SIGKILL) nm = "KILL";
-            else if (s == SIGUSR1) nm = "USR1";
-            else if (s == SIGUSR2) nm = "USR2";
-            else if (s == SIGALRM) nm = "ALRM";
-            else if (s == SIGPIPE) nm = "PIPE";
+            const char *nm = NULL;
+            for (size_t k = 0; k < sizeof(sys_sigs) / sizeof(sys_sigs[0]); ++k) {
+                if (sys_sigs[k].num == s) { nm = sys_sigs[k].name; break; }
+            }
+            if (nm == NULL) return 1;
             (void)puts(nm);
         } else {
-            for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); ++k) {
-                (void)printf("%s%s", k > 0 ? " " : "", names[k]);
+            for (size_t k = 0; k < sizeof(sys_sigs) / sizeof(sys_sigs[0]); ++k) {
+                (void)printf("%s%s", k > 0 ? " " : "", sys_sigs[k].name);
             }
             (void)putchar('\n');
         }
@@ -355,11 +445,27 @@ int bu_cmd_nohup(int argc, char **argv)
     (void)signal(SIGHUP, SIG_IGN);
     if (isatty(STDOUT_FILENO)) {
         int fd = open("nohup.out", O_WRONLY | O_CREAT | O_APPEND, 0600);
-        if (fd >= 0) {
-            (void)dup2(fd, STDOUT_FILENO);
-            if (isatty(STDERR_FILENO)) (void)dup2(fd, STDERR_FILENO);
-            (void)close(fd);
+        if (fd < 0) {
+            const char *home = getenv("HOME");
+            if (home != NULL && home[0] != '\0') {
+                size_t len = strlen(home) + 12U;
+                char *alt = (char *)malloc(len);
+                if (alt != NULL) {
+                    (void)snprintf(alt, len, "%s/nohup.out", home);
+                    fd = open(alt, O_WRONLY | O_CREAT | O_APPEND, 0600);
+                    free(alt);
+                }
+            }
         }
+        if (fd < 0) {
+            (void)fprintf(stderr, "nohup: cannot open nohup.out\n");
+            return 126;
+        }
+        (void)dup2(fd, STDOUT_FILENO);
+        (void)close(fd);
+    }
+    if (isatty(STDERR_FILENO)) {
+        (void)dup2(STDOUT_FILENO, STDERR_FILENO);
     }
     (void)execvp(argv[i], argv + i);
     return errno == ENOENT ? 127 : 126;
@@ -412,14 +518,17 @@ static bool parse_duration_ms(const char *s, uint64_t *ms_out)
     char *end = NULL;
     double v = strtod(s, &end);
     double mul = 1000.0;
+    double scaled;
 
-    if (end == s || v < 0.0) return false;
+    if (end == s || !isfinite(v) || v < 0.0) return false;
     if (*end == 's' && end[1] == '\0') mul = 1000.0;
     else if (*end == 'm' && end[1] == '\0') mul = 60000.0;
     else if (*end == 'h' && end[1] == '\0') mul = 3600000.0;
     else if (*end == 'd' && end[1] == '\0') mul = 86400000.0;
     else if (*end != '\0') return false;
-    *ms_out = (uint64_t)(v * mul);
+    scaled = v * mul;
+    if (!isfinite(scaled) || scaled >= 1.0e18) return false;
+    *ms_out = (uint64_t)scaled;
     return true;
 }
 
@@ -428,6 +537,7 @@ int bu_cmd_timeout(int argc, char **argv)
     int sig = SIGTERM;
     uint64_t kill_after_ms = 0;
     bool has_kill_after = false;
+    bool preserve_status = false;
     int i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
@@ -438,9 +548,12 @@ int bu_cmd_timeout(int argc, char **argv)
             ++i;
         } else if (strcmp(argv[i], "-k") == 0 && i + 1 < argc) {
             if (!parse_duration_ms(argv[++i], &kill_after_ms)) return 125;
-            has_kill_after = true;
+            has_kill_after = (kill_after_ms > 0);
             ++i;
-        } else if (strcmp(argv[i], "--foreground") == 0 || strcmp(argv[i], "--preserve-status") == 0) {
+        } else if (strcmp(argv[i], "--foreground") == 0) {
+            ++i;
+        } else if (strcmp(argv[i], "--preserve-status") == 0) {
+            preserve_status = true;
             ++i;
         } else return 125;
     }
@@ -461,9 +574,10 @@ int bu_cmd_timeout(int argc, char **argv)
     int status = 0;
 
     for (;;) {
-        pid_t r = waitpid(pid, &status, WNOHANG);
+        pid_t r = waitpid(pid, &status, dur_ms == 0 ? 0 : WNOHANG);
         if (r == pid) break;
         if (r < 0 && errno != EINTR) break;
+        if (dur_ms == 0) continue;
         struct timespec now;
         (void)clock_gettime(CLOCK_MONOTONIC, &now);
         uint64_t elapsed_ms = (uint64_t)(now.tv_sec - start.tv_sec) * 1000ULL
@@ -478,7 +592,7 @@ int bu_cmd_timeout(int argc, char **argv)
         struct timespec sl = {.tv_sec = 0, .tv_nsec = 10000000L};
         (void)nanosleep(&sl, NULL);
     }
-    if (timed_out) return 124;
+    if (timed_out && !preserve_status) return 124;
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
     return 1;
@@ -520,10 +634,48 @@ int bu_cmd_df(int argc, char **argv)
     return rc;
 }
 
-static unsigned long du_walk(const char *path, bool all, bool summary, bool kb, int depth)
+struct du_seen {
+    dev_t dev;
+    ino_t ino;
+};
+
+struct du_ctx {
+    bool all;
+    bool summary;
+    bool kb;
+    bool one_fs;
+    char sym_mode;
+    dev_t root_dev;
+    struct du_seen *seen;
+    size_t seen_count;
+    size_t seen_cap;
+};
+
+static bool du_mark_seen(struct du_ctx *ctx, dev_t dev, ino_t ino)
+{
+    for (size_t i = 0; i < ctx->seen_count; ++i) {
+        if (ctx->seen[i].dev == dev && ctx->seen[i].ino == ino) return true;
+    }
+    if (ctx->seen_count == ctx->seen_cap) {
+        size_t nc = ctx->seen_cap == 0 ? 32U : ctx->seen_cap * 2U;
+        struct du_seen *ns = (struct du_seen *)realloc(ctx->seen, nc * sizeof(*ns));
+        if (ns == NULL) return false;
+        ctx->seen = ns;
+        ctx->seen_cap = nc;
+    }
+    ctx->seen[ctx->seen_count++] = (struct du_seen){.dev = dev, .ino = ino};
+    return false;
+}
+
+static unsigned long du_walk(struct du_ctx *ctx, const char *path, int depth)
 {
     struct stat st;
-    if (lstat(path, &st) != 0) return 0UL;
+    bool follow = (ctx->sym_mode == 'L') || (ctx->sym_mode == 'H' && depth == 0);
+    if ((follow ? stat(path, &st) : lstat(path, &st)) != 0) return 0UL;
+    if (ctx->one_fs && depth > 0 && st.st_dev != ctx->root_dev) return 0UL;
+    if (!S_ISDIR(st.st_mode) && st.st_nlink > 1 && du_mark_seen(ctx, st.st_dev, st.st_ino)) {
+        return 0UL;
+    }
     unsigned long blocks = (unsigned long)(st.st_blocks > 0 ? st.st_blocks : ((st.st_size + 511) / 512));
     if (blocks == 0 && st.st_size > 0) blocks = 1UL;
 
@@ -537,32 +689,33 @@ static unsigned long du_walk(const char *path, bool all, bool summary, bool kb, 
                 char *sub = (char *)malloc(len);
                 if (sub == NULL) break;
                 (void)snprintf(sub, len, "%s/%s", path, de->d_name);
-                blocks += du_walk(sub, all, summary, kb, depth + 1);
+                blocks += du_walk(ctx, sub, depth + 1);
                 free(sub);
             }
             (void)closedir(dir);
         }
-        if (!summary || depth == 0) {
-            (void)printf("%lu\t%s\n", kb ? (blocks + 1UL) / 2UL : blocks, path);
+        if (!ctx->summary || depth == 0) {
+            (void)printf("%lu\t%s\n", ctx->kb ? (blocks + 1UL) / 2UL : blocks, path);
         }
-    } else if ((all && !summary) || depth == 0) {
-        (void)printf("%lu\t%s\n", kb ? (blocks + 1UL) / 2UL : blocks, path);
+    } else if ((ctx->all && !ctx->summary) || depth == 0) {
+        (void)printf("%lu\t%s\n", ctx->kb ? (blocks + 1UL) / 2UL : blocks, path);
     }
     return blocks;
 }
 
 int bu_cmd_du(int argc, char **argv)
 {
-    bool all = false, summary = false, kb = false;
+    struct du_ctx ctx = {.sym_mode = 'P'};
     int i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
         if (strcmp(argv[i], "--") == 0) { ++i; break; }
         for (const char *p = argv[i] + 1; *p != '\0'; ++p) {
-            if (*p == 'a') all = true;
-            else if (*p == 's') summary = true;
-            else if (*p == 'k') kb = true;
-            else if (*p == 'x' || *p == 'H' || *p == 'L') { /* accepted */ }
+            if (*p == 'a') ctx.all = true;
+            else if (*p == 's') ctx.summary = true;
+            else if (*p == 'k') ctx.kb = true;
+            else if (*p == 'x') ctx.one_fs = true;
+            else if (*p == 'H' || *p == 'L' || *p == 'P') ctx.sym_mode = *p;
             else return 1;
         }
         ++i;
@@ -574,9 +727,12 @@ int bu_cmd_du(int argc, char **argv)
     int rc = 0;
     for (int k = 0; k < np; ++k) {
         struct stat st;
-        if (lstat(paths[k], &st) != 0) { rc = 1; continue; }
-        (void)du_walk(paths[k], all, summary, kb, 0);
+        bool follow = (ctx.sym_mode == 'L' || ctx.sym_mode == 'H');
+        if ((follow ? stat(paths[k], &st) : lstat(paths[k], &st)) != 0) { rc = 1; continue; }
+        ctx.root_dev = st.st_dev;
+        (void)du_walk(&ctx, paths[k], 0);
     }
+    free(ctx.seen);
     (void)fflush(stdout);
     return rc;
 }
@@ -627,9 +783,14 @@ int bu_cmd_getconf(int argc, char **argv)
         };
         for (size_t k = 0; k < sizeof(pc_tab) / sizeof(pc_tab[0]); ++k) {
             if (strcmp(name, pc_tab[k].name) == 0) {
+                errno = 0;
                 long v = pathconf(path, pc_tab[k].id);
-                if (v < 0) (void)puts("undefined");
-                else (void)printf("%ld\n", v);
+                if (v < 0) {
+                    if (errno != 0) return 1;
+                    (void)puts("undefined");
+                } else {
+                    (void)printf("%ld\n", v);
+                }
                 (void)fflush(stdout);
                 return 0;
             }
@@ -638,9 +799,14 @@ int bu_cmd_getconf(int argc, char **argv)
     }
     for (size_t k = 0; k < sizeof(sc_tab) / sizeof(sc_tab[0]); ++k) {
         if (strcmp(name, sc_tab[k].name) == 0) {
+            errno = 0;
             long v = sysconf(sc_tab[k].id);
-            if (v < 0) (void)puts("undefined");
-            else (void)printf("%ld\n", v);
+            if (v < 0) {
+                if (errno != 0) return 1;
+                (void)puts("undefined");
+            } else {
+                (void)printf("%ld\n", v);
+            }
             (void)fflush(stdout);
             return 0;
         }
@@ -681,7 +847,10 @@ static bool sys_canonicalize(const char *input, bool require_all, char *out, siz
         const char *seg = p;
         while (*p != '\0' && *p != '/') ++p;
         size_t slen = (size_t)(p - seg);
-        bool is_last = (*p == '\0');
+        bool had_trailing_slash = (*p == '/');
+        const char *after = p;
+        while (*after == '/') ++after;
+        bool is_last = (*after == '\0');
 
         if (slen == 1U && seg[0] == '.') continue;
         if (slen == 2U && seg[0] == '.' && seg[1] == '.') {
@@ -715,18 +884,29 @@ static bool sys_canonicalize(const char *input, bool require_all, char *out, siz
             lbuf[ln] = '\0';
             char *comb = (char *)malloc(cap);
             if (comb == NULL) { free(lbuf); ok = false; break; }
+            int wn;
             if (lbuf[0] == '/') {
-                (void)snprintf(comb, cap, "%s%s", lbuf, p);
+                wn = snprintf(comb, cap, "%s%s", lbuf, p);
             } else {
                 res[prev_rlen] = '\0';
-                (void)snprintf(comb, cap, "%s/%s%s", prev_rlen > 1U ? res : "", lbuf, p);
+                wn = snprintf(comb, cap, "%s/%s%s", prev_rlen > 1U ? res : "", lbuf, p);
             }
             free(lbuf);
+            if (wn < 0 || (size_t)wn >= cap) {
+                free(comb);
+                free(res);
+                free(work);
+                return false;
+            }
             ok = sys_canonicalize(comb, require_all, out, cap, depth + 1);
             free(comb);
             free(res);
             free(work);
             return ok;
+        }
+        if (had_trailing_slash && !S_ISDIR(st.st_mode)) {
+            ok = false;
+            break;
         }
     }
     if (ok) strcpy(out, res);
@@ -848,52 +1028,94 @@ int bu_cmd_file(int argc, char **argv)
 
 /* ==================== locale / localedef ==================== */
 
+static const char *locale_eff_cat(const char *cat_env, const char *lcall, const char *lang, bool *implicit_out)
+{
+    const char *v;
+
+    if (lcall != NULL && lcall[0] != '\0') {
+        *implicit_out = true;
+        return lcall;
+    }
+    v = getenv(cat_env);
+    if (v != NULL && v[0] != '\0') {
+        *implicit_out = false;
+        return v;
+    }
+    *implicit_out = true;
+    return (lang != NULL && lang[0] != '\0') ? lang : "POSIX";
+}
+
 int bu_cmd_locale(int argc, char **argv)
 {
+    bool show_k = false, show_c = false;
     int i = 1;
     (void)setlocale(LC_ALL, "");
 
-    if (i < argc && strcmp(argv[i], "-a") == 0) {
-        (void)puts("C");
-        (void)puts("POSIX");
-        (void)puts("C.UTF-8");
-        (void)fflush(stdout);
-        return 0;
-    }
-    if (i < argc && strcmp(argv[i], "-m") == 0) {
-        (void)puts("UTF-8");
-        (void)puts("ISO-8859-1");
-        (void)puts("US-ASCII");
-        (void)fflush(stdout);
-        return 0;
-    }
-    if (i < argc && (strcmp(argv[i], "-k") == 0 || strcmp(argv[i], "-c") == 0)) {
-        bool show_k = (strcmp(argv[i], "-k") == 0);
+    while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+        if (strcmp(argv[i], "--") == 0) { ++i; break; }
+        if (strcmp(argv[i], "-a") == 0) {
+            (void)puts("C");
+            (void)puts("POSIX");
+            (void)puts("C.UTF-8");
+            (void)fflush(stdout);
+            return 0;
+        }
+        if (strcmp(argv[i], "-m") == 0) {
+            (void)puts("UTF-8");
+            (void)puts("ISO-8859-1");
+            (void)puts("US-ASCII");
+            (void)fflush(stdout);
+            return 0;
+        }
+        for (const char *p = argv[i] + 1; *p != '\0'; ++p) {
+            if (*p == 'k') show_k = true;
+            else if (*p == 'c') show_c = true;
+            else return 1;
+        }
         ++i;
+    }
+    if (i < argc) {
+        int rc = 0;
         for (; i < argc; ++i) {
             if (strcmp(argv[i], "charmap") == 0 || strcmp(argv[i], "CODESET") == 0) {
                 const char *cs = nl_langinfo(CODESET);
+                if (show_c) (void)puts("LC_CTYPE");
                 if (show_k) (void)printf("%s=\"%s\"\n", argv[i], cs != NULL ? cs : "ASCII");
                 else (void)puts(cs != NULL ? cs : "ASCII");
             } else if (strcmp(argv[i], "decimal_point") == 0) {
                 const char *dp = nl_langinfo(RADIXCHAR);
+                if (show_c) (void)puts("LC_NUMERIC");
                 if (show_k) (void)printf("decimal_point=\"%s\"\n", dp != NULL ? dp : ".");
                 else (void)puts(dp != NULL ? dp : ".");
+            } else if (strcmp(argv[i], "LC_CTYPE") == 0) {
+                const char *cs = nl_langinfo(CODESET);
+                if (show_c) (void)puts("LC_CTYPE");
+                if (show_k) (void)printf("charmap=\"%s\"\n", cs != NULL ? cs : "ASCII");
+                else (void)puts(cs != NULL ? cs : "ASCII");
+            } else if (strcmp(argv[i], "LC_NUMERIC") == 0) {
+                const char *dp = nl_langinfo(RADIXCHAR);
+                if (show_c) (void)puts("LC_NUMERIC");
+                if (show_k) (void)printf("decimal_point=\"%s\"\n", dp != NULL ? dp : ".");
+                else (void)puts(dp != NULL ? dp : ".");
+            } else {
+                rc = 1;
             }
         }
         (void)fflush(stdout);
-        return 0;
+        return rc;
     }
+    static const char *const cats[] = {
+        "LC_CTYPE", "LC_NUMERIC", "LC_TIME", "LC_COLLATE", "LC_MONETARY", "LC_MESSAGES"
+    };
     const char *lang = getenv("LANG");
     const char *lcall = getenv("LC_ALL");
-    const char *eff = lcall != NULL && lcall[0] != '\0' ? lcall : (lang != NULL && lang[0] != '\0' ? lang : "POSIX");
     (void)printf("LANG=%s\n", lang != NULL ? lang : "");
-    (void)printf("LC_CTYPE=\"%s\"\n", eff);
-    (void)printf("LC_NUMERIC=\"%s\"\n", eff);
-    (void)printf("LC_TIME=\"%s\"\n", eff);
-    (void)printf("LC_COLLATE=\"%s\"\n", eff);
-    (void)printf("LC_MONETARY=\"%s\"\n", eff);
-    (void)printf("LC_MESSAGES=\"%s\"\n", eff);
+    for (size_t k = 0; k < sizeof(cats) / sizeof(cats[0]); ++k) {
+        bool impl = true;
+        const char *v = locale_eff_cat(cats[k], lcall, lang, &impl);
+        if (impl) (void)printf("%s=\"%s\"\n", cats[k], v);
+        else (void)printf("%s=%s\n", cats[k], v);
+    }
     (void)printf("LC_ALL=%s\n", lcall != NULL ? lcall : "");
     (void)fflush(stdout);
     return 0;
@@ -913,25 +1135,51 @@ int bu_cmd_localedef(int argc, char **argv)
         else return 2;
     }
     if (i >= argc) return 2;
+    bool known_cm = (
+        strcmp(charmap, "UTF-8") == 0 || strcmp(charmap, "UTF8") == 0
+        || strcmp(charmap, "ASCII") == 0 || strcmp(charmap, "US-ASCII") == 0
+        || strcmp(charmap, "POSIX") == 0 || strcmp(charmap, "ISO-8859-1") == 0
+    );
+    if (!known_cm) {
+        FILE *cfp = fopen(charmap, "r");
+        if (cfp == NULL) {
+            (void)fprintf(stderr, "localedef: unsupported charmap %s\n", charmap);
+            return 4;
+        }
+        char *lbuf = NULL;
+        size_t lcap = 0, llen = 0;
+        bool saw_start = false, saw_end = false;
+        while (bu_read_line(cfp, &lbuf, &lcap, &llen) > 0) {
+            if (strncmp(lbuf, "CHARMAP", 7) == 0) saw_start = true;
+            else if (strncmp(lbuf, "END CHARMAP", 11) == 0) saw_end = true;
+        }
+        free(lbuf);
+        (void)fclose(cfp);
+        if (!saw_start || !saw_end) return 2;
+    }
     if (src != NULL) {
         FILE *fp = fopen(src, "r");
         if (fp == NULL) return 2;
+        char *lbuf = NULL;
+        size_t lcap = 0, llen = 0;
+        bool in_cat = false;
+        while (bu_read_line(fp, &lbuf, &lcap, &llen) > 0) {
+            const char *p = lbuf;
+            while (*p == ' ' || *p == '\t') ++p;
+            if (*p == '\0' || *p == '\n' || *p == '#' || *p == '%') continue;
+            if (strncmp(p, "LC_", 3) == 0) in_cat = true;
+            else if (strncmp(p, "END ", 4) == 0) in_cat = false;
+        }
+        free(lbuf);
         (void)fclose(fp);
-    }
-    if (
-        strcmp(charmap, "UTF-8") != 0 && strcmp(charmap, "UTF8") != 0
-        && strcmp(charmap, "ASCII") != 0 && strcmp(charmap, "US-ASCII") != 0
-        && strcmp(charmap, "POSIX") != 0 && strcmp(charmap, "ISO-8859-1") != 0
-    ) {
-        (void)fprintf(stderr, "localedef: unsupported charmap %s\n", charmap);
-        return 4;
+        if (in_cat) return 2;
     }
     const char *name = argv[i];
     if (strchr(name, '/') != NULL) {
         FILE *out = fopen(name, "w");
         if (out == NULL) return 4;
         (void)fprintf(out, "LOCALE=%s\nCHARMAP=%s\n", name, charmap);
-        (void)fclose(out);
+        if (fclose(out) != 0) return 4;
     }
     return 0;
 }
@@ -978,6 +1226,7 @@ int bu_cmd_logger(int argc, char **argv)
 int bu_cmd_mkfifo(int argc, char **argv)
 {
     mode_t mode = 0666;
+    bool has_mode = false;
     int i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
@@ -987,6 +1236,7 @@ int bu_cmd_mkfifo(int argc, char **argv)
             unsigned long m = strtoul(argv[++i], &end, 8);
             if (end == argv[i] || *end != '\0' || m > 07777UL) return 1;
             mode = (mode_t)m;
+            has_mode = true;
             ++i;
         } else return 1;
     }
@@ -995,6 +1245,8 @@ int bu_cmd_mkfifo(int argc, char **argv)
     for (; i < argc; ++i) {
         if (mkfifo(argv[i], mode) != 0) {
             (void)fprintf(stderr, "mkfifo: cannot create %s\n", argv[i]);
+            rc = 1;
+        } else if (has_mode && chmod(argv[i], mode) != 0) {
             rc = 1;
         }
     }
@@ -1148,13 +1400,22 @@ int bu_cmd_who(int argc, char **argv)
         else if (strcmp(argv[i], "-H") == 0) hdr = true;
     }
     const char *usr = getlogin();
-    if (usr == NULL || usr[0] == '\0') usr = "root";
+    if (usr == NULL || usr[0] == '\0') {
+        struct passwd *pw = getpwuid(getuid());
+        usr = pw != NULL ? pw->pw_name : "root";
+    }
     if (quick) {
         (void)printf("%s\n# users=1\n", usr);
     } else {
         const char *tty = isatty(STDIN_FILENO) ? ttyname(STDIN_FILENO) : "console";
+        time_t now = time(NULL);
+        struct tm tmv;
+        char tbuf[32] = "1970-01-01 00:00";
+        if (localtime_r(&now, &tmv) != NULL) {
+            (void)strftime(tbuf, sizeof(tbuf), "%Y-%m-%d %H:%M", &tmv);
+        }
         if (hdr) (void)puts("NAME     LINE     TIME");
-        (void)printf("%-8s %-8s 1970-01-01 00:00\n", usr, tty != NULL ? tty : "console");
+        (void)printf("%-8s %-8s %s\n", usr, tty != NULL ? tty : "console", tbuf);
     }
     (void)fflush(stdout);
     return 0;
@@ -1205,16 +1466,43 @@ int bu_cmd_lp(int argc, char **argv)
     char **files = nf > 0 ? argv + i : def_f;
     if (nf == 0) nf = 1;
 
+    char *stdin_buf = NULL;
+    size_t stdin_len = 0;
+    bool stdin_loaded = false;
     for (long c = 0; c < copies; ++c) {
         for (int f = 0; f < nf; ++f) {
-            bool nc = strcmp(files[f], "-") != 0;
-            FILE *in = nc ? fopen(files[f], "rb") : stdin;
-            if (in == NULL) { (void)fclose(out); return 1; }
-            int ch;
-            while ((ch = fgetc(in)) != EOF) (void)fputc(ch, out);
-            if (nc) (void)fclose(in);
+            if (strcmp(files[f], "-") == 0) {
+                if (!stdin_loaded) {
+                    size_t scap = 256U;
+                    stdin_buf = (char *)malloc(scap);
+                    if (stdin_buf == NULL) { (void)fclose(out); return 1; }
+                    int ch;
+                    while ((ch = fgetc(stdin)) != EOF) {
+                        if (stdin_len == scap) {
+                            scap *= 2U;
+                            char *nb = (char *)realloc(stdin_buf, scap);
+                            if (nb == NULL) { free(stdin_buf); (void)fclose(out); return 1; }
+                            stdin_buf = nb;
+                        }
+                        stdin_buf[stdin_len++] = (char)ch;
+                    }
+                    stdin_loaded = true;
+                }
+                if (stdin_len > 0 && fwrite(stdin_buf, 1U, stdin_len, out) != stdin_len) {
+                    free(stdin_buf);
+                    (void)fclose(out);
+                    return 1;
+                }
+            } else {
+                FILE *in = fopen(files[f], "rb");
+                if (in == NULL) { free(stdin_buf); (void)fclose(out); return 1; }
+                int ch;
+                while ((ch = fgetc(in)) != EOF) (void)fputc(ch, out);
+                (void)fclose(in);
+            }
         }
     }
+    free(stdin_buf);
     (void)fclose(out);
     static unsigned int job_seq = 0;
     (void)printf("request id is %s-%u (%d file(s))\n", dest, ++job_seq, nf);
@@ -1227,6 +1515,7 @@ int bu_cmd_mailx(int argc, char **argv)
     const char *subject = "(no subject)";
     const char *mbox_path = getenv("MAIL");
     bool headers_only = false;
+    bool check_only = false;
     bool read_mode = false;
     int i = 1;
 
@@ -1235,7 +1524,8 @@ int bu_cmd_mailx(int argc, char **argv)
         if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) { subject = argv[++i]; ++i; }
         else if (strcmp(argv[i], "-f") == 0 && i + 1 < argc) { mbox_path = argv[++i]; read_mode = true; ++i; }
         else if (strcmp(argv[i], "-H") == 0) { headers_only = true; read_mode = true; ++i; }
-        else if (strcmp(argv[i], "-n") == 0 || strcmp(argv[i], "-e") == 0 || strcmp(argv[i], "-i") == 0) { ++i; }
+        else if (strcmp(argv[i], "-e") == 0) { check_only = true; read_mode = true; ++i; }
+        else if (strcmp(argv[i], "-n") == 0 || strcmp(argv[i], "-i") == 0) { ++i; }
         else return 1;
     }
     if (i < argc && !read_mode) {
@@ -1257,11 +1547,14 @@ int bu_cmd_mailx(int argc, char **argv)
         body[blen] = '\0';
         const char *sender = getlogin();
         if (sender == NULL || sender[0] == '\0') sender = "root";
+        int nrecips = argc - i;
         int rc = 0;
         for (int r = i; r < argc; ++r) {
             char mpath[128];
-            const char *dest = mbox_path;
-            if (dest == NULL || dest[0] == '\0') {
+            const char *dest;
+            if (nrecips == 1 && mbox_path != NULL && mbox_path[0] != '\0') {
+                dest = mbox_path;
+            } else {
                 (void)snprintf(mpath, sizeof(mpath), "/tmp/mail_%s", argv[r]);
                 dest = mpath;
             }
@@ -1274,13 +1567,20 @@ int bu_cmd_mailx(int argc, char **argv)
         free(body);
         return rc;
     }
-    /* Read / header summary mode */
+    /* Read / check / header summary mode */
     if (mbox_path == NULL || mbox_path[0] == '\0') mbox_path = "/tmp/mail_root";
     FILE *fp = fopen(mbox_path, "r");
     if (fp == NULL) {
-        (void)puts("No mail.");
-        (void)fflush(stdout);
+        if (!check_only) {
+            (void)puts("No mail.");
+            (void)fflush(stdout);
+        }
         return 1;
+    }
+    if (check_only) {
+        int ch = fgetc(fp);
+        (void)fclose(fp);
+        return ch == EOF ? 1 : 0;
     }
     char *lbuf = NULL;
     size_t lcap = 0, llen = 0;
@@ -1288,6 +1588,7 @@ int bu_cmd_mailx(int argc, char **argv)
     char cur_from[64] = "";
     char cur_subj[128] = "";
     bool in_msg = false;
+    bool in_hdr = false;
 
     while (bu_read_line(fp, &lbuf, &lcap, &llen) > 0) {
         if (llen > 0 && lbuf[llen - 1U] == '\n') lbuf[--llen] = '\0';
@@ -1297,10 +1598,15 @@ int bu_cmd_mailx(int argc, char **argv)
             }
             ++msg_no;
             in_msg = true;
+            in_hdr = true;
             (void)snprintf(cur_from, sizeof(cur_from), "%s", lbuf + 5);
             cur_subj[0] = '\0';
-        } else if (in_msg && strncmp(lbuf, "Subject: ", 9) == 0) {
-            (void)snprintf(cur_subj, sizeof(cur_subj), "%s", lbuf + 9);
+        } else if (in_msg && in_hdr) {
+            if (lbuf[0] == '\0') {
+                in_hdr = false;
+            } else if (strncmp(lbuf, "Subject: ", 9) == 0) {
+                (void)snprintf(cur_subj, sizeof(cur_subj), "%s", lbuf + 9);
+            }
         }
         if (!headers_only) {
             (void)puts(lbuf);

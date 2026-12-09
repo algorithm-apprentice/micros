@@ -740,8 +740,18 @@ static __attribute__((noinline)) int blt_command(struct psh_shell *sh, int argc,
     }
     if (describe) {
         const char *name = argv[i];
+        const char *aval = psh_alias_get(sh, name);
         char *resolved;
 
+        if (aval != NULL) {
+            (void)printf("alias %s='", name);
+            for (const char *s = aval; *s != '\0'; ++s) {
+                if (*s == '\'') (void)fputs("'\\''", stdout);
+                else (void)putchar(*s);
+            }
+            (void)puts("'");
+            return fflush(stdout) == 0 ? 0 : 1;
+        }
         if (blt_is_reserved_word(name) || psh_is_builtin(name) || psh_func_get(sh, name) != NULL) {
             (void)printf("%s\n", name);
             return fflush(stdout) == 0 ? 0 : 1;
@@ -800,9 +810,13 @@ static int blt_times(void)
 
 static int blt_type(struct psh_shell *sh, int argc, char **argv)
 {
+    int i = 1;
     int rc = 0;
 
-    for (int i = 1; i < argc; ++i) {
+    if (i < argc && strcmp(argv[i], "--") == 0) {
+        ++i;
+    }
+    for (; i < argc; ++i) {
         const char *name = argv[i];
         char *resolved;
 
@@ -877,6 +891,10 @@ static int blt_getopts(struct psh_shell *sh, int argc, char **argv)
     }
     optstr = argv[1];
     varname = argv[2];
+    if (!psh_is_valid_name(varname, strlen(varname)) || psh_var_is_readonly(sh, varname)) {
+        (void)fprintf(stderr, "sh: getopts: invalid or readonly variable %s\n", varname);
+        return 2;
+    }
     if (argc > 3) {
         args = argv + 3;
         n_args = argc - 3;
@@ -900,10 +918,14 @@ static int blt_getopts(struct psh_shell *sh, int argc, char **argv)
     }
     {
         const char *cur = args[optind_val - 1];
+        size_t cur_len = strlen(cur);
         const char *scan;
         const char *found = NULL;
         char c;
 
+        if (sh->getopts_char_off >= cur_len) {
+            sh->getopts_char_off = 0;
+        }
         if (sh->getopts_char_off == 0) {
             if (cur[0] != '-' || cur[1] == '\0') {
                 (void)psh_var_set(sh, varname, "?", false);
@@ -914,7 +936,9 @@ static int blt_getopts(struct psh_shell *sh, int argc, char **argv)
             if (strcmp(cur, "--") == 0) {
                 ++optind_val;
                 (void)snprintf(num_buf, sizeof(num_buf), "%ld", optind_val);
+                sh->in_getopts = true;
                 (void)psh_var_set(sh, "OPTIND", num_buf, false);
+                sh->in_getopts = false;
                 (void)psh_var_set(sh, varname, "?", false);
                 (void)psh_var_unset(sh, "OPTARG");
                 sh->getopts_char_off = 0;
@@ -934,14 +958,16 @@ static int blt_getopts(struct psh_shell *sh, int argc, char **argv)
         }
         if (found == NULL) {
             ++sh->getopts_char_off;
-            if (cur[sh->getopts_char_off] == '\0') {
+            if (sh->getopts_char_off >= cur_len || cur[sh->getopts_char_off] == '\0') {
                 ++optind_val;
                 sh->getopts_char_off = 0;
             }
             (void)snprintf(num_buf, sizeof(num_buf), "%ld", optind_val);
+            sh->in_getopts = true;
             (void)psh_var_set(sh, "OPTIND", num_buf, false);
+            sh->in_getopts = false;
             sh->getopts_last_ind = optind_val;
-            (void)psh_var_set(sh, varname, "?", false);
+            if (!psh_var_set(sh, varname, "?", false)) return 2;
             if (silent) {
                 ch_buf[0] = c;
                 (void)psh_var_set(sh, "OPTARG", ch_buf, false);
@@ -958,10 +984,12 @@ static int blt_getopts(struct psh_shell *sh, int argc, char **argv)
                 ++optind_val;
                 sh->getopts_char_off = 0;
                 (void)snprintf(num_buf, sizeof(num_buf), "%ld", optind_val);
+                sh->in_getopts = true;
                 (void)psh_var_set(sh, "OPTIND", num_buf, false);
+                sh->in_getopts = false;
                 sh->getopts_last_ind = optind_val;
                 ch_buf[0] = c;
-                (void)psh_var_set(sh, varname, ch_buf, false);
+                if (!psh_var_set(sh, varname, ch_buf, false)) return 2;
                 (void)psh_var_set(sh, "OPTARG", optarg_val, false);
                 return 0;
             }
@@ -971,55 +999,75 @@ static int blt_getopts(struct psh_shell *sh, int argc, char **argv)
                 optind_val += 2;
                 sh->getopts_char_off = 0;
                 (void)snprintf(num_buf, sizeof(num_buf), "%ld", optind_val);
+                sh->in_getopts = true;
                 (void)psh_var_set(sh, "OPTIND", num_buf, false);
+                sh->in_getopts = false;
                 sh->getopts_last_ind = optind_val;
                 ch_buf[0] = c;
-                (void)psh_var_set(sh, varname, ch_buf, false);
+                if (!psh_var_set(sh, varname, ch_buf, false)) return 2;
                 (void)psh_var_set(sh, "OPTARG", optarg_val, false);
                 return 0;
             }
             ++optind_val;
             sh->getopts_char_off = 0;
             (void)snprintf(num_buf, sizeof(num_buf), "%ld", optind_val);
+            sh->in_getopts = true;
             (void)psh_var_set(sh, "OPTIND", num_buf, false);
+            sh->in_getopts = false;
             sh->getopts_last_ind = optind_val;
             if (silent) {
                 ch_buf[0] = c;
-                (void)psh_var_set(sh, varname, ":", false);
+                if (!psh_var_set(sh, varname, ":", false)) return 2;
                 (void)psh_var_set(sh, "OPTARG", ch_buf, false);
             } else {
-                (void)psh_var_set(sh, varname, "?", false);
+                if (!psh_var_set(sh, varname, "?", false)) return 2;
                 (void)psh_var_unset(sh, "OPTARG");
                 (void)fprintf(stderr, "sh: option requires an argument -- %c\n", c);
             }
             return 0;
         }
         ++sh->getopts_char_off;
-        if (cur[sh->getopts_char_off] == '\0') {
+        if (sh->getopts_char_off >= cur_len || cur[sh->getopts_char_off] == '\0') {
             ++optind_val;
             sh->getopts_char_off = 0;
         }
         (void)snprintf(num_buf, sizeof(num_buf), "%ld", optind_val);
+        sh->in_getopts = true;
         (void)psh_var_set(sh, "OPTIND", num_buf, false);
+        sh->in_getopts = false;
         sh->getopts_last_ind = optind_val;
         ch_buf[0] = c;
-        (void)psh_var_set(sh, varname, ch_buf, false);
+        if (!psh_var_set(sh, varname, ch_buf, false)) return 2;
         (void)psh_var_unset(sh, "OPTARG");
         return 0;
     }
 }
 
+static void blt_print_alias(const char *name, const char *val)
+{
+    (void)printf("%s='", name);
+    for (const char *s = val; *s != '\0'; ++s) {
+        if (*s == '\'') (void)fputs("'\\''", stdout);
+        else (void)putchar(*s);
+    }
+    (void)puts("'");
+}
+
 static int blt_alias(struct psh_shell *sh, int argc, char **argv)
 {
+    int i = 1;
     int rc = 0;
 
-    if (argc == 1) {
-        for (size_t i = 0; i < sh->alias_count; ++i) {
-            (void)printf("%s='%s'\n", sh->aliases[i].name, sh->aliases[i].value);
+    if (i < argc && strcmp(argv[i], "--") == 0) {
+        ++i;
+    }
+    if (i >= argc) {
+        for (size_t k = 0; k < sh->alias_count; ++k) {
+            blt_print_alias(sh->aliases[k].name, sh->aliases[k].value);
         }
         return fflush(stdout) == 0 ? 0 : 1;
     }
-    for (int i = 1; i < argc; ++i) {
+    for (; i < argc; ++i) {
         const char *eq = strchr(argv[i], '=');
 
         if (eq != NULL) {
@@ -1042,7 +1090,7 @@ static int blt_alias(struct psh_shell *sh, int argc, char **argv)
                 (void)fprintf(stderr, "sh: alias: %s: not found\n", argv[i]);
                 rc = 1;
             } else {
-                (void)printf("%s='%s'\n", argv[i], val);
+                blt_print_alias(argv[i], val);
             }
         }
     }

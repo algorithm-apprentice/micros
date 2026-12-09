@@ -78,7 +78,7 @@ bool bu_parse_size_suffix(const char *s, size_t *out)
     unsigned long long v;
     unsigned long long mul = 1ULL;
 
-    if (s == NULL || *s == '\0' || *s == '-') return false;
+    if (s == NULL || !isdigit((unsigned char)s[0])) return false;
     errno = 0;
     v = strtoull(s, &end, 10);
     if (errno != 0 || end == s) return false;
@@ -104,7 +104,6 @@ struct bu_applet {
 };
 
 static const struct bu_applet bu_applets[] = {
-#ifndef MICROS_BUTILS_SYS_ONLY
     {"comm", bu_cmd_comm},
     {"join", bu_cmd_join},
     {"paste", bu_cmd_paste},
@@ -124,8 +123,6 @@ static const struct bu_applet bu_applets[] = {
     {"date", bu_cmd_date},
     {"test", bu_cmd_test},
     {"[", bu_cmd_test},
-#endif
-#ifndef MICROS_BUTILS_TEXT_ONLY
     {"chown", bu_cmd_chown},
     {"chgrp", bu_cmd_chgrp},
     {"uname", bu_cmd_uname},
@@ -155,7 +152,6 @@ static const struct bu_applet bu_applets[] = {
     {"newgrp", bu_cmd_newgrp},
     {"lp", bu_cmd_lp},
     {"mailx", bu_cmd_mailx},
-#endif
 };
 
 int main(int argc, char *argv[])
@@ -166,7 +162,7 @@ int main(int argc, char *argv[])
 
     if (argc < 1 || argv[0] == NULL) return 127;
     applet = bu_basename_ptr(argv[0]);
-    if (strcmp(applet, "butils") == 0 || strcmp(applet, "sutils") == 0) {
+    if (strcmp(applet, "butils") == 0) {
         if (argc < 2) {
             for (size_t i = 0; i < sizeof(bu_applets) / sizeof(bu_applets[0]); ++i) {
                 (void)printf("%s%s", i > 0 ? " " : "", bu_applets[i].name);

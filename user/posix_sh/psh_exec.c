@@ -760,23 +760,33 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
         (void)fprintf(stderr, "\n");
     }
 
-    /* Alias expansion for unquoted simple command name. */
+    /* Alias expansion for unquoted literal simple command name. */
     if (
         argc > 0 && node->u.simple.word_count > 0 && node->u.simple.words[0] != NULL
-        && strpbrk(node->u.simple.words[0], "'\"\\$") == NULL
+        && strpbrk(node->u.simple.words[0], "'\"\\$`*?[") == NULL
+        && strcmp(node->u.simple.words[0], argv[0]) == 0
         && sh->alias_depth < 16
-        && (sh->expanding_alias == NULL || strcmp(sh->expanding_alias, argv[0]) != 0)
     ) {
-        const char *aval = psh_alias_get(sh, argv[0]);
+        bool already_active = false;
+        const char *aval;
 
+        for (int a = 0; a < sh->alias_depth; ++a) {
+            if (strcmp(sh->active_aliases[a], argv[0]) == 0) {
+                already_active = true;
+                break;
+            }
+        }
+        aval = already_active ? NULL : psh_alias_get(sh, argv[0]);
         if (aval != NULL) {
             size_t cap = strlen(aval) + 1U;
             char *buf;
-            size_t pos;
+            size_t pos = 0;
             struct exe_redir_save *save = NULL;
-            char *prev_alias;
             int status;
 
+            for (size_t i = 0; i < as_count; ++i) {
+                cap += strlen(as_names[i]) + 4U + strlen(as_vals[i]) * 4U;
+            }
             for (size_t i = 1; i < argc; ++i) {
                 cap += 3U + strlen(argv[i]) * 4U;
             }
@@ -787,8 +797,28 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
                 psh_free_strv(argv, argc);
                 return 1;
             }
-            pos = strlen(aval);
-            memcpy(buf, aval, pos);
+            for (size_t i = 0; i < as_count; ++i) {
+                size_t nl = strlen(as_names[i]);
+                memcpy(buf + pos, as_names[i], nl);
+                pos += nl;
+                buf[pos++] = '=';
+                buf[pos++] = '\'';
+                for (const char *s = as_vals[i]; *s != '\0'; ++s) {
+                    if (*s == '\'') {
+                        memcpy(buf + pos, "'\\''", 4U);
+                        pos += 4U;
+                    } else {
+                        buf[pos++] = *s;
+                    }
+                }
+                buf[pos++] = '\'';
+                buf[pos++] = ' ';
+            }
+            {
+                size_t al = strlen(aval);
+                memcpy(buf + pos, aval, al);
+                pos += al;
+            }
             for (size_t i = 1; i < argc; ++i) {
                 buf[pos++] = ' ';
                 buf[pos++] = '\'';
@@ -814,12 +844,9 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
                     return 1;
                 }
             }
-            prev_alias = sh->expanding_alias;
-            sh->expanding_alias = argv[0];
-            ++sh->alias_depth;
+            sh->active_aliases[sh->alias_depth++] = argv[0];
             status = psh_eval_string(sh, buf);
             --sh->alias_depth;
-            sh->expanding_alias = prev_alias;
             if (save != NULL) {
                 exe_restore_redirs(save);
                 free(save);

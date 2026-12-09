@@ -3433,7 +3433,12 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_sh/psh_parse.c
         user/posix_sh/psh_expand.c
         user/posix_sh/psh_vars.c
+        user/posix_sh/psh_jobs.c
+        user/posix_sh/psh_builtins.c
+        user/posix_sh/psh_exec.c
+        user/posix_sh/psh_main.c
     )
+    target_compile_definitions(posix_shell_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
         posix_utils_test
         tests/host/posix_utils_test.c

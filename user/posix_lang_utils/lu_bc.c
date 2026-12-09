@@ -447,25 +447,38 @@ static struct bc_num bc_num_pow(
     bool neg = exp < 0;
     uint64_t e = neg ? (uint64_t)(-(exp + 1)) + 1U : (uint64_t)exp;
     int work_scale = env_scale;
+    int mul_scale = env_scale + 4;
 
-    if (!neg && e > 0) {
-        uint64_t prod = (uint64_t)a->scale * e;
-        int min_s = env_scale > a->scale ? env_scale : a->scale;
-
-        work_scale = prod < (uint64_t)min_s ? (int)prod : min_s;
+    if (!neg) {
+        if (e == 0) {
+            work_scale = 0;
+        } else {
+            int min_s = env_scale > a->scale ? env_scale : a->scale;
+            if (a->scale == 0) {
+                work_scale = 0;
+            } else if (e > (uint64_t)min_s / (uint64_t)a->scale) {
+                work_scale = min_s;
+            } else {
+                work_scale = (int)((uint64_t)a->scale * e);
+            }
+        }
+    }
+    if (a->scale > 0 && a->scale <= 1000) {
+        mul_scale = a->scale * 16 + env_scale + 4;
+        if (mul_scale > 2048) mul_scale = 2048;
     }
     struct bc_num acc = bc_num_from_i64(1);
     struct bc_num base = bc_num_clone(a);
 
     while (e > 0) {
         if ((e & 1U) != 0) {
-            struct bc_num next = bc_num_mul(&acc, &base, a->scale * 64 + env_scale + 4);
+            struct bc_num next = bc_num_mul(&acc, &base, mul_scale);
             bc_num_free(&acc);
             acc = next;
         }
         e >>= 1;
         if (e > 0) {
-            struct bc_num sq = bc_num_mul(&base, &base, a->scale * 64 + env_scale + 4);
+            struct bc_num sq = bc_num_mul(&base, &base, mul_scale);
             bc_num_free(&base);
             base = sq;
         }
@@ -773,7 +786,11 @@ static struct bc_num bc_math_ln(const struct bc_num *x, int scale, bool *err_out
 static struct bc_num bc_math_bessel(int64_t n_ord, const struct bc_num *x, int scale)
 {
     bool neg_ord = n_ord < 0;
-    int64_t n = neg_ord ? -n_ord : n_ord;
+    uint64_t mag = neg_ord ? (uint64_t)(-(n_ord + 1)) + 1U : (uint64_t)n_ord;
+    if (mag > 1000U) {
+        return bc_num_zero(scale);
+    }
+    int64_t n = (int64_t)mag;
     int ws = scale + 8;
     struct bc_num two = bc_num_from_i64(2);
     struct bc_num half_x = bc_num_div(x, &two, ws, NULL);
@@ -832,10 +849,11 @@ static struct bc_num bc_num_parse_base(const char *tok, int ibase)
     const char *dot = strchr(tok, '.');
     struct bc_num bnum = bc_num_from_i64(ibase);
     struct bc_num acc = bc_num_zero(0);
+    bool single_digit = (dot == NULL && tok[0] != '\0' && tok[1] == '\0');
 
     for (const char *p = tok; *p != '\0' && p != dot; ++p) {
         int dv = isdigit((unsigned char)*p) ? (*p - '0') : (*p - 'A' + 10);
-        if (dv >= ibase) dv = ibase - 1;
+        if (!single_digit && dv >= ibase) dv = ibase - 1;
         struct bc_num d = bc_num_from_i64(dv);
         struct bc_num prod = bc_num_mul(&acc, &bnum, 0);
         struct bc_num sum = bc_num_add(&prod, &d);
@@ -932,26 +950,38 @@ static void bc_num_print(const struct bc_num *n, int obase)
     }
     /* Non-10 obase conversion (2..1000) */
     {
-        struct bc_num ipart = bc_num_rescale(n, 0);
+        struct bc_num abs_n = bc_num_clone(n);
+        struct bc_num ipart = bc_num_rescale(&abs_n, 0);
         struct bc_num bnum = bc_num_from_i64(obase);
         int *out_d = NULL;
         size_t out_n = 0;
         size_t out_cap = 0;
+        int width = obase <= 100 ? 2 : 3;
 
+        abs_n.sign = 1;
         ipart.sign = 1;
         if (bc_num_is_zero(&ipart)) {
-            (void)putchar('0');
+            if (n->scale == 0) {
+                if (obase <= 16) {
+                    bc_print_wrapped_char('0', &col);
+                } else {
+                    char buf[16];
+                    (void)snprintf(buf, sizeof(buf), "%0*d", width, 0);
+                    for (const char *p = buf; *p != '\0'; ++p) bc_print_wrapped_char(*p, &col);
+                }
+            }
         } else {
-            while (!bc_num_is_zero(&ipart)) {
-                struct bc_num q = bc_num_div(&ipart, &bnum, 0, NULL);
+            struct bc_num cur = bc_num_clone(&ipart);
+            while (!bc_num_is_zero(&cur)) {
+                struct bc_num q = bc_num_div(&cur, &bnum, 0, NULL);
                 struct bc_num qb = bc_num_mul(&q, &bnum, 0);
-                struct bc_num r = bc_num_sub(&ipart, &qb);
+                struct bc_num r = bc_num_sub(&cur, &qb);
                 int rv = (int)bc_num_to_i64(&r);
 
                 bc_num_free(&qb);
                 bc_num_free(&r);
-                bc_num_free(&ipart);
-                ipart = q;
+                bc_num_free(&cur);
+                cur = q;
                 if (out_n == out_cap) {
                     size_t nc = out_cap == 0 ? 32U : out_cap * 2U;
                     int *nd = (int *)realloc(out_d, nc * sizeof(*nd));
@@ -961,6 +991,7 @@ static void bc_num_print(const struct bc_num *n, int obase)
                 }
                 out_d[out_n++] = rv;
             }
+            bc_num_free(&cur);
             for (size_t i = out_n; i > 0; --i) {
                 int v = out_d[i - 1U];
 
@@ -968,16 +999,57 @@ static void bc_num_print(const struct bc_num *n, int obase)
                     bc_print_wrapped_char(v < 10 ? (char)('0' + v) : (char)('A' + v - 10), &col);
                 } else {
                     char buf[16];
-                    int width = obase <= 100 ? 2 : 3;
 
-                    (void)snprintf(buf, sizeof(buf), " %0*d", width, v);
+                    (void)snprintf(buf, sizeof(buf), "%s%0*d", i < out_n ? " " : "", width, v);
                     for (const char *p = buf; *p != '\0'; ++p) {
                         bc_print_wrapped_char(*p, &col);
                     }
                 }
             }
         }
+        if (n->scale > 0) {
+            struct bc_num frac = bc_num_sub(&abs_n, &ipart);
+            struct bc_num thresh = bc_num_from_i64(1);
+            struct bc_num ten = bc_num_from_i64(10);
+            struct bc_num lim = bc_num_from_i64(1);
+
+            for (int k = 0; k < n->scale; ++k) {
+                struct bc_num nt = bc_num_mul(&lim, &ten, 0);
+                bc_num_free(&lim);
+                lim = nt;
+            }
+            bc_print_wrapped_char('.', &col);
+            for (int fdigits = 0; fdigits < 256; ++fdigits) {
+                struct bc_num prod = bc_num_mul(&frac, &bnum, n->scale);
+                struct bc_num dig_n = bc_num_rescale(&prod, 0);
+                int dv = (int)bc_num_to_i64(&dig_n);
+                struct bc_num next_f = bc_num_sub(&prod, &dig_n);
+                struct bc_num next_t = bc_num_mul(&thresh, &bnum, 0);
+
+                if (dv < 0) dv = 0;
+                if (dv >= obase) dv = obase - 1;
+                if (obase <= 16) {
+                    bc_print_wrapped_char(dv < 10 ? (char)('0' + dv) : (char)('A' + dv - 10), &col);
+                } else {
+                    char buf[16];
+                    (void)snprintf(buf, sizeof(buf), "%s%0*d", fdigits > 0 ? " " : "", width, dv);
+                    for (const char *p = buf; *p != '\0'; ++p) bc_print_wrapped_char(*p, &col);
+                }
+                bc_num_free(&prod);
+                bc_num_free(&dig_n);
+                bc_num_free(&frac);
+                bc_num_free(&thresh);
+                frac = next_f;
+                thresh = next_t;
+                if (bc_num_cmp(&thresh, &lim) >= 0) break;
+            }
+            bc_num_free(&frac);
+            bc_num_free(&thresh);
+            bc_num_free(&ten);
+            bc_num_free(&lim);
+        }
         free(out_d);
+        bc_num_free(&abs_n);
         bc_num_free(&ipart);
         bc_num_free(&bnum);
         (void)putchar('\n');
@@ -1040,6 +1112,7 @@ enum bc_tok_kind {
     BT_IBASE,
     BT_OBASE,
     BT_PRINT,
+    BT_INVALID,
 };
 
 struct bc_tok {
@@ -1063,6 +1136,7 @@ enum bc_node_kind {
     BN_STR,
     BN_VAR,
     BN_ARR,
+    BN_ARR_REF,
     BN_SCALE_VAR,
     BN_IBASE_VAR,
     BN_OBASE_VAR,
@@ -1107,8 +1181,10 @@ struct bc_array {
 struct bc_func {
     char *name;
     char **params;
+    bool *param_is_arr;
     size_t param_count;
     char **autos;
+    bool *auto_is_arr;
     size_t auto_count;
     struct bc_node *body;
 };
@@ -1283,6 +1359,7 @@ static bool bc_lex(const char *src, struct bc_tok **toks_out, size_t *count_out)
         if (*p == '<') { toks[n++] = (struct bc_tok){BT_LT, NULL}; ++p; continue; }
         if (*p == '>') { toks[n++] = (struct bc_tok){BT_GT, NULL}; ++p; continue; }
         if (*p == '!') { toks[n++] = (struct bc_tok){BT_NOT, NULL}; ++p; continue; }
+        toks[n++] = (struct bc_tok){BT_INVALID, NULL};
         ++p;
     }
     *toks_out = toks;
@@ -1381,10 +1458,18 @@ static struct bc_node *bp_parse_primary(struct bc_parser *p)
             return n;
         }
         if (bp_peek(p) == BT_LBRACK) {
+            (void)bp_next(p);
+            if (bp_peek(p) == BT_RBRACK) {
+                struct bc_node *n = bc_new_node(p->env, BN_ARR_REF);
+                (void)bp_next(p);
+                if (n != NULL && t.text != NULL) n->text = bc_strdup(t.text, strlen(t.text));
+                if (n == NULL || n->text == NULL) p->error = true;
+                return n;
+            }
             struct bc_node *n = bc_new_node(p->env, BN_ARR);
 
-            if (n != NULL) n->text = bc_strdup(t.text, strlen(t.text));
-            (void)bp_next(p);
+            if (n != NULL && t.text != NULL) n->text = bc_strdup(t.text, strlen(t.text));
+            if (n == NULL || n->text == NULL) p->error = true;
             if (n != NULL) n->a = bp_parse_expr(p);
             if (bp_peek(p) == BT_RBRACK) (void)bp_next(p);
             else p->error = true;
@@ -1392,7 +1477,8 @@ static struct bc_node *bp_parse_primary(struct bc_parser *p)
         }
         {
             struct bc_node *n = bc_new_node(p->env, BN_VAR);
-            if (n != NULL) n->text = bc_strdup(t.text, strlen(t.text));
+            if (n != NULL && t.text != NULL) n->text = bc_strdup(t.text, strlen(t.text));
+            if (n == NULL || n->text == NULL) p->error = true;
             return n;
         }
     }
@@ -1576,25 +1662,40 @@ static struct bc_node *bp_parse_define(struct bc_parser *p)
     if (bp_peek(p) != BT_IDENT) { p->error = true; return NULL; }
     struct bc_tok fname = bp_next(p);
     char **params = NULL;
+    bool *param_is_arr = NULL;
     size_t pcount = 0;
     char **autos = NULL;
+    bool *auto_is_arr = NULL;
     size_t acount = 0;
 
-    if (bp_peek(p) != BT_LPAREN) { p->error = true; return NULL; }
+    if (fname.text == NULL || bp_peek(p) != BT_LPAREN) { p->error = true; return NULL; }
     (void)bp_next(p);
     if (bp_peek(p) != BT_RPAREN) {
         for (;;) {
             if (bp_peek(p) != BT_IDENT) { p->error = true; break; }
             struct bc_tok pt = bp_next(p);
+            bool is_arr = false;
             if (bp_peek(p) == BT_LBRACK) {
                 (void)bp_next(p);
                 if (bp_peek(p) == BT_RBRACK) (void)bp_next(p);
+                else p->error = true;
+                is_arr = true;
             }
             char **np = (char **)realloc(params, (pcount + 1U) * sizeof(*np));
-            if (np != NULL) {
-                params = np;
-                params[pcount++] = bc_strdup(pt.text, strlen(pt.text));
+            bool *na_f = (bool *)realloc(param_is_arr, (pcount + 1U) * sizeof(*na_f));
+            char *pdup = pt.text != NULL ? bc_strdup(pt.text, strlen(pt.text)) : NULL;
+            if (np == NULL || na_f == NULL || pdup == NULL) {
+                if (np != NULL) params = np;
+                if (na_f != NULL) param_is_arr = na_f;
+                free(pdup);
+                p->error = true;
+                break;
             }
+            params = np;
+            param_is_arr = na_f;
+            params[pcount] = pdup;
+            param_is_arr[pcount] = is_arr;
+            ++pcount;
             if (bp_peek(p) == BT_COMMA) (void)bp_next(p);
             else break;
         }
@@ -1605,6 +1706,7 @@ static struct bc_node *bp_parse_define(struct bc_parser *p)
     if (bp_peek(p) != BT_LBRACE) {
         for (size_t i = 0; i < pcount; ++i) free(params[i]);
         free(params);
+        free(param_is_arr);
         p->error = true;
         return NULL;
     }
@@ -1615,15 +1717,28 @@ static struct bc_node *bp_parse_define(struct bc_parser *p)
         for (;;) {
             if (bp_peek(p) != BT_IDENT) break;
             struct bc_tok at = bp_next(p);
+            bool is_arr = false;
             if (bp_peek(p) == BT_LBRACK) {
                 (void)bp_next(p);
                 if (bp_peek(p) == BT_RBRACK) (void)bp_next(p);
+                else p->error = true;
+                is_arr = true;
             }
             char **na = (char **)realloc(autos, (acount + 1U) * sizeof(*na));
-            if (na != NULL) {
-                autos = na;
-                autos[acount++] = bc_strdup(at.text, strlen(at.text));
+            bool *na_f = (bool *)realloc(auto_is_arr, (acount + 1U) * sizeof(*na_f));
+            char *adup = at.text != NULL ? bc_strdup(at.text, strlen(at.text)) : NULL;
+            if (na == NULL || na_f == NULL || adup == NULL) {
+                if (na != NULL) autos = na;
+                if (na_f != NULL) auto_is_arr = na_f;
+                free(adup);
+                p->error = true;
+                break;
             }
+            autos = na;
+            auto_is_arr = na_f;
+            autos[acount] = adup;
+            auto_is_arr[acount] = is_arr;
+            ++acount;
             if (bp_peek(p) == BT_COMMA) (void)bp_next(p);
             else break;
         }
@@ -1649,22 +1764,42 @@ static struct bc_node *bp_parse_define(struct bc_parser *p)
     if (slot != NULL) {
         for (size_t i = 0; i < slot->param_count; ++i) free(slot->params[i]);
         free(slot->params);
+        free(slot->param_is_arr);
         for (size_t i = 0; i < slot->auto_count; ++i) free(slot->autos[i]);
         free(slot->autos);
+        free(slot->auto_is_arr);
     } else {
         if (p->env->func_count == p->env->func_cap) {
             size_t nc = p->env->func_cap == 0 ? 8U : p->env->func_cap * 2U;
             struct bc_func *nf = (struct bc_func *)realloc(p->env->funcs, nc * sizeof(*nf));
-            if (nf == NULL) { p->error = true; return NULL; }
+            if (nf == NULL) {
+                for (size_t i = 0; i < pcount; ++i) free(params[i]);
+                free(params); free(param_is_arr);
+                for (size_t i = 0; i < acount; ++i) free(autos[i]);
+                free(autos); free(auto_is_arr);
+                p->error = true;
+                return NULL;
+            }
             p->env->funcs = nf;
             p->env->func_cap = nc;
         }
+        char *fdup = bc_strdup(fname.text, strlen(fname.text));
+        if (fdup == NULL) {
+            for (size_t i = 0; i < pcount; ++i) free(params[i]);
+            free(params); free(param_is_arr);
+            for (size_t i = 0; i < acount; ++i) free(autos[i]);
+            free(autos); free(auto_is_arr);
+            p->error = true;
+            return NULL;
+        }
         slot = &p->env->funcs[p->env->func_count++];
-        slot->name = bc_strdup(fname.text, strlen(fname.text));
+        slot->name = fdup;
     }
     slot->params = params;
+    slot->param_is_arr = param_is_arr;
     slot->param_count = pcount;
     slot->autos = autos;
+    slot->auto_is_arr = auto_is_arr;
     slot->auto_count = acount;
     slot->body = body;
     return bc_new_node(p->env, BN_DEF);
@@ -1784,6 +1919,7 @@ static struct bc_node *bp_parse_stmt(struct bc_parser *p)
 
 static struct bc_num *bc_get_var_slot(struct bc_env *env, const char *name)
 {
+    if (name == NULL) return NULL;
     for (size_t i = 0; i < env->var_count; ++i) {
         if (strcmp(env->vars[i].name, name) == 0) {
             return &env->vars[i].val;
@@ -1796,32 +1932,66 @@ static struct bc_num *bc_get_var_slot(struct bc_env *env, const char *name)
         env->vars = nv;
         env->var_cap = nc;
     }
-    env->vars[env->var_count].name = bc_strdup(name, strlen(name));
+    char *ndup = bc_strdup(name, strlen(name));
+    if (ndup == NULL) return NULL;
+    env->vars[env->var_count].name = ndup;
     env->vars[env->var_count].val = bc_num_zero(0);
     return &env->vars[env->var_count++].val;
 }
 
-static struct bc_num *bc_get_arr_slot(struct bc_env *env, const char *name, int64_t idx)
+static struct bc_array *bc_get_array_obj(struct bc_env *env, const char *name)
 {
-    struct bc_array *arr = NULL;
-
+    if (name == NULL) return NULL;
     for (size_t i = 0; i < env->arr_count; ++i) {
         if (strcmp(env->arrays[i].name, name) == 0) {
-            arr = &env->arrays[i];
-            break;
+            return &env->arrays[i];
         }
     }
-    if (arr == NULL) {
-        if (env->arr_count == env->arr_cap) {
-            size_t nc = env->arr_cap == 0 ? 8U : env->arr_cap * 2U;
-            struct bc_array *na = (struct bc_array *)realloc(env->arrays, nc * sizeof(*na));
-            if (na == NULL) return NULL;
-            env->arrays = na;
-            env->arr_cap = nc;
-        }
-        arr = &env->arrays[env->arr_count++];
-        *arr = (struct bc_array){.name = bc_strdup(name, strlen(name))};
+    if (env->arr_count == env->arr_cap) {
+        size_t nc = env->arr_cap == 0 ? 8U : env->arr_cap * 2U;
+        struct bc_array *na = (struct bc_array *)realloc(env->arrays, nc * sizeof(*na));
+        if (na == NULL) return NULL;
+        env->arrays = na;
+        env->arr_cap = nc;
     }
+    char *ndup = bc_strdup(name, strlen(name));
+    if (ndup == NULL) return NULL;
+    struct bc_array *arr = &env->arrays[env->arr_count++];
+    *arr = (struct bc_array){.name = ndup};
+    return arr;
+}
+
+static void bc_arr_clear_elems(struct bc_array *arr)
+{
+    for (size_t i = 0; i < arr->count; ++i) {
+        bc_num_free(&arr->elems[i].val);
+    }
+    free(arr->elems);
+    arr->elems = NULL;
+    arr->count = 0;
+    arr->cap = 0;
+}
+
+static void bc_arr_copy_elems(const struct bc_array *src, struct bc_array *dst)
+{
+    dst->elems = NULL;
+    dst->count = 0;
+    dst->cap = 0;
+    if (src == NULL || src->count == 0) return;
+    dst->elems = (struct bc_arr_elem *)calloc(src->count, sizeof(*dst->elems));
+    if (dst->elems == NULL) return;
+    dst->cap = src->count;
+    for (size_t i = 0; i < src->count; ++i) {
+        dst->elems[i].idx = src->elems[i].idx;
+        dst->elems[i].val = bc_num_clone(&src->elems[i].val);
+    }
+    dst->count = src->count;
+}
+
+static struct bc_num *bc_get_arr_slot(struct bc_env *env, const char *name, int64_t idx)
+{
+    struct bc_array *arr = bc_get_array_obj(env, name);
+    if (arr == NULL) return NULL;
     for (size_t i = 0; i < arr->count; ++i) {
         if (arr->elems[i].idx == idx) {
             return &arr->elems[i].val;
@@ -1956,46 +2126,120 @@ static __attribute__((noinline)) struct bc_num bc_eval_call(struct bc_env *env, 
     size_t total_saved = fn->param_count + fn->auto_count;
     struct bc_num *arg_vals = fn->param_count > 0
         ? (struct bc_num *)calloc(fn->param_count, sizeof(*arg_vals)) : NULL;
+    struct bc_array *arg_arrs = fn->param_count > 0
+        ? (struct bc_array *)calloc(fn->param_count, sizeof(*arg_arrs)) : NULL;
     struct bc_num *saved_vals = total_saved > 0
         ? (struct bc_num *)calloc(total_saved, sizeof(*saved_vals)) : NULL;
+    struct bc_array *saved_arrs = total_saved > 0
+        ? (struct bc_array *)calloc(total_saved, sizeof(*saved_arrs)) : NULL;
+    if (
+        (fn->param_count > 0 && (arg_vals == NULL || arg_arrs == NULL))
+        || (total_saved > 0 && (saved_vals == NULL || saved_arrs == NULL))
+    ) {
+        free(arg_vals); free(arg_arrs); free(saved_vals); free(saved_arrs);
+        env->runtime_err = true;
+        return bc_num_zero(0);
+    }
     const struct bc_node *ap = n->a;
 
     for (size_t i = 0; i < fn->param_count; ++i) {
-        if (ap != NULL) {
-            arg_vals[i] = bc_eval_expr(env, ap);
-            ap = ap->next;
+        if (fn->param_is_arr != NULL && fn->param_is_arr[i]) {
+            if (ap != NULL && ap->kind == BN_ARR_REF && ap->text != NULL) {
+                struct bc_array *src = bc_get_array_obj(env, ap->text);
+                bc_arr_copy_elems(src, &arg_arrs[i]);
+            }
+            if (ap != NULL) ap = ap->next;
         } else {
-            arg_vals[i] = bc_num_zero(0);
+            if (ap != NULL) {
+                arg_vals[i] = bc_eval_expr(env, ap);
+                ap = ap->next;
+            } else {
+                arg_vals[i] = bc_num_zero(0);
+            }
         }
     }
     for (size_t i = 0; i < fn->param_count; ++i) {
-        struct bc_num *slot = bc_get_var_slot(env, fn->params[i]);
-        saved_vals[i] = slot != NULL ? bc_num_clone(slot) : bc_num_zero(0);
-        if (slot != NULL) { bc_num_free(slot); *slot = arg_vals[i]; }
-        else bc_num_free(&arg_vals[i]);
+        if (fn->param_is_arr != NULL && fn->param_is_arr[i]) {
+            struct bc_array *slot = bc_get_array_obj(env, fn->params[i]);
+            if (slot != NULL) {
+                saved_arrs[i].elems = slot->elems;
+                saved_arrs[i].count = slot->count;
+                saved_arrs[i].cap = slot->cap;
+                slot->elems = arg_arrs[i].elems;
+                slot->count = arg_arrs[i].count;
+                slot->cap = arg_arrs[i].cap;
+            } else {
+                bc_arr_clear_elems(&arg_arrs[i]);
+            }
+        } else {
+            struct bc_num *slot = bc_get_var_slot(env, fn->params[i]);
+            saved_vals[i] = slot != NULL ? bc_num_clone(slot) : bc_num_zero(0);
+            if (slot != NULL) { bc_num_free(slot); *slot = arg_vals[i]; }
+            else bc_num_free(&arg_vals[i]);
+        }
     }
     free(arg_vals);
+    free(arg_arrs);
     for (size_t i = 0; i < fn->auto_count; ++i) {
-        struct bc_num *slot = bc_get_var_slot(env, fn->autos[i]);
-        saved_vals[fn->param_count + i] = slot != NULL ? bc_num_clone(slot) : bc_num_zero(0);
-        if (slot != NULL) { bc_num_free(slot); *slot = bc_num_zero(0); }
+        if (fn->auto_is_arr != NULL && fn->auto_is_arr[i]) {
+            struct bc_array *slot = bc_get_array_obj(env, fn->autos[i]);
+            if (slot != NULL) {
+                saved_arrs[fn->param_count + i].elems = slot->elems;
+                saved_arrs[fn->param_count + i].count = slot->count;
+                saved_arrs[fn->param_count + i].cap = slot->cap;
+                slot->elems = NULL;
+                slot->count = 0;
+                slot->cap = 0;
+            }
+        } else {
+            struct bc_num *slot = bc_get_var_slot(env, fn->autos[i]);
+            saved_vals[fn->param_count + i] = slot != NULL ? bc_num_clone(slot) : bc_num_zero(0);
+            if (slot != NULL) { bc_num_free(slot); *slot = bc_num_zero(0); }
+        }
     }
     ++env->call_depth;
     struct bc_num ret = bc_num_zero(0);
     (void)bc_exec_stmt(env, fn->body, &ret);
     --env->call_depth;
 
-    for (size_t i = 0; i < fn->auto_count; ++i) {
-        struct bc_num *slot = bc_get_var_slot(env, fn->autos[i]);
-        if (slot != NULL) { bc_num_free(slot); *slot = saved_vals[fn->param_count + i]; }
-        else bc_num_free(&saved_vals[fn->param_count + i]);
+    for (size_t i = fn->auto_count; i > 0; --i) {
+        size_t idx = i - 1U;
+        if (fn->auto_is_arr != NULL && fn->auto_is_arr[idx]) {
+            struct bc_array *slot = bc_get_array_obj(env, fn->autos[idx]);
+            if (slot != NULL) {
+                bc_arr_clear_elems(slot);
+                slot->elems = saved_arrs[fn->param_count + idx].elems;
+                slot->count = saved_arrs[fn->param_count + idx].count;
+                slot->cap = saved_arrs[fn->param_count + idx].cap;
+            } else {
+                bc_arr_clear_elems(&saved_arrs[fn->param_count + idx]);
+            }
+        } else {
+            struct bc_num *slot = bc_get_var_slot(env, fn->autos[idx]);
+            if (slot != NULL) { bc_num_free(slot); *slot = saved_vals[fn->param_count + idx]; }
+            else bc_num_free(&saved_vals[fn->param_count + idx]);
+        }
     }
-    for (size_t i = 0; i < fn->param_count; ++i) {
-        struct bc_num *slot = bc_get_var_slot(env, fn->params[i]);
-        if (slot != NULL) { bc_num_free(slot); *slot = saved_vals[i]; }
-        else bc_num_free(&saved_vals[i]);
+    for (size_t i = fn->param_count; i > 0; --i) {
+        size_t idx = i - 1U;
+        if (fn->param_is_arr != NULL && fn->param_is_arr[idx]) {
+            struct bc_array *slot = bc_get_array_obj(env, fn->params[idx]);
+            if (slot != NULL) {
+                bc_arr_clear_elems(slot);
+                slot->elems = saved_arrs[idx].elems;
+                slot->count = saved_arrs[idx].count;
+                slot->cap = saved_arrs[idx].cap;
+            } else {
+                bc_arr_clear_elems(&saved_arrs[idx]);
+            }
+        } else {
+            struct bc_num *slot = bc_get_var_slot(env, fn->params[idx]);
+            if (slot != NULL) { bc_num_free(slot); *slot = saved_vals[idx]; }
+            else bc_num_free(&saved_vals[idx]);
+        }
     }
     free(saved_vals);
+    free(saved_arrs);
     return ret;
 }
 
@@ -2284,8 +2528,10 @@ static void bc_env_destroy(struct bc_env *env)
         free(env->funcs[i].name);
         for (size_t j = 0; j < env->funcs[i].param_count; ++j) free(env->funcs[i].params[j]);
         free(env->funcs[i].params);
+        free(env->funcs[i].param_is_arr);
         for (size_t j = 0; j < env->funcs[i].auto_count; ++j) free(env->funcs[i].autos[j]);
         free(env->funcs[i].autos);
+        free(env->funcs[i].auto_is_arr);
     }
     free(env->funcs);
     for (size_t i = 0; i < env->node_count; ++i) {
