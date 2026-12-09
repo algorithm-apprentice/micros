@@ -81,6 +81,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
+    "test-qemu-posix-conformance",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -1686,6 +1687,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
+    "test-qemu-posix-conformance",
     "test-qemu-vm-ready-early",
     "test-qemu-vm-self-fault",
     "test-qemu-vm-self-fault-sealed",
@@ -2729,6 +2731,11 @@ GATE_INPUTS["test-qemu-posix-ext-utils"] = GATE_INPUTS["test-qemu-shell"] + (
     "include/posix/",
     "lib/posix/",
     "user/posix_ext_utils/",
+)
+GATE_INPUTS["test-qemu-posix-conformance"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/posix_conformance_workload.c",
+    "include/posix/",
+    "lib/posix/",
 )
 IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_INPUTS + (
     "CMakeLists.txt",
