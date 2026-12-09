@@ -298,6 +298,13 @@ static uint64_t f64_round_pack(
     return (sign << 63) | ((uint64_t)exp << 52) | (mant & F64_FRAC_MASK);
 }
 
+uint64_t micros_sfp_f64_round_pack(
+    uint64_t sign, int exp, uint64_t sig, struct micros_fenv_state *env
+)
+{
+    return f64_round_pack(env, sign, exp, sig);
+}
+
 static uint64_t f64_norm_round_pack(
     struct micros_fenv_state *env, uint64_t sign, int exp, uint64_t sig
 )
@@ -525,20 +532,16 @@ uint64_t micros_sfp_f64_sqrt(uint64_t a, struct micros_fenv_state *env)
         ma <<= 1;
         --unb;
     }
-    int exp = (unb >> 1) + 1023;
+    int exp = (unb / 2) + 1023;
 
     /*
      * Exact bit-by-bit integer sqrt:
-     * Place ma at bit 52 (or 53 if odd exp); compute 55 root bits (bit 54 = implicit 1).
-     * We evaluate 2-bit groups of (ma << 56) using a 128-bit remainder pair.
+     * Align initial radicand so bit 52 (or 53) sits at bit 108 (rem_hi bit 44 / 45)
+     * and evaluate 55 2-bit groups using a 128-bit remainder pair.
      */
-    uint64_t rem_hi = ma >> 54;
-    uint64_t rem_lo = ma << 10; /* bit 62 (or 63) is MSB -> 55 iterations from bit 108..0 */
     uint64_t root = 0;
-
-    /* Align initial radicand so bit 52 (or 53) sits at bit 108 (rem_hi bit 44 / 45). */
-    rem_hi = ma >> 8;
-    rem_lo = ma << 56;
+    uint64_t rem_hi = ma >> 8;
+    uint64_t rem_lo = ma << 56;
     uint64_t rem = 0;
 
     for (int i = 0; i < 55; ++i) {
@@ -1030,6 +1033,13 @@ static uint32_t f32_round_pack(
     return (sign << 31) | ((uint32_t)exp << 23) | (mant & F32_FRAC_MASK);
 }
 
+uint32_t micros_sfp_f32_round_pack(
+    uint32_t sign, int exp, uint32_t sig, struct micros_fenv_state *env
+)
+{
+    return f32_round_pack(env, sign, exp, sig);
+}
+
 static uint32_t f32_norm_round_pack(
     struct micros_fenv_state *env, uint32_t sign, int exp, uint32_t sig
 )
@@ -1238,7 +1248,7 @@ uint32_t micros_sfp_f32_sqrt(uint32_t a, struct micros_fenv_state *env)
         ma <<= 1;
         --unb;
     }
-    int exp = (unb >> 1) + 127;
+    int exp = (unb / 2) + 127;
     uint64_t rad = (uint64_t)ma << 27; /* bit 50 (or 51) is MSB -> 26 iterations */
     uint64_t rem = 0;
     uint64_t root = 0;
@@ -1259,6 +1269,132 @@ uint32_t micros_sfp_f32_sqrt(uint32_t a, struct micros_fenv_state *env)
     uint32_t sig = (uint32_t)(root << 5) | (rem != 0 ? 1U : 0U);
 
     return f32_round_pack(env, 0, exp, sig);
+}
+
+uint32_t micros_sfp_f32_fma(uint32_t a, uint32_t b, uint32_t c, struct micros_fenv_state *env)
+{
+    uint32_t psign = (a ^ b) >> 31;
+    uint32_t csign = c >> 31;
+
+    if (f32_is_nan(a) || f32_is_nan(b) || f32_is_nan(c)) {
+        if (f32_is_snan(a) || f32_is_snan(b) || f32_is_snan(c)) {
+            env_raise(env, MICROS_FE_INVALID);
+        }
+        if ((f32_is_inf(a) && f32_is_zero(b)) || (f32_is_zero(a) && f32_is_inf(b))) {
+            env_raise(env, MICROS_FE_INVALID);
+        }
+        if (f32_is_nan(a)) return a | F32_QNAN_BIT;
+        if (f32_is_nan(b)) return b | F32_QNAN_BIT;
+        return c | F32_QNAN_BIT;
+    }
+    if ((f32_is_inf(a) && f32_is_zero(b)) || (f32_is_zero(a) && f32_is_inf(b))) {
+        env_raise(env, MICROS_FE_INVALID);
+        return F32_QNAN;
+    }
+    if (f32_is_inf(a) || f32_is_inf(b)) {
+        if (f32_is_inf(c) && psign != csign) {
+            env_raise(env, MICROS_FE_INVALID);
+            return F32_QNAN;
+        }
+        return (psign << 31) | F32_INF;
+    }
+    if (f32_is_inf(c)) {
+        return c;
+    }
+    if (f32_is_zero(a) || f32_is_zero(b)) {
+        if (f32_is_zero(c)) {
+            if (psign == csign) return c;
+            return env_round(env) == MICROS_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
+        }
+        return c;
+    }
+    if (f32_is_zero(c)) {
+        return micros_sfp_f32_mul(a, b, env);
+    }
+
+    uint32_t sa;
+    uint32_t sb;
+    uint32_t sc;
+    int ea;
+    int eb;
+    int ec;
+    uint32_t ma;
+    uint32_t mb;
+    uint32_t mc;
+
+    f32_unpack(a, &sa, &ea, &ma);
+    f32_unpack(b, &sb, &eb, &mb);
+    f32_unpack(c, &sc, &ec, &mc);
+
+    uint64_t prod = (uint64_t)ma * (uint64_t)mb;
+    int pexp = ea + eb - 127;
+
+    if (prod >= (UINT64_C(1) << 47)) {
+        prod <<= 15;
+        ++pexp;
+    } else {
+        prod <<= 16;
+    }
+    uint64_t csig = (uint64_t)mc << 39;
+    uint32_t big_sign = psign;
+    int big_exp = pexp;
+    uint64_t big = prod;
+    uint32_t small_sign = csign;
+    int small_exp = ec;
+    uint64_t small = csig;
+
+    if (big_exp < small_exp || (big_exp == small_exp && big < small)) {
+        big_sign = csign;
+        big_exp = ec;
+        big = csig;
+        small_sign = psign;
+        small_exp = pexp;
+        small = prod;
+    }
+
+    int diff = big_exp - small_exp;
+    uint64_t s_hi = 0;
+    bool lost = false;
+
+    if (diff == 0) {
+        s_hi = small;
+    } else if (diff >= 64) {
+        s_hi = 0;
+        lost = (small != 0);
+    } else {
+        s_hi = small >> diff;
+        lost = (small & ((UINT64_C(1) << diff) - 1ULL)) != 0;
+    }
+
+    uint64_t res;
+
+    if (big_sign == small_sign) {
+        res = big + s_hi;
+        if (res >= (UINT64_C(1) << 63)) {
+            if ((res & 1ULL) != 0) {
+                lost = true;
+            }
+            res >>= 1;
+            ++big_exp;
+        }
+    } else {
+        res = big - s_hi - (lost ? 1ULL : 0ULL);
+        if (res == 0 && !lost) {
+            return env_round(env) == MICROS_FE_DOWNWARD ? F32_SIGN_MASK : 0U;
+        }
+        int lz = clz64(res);
+        int lsh = lz - 1;
+
+        if (lsh > 0) {
+            res <<= lsh;
+            big_exp -= lsh;
+        }
+    }
+
+    uint32_t sig32 = (uint32_t)(res >> 32)
+        | (((res & UINT64_C(0xffffffff)) != 0 || lost) ? 1U : 0U);
+
+    return f32_round_pack(env, big_sign, big_exp, sig32);
 }
 
 int micros_sfp_f32_cmp(uint32_t a, uint32_t b, bool signal_on_qnan, struct micros_fenv_state *env)

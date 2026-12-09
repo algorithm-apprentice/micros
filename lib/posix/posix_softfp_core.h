@@ -32,6 +32,9 @@ uint64_t micros_sfp_f64_mul(uint64_t a, uint64_t b, struct micros_fenv_state *en
 uint64_t micros_sfp_f64_div(uint64_t a, uint64_t b, struct micros_fenv_state *env);
 uint64_t micros_sfp_f64_sqrt(uint64_t a, struct micros_fenv_state *env);
 uint64_t micros_sfp_f64_fma(uint64_t a, uint64_t b, uint64_t c, struct micros_fenv_state *env);
+uint64_t micros_sfp_f64_round_pack(
+    uint64_t sign, int exp, uint64_t sig, struct micros_fenv_state *env
+);
 
 /* Returns -1 (<), 0 (==), +1 (>), or 2 (unordered). Raises FE_INVALID if signaling or quiet_invalid. */
 int micros_sfp_f64_cmp(uint64_t a, uint64_t b, bool signal_on_qnan, struct micros_fenv_state *env);
@@ -52,6 +55,10 @@ uint32_t micros_sfp_f32_sub(uint32_t a, uint32_t b, struct micros_fenv_state *en
 uint32_t micros_sfp_f32_mul(uint32_t a, uint32_t b, struct micros_fenv_state *env);
 uint32_t micros_sfp_f32_div(uint32_t a, uint32_t b, struct micros_fenv_state *env);
 uint32_t micros_sfp_f32_sqrt(uint32_t a, struct micros_fenv_state *env);
+uint32_t micros_sfp_f32_fma(uint32_t a, uint32_t b, uint32_t c, struct micros_fenv_state *env);
+uint32_t micros_sfp_f32_round_pack(
+    uint32_t sign, int exp, uint32_t sig, struct micros_fenv_state *env
+);
 int micros_sfp_f32_cmp(uint32_t a, uint32_t b, bool signal_on_qnan, struct micros_fenv_state *env);
 bool micros_sfp_f32_unord(uint32_t a, uint32_t b, struct micros_fenv_state *env);
 

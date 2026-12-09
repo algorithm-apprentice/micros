@@ -88,18 +88,31 @@ static int check_softfp_and_fenv(void)
     if (fetestexcept(FE_INEXACT | FE_DIVBYZERO) != (FE_INEXACT | FE_DIVBYZERO)) return 15;
     (void)feclearexcept(FE_ALL_EXCEPT);
 
-    /* Per-thread fenv isolation */
-    if (pthread_create(&th, NULL, fenv_worker, &worker_ok) != 0) return 16;
-    if (pthread_join(th, NULL) != 0 || worker_ok != 1) return 17;
-    if (fegetround() != FE_TONEAREST || fetestexcept(FE_ALL_EXCEPT) != 0) return 18;
+    /* Per-thread fenv isolation across >16 sequential thread lifecycles (O(1) slot reuse) */
+    for (int round = 0; round < 20; ++round) {
+        worker_ok = 0;
+        if (pthread_create(&th, NULL, fenv_worker, &worker_ok) != 0) return 16;
+        if (pthread_join(th, NULL) != 0 || worker_ok != 1) return 17;
+        if (fegetround() != FE_TONEAREST || fetestexcept(FE_ALL_EXCEPT) != 0) return 18;
+    }
 
-    /* Float + integer + long double conversions */
+    /* Float + integer + long double conversions (subnormal, rounding, unsigned, negation) */
     volatile float fa = 1.5f;
     volatile float fb = 2.25f;
     volatile float fc = fa * fb + 0.125f;
     if (fc != 3.5f || (int)fc != 3) return 19;
     volatile long double ld = (long double)one + (long double)three;
     if ((double)ld != 4.0) return 20;
+    volatile double tiny_sub = ldexp(1.0, -1074);
+    volatile long double ld_sub = (long double)tiny_sub;
+    if ((double)ld_sub != tiny_sub) return 21;
+    volatile long double ld_tenth = 0.1L;
+    if ((double)ld_tenth != 0.1) return 22;
+    volatile uint64_t u64_in = 123456789ULL;
+    volatile long double ld_u64 = (long double)u64_in;
+    if ((uint64_t)ld_u64 != 123456789ULL || (unsigned int)ld != 4U) return 23;
+    volatile long double ld_neg = -ld;
+    if ((double)ld_neg != -4.0) return 24;
     return 0;
 }
 
@@ -115,6 +128,20 @@ static int check_math_functions(void)
     }
     if (!signbit(-0.0) || signbit(0.0) || !isunordered(1.0, (double)NAN) || !isgreater(2.0, 1.0)) {
         return 31;
+    }
+    /* Single evaluation check for isgreater / islessgreater */
+    {
+        double arr_a[2] = {3.0, 0.0};
+        double arr_b[2] = {1.0, 5.0};
+        double *pa = arr_a;
+        double *pb = arr_b;
+
+        if (!isgreater(*pa++, *pb++) || pa != arr_a + 1 || pb != arr_b + 1) {
+            return 31;
+        }
+        if (!islessgreater(*pa++, *pb++) || pa != arr_a + 2 || pb != arr_b + 2) {
+            return 31;
+        }
     }
     if (!near_d(sqrt(2.0), M_SQRT2, 1e-15) || !near_d((double)sqrtf(9.0f), 3.0, 1e-6)) return 32;
     if (!near_d(cbrt(27.0), 3.0, 1e-14) || !near_d(cbrt(-8.0), -2.0, 1e-14)) return 33;
@@ -160,7 +187,8 @@ static int check_math_functions(void)
         || (quo & 7) != 4 || !near_d(remquo(10.3, 3.0, &quo), 1.3, 1e-14) || (quo & 7) != 3) {
         return 47;
     }
-    if (nextafter(1.0, 2.0) <= 1.0) return 48;
+    if (nextafter(1.0, 2.0) <= 1.0 || nexttoward(1.0, 2.0L) <= 1.0) return 48;
+    if (!near_d((double)sqrtl(16.0L), 4.0, 1e-14) || !near_d((double)fabsl(-3.5L), 3.5, 1e-14)) return 50;
 
     errno = 0;
     if (!isnan(sqrt(-1.0)) || errno != EDOM) return 49;
@@ -198,6 +226,9 @@ static int check_strtod_and_printf(void)
     if (snprintf(buf, sizeof(buf), "%.2f %.2F", (double)INFINITY, (double)NAN) != 7
         || strcmp(buf, "inf NAN") != 0) {
         return 70;
+    }
+    if (snprintf(buf, sizeof(buf), "%.2Lf %d", 3.25L, 77) != 7 || strcmp(buf, "3.25 77") != 0) {
+        return 71;
     }
     return 0;
 }

@@ -3,7 +3,9 @@
 #include "lib/posix/posix_math_host.h"
 #include "lib/posix/posix_softfp_core.h"
 
+#include <errno.h>
 #include <fenv.h>
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -12,60 +14,6 @@
 #include <string.h>
 
 #pragma STDC FENV_ACCESS ON
-
-/* Host-prefixed declarations from lib/posix/posix_math.c (MICROS_HOST_MATH_TEST=1). */
-extern int micros_m_signgam;
-double micros_m_fabs(double);
-float micros_m_fabsf(float);
-double micros_m_copysign(double, double);
-double micros_m_nextafter(double, double);
-double micros_m_frexp(double, int *);
-double micros_m_scalbn(double, int);
-int micros_m_ilogb(double);
-double micros_m_logb(double);
-double micros_m_modf(double, double *);
-double micros_m_ceil(double);
-double micros_m_floor(double);
-double micros_m_trunc(double);
-double micros_m_round(double);
-double micros_m_rint(double);
-double micros_m_nearbyint(double);
-double micros_m_fmod(double, double);
-double micros_m_remainder(double, double);
-double micros_m_remquo(double, double, int *);
-double micros_m_fmin(double, double);
-double micros_m_fmax(double, double);
-double micros_m_fdim(double, double);
-double micros_m_fma(double, double, double);
-double micros_m_sqrt(double);
-float micros_m_sqrtf(float);
-double micros_m_cbrt(double);
-double micros_m_hypot(double, double);
-double micros_m_pow(double, double);
-double micros_m_exp(double);
-double micros_m_exp2(double);
-double micros_m_expm1(double);
-double micros_m_log(double);
-double micros_m_log2(double);
-double micros_m_log10(double);
-double micros_m_log1p(double);
-double micros_m_sin(double);
-double micros_m_cos(double);
-double micros_m_tan(double);
-double micros_m_asin(double);
-double micros_m_acos(double);
-double micros_m_atan(double);
-double micros_m_atan2(double, double);
-double micros_m_sinh(double);
-double micros_m_cosh(double);
-double micros_m_tanh(double);
-double micros_m_asinh(double);
-double micros_m_acosh(double);
-double micros_m_atanh(double);
-double micros_m_erf(double);
-double micros_m_erfc(double);
-double micros_m_lgamma(double);
-double micros_m_tgamma(double);
 
 #define EXPECT_TRUE(cond) \
     do { \
@@ -79,6 +27,30 @@ static uint64_t d2u(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
 static double u2d(uint64_t u) { double x; memcpy(&x, &u, 8); return x; }
 static uint32_t f2u(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 static float u2f(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
+
+static uint32_t host_fe_to_sfp(int hx)
+{
+    uint32_t out = 0;
+
+    if ((hx & FE_INVALID) != 0) out |= MICROS_FE_INVALID;
+    if ((hx & FE_DIVBYZERO) != 0) out |= MICROS_FE_DIVBYZERO;
+    if ((hx & FE_OVERFLOW) != 0) out |= MICROS_FE_OVERFLOW;
+    if ((hx & FE_UNDERFLOW) != 0) out |= MICROS_FE_UNDERFLOW;
+    if ((hx & FE_INEXACT) != 0) out |= MICROS_FE_INEXACT;
+    return out;
+}
+
+static bool fe_excepts_match(uint32_t got_ex, uint32_t host_ex, uint64_t got_bits)
+{
+    if (got_ex == host_ex) {
+        return true;
+    }
+    /* IEEE-754 allows after-rounding tininess (RISC-V) vs before-rounding (x86_64)
+     * strictly when an inexact subnormal rounds up to +-DBL_MIN (0x0010000000000000). */
+    return (got_bits & UINT64_C(0x7fffffffffffffff)) == UINT64_C(0x0010000000000000)
+        && host_ex == (got_ex | MICROS_FE_UNDERFLOW)
+        && (got_ex & MICROS_FE_INEXACT) != 0;
+}
 
 static bool f64_bits_match(uint64_t got, uint64_t ref)
 {
@@ -160,21 +132,45 @@ static int test_softfp_differential(void)
 
             for (size_t j = 0; j < N64; ++j) {
                 volatile double b = u2d(vals64[j]);
-                volatile double add_r = a + b;
-                volatile double sub_r = a - b;
-                volatile double mul_r = a * b;
-                volatile double div_r = a / b;
+                uint32_t hx;
 
-                EXPECT_TRUE(f64_bits_match(micros_sfp_f64_add(vals64[i], vals64[j], &env), d2u((double)add_r)));
-                EXPECT_TRUE(f64_bits_match(micros_sfp_f64_sub(vals64[i], vals64[j], &env), d2u((double)sub_r)));
-                EXPECT_TRUE(f64_bits_match(micros_sfp_f64_mul(vals64[i], vals64[j], &env), d2u((double)mul_r)));
-                EXPECT_TRUE(f64_bits_match(micros_sfp_f64_div(vals64[i], vals64[j], &env), d2u((double)div_r)));
+                feclearexcept(FE_ALL_EXCEPT);
+                volatile double add_r = a + b;
+                hx = host_fe_to_sfp(fetestexcept(FE_ALL_EXCEPT));
+                env.excepts = 0;
+                uint64_t add_g = micros_sfp_f64_add(vals64[i], vals64[j], &env);
+                EXPECT_TRUE(f64_bits_match(add_g, d2u((double)add_r)));
+                EXPECT_TRUE(fe_excepts_match(env.excepts, hx, add_g));
+
+                feclearexcept(FE_ALL_EXCEPT);
+                volatile double sub_r = a - b;
+                hx = host_fe_to_sfp(fetestexcept(FE_ALL_EXCEPT));
+                env.excepts = 0;
+                uint64_t sub_g = micros_sfp_f64_sub(vals64[i], vals64[j], &env);
+                EXPECT_TRUE(f64_bits_match(sub_g, d2u((double)sub_r)));
+                EXPECT_TRUE(fe_excepts_match(env.excepts, hx, sub_g));
+
+                feclearexcept(FE_ALL_EXCEPT);
+                volatile double mul_r = a * b;
+                hx = host_fe_to_sfp(fetestexcept(FE_ALL_EXCEPT));
+                env.excepts = 0;
+                uint64_t mul_g = micros_sfp_f64_mul(vals64[i], vals64[j], &env);
+                EXPECT_TRUE(f64_bits_match(mul_g, d2u((double)mul_r)));
+                EXPECT_TRUE(fe_excepts_match(env.excepts, hx, mul_g));
+
+                feclearexcept(FE_ALL_EXCEPT);
+                volatile double div_r = a / b;
+                hx = host_fe_to_sfp(fetestexcept(FE_ALL_EXCEPT));
+                env.excepts = 0;
+                uint64_t div_g = micros_sfp_f64_div(vals64[i], vals64[j], &env);
+                EXPECT_TRUE(f64_bits_match(div_g, d2u((double)div_r)));
+                EXPECT_TRUE(fe_excepts_match(env.excepts, hx, div_g));
             }
         }
     }
     EXPECT_TRUE(fesetround(FE_TONEAREST) == 0);
 
-    /* Exact FMA test (cancels intermediate rounding error of a*b + c) */
+    /* Exact FMA tests (f64 cancellation + f32 single-rounding against double-rounding counterexample) */
     struct micros_fenv_state env = {.round = MICROS_FE_TONEAREST, .excepts = 0};
     double fa = 1.0 + ldexp(1.0, -52);
     double fb = 1.0 + ldexp(1.0, -52);
@@ -182,6 +178,28 @@ static int test_softfp_differential(void)
     uint64_t fma_got = micros_sfp_f64_fma(d2u(fa), d2u(fb), d2u(fc), &env);
 
     EXPECT_TRUE(f64_bits_match(fma_got, d2u(fma(fa, fb, fc))));
+
+    for (size_t m = 0; m < 4; ++m) {
+        EXPECT_TRUE(fesetround(modes[m].host_rm) == 0);
+        env.round = modes[m].sfp_rm;
+        env.excepts = 0;
+        uint32_t f32a = 0x39800001U;
+        uint32_t f32b = 0x397ffffeU;
+        uint32_t f32c = 0x3f800001U;
+        uint32_t got_f32 = micros_sfp_f32_fma(f32a, f32b, f32c, &env);
+        float ref_f32 = fmaf(u2f(f32a), u2f(f32b), u2f(f32c));
+
+        EXPECT_TRUE(f32_bits_match(got_f32, f2u(ref_f32)));
+        if (modes[m].sfp_rm == MICROS_FE_TONEAREST) {
+            EXPECT_TRUE(got_f32 == 0x3f800001U);
+        }
+        /* Subtraction cancellation & subnormal FMA */
+        uint32_t sub_got = micros_sfp_f32_fma(0x3f800001U, 0x3f800001U, 0xbf800002U, &env);
+        float sub_ref = fmaf(u2f(0x3f800001U), u2f(0x3f800001U), u2f(0xbf800002U));
+
+        EXPECT_TRUE(f32_bits_match(sub_got, f2u(sub_ref)));
+    }
+    EXPECT_TRUE(fesetround(FE_TONEAREST) == 0);
 
     /* f32 differential checks across all 4 rounding modes */
     static const uint32_t vals32[] = {
@@ -313,11 +331,82 @@ static int test_math_differential(void)
         EXPECT_TRUE(micros_m_signgam == ref_sg);
         EXPECT_TRUE(fabs(got_tg - ref_tg) <= 1e-11 * (1.0 + fabs(ref_tg)));
     }
+
+    /* Regression tests for numerical accuracy, single rounding, and errno */
+    /* scalbn single-rounding against double-rounding counterexample */
+    EXPECT_TRUE(d2u(micros_m_scalbn(u2d(UINT64_C(0x3fe7ffffffffffff)), -1073)) == UINT64_C(1));
+
+    /* fmaf single-rounding counterexample */
+    EXPECT_TRUE(f2u(micros_m_fmaf(u2f(0x39800001U), u2f(0x397ffffeU), u2f(0x3f800001U))) == 0x3f800001U);
+
+    /* tgamma / lgamma near negative integers and deep negative subnormal/underflow */
+    EXPECT_TRUE(fabs(micros_m_tgamma(-1e-20) - tgamma(-1e-20)) <= 1e-12 * fabs(tgamma(-1e-20)));
+    EXPECT_TRUE(fabs(micros_m_lgamma(-1e-20) - lgamma(-1e-20)) <= 1e-12 * fabs(lgamma(-1e-20)));
+    EXPECT_TRUE(micros_m_signgam == -1);
+    EXPECT_TRUE(fabs(micros_m_tgamma(-171.5) - tgamma(-171.5)) <= 1e-11 * fabs(tgamma(-171.5)));
+    errno = 0;
+    EXPECT_TRUE(micros_m_tgamma(-200.5) == 0.0 && signbit(micros_m_tgamma(-200.5)) && errno == ERANGE);
+
+    /* sinh/cosh/asinh/acosh high-magnitude precision (full 53-bit M_LN2) */
+    EXPECT_TRUE(ulp_diff_f64(micros_m_sinh(710.0), sinh(710.0)) <= 4);
+    EXPECT_TRUE(ulp_diff_f64(micros_m_cosh(710.0), cosh(710.0)) <= 4);
+    EXPECT_TRUE(ulp_diff_f64(micros_m_asinh(1e9), asinh(1e9)) <= 4);
+    EXPECT_TRUE(ulp_diff_f64(micros_m_acosh(1e9), acosh(1e9)) <= 4);
+
+    /* remquo subnormal y without half_y underflow */
+    {
+        int q_sub = 0;
+        double r_sub = micros_m_remquo(u2d(UINT64_C(2)), u2d(UINT64_C(3)), &q_sub);
+
+        EXPECT_TRUE(d2u(r_sub) == (UINT64_C(0x8000000000000000) | UINT64_C(1)));
+        EXPECT_TRUE((q_sub & 7) == 1);
+    }
+
+    /* pow extreme negative integer exponent & y*log(x) overflow/underflow */
+    EXPECT_TRUE(fabs(micros_m_pow(1e155, -2.0) - pow(1e155, -2.0)) <= 1e-12 * pow(1e155, -2.0));
+    errno = 0;
+    EXPECT_TRUE(isinf(micros_m_pow(1e-200, -2.0)) && errno == ERANGE);
+    errno = 0;
+    EXPECT_TRUE(isinf(micros_m_pow(1.0000001, 1e300)) && errno == ERANGE);
+    errno = 0;
+    EXPECT_TRUE(micros_m_pow(0.5, 1e300) == 0.0 && errno == ERANGE);
+
+    /* errno = EDOM / ERANGE completeness checks */
+    errno = 0;
+    (void)micros_m_llround((double)NAN);
+    EXPECT_TRUE(errno == EDOM);
+    errno = 0;
+    (void)micros_m_llrint((double)INFINITY);
+    EXPECT_TRUE(errno == EDOM);
+    errno = 0;
+    (void)micros_m_nextafter(0.0, 1.0);
+    EXPECT_TRUE(errno == ERANGE);
+    errno = 0;
+    (void)micros_m_fdim(DBL_MAX, -DBL_MAX);
+    EXPECT_TRUE(errno == ERANGE);
+    errno = 0;
+    (void)micros_m_lgamma(1e308);
+    EXPECT_TRUE(errno == ERANGE);
+    errno = 0;
+    (void)micros_m_tgamma(1e-320);
+    EXPECT_TRUE(errno == ERANGE);
+    errno = 0;
+    (void)micros_m_sinhf(100.0f);
+    EXPECT_TRUE(errno == ERANGE);
+    errno = 0;
+    (void)micros_m_tgammaf(40.0f);
+    EXPECT_TRUE(errno == ERANGE);
+    errno = 0;
+    (void)micros_m_erfcf(15.0f);
+    EXPECT_TRUE(errno == ERANGE);
+    errno = 0;
+    (void)micros_m_exp2f(-149.9f);
+    EXPECT_TRUE(errno == ERANGE);
     return 0;
 }
 
 struct str_sink {
-    char buf[128];
+    char buf[1200];
     size_t pos;
 };
 
@@ -333,7 +422,7 @@ static void sink_emit(void *ctx, char c)
 static int check_fmt(double x, char spec, int prec, unsigned int flags, int width, const char *cfmt)
 {
     struct str_sink s = {.pos = 0};
-    char ref[128];
+    char ref[1200];
 
     micros_fpfmt_format_f64(d2u(x), spec, prec, flags, width, sink_emit, &s);
     s.buf[s.pos] = '\0';
@@ -364,12 +453,26 @@ static int test_fpfmt_and_strtod(void)
     EXPECT_TRUE(check_fmt(-(double)INFINITY, 'F', 2, 0, 0, "%.2F") == 0);
     EXPECT_TRUE(check_fmt((double)NAN, 'f', 2, 0, 0, "%.2f") == 0);
     EXPECT_TRUE(check_fmt((double)NAN, 'E', 2, 0, 0, "%.2E") == 0);
+    /* Exact 1074-digit subnormal formatting for DBL_TRUE_MIN (2^-1074) */
+    EXPECT_TRUE(check_fmt(u2d(UINT64_C(1)), 'f', 1074, 0, 0, "%.1074f") == 0);
+
+    /* Pure-integer IEEE binary128 -> binary64 helper checks (%Lf) */
+    /* binary128 2^-1074: exp = 16383 - 1074 = 15309 = 0x3bcd */
+    EXPECT_TRUE(micros_fpfmt_f128_to_f64_bits(0ULL, UINT64_C(0x3bcd000000000000)) == UINT64_C(1));
+    /* binary128 1.5: exp = 16383 = 0x3fff, frac_hi = 0x800000000000 */
+    EXPECT_TRUE(micros_fpfmt_f128_to_f64_bits(0ULL, UINT64_C(0x3fff800000000000)) == d2u(1.5));
+    /* binary128 -0.0 */
+    EXPECT_TRUE(micros_fpfmt_f128_to_f64_bits(0ULL, UINT64_C(0x8000000000000000)) == UINT64_C(0x8000000000000000));
 
     static const char *const parse_cases[] = {
         "0", "-0.0", "1.0", "3.141592653589793", "-2.718281828459045",
         "1e20", "1.2345678901234567e-100", "1.7976931348623157e+308",
         "2.2250738585072014e-308", "5e-324", "0x1.8p+1", "-0x1.921fb54442d18p+1",
         "inf", "-INFINITY", "nan", "  +42.5xyz", "1.5ex",
+        /* >27-digit exact dyadic rationals & tie-to-even midpoint */
+        "1.00000000000000033306690738754696212708950042724609375",
+        "1.0000000000000002220446049250313080847263336181640625",
+        "1.1102230246251565404236316680908203125e-16",
     };
 
     for (size_t i = 0; i < sizeof(parse_cases) / sizeof(parse_cases[0]); ++i) {
@@ -382,6 +485,28 @@ static int test_fpfmt_and_strtod(void)
 
         EXPECT_TRUE(got_end == ref_end);
         EXPECT_TRUE(f64_bits_match(got_bits, d2u(ref)));
+    }
+    /* Exactness check (zero FE_INEXACT) and FE_DOWNWARD on 54-digit exact dyadic 1 + 2^-52 */
+    {
+        bool er = false;
+        const char *end = NULL;
+        struct micros_fenv_state env = {.round = MICROS_FE_DOWNWARD, .excepts = 0};
+        uint64_t b = micros_fpfmt_strtod_bits(
+            "1.0000000000000002220446049250313080847263336181640625", &end, &er, &env
+        );
+
+        EXPECT_TRUE(b == UINT64_C(0x3ff0000000000001) && env.excepts == 0 && !er);
+    }
+    /* Single-rounded strtof check against double-rounding counterexample */
+    {
+        bool er = false;
+        const char *end = NULL;
+        struct micros_fenv_state env = {.round = MICROS_FE_TONEAREST, .excepts = 0};
+        uint32_t fbits = micros_fpfmt_strtof_bits("0x1.0000017ffffffffffffcp0", &end, &er, &env);
+        char *ref_end = NULL;
+        float ref_f = strtof("0x1.0000017ffffffffffffcp0", &ref_end);
+
+        EXPECT_TRUE(end == ref_end && fbits == f2u(ref_f));
     }
     /* Overflow & underflow ERANGE checks */
     {

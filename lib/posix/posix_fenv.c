@@ -34,34 +34,20 @@ static uint64_t fenv_thread_key(void)
 struct micros_fenv_state *micros_posix_fenv_current(void)
 {
     uint64_t key = fenv_thread_key();
-    struct fenv_thread_slot *free_slot = NULL;
-    struct fenv_thread_slot *reclaim_slot = NULL;
+    size_t slot = (size_t)(key & 0xffU);
+    struct fenv_thread_slot *entry;
 
-    for (size_t i = 0; i < MICROS_FENV_SLOTS; ++i) {
-        if (fenv_slots[i].used && fenv_slots[i].thread_key == key) {
-            return &fenv_slots[i].state;
-        }
-        if (!fenv_slots[i].used && free_slot == NULL) {
-            free_slot = &fenv_slots[i];
-        } else if (
-            fenv_slots[i].used
-            && fenv_slots[i].thread_key != 0
-            && fenv_slots[i].state.round == FE_TONEAREST
-            && fenv_slots[i].state.excepts == 0
-            && reclaim_slot == NULL
-        ) {
-            reclaim_slot = &fenv_slots[i];
-        }
+    if (slot >= MICROS_FENV_SLOTS) {
+        slot = 0;
     }
-    struct fenv_thread_slot *chosen = free_slot != NULL
-        ? free_slot
-        : (reclaim_slot != NULL ? reclaim_slot : &fenv_slots[MICROS_FENV_SLOTS - 1]);
-
-    chosen->used = true;
-    chosen->thread_key = key;
-    chosen->state.round = FE_TONEAREST;
-    chosen->state.excepts = 0;
-    return &chosen->state;
+    entry = &fenv_slots[slot];
+    if (!entry->used || entry->thread_key != key) {
+        entry->used = true;
+        entry->thread_key = key;
+        entry->state.round = FE_TONEAREST;
+        entry->state.excepts = 0;
+    }
+    return &entry->state;
 }
 
 int feclearexcept(int excepts)

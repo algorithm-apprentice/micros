@@ -159,6 +159,9 @@ int micros_posix_vsnprintf(
         } else if (*p == 'j') {
             len_mod = 5;
             ++p;
+        } else if (*p == 'L') {
+            len_mod = 6;
+            ++p;
         }
         spec = *p;
         if (spec == '\0') {
@@ -323,11 +326,26 @@ int micros_posix_vsnprintf(
             spec == 'f' || spec == 'F' || spec == 'e' || spec == 'E'
             || spec == 'g' || spec == 'G' || spec == 'a' || spec == 'A'
         ) {
-            double dval = va_arg(ap, double);
             uint64_t bits = 0;
             unsigned int fp_flags = 0;
 
-            memcpy(&bits, &dval, sizeof(bits));
+            if (len_mod == 6) {
+                long double ld = va_arg(ap, long double);
+#if defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113
+                uint64_t raw128[2];
+
+                memcpy(raw128, &ld, sizeof(raw128));
+                bits = micros_fpfmt_f128_to_f64_bits(raw128[0], raw128[1]);
+#else
+                double dval = (double)ld;
+
+                memcpy(&bits, &dval, sizeof(bits));
+#endif
+            } else {
+                double dval = va_arg(ap, double);
+
+                memcpy(&bits, &dval, sizeof(bits));
+            }
             if (left) fp_flags |= MICROS_FPFMT_MINUS;
             if (plus) fp_flags |= MICROS_FPFMT_PLUS;
             if (space) fp_flags |= MICROS_FPFMT_SPACE;

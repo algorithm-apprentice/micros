@@ -162,8 +162,8 @@ static __attribute__((noinline)) void format_hex_float(
         expbuf[0] = upper ? 'P' : 'p';
         expbuf[1] = '+';
         expbuf[2] = '0';
-        int total = (int)(plen + blen + (size_t)zextra + 3U);
-        int pad = width > total ? width - total : 0;
+        int64_t total = (int64_t)plen + (int64_t)blen + (int64_t)zextra + 3;
+        int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
         if ((flags & (MICROS_FPFMT_MINUS | MICROS_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
         emit_str(emit, ctx, prefix, plen);
@@ -237,8 +237,8 @@ static __attribute__((noinline)) void format_hex_float(
         expbuf[elen++] = tmp[--tl];
     }
 
-    int total = (int)(plen + blen + (size_t)trailing_zeros + elen);
-    int pad = width > total ? width - total : 0;
+    int64_t total = (int64_t)plen + (int64_t)blen + (int64_t)trailing_zeros + (int64_t)elen;
+    int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
     if ((flags & (MICROS_FPFMT_MINUS | MICROS_FPFMT_ZERO)) == 0) emit_rep(emit, ctx, ' ', pad);
     emit_str(emit, ctx, prefix, plen);
@@ -297,8 +297,10 @@ static __attribute__((noinline)) void format_decimal_float(
         mant = (UINT64_C(1) << 52) | frac;
     }
 
-    /* Place initial 53-bit integer mantissa at r (radix point is after index r). */
-    r = (e2 < 0) ? 10 : 90;
+    /* Place initial 53-bit integer mantissa at r (radix point is after index r).
+     * For e2 < 0, mant < 2^53 < 10^16 uses at most 2 limbs (big[1..2]), leaving big[0]
+     * for carry and 125 fractional limbs (1,125 digits > 1,074 exact digits of DBL_TRUE_MIN). */
+    r = (e2 < 0) ? 2 : 90;
     a = r;
     z = r + 1;
     big[r] = 0;
@@ -406,14 +408,17 @@ static __attribute__((noinline)) void format_decimal_float(
      */
     int round_limb;
     int round_digit_in_limb; /* 0 = MSB of limb (10^8 place), 8 = LSB (10^0 place) */
-    int keep_after_radix = (mode == 'f') ? prec : (prec - exp10);
+    int64_t keep_after_radix = (mode == 'f') ? (int64_t)prec : ((int64_t)prec - (int64_t)exp10);
 
-    if (nz < z) {
-        if (keep_after_radix >= 0) {
-            round_limb = r + 1 + (keep_after_radix / 9);
-            round_digit_in_limb = keep_after_radix % 9;
+    if (nz < z && keep_after_radix <= 1200) {
+        if (keep_after_radix < -1200) {
+            round_limb = a - 1;
+            round_digit_in_limb = 0;
+        } else if (keep_after_radix >= 0) {
+            round_limb = r + 1 + (int)(keep_after_radix / 9);
+            round_digit_in_limb = (int)(keep_after_radix % 9);
         } else {
-            int pos_above = -keep_after_radix;
+            int pos_above = (int)(-keep_after_radix);
 
             round_limb = r - ((pos_above - 1) / 9);
             round_digit_in_limb = 8 - ((pos_above - 1) % 9);
@@ -580,8 +585,8 @@ static __attribute__((noinline)) void format_decimal_float(
             int_digits = first_len + (r - int_start) * 9;
         }
         bool show_dot = (eff_prec > 0 || (flags & MICROS_FPFMT_HASH) != 0);
-        int total = (int)slen + int_digits + (show_dot ? 1 : 0) + eff_prec;
-        int pad = width > total ? width - total : 0;
+        int64_t total = (int64_t)slen + (int64_t)int_digits + (show_dot ? 1 : 0) + (int64_t)eff_prec;
+        int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
         if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
             emit_rep(emit, ctx, ' ', pad);
@@ -612,21 +617,22 @@ static __attribute__((noinline)) void format_decimal_float(
             emit(ctx, '.');
         }
         /* Fractional part */
-        int emitted = 0;
+        int64_t emitted = 0;
 
-        for (int li = r + 1; emitted < eff_prec; ++li) {
-            int take = eff_prec - emitted;
+        for (int li = r + 1; emitted < (int64_t)eff_prec; ++li) {
+            int64_t rem_digits = (int64_t)eff_prec - emitted;
+            int take = rem_digits > 9 ? 9 : (int)rem_digits;
 
-            if (take > 9) take = 9;
             if (li < z) {
                 char tmp9[9];
 
                 fmt_u32_9(big[li], tmp9);
                 emit_str(emit, ctx, tmp9, (size_t)take);
+                emitted += take;
             } else {
-                emit_rep(emit, ctx, '0', take);
+                emit_rep(emit, ctx, '0', (int)(eff_prec - (int)emitted));
+                break;
             }
-            emitted += take;
         }
         if ((flags & MICROS_FPFMT_MINUS) != 0) {
             emit_rep(emit, ctx, ' ', pad);
@@ -644,8 +650,8 @@ static __attribute__((noinline)) void format_decimal_float(
             eff_prec = 0;
         }
         bool show_dot = (eff_prec > 0 || (flags & MICROS_FPFMT_HASH) != 0);
-        int total = (int)slen + 1 + (show_dot ? 1 : 0) + eff_prec + (int)elen;
-        int pad = width > total ? width - total : 0;
+        int64_t total = (int64_t)slen + 1 + (show_dot ? 1 : 0) + (int64_t)eff_prec + (int64_t)elen;
+        int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
         if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
             emit_rep(emit, ctx, ' ', pad);
@@ -669,25 +675,25 @@ static __attribute__((noinline)) void format_decimal_float(
     if (strip_zeros && eff_prec > 0) {
         int last_nz = 0;
 
-        for (int k = 1; k <= eff_prec; ++k) {
-            int flat = start_off_in_nz + k;
-            int li = nz + (flat / 9);
-            int di = flat % 9;
+        for (int64_t k = 1; k <= (int64_t)eff_prec; ++k) {
+            int64_t flat = (int64_t)start_off_in_nz + k;
+            int64_t li = (int64_t)nz + (flat / 9);
+            int di = (int)(flat % 9);
             char tmp9[9];
 
-            if (li >= z) {
+            if (li >= (int64_t)z) {
                 break;
             }
             fmt_u32_9(big[li], tmp9);
             if (tmp9[di] != '0') {
-                last_nz = k;
+                last_nz = (int)k;
             }
         }
         eff_prec = last_nz;
     }
     bool show_dot = (eff_prec > 0 || (flags & MICROS_FPFMT_HASH) != 0);
-    int total = (int)slen + 1 + (show_dot ? 1 : 0) + eff_prec + (int)elen;
-    int pad = width > total ? width - total : 0;
+    int64_t total = (int64_t)slen + 1 + (show_dot ? 1 : 0) + (int64_t)eff_prec + (int64_t)elen;
+    int pad = (int64_t)width > total ? (int)((int64_t)width - total) : 0;
 
     if ((flags & MICROS_FPFMT_MINUS) == 0 && (flags & MICROS_FPFMT_ZERO) == 0) {
         emit_rep(emit, ctx, ' ', pad);
@@ -697,13 +703,13 @@ static __attribute__((noinline)) void format_decimal_float(
         emit_rep(emit, ctx, '0', pad);
     }
 
-    for (int k = 0; k <= eff_prec; ++k) {
-        int flat = start_off_in_nz + k;
-        int li = nz + (flat / 9);
-        int di = flat % 9;
+    for (int64_t k = 0; k <= (int64_t)eff_prec; ++k) {
+        int64_t flat = (int64_t)start_off_in_nz + k;
+        int64_t li = (int64_t)nz + (flat / 9);
+        int di = (int)(flat % 9);
         char ch = '0';
 
-        if (li < z) {
+        if (li < (int64_t)z) {
             char tmp9[9];
 
             fmt_u32_9(big[li], tmp9);
@@ -758,6 +764,60 @@ void micros_fpfmt_format_f64(
     format_decimal_float(sign, raw_exp, frac, spec, precision, flags, width, emit, ctx);
 }
 
+uint64_t micros_fpfmt_f128_to_f64_bits(uint64_t lo, uint64_t hi)
+{
+    uint64_t sign = hi >> 63;
+    int qexp = (int)((hi >> 48) & 0x7fffU);
+    uint64_t frac_hi = hi & UINT64_C(0x0000ffffffffffff);
+
+    if (qexp == 0x7fff) {
+        if (frac_hi != 0 || lo != 0) {
+            return (sign << 63) | UINT64_C(0x7ff8000000000000);
+        }
+        return (sign << 63) | UINT64_C(0x7ff0000000000000);
+    }
+    if (qexp == 0) {
+        return sign << 63;
+    }
+    int dexp = qexp - 16383 + 1023;
+    uint64_t sig = (UINT64_C(1) << 62)
+        | (frac_hi << 14)
+        | (lo >> 50)
+        | ((lo & ((UINT64_C(1) << 50) - 1ULL)) != 0 ? 1ULL : 0ULL);
+
+    if (dexp <= 0) {
+        int sh = 1 - dexp;
+
+        if (sh >= 64) {
+            sig = 1ULL;
+        } else {
+            uint64_t mask = (UINT64_C(1) << sh) - 1ULL;
+
+            sig = (sig >> sh) | ((sig & mask) != 0 ? 1ULL : 0ULL);
+        }
+        dexp = 0;
+    }
+    uint64_t rbits = sig & UINT64_C(0x3ff);
+    uint64_t mant = sig >> 10;
+
+    if (rbits > UINT64_C(0x200) || (rbits == UINT64_C(0x200) && (mant & 1ULL) != 0)) {
+        ++mant;
+        if (dexp == 0 && mant == (UINT64_C(1) << 52)) {
+            dexp = 1;
+        } else if (mant == (UINT64_C(1) << 53)) {
+            mant >>= 1;
+            ++dexp;
+        }
+    }
+    if (dexp >= 0x7ff) {
+        return (sign << 63) | UINT64_C(0x7ff0000000000000);
+    }
+    if (dexp == 0) {
+        return (sign << 63) | (mant & UINT64_C(0x000fffffffffffff));
+    }
+    return (sign << 63) | ((uint64_t)dexp << 52) | (mant & UINT64_C(0x000fffffffffffff));
+}
+
 /* ---------- Pure-integer strtod / strtof ---------- */
 
 static bool ci_match(const char *p, const char *lit)
@@ -770,11 +830,25 @@ static bool ci_match(const char *p, const char *lit)
     return true;
 }
 
+enum parsed_fp_kind {
+    PARSED_FP_ZERO = 0,
+    PARSED_FP_INF = 1,
+    PARSED_FP_NAN = 2,
+    PARSED_FP_FINITE = 3,
+};
+
+struct parsed_fp {
+    enum parsed_fp_kind kind;
+    uint64_t sign;
+    int exp2;
+    uint64_t sig63;
+    bool sticky;
+};
+
 static uint64_t round_pack_f64_from_sig(
     uint64_t sign, int exp2, uint64_t sig63, bool sticky, bool *erange_out, struct micros_fenv_state *env
 )
 {
-    /* sig63 has implicit 1 at bit 62 (or 0 if zero). Combine sticky into bit 0. */
     if (sig63 == 0) {
         return sign << 63;
     }
@@ -783,7 +857,6 @@ static uint64_t round_pack_f64_from_sig(
     }
     uint32_t prev_ex = env != NULL ? env->excepts : 0U;
     struct micros_fenv_state local = {.round = env != NULL ? env->round : MICROS_FE_TONEAREST, .excepts = 0};
-    /* Normalize via f64_mul by 1.0? No, pack directly with exact rounding! */
     int exp = exp2 + 1023;
     bool is_tiny = false;
 
@@ -861,34 +934,128 @@ static uint64_t round_pack_f64_from_sig(
     return (sign << 63) | ((uint64_t)exp << 52) | (mant & UINT64_C(0x000fffffffffffff));
 }
 
-static __attribute__((noinline)) uint64_t decimal_digits_to_f64(
+static uint32_t round_pack_f32_from_sig(
+    uint64_t sign, int exp2, uint64_t sig63, bool sticky, bool *erange_out, struct micros_fenv_state *env
+)
+{
+    uint32_t s32 = (uint32_t)(sign & 1ULL);
+
+    if (sig63 == 0) {
+        return s32 << 31;
+    }
+    /* Collapse 63-bit normalized sig63 + sticky into 31-bit normalized sig32 (MSB at bit 30). */
+    uint32_t sig32 = (uint32_t)(sig63 >> 32)
+        | (((sig63 & UINT64_C(0xffffffff)) != 0 || sticky) ? 1U : 0U);
+    uint32_t prev_ex = env != NULL ? env->excepts : 0U;
+    struct micros_fenv_state local = {.round = env != NULL ? env->round : MICROS_FE_TONEAREST, .excepts = 0};
+    int exp = exp2 + 127;
+    bool is_tiny = false;
+
+    if (exp <= 0) {
+        is_tiny = true;
+        int sh = 1 - exp;
+
+        if (sh >= 32) {
+            sig32 = sig32 != 0 ? 1U : 0U;
+        } else {
+            uint32_t mask = (1U << sh) - 1U;
+
+            sig32 = (sig32 >> sh) | ((sig32 & mask) != 0 ? 1U : 0U);
+        }
+        exp = 0;
+    }
+    uint32_t rbits = sig32 & 0x7fU;
+    uint32_t mant = sig32 >> 7;
+    bool inc = false;
+
+    if (rbits != 0) {
+        local.excepts |= MICROS_FE_INEXACT;
+        switch (local.round) {
+        case MICROS_FE_TONEAREST:
+            inc = rbits > 0x40U || (rbits == 0x40U && (mant & 1U) != 0);
+            break;
+        case MICROS_FE_UPWARD:
+            inc = (s32 == 0);
+            break;
+        case MICROS_FE_DOWNWARD:
+            inc = (s32 != 0);
+            break;
+        case MICROS_FE_TOWARDZERO:
+        default:
+            inc = false;
+            break;
+        }
+    }
+    if (inc) {
+        ++mant;
+        if (exp == 0 && mant == (1U << 23)) {
+            exp = 1;
+            is_tiny = false;
+        } else if (mant == (1U << 24)) {
+            mant >>= 1;
+            ++exp;
+        }
+    }
+    if (is_tiny && rbits != 0) {
+        local.excepts |= MICROS_FE_UNDERFLOW;
+        if (erange_out != NULL) {
+            *erange_out = true;
+        }
+    }
+    if (exp >= 0xff) {
+        local.excepts |= MICROS_FE_OVERFLOW | MICROS_FE_INEXACT;
+        if (erange_out != NULL) {
+            *erange_out = true;
+        }
+        if (env != NULL) {
+            env->excepts = prev_ex | local.excepts;
+        }
+        bool to_inf = (local.round == MICROS_FE_TONEAREST)
+            || (local.round == MICROS_FE_UPWARD && s32 == 0)
+            || (local.round == MICROS_FE_DOWNWARD && s32 != 0);
+
+        return (s32 << 31) | (to_inf ? UINT32_C(0x7f800000) : UINT32_C(0x7f7fffff));
+    }
+    if (env != NULL) {
+        env->excepts = prev_ex | local.excepts;
+    }
+    if (exp == 0) {
+        return (s32 << 31) | (mant & UINT32_C(0x007fffff));
+    }
+    return (s32 << 31) | ((uint32_t)exp << 23) | (mant & UINT32_C(0x007fffff));
+}
+
+static __attribute__((noinline)) void decimal_digits_to_sig(
     uint64_t sign,
     const uint8_t *digits,
     size_t ndigits,
     int exp10,
     bool extra_sticky,
-    bool *erange_out,
-    struct micros_fenv_state *env
+    struct parsed_fp *out
 )
 {
-    /*
-     * Exact base-10^9 big-integer decimal -> binary64 converter (no float instructions).
-     * Value = (0.<digits>) * 10^(exp10 + ndigits). Wait: we receive `exp10` as exponent of
-     * the integer formed by `digits[0..ndigits-1]`, so value = integer(digits) * 10^exp10.
-     */
     int msb_exp10 = exp10 + (int)ndigits - 1;
 
+    out->sign = sign;
     if (ndigits == 0) {
-        return sign << 63;
+        out->kind = PARSED_FP_ZERO;
+        return;
     }
     if (msb_exp10 > 309) {
-        return round_pack_f64_from_sig(sign, 2000, UINT64_C(1) << 62, true, erange_out, env);
+        out->kind = PARSED_FP_FINITE;
+        out->exp2 = 2000;
+        out->sig63 = UINT64_C(1) << 62;
+        out->sticky = true;
+        return;
     }
     if (msb_exp10 < -326) {
-        return round_pack_f64_from_sig(sign, -2000, UINT64_C(1) << 62, true, erange_out, env);
+        out->kind = PARSED_FP_FINITE;
+        out->exp2 = -2000;
+        out->sig63 = UINT64_C(1) << 62;
+        out->sticky = true;
+        return;
     }
 
-    /* Pack digits into base-10^9 limbs big[0..len-1] (MSB first). */
     uint32_t big[96];
     int len = 0;
     size_t pos = 0;
@@ -911,11 +1078,9 @@ static __attribute__((noinline)) uint64_t decimal_digits_to_f64(
         pos += chunk;
     }
 
-    /* Adjust by powers of 10 until `exp10 == 0` while tracking binary exponent `exp2`. */
     int exp2 = 0;
     bool sticky = extra_sticky;
 
-    /* For positive exp10: multiply by 10^exp10 (keeping big in base 10^9 -> just append 0 limbs / * 10^k). */
     while (exp10 > 0) {
         int step = exp10 > 9 ? 9 : exp10;
         uint32_t mult = 1U;
@@ -938,13 +1103,11 @@ static __attribute__((noinline)) uint64_t decimal_digits_to_f64(
     }
 
     /*
-     * Now value = (integer big) * 10^exp10 with exp10 <= 0.
-     * Represent as binary64 by shifting binary exponent `exp2` so value lies in [2^62, 2^63):
-     * - While exp10 < 0: multiply big by 2^29 (`exp2 -= 29`) whenever top limb is small,
-     *   and divide big by 10^step (`exp10 += step`), collecting non-zero remainders into `sticky`!
+     * Factor 10^(-step) = 5^(-step) * 2^(-step): divide big by 5^step and decrement exp2 by step.
+     * Exact dyadic rationals and IEEE-754 midpoints are exact multiples of 5^(-exp10), so dividing
+     * by 5^step preserves zero remainder and never loses low bits or introduces spurious sticky.
      */
     while (exp10 < 0) {
-        /* First multiply by 2^sh as much as safely fits to preserve >= 64 bits of precision. */
         while (len < 4 || (len == 4 && big[0] < UINT32_C(1000000))) {
             int sh = 29;
             uint64_t carry = 0;
@@ -962,11 +1125,10 @@ static __attribute__((noinline)) uint64_t decimal_digits_to_f64(
             }
             exp2 -= sh;
         }
-        /* Divide by 10^step. */
         int step = (-exp10) > 9 ? 9 : (-exp10);
         uint32_t div = 1U;
 
-        for (int k = 0; k < step; ++k) div *= 10U;
+        for (int k = 0; k < step; ++k) div *= 5U;
         uint64_t rem = 0;
 
         for (int i = 0; i < len; ++i) {
@@ -989,21 +1151,16 @@ static __attribute__((noinline)) uint64_t decimal_digits_to_f64(
                 memmove(&big[0], &big[lead], (size_t)len * sizeof(uint32_t));
             }
         }
+        exp2 -= step;
         exp10 += step;
     }
 
     if (len == 0) {
-        return sign << 63;
+        out->kind = PARSED_FP_ZERO;
+        return;
     }
 
-    /*
-     * Now value = integer(big[0..len-1]) * 2^exp2.
-     * Convert `big` into a 63-bit normalized integer `sig` (bit 62 = implicit 1) + `exp2` + `sticky`!
-     * Repeatedly shift big right (dividing by 2^sh, exp2 += sh) until it fits in 63 bits (< 2^63),
-     * or left (multiplying by 2^sh, exp2 -= sh) until >= 2^62!
-     */
     for (;;) {
-        /* Check if big fits in uint64_t (< 2^63): max 2^63 ~ 9.223e18 -> len <= 3 and big[0] <= 9. */
         if (len <= 2 || (len == 3 && big[0] <= 9U)) {
             uint64_t val = 0;
             bool fits63 = true;
@@ -1017,17 +1174,21 @@ static __attribute__((noinline)) uint64_t decimal_digits_to_f64(
             }
             if (fits63 && val < (UINT64_C(1) << 63)) {
                 if (val == 0) {
-                    return sign << 63;
+                    out->kind = PARSED_FP_ZERO;
+                    return;
                 }
                 int lz = fp_clz64(val);
                 int lsh = lz - 1;
 
                 val <<= lsh;
                 exp2 += (62 - lsh);
-                return round_pack_f64_from_sig(sign, exp2, val, sticky, erange_out, env);
+                out->kind = PARSED_FP_FINITE;
+                out->exp2 = exp2;
+                out->sig63 = val;
+                out->sticky = sticky;
+                return;
             }
         }
-        /* Shift big right by 16 bits (fast binary reduction). */
         int sh = (len > 4) ? 29 : 1;
         uint32_t mask = (1U << sh) - 1U;
         uint64_t rem = 0;
@@ -1056,22 +1217,19 @@ static __attribute__((noinline)) uint64_t decimal_digits_to_f64(
     }
 }
 
-uint64_t micros_fpfmt_strtod_bits(
-    const char *nptr,
-    const char **end_out,
-    bool *erange_out,
-    struct micros_fenv_state *env
-)
+static void parse_fp_string(const char *nptr, const char **end_out, struct parsed_fp *out)
 {
     const char *p = nptr;
     uint64_t sign = 0;
 
-    if (erange_out != NULL) {
-        *erange_out = false;
-    }
+    out->kind = PARSED_FP_ZERO;
+    out->sign = 0;
+    out->exp2 = 0;
+    out->sig63 = 0;
+    out->sticky = false;
     if (nptr == NULL) {
         if (end_out != NULL) *end_out = NULL;
-        return 0;
+        return;
     }
     while (fp_isspace(*p)) {
         ++p;
@@ -1082,14 +1240,17 @@ uint64_t micros_fpfmt_strtod_bits(
     } else if (*p == '+') {
         ++p;
     }
+    out->sign = sign;
 
     if (ci_match(p, "infinity")) {
         if (end_out != NULL) *end_out = p + 8;
-        return (sign << 63) | UINT64_C(0x7ff0000000000000);
+        out->kind = PARSED_FP_INF;
+        return;
     }
     if (ci_match(p, "inf")) {
         if (end_out != NULL) *end_out = p + 3;
-        return (sign << 63) | UINT64_C(0x7ff0000000000000);
+        out->kind = PARSED_FP_INF;
+        return;
     }
     if (ci_match(p, "nan")) {
         p += 3;
@@ -1109,10 +1270,10 @@ uint64_t micros_fpfmt_strtod_bits(
             }
         }
         if (end_out != NULL) *end_out = p;
-        return (sign << 63) | UINT64_C(0x7ff8000000000000);
+        out->kind = PARSED_FP_NAN;
+        return;
     }
 
-    /* Hexadecimal floating-point constant: 0x...p... */
     if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
         const char *q = p + 2;
         uint64_t sig = 0;
@@ -1149,9 +1310,8 @@ uint64_t micros_fpfmt_strtod_bits(
             }
         }
         if (!saw_digit) {
-            /* Backtrack to just "0" */
             if (end_out != NULL) *end_out = p + 1;
-            return sign << 63;
+            return;
         }
         if (*q == 'p' || *q == 'P') {
             const char *ep = q + 1;
@@ -1173,17 +1333,20 @@ uint64_t micros_fpfmt_strtod_bits(
         }
         if (end_out != NULL) *end_out = q;
         if (sig == 0) {
-            return sign << 63;
+            return;
         }
         int lz = fp_clz64(sig);
         int lsh = lz - 1;
 
         sig <<= lsh;
         exp2 += (62 - lsh);
-        return round_pack_f64_from_sig(sign, exp2, sig, sticky, erange_out, env);
+        out->kind = PARSED_FP_FINITE;
+        out->exp2 = exp2;
+        out->sig63 = sig;
+        out->sticky = sticky;
+        return;
     }
 
-    /* Decimal floating-point constant */
     uint8_t digits[256];
     size_t ndigits = 0;
     int exp10 = 0;
@@ -1218,7 +1381,8 @@ uint64_t micros_fpfmt_strtod_bits(
     }
     if (!saw_digit) {
         if (end_out != NULL) *end_out = nptr;
-        return 0;
+        out->sign = 0;
+        return;
     }
     if (*p == 'e' || *p == 'E') {
         const char *ep = p + 1;
@@ -1240,9 +1404,34 @@ uint64_t micros_fpfmt_strtod_bits(
     }
     if (end_out != NULL) *end_out = p;
     if (ndigits == 0) {
-        return sign << 63;
+        return;
     }
-    return decimal_digits_to_f64(sign, digits, ndigits, exp10, extra_sticky, erange_out, env);
+    decimal_digits_to_sig(sign, digits, ndigits, exp10, extra_sticky, out);
+}
+
+uint64_t micros_fpfmt_strtod_bits(
+    const char *nptr,
+    const char **end_out,
+    bool *erange_out,
+    struct micros_fenv_state *env
+)
+{
+    struct parsed_fp parsed;
+
+    if (erange_out != NULL) {
+        *erange_out = false;
+    }
+    parse_fp_string(nptr, end_out, &parsed);
+    if (parsed.kind == PARSED_FP_ZERO) {
+        return parsed.sign << 63;
+    }
+    if (parsed.kind == PARSED_FP_INF) {
+        return (parsed.sign << 63) | UINT64_C(0x7ff0000000000000);
+    }
+    if (parsed.kind == PARSED_FP_NAN) {
+        return (parsed.sign << 63) | UINT64_C(0x7ff8000000000000);
+    }
+    return round_pack_f64_from_sig(parsed.sign, parsed.exp2, parsed.sig63, parsed.sticky, erange_out, env);
 }
 
 uint32_t micros_fpfmt_strtof_bits(
@@ -1252,17 +1441,22 @@ uint32_t micros_fpfmt_strtof_bits(
     struct micros_fenv_state *env
 )
 {
-    bool d_erange = false;
-    struct micros_fenv_state local = {.round = env != NULL ? env->round : MICROS_FE_TONEAREST, .excepts = 0};
-    uint64_t d = micros_fpfmt_strtod_bits(nptr, end_out, &d_erange, &local);
-    uint32_t f = micros_sfp_f64_to_f32(d, &local);
+    struct parsed_fp parsed;
+    uint32_t s32;
 
-    if (env != NULL) {
-        env->excepts |= local.excepts;
-    }
     if (erange_out != NULL) {
-        *erange_out = d_erange
-            || (local.excepts & (MICROS_FE_OVERFLOW | MICROS_FE_UNDERFLOW)) != 0;
+        *erange_out = false;
     }
-    return f;
+    parse_fp_string(nptr, end_out, &parsed);
+    s32 = (uint32_t)(parsed.sign & 1ULL);
+    if (parsed.kind == PARSED_FP_ZERO) {
+        return s32 << 31;
+    }
+    if (parsed.kind == PARSED_FP_INF) {
+        return (s32 << 31) | UINT32_C(0x7f800000);
+    }
+    if (parsed.kind == PARSED_FP_NAN) {
+        return (s32 << 31) | UINT32_C(0x7fc00000);
+    }
+    return round_pack_f32_from_sig(parsed.sign, parsed.exp2, parsed.sig63, parsed.sticky, erange_out, env);
 }

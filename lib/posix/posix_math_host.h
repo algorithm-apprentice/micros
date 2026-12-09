@@ -14,6 +14,8 @@ double micros_m_copysign(double x, double y);
 float micros_m_copysignf(float x, float y);
 double micros_m_nextafter(double x, double y);
 float micros_m_nextafterf(float x, float y);
+double micros_m_nexttoward(double x, long double y);
+float micros_m_nexttowardf(float x, long double y);
 double micros_m_nan(const char *tagp);
 float micros_m_nanf(const char *tagp);
 double micros_m_frexp(double value, int *exp);
