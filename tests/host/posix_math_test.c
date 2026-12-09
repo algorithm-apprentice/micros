@@ -497,16 +497,23 @@ static int test_fpfmt_and_strtod(void)
 
         EXPECT_TRUE(b == UINT64_C(0x3ff0000000000001) && env.excepts == 0 && !er);
     }
-    /* Single-rounded strtof check against double-rounding counterexample */
+    /* Single-rounded strtof check against double-rounding midpoint counterexample */
     {
-        bool er = false;
-        const char *end = NULL;
-        struct micros_fenv_state env = {.round = MICROS_FE_TONEAREST, .excepts = 0};
-        uint32_t fbits = micros_fpfmt_strtof_bits("0x1.0000017ffffffffffffcp0", &end, &er, &env);
-        char *ref_end = NULL;
-        float ref_f = strtof("0x1.0000017ffffffffffffcp0", &ref_end);
+        static const char *const f32_cases[] = {
+            "0x1.0000017ffffffffffffcp0",
+            "0x1.000002ffffffffffffcp0",
+        };
 
-        EXPECT_TRUE(end == ref_end && fbits == f2u(ref_f));
+        for (size_t i = 0; i < sizeof(f32_cases) / sizeof(f32_cases[0]); ++i) {
+            bool er = false;
+            const char *end = NULL;
+            struct micros_fenv_state env = {.round = MICROS_FE_TONEAREST, .excepts = 0};
+            uint32_t fbits = micros_fpfmt_strtof_bits(f32_cases[i], &end, &er, &env);
+            char *ref_end = NULL;
+            float ref_f = strtof(f32_cases[i], &ref_end);
+
+            EXPECT_TRUE(end == ref_end && fbits == f2u(ref_f));
+        }
     }
     /* Overflow & underflow ERANGE checks */
     {
