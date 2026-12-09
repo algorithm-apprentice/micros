@@ -262,6 +262,123 @@ static bool pax_safe_rel_path(const char *raw, char **clean_out)
     return *clean_out != NULL;
 }
 
+/*
+ * Verify every component (or every ancestor when !include_leaf) of rel_path under root
+ * is a real directory (never a symlink) and optionally create missing directories.
+ */
+static __attribute__((noinline)) bool pax_ensure_safe_dir_prefix(
+    const char *root,
+    const char *rel_path,
+    bool include_leaf,
+    bool create_missing,
+    mode_t leaf_mode
+)
+{
+    struct xu_buf cur;
+    const char *p = rel_path;
+
+    xu_buf_init(&cur);
+    if (root != NULL && root[0] != '\0') {
+        if (!xu_buf_append_str(&cur, root)) {
+            xu_buf_free(&cur);
+            return false;
+        }
+    }
+    while (*p != '\0') {
+        const char *slash;
+        size_t clen;
+        bool is_last;
+        struct stat st;
+
+        while (*p == '/') ++p;
+        if (*p == '\0') break;
+        slash = strchr(p, '/');
+        clen = slash != NULL ? (size_t)(slash - p) : strlen(p);
+        is_last = (slash == NULL);
+        if (!is_last) {
+            const char *after = slash;
+
+            while (*after == '/') ++after;
+            if (*after == '\0') is_last = true;
+        }
+        if (is_last && !include_leaf) {
+            break;
+        }
+        if (clen == 1U && p[0] == '.') {
+            if (slash == NULL) break;
+            p = slash + 1;
+            continue;
+        }
+        if (cur.len > 0 && cur.data[cur.len - 1U] != '/') {
+            if (!xu_buf_push(&cur, '/')) {
+                xu_buf_free(&cur);
+                return false;
+            }
+        }
+        if (!xu_buf_append(&cur, p, clen)) {
+            xu_buf_free(&cur);
+            return false;
+        }
+        if (lstat(cur.data, &st) == 0) {
+            if (!S_ISDIR(st.st_mode)) {
+                xu_buf_free(&cur);
+                return false;
+            }
+        } else if (errno == ENOENT && create_missing) {
+            mode_t mk_mode = (is_last && include_leaf) ? leaf_mode : 0755;
+
+            if (mkdir(cur.data, mk_mode) != 0) {
+                xu_buf_free(&cur);
+                return false;
+            }
+        } else {
+            xu_buf_free(&cur);
+            return false;
+        }
+        if (slash == NULL) break;
+        p = slash + 1;
+    }
+    xu_buf_free(&cur);
+    return true;
+}
+
+static bool pax_symlink_target_is_safe(const char *dest_rel, const char *target)
+{
+    size_t depth = 0;
+    const char *p;
+
+    if (dest_rel == NULL || target == NULL || target[0] == '\0' || target[0] == '/') {
+        return false;
+    }
+    /* Compute directory depth of dest_rel's parent inside extraction root. */
+    p = dest_rel;
+    while (*p != '\0') {
+        const char *slash = strchr(p, '/');
+
+        if (slash == NULL) break;
+        if (slash > p && !(slash - p == 1 && p[0] == '.')) {
+            ++depth;
+        }
+        p = slash + 1;
+        while (*p == '/') ++p;
+    }
+    p = target;
+    while (*p != '\0') {
+        const char *slash = strchr(p, '/');
+        size_t len = slash != NULL ? (size_t)(slash - p) : strlen(p);
+
+        if (len == 2U && p[0] == '.' && p[1] == '.') {
+            if (depth == 0) return false;
+            --depth;
+        } else if (len > 0 && !(len == 1U && p[0] == '.')) {
+            ++depth;
+        }
+        if (slash == NULL) break;
+        p = slash + 1;
+    }
+    return true;
+}
+
 static void pax_format_mode_str(char type, mode_t mode, char out[11])
 {
     out[0] = type == '5' ? 'd' : (type == '2' ? 'l' : (type == '6' ? 'p' : '-'));
@@ -355,7 +472,7 @@ static __attribute__((noinline)) bool pax_ustar_write_header(FILE *fp, const str
         const char *split = NULL;
 
         for (size_t i = 1; i < nlen && i <= 155U; ++i) {
-            if (e->name[i] == '/' && (nlen - i - 1U) <= 100U) {
+            if (e->name[i] == '/' && (nlen - i - 1U) > 0U && (nlen - i - 1U) <= 100U) {
                 split = e->name + i;
             }
         }
@@ -365,6 +482,10 @@ static __attribute__((noinline)) bool pax_ustar_write_header(FILE *fp, const str
         }
         memcpy(hdr + 345, e->name, (size_t)(split - e->name));
         memcpy(hdr, split + 1, strlen(split + 1));
+    }
+    if ((e->type == '0' && e->size > UINT64_C(077777777777)) || e->mtime < 0 || (uint64_t)e->mtime > UINT64_C(077777777777)) {
+        (void)fprintf(stderr, "pax: ustar field out of range for %s\n", e->name);
+        return false;
     }
     pax_write_octal((char *)(hdr + 100), 8, (uint64_t)(e->mode & 07777U));
     pax_write_octal((char *)(hdr + 108), 8, (uint64_t)e->uid);
@@ -409,6 +530,15 @@ static __attribute__((noinline)) bool pax_cpio_write_header(FILE *fp, const stru
     } else {
         ftype = S_IFREG;
         fsize = e->size;
+    }
+    if (
+        nsize > 0777777U
+        || fsize > UINT64_C(077777777777)
+        || e->mtime < 0
+        || (uint64_t)e->mtime > UINT64_C(077777777777)
+    ) {
+        (void)fprintf(stderr, "pax: cpio field out of range for %s\n", e->name);
+        return false;
     }
     (void)snprintf(
         hdr, sizeof(hdr),
@@ -545,54 +675,63 @@ static __attribute__((noinline)) void pax_write_path(struct pax_cfg *cfg, FILE *
         return;
     }
 
-    if (cfg->opt_v) {
-        (void)fprintf(stderr, "%s\n", e.name);
-    }
-    if (cfg->fmt == PAX_FMT_USTAR) {
-        if (!pax_ustar_write_header(out, &e)) {
-            cfg->exit_code = 1;
-            pax_entry_free(&e);
-            return;
-        }
-    } else {
-        ++(*ino_seq);
-        if (!pax_cpio_write_header(out, &e, *ino_seq)) {
-            cfg->exit_code = 1;
-            pax_entry_free(&e);
-            return;
-        }
-    }
+    {
+        FILE *in_fp = NULL;
 
-    if (e.type == '0' && e.size > 0) {
-        FILE *in = fopen(path, "r");
-        unsigned char buf[256];
-        uint64_t rem = e.size;
-
-        if (in == NULL) {
-            (void)fprintf(stderr, "pax: %s: %s\n", path, strerror(errno));
-            cfg->exit_code = 1;
-            pax_entry_free(&e);
-            return;
-        }
-        while (rem > 0) {
-            size_t chunk = rem > sizeof(buf) ? sizeof(buf) : (size_t)rem;
-            size_t got = fread(buf, 1, chunk, in);
-
-            if (got < chunk) {
-                memset(buf + got, 0, chunk - got);
-            }
-            if (fwrite(buf, 1, chunk, out) != chunk) {
+        if (e.type == '0' && e.size > 0) {
+            in_fp = fopen(path, "r");
+            if (in_fp == NULL) {
+                (void)fprintf(stderr, "pax: %s: %s\n", path, strerror(errno));
                 cfg->exit_code = 1;
-                break;
+                pax_entry_free(&e);
+                return;
             }
-            rem -= chunk;
         }
-        (void)fclose(in);
+        if (cfg->opt_v) {
+            (void)fprintf(stderr, "%s\n", e.name);
+        }
         if (cfg->fmt == PAX_FMT_USTAR) {
-            size_t pad = (size_t)((512U - (e.size % 512U)) % 512U);
-
-            if (pad > 0 && !pax_write_zeros(out, pad)) {
+            if (!pax_ustar_write_header(out, &e)) {
+                if (in_fp != NULL) (void)fclose(in_fp);
                 cfg->exit_code = 1;
+                pax_entry_free(&e);
+                return;
+            }
+        } else {
+            ++(*ino_seq);
+            if (!pax_cpio_write_header(out, &e, *ino_seq)) {
+                if (in_fp != NULL) (void)fclose(in_fp);
+                cfg->exit_code = 1;
+                pax_entry_free(&e);
+                return;
+            }
+        }
+
+        if (in_fp != NULL) {
+            unsigned char buf[256];
+            uint64_t rem = e.size;
+
+            while (rem > 0) {
+                size_t chunk = rem > sizeof(buf) ? sizeof(buf) : (size_t)rem;
+                size_t got = fread(buf, 1, chunk, in_fp);
+
+                if (got < chunk) {
+                    if (ferror(in_fp)) cfg->exit_code = 1;
+                    memset(buf + got, 0, chunk - got);
+                }
+                if (fwrite(buf, 1, chunk, out) != chunk) {
+                    cfg->exit_code = 1;
+                    break;
+                }
+                rem -= chunk;
+            }
+            (void)fclose(in_fp);
+            if (cfg->fmt == PAX_FMT_USTAR) {
+                size_t pad = (size_t)((512U - (e.size % 512U)) % 512U);
+
+                if (pad > 0 && !pax_write_zeros(out, pad)) {
+                    cfg->exit_code = 1;
+                }
             }
         }
     }
@@ -718,63 +857,73 @@ static __attribute__((noinline)) bool pax_extract_entry(struct pax_cfg *cfg, FIL
 {
     uint64_t pad = ustar_pad ? ((512U - (e->size % 512U)) % 512U) : 0U;
     struct stat existing;
-    bool exists = (lstat(dest_name, &existing) == 0);
+    bool exists;
     bool skip_write = false;
 
-    if (exists) {
-        if (cfg->opt_k && e->type != '5') {
-            skip_write = true;
-        } else if (cfg->opt_u && e->type != '5' && existing.st_mtime >= e->mtime) {
-            skip_write = true;
-        }
-    }
-    if (skip_write) {
-        return e->type == '0' ? pax_skip_bytes(in, e->size + pad) : true;
-    }
     if (e->type == '5') {
-        if (xu_mkdir_p(dest_name, cfg->preserve_mode ? e->mode : 0755) != 0) {
-            (void)fprintf(stderr, "pax: %s: %s\n", dest_name, strerror(errno));
+        if (!pax_ensure_safe_dir_prefix(NULL, dest_name, true, true, cfg->preserve_mode ? e->mode : 0755)) {
+            (void)fprintf(stderr, "pax: refusing unsafe directory '%s'\n", dest_name);
             cfg->exit_code = 1;
         } else if (cfg->preserve_mode) {
             (void)chmod(dest_name, e->mode);
         }
-        return true;
+        return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
     }
-    {
-        char *slash = strrchr(dest_name, '/');
-
-        if (slash != NULL && slash != dest_name) {
-            char *parent = strndup(dest_name, (size_t)(slash - dest_name));
-
-            if (parent != NULL) {
-                (void)xu_mkdir_p(parent, 0755);
-                free(parent);
-            }
+    if (!pax_ensure_safe_dir_prefix(NULL, dest_name, false, true, 0755)) {
+        (void)fprintf(stderr, "pax: refusing symlink/non-directory ancestor for '%s'\n", dest_name);
+        cfg->exit_code = 1;
+        return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
+    }
+    exists = (lstat(dest_name, &existing) == 0);
+    if (exists) {
+        if (cfg->opt_k) {
+            skip_write = true;
+        } else if (cfg->opt_u && existing.st_mtime >= e->mtime) {
+            skip_write = true;
         }
     }
+    if (skip_write) {
+        return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
+    }
     if (e->type == '2') {
+        if (!pax_symlink_target_is_safe(dest_name, e->linkname)) {
+            (void)fprintf(stderr, "pax: refusing escaping symlink '%s' -> '%s'\n", dest_name, e->linkname != NULL ? e->linkname : "");
+            cfg->exit_code = 1;
+            return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
+        }
         if (exists) (void)unlink(dest_name);
-        if (e->linkname == NULL || symlink(e->linkname, dest_name) != 0) {
+        if (symlink(e->linkname, dest_name) != 0) {
             (void)fprintf(stderr, "pax: symlink %s: %s\n", dest_name, strerror(errno));
             cfg->exit_code = 1;
         }
-        return true;
+        return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
     }
     if (e->type == '1') {
+        char *mapped_link = e->linkname != NULL ? pax_apply_substs(cfg, e->linkname) : NULL;
         char *safe_target = NULL;
+        struct stat tst;
 
-        if (exists) (void)unlink(dest_name);
-        if (e->linkname == NULL || !pax_safe_rel_path(e->linkname, &safe_target)) {
+        if (
+            mapped_link == NULL
+            || !pax_safe_rel_path(mapped_link, &safe_target)
+            || !pax_ensure_safe_dir_prefix(NULL, safe_target, false, false, 0)
+            || lstat(safe_target, &tst) != 0
+            || S_ISLNK(tst.st_mode)
+        ) {
             (void)fprintf(stderr, "pax: unsafe hardlink target\n");
             cfg->exit_code = 1;
-            return true;
+            free(mapped_link);
+            free(safe_target);
+            return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
         }
+        if (exists) (void)unlink(dest_name);
         if (link(safe_target, dest_name) != 0) {
             (void)fprintf(stderr, "pax: link %s -> %s: %s\n", dest_name, safe_target, strerror(errno));
             cfg->exit_code = 1;
         }
+        free(mapped_link);
         free(safe_target);
-        return true;
+        return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
     }
     if (e->type == '6') {
         if (exists) (void)unlink(dest_name);
@@ -782,7 +931,7 @@ static __attribute__((noinline)) bool pax_extract_entry(struct pax_cfg *cfg, FIL
             (void)fprintf(stderr, "pax: mkfifo %s: %s\n", dest_name, strerror(errno));
             cfg->exit_code = 1;
         }
-        return true;
+        return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
     }
     if (e->type == '0') {
         int fd;
@@ -790,7 +939,7 @@ static __attribute__((noinline)) bool pax_extract_entry(struct pax_cfg *cfg, FIL
         uint64_t rem = e->size;
 
         if (exists) (void)unlink(dest_name);
-        fd = open(dest_name, O_WRONLY | O_CREAT | O_TRUNC, cfg->preserve_mode ? e->mode : 0644);
+        fd = open(dest_name, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, cfg->preserve_mode ? e->mode : 0644);
         if (fd < 0) {
             (void)fprintf(stderr, "pax: %s: %s\n", dest_name, strerror(errno));
             cfg->exit_code = 1;
@@ -815,7 +964,7 @@ static __attribute__((noinline)) bool pax_extract_entry(struct pax_cfg *cfg, FIL
         }
         return pad > 0 ? pax_skip_bytes(in, pad) : true;
     }
-    return true;
+    return e->size > 0 ? pax_skip_bytes(in, e->size + pad) : true;
 }
 
 static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
@@ -844,6 +993,7 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
     }
     if (is_cpio) {
         bool first = true;
+        bool saw_trailer = false;
 
         for (;;) {
             char hdr[76];
@@ -854,7 +1004,8 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
             uint64_t nsize_v = 0;
             uint64_t fsize_v = 0;
             struct pax_entry e;
-            char *mapped;
+            char *mapped = NULL;
+            bool selected;
 
             if (first) {
                 memcpy(hdr, peek, 6);
@@ -865,6 +1016,7 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
                 first = false;
             } else {
                 if (!pax_read_exact(in, hdr, 76U)) {
+                    cfg->exit_code = 1;
                     break;
                 }
                 if (memcmp(hdr, "070707", 6) != 0) {
@@ -893,6 +1045,7 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
             }
             e.name[nsize_v] = '\0';
             if (strcmp(e.name, "TRAILER!!!") == 0) {
+                saw_trailer = true;
                 pax_entry_free(&e);
                 break;
             }
@@ -920,8 +1073,12 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
             } else if ((mode_v & S_IFMT) == S_IFIFO) e.type = '6';
             else e.type = '0';
 
-            mapped = pax_apply_substs(cfg, e.name);
-            if (mapped != NULL && mapped[0] != '\0' && pax_matches_patterns(cfg, mapped)) {
+            /* POSIX: match operand patterns before -s filename substitution. */
+            selected = pax_matches_patterns(cfg, e.name);
+            if (selected) {
+                mapped = pax_apply_substs(cfg, e.name);
+            }
+            if (selected && mapped != NULL && mapped[0] != '\0') {
                 if (!cfg->opt_r) {
                     if (cfg->opt_v) {
                         char mstr[11];
@@ -933,7 +1090,7 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
                     } else {
                         (void)printf("%s\n", mapped);
                     }
-                    if (e.type == '0' && e.size > 0 && !pax_skip_bytes(in, e.size)) {
+                    if (e.size > 0 && !pax_skip_bytes(in, e.size)) {
                         cfg->exit_code = 1;
                         free(mapped);
                         pax_entry_free(&e);
@@ -945,7 +1102,11 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
                     if (!pax_safe_rel_path(mapped, &safe)) {
                         (void)fprintf(stderr, "pax: refusing unsafe path '%s'\n", mapped);
                         cfg->exit_code = 1;
-                        if (e.type == '0' && e.size > 0) (void)pax_skip_bytes(in, e.size);
+                        if (e.size > 0 && !pax_skip_bytes(in, e.size)) {
+                            free(mapped);
+                            pax_entry_free(&e);
+                            break;
+                        }
                     } else {
                         if (cfg->opt_v) (void)fprintf(stderr, "%s\n", safe);
                         if (!pax_extract_entry(cfg, in, &e, safe, false)) {
@@ -958,11 +1119,17 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
                         free(safe);
                     }
                 }
-            } else if (e.type == '0' && e.size > 0) {
-                (void)pax_skip_bytes(in, e.size);
+            } else if (e.size > 0 && !pax_skip_bytes(in, e.size)) {
+                cfg->exit_code = 1;
+                free(mapped);
+                pax_entry_free(&e);
+                break;
             }
             free(mapped);
             pax_entry_free(&e);
+        }
+        if (!saw_trailer) {
+            cfg->exit_code = 1;
         }
     } else {
         bool first = true;
@@ -971,7 +1138,9 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
             unsigned char hdr[512];
             struct pax_entry e;
             bool is_eof = false;
-            char *mapped;
+            char *mapped = NULL;
+            bool selected;
+            uint64_t pad;
 
             if (first) {
                 if (got < 6) {
@@ -986,6 +1155,7 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
                 first = false;
             } else {
                 if (!pax_read_exact(in, hdr, 512U)) {
+                    cfg->exit_code = 1;
                     break;
                 }
             }
@@ -996,8 +1166,12 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
             if (is_eof) {
                 break;
             }
-            mapped = pax_apply_substs(cfg, e.name);
-            if (mapped != NULL && mapped[0] != '\0' && pax_matches_patterns(cfg, mapped)) {
+            pad = (512U - (e.size % 512U)) % 512U;
+            selected = pax_matches_patterns(cfg, e.name);
+            if (selected) {
+                mapped = pax_apply_substs(cfg, e.name);
+            }
+            if (selected && mapped != NULL && mapped[0] != '\0') {
                 if (!cfg->opt_r) {
                     if (cfg->opt_v) {
                         char mstr[11];
@@ -1011,24 +1185,23 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
                     } else {
                         (void)printf("%s\n", mapped);
                     }
-                    if (e.type == '0') {
-                        uint64_t pad = (512U - (e.size % 512U)) % 512U;
-
-                        if (!pax_skip_bytes(in, e.size + pad)) {
-                            cfg->exit_code = 1;
-                            free(mapped);
-                            pax_entry_free(&e);
-                            break;
-                        }
+                    if (e.size > 0 && !pax_skip_bytes(in, e.size + pad)) {
+                        cfg->exit_code = 1;
+                        free(mapped);
+                        pax_entry_free(&e);
+                        break;
                     }
                 } else {
                     char *safe = NULL;
-                    uint64_t pad = (512U - (e.size % 512U)) % 512U;
 
                     if (!pax_safe_rel_path(mapped, &safe)) {
                         (void)fprintf(stderr, "pax: refusing unsafe path '%s'\n", mapped);
                         cfg->exit_code = 1;
-                        if (e.type == '0') (void)pax_skip_bytes(in, e.size + pad);
+                        if (e.size > 0 && !pax_skip_bytes(in, e.size + pad)) {
+                            free(mapped);
+                            pax_entry_free(&e);
+                            break;
+                        }
                     } else {
                         if (cfg->opt_v) (void)fprintf(stderr, "%s\n", safe);
                         if (!pax_extract_entry(cfg, in, &e, safe, true)) {
@@ -1041,10 +1214,11 @@ static __attribute__((noinline)) int pax_do_read_or_list(struct pax_cfg *cfg)
                         free(safe);
                     }
                 }
-            } else if (e.type == '0') {
-                uint64_t pad = (512U - (e.size % 512U)) % 512U;
-
-                (void)pax_skip_bytes(in, e.size + pad);
+            } else if (e.size > 0 && !pax_skip_bytes(in, e.size + pad)) {
+                cfg->exit_code = 1;
+                free(mapped);
+                pax_entry_free(&e);
+                break;
             }
             free(mapped);
             pax_entry_free(&e);
@@ -1086,8 +1260,8 @@ static __attribute__((noinline)) void pax_copy_one(struct pax_cfg *cfg, const ch
     }
     free(mapped);
     dest = xu_join_path(dst_root, safe);
-    free(safe);
     if (dest == NULL) {
+        free(safe);
         cfg->exit_code = 1;
         return;
     }
@@ -1095,8 +1269,11 @@ static __attribute__((noinline)) void pax_copy_one(struct pax_cfg *cfg, const ch
         (void)fprintf(stderr, "%s\n", dest);
     }
     if (S_ISDIR(st.st_mode)) {
-        if (xu_mkdir_p(dest, cfg->preserve_mode ? (st.st_mode & 07777U) : 0755) != 0) {
+        if (!pax_ensure_safe_dir_prefix(dst_root, safe, true, true, cfg->preserve_mode ? (st.st_mode & 07777U) : 0755)) {
             cfg->exit_code = 1;
+            free(safe);
+            free(dest);
+            return;
         }
         if (!cfg->opt_d) {
             DIR *dp = opendir(src);
@@ -1121,15 +1298,20 @@ static __attribute__((noinline)) void pax_copy_one(struct pax_cfg *cfg, const ch
             (void)chmod(dest, st.st_mode & 07777U);
         }
     } else {
-        char *slash = strrchr(dest, '/');
+        struct stat dst_existing;
+        bool dst_exists;
 
-        if (slash != NULL && slash != dest) {
-            char *par = strndup(dest, (size_t)(slash - dest));
-
-            if (par != NULL) {
-                (void)xu_mkdir_p(par, 0755);
-                free(par);
-            }
+        if (!pax_ensure_safe_dir_prefix(dst_root, safe, false, true, 0755)) {
+            cfg->exit_code = 1;
+            free(safe);
+            free(dest);
+            return;
+        }
+        dst_exists = (lstat(dest, &dst_existing) == 0);
+        if (dst_exists && (cfg->opt_k || (cfg->opt_u && dst_existing.st_mtime >= st.st_mtime))) {
+            free(safe);
+            free(dest);
+            return;
         }
         if (S_ISLNK(st.st_mode)) {
             char *lbuf = (char *)malloc(PATH_MAX);
@@ -1137,34 +1319,56 @@ static __attribute__((noinline)) void pax_copy_one(struct pax_cfg *cfg, const ch
 
             if (rlen >= 0) {
                 lbuf[rlen] = '\0';
-                (void)unlink(dest);
-                if (symlink(lbuf, dest) != 0) cfg->exit_code = 1;
+                if (!pax_symlink_target_is_safe(safe, lbuf)) {
+                    (void)fprintf(stderr, "pax: refusing escaping symlink '%s'\n", dest);
+                    cfg->exit_code = 1;
+                } else {
+                    if (dst_exists) (void)unlink(dest);
+                    if (symlink(lbuf, dest) != 0) cfg->exit_code = 1;
+                }
             } else {
                 cfg->exit_code = 1;
             }
             free(lbuf);
+        } else if (S_ISFIFO(st.st_mode)) {
+            if (dst_exists) (void)unlink(dest);
+            if (mkfifo(dest, cfg->preserve_mode ? (st.st_mode & 07777U) : 0644) != 0) {
+                cfg->exit_code = 1;
+            }
         } else if (S_ISREG(st.st_mode)) {
             int in_fd = open(src, O_RDONLY);
-            int out_fd = open(dest, O_WRONLY | O_CREAT | O_TRUNC, cfg->preserve_mode ? (st.st_mode & 07777U) : 0644);
-            unsigned char buf[512];
+            int out_fd = -1;
+            unsigned char buf[256];
+            bool ok = false;
 
+            if (in_fd >= 0) {
+                if (dst_exists) (void)unlink(dest);
+                out_fd = open(dest, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, cfg->preserve_mode ? (st.st_mode & 07777U) : 0644);
+            }
             if (in_fd < 0 || out_fd < 0) {
                 cfg->exit_code = 1;
             } else {
                 ssize_t r;
 
+                ok = true;
                 while ((r = read(in_fd, buf, sizeof(buf))) > 0) {
                     if (write(out_fd, buf, (size_t)r) != r) {
                         cfg->exit_code = 1;
+                        ok = false;
                         break;
                     }
+                }
+                if (r < 0) {
+                    cfg->exit_code = 1;
+                    ok = false;
                 }
             }
             if (in_fd >= 0) (void)close(in_fd);
             if (out_fd >= 0) (void)close(out_fd);
-            if (cfg->preserve_mode) (void)chmod(dest, st.st_mode & 07777U);
+            if (ok && cfg->preserve_mode) (void)chmod(dest, st.st_mode & 07777U);
         }
     }
+    free(safe);
     free(dest);
 }
 

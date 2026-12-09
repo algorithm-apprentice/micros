@@ -4186,7 +4186,6 @@ if(
                 user/posix_ext_utils/xu_pax.c
                 user/posix_ext_utils/xu_main.c
             )
-            target_compile_options(micros_posix_ext_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
                 micros_posix_ext_utils_probe
                 xutilstest

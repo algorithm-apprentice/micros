@@ -683,39 +683,58 @@ static char *find_subst_braces(const char *tmpl, const char *path)
     return b.data;
 }
 
-static void find_flush_batch(struct find_ctx *ctx, struct find_node *n)
+static void find_run_batch_slice(
+    struct find_ctx *ctx,
+    struct find_node *n,
+    char **items,
+    size_t count
+)
 {
     char **argv;
     size_t total;
     int st = 0;
     int eerr = 0;
 
-    if (n->exec.batch_count == 0) {
+    if (count == 0) {
         return;
     }
-    total = n->exec.tmpl_count + n->exec.batch_count;
+    total = n->exec.tmpl_count + count;
     argv = (char **)malloc((total + 1U) * sizeof(char *));
     if (argv == NULL) {
         ctx->exit_code = 1;
-        goto clear_batch;
+        return;
     }
     for (size_t i = 0; i < n->exec.tmpl_count; ++i) {
         argv[i] = n->exec.tmpl[i];
     }
-    for (size_t i = 0; i < n->exec.batch_count; ++i) {
-        argv[n->exec.tmpl_count + i] = n->exec.batch[i];
+    for (size_t i = 0; i < count; ++i) {
+        argv[n->exec.tmpl_count + i] = items[i];
     }
     argv[total] = NULL;
-    if (
-        xu_spawn_and_wait(argv, &st, &eerr) != 0
-        || eerr != 0
-        || !WIFEXITED(st)
-        || WEXITSTATUS(st) != 0
-    ) {
+    if (xu_spawn_and_wait(argv, &st, &eerr) != 0) {
+        free(argv);
         ctx->exit_code = 1;
+        return;
     }
     free(argv);
-clear_batch:
+    if (eerr == E2BIG && count > 1U) {
+        size_t mid = count / 2U;
+
+        find_run_batch_slice(ctx, n, items, mid);
+        find_run_batch_slice(ctx, n, items + mid, count - mid);
+        return;
+    }
+    if (eerr != 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+        ctx->exit_code = 1;
+    }
+}
+
+static void find_flush_batch(struct find_ctx *ctx, struct find_node *n)
+{
+    if (n->exec.batch_count == 0) {
+        return;
+    }
+    find_run_batch_slice(ctx, n, n->exec.batch, n->exec.batch_count);
     for (size_t i = 0; i < n->exec.batch_count; ++i) {
         free(n->exec.batch[i]);
     }
@@ -808,12 +827,28 @@ static bool find_eval(struct find_ctx *ctx, struct find_node *n, const char *pat
     case FN_OR:
         return find_eval(ctx, n->left, path, st) || find_eval(ctx, n->right, path, st);
     case FN_NAME: {
-        const char *base = xu_basename_ptr(path);
+        size_t plen = strlen(path);
+        const char *base;
+        char *trimmed = NULL;
+        bool matched;
 
-        if (base[0] == '\0' && strcmp(path, "/") == 0) {
-            base = "/";
+        while (plen > 1U && path[plen - 1U] == '/') {
+            --plen;
         }
-        return fnmatch(n->str, base, 0) == 0;
+        if (plen == 1U && path[0] == '/') {
+            base = "/";
+        } else {
+            const char *p = path + plen;
+
+            while (p > path && p[-1] != '/') {
+                --p;
+            }
+            trimmed = strndup(p, (size_t)((path + plen) - p));
+            base = trimmed != NULL ? trimmed : "";
+        }
+        matched = (fnmatch(n->str, base, 0) == 0);
+        free(trimmed);
+        return matched;
     }
     case FN_PATH:
         return fnmatch(n->str, path, 0) == 0;
@@ -957,8 +992,10 @@ static void find_walk(struct find_ctx *ctx, struct find_node *expr, const char *
                 size_t ncap = 0;
                 struct dirent *de;
 
+                bool pushed_anc = false;
+
                 if (ctx->follow_all) {
-                    (void)find_anc_push(ctx, st.st_dev, st.st_ino);
+                    pushed_anc = find_anc_push(ctx, st.st_dev, st.st_ino);
                 }
                 while ((de = readdir(dp)) != NULL) {
                     char *dup;
@@ -1000,7 +1037,7 @@ static void find_walk(struct find_ctx *ctx, struct find_node *expr, const char *
                     }
                 }
                 free(names);
-                if (ctx->follow_all && ctx->anc_len > 0) {
+                if (pushed_anc && ctx->anc_len > 0) {
                     --ctx->anc_len;
                 }
             }

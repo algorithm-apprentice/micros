@@ -170,6 +170,7 @@ int xu_mkdir_p(const char *path, mode_t mode)
 {
     char *copy;
     char *p;
+    size_t len;
     struct stat st;
 
     if (path == NULL || path[0] == '\0') {
@@ -187,6 +188,10 @@ int xu_mkdir_p(const char *path, mode_t mode)
     if (copy == NULL) {
         errno = ENOMEM;
         return -1;
+    }
+    len = strlen(copy);
+    while (len > 1U && copy[len - 1U] == '/') {
+        copy[--len] = '\0';
     }
     for (p = copy + 1; *p != '\0'; ++p) {
         if (*p == '/') {
@@ -238,7 +243,13 @@ bool xu_parse_u64_base(const char *s, int base, uint64_t *out)
     char *end = NULL;
     unsigned long long v;
 
-    if (s == NULL || *s == '\0' || *s == '-') {
+    if (s == NULL) {
+        return false;
+    }
+    while (*s == ' ' || *s == '\t') {
+        ++s;
+    }
+    if (*s == '\0' || *s == '-' || *s == '+') {
         return false;
     }
     errno = 0;

@@ -111,7 +111,9 @@ static bool awk_num_mod(awk_num_t a, awk_num_t b, awk_num_t *out)
 static awk_num_t awk_num_parse(const char *s, bool *is_pure_num)
 {
     const char *p = s;
+    const uint64_t max_ip = (uint64_t)(INT64_MAX / AWK_SCALE);
     bool neg = false;
+    bool overflow = false;
     uint64_t ip = 0;
     uint64_t fp = 0;
     int fdigits = 0;
@@ -128,9 +130,14 @@ static awk_num_t awk_num_parse(const char *s, bool *is_pure_num)
         ++p;
     }
     while (isdigit((unsigned char)*p)) {
+        uint64_t d = (uint64_t)(*p - '0');
+
         saw_digit = true;
-        if (ip < (uint64_t)(INT64_MAX / AWK_SCALE) / 10U) {
-            ip = ip * 10U + (uint64_t)(*p - '0');
+        if (overflow || ip > (max_ip - d) / 10U) {
+            overflow = true;
+            ip = max_ip;
+        } else {
+            ip = ip * 10U + d;
         }
         ++p;
     }
@@ -138,7 +145,7 @@ static awk_num_t awk_num_parse(const char *s, bool *is_pure_num)
         ++p;
         while (isdigit((unsigned char)*p)) {
             saw_digit = true;
-            if (fdigits < 6) {
+            if (!overflow && fdigits < 6) {
                 fp = fp * 10U + (uint64_t)(*p - '0');
                 ++fdigits;
             }
@@ -148,9 +155,13 @@ static awk_num_t awk_num_parse(const char *s, bool *is_pure_num)
     if (!saw_digit) {
         return 0;
     }
-    while (fdigits < 6) {
-        fp *= 10U;
-        ++fdigits;
+    if (overflow) {
+        fp = 0;
+    } else {
+        while (fdigits < 6) {
+            fp *= 10U;
+            ++fdigits;
+        }
     }
     res = ip * AWK_SCALE + fp;
     if (*p == 'e' || *p == 'E') {
@@ -171,6 +182,7 @@ static awk_num_t awk_num_parse(const char *s, bool *is_pure_num)
             for (int i = 0; i < expv; ++i) {
                 if (eneg) res /= 10U;
                 else if (res <= (uint64_t)INT64_MAX / 10U) res *= 10U;
+                else res = (uint64_t)INT64_MAX;
             }
         }
     }
@@ -312,7 +324,7 @@ static char *av_to_str_alloc(const struct awk_val *v)
 static bool av_is_true(const struct awk_val *v)
 {
     if (v->kind == AV_UNDEF) return false;
-    if (v->kind == AV_NUM) return v->num != 0;
+    if (v->kind == AV_NUM || v->kind == AV_NUMSTR) return v->num != 0;
     return v->str != NULL && v->str[0] != '\0';
 }
 
@@ -994,6 +1006,13 @@ static struct awk_node *ap_parse_primary(struct awk_parser *ap)
             --ap->depth;
             return n;
         }
+        if (strcmp(id, "length") == 0 && ap->lx.cur.kind != AT_ASSIGN) {
+            n = an_new(AN_CALL);
+            if (n == NULL) { free(id); ap->pr->error = true; --ap->depth; return NULL; }
+            n->name = id;
+            --ap->depth;
+            return n;
+        }
         n = an_new(AN_VAR);
         if (n == NULL) { free(id); ap->pr->error = true; --ap->depth; return NULL; }
         n->name = id;
@@ -1005,22 +1024,29 @@ static struct awk_node *ap_parse_primary(struct awk_parser *ap)
     return NULL;
 }
 
+static struct awk_node *ap_parse_field(struct awk_parser *ap)
+{
+    if (ap->depth >= AWK_MAX_PARSE_DEPTH) { ap->pr->error = true; return NULL; }
+    if (ap->lx.cur.kind == AT_DOLLAR) {
+        struct awk_node *n = an_new(AN_FIELD);
+
+        awk_lex_next(&ap->lx);
+        if (n == NULL) { ap->pr->error = true; return NULL; }
+        ++ap->depth;
+        n->a = ap_parse_field(ap);
+        --ap->depth;
+        if (n->a == NULL) { an_free(n); return NULL; }
+        return n;
+    }
+    return ap_parse_primary(ap);
+}
+
 static struct awk_node *ap_parse_unary(struct awk_parser *ap)
 {
     enum awk_tok_kind k = ap->lx.cur.kind;
     struct awk_node *n;
 
     if (ap->depth >= AWK_MAX_PARSE_DEPTH) { ap->pr->error = true; return NULL; }
-    if (k == AT_DOLLAR) {
-        awk_lex_next(&ap->lx);
-        n = an_new(AN_FIELD);
-        if (n == NULL) { ap->pr->error = true; return NULL; }
-        ++ap->depth;
-        n->a = ap_parse_unary(ap);
-        --ap->depth;
-        if (n->a == NULL) { an_free(n); return NULL; }
-        return n;
-    }
     if (k == AT_PLUS || k == AT_MINUS || k == AT_BANG) {
         awk_lex_next(&ap->lx);
         n = an_new(AN_UNARY);
@@ -1044,7 +1070,7 @@ static struct awk_node *ap_parse_unary(struct awk_parser *ap)
         if (n->a == NULL) { an_free(n); return NULL; }
         return n;
     }
-    n = ap_parse_primary(ap);
+    n = ap_parse_field(ap);
     if (n != NULL && (ap->lx.cur.kind == AT_INC || ap->lx.cur.kind == AT_DEC)) {
         struct awk_node *p = an_new(AN_INCDEC);
 
@@ -1116,9 +1142,27 @@ static struct awk_node *ap_parse_concat(struct awk_parser *ap)
     return left;
 }
 
-static struct awk_node *ap_parse_rel(struct awk_parser *ap, bool in_print)
+static struct awk_node *ap_parse_match_op(struct awk_parser *ap)
 {
     struct awk_node *left = ap_parse_concat(ap);
+
+    while (left != NULL && (ap->lx.cur.kind == AT_TILDE || ap->lx.cur.kind == AT_NTILDE)) {
+        struct awk_node *b = an_new(AN_BIN);
+
+        if (b == NULL) { an_free(left); ap->pr->error = true; return NULL; }
+        b->op = (int)ap->lx.cur.kind;
+        awk_lex_next(&ap->lx);
+        b->a = left;
+        b->b = ap_parse_concat(ap);
+        if (b->b == NULL) { an_free(b); return NULL; }
+        left = b;
+    }
+    return left;
+}
+
+static struct awk_node *ap_parse_match(struct awk_parser *ap, bool in_print)
+{
+    struct awk_node *left = ap_parse_match_op(ap);
 
     while (left != NULL) {
         enum awk_tok_kind k = ap->lx.cur.kind;
@@ -1133,30 +1177,12 @@ static struct awk_node *ap_parse_rel(struct awk_parser *ap, bool in_print)
             b->op = (int)k;
             awk_lex_next(&ap->lx);
             b->a = left;
-            b->b = ap_parse_concat(ap);
+            b->b = ap_parse_match_op(ap);
             if (b->b == NULL) { an_free(b); return NULL; }
             left = b;
         } else {
             break;
         }
-    }
-    return left;
-}
-
-static struct awk_node *ap_parse_match(struct awk_parser *ap, bool in_print)
-{
-    struct awk_node *left = ap_parse_rel(ap, in_print);
-
-    while (left != NULL && (ap->lx.cur.kind == AT_TILDE || ap->lx.cur.kind == AT_NTILDE)) {
-        struct awk_node *b = an_new(AN_BIN);
-
-        if (b == NULL) { an_free(left); ap->pr->error = true; return NULL; }
-        b->op = (int)ap->lx.cur.kind;
-        awk_lex_next(&ap->lx);
-        b->a = left;
-        b->b = ap_parse_rel(ap, in_print);
-        if (b->b == NULL) { an_free(b); return NULL; }
-        left = b;
     }
     if (left != NULL && ap->lx.cur.kind == AT_IN) {
         struct awk_node *in_n = an_new(AN_IN);
@@ -1284,13 +1310,51 @@ static struct awk_node *ap_parse_block(struct awk_parser *ap)
     return blk;
 }
 
+struct awk_lex_mark {
+    const char *p;
+    enum awk_tok_kind kind;
+    char *text;
+    awk_num_t num;
+    bool expect_regex;
+    bool error;
+};
+
+static struct awk_lex_mark ap_lex_save(const struct awk_lexer *lx)
+{
+    struct awk_lex_mark m;
+
+    m.p = lx->p;
+    m.kind = lx->cur.kind;
+    m.text = lx->cur.text != NULL ? strdup(lx->cur.text) : NULL;
+    m.num = lx->cur.num;
+    m.expect_regex = lx->expect_regex;
+    m.error = lx->error;
+    return m;
+}
+
+static void ap_lex_restore(struct awk_lexer *lx, struct awk_lex_mark *m)
+{
+    free(lx->cur.text);
+    lx->p = m->p;
+    lx->cur.kind = m->kind;
+    lx->cur.text = m->text;
+    m->text = NULL;
+    lx->cur.num = m->num;
+    lx->expect_regex = m->expect_regex;
+    lx->error = m->error;
+}
+
 static struct awk_node *ap_parse_stmt(struct awk_parser *ap)
 {
     enum awk_tok_kind k;
 
-    ap_skip_sep(ap);
+    ap_skip_nl(ap);
     k = ap->lx.cur.kind;
     if (ap->depth >= AWK_MAX_PARSE_DEPTH) { ap->pr->error = true; return NULL; }
+    if (k == AT_SEMI) {
+        awk_lex_next(&ap->lx);
+        return an_new(AN_BLOCK);
+    }
     ++ap->depth;
 
     if (k == AT_LBRACE) {
@@ -1446,11 +1510,58 @@ static struct awk_node *ap_parse_stmt(struct awk_parser *ap)
     }
     if (k == AT_PRINT || k == AT_PRINTF) {
         struct awk_node *n = an_new(k == AT_PRINT ? AN_PRINT : AN_PRINTF);
+        bool parsed_paren_list = false;
 
         awk_lex_next(&ap->lx);
         if (n == NULL) { ap->pr->error = true; --ap->depth; return NULL; }
+        if (ap->lx.cur.kind == AT_LPAREN) {
+            struct awk_lex_mark mark = ap_lex_save(&ap->lx);
+            bool saved_err = ap->pr->error;
+            bool ok = true;
+
+            awk_lex_next(&ap->lx);
+            if (ap->lx.cur.kind != AT_RPAREN) {
+                for (;;) {
+                    struct awk_node *arg = ap_parse_expr(ap, false);
+
+                    if (arg == NULL || !an_list_push(n, arg)) {
+                        an_free(arg);
+                        ok = false;
+                        break;
+                    }
+                    if (ap->lx.cur.kind == AT_COMMA) {
+                        awk_lex_next(&ap->lx);
+                        ap_skip_nl(ap);
+                        continue;
+                    }
+                    break;
+                }
+            }
+            if (ok && ap->lx.cur.kind == AT_RPAREN) {
+                awk_lex_next(&ap->lx);
+                if (
+                    ap->lx.cur.kind == AT_NL || ap->lx.cur.kind == AT_SEMI
+                    || ap->lx.cur.kind == AT_RBRACE || ap->lx.cur.kind == AT_EOF
+                    || ap->lx.cur.kind == AT_GT || ap->lx.cur.kind == AT_APPEND
+                    || ap->lx.cur.kind == AT_PIPE
+                ) {
+                    parsed_paren_list = true;
+                }
+            }
+            if (!parsed_paren_list) {
+                for (size_t i = 0; i < n->list_len; ++i) an_free(n->list[i]);
+                free(n->list);
+                n->list = NULL;
+                n->list_len = 0;
+                n->list_cap = 0;
+                ap->pr->error = saved_err;
+                ap_lex_restore(&ap->lx, &mark);
+            }
+            free(mark.text);
+        }
         if (
-            ap->lx.cur.kind != AT_NL && ap->lx.cur.kind != AT_SEMI && ap->lx.cur.kind != AT_RBRACE
+            !parsed_paren_list
+            && ap->lx.cur.kind != AT_NL && ap->lx.cur.kind != AT_SEMI && ap->lx.cur.kind != AT_RBRACE
             && ap->lx.cur.kind != AT_EOF && ap->lx.cur.kind != AT_GT && ap->lx.cur.kind != AT_APPEND
             && ap->lx.cur.kind != AT_PIPE
         ) {
@@ -1706,10 +1817,13 @@ static struct awk_var *awk_var_find(struct awk_rt *rt, const char *name, bool cr
         rt->var_cap = ncap;
     }
     {
-        struct awk_var *v = &rt->vars[rt->var_count++];
+        char *dup = strdup(name);
+        struct awk_var *v;
 
+        if (dup == NULL) return NULL;
+        v = &rt->vars[rt->var_count++];
         memset(v, 0, sizeof(*v));
-        v->name = strdup(name);
+        v->name = dup;
         return v;
     }
 }
@@ -1759,9 +1873,14 @@ static struct awk_val *awk_arr_slot(struct awk_var *arr, const char *key, bool c
         arr->elems = ne;
         arr->elem_cap = ncap;
     }
-    arr->elems[arr->elem_count].key = strdup(key);
-    arr->elems[arr->elem_count].val = av_undef();
-    return &arr->elems[arr->elem_count++].val;
+    {
+        char *kdup = strdup(key);
+
+        if (kdup == NULL) return NULL;
+        arr->elems[arr->elem_count].key = kdup;
+        arr->elems[arr->elem_count].val = av_undef();
+        return &arr->elems[arr->elem_count++].val;
+    }
 }
 
 static void awk_arr_delete_key(struct awk_var *arr, const char *key)
@@ -1826,8 +1945,12 @@ static FILE *awk_open_stream(struct awk_rt *rt, const char *name, int kind)
             int pfd[2];
 
             if (pipe(pfd) != 0) return NULL;
+            (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
             (void)fflush(stdout);
             (void)fflush(stderr);
+            for (size_t i = 0; i < rt->stream_count; ++i) {
+                if (rt->streams[i].fp != NULL) (void)fflush(rt->streams[i].fp);
+            }
             cpid = fork();
             if (cpid < 0) {
                 (void)close(pfd[0]);
@@ -1836,6 +1959,13 @@ static FILE *awk_open_stream(struct awk_rt *rt, const char *name, int kind)
             }
             if (cpid == 0) {
                 (void)close(pfd[1]);
+                for (size_t i = 0; i < rt->stream_count; ++i) {
+                    if (rt->streams[i].fp != NULL) {
+                        int sfd = fileno(rt->streams[i].fp);
+
+                        if (sfd > STDERR_FILENO) (void)close(sfd);
+                    }
+                }
                 if (pfd[0] != STDIN_FILENO) {
                     (void)dup2(pfd[0], STDIN_FILENO);
                     (void)close(pfd[0]);
@@ -1846,7 +1976,10 @@ static FILE *awk_open_stream(struct awk_rt *rt, const char *name, int kind)
             (void)close(pfd[0]);
             fp = fdopen(pfd[1], "w");
             if (fp == NULL) {
+                int st = 0;
+
                 (void)close(pfd[1]);
+                while (waitpid(cpid, &st, 0) < 0 && errno == EINTR) {}
                 return NULL;
             }
         } else {
@@ -1854,18 +1987,26 @@ static FILE *awk_open_stream(struct awk_rt *rt, const char *name, int kind)
 
             fp = fopen(name, mode);
             if (fp == NULL) return NULL;
+            (void)fcntl(fileno(fp), F_SETFD, FD_CLOEXEC);
         }
         {
-            struct awk_stream *ns = (struct awk_stream *)realloc(
-                rt->streams, (rt->stream_count + 1U) * sizeof(*ns)
-            );
+            char *ndup = strdup(name);
+            struct awk_stream *ns = ndup != NULL
+                ? (struct awk_stream *)realloc(rt->streams, (rt->stream_count + 1U) * sizeof(*ns))
+                : NULL;
 
-            if (ns == NULL) {
+            if (ndup == NULL || ns == NULL) {
+                free(ndup);
                 (void)fclose(fp);
+                if (cpid > 0) {
+                    int st = 0;
+
+                    while (waitpid(cpid, &st, 0) < 0 && errno == EINTR) {}
+                }
                 return NULL;
             }
             rt->streams = ns;
-            rt->streams[rt->stream_count].name = strdup(name);
+            rt->streams[rt->stream_count].name = ndup;
             rt->streams[rt->stream_count].kind = kind;
             rt->streams[rt->stream_count].fp = fp;
             rt->streams[rt->stream_count].child_pid = cpid;
@@ -2246,10 +2387,15 @@ static char *awk_format_printf(struct awk_rt *rt, struct awk_node *const *args, 
             if (*p == '*') {
                 if (ai < argc) {
                     struct awk_val wv = awk_eval(rt, args[ai++]);
+                    int64_t wi = awk_num_to_i64(av_to_num(&wv));
 
-                    width = (int)awk_num_to_i64(av_to_num(&wv));
-                    if (width < 0) { left = true; width = -width; }
                     av_free(&wv);
+                    if (wi < 0) {
+                        left = true;
+                        width = wi < -10000 ? 10000 : (int)(-wi);
+                    } else {
+                        width = wi > 10000 ? 10000 : (int)wi;
+                    }
                 }
                 ++p;
             } else {
@@ -2264,10 +2410,10 @@ static char *awk_format_printf(struct awk_rt *rt, struct awk_node *const *args, 
                 if (*p == '*') {
                     if (ai < argc) {
                         struct awk_val pv = awk_eval(rt, args[ai++]);
+                        int64_t pi = awk_num_to_i64(av_to_num(&pv));
 
-                        prec = (int)awk_num_to_i64(av_to_num(&pv));
-                        if (prec < 0) prec = -1;
                         av_free(&pv);
+                        prec = pi < 0 ? -1 : (pi > 10000 ? 10000 : (int)pi);
                     }
                     ++p;
                 } else {
@@ -2299,8 +2445,14 @@ static char *awk_format_printf(struct awk_rt *rt, struct awk_node *const *args, 
                 else (void)snprintf(tmp, sizeof(tmp), "%" PRIX64, uv);
             } else if (spec == 'f' || spec == 'g' || spec == 'G' || spec == 'e' || spec == 'E') {
                 awk_num_t nv = av_to_num(&av);
+                char num_only[64];
 
-                awk_num_format(nv, tmp, sizeof(tmp), spec == 'f' ? (prec >= 0 ? prec : 6) : -1);
+                awk_num_format(nv, num_only, sizeof(num_only), spec == 'f' ? (prec >= 0 ? prec : 6) : -1);
+                (void)snprintf(
+                    tmp, sizeof(tmp), "%s%s",
+                    nv >= 0 ? (plus ? "+" : (space ? " " : "")) : "",
+                    num_only
+                );
             } else if (spec == 'c') {
                 if (av.kind == AV_STR && av.str != NULL && av.str[0] != '\0') {
                     tmp[0] = av.str[0];
@@ -2318,10 +2470,17 @@ static char *awk_format_printf(struct awk_rt *rt, struct awk_node *const *args, 
             clen = (spec == 'c') ? 1U : strlen(content);
             if (!left && width > (int)clen) {
                 char pad = (zero && spec != 's' && spec != 'c') ? '0' : ' ';
+                size_t sign_len = 0;
 
+                if (pad == '0' && clen > 0 && (content[0] == '-' || content[0] == '+' || content[0] == ' ')) {
+                    sign_len = 1U;
+                    (void)xu_buf_push(&out, content[0]);
+                }
                 for (int k = 0; k < width - (int)clen; ++k) (void)xu_buf_push(&out, pad);
+                (void)xu_buf_append(&out, content + sign_len, clen - sign_len);
+            } else {
+                (void)xu_buf_append(&out, content, clen);
             }
-            (void)xu_buf_append(&out, content, clen);
             if (left && width > (int)clen) {
                 for (int k = 0; k < width - (int)clen; ++k) (void)xu_buf_push(&out, ' ');
             }
@@ -2333,33 +2492,94 @@ static char *awk_format_printf(struct awk_rt *rt, struct awk_node *const *args, 
     return out.data != NULL ? out.data : strdup("");
 }
 
-static void awk_assign_lvalue(struct awk_rt *rt, const struct awk_node *lhs, struct awk_val val)
-{
-    if (lhs->kind == AN_VAR) {
-        awk_set_var(rt, lhs->name, val);
-    } else if (lhs->kind == AN_ARRAY_REF) {
-        struct awk_var *arr = awk_var_find(rt, lhs->name, true);
-        char *key = awk_join_subscripts(rt, lhs->list, lhs->list_len);
-        struct awk_val *slot = arr != NULL ? awk_arr_slot(arr, key, true) : NULL;
+struct awk_lval_ref {
+    enum { ALV_NONE = 0, ALV_VAR, ALV_ARRAY, ALV_FIELD } kind;
+    const char *name;
+    char *key;
+    int64_t field_idx;
+};
 
-        free(key);
+static void awk_resolve_lval(struct awk_rt *rt, const struct awk_node *lhs, struct awk_lval_ref *ref)
+{
+    memset(ref, 0, sizeof(*ref));
+    if (lhs == NULL) return;
+    if (lhs->kind == AN_VAR) {
+        ref->kind = ALV_VAR;
+        ref->name = lhs->name;
+    } else if (lhs->kind == AN_ARRAY_REF) {
+        ref->kind = ALV_ARRAY;
+        ref->name = lhs->name;
+        ref->key = awk_join_subscripts(rt, lhs->list, lhs->list_len);
+    } else if (lhs->kind == AN_FIELD) {
+        struct awk_val iv = awk_eval(rt, lhs->a);
+
+        ref->kind = ALV_FIELD;
+        ref->field_idx = awk_num_to_i64(av_to_num(&iv));
+        av_free(&iv);
+    }
+}
+
+static struct awk_val awk_read_lval(struct awk_rt *rt, const struct awk_lval_ref *ref)
+{
+    if (ref->kind == ALV_VAR) {
+        return awk_get_var(rt, ref->name);
+    }
+    if (ref->kind == ALV_ARRAY) {
+        struct awk_var *arr = awk_var_find(rt, ref->name, true);
+        struct awk_val *slot = (arr != NULL && ref->key != NULL) ? awk_arr_slot(arr, ref->key, true) : NULL;
+
+        return slot != NULL ? av_copy(slot) : av_undef();
+    }
+    if (ref->kind == ALV_FIELD) {
+        if (ref->field_idx <= 0) {
+            return av_numstr(rt->rec != NULL ? rt->rec : "");
+        }
+        if ((size_t)ref->field_idx <= rt->nf && rt->fields[ref->field_idx - 1] != NULL) {
+            return av_numstr(rt->fields[ref->field_idx - 1]);
+        }
+        return av_str("");
+    }
+    return av_undef();
+}
+
+static void awk_write_lval(struct awk_rt *rt, const struct awk_lval_ref *ref, struct awk_val val)
+{
+    if (ref->kind == ALV_VAR) {
+        awk_set_var(rt, ref->name, val);
+    } else if (ref->kind == ALV_ARRAY) {
+        struct awk_var *arr = awk_var_find(rt, ref->name, true);
+        struct awk_val *slot = (arr != NULL && ref->key != NULL) ? awk_arr_slot(arr, ref->key, true) : NULL;
+
         if (slot != NULL) {
             av_free(slot);
             *slot = val;
         } else {
             av_free(&val);
         }
-    } else if (lhs->kind == AN_FIELD) {
-        struct awk_val iv = awk_eval(rt, lhs->a);
+    } else if (ref->kind == ALV_FIELD) {
         char *s = av_to_str_alloc(&val);
 
-        awk_set_field(rt, awk_num_to_i64(av_to_num(&iv)), s != NULL ? s : "");
+        awk_set_field(rt, ref->field_idx, s != NULL ? s : "");
         free(s);
-        av_free(&iv);
         av_free(&val);
     } else {
         av_free(&val);
     }
+}
+
+static void awk_free_lval(struct awk_lval_ref *ref)
+{
+    free(ref->key);
+    ref->key = NULL;
+}
+
+static void awk_assign_lvalue(struct awk_rt *rt, const struct awk_node *lhs, struct awk_val val)
+{
+    struct awk_lval_ref ref;
+
+    awk_resolve_lval(rt, lhs, &ref);
+    awk_write_lval(rt, &ref, val);
+    awk_free_lval(&ref);
 }
 
 static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
@@ -2478,7 +2698,7 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
         char **vec = NULL;
         size_t cap = 0;
         size_t cnt;
-        struct awk_var *arr = awk_var_find(rt, n->list[1]->name, true);
+        struct awk_var *arr;
 
         av_free(&sv);
         if (ac >= 3U) {
@@ -2489,6 +2709,8 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
         } else {
             fs = awk_get_var_str(rt, "FS", " ");
         }
+        /* Resolve array variable AFTER evaluating all arguments so rt->vars cannot reallocate under arr. */
+        arr = awk_var_find(rt, n->list[1]->name, true);
         if (arr != NULL) awk_arr_clear(arr);
         cnt = awk_split_into_vec(s, fs, &vec, &cap);
         for (size_t i = 0; i < cnt; ++i) {
@@ -2516,13 +2738,17 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
         char *repl = av_to_str_alloc(&repv);
         char *orig = NULL;
         char *updated = NULL;
+        struct awk_lval_ref target_ref;
         int64_t cnt;
 
+        memset(&target_ref, 0, sizeof(target_ref));
         av_free(&rev);
         av_free(&repv);
         if (ac >= 3U) {
-            struct awk_val tv = awk_eval(rt, n->list[2]);
+            struct awk_val tv;
 
+            awk_resolve_lval(rt, n->list[2], &target_ref);
+            tv = awk_read_lval(rt, &target_ref);
             orig = av_to_str_alloc(&tv);
             av_free(&tv);
         } else {
@@ -2531,11 +2757,12 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
         cnt = awk_do_sub_str(ere, repl, orig, global, &updated);
         if (cnt > 0 && updated != NULL) {
             if (ac >= 3U) {
-                awk_assign_lvalue(rt, n->list[2], av_str(updated));
+                awk_write_lval(rt, &target_ref, av_str(updated));
             } else {
                 awk_set_record(rt, updated);
             }
         }
+        awk_free_lval(&target_ref);
         free(ere);
         free(repl);
         free(orig);
@@ -2594,6 +2821,8 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
         if (strcmp(uf->name, fn) == 0) {
             struct awk_val *arg_vals = NULL;
             struct awk_var *saved = NULL;
+            const char **caller_arr = NULL;
+            uint8_t *alias_mode = NULL; /* 0=local, 1=diff-name array alias, 2=same-name array alias */
             struct awk_val ret = av_undef();
 
             if (rt->call_depth >= AWK_MAX_CALL_DEPTH) {
@@ -2604,19 +2833,60 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
             if (uf->param_count > 0) {
                 arg_vals = (struct awk_val *)calloc(uf->param_count, sizeof(*arg_vals));
                 saved = (struct awk_var *)calloc(uf->param_count, sizeof(*saved));
-                if (arg_vals == NULL || saved == NULL) {
+                caller_arr = (const char **)calloc(uf->param_count, sizeof(*caller_arr));
+                alias_mode = (uint8_t *)calloc(uf->param_count, sizeof(*alias_mode));
+                if (arg_vals == NULL || saved == NULL || caller_arr == NULL || alias_mode == NULL) {
                     free(arg_vals);
                     free(saved);
+                    free(caller_arr);
+                    free(alias_mode);
                     return av_undef();
                 }
                 for (size_t p = 0; p < uf->param_count; ++p) {
+                    if (p < ac && n->list[p]->kind == AN_VAR) {
+                        caller_arr[p] = n->list[p]->name;
+                    }
                     arg_vals[p] = p < ac ? awk_eval(rt, n->list[p]) : av_undef();
                 }
                 for (size_t p = 0; p < uf->param_count; ++p) {
-                    struct awk_var *v = awk_var_find(rt, uf->params[p], true);
+                    struct awk_var *v;
+                    bool dup_caller = false;
 
+                    if (caller_arr[p] != NULL) {
+                        for (size_t q = 0; q < p; ++q) {
+                            if (caller_arr[q] != NULL && strcmp(caller_arr[q], caller_arr[p]) == 0) {
+                                dup_caller = true;
+                                break;
+                            }
+                        }
+                    }
+                    /* Ensure both caller and formal exist before moving pointers. */
+                    if (caller_arr[p] != NULL && !dup_caller) {
+                        (void)awk_var_find(rt, caller_arr[p], true);
+                    }
+                    v = awk_var_find(rt, uf->params[p], true);
                     if (v != NULL) {
                         saved[p] = *v;
+                        if (caller_arr[p] != NULL && !dup_caller) {
+                            struct awk_var *cv = awk_var_find(rt, caller_arr[p], false);
+
+                            if (cv != NULL && (cv->elems != NULL || cv->val.kind == AV_UNDEF)) {
+                                if (cv == v) {
+                                    alias_mode[p] = 2U;
+                                    v->val = arg_vals[p];
+                                } else {
+                                    alias_mode[p] = 1U;
+                                    v->val = arg_vals[p];
+                                    v->elems = cv->elems;
+                                    v->elem_count = cv->elem_count;
+                                    v->elem_cap = cv->elem_cap;
+                                    cv->elems = NULL;
+                                    cv->elem_count = 0;
+                                    cv->elem_cap = 0;
+                                }
+                                continue;
+                            }
+                        }
                         v->val = arg_vals[p];
                         v->elems = NULL;
                         v->elem_count = 0;
@@ -2637,18 +2907,42 @@ static struct awk_val awk_eval_call(struct awk_rt *rt, const struct awk_node *n)
             }
             if (saved != NULL) {
                 for (size_t p = uf->param_count; p > 0; --p) {
-                    struct awk_var *v = awk_var_find(rt, uf->params[p - 1U], false);
+                    size_t idx = p - 1U;
+                    struct awk_var *v = awk_var_find(rt, uf->params[idx], false);
 
                     if (v != NULL) {
-                        av_free(&v->val);
-                        awk_arr_clear(v);
-                        v->val = saved[p - 1U].val;
-                        v->elems = saved[p - 1U].elems;
-                        v->elem_count = saved[p - 1U].elem_count;
-                        v->elem_cap = saved[p - 1U].elem_cap;
+                        if (alias_mode[idx] == 1U) {
+                            struct awk_var *cv = awk_var_find(rt, caller_arr[idx], true);
+
+                            if (cv != NULL) {
+                                awk_arr_clear(cv);
+                                cv->elems = v->elems;
+                                cv->elem_count = v->elem_count;
+                                cv->elem_cap = v->elem_cap;
+                            } else {
+                                awk_arr_clear(v);
+                            }
+                            av_free(&v->val);
+                            v->val = saved[idx].val;
+                            v->elems = saved[idx].elems;
+                            v->elem_count = saved[idx].elem_count;
+                            v->elem_cap = saved[idx].elem_cap;
+                        } else if (alias_mode[idx] == 2U) {
+                            av_free(&v->val);
+                            v->val = saved[idx].val;
+                        } else {
+                            av_free(&v->val);
+                            awk_arr_clear(v);
+                            v->val = saved[idx].val;
+                            v->elems = saved[idx].elems;
+                            v->elem_count = saved[idx].elem_count;
+                            v->elem_cap = saved[idx].elem_cap;
+                        }
                     }
                 }
                 free(saved);
+                free(caller_arr);
+                free(alias_mode);
             }
             return ret;
         }
@@ -2673,9 +2967,9 @@ static struct awk_val awk_eval(struct awk_rt *rt, const struct awk_node *n)
     case AN_VAR:
         return awk_get_var(rt, n->name);
     case AN_ARRAY_REF: {
-        struct awk_var *arr = awk_var_find(rt, n->name, true);
         char *key = awk_join_subscripts(rt, n->list, n->list_len);
-        struct awk_val *slot = arr != NULL ? awk_arr_slot(arr, key, true) : NULL;
+        struct awk_var *arr = awk_var_find(rt, n->name, true);
+        struct awk_val *slot = (arr != NULL && key != NULL) ? awk_arr_slot(arr, key, true) : NULL;
 
         free(key);
         return slot != NULL ? av_copy(slot) : av_undef();
@@ -2708,12 +3002,18 @@ static struct awk_val awk_eval(struct awk_rt *rt, const struct awk_node *n)
         return av_num(res);
     }
     case AN_INCDEC: {
-        struct awk_val cur = awk_eval(rt, n->a);
-        awk_num_t old_n = av_to_num(&cur);
-        awk_num_t new_n = n->op == AT_INC ? awk_num_add(old_n, AWK_SCALE) : awk_num_sub(old_n, AWK_SCALE);
+        struct awk_lval_ref ref;
+        struct awk_val cur;
+        awk_num_t old_n;
+        awk_num_t new_n;
 
+        awk_resolve_lval(rt, n->a, &ref);
+        cur = awk_read_lval(rt, &ref);
+        old_n = av_to_num(&cur);
+        new_n = n->op == AT_INC ? awk_num_add(old_n, AWK_SCALE) : awk_num_sub(old_n, AWK_SCALE);
         av_free(&cur);
-        awk_assign_lvalue(rt, n->a, av_num(new_n));
+        awk_write_lval(rt, &ref, av_num(new_n));
+        awk_free_lval(&ref);
         return av_num(n->postfix ? old_n : new_n);
     }
     case AN_CONCAT: {
@@ -2736,9 +3036,9 @@ static struct awk_val awk_eval(struct awk_rt *rt, const struct awk_node *n)
         return res;
     }
     case AN_IN: {
-        struct awk_var *arr = awk_var_find(rt, n->name, false);
         char *key = awk_join_subscripts(rt, n->list, n->list_len);
-        bool found = arr != NULL && awk_arr_slot(arr, key, false) != NULL;
+        struct awk_var *arr = awk_var_find(rt, n->name, false);
+        bool found = arr != NULL && key != NULL && awk_arr_slot(arr, key, false) != NULL;
 
         free(key);
         return av_num(awk_num_from_i64(found ? 1 : 0));
@@ -2834,18 +3134,25 @@ static struct awk_val awk_eval(struct awk_rt *rt, const struct awk_node *n)
         return awk_eval(rt, ok ? n->b : n->c);
     }
     case AN_ASSIGN: {
-        struct awk_val rv = awk_eval(rt, n->b);
-
         if (n->op == AT_ASSIGN) {
+            struct awk_val rv = awk_eval(rt, n->b);
+
             awk_assign_lvalue(rt, n->a, av_copy(&rv));
             return rv;
         }
         {
-            struct awk_val lv = awk_eval(rt, n->a);
-            awk_num_t na = av_to_num(&lv);
-            awk_num_t nb = av_to_num(&rv);
+            struct awk_lval_ref ref;
+            struct awk_val lv;
+            struct awk_val rv;
+            awk_num_t na;
+            awk_num_t nb;
             awk_num_t res = 0;
 
+            awk_resolve_lval(rt, n->a, &ref);
+            lv = awk_read_lval(rt, &ref);
+            rv = awk_eval(rt, n->b);
+            na = av_to_num(&lv);
+            nb = av_to_num(&rv);
             av_free(&lv);
             av_free(&rv);
             if (n->op == AT_ADD_EQ) res = awk_num_add(na, nb);
@@ -2862,7 +3169,8 @@ static struct awk_val awk_eval(struct awk_rt *rt, const struct awk_node *n)
                     rt->runtime_error = true;
                 }
             }
-            awk_assign_lvalue(rt, n->a, av_num(res));
+            awk_write_lval(rt, &ref, av_num(res));
+            awk_free_lval(&ref);
             return av_num(res);
         }
     }
@@ -3039,15 +3347,18 @@ static void awk_exec(struct awk_rt *rt, const struct awk_node *n)
         rt->flow = AF_EXIT;
         break;
     case AN_DELETE: {
-        struct awk_var *arr = awk_var_find(rt, n->name, false);
+        if (n->a != NULL) {
+            char *key = awk_join_subscripts(rt, n->a->list, n->a->list_len);
+            struct awk_var *arr = awk_var_find(rt, n->name, false);
 
-        if (arr != NULL) {
-            if (n->a != NULL) {
-                char *key = awk_join_subscripts(rt, n->a->list, n->a->list_len);
-
+            if (arr != NULL && key != NULL) {
                 awk_arr_delete_key(arr, key);
-                free(key);
-            } else {
+            }
+            free(key);
+        } else {
+            struct awk_var *arr = awk_var_find(rt, n->name, false);
+
+            if (arr != NULL) {
                 awk_arr_clear(arr);
             }
         }
@@ -3161,7 +3472,6 @@ static bool awk_apply_var_assign(struct awk_rt *rt, const char *spec)
 static __attribute__((noinline)) void awk_run_file(struct awk_rt *rt, FILE *fp, const char *filename)
 {
     struct xu_buf line;
-    int64_t fnr = 0;
 
     xu_buf_init(&line);
     rt->cur_fp = fp;
@@ -3170,10 +3480,12 @@ static __attribute__((noinline)) void awk_run_file(struct awk_rt *rt, FILE *fp, 
 
     while (!rt->exit_requested && !rt->runtime_error && awk_read_record(rt, fp, &line)) {
         struct awk_val nrv = awk_get_var(rt, "NR");
+        struct awk_val fnrv = awk_get_var(rt, "FNR");
         int64_t nr = awk_num_to_i64(av_to_num(&nrv)) + 1;
+        int64_t fnr = awk_num_to_i64(av_to_num(&fnrv)) + 1;
 
         av_free(&nrv);
-        ++fnr;
+        av_free(&fnrv);
         awk_set_var(rt, "NR", av_num(awk_num_from_i64(nr)));
         awk_set_var(rt, "FNR", av_num(awk_num_from_i64(fnr)));
         awk_set_record(rt, line.data != NULL ? line.data : "");
@@ -3374,14 +3686,7 @@ int xu_cmd_awk(int argc, char **argv)
             }
         }
         if (!read_any_file && !rt.exit_requested && !rt.runtime_error) {
-            bool has_main = false;
-
-            for (size_t i = 0; i < pr.rule_count; ++i) {
-                if (pr.rules[i].kind == AR_MAIN) { has_main = true; break; }
-            }
-            if (has_main) {
-                awk_run_file(&rt, stdin, "");
-            }
+            awk_run_file(&rt, stdin, "");
         }
     }
 

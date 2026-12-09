@@ -156,27 +156,73 @@ static struct sed_cmd *sed_push_cmd(struct sed_prog *pr)
     return nc;
 }
 
-static bool sed_scan_delim_str(const char **pp, char delim, bool keep_bs_other, struct xu_buf *out)
+enum sed_scan_mode {
+    SSCAN_REGEX = 0,
+    SSCAN_REPL,
+    SSCAN_Y,
+};
+
+static bool sed_scan_delim_str(const char **pp, char delim, enum sed_scan_mode mode, struct xu_buf *out)
 {
     const char *p = *pp;
     bool in_brack = false;
+    bool brack_first = false;
 
     xu_buf_clear(out);
     while (*p != '\0') {
-        if (!in_brack && *p == delim) {
+        if (mode == SSCAN_REGEX && in_brack) {
+            if (*p == '[' && (p[1] == ':' || p[1] == '.' || p[1] == '=')) {
+                char kind = p[1];
+
+                if (!xu_buf_push(out, p[0]) || !xu_buf_push(out, p[1])) return false;
+                p += 2;
+                while (*p != '\0') {
+                    if (p[0] == kind && p[1] == ']') {
+                        if (!xu_buf_push(out, p[0]) || !xu_buf_push(out, p[1])) return false;
+                        p += 2;
+                        break;
+                    }
+                    if (!xu_buf_push(out, *p++)) return false;
+                }
+                brack_first = false;
+                continue;
+            }
+            if (*p == '^' && brack_first && out->len > 0 && out->data[out->len - 1U] == '[') {
+                if (!xu_buf_push(out, *p++)) return false;
+                continue;
+            }
+            if (*p == ']' && !brack_first) {
+                in_brack = false;
+                if (!xu_buf_push(out, *p++)) return false;
+                continue;
+            }
+            brack_first = false;
+            if (!xu_buf_push(out, *p++)) return false;
+            continue;
+        }
+        if (*p == delim) {
             *pp = p + 1;
             if (!xu_buf_reserve(out, 0U)) return false;
             out->data[out->len] = '\0';
             return true;
         }
         if (*p == '\\' && p[1] != '\0') {
-            if (p[1] == delim) {
-                if (!xu_buf_push(out, delim)) return false;
+            if (p[1] == 'n') {
+                if (!xu_buf_push(out, '\n')) return false;
                 p += 2;
                 continue;
             }
-            if (p[1] == 'n' && !keep_bs_other) {
-                if (!xu_buf_push(out, '\n')) return false;
+            if (mode == SSCAN_Y) {
+                if (!xu_buf_push(out, p[1])) return false;
+                p += 2;
+                continue;
+            }
+            if (p[1] == delim) {
+                if (mode == SSCAN_REPL && delim == '&') {
+                    if (!xu_buf_push(out, '\\') || !xu_buf_push(out, '&')) return false;
+                } else {
+                    if (!xu_buf_push(out, delim)) return false;
+                }
                 p += 2;
                 continue;
             }
@@ -184,9 +230,9 @@ static bool sed_scan_delim_str(const char **pp, char delim, bool keep_bs_other, 
             p += 2;
             continue;
         }
-        if (keep_bs_other) {
-            if (*p == '[' && !in_brack) in_brack = true;
-            else if (*p == ']' && in_brack) in_brack = false;
+        if (mode == SSCAN_REGEX && *p == '[') {
+            in_brack = true;
+            brack_first = true;
         }
         if (!xu_buf_push(out, *p++)) return false;
     }
@@ -223,7 +269,7 @@ static bool sed_parse_addr(const char **pp, struct sed_prog *pr, struct sed_addr
 
         p += (*p == '/') ? 1 : 2;
         xu_buf_init(&re_buf);
-        if (!sed_scan_delim_str(&p, delim, true, &re_buf)) {
+        if (!sed_scan_delim_str(&p, delim, SSCAN_REGEX, &re_buf)) {
             xu_buf_free(&re_buf);
             pr->error = true;
             return false;
@@ -423,7 +469,7 @@ static __attribute__((noinline)) bool sed_compile_script(struct sed_prog *pr, co
             }
             xu_buf_init(&re_b);
             xu_buf_init(&rep_b);
-            if (!sed_scan_delim_str(&p, delim, true, &re_b) || !sed_scan_delim_str(&p, delim, false, &rep_b)) {
+            if (!sed_scan_delim_str(&p, delim, SSCAN_REGEX, &re_b) || !sed_scan_delim_str(&p, delim, SSCAN_REPL, &rep_b)) {
                 xu_buf_free(&re_b);
                 xu_buf_free(&rep_b);
                 (void)fprintf(stderr, "sed: unterminated s command\n");
@@ -508,7 +554,7 @@ static __attribute__((noinline)) bool sed_compile_script(struct sed_prog *pr, co
             }
             xu_buf_init(&src_b);
             xu_buf_init(&dst_b);
-            if (!sed_scan_delim_str(&p, delim, false, &src_b) || !sed_scan_delim_str(&p, delim, false, &dst_b)) {
+            if (!sed_scan_delim_str(&p, delim, SSCAN_Y, &src_b) || !sed_scan_delim_str(&p, delim, SSCAN_Y, &dst_b)) {
                 xu_buf_free(&src_b);
                 xu_buf_free(&dst_b);
                 pr->error = true;
@@ -705,7 +751,7 @@ static bool sed_cmd_selected(struct sed_rt *rt, struct sed_cmd *cmd, bool *ended
                 if (cmd->a2.kind == SADDR_LINE && cmd->a2.line_no <= rt->line_no) {
                     cmd->in_range = false;
                     *ended_range = true;
-                } else if (cmd->a2.kind == SADDR_LAST && !rt->has_next) {
+                } else if (!rt->has_next) {
                     cmd->in_range = false;
                     *ended_range = true;
                 } else {
@@ -768,7 +814,7 @@ static bool sed_do_subst(struct sed_rt *rt, const struct sed_cmd *cmd)
         }
         ++match_idx;
         (void)xu_buf_append(&out, p, (size_t)pm[0].rm_so);
-        if (cmd->sub_global || match_idx == target_nth) {
+        if ((cmd->sub_global && match_idx >= target_nth) || match_idx == target_nth) {
             did_sub = true;
             for (const char *r = cmd->sub_repl; *r != '\0'; ++r) {
                 if (*r == '&') {
@@ -923,14 +969,15 @@ restart_cycle:
                 case 'N': {
                     bool had_nl = false;
 
-                    sed_flush_queue(rt);
                     if (!sed_fetch_line(rt, &rt->cur_in, &had_nl)) {
                         if (!pr->suppress_print) {
                             sed_print_pat(rt);
                         }
+                        sed_flush_queue(rt);
                         skip_default_print = true;
                         pc = pr->count;
                     } else {
+                        sed_flush_queue(rt);
                         (void)xu_buf_push(&rt->pat, '\n');
                         (void)xu_buf_append(&rt->pat, rt->cur_in.data != NULL ? rt->cur_in.data : "", rt->cur_in.len);
                         rt->sub_made = false;

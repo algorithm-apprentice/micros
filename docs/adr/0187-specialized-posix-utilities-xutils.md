@@ -98,7 +98,7 @@ pure standard POSIX C17 multi-call binary `user/posix_ext_utils/` linked into
   `ustar`/`cpio` round-trip fidelity, path-traversal rejection, and
   deterministic randomized fuzzing for `sed`, `awk`, and `diff`.
 - Dedicated RISC-V64 QEMU integration workflow `test-qemu-posix-ext-utils`
-  seeding `/sbin/init`, `/bin/sh`, `/bin/xutils` (27 static ELF pages), and
+  seeding `/sbin/init`, `/bin/sh`, `/bin/xutils` (28 static ELF pages), and
   `/sbin/xutilstest` (`tests/qemu/posix_ext_utils_probe.c`, pure standard POSIX
   C17 with zero `micros/*.h` includes) within the 64-block bootstrap RAMFS
   budget, verifying all six utilities end-to-end including symlink `argv[0]`

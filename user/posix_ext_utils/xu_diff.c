@@ -51,7 +51,7 @@ struct diff_op {
     size_t b_idx;
 };
 
-static uint64_t diff_hash_line(const char *s, size_t len, const struct diff_cfg *cfg)
+static uint64_t diff_hash_line(const char *s, size_t len, bool had_nl, const struct diff_cfg *cfg)
 {
     uint64_t h = UINT64_C(14695981039346656037);
     bool in_ws = false;
@@ -80,9 +80,8 @@ static uint64_t diff_hash_line(const char *s, size_t len, const struct diff_cfg 
         h ^= (uint64_t)c;
         h *= UINT64_C(1099511628211);
     }
-    if (cfg->ignore_space_change && in_ws) {
-        /* Normalize trailing whitespace identically whether present or absent. */
-    }
+    h ^= (uint64_t)(had_nl ? 1U : 0U);
+    h *= UINT64_C(1099511628211);
     return h;
 }
 
@@ -90,6 +89,10 @@ static bool diff_lines_eq(const struct diff_line *a, const struct diff_line *b, 
 {
     size_t i = 0;
     size_t j = 0;
+
+    if (a->had_nl != b->had_nl) {
+        return false;
+    }
 
     if (!cfg->ignore_space_change && !cfg->ignore_all_space && !cfg->ignore_case) {
         return a->hash == b->hash && a->len == b->len && memcmp(a->raw, b->raw, a->len) == 0;
@@ -223,7 +226,7 @@ static bool diff_read_file(const char *path, const struct diff_cfg *cfg, struct 
         out->lines[out->count].raw = dup;
         out->lines[out->count].len = line.len;
         out->lines[out->count].had_nl = had_nl;
-        out->lines[out->count].hash = diff_hash_line(dup, line.len, cfg);
+        out->lines[out->count].hash = diff_hash_line(dup, line.len, had_nl, cfg);
         ++out->count;
     }
     xu_buf_free(&line);
@@ -299,9 +302,9 @@ static bool diff_compute_ses(
             ops[op_count++] = (struct diff_op){DIFF_OP_DEL, prefix + i, prefix};
         }
     } else {
-        int lim = (int)(n + m);
+        size_t total_nm = n + m;
 
-        max_d = lim > 512 ? 512 : lim;
+        max_d = total_nm > 512U ? 512 : (int)total_nm;
         v = (int *)calloc((size_t)(2 * max_d + 3), sizeof(int));
         traces = (int **)calloc((size_t)(max_d + 1), sizeof(int *));
         if (v != NULL && traces != NULL) {
@@ -719,6 +722,12 @@ static void diff_emit_context(
                 if (!has_b) { b_first = ops[k].b_idx; has_b = true; }
                 ++b_cnt;
             }
+        }
+        if (!has_a) {
+            a_first = ops[h_start].a_idx;
+        }
+        if (!has_b) {
+            b_first = ops[h_start].b_idx;
         }
         (void)fputs("***************\n", stdout);
         if (a_cnt <= 1) (void)printf("*** %zu ****\n", a_cnt == 0 ? a_first : a_first + 1U);

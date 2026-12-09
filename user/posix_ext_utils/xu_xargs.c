@@ -164,16 +164,6 @@ static int xargs_read_posix_token(FILE *fp, struct xu_buf *tok, bool *ended_line
     }
     while (ch != EOF) {
         if (ch == ' ' || ch == '\t' || ch == '\r') {
-            int next = fgetc(fp);
-
-            while (next == ' ' || next == '\t' || next == '\r') {
-                next = fgetc(fp);
-            }
-            if (next == '\n') {
-                *ended_line = true;
-            } else if (next != EOF) {
-                (void)ungetc(next, fp);
-            }
             break;
         }
         if (ch == '\n') {
@@ -225,28 +215,79 @@ static int xargs_read_posix_token(FILE *fp, struct xu_buf *tok, bool *ended_line
     return 1;
 }
 
-static void xargs_flush_batch(struct xargs_cfg *cfg, char ***batch, size_t *count, size_t *bytes)
+static void xargs_run_slice(struct xargs_cfg *cfg, char **items, size_t count)
 {
     char **argv;
+    int st = 0;
+    int eerr = 0;
 
-    if (*count == 0) {
+    if (count == 0 || cfg->stop_now) {
         return;
     }
-    argv = (char **)malloc((cfg->base_argc + *count + 1U) * sizeof(char *));
+    argv = (char **)malloc((cfg->base_argc + count + 1U) * sizeof(char *));
     if (argv == NULL) {
         cfg->exit_code = 1;
         cfg->stop_now = true;
-    } else {
-        for (size_t i = 0; i < cfg->base_argc; ++i) {
-            argv[i] = cfg->base_argv[i];
-        }
-        for (size_t i = 0; i < *count; ++i) {
-            argv[cfg->base_argc + i] = (*batch)[i];
-        }
-        argv[cfg->base_argc + *count] = NULL;
-        xargs_invoke(cfg, argv);
-        free(argv);
+        return;
     }
+    for (size_t i = 0; i < cfg->base_argc; ++i) {
+        argv[i] = cfg->base_argv[i];
+    }
+    for (size_t i = 0; i < count; ++i) {
+        argv[cfg->base_argc + i] = items[i];
+    }
+    argv[cfg->base_argc + count] = NULL;
+    if (count > 1U && !cfg->trace && !cfg->prompt) {
+        if (xu_spawn_and_wait(argv, &st, &eerr) != 0) {
+            (void)fprintf(stderr, "xargs: %s: %s\n", argv[0], strerror(errno));
+            cfg->exit_code = 1;
+            cfg->stop_now = true;
+            free(argv);
+            return;
+        }
+        free(argv);
+        if (eerr == E2BIG) {
+            size_t mid = count / 2U;
+
+            xargs_run_slice(cfg, items, mid);
+            xargs_run_slice(cfg, items + mid, count - mid);
+            return;
+        }
+        if (eerr != 0) {
+            (void)fprintf(stderr, "xargs: %s: %s\n", cfg->base_argv[0], strerror(eerr));
+            cfg->exit_code = (eerr == ENOENT) ? 127 : 126;
+            cfg->stop_now = true;
+            return;
+        }
+        if (WIFSIGNALED(st)) {
+            (void)fprintf(stderr, "xargs: %s: terminated by signal %d\n", cfg->base_argv[0], WTERMSIG(st));
+            cfg->exit_code = 125;
+            cfg->stop_now = true;
+            return;
+        }
+        if (WIFEXITED(st)) {
+            int code = WEXITSTATUS(st);
+
+            if (code == 255) {
+                (void)fprintf(stderr, "xargs: %s: exited with status 255; aborting\n", cfg->base_argv[0]);
+                cfg->exit_code = 124;
+                cfg->stop_now = true;
+            } else if (code != 0 && cfg->exit_code == 0) {
+                cfg->exit_code = 123;
+            }
+        }
+        return;
+    }
+    xargs_invoke(cfg, argv);
+    free(argv);
+}
+
+static void xargs_flush_batch(struct xargs_cfg *cfg, char ***batch, size_t *count, size_t *bytes)
+{
+    if (*count == 0) {
+        return;
+    }
+    xargs_run_slice(cfg, *batch, *count);
     for (size_t i = 0; i < *count; ++i) {
         free((*batch)[i]);
     }
@@ -269,7 +310,15 @@ int xu_cmd_xargs(int argc, char **argv)
     bool invoked_any = false;
 
     memset(&cfg, 0, sizeof(cfg));
-    cfg.max_chars = 32768U;
+    {
+        long arg_max = sysconf(_SC_ARG_MAX);
+
+        if (arg_max > 2048L && arg_max <= 34816L) {
+            cfg.max_chars = (size_t)(arg_max - 1024L);
+        } else {
+            cfg.max_chars = 32768U;
+        }
+    }
     xu_buf_init(&tok);
 
     xu_reset_getopt();
@@ -314,6 +363,7 @@ int xu_cmd_xargs(int argc, char **argv)
                 return 1;
             }
             cfg.max_lines = (size_t)v;
+            cfg.max_args = 0;
             cfg.replstr = NULL;
             break;
         case 'n':
@@ -322,6 +372,7 @@ int xu_cmd_xargs(int argc, char **argv)
                 return 1;
             }
             cfg.max_args = (size_t)v;
+            cfg.max_lines = 0;
             cfg.replstr = NULL;
             break;
         case 'p':
@@ -364,19 +415,29 @@ int xu_cmd_xargs(int argc, char **argv)
     if (cfg.replstr != NULL) {
         bool had_nl = false;
 
-        while (!cfg.stop_now && xu_read_line(stdin, &tok, &had_nl)) {
-            const char *line = tok.data != NULL ? tok.data : "";
+        while (!cfg.stop_now) {
+            const char *line;
             char **built;
             size_t total_bytes = 0;
 
-            while (*line == ' ' || *line == '\t') {
-                ++line;
-            }
-            if (*line == '\0') {
-                continue;
-            }
-            if (cfg.eofstr != NULL && cfg.eofstr[0] != '\0' && strcmp(line, cfg.eofstr) == 0) {
-                break;
+            if (cfg.use_delim) {
+                int rr = xargs_read_delim_token(stdin, cfg.delim, &tok);
+
+                if (rr < 0) { cfg.exit_code = 1; break; }
+                if (rr == 0) break;
+                line = tok.data != NULL ? tok.data : "";
+            } else {
+                if (!xu_read_line(stdin, &tok, &had_nl)) break;
+                line = tok.data != NULL ? tok.data : "";
+                while (*line == ' ' || *line == '\t') {
+                    ++line;
+                }
+                if (*line == '\0') {
+                    continue;
+                }
+                if (cfg.eofstr != NULL && cfg.eofstr[0] != '\0' && strcmp(line, cfg.eofstr) == 0) {
+                    break;
+                }
             }
             built = (char **)calloc(cfg.base_argc + 1U, sizeof(char *));
             if (built == NULL) {
