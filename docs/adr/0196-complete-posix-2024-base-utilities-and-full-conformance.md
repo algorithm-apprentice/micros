@@ -27,7 +27,8 @@ size margins and isolated host and QEMU verification.
    - Add `getopts` (POSIX option parsing updating `OPTIND`, `OPTARG`, and the
      named variable with silent `:optstring` error mode), `times` (special
      builtin reporting shell and child user/system CPU times via `times()` and
-     `_SC_CLK_TCK`), `type`, and `hash` to `user/posix_sh/psh_builtins.c`.
+     `_SC_CLK_TCK`), `type`, `hash`, `alias`, and `unalias` (with command-position
+     alias expansion and recursion guard) to `user/posix_sh/`.
 
 2. **Add `/bin/lutils` (`POSIX-UT-05`, `user/posix_lang_utils/`) for programmable Base utilities**:
    - `ed`: standard POSIX line editor (`lu_ed.c`) with `.`, `$`, `n`, `+`/`-`,
@@ -54,10 +55,13 @@ size margins and isolated host and QEMU verification.
    - System, filesystem, terminal, locale, and spool/mail utilities
      (`bu_sys.c`): `chown`, `chgrp`, `uname`, `tty`, `stty`, `nohup`, `nice`,
      `renice`, `timeout`, `kill`, `df`, `du`, `getconf`, `realpath`,
-     `readlink`, `file`, `locale`, `logname`, `logger`, `mkfifo`, `pathchk`,
-     `tabs`, `lp`, `mailx`.
+     `readlink`, `file`, `locale`, `localedef`, `logname`, `logger`, `mkfifo`,
+     `pathchk`, `tabs`, `tput`, `time`, `who`, `newgrp`, `lp`, `mailx`.
+   - Add missing `<sys/stat.h>` `S_IFBLK` / `S_ISBLK` definitions alongside
+     existing file-type predicates.
    - All new utilities compile strictly against `include/posix/` with zero
-     project-private headers and stay within the 31-page static ELF budget.
+     project-private headers and stay within the 31-page static ELF budget
+     (`/bin/lutils`: 20 pages, `/bin/butils`: 29 pages).
 
 4. **Dedicated native and RISC-V64 QEMU verification and full conformance exit**:
    - Add host ASan/UBSan CTest targets `posix_lang_utils_test`
