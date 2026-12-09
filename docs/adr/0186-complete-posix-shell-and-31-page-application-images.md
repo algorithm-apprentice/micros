@@ -51,6 +51,11 @@ table:
   - `MICROS_APPLICATION_IMAGE_PAGE_MAX = 31` (`0x40000000..0x4001f000`, 124 KiB)
   - `MICROS_APPLICATION_RESIDENT_PAGE_MAX = 32` (31 image pages + 1 initial stack
     page = 128 KiB; `MICROS_APPLICATION_EXECUTABLE_SIZE_MAX = 131072` unchanged)
+- `include/micros/vm.h` and `servers/vm/vm_core.h`:
+  - `MICROS_VM_FORK_CLONE_PLAN_SIZE = 320` (reflecting `data_frames[32]`)
+  - `MICROS_VM_MAPPING_RECORD_SIZE = 896` (36 entries per process record, keeping
+    `struct micros_vm_state` within 56 pages and `micros-vm-server.elf` within
+    its unchanged 200-page resident budget)
 - `lib/runtime/application.ld`:
   - `ASSERT(__micros_user_image_end <= 0x000000004001f000, "application image exceeds thirty-one pages")`
 - `tools/application_elf_policy.py`:

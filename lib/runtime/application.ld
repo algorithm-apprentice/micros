@@ -63,6 +63,6 @@ ASSERT(
     "application image start changed"
 )
 ASSERT(
-    __micros_user_image_end <= 0x000000004000f000,
-    "application image exceeds fifteen pages"
+    __micros_user_image_end <= 0x000000004001f000,
+    "application image exceeds thirty-one pages"
 )

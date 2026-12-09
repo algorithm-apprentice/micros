@@ -67,16 +67,17 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
         && plan.pages[2].file_size == 0
     );
 
-    file_size = spawn_abi_test_build_valid_elf(context, 5, 5, 5);
+    file_size = spawn_abi_test_build_valid_elf(context, 11, 10, 10);
     EXPECT_TRUE(
         micros_vm_elf_plan(context->elf_bytes, file_size, &plan)
             == MICROS_VM_ELF_OK
         && plan.page_count == MICROS_APPLICATION_IMAGE_PAGE_MAX
-        && plan.pages[14].virtual_address
-            == MICROS_APPLICATION_ENTRY + 14 * UINT64_C(4096)
-        && plan.pages[14].file_size == 0
+        && plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].virtual_address
+            == MICROS_APPLICATION_ENTRY
+                + (MICROS_APPLICATION_IMAGE_PAGE_MAX - 1) * UINT64_C(4096)
+        && plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].file_size == 0
     );
-    file_size = spawn_abi_test_build_valid_elf(context, 5, 5, 6);
+    file_size = spawn_abi_test_build_valid_elf(context, 11, 10, 11);
     EXPECT_TRUE(
         elf_plan_is_unchanged_on_error(context,
             file_size,

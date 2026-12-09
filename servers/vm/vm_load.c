@@ -139,7 +139,6 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     const struct micros_application_stack_values *stack_values
 )
 {
-    struct micros_vm_service_load_transaction candidate;
     struct micros_vm_elf_plan elf_plan;
     struct micros_application_stack_plan stack_plan;
     uint64_t table_frames[MICROS_VM_PAGE_TABLE_FRAME_COUNT] = {0};
@@ -164,20 +163,6 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
-    vm_core_zero_bytes(&candidate, sizeof(candidate));
-    candidate.process_reservation_token = process_reservation_token;
-    candidate.semantic_pid = semantic_pid;
-    candidate.exec_replace_load_token = exec_replace_load_token;
-    candidate.stack_values = *stack_values;
-    candidate.executable_size = (uint32_t)executable_size;
-    candidate.request_size = (uint32_t)request_size;
-    candidate.page_count = (uint32_t)page_count;
-    candidate.elf_plan = elf_plan;
-    candidate.stack_plan = stack_plan;
-    vm_core_copy_bytes(candidate.table_frames, table_frames, sizeof(candidate.table_frames));
-    vm_core_copy_bytes(
-        candidate.data_frames, data_frames, page_count * sizeof(candidate.data_frames[0])
-    );
     publish_load_input(
         state->executable_bytes, sizeof(state->executable_bytes),
         executable_bytes, executable_size
@@ -185,7 +170,24 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     publish_load_input(
         state->request_bytes, sizeof(state->request_bytes), request_bytes, request_size
     );
-    state->transaction = candidate;
+    vm_core_zero_bytes(&state->transaction, sizeof(state->transaction));
+    state->transaction.process_reservation_token = process_reservation_token;
+    state->transaction.semantic_pid = semantic_pid;
+    state->transaction.exec_replace_load_token = exec_replace_load_token;
+    state->transaction.stack_values = *stack_values;
+    state->transaction.executable_size = (uint32_t)executable_size;
+    state->transaction.request_size = (uint32_t)request_size;
+    state->transaction.page_count = (uint32_t)page_count;
+    state->transaction.elf_plan = elf_plan;
+    state->transaction.stack_plan = stack_plan;
+    vm_core_copy_bytes(
+        state->transaction.table_frames, table_frames, sizeof(state->transaction.table_frames)
+    );
+    vm_core_copy_bytes(
+        state->transaction.data_frames,
+        data_frames,
+        page_count * sizeof(state->transaction.data_frames[0])
+    );
     state->phase = MICROS_VM_LOADER_INPUT_COPIED;
     return MICROS_VM_CORE_OK;
 }

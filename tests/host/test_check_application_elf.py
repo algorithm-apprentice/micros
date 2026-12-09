@@ -97,9 +97,9 @@ class ApplicationElfCheckerTest(unittest.TestCase):
         self.assertIn("131072", "\n".join(application_errors(data)))
         image = parse_elf(bytes(build_application_elf()))
         programs = list(image.programs)
-        programs[2] = replace(programs[2], memory_size=14 * PAGE_SIZE)
+        programs[2] = replace(programs[2], memory_size=30 * PAGE_SIZE)
         changed = replace(image, programs=tuple(programs))
-        self.assertIn("15 image pages", "\n".join(check_application_elf.validate_elf(changed)))
+        self.assertIn("31 image pages", "\n".join(check_application_elf.validate_elf(changed)))
 
     def test_reuses_denied_section_and_load_closure_checks(self):
         for name in (".got", ".init_array", ".tdata", ".eh_frame", ".llvm_prf_data"):

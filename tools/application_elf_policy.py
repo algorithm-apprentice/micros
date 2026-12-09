@@ -34,7 +34,7 @@ from tools.user_elf_structure import (
 
 
 FILE_SIZE_MAX = 131072
-IMAGE_PAGE_MAX = 15
+IMAGE_PAGE_MAX = 31
 STACK_TOP = 0x80000000
 LINKER_SYMBOLS = (
     "__micros_user_image_start", "__micros_user_text_start",
@@ -119,7 +119,7 @@ def _runtime_program_errors(image):
         if program.program_type == PROGRAM_LOAD:
             pages += program.memory_size // PAGE_SIZE
     if pages > IMAGE_PAGE_MAX or previous_end > USER_BASE + IMAGE_PAGE_MAX * PAGE_SIZE:
-        errors.append("application image exceeds 15 image pages")
+        errors.append("application image exceeds 31 image pages")
     return errors, loads
 
 
