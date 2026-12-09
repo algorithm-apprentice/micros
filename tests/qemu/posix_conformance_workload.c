@@ -221,6 +221,114 @@ static __attribute__((noinline)) bool verify_rwlock_clocklock(void)
     }
     return pthread_rwlock_destroy(&rw) == 0;
 }
+
+struct underfork_sib_ctx {
+    int ready_w;
+    int stop_r;
+    volatile sig_atomic_t ticks;
+};
+
+static volatile sig_atomic_t g_underfork_atfork_hits = 0;
+
+static void underfork_atfork_bump(void)
+{
+    g_underfork_atfork_hits = 1;
+}
+
+static void *underfork_sibling_thread(void *arg)
+{
+    struct underfork_sib_ctx *ctx = (struct underfork_sib_ctx *)arg;
+    struct pollfd pfd = {.fd = ctx->stop_r, .events = POLLIN, .revents = 0};
+    char ch = 'S';
+
+    (void)write_full_fd(ctx->ready_w, &ch, 1);
+    for (;;) {
+        int prc = poll(&pfd, 1, 2);
+
+        if (prc > 0 && (pfd.revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            break;
+        }
+        ctx->ticks += 1;
+    }
+    return NULL;
+}
+
+static __attribute__((noinline)) bool verify_mt_underfork(void)
+{
+    int ready_p[2] = {-1, -1};
+    int stop_p[2] = {-1, -1};
+    int child_p[2] = {-1, -1};
+    struct underfork_sib_ctx ctx;
+    pthread_t sib;
+    bool sib_started = false;
+    bool ok = false;
+    char byte = 0;
+    pid_t pid;
+
+    g_underfork_atfork_hits = 0;
+    if (pthread_atfork(underfork_atfork_bump, underfork_atfork_bump, underfork_atfork_bump) != 0) {
+        return false;
+    }
+    if (pipe(ready_p) != 0 || pipe(stop_p) != 0 || pipe(child_p) != 0) {
+        goto cleanup;
+    }
+    ctx.ready_w = ready_p[1];
+    ctx.stop_r = stop_p[0];
+    ctx.ticks = 0;
+    if (pthread_create(&sib, NULL, underfork_sibling_thread, &ctx) != 0) {
+        goto cleanup;
+    }
+    sib_started = true;
+    if (read_full_fd(ready_p[0], &byte, 1) != 0 || byte != 'S') {
+        goto cleanup;
+    }
+
+    /* Call _Fork() while sibling thread is live; child must be single-threaded without atfork handlers. */
+    pid = _Fork();
+    if (pid < 0) {
+        goto cleanup;
+    }
+    if (pid == 0) {
+        sig_atomic_t t0 = ctx.ticks;
+        char msg = 'K';
+        char got = 0;
+        struct timespec nap = {.tv_sec = 0, .tv_nsec = 10000000L};
+
+        if (g_underfork_atfork_hits != 0) {
+            _exit(21);
+        }
+        /* Perform async-signal-safe pipe I/O + sleep; dead parent sibling must not run in child. */
+        if (write_full_fd(child_p[1], &msg, 1) != 0 || read_full_fd(child_p[0], &got, 1) != 0 || got != 'K') {
+            _exit(22);
+        }
+        (void)nanosleep(&nap, NULL);
+        _exit((g_underfork_atfork_hits == 0 && ctx.ticks == t0) ? 0 : 23);
+    }
+
+    {
+        int st = 0;
+
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+        if (WIFEXITED(st) && WEXITSTATUS(st) == 0 && g_underfork_atfork_hits == 0) {
+            ok = true;
+        }
+    }
+
+cleanup:
+    if (sib_started) {
+        char go = 'E';
+
+        (void)write_full_fd(stop_p[1], &go, 1);
+        (void)pthread_join(sib, NULL);
+    }
+    if (ready_p[0] >= 0) (void)close(ready_p[0]);
+    if (ready_p[1] >= 0) (void)close(ready_p[1]);
+    if (stop_p[0] >= 0) (void)close(stop_p[0]);
+    if (stop_p[1] >= 0) (void)close(stop_p[1]);
+    if (child_p[0] >= 0) (void)close(child_p[0]);
+    if (child_p[1] >= 0) (void)close(child_p[1]);
+    return ok;
+}
 #endif
 
 static __attribute__((noinline)) bool workload_mt_tcp_service(void)
@@ -249,6 +357,7 @@ static __attribute__((noinline)) bool workload_mt_tcp_service(void)
     if (!verify_sigpipe_epipe()) goto done;
 #if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
     if (!verify_rwlock_clocklock()) goto done;
+    if (!verify_mt_underfork()) goto done;
 #endif
 
     lfd = socket(AF_INET, SOCK_STREAM, 0);
@@ -448,11 +557,7 @@ static __attribute__((noinline)) bool workload_mp_shm_sem_flock(const char *scra
 
         (void)fflush(stdout);
         (void)fflush(stderr);
-#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
-        pid = (w == 1) ? _Fork() : fork();
-#else
         pid = fork();
-#endif
         if (pid < 0) goto reap;
         if (pid == 0) {
             /* Mutate private COW variable; parent must retain original value. */

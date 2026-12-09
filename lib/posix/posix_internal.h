@@ -29,7 +29,7 @@ struct micros_posix_pthread_hooks {
     int (*io_wait_hook)(int fd, bool for_write);
     void (*atfork_prepare)(void);
     void (*atfork_parent)(void);
-    void (*atfork_child)(void);
+    void (*atfork_child)(bool run_handlers);
     int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
     bool (*cancel_pending)(void);
 };

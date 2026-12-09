@@ -699,7 +699,7 @@ def validate_repository(root: Path, *, check_markdown_sync: bool = True) -> list
             text = strip_c_comments(src.read_text(encoding="utf-8"))
             for delim, inc in INCLUDE_DIRECTIVE_RE.findall(text):
                 if delim == "<":
-                    if inc.startswith("micros/") or ".." in inc.split("/"):
+                    if inc.startswith(FORBIDDEN_INCLUDE_PREFIXES) or ".." in inc.split("/"):
                         errors.append(
                             f"pure_posix_targets: project-private include <{inc}> found in '{rel}'"
                         )
