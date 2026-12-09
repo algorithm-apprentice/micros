@@ -61,7 +61,13 @@ typedef uint64_t sigset_t;
 #define SI_ASYNCIO (-3)
 #define SI_MESGQ (-4)
 
-struct timespec;
+#ifndef _MICROS_STRUCT_TIMESPEC_DEFINED
+#define _MICROS_STRUCT_TIMESPEC_DEFINED
+struct timespec {
+    time_t tv_sec;
+    long tv_nsec;
+};
+#endif
 
 union sigval {
     int sival_int;

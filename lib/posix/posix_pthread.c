@@ -456,7 +456,10 @@ static int pt_consume_local_pending(sigset_t wait_set, siginfo_t *info_out)
     if (pthread_current == NULL) {
         return 0;
     }
-    sigset_t ready = pthread_current->sig_pending & wait_set & MICROS_SIGNAL_ALL_MASK;
+    sigset_t ready = pthread_current->sig_pending
+        & wait_set
+        & MICROS_SIGNAL_ALL_MASK
+        & ~MICROS_SIGNAL_UNCATCHABLE_MASK;
 
     if (ready == 0) {
         return 0;
@@ -469,7 +472,7 @@ static int pt_consume_local_pending(sigset_t wait_set, siginfo_t *info_out)
                 info_out->si_signo = s;
                 info_out->si_code = SI_USER;
                 info_out->si_pid = getpid();
-                info_out->si_uid = geteuid();
+                info_out->si_uid = getuid();
             }
             return s;
         }
@@ -521,11 +524,21 @@ static int pt_sigwait_hook(
         struct timespec now = {0, 0};
 
         (void)clock_gettime(CLOCK_MONOTONIC, &now);
-        deadline.tv_sec = now.tv_sec + timeout->tv_sec;
-        deadline.tv_nsec = now.tv_nsec + timeout->tv_nsec;
-        if (deadline.tv_nsec >= 1000000000L) {
-            deadline.tv_sec += 1;
-            deadline.tv_nsec -= 1000000000L;
+        int64_t sec = now.tv_sec;
+        int64_t nsec = now.tv_nsec + timeout->tv_nsec;
+
+        if (nsec >= 1000000000L) {
+            nsec -= 1000000000L;
+            if (sec < INT64_MAX) {
+                ++sec;
+            }
+        }
+        if (timeout->tv_sec > INT64_MAX - sec) {
+            deadline.tv_sec = INT64_MAX;
+            deadline.tv_nsec = 999999999L;
+        } else {
+            deadline.tv_sec = sec + timeout->tv_sec;
+            deadline.tv_nsec = nsec;
         }
     }
     for (;;) {
@@ -644,8 +657,46 @@ bool micros_pthread_owner_is_dead(uint64_t owner_id, bool pshared, void *ctx)
     (void)ctx;
     if (pshared && owner_pid != 0 && owner_pid != my_pid) {
         int saved_errno = errno;
-        bool dead = (kill((pid_t)owner_pid, 0) == -1 && errno == ESRCH);
+        int krc = kill((pid_t)owner_pid, 0);
+        int kerr = errno;
+        bool dead = false;
 
+        if (krc == -1 && kerr == ESRCH) {
+            dead = true;
+        } else {
+            /* kill(pid, 0) succeeds (or returns EPERM) for unreaped zombies as well;
+             * query PM's process snapshot to detect ZOMBIE or absent owners. */
+            int client_slot = -1;
+            struct micros_application_client *client = micros_posix_acquire_client(&client_slot);
+            struct micros_application_process_snapshot *snap =
+                client != NULL
+                    ? (struct micros_application_process_snapshot *)malloc(sizeof(*snap))
+                    : NULL;
+
+            if (client != NULL && snap != NULL) {
+                enum micros_pm_result pm_res = MICROS_PM_RESULT_MALFORMED;
+                enum micros_application_client_error err = micros_application_process_list(
+                    client, snap, &pm_res
+                );
+
+                if (err == MICROS_APPLICATION_CLIENT_OK && pm_res == MICROS_PM_RESULT_OK) {
+                    bool found_live = false;
+
+                    for (uint32_t i = 0; i < snap->record_count; ++i) {
+                        if (snap->records[i].pid == (uint64_t)owner_pid) {
+                            found_live =
+                                snap->records[i].state != MICROS_PM_PROCESS_PUBLIC_ZOMBIE;
+                            break;
+                        }
+                    }
+                    dead = !found_live;
+                }
+            }
+            free(snap);
+            if (client != NULL) {
+                micros_posix_release_client(client_slot);
+            }
+        }
         errno = saved_errno;
         return dead;
     }

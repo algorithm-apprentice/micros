@@ -154,7 +154,9 @@ int micros_posix_mq_notify_set_ex(
     uint32_t notify_mode,
     uint32_t signo,
     uint64_t sival64,
-    int64_t *existing_pid_out
+    int64_t *existing_pid_out,
+    uint32_t *notify_seq_out,
+    uint64_t *cleared_token_out
 );
 
 void micros_posix_mq_reclaim_stale_notify(

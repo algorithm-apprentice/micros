@@ -302,6 +302,28 @@ bool pm_signal_find_running_by_pid(
     return false;
 }
 
+bool pm_signal_queue_has_space(
+    const struct micros_pm_table *table,
+    uint16_t slot
+)
+{
+    uint16_t owner = (uint16_t)(slot + 1U);
+    size_t owned_count = 0;
+    bool has_free = false;
+
+    if (table->next_sigqueue_seq == UINT64_MAX) {
+        return false;
+    }
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        if (table->sigqueue[i].owner_slot == owner) {
+            ++owned_count;
+        } else if (table->sigqueue[i].owner_slot == 0) {
+            has_free = true;
+        }
+    }
+    return has_free && owned_count < MICROS_PM_SIGQUEUE_PER_PROCESS_MAX;
+}
+
 bool pm_signal_queue_push(
     struct micros_pm_table *table,
     uint16_t slot,
@@ -415,6 +437,25 @@ void pm_signal_queue_discard_signo(
 
     for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
         if (table->sigqueue[i].owner_slot == owner && table->sigqueue[i].signo == (uint8_t)signo) {
+            pm_common_zero_bytes(&table->sigqueue[i], sizeof(table->sigqueue[i]));
+        }
+    }
+}
+
+void pm_signal_queue_discard_mask(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint64_t mask
+)
+{
+    uint16_t owner = (uint16_t)(slot + 1U);
+
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_CAPACITY; ++i) {
+        if (
+            table->sigqueue[i].owner_slot == owner
+            && micros_signal_is_valid(table->sigqueue[i].signo)
+            && (mask & MICROS_SIGNAL_BIT(table->sigqueue[i].signo)) != 0
+        ) {
             pm_common_zero_bytes(&table->sigqueue[i], sizeof(table->sigqueue[i]));
         }
     }

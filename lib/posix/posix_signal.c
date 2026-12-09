@@ -386,6 +386,8 @@ int sigtimedwait(
             || timeout->tv_nsec < 0
             || timeout->tv_nsec >= 1000000000L
             || (uint64_t)timeout->tv_sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+            || (uint64_t)timeout->tv_sec * MICROS_CLOCK_NS_PER_SEC
+                > (uint64_t)INT64_MAX - (uint64_t)timeout->tv_nsec
         ) {
             return micros_posix_set_errno(EINVAL);
         }

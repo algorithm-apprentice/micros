@@ -173,6 +173,8 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
     struct micros_pm_table *table = coordinator->table;
     const struct micros_pm_process_record *caller_rec_ro =
         pm_common_handle_is_none(caller_handle) ? NULL : &table->records[caller_handle.slot];
+    uint64_t sender_pid = caller_rec_ro != NULL ? caller_rec_ro->pid : 0;
+    uint32_t sender_uid = caller_rec_ro != NULL ? caller_rec_ro->ruid : 0;
     uint16_t target_slots[MICROS_PM_PROCESS_CAPACITY];
     uint32_t target_gens[MICROS_PM_PROCESS_CAPACITY];
     size_t count = 0;
@@ -246,8 +248,9 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
         if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->generation != target_gens[k]) {
             continue;
         }
-        err = pm_coordinator_post_group_signal(
-            coordinator, backend, backend_context, handle, signo, false, &died, &orphan_witness
+        err = pm_coordinator_post_signal_info(
+            coordinator, backend, backend_context, handle, signo,
+            MICROS_SI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, &orphan_witness
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
@@ -284,8 +287,9 @@ enum micros_pm_coordinator_error pm_job_post_signal_to_pgrp(
                 *caller_reply_consumed = true;
             }
         }
-        err = pm_coordinator_post_group_signal(
-            coordinator, backend, backend_context, caller_handle, signo, true, &died, &orphan_witness
+        err = pm_coordinator_post_signal_info(
+            coordinator, backend, backend_context, caller_handle, signo,
+            MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, &orphan_witness
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;

@@ -109,6 +109,7 @@ static int check_rt_signals(void)
     if (sigprocmask(SIG_BLOCK, &set, &old_mask) != 0) return 5;
 
     /* Queue SIGRTMIN+2 (202), SIGRTMIN (101), SIGRTMIN (102) */
+    memset(&sv, 0, sizeof(sv));
     sv.sival_int = 202;
     if (sigqueue(getpid(), SIGRTMIN + 2, sv) != 0) return 6;
     sv.sival_int = 101;
@@ -126,7 +127,8 @@ static int check_rt_signals(void)
 
     /* sigwaitinfo: lowest signo first (SIGRTMIN), then strict FIFO (101 -> 102 -> 202) */
     if (sigwaitinfo(&set, &info) != SIGRTMIN || info.si_code != SI_QUEUE
-        || info.si_value.sival_int != 101 || info.si_pid != getpid()) {
+        || info.si_value.sival_int != 101 || info.si_pid != getpid()
+        || info.si_uid != getuid()) {
         return 11;
     }
     if (sigwaitinfo(&set, &info) != SIGRTMIN || info.si_code != SI_QUEUE
@@ -136,6 +138,13 @@ static int check_rt_signals(void)
     if (sigwaitinfo(&set, &info) != SIGRTMIN + 2 || info.si_code != SI_QUEUE
         || info.si_value.sival_int != 202) {
         return 13;
+    }
+
+    /* kill() also preserves SI_USER sender pid and real uid via sigwaitinfo */
+    if (kill(getpid(), SIGRTMIN + 2) != 0) return 130;
+    if (sigwaitinfo(&set, &info) != SIGRTMIN + 2 || info.si_code != SI_USER
+        || info.si_pid != getpid() || info.si_uid != getuid()) {
+        return 131;
     }
 
     /* sigtimedwait timeout -> EAGAIN */
@@ -162,7 +171,7 @@ static int check_rt_signals(void)
     child = fork();
     if (child < 0) return 18;
     if (child == 0) {
-        union sigval csv;
+        union sigval csv = {0};
 
         csv.sival_int = 4242;
         if (sigqueue(getppid(), SIGRTMIN + 1, csv) != 0) {
@@ -255,9 +264,44 @@ static int check_sigev_timers_and_mq(void)
     if (timer_delete(tid_thr) != 0) return 37;
     if (g_timer_cb_hits != 1 || g_timer_cb_val != 888) return 38;
 
-    /* 3. mq_notify SIGEV_SIGNAL (SI_MESGQ + sival) and SIGEV_THREAD */
+    /* Rapid SIGEV_THREAD timer create -> arm -> delete -> recreate -> fire (slot-reuse safety) */
+    {
+        timer_t t_old = 0;
+        timer_t t_new = 0;
+
+        memset(&sev, 0, sizeof(sev));
+        sev.sigev_notify = SIGEV_THREAD;
+        sev.sigev_value.sival_int = 889;
+        sev.sigev_notify_function = timer_thread_cb;
+        if (timer_create(CLOCK_MONOTONIC, &sev, &t_old) != 0) return 381;
+        its.it_value = (struct timespec){0, 50000000L};
+        its.it_interval = (struct timespec){0, 0};
+        if (timer_settime(t_old, 0, &its, NULL) != 0) return 382;
+        if (timer_delete(t_old) != 0) return 383;
+
+        sev.sigev_value.sival_int = 890;
+        if (timer_create(CLOCK_MONOTONIC, &sev, &t_new) != 0) return 384;
+        its.it_value = (struct timespec){0, 10000000L};
+        if (timer_settime(t_new, 0, &its, NULL) != 0) return 385;
+        struct timespec dl;
+
+        (void)clock_gettime(CLOCK_REALTIME, &dl);
+        dl.tv_sec += 2;
+        (void)pthread_mutex_lock(&g_cb_lock);
+        while (g_timer_cb_hits < 2) {
+            if (pthread_cond_timedwait(&g_cb_cond, &g_cb_lock, &dl) == ETIMEDOUT) {
+                break;
+            }
+        }
+        (void)pthread_mutex_unlock(&g_cb_lock);
+        if (timer_delete(t_new) != 0) return 386;
+        if (g_timer_cb_hits != 2 || g_timer_cb_val != 890) return 387;
+    }
+
+    /* 3. mq_notify SIGEV_SIGNAL (SI_MESGQ + sival), SIGEV_THREAD, and multi-fd cancel */
     struct mq_attr attr = {.mq_flags = 0, .mq_maxmsg = 4, .mq_msgsize = 32};
     mqd_t mq = mq_open("/rtmq", O_RDWR | O_CREAT | O_EXCL, 0600, &attr);
+    mqd_t mq2 = (mqd_t)-1;
     char msgbuf[32];
 
     if (mq == (mqd_t)-1) return 39;
@@ -294,8 +338,23 @@ static int check_sigev_timers_and_mq(void)
         (void)pthread_mutex_unlock(&g_cb_lock);
     }
     if (mq_receive(mq, msgbuf, sizeof(msgbuf), NULL) != 2) return 46;
-    if (mq_close(mq) != 0 || mq_unlink("/rtmq") != 0) return 47;
     if (g_mq_cb_hits != 1 || g_mq_cb_val != 902) return 48;
+
+    /* Multi-descriptor cancel: register on mq, cancel via mq2, verify no spurious callback */
+    mq2 = mq_open("/rtmq", O_RDWR);
+    if (mq2 == (mqd_t)-1) return 481;
+    sev.sigev_value.sival_int = 903;
+    if (mq_notify(mq, &sev) != 0) return 482;
+    if (mq_notify(mq2, NULL) != 0) return 483;
+    if (mq_send(mq2, "no", 2, 1) != 0) return 484;
+    {
+        struct timespec brief = {0, 10000000L};
+
+        (void)nanosleep(&brief, NULL);
+    }
+    if (mq_receive(mq, msgbuf, sizeof(msgbuf), NULL) != 2) return 485;
+    if (g_mq_cb_hits != 1) return 486;
+    if (mq_close(mq2) != 0 || mq_close(mq) != 0 || mq_unlink("/rtmq") != 0) return 47;
 
     (void)sigprocmask(SIG_SETMASK, &old_mask, NULL);
     return 0;
@@ -331,36 +390,49 @@ static int check_robust_mutexes(void)
     if (pthread_mutex_lock(&rmutex) != ENOTRECOVERABLE) return 66;
     if (pthread_mutex_destroy(&rmutex) != 0) return 67;
 
-    /* 3. Cross-process PTHREAD_PROCESS_SHARED robust mutex owner exit -> EOWNERDEAD */
+    /* 3. Cross-process PTHREAD_PROCESS_SHARED robust mutex owner exit -> EOWNERDEAD
+     *    even while the dead owner is still an unreaped zombie (lock BEFORE waitpid)! */
+    struct shared_rob_page {
+        pthread_mutex_t mtx;
+        volatile int child_locked;
+    };
     int fd = shm_open("/rt_rob", O_RDWR | O_CREAT | O_EXCL, 0600);
     if (fd < 0) return 68;
     if (ftruncate(fd, 4096) != 0) return 69;
-    pthread_mutex_t *sh_m = (pthread_mutex_t *)mmap(
+    struct shared_rob_page *sh_p = (struct shared_rob_page *)mmap(
         NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0
     );
     (void)close(fd);
-    if (sh_m == MAP_FAILED) return 70;
+    if (sh_p == MAP_FAILED) return 70;
+    sh_p->child_locked = 0;
     if (pthread_mutexattr_setpshared(&mattr, PTHREAD_PROCESS_SHARED) != 0) return 71;
-    if (pthread_mutex_init(sh_m, &mattr) != 0) return 72;
+    if (pthread_mutex_init(&sh_p->mtx, &mattr) != 0) return 72;
 
     pid_t pid = fork();
     if (pid < 0) return 73;
     if (pid == 0) {
-        if (pthread_mutex_lock(sh_m) != 0) {
+        if (pthread_mutex_lock(&sh_p->mtx) != 0) {
             _exit(2);
         }
+        __atomic_store_n(&sh_p->child_locked, 1, __ATOMIC_RELEASE);
         _exit(0);
     }
+    while (__atomic_load_n(&sh_p->child_locked, __ATOMIC_ACQUIRE) == 0) {
+        struct timespec brief = {0, 1000000L};
+
+        (void)nanosleep(&brief, NULL);
+    }
+    /* Acquire BEFORE waitpid(): must detect unreaped zombie owner and return EOWNERDEAD! */
+    if (pthread_mutex_lock(&sh_p->mtx) != EOWNERDEAD) return 76;
+    if (pthread_mutex_consistent(&sh_p->mtx) != 0) return 77;
+    if (pthread_mutex_unlock(&sh_p->mtx) != 0) return 78;
     int status = 0;
     while (waitpid(pid, &status, 0) < 0) {
         if (errno != EINTR) return 74;
     }
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return 75;
-    if (pthread_mutex_lock(sh_m) != EOWNERDEAD) return 76;
-    if (pthread_mutex_consistent(sh_m) != 0) return 77;
-    if (pthread_mutex_unlock(sh_m) != 0) return 78;
-    if (pthread_mutex_destroy(sh_m) != 0) return 79;
-    (void)munmap(sh_m, 4096);
+    if (pthread_mutex_destroy(&sh_p->mtx) != 0) return 79;
+    (void)munmap(sh_p, 4096);
     if (shm_unlink("/rt_rob") != 0) return 80;
     (void)pthread_mutexattr_destroy(&mattr);
     return 0;

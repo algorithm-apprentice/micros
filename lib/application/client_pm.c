@@ -970,7 +970,9 @@ enum micros_application_client_error micros_application_sigtimedwait(
     }
     service_result = (int32_t)application_client_read_u32(&message.payload[8]);
     if (
-        message.type != MICROS_PM_MESSAGE_RESULT
+        message.source != micros_application_pm_endpoint
+        || message.type != MICROS_PM_MESSAGE_RESULT
+        || message.reply_token != 0
         || application_client_read_u32(&message.payload[0]) != MICROS_PM_PROTOCOL_VERSION
         || application_client_read_u32(&message.payload[4]) != MICROS_PM_MESSAGE_SIGTIMEDWAIT
         || service_result < MICROS_PM_RESULT_AGAIN

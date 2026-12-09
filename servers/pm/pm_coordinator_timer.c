@@ -464,7 +464,7 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
                     } else {
                         err = pm_coordinator_post_signal_info(
                             coordinator, backend, backend_context, target, signo,
-                            MICROS_SI_TIMER, table->records[slot].pid, table->records[slot].euid,
+                            MICROS_SI_TIMER, table->records[slot].pid, table->records[slot].ruid,
                             t_sival, true, false, NULL, &died, NULL
                         );
                     }

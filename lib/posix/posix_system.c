@@ -130,7 +130,14 @@ FILE *popen(const char *command, const char *mode)
         errno = EMFILE;
         return NULL;
     }
+    popen_table[slot] = (struct popen_entry){
+        .in_use = true,
+        .stream = NULL,
+        .pid = -1,
+        .fd = -1,
+    };
     if (pipe(pfd) != 0) {
+        popen_table[slot] = (struct popen_entry){0};
         return NULL;
     }
     parent_fd = is_read ? pfd[0] : pfd[1];
@@ -144,6 +151,7 @@ FILE *popen(const char *command, const char *mode)
     if (pid < 0) {
         int saved_errno = errno;
 
+        popen_table[slot] = (struct popen_entry){0};
         (void)close(pfd[0]);
         (void)close(pfd[1]);
         errno = saved_errno;
@@ -174,6 +182,7 @@ FILE *popen(const char *command, const char *mode)
         int saved_errno = errno;
         int ignored = 0;
 
+        popen_table[slot] = (struct popen_entry){0};
         (void)close(parent_fd);
         while (waitpid(pid, &ignored, 0) < 0 && errno == EINTR) {
         }

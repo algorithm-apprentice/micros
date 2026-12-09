@@ -980,17 +980,36 @@ static bool test_robust_mutex_and_mq_thread_notify(void)
         uint64_t nsival = 0;
         const char msg1[4] = "abc";
 
+        uint32_t seq_out = 99;
+        uint64_t cleared_tok = 0;
+
         EXPECT_TRUE(micros_posix_mq_init_shm(shm, 4, 32) == 0);
         EXPECT_TRUE(
             micros_posix_mq_notify_set_ex(
                 shm, 77, 1, true, MICROS_POSIX_MQ_NOTIFY_THREAD, 0, UINT64_C(0x123456789abcdef0),
-                NULL
+                NULL, &seq_out, NULL
             ) == 0
+            && seq_out == 0
         );
         EXPECT_TRUE(shm->notify_thread_seq == 0);
         EXPECT_TRUE(
             micros_posix_mq_try_send_ex(shm, msg1, 3, 1, &npid, &nsig, &nsival) == 0
             && npid == 0 && nsig == 0 && shm->notify_thread_seq == 1U && shm->notify_pid == 0
+        );
+        /* Verify atomic seq capture and cleared_token_out on cancel from another descriptor token. */
+        EXPECT_TRUE(
+            micros_posix_mq_notify_set_ex(
+                shm, 77, 55, true, MICROS_POSIX_MQ_NOTIFY_THREAD, 0, UINT64_C(0x7777),
+                NULL, &seq_out, NULL
+            ) == 0
+            && seq_out == 1U
+        );
+        EXPECT_TRUE(
+            micros_posix_mq_notify_set_ex(
+                shm, 77, 99, false, 0, 0, 0, NULL, NULL, &cleared_tok
+            ) == 0
+            && cleared_tok == 55U
+            && shm->notify_pid == 0
         );
         /* Drain then test SIGEV_SIGNAL with 64-bit sival */
         char out[32];
@@ -1000,8 +1019,9 @@ static bool test_robust_mutex_and_mq_thread_notify(void)
         EXPECT_TRUE(
             micros_posix_mq_notify_set_ex(
                 shm, 88, 2, true, MICROS_POSIX_MQ_NOTIFY_SIGNAL, 32, UINT64_C(0xdeadbeefcafe0001),
-                NULL
+                NULL, &seq_out, NULL
             ) == 0
+            && seq_out == 1U
         );
         EXPECT_TRUE(
             micros_posix_mq_try_send_ex(shm, msg1, 3, 2, &npid, &nsig, &nsival) == 0

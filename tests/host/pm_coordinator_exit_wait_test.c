@@ -3865,6 +3865,255 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGRTMIN)) != 0
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );
+
+    /* Adversarial review regressions (Findings #1, #2, #3, #4, #10): */
+    /* R1: SIGCONT discards queued SIGTSTP entries & preserves pm_signal_pool_is_valid;
+     *     SIGSTOP discards queued SIGCONT entries & preserves pm_signal_pool_is_valid. */
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.coordinator = &fixture.coordinator;
+    ctx.mock_mono_ns = UINT64_C(5000000000);
+    ep = fixture.table.records[1].endpoint;
+    pid = fixture.table.records[1].pid;
+    fixture.table.records[1].ruid = 1001U;
+    fixture.table.records[1].euid = 0U;
+    fixture.table.records[1].suid = 0U;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGPROCMASK;
+    msg.reply_token = 9401;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
+    write_u64_sig(
+        &msg.payload[8],
+        MICROS_SIGNAL_BIT(MICROS_SIGTSTP) | MICROS_SIGNAL_BIT(MICROS_SIGCONT)
+            | MICROS_SIGNAL_BIT(MICROS_SIGRTMIN)
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGQUEUE;
+    msg.reply_token = 9402;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGTSTP);
+    write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+    write_u64_sig(&msg.payload[16], pid);
+    write_u64_sig(&msg.payload[24], 555ULL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    /* Send SIGCONT -> must clear SIGTSTP pending AND discard queued SIGTSTP entry */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_KILL;
+    msg.reply_token = 9403;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
+    write_u64_sig(&msg.payload[8], pid);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGTSTP)) == 0
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* R10: kill() reports sender pid and ruid (1001, NOT euid 0) via SIGTIMEDWAIT */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_KILL;
+    msg.reply_token = 9404;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
+    write_u64_sig(&msg.payload[8], pid);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGTIMEDWAIT;
+    msg.reply_token = 9405;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SIGWAIT_HAS_TIMEOUT);
+    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u32_sig(&resp.message.payload[12]) == MICROS_SIGRTMIN
+        && (int32_t)read_u32_sig(&resp.message.payload[16]) == MICROS_SI_USER
+        && read_u32_sig(&resp.message.payload[20]) == (uint32_t)pid
+        && read_u32_sig(&resp.message.payload[24]) == 1001U
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* R2: Stopped process blocked in SIGTIMEDWAIT waiting on SIGCONT receives SIGCONT
+     * -> must clear STOPPED, call signal_stop(false), AND wake SIGWAIT with SIGCONT! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGTIMEDWAIT;
+    msg.reply_token = 9410;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGCONT));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) != 0
+    );
+    {
+        struct micros_pm_process_handle h1 =
+            {.slot = 1, .generation = fixture.table.records[1].generation};
+        bool died = false;
+
+        ctx.stop_count = 0;
+        COORDINATOR_EXPECT(
+            pm_coordinator_post_signal(
+                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGSTOP, false, &died
+            ) == MICROS_PM_COORDINATOR_OK
+            && !died
+            && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+            && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) != 0
+        );
+        ctx.stop_count = 0;
+        ctx.reply_count = 0;
+        COORDINATOR_EXPECT(
+            pm_coordinator_post_signal(
+                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGCONT, false, &died
+            ) == MICROS_PM_COORDINATOR_OK
+            && !died
+            && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+            && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) == 0
+            && ctx.stop_count == 1
+            && !ctx.last_stop_value
+            && ctx.reply_count == 1
+            && ctx.last_reply_token == 9410
+            && read_u32_sig(&ctx.last_reply.payload[12]) == MICROS_SIGCONT
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
+
+    /* R3: Deferred unblocked caught SIGUSR1 in pending when entering blocking SIGTIMEDWAIT
+     * -> must flush SIGUSR1 and immediately interrupt SIGWAIT with INTERRUPTED! */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 9420;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGUSR1);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    fixture.table.records[1].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    ctx.stage_count = 0;
+    ctx.reply_count = 0;
+    ctx.arm_count = 0;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGTIMEDWAIT;
+    msg.reply_token = 9421;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_SIGWAIT_HAS_TIMEOUT);
+    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[24], UINT64_C(10000000));
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+        && ctx.stage_count == 1
+        && ctx.last_stage.signo == MICROS_SIGUSR1
+        && ctx.reply_count == 1
+        && ctx.last_reply_token == 9421
+        && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == MICROS_PM_RESULT_INTERRUPTED
+        && ctx.arm_count == 0
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) == 0
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* R4: Full sigqueue rejects self-stop sigqueue(SIGSTOP) with AGAIN without stopping,
+     *     and rejects caught SIGCONT sigqueue on stopped process with AGAIN without unstopping. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGACTION;
+    msg.reply_token = 9430;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
+    write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
+    write_u64_sig(&msg.payload[16], MICROS_APPLICATION_ENTRY + 0x100);
+    write_u64_sig(&msg.payload[24], MICROS_APPLICATION_ENTRY + 0x200);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+    );
+    for (size_t i = 0; i < MICROS_PM_SIGQUEUE_PER_PROCESS_MAX; ++i) {
+        memset(&msg, 0, sizeof(msg));
+        msg.source = ep;
+        msg.type = MICROS_PM_MESSAGE_SIGQUEUE;
+        msg.reply_token = 9440 + i;
+        write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&msg.payload[4], MICROS_SIGRTMIN);
+        write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+        write_u64_sig(&msg.payload[16], pid);
+        write_u64_sig(&msg.payload[24], (uint64_t)i);
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        );
+    }
+    ctx.stop_count = 0;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep;
+    msg.type = MICROS_PM_MESSAGE_SIGQUEUE;
+    msg.reply_token = 9490;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_SIGSTOP);
+    write_u32_sig(&msg.payload[8], (uint32_t)MICROS_SI_QUEUE);
+    write_u64_sig(&msg.payload[16], pid);
+    write_u64_sig(&msg.payload[24], 1ULL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_AGAIN
+        && ctx.stop_count == 0
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) == 0
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    {
+        struct micros_pm_process_handle h1 =
+            {.slot = 1, .generation = fixture.table.records[1].generation};
+        bool died = false;
+        bool qfull = false;
+
+        COORDINATOR_EXPECT(
+            pm_coordinator_post_signal(
+                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGSTOP, false, &died
+            ) == MICROS_PM_COORDINATOR_OK
+            && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+        );
+        ctx.stop_count = 0;
+        COORDINATOR_EXPECT(
+            pm_coordinator_post_signal_info(
+                &fixture.coordinator, &backend, &ctx, h1, MICROS_SIGCONT,
+                MICROS_SI_QUEUE, pid, 1001U, 77ULL, true, false, &qfull, &died, NULL
+            ) == MICROS_PM_COORDINATOR_OK
+            && qfull
+            && ctx.stop_count == 0
+            && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
     return true;
 }
 

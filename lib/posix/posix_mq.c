@@ -23,12 +23,8 @@ struct mq_descriptor {
     long flags;
     bool in_use;
     bool thread_notify_active;
-    bool thread_notify_has_attr;
     uint32_t thread_notify_gen;
     uint32_t thread_notify_seq;
-    void (*thread_notify_fn)(union sigval);
-    union sigval thread_notify_val;
-    pthread_attr_t thread_notify_attr;
     pthread_t thread_notify_watcher;
 };
 
@@ -36,6 +32,31 @@ struct mq_cb_args {
     void (*fn)(union sigval);
     union sigval val;
 };
+
+struct mq_notify_watcher_ctx {
+    struct mq_descriptor *desc;
+    uint64_t owner_token;
+    uint32_t my_gen;
+    uint32_t expect_seq;
+    void (*fn)(union sigval);
+    union sigval val;
+    bool has_attr;
+    pthread_attr_t attr;
+};
+
+static struct mq_descriptor *mq_table;
+static uint32_t mq_token_seq;
+
+static void mq_atfork_child(void)
+{
+    if (mq_table == NULL) {
+        return;
+    }
+    for (int i = 0; i < MQ_OPEN_MAX; ++i) {
+        mq_table[i].thread_notify_active = false;
+        ++mq_table[i].thread_notify_gen;
+    }
+}
 
 static void *mq_notify_cb_trampoline(void *arg)
 {
@@ -48,49 +69,74 @@ static void *mq_notify_cb_trampoline(void *arg)
     return NULL;
 }
 
+static void mq_dispatch_cb(
+    void (*fn)(union sigval),
+    union sigval val,
+    bool has_attr,
+    const pthread_attr_t *notify_attr
+)
+{
+    struct mq_cb_args *cb = (struct mq_cb_args *)malloc(sizeof(*cb));
+    pthread_attr_t attr;
+    pthread_t tid;
+
+    if (has_attr && notify_attr != NULL) {
+        attr = *notify_attr;
+    } else {
+        (void)pthread_attr_init(&attr);
+    }
+    (void)pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    if (cb != NULL) {
+        cb->fn = fn;
+        cb->val = val;
+        if (pthread_create(&tid, &attr, mq_notify_cb_trampoline, cb) != 0) {
+            free(cb);
+            fn(val);
+        }
+    } else {
+        fn(val);
+    }
+}
+
+static void mq_watcher_cleanup(void *arg)
+{
+    struct mq_notify_watcher_ctx *ctx = (struct mq_notify_watcher_ctx *)arg;
+
+    if (ctx->desc->thread_notify_gen == ctx->my_gen) {
+        ctx->desc->thread_notify_active = false;
+    }
+    free(ctx);
+}
+
 static void *mq_notify_watcher_main(void *arg)
 {
-    struct mq_descriptor *d = (struct mq_descriptor *)arg;
-    uint32_t my_gen = d->thread_notify_gen;
-    uint32_t expect_seq = d->thread_notify_seq;
+    struct mq_notify_watcher_ctx *ctx = (struct mq_notify_watcher_ctx *)arg;
+    struct mq_descriptor *d = ctx->desc;
 
+    pthread_cleanup_push(mq_watcher_cleanup, ctx);
     for (;;) {
-        if (!d->in_use || !d->thread_notify_active || d->thread_notify_gen != my_gen
-            || d->shm == NULL) {
-            return NULL;
+        pthread_testcancel();
+        if (!d->in_use || d->shm == NULL || d->owner_token != ctx->owner_token) {
+            break;
         }
         uint32_t cur_seq = __atomic_load_n(&d->shm->notify_thread_seq, __ATOMIC_ACQUIRE);
 
-        if (cur_seq != expect_seq) {
-            void (*fn)(union sigval) = d->thread_notify_fn;
-            union sigval val = d->thread_notify_val;
-            bool has_attr = d->thread_notify_has_attr;
-            pthread_attr_t attr = d->thread_notify_attr;
-
-            d->thread_notify_active = false;
-            struct mq_cb_args *cb = (struct mq_cb_args *)malloc(sizeof(*cb));
-            pthread_t tid;
-
-            if (!has_attr) {
-                (void)pthread_attr_init(&attr);
+        if (cur_seq != ctx->expect_seq) {
+            if (d->thread_notify_gen == ctx->my_gen) {
+                d->thread_notify_active = false;
             }
-            (void)pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-            if (cb != NULL) {
-                cb->fn = fn;
-                cb->val = val;
-                if (pthread_create(&tid, &attr, mq_notify_cb_trampoline, cb) != 0) {
-                    free(cb);
-                    fn(val);
-                }
-            } else {
-                fn(val);
-            }
-            return NULL;
+            mq_dispatch_cb(ctx->fn, ctx->val, ctx->has_attr, &ctx->attr);
+            break;
+        }
+        if (!d->thread_notify_active || d->thread_notify_gen != ctx->my_gen) {
+            break;
         }
         struct timespec req = {0, 1000000L};
 
         (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &req, NULL);
     }
+    pthread_cleanup_pop(1);
+    return NULL;
 }
 
 static void mq_stop_thread_notify(struct mq_descriptor *d)
@@ -103,13 +149,13 @@ static void mq_stop_thread_notify(struct mq_descriptor *d)
     }
 }
 
-static struct mq_descriptor *mq_table;
-static uint32_t mq_token_seq;
-
 static struct mq_descriptor *mq_ensure_table(void)
 {
     if (mq_table == NULL) {
         mq_table = (struct mq_descriptor *)calloc(MQ_OPEN_MAX, sizeof(*mq_table));
+        if (mq_table != NULL) {
+            micros_posix_mq_atfork_child_hook = mq_atfork_child;
+        }
     }
     return mq_table;
 }
@@ -291,14 +337,19 @@ mqd_t mq_open(const char *name, int oflag, ...)
             return (mqd_t)-1;
         }
     }
-    mq_table[slot] = (struct mq_descriptor){
-        .shm = shm,
-        .map_len = map_bytes,
-        .owner_token = ((uint64_t)(uint32_t)getpid() << 32) | (uint64_t)(++mq_token_seq),
-        .access_mode = acc,
-        .flags = (oflag & O_NONBLOCK) != 0 ? O_NONBLOCK : 0L,
-        .in_use = true,
-    };
+    {
+        uint32_t next_gen = mq_table[slot].thread_notify_gen + 1U;
+
+        mq_table[slot] = (struct mq_descriptor){
+            .shm = shm,
+            .map_len = map_bytes,
+            .owner_token = ((uint64_t)(uint32_t)getpid() << 32) | (uint64_t)(++mq_token_seq),
+            .access_mode = acc,
+            .flags = (oflag & O_NONBLOCK) != 0 ? O_NONBLOCK : 0L,
+            .in_use = true,
+            .thread_notify_gen = next_gen,
+        };
+    }
     return (mqd_t)slot;
 
 fail:
@@ -542,10 +593,20 @@ int mq_notify(mqd_t mqdes, const struct sigevent *notification)
     }
     my_pid = getpid();
     if (notification == NULL) {
-        mq_stop_thread_notify(d);
+        uint64_t cleared_token = 0;
+
         rc = micros_posix_mq_notify_set_ex(
-            d->shm, (int64_t)my_pid, d->owner_token, false, 0, 0, 0, NULL
+            d->shm, (int64_t)my_pid, d->owner_token, false, 0, 0, 0,
+            NULL, NULL, &cleared_token
         );
+        mq_stop_thread_notify(d);
+        if (cleared_token != 0 && mq_table != NULL) {
+            for (int i = 0; i < MQ_OPEN_MAX; ++i) {
+                if (mq_table[i].in_use && mq_table[i].owner_token == cleared_token) {
+                    mq_stop_thread_notify(&mq_table[i]);
+                }
+            }
+        }
         return rc == 0 ? 0 : micros_posix_set_errno(rc);
     }
     if (notification->sigev_notify == SIGEV_SIGNAL) {
@@ -566,17 +627,17 @@ int mq_notify(mqd_t mqdes, const struct sigevent *notification)
     } else {
         return micros_posix_set_errno(EINVAL);
     }
-    seq_before = __atomic_load_n(&d->shm->notify_thread_seq, __ATOMIC_ACQUIRE);
     rc = micros_posix_mq_notify_set_ex(
-        d->shm, (int64_t)my_pid, d->owner_token, true, mode, signo, sival64, &existing_pid
+        d->shm, (int64_t)my_pid, d->owner_token, true, mode, signo, sival64,
+        &existing_pid, &seq_before, NULL
     );
     if (rc == MICROS_POSIX_EBUSY && existing_pid > 0 && existing_pid != (int64_t)my_pid) {
         int saved = errno;
         if (kill((pid_t)existing_pid, 0) == -1 && errno == ESRCH) {
             micros_posix_mq_reclaim_stale_notify(d->shm, existing_pid);
-            seq_before = __atomic_load_n(&d->shm->notify_thread_seq, __ATOMIC_ACQUIRE);
             rc = micros_posix_mq_notify_set_ex(
-                d->shm, (int64_t)my_pid, d->owner_token, true, mode, signo, sival64, &existing_pid
+                d->shm, (int64_t)my_pid, d->owner_token, true, mode, signo, sival64,
+                &existing_pid, &seq_before, NULL
             );
         }
         errno = saved;
@@ -585,23 +646,36 @@ int mq_notify(mqd_t mqdes, const struct sigevent *notification)
         return micros_posix_set_errno(rc);
     }
     if (mode == MICROS_POSIX_MQ_NOTIFY_THREAD) {
+        struct mq_notify_watcher_ctx *ctx =
+            (struct mq_notify_watcher_ctx *)malloc(sizeof(*ctx));
         pthread_attr_t wattr;
 
-        mq_stop_thread_notify(d);
+        if (ctx == NULL) {
+            micros_posix_mq_clear_owner_notify(d->shm, (int64_t)my_pid, d->owner_token);
+            return micros_posix_set_errno(ENOMEM);
+        }
+        if (d->thread_notify_active && d->thread_notify_seq == seq_before) {
+            mq_stop_thread_notify(d);
+        }
         ++d->thread_notify_gen;
         d->thread_notify_seq = seq_before;
-        d->thread_notify_fn = notification->sigev_notify_function;
-        d->thread_notify_val = notification->sigev_value;
-        if (notification->sigev_notify_attributes != NULL) {
-            d->thread_notify_has_attr = true;
-            d->thread_notify_attr = *notification->sigev_notify_attributes;
-        } else {
-            d->thread_notify_has_attr = false;
-        }
         d->thread_notify_active = true;
+        ctx->desc = d;
+        ctx->owner_token = d->owner_token;
+        ctx->my_gen = d->thread_notify_gen;
+        ctx->expect_seq = seq_before;
+        ctx->fn = notification->sigev_notify_function;
+        ctx->val = notification->sigev_value;
+        if (notification->sigev_notify_attributes != NULL) {
+            ctx->has_attr = true;
+            ctx->attr = *notification->sigev_notify_attributes;
+        } else {
+            ctx->has_attr = false;
+        }
         (void)pthread_attr_init(&wattr);
         (void)pthread_attr_setdetachstate(&wattr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&d->thread_notify_watcher, &wattr, mq_notify_watcher_main, d) != 0) {
+        if (pthread_create(&d->thread_notify_watcher, &wattr, mq_notify_watcher_main, ctx) != 0) {
+            free(ctx);
             d->thread_notify_active = false;
             micros_posix_mq_clear_owner_notify(d->shm, (int64_t)my_pid, d->owner_token);
             return micros_posix_set_errno(EAGAIN);

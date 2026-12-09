@@ -254,7 +254,7 @@ int getitimer(int which, struct itimerval *curr_value)
 }
 
 enum {
-    TIM_THREAD_ID_BASE = 0x1000,
+    TIM_THREAD_ID_BASE = 0x10000,
     TIM_THREAD_MAX = 8,
 };
 
@@ -265,6 +265,8 @@ struct tim_thread_slot {
     bool has_attr;
     bool watcher_running;
     clockid_t clockid;
+    uint32_t slot_gen;
+    uint32_t watcher_gen;
     uint32_t generation;
     uint64_t deadline_ns;
     uint64_t interval_ns;
@@ -280,7 +282,30 @@ struct tim_cb_args {
     union sigval val;
 };
 
+struct tim_watcher_args {
+    struct tim_thread_slot *slot;
+    uint32_t slot_gen;
+    uint32_t watcher_gen;
+};
+
 static struct tim_thread_slot *tim_thread_slots;
+
+static void tim_atfork_child(void)
+{
+    if (tim_thread_slots == NULL) {
+        return;
+    }
+    for (int i = 0; i < TIM_THREAD_MAX; ++i) {
+        tim_thread_slots[i].in_use = false;
+        tim_thread_slots[i].armed = false;
+        tim_thread_slots[i].watcher_running = false;
+        tim_thread_slots[i].deadline_ns = 0;
+        tim_thread_slots[i].interval_ns = 0;
+        tim_thread_slots[i].overruns = 0;
+        ++tim_thread_slots[i].slot_gen;
+        ++tim_thread_slots[i].watcher_gen;
+    }
+}
 
 static struct tim_thread_slot *tim_thread_lookup(timer_t timerid)
 {
@@ -315,39 +340,61 @@ static void *tim_notify_trampoline(void *arg)
     return NULL;
 }
 
-static void tim_dispatch_callback(const struct tim_thread_slot *s)
+static void tim_dispatch_callback(
+    void (*fn)(union sigval),
+    union sigval val,
+    bool has_attr,
+    const pthread_attr_t *notify_attr
+)
 {
     struct tim_cb_args *cb = (struct tim_cb_args *)malloc(sizeof(*cb));
     pthread_attr_t attr;
     pthread_t tid;
 
     if (cb == NULL) {
-        s->notify_fn(s->notify_val);
+        fn(val);
         return;
     }
-    cb->fn = s->notify_fn;
-    cb->val = s->notify_val;
-    if (s->has_attr) {
-        attr = s->notify_attr;
+    cb->fn = fn;
+    cb->val = val;
+    if (has_attr && notify_attr != NULL) {
+        attr = *notify_attr;
     } else {
         (void)pthread_attr_init(&attr);
     }
     (void)pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&tid, &attr, tim_notify_trampoline, cb) != 0) {
-        void (*fn)(union sigval) = cb->fn;
-        union sigval val = cb->val;
-
         free(cb);
         fn(val);
     }
 }
 
+static void tim_watcher_cleanup(void *arg)
+{
+    struct tim_watcher_args *wa = (struct tim_watcher_args *)arg;
+
+    if (wa->slot->watcher_gen == wa->watcher_gen) {
+        wa->slot->watcher_running = false;
+    }
+    free(wa);
+}
+
 static void *tim_thread_watcher(void *arg)
 {
-    struct tim_thread_slot *s = (struct tim_thread_slot *)arg;
+    struct tim_watcher_args *wa = (struct tim_watcher_args *)arg;
+    struct tim_thread_slot *s = wa->slot;
+    uint32_t my_slot_gen = wa->slot_gen;
+    uint32_t my_watcher_gen = wa->watcher_gen;
 
+    pthread_cleanup_push(tim_watcher_cleanup, wa);
     for (;;) {
-        if (!s->in_use || !s->armed) {
+        pthread_testcancel();
+        if (
+            !s->in_use
+            || s->slot_gen != my_slot_gen
+            || s->watcher_gen != my_watcher_gen
+            || !s->armed
+        ) {
             break;
         }
         uint32_t gen = s->generation;
@@ -357,6 +404,10 @@ static void *tim_thread_watcher(void *arg)
 
         if (now >= s->deadline_ns) {
             uint64_t overdue = now - s->deadline_ns;
+            void (*cb_fn)(union sigval) = s->notify_fn;
+            union sigval cb_val = s->notify_val;
+            bool cb_has_attr = s->has_attr;
+            pthread_attr_t cb_attr = s->notify_attr;
 
             if (s->interval_ns == 0) {
                 s->armed = false;
@@ -364,12 +415,28 @@ static void *tim_thread_watcher(void *arg)
                 s->overruns = 0;
             } else {
                 uint64_t missed = overdue / s->interval_ns;
+                uint64_t periods = missed + 1U;
 
                 s->overruns = missed > (uint64_t)INT32_MAX ? (int)INT32_MAX : (int)missed;
-                s->deadline_ns += (missed + 1U) * s->interval_ns;
+                if (
+                    periods == 0
+                    || periods > UINT64_MAX / s->interval_ns
+                    || UINT64_MAX - s->deadline_ns < periods * s->interval_ns
+                ) {
+                    s->armed = false;
+                    s->deadline_ns = 0;
+                    s->interval_ns = 0;
+                } else {
+                    s->deadline_ns += periods * s->interval_ns;
+                }
             }
-            tim_dispatch_callback(s);
-            if (!s->in_use || !s->armed) {
+            tim_dispatch_callback(cb_fn, cb_val, cb_has_attr, &cb_attr);
+            if (
+                !s->in_use
+                || s->slot_gen != my_slot_gen
+                || s->watcher_gen != my_watcher_gen
+                || !s->armed
+            ) {
                 break;
             }
             continue;
@@ -380,11 +447,16 @@ static void *tim_thread_watcher(void *arg)
 
         tim_ns_to_ts(step_ns, &req);
         (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &req, NULL);
-        if (!s->in_use || (s->generation != gen && !s->armed)) {
+        if (
+            !s->in_use
+            || s->slot_gen != my_slot_gen
+            || s->watcher_gen != my_watcher_gen
+            || (s->generation != gen && !s->armed)
+        ) {
             break;
         }
     }
-    s->watcher_running = false;
+    pthread_cleanup_pop(1);
     return NULL;
 }
 
@@ -424,6 +496,7 @@ int timer_create(
                 if (tim_thread_slots == NULL) {
                     return micros_posix_set_errno(ENOMEM);
                 }
+                micros_posix_time_atfork_child_hook = tim_atfork_child;
             }
             for (int i = 0; i < TIM_THREAD_MAX; ++i) {
                 if (!tim_thread_slots[i].in_use && !tim_thread_slots[i].watcher_running) {
@@ -432,12 +505,24 @@ int timer_create(
                 }
             }
             if (slot_idx < 0) {
+                for (int i = 0; i < TIM_THREAD_MAX; ++i) {
+                    if (!tim_thread_slots[i].in_use) {
+                        slot_idx = i;
+                        break;
+                    }
+                }
+            }
+            if (slot_idx < 0) {
                 return micros_posix_set_errno(EAGAIN);
             }
             struct tim_thread_slot *s = &tim_thread_slots[slot_idx];
+            uint32_t next_slot_gen = s->slot_gen + 1U;
+            uint32_t next_watcher_gen = s->watcher_gen + 1U;
 
             memset(s, 0, sizeof(*s));
             s->in_use = true;
+            s->slot_gen = next_slot_gen;
+            s->watcher_gen = next_watcher_gen;
             s->clockid = clockid;
             s->notify_fn = sevp->sigev_notify_function;
             s->notify_val = sevp->sigev_value;
@@ -519,12 +604,22 @@ int timer_settime(
         }
         s->armed = true;
         if (!s->watcher_running) {
+            struct tim_watcher_args *wa = (struct tim_watcher_args *)malloc(sizeof(*wa));
             pthread_attr_t wattr;
 
+            if (wa == NULL) {
+                s->armed = false;
+                return micros_posix_set_errno(ENOMEM);
+            }
+            ++s->watcher_gen;
+            wa->slot = s;
+            wa->slot_gen = s->slot_gen;
+            wa->watcher_gen = s->watcher_gen;
             (void)pthread_attr_init(&wattr);
             (void)pthread_attr_setdetachstate(&wattr, PTHREAD_CREATE_DETACHED);
             s->watcher_running = true;
-            if (pthread_create(&s->watcher_tid, &wattr, tim_thread_watcher, s) != 0) {
+            if (pthread_create(&s->watcher_tid, &wattr, tim_thread_watcher, wa) != 0) {
+                free(wa);
                 s->watcher_running = false;
                 s->armed = false;
                 return micros_posix_set_errno(EAGAIN);
@@ -634,6 +729,8 @@ int timer_delete(timer_t timerid)
         }
         s->in_use = false;
         s->armed = false;
+        ++s->slot_gen;
+        ++s->watcher_gen;
         ++s->generation;
         if (s->watcher_running) {
             (void)pthread_cancel(s->watcher_tid);
