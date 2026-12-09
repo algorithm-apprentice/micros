@@ -76,6 +76,12 @@ int micros_posix_raw_clock_nanosleep(
 struct micros_application_client *micros_posix_acquire_client(int *slot_out);
 void micros_posix_release_client(int slot);
 bool micros_posix_check_path(const char *path);
+bool micros_posix_resolve_dirfd(
+    int fd,
+    const char *path,
+    bool *has_dirfd_out,
+    uint32_t *dirfd_out
+);
 
 void micros_posix_stdio_init(void);
 void micros_posix_stdio_flush_all(void);

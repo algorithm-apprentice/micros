@@ -308,7 +308,7 @@ static bool invalid_pm_control_results_preserve_output(void) {
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
     result.result = MICROS_VFS_CONTROL_RESULT_OK;
-    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_QUIESCE + 1);
+    result.command = (enum micros_vfs_control_command)(MICROS_VFS_CONTROL_SYNC_CLOCK + 1);
     EXPECT_TRUE(micros_vfs_service_build_pm_control_result(&result, &message) ==
                     MICROS_VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
@@ -328,6 +328,19 @@ static bool invalid_pm_control_results_preserve_output(void) {
             && q_dec.command == MICROS_VFS_CONTROL_QUIESCE
         );
         vfs_service_test_write_u64_le(&q_msg.payload[8], 1U);
+        EXPECT_TRUE(
+            micros_vfs_service_decode_pm_control(0x1001U, &q_msg, &q_dec)
+                == MICROS_VFS_CONTROL_PROTOCOL_MALFORMED
+        );
+        vfs_service_test_write_u32_le(&q_msg.payload[4], MICROS_VFS_CONTROL_SYNC_CLOCK);
+        vfs_service_test_write_u64_le(&q_msg.payload[8], UINT64_C(0xffffffffffffff00));
+        EXPECT_TRUE(
+            micros_vfs_service_decode_pm_control(0x1001U, &q_msg, &q_dec)
+                == MICROS_VFS_CONTROL_PROTOCOL_OK
+            && q_dec.command == MICROS_VFS_CONTROL_SYNC_CLOCK
+            && q_dec.lifecycle_token == UINT64_C(0xffffffffffffff00)
+        );
+        vfs_service_test_write_u64_le(&q_msg.payload[16], 1U);
         EXPECT_TRUE(
             micros_vfs_service_decode_pm_control(0x1001U, &q_msg, &q_dec)
                 == MICROS_VFS_CONTROL_PROTOCOL_MALFORMED

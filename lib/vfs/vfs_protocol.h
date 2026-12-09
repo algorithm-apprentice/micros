@@ -12,7 +12,7 @@
 
 static inline bool micros_vfs_result_is_defined(int32_t value)
 {
-    return value >= MICROS_VFS_RESULT_READ_ONLY && value <= MICROS_VFS_RESULT_OK;
+    return value >= MICROS_VFS_RESULT_PERM && value <= MICROS_VFS_RESULT_OK;
 }
 
 static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t count)
@@ -22,13 +22,52 @@ static inline bool micros_vfs_read_timing_is_valid(uint32_t timing, uint64_t cou
 
 static inline bool micros_vfs_request_flags_are_valid(uint32_t type, uint32_t flags)
 {
-    uint32_t allowed = type == MICROS_VFS_MESSAGE_READ
-        ? MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE
-        : (type == MICROS_VFS_MESSAGE_STAT ? MICROS_VFS_STAT_NOFOLLOW
-           : (type == MICROS_VFS_MESSAGE_POLL ? MICROS_VFS_POLL_BLOCK : 0U));
+    uint32_t allowed = 0U;
 
-    return (flags & ~allowed) == 0
-        && ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0 || (flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0);
+    switch (type) {
+    case MICROS_VFS_MESSAGE_READ:
+        allowed = MICROS_VFS_READ_FLAG_NONBLOCK | MICROS_VFS_READ_FLAG_DEADLINE;
+        return (flags & ~allowed) == 0
+            && ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0
+                || (flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0);
+    case MICROS_VFS_MESSAGE_POLL:
+        allowed = MICROS_VFS_POLL_BLOCK;
+        break;
+    case MICROS_VFS_MESSAGE_DUP2:
+        allowed = MICROS_VFS_DUP2_REJECT_SAME;
+        break;
+    case MICROS_VFS_MESSAGE_OPEN:
+    case MICROS_VFS_MESSAGE_MKDIR:
+    case MICROS_VFS_MESSAGE_MKFIFO:
+    case MICROS_VFS_MESSAGE_CHDIR:
+    case MICROS_VFS_MESSAGE_UNLINK:
+    case MICROS_VFS_MESSAGE_RMDIR:
+    case MICROS_VFS_MESSAGE_TRUNCATE:
+    case MICROS_VFS_MESSAGE_ACCESS:
+    case MICROS_VFS_MESSAGE_READLINK:
+    case MICROS_VFS_MESSAGE_STATVFS:
+        allowed = MICROS_VFS_PATH_AT_DIRFD;
+        break;
+    case MICROS_VFS_MESSAGE_STAT:
+    case MICROS_VFS_MESSAGE_CHMOD:
+    case MICROS_VFS_MESSAGE_CHOWN:
+    case MICROS_VFS_MESSAGE_UTIMENS:
+        allowed = MICROS_VFS_PATH_NOFOLLOW | MICROS_VFS_PATH_AT_DIRFD;
+        break;
+    case MICROS_VFS_MESSAGE_RENAME:
+        allowed = MICROS_VFS_PATH_AT_DIRFD | MICROS_VFS_PATH_AT_DIRFD2;
+        break;
+    case MICROS_VFS_MESSAGE_LINK:
+        allowed = MICROS_VFS_PATH_NOFOLLOW | MICROS_VFS_PATH_AT_DIRFD | MICROS_VFS_PATH_AT_DIRFD2;
+        break;
+    case MICROS_VFS_MESSAGE_SYMLINK:
+        allowed = MICROS_VFS_PATH_AT_DIRFD2;
+        break;
+    default:
+        allowed = 0U;
+        break;
+    }
+    return (flags & ~allowed) == 0;
 }
 
 static inline bool micros_vfs_transfer_result_is_valid(
@@ -71,6 +110,9 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_CHOWN:
     case MICROS_VFS_MESSAGE_FCHOWN:
     case MICROS_VFS_MESSAGE_ACCESS:
+    case MICROS_VFS_MESSAGE_FCHDIR:
+    case MICROS_VFS_MESSAGE_UTIMENS:
+    case MICROS_VFS_MESSAGE_FUTIMENS:
         return descriptor == 0 && mode == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_READLINK:
         return descriptor == 0 && mode == 0 && count >= 1 && count <= MICROS_VFS_SYMLINK_MAX && position == 0;

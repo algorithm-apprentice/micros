@@ -66,11 +66,63 @@ static enum micros_pm_coordinator_error pm_tmr_read_clock(
         || backend->clock_read(backend_context, endpoint, info_out) != MICROS_SYSCALL_ABI_OK
         || info_out->version != MICROS_PM_CLOCK_INFO_VERSION
         || info_out->size != MICROS_PM_CLOCK_INFO_SIZE
-        || info_out->reserved != 0
+        || info_out->boot_ns > (uint64_t)INT64_MAX
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     return MICROS_PM_COORDINATOR_OK;
+}
+
+static enum micros_pm_coordinator_error pm_tmr_sync_vfs_clock(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    int64_t vfs_offset_ns
+)
+{
+    uint64_t sync_args[5] = {(uint64_t)vfs_offset_ns, 0, 0, 0, 0};
+    struct micros_pm_coordinator_control_result sync_res;
+
+    if (coordinator->bindings.vfs == MICROS_ENDPOINT_NONE || backend->call == NULL) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    if (pm_coordinator_vfs_exchange(
+            coordinator, backend, backend_context, MICROS_VFS_CONTROL_SYNC_CLOCK,
+            sync_args, &sync_res
+        ) != MICROS_PM_COORDINATOR_OK
+        || sync_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    return MICROS_PM_COORDINATOR_OK;
+}
+
+enum micros_pm_coordinator_error micros_pm_coordinator_sync_clock(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+)
+{
+    struct micros_pm_clock_info info;
+    int64_t off;
+    int64_t boot;
+    int64_t vfs_offset;
+    enum micros_pm_coordinator_error err;
+
+    if (coordinator == NULL || coordinator->table == NULL || backend == NULL) {
+        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+    }
+    err = pm_tmr_read_clock(backend, backend_context, 0, &info);
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    off = coordinator->table->realtime_offset_ns;
+    boot = (int64_t)info.boot_ns;
+    if (off < 0 && off < INT64_MIN + boot) {
+        vfs_offset = INT64_MIN;
+    } else {
+        vfs_offset = off - boot;
+    }
+    return pm_tmr_sync_vfs_clock(coordinator, backend, backend_context, vfs_offset);
 }
 
 static uint64_t pm_tmr_remaining_ns(
@@ -777,7 +829,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
         uint64_t real_ns;
         struct micros_ipc_message ok_reply;
 
-        if (mono_ns > (uint64_t)INT64_MAX) {
+        if (mono_ns > (uint64_t)INT64_MAX || info.boot_ns > (uint64_t)INT64_MAX - mono_ns) {
             response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
             response->reply_token = request->reply_token;
             pm_tmr_build_reply(
@@ -786,6 +838,13 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
             return MICROS_PM_COORDINATOR_OK;
         }
         table->realtime_offset_ns = (int64_t)target_ns - (int64_t)mono_ns;
+        err = pm_tmr_sync_vfs_clock(
+            coordinator, backend, backend_context,
+            (int64_t)target_ns - (int64_t)(mono_ns + info.boot_ns)
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
         real_ns = pm_tmr_realtime_ns(mono_ns, table->realtime_offset_ns);
         pm_tmr_build_reply(MICROS_PM_MESSAGE_CLOCK, MICROS_PM_RESULT_OK, 0, 0, 0, &ok_reply);
         if (pm_tmr_any_expired(table, mono_ns, real_ns)) {

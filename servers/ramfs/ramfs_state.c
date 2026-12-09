@@ -19,6 +19,9 @@ static bool empty_node_is_canonical(
         || node->reserved1 != 0
         || node->parent != 0
         || node->size != 0
+        || node->atime_ns != 0
+        || node->mtime_ns != 0
+        || node->ctime_ns != 0
         || node->uid != 0
         || node->gid != 0
         || !ramfs_bytes_are_zero(

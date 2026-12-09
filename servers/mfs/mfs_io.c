@@ -233,7 +233,10 @@ enum micros_mfs_result mfs_setattr(struct mfs_request *request)
     struct micros_mfs_disk_inode *inode;
     enum micros_mfs_result result;
 
-    if ((mask & ~MICROS_MFS_SETATTR_ALL_MASK) != 0 || !mfs_bytes_are_zero(payload + 28, 4)
+    if ((mask & ~MICROS_MFS_SETATTR_DEFINED_MASK) != 0 || !mfs_bytes_are_zero(payload + 28, 4)
+        || ((mask & MICROS_MFS_SETATTR_CTIME) != 0
+            && ((mask & (MICROS_MFS_SETATTR_MODE | MICROS_MFS_SETATTR_UID | MICROS_MFS_SETATTR_GID)) != 0
+                || !mfs_bytes_are_zero(payload + 24, 4)))
         || ((mask & MICROS_MFS_SETATTR_MODE) && (mode & ~MICROS_MFS_MODE_PERMISSIONS))) {
         return MICROS_MFS_RESULT_MALFORMED;
     }
@@ -245,11 +248,15 @@ enum micros_mfs_result mfs_setattr(struct mfs_request *request)
     if (inode == NULL) {
         return MICROS_MFS_RESULT_IO;
     }
-    if (mask & MICROS_MFS_SETATTR_MODE) {
-        inode->mode = (inode->mode & MICROS_MFS_MODE_TYPE_MASK) | mode;
-    }
-    if (mask & MICROS_MFS_SETATTR_UID) {
-        inode->uid = mfs_read_u32_le(payload + 20);
+    if (mask & MICROS_MFS_SETATTR_CTIME) {
+        inode->ctime = mfs_read_u64_le(payload + 16);
+    } else {
+        if (mask & MICROS_MFS_SETATTR_MODE) {
+            inode->mode = (inode->mode & MICROS_MFS_MODE_TYPE_MASK) | mode;
+        }
+        if (mask & MICROS_MFS_SETATTR_UID) {
+            inode->uid = mfs_read_u32_le(payload + 20);
+        }
     }
     if (mask & MICROS_MFS_SETATTR_GID) {
         inode->gid = mfs_read_u32_le(payload + 24);

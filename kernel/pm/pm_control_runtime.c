@@ -349,7 +349,7 @@ enum micros_syscall_abi_result micros_pm_control_runtime_clock_read(
         .size = MICROS_PM_CLOCK_INFO_SIZE,
         .monotonic_ns = pm_ticks_to_ns(elapsed),
         .process_cpu_ns = process_cpu_ns,
-        .reserved = 0,
+        .boot_ns = pm_ticks_to_ns(pm_clock_boot_counter),
     };
     return MICROS_SYSCALL_ABI_OK;
 }

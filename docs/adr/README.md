@@ -213,3 +213,4 @@ to make the project appear more consistent than it was.
 | [0195](0195-posix-wchar-wctype-iconv-and-utf8-locale.md) | POSIX.1-2024 wide/multibyte characters, wide character classification, character-set conversion, and C.UTF-8 locale | Accepted |
 | [0196](0196-complete-posix-2024-base-utilities-and-full-conformance.md) | Complete POSIX.1-2024 Base utilities and full conformance milestone | Accepted |
 | [0197](0197-statvfs-process-priority-and-complete-posix-2024-conformance.md) | Service-backed `statvfs`, process priority, and mandatory Base audit | Accepted |
+| [0198](0198-dirfd-at-syscalls-timestamps-and-atomic-flags.md) | Directory-relative `*at()` VFS interfaces, file timestamps, `fchdir`, and atomic flag syscalls | Accepted |

@@ -1,6 +1,7 @@
 #include "lib/posix/posix_internal.h"
 
 #include <assert.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -80,6 +81,32 @@ bool micros_posix_check_path(const char *path)
         errno = ENOENT;
         return false;
     }
+    return true;
+}
+
+bool micros_posix_resolve_dirfd(
+    int fd,
+    const char *path,
+    bool *has_dirfd_out,
+    uint32_t *dirfd_out
+)
+{
+    if (path != NULL && path[0] == '/') {
+        *has_dirfd_out = false;
+        *dirfd_out = 0;
+        return true;
+    }
+    if (fd == AT_FDCWD) {
+        *has_dirfd_out = false;
+        *dirfd_out = 0;
+        return true;
+    }
+    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        errno = EBADF;
+        return false;
+    }
+    *has_dirfd_out = true;
+    *dirfd_out = (uint32_t)fd;
     return true;
 }
 

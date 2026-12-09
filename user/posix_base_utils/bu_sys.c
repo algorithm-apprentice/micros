@@ -230,13 +230,13 @@ int bu_cmd_tty(int argc, char **argv)
 
 static unsigned long stty_speed_to_baud(speed_t sp)
 {
-    static const struct { speed_t code; unsigned long baud; } tab[] = {
+    static const struct { uint16_t code; uint16_t baud; } tab[] = {
         {B0, 0}, {B50, 50}, {B75, 75}, {B110, 110}, {B134, 134}, {B150, 150},
         {B200, 200}, {B300, 300}, {B600, 600}, {B1200, 1200}, {B1800, 1800},
         {B2400, 2400}, {B4800, 4800}, {B9600, 9600}, {B19200, 19200}, {B38400, 38400},
     };
     for (size_t i = 0; i < sizeof(tab) / sizeof(tab[0]); ++i) {
-        if (tab[i].code == sp) return tab[i].baud;
+        if ((speed_t)tab[i].code == sp) return (unsigned long)tab[i].baud;
     }
     return 38400UL;
 }

@@ -40,6 +40,9 @@ struct vfs_test_node {
     uint16_t parent;
     uint16_t name_length;
     uint64_t size;
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
+    uint64_t ctime_ns;
     uint8_t name[MICROS_RAMFS_NAME_MAX];
     uint8_t data[VFS_TEST_NODE_DATA_CAPACITY];
 };

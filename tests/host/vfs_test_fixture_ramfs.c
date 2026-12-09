@@ -1049,10 +1049,34 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         if ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0) {
             node->gid = request->gid;
         }
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0) {
+            node->atime_ns = request->atime_ns;
+        }
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0) {
+            node->mtime_ns = request->mtime_ns;
+        }
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+            node->ctime_ns = request->ctime_ns;
+        }
         response->node = request->node;
         response->file_size = node->size;
         response->mode = node->mode;
         response->position = (uint64_t)node->uid | ((uint64_t)node->gid << 32);
+        result = MICROS_RAMFS_RESULT_OK;
+        break;
+    }
+    case MICROS_VFS_RAMFS_STAT_META: {
+        struct vfs_test_node *node = resolve_node(fixture, request->node);
+
+        if (node == NULL || node->backend_references == 0) {
+            result = MICROS_RAMFS_RESULT_NODE;
+            break;
+        }
+        response->node = node->atime_ns;
+        response->file_size = node->mtime_ns;
+        response->position = node->ctime_ns;
+        response->count = node->unlinked ? 0U : (mode_is_directory(node->mode) ? 2U : 1U);
+        response->mode = node->mode;
         result = MICROS_RAMFS_RESULT_OK;
         break;
     }

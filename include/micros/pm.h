@@ -271,7 +271,7 @@ struct micros_pm_clock_info {
     uint32_t size;
     uint64_t monotonic_ns;
     uint64_t process_cpu_ns;
-    uint64_t reserved;
+    uint64_t boot_ns;
 };
 
 struct micros_pm_rusage_snapshot {
@@ -312,7 +312,7 @@ _Static_assert(
         && offsetof(struct micros_pm_clock_info, size) == 4
         && offsetof(struct micros_pm_clock_info, monotonic_ns) == 8
         && offsetof(struct micros_pm_clock_info, process_cpu_ns) == 16
-        && offsetof(struct micros_pm_clock_info, reserved) == 24,
+        && offsetof(struct micros_pm_clock_info, boot_ns) == 24,
     "PM clock info offsets changed"
 );
 

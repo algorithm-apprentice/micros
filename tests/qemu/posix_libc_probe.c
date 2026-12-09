@@ -231,6 +231,236 @@ static int check_core_libc(void)
     return 1;
 }
 
+static int ts_ge(struct timespec a, struct timespec b)
+{
+    return a.tv_sec > b.tv_sec || (a.tv_sec == b.tv_sec && a.tv_nsec >= b.tv_nsec);
+}
+
+static int ts_between(struct timespec v, struct timespec lo, struct timespec hi)
+{
+    return ts_ge(v, lo) && ts_ge(hi, v);
+}
+
+static __attribute__((noinline)) int check_dirfd_at_and_atomic_flags(void)
+{
+    int d1 = -1;
+    int d2 = -1;
+    int fd = -1;
+    int pfd[2] = {-1, -1};
+    int dupfd = -1;
+    int oldcwd = -1;
+    struct stat st;
+    char buf[64];
+    char cwd[64];
+    struct timespec ts[2];
+
+    oldcwd = open(".", O_RDONLY | O_DIRECTORY);
+    if (oldcwd < 0 || mkdir("/at1", 0755) != 0 || mkdir("/at2", 0755) != 0) {
+        goto fail;
+    }
+    d1 = open("/at1", O_SEARCH | O_DIRECTORY);
+    d2 = open("/at2", O_RDONLY | O_DIRECTORY);
+    if (d1 < 0 || d2 < 0) {
+        goto fail;
+    }
+
+    /* 1. openat, mkdirat, mkfifoat, symlinkat, readlinkat, fstatat, absolute ignores dirfd */
+    fd = openat(d1, "f1", O_RDWR | O_CREAT | O_EXCL, 0644);
+    if (fd < 0) {
+        goto fail;
+    }
+    errno = 0;
+    if (openat(29, "f1", O_RDONLY) != -1 || errno != EBADF) {
+        goto fail;
+    }
+    errno = 0;
+    if (openat(fd, "f1", O_RDONLY) != -1 || errno != ENOTDIR) {
+        goto fail;
+    }
+    if (fstatat(29, "/at1/f1", &st, 0) != 0 || !S_ISREG(st.st_mode) || st.st_size != 0) {
+        goto fail;
+    }
+    if (mkdirat(d1, "sub", 0755) != 0 || mkfifoat(d1, "fifo", 0640) != 0
+        || symlinkat("f1", d1, "sym") != 0) {
+        goto fail;
+    }
+    memset(buf, 0, sizeof(buf));
+    if (readlinkat(d1, "sym", buf, sizeof(buf)) != 2 || memcmp(buf, "f1", 2) != 0
+        || readlinkat(d1, "sym", buf, 0) != 0) {
+        goto fail;
+    }
+    if (fstatat(d1, "sym", &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISLNK(st.st_mode)
+        || fstatat(d1, "sym", &st, 0) != 0 || !S_ISREG(st.st_mode)) {
+        goto fail;
+    }
+
+    /* 2. fchmodat (0 & AT_SYMLINK_NOFOLLOW), fchownat, lchown, faccessat, linkat validation */
+    errno = 0;
+    if (fchmodat(d1, "sym", 0600, AT_SYMLINK_NOFOLLOW) != -1 || errno != ENOTSUP) {
+        goto fail;
+    }
+    if (fchmodat(d1, "f1", 0640, AT_SYMLINK_NOFOLLOW) != 0
+        || fstatat(d1, "f1", &st, 0) != 0 || (st.st_mode & 0777U) != 0640U) {
+        goto fail;
+    }
+    if (fchownat(d1, "sym", 123, 456, AT_SYMLINK_NOFOLLOW) != 0
+        || fstatat(d1, "sym", &st, AT_SYMLINK_NOFOLLOW) != 0
+        || st.st_uid != 123 || st.st_gid != 456
+        || lchown("/at1/sym", 0, 0) != 0) {
+        goto fail;
+    }
+    if (faccessat(d1, "f1", R_OK | W_OK, AT_EACCESS) != 0) {
+        goto fail;
+    }
+    errno = 0;
+    if (faccessat(d1, "f1", R_OK, 0x1000) != -1 || errno != EINVAL) {
+        goto fail;
+    }
+    errno = 0;
+    if (linkat(d1, "f1", d2, "h1", 0x1000) != -1 || errno != EINVAL) {
+        goto fail;
+    }
+
+    /* 3. utimensat + futimens + authoritative VFS clock + clock_settime sync + ctime */
+    {
+        struct timespec set_t = {1700005000, 0};
+        struct timespec before = {0};
+        struct timespec after = {0};
+        struct timespec past_ts[2] = {{1000, 123456789L}, {2000, 987654321L}};
+        struct timespec fut_ts[2] = {{0, UTIME_OMIT}, {1900000000, 555555555L}};
+        struct timespec sym_ts[2] = {{1700004000, 111L}, {1700004001, 222L}};
+
+        if (clock_settime(CLOCK_REALTIME, &set_t) != 0
+            || clock_gettime(CLOCK_REALTIME, &before) != 0
+            || utimensat(d1, "f1", past_ts, 0) != 0
+            || clock_gettime(CLOCK_REALTIME, &after) != 0
+            || fstatat(d1, "f1", &st, 0) != 0
+            || st.st_atim.tv_sec != 1000 || st.st_atim.tv_nsec != 123456789L
+            || st.st_mtim.tv_sec != 2000 || st.st_mtim.tv_nsec != 987654321L
+            || !ts_between(st.st_ctim, before, after)
+            || clock_gettime(CLOCK_REALTIME, &before) != 0
+            || futimens(fd, fut_ts) != 0
+            || clock_gettime(CLOCK_REALTIME, &after) != 0
+            || fstat(fd, &st) != 0
+            || st.st_atim.tv_sec != 1000 || st.st_mtim.tv_sec != 1900000000
+            || !ts_between(st.st_ctim, before, after)
+            || utimensat(d1, "sym", sym_ts, AT_SYMLINK_NOFOLLOW) != 0
+            || fstatat(d1, "sym", &st, AT_SYMLINK_NOFOLLOW) != 0
+            || st.st_atim.tv_sec != 1700004000 || st.st_mtim.tv_sec != 1700004001
+            || unlinkat(d1, "sym", 0) != 0
+            || clock_gettime(CLOCK_REALTIME, &before) != 0
+            || utimensat(d1, "f1", NULL, 0) != 0
+            || clock_gettime(CLOCK_REALTIME, &after) != 0
+            || fstat(fd, &st) != 0
+            || !ts_between(st.st_atim, before, after)
+            || !ts_between(st.st_mtim, before, after)
+            || !ts_between(st.st_ctim, before, after)) {
+            goto fail;
+        }
+    }
+    ts[0].tv_sec = 0;
+    ts[0].tv_nsec = 1000000000L;
+    ts[1].tv_sec = 0;
+    ts[1].tv_nsec = 0;
+    errno = 0;
+    if (futimens(fd, ts) != -1 || errno != EINVAL) {
+        goto fail;
+    }
+
+    /* 4. O_SEARCH/O_EXEC F_GETFL + fdopendir EBADF/OK + read EBADF + fchdir + unlink nlink == 0 */
+    if ((fcntl(d1, F_GETFL) & O_ACCMODE) != O_SEARCH
+        || (errno = 0, fdopendir(d1) != NULL || errno != EBADF)) {
+        goto fail;
+    }
+    {
+        int rd1 = open("/at1", O_RDONLY | O_DIRECTORY);
+        int xf = openat(d1, "f1", O_EXEC);
+        DIR *dp;
+        struct dirent *de;
+        int found_f1 = 0;
+
+        if (rd1 < 0 || xf >= 0 || errno != EACCES
+            || fchmodat(d1, "f1", 0755, 0) != 0 || (xf = openat(d1, "f1", O_EXEC)) < 0
+            || (fcntl(xf, F_GETFL) & O_ACCMODE) != O_EXEC
+            || (errno = 0, read(xf, buf, 1) != -1 || errno != EBADF)
+            || close(xf) != 0) {
+            if (xf >= 0) {
+                (void)close(xf);
+            }
+            if (rd1 >= 0) {
+                (void)close(rd1);
+            }
+            goto fail;
+        }
+        dp = fdopendir(rd1);
+        if (dp == NULL || dirfd(dp) != rd1) {
+            (void)close(rd1);
+            goto fail;
+        }
+        while ((de = readdir(dp)) != NULL) {
+            if (strcmp(de->d_name, "f1") == 0) {
+                found_f1 = 1;
+            }
+        }
+        if (closedir(dp) != 0 || !found_f1) {
+            goto fail;
+        }
+    }
+    errno = 0;
+    if (fchdir(fd) != -1 || errno != ENOTDIR
+        || fchdir(d1) != 0 || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, "/at1") != 0
+        || fchdir(oldcwd) != 0
+        || renameat(d1, "fifo", d2, "fifo_moved") != 0
+        || unlinkat(d2, "fifo_moved", 0) != 0
+        || unlinkat(d1, "sub", AT_REMOVEDIR) != 0
+        || unlinkat(d1, "f1", 0) != 0
+        || fstat(fd, &st) != 0 || st.st_nlink != 0) {
+        goto fail;
+    }
+
+    /* 5. pipe2(O_CLOEXEC | O_CLOFORK | O_NONBLOCK) & dup3(O_CLOEXEC | O_CLOFORK) */
+    if (pipe2(pfd, O_CLOEXEC | O_CLOFORK | O_NONBLOCK) != 0
+        || fcntl(pfd[0], F_GETFD) != (FD_CLOEXEC | FD_CLOFORK)
+        || fcntl(pfd[1], F_GETFD) != (FD_CLOEXEC | FD_CLOFORK)
+        || (fcntl(pfd[0], F_GETFL) & O_NONBLOCK) == 0
+        || (errno = 0, read(pfd[0], buf, 1) != -1 || errno != EAGAIN)) {
+        goto fail;
+    }
+    errno = 0;
+    if (dup3(pfd[0], pfd[0], 0) != -1 || errno != EINVAL) {
+        goto fail;
+    }
+    dupfd = dup3(pfd[0], 24, O_CLOEXEC | O_CLOFORK);
+    if (dupfd != 24 || fcntl(dupfd, F_GETFD) != (FD_CLOEXEC | FD_CLOFORK)) {
+        goto fail;
+    }
+
+    (void)close(dupfd);
+    (void)close(pfd[0]);
+    (void)close(pfd[1]);
+    (void)close(fd);
+    (void)close(d1);
+    (void)close(d2);
+    (void)close(oldcwd);
+    if (rmdir("/at1") != 0 || rmdir("/at2") != 0) {
+        return 0;
+    }
+    return 1;
+
+fail:
+    if (dupfd >= 0) (void)close(dupfd);
+    if (pfd[0] >= 0) (void)close(pfd[0]);
+    if (pfd[1] >= 0) (void)close(pfd[1]);
+    if (fd >= 0) (void)close(fd);
+    if (d1 >= 0) (void)close(d1);
+    if (d2 >= 0) (void)close(d2);
+    if (oldcwd >= 0) {
+        (void)fchdir(oldcwd);
+        (void)close(oldcwd);
+    }
+    return 0;
+}
+
 static int check_fs_and_errno(void)
 {
     int pfd[2];
@@ -377,6 +607,9 @@ static int check_fs_and_errno(void)
         if (fd < 0 || close(fd) != 0 || stat("/pdir/created", &st) != 0 || !S_ISREG(st.st_mode)) {
             return 0;
         }
+        if (unlink("/pdir/dangle") != 0 || unlink("/pdir/created") != 0 || unlink("/pdir/slink") != 0) {
+            return 0;
+        }
         if (
             symlink("/pdir/cyc", "/pdir/cyc") != 0
             || (errno = 0, stat("/pdir/cyc", &st) != -1 || errno != ELOOP)
@@ -405,13 +638,7 @@ static int check_fs_and_errno(void)
         if (waitpid(cpid, &cstatus, 0) != cpid || !WIFEXITED(cstatus) || WEXITSTATUS(cstatus) != 0) {
             return 0;
         }
-        if (
-            unlink("/dlink") != 0
-            || unlink("/pdir2/pt_sym") != 0
-            || unlink("/pdir2/dangle") != 0
-            || unlink("/pdir2/created") != 0
-            || unlink("/pdir2/slink") != 0
-        ) {
+        if (unlink("/dlink") != 0 || unlink("/pdir2/pt_sym") != 0) {
             return 0;
         }
         /* 5. Advisory fcntl byte-range record locks (F_GETLK/F_SETLK/F_SETLKW, EDEADLK,
@@ -748,6 +975,7 @@ static int check_fs_and_errno(void)
         || strcmp(cwd, "/etc") != 0
         || unlink("/pdir2/item") != 0
         || rmdir("/pdir2") != 0
+        || !check_dirfd_at_and_atomic_flags()
     ) {
         return 0;
     }

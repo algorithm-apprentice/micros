@@ -1,6 +1,7 @@
 #ifndef MICROS_APPLICATION_CLIENT_H
 #define MICROS_APPLICATION_CLIENT_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -167,6 +168,16 @@ enum micros_application_client_error micros_application_getppid(
     enum micros_pm_result *result
 );
 
+enum micros_application_client_error micros_application_openat(
+    struct micros_application_client *client,
+    bool has_dirfd,
+    uint32_t dirfd,
+    const char *path,
+    uint32_t flags,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+
 enum micros_application_client_error micros_application_open(
     struct micros_application_client *client,
     const char *path,
@@ -180,7 +191,10 @@ enum micros_application_client_error micros_application_close(
     struct micros_application_vfs_result *result
 );
 
-/* Flags for PIPE, DUP and DUP2 use MICROS_VFS_FD_CLOEXEC. */
+/* Flags for PIPE, DUP and DUP2 use MICROS_VFS_FD_CLOEXEC / MICROS_VFS_FD_CLOFORK. */
+enum micros_application_client_error micros_application_pipe_flags(
+    uint32_t fd_flags, uint32_t open_flags, struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_pipe(
     uint32_t flags, struct micros_application_vfs_result *result
 );
@@ -188,6 +202,9 @@ enum micros_application_client_error micros_application_dup(
     uint32_t descriptor, uint32_t minimum, uint32_t flags, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_dup2(
+    uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_dup3(
     uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_fcntl(
@@ -219,11 +236,24 @@ enum micros_application_client_error micros_application_lseek(
 enum micros_application_client_error micros_application_fstat(
     uint32_t descriptor, struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_fstat_info(
+    struct micros_application_client *client, uint32_t descriptor,
+    struct micros_vfs_stat_info *info_out, struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_stat(
     struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_lstat(
     struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_statat_info(
+    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, bool nofollow, struct micros_vfs_stat_info *info_out,
+    struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_mkdirat(
+    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, uint32_t mode, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_mkdir(
     struct micros_application_client *client, const char *path, uint32_t mode,
@@ -233,9 +263,20 @@ enum micros_application_client_error micros_application_chdir(
     struct micros_application_client *client, const char *path,
     struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_fchdir(
+    uint32_t descriptor, struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_mkfifoat(
+    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, uint32_t mode, struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_mkfifo(
     struct micros_application_client *client, const char *path, uint32_t mode,
     struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_unlinkat(
+    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, bool remove_dir, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_unlink(
     struct micros_application_client *client, const char *path,
@@ -245,17 +286,38 @@ enum micros_application_client_error micros_application_rmdir(
     struct micros_application_client *client, const char *path,
     struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_renameat(
+    struct micros_application_client *client,
+    bool has_old_dirfd, uint32_t old_dirfd, const char *old_path,
+    bool has_new_dirfd, uint32_t new_dirfd, const char *new_path,
+    struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_rename(
     struct micros_application_client *client, const char *old_path, const char *new_path,
     struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_linkat(
+    struct micros_application_client *client,
+    bool has_old_dirfd, uint32_t old_dirfd, const char *old_path,
+    bool has_new_dirfd, uint32_t new_dirfd, const char *new_path,
+    bool nofollow, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_link(
     struct micros_application_client *client, const char *old_path, const char *new_path,
     struct micros_application_vfs_result *result
 );
+enum micros_application_client_error micros_application_symlinkat(
+    struct micros_application_client *client, const char *target,
+    bool has_dirfd, uint32_t dirfd, const char *link_path,
+    struct micros_application_vfs_result *result
+);
 enum micros_application_client_error micros_application_symlink(
     struct micros_application_client *client, const char *target, const char *link_path,
     struct micros_application_vfs_result *result
+);
+enum micros_application_client_error micros_application_readlinkat(
+    struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
+    const char *path, size_t count, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_readlink(
     struct micros_application_client *client, const char *path, size_t count,
@@ -512,6 +574,16 @@ enum micros_application_client_error micros_application_umask(
     struct micros_application_vfs_result *result
 );
 
+enum micros_application_client_error micros_application_fchmodat(
+    struct micros_application_client *client,
+    bool has_dirfd,
+    uint32_t dirfd,
+    const char *path,
+    uint32_t mode,
+    bool nofollow,
+    struct micros_application_vfs_result *result
+);
+
 enum micros_application_client_error micros_application_chmod(
     struct micros_application_client *client,
     const char *path,
@@ -522,6 +594,17 @@ enum micros_application_client_error micros_application_chmod(
 enum micros_application_client_error micros_application_fchmod(
     uint32_t descriptor,
     uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_fchownat(
+    struct micros_application_client *client,
+    bool has_dirfd,
+    uint32_t dirfd,
+    const char *path,
+    uint32_t uid,
+    uint32_t gid,
+    bool nofollow,
     struct micros_application_vfs_result *result
 );
 
@@ -540,10 +623,35 @@ enum micros_application_client_error micros_application_fchown(
     struct micros_application_vfs_result *result
 );
 
+enum micros_application_client_error micros_application_faccessat(
+    struct micros_application_client *client,
+    bool has_dirfd,
+    uint32_t dirfd,
+    const char *path,
+    uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+
 enum micros_application_client_error micros_application_access(
     struct micros_application_client *client,
     const char *path,
     uint32_t mode,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_utimensat(
+    struct micros_application_client *client,
+    bool has_dirfd,
+    uint32_t dirfd,
+    const char *path,
+    bool nofollow,
+    const struct micros_vfs_utimens *utimens,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_futimens(
+    uint32_t descriptor,
+    const struct micros_vfs_utimens *utimens,
     struct micros_application_vfs_result *result
 );
 

@@ -20,6 +20,8 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     }
     if (acc == O_RDONLY) {
         out |= MICROS_VFS_OPEN_READ;
+    } else if (acc == O_EXEC) {
+        out |= MICROS_VFS_OPEN_EXEC;
     } else if (acc == O_WRONLY) {
         out |= MICROS_VFS_OPEN_WRITE;
     } else if (acc == O_RDWR) {
@@ -66,8 +68,11 @@ static int fcn_reverse_fl(uint32_t vfs_flags)
     int out = 0;
     bool r = (vfs_flags & MICROS_VFS_OPEN_READ) != 0;
     bool w = (vfs_flags & MICROS_VFS_OPEN_WRITE) != 0;
+    bool x = (vfs_flags & MICROS_VFS_OPEN_EXEC) != 0;
 
-    if (r && w) {
+    if (x) {
+        out = O_EXEC;
+    } else if (r && w) {
         out = O_RDWR;
     } else if (w) {
         out = O_WRONLY;
@@ -83,10 +88,11 @@ static int fcn_reverse_fl(uint32_t vfs_flags)
     return out;
 }
 
-int open(const char *path, int oflag, ...)
+static int fcn_open_impl(int dirfd_arg, const char *path, int oflag, mode_t mode)
 {
     uint32_t vfs_flags = 0;
-    mode_t mode = 0;
+    bool has_dirfd = false;
+    uint32_t dirfd = 0;
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
     struct micros_application_client *client;
@@ -95,9 +101,31 @@ int open(const char *path, int oflag, ...)
     if (!micros_posix_check_path(path)) {
         return -1;
     }
+    if (!micros_posix_resolve_dirfd(dirfd_arg, path, &has_dirfd, &dirfd)) {
+        return -1;
+    }
     if (!fcn_translate_open_flags(oflag, &vfs_flags)) {
         return micros_posix_set_errno(EINVAL);
     }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_openat(
+        client, has_dirfd, dirfd, path, vfs_flags,
+        (oflag & O_CREAT) != 0 ? (mode & UINT32_C(0777)) : 0U, &res
+    );
+    micros_posix_release_client(slot);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        return micros_posix_fail_vfs(err, res.result);
+    }
+    return (int)res.descriptor;
+}
+
+int open(const char *path, int oflag, ...)
+{
+    mode_t mode = 0;
+
     if ((oflag & O_CREAT) != 0) {
         va_list ap;
 
@@ -105,16 +133,21 @@ int open(const char *path, int oflag, ...)
         mode = (mode_t)va_arg(ap, unsigned int);
         va_end(ap);
     }
-    client = micros_posix_acquire_client(&slot);
-    if (client == NULL) {
-        return -1;
+    return fcn_open_impl(AT_FDCWD, path, oflag, mode);
+}
+
+int openat(int fd, const char *path, int oflag, ...)
+{
+    mode_t mode = 0;
+
+    if ((oflag & O_CREAT) != 0) {
+        va_list ap;
+
+        va_start(ap, oflag);
+        mode = (mode_t)va_arg(ap, unsigned int);
+        va_end(ap);
     }
-    err = micros_application_open(client, path, vfs_flags, mode & UINT32_C(0777), &res);
-    micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
-        return micros_posix_fail_vfs(err, res.result);
-    }
-    return (int)res.descriptor;
+    return fcn_open_impl(fd, path, oflag, mode);
 }
 
 int creat(const char *path, mode_t mode)
