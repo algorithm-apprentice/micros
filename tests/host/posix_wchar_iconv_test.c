@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int g_failures = 0;
@@ -127,6 +128,32 @@ static void test_mbsnrtowcs_wcsnrtombs(void)
     /* Finish remaining characters */
     EXPECT_TRUE(micros_wcsnrtombs_core(mbuf, &wsrc, SIZE_MAX, sizeof(mbuf), &st, true, &err) == 4U);
     EXPECT_TRUE(wsrc == NULL && strcmp(mbuf, "\xE2\x82\xAC!") == 0);
+
+    /* Regression: len == 0 and exact-fit must NOT dereference past len or trigger spurious EILSEQ */
+    {
+        const int32_t with_bad[3] = {'A', 0xD800, 0};
+        const int32_t *s0 = with_bad;
+
+        err = 0;
+        EXPECT_TRUE(micros_wcsnrtombs_core(mbuf, &s0, 3, 0, &st, true, &err) == 0U);
+        EXPECT_TRUE(err == 0 && s0 == with_bad);
+
+        s0 = with_bad;
+        EXPECT_TRUE(micros_wcsnrtombs_core(mbuf, &s0, 3, 1, &st, true, &err) == 1U);
+        EXPECT_TRUE(err == 0 && mbuf[0] == 'A' && s0 == &with_bad[1]);
+
+        /* Exact-fit 1-element heap buffer under ASan: must not read element [1]! */
+        int32_t *one = (int32_t *)malloc(sizeof(int32_t));
+        EXPECT_TRUE(one != NULL);
+        if (one != NULL) {
+            const int32_t *sp = one;
+
+            one[0] = 'Z';
+            EXPECT_TRUE(micros_wcsnrtombs_core(mbuf, &sp, SIZE_MAX, 1, &st, true, &err) == 1U);
+            EXPECT_TRUE(mbuf[0] == 'Z' && sp == one + 1);
+            free(one);
+        }
+    }
 }
 
 static void test_wctype_and_wcwidth(void)

@@ -73,15 +73,13 @@ static bool plc_parse_locale_name(int category, const char *locale, bool *utf8_o
     }
     if (eff[0] == '\0') {
         static const char *const cat_envs[7] = {
-            "LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_MONETARY",
+            "LC_CTYPE", "LC_COLLATE", "LC_CTYPE", "LC_MONETARY",
             "LC_NUMERIC", "LC_TIME", "LC_MESSAGES",
         };
         const char *v = getenv("LC_ALL");
 
-        if (v == NULL || v[0] == '\0') {
-            if (category > LC_ALL && category <= LC_MESSAGES) {
-                v = getenv(cat_envs[category]);
-            }
+        if ((v == NULL || v[0] == '\0') && category >= LC_ALL && category <= LC_MESSAGES) {
+            v = getenv(cat_envs[category]);
         }
         if (v == NULL || v[0] == '\0') {
             v = getenv("LANG");
@@ -96,9 +94,7 @@ static bool plc_parse_locale_name(int category, const char *locale, bool *utf8_o
         strcmp(eff, "C.UTF-8") == 0
         || strcmp(eff, "C.utf8") == 0
         || strcmp(eff, "POSIX.UTF-8") == 0
-        || strcmp(eff, "UTF-8") == 0
-        || strstr(eff, ".UTF-8") != NULL
-        || strstr(eff, ".utf8") != NULL
+        || strcmp(eff, "POSIX.utf8") == 0
     ) {
         *utf8_out = true;
         return true;
@@ -123,10 +119,13 @@ bool micros_posix_locale_is_utf8(void)
 
 bool micros_posix_locale_obj_is_utf8(struct __micros_locale *loc)
 {
-    if (loc == NULL || loc == LC_GLOBAL_LOCALE) {
-        return plc_global_utf8;
+    if (loc == &plc_locale_utf8) {
+        return true;
     }
-    return loc->utf8;
+    if (loc == &plc_locale_c) {
+        return false;
+    }
+    return plc_global_utf8;
 }
 
 size_t __micros_mb_cur_max(void)
@@ -166,14 +165,41 @@ locale_t newlocale(int category_mask, const char *locale, locale_t base)
         errno = EINVAL;
         return (locale_t)0;
     }
-    if (!plc_parse_locale_name(LC_CTYPE, locale, &utf8)) {
-        errno = ENOENT;
+    if (base != (locale_t)0 && base != &plc_locale_c && base != &plc_locale_utf8) {
+        errno = EINVAL;
         return (locale_t)0;
     }
-    if ((category_mask & LC_CTYPE_MASK) == 0) {
-        utf8 = (base != NULL && base != LC_GLOBAL_LOCALE) ? base->utf8 : false;
+    if (category_mask == 0) {
+        return base != (locale_t)0 ? base : &plc_locale_c;
     }
-    return utf8 ? &plc_locale_utf8 : &plc_locale_c;
+    {
+        static const struct {
+            int mask;
+            int cat;
+        } cats[] = {
+            {LC_COLLATE_MASK, LC_COLLATE},
+            {LC_CTYPE_MASK, LC_CTYPE},
+            {LC_MONETARY_MASK, LC_MONETARY},
+            {LC_NUMERIC_MASK, LC_NUMERIC},
+            {LC_TIME_MASK, LC_TIME},
+            {LC_MESSAGES_MASK, LC_MESSAGES},
+        };
+        bool ctype_utf8 = (base == &plc_locale_utf8);
+
+        for (size_t i = 0; i < sizeof(cats) / sizeof(cats[0]); ++i) {
+            if ((category_mask & cats[i].mask) == 0) {
+                continue;
+            }
+            if (!plc_parse_locale_name(cats[i].cat, locale, &utf8)) {
+                errno = ENOENT;
+                return (locale_t)0;
+            }
+            if (cats[i].cat == LC_CTYPE) {
+                ctype_utf8 = utf8;
+            }
+        }
+        return ctype_utf8 ? &plc_locale_utf8 : &plc_locale_c;
+    }
 }
 
 locale_t duplocale(locale_t locobj)

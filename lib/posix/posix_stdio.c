@@ -211,7 +211,8 @@ bool micros_posix_stdio_wide_state(
     uint32_t **flags_out,
     uint32_t *unget_wc_flag_out,
     uint32_t *err_flag_out,
-    uint32_t *eof_flag_out
+    uint32_t *eof_flag_out,
+    uint32_t *write_flag_out
 )
 {
     if (stream == NULL || (stream->flags & SIO_FLAG_OPEN) == 0) {
@@ -223,6 +224,7 @@ bool micros_posix_stdio_wide_state(
     if (unget_wc_flag_out != NULL) *unget_wc_flag_out = SIO_FLAG_UNGET_WC;
     if (err_flag_out != NULL) *err_flag_out = SIO_FLAG_ERR;
     if (eof_flag_out != NULL) *eof_flag_out = SIO_FLAG_EOF;
+    if (write_flag_out != NULL) *write_flag_out = SIO_FLAG_WRITE;
     return true;
 }
 
@@ -547,6 +549,9 @@ static __attribute__((noinline)) size_t sio_fread_unlocked(
         errno = EBADF;
         return 0;
     }
+    if (stream->orient == 0) {
+        stream->orient = -1;
+    }
     total = size * nmemb;
     if (stream->wlen > 0 && sio_flush_one_unlocked(stream) != 0) {
         return 0;
@@ -638,6 +643,9 @@ static __attribute__((noinline)) size_t sio_fwrite_unlocked(
         stream->flags |= SIO_FLAG_ERR;
         errno = EBADF;
         return 0;
+    }
+    if (stream->orient == 0) {
+        stream->orient = -1;
     }
     total = size * nmemb;
     stream->rpos = 0;
@@ -733,6 +741,9 @@ int ungetc(int c, FILE *stream)
     if (stream->unget_char >= 0) {
         rc = EOF;
     } else {
+        if (stream->orient == 0) {
+            stream->orient = -1;
+        }
         stream->unget_char = (unsigned char)c;
         stream->flags &= ~SIO_FLAG_EOF;
         rc = (unsigned char)c;

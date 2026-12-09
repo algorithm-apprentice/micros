@@ -563,11 +563,11 @@ wchar_t *wmemcpy(wchar_t *restrict ws1, const wchar_t *restrict ws2, size_t n)
 
 wchar_t *wmemmove(wchar_t *ws1, const wchar_t *ws2, size_t n)
 {
-    if (ws1 < ws2) {
+    if ((uintptr_t)ws1 < (uintptr_t)ws2) {
         for (size_t i = 0; i < n; ++i) {
             ws1[i] = ws2[i];
         }
-    } else if (ws1 > ws2) {
+    } else if ((uintptr_t)ws1 > (uintptr_t)ws2) {
         for (size_t i = n; i > 0; --i) {
             ws1[i - 1U] = ws2[i - 1U];
         }
@@ -605,56 +605,133 @@ wchar_t *wmemchr(const wchar_t *ws, wchar_t wc, size_t n)
 
 /* ---- Wide numeric conversions ---- */
 
-static size_t pw_extract_ascii_num(
+static int pw_digit_val(wchar_t wc)
+{
+    if (wc >= L'0' && wc <= L'9') return (int)(wc - L'0');
+    if (wc >= L'a' && wc <= L'z') return (int)(wc - L'a') + 10;
+    if (wc >= L'A' && wc <= L'Z') return (int)(wc - L'A') + 10;
+    return -1;
+}
+
+static bool pw_parse_uint64(
     const wchar_t *nptr,
-    char *buf,
-    size_t cap,
-    const wchar_t **start_out
+    wchar_t **endptr,
+    int base,
+    uint64_t *val_out,
+    bool *neg_out,
+    bool *overflow_out
 )
 {
     const wchar_t *p = nptr;
-    size_t len = 0;
+    bool neg = false;
+    bool overflow = false;
+    uint64_t acc = 0;
+    size_t digits = 0;
 
+    *val_out = 0;
+    *neg_out = false;
+    *overflow_out = false;
+    if (base != 0 && (base < 2 || base > 36)) {
+        errno = EINVAL;
+        if (endptr != NULL) {
+            *endptr = (wchar_t *)nptr;
+        }
+        return false;
+    }
     while (iswspace((wint_t)*p)) {
         ++p;
     }
-    *start_out = p;
-    while (len + 1U < cap && p[len] >= 0x20 && p[len] <= 0x7E) {
-        buf[len] = (char)p[len];
-        ++len;
+    if (*p == L'+') {
+        ++p;
+    } else if (*p == L'-') {
+        neg = true;
+        ++p;
     }
-    buf[len] = '\0';
-    return len;
+    if ((base == 0 || base == 16) && p[0] == L'0' && (p[1] == L'x' || p[1] == L'X')) {
+        int d = pw_digit_val(p[2]);
+
+        if (d >= 0 && d < 16) {
+            base = 16;
+            p += 2;
+        }
+    }
+    if (base == 0) {
+        base = (*p == L'0') ? 8 : 10;
+    }
+    {
+        uint64_t ubase = (uint64_t)(unsigned int)base;
+        uint64_t lim_q = UINT64_MAX / ubase;
+        uint64_t lim_r = UINT64_MAX % ubase;
+
+        for (;;) {
+            int d = pw_digit_val(*p);
+
+            if (d < 0 || d >= base) {
+                break;
+            }
+            if (acc > lim_q || (acc == lim_q && (uint64_t)d > lim_r)) {
+                overflow = true;
+            } else {
+                acc = acc * ubase + (uint64_t)d;
+            }
+            ++digits;
+            ++p;
+        }
+    }
+    if (digits == 0) {
+        if (endptr != NULL) {
+            *endptr = (wchar_t *)nptr;
+        }
+        return false;
+    }
+    if (endptr != NULL) {
+        *endptr = (wchar_t *)p;
+    }
+    *val_out = acc;
+    *neg_out = neg;
+    *overflow_out = overflow;
+    return true;
 }
 
 long long wcstoll(const wchar_t *restrict nptr, wchar_t **restrict endptr, int base)
 {
-    char buf[128];
-    const wchar_t *start = nptr;
-    char *cend = NULL;
-    long long v;
+    uint64_t acc = 0;
+    bool neg = false;
+    bool overflow = false;
 
-    (void)pw_extract_ascii_num(nptr, buf, sizeof(buf), &start);
-    v = strtoll(buf, &cend, base);
-    if (endptr != NULL) {
-        *endptr = (cend == buf) ? (wchar_t *)nptr : (wchar_t *)(start + (size_t)(cend - buf));
+    if (!pw_parse_uint64(nptr, endptr, base, &acc, &neg, &overflow)) {
+        return 0;
     }
-    return v;
+    if (neg) {
+        uint64_t max_neg = (uint64_t)LLONG_MAX + UINT64_C(1);
+
+        if (overflow || acc > max_neg) {
+            errno = ERANGE;
+            return LLONG_MIN;
+        }
+        return acc == max_neg ? LLONG_MIN : -(long long)acc;
+    }
+    if (overflow || acc > (uint64_t)LLONG_MAX) {
+        errno = ERANGE;
+        return LLONG_MAX;
+    }
+    return (long long)acc;
 }
 
 unsigned long long wcstoull(const wchar_t *restrict nptr, wchar_t **restrict endptr, int base)
 {
-    char buf[128];
-    const wchar_t *start = nptr;
-    char *cend = NULL;
-    unsigned long long v;
+    uint64_t acc = 0;
+    bool neg = false;
+    bool overflow = false;
 
-    (void)pw_extract_ascii_num(nptr, buf, sizeof(buf), &start);
-    v = strtoull(buf, &cend, base);
-    if (endptr != NULL) {
-        *endptr = (cend == buf) ? (wchar_t *)nptr : (wchar_t *)(start + (size_t)(cend - buf));
+    if (!pw_parse_uint64(nptr, endptr, base, &acc, &neg, &overflow)) {
+        return 0;
     }
-    return v;
+    if (overflow) {
+        errno = ERANGE;
+        return ULLONG_MAX;
+    }
+    return neg ? (unsigned long long)(UINT64_C(0) - acc) : (unsigned long long)acc;
 }
 
 long wcstol(const wchar_t *restrict nptr, wchar_t **restrict endptr, int base)
@@ -667,29 +744,96 @@ unsigned long wcstoul(const wchar_t *restrict nptr, wchar_t **restrict endptr, i
     return (unsigned long)wcstoull(nptr, endptr, base);
 }
 
+static const char *pw_extract_fp_ascii(
+    const wchar_t *nptr,
+    char *stack_buf,
+    size_t stack_cap,
+    char **heap_out,
+    const wchar_t **start_out
+)
+{
+    const wchar_t *p = nptr;
+    size_t len = 0;
+    char *dst;
+
+    *heap_out = NULL;
+    while (iswspace((wint_t)*p)) {
+        ++p;
+    }
+    *start_out = p;
+    while (p[len] >= 0x21 && p[len] <= 0x7E) {
+        ++len;
+    }
+    if (len < stack_cap) {
+        dst = stack_buf;
+    } else {
+        dst = (char *)malloc(len + 1U);
+        if (dst == NULL) {
+            len = stack_cap - 1U;
+            dst = stack_buf;
+        } else {
+            *heap_out = dst;
+        }
+    }
+    for (size_t i = 0; i < len; ++i) {
+        dst[i] = (char)p[i];
+    }
+    dst[len] = '\0';
+    return dst;
+}
+
 double wcstod(const wchar_t *restrict nptr, wchar_t **restrict endptr)
 {
-    char buf[128];
+    char sbuf[128];
+    char *heap = NULL;
     const wchar_t *start = nptr;
+    const char *buf = pw_extract_fp_ascii(nptr, sbuf, sizeof(sbuf), &heap, &start);
     char *cend = NULL;
-    double v;
+    double v = strtod(buf, &cend);
+    int saved = errno;
 
-    (void)pw_extract_ascii_num(nptr, buf, sizeof(buf), &start);
-    v = strtod(buf, &cend);
     if (endptr != NULL) {
         *endptr = (cend == buf) ? (wchar_t *)nptr : (wchar_t *)(start + (size_t)(cend - buf));
     }
+    free(heap);
+    errno = saved;
     return v;
 }
 
 float wcstof(const wchar_t *restrict nptr, wchar_t **restrict endptr)
 {
-    return (float)wcstod(nptr, endptr);
+    char sbuf[128];
+    char *heap = NULL;
+    const wchar_t *start = nptr;
+    const char *buf = pw_extract_fp_ascii(nptr, sbuf, sizeof(sbuf), &heap, &start);
+    char *cend = NULL;
+    float v = strtof(buf, &cend);
+    int saved = errno;
+
+    if (endptr != NULL) {
+        *endptr = (cend == buf) ? (wchar_t *)nptr : (wchar_t *)(start + (size_t)(cend - buf));
+    }
+    free(heap);
+    errno = saved;
+    return v;
 }
 
 long double wcstold(const wchar_t *restrict nptr, wchar_t **restrict endptr)
 {
-    return (long double)wcstod(nptr, endptr);
+    char sbuf[128];
+    char *heap = NULL;
+    const wchar_t *start = nptr;
+    const char *buf = pw_extract_fp_ascii(nptr, sbuf, sizeof(sbuf), &heap, &start);
+    char *cend = NULL;
+    long double v = strtold(buf, &cend);
+    int saved = errno;
+
+    if (endptr != NULL) {
+        *endptr = (cend == buf) ? (wchar_t *)nptr : (wchar_t *)(start + (size_t)(cend - buf));
+    }
+    free(heap);
+    errno = saved;
+    return v;
 }
 
 /* ---- Display widths ---- */
@@ -783,28 +927,29 @@ int vswprintf(
             continue;
         }
 
-        char cfmt[32];
-        size_t fi = 0;
-        bool left = false;
+        bool flag_left = false;
+        bool flag_plus = false;
+        bool flag_space = false;
+        bool flag_alt = false;
+        bool flag_zero = false;
         int width = 0;
         int prec = -1;
-        int lmod = 0; /* 1=l, 2=ll, 3=z, -1=h, -2=hh */
+        int lmod = 0; /* 1=l, 2=ll, 3=z/j/t, 4=L, -1=h, -2=hh */
 
-        cfmt[fi++] = '%';
-        while (*p == L'-' || *p == L'+' || *p == L' ' || *p == L'#' || *p == L'0') {
-            if (*p == L'-') {
-                left = true;
-            }
-            if (fi + 4U < sizeof(cfmt)) {
-                cfmt[fi++] = (char)*p;
-            }
+        for (;;) {
+            if (*p == L'-') flag_left = true;
+            else if (*p == L'+') flag_plus = true;
+            else if (*p == L' ') flag_space = true;
+            else if (*p == L'#') flag_alt = true;
+            else if (*p == L'0') flag_zero = true;
+            else break;
             ++p;
         }
         if (*p == L'*') {
             width = va_arg(arg, int);
             if (width < 0) {
-                left = true;
-                width = -width;
+                flag_left = true;
+                width = (width == INT_MIN) ? 0 : -width;
             }
             ++p;
         } else {
@@ -812,18 +957,12 @@ int vswprintf(
                 if (width < 100000) {
                     width = width * 10 + (int)(*p - L'0');
                 }
-                if (fi + 4U < sizeof(cfmt)) {
-                    cfmt[fi++] = (char)*p;
-                }
                 ++p;
             }
         }
         if (*p == L'.') {
             ++p;
             prec = 0;
-            if (fi + 4U < sizeof(cfmt)) {
-                cfmt[fi++] = '.';
-            }
             if (*p == L'*') {
                 prec = va_arg(arg, int);
                 if (prec < 0) {
@@ -834,9 +973,6 @@ int vswprintf(
                 while (*p >= L'0' && *p <= L'9') {
                     if (prec < 100000) {
                         prec = prec * 10 + (int)(*p - L'0');
-                    }
-                    if (fi + 4U < sizeof(cfmt)) {
-                        cfmt[fi++] = (char)*p;
                     }
                     ++p;
                 }
@@ -859,6 +995,9 @@ int vswprintf(
         } else if (*p == L'z' || *p == L'j' || *p == L't') {
             lmod = 3;
             ++p;
+        } else if (*p == L'L') {
+            lmod = 4;
+            ++p;
         }
 
         wchar_t spec = *p;
@@ -868,12 +1007,25 @@ int vswprintf(
         ++p;
 
         if (spec == L'c') {
-            wchar_t ch = (lmod == 1) ? (wchar_t)va_arg(arg, wint_t) : (wchar_t)(unsigned char)va_arg(arg, int);
+            wchar_t ch;
+
+            if (lmod == 1) {
+                ch = (wchar_t)va_arg(arg, wint_t);
+            } else {
+                wint_t wc = btowc((unsigned char)va_arg(arg, int));
+
+                if (wc == WEOF) {
+                    errno = EILSEQ;
+                    ws[o.len < n ? o.len : n - 1U] = L'\0';
+                    return -1;
+                }
+                ch = (wchar_t)wc;
+            }
             size_t pad = width > 1 ? (size_t)(width - 1) : 0U;
 
-            if (!left) pw_out_rep(&o, L' ', pad);
+            if (!flag_left) pw_out_rep(&o, L' ', pad);
             pw_out_putc(&o, ch);
-            if (left) pw_out_rep(&o, L' ', pad);
+            if (flag_left) pw_out_rep(&o, L' ', pad);
             continue;
         }
         if (spec == L's') {
@@ -885,9 +1037,9 @@ int vswprintf(
                 size_t slen = prec >= 0 ? wcsnlen(ws_arg, (size_t)prec) : wcslen(ws_arg);
                 size_t pad = (width > 0 && (size_t)width > slen) ? ((size_t)width - slen) : 0U;
 
-                if (!left) pw_out_rep(&o, L' ', pad);
+                if (!flag_left) pw_out_rep(&o, L' ', pad);
                 pw_out_wstr(&o, ws_arg, slen);
-                if (left) pw_out_rep(&o, L' ', pad);
+                if (flag_left) pw_out_rep(&o, L' ', pad);
             } else {
                 const char *cs_arg = va_arg(arg, const char *);
                 mbstate_t st = {0};
@@ -907,7 +1059,7 @@ int vswprintf(
 
                         if (r == (size_t)-1 || r == (size_t)-2) {
                             errno = EILSEQ;
-                            ws[n - 1U] = L'\0';
+                            ws[o.len < n ? o.len : n - 1U] = L'\0';
                             return -1;
                         }
                         if (r == 0) {
@@ -921,7 +1073,7 @@ int vswprintf(
                     }
                     size_t pad = (width > 0 && (size_t)width > wlen) ? ((size_t)width - wlen) : 0U;
 
-                    if (!left) pw_out_rep(&o, L' ', pad);
+                    if (!flag_left) pw_out_rep(&o, L' ', pad);
                     if (wlen <= sizeof(wtmp) / sizeof(wtmp[0])) {
                         pw_out_wstr(&o, wtmp, wlen);
                     } else {
@@ -934,7 +1086,7 @@ int vswprintf(
                             cp2 += r;
                         }
                     }
-                    if (left) pw_out_rep(&o, L' ', pad);
+                    if (flag_left) pw_out_rep(&o, L' ', pad);
                 }
             }
             continue;
@@ -943,71 +1095,106 @@ int vswprintf(
         /* Numeric / pointer / float conversion via snprintf */
         {
             char numbuf[96];
-            int nwritten = -1;
-
-            /* Rebuild clean cfmt with resolved width/precision when '*' was used or always safe. */
-            char fmt2[32];
+            char fmt2[40];
             size_t f2 = 0;
+            int nwritten = -1;
+            long long s_val = 0;
+            unsigned long long u_val = 0;
+            void *p_val = NULL;
+            double d_val = 0.0;
+            long double ld_val = 0.0L;
+            int kind = 0; /* 1=signed, 2=unsigned, 3=ptr, 4=double, 5=long double */
 
             fmt2[f2++] = '%';
-            for (size_t k = 1; k < fi && f2 + 10U < sizeof(fmt2); ++k) {
-                char c = cfmt[k];
-
-                if (c == '-' || c == '+' || c == ' ' || c == '#' || c == '0') {
-                    fmt2[f2++] = c;
+            if (flag_left) fmt2[f2++] = '-';
+            if (flag_plus) fmt2[f2++] = '+';
+            if (flag_space) fmt2[f2++] = ' ';
+            if (flag_alt) fmt2[f2++] = '#';
+            if (flag_zero && !flag_left) fmt2[f2++] = '0';
+            if (width > 0) {
+                int wl = snprintf(fmt2 + f2, sizeof(fmt2) - f2 - 16U, "%d", width);
+                if (wl > 0 && (size_t)wl < sizeof(fmt2) - f2 - 16U) {
+                    f2 += (size_t)wl;
                 }
             }
-            if (width > 0) {
-                int wl = snprintf(fmt2 + f2, sizeof(fmt2) - f2 - 8U, "%d", width);
-                if (wl > 0) f2 += (size_t)wl;
-            }
             if (prec >= 0) {
-                int pl = snprintf(fmt2 + f2, sizeof(fmt2) - f2 - 6U, ".%d", prec);
-                if (pl > 0) f2 += (size_t)pl;
+                int pl = snprintf(fmt2 + f2, sizeof(fmt2) - f2 - 5U, ".%d", prec);
+                if (pl > 0 && (size_t)pl < sizeof(fmt2) - f2 - 5U) {
+                    f2 += (size_t)pl;
+                }
             }
             if (spec == L'd' || spec == L'i') {
-                long long val = 0;
-                if (lmod == 2) val = va_arg(arg, long long);
-                else if (lmod == 1) val = va_arg(arg, long);
-                else if (lmod == 3) val = (long long)va_arg(arg, ptrdiff_t);
-                else if (lmod == -1) val = (short)va_arg(arg, int);
-                else if (lmod == -2) val = (signed char)va_arg(arg, int);
-                else val = va_arg(arg, int);
+                kind = 1;
+                if (lmod == 2) s_val = va_arg(arg, long long);
+                else if (lmod == 1) s_val = va_arg(arg, long);
+                else if (lmod == 3) s_val = (long long)va_arg(arg, ptrdiff_t);
+                else if (lmod == -1) s_val = (short)va_arg(arg, int);
+                else if (lmod == -2) s_val = (signed char)va_arg(arg, int);
+                else s_val = va_arg(arg, int);
                 fmt2[f2++] = 'l';
                 fmt2[f2++] = 'l';
                 fmt2[f2++] = 'd';
                 fmt2[f2] = '\0';
-                nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, val);
+                nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, s_val);
             } else if (spec == L'u' || spec == L'o' || spec == L'x' || spec == L'X') {
-                unsigned long long val = 0;
-                if (lmod == 2) val = va_arg(arg, unsigned long long);
-                else if (lmod == 1) val = va_arg(arg, unsigned long);
-                else if (lmod == 3) val = (unsigned long long)va_arg(arg, size_t);
-                else if (lmod == -1) val = (unsigned short)va_arg(arg, unsigned int);
-                else if (lmod == -2) val = (unsigned char)va_arg(arg, unsigned int);
-                else val = va_arg(arg, unsigned int);
+                kind = 2;
+                if (lmod == 2) u_val = va_arg(arg, unsigned long long);
+                else if (lmod == 1) u_val = va_arg(arg, unsigned long);
+                else if (lmod == 3) u_val = (unsigned long long)va_arg(arg, size_t);
+                else if (lmod == -1) u_val = (unsigned short)va_arg(arg, unsigned int);
+                else if (lmod == -2) u_val = (unsigned char)va_arg(arg, unsigned int);
+                else u_val = va_arg(arg, unsigned int);
                 fmt2[f2++] = 'l';
                 fmt2[f2++] = 'l';
                 fmt2[f2++] = (char)spec;
                 fmt2[f2] = '\0';
-                nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, val);
+                nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, u_val);
             } else if (spec == L'p') {
-                void *ptr_val = va_arg(arg, void *);
+                kind = 3;
+                p_val = va_arg(arg, void *);
                 fmt2[f2++] = 'p';
                 fmt2[f2] = '\0';
-                nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, ptr_val);
+                nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, p_val);
             } else if (
                 spec == L'f' || spec == L'F' || spec == L'e' || spec == L'E'
                 || spec == L'g' || spec == L'G' || spec == L'a' || spec == L'A'
             ) {
-                double dval = va_arg(arg, double);
-                fmt2[f2++] = (char)spec;
-                fmt2[f2] = '\0';
-                nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, dval);
+                if (lmod == 4) {
+                    kind = 5;
+                    ld_val = va_arg(arg, long double);
+                    fmt2[f2++] = 'L';
+                    fmt2[f2++] = (char)spec;
+                    fmt2[f2] = '\0';
+                    nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, ld_val);
+                } else {
+                    kind = 4;
+                    d_val = va_arg(arg, double);
+                    fmt2[f2++] = (char)spec;
+                    fmt2[f2] = '\0';
+                    nwritten = snprintf(numbuf, sizeof(numbuf), fmt2, d_val);
+                }
             }
-            if (nwritten > 0) {
-                size_t emit = (size_t)nwritten < sizeof(numbuf) ? (size_t)nwritten : sizeof(numbuf) - 1U;
-                pw_out_cstr_padded(&o, numbuf, emit, 0, false);
+            if (nwritten < 0) {
+                o.overflow = true;
+            } else if ((size_t)nwritten >= o.cap - o.len) {
+                o.overflow = true;
+            } else if ((size_t)nwritten < sizeof(numbuf)) {
+                pw_out_cstr_padded(&o, numbuf, (size_t)nwritten, 0, false);
+            } else {
+                char *heap = (char *)malloc((size_t)nwritten + 1U);
+
+                if (heap == NULL) {
+                    errno = ENOMEM;
+                    o.overflow = true;
+                } else {
+                    if (kind == 1) (void)snprintf(heap, (size_t)nwritten + 1U, fmt2, s_val);
+                    else if (kind == 2) (void)snprintf(heap, (size_t)nwritten + 1U, fmt2, u_val);
+                    else if (kind == 3) (void)snprintf(heap, (size_t)nwritten + 1U, fmt2, p_val);
+                    else if (kind == 4) (void)snprintf(heap, (size_t)nwritten + 1U, fmt2, d_val);
+                    else if (kind == 5) (void)snprintf(heap, (size_t)nwritten + 1U, fmt2, ld_val);
+                    pw_out_cstr_padded(&o, heap, (size_t)nwritten, 0, false);
+                    free(heap);
+                }
             }
         }
     }
@@ -1037,31 +1224,57 @@ size_t wcsftime(
     const struct tm *restrict timeptr
 )
 {
-    char cfmt[128];
-    char cout[256];
+    char sfmt[128];
+    char sout[256];
+    char *hfmt = NULL;
+    char *hout = NULL;
+    char *cfmt = sfmt;
+    char *cout = sout;
+    size_t cout_cap = sizeof(sout);
     size_t flen;
     size_t clen;
-    size_t wlen;
+    size_t wlen = 0;
 
     if (wcs == NULL || maxsize == 0 || format == NULL || timeptr == NULL) {
         return 0;
     }
-    flen = wcstombs(cfmt, format, sizeof(cfmt) - 1U);
-    if (flen == (size_t)-1 || flen >= sizeof(cfmt) - 1U) {
+    flen = wcstombs(NULL, format, 0);
+    if (flen == (size_t)-1) {
         return 0;
     }
-    cfmt[flen] = '\0';
-    clen = strftime(cout, sizeof(cout), cfmt, timeptr);
+    if (flen >= sizeof(sfmt)) {
+        hfmt = (char *)malloc(flen + 1U);
+        if (hfmt == NULL) {
+            return 0;
+        }
+        cfmt = hfmt;
+    }
+    (void)wcstombs(cfmt, format, flen + 1U);
+    if (maxsize > sizeof(sout) / 4U && maxsize <= SIZE_MAX / 4U) {
+        size_t need = maxsize * 4U;
+
+        if (need > sizeof(sout)) {
+            hout = (char *)malloc(need);
+            if (hout != NULL) {
+                cout = hout;
+                cout_cap = need;
+            }
+        }
+    }
+    clen = strftime(cout, cout_cap, cfmt, timeptr);
     if (clen == 0) {
         if (cfmt[0] == '\0') {
             wcs[0] = L'\0';
         }
-        return 0;
+    } else {
+        size_t r = mbstowcs(wcs, cout, maxsize);
+
+        if (r != (size_t)-1 && r < maxsize) {
+            wlen = r;
+        }
     }
-    wlen = mbstowcs(wcs, cout, maxsize);
-    if (wlen == (size_t)-1 || wlen >= maxsize) {
-        return 0;
-    }
+    free(hout);
+    free(hfmt);
     return wlen;
 }
 
@@ -1077,7 +1290,7 @@ int fwide(FILE *stream, int mode)
         return 0;
     }
     micros_posix_stdio_lock_enter(stream, &guard);
-    if (micros_posix_stdio_wide_state(stream, &orient, NULL, NULL, NULL, NULL, NULL)) {
+    if (micros_posix_stdio_wide_state(stream, &orient, NULL, NULL, NULL, NULL, NULL, NULL)) {
         if (*orient == 0 && mode != 0) {
             *orient = mode > 0 ? 1 : -1;
         }
@@ -1098,7 +1311,7 @@ static wint_t pw_fgetwc_unlocked(FILE *stream)
     bool utf8 = micros_posix_locale_is_utf8();
 
     if (!micros_posix_stdio_wide_state(
-            stream, &orient, &unget_wc, &flags, &unget_flag, &err_flag, NULL
+            stream, &orient, &unget_wc, &flags, &unget_flag, &err_flag, NULL, NULL
         )) {
         return WEOF;
     }
@@ -1113,7 +1326,7 @@ static wint_t pw_fgetwc_unlocked(FILE *stream)
         int ch = getc_unlocked(stream);
 
         if (ch == EOF) {
-            if (!micros_mbsinit_core(&st)) {
+            if (!micros_mbsinit_core(&st) && (*flags & err_flag) == 0) {
                 *flags |= err_flag;
                 errno = EILSEQ;
             }
@@ -1164,7 +1377,7 @@ static wint_t pw_fputwc_unlocked(wchar_t wc, FILE *stream)
     size_t len;
 
     if (!micros_posix_stdio_wide_state(
-            stream, &orient, NULL, &flags, NULL, &err_flag, NULL
+            stream, &orient, NULL, &flags, NULL, &err_flag, NULL, NULL
         )) {
         return WEOF;
     }
@@ -1217,7 +1430,7 @@ wint_t ungetwc(wint_t wc, FILE *stream)
     }
     micros_posix_stdio_lock_enter(stream, &guard);
     if (micros_posix_stdio_wide_state(
-            stream, &orient, &unget_wc, &flags, &unget_flag, NULL, &eof_flag
+            stream, &orient, &unget_wc, &flags, &unget_flag, NULL, &eof_flag, NULL
         )) {
         if (*orient == 0) {
             *orient = 1;
@@ -1265,11 +1478,32 @@ wchar_t *fgetws(wchar_t *restrict ws, int n, FILE *restrict stream)
 int fputws(const wchar_t *restrict ws, FILE *restrict stream)
 {
     struct __micros_pthread_cleanup_node guard;
+    int8_t *orient = NULL;
+    uint32_t *flags = NULL;
+    uint32_t err_flag = 0;
+    uint32_t write_flag = 0;
 
     if (ws == NULL || stream == NULL) {
+        errno = EBADF;
         return -1;
     }
     micros_posix_stdio_lock_enter(stream, &guard);
+    if (
+        !micros_posix_stdio_wide_state(
+            stream, &orient, NULL, &flags, NULL, &err_flag, NULL, &write_flag
+        )
+        || (*flags & write_flag) == 0
+    ) {
+        if (flags != NULL) {
+            *flags |= err_flag;
+        }
+        micros_posix_stdio_lock_leave(stream, &guard, true);
+        errno = EBADF;
+        return -1;
+    }
+    if (*orient == 0) {
+        *orient = 1;
+    }
     for (size_t i = 0; ws[i] != L'\0'; ++i) {
         if (pw_fputwc_unlocked(ws[i], stream) == WEOF) {
             micros_posix_stdio_lock_leave(stream, &guard, true);

@@ -139,7 +139,8 @@ bool micros_posix_stdio_wide_state(
     uint32_t **flags_out,
     uint32_t *unget_wc_flag_out,
     uint32_t *err_flag_out,
-    uint32_t *eof_flag_out
+    uint32_t *eof_flag_out,
+    uint32_t *write_flag_out
 );
 
 #endif

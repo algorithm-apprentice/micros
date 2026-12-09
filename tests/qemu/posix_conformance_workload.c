@@ -904,11 +904,11 @@ fd_cleanup:
     }
 
     /* 3. Create 128 simultaneous pthread_key_t TLS keys (>= _POSIX_THREAD_KEYS_MAX). */
-    static pthread_key_t keys[128];
+    pthread_key_t *keys = (pthread_key_t *)calloc(128U, sizeof(*keys));
     int created_keys = 0;
-    bool keys_ok = true;
+    bool keys_ok = (keys != NULL);
 
-    for (int i = 0; i < 128; ++i) {
+    for (int i = 0; keys_ok && i < 128; ++i) {
         if (pthread_key_create(&keys[i], NULL) != 0) {
             keys_ok = false;
             break;
@@ -928,16 +928,17 @@ fd_cleanup:
     for (int i = 0; i < created_keys; ++i) {
         (void)pthread_key_delete(keys[i]);
     }
+    free(keys);
     if (!keys_ok) {
         return false;
     }
 
     /* 4. Create 256 simultaneous unnamed semaphores (>= _POSIX_SEM_NSEMS_MAX). */
-    static sem_t unnamed_sems[256];
+    sem_t *unnamed_sems = (sem_t *)calloc(256U, sizeof(*unnamed_sems));
     int inited_sems = 0;
-    bool sems_ok = true;
+    bool sems_ok = (unnamed_sems != NULL);
 
-    for (int i = 0; i < 256; ++i) {
+    for (int i = 0; sems_ok && i < 256; ++i) {
         if (sem_init(&unnamed_sems[i], 0, 0U) != 0) {
             sems_ok = false;
             break;
@@ -955,6 +956,7 @@ fd_cleanup:
     for (int i = 0; i < inited_sems; ++i) {
         (void)sem_destroy(&unnamed_sems[i]);
     }
+    free(unnamed_sems);
     if (!sems_ok) {
         return false;
     }
@@ -1364,7 +1366,55 @@ static __attribute__((noinline)) bool workload_wchar_wctype_sub(const char *scra
     char path[128];
     FILE *fp = NULL;
 
-    /* 1. C.UTF-8 locale, nl_langinfo(CODESET), MB_CUR_MAX, locale_t */
+    /* 1. C.UTF-8 locale, env precedence (LC_CTYPE), nl_langinfo(CODESET), MB_CUR_MAX, locale_t */
+    if (setlocale(LC_ALL, "bogus.UTF-8") != NULL) {
+        return false;
+    }
+    {
+        char saved_all[32];
+        char saved_ctype[32];
+        char saved_lang[32];
+        bool had_all = false;
+        bool had_ctype = false;
+        bool had_lang = false;
+        const char *v;
+        bool env_ok = false;
+
+        v = getenv("LC_ALL");
+        if (v != NULL && strlen(v) < sizeof(saved_all)) {
+            memcpy(saved_all, v, strlen(v) + 1U);
+            had_all = true;
+        }
+        v = getenv("LC_CTYPE");
+        if (v != NULL && strlen(v) < sizeof(saved_ctype)) {
+            memcpy(saved_ctype, v, strlen(v) + 1U);
+            had_ctype = true;
+        }
+        v = getenv("LANG");
+        if (v != NULL && strlen(v) < sizeof(saved_lang)) {
+            memcpy(saved_lang, v, strlen(v) + 1U);
+            had_lang = true;
+        }
+        if (
+            unsetenv("LC_ALL") == 0
+            && setenv("LANG", "C", 1) == 0
+            && setenv("LC_CTYPE", "C.UTF-8", 1) == 0
+            && setlocale(LC_ALL, "") != NULL
+            && MB_CUR_MAX >= 4
+            && strcmp(nl_langinfo(CODESET), "UTF-8") == 0
+        ) {
+            env_ok = true;
+        }
+        if (had_all) (void)setenv("LC_ALL", saved_all, 1);
+        else (void)unsetenv("LC_ALL");
+        if (had_ctype) (void)setenv("LC_CTYPE", saved_ctype, 1);
+        else (void)unsetenv("LC_CTYPE");
+        if (had_lang) (void)setenv("LANG", saved_lang, 1);
+        else (void)unsetenv("LANG");
+        if (!env_ok) {
+            goto restore_locale;
+        }
+    }
     if (setlocale(LC_ALL, "C.UTF-8") == NULL) {
         return false;
     }
@@ -1373,10 +1423,18 @@ static __attribute__((noinline)) bool workload_wchar_wctype_sub(const char *scra
     }
     {
         locale_t loc = newlocale(LC_CTYPE_MASK, "C", (locale_t)0);
+        locale_t empty_loc = newlocale(0, "C", (locale_t)0);
 
-        if (loc == (locale_t)0) {
+        if (
+            loc == (locale_t)0
+            || empty_loc == (locale_t)0
+            || newlocale(LC_CTYPE_MASK, "bogus.UTF-8", (locale_t)0) != (locale_t)0
+        ) {
+            if (loc != (locale_t)0) freelocale(loc);
+            if (empty_loc != (locale_t)0) freelocale(empty_loc);
             goto restore_locale;
         }
+        freelocale(empty_loc);
         locale_t prev = uselocale(loc);
 
         if (prev != LC_GLOBAL_LOCALE || MB_CUR_MAX != 1) {
@@ -1440,17 +1498,33 @@ static __attribute__((noinline)) bool workload_wchar_wctype_sub(const char *scra
         if (btowc('Z') != L'Z' || wctob(L'Z') != 'Z' || wctob((wint_t)0x20AC) != EOF) {
             goto restore_locale;
         }
+        /* <stdlib.h> mblen, mbtowc, wctomb, mbstowcs, wcstombs */
+        if (
+            mblen(utf8 + 3, 3) != 3
+            || mbtowc(&wc, utf8 + 3, 3) != 3 || wc != (wchar_t)0x20AC
+            || wctomb(mbuf, (wchar_t)0x20AC) != 3 || memcmp(mbuf, "\xE2\x82\xAC", 3) != 0
+            || mbstowcs(wbuf, utf8, 16) != 4U
+            || wcstombs(mbuf, wbuf, sizeof(mbuf)) != sizeof(utf8) - 1U
+            || strcmp(mbuf, utf8) != 0
+        ) {
+            goto restore_locale;
+        }
     }
 
-    /* 3. Wide strings, memory, numbers, swprintf, wctype/wctrans */
+    /* 3. Wide strings, memory, numbers (long/float ERANGE), swprintf edge cases, wcsftime, wctype */
     {
-        wchar_t buf[64];
+        wchar_t *buf = (wchar_t *)calloc(128U, sizeof(wchar_t));
         wchar_t tokbuf[32];
         wchar_t *tok_st = NULL;
         wchar_t *endp = NULL;
         wctype_t wt_alpha = wctype("alpha");
         wctrans_t tr_up = wctrans("toupper");
+        wchar_t *long_num;
+        bool sub3_ok = false;
 
+        if (buf == NULL) {
+            goto restore_locale;
+        }
         wcscpy(buf, L"alpha");
         wcscat(buf, L":beta");
         if (
@@ -1460,6 +1534,7 @@ static __attribute__((noinline)) bool workload_wchar_wctype_sub(const char *scra
             || wcsstr(buf, L"beta") != buf + 6
             || wmemcmp(buf, L"alpha", 5) != 0
         ) {
+            free(buf);
             goto restore_locale;
         }
         wcscpy(tokbuf, L"one,two");
@@ -1467,29 +1542,82 @@ static __attribute__((noinline)) bool workload_wchar_wctype_sub(const char *scra
         wchar_t *t2 = wcstok(NULL, L",", &tok_st);
 
         if (t1 == NULL || t2 == NULL || wcscmp(t1, L"one") != 0 || wcscmp(t2, L"two") != 0) {
+            free(buf);
             goto restore_locale;
         }
+        /* Regression: >127-char numeric input + wcstof ERANGE */
+        long_num = (wchar_t *)calloc(140U, sizeof(wchar_t));
+        if (long_num == NULL) {
+            free(buf);
+            goto restore_locale;
+        }
+        wmemset(long_num, L'0', 130U);
+        wcscpy(long_num + 130, L"42xyz");
+        long lv = wcstol(long_num, &endp, 10);
+        bool long_ok = (lv == 42L && endp == long_num + 132);
+        free(long_num);
+        if (!long_ok) {
+            free(buf);
+            goto restore_locale;
+        }
+        errno = 0;
+        {
+            float fv = wcstof(L"1e100", &endp);
+
+            if (errno != ERANGE || !(fv > 1e38f) || endp == NULL || *endp != L'\0') {
+                free(buf);
+                goto restore_locale;
+            }
+        }
+        /* Regression: swprintf width containing '0', negative '*' width, >95 char width, overflow, narrow %c EILSEQ */
         if (
-            wcstol(L"  -42xyz", &endp, 10) != -42L
-            || endp == NULL || *endp != L'x'
-            || swprintf(buf, 64, L"%ls=%d %#x", L"k", 7, 0x2aU) != 8
+            swprintf(buf, 64, L"%ls=%d %#x", L"k", 7, 0x2aU) != 8
             || wcscmp(buf, L"k=7 0x2a") != 0
+            || swprintf(buf, 64, L"%10d", 42) != 10
+            || wcscmp(buf, L"        42") != 0
+            || swprintf(buf, 64, L"%*d", -6, 42) != 6
+            || wcscmp(buf, L"42    ") != 0
+            || swprintf(buf, 4, L"%10d", 42) != -1
+            || swprintf(buf, 128, L"%100d", 7) != 100
+            || buf[99] != L'7' || buf[0] != L' '
         ) {
+            free(buf);
             goto restore_locale;
         }
+        errno = 0;
         if (
-            wt_alpha == 0 || tr_up == 0
-            || !iswctype((wint_t)0x00E9, wt_alpha)
-            || !iswlower((wint_t)0x00E9)
-            || towctrans((wint_t)0x00E9, tr_up) != (wint_t)0x00C9
-            || towlower((wint_t)0x00C9) != (wint_t)0x00E9
-            || !iswdigit(L'9') || iswalpha(L'9')
+            btowc(0xFF) != WEOF
+            || swprintf(buf, 16, L"%c", 'Q') != 1 || buf[0] != L'Q'
+            || swprintf(buf, 16, L"%s", "\xFF") != -1 || errno != EILSEQ
         ) {
+            free(buf);
+            goto restore_locale;
+        }
+        {
+            struct tm t0;
+            time_t epoch = 0;
+
+            if (
+                gmtime_r(&epoch, &t0) == &t0
+                && wcsftime(buf, 64, L"%Y-%m-%d", &t0) == 10U
+                && wcscmp(buf, L"1970-01-01") == 0
+                && wt_alpha != 0 && tr_up != 0
+                && iswctype((wint_t)0x00E9, wt_alpha)
+                && iswlower((wint_t)0x00E9)
+                && towctrans((wint_t)0x00E9, tr_up) == (wint_t)0x00C9
+                && towlower((wint_t)0x00C9) == (wint_t)0x00E9
+                && iswdigit(L'9') && !iswalpha(L'9')
+            ) {
+                sub3_ok = true;
+            }
+        }
+        free(buf);
+        if (!sub3_ok) {
             goto restore_locale;
         }
     }
 
-    /* 4. Wide stdio (fwide, fputws, fputwc, fgetwc, ungetwc, fgetws) */
+    /* 4. Wide stdio (fwide, byte-vs-wide orientation, fputws, fputwc, fgetwc, ungetwc, fgetws) */
     (void)snprintf(path, sizeof(path), "%s/wc_%ld.txt", scratch_dir, (long)getpid());
     fp = fopen(path, "w+");
     if (fp == NULL) {
@@ -1498,9 +1626,12 @@ static __attribute__((noinline)) bool workload_wchar_wctype_sub(const char *scra
     {
         wchar_t line[16];
         const wchar_t wmsg[] = {L'H', (wchar_t)0x20AC, L'\n', L'\0'};
+        FILE *ro_fp;
+        FILE *ro_wide_fp;
 
         if (
-            fwide(fp, 1) <= 0
+            fputws(L"", fp) < 0
+            || fwide(fp, 0) <= 0
             || fputws(wmsg, fp) < 0
             || fflush(fp) != 0
         ) {
@@ -1517,6 +1648,29 @@ static __attribute__((noinline)) bool workload_wchar_wctype_sub(const char *scra
         ) {
             goto close_fp;
         }
+        /* Regression: byte-oriented stream keeps orient < 0; read-only wide stream rejects fputws */
+        ro_fp = fopen(path, "r");
+        if (ro_fp == NULL) {
+            goto close_fp;
+        }
+        if (
+            fgetc(ro_fp) != 'H'
+            || fwide(ro_fp, 0) >= 0
+            || fwide(ro_fp, 1) >= 0
+        ) {
+            (void)fclose(ro_fp);
+            goto close_fp;
+        }
+        (void)fclose(ro_fp);
+        ro_wide_fp = fopen(path, "r");
+        if (ro_wide_fp == NULL) {
+            goto close_fp;
+        }
+        if (fputws(L"x", ro_wide_fp) != -1) {
+            (void)fclose(ro_wide_fp);
+            goto close_fp;
+        }
+        (void)fclose(ro_wide_fp);
     }
     ok = true;
 
@@ -1625,6 +1779,11 @@ static __attribute__((noinline)) bool workload_iconv_sub(void)
     errno = 0;
     if (iconv(cd, &in, &inleft, &out, &outleft) != (size_t)-1 || errno != EINVAL
         || iconv_close(cd) != 0) {
+        return false;
+    }
+    /* Empty codeset maps to active locale codeset */
+    cd = iconv_open("", "");
+    if (cd == (iconv_t)-1 || iconv_close(cd) != 0) {
         return false;
     }
     return true;

@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <iconv.h>
+#include <langinfo.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -29,7 +30,6 @@ static struct micros_iconv_slot *ic_lookup(iconv_t cd)
 {
     uintptr_t raw = (uintptr_t)cd;
     size_t idx;
-    uint32_t gen;
 
     if (ic_slots == NULL || cd == NULL || cd == (iconv_t)-1) {
         return NULL;
@@ -42,8 +42,7 @@ static struct micros_iconv_slot *ic_lookup(iconv_t cd)
         return NULL;
     }
     --idx;
-    gen = (uint32_t)(raw >> 8);
-    if (!ic_slots[idx].in_use || ic_slots[idx].generation != gen) {
+    if (!ic_slots[idx].in_use || ic_encode_handle(idx, ic_slots[idx].generation) != cd) {
         return NULL;
     }
     return &ic_slots[idx];
@@ -52,7 +51,15 @@ static struct micros_iconv_slot *ic_lookup(iconv_t cd)
 iconv_t iconv_open(const char *tocode, const char *fromcode)
 {
     struct micros_iconv_state st;
-    int rc = micros_iconv_open_core(tocode, fromcode, &st);
+    int rc;
+
+    if (tocode != NULL && tocode[0] == '\0') {
+        tocode = nl_langinfo(CODESET);
+    }
+    if (fromcode != NULL && fromcode[0] == '\0') {
+        fromcode = nl_langinfo(CODESET);
+    }
+    rc = micros_iconv_open_core(tocode, fromcode, &st);
 
     if (rc != 0) {
         errno = rc;

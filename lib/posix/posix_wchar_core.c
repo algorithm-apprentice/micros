@@ -280,7 +280,7 @@ size_t micros_wcsnrtombs_core(
         return 0;
     }
     p = *src;
-    while (rem > 0) {
+    while (rem > 0 && (dst == NULL || written < len)) {
         char tmp[4];
         struct micros_mbstate probe = ps != NULL ? *ps : (struct micros_mbstate){0};
         size_t k = micros_wcrtomb_core(tmp, *p, &probe, utf8, err_out);
@@ -293,7 +293,7 @@ size_t micros_wcsnrtombs_core(
         }
         if (*p == 0) {
             if (dst != NULL) {
-                if (written + k > len) {
+                if (k > len - written) {
                     *src = p;
                     return written;
                 }
@@ -306,7 +306,7 @@ size_t micros_wcsnrtombs_core(
             return written;
         }
         if (dst != NULL) {
-            if (written + k > len) {
+            if (k > len - written) {
                 *src = p;
                 return written;
             }
