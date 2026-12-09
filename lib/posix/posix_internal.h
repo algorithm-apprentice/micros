@@ -119,4 +119,28 @@ void micros_posix_fill_rusage(
     struct rusage *out
 );
 
+struct __micros_file;
+struct __micros_locale;
+bool micros_posix_locale_is_utf8(void);
+bool micros_posix_locale_obj_is_utf8(struct __micros_locale *loc);
+void micros_posix_stdio_lock_enter(
+    struct __micros_file *stream,
+    struct __micros_pthread_cleanup_node *node
+);
+void micros_posix_stdio_lock_leave(
+    struct __micros_file *stream,
+    struct __micros_pthread_cleanup_node *node,
+    bool unlock
+);
+bool micros_posix_stdio_wide_state(
+    struct __micros_file *stream,
+    int8_t **orient_out,
+    uint32_t **unget_wc_out,
+    uint32_t **flags_out,
+    uint32_t *unget_wc_flag_out,
+    uint32_t *err_flag_out,
+    uint32_t *eof_flag_out,
+    uint32_t *write_flag_out
+);
+
 #endif
