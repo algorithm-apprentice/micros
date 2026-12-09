@@ -42,7 +42,7 @@ bool test_spawn_request_contract(struct spawn_abi_test_context *context)
         && MICROS_SPAWN_ARGUMENT_CAPACITY == 8
         && MICROS_SPAWN_ENVIRONMENT_CAPACITY == 8
         && MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY == 8
-        && MICROS_SPAWN_DESCRIPTOR_CAPACITY == 16
+        && MICROS_SPAWN_DESCRIPTOR_CAPACITY == 32
     );
     EXPECT_TRUE(
         micros_spawn_request_decode(

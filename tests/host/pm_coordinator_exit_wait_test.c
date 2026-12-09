@@ -3342,8 +3342,19 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         && read_u64_sig(&resp.message.payload[24]) == 12
     );
     write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_SET);
+    write_u64_sig(&msg.payload[16], 24);
+    write_u64_sig(&msg.payload[24], 32); /* up to hard ceiling 32 -> OK for root */
+    msg.reply_token = 7009;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.ext[p4.slot].rlim_nofile_cur == 24
+        && fixture.table.ext[p4.slot].rlim_nofile_max == 32
+    );
+    write_u32_sig(&msg.payload[4], MICROS_PM_RLIMIT_SET);
     write_u64_sig(&msg.payload[16], 8);
-    write_u64_sig(&msg.payload[24], 64); /* above hard ceiling 16 -> ACCESS */
+    write_u64_sig(&msg.payload[24], 64); /* above hard ceiling 32 -> ACCESS */
     msg.reply_token = 7010;
     COORDINATOR_EXPECT(
         micros_pm_coordinator_rlimit_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)

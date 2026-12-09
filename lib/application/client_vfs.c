@@ -515,7 +515,7 @@ enum micros_application_client_error micros_application_flock(
 }
 
 enum micros_application_client_error micros_application_poll(
-    uint16_t want_in, uint16_t want_out, uint16_t check_valid, uint32_t flags,
+    uint32_t want_in, uint32_t want_out, uint32_t check_valid, uint32_t flags,
     struct micros_application_vfs_result *result
 )
 {
@@ -526,10 +526,9 @@ enum micros_application_client_error micros_application_poll(
     }
     application_client_write_u32(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
     application_client_write_u32(&message.payload[4], flags);
-    application_client_write_u32(
-        &message.payload[8], (uint32_t)want_in | ((uint32_t)want_out << 16)
-    );
-    application_client_write_u32(&message.payload[12], check_valid);
+    application_client_write_u32(&message.payload[8], want_in);
+    application_client_write_u32(&message.payload[12], want_out);
+    application_client_write_u32(&message.payload[16], check_valid);
     return application_client_vfs_call(&message, MICROS_VFS_MESSAGE_POLL, result);
 }
 

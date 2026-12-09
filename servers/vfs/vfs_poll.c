@@ -1,11 +1,11 @@
 #include "servers/vfs/vfs_internal.h"
 
 struct poll_masks {
-    uint16_t got_in;
-    uint16_t got_out;
-    uint16_t got_hup;
-    uint16_t got_err;
-    uint16_t got_nval;
+    uint32_t got_in;
+    uint32_t got_out;
+    uint32_t got_hup;
+    uint32_t got_err;
+    uint32_t got_nval;
     bool watches_console_in;
 };
 
@@ -33,7 +33,7 @@ static bool poll_query_console_in(const struct micros_vfs_io *io, bool *ready_ou
 
 static bool poll_evaluate_process(
     const struct micros_vfs_state *state, size_t process_slot,
-    uint16_t want_in, uint16_t want_out, uint16_t check_valid,
+    uint32_t want_in, uint32_t want_out, uint32_t check_valid,
     const struct micros_vfs_io *io, struct poll_masks *out
 )
 {
@@ -43,7 +43,7 @@ static bool poll_evaluate_process(
 
     vfs_zero_bytes(out, sizeof(*out));
     for (uint32_t fd = 0; fd < MICROS_VFS_DESCRIPTOR_CAPACITY; ++fd) {
-        uint16_t bit = (uint16_t)(1U << fd);
+        uint32_t bit = UINT32_C(1) << fd;
 
         if ((check_valid & bit) == 0) {
             continue;
@@ -177,10 +177,12 @@ static bool poll_masks_ready(const struct poll_masks *m)
 
 static uint64_t poll_pack_position(const struct poll_masks *m)
 {
-    return (uint64_t)m->got_in
-        | ((uint64_t)m->got_out << 16)
-        | ((uint64_t)m->got_hup << 32)
-        | ((uint64_t)m->got_err << 48);
+    return (uint64_t)m->got_in | ((uint64_t)m->got_out << 32);
+}
+
+static uint64_t poll_pack_count(const struct poll_masks *m)
+{
+    return (uint64_t)m->got_hup | ((uint64_t)m->got_err << 32);
 }
 
 enum micros_vfs_core_error vfs_poll_handle(
@@ -189,21 +191,20 @@ enum micros_vfs_core_error vfs_poll_handle(
 )
 {
     struct micros_vfs_process_record *proc = &state->processes[process_slot];
-    uint16_t want_in = (uint16_t)(request->command & UINT32_C(0xffff));
-    uint16_t want_out = (uint16_t)(request->command >> 16);
-    uint16_t check_valid;
+    uint32_t want_in = request->command;
+    uint32_t want_out = request->argument;
+    uint32_t check_valid = request->count;
     struct poll_masks masks;
 
-    if (request->descriptor != 0 || request->target_descriptor != 0 || request->argument != 0
+    if (request->descriptor != 0 || request->target_descriptor != 0
         || request->grant != 0 || request->grant_offset != 0 || request->seek_offset != 0
         || request->lock_length != 0 || request->path_length != 0 || request->open_flags != 0
-        || request->mode != 0 || (request->count & ~UINT32_C(0xffff)) != 0
+        || request->mode != 0
         || (request->flags & ~MICROS_VFS_POLL_BLOCK) != 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
-    check_valid = (uint16_t)request->count;
-    if (((want_in | want_out) & (uint16_t)~check_valid) != 0) {
+    if (((want_in | want_out) & ~check_valid) != 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -217,7 +218,8 @@ enum micros_vfs_core_error vfs_poll_handle(
     if (poll_masks_ready(&masks) || (request->flags & MICROS_VFS_POLL_BLOCK) == 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
         action->position = poll_pack_position(&masks);
-        action->transferred_count = masks.got_nval;
+        action->transferred_count = poll_pack_count(&masks);
+        action->mode = masks.got_nval;
         return MICROS_VFS_CORE_OK;
     }
     if (masks.watches_console_in) {
@@ -275,7 +277,8 @@ enum micros_vfs_core_error vfs_poll_wake(
             .request_type = MICROS_VFS_MESSAGE_POLL,
             .reply_token = w.reply_token,
             .result = MICROS_VFS_RESULT_OK,
-            .transferred_count = masks.got_nval,
+            .mode = masks.got_nval,
+            .transferred_count = poll_pack_count(&masks),
             .position = poll_pack_position(&masks),
         };
 
@@ -336,8 +339,7 @@ bool vfs_poll_state_is_valid(const struct micros_vfs_state *state)
         if (w->reply_token == 0 || w->endpoint != proc->endpoint
             || state->pending.endpoint == proc->endpoint
             || w->check_valid == 0
-            || ((w->want_in | w->want_out) & (uint16_t)~w->check_valid) != 0
-            || w->reserved0 != 0
+            || ((w->want_in | w->want_out) & ~w->check_valid) != 0
             || !vfs_bytes_are_zero(w->reserved1, sizeof(w->reserved1))) {
             return false;
         }

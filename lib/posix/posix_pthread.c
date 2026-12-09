@@ -58,7 +58,7 @@ struct micros_pthread_tcb {
     sigset_t sig_mask;
     sigset_t sig_pending;
     struct __micros_pthread_cleanup_node *cleanup_top;
-    struct micros_pthread_tls_values tls;
+    struct micros_pthread_tls_values *tls;
 };
 
 struct pthread_atfork_entry {
@@ -122,6 +122,9 @@ static void pt_reap_zombies(void)
         struct micros_pthread_tcb *t = &pthread_slots[i];
 
         if (t->state == PT_ZOMBIE_DETACHED && t != pthread_current) {
+            if (t->tls != NULL) {
+                free(t->tls);
+            }
             if (t->stack_owned && t->map_base != NULL) {
                 (void)munmap(t->map_base, t->map_len);
             }
@@ -339,9 +342,9 @@ static int pt_sleep_hook(
 static int pt_io_wait_hook(int fd, bool for_write)
 {
     int fl;
-    uint16_t bit;
-    uint16_t want_in;
-    uint16_t want_out;
+    uint32_t bit;
+    uint32_t want_in;
+    uint32_t want_out;
     sig_atomic_t epoch;
 
     pthread_testcancel();
@@ -359,7 +362,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
             return 0;
         }
     }
-    bit = (uint16_t)(1U << (unsigned int)fd);
+    bit = UINT32_C(1) << (unsigned int)fd;
     want_in = for_write ? 0U : bit;
     want_out = for_write ? bit : 0U;
     epoch = micros_posix_signal_epoch;
@@ -370,7 +373,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
         pthread_testcancel();
         err = micros_application_poll(want_in, want_out, bit, 0, &res);
         if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK
-            || (res.position | res.count) != 0) {
+            || (res.position | res.count | (uint64_t)res.mode) != 0) {
             return 0;
         }
         if (micros_posix_signal_epoch != epoch) {
@@ -410,6 +413,9 @@ static void pt_atfork_child_hook(bool run_handlers)
 
             if (t == pthread_current || t->state == PT_FREE) {
                 continue;
+            }
+            if (run_handlers && t->tls != NULL) {
+                free(t->tls);
             }
             if (run_handlers && t->stack_owned && t->map_base != NULL) {
                 (void)munmap(t->map_base, t->map_len);
@@ -1059,7 +1065,11 @@ void pthread_exit(void *value_ptr)
             node->__routine(node->__arg);
         }
     }
-    micros_pthread_tls_run_destructors(&pthread_tls_table, &self->tls);
+    if (self->tls != NULL) {
+        micros_pthread_tls_run_destructors(&pthread_tls_table, self->tls);
+        free(self->tls);
+        self->tls = NULL;
+    }
     self->retval = value_ptr;
     if (pthread_live_count > 0) {
         --pthread_live_count;
@@ -1124,6 +1134,9 @@ int pthread_join(pthread_t thread, void **value_ptr)
     if (value_ptr != NULL) {
         *value_ptr = t->retval;
     }
+    if (t->tls != NULL) {
+        free(t->tls);
+    }
     if (t->stack_owned && t->map_base != NULL) {
         (void)munmap(t->map_base, t->map_len);
     }
@@ -1151,6 +1164,9 @@ int pthread_detach(pthread_t thread)
         return EINVAL;
     }
     if (t->state == PT_EXITED) {
+        if (t->tls != NULL) {
+            free(t->tls);
+        }
         if (t->stack_owned && t->map_base != NULL) {
             (void)munmap(t->map_base, t->map_len);
         }
@@ -1230,10 +1246,10 @@ int pthread_key_delete(pthread_key_t key)
 
 void *pthread_getspecific(pthread_key_t key)
 {
-    if (!pthread_initialized || pthread_current == NULL) {
+    if (!pthread_initialized || pthread_current == NULL || pthread_current->tls == NULL) {
         return NULL;
     }
-    return micros_pthread_tls_get_state(&pthread_tls_table, &pthread_current->tls, key);
+    return micros_pthread_tls_get_state(&pthread_tls_table, pthread_current->tls, key);
 }
 
 int pthread_setspecific(pthread_key_t key, const void *value)
@@ -1241,7 +1257,21 @@ int pthread_setspecific(pthread_key_t key, const void *value)
     if (!pt_ensure_init()) {
         return ENOMEM;
     }
-    return micros_pthread_tls_set_state(&pthread_tls_table, &pthread_current->tls, key, value);
+    if (key >= MICROS_PTHREAD_KEYS_MAX || !pthread_tls_table.keys[key].in_use) {
+        return EINVAL;
+    }
+    if (pthread_current->tls == NULL) {
+        if (value == NULL) {
+            return 0;
+        }
+        pthread_current->tls = (struct micros_pthread_tls_values *)calloc(
+            1, sizeof(*pthread_current->tls)
+        );
+        if (pthread_current->tls == NULL) {
+            return ENOMEM;
+        }
+    }
+    return micros_pthread_tls_set_state(&pthread_tls_table, pthread_current->tls, key, value);
 }
 
 void __micros_pthread_cleanup_push(

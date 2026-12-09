@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -413,7 +414,7 @@ static __attribute__((noinline)) void test_rusage_times_and_cpu_itimers(void)
         struct rlimit set_nf = {8, 12};
         struct rlimit got_nf;
 
-        if (getrlimit(RLIMIT_NOFILE, &orig_nf) != 0 || orig_nf.rlim_max != 16) {
+        if (getrlimit(RLIMIT_NOFILE, &orig_nf) != 0 || orig_nf.rlim_max != OPEN_MAX) {
             fail_step(654);
         }
         if (setrlimit(RLIMIT_NOFILE, &set_nf) != 0

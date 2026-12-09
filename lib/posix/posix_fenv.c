@@ -2,13 +2,19 @@
 #include "lib/posix/posix_softfp_core.h"
 
 #include <fenv.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 enum {
-    MICROS_FENV_SLOTS = 16,
+    MICROS_FENV_SLOTS = PTHREAD_THREADS_MAX,
 };
+
+_Static_assert(
+    MICROS_FENV_SLOTS >= PTHREAD_THREADS_MAX,
+    "fenv slot table must cover all pthread slots"
+);
 
 struct fenv_thread_slot {
     uint64_t thread_key;

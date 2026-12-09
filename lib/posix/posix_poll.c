@@ -100,17 +100,17 @@ static int poll_core(
     struct pollfd fds[], nfds_t nfds, const struct timespec *timeout, sig_atomic_t signal_epoch
 )
 {
-    uint16_t want_in = 0;
-    uint16_t want_out = 0;
-    uint16_t check_valid = 0;
+    uint32_t want_in = 0;
+    uint32_t want_out = 0;
+    uint32_t check_valid = 0;
     bool has_oor_nval = false;
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
-    uint16_t got_in = 0;
-    uint16_t got_out = 0;
-    uint16_t got_hup = 0;
-    uint16_t got_err = 0;
-    uint16_t got_nval = 0;
+    uint32_t got_in = 0;
+    uint32_t got_out = 0;
+    uint32_t got_hup = 0;
+    uint32_t got_err = 0;
+    uint32_t got_nval = 0;
     int ready_count = 0;
 
     for (nfds_t i = 0; i < nfds; ++i) {
@@ -122,7 +122,7 @@ static int poll_core(
             has_oor_nval = true;
             continue;
         }
-        uint16_t bit = (uint16_t)(1U << (unsigned int)fds[i].fd);
+        uint32_t bit = UINT32_C(1) << (unsigned int)fds[i].fd;
 
         check_valid |= bit;
         if ((fds[i].events & (POLLIN | POLLRDNORM)) != 0) {
@@ -185,7 +185,7 @@ static int poll_core(
                 want_in, want_out, check_valid, poll_flags, &res
             );
             if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK
-                && poll_flags == 0U && (res.position | res.count) == 0) {
+                && poll_flags == 0U && (res.position | res.count | (uint64_t)res.mode) == 0) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
 
                 if (poll_sleep_monotonic(&slice, signal_epoch) != 0) {
@@ -219,7 +219,7 @@ static int poll_core(
             if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, res.result);
             }
-            if ((res.position | res.count) != 0) {
+            if ((res.position | res.count | (uint64_t)res.mode) != 0) {
                 break;
             }
             if (micros_posix_signal_epoch != signal_epoch) {
@@ -241,11 +241,11 @@ static int poll_core(
             }
         }
     }
-    got_in = (uint16_t)(res.position & UINT64_C(0xffff));
-    got_out = (uint16_t)((res.position >> 16) & UINT64_C(0xffff));
-    got_hup = (uint16_t)((res.position >> 32) & UINT64_C(0xffff));
-    got_err = (uint16_t)((res.position >> 48) & UINT64_C(0xffff));
-    got_nval = (uint16_t)(res.count & UINT64_C(0xffff));
+    got_in = (uint32_t)(res.position & UINT64_C(0xffffffff));
+    got_out = (uint32_t)(res.position >> 32);
+    got_hup = (uint32_t)(res.count & UINT64_C(0xffffffff));
+    got_err = (uint32_t)(res.count >> 32);
+    got_nval = res.mode;
     for (nfds_t i = 0; i < nfds; ++i) {
         if (fds[i].fd < 0) {
             continue;
@@ -255,7 +255,7 @@ static int poll_core(
             ++ready_count;
             continue;
         }
-        uint16_t bit = (uint16_t)(1U << (unsigned int)fds[i].fd);
+        uint32_t bit = UINT32_C(1) << (unsigned int)fds[i].fd;
         unsigned int rev = 0;
 
         if ((got_nval & bit) != 0) {
@@ -356,7 +356,7 @@ int pselect(
 {
     struct pollfd pfds[MICROS_SPAWN_DESCRIPTOR_CAPACITY];
     nfds_t count = 0;
-    uint16_t except_only_mask = 0;
+    uint32_t except_only_mask = 0;
     fd_set orig_r = {{0}};
     fd_set orig_w = {{0}};
     fd_set orig_e = {{0}};
@@ -395,7 +395,7 @@ int pselect(
             return micros_posix_set_errno(EBADF);
         }
         if (ev == 0) {
-            except_only_mask |= (uint16_t)(1U << (unsigned int)fd);
+            except_only_mask |= UINT32_C(1) << (unsigned int)fd;
             continue;
         }
         pfds[count].fd = fd;
@@ -412,7 +412,7 @@ int pselect(
         if (err != MICROS_APPLICATION_CLIENT_OK || probe.result != MICROS_VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, probe.result);
         }
-        if (probe.count != 0) {
+        if (probe.mode != 0) {
             return micros_posix_set_errno(EBADF);
         }
     }

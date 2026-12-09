@@ -60,6 +60,18 @@ static int check_locale_and_sysconf(void)
         || (errno = 0, gethostname(host, 2) != -1 || errno != ENAMETOOLONG)
         || sysconf(_SC_PAGESIZE) != 4096
         || sysconf(_SC_OPEN_MAX) != OPEN_MAX
+        || OPEN_MAX < _POSIX_OPEN_MAX
+        || sysconf(_SC_CHILD_MAX) < _POSIX_CHILD_MAX
+        || sysconf(_SC_SEM_NSEMS_MAX) != SEM_NSEMS_MAX
+        || SEM_NSEMS_MAX < _POSIX_SEM_NSEMS_MAX
+        || sysconf(_SC_THREAD_KEYS_MAX) != PTHREAD_KEYS_MAX
+        || PTHREAD_KEYS_MAX < _POSIX_THREAD_KEYS_MAX
+        || sysconf(_SC_THREAD_THREADS_MAX) != PTHREAD_THREADS_MAX
+        || PTHREAD_THREADS_MAX < _POSIX_THREAD_THREADS_MAX
+        || sysconf(_SC_HOST_NAME_MAX) != HOST_NAME_MAX
+        || HOST_NAME_MAX < _POSIX_HOST_NAME_MAX
+        || sysconf(_SC_STREAM_MAX) != FOPEN_MAX
+        || FOPEN_MAX < _POSIX_STREAM_MAX
         || sysconf(_SC_NGROUPS_MAX) != NGROUPS_MAX
         || sysconf(_SC_VERSION) != 202405L
         || sysconf(_SC_NPROCESSORS_ONLN) != 1

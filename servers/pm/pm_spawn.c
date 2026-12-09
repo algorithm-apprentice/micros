@@ -100,8 +100,8 @@ static enum micros_pm_model_error allocate_record(
     if (init_candidate || pm_common_handle_is_none(parent)) {
         table->ext[slot].rlim_core_cur = 0;
         table->ext[slot].rlim_core_max = MICROS_PM_CORE_LIMIT_DEFAULT;
-        table->ext[slot].rlim_nofile_cur = 16;
-        table->ext[slot].rlim_nofile_max = 16;
+        table->ext[slot].rlim_nofile_cur = MICROS_SPAWN_DESCRIPTOR_CAPACITY;
+        table->ext[slot].rlim_nofile_max = MICROS_SPAWN_DESCRIPTOR_CAPACITY;
         table->ext[slot].rlim_stack_cur =
             (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
         table->ext[slot].rlim_stack_max =

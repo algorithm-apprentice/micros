@@ -77,7 +77,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-17"],
-      "adrs": ["0164", "0187"],
+      "adrs": ["0164", "0187", "0193"],
       "headers": [
         "include/posix/assert.h",
         "include/posix/errno.h",
@@ -394,7 +394,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-05", "SOM-12", "SOM-17"],
-      "adrs": ["0152", "0153", "0156", "0159", "0172", "0173", "0174", "0188"],
+      "adrs": ["0152", "0153", "0156", "0159", "0172", "0173", "0174", "0188", "0193"],
       "headers": [
         "include/posix/fcntl.h",
         "include/posix/dirent.h",
@@ -466,7 +466,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-12", "SOM-16", "SOM-17"],
-      "adrs": ["0174", "0178"],
+      "adrs": ["0174", "0178", "0193"],
       "headers": [
         "include/posix/poll.h",
         "include/posix/sys/select.h",
@@ -627,7 +627,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-08"],
-      "adrs": ["0177", "0188"],
+      "adrs": ["0177", "0188", "0193"],
       "headers": [
         "include/posix/pthread.h",
         "include/posix/sched.h",
@@ -741,7 +741,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-20", "SOM-28"],
-      "adrs": ["0167", "0188"],
+      "adrs": ["0167", "0188", "0193"],
       "headers": [
         "include/posix/locale.h",
         "include/posix/fnmatch.h",
@@ -1136,12 +1136,6 @@
       "id": "NYI-07",
       "surface": "Remaining Mandatory Base Utilities (ed, bc, m4, lp, mailx, dd, od, expr, printf, date, chown, chgrp, uname, tty, stty, nohup, nice, df, du, comm, join, paste, fold, split, expand, unexpand, cksum, getconf, patch, realpath, readlink, file, pr, tsort, locale, logger, mkfifo, pathchk, etc.)",
       "posix_condition": "Mandatory Base Shell & Utilities in IEEE Std 1003.1-2024 beyond /bin/sh, /bin/putils, /bin/xutils, and /bin/ps",
-      "classification": "not_yet_implemented"
-    },
-    {
-      "id": "NYI-08",
-      "surface": "POSIX Minimum Constant Ceilings (OPEN_MAX=16 < 20, _SC_CHILD_MAX=16 < 25, SEM_NSEMS_MAX=8 < 256, PTHREAD_KEYS_MAX=32 < 128, PTHREAD_THREADS_MAX=16 < 64)",
-      "posix_condition": "Bounded educational table capacities in include/posix/limits.h and lib/posix/posix_sysconf.c currently below IEEE Std 1003.1-2024 _POSIX_* minimums",
       "classification": "not_yet_implemented"
     },
     {

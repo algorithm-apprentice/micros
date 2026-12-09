@@ -3,8 +3,10 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fenv.h>
 #include <fnmatch.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -791,6 +793,208 @@ static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
     return true;
 }
 
+static bool check_posix_limit_at_least(int sc_name, long min_val)
+{
+    long v;
+
+    errno = 0;
+    v = sysconf(sc_name);
+    if (v == -1L && errno == 0) {
+        return true; /* Indeterminate / unlimited on host (e.g. Linux glibc). */
+    }
+    return v >= min_val;
+}
+
+struct ceiling_gate {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    int arrived;
+    int release;
+    int fenv_failures;
+};
+
+static void *ceiling_gate_worker(void *arg)
+{
+    struct ceiling_gate *g = (struct ceiling_gate *)arg;
+    int bad = 0;
+
+    if (fesetround(FE_UPWARD) != 0 || fegetround() != FE_UPWARD) {
+        bad = 1;
+    }
+    (void)pthread_mutex_lock(&g->mu);
+    if (bad != 0) {
+        ++g->fenv_failures;
+    }
+    ++g->arrived;
+    (void)pthread_cond_broadcast(&g->cv);
+    while (g->release == 0) {
+        (void)pthread_cond_wait(&g->cv, &g->mu);
+    }
+    if (fegetround() != FE_UPWARD) {
+        ++g->fenv_failures;
+    }
+    (void)pthread_mutex_unlock(&g->mu);
+    return NULL;
+}
+
+static __attribute__((noinline)) bool workload_minimum_ceilings(void)
+{
+    /* 1. Verify POSIX.1-2024 minimum constant ceilings via sysconf() and getrlimit(). */
+    struct rlimit rl;
+
+    if (
+        !check_posix_limit_at_least(_SC_OPEN_MAX, _POSIX_OPEN_MAX)
+        || !check_posix_limit_at_least(_SC_CHILD_MAX, _POSIX_CHILD_MAX)
+        || !check_posix_limit_at_least(_SC_SEM_NSEMS_MAX, _POSIX_SEM_NSEMS_MAX)
+        || !check_posix_limit_at_least(_SC_THREAD_KEYS_MAX, _POSIX_THREAD_KEYS_MAX)
+        || !check_posix_limit_at_least(_SC_THREAD_THREADS_MAX, _POSIX_THREAD_THREADS_MAX)
+        || !check_posix_limit_at_least(_SC_HOST_NAME_MAX, 64L)
+        || !check_posix_limit_at_least(_SC_STREAM_MAX, _POSIX_STREAM_MAX)
+        || getrlimit(RLIMIT_NOFILE, &rl) != 0
+        || (rl.rlim_max != RLIM_INFINITY && rl.rlim_max < (rlim_t)_POSIX_OPEN_MAX)
+    ) {
+        return false;
+    }
+
+    /* 2. Open 24 simultaneous FDs and verify poll() on a high-numbered FD (>= 20). */
+    int pfd[2] = {-1, -1};
+    int dups[22];
+    int n_dups = 0;
+    bool fd_ok = false;
+
+    for (int i = 0; i < 22; ++i) {
+        dups[i] = -1;
+    }
+    if (pipe(pfd) != 0) {
+        return false;
+    }
+    for (int i = 0; i < 22; ++i) {
+        int d = dup(pfd[0]);
+
+        if (d < 0) {
+            goto fd_cleanup;
+        }
+        dups[n_dups++] = d;
+    }
+    {
+        int hi_fd = dups[n_dups - 1];
+        struct pollfd pf = {.fd = hi_fd, .events = POLLIN, .revents = 0};
+        char ch = 'Z';
+        char got = 0;
+
+        if (hi_fd >= 20 && write(pfd[1], &ch, 1) == 1
+            && poll(&pf, 1, 500) == 1 && (pf.revents & POLLIN) != 0
+            && read(hi_fd, &got, 1) == 1 && got == 'Z') {
+            fd_ok = true;
+        }
+    }
+fd_cleanup:
+    for (int i = 0; i < n_dups; ++i) {
+        (void)close(dups[i]);
+    }
+    (void)close(pfd[0]);
+    (void)close(pfd[1]);
+    if (!fd_ok) {
+        return false;
+    }
+
+    /* 3. Create 128 simultaneous pthread_key_t TLS keys (>= _POSIX_THREAD_KEYS_MAX). */
+    static pthread_key_t keys[128];
+    int created_keys = 0;
+    bool keys_ok = true;
+
+    for (int i = 0; i < 128; ++i) {
+        if (pthread_key_create(&keys[i], NULL) != 0) {
+            keys_ok = false;
+            break;
+        }
+        ++created_keys;
+    }
+    if (keys_ok) {
+        if (
+            pthread_setspecific(keys[0], (void *)(uintptr_t)0x101U) != 0
+            || pthread_setspecific(keys[127], (void *)(uintptr_t)0x202U) != 0
+            || pthread_getspecific(keys[0]) != (void *)(uintptr_t)0x101U
+            || pthread_getspecific(keys[127]) != (void *)(uintptr_t)0x202U
+        ) {
+            keys_ok = false;
+        }
+    }
+    for (int i = 0; i < created_keys; ++i) {
+        (void)pthread_key_delete(keys[i]);
+    }
+    if (!keys_ok) {
+        return false;
+    }
+
+    /* 4. Create 256 simultaneous unnamed semaphores (>= _POSIX_SEM_NSEMS_MAX). */
+    static sem_t unnamed_sems[256];
+    int inited_sems = 0;
+    bool sems_ok = true;
+
+    for (int i = 0; i < 256; ++i) {
+        if (sem_init(&unnamed_sems[i], 0, 0U) != 0) {
+            sems_ok = false;
+            break;
+        }
+        ++inited_sems;
+    }
+    if (sems_ok) {
+        if (
+            sem_post(&unnamed_sems[0]) != 0 || sem_wait(&unnamed_sems[0]) != 0
+            || sem_post(&unnamed_sems[255]) != 0 || sem_wait(&unnamed_sems[255]) != 0
+        ) {
+            sems_ok = false;
+        }
+    }
+    for (int i = 0; i < inited_sems; ++i) {
+        (void)sem_destroy(&unnamed_sems[i]);
+    }
+    if (!sems_ok) {
+        return false;
+    }
+
+    /* 5. Run 18 simultaneous workers (> old 16-slot limit) with deadlock-free gate and
+     *    <fenv.h> rounding isolation across thread slots >= 16! */
+    enum { CEILING_WORKERS = 18 };
+    static pthread_t workers[CEILING_WORKERS];
+    struct ceiling_gate gate;
+    int saved_round = fegetround();
+    int spawned = 0;
+    bool main_fenv_ok = false;
+
+    memset(&gate, 0, sizeof(gate));
+    if (pthread_mutex_init(&gate.mu, NULL) != 0) {
+        return false;
+    }
+    if (pthread_cond_init(&gate.cv, NULL) != 0) {
+        (void)pthread_mutex_destroy(&gate.mu);
+        return false;
+    }
+    (void)fesetround(FE_TOWARDZERO);
+    for (int i = 0; i < CEILING_WORKERS; ++i) {
+        if (pthread_create(&workers[i], NULL, ceiling_gate_worker, &gate) != 0) {
+            break;
+        }
+        ++spawned;
+    }
+    (void)pthread_mutex_lock(&gate.mu);
+    while (gate.arrived < spawned) {
+        (void)pthread_cond_wait(&gate.cv, &gate.mu);
+    }
+    main_fenv_ok = (fegetround() == FE_TOWARDZERO);
+    gate.release = 1;
+    (void)pthread_cond_broadcast(&gate.cv);
+    (void)pthread_mutex_unlock(&gate.mu);
+    for (int i = 0; i < spawned; ++i) {
+        (void)pthread_join(workers[i], NULL);
+    }
+    (void)fesetround(saved_round >= 0 ? saved_round : FE_TONEAREST);
+    (void)pthread_cond_destroy(&gate.cv);
+    (void)pthread_mutex_destroy(&gate.mu);
+    return spawned == CEILING_WORKERS && main_fenv_ok && gate.fenv_failures == 0;
+}
+
 int main(void)
 {
     const char *scratch_dir = getenv("TMPDIR");
@@ -808,6 +1012,10 @@ int main(void)
     }
     if (!workload_profile_mq_regex_clock()) {
         (void)fprintf(stderr, "workload_profile_mq_regex_clock failed\n");
+        return 1;
+    }
+    if (!workload_minimum_ceilings()) {
+        (void)fprintf(stderr, "workload_minimum_ceilings failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");
