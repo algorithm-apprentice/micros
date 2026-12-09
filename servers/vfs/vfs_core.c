@@ -46,6 +46,9 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_SYNC:
     case MICROS_VFS_MESSAGE_STATVFS:
     case MICROS_VFS_MESSAGE_FSTATVFS:
+    case MICROS_VFS_MESSAGE_FCHDIR:
+    case MICROS_VFS_MESSAGE_UTIMENS:
+    case MICROS_VFS_MESSAGE_FUTIMENS:
         return true;
     default:
         return false;
@@ -479,7 +482,9 @@ static enum micros_vfs_core_error prepare_application_request(
     }
     if (!micros_vfs_request_flags_are_valid(request->type, request->flags)
         || ((request->flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0) != (request->read_deadline == 0)
-        || (request->read_deadline == 0 && request->read_interval != 0)) {
+        || (request->read_deadline == 0 && request->read_interval != 0)
+        || ((request->flags & MICROS_VFS_PATH_AT_DIRFD) == 0 && request->dirfd != 0)
+        || ((request->flags & MICROS_VFS_PATH_AT_DIRFD2) == 0 && request->dirfd2 != 0)) {
         vfs_prepare_result(
             request,
             MICROS_VFS_RESULT_MALFORMED,
@@ -536,7 +541,9 @@ static enum micros_vfs_core_error prepare_application_request(
             || request->type == MICROS_VFS_MESSAGE_FCHMOD
             || request->type == MICROS_VFS_MESSAGE_CHOWN
             || request->type == MICROS_VFS_MESSAGE_FCHOWN
-            || request->type == MICROS_VFS_MESSAGE_SYMLINK;
+            || request->type == MICROS_VFS_MESSAGE_SYMLINK
+            || request->type == MICROS_VFS_MESSAGE_UTIMENS
+            || request->type == MICROS_VFS_MESSAGE_FUTIMENS;
 
         if (mutating) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
@@ -623,6 +630,7 @@ static enum micros_vfs_core_error dispatch_application_request(
     case MICROS_VFS_MESSAGE_FTRUNCATE:
     case MICROS_VFS_MESSAGE_FSYNC:
     case MICROS_VFS_MESSAGE_FSTATVFS:
+    case MICROS_VFS_MESSAGE_FCHDIR:
         return vfs_descriptor_handle_request(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_UMASK:
         return vfs_cred_handle_umask(state, process_slot, request, action);
@@ -634,6 +642,9 @@ static enum micros_vfs_core_error dispatch_application_request(
         return vfs_cred_handle_chown(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_ACCESS:
         return vfs_cred_handle_access(state, process_slot, request, io, action);
+    case MICROS_VFS_MESSAGE_UTIMENS:
+    case MICROS_VFS_MESSAGE_FUTIMENS:
+        return vfs_cred_handle_utimens(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_TTY_IOCTL:
         return vfs_tty_handle_ioctl(state, process_slot, request, io, false, action);
     case MICROS_VFS_MESSAGE_SYMLINK:

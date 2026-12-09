@@ -192,5 +192,49 @@ bool vfs_service_application_protocol_run(struct vfs_service_test_context *conte
     };
     EXPECT_TRUE(micros_vfs_service_build_result(&result, &message) == MICROS_VFS_SERVICE_OK);
 
+    /* ADR-0198 decode: dirfd/dirfd2, FCHDIR, UTIMENS, FUTIMENS, extended STAT/FSTAT, PIPE O_NONBLOCK, DUP2 REJECT_SAME */
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_RENAME);
+    vfs_service_test_write_u32_le(&message.payload[4], MICROS_VFS_PATH_AT_DIRFD | MICROS_VFS_PATH_AT_DIRFD2);
+    vfs_service_test_write_u32_le(&message.payload[8], 12);
+    vfs_service_test_write_u32_le(&message.payload[12], 5);
+    vfs_service_test_write_u32_le(&message.payload[24], 7);
+    vfs_service_test_write_u32_le(&message.payload[40], 3);
+    vfs_service_test_write_u32_le(&message.payload[44], 4);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK
+                && request.dirfd == 3 && request.dirfd2 == 4);
+    vfs_service_test_write_u32_le(&message.payload[4], MICROS_VFS_PATH_AT_DIRFD);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_MALFORMED);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_FCHDIR);
+    vfs_service_test_write_u32_le(&message.payload[8], 6);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK
+                && request.descriptor == 6);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_FUTIMENS);
+    vfs_service_test_write_u32_le(&message.payload[8], 5);
+    vfs_service_test_write_u32_le(&message.payload[12], MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET);
+    vfs_service_test_write_u64_le(&message.payload[16], 111);
+    vfs_service_test_write_u64_le(&message.payload[24], 222);
+    vfs_service_test_write_u64_le(&message.payload[32], 333);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK
+                && request.descriptor == 5 && request.atime_ns == 111
+                && request.mtime_ns == 222 && request.ctime_ns == 333);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_PIPE);
+    vfs_service_test_write_u32_le(&message.payload[8], MICROS_VFS_FD_CLOEXEC);
+    vfs_service_test_write_u32_le(&message.payload[12], MICROS_VFS_OPEN_NONBLOCK);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK
+                && request.argument == MICROS_VFS_FD_CLOEXEC
+                && request.open_flags == MICROS_VFS_OPEN_NONBLOCK);
+
+    message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_DUP2);
+    vfs_service_test_write_u32_le(&message.payload[4], MICROS_VFS_DUP2_REJECT_SAME);
+    vfs_service_test_write_u32_le(&message.payload[8], 3);
+    vfs_service_test_write_u32_le(&message.payload[12], 4);
+    vfs_service_test_write_u32_le(&message.payload[16], MICROS_VFS_FD_CLOFORK);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK
+                && request.flags == MICROS_VFS_DUP2_REJECT_SAME
+                && request.descriptor == 3 && request.target_descriptor == 4);
+
     return application_protocol_is_exact(context);
 }

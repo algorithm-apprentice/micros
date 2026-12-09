@@ -79,6 +79,7 @@ static const uint8_t vfs_errno_map[] = {
     [-(int)MICROS_VFS_RESULT_ALREADY] = MICROS_POSIX_EALREADY,
     [-(int)MICROS_VFS_RESULT_IN_PROGRESS] = MICROS_POSIX_EINPROGRESS,
     [-(int)MICROS_VFS_RESULT_READ_ONLY] = MICROS_POSIX_EROFS,
+    [-(int)MICROS_VFS_RESULT_PERM] = MICROS_POSIX_EPERM,
 };
 
 static const uint8_t vm_errno_map[] = {

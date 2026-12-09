@@ -105,13 +105,15 @@ void vfs_cred_copy_process(
     }
 }
 
-static enum micros_vfs_core_error cred_apply_backend_setattr(
+static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
     struct micros_vfs_state *state,
     uint64_t node_handle,
     uint32_t attr_mask,
     uint32_t new_mode_bits,
     uint32_t new_uid,
     uint32_t new_gid,
+    uint64_t new_atime_ns,
+    uint64_t new_mtime_ns,
     const struct micros_vfs_io *io,
     enum micros_vfs_result *result
 )
@@ -123,6 +125,8 @@ static enum micros_vfs_core_error cred_apply_backend_setattr(
         .mode = (attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0 ? new_mode_bits : 0,
         .uid = (attr_mask & MICROS_RAMFS_SETATTR_UID) != 0 ? new_uid : 0,
         .gid = (attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 ? new_gid : 0,
+        .atime_ns = (attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0 ? new_atime_ns : 0,
+        .mtime_ns = (attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0 ? new_mtime_ns : 0,
     };
     struct micros_vfs_ramfs_response resp = {0};
     size_t vnode_slot;
@@ -157,6 +161,22 @@ static enum micros_vfs_core_error cred_apply_backend_setattr(
     }
     *result = MICROS_VFS_RESULT_OK;
     return MICROS_VFS_CORE_OK;
+}
+
+static enum micros_vfs_core_error cred_apply_backend_setattr(
+    struct micros_vfs_state *state,
+    uint64_t node_handle,
+    uint32_t attr_mask,
+    uint32_t new_mode_bits,
+    uint32_t new_uid,
+    uint32_t new_gid,
+    const struct micros_vfs_io *io,
+    enum micros_vfs_result *result
+)
+{
+    return cred_apply_backend_setattr_ex(
+        state, node_handle, attr_mask, new_mode_bits, new_uid, new_gid, 0, 0, io, result
+    );
 }
 
 static bool cred_resolve_fd_vnode(
@@ -274,8 +294,10 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
             }
             return error;
         }
-        error = vfs_namespace_lookup_path_checked(
-            state, proc, state->client_page, request->path_length, false, false, NULL, io, &resp,
+        error = vfs_namespace_lookup_path_at(
+            state, proc, state->client_page, request->path_length,
+            (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
+            false, (request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0, NULL, io, &resp,
             &result
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
@@ -284,6 +306,13 @@ enum micros_vfs_core_error vfs_cred_handle_chmod(
                 vfs_prepare_result(request, result, action);
             }
             return error;
+        }
+        if ((request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0 && vfs_mode_is_symlink(resp.mode)) {
+            if (vfs_putnode(io, resp.node, 1) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
+            return MICROS_VFS_CORE_OK;
         }
         target_node = resp.node;
         target_uid = (uint32_t)resp.position;
@@ -375,8 +404,10 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
             }
             return error;
         }
-        error = vfs_namespace_lookup_path_checked(
-            state, proc, state->client_page, request->path_length, false, false, NULL, io, &resp,
+        error = vfs_namespace_lookup_path_at(
+            state, proc, state->client_page, request->path_length,
+            (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
+            false, (request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0, NULL, io, &resp,
             &result
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
@@ -485,8 +516,10 @@ enum micros_vfs_core_error vfs_cred_handle_access(
         vfs_prepare_result(request, result, action);
         return MICROS_VFS_CORE_OK;
     }
-    error = vfs_namespace_lookup_path_checked(
-        state, proc, state->client_page, request->path_length, use_real, false, NULL, io, &resp,
+    error = vfs_namespace_lookup_path_at(
+        state, proc, state->client_page, request->path_length,
+        (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
+        use_real, false, NULL, io, &resp,
         &result
     );
     state->client_page_owner = MICROS_VFS_PAGE_FREE;
@@ -503,6 +536,295 @@ enum micros_vfs_core_error vfs_cred_handle_access(
         if (!vfs_cred_check_permission(proc, resp.mode, uid, gid, want, use_real)) {
             result = MICROS_VFS_RESULT_ACCESS;
         }
+    }
+    vfs_prepare_result(request, result, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+static bool utimens_fields_are_valid(
+    uint32_t tf, uint64_t atime_ns, uint64_t mtime_ns, uint64_t ctime_ns
+)
+{
+    if ((tf & ~MICROS_VFS_UTIME_DEFINED_MASK) != 0) {
+        return false;
+    }
+    if ((tf & MICROS_VFS_UTIME_ATIME_SET) == 0 && atime_ns != 0) {
+        return false;
+    }
+    if ((tf & MICROS_VFS_UTIME_MTIME_SET) == 0 && mtime_ns != 0) {
+        return false;
+    }
+    if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)) == 0 && ctime_ns != 0) {
+        return false;
+    }
+    if ((tf & MICROS_VFS_UTIME_BOTH_NOW) != 0) {
+        if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET))
+                != (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)
+            || atime_ns != mtime_ns) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static enum micros_vfs_result utimens_check_permission(
+    const struct micros_vfs_process_record *proc,
+    uint32_t mode,
+    uint32_t uid,
+    uint32_t gid,
+    uint32_t tf
+)
+{
+    if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)) == 0) {
+        return MICROS_VFS_RESULT_OK;
+    }
+    if (proc->euid == MICROS_CRED_UID_ROOT || proc->euid == uid) {
+        return MICROS_VFS_RESULT_OK;
+    }
+    if ((tf & MICROS_VFS_UTIME_BOTH_NOW) != 0) {
+        return vfs_cred_check_permission(proc, mode, uid, gid, MICROS_VFS_W_OK, false)
+            ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_ACCESS;
+    }
+    return MICROS_VFS_RESULT_PERM;
+}
+
+static uint32_t utimens_attr_mask(uint32_t tf)
+{
+    uint32_t mask = 0;
+
+    if ((tf & MICROS_VFS_UTIME_ATIME_SET) != 0) {
+        mask |= MICROS_RAMFS_SETATTR_ATIME;
+    }
+    if ((tf & MICROS_VFS_UTIME_MTIME_SET) != 0) {
+        mask |= MICROS_RAMFS_SETATTR_MTIME;
+    }
+    return mask;
+}
+
+enum micros_vfs_core_error vfs_cred_handle_utimens(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
+    bool by_fd = request->type == MICROS_VFS_MESSAGE_FUTIMENS;
+    uint32_t tf = 0;
+    uint64_t atime_ns = 0;
+    uint64_t mtime_ns = 0;
+    uint64_t target_node = 0;
+    uint32_t target_mode = 0;
+    uint32_t target_uid = 0;
+    uint32_t target_gid = 0;
+    bool has_backend_node = false;
+    bool release_node = false;
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    enum micros_vfs_core_error error = MICROS_VFS_CORE_OK;
+
+    if (by_fd) {
+        if (request->count != 0 || request->mode != 0 || request->target_descriptor != 0
+            || request->command != 0 || request->argument != 0 || request->seek_offset != 0
+            || request->path_length != 0 || request->grant != 0 || request->grant_offset != 0
+            || !utimens_fields_are_valid(
+                request->open_flags, request->atime_ns, request->mtime_ns, request->ctime_ns
+            )) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        tf = request->open_flags;
+        atime_ns = request->atime_ns;
+        mtime_ns = request->mtime_ns;
+    } else {
+        if (request->descriptor != 0 || request->count != 0 || request->open_flags != 0
+            || request->mode != 0 || request->target_descriptor != 0 || request->command != 0
+            || request->argument != 0 || request->seek_offset != 0
+            || request->atime_ns != 0 || request->mtime_ns != 0 || request->ctime_ns != 0
+            || request->grant == 0 || request->grant == MICROS_GRANT_NONE
+            || request->path_length < 2
+            || request->path_length > MICROS_VFS_PATH_MAX - sizeof(struct micros_vfs_utimens)
+            || UINT64_MAX - request->grant_offset
+                < sizeof(struct micros_vfs_utimens) + request->path_length) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (by_fd) {
+        size_t open_slot;
+        struct micros_vfs_open_file *open_file;
+
+        result = vfs_resolve_descriptor(state, process_slot, request->descriptor, &open_slot, &open_file);
+        if (result != MICROS_VFS_RESULT_OK) {
+            vfs_prepare_result(request, result, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        switch ((enum micros_vfs_object_kind)open_file->kind) {
+        case MICROS_VFS_OBJECT_RAMFS: {
+            const struct micros_vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
+
+            target_node = vnode->node;
+            target_mode = vnode->mode;
+            target_uid = vnode->uid;
+            target_gid = vnode->gid;
+            has_backend_node = true;
+            break;
+        }
+        case MICROS_VFS_OBJECT_PIPE: {
+            const struct micros_vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
+
+            if (pipe->vnode != 0) {
+                const struct micros_vfs_vnode *vnode = &state->vnodes[pipe->vnode - 1];
+
+                target_node = vnode->node;
+                target_mode = vnode->mode;
+                target_uid = vnode->uid;
+                target_gid = vnode->gid;
+                has_backend_node = true;
+            } else {
+                target_mode = MICROS_VFS_MODE_FIFO | 0600;
+                target_uid = proc->euid;
+                target_gid = proc->egid;
+            }
+            break;
+        }
+        case MICROS_VFS_OBJECT_CONSOLE:
+            target_mode = MICROS_VFS_MODE_CHAR | 0600;
+            target_uid = 0;
+            target_gid = 0;
+            break;
+        case MICROS_VFS_OBJECT_PTY_MASTER:
+        case MICROS_VFS_OBJECT_PTY_SLAVE: {
+            struct micros_vfs_result_action meta = {0};
+
+            vfs_pty_fstat(state, open_file, &meta);
+            target_mode = meta.mode;
+            target_uid = meta.uid;
+            target_gid = meta.gid;
+            break;
+        }
+        case MICROS_VFS_OBJECT_SOCKET:
+            target_mode = MICROS_VFS_MODE_SOCK | 0777;
+            target_uid = proc->euid;
+            target_gid = proc->egid;
+            break;
+        case MICROS_VFS_OBJECT_NONE:
+        default:
+            vfs_prepare_result(request, MICROS_VFS_RESULT_STATE, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    } else {
+        struct micros_vfs_utimens ut;
+        struct micros_vfs_ramfs_response resp = {0};
+        enum micros_vfs_client_result cr;
+        size_t total = sizeof(ut) + request->path_length;
+
+        if (io == NULL || io->client_copy == NULL || state->client_page_owner != MICROS_VFS_PAGE_FREE) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        cr = io->client_copy(
+            io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+            request->source, request->grant, request->grant_offset, state->client_page, total
+        );
+        if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (cr == MICROS_VFS_CLIENT_REJECTED) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        {
+            const uint8_t *src = state->client_page;
+            uint8_t *dst = (uint8_t *)&ut;
+
+            for (size_t i = 0; i < sizeof(ut); ++i) {
+                dst[i] = src[i];
+            }
+            for (size_t i = 0; i < request->path_length; ++i) {
+                state->client_page[i] = state->client_page[sizeof(ut) + i];
+            }
+        }
+        if (ut.reserved != 0
+            || !utimens_fields_are_valid(ut.flags, ut.atime_ns, ut.mtime_ns, ut.ctime_ns)
+            || state->client_page[request->path_length - 1] != 0) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        for (size_t i = 0; i + 1 < request->path_length; ++i) {
+            if (state->client_page[i] == 0) {
+                state->client_page_owner = MICROS_VFS_PAGE_FREE;
+                vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+                return MICROS_VFS_CORE_OK;
+            }
+        }
+        tf = ut.flags;
+        atime_ns = ut.atime_ns;
+        mtime_ns = ut.mtime_ns;
+        if (vfs_pty_path_is_selected(state->client_page, request->path_length)
+            || vfs_ctty_path_is_selected(state->client_page, request->path_length)) {
+            struct micros_vfs_request stat_probe = *request;
+            struct micros_vfs_result_action probe = {0};
+
+            stat_probe.type = MICROS_VFS_MESSAGE_STAT;
+            vfs_pty_path_metadata(state, process_slot, &stat_probe, &probe);
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            if (probe.result != MICROS_VFS_RESULT_OK) {
+                vfs_prepare_result(request, probe.result, action);
+                return MICROS_VFS_CORE_OK;
+            }
+            target_mode = probe.mode;
+            target_uid = probe.uid;
+            target_gid = probe.gid;
+        } else if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            target_mode = MICROS_VFS_MODE_CHAR | 0600;
+            target_uid = 0;
+            target_gid = 0;
+        } else {
+            error = vfs_namespace_lookup_path_at(
+                state, proc, state->client_page, request->path_length,
+                (request->flags & MICROS_VFS_PATH_AT_DIRFD) != 0, request->dirfd,
+                false, (request->flags & MICROS_VFS_PATH_NOFOLLOW) != 0, NULL, io, &resp,
+                &result
+            );
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+                if (error == MICROS_VFS_CORE_OK) {
+                    vfs_prepare_result(request, result, action);
+                }
+                return error;
+            }
+            target_node = resp.node;
+            target_mode = resp.mode;
+            target_uid = (uint32_t)resp.position;
+            target_gid = (uint32_t)(resp.position >> 32);
+            has_backend_node = true;
+            release_node = true;
+        }
+    }
+    result = utimens_check_permission(proc, target_mode, target_uid, target_gid, tf);
+    if (result == MICROS_VFS_RESULT_OK && has_backend_node) {
+        uint32_t mask = utimens_attr_mask(tf);
+
+        if (mask != 0) {
+            error = cred_apply_backend_setattr_ex(
+                state, target_node, mask, 0, 0, 0, atime_ns, mtime_ns, io, &result
+            );
+        }
+    }
+    if (release_node && vfs_putnode(io, target_node, 1) != MICROS_VFS_CORE_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (error != MICROS_VFS_CORE_OK) {
+        return error;
     }
     vfs_prepare_result(request, result, action);
     return MICROS_VFS_CORE_OK;

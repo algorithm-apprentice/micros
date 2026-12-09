@@ -85,6 +85,10 @@ enum {
 #define MICROS_VFS_READ_FLAG_NONBLOCK UINT32_C(0x00000001)
 #define MICROS_VFS_READ_FLAG_DEADLINE UINT32_C(0x00000002)
 #define MICROS_VFS_STAT_NOFOLLOW UINT32_C(0x00000001)
+#define MICROS_VFS_PATH_NOFOLLOW MICROS_VFS_STAT_NOFOLLOW
+#define MICROS_VFS_PATH_AT_DIRFD UINT32_C(0x00000010)
+#define MICROS_VFS_PATH_AT_DIRFD2 UINT32_C(0x00000020)
+#define MICROS_VFS_DUP2_REJECT_SAME UINT32_C(0x00000001)
 #define MICROS_VFS_POLL_BLOCK UINT32_C(0x00000001)
 #define MICROS_VFS_STATUS_SETTABLE_MASK \
     (MICROS_VFS_OPEN_APPEND | MICROS_VFS_OPEN_NONBLOCK)
@@ -147,6 +151,48 @@ enum {
 #define MICROS_VFS_MESSAGE_SYNC UINT32_C(0x00040029)
 #define MICROS_VFS_MESSAGE_STATVFS UINT32_C(0x0004002a)
 #define MICROS_VFS_MESSAGE_FSTATVFS UINT32_C(0x0004002b)
+#define MICROS_VFS_MESSAGE_FCHDIR UINT32_C(0x0004002c)
+#define MICROS_VFS_MESSAGE_UTIMENS UINT32_C(0x0004002d)
+#define MICROS_VFS_MESSAGE_FUTIMENS UINT32_C(0x0004002e)
+
+#define MICROS_VFS_UTIME_ATIME_SET UINT32_C(0x00000001)
+#define MICROS_VFS_UTIME_MTIME_SET UINT32_C(0x00000002)
+#define MICROS_VFS_UTIME_BOTH_NOW UINT32_C(0x00000004)
+#define MICROS_VFS_UTIME_DEFINED_MASK \
+    (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET | MICROS_VFS_UTIME_BOTH_NOW)
+
+struct micros_vfs_stat_info {
+    uint64_t ino;
+    uint64_t size;
+    uint64_t blocks;
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
+    uint64_t ctime_ns;
+    uint32_t mode;
+    uint32_t nlink;
+    uint32_t uid;
+    uint32_t gid;
+    uint32_t blksize;
+    uint32_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_vfs_stat_info) == 72,
+    "VFS stat info wire ABI changed"
+);
+
+struct micros_vfs_utimens {
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
+    uint64_t ctime_ns;
+    uint32_t flags;
+    uint32_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_vfs_utimens) == 32,
+    "VFS utimens wire ABI changed"
+);
 
 #define MICROS_VFS_STATVFS_RDONLY UINT32_C(0x00000001)
 #define MICROS_VFS_STATVFS_NOSUID UINT32_C(0x00000002)
@@ -296,6 +342,7 @@ enum {
 #define MICROS_VFS_MAP_IO_POPULATE_OVERWRITE UINT32_C(0x00000001)
 
 enum micros_vfs_result {
+    MICROS_VFS_RESULT_PERM = -55,
     MICROS_VFS_RESULT_READ_ONLY = -54,
     MICROS_VFS_RESULT_IN_PROGRESS = -53,
     MICROS_VFS_RESULT_ALREADY = -52,

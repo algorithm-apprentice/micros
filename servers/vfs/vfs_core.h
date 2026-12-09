@@ -601,6 +601,11 @@ struct micros_vfs_request {
     uint32_t path_length;
     uint32_t open_flags;
     uint32_t mode;
+    uint32_t dirfd;
+    uint32_t dirfd2;
+    uint64_t atime_ns;
+    uint64_t mtime_ns;
+    uint64_t ctime_ns;
 };
 
 struct micros_vfs_result_action {
