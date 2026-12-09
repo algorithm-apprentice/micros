@@ -951,6 +951,7 @@ static bool test_robust_mutex_and_mq_thread_notify(void)
     uint64_t third_owner = 0x303ULL;
 
     EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_AGAIN) == MICROS_POSIX_EAGAIN);
+    EXPECT_TRUE(micros_posix_errno_from_pm(MICROS_PM_RESULT_DENIED) == MICROS_POSIX_EACCES);
     EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_EOWNERDEAD), "Owner died") == 0);
     EXPECT_TRUE(
         strcmp(micros_posix_strerror_text(MICROS_POSIX_ENOTRECOVERABLE), "State not recoverable")

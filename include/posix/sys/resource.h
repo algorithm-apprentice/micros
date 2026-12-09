@@ -19,6 +19,10 @@ typedef uint64_t rlim_t;
 #define RLIMIT_STACK 2
 #define RLIMIT_AS 3
 
+#define PRIO_PROCESS 0
+#define PRIO_PGRP 1
+#define PRIO_USER 2
+
 struct rlimit {
     rlim_t rlim_cur;
     rlim_t rlim_max;
@@ -46,5 +50,7 @@ struct rusage {
 int getrusage(int who, struct rusage *r_usage);
 int getrlimit(int resource, struct rlimit *rlp);
 int setrlimit(int resource, const struct rlimit *rlp);
+int getpriority(int which, id_t who);
+int setpriority(int which, id_t who, int value);
 
 #endif

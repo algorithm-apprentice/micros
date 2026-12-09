@@ -94,6 +94,7 @@ unsigned int sleep(unsigned int seconds);
 int usleep(useconds_t usec);
 unsigned int alarm(unsigned int seconds);
 int pause(void);
+int nice(int incr);
 
 int getopt(int argc, char *const argv[], const char *optstring);
 
