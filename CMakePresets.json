@@ -387,6 +387,15 @@
       }
     },
     {
+      "name": "riscv64-sysinfo-test",
+      "displayName": "RISC-V 64 runnable-load accounting and system-wide inspection test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-sysinfo-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SYSINFO_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-libc-test",
       "displayName": "RISC-V 64 public POSIX headers and libc integration test",
       "inherits": "riscv64-shell-test",
@@ -1062,6 +1071,11 @@
       "name": "test-qemu-shutdown",
       "configurePreset": "riscv64-shutdown-test",
       "targets": ["test-qemu-shutdown"]
+    },
+    {
+      "name": "test-qemu-sysinfo",
+      "configurePreset": "riscv64-sysinfo-test",
+      "targets": ["test-qemu-sysinfo"]
     },
     {
       "name": "test-qemu-posix-libc",
@@ -1931,6 +1945,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-shutdown-test" },
         { "type": "build", "name": "test-qemu-shutdown" }
+      ]
+    },
+    {
+      "name": "test-qemu-sysinfo",
+      "steps": [
+        { "type": "configure", "name": "riscv64-sysinfo-test" },
+        { "type": "build", "name": "test-qemu-sysinfo" }
       ]
     },
     {

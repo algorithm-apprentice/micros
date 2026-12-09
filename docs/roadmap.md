@@ -194,7 +194,15 @@ production shutdown and reboot (`<sys/reboot.h>` `reboot()`, `<unistd.h>`
 PM-only `PM_CONTROL_SHUTDOWN` OpenSBI SRST poweroff/cold-reboot/halt) replace
 test-only shutdown hooks with full production lifecycle teardown
 ([ADR-0184](adr/0184-production-shutdown-and-reboot-policy.md),
-`pm-coordinator`, `vfs-mfs`, `rs-core`, `test-qemu-shutdown`).
+`pm-coordinator`, `vfs-mfs`, `rs-core`, `test-qemu-shutdown`). Under `SOM-21`
+and `SOM-22`, runnable-load accounting (`ready_count`, 64-slot circular history
+ring, Q16.16 1m/5m/15m load averages, `SCHED` DS load publication, `<sys/sysinfo.h>`
+`sysinfo()`/`getloadinfo()`, `<stdlib.h>` `getloadavg()`, `uptime`) and
+system-wide process/service inspection (`PM_CONTROL_SYSTEM_SNAPSHOT`,
+`PM_PROCESS_LIST_FLAG_SYSTEM`, `RS_MESSAGE_LIST`, and `/bin/ps` `-e`/`-A`/`-f`/`-l`/`-p`/`-o`)
+complete kernel-to-userland runtime observability
+([ADR-0185](adr/0185-load-accounting-and-system-inspection.md),
+`load-accounting`, `pm-service-requests`, `rs-core`, `test-qemu-sysinfo`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

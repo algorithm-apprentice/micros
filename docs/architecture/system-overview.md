@@ -495,6 +495,21 @@ flushes UART, and invokes OpenSBI SRST (`SHUTDOWN`, `COLD_REBOOT`, or masked
 (`0x0008000a`) to stop managed services in reverse dependency order and
 suppress restarts.
 
+[ADR-0185](../adr/0185-load-accounting-and-system-inspection.md) (`SOM-21`,
+`SOM-22`) completes runnable-load accounting and system-wide process/service
+inspection. The kernel maintains an O(1) `ready_count` per hart and samples a
+64-slot circular load-history ring (`struct micros_load_info`) with Q16.16
+integer 1m/5m/15m load averages on timer ticks, exported post-seal via
+`MICROS_SCHED_CONTROL_QUERY_LOAD` (5) and `MICROS_PM_CONTROL_QUERY_LOAD` (24).
+`SCHED` publishes live load metrics to `DS` on balance ticks and serves
+`MICROS_SCHED_MESSAGE_QUERY_LOAD`; `RS` serves `MICROS_RS_MESSAGE_LIST`
+(`0x0008000b`) to enumerate managed services; and `PM` serves
+`MICROS_PM_MESSAGE_LOAD_INFO` (`0x00010020`) plus
+`MICROS_PM_PROCESS_LIST_FLAG_SYSTEM` over `MICROS_PM_CONTROL_SYSTEM_SNAPSHOT`
+(25), merging live kernel/bootstrap services and PM-owned user processes for
+`<sys/sysinfo.h>` (`sysinfo()`, `getloadinfo()`), `<stdlib.h>` `getloadavg()`,
+`uptime`, and `/bin/ps` (`-e`/`-A`/`-f`/`-l`/`-p`/`-o`).
+
 On MFS, VFS walks individual components and releases each temporary inode
 reference as it goes. MFS uses separate grants to BLK and journals each
 mutation before acknowledging it. Applications keep the same descriptor and
