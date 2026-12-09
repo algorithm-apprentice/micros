@@ -3368,6 +3368,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         posix_shell_test
         tests/host/posix_shell_test.c
+        user/posix_sh/psh_arith.c
         user/posix_sh/psh_lexer.c
         user/posix_sh/psh_parse.c
         user/posix_sh/psh_expand.c
@@ -3970,6 +3971,7 @@ if(
             micros_add_posix_application(
                 micros_shell
                 sh
+                user/posix_sh/psh_arith.c
                 user/posix_sh/psh_lexer.c
                 user/posix_sh/psh_parse.c
                 user/posix_sh/psh_expand.c
@@ -3979,9 +3981,10 @@ if(
                 user/posix_sh/psh_exec.c
                 user/posix_sh/psh_main.c
             )
-            # Keep the statically linked parser within the application image budget.
-            set_property(SOURCE user/posix_sh/psh_lexer.c user/posix_sh/psh_parse.c
-                user/posix_sh/psh_expand.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+            # Keep the statically linked parser compact within the application image budget.
+            set_property(SOURCE user/posix_sh/psh_arith.c user/posix_sh/psh_lexer.c
+                user/posix_sh/psh_parse.c user/posix_sh/psh_expand.c
+                APPEND PROPERTY COMPILE_OPTIONS -Oz)
         else()
             micros_add_application(
                 micros_shell
