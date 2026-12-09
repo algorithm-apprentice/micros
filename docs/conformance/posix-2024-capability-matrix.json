@@ -33,10 +33,10 @@
       "_POSIX_REGEXP": { "value": 1, "sysconf": "_SC_REGEXP" },
       "_POSIX_SHELL": { "value": 1, "sysconf": "_SC_SHELL" },
       "_POSIX_REALTIME_SIGNALS": { "value": 202405, "sysconf": "_SC_REALTIME_SIGNALS" },
-      "_POSIX_ASYNCHRONOUS_IO": { "value": 202405, "sysconf": "_SC_ASYNCHRONOUS_IO" }
+      "_POSIX_ASYNCHRONOUS_IO": { "value": 202405, "sysconf": "_SC_ASYNCHRONOUS_IO" },
+      "_POSIX_THREAD_SAFE_FUNCTIONS": { "value": 202405, "sysconf": "_SC_THREAD_SAFE_FUNCTIONS" }
     },
     "unclaimed_macros": {
-      "_POSIX_THREAD_SAFE_FUNCTIONS": { "value": -1, "sysconf": "_SC_THREAD_SAFE_FUNCTIONS" },
       "_POSIX_CPUTIME": { "value": -1, "sysconf": "_SC_CPUTIME" },
       "_POSIX_THREAD_CPUTIME": { "value": -1, "sysconf": "_SC_THREAD_CPUTIME" },
       "_POSIX_PRIORITIZED_IO": { "value": -1, "sysconf": "_SC_PRIORITIZED_IO" },
@@ -117,11 +117,11 @@
     },
     {
       "id": "POSIX-SI-02",
-      "area": "C Library Formatting, Memory Allocation, Strings, Character Classification, and CRT",
+      "area": "C Library Formatting, Stdio Stream Locking, Memory Allocation, Strings, Character Classification, and CRT",
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-17"],
-      "adrs": ["0164"],
+      "adrs": ["0164", "0194"],
       "headers": [
         "include/posix/ctype.h",
         "include/posix/stdio.h",
@@ -141,6 +141,14 @@
         "fread",
         "fwrite",
         "fgets",
+        "flockfile",
+        "ftrylockfile",
+        "funlockfile",
+        "getc_unlocked",
+        "getchar_unlocked",
+        "putc_unlocked",
+        "putchar_unlocked",
+        "rand_r",
         "snprintf",
         "vsnprintf",
         "fprintf",
@@ -300,7 +308,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-11", "SOM-20"],
-      "adrs": ["0162", "0167"],
+      "adrs": ["0162", "0167", "0194"],
       "headers": [
         "include/posix/unistd.h",
         "include/posix/pwd.h",
@@ -329,7 +337,9 @@
         "getgrnam",
         "getgrgid",
         "getgrnam_r",
-        "getgrgid_r"
+        "getgrgid_r",
+        "getlogin",
+        "getlogin_r"
       ],
       "implementations": [
         "servers/pm/",
@@ -344,11 +354,11 @@
     },
     {
       "id": "POSIX-SI-07",
-      "area": "Clocks, Sleeps, Interval Timers, and POSIX Timers",
+      "area": "Clocks, Calendar Broken-Down Time, Sleeps, Interval Timers, and POSIX Timers",
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-10", "SOM-17"],
-      "adrs": ["0163", "0164", "0183"],
+      "adrs": ["0163", "0164", "0183", "0194"],
       "headers": [
         "include/posix/time.h",
         "include/posix/sys/time.h",
@@ -359,6 +369,7 @@
         "CLOCK_MONOTONIC",
         "CLOCK_PROCESS_CPUTIME_ID",
         "CLOCK_THREAD_CPUTIME_ID",
+        "CLOCKS_PER_SEC",
         "clock_gettime",
         "clock_settime",
         "clock_getres",
@@ -370,6 +381,23 @@
         "timer_getoverrun",
         "timer_delete",
         "time",
+        "clock",
+        "difftime",
+        "tzset",
+        "tzname",
+        "timezone",
+        "daylight",
+        "gmtime",
+        "gmtime_r",
+        "localtime",
+        "localtime_r",
+        "mktime",
+        "timegm",
+        "asctime",
+        "asctime_r",
+        "ctime",
+        "ctime_r",
+        "strftime",
         "gettimeofday",
         "setitimer",
         "getitimer",
@@ -382,10 +410,11 @@
       ],
       "implementations": [
         "servers/pm/",
+        "lib/posix/posix_time_core.c",
         "lib/posix/posix_time.c",
         "lib/posix/posix_unistd.c"
       ],
-      "native_tests": ["pm-coordinator", "posix-libc", "posix-conformance-workload"],
+      "native_tests": ["pm-coordinator", "posix-libc", "posix-time", "posix-conformance-workload"],
       "qemu_workflows": ["test-qemu-timers", "test-qemu-ptrace-coredump", "test-qemu-posix-conformance"]
     },
     {
@@ -1061,7 +1090,8 @@
     { "code": "REGEXP", "macro": "_POSIX_REGEXP", "sysconf": "_SC_REGEXP", "conformance": "complete", "adrs": ["0167", "0188"], "headers": ["include/posix/regex.h"], "required_symbols": ["regcomp", "regexec", "regerror", "regfree"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "code": "SHELL", "macro": "_POSIX_SHELL", "sysconf": "_SC_SHELL", "conformance": "complete", "adrs": ["0165", "0186", "0188", "0191"], "headers": ["include/posix/unistd.h", "include/posix/stdlib.h", "include/posix/stdio.h"], "required_symbols": ["_POSIX_SHELL", "system", "popen", "pclose"], "qemu_workflows": ["test-qemu-posix-shell", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
     { "code": "RTS", "macro": "_POSIX_REALTIME_SIGNALS", "sysconf": "_SC_REALTIME_SIGNALS", "conformance": "complete", "adrs": ["0191"], "headers": ["include/posix/signal.h", "include/posix/unistd.h"], "required_symbols": ["SIGRTMIN", "SIGRTMAX", "sigqueue", "sigwaitinfo", "sigtimedwait", "SI_QUEUE"], "qemu_workflows": ["test-qemu-rt-signals", "test-qemu-posix-conformance"] },
-    { "code": "AIO", "macro": "_POSIX_ASYNCHRONOUS_IO", "sysconf": "_SC_ASYNCHRONOUS_IO", "conformance": "complete", "adrs": ["0192"], "headers": ["include/posix/aio.h", "include/posix/unistd.h"], "required_symbols": ["aio_read", "aio_write", "aio_fsync", "aio_error", "aio_return", "aio_cancel", "aio_suspend", "lio_listio"], "qemu_workflows": ["test-qemu-aio", "test-qemu-posix-conformance"] }
+    { "code": "AIO", "macro": "_POSIX_ASYNCHRONOUS_IO", "sysconf": "_SC_ASYNCHRONOUS_IO", "conformance": "complete", "adrs": ["0192"], "headers": ["include/posix/aio.h", "include/posix/unistd.h"], "required_symbols": ["aio_read", "aio_write", "aio_fsync", "aio_error", "aio_return", "aio_cancel", "aio_suspend", "lio_listio"], "qemu_workflows": ["test-qemu-aio", "test-qemu-posix-conformance"] },
+    { "code": "TSF", "macro": "_POSIX_THREAD_SAFE_FUNCTIONS", "sysconf": "_SC_THREAD_SAFE_FUNCTIONS", "conformance": "complete", "adrs": ["0164", "0171", "0188", "0194"], "headers": ["include/posix/stdio.h", "include/posix/stdlib.h", "include/posix/time.h", "include/posix/unistd.h", "include/posix/pwd.h", "include/posix/grp.h", "include/posix/string.h"], "required_symbols": ["flockfile", "ftrylockfile", "funlockfile", "getc_unlocked", "getchar_unlocked", "putc_unlocked", "putchar_unlocked", "gmtime_r", "localtime_r", "asctime_r", "ctime_r", "rand_r", "getlogin_r", "getpwnam_r", "getpwuid_r", "getgrnam_r", "getgrgid_r", "strerror_r", "strtok_r", "ttyname_r", "ptsname_r"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] }
   ],
   "shell_and_utilities": [
     {
@@ -1120,12 +1150,6 @@
     }
   ],
   "unclaimed_and_conditional": [
-    {
-      "id": "NYI-04",
-      "surface": "Calendar Broken-Down Time (struct tm, gmtime/gmtime_r, localtime/localtime_r, mktime, strftime, tzset) and Stdio Stream Locking (flockfile, getc_unlocked, rand_r, getlogin_r)",
-      "posix_condition": "Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_THREAD_SAFE_FUNCTIONS currently -1; reentrant getpwnam_r/getpwuid_r/getgrnam_r/getgrgid_r/strerror_r/strtok_r/ttyname_r/ptsname_r are verified)",
-      "classification": "not_yet_implemented"
-    },
     {
       "id": "NYI-06",
       "surface": "Character-Set Conversion (<iconv.h>) and Wide/Multibyte Characters (<wchar.h>, <wctype.h>)",

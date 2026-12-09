@@ -405,6 +405,15 @@ static int check_fs_and_errno(void)
         if (waitpid(cpid, &cstatus, 0) != cpid || !WIFEXITED(cstatus) || WEXITSTATUS(cstatus) != 0) {
             return 0;
         }
+        if (
+            unlink("/dlink") != 0
+            || unlink("/pdir2/pt_sym") != 0
+            || unlink("/pdir2/dangle") != 0
+            || unlink("/pdir2/created") != 0
+            || unlink("/pdir2/slink") != 0
+        ) {
+            return 0;
+        }
         /* 5. Advisory fcntl byte-range record locks (F_GETLK/F_SETLK/F_SETLKW, EDEADLK,
          * close-any-fd release, and fork non-inheritance). */
         {
@@ -731,15 +740,6 @@ static int check_fs_and_errno(void)
                     return 0;
                 }
             }
-        }
-        if (
-            unlink("/dlink") != 0
-            || unlink("/pdir2/pt_sym") != 0
-            || unlink("/pdir2/dangle") != 0
-            || unlink("/pdir2/created") != 0
-            || unlink("/pdir2/slink") != 0
-        ) {
-            return 0;
         }
     }
     if (

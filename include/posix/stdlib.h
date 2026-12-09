@@ -65,6 +65,7 @@ int unsetenv(const char *name);
 int putenv(char *string);
 
 int rand(void);
+int rand_r(unsigned int *seed);
 void srand(unsigned int seed);
 
 int posix_openpt(int flags);

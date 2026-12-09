@@ -546,10 +546,18 @@ void *bsearch(
     return micros_posix_bsearch(key, base, nmemb, size, compar);
 }
 
+int rand_r(unsigned int *seed)
+{
+    if (seed == NULL) {
+        return 0;
+    }
+    *seed = *seed * UINT32_C(1103515245) + UINT32_C(12345);
+    return (int)((*seed >> 16) & UINT32_C(0x7fff));
+}
+
 int rand(void)
 {
-    sym_rand_state = sym_rand_state * UINT32_C(1103515245) + UINT32_C(12345);
-    return (int)((sym_rand_state >> 16) & UINT32_C(0x7fff));
+    return rand_r(&sym_rand_state);
 }
 
 void srand(unsigned int seed)

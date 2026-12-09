@@ -170,7 +170,10 @@ long sysconf(int name)
         return DELAYTIMER_MAX;
     case _SC_TTY_NAME_MAX:
         return TTY_NAME_MAX;
+    case _SC_TZNAME_MAX:
+        return TZNAME_MAX;
     case _SC_THREAD_SAFE_FUNCTIONS:
+        return _POSIX_THREAD_SAFE_FUNCTIONS;
     case _SC_CPUTIME:
     case _SC_THREAD_CPUTIME:
     case _SC_PRIORITIZED_IO:

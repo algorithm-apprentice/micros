@@ -295,6 +295,23 @@ static int check_pwd_and_grp(void)
     ) {
         goto cleanup;
     }
+    /* 3. getlogin / getlogin_r and TSF / TZNAME_MAX sysconf */
+    {
+        char tiny[1];
+        char lname[LOGIN_NAME_MAX];
+        const char *gl = getlogin();
+
+        if (
+            getlogin_r(tiny, sizeof(tiny)) != ERANGE
+            || getlogin_r(lname, sizeof(lname)) != 0
+            || strcmp(lname, "root") != 0
+            || gl == NULL || strcmp(gl, "root") != 0
+            || sysconf(_SC_THREAD_SAFE_FUNCTIONS) != _POSIX_THREAD_SAFE_FUNCTIONS
+            || sysconf(_SC_TZNAME_MAX) != TZNAME_MAX
+        ) {
+            goto cleanup;
+        }
+    }
     ok = 1;
 
 cleanup:

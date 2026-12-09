@@ -13,6 +13,7 @@
 #ifndef MICROS_HOST_TEST
 #include <grp.h>
 #include <pwd.h>
+#include <unistd.h>
 #endif
 
 enum {
@@ -869,6 +870,52 @@ struct group *getgrent(void)
         }
         return NULL;
     }
+}
+
+static char ppg_static_login[LOGIN_NAME_MAX];
+
+int getlogin_r(char *name, size_t namesize)
+{
+    struct passwd pw;
+    struct passwd *res = NULL;
+    char pwbuf[256];
+    const char *src = NULL;
+    size_t len;
+    int rc;
+
+    if (name == NULL || namesize == 0) {
+        return EINVAL;
+    }
+    rc = getpwuid_r(getuid(), &pw, pwbuf, sizeof(pwbuf), &res);
+    if (rc == 0 && res != NULL && res->pw_name != NULL && res->pw_name[0] != '\0') {
+        src = res->pw_name;
+    } else {
+        const char *env_login = getenv("LOGNAME");
+
+        if (env_login != NULL && env_login[0] != '\0') {
+            src = env_login;
+        }
+    }
+    if (src == NULL) {
+        return ENOENT;
+    }
+    len = strlen(src);
+    if (len + 1U > namesize) {
+        return ERANGE;
+    }
+    memcpy(name, src, len + 1U);
+    return 0;
+}
+
+char *getlogin(void)
+{
+    int rc = getlogin_r(ppg_static_login, sizeof(ppg_static_login));
+
+    if (rc != 0) {
+        errno = rc;
+        return NULL;
+    }
+    return ppg_static_login;
 }
 
 #endif

@@ -1,4 +1,5 @@
 #include "lib/posix/posix_internal.h"
+#include "lib/posix/posix_time_core.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -289,9 +290,11 @@ struct tim_watcher_args {
 };
 
 static struct tim_thread_slot *tim_thread_slots;
+static uint64_t tim_tz_lock_owner;
 
 static void tim_atfork_child(void)
 {
+    tim_tz_lock_owner = 0;
     if (tim_thread_slots == NULL) {
         return;
     }
@@ -821,6 +824,303 @@ int micros_posix_fail_wait(int werr)
         return micros_posix_set_errno(EINTR);
     }
     return micros_posix_set_errno(werr);
+}
+
+/* ---- Calendar broken-down time & POSIX TZ (ADR-0194) ---- */
+
+static char tim_tz_std_buf[MICROS_TZ_NAME_CAPACITY] = "UTC";
+static char tim_tz_dst_buf[MICROS_TZ_NAME_CAPACITY] = "";
+char *tzname[2] = {tim_tz_std_buf, tim_tz_dst_buf};
+long timezone = 0;
+int daylight = 0;
+
+static struct micros_tz_state tim_tz_state;
+static char tim_tz_env_cache[128];
+static bool tim_tz_env_cached;
+static bool tim_tz_env_was_set;
+static bool tim_tz_initialized;
+static struct tm tim_static_tm;
+static char tim_static_asctime_buf[32];
+
+static uint64_t tim_self_owner(void)
+{
+    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->thread_key_hook != NULL) {
+        return micros_posix_pthread_hooks->thread_key_hook() + UINT64_C(1);
+    }
+    return UINT64_C(1);
+}
+
+static void tim_tz_lock(void)
+{
+    uint64_t self = tim_self_owner();
+
+    micros_posix_time_atfork_child_hook = tim_atfork_child;
+    while (tim_tz_lock_owner != 0 && tim_tz_lock_owner != self) {
+        if (
+            micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->wait_step_hook != NULL
+        ) {
+            (void)micros_posix_pthread_hooks->wait_step_hook(CLOCK_MONOTONIC, false, NULL);
+        } else {
+            break;
+        }
+    }
+    tim_tz_lock_owner = self;
+}
+
+static void tim_tz_unlock(void)
+{
+    tim_tz_lock_owner = 0;
+}
+
+static void tim_refresh_tz_locked(bool force)
+{
+    const char *env = getenv("TZ");
+
+    if (!force && tim_tz_initialized && tim_tz_env_cached) {
+        if (env == NULL && !tim_tz_env_was_set) {
+            return;
+        }
+        if (env != NULL && tim_tz_env_was_set && strcmp(env, tim_tz_env_cache) == 0) {
+            return;
+        }
+    }
+    micros_tz_parse(env, &tim_tz_state);
+    memcpy(tim_tz_std_buf, tim_tz_state.std_name, sizeof(tim_tz_std_buf));
+    memcpy(tim_tz_dst_buf, tim_tz_state.dst_name, sizeof(tim_tz_dst_buf));
+    tzname[0] = tim_tz_std_buf;
+    tzname[1] = tim_tz_dst_buf;
+    timezone = (long)tim_tz_state.std_offset;
+    daylight = tim_tz_state.has_dst ? 1 : 0;
+    if (env == NULL) {
+        tim_tz_env_was_set = false;
+        tim_tz_env_cache[0] = '\0';
+        tim_tz_env_cached = true;
+    } else {
+        size_t len = strlen(env);
+
+        if (len < sizeof(tim_tz_env_cache)) {
+            memcpy(tim_tz_env_cache, env, len + 1U);
+            tim_tz_env_was_set = true;
+            tim_tz_env_cached = true;
+        } else {
+            tim_tz_env_cached = false;
+        }
+    }
+    tim_tz_initialized = true;
+}
+
+static void tim_snapshot_tz(struct micros_tz_state *out)
+{
+    tim_tz_lock();
+    tim_refresh_tz_locked(false);
+    *out = tim_tz_state;
+    tim_tz_unlock();
+}
+
+static void tim_from_core(const struct micros_tm *src, struct tm *dst, const char *zone_override)
+{
+    dst->tm_sec = src->tm_sec;
+    dst->tm_min = src->tm_min;
+    dst->tm_hour = src->tm_hour;
+    dst->tm_mday = src->tm_mday;
+    dst->tm_mon = src->tm_mon;
+    dst->tm_year = src->tm_year;
+    dst->tm_wday = src->tm_wday;
+    dst->tm_yday = src->tm_yday;
+    dst->tm_isdst = src->tm_isdst;
+    dst->tm_gmtoff = src->tm_gmtoff;
+    dst->tm_zone = zone_override != NULL ? zone_override : src->tm_zone;
+}
+
+static void tim_to_core(const struct tm *src, struct micros_tm *dst)
+{
+    dst->tm_sec = src->tm_sec;
+    dst->tm_min = src->tm_min;
+    dst->tm_hour = src->tm_hour;
+    dst->tm_mday = src->tm_mday;
+    dst->tm_mon = src->tm_mon;
+    dst->tm_year = src->tm_year;
+    dst->tm_wday = src->tm_wday;
+    dst->tm_yday = src->tm_yday;
+    dst->tm_isdst = src->tm_isdst;
+    dst->tm_gmtoff = src->tm_gmtoff;
+    dst->tm_zone = src->tm_zone;
+}
+
+void tzset(void)
+{
+    tim_tz_lock();
+    tim_refresh_tz_locked(true);
+    tim_tz_unlock();
+}
+
+clock_t clock(void)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) {
+        return (clock_t)-1;
+    }
+    if (ts.tv_sec < 0 || ts.tv_sec > (time_t)(INT64_MAX / 1000000LL - 1)) {
+        return (clock_t)-1;
+    }
+    return (clock_t)((int64_t)ts.tv_sec * 1000000LL + (int64_t)(ts.tv_nsec / 1000L));
+}
+
+double difftime(time_t time1, time_t time0)
+{
+    return (double)time1 - (double)time0;
+}
+
+struct tm *gmtime_r(const time_t *restrict timer, struct tm *restrict result)
+{
+    struct micros_tm core;
+    int rc;
+
+    if (timer == NULL || result == NULL) {
+        errno = EINVAL;
+        return NULL;
+    }
+    rc = micros_time_gmtime((int64_t)*timer, &core);
+    if (rc != 0) {
+        errno = rc;
+        return NULL;
+    }
+    tim_from_core(&core, result, "UTC");
+    return result;
+}
+
+struct tm *gmtime(const time_t *timer)
+{
+    return gmtime_r(timer, &tim_static_tm);
+}
+
+struct tm *localtime_r(const time_t *restrict timer, struct tm *restrict result)
+{
+    struct micros_tz_state tz;
+    struct micros_tm core;
+    int rc;
+
+    if (timer == NULL || result == NULL) {
+        errno = EINVAL;
+        return NULL;
+    }
+    tim_snapshot_tz(&tz);
+    rc = micros_time_localtime((int64_t)*timer, &tz, &core);
+    if (rc != 0) {
+        errno = rc;
+        return NULL;
+    }
+    tim_from_core(&core, result, core.tm_isdst > 0 ? tim_tz_dst_buf : tim_tz_std_buf);
+    return result;
+}
+
+struct tm *localtime(const time_t *timer)
+{
+    return localtime_r(timer, &tim_static_tm);
+}
+
+time_t mktime(struct tm *timeptr)
+{
+    struct micros_tz_state tz;
+    struct micros_tm core;
+    int64_t utc = 0;
+    int rc;
+
+    if (timeptr == NULL) {
+        errno = EINVAL;
+        return (time_t)-1;
+    }
+    tim_snapshot_tz(&tz);
+    tim_to_core(timeptr, &core);
+    rc = micros_time_mktime(&core, &tz, &utc);
+    if (rc != 0) {
+        errno = rc;
+        return (time_t)-1;
+    }
+    tim_from_core(&core, timeptr, core.tm_isdst > 0 ? tim_tz_dst_buf : tim_tz_std_buf);
+    return (time_t)utc;
+}
+
+time_t timegm(struct tm *timeptr)
+{
+    struct micros_tm core;
+    int64_t utc = 0;
+    int rc;
+
+    if (timeptr == NULL) {
+        errno = EINVAL;
+        return (time_t)-1;
+    }
+    tim_to_core(timeptr, &core);
+    rc = micros_time_timegm(&core, &utc);
+    if (rc != 0) {
+        errno = rc;
+        return (time_t)-1;
+    }
+    tim_from_core(&core, timeptr, "UTC");
+    return (time_t)utc;
+}
+
+char *asctime_r(const struct tm *restrict tm, char *restrict buf)
+{
+    struct micros_tm core;
+    int rc;
+
+    if (tm == NULL || buf == NULL) {
+        errno = EINVAL;
+        return NULL;
+    }
+    tim_to_core(tm, &core);
+    rc = micros_time_asctime(&core, buf, 26U);
+    if (rc != 0) {
+        errno = rc;
+        return NULL;
+    }
+    return buf;
+}
+
+char *asctime(const struct tm *timeptr)
+{
+    return asctime_r(timeptr, tim_static_asctime_buf);
+}
+
+char *ctime_r(const time_t *clock_val, char *buf)
+{
+    struct tm local;
+
+    if (clock_val == NULL || buf == NULL) {
+        errno = EINVAL;
+        return NULL;
+    }
+    if (localtime_r(clock_val, &local) == NULL) {
+        return NULL;
+    }
+    return asctime_r(&local, buf);
+}
+
+char *ctime(const time_t *clock_val)
+{
+    return ctime_r(clock_val, tim_static_asctime_buf);
+}
+
+size_t strftime(
+    char *restrict s,
+    size_t maxsize,
+    const char *restrict format,
+    const struct tm *restrict timeptr
+)
+{
+    struct micros_tz_state tz;
+    struct micros_tm core;
+
+    if (s == NULL || maxsize == 0 || format == NULL || timeptr == NULL) {
+        return 0;
+    }
+    tim_snapshot_tz(&tz);
+    tim_to_core(timeptr, &core);
+    return micros_time_strftime(s, maxsize, format, &core, &tz);
 }
 
 void micros_posix_sleep_1ms(void)
