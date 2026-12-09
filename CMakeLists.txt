@@ -3369,6 +3369,11 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_sysdb_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
+        posix_dlfcn_test
+        tests/host/posix_dlfcn_test.c
+        lib/posix/posix_dlfcn_core.c
+    )
+    add_executable(
         tty_ldisc_test
         tests/host/tty_ldisc_test.c
         lib/tty/tty_ldisc.c
@@ -3598,6 +3603,7 @@ if(MICROS_BUILD_HOST_TESTS)
             application_client_test
             posix_libc_test
             posix_sysdb_test
+            posix_dlfcn_test
             tty_ldisc_test
             posix_shell_test
             posix_utils_test
@@ -3654,6 +3660,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME application-client COMMAND application_client_test)
     add_test(NAME posix-libc COMMAND posix_libc_test)
     add_test(NAME posix-sysdb COMMAND posix_sysdb_test)
+    add_test(NAME posix-dlfcn COMMAND posix_dlfcn_test)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
@@ -3690,6 +3697,7 @@ if(MICROS_BUILD_HOST_TESTS)
         application_client_test
         posix_libc_test
         posix_sysdb_test
+        posix_dlfcn_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -3725,6 +3733,7 @@ if(MICROS_BUILD_HOST_TESTS)
         application_client_test
         posix_libc_test
         posix_sysdb_test
+        posix_dlfcn_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
