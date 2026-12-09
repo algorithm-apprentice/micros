@@ -3905,6 +3905,7 @@ if(
             lib/posix/posix_resource.c
             lib/posix/posix_ptrace.c
             lib/posix/posix_reboot.c
+            lib/posix/posix_sysinfo.c
             lib/posix/posix_signal.c
             lib/posix/posix_time.c
             lib/posix/posix_termios.c

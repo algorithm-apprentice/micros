@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/sysinfo.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -259,4 +260,44 @@ int pu_cmd_false(int argc, char **argv)
     (void)argc;
     (void)argv;
     return 1;
+}
+
+static void pu_format_load_q16(unsigned long fixed, unsigned long *whole_out, unsigned long *frac_out)
+{
+    unsigned long scale = 1UL << SI_LOAD_SHIFT;
+    unsigned long whole = fixed / scale;
+    unsigned long rem = fixed % scale;
+    unsigned long frac = (rem * 100UL + (scale / 2UL)) / scale;
+
+    if (frac >= 100UL) {
+        ++whole;
+        frac -= 100UL;
+    }
+    *whole_out = whole;
+    *frac_out = frac;
+}
+
+int pu_cmd_uptime(int argc, char **argv)
+{
+    struct sysinfo si;
+    unsigned long w1, f1, w5, f5, w15, f15;
+
+    if (argc > 1) {
+        (void)fprintf(stderr, "uptime: extra operand '%s'\n", argv[1]);
+        return 1;
+    }
+    if (sysinfo(&si) != 0) {
+        (void)fprintf(stderr, "uptime: sysinfo failed\n");
+        return 1;
+    }
+    pu_format_load_q16(si.loads[0], &w1, &f1);
+    pu_format_load_q16(si.loads[1], &w5, &f5);
+    pu_format_load_q16(si.loads[2], &w15, &f15);
+    (void)printf(
+        "up %lds, %u procs, load average: %lu.%02lu, %lu.%02lu, %lu.%02lu\n",
+        si.uptime,
+        (unsigned int)si.procs,
+        w1, f1, w5, f5, w15, f15
+    );
+    return pus_stdout_ok() ? 0 : 1;
 }

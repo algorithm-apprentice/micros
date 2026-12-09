@@ -58,6 +58,13 @@ struct micros_application_process_snapshot {
         records[MICROS_PM_PROCESS_RECORD_CAPACITY];
 };
 
+struct micros_application_system_process_snapshot {
+    uint32_t record_count;
+    uint32_t reserved;
+    struct micros_pm_system_snapshot_record
+        records[MICROS_PM_PROCESS_RECORD_CAPACITY];
+};
+
 struct micros_application_vfs_result {
     enum micros_vfs_result result;
     /* PIPE returns read/write descriptors here and in mode. FCNTL returns its value here. */
@@ -135,6 +142,12 @@ enum micros_application_client_error micros_application_wait(
 enum micros_application_client_error micros_application_process_list(
     struct micros_application_client *client,
     struct micros_application_process_snapshot *snapshot,
+    enum micros_pm_result *result
+);
+
+enum micros_application_client_error micros_application_system_process_list(
+    struct micros_application_client *client,
+    struct micros_application_system_process_snapshot *snapshot,
     enum micros_pm_result *result
 );
 
@@ -702,6 +715,11 @@ enum micros_application_client_error micros_application_shutdown(
 
 enum micros_application_client_error micros_application_sync(
     struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_load_info(
+    struct micros_load_info *info_out,
+    struct micros_application_pm_result *result
 );
 
 #endif

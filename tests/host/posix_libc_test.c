@@ -892,6 +892,19 @@ static bool test_pm_rusage_and_ptrace_contracts(void)
     EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_READ_ONLY) == MICROS_POSIX_EROFS);
     EXPECT_TRUE(MICROS_PM_EXIT_FLAG_COREDUMP == 0x80);
     EXPECT_TRUE(sizeof(struct micros_pm_rusage_snapshot) == MICROS_PM_RUSAGE_SNAPSHOT_SIZE);
+    {
+        static const uint32_t cases[] = {
+            0U, 1U, 32768U, 65536U, 98304U, 165709U, 0x7FFFFFFFU, 0xFFFFFFFFU
+        };
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            uint64_t got_bits = micros_posix_q16_to_f64_bits(cases[i]);
+            double expected = (double)cases[i] / 65536.0;
+            uint64_t exp_bits = 0;
+
+            memcpy(&exp_bits, &expected, sizeof(exp_bits));
+            EXPECT_TRUE(got_bits == exp_bits);
+        }
+    }
     EXPECT_TRUE(MICROS_PM_CORE_LIMIT_DEFAULT == 65536);
     return true;
 }

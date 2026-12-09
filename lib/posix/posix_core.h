@@ -178,4 +178,6 @@ bool micros_posix_normalize_path(
     size_t out_size
 );
 
+uint64_t micros_posix_q16_to_f64_bits(uint32_t fixed);
+
 #endif

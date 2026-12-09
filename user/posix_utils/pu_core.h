@@ -80,5 +80,6 @@ int pu_cmd_echo(int argc, char **argv);
 int pu_cmd_pwd(int argc, char **argv);
 int pu_cmd_true(int argc, char **argv);
 int pu_cmd_false(int argc, char **argv);
+int pu_cmd_uptime(int argc, char **argv);
 
 #endif
