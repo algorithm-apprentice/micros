@@ -1909,30 +1909,42 @@ static void bc_write_lval(struct bc_env *env, const struct bc_node *lv, const st
     }
 }
 
-static struct bc_num bc_eval_call(struct bc_env *env, const struct bc_node *n)
+static __attribute__((noinline)) struct bc_num bc_eval_math_call(
+    struct bc_env *env,
+    char c,
+    const struct bc_node *args
+)
+{
+    if (c == 'j' && args != NULL && args->next != NULL) {
+        struct bc_num ord_n = bc_eval_expr(env, args);
+        struct bc_num arg = bc_eval_expr(env, args->next);
+        struct bc_num res = bc_math_bessel(bc_num_to_i64(&ord_n), &arg, env->scale);
+
+        bc_num_free(&ord_n);
+        bc_num_free(&arg);
+        return res;
+    }
+    if (args != NULL) {
+        struct bc_num arg = bc_eval_expr(env, args);
+        struct bc_num res;
+
+        if (c == 'e') res = bc_math_exp(&arg, env->scale);
+        else if (c == 'a') res = bc_math_atan(&arg, env->scale);
+        else if (c == 'l') res = bc_math_ln(&arg, env->scale, &env->runtime_err);
+        else res = bc_math_sin_cos(&arg, env->scale, c == 'c');
+        bc_num_free(&arg);
+        return res;
+    }
+    return bc_num_zero(0);
+}
+
+static __attribute__((noinline)) struct bc_num bc_eval_call(struct bc_env *env, const struct bc_node *n)
 {
     if (env->math_lib && n->text != NULL && n->text[1] == '\0') {
         char c = n->text[0];
 
-        if ((c == 's' || c == 'c' || c == 'e' || c == 'l' || c == 'a') && n->a != NULL) {
-            struct bc_num arg = bc_eval_expr(env, n->a);
-            struct bc_num res;
-
-            if (c == 'e') res = bc_math_exp(&arg, env->scale);
-            else if (c == 'a') res = bc_math_atan(&arg, env->scale);
-            else if (c == 'l') res = bc_math_ln(&arg, env->scale, &env->runtime_err);
-            else res = bc_math_sin_cos(&arg, env->scale, c == 'c');
-            bc_num_free(&arg);
-            return res;
-        }
-        if (c == 'j' && n->a != NULL && n->a->next != NULL) {
-            struct bc_num ord_n = bc_eval_expr(env, n->a);
-            struct bc_num arg = bc_eval_expr(env, n->a->next);
-            struct bc_num res = bc_math_bessel(bc_num_to_i64(&ord_n), &arg, env->scale);
-
-            bc_num_free(&ord_n);
-            bc_num_free(&arg);
-            return res;
+        if (c == 's' || c == 'c' || c == 'e' || c == 'l' || c == 'a' || c == 'j') {
+            return bc_eval_math_call(env, c, n->a);
         }
     }
     struct bc_func *fn = bc_find_func(env, n->text);
@@ -1989,6 +2001,8 @@ static struct bc_num bc_eval_call(struct bc_env *env, const struct bc_node *n)
 
 static struct bc_num bc_eval_expr(struct bc_env *env, const struct bc_node *n)
 {
+    struct bc_num a, b, r;
+
     if (n == NULL) return bc_num_zero(0);
     switch (n->kind) {
     case BN_NUM:
@@ -1999,21 +2013,22 @@ static struct bc_num bc_eval_expr(struct bc_env *env, const struct bc_node *n)
     case BN_IBASE_VAR:
     case BN_OBASE_VAR:
         return bc_read_lval(env, n);
-    case BN_SQRT: {
-        struct bc_num a = bc_eval_expr(env, n->a);
-        struct bc_num r = bc_num_sqrt(&a, env->scale, &env->runtime_err);
+    case BN_SQRT:
+        a = bc_eval_expr(env, n->a);
+        r = bc_num_sqrt(&a, env->scale, &env->runtime_err);
         bc_num_free(&a);
         return r;
-    }
     case BN_SCALE_FN: {
-        struct bc_num a = bc_eval_expr(env, n->a);
-        int s = a.scale;
+        int s;
+        a = bc_eval_expr(env, n->a);
+        s = a.scale;
         bc_num_free(&a);
         return bc_num_from_i64(s);
     }
     case BN_LENGTH: {
-        struct bc_num a = bc_eval_expr(env, n->a);
-        size_t sig = a.len;
+        size_t sig;
+        a = bc_eval_expr(env, n->a);
+        sig = a.len;
         if (bc_num_is_zero(&a)) {
             sig = a.scale > 0 ? (size_t)a.scale : 1U;
         } else if (a.len == (size_t)a.scale + 1U && a.d[a.len - 1U] == 0 && a.scale > 0) {
@@ -2025,7 +2040,7 @@ static struct bc_num bc_eval_expr(struct bc_env *env, const struct bc_node *n)
     case BN_CALL:
         return bc_eval_call(env, n);
     case BN_UNARY: {
-        struct bc_num a = bc_eval_expr(env, n->a);
+        a = bc_eval_expr(env, n->a);
         if (n->op == BT_MINUS) {
             if (!bc_num_is_zero(&a)) a.sign = -a.sign;
             return a;
@@ -2034,57 +2049,49 @@ static struct bc_num bc_eval_expr(struct bc_env *env, const struct bc_node *n)
         bc_num_free(&a);
         return bc_num_from_i64(z ? 1 : 0);
     }
-    case BN_INCDEC: {
-        struct bc_num cur = bc_read_lval(env, n->a);
-        struct bc_num one = bc_num_from_i64(1);
-        struct bc_num next = (n->op > 0) ? bc_num_add(&cur, &one) : bc_num_sub(&cur, &one);
-
-        bc_num_free(&one);
-        bc_write_lval(env, n->a, &next);
+    case BN_INCDEC:
+        a = bc_read_lval(env, n->a);
+        b = bc_num_from_i64(1);
+        r = (n->op > 0) ? bc_num_add(&a, &b) : bc_num_sub(&a, &b);
+        bc_num_free(&b);
+        bc_write_lval(env, n->a, &r);
         if (n->op == 2 || n->op == -2) {
-            bc_num_free(&next);
-            return cur;
+            bc_num_free(&r);
+            return a;
         }
-        bc_num_free(&cur);
-        return next;
-    }
-    case BN_ASSIGN: {
-        struct bc_num rhs = bc_eval_expr(env, n->b);
-        struct bc_num res;
-
+        bc_num_free(&a);
+        return r;
+    case BN_ASSIGN:
+        b = bc_eval_expr(env, n->b);
         if (n->op == BT_ASSIGN) {
-            res = rhs;
+            r = b;
         } else {
-            struct bc_num cur = bc_read_lval(env, n->a);
-
-            if (n->op == BT_PLUSEQ) res = bc_num_add(&cur, &rhs);
-            else if (n->op == BT_MINUSEQ) res = bc_num_sub(&cur, &rhs);
-            else if (n->op == BT_STAREQ) res = bc_num_mul(&cur, &rhs, env->scale);
-            else if (n->op == BT_SLASHEQ) res = bc_num_div(&cur, &rhs, env->scale, &env->runtime_err);
-            else if (n->op == BT_PCTEQ) res = bc_num_mod(&cur, &rhs, env->scale, &env->runtime_err);
-            else res = bc_num_pow(&cur, &rhs, env->scale, &env->runtime_err);
-            bc_num_free(&cur);
-            bc_num_free(&rhs);
+            a = bc_read_lval(env, n->a);
+            if (n->op == BT_PLUSEQ) r = bc_num_add(&a, &b);
+            else if (n->op == BT_MINUSEQ) r = bc_num_sub(&a, &b);
+            else if (n->op == BT_STAREQ) r = bc_num_mul(&a, &b, env->scale);
+            else if (n->op == BT_SLASHEQ) r = bc_num_div(&a, &b, env->scale, &env->runtime_err);
+            else if (n->op == BT_PCTEQ) r = bc_num_mod(&a, &b, env->scale, &env->runtime_err);
+            else r = bc_num_pow(&a, &b, env->scale, &env->runtime_err);
+            bc_num_free(&a);
+            bc_num_free(&b);
         }
-        bc_write_lval(env, n->a, &res);
-        return res;
-    }
-    case BN_BINARY: {
+        bc_write_lval(env, n->a, &r);
+        return r;
+    case BN_BINARY:
         if (n->op == BT_AND || n->op == BT_OR) {
-            struct bc_num a = bc_eval_expr(env, n->a);
+            a = bc_eval_expr(env, n->a);
             bool at = !bc_num_is_zero(&a);
             bc_num_free(&a);
             if (n->op == BT_AND && !at) return bc_num_from_i64(0);
             if (n->op == BT_OR && at) return bc_num_from_i64(1);
-            struct bc_num b = bc_eval_expr(env, n->b);
+            b = bc_eval_expr(env, n->b);
             bool bt = !bc_num_is_zero(&b);
             bc_num_free(&b);
             return bc_num_from_i64(bt ? 1 : 0);
         }
-        struct bc_num a = bc_eval_expr(env, n->a);
-        struct bc_num b = bc_eval_expr(env, n->b);
-        struct bc_num r;
-
+        a = bc_eval_expr(env, n->a);
+        b = bc_eval_expr(env, n->b);
         switch (n->op) {
         case BT_PLUS: r = bc_num_add(&a, &b); break;
         case BT_MINUS: r = bc_num_sub(&a, &b); break;
@@ -2103,7 +2110,6 @@ static struct bc_num bc_eval_expr(struct bc_env *env, const struct bc_node *n)
         bc_num_free(&a);
         bc_num_free(&b);
         return r;
-    }
     default:
         return bc_num_zero(0);
     }
@@ -2111,6 +2117,8 @@ static struct bc_num bc_eval_expr(struct bc_env *env, const struct bc_node *n)
 
 static enum bc_flow bc_exec_stmt(struct bc_env *env, const struct bc_node *n, struct bc_num *ret_out)
 {
+    struct bc_num v;
+
     if (n == NULL || env->quit) return BF_NORMAL;
     switch (n->kind) {
     case BN_DEF:
@@ -2145,21 +2153,19 @@ static enum bc_flow bc_exec_stmt(struct bc_env *env, const struct bc_node *n, st
                     }
                 }
             } else {
-                struct bc_num v = bc_eval_expr(env, it);
+                v = bc_eval_expr(env, it);
                 bc_num_print(&v, env->obase);
                 bc_num_free(&v);
             }
         }
         return BF_NORMAL;
-    case BN_EXPR_STMT: {
-        struct bc_num v = bc_eval_expr(env, n->a);
-
+    case BN_EXPR_STMT:
+        v = bc_eval_expr(env, n->a);
         if (n->a != NULL && n->a->kind != BN_ASSIGN && !env->quit) {
             bc_num_print(&v, env->obase);
         }
         bc_num_free(&v);
         return BF_NORMAL;
-    }
     case BN_BLOCK:
         for (const struct bc_node *st = n->a; st != NULL && !env->quit; st = st->next) {
             enum bc_flow fl = bc_exec_stmt(env, st, ret_out);
@@ -2167,18 +2173,18 @@ static enum bc_flow bc_exec_stmt(struct bc_env *env, const struct bc_node *n, st
         }
         return BF_NORMAL;
     case BN_IF: {
-        struct bc_num c = bc_eval_expr(env, n->a);
-        bool truth = !bc_num_is_zero(&c);
-        bc_num_free(&c);
+        v = bc_eval_expr(env, n->a);
+        bool truth = !bc_num_is_zero(&v);
+        bc_num_free(&v);
         if (truth) return bc_exec_stmt(env, n->b, ret_out);
         if (n->c != NULL) return bc_exec_stmt(env, n->c, ret_out);
         return BF_NORMAL;
     }
     case BN_WHILE:
         while (!env->quit) {
-            struct bc_num c = bc_eval_expr(env, n->a);
-            bool truth = !bc_num_is_zero(&c);
-            bc_num_free(&c);
+            v = bc_eval_expr(env, n->a);
+            bool truth = !bc_num_is_zero(&v);
+            bc_num_free(&v);
             if (!truth) break;
             enum bc_flow fl = bc_exec_stmt(env, n->b, ret_out);
             if (fl == BF_BREAK) break;
@@ -2187,22 +2193,22 @@ static enum bc_flow bc_exec_stmt(struct bc_env *env, const struct bc_node *n, st
         return BF_NORMAL;
     case BN_FOR:
         if (n->a != NULL) {
-            struct bc_num init = bc_eval_expr(env, n->a);
-            bc_num_free(&init);
+            v = bc_eval_expr(env, n->a);
+            bc_num_free(&v);
         }
         while (!env->quit) {
             if (n->b != NULL) {
-                struct bc_num c = bc_eval_expr(env, n->b);
-                bool truth = !bc_num_is_zero(&c);
-                bc_num_free(&c);
+                v = bc_eval_expr(env, n->b);
+                bool truth = !bc_num_is_zero(&v);
+                bc_num_free(&v);
                 if (!truth) break;
             }
             enum bc_flow fl = bc_exec_stmt(env, n->d, ret_out);
             if (fl == BF_BREAK) break;
             if (fl == BF_RETURN) return BF_RETURN;
             if (n->c != NULL) {
-                struct bc_num step = bc_eval_expr(env, n->c);
-                bc_num_free(&step);
+                v = bc_eval_expr(env, n->c);
+                bc_num_free(&v);
             }
         }
         return BF_NORMAL;

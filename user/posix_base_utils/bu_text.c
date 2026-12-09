@@ -259,27 +259,28 @@ int bu_cmd_join(int argc, char **argv)
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
         if (strcmp(argv[i], "--") == 0) { ++i; break; }
-        if (strcmp(argv[i], "-1") == 0 && i + 1 < argc) {
+        char opt = argv[i][1];
+        const char *val = argv[i][2] != '\0' ? argv[i] + 2 : (i + 1 < argc ? argv[++i] : NULL);
+        if (val == NULL) return 1;
+        if (opt == '1') {
             long v = 1;
-            if (!bu_parse_long(argv[++i], &v) || v < 1) return 1;
+            if (!bu_parse_long(val, &v) || v < 1) return 1;
             k1 = (size_t)(v - 1);
-        } else if (strcmp(argv[i], "-2") == 0 && i + 1 < argc) {
+        } else if (opt == '2') {
             long v = 1;
-            if (!bu_parse_long(argv[++i], &v) || v < 1) return 1;
+            if (!bu_parse_long(val, &v) || v < 1) return 1;
             k2 = (size_t)(v - 1);
-        } else if ((strcmp(argv[i], "-a") == 0 || strcmp(argv[i], "-v") == 0) && i + 1 < argc) {
-            bool is_v = (argv[i][1] == 'v');
-            if (is_v) only_unp = true;
-            if (strcmp(argv[i + 1], "1") == 0) unp1 = true;
-            else if (strcmp(argv[i + 1], "2") == 0) unp2 = true;
+        } else if (opt == 'a' || opt == 'v') {
+            if (opt == 'v') only_unp = true;
+            if (strcmp(val, "1") == 0) unp1 = true;
+            else if (strcmp(val, "2") == 0) unp2 = true;
             else return 1;
-            ++i;
-        } else if (strcmp(argv[i], "-t") == 0 && i + 1 < argc) {
-            sep = argv[++i][0];
-        } else if (strcmp(argv[i], "-e") == 0 && i + 1 < argc) {
-            empty = argv[++i];
-        } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
-            olist = argv[++i];
+        } else if (opt == 't') {
+            sep = val[0];
+        } else if (opt == 'e') {
+            empty = val;
+        } else if (opt == 'o') {
+            olist = val;
         } else {
             (void)fprintf(stderr, "join: unknown option %s\n", argv[i]);
             return 1;
@@ -869,6 +870,21 @@ static size_t ts_intern(struct ts_node **nodes, size_t *count, size_t *cap, cons
     return idx;
 }
 
+static bool ts_read_tok(FILE *fp, char *buf, size_t cap)
+{
+    int ch;
+    size_t n = 0;
+
+    while ((ch = fgetc(fp)) != EOF && isspace(ch)) {}
+    if (ch == EOF) return false;
+    while (ch != EOF && !isspace(ch)) {
+        if (n + 1U < cap) buf[n++] = (char)ch;
+        ch = fgetc(fp);
+    }
+    buf[n] = '\0';
+    return true;
+}
+
 int bu_cmd_tsort(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "-";
@@ -881,8 +897,8 @@ int bu_cmd_tsort(int argc, char **argv)
     char tok1[128], tok2[128];
     int rc = 0;
 
-    while (fscanf(fp, "%127s", tok1) == 1) {
-        if (fscanf(fp, "%127s", tok2) != 1) {
+    while (ts_read_tok(fp, tok1, sizeof(tok1))) {
+        if (!ts_read_tok(fp, tok2, sizeof(tok2))) {
             (void)fprintf(stderr, "tsort: odd number of tokens\n");
             rc = 1;
             break;

@@ -203,6 +203,8 @@ option(MICROS_BUILD_DLFCN_TEST "Build the POSIX dynamic linker (<dlfcn.h>) integ
 option(MICROS_BUILD_MATH_TEST "Build the POSIX math, fenv, and soft-float integration image" OFF)
 option(MICROS_BUILD_RT_SIGNALS_TEST "Build the POSIX realtime signals, SIGEV_THREAD, robust mutex, and shell-libc integration image" OFF)
 option(MICROS_BUILD_AIO_TEST "Build the POSIX asynchronous I/O (<aio.h>) integration image" OFF)
+option(MICROS_BUILD_POSIX_LANG_UTILS_TEST "Build the POSIX ed/bc/m4 utilities integration image" OFF)
+option(MICROS_BUILD_POSIX_BASE_UTILS_TEST "Build the remaining mandatory POSIX Base utilities integration image" OFF)
 option(
     MICROS_BUILD_RAMFS_SERVICE_TEST
     "Build the real RAMFS service integration image"
@@ -399,8 +401,14 @@ endif()
 if(MICROS_BUILD_RT_SIGNALS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_AIO_TEST))
     message(FATAL_ERROR "The POSIX realtime signals / subprofile closure test requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_AIO_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST))
+if(MICROS_BUILD_AIO_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_POSIX_LANG_UTILS_TEST OR MICROS_BUILD_POSIX_BASE_UTILS_TEST))
     message(FATAL_ERROR "The POSIX asynchronous I/O test requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_POSIX_LANG_UTILS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST OR MICROS_BUILD_POSIX_BASE_UTILS_TEST))
+    message(FATAL_ERROR "The POSIX ed/bc/m4 utilities test requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_POSIX_BASE_UTILS_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST OR MICROS_BUILD_POSIX_LANG_UTILS_TEST))
+    message(FATAL_ERROR "The POSIX base utilities test requires the RAMFS shell test image")
 endif()
 if(MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST)
     set(MICROS_BUILD_INIT_SHELL ON)
@@ -4343,6 +4351,50 @@ if(
             )
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_ext_utils micros_posix_ext_utils_probe)
         endif()
+        if(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
+            micros_discard_local_symbols(micros_init)
+            micros_add_posix_application(
+                micros_posix_lang_utils
+                lutils
+                user/posix_lang_utils/lu_main.c
+                user/posix_lang_utils/lu_ed.c
+                user/posix_lang_utils/lu_bc.c
+                user/posix_lang_utils/lu_m4.c
+            )
+            target_compile_options(micros_posix_lang_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_posix_lang_utils_probe
+                lutilstest
+                tests/qemu/posix_lang_utils_probe.c
+            )
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS
+                --posix-lang-utils-elf "$<TARGET_FILE:micros_posix_lang_utils>"
+                --posix-lang-utils-probe-elf "$<TARGET_FILE:micros_posix_lang_utils_probe>"
+            )
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_lang_utils micros_posix_lang_utils_probe)
+        endif()
+        if(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
+            micros_discard_local_symbols(micros_init)
+            micros_add_posix_application(
+                micros_posix_base_utils
+                butils
+                user/posix_base_utils/bu_main.c
+                user/posix_base_utils/bu_text.c
+                user/posix_base_utils/bu_fmt.c
+                user/posix_base_utils/bu_sys.c
+            )
+            target_compile_options(micros_posix_base_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            micros_add_posix_application(
+                micros_posix_base_utils_probe
+                butilstest
+                tests/qemu/posix_base_utils_probe.c
+            )
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS
+                --posix-base-utils-elf "$<TARGET_FILE:micros_posix_base_utils>"
+                --posix-base-utils-probe-elf "$<TARGET_FILE:micros_posix_base_utils_probe>"
+            )
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_base_utils micros_posix_base_utils_probe)
+        endif()
         if(MICROS_BUILD_POSIX_CONFORMANCE_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_posix_application(
@@ -4521,7 +4573,7 @@ if(
             # Retain ps for system-wide process/service inspection tests.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
-        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -6992,6 +7044,12 @@ if(MICROS_BUILD_INIT_SHELL)
     if(MICROS_BUILD_AIO_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_AIO_TEST=1)
     endif()
+    if(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_LANG_UTILS_TEST=1)
+    endif()
+    if(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_BASE_UTILS_TEST=1)
+    endif()
 endif()
 
 if(MICROS_BUILD_SHELL_TEST)
@@ -8769,6 +8827,80 @@ elseif(MICROS_BUILD_POSIX_EXT_UTILS_TEST)
             --exact-transcript-line "MICROS_POSIX_EXT_UTILS_PROBE_PASS"
             --exact-transcript-line [=[micros$ exit]=]
             --exact-transcript-line "MICROS_POSIX_EXT_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
+    add_custom_target(
+        test-qemu-posix-lang-utils
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_POSIX_LANG_UTILS_PROBE_PASS"
+            --marker "MICROS_POSIX_LANG_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f6c7574696c73746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/lutilstest]=]
+            --exact-transcript-line "MICROS_POSIX_LANG_UTILS_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_POSIX_LANG_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 180
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
+    add_custom_target(
+        test-qemu-posix-base-utils
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_POSIX_BASE_UTILS_PROBE_PASS"
+            --marker "MICROS_POSIX_BASE_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f627574696c73746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/butilstest]=]
+            --exact-transcript-line "2+0 records in"
+            --exact-transcript-line "2+0 records out"
+            --exact-transcript-line "MICROS_POSIX_BASE_UTILS_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_POSIX_BASE_UTILS_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

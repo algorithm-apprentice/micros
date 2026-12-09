@@ -57,6 +57,18 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
             ("shell", "/bin/sh"),
             ("posix_ext_utils", "/bin/xutils"),
         )
+    elif "posix_lang_utils" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
+        paths = (
+            ("init", "/sbin/init"),
+            ("shell", "/bin/sh"),
+            ("posix_lang_utils", "/bin/lutils"),
+        )
+    elif "posix_base_utils" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
+        paths = (
+            ("init", "/sbin/init"),
+            ("shell", "/bin/sh"),
+            ("posix_base_utils", "/bin/butils"),
+        )
     elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images or "aio" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
@@ -80,6 +92,10 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
             paths += (("posix_utils", "/bin/putils"),)
         if "posix_ext_utils" in images:
             paths += (("posix_ext_utils", "/bin/xutils"),)
+        if "posix_lang_utils" in images:
+            paths += (("posix_lang_utils", "/bin/lutils"),)
+        if "posix_base_utils" in images:
+            paths += (("posix_base_utils", "/bin/butils"),)
     if mfs_root and "mfs_probe" in images:
         paths += (("mfs_probe", "/sbin/persist"),)
     if "vm_fault_probe" in images:
@@ -118,6 +134,10 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
         paths += (("posix_shell_unlink", "/sbin/rmtmp"),)
     if "posix_ext_utils_probe" in images:
         paths += (("posix_ext_utils_probe", "/sbin/xutilstest"),)
+    if "posix_lang_utils_probe" in images:
+        paths += (("posix_lang_utils_probe", "/sbin/lutilstest"),)
+    if "posix_base_utils_probe" in images:
+        paths += (("posix_base_utils_probe", "/sbin/butilstest"),)
     if "posix_conformance" in images:
         paths += (("posix_conformance", "/sbin/conftest"),)
     if "dlfcn" in images:
@@ -216,6 +236,10 @@ def main(argv=None):
     parser.add_argument("--posix-utils-elf", type=Path)
     parser.add_argument("--posix-ext-utils-elf", type=Path)
     parser.add_argument("--posix-ext-utils-probe-elf", type=Path)
+    parser.add_argument("--posix-lang-utils-elf", type=Path)
+    parser.add_argument("--posix-lang-utils-probe-elf", type=Path)
+    parser.add_argument("--posix-base-utils-elf", type=Path)
+    parser.add_argument("--posix-base-utils-probe-elf", type=Path)
     parser.add_argument("--posix-conformance-elf", type=Path)
     parser.add_argument("--dlfcn-elf", type=Path)
     parser.add_argument("--math-elf", type=Path)
@@ -272,6 +296,14 @@ def main(argv=None):
             images["posix_ext_utils"] = check_application_elf.load_validated_elf(arguments.posix_ext_utils_elf)
         if arguments.posix_ext_utils_probe_elf is not None:
             images["posix_ext_utils_probe"] = check_application_elf.load_validated_elf(arguments.posix_ext_utils_probe_elf)
+        if arguments.posix_lang_utils_elf is not None:
+            images["posix_lang_utils"] = check_application_elf.load_validated_elf(arguments.posix_lang_utils_elf)
+        if arguments.posix_lang_utils_probe_elf is not None:
+            images["posix_lang_utils_probe"] = check_application_elf.load_validated_elf(arguments.posix_lang_utils_probe_elf)
+        if arguments.posix_base_utils_elf is not None:
+            images["posix_base_utils"] = check_application_elf.load_validated_elf(arguments.posix_base_utils_elf)
+        if arguments.posix_base_utils_probe_elf is not None:
+            images["posix_base_utils_probe"] = check_application_elf.load_validated_elf(arguments.posix_base_utils_probe_elf)
         if arguments.posix_conformance_elf is not None:
             images["posix_conformance"] = check_application_elf.load_validated_elf(arguments.posix_conformance_elf)
         if arguments.dlfcn_elf is not None:
