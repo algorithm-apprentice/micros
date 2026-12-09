@@ -218,6 +218,19 @@ class UserlandSeedTest(unittest.TestCase):
             set(files),
         )
 
+    def test_aio_minimal_seed_set(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "aio": parse_elf(build_application_elf()),
+        }
+        seed = generate_userland_seed.build_userland_seed(minimal)
+        files = seed_files(seed)
+        self.assertEqual(
+            {"/sbin/init", "/bin/sh", "/sbin/aiotest", "/etc/motd"},
+            set(files),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

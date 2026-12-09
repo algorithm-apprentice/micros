@@ -119,12 +119,12 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _POSIX_REGEXP 1
 #define _POSIX_SHELL 1
 #define _POSIX_REALTIME_SIGNALS 202405L
+#define _POSIX_ASYNCHRONOUS_IO 202405L
 
 /* Explicitly unclaimed or partial optional groups (ADR-0188). */
 #define _POSIX_THREAD_SAFE_FUNCTIONS (-1)
 #define _POSIX_CPUTIME (-1)
 #define _POSIX_THREAD_CPUTIME (-1)
-#define _POSIX_ASYNCHRONOUS_IO (-1)
 #define _POSIX_PRIORITIZED_IO (-1)
 #define _POSIX_SYNCHRONIZED_IO (-1)
 #define _POSIX_RAW_SOCKETS (-1)
@@ -185,6 +185,9 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_TYPED_MEMORY_OBJECTS 49
 #define _SC_RTSIG_MAX 50
 #define _SC_SIGQUEUE_MAX 51
+#define _SC_AIO_LISTIO_MAX 52
+#define _SC_AIO_MAX 53
+#define _SC_AIO_PRIO_DELTA_MAX 54
 
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2

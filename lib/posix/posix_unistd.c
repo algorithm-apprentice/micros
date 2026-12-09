@@ -836,6 +836,9 @@ pid_t _Fork(void)
         if (micros_posix_mq_atfork_child_hook != NULL) {
             micros_posix_mq_atfork_child_hook();
         }
+        if (micros_posix_aio_atfork_child_hook != NULL) {
+            micros_posix_aio_atfork_child_hook();
+        }
         if (micros_posix_pthread_hooks != NULL) {
             micros_posix_pthread_hooks->atfork_child(false);
         }
@@ -868,6 +871,9 @@ pid_t fork(void)
         }
         if (micros_posix_mq_atfork_child_hook != NULL) {
             micros_posix_mq_atfork_child_hook();
+        }
+        if (micros_posix_aio_atfork_child_hook != NULL) {
+            micros_posix_aio_atfork_child_hook();
         }
         if (micros_posix_pthread_hooks != NULL) {
             micros_posix_pthread_hooks->atfork_child(true);

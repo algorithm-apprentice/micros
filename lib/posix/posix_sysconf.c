@@ -131,14 +131,21 @@ long sysconf(int name)
         return _POSIX_SHELL;
     case _SC_REALTIME_SIGNALS:
         return _POSIX_REALTIME_SIGNALS;
+    case _SC_ASYNCHRONOUS_IO:
+        return _POSIX_ASYNCHRONOUS_IO;
     case _SC_RTSIG_MAX:
         return RTSIG_MAX;
     case _SC_SIGQUEUE_MAX:
         return SIGQUEUE_MAX;
+    case _SC_AIO_LISTIO_MAX:
+        return AIO_LISTIO_MAX;
+    case _SC_AIO_MAX:
+        return AIO_MAX;
+    case _SC_AIO_PRIO_DELTA_MAX:
+        return AIO_PRIO_DELTA_MAX;
     case _SC_THREAD_SAFE_FUNCTIONS:
     case _SC_CPUTIME:
     case _SC_THREAD_CPUTIME:
-    case _SC_ASYNCHRONOUS_IO:
     case _SC_PRIORITIZED_IO:
     case _SC_SYNCHRONIZED_IO:
     case _SC_RAW_SOCKETS:

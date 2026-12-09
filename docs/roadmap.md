@@ -255,7 +255,11 @@ formatting ([ADR-0190](adr/0190-posix-math-fenv-and-ieee754-softfp.md),
 queues, robust mutexes (`PTHREAD_MUTEX_ROBUST`/`EOWNERDEAD`/`ENOTRECOVERABLE`),
 and `system()`/`popen()`/`pclose()`
 ([ADR-0191](adr/0191-posix-realtime-signals-sigev-thread-robust-mutex-and-shell-libc.md),
-`pm-coordinator`, `posix-libc`, `test-qemu-rt-signals`).
+`pm-coordinator`, `posix-libc`, `test-qemu-rt-signals`). The fourth post-matrix
+closure closes `NYI-01` with complete `<aio.h>` Asynchronous I/O (`AIO`,
+`_POSIX_ASYNCHRONOUS_IO = 202405L`, `aio_read`, `aio_write`, `aio_fsync`,
+`aio_error`, `aio_return`, `aio_cancel`, `aio_suspend`, `lio_listio`)
+([ADR-0192](adr/0192-posix-asynchronous-io.md), `posix-libc`, `test-qemu-aio`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

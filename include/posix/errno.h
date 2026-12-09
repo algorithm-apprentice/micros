@@ -68,6 +68,7 @@ extern int *__micros_errno_location(void);
 #define EHOSTUNREACH 113
 #define EALREADY 114
 #define EINPROGRESS 115
+#define ECANCELED 125
 #define EOWNERDEAD 130
 #define ENOTRECOVERABLE 131
 

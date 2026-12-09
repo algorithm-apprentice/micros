@@ -190,6 +190,7 @@ int micros_posix_errno_from_client(enum micros_application_client_error error)
     X(MICROS_POSIX_EHOSTUNREACH, "No route to host") \
     X(MICROS_POSIX_EALREADY, "Operation already in progress") \
     X(MICROS_POSIX_EINPROGRESS, "Operation now in progress") \
+    X(MICROS_POSIX_ECANCELED, "Operation canceled") \
     X(MICROS_POSIX_EOWNERDEAD, "Owner died") \
     X(MICROS_POSIX_ENOTRECOVERABLE, "State not recoverable")
 
