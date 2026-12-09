@@ -1174,7 +1174,6 @@ static __attribute__((noinline)) bool workload_stdio_cancel_unlock_sub(void)
     struct sio_cancel_ctx cctx;
     pthread_t th;
     void *ret = NULL;
-    struct timespec brief = {.tv_sec = 0, .tv_nsec = 15000000L};
     bool ok = false;
 
     if (pipe(pfd) != 0) {
@@ -1205,7 +1204,10 @@ static __attribute__((noinline)) bool workload_stdio_cancel_unlock_sub(void)
             (void)pthread_cond_wait(&cctx.cv, &cctx.mu);
         }
         (void)pthread_mutex_unlock(&cctx.mu);
-        (void)nanosleep(&brief, NULL);
+        while (ftrylockfile(rfp) == 0) {
+            funlockfile(rfp);
+            (void)sched_yield();
+        }
         if (
             pthread_cancel(th) == 0
             && pthread_join(th, &ret) == 0
