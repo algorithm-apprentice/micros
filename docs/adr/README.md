@@ -209,3 +209,4 @@ to make the project appear more consistent than it was.
 | [0191](0191-posix-realtime-signals-sigev-thread-robust-mutex-and-shell-libc.md) | POSIX realtime signals, synchronous signal waits, `SIGEV_THREAD`, robust mutexes, and shell libc wrappers | Accepted |
 | [0192](0192-posix-asynchronous-io.md) | POSIX.1-2024 Asynchronous I/O (`<aio.h>`) | Accepted |
 | [0193](0193-posix-minimum-ceilings-and-32-descriptor-vfs-poll.md) | POSIX.1-2024 minimum constant ceilings and 32-descriptor VFS poll | Accepted |
+| [0194](0194-posix-calendar-time-stdio-locking-and-thread-safe-functions.md) | POSIX.1-2024 calendar broken-down time, stdio stream locking, and thread-safe functions | Accepted |
