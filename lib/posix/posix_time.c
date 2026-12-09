@@ -970,7 +970,18 @@ clock_t clock(void)
 
 double difftime(time_t time1, time_t time0)
 {
-    return (double)time1 - (double)time0;
+    if (time1 >= time0) {
+        return (double)((uint64_t)time1 - (uint64_t)time0);
+    }
+    return -(double)((uint64_t)time0 - (uint64_t)time1);
+}
+
+int timespec_get(struct timespec *ts, int base)
+{
+    if (base != TIME_UTC || ts == NULL) {
+        return 0;
+    }
+    return clock_gettime(CLOCK_REALTIME, ts) == 0 ? base : 0;
 }
 
 struct tm *gmtime_r(const time_t *restrict timer, struct tm *restrict result)

@@ -879,14 +879,22 @@ int getlogin_r(char *name, size_t namesize)
     struct passwd pw;
     struct passwd *res = NULL;
     char pwbuf[256];
+    char *heap_buf = NULL;
     const char *src = NULL;
     size_t len;
     int rc;
 
-    if (name == NULL || namesize == 0) {
+    if (name == NULL) {
         return EINVAL;
     }
     rc = getpwuid_r(getuid(), &pw, pwbuf, sizeof(pwbuf), &res);
+    if (rc == ERANGE) {
+        heap_buf = (char *)malloc(PPG_MAX_LINE);
+        if (heap_buf == NULL) {
+            return ENOMEM;
+        }
+        rc = getpwuid_r(getuid(), &pw, heap_buf, PPG_MAX_LINE, &res);
+    }
     if (rc == 0 && res != NULL && res->pw_name != NULL && res->pw_name[0] != '\0') {
         src = res->pw_name;
     } else {
@@ -897,13 +905,16 @@ int getlogin_r(char *name, size_t namesize)
         }
     }
     if (src == NULL) {
+        free(heap_buf);
         return ENOENT;
     }
     len = strlen(src);
     if (len + 1U > namesize) {
+        free(heap_buf);
         return ERANGE;
     }
     memcpy(name, src, len + 1U);
+    free(heap_buf);
     return 0;
 }
 

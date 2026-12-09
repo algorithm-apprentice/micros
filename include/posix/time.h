@@ -13,6 +13,7 @@ struct sigevent;
 
 #define TIMER_ABSTIME 1
 #define CLOCKS_PER_SEC ((clock_t)1000000L)
+#define TIME_UTC 1
 
 #ifndef _MICROS_STRUCT_TIMESPEC_DEFINED
 #define _MICROS_STRUCT_TIMESPEC_DEFINED
@@ -84,8 +85,9 @@ time_t mktime(struct tm *timeptr);
 time_t timegm(struct tm *timeptr);
 char *asctime(const struct tm *timeptr);
 char *asctime_r(const struct tm *restrict tm, char *restrict buf);
-char *ctime(const time_t *clock);
-char *ctime_r(const time_t *clock, char *buf);
+char *ctime(const time_t *timer);
+char *ctime_r(const time_t *timer, char *buf);
+int timespec_get(struct timespec *ts, int base);
 size_t strftime(
     char *restrict s,
     size_t maxsize,

@@ -295,20 +295,39 @@ static int check_pwd_and_grp(void)
     ) {
         goto cleanup;
     }
-    /* 3. getlogin / getlogin_r and TSF / TZNAME_MAX sysconf */
+    /* 3. getlogin / getlogin_r (including namesize==0 ERANGE and >256-byte passwd line)
+     *    and TSF / TZNAME_MAX sysconf */
     {
         char tiny[1];
         char lname[LOGIN_NAME_MAX];
         const char *gl = getlogin();
 
         if (
-            getlogin_r(tiny, sizeof(tiny)) != ERANGE
+            getlogin_r(tiny, 0) != ERANGE
+            || getlogin_r(tiny, sizeof(tiny)) != ERANGE
             || getlogin_r(lname, sizeof(lname)) != 0
             || strcmp(lname, "root") != 0
             || gl == NULL || strcmp(gl, "root") != 0
             || sysconf(_SC_THREAD_SAFE_FUNCTIONS) != _POSIX_THREAD_SAFE_FUNCTIONS
             || sysconf(_SC_TZNAME_MAX) != TZNAME_MAX
         ) {
+            goto cleanup;
+        }
+        /* Overwrite /etc/passwd with a >256-byte entry for uid 0 and verify getlogin_r succeeds. */
+        fp = fopen("/etc/passwd", "w");
+        if (fp == NULL) {
+            goto cleanup;
+        }
+        (void)fputs("root:x:0:0:", fp);
+        for (int i = 0; i < 300; ++i) {
+            (void)fputc('g', fp);
+        }
+        (void)fputs(":/:/bin/sh\n", fp);
+        if (fclose(fp) != 0) {
+            goto cleanup;
+        }
+        memset(lname, 0, sizeof(lname));
+        if (getlogin_r(lname, sizeof(lname)) != 0 || strcmp(lname, "root") != 0) {
             goto cleanup;
         }
     }

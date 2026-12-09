@@ -384,6 +384,43 @@ static void test_asctime_and_strftime(void)
     EXPECT_TRUE(micros_time_strftime(buf, 0, "%F", &tm, &tz) == 0);
     buf[0] = 'X';
     EXPECT_TRUE(micros_time_strftime(buf, sizeof(buf), "", &tm, &tz) == 0 && buf[0] == '\0');
+
+    /* Regression: tz == NULL returns non-dangling static tm_zone ("UTC"). */
+    {
+        struct micros_tm null_tz_tm;
+        struct micros_tz_state clobber_tz;
+        int64_t back_utc = 0;
+
+        EXPECT_TRUE(micros_time_localtime(0, NULL, &null_tz_tm) == 0);
+        micros_tz_parse("EST5EDT,M3.2.0,M11.1.0", &clobber_tz);
+        EXPECT_TRUE(null_tz_tm.tm_zone != NULL);
+        EXPECT_STR_EQ(null_tz_tm.tm_zone, "UTC");
+
+        null_tz_tm.tm_mday = 2;
+        EXPECT_TRUE(micros_time_mktime(&null_tz_tm, NULL, &back_utc) == 0 && back_utc == 86400);
+        micros_tz_parse("AEST-10AEDT,M10.1.0,M4.1.0/3", &clobber_tz);
+        EXPECT_TRUE(null_tz_tm.tm_zone != NULL);
+        EXPECT_STR_EQ(null_tz_tm.tm_zone, "UTC");
+    }
+
+    /* Regression: extreme out-of-range tm_wday/tm_yday must not trigger signed overflow UB,
+     * and %Y / %G format negative years identically. */
+    {
+        struct micros_tm extreme = {
+            .tm_year = -1901, .tm_mon = 6, .tm_mday = 4,
+            .tm_wday = INT_MIN, .tm_yday = INT_MAX,
+        };
+
+        EXPECT_TRUE(micros_time_strftime(buf, sizeof(buf), "%u|%U|%W|%G|%g|%V", &extreme, NULL) > 0);
+        extreme.tm_yday = INT_MIN;
+        EXPECT_TRUE(micros_time_strftime(buf, sizeof(buf), "%u|%U|%W|%G|%g|%V", &extreme, NULL) > 0);
+
+        struct micros_tm neg_yr = {
+            .tm_year = -1901, .tm_mon = 5, .tm_mday = 15, .tm_wday = 2, .tm_yday = 165,
+        };
+        EXPECT_TRUE(micros_time_strftime(buf, sizeof(buf), "%Y|%G", &neg_yr, NULL) > 0);
+        EXPECT_STR_EQ(buf, "-0001|-0001");
+    }
 }
 
 int main(void)

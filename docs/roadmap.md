@@ -265,7 +265,16 @@ and VFS descriptor capacity to 32 (with 32-bit VFS poll masks), `_SC_CHILD_MAX`
 to 48, `SEM_NSEMS_MAX` to 256, `PTHREAD_KEYS_MAX` to 128 (lazy per-thread TLS),
 `PTHREAD_THREADS_MAX` to 64, and `HOST_NAME_MAX` to 255
 ([ADR-0193](adr/0193-posix-minimum-ceilings-and-32-descriptor-vfs-poll.md),
-`vfs-core`, `posix-conformance-workload`, `test-qemu-posix-conformance`).
+`vfs-core`, `posix-conformance-workload`, `test-qemu-posix-conformance`). The
+sixth post-matrix closure closes `NYI-04` with portable calendar broken-down
+time and POSIX `TZ` evaluation (`struct tm`, `tzset`, `gmtime`/`gmtime_r`,
+`localtime`/`localtime_r`, `mktime`/`timegm`, `strftime`, `asctime`/`ctime`,
+`difftime`, `clock`, `timespec_get`), cancellation-safe recursive `<stdio.h>`
+stream locking (`flockfile`/`ftrylockfile`/`funlockfile`/`*_unlocked`),
+`rand_r`, `getlogin`/`getlogin_r`, and `_POSIX_THREAD_SAFE_FUNCTIONS = 202405L`
+(`TSF` complete)
+([ADR-0194](adr/0194-posix-calendar-time-stdio-locking-and-thread-safe-functions.md),
+`posix-time`, `posix-conformance-workload`, `test-qemu-posix-conformance`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

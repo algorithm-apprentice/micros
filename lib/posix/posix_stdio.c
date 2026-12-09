@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -144,6 +145,45 @@ void funlockfile(FILE *file)
     }
 }
 
+static void sio_cleanup_unlock(void *arg)
+{
+    funlockfile((FILE *)arg);
+}
+
+static void sio_cleanup_free(void *arg)
+{
+    free(arg);
+}
+
+static __attribute__((noinline)) void sio_lock_guard_enter(
+    FILE *stream,
+    struct __micros_pthread_cleanup_node *node
+)
+{
+    flockfile(stream);
+    node->__routine = NULL;
+    if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->cleanup_push != NULL) {
+        micros_posix_pthread_hooks->cleanup_push(node, sio_cleanup_unlock, stream);
+    }
+}
+
+static __attribute__((noinline)) void sio_lock_guard_leave(
+    FILE *stream,
+    struct __micros_pthread_cleanup_node *node,
+    bool unlock
+)
+{
+    if (
+        node->__routine != NULL
+        && micros_posix_pthread_hooks != NULL
+        && micros_posix_pthread_hooks->cleanup_pop != NULL
+    ) {
+        micros_posix_pthread_hooks->cleanup_pop(node, unlock ? 1 : 0);
+    } else if (unlock) {
+        funlockfile(stream);
+    }
+}
+
 void micros_posix_stdio_init(void)
 {
     (void)micros_runtime_memset(sio_streams, 0, sizeof(sio_streams));
@@ -241,25 +281,27 @@ void micros_posix_stdio_flush_all(void)
 
 int fflush(FILE *stream)
 {
+    struct __micros_pthread_cleanup_node guard;
+
     if (stream == NULL) {
         int rc = 0;
 
         for (size_t i = 0; i < FOPEN_MAX; ++i) {
-            flockfile(&sio_streams[i]);
+            sio_lock_guard_enter(&sio_streams[i], &guard);
             if ((sio_streams[i].flags & SIO_FLAG_OPEN) != 0) {
                 if (sio_flush_one_unlocked(&sio_streams[i]) != 0) {
                     rc = EOF;
                 }
             }
-            funlockfile(&sio_streams[i]);
+            sio_lock_guard_leave(&sio_streams[i], &guard, true);
         }
         return rc;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     {
         int rc = sio_flush_one_unlocked(stream);
 
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return rc;
     }
 }
@@ -398,6 +440,7 @@ FILE *fopen(const char *restrict pathname, const char *restrict mode)
 
 int fclose(FILE *stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     int rc = 0;
     int saved_errno = 0;
     int fd;
@@ -407,9 +450,9 @@ int fclose(FILE *stream)
         errno = EBADF;
         return EOF;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     if ((stream->flags & SIO_FLAG_OPEN) == 0) {
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         errno = EBADF;
         return EOF;
     }
@@ -428,6 +471,7 @@ int fclose(FILE *stream)
     if (owned_buf != NULL) {
         free(owned_buf);
     }
+    sio_lock_guard_leave(stream, &guard, false);
     sio_rlock_acquire(&sio_table_rlock);
     (void)micros_runtime_memset(stream, 0, sizeof(*stream));
     stream->unget_char = -1;
@@ -518,14 +562,15 @@ static __attribute__((noinline)) size_t sio_fread_unlocked(
 
 size_t fread(void *restrict ptr, size_t size, size_t nmemb, FILE *restrict stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     size_t rc;
 
     if (stream == NULL) {
         return 0;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     rc = sio_fread_unlocked(ptr, size, nmemb, stream);
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return rc;
 }
 
@@ -595,14 +640,15 @@ static __attribute__((noinline)) size_t sio_fwrite_unlocked(
 
 size_t fwrite(const void *restrict ptr, size_t size, size_t nmemb, FILE *restrict stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     size_t rc;
 
     if (stream == NULL) {
         return 0;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     rc = sio_fwrite_unlocked(ptr, size, nmemb, stream);
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return rc;
 }
 
@@ -618,14 +664,15 @@ int getchar_unlocked(void) { return sio_fgetc_unlocked(stdin); }
 
 int fgetc(FILE *stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     int rc;
 
     if (stream == NULL) {
         return EOF;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     rc = sio_fgetc_unlocked(stream);
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return rc;
 }
 
@@ -653,18 +700,19 @@ int ungetc(int c, FILE *stream)
 
 char *fgets(char *restrict s, int size, FILE *restrict stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     int pos = 0;
 
     if (s == NULL || size <= 0 || stream == NULL) {
         return NULL;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     while (pos + 1 < size) {
         int ch = sio_fgetc_unlocked(stream);
 
         if (ch == EOF) {
             if (pos == 0 || (stream->flags & SIO_FLAG_ERR) != 0) {
-                funlockfile(stream);
+                sio_lock_guard_leave(stream, &guard, true);
                 return NULL;
             }
             break;
@@ -675,7 +723,7 @@ char *fgets(char *restrict s, int size, FILE *restrict stream)
         }
     }
     s[pos] = '\0';
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return s;
 }
 
@@ -691,14 +739,15 @@ int putchar_unlocked(int c) { return sio_fputc_unlocked(c, stdout); }
 
 int fputc(int c, FILE *stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     int rc;
 
     if (stream == NULL) {
         return EOF;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     rc = sio_fputc_unlocked(c, stream);
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return rc;
 }
 
@@ -721,28 +770,30 @@ static int sio_fputs_unlocked(const char *restrict s, FILE *restrict stream)
 
 int fputs(const char *restrict s, FILE *restrict stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     int rc;
 
     if (s == NULL || stream == NULL) {
         return EOF;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     rc = sio_fputs_unlocked(s, stream);
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return rc;
 }
 
 int puts(const char *s)
 {
+    struct __micros_pthread_cleanup_node guard;
     int rc;
 
     if (s == NULL) {
         return EOF;
     }
-    flockfile(stdout);
+    sio_lock_guard_enter(stdout, &guard);
     rc = (sio_fputs_unlocked(s, stdout) == EOF || sio_fputc_unlocked('\n', stdout) == EOF)
         ? EOF : 0;
-    funlockfile(stdout);
+    sio_lock_guard_leave(stdout, &guard, true);
     return rc;
 }
 
@@ -789,14 +840,15 @@ static __attribute__((noinline)) int sio_fseeko_unlocked(FILE *stream, off_t off
 
 int fseeko(FILE *stream, off_t offset, int whence)
 {
+    struct __micros_pthread_cleanup_node guard;
     int rc;
 
     if (stream == NULL) {
         return micros_posix_set_errno(EBADF);
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     rc = sio_fseeko_unlocked(stream, offset, whence);
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return rc;
 }
 
@@ -807,25 +859,26 @@ int fseek(FILE *stream, long offset, int whence)
 
 off_t ftello(FILE *stream)
 {
+    struct __micros_pthread_cleanup_node guard;
     off_t pos;
 
     if (stream == NULL) {
         return (off_t)micros_posix_set_errno(EBADF);
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     if ((stream->flags & SIO_FLAG_OPEN) == 0) {
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return (off_t)micros_posix_set_errno(EBADF);
     }
     if ((stream->flags & SIO_FLAG_APPEND) != 0 && stream->wlen > 0) {
         if (sio_flush_one_unlocked(stream) != 0) {
-            funlockfile(stream);
+            sio_lock_guard_leave(stream, &guard, true);
             return (off_t)-1;
         }
     }
     pos = lseek(stream->fd, 0, SEEK_CUR);
     if (pos == (off_t)-1) {
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return (off_t)-1;
     }
     if (stream->wlen > 0) {
@@ -835,7 +888,7 @@ off_t ftello(FILE *stream)
 
         pos = pos > (off_t)buffered ? pos - (off_t)buffered : 0;
     }
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return pos;
 }
 
@@ -846,13 +899,15 @@ long ftell(FILE *stream)
 
 void rewind(FILE *stream)
 {
+    struct __micros_pthread_cleanup_node guard;
+
     if (stream == NULL) {
         return;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     (void)sio_fseeko_unlocked(stream, 0, SEEK_SET);
     stream->flags &= ~(SIO_FLAG_EOF | SIO_FLAG_ERR);
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
 }
 
 int feof(FILE *stream)
@@ -910,12 +965,14 @@ int fileno(FILE *stream)
 
 int setvbuf(FILE *restrict stream, char *restrict buf, int mode, size_t size)
 {
+    struct __micros_pthread_cleanup_node guard;
+
     if (stream == NULL || (mode != _IOFBF && mode != _IOLBF && mode != _IONBF)) {
         return -1;
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     if ((stream->flags & SIO_FLAG_OPEN) == 0) {
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return -1;
     }
     (void)sio_flush_one_unlocked(stream);
@@ -923,7 +980,7 @@ int setvbuf(FILE *restrict stream, char *restrict buf, int mode, size_t size)
     stream->rlen = 0;
     stream->buf_mode = mode;
     if (mode == _IONBF) {
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return 0;
     }
     if (buf != NULL && size > 0) {
@@ -938,7 +995,7 @@ int setvbuf(FILE *restrict stream, char *restrict buf, int mode, size_t size)
         uint8_t *nbuf = (uint8_t *)malloc(alloc_size);
 
         if (nbuf == NULL) {
-            funlockfile(stream);
+            sio_lock_guard_leave(stream, &guard, true);
             errno = ENOMEM;
             return -1;
         }
@@ -946,7 +1003,7 @@ int setvbuf(FILE *restrict stream, char *restrict buf, int mode, size_t size)
         stream->buf_cap = alloc_size;
         stream->flags |= SIO_FLAG_OWN_BUF;
     }
-    funlockfile(stream);
+    sio_lock_guard_leave(stream, &guard, true);
     return 0;
 }
 
@@ -957,6 +1014,7 @@ void setbuf(FILE *restrict stream, char *restrict buf)
 
 int vfprintf(FILE *restrict stream, const char *restrict fmt, va_list ap)
 {
+    struct __micros_pthread_cleanup_node guard;
     char small[256];
     va_list ap_copy;
     int needed;
@@ -964,46 +1022,62 @@ int vfprintf(FILE *restrict stream, const char *restrict fmt, va_list ap)
     if (stream == NULL) {
         return micros_posix_set_errno(EBADF);
     }
-    flockfile(stream);
+    sio_lock_guard_enter(stream, &guard);
     if (
         (stream->flags & SIO_FLAG_OPEN) == 0
         || (stream->flags & SIO_FLAG_WRITE) == 0
     ) {
         stream->flags |= SIO_FLAG_ERR;
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return micros_posix_set_errno(EBADF);
     }
     va_copy(ap_copy, ap);
     needed = micros_posix_vsnprintf(small, sizeof(small), fmt, ap);
     if (needed < 0) {
         va_end(ap_copy);
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return -1;
     }
     if ((size_t)needed < sizeof(small)) {
         va_end(ap_copy);
         if (needed > 0 && sio_fwrite_unlocked(small, 1, (size_t)needed, stream) != (size_t)needed) {
-            funlockfile(stream);
+            sio_lock_guard_leave(stream, &guard, true);
             return -1;
         }
-        funlockfile(stream);
+        sio_lock_guard_leave(stream, &guard, true);
         return needed;
     }
     {
+        struct __micros_pthread_cleanup_node heap_guard;
         char *heap = (char *)malloc((size_t)needed + 1U);
         int rc;
 
         if (heap == NULL) {
             va_end(ap_copy);
-            funlockfile(stream);
+            sio_lock_guard_leave(stream, &guard, true);
             errno = ENOMEM;
             return -1;
+        }
+        heap_guard.__routine = NULL;
+        if (
+            micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->cleanup_push != NULL
+        ) {
+            micros_posix_pthread_hooks->cleanup_push(&heap_guard, sio_cleanup_free, heap);
         }
         (void)micros_posix_vsnprintf(heap, (size_t)needed + 1U, fmt, ap_copy);
         va_end(ap_copy);
         rc = sio_fwrite_unlocked(heap, 1, (size_t)needed, stream) == (size_t)needed ? needed : -1;
-        free(heap);
-        funlockfile(stream);
+        if (
+            heap_guard.__routine != NULL
+            && micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->cleanup_pop != NULL
+        ) {
+            micros_posix_pthread_hooks->cleanup_pop(&heap_guard, 1);
+        } else {
+            free(heap);
+        }
+        sio_lock_guard_leave(stream, &guard, true);
         return rc;
     }
 }
@@ -1095,17 +1169,18 @@ int dprintf(int fd, const char *restrict fmt, ...)
 
 void perror(const char *s)
 {
+    struct __micros_pthread_cleanup_node guard;
     int saved = errno;
     const char *msg = strerror(saved);
 
-    flockfile(stderr);
+    sio_lock_guard_enter(stderr, &guard);
     if (s != NULL && s[0] != '\0') {
         (void)sio_fputs_unlocked(s, stderr);
         (void)sio_fputs_unlocked(": ", stderr);
     }
     (void)sio_fputs_unlocked(msg != NULL ? msg : "unknown error", stderr);
     (void)sio_fputc_unlocked('\n', stderr);
-    funlockfile(stderr);
+    sio_lock_guard_leave(stderr, &guard, true);
 }
 
 int remove(const char *pathname)

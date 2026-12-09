@@ -335,17 +335,16 @@ static bool pt_parse_rule(const char **p_io, struct micros_tz_rule *out)
     return true;
 }
 
+static const struct micros_tz_state pt_utc_state = {
+    .std_name = "UTC",
+};
+
 void micros_tz_init_utc(struct micros_tz_state *out)
 {
     if (out == NULL) {
         return;
     }
-    *out = (struct micros_tz_state){0};
-    pt_copy_str(out->std_name, sizeof(out->std_name), "UTC", 3U);
-    out->dst_name[0] = '\0';
-    out->std_offset = 0;
-    out->dst_offset = 0;
-    out->has_dst = false;
+    *out = pt_utc_state;
 }
 
 void micros_tz_parse(const char *tz_env, struct micros_tz_state *out)
@@ -482,7 +481,6 @@ bool micros_tz_eval(
     const char **zone_out
 )
 {
-    struct micros_tz_state utc_fallback;
     int64_t approx_local;
     int64_t approx_days;
     int64_t year;
@@ -494,8 +492,7 @@ bool micros_tz_eval(
     bool is_dst = false;
 
     if (tz == NULL) {
-        micros_tz_init_utc(&utc_fallback);
-        tz = &utc_fallback;
+        tz = &pt_utc_state;
     }
     if (!tz->has_dst) {
         if (offset_west_out != NULL) {
@@ -712,7 +709,6 @@ int micros_time_mktime(
     int64_t *utc_out
 )
 {
-    struct micros_tz_state utc_fallback;
     int64_t local_sec = 0;
     int64_t utc = 0;
     struct micros_tm norm;
@@ -722,8 +718,7 @@ int micros_time_mktime(
         return MICROS_POSIX_EINVAL;
     }
     if (tz == NULL) {
-        micros_tz_init_utc(&utc_fallback);
-        tz = &utc_fallback;
+        tz = &pt_utc_state;
     }
     rc = pt_tm_to_linear_sec(tm, &local_sec);
     if (rc != 0) {
@@ -838,18 +833,38 @@ static void pt_buf_put_i64(struct pt_buf *b, int64_t v, int min_width, char pad)
     pt_buf_put_u64(b, mag, min_width, pad);
 }
 
-static void pt_iso_week(const struct micros_tm *tm, int64_t *iso_year_out, int *iso_week_out)
+static int pt_clamp_index(int v, int limit)
+{
+    if (v < 0 || v >= limit) {
+        return 0;
+    }
+    return v;
+}
+
+static void pt_buf_put_year4(struct pt_buf *b, int64_t y)
+{
+    if (y < 0) {
+        pt_buf_putc(b, '-');
+        pt_buf_put_u64(b, (uint64_t)(-(y + 1)) + 1U, 4, '0');
+    } else {
+        pt_buf_put_u64(b, (uint64_t)y, 4, '0');
+    }
+}
+
+static void pt_iso_week(const struct micros_tm *tm, int64_t *iso_year_out, int64_t *iso_week_out)
 {
     int64_t y = (int64_t)tm->tm_year + 1900;
-    int iso_wday = tm->tm_wday == 0 ? 7 : tm->tm_wday;
-    int thu_yday = tm->tm_yday + (4 - iso_wday);
-    int year_days = pt_is_leap_year(y) ? 366 : 365;
+    int wday = pt_clamp_index(tm->tm_wday, 7);
+    int iso_wday = wday == 0 ? 7 : wday;
+    int64_t thu_yday = (int64_t)tm->tm_yday + (int64_t)(4 - iso_wday);
+    int64_t year_days = pt_is_leap_year(y) ? 366 : 365;
 
     if (thu_yday < 0) {
-        int prev_days = pt_is_leap_year(y - 1) ? 366 : 365;
+        int64_t prev_days = pt_is_leap_year(y - 1) ? 366 : 365;
+        int64_t wk = pt_floor_div(thu_yday + prev_days, 7) + 1;
 
         *iso_year_out = y - 1;
-        *iso_week_out = (thu_yday + prev_days) / 7 + 1;
+        *iso_week_out = wk < 1 ? 1 : wk;
     } else if (thu_yday >= year_days) {
         *iso_year_out = y + 1;
         *iso_week_out = 1;
@@ -857,14 +872,6 @@ static void pt_iso_week(const struct micros_tm *tm, int64_t *iso_year_out, int *
         *iso_year_out = y;
         *iso_week_out = thu_yday / 7 + 1;
     }
-}
-
-static int pt_clamp_index(int v, int limit)
-{
-    if (v < 0 || v >= limit) {
-        return 0;
-    }
-    return v;
 }
 
 static void pt_strftime_inner(
@@ -939,13 +946,13 @@ static void pt_strftime_inner(
         case 'G':
         case 'V': {
             int64_t iy = 0;
-            int iw = 1;
+            int64_t iw = 1;
 
             pt_iso_week(tm, &iy, &iw);
             if (spec == 'V') {
                 pt_buf_put_i64(b, iw, 2, '0');
             } else if (spec == 'G') {
-                pt_buf_put_i64(b, iy, 4, '0');
+                pt_buf_put_year4(b, iy);
             } else {
                 int64_t g2 = ((iy % 100) + 100) % 100;
 
@@ -1004,11 +1011,14 @@ static void pt_strftime_inner(
         case 'T':
             pt_strftime_inner(b, "%H:%M:%S", tm, tz, depth + 1);
             break;
-        case 'u':
-            pt_buf_put_i64(b, tm->tm_wday == 0 ? 7 : tm->tm_wday, 1, '0');
+        case 'u': {
+            int wday = pt_clamp_index(tm->tm_wday, 7);
+
+            pt_buf_put_i64(b, wday == 0 ? 7 : wday, 1, '0');
             break;
+        }
         case 'U': {
-            int w = (tm->tm_yday + 7 - pt_clamp_index(tm->tm_wday, 7)) / 7;
+            int64_t w = ((int64_t)tm->tm_yday + 7 - (int64_t)pt_clamp_index(tm->tm_wday, 7)) / 7;
 
             pt_buf_put_i64(b, w < 0 ? 0 : w, 2, '0');
             break;
@@ -1017,8 +1027,8 @@ static void pt_strftime_inner(
             pt_buf_put_i64(b, pt_clamp_index(tm->tm_wday, 7), 1, '0');
             break;
         case 'W': {
-            int mon_wday = (pt_clamp_index(tm->tm_wday, 7) + 6) % 7;
-            int w = (tm->tm_yday + 7 - mon_wday) / 7;
+            int64_t mon_wday = (int64_t)((pt_clamp_index(tm->tm_wday, 7) + 6) % 7);
+            int64_t w = ((int64_t)tm->tm_yday + 7 - mon_wday) / 7;
 
             pt_buf_put_i64(b, w < 0 ? 0 : w, 2, '0');
             break;
@@ -1035,17 +1045,9 @@ static void pt_strftime_inner(
             pt_buf_put_i64(b, y2, 2, '0');
             break;
         }
-        case 'Y': {
-            int64_t y = (int64_t)tm->tm_year + 1900;
-
-            if (y < 0) {
-                pt_buf_putc(b, '-');
-                pt_buf_put_u64(b, (uint64_t)(-(y + 1)) + 1U, 4, '0');
-            } else {
-                pt_buf_put_u64(b, (uint64_t)y, 4, '0');
-            }
+        case 'Y':
+            pt_buf_put_year4(b, (int64_t)tm->tm_year + 1900);
             break;
-        }
         case 'z': {
             int64_t off_east;
             uint64_t mag;

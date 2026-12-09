@@ -603,6 +603,8 @@ static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .sigwait_hook = pt_sigwait_hook,
     .cancel_pending = micros_pthread_cancel_is_pending,
     .thread_key_hook = pt_thread_key_hook,
+    .cleanup_push = __micros_pthread_cleanup_push,
+    .cleanup_pop = __micros_pthread_cleanup_pop,
 };
 
 static bool pt_ensure_init(void)

@@ -1147,6 +1147,83 @@ restore_tz:
     return ok;
 }
 
+struct sio_cancel_ctx {
+    FILE *rfp;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    int started;
+};
+
+static void *sio_cancel_reader(void *arg)
+{
+    struct sio_cancel_ctx *c = (struct sio_cancel_ctx *)arg;
+    char line[32];
+
+    (void)pthread_mutex_lock(&c->mu);
+    c->started = 1;
+    (void)pthread_cond_signal(&c->cv);
+    (void)pthread_mutex_unlock(&c->mu);
+    (void)fgets(line, (int)sizeof(line), c->rfp);
+    return NULL;
+}
+
+static __attribute__((noinline)) bool workload_stdio_cancel_unlock_sub(void)
+{
+    int pfd[2] = {-1, -1};
+    FILE *rfp = NULL;
+    struct sio_cancel_ctx cctx;
+    pthread_t th;
+    void *ret = NULL;
+    struct timespec brief = {.tv_sec = 0, .tv_nsec = 15000000L};
+    bool ok = false;
+
+    if (pipe(pfd) != 0) {
+        return false;
+    }
+    rfp = fdopen(pfd[0], "r");
+    if (rfp == NULL) {
+        (void)close(pfd[0]);
+        (void)close(pfd[1]);
+        return false;
+    }
+    memset(&cctx, 0, sizeof(cctx));
+    cctx.rfp = rfp;
+    if (pthread_mutex_init(&cctx.mu, NULL) != 0) {
+        (void)fclose(rfp);
+        (void)close(pfd[1]);
+        return false;
+    }
+    if (pthread_cond_init(&cctx.cv, NULL) != 0) {
+        (void)pthread_mutex_destroy(&cctx.mu);
+        (void)fclose(rfp);
+        (void)close(pfd[1]);
+        return false;
+    }
+    if (pthread_create(&th, NULL, sio_cancel_reader, &cctx) == 0) {
+        (void)pthread_mutex_lock(&cctx.mu);
+        while (cctx.started == 0) {
+            (void)pthread_cond_wait(&cctx.cv, &cctx.mu);
+        }
+        (void)pthread_mutex_unlock(&cctx.mu);
+        (void)nanosleep(&brief, NULL);
+        if (
+            pthread_cancel(th) == 0
+            && pthread_join(th, &ret) == 0
+            && ret == PTHREAD_CANCELED
+            && fflush(NULL) == 0
+        ) {
+            ok = true;
+        }
+    }
+    (void)pthread_cond_destroy(&cctx.cv);
+    (void)pthread_mutex_destroy(&cctx.mu);
+    if (fclose(rfp) != 0) {
+        ok = false;
+    }
+    (void)close(pfd[1]);
+    return ok;
+}
+
 static __attribute__((noinline)) bool workload_stdio_lock_and_tsf_sub(const char *scratch_dir)
 {
     char path[128];
@@ -1179,15 +1256,16 @@ static __attribute__((noinline)) bool workload_stdio_lock_and_tsf_sub(const char
         }
     }
 
-    /* 2. getlogin_r (ERANGE on tiny buffer + non-empty name when login context exists) */
+    /* 2. getlogin_r (ERANGE on 0-byte and 1-byte buffers + non-empty name when login context exists) */
     {
         char tiny[1];
         char lname[LOGIN_NAME_MAX];
+        int rc_zero = getlogin_r(tiny, 0);
         int rc_small = getlogin_r(tiny, sizeof(tiny));
         int rc_ok = getlogin_r(lname, sizeof(lname));
 
         if (rc_ok == 0) {
-            if (lname[0] == '\0' || rc_small != ERANGE) {
+            if (lname[0] == '\0' || rc_zero != ERANGE || rc_small != ERANGE) {
                 return false;
             }
         } else if (rc_ok != ENXIO && rc_ok != ENOENT && rc_ok != ENOTTY) {
@@ -1302,6 +1380,10 @@ int main(void)
     }
     if (!workload_stdio_lock_and_tsf_sub(scratch_dir)) {
         (void)fprintf(stderr, "workload_stdio_lock_and_tsf_sub failed\n");
+        return 1;
+    }
+    if (!workload_stdio_cancel_unlock_sub()) {
+        (void)fprintf(stderr, "workload_stdio_cancel_unlock_sub failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");
