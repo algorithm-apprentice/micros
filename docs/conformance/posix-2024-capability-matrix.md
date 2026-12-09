@@ -11,9 +11,9 @@ and verified automatically by `tools/check_posix_conformance.py` and
 - Governing ADR: [ADR-0188](../adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
 - `_XOPEN_UNIX` claimed: `no`
-- System interface families verified: `20`
-- Claimed POSIX option groups verified: `22` (`22` complete, `0` subprofile)
-- Mandatory Base rows marked `not_yet_implemented`: `5`
+- System interface families verified: `21`
+- Claimed POSIX option groups verified: `23` (`23` complete, `0` subprofile)
+- Mandatory Base rows marked `not_yet_implemented`: `4`
 - Optional / XSI / conditional / future rows documented: `9`
 - Staged-omission manifest (`SOM-01`..`SOM-28`): `27/28` complete (`SOM-28`: `subprofile_verified`)
 
@@ -45,10 +45,10 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `_POSIX_REGEXP` | `1` | `_SC_REGEXP` | Claimed |
 | `_POSIX_SHELL` | `1` | `_SC_SHELL` | Claimed |
 | `_POSIX_REALTIME_SIGNALS` | `202405L` | `_SC_REALTIME_SIGNALS` | Claimed |
+| `_POSIX_ASYNCHRONOUS_IO` | `202405L` | `_SC_ASYNCHRONOUS_IO` | Claimed |
 | `_POSIX_THREAD_SAFE_FUNCTIONS` | `(-1)` | `_SC_THREAD_SAFE_FUNCTIONS` | Explicitly unclaimed (`-1`) |
 | `_POSIX_CPUTIME` | `(-1)` | `_SC_CPUTIME` | Explicitly unclaimed (`-1`) |
 | `_POSIX_THREAD_CPUTIME` | `(-1)` | `_SC_THREAD_CPUTIME` | Explicitly unclaimed (`-1`) |
-| `_POSIX_ASYNCHRONOUS_IO` | `(-1)` | `_SC_ASYNCHRONOUS_IO` | Explicitly unclaimed (`-1`) |
 | `_POSIX_PRIORITIZED_IO` | `(-1)` | `_SC_PRIORITIZED_IO` | Explicitly unclaimed (`-1`) |
 | `_POSIX_SYNCHRONIZED_IO` | `(-1)` | `_SC_SYNCHRONIZED_IO` | Explicitly unclaimed (`-1`) |
 | `_POSIX_RAW_SOCKETS` | `(-1)` | `_SC_RAW_SOCKETS` | Explicitly unclaimed (`-1`) |
@@ -80,6 +80,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-SI-17` | Dynamic Linking (<dlfcn.h>: ELF64 ET_DYN Shared Objects over W^X VM) | `posix_mandatory` | `SOM-17`, `SOM-28` | ADR-0189 | `dlfcn.h` | `posix-dlfcn` | `test-qemu-dlfcn` |
 | `POSIX-SI-18` | Floating-Point Environment (<fenv.h>), Math Library (<math.h>), strtod/strtof, and Float Formatting (%f/%e/%g/%a) | `posix_mandatory` | `SOM-17`, `SOM-28` | ADR-0190 | `fenv.h`, `math.h`, `stdlib.h` | `posix-math`, `posix-libc` | `test-qemu-math` |
 | `POSIX-SI-19` | Realtime Signals, Synchronous Signal Waits, SIGEV_THREAD, Robust Mutexes, and Shell Libc Wrappers | `posix_mandatory` | `SOM-12`, `SOM-14`, `SOM-15`, `SOM-08`, `SOM-18`, `SOM-28` | ADR-0191 | `signal.h`, `pthread.h`, `errno.h`, `stdlib.h`, `stdio.h`, `time.h`, `mqueue.h` | `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-rt-signals` |
+| `POSIX-SI-20` | Asynchronous I/O (<aio.h>) | `posix_mandatory` | `SOM-08`, `SOM-12`, `SOM-17`, `SOM-28` | ADR-0192 | `aio.h`, `errno.h`, `fcntl.h`, `limits.h`, `unistd.h` | `posix-libc` | `test-qemu-aio` |
 | `POSIX-EXT-01` | Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo) | `minix_posix_extension` | `SOM-21`, `SOM-22`, `SOM-26`, `SOM-27` | ADR-0183, ADR-0184, ADR-0185 | `sys/ptrace.h`, `sys/reboot.h`, `sys/sysinfo.h`, `stdlib.h`, `unistd.h` | `load-accounting`, `pm-coordinator`, `rs-core`, `sched-core`, `vfs-core`, `posix-libc` | `test-qemu-ptrace-coredump`, `test-qemu-shutdown`, `test-qemu-sysinfo` |
 
 ## Claimed POSIX.1-2024 Option Groups
@@ -108,6 +109,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `REGEXP` | `_POSIX_REGEXP` | `_SC_REGEXP` | `complete` | none | ADR-0167, ADR-0188 | `regcomp`, `regexec`, `regerror`, `regfree` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
 | `SHELL` | `_POSIX_SHELL` | `_SC_SHELL` | `complete` | none | ADR-0165, ADR-0186, ADR-0188, ADR-0191 | `_POSIX_SHELL`, `system`, `popen`, `pclose` | `test-qemu-posix-shell`, `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
 | `RTS` | `_POSIX_REALTIME_SIGNALS` | `_SC_REALTIME_SIGNALS` | `complete` | none | ADR-0191 | `SIGRTMIN`, `SIGRTMAX`, `sigqueue`, `sigwaitinfo`, `sigtimedwait`, `SI_QUEUE` | `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
+| `AIO` | `_POSIX_ASYNCHRONOUS_IO` | `_SC_ASYNCHRONOUS_IO` | `complete` | none | ADR-0192 | `aio_read`, `aio_write`, `aio_fsync`, `aio_error`, `aio_return`, `aio_cancel`, `aio_suspend`, `lio_listio` | `test-qemu-aio`, `test-qemu-posix-conformance` |
 
 ## Shell and Utilities Surface
 
@@ -122,7 +124,6 @@ and verified automatically by `tools/check_posix_conformance.py` and
 
 | ID | Classification | Surface | Normative POSIX.1-2024 Condition / Scope |
 | --- | --- | --- | --- |
-| `NYI-01` | `not_yet_implemented` | Asynchronous I/O (<aio.h>: aio_read, aio_write, aio_suspend, aio_cancel, aio_error, aio_return, lio_listio) | Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_ASYNCHRONOUS_IO currently -1; tracked before complete ADR-0081 closure) |
 | `NYI-04` | `not_yet_implemented` | Calendar Broken-Down Time (struct tm, gmtime/gmtime_r, localtime/localtime_r, mktime, strftime, tzset) and Stdio Stream Locking (flockfile, getc_unlocked, rand_r, getlogin_r) | Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_THREAD_SAFE_FUNCTIONS currently -1; reentrant getpwnam_r/getpwuid_r/getgrnam_r/getgrgid_r/strerror_r/strtok_r/ttyname_r/ptsname_r are verified) |
 | `NYI-06` | `not_yet_implemented` | Character-Set Conversion (<iconv.h>) and Wide/Multibyte Characters (<wchar.h>, <wctype.h>) | Mandatory Base IEEE Std 1003.1-2024 interfaces (currently omitted under C/POSIX single-byte locale baseline; <dlfcn.h> is verified in POSIX-SI-17) |
 | `NYI-07` | `not_yet_implemented` | Remaining Mandatory Base Utilities (ed, bc, m4, lp, mailx, dd, od, expr, printf, date, chown, chgrp, uname, tty, stty, nohup, nice, df, du, comm, join, paste, fold, split, expand, unexpand, cksum, getconf, patch, realpath, readlink, file, pr, tsort, locale, logger, mkfifo, pathchk, etc.) | Mandatory Base Shell & Utilities in IEEE Std 1003.1-2024 beyond /bin/sh, /bin/putils, /bin/xutils, and /bin/ps |
@@ -161,6 +162,7 @@ zero project-private `#include` directives and zero `__micros__` target branches
 - `tests/qemu/dlfcn_lib_override.c`
 - `tests/qemu/math_fenv_probe.c`
 - `tests/qemu/rt_signals_probe.c`
+- `tests/qemu/aio_probe.c`
 
 ## Staged-Omission Manifest Closure (`SOM-01`..`SOM-28`)
 

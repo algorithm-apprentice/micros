@@ -468,6 +468,15 @@
       }
     },
     {
+      "name": "riscv64-aio-test",
+      "displayName": "RISC-V 64 POSIX asynchronous I/O (<aio.h>) test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-aio-test",
+      "cacheVariables": {
+        "MICROS_BUILD_AIO_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -1161,6 +1170,11 @@
       "name": "test-qemu-rt-signals",
       "configurePreset": "riscv64-rt-signals-test",
       "targets": ["test-qemu-rt-signals"]
+    },
+    {
+      "name": "test-qemu-aio",
+      "configurePreset": "riscv64-aio-test",
+      "targets": ["test-qemu-aio"]
     },
     {
       "name": "build-tty-service-image",
@@ -2078,6 +2092,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-rt-signals-test" },
         { "type": "build", "name": "test-qemu-rt-signals" }
+      ]
+    },
+    {
+      "name": "test-qemu-aio",
+      "steps": [
+        { "type": "configure", "name": "riscv64-aio-test" },
+        { "type": "build", "name": "test-qemu-aio" }
       ]
     },
     {

@@ -455,10 +455,17 @@ static bool aio_ensure_worker_started(void)
     }
     pthread_attr_t attr;
     pthread_t tid;
+    sigset_t all_sigs;
+    sigset_t saved_sigs;
+    int create_rc;
 
     (void)pthread_attr_init(&attr);
     (void)pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&tid, &attr, aio_worker_main, NULL) != 0) {
+    (void)sigfillset(&all_sigs);
+    (void)pthread_sigmask(SIG_SETMASK, &all_sigs, &saved_sigs);
+    create_rc = pthread_create(&tid, &attr, aio_worker_main, NULL);
+    (void)pthread_sigmask(SIG_SETMASK, &saved_sigs, NULL);
+    if (create_rc != 0) {
         bool has_other = false;
 
         (void)pthread_mutex_lock(&aio_mutex);
@@ -781,12 +788,13 @@ int lio_listio(
         memset(&batch_notify, 0, sizeof(batch_notify));
     }
 
-    struct micros_aio_notify item_notifies[AIO_LISTIO_MAX];
     int item_errs[AIO_LISTIO_MAX];
     uint8_t item_ops[AIO_LISTIO_MAX];
     bool item_submitted[AIO_LISTIO_MAX];
 
     for (int i = 0; i < nent; ++i) {
+        struct micros_aio_notify tmp_notify;
+
         item_errs[i] = 0;
         item_ops[i] = MICROS_AIO_OP_NONE;
         item_submitted[i] = false;
@@ -801,7 +809,7 @@ int lio_listio(
             item_errs[i] = EINVAL;
             continue;
         }
-        item_errs[i] = aio_validate_submit(list[i], item_ops[i], &item_notifies[i]);
+        item_errs[i] = aio_validate_submit(list[i], item_ops[i], &tmp_notify);
     }
 
     (void)pthread_mutex_lock(&aio_mutex);
@@ -830,11 +838,14 @@ int lio_listio(
             any_submit_failed = true;
             continue;
         }
+        struct micros_aio_notify item_notify;
+
+        (void)aio_encode_sigevent(&list[i]->aio_sigevent, &item_notify);
         uint32_t seq = 0;
         int qerr = micros_aio_queue_enqueue(
             aio_queue, list[i], list[i]->aio_fildes, item_ops[i], list[i]->aio_offset,
             (void *)(uintptr_t)list[i]->aio_buf, list[i]->aio_nbytes,
-            &item_notifies[i], batch_id, &seq
+            &item_notify, batch_id, &seq
         );
 
         if (qerr != 0) {

@@ -32,13 +32,13 @@
       "_POSIX_READER_WRITER_LOCKS": { "value": 202405, "sysconf": "_SC_READER_WRITER_LOCKS" },
       "_POSIX_REGEXP": { "value": 1, "sysconf": "_SC_REGEXP" },
       "_POSIX_SHELL": { "value": 1, "sysconf": "_SC_SHELL" },
-      "_POSIX_REALTIME_SIGNALS": { "value": 202405, "sysconf": "_SC_REALTIME_SIGNALS" }
+      "_POSIX_REALTIME_SIGNALS": { "value": 202405, "sysconf": "_SC_REALTIME_SIGNALS" },
+      "_POSIX_ASYNCHRONOUS_IO": { "value": 202405, "sysconf": "_SC_ASYNCHRONOUS_IO" }
     },
     "unclaimed_macros": {
       "_POSIX_THREAD_SAFE_FUNCTIONS": { "value": -1, "sysconf": "_SC_THREAD_SAFE_FUNCTIONS" },
       "_POSIX_CPUTIME": { "value": -1, "sysconf": "_SC_CPUTIME" },
       "_POSIX_THREAD_CPUTIME": { "value": -1, "sysconf": "_SC_THREAD_CPUTIME" },
-      "_POSIX_ASYNCHRONOUS_IO": { "value": -1, "sysconf": "_SC_ASYNCHRONOUS_IO" },
       "_POSIX_PRIORITIZED_IO": { "value": -1, "sysconf": "_SC_PRIORITIZED_IO" },
       "_POSIX_SYNCHRONIZED_IO": { "value": -1, "sysconf": "_SC_SYNCHRONIZED_IO" },
       "_POSIX_RAW_SOCKETS": { "value": -1, "sysconf": "_SC_RAW_SOCKETS" },
@@ -67,7 +67,8 @@
     "tests/qemu/dlfcn_lib_b.c",
     "tests/qemu/dlfcn_lib_override.c",
     "tests/qemu/math_fenv_probe.c",
-    "tests/qemu/rt_signals_probe.c"
+    "tests/qemu/rt_signals_probe.c",
+    "tests/qemu/aio_probe.c"
   ],
   "system_interfaces": [
     {
@@ -955,6 +956,48 @@
       "qemu_workflows": ["test-qemu-rt-signals"]
     },
     {
+      "id": "POSIX-SI-20",
+      "area": "Asynchronous I/O (<aio.h>)",
+      "category": "posix_mandatory",
+      "status": "verified",
+      "som_ids": ["SOM-08", "SOM-12", "SOM-17", "SOM-28"],
+      "adrs": ["0192"],
+      "headers": [
+        "include/posix/aio.h",
+        "include/posix/errno.h",
+        "include/posix/fcntl.h",
+        "include/posix/limits.h",
+        "include/posix/unistd.h"
+      ],
+      "required_symbols": [
+        "aiocb",
+        "AIO_ALLDONE",
+        "AIO_CANCELED",
+        "AIO_NOTCANCELED",
+        "LIO_NOP",
+        "LIO_READ",
+        "LIO_WRITE",
+        "LIO_NOWAIT",
+        "LIO_WAIT",
+        "O_SYNC",
+        "ECANCELED",
+        "aio_read",
+        "aio_write",
+        "aio_fsync",
+        "aio_error",
+        "aio_return",
+        "aio_cancel",
+        "aio_suspend",
+        "lio_listio"
+      ],
+      "implementations": [
+        "lib/posix/posix_aio_core.c",
+        "lib/posix/posix_aio.c"
+      ],
+      "native_tests": ["posix-libc"],
+      "qemu_workflows": ["test-qemu-aio"]
+    },
+    {
       "id": "POSIX-EXT-01",
       "area": "Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo)",
       "category": "minix_posix_extension",
@@ -1017,7 +1060,8 @@
     { "code": "RWL", "macro": "_POSIX_READER_WRITER_LOCKS", "sysconf": "_SC_READER_WRITER_LOCKS", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_rwlock_init", "pthread_rwlock_rdlock", "pthread_rwlock_wrlock", "pthread_rwlock_clockrdlock", "pthread_rwlock_clockwrlock", "pthread_rwlock_unlock"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "REGEXP", "macro": "_POSIX_REGEXP", "sysconf": "_SC_REGEXP", "conformance": "complete", "adrs": ["0167", "0188"], "headers": ["include/posix/regex.h"], "required_symbols": ["regcomp", "regexec", "regerror", "regfree"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "code": "SHELL", "macro": "_POSIX_SHELL", "sysconf": "_SC_SHELL", "conformance": "complete", "adrs": ["0165", "0186", "0188", "0191"], "headers": ["include/posix/unistd.h", "include/posix/stdlib.h", "include/posix/stdio.h"], "required_symbols": ["_POSIX_SHELL", "system", "popen", "pclose"], "qemu_workflows": ["test-qemu-posix-shell", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
-    { "code": "RTS", "macro": "_POSIX_REALTIME_SIGNALS", "sysconf": "_SC_REALTIME_SIGNALS", "conformance": "complete", "adrs": ["0191"], "headers": ["include/posix/signal.h", "include/posix/unistd.h"], "required_symbols": ["SIGRTMIN", "SIGRTMAX", "sigqueue", "sigwaitinfo", "sigtimedwait", "SI_QUEUE"], "qemu_workflows": ["test-qemu-rt-signals", "test-qemu-posix-conformance"] }
+    { "code": "RTS", "macro": "_POSIX_REALTIME_SIGNALS", "sysconf": "_SC_REALTIME_SIGNALS", "conformance": "complete", "adrs": ["0191"], "headers": ["include/posix/signal.h", "include/posix/unistd.h"], "required_symbols": ["SIGRTMIN", "SIGRTMAX", "sigqueue", "sigwaitinfo", "sigtimedwait", "SI_QUEUE"], "qemu_workflows": ["test-qemu-rt-signals", "test-qemu-posix-conformance"] },
+    { "code": "AIO", "macro": "_POSIX_ASYNCHRONOUS_IO", "sysconf": "_SC_ASYNCHRONOUS_IO", "conformance": "complete", "adrs": ["0192"], "headers": ["include/posix/aio.h", "include/posix/unistd.h"], "required_symbols": ["aio_read", "aio_write", "aio_fsync", "aio_error", "aio_return", "aio_cancel", "aio_suspend", "lio_listio"], "qemu_workflows": ["test-qemu-aio", "test-qemu-posix-conformance"] }
   ],
   "shell_and_utilities": [
     {
@@ -1076,12 +1120,6 @@
     }
   ],
   "unclaimed_and_conditional": [
-    {
-      "id": "NYI-01",
-      "surface": "Asynchronous I/O (<aio.h>: aio_read, aio_write, aio_suspend, aio_cancel, aio_error, aio_return, lio_listio)",
-      "posix_condition": "Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_ASYNCHRONOUS_IO currently -1; tracked before complete ADR-0081 closure)",
-      "classification": "not_yet_implemented"
-    },
     {
       "id": "NYI-04",
       "surface": "Calendar Broken-Down Time (struct tm, gmtime/gmtime_r, localtime/localtime_r, mktime, strftime, tzset) and Stdio Stream Locking (flockfile, getc_unlocked, rand_r, getlogin_r)",

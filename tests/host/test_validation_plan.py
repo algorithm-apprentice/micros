@@ -376,6 +376,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-dlfcn",
                         "test-qemu-math",
                         "test-qemu-rt-signals",
+                        "test-qemu-aio",
                     ]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
@@ -1178,6 +1179,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-dlfcn": "tests/qemu/dlfcn_probe.c",
             "test-qemu-math": "tests/qemu/math_fenv_probe.c",
             "test-qemu-rt-signals": "tests/qemu/rt_signals_probe.c",
+            "test-qemu-aio": "tests/qemu/aio_probe.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),
