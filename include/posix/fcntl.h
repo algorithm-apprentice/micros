@@ -18,6 +18,7 @@
 #define O_NOFOLLOW 0x20000
 #define O_CLOFORK 0x40000
 #define O_CLOEXEC 0x80000
+#define O_SYNC 0x101000
 
 #define FD_CLOEXEC 1
 #define FD_CLOFORK 2

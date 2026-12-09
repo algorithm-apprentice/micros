@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "lib/posix/posix_aio_core.h"
 #include "lib/posix/posix_core.h"
 #include "lib/posix/posix_ipc_core.h"
 #include "lib/posix/posix_net_core.h"
@@ -1032,6 +1033,213 @@ static bool test_robust_mutex_and_mq_thread_notify(void)
     return true;
 }
 
+static bool test_aio_queue_core_and_randomized_model(void)
+{
+    struct micros_aio_queue q;
+    struct micros_aio_cancel_list clist;
+    struct micros_aio_job job;
+    struct micros_aio_notify n_sig = {
+        .kind = MICROS_AIO_NOTIFY_SIGNAL, .signo = 32, .sival64 = 1001U
+    };
+    struct micros_aio_notify n_batch = {
+        .kind = MICROS_AIO_NOTIFY_THREAD, .sival64 = 2002U, .thread_fn = 0x1234U
+    };
+    int cbs[MICROS_POSIX_AIO_MAX + 4];
+    uint32_t seq = 0;
+
+    /* 1. ECANCELED strerror mapping */
+    EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_ECANCELED), "Operation canceled") == 0);
+
+    /* 2. FIFO ordering, duplicate rejection, capacity EAGAIN, cancel states, LIO batching */
+    micros_aio_queue_init(&q);
+    EXPECT_TRUE(micros_aio_queue_validate(&q));
+    int16_t bid = -1;
+
+    EXPECT_TRUE(
+        micros_aio_queue_batch_alloc(&q, false, true, &n_batch, &bid) == 0
+        && bid >= 0
+        && micros_aio_queue_validate(&q)
+    );
+    EXPECT_TRUE(
+        micros_aio_queue_enqueue(
+            &q, &cbs[0], 5, MICROS_AIO_OP_READ, 0, NULL, 16, &n_sig, bid, &seq
+        ) == 0 && seq == 1U
+        && micros_aio_queue_enqueue(
+            &q, &cbs[0], 5, MICROS_AIO_OP_READ, 0, NULL, 16, &n_sig, bid, &seq
+        ) == MICROS_POSIX_EINVAL
+        && micros_aio_queue_enqueue(
+            &q, &cbs[1], 5, MICROS_AIO_OP_WRITE, 16, NULL, 16, &n_sig, bid, &seq
+        ) == 0 && seq == 2U
+        && micros_aio_queue_enqueue(
+            &q, &cbs[2], 6, MICROS_AIO_OP_FSYNC, 0, NULL, 0, &n_sig, bid, &seq
+        ) == 0 && seq == 3U
+        && micros_aio_queue_validate(&q)
+    );
+    /* Dequeue cbs[0] (strict FIFO) -> IN_PROGRESS */
+    EXPECT_TRUE(
+        micros_aio_queue_dequeue_next(&q, &job)
+        && job.cb_ptr == &cbs[0]
+        && job.seq == 1U
+        && micros_aio_queue_validate(&q)
+    );
+    /* Cancel fd=5 with NULL: cancels queued cbs[1] and reports NOTCANCELED due to cbs[0] */
+    EXPECT_TRUE(
+        micros_aio_queue_cancel(&q, 5, NULL, &clist) == MICROS_AIO_CANCEL_NOTCANCELED
+        && clist.cb_count == 1
+        && clist.canceled_cbs[0] == &cbs[1]
+        && clist.notify_count == 1
+        && clist.notifies[0].sival64 == 1001U
+        && micros_aio_queue_validate(&q)
+    );
+    /* Cancel fd=6 specific cbs[2] -> CANCELED */
+    EXPECT_TRUE(
+        micros_aio_queue_cancel(&q, 6, &cbs[2], &clist) == MICROS_AIO_CANCEL_CANCELED
+        && clist.cb_count == 1
+        && clist.canceled_cbs[0] == &cbs[2]
+        && clist.notify_count == 1
+        && micros_aio_queue_validate(&q)
+    );
+    /* Complete cbs[0] -> finishes LIO batch and emits batch notify */
+    void *done_cb = NULL;
+    struct micros_aio_notify req_n;
+    bool has_bn = false;
+    struct micros_aio_notify batch_n;
+
+    EXPECT_TRUE(
+        micros_aio_queue_complete(
+            &q, job.slot_idx, job.seq, 0, &done_cb, &req_n, &has_bn, &batch_n
+        )
+        && done_cb == &cbs[0]
+        && req_n.kind == MICROS_AIO_NOTIFY_SIGNAL
+        && has_bn
+        && batch_n.kind == MICROS_AIO_NOTIFY_THREAD
+        && batch_n.sival64 == 2002U
+        && q.active_count == 0
+        && micros_aio_queue_validate(&q)
+    );
+    /* Cancel when empty -> ALLDONE */
+    EXPECT_TRUE(micros_aio_queue_cancel(&q, 5, NULL, &clist) == MICROS_AIO_CANCEL_ALLDONE);
+
+    /* Capacity test: 32 succeed, 33rd returns EAGAIN */
+    for (size_t i = 0; i < MICROS_POSIX_AIO_MAX; ++i) {
+        EXPECT_TRUE(
+            micros_aio_queue_enqueue(
+                &q, &cbs[i], 7, MICROS_AIO_OP_READ, (int64_t)i, NULL, 1, NULL, -1, &seq
+            ) == 0
+        );
+    }
+    EXPECT_TRUE(
+        micros_aio_queue_enqueue(
+            &q, &cbs[MICROS_POSIX_AIO_MAX], 7, MICROS_AIO_OP_READ, 0, NULL, 1, NULL, -1, &seq
+        ) == MICROS_POSIX_EAGAIN
+        && micros_aio_queue_cancel(&q, 7, NULL, &clist) == MICROS_AIO_CANCEL_CANCELED
+        && clist.cb_count == MICROS_POSIX_AIO_MAX
+        && q.active_count == 0
+        && micros_aio_queue_validate(&q)
+    );
+
+    /* 3. Deterministic randomized model test with replayable seed */
+    const uint64_t seed = UINT64_C(0x51a0c0de10032024);
+    uint64_t rng = seed;
+    uint8_t ref_state[MICROS_POSIX_AIO_MAX]; /* 0=free, 1=queued, 2=in_progress */
+    int32_t ref_fd[MICROS_POSIX_AIO_MAX];
+    struct micros_aio_job in_flight[MICROS_POSIX_AIO_MAX];
+
+    micros_aio_queue_init(&q);
+    memset(ref_state, 0, sizeof(ref_state));
+    memset(ref_fd, 0, sizeof(ref_fd));
+    memset(in_flight, 0, sizeof(in_flight));
+
+    for (size_t step = 0; step < 2000; ++step) {
+        rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+        uint32_t op_sel = (uint32_t)((rng >> 32) % 5U);
+        size_t idx = (size_t)((rng >> 16) % MICROS_POSIX_AIO_MAX);
+        int32_t fd = (int32_t)((rng >> 8) % 4U) + 3;
+
+        if (op_sel <= 1U) {
+            /* Enqueue */
+            int rc = micros_aio_queue_enqueue(
+                &q, &cbs[idx], fd, (uint8_t)((step % 3U) + 1U), (int64_t)step,
+                NULL, 8, &n_sig, -1, &seq
+            );
+
+            if (ref_state[idx] != 0) {
+                if (rc != MICROS_POSIX_EINVAL) {
+                    fprintf(stderr, "aio model seed=0x%" PRIx64 " step=%zu dup\n", seed, step);
+                    return false;
+                }
+            } else {
+                if (rc != 0) {
+                    fprintf(stderr, "aio model seed=0x%" PRIx64 " step=%zu enq rc=%d\n", seed, step, rc);
+                    return false;
+                }
+                ref_state[idx] = 1;
+                ref_fd[idx] = fd;
+            }
+        } else if (op_sel == 2U) {
+            /* Dequeue */
+            if (micros_aio_queue_dequeue_next(&q, &job)) {
+                size_t got = (size_t)((int *)job.cb_ptr - cbs);
+
+                if (got >= MICROS_POSIX_AIO_MAX || ref_state[got] != 1) {
+                    fprintf(stderr, "aio model seed=0x%" PRIx64 " step=%zu deq\n", seed, step);
+                    return false;
+                }
+                ref_state[got] = 2;
+                in_flight[got] = job;
+            }
+        } else if (op_sel == 3U) {
+            /* Complete in-flight */
+            if (ref_state[idx] == 2) {
+                if (
+                    !micros_aio_queue_complete(
+                        &q, in_flight[idx].slot_idx, in_flight[idx].seq, 0,
+                        &done_cb, &req_n, &has_bn, &batch_n
+                    ) || done_cb != &cbs[idx]
+                ) {
+                    fprintf(stderr, "aio model seed=0x%" PRIx64 " step=%zu comp\n", seed, step);
+                    return false;
+                }
+                ref_state[idx] = 0;
+            }
+        } else {
+            /* Cancel specific or whole fd */
+            bool whole_fd = ((rng & 1U) != 0);
+            int st = micros_aio_queue_cancel(&q, fd, whole_fd ? NULL : &cbs[idx], &clist);
+            size_t exp_can = 0;
+            bool exp_inprog = false;
+
+            for (size_t k = 0; k < MICROS_POSIX_AIO_MAX; ++k) {
+                if (ref_state[k] == 0 || ref_fd[k] != fd) {
+                    continue;
+                }
+                if (!whole_fd && k != idx) {
+                    continue;
+                }
+                if (ref_state[k] == 1) {
+                    ref_state[k] = 0;
+                    ++exp_can;
+                } else if (ref_state[k] == 2) {
+                    exp_inprog = true;
+                }
+            }
+            int exp_st = exp_inprog
+                ? MICROS_AIO_CANCEL_NOTCANCELED
+                : (exp_can > 0 ? MICROS_AIO_CANCEL_CANCELED : MICROS_AIO_CANCEL_ALLDONE);
+
+            if (st != exp_st || clist.cb_count != exp_can) {
+                fprintf(stderr, "aio model seed=0x%" PRIx64 " step=%zu cancel st=%d exp=%d\n", seed, step, st, exp_st);
+                return false;
+            }
+        }
+        if (!micros_aio_queue_validate(&q)) {
+            fprintf(stderr, "aio model seed=0x%" PRIx64 " step=%zu invalid\n", seed, step);
+            return false;
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -1044,6 +1252,7 @@ int main(void)
         || !test_socket_net_core_and_errnos()
         || !test_pm_rusage_and_ptrace_contracts()
         || !test_robust_mutex_and_mq_thread_notify()
+        || !test_aio_queue_core_and_randomized_model()
     ) {
         return 1;
     }

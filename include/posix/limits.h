@@ -54,5 +54,10 @@
 #define RTSIG_MAX 32
 #define _POSIX_SIGQUEUE_MAX 32
 #define SIGQUEUE_MAX 32
+#define _POSIX_AIO_LISTIO_MAX 2
+#define _POSIX_AIO_MAX 1
+#define AIO_LISTIO_MAX 16
+#define AIO_MAX 32
+#define AIO_PRIO_DELTA_MAX 0
 
 #endif
