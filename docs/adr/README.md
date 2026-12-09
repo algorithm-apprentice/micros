@@ -202,3 +202,4 @@ to make the project appear more consistent than it was.
 | [0184](0184-production-shutdown-and-reboot-policy.md) | Production shutdown and reboot policy (SOM-27) | Accepted |
 | [0185](0185-load-accounting-and-system-inspection.md) | Runnable-load accounting, history, and system-wide process/service inspection (SOM-21, SOM-22) | Accepted |
 | [0186](0186-complete-posix-shell-and-31-page-application-images.md) | Complete POSIX shell language and 31-page static application images (SOM-18) | Accepted |
+| [0187](0187-specialized-posix-utilities-xutils.md) | Specialized POSIX.1-2024 utilities multi-call suite (SOM-19) | Accepted |
