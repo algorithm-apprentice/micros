@@ -61,7 +61,11 @@
     "tests/qemu/ptrace_coredump_probe.c",
     "tests/qemu/shutdown_probe.c",
     "tests/qemu/sysinfo_probe.c",
-    "tests/qemu/termios_probe.c"
+    "tests/qemu/termios_probe.c",
+    "tests/qemu/dlfcn_probe.c",
+    "tests/qemu/dlfcn_lib_a.c",
+    "tests/qemu/dlfcn_lib_b.c",
+    "tests/qemu/dlfcn_lib_override.c"
   ],
   "system_interfaces": [
     {
@@ -803,6 +807,35 @@
       "qemu_workflows": ["test-qemu-ptrace-coredump", "test-qemu-posix-conformance"]
     },
     {
+      "id": "POSIX-SI-17",
+      "area": "Dynamic Linking (<dlfcn.h>: ELF64 ET_DYN Shared Objects over W^X VM)",
+      "category": "posix_mandatory",
+      "status": "verified",
+      "som_ids": ["SOM-17", "SOM-28"],
+      "adrs": ["0189"],
+      "headers": [
+        "include/posix/dlfcn.h"
+      ],
+      "required_symbols": [
+        "RTLD_LAZY",
+        "RTLD_NOW",
+        "RTLD_LOCAL",
+        "RTLD_GLOBAL",
+        "RTLD_NEXT",
+        "RTLD_DEFAULT",
+        "dlopen",
+        "dlsym",
+        "dlclose",
+        "dlerror"
+      ],
+      "implementations": [
+        "lib/posix/posix_dlfcn_core.c",
+        "lib/posix/posix_dlfcn.c"
+      ],
+      "native_tests": ["posix-dlfcn"],
+      "qemu_workflows": ["test-qemu-dlfcn"]
+    },
+    {
       "id": "POSIX-EXT-01",
       "area": "Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo)",
       "category": "minix_posix_extension",
@@ -955,8 +988,8 @@
     },
     {
       "id": "NYI-06",
-      "surface": "Dynamic Linker (<dlfcn.h>), Character-Set Conversion (<iconv.h>), and Wide/Multibyte Characters (<wchar.h>, <wctype.h>)",
-      "posix_condition": "Mandatory Base IEEE Std 1003.1-2024 interfaces (currently omitted under static ELF64 and C/POSIX single-byte locale baseline)",
+      "surface": "Character-Set Conversion (<iconv.h>) and Wide/Multibyte Characters (<wchar.h>, <wctype.h>)",
+      "posix_condition": "Mandatory Base IEEE Std 1003.1-2024 interfaces (currently omitted under C/POSIX single-byte locale baseline; <dlfcn.h> is verified in POSIX-SI-17)",
       "classification": "not_yet_implemented"
     },
     {

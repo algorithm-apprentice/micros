@@ -33,6 +33,7 @@ static volatile sig_atomic_t crt_signal_epoch;
 volatile sig_atomic_t *micros_posix_signal_epoch_slot = &crt_signal_epoch;
 static void (*crt_atexit_funcs[ATEXIT_MAX])(void);
 static size_t crt_atexit_count;
+void (*micros_posix_dlfcn_exit_hook)(void);
 void (*micros_posix_mman_exit_hook)(void);
 const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
 
@@ -163,6 +164,9 @@ _Noreturn void exit(int status)
         if (fn != NULL) {
             fn();
         }
+    }
+    if (micros_posix_dlfcn_exit_hook != NULL) {
+        micros_posix_dlfcn_exit_hook();
     }
     if (micros_posix_mman_exit_hook != NULL) {
         micros_posix_mman_exit_hook();

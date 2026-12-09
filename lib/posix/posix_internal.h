@@ -32,11 +32,13 @@ struct micros_posix_pthread_hooks {
     void (*atfork_child)(bool run_handlers);
     int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
     bool (*cancel_pending)(void);
+    uint64_t (*thread_key_hook)(void);
 };
 
 extern struct micros_posix_allocator micros_posix_heap;
 extern volatile sig_atomic_t *micros_posix_signal_epoch_slot;
 #define micros_posix_signal_epoch (*micros_posix_signal_epoch_slot)
+extern void (*micros_posix_dlfcn_exit_hook)(void);
 extern void (*micros_posix_mman_exit_hook)(void);
 extern const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
 
