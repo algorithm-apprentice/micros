@@ -52,10 +52,14 @@
     "user/posix_sh",
     "user/posix_utils",
     "user/posix_ext_utils",
+    "user/posix_lang_utils",
+    "user/posix_base_utils",
     "tests/qemu/posix_conformance_workload.c",
     "tests/qemu/posix_libc_probe.c",
     "tests/qemu/posix_sysdb_probe.c",
     "tests/qemu/posix_ext_utils_probe.c",
+    "tests/qemu/posix_lang_utils_probe.c",
+    "tests/qemu/posix_base_utils_probe.c",
     "tests/qemu/pthread_probe.c",
     "tests/qemu/sockets_probe.c",
     "tests/qemu/ptrace_coredump_probe.c",
@@ -1194,14 +1198,15 @@
     {
       "id": "POSIX-SH-01",
       "binary": "/bin/sh",
-      "description": "Complete POSIX.1-2024 Shell Command Language (quoting, expansions, arithmetic $((...)), command substitution, heredocs, pipelines, control structures, functions, job control, traps, builtins)",
+      "description": "Complete POSIX.1-2024 Shell Command Language (quoting, expansions, arithmetic $((...)), command substitution, heredocs, pipelines, control structures, functions, job control, traps, aliases, builtins)",
       "som_ids": ["SOM-18"],
-      "adrs": ["0165", "0186"],
+      "adrs": ["0165", "0186", "0196"],
       "applets": [
         "sh", ":", "true", "false", "exit", "return", "cd", "pwd", "echo",
         "export", "readonly", "unset", "set", "shift", "break", "continue",
         "umask", "eval", ".", "exec", "command", "test", "[", "read", "kill",
-        "jobs", "fg", "bg", "wait", "trap"
+        "jobs", "fg", "bg", "wait", "trap", "getopts", "times", "type", "hash",
+        "alias", "unalias"
       ],
       "implementations": ["user/posix_sh/"],
       "native_tests": ["posix-shell"],
@@ -1244,13 +1249,43 @@
       "implementations": ["user/commands/ps.c"],
       "native_tests": ["init-shell-user"],
       "qemu_workflows": ["test-qemu-sysinfo", "test-qemu-shell"]
+    },
+    {
+      "id": "POSIX-UT-04",
+      "binary": "/bin/butils",
+      "description": "Remaining mandatory POSIX.1-2024 Base text, formatting, binary/conversion, filesystem, terminal, locale, process, and spool/mail utilities multi-call suite",
+      "som_ids": ["SOM-19"],
+      "adrs": ["0196"],
+      "applets": [
+        "comm", "join", "paste", "fold", "split", "expand", "unexpand", "pr",
+        "tsort", "patch", "cksum", "od", "dd", "iconv", "printf", "expr",
+        "date", "test", "[", "chown", "chgrp", "uname", "tty", "stty", "nohup",
+        "nice", "renice", "timeout", "kill", "df", "du", "getconf", "realpath",
+        "readlink", "file", "locale", "localedef", "logname", "logger",
+        "mkfifo", "pathchk", "tabs", "tput", "time", "who", "newgrp", "lp",
+        "mailx"
+      ],
+      "implementations": ["user/posix_base_utils/"],
+      "native_tests": ["posix-base-utils"],
+      "qemu_workflows": ["test-qemu-posix-base-utils"]
+    },
+    {
+      "id": "POSIX-UT-05",
+      "binary": "/bin/lutils",
+      "description": "Programmable POSIX.1-2024 Base line editor, arbitrary-precision calculator, and macro processor multi-call suite",
+      "som_ids": ["SOM-19"],
+      "adrs": ["0196"],
+      "applets": ["ed", "bc", "m4"],
+      "implementations": ["user/posix_lang_utils/"],
+      "native_tests": ["posix-lang-utils"],
+      "qemu_workflows": ["test-qemu-posix-lang-utils"]
     }
   ],
   "unclaimed_and_conditional": [
     {
-      "id": "NYI-07",
-      "surface": "Remaining Mandatory Base Utilities (ed, bc, m4, lp, mailx, dd, od, expr, printf, date, chown, chgrp, uname, tty, stty, nohup, nice, df, du, comm, join, paste, fold, split, expand, unexpand, cksum, getconf, patch, realpath, readlink, file, pr, tsort, locale, logger, mkfifo, pathchk, etc.)",
-      "posix_condition": "Mandatory Base Shell & Utilities in IEEE Std 1003.1-2024 beyond /bin/sh, /bin/putils, /bin/xutils, and /bin/ps",
+      "id": "NYI-07b",
+      "surface": "Service-backed filesystem capacity reporting for df (<sys/statvfs.h> statvfs/fstatvfs over VFS/RAMFS/MFS) and scheduling-priority backing for nice/renice (PM/SCHED SET_NICE + nice/getpriority/setpriority)",
+      "posix_condition": "Mandatory Base utilities df, nice, and renice in IEEE Std 1003.1-2024 require live filesystem-usage and process-priority server interfaces beyond placeholder reporting",
       "classification": "not_yet_implemented"
     },
     {
@@ -1325,10 +1360,10 @@
     { "som_id": "SOM-14", "status": "complete", "adrs": ["0155", "0158", "0175"], "native_tests": ["vm-core", "vm-dynamic", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-mfs-root", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-15", "status": "complete", "adrs": ["0176"], "native_tests": ["posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-16", "status": "complete", "adrs": ["0178"], "native_tests": ["vfs-core", "posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-sockets", "test-qemu-posix-conformance"] },
-    { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185"], "native_tests": ["posix-libc", "posix-sysdb", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
-    { "som_id": "SOM-18", "status": "complete", "adrs": ["0165", "0186"], "native_tests": ["posix-shell"], "qemu_workflows": ["test-qemu-posix-shell"] },
-    { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187"], "native_tests": ["posix-utils", "posix-ext-utils"], "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-posix-ext-utils", "test-qemu-sysinfo"] },
-    { "som_id": "SOM-20", "status": "complete", "adrs": ["0167"], "native_tests": ["posix-sysdb"], "qemu_workflows": ["test-qemu-posix-libc"] },
+    { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185", "0189", "0190", "0191", "0192", "0193", "0194", "0195"], "native_tests": ["posix-libc", "posix-sysdb", "posix-dlfcn", "posix-math", "posix-time", "posix-wchar-iconv", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-dlfcn", "test-qemu-math", "test-qemu-rt-signals", "test-qemu-aio", "test-qemu-posix-conformance"] },
+    { "som_id": "SOM-18", "status": "complete", "adrs": ["0165", "0186", "0196"], "native_tests": ["posix-shell"], "qemu_workflows": ["test-qemu-posix-shell"] },
+    { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187", "0196"], "native_tests": ["posix-utils", "posix-ext-utils", "posix-lang-utils", "posix-base-utils"], "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-posix-ext-utils", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-sysinfo"] },
+    { "som_id": "SOM-20", "status": "complete", "adrs": ["0167", "0195"], "native_tests": ["posix-sysdb", "posix-wchar-iconv"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-21", "status": "complete", "adrs": ["0185"], "native_tests": ["load-accounting", "sched-control", "sched-core", "pm-service-requests", "posix-libc", "posix-utils"], "qemu_workflows": ["test-qemu-sysinfo"] },
     { "som_id": "SOM-22", "status": "complete", "adrs": ["0185"], "native_tests": ["pm-lifecycle", "pm-service-requests", "rs-core", "init-shell-user"], "qemu_workflows": ["test-qemu-sysinfo"] },
     { "som_id": "SOM-23", "status": "complete", "adrs": ["0180"], "native_tests": ["ipc-async", "user-runtime", "endpoint-profile", "ipc-model"], "qemu_workflows": ["test-qemu-ipc-async"] },
@@ -1336,6 +1371,6 @@
     { "som_id": "SOM-25", "status": "complete", "adrs": ["0182"], "native_tests": ["grant-ext", "user-runtime"], "qemu_workflows": ["test-qemu-grant-ext"] },
     { "som_id": "SOM-26", "status": "complete", "adrs": ["0183"], "native_tests": ["kernel-objects", "scheduler-core", "vfs-core", "pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-ptrace-coredump"] },
     { "som_id": "SOM-27", "status": "complete", "adrs": ["0184"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vfs-core", "vfs-service-core", "vfs-mfs", "rs-core", "posix-libc"], "qemu_workflows": ["test-qemu-shutdown"] },
-    { "som_id": "SOM-28", "status": "subprofile_verified", "adrs": ["0081", "0188"], "native_tests": ["posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-conformance"] }
+    { "som_id": "SOM-28", "status": "subprofile_verified", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196"], "native_tests": ["posix-conformance-workload", "posix-lang-utils", "posix-base-utils"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils"] }
   ]
 }

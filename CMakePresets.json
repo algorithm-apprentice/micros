@@ -432,6 +432,24 @@
       }
     },
     {
+      "name": "riscv64-posix-lang-utils-test",
+      "displayName": "RISC-V 64 POSIX ed/bc/m4 utilities integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-posix-lang-utils-test",
+      "cacheVariables": {
+        "MICROS_BUILD_POSIX_LANG_UTILS_TEST": "ON"
+      }
+    },
+    {
+      "name": "riscv64-posix-base-utils-test",
+      "displayName": "RISC-V 64 remaining mandatory POSIX Base utilities integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-posix-base-utils-test",
+      "cacheVariables": {
+        "MICROS_BUILD_POSIX_BASE_UTILS_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-conformance-test",
       "displayName": "RISC-V 64 unchanged POSIX.1-2024 conformance workload integration test",
       "inherits": "riscv64-shell-test",
@@ -1150,6 +1168,16 @@
       "name": "test-qemu-posix-ext-utils",
       "configurePreset": "riscv64-posix-ext-utils-test",
       "targets": ["test-qemu-posix-ext-utils"]
+    },
+    {
+      "name": "test-qemu-posix-lang-utils",
+      "configurePreset": "riscv64-posix-lang-utils-test",
+      "targets": ["test-qemu-posix-lang-utils"]
+    },
+    {
+      "name": "test-qemu-posix-base-utils",
+      "configurePreset": "riscv64-posix-base-utils-test",
+      "targets": ["test-qemu-posix-base-utils"]
     },
     {
       "name": "test-qemu-posix-conformance",
@@ -2064,6 +2092,20 @@
       "steps": [
         { "type": "configure", "name": "riscv64-posix-ext-utils-test" },
         { "type": "build", "name": "test-qemu-posix-ext-utils" }
+      ]
+    },
+    {
+      "name": "test-qemu-posix-lang-utils",
+      "steps": [
+        { "type": "configure", "name": "riscv64-posix-lang-utils-test" },
+        { "type": "build", "name": "test-qemu-posix-lang-utils" }
+      ]
+    },
+    {
+      "name": "test-qemu-posix-base-utils",
+      "steps": [
+        { "type": "configure", "name": "riscv64-posix-base-utils-test" },
+        { "type": "build", "name": "test-qemu-posix-base-utils" }
       ]
     },
     {

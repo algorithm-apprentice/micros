@@ -26,6 +26,11 @@ struct psh_func {
     struct psh_node *body;
 };
 
+struct psh_alias {
+    char *name;
+    char *value;
+};
+
 struct psh_job {
     bool active;
     int id;
@@ -50,6 +55,12 @@ struct psh_shell {
     struct psh_func *funcs;
     size_t func_count;
     size_t func_cap;
+
+    struct psh_alias *aliases;
+    size_t alias_count;
+    size_t alias_cap;
+    int alias_depth;
+    const char *active_aliases[16];
 
     struct psh_job jobs[PSH_JOB_CAP];
     int next_job_id;
@@ -80,6 +91,9 @@ struct psh_shell {
     int dot_depth;
     int break_count;
     int continue_count;
+    long getopts_last_ind;
+    size_t getopts_char_off;
+    bool in_getopts;
     bool return_requested;
     int return_code;
     bool exit_requested;
@@ -106,6 +120,10 @@ bool psh_var_is_readonly(const struct psh_shell *sh, const char *name);
 bool psh_func_set(struct psh_shell *sh, const char *name, const struct psh_node *body);
 const struct psh_node *psh_func_get(const struct psh_shell *sh, const char *name);
 bool psh_func_unset(struct psh_shell *sh, const char *name);
+bool psh_alias_set(struct psh_shell *sh, const char *name, const char *value);
+const char *psh_alias_get(const struct psh_shell *sh, const char *name);
+bool psh_alias_unset(struct psh_shell *sh, const char *name);
+void psh_alias_clear(struct psh_shell *sh);
 char **psh_vars_build_envp(
     const struct psh_shell *sh,
     char *const *extra_names,

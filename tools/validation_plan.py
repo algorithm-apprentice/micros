@@ -81,6 +81,8 @@ QEMU_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
+    "test-qemu-posix-lang-utils",
+    "test-qemu-posix-base-utils",
     "test-qemu-posix-conformance",
     "test-qemu-dlfcn",
     "test-qemu-math",
@@ -1590,6 +1592,8 @@ HOST_UNIT_ONLY_INPUTS = ('tests/host/test_qemu_runner_source_layout.py',
  'tests/host/posix_shell_test.c',
  'tests/host/posix_utils_test.c',
  'tests/host/posix_ext_utils_test.c',
+ 'tests/host/posix_lang_utils_test.c',
+ 'tests/host/posix_base_utils_test.c',
  'tests/host/bounded_sort_test.c',
  'tests/host/init_shell_user_test.c',
  'tests/host/pm_service_request_test.c',
@@ -1695,6 +1699,8 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
     "test-qemu-posix-ext-utils",
+    "test-qemu-posix-lang-utils",
+    "test-qemu-posix-base-utils",
     "test-qemu-posix-conformance",
     "test-qemu-dlfcn",
     "test-qemu-math",
@@ -2743,6 +2749,18 @@ GATE_INPUTS["test-qemu-posix-ext-utils"] = GATE_INPUTS["test-qemu-shell"] + (
     "include/posix/",
     "lib/posix/",
     "user/posix_ext_utils/",
+)
+GATE_INPUTS["test-qemu-posix-lang-utils"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/posix_lang_utils_probe.c",
+    "include/posix/",
+    "lib/posix/",
+    "user/posix_lang_utils/",
+)
+GATE_INPUTS["test-qemu-posix-base-utils"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/posix_base_utils_probe.c",
+    "include/posix/",
+    "lib/posix/",
+    "user/posix_base_utils/",
 )
 GATE_INPUTS["test-qemu-posix-conformance"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_conformance_workload.c",
