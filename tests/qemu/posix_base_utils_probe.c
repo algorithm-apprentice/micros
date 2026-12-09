@@ -244,6 +244,8 @@ static const char *__attribute__((noinline)) probe_df_nice(char *out)
         (void)unlink("/etc/bu_dfbig");
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return "df_post";
         if (!parse_df_row(out, &t3, &u3, &a3) || u3 != u1 || a3 != a1) return "df_reclaim";
+        struct statvfs sv_con;
+        if (statvfs("/dev/console", &sv_con) != 0 || sv_con.f_bsize == 0 || sv_con.f_blocks != 0) return "statvfs_dev";
     }
     {
         int in_p[2], out_p[2];
@@ -256,7 +258,7 @@ static const char *__attribute__((noinline)) probe_df_nice(char *out)
             (void)dup2(out_p[1], STDERR_FILENO);
             (void)close(in_p[0]); (void)close(in_p[1]);
             (void)close(out_p[0]); (void)close(out_p[1]);
-            char *av[] = {"/bin/butils", "nice", "-n", "5", "/bin/butils", "dd", "bs=2", NULL};
+            char *av[] = {"/bin/butils", "nice", "-n", "-5", "/bin/butils", "dd", "bs=2", NULL};
             (void)execv("/bin/butils", av);
             _exit(127);
         }
@@ -271,13 +273,13 @@ static const char *__attribute__((noinline)) probe_df_nice(char *out)
         }
         errno = 0;
         int n1 = getpriority(PRIO_PROCESS, (id_t)npid);
-        if (errno != 0 || n1 != 5) {
+        if (errno != 0 || n1 != -5) {
             (void)close(in_p[1]); (void)close(out_p[0]); (void)waitpid(npid, NULL, 0);
             return "nice_prio";
         }
         char pid_s[24];
         (void)snprintf(pid_s, sizeof(pid_s), "%ld", (long)npid);
-        char *rav[] = {"/bin/butils", "renice", "-n", "4", "-p", pid_s, NULL};
+        char *rav[] = {"/bin/butils", "renice", "-n", "14", "-p", pid_s, NULL};
         if (run_cmd(rav, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) {
             (void)close(in_p[1]); (void)close(out_p[0]); (void)waitpid(npid, NULL, 0);
             return "renice_cmd";

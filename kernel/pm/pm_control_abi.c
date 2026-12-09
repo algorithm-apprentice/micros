@@ -1,5 +1,5 @@
 #include "kernel/pm/pm_control_internal.h"
-#include "micros/sched.h"
+#include "micros/spawn.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -500,8 +500,8 @@ enum micros_syscall_abi_result micros_pm_control_decode(
             arguments->a1 > UINT32_MAX
             || arguments->a1 == MICROS_ENDPOINT_NONE
             || arguments->a1 == MICROS_ENDPOINT_ANY
-            || arguments->a2 < MICROS_SCHED_USER_PRIORITY_MIN
-            || arguments->a2 > MICROS_SCHED_USER_PRIORITY_MAX
+            || arguments->a2 < MICROS_APPLICATION_PRIORITY_MIN
+            || arguments->a2 > MICROS_APPLICATION_PRIORITY_MAX
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0

@@ -430,7 +430,7 @@ static bool test_exit_decodes(void)
     arguments.a2 = 1;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
 
-    /* SET_PRIORITY decode: accepts user band [5..15], rejects server priorities and bad args. */
+    /* SET_PRIORITY decode: accepts application band [9..15], rejects server priorities and bad args. */
     arguments = (struct micros_syscall_arguments){
         .a0 = MICROS_PM_CONTROL_SET_PRIORITY,
         .a1 = UINT32_C(0x00123004),
@@ -443,7 +443,7 @@ static bool test_exit_decodes(void)
         && request.endpoint == UINT32_C(0x00123004)
         && request.priority == 13
     );
-    arguments.a2 = 4;
+    arguments.a2 = 8;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     arguments.a2 = 16;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));

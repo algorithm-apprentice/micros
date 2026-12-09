@@ -232,6 +232,9 @@ int nice(int incr)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
+    if (incr < 0 && geteuid() != 0) {
+        return micros_posix_set_errno(EPERM);
+    }
     err = micros_application_getpriority(MICROS_PM_PRIO_PROCESS, 0, &cur, &res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);

@@ -117,6 +117,7 @@ enum micros_vfs_core_error vfs_copy_application_path(
     }
     if (request->type != MICROS_VFS_MESSAGE_OPEN && request->type != MICROS_VFS_MESSAGE_STAT
         && request->type != MICROS_VFS_MESSAGE_ACCESS && request->type != MICROS_VFS_MESSAGE_READLINK
+        && request->type != MICROS_VFS_MESSAGE_STATVFS
         && (vfs_console_path_is_selected(state->client_page, request->path_length)
             || vfs_pty_path_is_selected(state->client_page, request->path_length)
             || vfs_ctty_path_is_selected(state->client_page, request->path_length))) {

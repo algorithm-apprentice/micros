@@ -1295,6 +1295,51 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
         CHECK(sv_dev.bsize == MICROS_VFS_TRANSFER_MAX && sv_dev.blocks == 0
               && sv_dev.fsid == MICROS_VFS_SERVICE_ID);
+
+        /* STATVFS on synthetic /dev paths returns synthetic VFS dev stats (not EACCES),
+         * while nonexistent /dev/pts/9 returns NOT_FOUND. */
+        static const char *const dev_paths[] = {"/dev/console", "/dev/tty", "/dev/ptmx"};
+        for (size_t di = 0; di < sizeof(dev_paths) / sizeof(dev_paths[0]); ++di) {
+            size_t plen = strlen(dev_paths[di]) + 1U;
+
+            memset(sv_buf, 0, sizeof(sv_buf));
+            memcpy(sv_buf, dev_paths[di], plen);
+            memset(&req, 0, sizeof(req));
+            req.version = MICROS_VFS_PROTOCOL_VERSION;
+            req.type = MICROS_VFS_MESSAGE_STATVFS;
+            req.source = p1;
+            req.reply_token = 273 + di;
+            req.grant = vfs_test_fixture_add_application_grant(
+                &context->fixture, p1,
+                MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+                sv_buf, sizeof(sv_buf)
+            );
+            req.path_length = (uint32_t)plen;
+            req.count = sizeof(struct micros_vfs_statvfs);
+            CHECK(dispatch(context, &req, &act)
+                  && act.result == MICROS_VFS_RESULT_OK
+                  && act.transferred_count == sizeof(struct micros_vfs_statvfs));
+            memcpy(&sv_dev, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(sv_dev));
+            CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+            CHECK(sv_dev.bsize == MICROS_VFS_TRANSFER_MAX && sv_dev.blocks == 0
+                  && sv_dev.fsid == MICROS_VFS_SERVICE_ID);
+        }
+        memset(sv_buf, 0, sizeof(sv_buf));
+        memcpy(sv_buf, "/dev/pts/9", 11);
+        memset(&req, 0, sizeof(req));
+        req.version = MICROS_VFS_PROTOCOL_VERSION;
+        req.type = MICROS_VFS_MESSAGE_STATVFS;
+        req.source = p1;
+        req.reply_token = 276;
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1,
+            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            sv_buf, sizeof(sv_buf)
+        );
+        req.path_length = 11;
+        req.count = sizeof(struct micros_vfs_statvfs);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
     }
 
     CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);

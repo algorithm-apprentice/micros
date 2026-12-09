@@ -326,18 +326,18 @@ uint8_t micros_pm_nice_to_kernel_priority(int8_t nice_value)
     if (v == 0) {
         prio = MICROS_APPLICATION_SCHEDULER_PRIORITY;
     } else if (v < 0) {
-        int32_t delta = ((-v) * (MICROS_APPLICATION_SCHEDULER_PRIORITY - MICROS_SCHED_USER_PRIORITY_MIN)
+        int32_t delta = ((-v) * (MICROS_APPLICATION_SCHEDULER_PRIORITY - MICROS_APPLICATION_PRIORITY_MIN)
             + (-MICROS_PM_NICE_MIN - 1)) / (-MICROS_PM_NICE_MIN);
         prio = MICROS_APPLICATION_SCHEDULER_PRIORITY - delta;
     } else {
-        int32_t delta = (v * (MICROS_SCHED_USER_PRIORITY_MAX - MICROS_APPLICATION_SCHEDULER_PRIORITY)
+        int32_t delta = (v * (MICROS_APPLICATION_PRIORITY_MAX - MICROS_APPLICATION_SCHEDULER_PRIORITY)
             + (MICROS_PM_NICE_MAX - 1)) / MICROS_PM_NICE_MAX;
         prio = MICROS_APPLICATION_SCHEDULER_PRIORITY + delta;
     }
-    if (prio < MICROS_SCHED_USER_PRIORITY_MIN) {
-        prio = MICROS_SCHED_USER_PRIORITY_MIN;
-    } else if (prio > MICROS_SCHED_USER_PRIORITY_MAX) {
-        prio = MICROS_SCHED_USER_PRIORITY_MAX;
+    if (prio < MICROS_APPLICATION_PRIORITY_MIN) {
+        prio = MICROS_APPLICATION_PRIORITY_MIN;
+    } else if (prio > MICROS_APPLICATION_PRIORITY_MAX) {
+        prio = MICROS_APPLICATION_PRIORITY_MAX;
     }
     return (uint8_t)prio;
 }
@@ -357,7 +357,7 @@ static bool priority_record_matches(
     if (which == MICROS_PM_PRIO_PGRP) {
         return rec->pgid == target_id;
     }
-    return (uint64_t)rec->euid == target_id;
+    return (uint64_t)rec->ruid == target_id;
 }
 
 enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
@@ -401,7 +401,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
         } else if (which == MICROS_PM_PRIO_PGRP) {
             target_id = proc->pgid;
         } else {
-            target_id = (uint64_t)proc->euid;
+            target_id = (uint64_t)proc->ruid;
         }
     }
 
@@ -462,8 +462,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
             }
             if (backend != NULL && backend->set_priority != NULL) {
                 uint8_t kprio = micros_pm_nice_to_kernel_priority((int8_t)clamped);
-                if (backend->set_priority(backend_context, rec->endpoint, kprio)
-                    != MICROS_SYSCALL_ABI_OK) {
+                micros_runtime_result_t st = backend->set_priority(
+                    backend_context, rec->endpoint, kprio
+                );
+
+                if (st != MICROS_SYSCALL_ABI_OK && st != MICROS_SYSCALL_ABI_STATE) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
             }

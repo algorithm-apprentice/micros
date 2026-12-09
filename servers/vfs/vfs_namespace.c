@@ -3728,6 +3728,7 @@ enum micros_vfs_core_error vfs_namespace_handle_statvfs(
         || request->grant == MICROS_GRANT_NONE
         || request->count != sizeof(struct micros_vfs_statvfs)
         || UINT64_MAX - request->grant_offset < request->count
+        || UINT64_MAX - request->grant_offset < request->path_length
     ) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;

@@ -527,12 +527,18 @@ int bu_cmd_renice(int argc, char **argv)
         } else return 1;
     }
     if (!has_n || i >= argc) return 1;
+    int64_t clamped_inc = inc < -40 ? -40 : (inc > 40 ? 40 : (int64_t)inc);
     int rc = 0;
     for (; i < argc; ++i) {
         id_t who = 0;
         if (which == PRIO_USER) {
             uid_t uid = 0;
             if (!sys_parse_uid(argv[i], &uid)) { rc = 1; continue; }
+            if (uid == 0 && getuid() != 0) {
+                (void)fprintf(stderr, "renice: %s: %s\n", argv[i], strerror(EPERM));
+                rc = 1;
+                continue;
+            }
             who = (id_t)uid;
         } else {
             long id = 0;
@@ -546,7 +552,7 @@ int bu_cmd_renice(int argc, char **argv)
             rc = 1;
             continue;
         }
-        int64_t next = (int64_t)cur + (int64_t)inc;
+        int64_t next = (int64_t)cur + clamped_inc;
         if (next < -20) next = -20;
         if (next > 19) next = 19;
         if (setpriority(which, who, (int)next) != 0) {
@@ -656,7 +662,22 @@ static uint64_t df_scale_blocks(uint64_t blocks, uint64_t frsize, uint64_t unit)
     }
     uint64_t q = blocks / unit;
     uint64_t r = blocks % unit;
-    return q * frsize + (r * frsize) / unit;
+    uint64_t hi = (q > UINT64_MAX / frsize) ? UINT64_MAX : q * frsize;
+    uint64_t lo = (r > UINT64_MAX / frsize) ? ((r / unit) * frsize) : ((r * frsize) / unit);
+    return (hi > UINT64_MAX - lo) ? UINT64_MAX : (hi + lo);
+}
+
+static uint64_t df_percent_ceil(uint64_t used, uint64_t avail)
+{
+    uint64_t denom = (used > UINT64_MAX - avail) ? UINT64_MAX : (used + avail);
+    if (denom == 0) return 0ULL;
+    if (used <= (UINT64_MAX - (denom - 1ULL)) / 100ULL) {
+        return (used * 100ULL + denom - 1ULL) / denom;
+    }
+    uint64_t step = denom / 100ULL;
+    if (step == 0) return 100ULL;
+    uint64_t pct = (used + step - 1ULL) / step;
+    return pct > 100ULL ? 100ULL : pct;
 }
 
 int bu_cmd_df(int argc, char **argv)
@@ -692,8 +713,7 @@ int bu_cmd_df(int argc, char **argv)
         uint64_t used_raw = (sv.f_blocks >= sv.f_bfree) ? (uint64_t)(sv.f_blocks - sv.f_bfree) : 0ULL;
         uint64_t used = df_scale_blocks(used_raw, fr, unit);
         uint64_t avail = df_scale_blocks((uint64_t)sv.f_bavail, fr, unit);
-        uint64_t denom = used + avail;
-        uint64_t pct = denom > 0 ? ((used * 100ULL + denom - 1ULL) / denom) : 0ULL;
+        uint64_t pct = df_percent_ceil(used, avail);
         (void)printf("rootfs %llu %llu %llu %llu%% %s\n",
             (unsigned long long)total, (unsigned long long)used,
             (unsigned long long)avail, (unsigned long long)pct, paths[k]);

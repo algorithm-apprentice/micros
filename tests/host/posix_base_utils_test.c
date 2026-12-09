@@ -592,6 +592,15 @@ static void test_sys_utils(void)
         EXPECT_TRUE(after_n == exp_n);
         char *av4_bad[] = {"renice", "-n", "1", "-p", "999999", NULL};
         EXPECT_TRUE(bu_cmd_renice(5, av4_bad) == 1);
+        /* Overflow-safe large positive increment clamps cleanly to 19 without UB. */
+        char *av4_huge[] = {"renice", "-n", "9223372036854775807", "-p", pid_s, NULL};
+        EXPECT_TRUE(bu_cmd_renice(5, av4_huge) == 0);
+        EXPECT_TRUE(getpriority(PRIO_PROCESS, (id_t)rpid) == 19);
+        /* Non-root renice -u root must not silently retarget caller via who==0. */
+        if (getuid() != 0) {
+            char *av4_root[] = {"renice", "-n", "5", "-u", "root", NULL};
+            EXPECT_TRUE(bu_cmd_renice(5, av4_root) == 1);
+        }
         (void)close(pfd[1]);
         int rst = 0;
         EXPECT_TRUE(waitpid(rpid, &rst, 0) == rpid);

@@ -212,4 +212,4 @@ to make the project appear more consistent than it was.
 | [0194](0194-posix-calendar-time-stdio-locking-and-thread-safe-functions.md) | POSIX.1-2024 calendar broken-down time, stdio stream locking, and thread-safe functions | Accepted |
 | [0195](0195-posix-wchar-wctype-iconv-and-utf8-locale.md) | POSIX.1-2024 wide/multibyte characters, wide character classification, character-set conversion, and C.UTF-8 locale | Accepted |
 | [0196](0196-complete-posix-2024-base-utilities-and-full-conformance.md) | Complete POSIX.1-2024 Base utilities and full conformance milestone | Accepted |
-| [0197](0197-statvfs-process-priority-and-complete-posix-2024-conformance.md) | Service-backed `statvfs`, process priority, and complete POSIX.1-2024 conformance | Accepted |
+| [0197](0197-statvfs-process-priority-and-complete-posix-2024-conformance.md) | Service-backed `statvfs`, process priority, and mandatory Base audit | Accepted |

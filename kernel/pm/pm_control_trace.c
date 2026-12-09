@@ -11,8 +11,8 @@
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
 #include "micros/frame_ownership.h"
-#include "micros/sched.h"
 #include "micros/scheduler_core.h"
+#include "micros/spawn.h"
 #include "micros/user_address_space.h"
 
 static bool trace_pc_is_canonical(uint64_t pc)
@@ -673,8 +673,8 @@ enum micros_pm_control_error micros_pm_control_set_priority_apply(
     enum micros_kernel_object_error sched_err;
 
     if (
-        priority < MICROS_SCHED_USER_PRIORITY_MIN
-        || priority > MICROS_SCHED_USER_PRIORITY_MAX
+        priority < MICROS_APPLICATION_PRIORITY_MIN
+        || priority > MICROS_APPLICATION_PRIORITY_MAX
     ) {
         return MICROS_PM_CONTROL_ERROR_ARGUMENT;
     }
@@ -691,7 +691,10 @@ enum micros_pm_control_error micros_pm_control_set_priority_apply(
     if (err != MICROS_PM_CONTROL_OK) {
         return err;
     }
-    if ((thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0) {
+    if (
+        (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
+        && !trace_pm_claimed_fault_matches(vm, process_handle.slot, endpoint, thread)
+    ) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
     sched_err = micros_thread_set_priority(objects, thread_handle, priority);

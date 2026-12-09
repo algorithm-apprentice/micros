@@ -244,16 +244,6 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         return PM_COORDINATOR_CORRUPT;
     }
     pm_spawn_commit_activation(&plan, &reply_token);
-    if (!spawn->init) {
-        int8_t child_nice = spawn->coordinator->table->records[spawn->child.slot].nice_value;
-        if (child_nice != 0 && spawn->backend->set_priority != NULL) {
-            (void)spawn->backend->set_priority(
-                spawn->context,
-                resources->prepared_endpoint,
-                micros_pm_nice_to_kernel_priority(child_nice)
-            );
-        }
-    }
     if (!spawn->init && spawn->exec_setid != 0) {
         struct micros_pm_process_record *child =
             &spawn->coordinator->table->records[spawn->child.slot];
@@ -273,6 +263,16 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         || pm_coordinator_vfs_call(spawn, MICROS_VFS_CONTROL_RELEASE_IMAGE, vfs_arguments, &result)
             != PM_COORDINATOR_ADVANCED) {
         return PM_COORDINATOR_CORRUPT;
+    }
+    if (!spawn->init) {
+        int8_t child_nice = spawn->coordinator->table->records[spawn->child.slot].nice_value;
+        if (child_nice != 0 && spawn->backend->set_priority != NULL) {
+            (void)spawn->backend->set_priority(
+                spawn->context,
+                resources->prepared_endpoint,
+                micros_pm_nice_to_kernel_priority(child_nice)
+            );
+        }
     }
     return PM_COORDINATOR_ADVANCED;
 }

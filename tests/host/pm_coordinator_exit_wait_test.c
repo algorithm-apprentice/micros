@@ -4132,6 +4132,7 @@ struct prio_mock_ctx {
     uint32_t set_count;
     micros_endpoint_t last_endpoint;
     uint8_t last_priority;
+    micros_runtime_result_t force_result;
 };
 
 static micros_runtime_result_t prio_mock_set_priority(
@@ -4143,7 +4144,7 @@ static micros_runtime_result_t prio_mock_set_priority(
     ++ctx->set_count;
     ctx->last_endpoint = endpoint;
     ctx->last_priority = priority;
-    return MICROS_SYSCALL_ABI_OK;
+    return ctx->force_result != 0 ? ctx->force_result : MICROS_SYSCALL_ABI_OK;
 }
 
 static bool coordinator_priority_lifecycle(void)
@@ -4161,15 +4162,19 @@ static bool coordinator_priority_lifecycle(void)
     uint64_t pid2;
     uint8_t prev_kprio = 0;
 
-    /* Monotonic nice-to-kernel-priority mapping across full [-20, 19] band. */
+    /* Monotonic nice-to-kernel-priority mapping across full [-20, 19] band strictly below server prio 8. */
     COORDINATOR_EXPECT(
         micros_pm_nice_to_kernel_priority(0) == MICROS_APPLICATION_SCHEDULER_PRIORITY
-        && micros_pm_nice_to_kernel_priority(-20) == 5
-        && micros_pm_nice_to_kernel_priority(19) == 15
+        && micros_pm_nice_to_kernel_priority(-20) == MICROS_APPLICATION_PRIORITY_MIN
+        && micros_pm_nice_to_kernel_priority(19) == MICROS_APPLICATION_PRIORITY_MAX
     );
     for (int n = -20; n <= 19; ++n) {
         uint8_t kp = micros_pm_nice_to_kernel_priority((int8_t)n);
-        COORDINATOR_EXPECT(kp >= 5 && kp <= 15 && kp >= prev_kprio);
+        COORDINATOR_EXPECT(
+            kp >= MICROS_APPLICATION_PRIORITY_MIN
+            && kp <= MICROS_APPLICATION_PRIORITY_MAX
+            && kp >= prev_kprio
+        );
         prev_kprio = kp;
     }
 
@@ -4318,7 +4323,7 @@ static bool coordinator_priority_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_NOT_FOUND
     );
 
-    /* Root lowers child nice to -30 (clamped to -20) -> OK and kernel prio 5. */
+    /* Root lowers child nice to -30 (clamped to -20) -> OK and kernel prio MICROS_APPLICATION_PRIORITY_MIN. */
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = MICROS_PM_MESSAGE_PRIORITY;
@@ -4334,9 +4339,46 @@ static bool coordinator_priority_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
         && fixture.table.records[1].nice_value == -20
         && ctx.set_count == 3
-        && ctx.last_priority == 5
+        && ctx.last_priority == MICROS_APPLICATION_PRIORITY_MIN
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );
+
+    /* PRIO_USER matches real UID (ruid=1000) even for a set-UID root process (euid=0). */
+    fixture.table.records[1].ruid = 1000;
+    fixture.table.records[1].euid = 0;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9510;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_GET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_USER);
+    write_u64_sig(&msg.payload[16], 1000ULL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && (int64_t)read_u64_sig(&resp.message.payload[16]) == -20
+    );
+
+    /* Racing fault-killed target returning MICROS_SYSCALL_ABI_STATE from kernel must not crash PM. */
+    ctx.force_result = MICROS_SYSCALL_ABI_STATE;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9511;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u32_sig(&msg.payload[12], 5U);
+    write_u64_sig(&msg.payload[16], pid2);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    ctx.force_result = 0;
     return true;
 }
 

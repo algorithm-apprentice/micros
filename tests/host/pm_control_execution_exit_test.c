@@ -1266,6 +1266,30 @@ static bool test_signal_stage_return_stop_and_kill_begin(
                 child_endpoint, &stopped_fault_begin
             ) == MICROS_PM_CONTROL_OK
         );
+        /* SET_PRIORITY succeeds on PM_CLAIMED fault-stopped thread and rejects KILLED/service priority. */
+        EXPECT_TRUE(
+            micros_pm_control_set_priority_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MIN
+            ) == MICROS_PM_CONTROL_OK
+            && context->objects.threads[child_thread.slot].scheduler_priority
+                == MICROS_APPLICATION_PRIORITY_MIN
+            && micros_pm_control_set_priority_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MIN - 1
+            ) == MICROS_PM_CONTROL_ERROR_ARGUMENT
+            && micros_pm_control_set_priority_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                true, context->control.endpoint, MICROS_APPLICATION_PRIORITY_MAX
+            ) == MICROS_PM_CONTROL_ERROR_STATE
+        );
+        context->vm.faults[child.slot].state = MICROS_VM_FAULT_STATE_KILLED;
+        EXPECT_TRUE(
+            micros_pm_control_set_priority_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MAX
+            ) == MICROS_PM_CONTROL_ERROR_STATE
+        );
         context->vm.faults[child.slot] = (struct micros_vm_fault_record){0};
         EXPECT_TRUE(
             micros_thread_runtime_flags_unset(
@@ -1273,6 +1297,19 @@ static bool test_signal_stage_return_stop_and_kill_begin(
                 MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
                     | MICROS_THREAD_RTS_SIGNAL_STOP
             ) == MICROS_KERNEL_OBJECT_OK
+            && micros_pm_control_set_priority_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                true, child_endpoint, MICROS_APPLICATION_PRIORITY_MAX
+            ) == MICROS_PM_CONTROL_OK
+            && context->objects.threads[child_thread.slot].scheduler_priority
+                == MICROS_APPLICATION_PRIORITY_MAX
+            && micros_pm_control_set_priority_apply(
+                &context->control, &context->objects, &context->endpoints, &context->vm,
+                true, child_endpoint, MICROS_APPLICATION_SCHEDULER_PRIORITY
+            ) == MICROS_PM_CONTROL_OK
+            && context->objects.threads[child_thread.slot].scheduler_priority
+                == MICROS_APPLICATION_SCHEDULER_PRIORITY
+            && micros_scheduler_core_validate(&context->objects) == MICROS_KERNEL_OBJECT_OK
         );
     }
 
