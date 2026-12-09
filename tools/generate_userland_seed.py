@@ -57,7 +57,7 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
             ("shell", "/bin/sh"),
             ("posix_ext_utils", "/bin/xutils"),
         )
-    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images) and not any(
+    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
         paths = (
@@ -124,6 +124,8 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
         paths += (("dlfcn", "/sbin/dltest"),)
     if "math" in images:
         paths += (("math", "/sbin/mathtest"),)
+    if "rt_signals" in images:
+        paths += (("rt_signals", "/sbin/rttest"),)
     if set(images) != {role for role, _ in paths}:
         raise ElfFormatError("userland application set is incomplete")
     snapshots = {
@@ -215,6 +217,7 @@ def main(argv=None):
     parser.add_argument("--posix-conformance-elf", type=Path)
     parser.add_argument("--dlfcn-elf", type=Path)
     parser.add_argument("--math-elf", type=Path)
+    parser.add_argument("--rt-signals-elf", type=Path)
     parser.add_argument("--shared-lib", action="append", default=[])
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
@@ -272,6 +275,8 @@ def main(argv=None):
             images["dlfcn"] = check_application_elf.load_validated_elf(arguments.dlfcn_elf)
         if arguments.math_elf is not None:
             images["math"] = check_application_elf.load_validated_elf(arguments.math_elf)
+        if arguments.rt_signals_elf is not None:
+            images["rt_signals"] = check_application_elf.load_validated_elf(arguments.rt_signals_elf)
         shared_libs = {}
         for spec in arguments.shared_lib:
             if "=" not in spec:

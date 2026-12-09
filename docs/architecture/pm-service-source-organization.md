@@ -102,7 +102,7 @@ ADR-0050's existing PM budget must be enforced for every service variant.
 At the reviewed base the common user-ELF check had no PM-specific resident
 limit. The implementation extends that existing invocation inside
 `micros_add_bootstrap_user`, only when its
-target is `micros_pm_service`, with `--resident-page-limit 32` and
+target is `micros_pm_service`, with `--resident-page-limit 40` and
 `--stack-page-count 1`. Do not add a second ELF-check execution or a new
 workflow. Other targets retain their existing checks unchanged.
 

@@ -205,6 +205,19 @@ class UserlandSeedTest(unittest.TestCase):
             set(files),
         )
 
+    def test_rt_signals_minimal_seed_set(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "rt_signals": parse_elf(build_application_elf()),
+        }
+        seed = generate_userland_seed.build_userland_seed(minimal)
+        files = seed_files(seed)
+        self.assertEqual(
+            {"/sbin/init", "/bin/sh", "/sbin/rttest", "/etc/motd"},
+            set(files),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

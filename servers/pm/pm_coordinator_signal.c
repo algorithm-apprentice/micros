@@ -1622,7 +1622,7 @@ static enum micros_pm_coordinator_error handle_sigtimedwait(
         rec->signals.sigsuspend_saved_mask = wait_set;
         rec->signals.sigsuspend_reply_token = request->reply_token;
         rec->signals.flags |= MICROS_PM_SIGNAL_FLAG_SIGWAIT;
-        err = pm_timer_rearm_kernel(coordinator, backend, backend_context);
+        err = pm_timer_arm_kernel(coordinator, backend, backend_context);
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
         }

@@ -31,13 +31,13 @@
       "_POSIX_SPIN_LOCKS": { "value": 202405, "sysconf": "_SC_SPIN_LOCKS" },
       "_POSIX_READER_WRITER_LOCKS": { "value": 202405, "sysconf": "_SC_READER_WRITER_LOCKS" },
       "_POSIX_REGEXP": { "value": 1, "sysconf": "_SC_REGEXP" },
-      "_POSIX_SHELL": { "value": 1, "sysconf": "_SC_SHELL" }
+      "_POSIX_SHELL": { "value": 1, "sysconf": "_SC_SHELL" },
+      "_POSIX_REALTIME_SIGNALS": { "value": 202405, "sysconf": "_SC_REALTIME_SIGNALS" }
     },
     "unclaimed_macros": {
       "_POSIX_THREAD_SAFE_FUNCTIONS": { "value": -1, "sysconf": "_SC_THREAD_SAFE_FUNCTIONS" },
       "_POSIX_CPUTIME": { "value": -1, "sysconf": "_SC_CPUTIME" },
       "_POSIX_THREAD_CPUTIME": { "value": -1, "sysconf": "_SC_THREAD_CPUTIME" },
-      "_POSIX_REALTIME_SIGNALS": { "value": -1, "sysconf": "_SC_REALTIME_SIGNALS" },
       "_POSIX_ASYNCHRONOUS_IO": { "value": -1, "sysconf": "_SC_ASYNCHRONOUS_IO" },
       "_POSIX_PRIORITIZED_IO": { "value": -1, "sysconf": "_SC_PRIORITIZED_IO" },
       "_POSIX_SYNCHRONIZED_IO": { "value": -1, "sysconf": "_SC_SYNCHRONIZED_IO" },
@@ -66,7 +66,8 @@
     "tests/qemu/dlfcn_lib_a.c",
     "tests/qemu/dlfcn_lib_b.c",
     "tests/qemu/dlfcn_lib_override.c",
-    "tests/qemu/math_fenv_probe.c"
+    "tests/qemu/math_fenv_probe.c",
+    "tests/qemu/rt_signals_probe.c"
   ],
   "system_interfaces": [
     {
@@ -900,6 +901,60 @@
       "qemu_workflows": ["test-qemu-math"]
     },
     {
+      "id": "POSIX-SI-19",
+      "area": "Realtime Signals, Synchronous Signal Waits, SIGEV_THREAD, Robust Mutexes, and Shell Libc Wrappers",
+      "category": "posix_mandatory",
+      "status": "verified",
+      "som_ids": ["SOM-12", "SOM-14", "SOM-15", "SOM-08", "SOM-18", "SOM-28"],
+      "adrs": ["0191"],
+      "headers": [
+        "include/posix/signal.h",
+        "include/posix/pthread.h",
+        "include/posix/errno.h",
+        "include/posix/stdlib.h",
+        "include/posix/stdio.h",
+        "include/posix/time.h",
+        "include/posix/mqueue.h"
+      ],
+      "required_symbols": [
+        "SIGRTMIN",
+        "SIGRTMAX",
+        "SI_QUEUE",
+        "SI_TIMER",
+        "SI_MESGQ",
+        "SIGEV_THREAD",
+        "sigqueue",
+        "sigpending",
+        "sigwait",
+        "sigwaitinfo",
+        "sigtimedwait",
+        "PTHREAD_MUTEX_STALLED",
+        "PTHREAD_MUTEX_ROBUST",
+        "pthread_mutexattr_getrobust",
+        "pthread_mutexattr_setrobust",
+        "pthread_mutex_consistent",
+        "EOWNERDEAD",
+        "ENOTRECOVERABLE",
+        "system",
+        "popen",
+        "pclose"
+      ],
+      "implementations": [
+        "servers/pm/pm_signal.c",
+        "servers/pm/pm_coordinator_signal.c",
+        "servers/pm/pm_coordinator_timer.c",
+        "lib/posix/posix_signal.c",
+        "lib/posix/posix_time.c",
+        "lib/posix/posix_mq.c",
+        "lib/posix/posix_pthread_core.c",
+        "lib/posix/posix_pthread.c",
+        "lib/posix/posix_pthread_sync.c",
+        "lib/posix/posix_system.c"
+      ],
+      "native_tests": ["pm-lifecycle", "pm-coordinator", "posix-libc"],
+      "qemu_workflows": ["test-qemu-rt-signals"]
+    },
+    {
       "id": "POSIX-EXT-01",
       "area": "Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo)",
       "category": "minix_posix_extension",
@@ -943,11 +998,11 @@
   "option_groups": [
     { "code": "JOB", "macro": "_POSIX_JOB_CONTROL", "sysconf": "_SC_JOB_CONTROL", "conformance": "complete", "adrs": ["0161", "0188"], "headers": ["include/posix/unistd.h"], "required_symbols": ["setpgid", "tcgetpgrp", "tcsetpgrp"], "qemu_workflows": ["test-qemu-job-control", "test-qemu-posix-conformance"] },
     { "code": "SAVED_IDS", "macro": "_POSIX_SAVED_IDS", "sysconf": "_SC_SAVED_IDS", "conformance": "complete", "adrs": ["0162", "0188"], "headers": ["include/posix/unistd.h"], "required_symbols": ["setuid", "seteuid", "setgid", "setegid"], "qemu_workflows": ["test-qemu-credentials", "test-qemu-posix-conformance"] },
-    { "code": "THR", "macro": "_POSIX_THREADS", "sysconf": "_SC_THREADS", "conformance": "subprofile", "subprofile_gaps": ["sigwait", "robust mutexes (PTHREAD_MUTEX_ROBUST, pthread_mutex_consistent, EOWNERDEAD)"], "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_create", "pthread_join", "pthread_mutex_lock", "pthread_cond_wait"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
+    { "code": "THR", "macro": "_POSIX_THREADS", "sysconf": "_SC_THREADS", "conformance": "complete", "adrs": ["0177", "0188", "0191"], "headers": ["include/posix/pthread.h", "include/posix/signal.h"], "required_symbols": ["pthread_create", "pthread_join", "pthread_mutex_lock", "pthread_cond_wait", "sigwait", "PTHREAD_MUTEX_ROBUST", "pthread_mutex_consistent"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
     { "code": "TSA", "macro": "_POSIX_THREAD_ATTR_STACKADDR", "sysconf": "_SC_THREAD_ATTR_STACKADDR", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_attr_getstack", "pthread_attr_setstack"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "TSS", "macro": "_POSIX_THREAD_ATTR_STACKSIZE", "sysconf": "_SC_THREAD_ATTR_STACKSIZE", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_attr_getstacksize", "pthread_attr_setstacksize"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "TSH", "macro": "_POSIX_THREAD_PROCESS_SHARED", "sysconf": "_SC_THREAD_PROCESS_SHARED", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_mutexattr_getpshared", "pthread_mutexattr_setpshared", "pthread_condattr_setpshared"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
-    { "code": "TMR", "macro": "_POSIX_TIMERS", "sysconf": "_SC_TIMERS", "conformance": "subprofile", "subprofile_gaps": ["SIGEV_THREAD timer notification"], "adrs": ["0163", "0188"], "headers": ["include/posix/time.h"], "required_symbols": ["clock_gettime", "clock_settime", "clock_getres", "nanosleep", "timer_create", "timer_settime"], "qemu_workflows": ["test-qemu-timers", "test-qemu-posix-conformance"] },
+    { "code": "TMR", "macro": "_POSIX_TIMERS", "sysconf": "_SC_TIMERS", "conformance": "complete", "adrs": ["0163", "0188", "0191"], "headers": ["include/posix/time.h", "include/posix/signal.h"], "required_symbols": ["clock_gettime", "clock_settime", "clock_getres", "nanosleep", "timer_create", "timer_settime", "SIGEV_THREAD"], "qemu_workflows": ["test-qemu-timers", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
     { "code": "MON", "macro": "_POSIX_MONOTONIC_CLOCK", "sysconf": "_SC_MONOTONIC_CLOCK", "conformance": "complete", "adrs": ["0163", "0188"], "headers": ["include/posix/time.h"], "required_symbols": ["CLOCK_MONOTONIC", "clock_gettime"], "qemu_workflows": ["test-qemu-timers", "test-qemu-posix-conformance"] },
     { "code": "CS", "macro": "_POSIX_CLOCK_SELECTION", "sysconf": "_SC_CLOCK_SELECTION", "conformance": "complete", "adrs": ["0163", "0177", "0188"], "headers": ["include/posix/time.h", "include/posix/pthread.h"], "required_symbols": ["clock_nanosleep", "pthread_condattr_getclock", "pthread_condattr_setclock"], "qemu_workflows": ["test-qemu-timers", "test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "TMO", "macro": "_POSIX_TIMEOUTS", "sysconf": "_SC_TIMEOUTS", "conformance": "complete", "adrs": ["0176", "0177", "0188"], "headers": ["include/posix/pthread.h", "include/posix/semaphore.h", "include/posix/mqueue.h"], "required_symbols": ["pthread_mutex_timedlock", "pthread_mutex_clocklock", "pthread_rwlock_timedrdlock", "pthread_rwlock_timedwrlock", "pthread_rwlock_clockrdlock", "pthread_rwlock_clockwrlock", "sem_timedwait", "sem_clockwait", "mq_timedsend", "mq_timedreceive"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-libc", "test-qemu-posix-conformance"] },
@@ -955,13 +1010,14 @@
     { "code": "MPR", "macro": "_POSIX_MEMORY_PROTECTION", "sysconf": "_SC_MEMORY_PROTECTION", "conformance": "complete", "adrs": ["0155", "0175", "0188"], "headers": ["include/posix/sys/mman.h"], "required_symbols": ["mprotect"], "qemu_workflows": ["test-qemu-vm-fault", "test-qemu-posix-conformance"] },
     { "code": "SHM", "macro": "_POSIX_SHARED_MEMORY_OBJECTS", "sysconf": "_SC_SHARED_MEMORY_OBJECTS", "conformance": "complete", "adrs": ["0175", "0188"], "headers": ["include/posix/sys/mman.h", "include/posix/sys/stat.h"], "required_symbols": ["shm_open", "shm_unlink", "S_TYPEISSHM"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
     { "code": "SEM", "macro": "_POSIX_SEMAPHORES", "sysconf": "_SC_SEMAPHORES", "conformance": "complete", "adrs": ["0176", "0188"], "headers": ["include/posix/semaphore.h", "include/posix/sys/stat.h"], "required_symbols": ["sem_init", "sem_open", "sem_wait", "sem_post", "sem_unlink", "S_TYPEISSEM"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
-    { "code": "MSG", "macro": "_POSIX_MESSAGE_PASSING", "sysconf": "_SC_MESSAGE_PASSING", "conformance": "subprofile", "subprofile_gaps": ["SIGEV_THREAD message-queue notification"], "adrs": ["0176", "0188"], "headers": ["include/posix/mqueue.h", "include/posix/sys/stat.h"], "required_symbols": ["mq_open", "mq_send", "mq_receive", "mq_notify", "mq_unlink", "S_TYPEISMQ"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
+    { "code": "MSG", "macro": "_POSIX_MESSAGE_PASSING", "sysconf": "_SC_MESSAGE_PASSING", "conformance": "complete", "adrs": ["0176", "0188", "0191"], "headers": ["include/posix/mqueue.h", "include/posix/sys/stat.h", "include/posix/signal.h"], "required_symbols": ["mq_open", "mq_send", "mq_receive", "mq_notify", "mq_unlink", "S_TYPEISMQ", "SIGEV_THREAD"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
     { "code": "FSC", "macro": "_POSIX_FSYNC", "sysconf": "_SC_FSYNC", "conformance": "complete", "adrs": ["0152", "0156", "0188"], "headers": ["include/posix/unistd.h"], "required_symbols": ["fsync"], "qemu_workflows": ["test-qemu-mfs-root", "test-qemu-posix-conformance"] },
     { "code": "BAR", "macro": "_POSIX_BARRIERS", "sysconf": "_SC_BARRIERS", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_barrier_init", "pthread_barrier_wait", "pthread_barrier_destroy"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "SPI", "macro": "_POSIX_SPIN_LOCKS", "sysconf": "_SC_SPIN_LOCKS", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_spin_init", "pthread_spin_lock", "pthread_spin_unlock"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "RWL", "macro": "_POSIX_READER_WRITER_LOCKS", "sysconf": "_SC_READER_WRITER_LOCKS", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_rwlock_init", "pthread_rwlock_rdlock", "pthread_rwlock_wrlock", "pthread_rwlock_clockrdlock", "pthread_rwlock_clockwrlock", "pthread_rwlock_unlock"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "REGEXP", "macro": "_POSIX_REGEXP", "sysconf": "_SC_REGEXP", "conformance": "complete", "adrs": ["0167", "0188"], "headers": ["include/posix/regex.h"], "required_symbols": ["regcomp", "regexec", "regerror", "regfree"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
-    { "code": "SHELL", "macro": "_POSIX_SHELL", "sysconf": "_SC_SHELL", "conformance": "subprofile", "subprofile_gaps": ["libc system() and popen()/pclose() wrappers"], "adrs": ["0165", "0186", "0188"], "headers": ["include/posix/unistd.h"], "required_symbols": ["_POSIX_SHELL"], "qemu_workflows": ["test-qemu-posix-shell", "test-qemu-posix-conformance"] }
+    { "code": "SHELL", "macro": "_POSIX_SHELL", "sysconf": "_SC_SHELL", "conformance": "complete", "adrs": ["0165", "0186", "0188", "0191"], "headers": ["include/posix/unistd.h", "include/posix/stdlib.h", "include/posix/stdio.h"], "required_symbols": ["_POSIX_SHELL", "system", "popen", "pclose"], "qemu_workflows": ["test-qemu-posix-shell", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
+    { "code": "RTS", "macro": "_POSIX_REALTIME_SIGNALS", "sysconf": "_SC_REALTIME_SIGNALS", "conformance": "complete", "adrs": ["0191"], "headers": ["include/posix/signal.h", "include/posix/unistd.h"], "required_symbols": ["SIGRTMIN", "SIGRTMAX", "sigqueue", "sigwaitinfo", "sigtimedwait", "SI_QUEUE"], "qemu_workflows": ["test-qemu-rt-signals", "test-qemu-posix-conformance"] }
   ],
   "shell_and_utilities": [
     {
@@ -1024,18 +1080,6 @@
       "id": "NYI-01",
       "surface": "Asynchronous I/O (<aio.h>: aio_read, aio_write, aio_suspend, aio_cancel, aio_error, aio_return, lio_listio)",
       "posix_condition": "Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_ASYNCHRONOUS_IO currently -1; tracked before complete ADR-0081 closure)",
-      "classification": "not_yet_implemented"
-    },
-    {
-      "id": "NYI-02",
-      "surface": "Realtime Signals (sigqueue, sigtimedwait, sigwaitinfo, SIGRTMIN..SIGRTMAX)",
-      "posix_condition": "Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_REALTIME_SIGNALS currently -1; tracked before complete ADR-0081 closure)",
-      "classification": "not_yet_implemented"
-    },
-    {
-      "id": "NYI-03",
-      "surface": "Remaining Base Signal, Thread, Timer, and Shell-Libc Interfaces (sigpending, sigwait, SIGEV_THREAD, robust mutexes, system, popen/pclose)",
-      "posix_condition": "Mandatory Base IEEE Std 1003.1-2024 subprofile gaps in THR/TMR/MSG/SHELL; tracked before complete ADR-0081 closure",
       "classification": "not_yet_implemented"
     },
     {

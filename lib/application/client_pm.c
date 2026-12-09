@@ -66,6 +66,7 @@ static bool application_client_pm_result_is_valid(
         }
     } else if (
         request_type == MICROS_PM_MESSAGE_KILL
+        || request_type == MICROS_PM_MESSAGE_SIGQUEUE
         || request_type == MICROS_PM_MESSAGE_SETPGID
         || request_type == MICROS_PM_MESSAGE_TCSETPGRP
         || request_type == MICROS_PM_MESSAGE_TIOCSCTTY

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-09
-- Related: [ADR-0081](0081-posix-compatibility-and-conformance-target.md), [ADR-0160](0160-posix-signals-and-asynchronous-delivery.md), [ADR-0163](0163-posix-clocks-sleeps-and-interval-timers.md), [ADR-0176](0176-posix-semaphores-and-message-queues.md), [ADR-0177](0177-posix-threads-and-synchronization.md), [ADR-0186](0186-complete-posix-shell-and-31-page-application-images.md), [ADR-0188](0188-posix-2024-conformance-matrix-and-workload-gate.md)
+- Related: [ADR-0081](0081-complete-posix-compatible-system-goal.md), [ADR-0160](0160-posix-signals-and-asynchronous-delivery.md), [ADR-0163](0163-posix-clocks-sleeps-and-interval-timers.md), [ADR-0176](0176-posix-semaphores-and-message-queues.md), [ADR-0177](0177-posix-threads-and-synchronization.md), [ADR-0186](0186-complete-posix-shell-and-31-page-application-images.md), [ADR-0188](0188-posix-2024-conformance-matrix-and-workload-gate.md)
 
 ## Context
 

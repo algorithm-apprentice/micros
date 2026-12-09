@@ -537,6 +537,29 @@ static enum micros_pm_coordinator_error pm_tmr_sweep_and_rearm(
     return pm_tmr_arm_earliest(coordinator, backend, backend_context, mono_ns, real_ns, force_arm);
 }
 
+enum micros_pm_coordinator_error pm_timer_arm_kernel(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+)
+{
+    struct micros_pm_clock_info info;
+    uint64_t real_ns;
+    enum micros_pm_coordinator_error err;
+
+    if (backend == NULL || backend->clock_read == NULL || backend->timer_arm == NULL) {
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    err = pm_tmr_read_clock(backend, backend_context, 0, &info);
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    real_ns = pm_tmr_realtime_ns(info.monotonic_ns, coordinator->table->realtime_offset_ns);
+    return pm_tmr_arm_earliest(
+        coordinator, backend, backend_context, info.monotonic_ns, real_ns, false
+    );
+}
+
 enum micros_pm_coordinator_error pm_timer_rearm_kernel(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

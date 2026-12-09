@@ -3779,10 +3779,13 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
     write_u64_sig(&msg.payload[24], UINT64_C(10000000));
     ctx.reply_count = 0;
+    ctx.arm_count = 0;
     COORDINATOR_EXPECT(
         micros_pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
+        && ctx.arm_count == 1
+        && ctx.last_armed_ns == ctx.mock_mono_ns + UINT64_C(10000000)
         && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0
         && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
     );

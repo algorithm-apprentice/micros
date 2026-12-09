@@ -117,13 +117,6 @@ int pthread_mutexattr_setrobust(pthread_mutexattr_t *attr, int robust)
     return 0;
 }
 
-int pthread_mutex_consistent(pthread_mutex_t *mutex)
-{
-    struct micros_pthread_mutex_state *m = m_ptr(mutex);
-
-    return micros_pthread_mutex_consistent_state(m, mutex_owner(m));
-}
-
 int pthread_mutex_init(
     pthread_mutex_t *restrict mutex,
     const pthread_mutexattr_t *restrict attr
@@ -149,6 +142,13 @@ int pthread_mutex_destroy(pthread_mutex_t *mutex)
 static uint64_t mutex_owner(const struct micros_pthread_mutex_state *m)
 {
     return micros_pthread_owner_id(m != NULL && m->pshared == MICROS_PTHREAD_PROCESS_SHARED);
+}
+
+int pthread_mutex_consistent(pthread_mutex_t *mutex)
+{
+    struct micros_pthread_mutex_state *m = m_ptr(mutex);
+
+    return micros_pthread_mutex_consistent_state(m, mutex_owner(m));
 }
 
 static uint64_t rwlock_owner(const struct micros_pthread_rwlock_state *rw)

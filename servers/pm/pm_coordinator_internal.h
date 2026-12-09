@@ -226,6 +226,11 @@ enum micros_pm_coordinator_error pm_timer_interrupt_sleep(
     void *backend_context,
     struct micros_pm_process_handle target
 );
+enum micros_pm_coordinator_error pm_timer_arm_kernel(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+);
 enum micros_pm_coordinator_error pm_timer_rearm_kernel(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

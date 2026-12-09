@@ -248,7 +248,14 @@ W^X Sv39 VM pages with RELRO, `fence.i`, `DT_NEEDED`, constructors/destructors,
 self-contained RV64IMAC IEEE-754 soft-float runtime, per-thread `<fenv.h>`,
 `<math.h>`, `strtod`/`strtof`/`strtold`, and pure-integer `%f`/`%e`/`%g`/`%a`
 formatting ([ADR-0190](adr/0190-posix-math-fenv-and-ieee754-softfp.md),
-`posix-math`, `test-qemu-math`).
+`posix-math`, `test-qemu-math`). The third post-matrix closure closes `NYI-02`,
+`NYI-03`, and all remaining option-group subprofile gaps (`THR`, `TMR`, `MSG`,
+`SHELL`) with realtime signals `SIGRTMIN..SIGRTMAX`, `sigqueue`/`sigpending`/
+`sigwait`/`sigwaitinfo`/`sigtimedwait`, `SIGEV_THREAD` timers and message
+queues, robust mutexes (`PTHREAD_MUTEX_ROBUST`/`EOWNERDEAD`/`ENOTRECOVERABLE`),
+and `system()`/`popen()`/`pclose()`
+([ADR-0191](adr/0191-posix-realtime-signals-sigev-thread-robust-mutex-and-shell-libc.md),
+`pm-coordinator`, `posix-libc`, `test-qemu-rt-signals`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
