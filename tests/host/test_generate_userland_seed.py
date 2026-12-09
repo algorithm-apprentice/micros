@@ -231,6 +231,20 @@ class UserlandSeedTest(unittest.TestCase):
             set(files),
         )
 
+    def test_posix_libc_minimal_seed_set(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "posix_libc_probe": parse_elf(build_application_elf()),
+            "posix_sysdb_probe": parse_elf(build_application_elf()),
+        }
+        seed = generate_userland_seed.build_userland_seed(minimal)
+        files = seed_files(seed)
+        self.assertEqual(
+            {"/sbin/init", "/bin/sh", "/sbin/posixtest", "/sbin/sysdbtest", "/etc/motd"},
+            set(files),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

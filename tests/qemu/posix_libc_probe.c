@@ -5,8 +5,10 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <locale.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 /* Verify C17 <assert.h> re-inclusion honors NDEBUG toggling. */
 #define NDEBUG
@@ -68,6 +71,403 @@ static int cmp_i32(const void *a, const void *b)
     int vb = *(const int *)b;
 
     return (va > vb) - (va < vb);
+}
+
+static __attribute__((noinline)) int call_vasprintf(char **out, const char *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vasprintf(out, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static __attribute__((noinline)) int call_vsscanf(const char *s, const char *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vsscanf(s, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static __attribute__((noinline)) int call_vfscanf(FILE *fp, const char *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vfscanf(fp, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static __attribute__((noinline)) int call_vscanf(const char *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vscanf(fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static __attribute__((noinline)) int check_stdio_scanf_and_asprintf(void)
+{
+    int a = 0;
+    unsigned int u = 0;
+    long long ll = 0;
+    double d = 0.0;
+    long double ld = 0.0L;
+    char word[24] = {0};
+    char *mstr = NULL;
+    void *ptr = NULL;
+    int npos = -1;
+    char *as1 = NULL;
+    char *as2 = NULL;
+
+    /* 1. printf %n + asprintf / vasprintf (small and >256-byte heap formatting) */
+    {
+        char tmp[32];
+        int pn = -1;
+
+        if (snprintf(tmp, sizeof(tmp), "abc%n=%d", &pn, 42) != 6 || pn != 3
+            || strcmp(tmp, "abc=42") != 0) {
+            return 0;
+        }
+    }
+    if (asprintf(&as1, "k=%s v=%d", "ok", 123) != 10 || as1 == NULL
+        || strcmp(as1, "k=ok v=123") != 0) {
+        free(as1);
+        return 0;
+    }
+    free(as1);
+    {
+        char big[300];
+
+        memset(big, 'Z', sizeof(big) - 1U);
+        big[sizeof(big) - 1U] = '\0';
+        if (call_vasprintf(&as2, "[%s]", big) != 301 || as2 == NULL
+            || as2[0] != '[' || as2[1] != 'Z' || as2[300] != ']' || as2[301] != '\0') {
+            free(as2);
+            return 0;
+        }
+        free(as2);
+    }
+
+    /* 2. sscanf / vsscanf: ints, floats (RV64 soft-fp), %m, %[...], %p, %n, %n$ */
+    if (sscanf(
+            " -42 0x1a -9999999999 3.25 0x1.8p+1 hello world 0xdead %n",
+            "%d %x %lld %lf %Lf %[a-z] %ms %p %n",
+            &a, &u, &ll, &d, &ld, word, &mstr, &ptr, &npos
+        ) != 8) {
+        free(mstr);
+        return 0;
+    }
+    if (a != -42 || u != 0x1aU || ll != -9999999999LL || d != 3.25 || ld != 3.0L
+        || strcmp(word, "hello") != 0 || mstr == NULL || strcmp(mstr, "world") != 0
+        || ptr != (void *)(uintptr_t)0xdead || npos <= 0) {
+        free(mstr);
+        return 0;
+    }
+    free(mstr);
+    mstr = NULL;
+
+    if (call_vsscanf("second 77", "%2$d %1$ms", &mstr, &a) != 0) {
+        /* Note: "second" fails %2$d before %1$ms -> matching failure returns 0! */
+        free(mstr);
+        return 0;
+    }
+    if (call_vsscanf("second 77", "%2$ms %1$d", &a, &mstr) != 2
+        || a != 77 || mstr == NULL || strcmp(mstr, "second") != 0) {
+        free(mstr);
+        return 0;
+    }
+    free(mstr);
+
+    /* UTF-8 %ls on RV64 */
+    {
+        wchar_t ws[16] = {0};
+
+        if (setlocale(LC_CTYPE, "C.UTF-8") == NULL) {
+            return 0;
+        }
+        if (sscanf("caf\xc3\xa9", "%ls", ws) != 1 || wcscmp(ws, L"caf\x00e9") != 0) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 0;
+        }
+        (void)setlocale(LC_CTYPE, "C");
+    }
+    return 1;
+}
+
+static __attribute__((noinline)) int check_stdio_lines_pos_tmp_freopen(void)
+{
+    FILE *fp = NULL;
+    fpos_t pos;
+    char *line = NULL;
+    size_t cap = 0;
+    ssize_t n;
+    struct stat st;
+    char ct[L_ctermid];
+    char tn[L_tmpnam];
+
+    /* 1. ctermid & tmpnam + macros L_ctermid / L_tmpnam / TMP_MAX */
+    if (L_ctermid < 9 || L_tmpnam < 16 || TMP_MAX < 10000) {
+        return 0;
+    }
+    if (strcmp(ctermid(ct), "/dev/tty") != 0 || strcmp(ctermid(NULL), "/dev/tty") != 0) {
+        return 0;
+    }
+    if (tmpnam(tn) != tn || tn[0] != '/' || tmpnam(NULL) == NULL) {
+        return 0;
+    }
+
+    /* 2. tmpfile(): unlinked inode (st_nlink == 0), write/seek/read, fgetpos/fsetpos */
+    fp = tmpfile();
+    if (fp == NULL) {
+        return 0;
+    }
+    if (fstat(fileno(fp), &st) != 0 || st.st_nlink != 0) {
+        fclose(fp);
+        return 0;
+    }
+    if (fwrite("ab\0cd\nline2;tail", 1, 16, fp) != 16 || fflush(fp) != 0) {
+        fclose(fp);
+        return 0;
+    }
+    if (fseek(fp, 6, SEEK_SET) != 0 || fgetpos(fp, &pos) != 0) {
+        fclose(fp);
+        return 0;
+    }
+    rewind(fp);
+    /* getline preserves embedded NUL byte */
+    n = getline(&line, &cap, fp);
+    if (n != 6 || line == NULL || memcmp(line, "ab\0cd\n", 6) != 0 || line[6] != '\0') {
+        free(line);
+        fclose(fp);
+        return 0;
+    }
+    /* fsetpos restores saved offset 6, getdelim with ';' then EOF without delimiter */
+    if (fsetpos(fp, &pos) != 0) {
+        free(line);
+        fclose(fp);
+        return 0;
+    }
+    n = getdelim(&line, &cap, ';', fp);
+    if (n != 6 || strcmp(line, "line2;") != 0) {
+        free(line);
+        fclose(fp);
+        return 0;
+    }
+    n = getline(&line, &cap, fp);
+    if (n != 4 || strcmp(line, "tail") != 0) {
+        free(line);
+        fclose(fp);
+        return 0;
+    }
+    if (getline(&line, &cap, fp) != -1 || !feof(fp)) {
+        free(line);
+        fclose(fp);
+        return 0;
+    }
+    free(line);
+    if (fclose(fp) != 0) {
+        return 0;
+    }
+
+    /* fgetpos on a pipe fails with ESPIPE */
+    {
+        int pfd[2];
+        FILE *pfp;
+
+        if (pipe(pfd) != 0) {
+            return 0;
+        }
+        pfp = fdopen(pfd[0], "r");
+        if (pfp == NULL) {
+            close(pfd[0]);
+            close(pfd[1]);
+            return 0;
+        }
+        errno = 0;
+        if (fgetpos(pfp, &pos) != -1 || errno != ESPIPE) {
+            fclose(pfp);
+            close(pfd[1]);
+            return 0;
+        }
+        fclose(pfp);
+        close(pfd[1]);
+    }
+
+    /* 3. freopen (file redirect, NULL mode change, stdin redirect + scanf/vscanf/fscanf/vfscanf) */
+    fp = fopen("/sio_re1.txt", "w+");
+    if (fp == NULL || fputs("11 22\n", fp) == EOF || fclose(fp) != 0) {
+        if (fp != NULL) fclose(fp);
+        (void)remove("/sio_re1.txt");
+        return 0;
+    }
+    fp = fopen("/sio_re2.txt", "w+");
+    if (fp == NULL || fputs("33 44 55 66\n", fp) == EOF) {
+        if (fp != NULL) fclose(fp);
+        (void)remove("/sio_re1.txt");
+        (void)remove("/sio_re2.txt");
+        return 0;
+    }
+    /* Reopen fp onto /sio_re1.txt for reading, then freopen(NULL, "rb", fp) */
+    if (freopen("/sio_re1.txt", "r", fp) != fp) {
+        (void)remove("/sio_re1.txt");
+        (void)remove("/sio_re2.txt");
+        return 0;
+    }
+    {
+        int x = 0;
+        int y = 0;
+
+        if (fscanf(fp, "%d", &x) != 1 || x != 11) {
+            fclose(fp);
+            (void)remove("/sio_re1.txt");
+            (void)remove("/sio_re2.txt");
+            return 0;
+        }
+        if (freopen(NULL, "rb", fp) != fp || call_vfscanf(fp, "%d", &y) != 1 || y != 22) {
+            fclose(fp);
+            (void)remove("/sio_re1.txt");
+            (void)remove("/sio_re2.txt");
+            return 0;
+        }
+        /* Failed freopen closes fp and returns NULL */
+        errno = 0;
+        if (freopen("/no_such_dir_xyz/file", "r", fp) != NULL || errno != ENOENT) {
+            (void)remove("/sio_re1.txt");
+            (void)remove("/sio_re2.txt");
+            return 0;
+        }
+    }
+    /* Redirect stdin via freopen to exercise scanf() and vscanf(), then restore stdin cleanly */
+    {
+        int saved_stdin = dup(STDIN_FILENO);
+        int s1 = 0;
+        int s2 = 0;
+        int s3 = 0;
+        int s4 = 0;
+        int ok = 1;
+
+        if (saved_stdin < 0) {
+            (void)remove("/sio_re1.txt");
+            (void)remove("/sio_re2.txt");
+            return 0;
+        }
+        if (freopen("/sio_re2.txt", "r", stdin) != stdin) {
+            ok = 0;
+        } else if (scanf("%d %d", &s1, &s2) != 2 || call_vscanf("%d %d", &s3, &s4) != 2
+                   || s1 != 33 || s2 != 44 || s3 != 55 || s4 != 66) {
+            ok = 0;
+        }
+        if (dup2(saved_stdin, STDIN_FILENO) < 0 || close(saved_stdin) != 0) {
+            ok = 0;
+        }
+        if (freopen(NULL, "r", stdin) != stdin) {
+            ok = 0;
+        }
+        (void)remove("/sio_re1.txt");
+        (void)remove("/sio_re2.txt");
+        if (!ok) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static __attribute__((noinline)) int check_stdio_memstreams(void)
+{
+    char backing[24];
+    FILE *fp;
+    int v1 = 0;
+    char w1[16] = {0};
+
+    /* 1. fmemopen: read/write/seek/ungetc/fscanf/fileno(EBADF)/ENOSPC/NULL+w+ */
+    memcpy(backing, "123 alpha \0extra", 16);
+    fp = fmemopen(backing, 16, "r");
+    if (fp == NULL) {
+        return 0;
+    }
+    errno = 0;
+    if (fileno(fp) != -1 || errno != EBADF) {
+        fclose(fp);
+        return 0;
+    }
+    if (fscanf(fp, "%d %15s", &v1, w1) != 2 || v1 != 123 || strcmp(w1, "alpha") != 0
+        || fgetc(fp) != ' ' || fgetc(fp) != '\0' || fgetc(fp) != 'e'
+        || ungetc('E', fp) != 'E' || fgetc(fp) != 'E'
+        || fclose(fp) != 0) {
+        fclose(fp);
+        return 0;
+    }
+    errno = 0;
+    if (fmemopen(NULL, 16, "r") != NULL || errno != EINVAL) {
+        return 0;
+    }
+    fp = fmemopen(NULL, 8, "w+");
+    if (fp == NULL) {
+        return 0;
+    }
+    if (fwrite("1234567890", 1, 10, fp) != 8 || !ferror(fp) || errno != ENOSPC) {
+        fclose(fp);
+        return 0;
+    }
+    clearerr(fp);
+    if (fseek(fp, 0, SEEK_SET) != 0 || fread(w1, 1, 8, fp) != 8 || memcmp(w1, "12345678", 8) != 0
+        || fclose(fp) != 0) {
+        fclose(fp);
+        return 0;
+    }
+
+    /* 2. open_memstream: growth, fflush(NULL), fwide < 0, back-seek + flush + forward-seek */
+    {
+        char *mbuf = NULL;
+        size_t msz = 0;
+
+        fp = open_memstream(&mbuf, &msz);
+        if (fp == NULL) {
+            return 0;
+        }
+        errno = 0;
+        if (fileno(fp) != -1 || errno != EBADF || fwide(fp, 0) >= 0) {
+            fclose(fp);
+            free(mbuf);
+            return 0;
+        }
+        if (fprintf(fp, "hello world") != 11 || fflush(NULL) != 0
+            || msz != 11 || mbuf == NULL || strcmp(mbuf, "hello world") != 0) {
+            fclose(fp);
+            free(mbuf);
+            return 0;
+        }
+        if (fseek(fp, 5, SEEK_SET) != 0 || fflush(fp) != 0 || msz != 5
+            || strcmp(mbuf, "hello") != 0) {
+            fclose(fp);
+            free(mbuf);
+            return 0;
+        }
+        if (fseek(fp, 0, SEEK_END) != 0 || fseek(fp, 20, SEEK_SET) != 0
+            || fputs("END", fp) == EOF || fclose(fp) != 0) {
+            free(mbuf);
+            return 0;
+        }
+        if (msz != 23 || memcmp(mbuf, "hello world", 11) != 0 || mbuf[15] != '\0'
+            || memcmp(mbuf + 20, "END", 4) != 0) {
+            free(mbuf);
+            return 0;
+        }
+        free(mbuf);
+    }
+    return 1;
 }
 
 static int check_stdio_edge_cases(void)
@@ -137,6 +537,11 @@ static int check_stdio_edge_cases(void)
         return 0;
     }
     if (fclose(fp) != 0 || remove("/plibc.txt") != 0) {
+        return 0;
+    }
+    if (!check_stdio_scanf_and_asprintf()
+        || !check_stdio_lines_pos_tmp_freopen()
+        || !check_stdio_memstreams()) {
         return 0;
     }
     return 1;

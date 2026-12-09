@@ -69,7 +69,7 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
             ("shell", "/bin/sh"),
             ("posix_base_utils", "/bin/butils"),
         )
-    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images or "aio" in images) and not any(
+    elif ({"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() or "pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images or "aio" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
         paths = (
