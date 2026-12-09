@@ -160,6 +160,10 @@ bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool
 
 bool psh_var_unset(struct psh_shell *sh, const char *name)
 {
+    if (name == NULL || !psh_is_valid_name(name, strlen(name))) {
+        (void)fprintf(stderr, "sh: unset: %s: bad variable name\n", name != NULL ? name : "");
+        return false;
+    }
     for (size_t i = 0; i < sh->var_count; ++i) {
         if (strcmp(sh->vars[i].name, name) == 0) {
             if (sh->vars[i].readonly) {
@@ -194,6 +198,44 @@ bool psh_var_export(struct psh_shell *sh, const char *name)
     }
     v->exported = true;
     return true;
+}
+
+bool psh_var_is_exported(const struct psh_shell *sh, const char *name)
+{
+    const struct psh_var *v = var_find(sh, name);
+
+    return v != NULL && v->exported;
+}
+
+void psh_var_restore(
+    struct psh_shell *sh,
+    const char *name,
+    bool had_value,
+    const char *old_value,
+    bool was_exported
+)
+{
+    struct psh_var *v;
+
+    if (had_value && old_value != NULL) {
+        (void)psh_var_set(sh, name, old_value, false);
+        v = var_find(sh, name);
+        if (v != NULL) {
+            v->exported = was_exported;
+        }
+        return;
+    }
+    v = var_find(sh, name);
+    if (v == NULL || v->readonly) {
+        return;
+    }
+    if (was_exported) {
+        free(v->value);
+        v->value = NULL;
+        v->exported = true;
+    } else {
+        (void)psh_var_unset(sh, name);
+    }
 }
 
 bool psh_var_readonly(struct psh_shell *sh, const char *name)
@@ -279,7 +321,8 @@ const struct psh_node *psh_func_get(const struct psh_shell *sh, const char *name
 
 bool psh_func_unset(struct psh_shell *sh, const char *name)
 {
-    if (sh == NULL || name == NULL) {
+    if (sh == NULL || name == NULL || !psh_is_valid_name(name, strlen(name))) {
+        (void)fprintf(stderr, "sh: unset: %s: bad function name\n", name != NULL ? name : "");
         return false;
     }
     for (size_t i = 0; i < sh->func_count; ++i) {

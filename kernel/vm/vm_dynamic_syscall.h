@@ -21,6 +21,14 @@ bool micros_vm_dynamic_handle_user_exception(
     uint64_t cause_code
 );
 
+bool micros_vm_dynamic_enqueue_vm_fault(
+    struct micros_process_handle owner,
+    struct micros_thread_handle thread_handle,
+    uint64_t fault_address,
+    uint64_t fault_pc,
+    uint32_t cause_code
+);
+
 bool micros_vm_dynamic_enqueue_pm_fault(
     struct micros_process_handle owner,
     struct micros_thread_handle thread_handle,

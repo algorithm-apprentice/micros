@@ -409,12 +409,20 @@ static bool lex_word_boundary_char(char c)
     return c == '\0' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || lex_is_op_start(c);
 }
 
+static bool lex_match_kw(const char *p, const char *kw, size_t kwlen)
+{
+    return strncmp(p, kw, kwlen) == 0 && lex_word_boundary_char(p[kwlen]);
+}
+
 static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf *b, int depth)
 {
     const char *p = *pp;
     int parens = 1;
     int case_depth = 0;
     bool case_in_pat = false;
+    bool expect_case_word = false;
+    bool expect_case_in = false;
+    bool cmd_pos = true;
     bool at_word_start = true;
 
     if (depth > PSH_MAX_EXPAND_DEPTH) {
@@ -437,6 +445,11 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
                 return PSH_LEX_OOM;
             }
             p += 2;
+            if (expect_case_word) {
+                expect_case_word = false;
+                expect_case_in = true;
+            }
+            cmd_pos = false;
             at_word_start = false;
             continue;
         }
@@ -444,6 +457,11 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
             enum psh_lex_status st = lex_scan_squote(&p, b);
 
             if (st != PSH_LEX_OK) return st;
+            if (expect_case_word) {
+                expect_case_word = false;
+                expect_case_in = true;
+            }
+            cmd_pos = false;
             at_word_start = false;
             continue;
         }
@@ -451,6 +469,11 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
             enum psh_lex_status st = lex_scan_dquote(&p, b, depth + 1);
 
             if (st != PSH_LEX_OK) return st;
+            if (expect_case_word) {
+                expect_case_word = false;
+                expect_case_in = true;
+            }
+            cmd_pos = false;
             at_word_start = false;
             continue;
         }
@@ -465,6 +488,11 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
             enum psh_lex_status st = lex_scan_dollar_brace(&p, b, depth + 1, false);
 
             if (st != PSH_LEX_OK) return st;
+            if (expect_case_word) {
+                expect_case_word = false;
+                expect_case_in = true;
+            }
+            cmd_pos = false;
             at_word_start = false;
             continue;
         }
@@ -472,6 +500,11 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
             enum psh_lex_status st = lex_scan_arith(&p, b, depth + 1);
 
             if (st != PSH_LEX_OK) return st;
+            if (expect_case_word) {
+                expect_case_word = false;
+                expect_case_in = true;
+            }
+            cmd_pos = false;
             at_word_start = false;
             continue;
         }
@@ -479,6 +512,11 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
             enum psh_lex_status st = lex_scan_dollar_paren(&p, b, depth + 1);
 
             if (st != PSH_LEX_OK) return st;
+            if (expect_case_word) {
+                expect_case_word = false;
+                expect_case_in = true;
+            }
+            cmd_pos = false;
             at_word_start = false;
             continue;
         }
@@ -486,35 +524,77 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
             enum psh_lex_status st = lex_scan_backtick(&p, b);
 
             if (st != PSH_LEX_OK) return st;
+            if (expect_case_word) {
+                expect_case_word = false;
+                expect_case_in = true;
+            }
+            cmd_pos = false;
             at_word_start = false;
             continue;
         }
-        if (at_word_start) {
-            if (strncmp(p, "case", 4) == 0 && lex_word_boundary_char(p[4])) {
-                ++case_depth;
-                if (!lex_buf_push_mem(b, p, 4)) return PSH_LEX_OOM;
-                p += 4;
-                at_word_start = false;
-                continue;
+        if (*p == ' ' || *p == '\t' || *p == '\r') {
+            if (!lex_buf_push(b, *p++)) return PSH_LEX_OOM;
+            at_word_start = true;
+            continue;
+        }
+        if (*p == '\n') {
+            if (!lex_buf_push(b, *p++)) return PSH_LEX_OOM;
+            at_word_start = true;
+            if (!expect_case_word && !expect_case_in && !case_in_pat) {
+                cmd_pos = true;
             }
-            if (case_depth > 0 && strncmp(p, "in", 2) == 0 && lex_word_boundary_char(p[2])) {
+            continue;
+        }
+        if (at_word_start) {
+            if (expect_case_in && lex_match_kw(p, "in", 2)) {
+                ++case_depth;
                 case_in_pat = true;
+                expect_case_in = false;
+                cmd_pos = false;
                 if (!lex_buf_push_mem(b, p, 2)) return PSH_LEX_OOM;
                 p += 2;
                 at_word_start = false;
                 continue;
             }
-            if (case_depth > 0 && strncmp(p, "esac", 4) == 0 && lex_word_boundary_char(p[4])) {
+            if (case_depth > 0 && (cmd_pos || case_in_pat) && lex_match_kw(p, "esac", 4)) {
                 --case_depth;
                 case_in_pat = false;
+                cmd_pos = false;
                 if (!lex_buf_push_mem(b, p, 4)) return PSH_LEX_OOM;
                 p += 4;
                 at_word_start = false;
                 continue;
             }
+            if (cmd_pos && !case_in_pat) {
+                if (lex_match_kw(p, "case", 4)) {
+                    expect_case_word = true;
+                    cmd_pos = false;
+                    if (!lex_buf_push_mem(b, p, 4)) return PSH_LEX_OOM;
+                    p += 4;
+                    at_word_start = false;
+                    continue;
+                }
+                if (
+                    lex_match_kw(p, "then", 4) || lex_match_kw(p, "else", 4)
+                    || lex_match_kw(p, "elif", 4) || lex_match_kw(p, "if", 2)
+                    || lex_match_kw(p, "do", 2) || lex_match_kw(p, "while", 5)
+                    || lex_match_kw(p, "until", 5) || lex_match_kw(p, "{", 1)
+                    || lex_match_kw(p, "!", 1)
+                ) {
+                    size_t klen = 0;
+
+                    while (!lex_word_boundary_char(p[klen])) ++klen;
+                    if (!lex_buf_push_mem(b, p, klen)) return PSH_LEX_OOM;
+                    p += klen;
+                    cmd_pos = true;
+                    at_word_start = false;
+                    continue;
+                }
+            }
         }
         if (case_depth > 0 && p[0] == ';' && p[1] == ';') {
             case_in_pat = true;
+            cmd_pos = false;
             if (!lex_buf_push_mem(b, ";;", 2)) return PSH_LEX_OOM;
             p += 2;
             at_word_start = true;
@@ -523,19 +603,48 @@ static enum psh_lex_status lex_scan_dollar_paren(const char **pp, struct lex_buf
         if (*p == '(') {
             if (!case_in_pat) {
                 ++parens;
+                cmd_pos = true;
             }
-        } else if (*p == ')') {
+            if (!lex_buf_push(b, *p++)) return PSH_LEX_OOM;
+            at_word_start = true;
+            continue;
+        }
+        if (*p == ')') {
             if (case_in_pat) {
                 case_in_pat = false;
+                cmd_pos = true;
             } else {
                 --parens;
+                cmd_pos = false;
             }
+            if (!lex_buf_push(b, *p++)) return PSH_LEX_OOM;
+            at_word_start = true;
+            continue;
         }
-        if (!lex_buf_push(b, *p)) {
+        if (*p == ';' || *p == '&' || *p == '|') {
+            if (!case_in_pat) {
+                cmd_pos = true;
+            }
+            if (!lex_buf_push(b, *p++)) return PSH_LEX_OOM;
+            at_word_start = true;
+            continue;
+        }
+        if (lex_is_op_start(*p)) {
+            if (!lex_buf_push(b, *p++)) return PSH_LEX_OOM;
+            at_word_start = true;
+            continue;
+        }
+        if (expect_case_word && at_word_start) {
+            expect_case_word = false;
+            expect_case_in = true;
+        }
+        if (!case_in_pat) {
+            cmd_pos = false;
+        }
+        if (!lex_buf_push(b, *p++)) {
             return PSH_LEX_OOM;
         }
-        at_word_start = lex_word_boundary_char(*p);
-        ++p;
+        at_word_start = false;
     }
     if (parens != 0) {
         return PSH_LEX_SYNTAX;
@@ -578,13 +687,15 @@ static bool lex_parse_hdoc_delim(const char *raw, char **delim_out, bool *quoted
             continue;
         }
         if (*p == '\\' && p[1] != '\0') {
-            quoted = true;
-            if (!lex_buf_push(&b, p[1])) {
-                free(b.data);
-                return false;
+            if (!in_dq || p[1] == '$' || p[1] == '`' || p[1] == '"' || p[1] == '\\' || p[1] == '\n') {
+                quoted = true;
+                if (p[1] != '\n' && !lex_buf_push(&b, p[1])) {
+                    free(b.data);
+                    return false;
+                }
+                p += 2;
+                continue;
             }
-            p += 2;
-            continue;
         }
         if (!lex_buf_push(&b, *p++)) {
             free(b.data);

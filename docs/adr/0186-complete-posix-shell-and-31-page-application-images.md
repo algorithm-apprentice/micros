@@ -56,6 +56,11 @@ table:
   - `MICROS_VM_MAPPING_RECORD_SIZE = 896` (36 entries per process record, keeping
     `struct micros_vm_state` within 56 pages and `micros-vm-server.elf` within
     its unchanged 200-page resident budget)
+- `include/micros/vm_file.h`:
+  - Relocate `MICROS_VM_FILE_ADDRESS` from `0x40010000` (ADR-0154) to
+    `0x40020000` so the asynchronous file-backed VM slot remains cleanly above
+    the 31-page static ELF window (`0x40000000..0x4001f000`) while staying in
+    the same 2 MiB Sv39 L0 leaf page table (`0x40000000..0x40200000`).
 - `lib/runtime/application.ld`:
   - `ASSERT(__micros_user_image_end <= 0x000000004001f000, "application image exceeds thirty-one pages")`
 - `tools/application_elf_policy.py`:
@@ -64,7 +69,7 @@ table:
   `MICROS_APPLICATION_STACK_TOP` (`0x80000000`), `PT_LOAD` W^X / 3-segment
   policy, or kernel/VM/PM/VFS authority boundaries.
 
-### 2. 32 KiB Demand-Paged Guarded Main Stack and Static-Stack `fork()` Trampoline
+### 2. 32 KiB Demand-Paged Guarded Main Stack, Signal-Stack Fault Forwarding, and Static-Stack `fork()` Trampoline
 
 Static application startup provides a single 4 KiB initial stack page
 (`0x7ffff000..0x80000000`), leaving ~3.5 KiB below `argv`/`envp`/`auxv` --
@@ -73,22 +78,35 @@ recursive shell functions) or deep recursive POSIX C programs. Meanwhile,
 kernel `fork()` (`prepare_fork`) validates `sp` and writes the child `pid=0`
 IPC reply into the private writable static stack page cloned during Phase 2
 (`FORK_STATIC`) before dynamic COW regions are cloned in Phase 5
-(`FORK_DYNAMIC`).
+(`FORK_DYNAMIC`), and kernel signal delivery (`scheduler_runtime_deliver_staged_signal`)
+writes the user `sigframe` onto `sp` directly from S-mode.
 
-To lift the 4 KiB stack ceiling for all POSIX applications with zero kernel
-changes and zero extra physical memory for shallow programs:
+To lift the 4 KiB stack ceiling for all POSIX applications cleanly with zero
+extra physical memory for shallow programs:
 
 - `lib/posix/posix_crt.c` allocates a 36 KiB anonymous `mmap` region at startup
   (1 `PROT_NONE` 4 KiB guard page + 8 demand-paged RW stack pages = 32 KiB
-  usable main stack), records the idle lower portion of the static stack page
-  as `crt_static_fork_sp`, touches only the top stack page, and pivots `sp` via
-  `micros_posix_pivot_stack()` in `lib/posix/posix_pthread_ctx.S` before
-  invoking `main(argc, argv)`.
+  usable main stack), checks `mprotect()` status (unmapping and falling back to
+  the static stack on failure), records the idle lower portion of the static
+  stack page as `crt_static_fork_sp`, touches only the top stack page, and
+  pivots `sp` via `micros_posix_pivot_stack()` in `lib/posix/posix_pthread_ctx.S`
+  before invoking `main(argc, argv)`.
 - `lib/posix/posix_unistd.c` `fork()` invokes `micros_posix_fork_call()`, which
-  temporarily switches `sp` onto `crt_static_fork_sp` via
-  `micros_posix_call_on_stack()` (`lib/posix/posix_pthread_ctx.S`) across
-  `micros_application_fork()`, then restores the caller's dynamic `sp` in both
-  parent and child (also enabling `fork()` from `pthread_create()` stacks).
+  checks the caller's live `sp` and, only when running outside
+  `[MICROS_APPLICATION_STACK_BASE, MICROS_APPLICATION_STACK_TOP]` (preserving
+  async-signal safety if `fork()` is called on the static stack), temporarily
+  switches `sp` onto `crt_static_fork_sp` via `micros_posix_call_on_stack()`
+  across `micros_application_fork()`, then restores the caller's dynamic `sp` in
+  both parent and child (also enabling `fork()` from `pthread_create()` stacks).
+- `kernel/vm/vm_dynamic_syscall.c` and `kernel/scheduler/scheduler_return.c`:
+  when `scheduler_runtime_deliver_staged_signal()` translates a dynamic-range
+  stack address (`[MICROS_VM_DYNAMIC_BASE, MICROS_VM_DYNAMIC_LIMIT)`) that is
+  not yet resident (demand-zero) or is read-only (post-`fork()` COW), the kernel
+  forwards a `MICROS_EXCEPTION_STORE_PAGE_FAULT` notification to VM via
+  `micros_vm_dynamic_enqueue_vm_fault()`, preserves `thread->signal_frame_pending`
+  and `runtime->selected_context`, and retries signal-frame delivery after VM
+  resolves the page (while VM still kills the process with `SIGSEGV` if the
+  address is unmapped or hits the `PROT_NONE` guard page).
 
 ### 3. Complete the POSIX.1-2024 Shell Command Language (`user/posix_sh/`, `SOM-18`)
 
@@ -143,8 +161,8 @@ against `include/posix/` and `lib/posix/` (zero `micros/*.h` includes):
 - **Runtime and Builtins (`user/posix_sh/psh_exec.c`, `psh_builtins.c`, `psh_vars.c`)**:
   - Command substitution execution via `pipe()` + `fork()` + `psh_eval_string()`
     in child + `waitpid()` status capture.
-  - Deadlock-free here-document pipe delivery (direct write when body fits in
-    the 4096-byte pipe buffer; forked writer child for larger bodies).
+  - Deadlock-free here-document pipe delivery (direct write when body is at
+    most 2048 bytes; forked writer child for larger bodies).
   - Function registry (`sh->funcs`) with bounded call depth, saved/restored
     positional parameters (`$1..$N`, `$#`, `$*`, `$@`), `return [n]` unwinding,
     `unset [-v|-f]`, `command [-v]` (bypassing shell functions), and

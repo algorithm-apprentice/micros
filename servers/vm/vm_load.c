@@ -297,7 +297,6 @@ enum micros_vm_core_error micros_vm_fork_load_prepare(
     uint64_t parent_load_token
 )
 {
-    struct micros_vm_service_load_transaction candidate;
     uint64_t table_frames[MICROS_VM_PAGE_TABLE_FRAME_COUNT] = {0};
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX] = {0};
     enum micros_vm_core_error error;
@@ -350,15 +349,14 @@ enum micros_vm_core_error micros_vm_fork_load_prepare(
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
-    vm_core_zero_bytes(&candidate, sizeof(candidate));
-    candidate.process_reservation_token = process_reservation_token;
-    candidate.semantic_pid = semantic_pid;
-    candidate.fork_parent_load_token = parent_load_token;
-    candidate.page_count = (uint32_t)page_count;
-    vm_core_copy_bytes(candidate.table_frames, table_frames, sizeof(table_frames));
-    vm_core_copy_bytes(candidate.data_frames, data_frames, sizeof(data_frames));
     vm_core_clear_input_buffers(state);
-    state->transaction = candidate;
+    vm_core_zero_bytes(&state->transaction, sizeof(state->transaction));
+    state->transaction.process_reservation_token = process_reservation_token;
+    state->transaction.semantic_pid = semantic_pid;
+    state->transaction.fork_parent_load_token = parent_load_token;
+    state->transaction.page_count = (uint32_t)page_count;
+    vm_core_copy_bytes(state->transaction.table_frames, table_frames, sizeof(table_frames));
+    vm_core_copy_bytes(state->transaction.data_frames, data_frames, sizeof(data_frames));
     state->phase = MICROS_VM_LOADER_INPUT_COPIED;
     return MICROS_VM_CORE_OK;
 }

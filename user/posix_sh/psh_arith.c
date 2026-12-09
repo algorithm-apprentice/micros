@@ -256,6 +256,38 @@ static int64_t arith_parse_primary(struct arith_parser *st, bool eval)
     return 0;
 }
 
+static bool arith_peek_next_ident(const char *p)
+{
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+        ++p;
+    }
+    return isalpha((unsigned char)*p) || *p == '_';
+}
+
+static __attribute__((noinline)) int64_t arith_eval_prefix_incdec(
+    struct arith_parser *st,
+    bool inc,
+    bool eval
+)
+{
+    char name[64];
+    int64_t cur = 0;
+
+    if (!arith_scan_ident(st, name, sizeof(name))) {
+        st->err = PSH_ARITH_SYNTAX;
+        return 0;
+    }
+    if (eval) {
+        cur = arith_read_var(st, name);
+        if (st->err != PSH_ARITH_OK) {
+            return 0;
+        }
+        cur = inc ? (int64_t)((uint64_t)cur + 1U) : (int64_t)((uint64_t)cur - 1U);
+        (void)arith_set_var_i64(st, name, cur);
+    }
+    return cur;
+}
+
 static int64_t arith_parse_unary(struct arith_parser *st, bool eval)
 {
     arith_skip_ws(st);
@@ -266,25 +298,14 @@ static int64_t arith_parse_unary(struct arith_parser *st, bool eval)
         st->err = PSH_ARITH_SYNTAX;
         return 0;
     }
-    if ((st->p[0] == '+' && st->p[1] == '+') || (st->p[0] == '-' && st->p[1] == '-')) {
+    if (
+        ((st->p[0] == '+' && st->p[1] == '+') || (st->p[0] == '-' && st->p[1] == '-'))
+        && arith_peek_next_ident(st->p + 2)
+    ) {
         bool inc = (st->p[0] == '+');
-        char name[64];
-        int64_t cur = 0;
 
         st->p += 2;
-        if (!arith_scan_ident(st, name, sizeof(name))) {
-            st->err = PSH_ARITH_SYNTAX;
-            return 0;
-        }
-        if (eval) {
-            cur = arith_read_var(st, name);
-            if (st->err != PSH_ARITH_OK) {
-                return 0;
-            }
-            cur = inc ? (int64_t)((uint64_t)cur + 1U) : (int64_t)((uint64_t)cur - 1U);
-            (void)arith_set_var_i64(st, name, cur);
-        }
-        return cur;
+        return arith_eval_prefix_incdec(st, inc, eval);
     }
     if (*st->p == '+' || *st->p == '-' || *st->p == '!' || *st->p == '~') {
         char op = *st->p++;

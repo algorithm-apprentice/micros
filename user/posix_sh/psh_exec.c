@@ -243,13 +243,15 @@ static void exe_write_all_fd(int fd, const char *buf, size_t len)
 static __attribute__((noinline)) bool exe_apply_heredoc(
     struct psh_shell *sh,
     const struct psh_redir *redir,
-    struct exe_redir_save *save
+    struct exe_redir_save *save,
+    bool track_in_shell
 )
 {
     char *expanded = NULL;
     const char *body;
     size_t blen;
     int pfd[2];
+    pid_t wpid = -1;
 
     if (redir->kind == PSH_REDIR_HEREDOC) {
         struct psh_expand_env env = exe_make_env(sh);
@@ -264,6 +266,20 @@ static __attribute__((noinline)) bool exe_apply_heredoc(
         body = redir->target;
     }
     blen = strlen(body);
+    if (blen > 2048U) {
+        if (save != NULL) {
+            if (save->hdoc_pid_count >= PSH_REDIR_SAVE_CAP) {
+                free(expanded);
+                return false;
+            }
+        } else if (track_in_shell) {
+            psh_jobs_reap_hdocs(sh, false);
+            if (sh->exec_hdoc_count >= PSH_REDIR_SAVE_CAP) {
+                free(expanded);
+                return false;
+            }
+        }
+    }
     if (pipe(pfd) != 0) {
         free(expanded);
         return false;
@@ -272,8 +288,6 @@ static __attribute__((noinline)) bool exe_apply_heredoc(
         exe_write_all_fd(pfd[1], body, blen);
         (void)close(pfd[1]);
     } else {
-        pid_t wpid;
-
         (void)fflush(stdout);
         (void)fflush(stderr);
         wpid = fork();
@@ -290,17 +304,29 @@ static __attribute__((noinline)) bool exe_apply_heredoc(
             _exit(0);
         }
         (void)close(pfd[1]);
-        if (save != NULL && save->hdoc_pid_count < PSH_REDIR_SAVE_CAP) {
-            save->hdoc_pids[save->hdoc_pid_count++] = wpid;
-        }
     }
     free(expanded);
     if (pfd[0] != redir->fd) {
         if (dup2(pfd[0], redir->fd) < 0) {
             (void)close(pfd[0]);
+            if (wpid > 0) {
+                int st = 0;
+
+                while (waitpid(wpid, &st, 0) < 0 && errno == EINTR) {
+                }
+            }
             return false;
         }
         (void)close(pfd[0]);
+    }
+    if (wpid > 0) {
+        if (save != NULL) {
+            save->hdoc_pids[save->hdoc_pid_count++] = wpid;
+        } else if (track_in_shell) {
+            sh->exec_hdocs[sh->exec_hdoc_count].pid = wpid;
+            sh->exec_hdocs[sh->exec_hdoc_count].fd = redir->fd;
+            ++sh->exec_hdoc_count;
+        }
     }
     return true;
 }
@@ -309,7 +335,8 @@ static __attribute__((noinline)) bool exe_apply_redirs(
     struct psh_shell *sh,
     const struct psh_redir *redirs,
     size_t count,
-    struct exe_redir_save *save
+    struct exe_redir_save *save,
+    bool track_in_shell
 )
 {
     struct psh_expand_env env = exe_make_env(sh);
@@ -328,7 +355,10 @@ static __attribute__((noinline)) bool exe_apply_redirs(
         int target_fd = redirs[i].fd;
 
         if (redirs[i].kind == PSH_REDIR_HEREDOC || redirs[i].kind == PSH_REDIR_HEREDOC_LIT) {
-            if (exe_save_fd(save, target_fd) != 0 || !exe_apply_heredoc(sh, &redirs[i], save)) {
+            if (
+                exe_save_fd(save, target_fd) != 0
+                || !exe_apply_heredoc(sh, &redirs[i], save, track_in_shell)
+            ) {
                 exe_restore_redirs(save);
                 return false;
             }
@@ -400,7 +430,13 @@ static __attribute__((noinline)) bool exe_apply_redirs(
     return true;
 }
 
-__attribute__((noinline)) int psh_exec_file_direct(struct psh_shell *sh, int argc, char **argv, char **envp)
+static __attribute__((noinline)) int exe_exec_file_with_path(
+    const struct psh_shell *sh,
+    int argc,
+    char **argv,
+    char **envp,
+    bool default_path
+)
 {
     const char *cmd;
     const char *path_env;
@@ -425,7 +461,7 @@ __attribute__((noinline)) int psh_exec_file_direct(struct psh_shell *sh, int arg
     if (candidate == NULL) {
         return 126;
     }
-    path_env = psh_var_get(sh, "PATH");
+    path_env = default_path ? "/bin:/sbin" : psh_var_get(sh, "PATH");
     if (path_env == NULL || path_env[0] == '\0') {
         path_env = "/bin:/sbin";
     }
@@ -475,7 +511,16 @@ next_entry:
     return saved_err == ENOENT ? 127 : 126;
 }
 
-__attribute__((noinline)) char *psh_find_in_path(const struct psh_shell *sh, const char *cmd)
+__attribute__((noinline)) int psh_exec_file_direct(struct psh_shell *sh, int argc, char **argv, char **envp)
+{
+    return exe_exec_file_with_path(sh, argc, argv, envp, false);
+}
+
+__attribute__((noinline)) char *psh_find_in_path(
+    const struct psh_shell *sh,
+    const char *cmd,
+    bool default_path
+)
 {
     const char *path_env;
     const char *p;
@@ -495,7 +540,7 @@ __attribute__((noinline)) char *psh_find_in_path(const struct psh_shell *sh, con
     if (candidate == NULL) {
         return NULL;
     }
-    path_env = psh_var_get(sh, "PATH");
+    path_env = default_path ? "/bin:/sbin" : psh_var_get(sh, "PATH");
     if (path_env == NULL || path_env[0] == '\0') {
         path_env = "/bin:/sbin";
     }
@@ -536,7 +581,12 @@ next_dir:
     return NULL;
 }
 
-__attribute__((noinline)) int psh_exec_external_cmd(struct psh_shell *sh, int argc, char **argv)
+__attribute__((noinline)) int psh_exec_external_cmd(
+    struct psh_shell *sh,
+    int argc,
+    char **argv,
+    bool default_path
+)
 {
     char **envp = psh_vars_build_envp(sh, NULL, NULL, 0, 8);
     pid_t pid;
@@ -560,7 +610,7 @@ __attribute__((noinline)) int psh_exec_external_cmd(struct psh_shell *sh, int ar
             }
         }
         psh_jobs_prepare_child(sh, false);
-        _exit(psh_exec_file_direct(sh, argc, argv, envp));
+        _exit(exe_exec_file_with_path(sh, argc, argv, envp, default_path));
     }
     if (sh->interactive) {
         (void)setpgid(pid, pid);
@@ -664,7 +714,7 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
         if (node->redir_count > 0) {
             struct exe_redir_save *save = (struct exe_redir_save *)calloc(1, sizeof(*save));
 
-            if (save == NULL || !exe_apply_redirs(sh, node->redirs, node->redir_count, save)) {
+            if (save == NULL || !exe_apply_redirs(sh, node->redirs, node->redir_count, save, false)) {
                 status = 1;
             } else {
                 exe_restore_redirs(save);
@@ -721,6 +771,8 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
             struct exe_redir_save *save = NULL;
             char **old_vals = NULL;
             bool *had_old = NULL;
+            bool *was_exp = NULL;
+            size_t saved_count = 0;
 
             if (node->redir_count > 0) {
                 if (!is_exec) {
@@ -732,7 +784,7 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
                         return 1;
                     }
                 }
-                if (!exe_apply_redirs(sh, node->redirs, node->redir_count, save)) {
+                if (!exe_apply_redirs(sh, node->redirs, node->redir_count, save, is_exec && !in_child)) {
                     free(save);
                     psh_free_strv(as_names, as_count);
                     psh_free_strv(as_vals, as_count);
@@ -741,27 +793,80 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
                 }
             }
             if (as_count > 0) {
-                old_vals = (char **)calloc(as_count, sizeof(char *));
-                had_old = (bool *)calloc(as_count, sizeof(bool));
-                if (old_vals != NULL && had_old != NULL) {
+                if (is_special) {
+                    /* POSIX 2.9.1: prefix assignments persist for special builtins. */
+                    for (size_t i = 0; i < as_count; ++i) {
+                        if (!psh_var_set(sh, as_names[i], as_vals[i], is_exec)) {
+                            if (save != NULL) {
+                                exe_restore_redirs(save);
+                                free(save);
+                            }
+                            psh_free_strv(as_names, as_count);
+                            psh_free_strv(as_vals, as_count);
+                            psh_free_strv(argv, argc);
+                            if (!sh->interactive) {
+                                sh->exit_requested = true;
+                                sh->exit_code = 1;
+                            }
+                            return 1;
+                        }
+                    }
+                } else {
+                    /* POSIX 2.9.1: temporary exported assignments for functions and regular builtins. */
+                    old_vals = (char **)calloc(as_count, sizeof(char *));
+                    had_old = (bool *)calloc(as_count, sizeof(bool));
+                    was_exp = (bool *)calloc(as_count, sizeof(bool));
+                    if (old_vals == NULL || had_old == NULL || was_exp == NULL) {
+                        free(old_vals);
+                        free(had_old);
+                        free(was_exp);
+                        if (save != NULL) {
+                            exe_restore_redirs(save);
+                            free(save);
+                        }
+                        psh_free_strv(as_names, as_count);
+                        psh_free_strv(as_vals, as_count);
+                        psh_free_strv(argv, argc);
+                        return 1;
+                    }
                     for (size_t i = 0; i < as_count; ++i) {
                         const char *cur = psh_var_get(sh, as_names[i]);
 
+                        was_exp[i] = psh_var_is_exported(sh, as_names[i]);
                         if (cur != NULL) {
                             had_old[i] = true;
                             old_vals[i] = strdup(cur);
-                        }
-                        if (!psh_var_set(sh, as_names[i], as_vals[i], is_exec)) {
-                            for (size_t k = i; k > 0; --k) {
-                                if (had_old[k - 1U] && old_vals[k - 1U] != NULL) {
-                                    (void)psh_var_set(sh, as_names[k - 1U], old_vals[k - 1U], false);
-                                } else {
-                                    (void)psh_var_unset(sh, as_names[k - 1U]);
+                            if (old_vals[i] == NULL) {
+                                for (size_t k = saved_count; k > 0; --k) {
+                                    size_t idx = k - 1U;
+
+                                    psh_var_restore(sh, as_names[idx], had_old[idx], old_vals[idx], was_exp[idx]);
+                                    free(old_vals[idx]);
                                 }
-                                free(old_vals[k - 1U]);
+                                free(old_vals);
+                                free(had_old);
+                                free(was_exp);
+                                if (save != NULL) {
+                                    exe_restore_redirs(save);
+                                    free(save);
+                                }
+                                psh_free_strv(as_names, as_count);
+                                psh_free_strv(as_vals, as_count);
+                                psh_free_strv(argv, argc);
+                                return 1;
+                            }
+                        }
+                        if (!psh_var_set(sh, as_names[i], as_vals[i], true)) {
+                            free(old_vals[i]);
+                            for (size_t k = saved_count; k > 0; --k) {
+                                size_t idx = k - 1U;
+
+                                psh_var_restore(sh, as_names[idx], had_old[idx], old_vals[idx], was_exp[idx]);
+                                free(old_vals[idx]);
                             }
                             free(old_vals);
                             free(had_old);
+                            free(was_exp);
                             if (save != NULL) {
                                 exe_restore_redirs(save);
                                 free(save);
@@ -771,26 +876,24 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
                             psh_free_strv(argv, argc);
                             return 1;
                         }
+                        saved_count = i + 1U;
                     }
                 }
             }
             status = func_body != NULL
                 ? exe_run_function(sh, func_body, (int)argc, argv)
                 : psh_run_builtin(sh, (int)argc, argv);
-            if (as_count > 0 && old_vals != NULL && had_old != NULL) {
-                for (size_t i = as_count; i > 0; --i) {
+            if (!is_special && saved_count > 0) {
+                for (size_t i = saved_count; i > 0; --i) {
                     size_t idx = i - 1U;
 
-                    if (had_old[idx] && old_vals[idx] != NULL) {
-                        (void)psh_var_set(sh, as_names[idx], old_vals[idx], false);
-                    } else {
-                        (void)psh_var_unset(sh, as_names[idx]);
-                    }
+                    psh_var_restore(sh, as_names[idx], had_old[idx], old_vals[idx], was_exp[idx]);
                     free(old_vals[idx]);
                 }
             }
             free(old_vals);
             free(had_old);
+            free(was_exp);
             if (save != NULL) {
                 exe_restore_redirs(save);
                 free(save);
@@ -808,7 +911,7 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
         pid_t pid;
 
         if (in_child) {
-            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL)) {
+            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL, false)) {
                 _exit(1);
             }
             _exit(psh_exec_file_direct(sh, (int)argc, argv, envp));
@@ -834,7 +937,7 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
                 }
             }
             psh_jobs_prepare_child(sh, false);
-            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL)) {
+            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL, false)) {
                 _exit(1);
             }
             _exit(psh_exec_file_direct(sh, (int)argc, argv, envp));
@@ -1078,7 +1181,7 @@ int psh_exec_node(struct psh_shell *sh, const struct psh_node *node)
         && node->redir_count > 0
     ) {
         save = (struct exe_redir_save *)calloc(1, sizeof(*save));
-        if (save == NULL || !exe_apply_redirs(sh, node->redirs, node->redir_count, save)) {
+        if (save == NULL || !exe_apply_redirs(sh, node->redirs, node->redir_count, save, false)) {
             free(save);
             sh->last_status = 1;
             if (sh->opt_errexit && !sh->in_condition && !sh->exit_requested) {
@@ -1179,7 +1282,7 @@ int psh_exec_node(struct psh_shell *sh, const struct psh_node *node)
                 }
             }
             psh_jobs_prepare_child(sh, false);
-            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL)) {
+            if (!exe_apply_redirs(sh, node->redirs, node->redir_count, NULL, true)) {
                 _exit(1);
             }
             status = psh_exec_node(sh, node->u.subshell.body);
@@ -1187,6 +1290,7 @@ int psh_exec_node(struct psh_shell *sh, const struct psh_node *node)
                 status = sh->exit_code;
             }
             psh_trap_run_exit(sh);
+            psh_jobs_reap_hdocs(sh, true);
             _exit(sh->exit_requested ? sh->exit_code : status);
         } else {
             if (sh->interactive) {

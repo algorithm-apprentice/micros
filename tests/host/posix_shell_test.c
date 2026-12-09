@@ -743,6 +743,147 @@ static bool test_randomized_parser_fuzz(void)
     return true;
 }
 
+static bool test_review_regressions(void)
+{
+    struct psh_shell sh = {0};
+    char *pos_args[] = {
+        "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "tenval"
+    };
+    struct psh_expand_env env = {
+        .get_var = mock_shell_get_var,
+        .set_var = mock_shell_set_var,
+        .cmd_subst = mock_cmd_subst,
+        .ctx = &sh,
+        .arg0 = "sh",
+        .argc = 10,
+        .argv = pos_args,
+    };
+    int64_t val = 0;
+    char *s = NULL;
+    char **fields = NULL;
+    size_t nfields = 0;
+    bool unbound = false;
+    struct psh_node *root = NULL;
+
+    /* Unary double negation / double plus on numbers (--5 -> 5, ++5 -> 5) while ++x still increments. */
+    EXPECT_TRUE(psh_var_set(&sh, "x", "-5", false));
+    EXPECT_TRUE(psh_eval_arith("--5", &env, &val) == PSH_ARITH_OK && val == 5);
+    EXPECT_TRUE(psh_eval_arith("++5", &env, &val) == PSH_ARITH_OK && val == 5);
+    EXPECT_TRUE(psh_eval_arith("- -5", &env, &val) == PSH_ARITH_OK && val == 5);
+    EXPECT_TRUE(psh_eval_arith("++x", &env, &val) == PSH_ARITH_OK && val == -4);
+    EXPECT_TRUE(psh_expand_single("$((-$x))", &env, &s, &unbound) && strcmp(s, "4") == 0);
+    free(s);
+
+    /* Nested double-quoted parameter expansion preserves quoting and single quotes literally. */
+    EXPECT_TRUE(psh_var_set(&sh, "FOO", "a  b", false));
+    EXPECT_TRUE(psh_var_set(&sh, "X", "don't", false));
+    {
+        char *w1[] = {"\"${UNSET:-\"$FOO\"}\""};
+        char *w2[] = {"\"${UNSET:-\"*.txt\"}\""};
+
+        EXPECT_TRUE(psh_expand_words(w1, 1, &env, &fields, &nfields, &unbound));
+        EXPECT_TRUE(nfields == 1 && strcmp(fields[0], "a  b") == 0);
+        psh_free_strv(fields, nfields);
+        EXPECT_TRUE(psh_expand_words(w2, 1, &env, &fields, &nfields, &unbound));
+        EXPECT_TRUE(nfields == 1 && strcmp(fields[0], "*.txt") == 0);
+        psh_free_strv(fields, nfields);
+    }
+    EXPECT_TRUE(psh_expand_single("\"${X#don'}\"", &env, &s, &unbound) && strcmp(s, "t") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("\"${Y:=don't}\"", &env, &s, &unbound) && strcmp(s, "don't") == 0);
+    free(s);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "Y"), "don't") == 0);
+
+    /* Multi-digit positional parameters: ${10}, ${#10}, ${10:-def}, ${11:-fallback}. */
+    EXPECT_TRUE(psh_expand_single("${10}", &env, &s, &unbound) && strcmp(s, "tenval") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${#10}", &env, &s, &unbound) && strcmp(s, "6") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${10:-def}", &env, &s, &unbound) && strcmp(s, "tenval") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${11:-fallback}", &env, &s, &unbound) && strcmp(s, "fallback") == 0);
+    free(s);
+
+    /* Invalid braced parameter forms fail with fatal_error = true. */
+    {
+        static const char *const bad_braced[] = {
+            "${}", "${/}", "${FOO:x}", "${#FOO:-bar}", "${10x}", "${#10:-x}"
+        };
+
+        for (size_t i = 0; i < sizeof(bad_braced) / sizeof(bad_braced[0]); ++i) {
+            env.fatal_error = false;
+            EXPECT_TRUE(!psh_expand_single(bad_braced[i], &env, &s, &unbound) && env.fatal_error);
+            free(s);
+            s = NULL;
+        }
+    }
+
+    /* Unterminated expansions inside here-documents fail with fatal_error = true. */
+    {
+        static const char *const bad_hdocs[] = {
+            "${UNSET\n",
+            "${A:-${B}\n",
+            "$((1+2\n",
+            "$(( (1+2))\n",
+            "$(echo hi\n",
+            "$( (echo hi)\n",
+            "`echo hi\n",
+        };
+
+        for (size_t i = 0; i < sizeof(bad_hdocs) / sizeof(bad_hdocs[0]); ++i) {
+            env.fatal_error = false;
+            EXPECT_TRUE(!psh_expand_heredoc(bad_hdocs[i], &env, &s, &unbound) && env.fatal_error);
+            free(s);
+            s = NULL;
+        }
+    }
+    env.fatal_error = false;
+
+    /* Command substitution scanner tracks command position so 'case'/'in' args and nested loops work. */
+    EXPECT_TRUE(psh_parse_string("echo $(echo case in foo)", &root) == PSH_PARSE_OK);
+    EXPECT_TRUE(
+        root != NULL
+        && root->kind == PSH_NODE_SIMPLE
+        && root->u.simple.word_count == 2
+        && strcmp(root->u.simple.words[1], "$(echo case in foo)") == 0
+    );
+    psh_node_free(root);
+    root = NULL;
+
+    EXPECT_TRUE(
+        psh_parse_string("echo $(case x in x) for i in a b; do echo $i; done ;; esac)", &root)
+        == PSH_PARSE_OK
+    );
+    EXPECT_TRUE(root != NULL && root->kind == PSH_NODE_SIMPLE && root->u.simple.word_count == 2);
+    psh_node_free(root);
+    root = NULL;
+
+    /* Double-quoted backslash in here-doc delimiter stays literal when not before $ ` " \ */
+    EXPECT_TRUE(
+        psh_parse_string("cat <<\"E\\X\"\nhello\nE\\X\n", &root) == PSH_PARSE_OK
+        && root != NULL
+        && root->kind == PSH_NODE_SIMPLE
+        && root->redir_count == 1
+        && root->redirs[0].kind == PSH_REDIR_HEREDOC_LIT
+        && strcmp(root->redirs[0].target, "hello\n") == 0
+    );
+    psh_node_free(root);
+    root = NULL;
+
+    /* Variable restore preserves exported bit and unset rejects invalid names. */
+    EXPECT_TRUE(psh_var_set(&sh, "TMPV", "orig", false));
+    EXPECT_TRUE(!psh_var_is_exported(&sh, "TMPV"));
+    EXPECT_TRUE(psh_var_set(&sh, "TMPV", "temp", true));
+    EXPECT_TRUE(psh_var_is_exported(&sh, "TMPV"));
+    psh_var_restore(&sh, "TMPV", true, "orig", false);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "TMPV"), "orig") == 0 && !psh_var_is_exported(&sh, "TMPV"));
+    EXPECT_TRUE(!psh_var_unset(&sh, "1BAD"));
+    EXPECT_TRUE(!psh_func_unset(&sh, "1BAD"));
+
+    psh_vars_free(&sh);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -752,6 +893,7 @@ int main(void)
         || !test_vars_export_unset()
         || !test_som18_grammar_and_heredocs()
         || !test_arith_and_advanced_expansions()
+        || !test_review_regressions()
         || !test_randomized_arith_fuzz()
         || !test_randomized_parser_fuzz()
     ) {

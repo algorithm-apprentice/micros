@@ -268,7 +268,9 @@ static __attribute__((noinline)) int blt_export(struct psh_shell *sh, int argc, 
             memcpy(name, argv[i], nlen);
             name[nlen] = '\0';
             if (!psh_var_set(sh, name, eq + 1, true)) {
-                (void)fprintf(stderr, "sh: export: %s: bad variable name\n", name);
+                if (!psh_var_is_readonly(sh, name)) {
+                    (void)fprintf(stderr, "sh: export: %s: bad variable name\n", name);
+                }
                 rc = 1;
             }
             free(name);
@@ -695,9 +697,25 @@ static __attribute__((noinline)) int blt_readonly(struct psh_shell *sh, int argc
     return rc;
 }
 
+static bool blt_is_reserved_word(const char *name)
+{
+    static const char *const kws[] = {
+        "if", "then", "elif", "else", "fi", "while", "until", "do", "done",
+        "for", "case", "esac", "in", "{", "}", "!",
+    };
+
+    for (size_t i = 0; i < sizeof(kws) / sizeof(kws[0]); ++i) {
+        if (strcmp(name, kws[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static __attribute__((noinline)) int blt_command(struct psh_shell *sh, int argc, char **argv)
 {
     bool describe = false;
+    bool default_path = false;
     int i = 1;
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
@@ -709,6 +727,7 @@ static __attribute__((noinline)) int blt_command(struct psh_shell *sh, int argc,
             describe = true;
             ++i;
         } else if (strcmp(argv[i], "-p") == 0) {
+            default_path = true;
             ++i;
         } else {
             (void)fprintf(stderr, "sh: command: unknown option %s\n", argv[i]);
@@ -722,11 +741,11 @@ static __attribute__((noinline)) int blt_command(struct psh_shell *sh, int argc,
         const char *name = argv[i];
         char *resolved;
 
-        if (psh_is_builtin(name) || psh_func_get(sh, name) != NULL) {
+        if (blt_is_reserved_word(name) || psh_is_builtin(name) || psh_func_get(sh, name) != NULL) {
             (void)printf("%s\n", name);
             return fflush(stdout) == 0 ? 0 : 1;
         }
-        resolved = psh_find_in_path(sh, name);
+        resolved = psh_find_in_path(sh, name, default_path);
         if (resolved != NULL) {
             (void)printf("%s\n", resolved);
             free(resolved);
@@ -737,7 +756,7 @@ static __attribute__((noinline)) int blt_command(struct psh_shell *sh, int argc,
     if (psh_is_builtin(argv[i])) {
         return psh_run_builtin(sh, argc - i, argv + i);
     }
-    return psh_exec_external_cmd(sh, argc - i, argv + i);
+    return psh_exec_external_cmd(sh, argc - i, argv + i, default_path);
 }
 
 bool psh_is_special_builtin(const char *name)
@@ -819,11 +838,21 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
         int i = 1;
         int rc = 0;
 
-        if (i < argc && strcmp(argv[i], "-f") == 0) {
-            unset_func = true;
-            ++i;
-        } else if (i < argc && strcmp(argv[i], "-v") == 0) {
-            ++i;
+        while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+            if (strcmp(argv[i], "--") == 0) {
+                ++i;
+                break;
+            }
+            if (strcmp(argv[i], "-f") == 0) {
+                unset_func = true;
+                ++i;
+            } else if (strcmp(argv[i], "-v") == 0) {
+                unset_func = false;
+                ++i;
+            } else {
+                (void)fprintf(stderr, "sh: unset: unknown option %s\n", argv[i]);
+                return 2;
+            }
         }
         for (; i < argc; ++i) {
             if (unset_func) {

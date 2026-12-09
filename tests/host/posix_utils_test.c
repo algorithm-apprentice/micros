@@ -554,6 +554,30 @@ static bool test_applet_regressions(void)
             if (pu_cmd_tr(5, av_tr_s3) == 0) goto fail_log;
         }
 
+        /* ln -s and ln -sf symlink creation and replacement */
+        {
+            char ln_path[512];
+            char ln_target[256];
+            ssize_t rlen;
+            char *av_lns[] = {"ln", "-s", p2, ln_path, NULL};
+            char *av_lnsf[] = {"ln", "-sf", "/bin/putils", ln_path, NULL};
+
+            (void)snprintf(ln_path, sizeof(ln_path), "%s/sym_link", root);
+            reset_getopt();
+            if (pu_cmd_ln(4, av_lns) != 0) goto fail_log;
+            rlen = readlink(ln_path, ln_target, sizeof(ln_target) - 1U);
+            if (rlen < 0) goto fail_log;
+            ln_target[rlen] = '\0';
+            if (strcmp(ln_target, p2) != 0) goto fail_log;
+            reset_getopt();
+            if (pu_cmd_ln(4, av_lnsf) != 0) goto fail_log;
+            rlen = readlink(ln_path, ln_target, sizeof(ln_target) - 1U);
+            if (rlen < 0) goto fail_log;
+            ln_target[rlen] = '\0';
+            if (strcmp(ln_target, "/bin/putils") != 0) goto fail_log;
+            (void)unlink(ln_path);
+        }
+
         if (
             run_capturing_stdout(pu_cmd_tail, 4, av_tail_neg, out_file, captured, sizeof(captured)) != 0
             || strcmp(captured, "beta\ngamma\n") != 0

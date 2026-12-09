@@ -37,6 +37,11 @@ struct psh_job {
     char *command;
 };
 
+struct psh_exec_hdoc {
+    pid_t pid;
+    int fd;
+};
+
 struct psh_shell {
     struct psh_var *vars;
     size_t var_count;
@@ -48,6 +53,9 @@ struct psh_shell {
 
     struct psh_job jobs[PSH_JOB_CAP];
     int next_job_id;
+
+    struct psh_exec_hdoc exec_hdocs[PSH_REDIR_SAVE_CAP];
+    size_t exec_hdoc_count;
 
     char *traps[NSIG];
     bool in_trap;
@@ -85,6 +93,14 @@ const char *psh_var_get(const struct psh_shell *sh, const char *name);
 bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool mark_export);
 bool psh_var_unset(struct psh_shell *sh, const char *name);
 bool psh_var_export(struct psh_shell *sh, const char *name);
+bool psh_var_is_exported(const struct psh_shell *sh, const char *name);
+void psh_var_restore(
+    struct psh_shell *sh,
+    const char *name,
+    bool had_value,
+    const char *old_value,
+    bool was_exported
+);
 bool psh_var_readonly(struct psh_shell *sh, const char *name);
 bool psh_var_is_readonly(const struct psh_shell *sh, const char *name);
 bool psh_func_set(struct psh_shell *sh, const char *name, const struct psh_node *body);
@@ -106,6 +122,7 @@ void psh_jobs_free(struct psh_shell *sh);
 void psh_jobs_prepare_child(struct psh_shell *sh, bool is_bg_non_interactive);
 int psh_job_add(struct psh_shell *sh, pid_t pgid, pid_t pid, const char *cmd);
 void psh_jobs_reap_nonblocking(struct psh_shell *sh, bool print_done);
+void psh_jobs_reap_hdocs(struct psh_shell *sh, bool exiting);
 int psh_job_wait_foreground(struct psh_shell *sh, pid_t pgid, pid_t last_pid, const char *cmd);
 int psh_job_wait_pid(struct psh_shell *sh, pid_t target_pid);
 struct psh_job *psh_job_find(struct psh_shell *sh, const char *spec);
@@ -124,8 +141,8 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv);
 int psh_exec_node(struct psh_shell *sh, const struct psh_node *node);
 int psh_eval_string(struct psh_shell *sh, const char *script);
 int psh_exec_file_direct(struct psh_shell *sh, int argc, char **argv, char **envp);
-int psh_exec_external_cmd(struct psh_shell *sh, int argc, char **argv);
-char *psh_find_in_path(const struct psh_shell *sh, const char *cmd);
+int psh_exec_external_cmd(struct psh_shell *sh, int argc, char **argv, bool default_path);
+char *psh_find_in_path(const struct psh_shell *sh, const char *cmd, bool default_path);
 char *psh_read_fd_all(int fd);
 
 #endif

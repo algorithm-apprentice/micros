@@ -222,7 +222,14 @@ enum micros_application_client_error micros_posix_fork_call(
     struct micros_application_pm_result *out
 )
 {
-    if (crt_static_fork_sp != 0) {
+    uintptr_t cur_sp = 0;
+
+    __asm__ volatile("mv %0, sp" : "=r"(cur_sp));
+    if (
+        crt_static_fork_sp != 0
+        && (cur_sp < (uintptr_t)MICROS_APPLICATION_STACK_BASE
+            || cur_sp > (uintptr_t)MICROS_APPLICATION_STACK_TOP)
+    ) {
         return (enum micros_application_client_error)micros_posix_call_on_stack(
             crt_static_fork_sp, crt_fork_trampoline, out
         );
@@ -286,11 +293,20 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     ) {
         struct micros_application_vm_result prot_res = {0};
 
-        (void)micros_application_mprotect(stack_res.address, 4096, 0, &prot_res);
-        crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
-        stack_top = (uintptr_t)(stack_res.address + CRT_MAIN_STACK_TOTAL) & ~(uintptr_t)15U;
-        *(volatile uint8_t *)(stack_top - 16U) = 0;
-        micros_posix_pivot_stack(argc, argv, stack_top, crt_enter_main);
+        if (
+            micros_application_mprotect(stack_res.address, 4096, 0, &prot_res)
+                == MICROS_APPLICATION_CLIENT_OK
+            && prot_res.result == MICROS_VM_USER_RESULT_OK
+        ) {
+            crt_static_fork_sp = (cur_sp - 64U) & ~(uintptr_t)15U;
+            stack_top = (uintptr_t)(stack_res.address + CRT_MAIN_STACK_TOTAL) & ~(uintptr_t)15U;
+            *(volatile uint8_t *)(stack_top - 16U) = 0;
+            micros_posix_pivot_stack(argc, argv, stack_top, crt_enter_main);
+        } else {
+            struct micros_application_vm_result unmap_res = {0};
+
+            (void)micros_application_munmap(stack_res.address, CRT_MAIN_STACK_TOTAL, &unmap_res);
+        }
     }
     crt_enter_main(argc, argv);
 }
