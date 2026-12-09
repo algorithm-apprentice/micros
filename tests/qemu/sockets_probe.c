@@ -439,8 +439,11 @@ static void test_inet_tcp_and_exec(void)
 
     struct sockaddr_in caddr;
     socklen_t clen = (socklen_t)sizeof(caddr);
-    int acc = accept4(srv, (struct sockaddr *)&caddr, &clen, SOCK_CLOEXEC);
-    CHECK(acc >= 0 && (fcntl(acc, F_GETFD) & FD_CLOEXEC) != 0
+    int acc = accept4(
+        srv, (struct sockaddr *)&caddr, &clen, SOCK_CLOEXEC | SOCK_CLOFORK | SOCK_NONBLOCK
+    );
+    CHECK(acc >= 0 && fcntl(acc, F_GETFD) == (FD_CLOEXEC | FD_CLOFORK)
+          && (fcntl(acc, F_GETFL) & O_NONBLOCK) != 0
           && caddr.sin_family == AF_INET && caddr.sin_port != 0);
     close(acc);
     close(nbc);

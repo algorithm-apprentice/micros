@@ -546,7 +546,101 @@ static bool check_mfs_mutations_and_fifo(bool write)
                 return false;
             }
         }
+        /* Persist dirfd utimensat + linkat(0 vs AT_SYMLINK_FOLLOW) across cold reboot! */
+        {
+            uint32_t d_fd;
+            struct micros_vfs_utimens ut = {
+                .atime_ns = UINT64_C(1700000101000000123),
+                .mtime_ns = UINT64_C(1700000102000000456),
+                .ctime_ns = UINT64_C(1700000102000000456),
+                .flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET,
+            };
+            struct micros_vfs_stat_info si = {0};
+
+            if (
+                micros_application_open(
+                    &client, "/mfsops", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0, &reply
+                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+            ) {
+                return false;
+            }
+            d_fd = reply.descriptor;
+            if (
+                micros_application_utimensat(&client, true, d_fd, "final", false, &ut, &reply)
+                    != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+                || micros_application_linkat(
+                    &client, true, d_fd, "slink", true, d_fd, "hlink_sym", true, &reply
+                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+                || micros_application_linkat(
+                    &client, true, d_fd, "slink", true, d_fd, "hlink_tgt", false, &reply
+                ) != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+                || micros_application_statat_info(&client, true, d_fd, "final", false, &si, &reply)
+                    != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+                || si.atime_ns != UINT64_C(1700000101000000123)
+                || si.mtime_ns != UINT64_C(1700000102000000456)
+                || si.nlink != 2U
+                || micros_application_close(d_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+                || reply.result != MICROS_VFS_RESULT_OK
+            ) {
+                return false;
+            }
+        }
         return true;
+    }
+
+    /* Verify persisted dirfd timestamps, linkat(0 vs AT_SYMLINK_FOLLOW), and fchdir across reboot! */
+    {
+        uint32_t root_fd;
+        uint32_t d_fd;
+        struct micros_vfs_stat_info si_final = {0};
+        struct micros_vfs_stat_info si_htgt = {0};
+        struct micros_vfs_stat_info si_hsym = {0};
+
+        if (
+            micros_application_open(
+                &client, "/", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0, &reply
+            ) != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+        ) {
+            return false;
+        }
+        root_fd = reply.descriptor;
+        if (
+            micros_application_openat(
+                &client, true, root_fd, "mfsops",
+                MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0, &reply
+            ) != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+        ) {
+            return false;
+        }
+        d_fd = reply.descriptor;
+        if (
+            micros_application_fchdir(d_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || reply.result != MICROS_VFS_RESULT_OK
+            || micros_application_statat_info(&client, false, 0, "final", false, &si_final, &reply)
+                != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+            || si_final.atime_ns != UINT64_C(1700000101000000123)
+            || si_final.mtime_ns != UINT64_C(1700000102000000456)
+            || si_final.nlink != 2U
+            || micros_application_statat_info(&client, true, d_fd, "hlink_tgt", true, &si_htgt, &reply)
+                != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+            || si_htgt.ino != si_final.ino || si_htgt.nlink != 2U
+            || micros_application_statat_info(&client, true, d_fd, "hlink_sym", true, &si_hsym, &reply)
+                != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+            || (si_hsym.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_VFS_MODE_SYMLINK
+            || si_hsym.nlink != 2U
+            || micros_application_unlinkat(&client, true, d_fd, "hlink_sym", false, &reply)
+                != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+            || micros_application_unlinkat(&client, true, d_fd, "hlink_tgt", false, &reply)
+                != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
+            || micros_application_fchdir(root_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || reply.result != MICROS_VFS_RESULT_OK
+            || micros_application_close(d_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || reply.result != MICROS_VFS_RESULT_OK
+            || micros_application_close(root_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
+            || reply.result != MICROS_VFS_RESULT_OK
+        ) {
+            return false;
+        }
     }
 
     /* Verify persisted mutations, FIFO, and symlink across reboot, then clean up! */
