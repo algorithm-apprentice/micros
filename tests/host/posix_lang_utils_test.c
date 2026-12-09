@@ -1,0 +1,301 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "user/posix_lang_utils/lu_core.h"
+
+#include <fcntl.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int g_failures = 0;
+
+#define EXPECT_TRUE(cond)                                                                      \
+    do {                                                                                       \
+        if (!(cond)) {                                                                         \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                    \
+            ++g_failures;                                                                      \
+        }                                                                                      \
+    } while (0)
+
+#define EXPECT_STR_EQ(got, want)                                                               \
+    do {                                                                                       \
+        if (strcmp((got), (want)) != 0) {                                                      \
+            fprintf(stderr, "FAIL %s:%d: got='%s' want='%s'\n", __FILE__, __LINE__,            \
+                    (got), (want));                                                            \
+            ++g_failures;                                                                      \
+        }                                                                                      \
+    } while (0)
+
+static int run_io(
+    int (*fn)(int, char **),
+    char **argv,
+    int argc,
+    const char *stdin_data,
+    char *stdout_buf,
+    size_t stdout_cap
+)
+{
+    char in_path[] = "/tmp/lu_in_XXXXXX";
+    char out_path[] = "/tmp/lu_out_XXXXXX";
+    int in_fd = mkstemp(in_path);
+    int out_fd = mkstemp(out_path);
+    int save_in;
+    int save_out;
+    int rc;
+
+    if (in_fd < 0 || out_fd < 0) return -1;
+    if (stdin_data != NULL && stdin_data[0] != '\0') {
+        size_t len = strlen(stdin_data);
+        if (write(in_fd, stdin_data, len) != (ssize_t)len) {
+            close(in_fd); close(out_fd); unlink(in_path); unlink(out_path);
+            return -1;
+        }
+    }
+    (void)lseek(in_fd, 0, SEEK_SET);
+    (void)fflush(stdout);
+    (void)fflush(stderr);
+    save_in = dup(STDIN_FILENO);
+    save_out = dup(STDOUT_FILENO);
+    (void)dup2(in_fd, STDIN_FILENO);
+    (void)dup2(out_fd, STDOUT_FILENO);
+    clearerr(stdin);
+    clearerr(stdout);
+    (void)fseek(stdin, 0, SEEK_SET);
+
+    rc = fn(argc, argv);
+
+    (void)fflush(stdout);
+    (void)dup2(save_in, STDIN_FILENO);
+    (void)dup2(save_out, STDOUT_FILENO);
+    (void)close(save_in);
+    (void)close(save_out);
+    (void)close(in_fd);
+
+    (void)lseek(out_fd, 0, SEEK_SET);
+    {
+        ssize_t n = read(out_fd, stdout_buf, stdout_cap - 1U);
+        stdout_buf[n > 0 ? n : 0] = '\0';
+    }
+    (void)close(out_fd);
+    (void)unlink(in_path);
+    (void)unlink(out_path);
+    return rc;
+}
+
+static void test_ed(void)
+{
+    char fpath[] = "/tmp/lu_ed_XXXXXX";
+    int fd = mkstemp(fpath);
+    char out[1024];
+
+    EXPECT_TRUE(fd >= 0);
+    (void)close(fd);
+    (void)unlink(fpath);
+
+    /* 1. Append, insert, substitute with backref, move, join, undo, write, quit */
+    {
+        char *argv[] = {"ed", "-s", fpath, NULL};
+        const char *script =
+            "a\n"
+            "alpha one\n"
+            "beta two\n"
+            "gamma three\n"
+            ".\n"
+            "2s/\\([a-z]*\\) two/TWO-\\1/\n"
+            "1,3p\n"
+            "3m1\n"
+            "2,3j\n"
+            "1,$p\n"
+            "u\n"
+            "1,$p\n"
+            "w\n"
+            "q\n";
+        int rc = run_io(lu_cmd_ed, argv, 3, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(
+            out,
+            "alpha one\nTWO-beta\ngamma three\n"
+            "alpha one\ngamma threeTWO-beta\n"
+            "alpha one\ngamma three\nTWO-beta\n"
+        );
+    }
+
+    /* 2. Re-open written file, test g/re/d, v/re/p, marks, and = */
+    {
+        char *argv[] = {"ed", "-s", fpath, NULL};
+        const char *script =
+            "=\n"
+            "2ka\n"
+            "'ap\n"
+            "g/gamma/d\n"
+            "v/alpha/s/TWO/2/\n"
+            "1,$n\n"
+            "Q\n";
+        int rc = run_io(lu_cmd_ed, argv, 3, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(out, "3\ngamma three\n1\talpha one\n2\t2-beta\n");
+    }
+    (void)unlink(fpath);
+}
+
+static void test_bc(void)
+{
+    char out[1024];
+
+    /* 1. Arbitrary precision (50-digit power & division), scale, sqrt, ibase/obase */
+    {
+        char *argv[] = {"bc", NULL};
+        const char *script =
+            "2^100\n"
+            "scale=10; 1/7\n"
+            "scale=6; sqrt(2)\n"
+            "scale=0; 17 % 5\n"
+            "ibase=16; FF + 1\n"
+            "ibase=A; obase=16; 255\n";
+        int rc = run_io(lu_cmd_bc, argv, 1, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(
+            out,
+            "1267650600228229401496703205376\n"
+            ".1428571428\n"
+            "1.414213\n"
+            "2\n"
+            "256\n"
+            "FF\n"
+        );
+    }
+
+    /* 2. Functions, auto locals, recursion (factorial), arrays, loops, if/else */
+    {
+        char *argv[] = {"bc", NULL};
+        const char *script =
+            "define f(n) {\n"
+            "  auto r;\n"
+            "  if (n <= 1) return (1);\n"
+            "  r = n * f(n - 1);\n"
+            "  return (r);\n"
+            "}\n"
+            "f(25)\n"
+            "s = 0\n"
+            "for (i = 1; i <= 10; i++) { a[i] = i * i; s += a[i]; }\n"
+            "s\n"
+            "a[10]\n";
+        int rc = run_io(lu_cmd_bc, argv, 1, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(
+            out,
+            "15511210043330985984000000\n"
+            "385\n"
+            "100\n"
+        );
+    }
+
+    /* 3. -l math library: 4*a(1) == pi, e(1), l(e(1)), c(0), s(0), j(0,1), scale/length */
+    {
+        char *argv[] = {"bc", "-l", NULL};
+        const char *script =
+            "scale=10; 4*a(1)\n"
+            "scale=6; e(1)\n"
+            "scale=6; l(e(1))\n"
+            "scale=6; c(0)\n"
+            "scale=6; s(0)\n"
+            "scale=6; j(0, 1)\n"
+            "scale=4; 2^-2\n"
+            "scale(1.23)\n"
+            "length(123.45)\n";
+        int rc = run_io(lu_cmd_bc, argv, 2, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 0);
+        EXPECT_TRUE(strncmp(out, "3.141592653", 11) == 0);
+        EXPECT_TRUE(strstr(out, "2.71828") != NULL);
+        EXPECT_TRUE(strstr(out, "1.000000\n") != NULL);
+        EXPECT_TRUE(strstr(out, ".765197\n") != NULL);
+        EXPECT_TRUE(strstr(out, ".2500\n") != NULL);
+        EXPECT_TRUE(strstr(out, "\n2\n5\n") != NULL);
+    }
+}
+
+static void test_m4(void)
+{
+    char out[1024];
+
+    /* 1. define, pushdef/popdef, positional args, eval, ifelse, shift, dnl, quotes, divert */
+    {
+        char *argv[] = {"m4", "-DCLI=ok", NULL};
+        const char *script =
+            "define(`GREET', `Hello $1 ($#)!')dnl\n"
+            "GREET(`World')\n"
+            "pushdef(`X', `first')pushdef(`X', `second')X popdef(`X')X popdef(`X')X\n"
+            "eval(2 + 3 * 4) eval(255, 16, 4) incr(41) decr(10)\n"
+            "ifelse(`a', `b', `no', `a', `a', `YES', `fallback')\n"
+            "ifdef(`CLI', ``CLI'='CLI, `missing')\n"
+            "len(`abcdef') index(`abcdef', `cd') substr(`abcdef', 2, 3) translit(`abc', `a-c', `A-C')\n"
+            "divert(1)TAIL\n"
+            "divert(0)HEAD\n";
+        int rc = run_io(lu_cmd_m4, argv, 2, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(
+            out,
+            "Hello World (1)!\n"
+            "second first X\n"
+            "14 00ff 42 9\n"
+            "YES\n"
+            "CLI=ok\n"
+            "6 2 cde ABC\n"
+            "HEAD\n"
+            "TAIL\n"
+        );
+    }
+
+    /* 2. changequote, m4wrap, undefine */
+    {
+        char *argv[] = {"m4", NULL};
+        const char *script =
+            "changequote([, ])dnl\n"
+            "define([Z], [wrapped])dnl\n"
+            "m4wrap([END:Z\n])dnl\n"
+            "MAIN\n";
+        int rc = run_io(lu_cmd_m4, argv, 1, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 0);
+        EXPECT_STR_EQ(out, "MAIN\nEND:wrapped\n");
+    }
+
+    /* 3. shift recursion, defn, divnum, and m4exit */
+    {
+        char *argv[] = {"m4", NULL};
+        const char *script =
+            "define(`JOIN', `ifelse(`$#', `1', `$1', `$1:JOIN(shift($@))')')dnl\n"
+            "define(`ORIG', `val')define(`COPY', defn(`ORIG'))undefine(`ORIG')dnl\n"
+            "JOIN(`a', `b', `c') COPY divnum\n"
+            "m4exit(7)\n"
+            "UNREACHABLE\n";
+        int rc = run_io(lu_cmd_m4, argv, 1, script, out, sizeof(out));
+
+        EXPECT_TRUE(rc == 7);
+        EXPECT_STR_EQ(out, "a:b:c val 0\n");
+    }
+}
+
+int main(void)
+{
+    (void)setvbuf(stdin, NULL, _IONBF, 0);
+    test_ed();
+    test_bc();
+    test_m4();
+
+    if (g_failures != 0) {
+        fprintf(stderr, "posix_lang_utils_test: %d failure(s)\n", g_failures);
+        return 1;
+    }
+    printf("posix_lang_utils_test: all assertions passed\n");
+    return 0;
+}
