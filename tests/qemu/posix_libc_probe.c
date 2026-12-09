@@ -755,6 +755,29 @@ static int check_fs_and_errno(void)
     return 1;
 }
 
+static __attribute__((noinline)) void touch_lower_stack_page(void)
+{
+    volatile char buf[4096];
+
+    buf[0] = 1;
+    buf[4095] = 2;
+}
+
+static __attribute__((noinline)) int raise_crossing_next_page(size_t extra_pages)
+{
+    volatile char anchor = 0;
+    size_t rem = (size_t)((uintptr_t)&anchor & 4095U);
+    size_t pad_len = extra_pages * 4096U + (rem > 192U ? (rem - 192U) : (4096U + rem - 192U));
+    volatile char pad[pad_len];
+
+    pad[pad_len - 1U] = 1;
+    sig_got_signo = 0;
+    if (raise(SIGUSR1) != 0 || sig_got_signo != SIGUSR1) {
+        return 0;
+    }
+    return (int)pad[pad_len - 1U];
+}
+
 static int check_proc_signals_and_timers(void)
 {
     struct sigaction act;
@@ -806,6 +829,22 @@ static int check_proc_signals_and_timers(void)
     }
     sig_pipe_wfd = -1;
     if (close(spfd[0]) != 0 || close(spfd[1]) != 0) {
+        return 0;
+    }
+
+    /* 1b. Signal delivery across post-fork COW and untouched demand-zero dynamic stack pages. */
+    touch_lower_stack_page();
+    pid = fork();
+    if (pid < 0) {
+        return 0;
+    }
+    if (pid == 0) {
+        if (!raise_crossing_next_page(0) || !raise_crossing_next_page(2)) {
+            _exit(77);
+        }
+        _exit(0);
+    }
+    if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         return 0;
     }
 

@@ -3368,6 +3368,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_executable(
         posix_shell_test
         tests/host/posix_shell_test.c
+        user/posix_sh/psh_arith.c
         user/posix_sh/psh_lexer.c
         user/posix_sh/psh_parse.c
         user/posix_sh/psh_expand.c
@@ -3970,6 +3971,7 @@ if(
             micros_add_posix_application(
                 micros_shell
                 sh
+                user/posix_sh/psh_arith.c
                 user/posix_sh/psh_lexer.c
                 user/posix_sh/psh_parse.c
                 user/posix_sh/psh_expand.c
@@ -3979,9 +3981,10 @@ if(
                 user/posix_sh/psh_exec.c
                 user/posix_sh/psh_main.c
             )
-            # Keep the statically linked parser within the application image budget.
-            set_property(SOURCE user/posix_sh/psh_lexer.c user/posix_sh/psh_parse.c
-                user/posix_sh/psh_expand.c APPEND PROPERTY COMPILE_OPTIONS -Oz)
+            # Keep the statically linked parser compact within the application image budget.
+            set_property(SOURCE user/posix_sh/psh_arith.c user/posix_sh/psh_lexer.c
+                user/posix_sh/psh_parse.c user/posix_sh/psh_expand.c
+                APPEND PROPERTY COMPILE_OPTIONS -Oz)
         else()
             micros_add_application(
                 micros_shell
@@ -4171,8 +4174,8 @@ if(
             --shell-elf "$<TARGET_FILE:micros_shell>"
         )
         set(MICROS_USERLAND_BASE_DEPENDENCIES micros_init micros_shell)
-        if(MICROS_BUILD_POSIX_LIBC_TEST)
-            # Retain cat for the probe's exec tests and leave room for writable fixtures.
+        if(MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST)
+            # Retain cat for exec/pipeline tests and leave room for writable fixtures.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
         elseif(MICROS_BUILD_SYSINFO_TEST)
@@ -8199,6 +8202,17 @@ elseif(MICROS_BUILD_POSIX_SHELL_TEST)
             --marker "TRAP_USR1"
             --marker "MAIN_Z:main"
             --marker "SUB_EXIT"
+            --marker "S:a:b:bt_ok:1:26:14:7:9:24"
+            --marker "PM:usr/local/bin/sh:sh:/usr/local/bin::def"
+            --marker "RO:1:fix"
+            --marker [=[H1:7:8:ok:$V]=]
+            --marker "H2:7"
+            --marker [=[H3:$V]=]
+            --marker "CASE:yes"
+            --marker "FACT:120"
+            --marker "RET:42"
+            --marker "WR:hi"
+            --marker "CV:/bin/cat"
             --marker "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "6e3d313b6e3d323b6e3d333b6e3d343b6e3d353b6e3d363b6e3d373b6e3d383b6e3d393b6e3d31303b6e3d31313b6e3d31323b6e3d31333b6e3d31343b6e3d31353b6e3d31363b583d2768656c6c6f20776f726c64273b413d3120423d24413b6563686f202224582220247b553a2d6465667d20247b23587d20244220246e20262620212066616c7365202626205b2021203d2021205d202626206563686f20515f504153530d"
@@ -8212,6 +8226,16 @@ elseif(MICROS_BUILD_POSIX_SHELL_TEST)
             --serial-input-step-hex "6578706f72742045313b2045313d657876616c3b202f62696e2f7368202d632027736574202d653b20212066616c73653b206563686f204e45473a2445313b202866616c7365293b206563686f20424144273b206563686f2053543a243f3b202f62696e2f7368202d632027736574202d753b206563686f20244e4f50453b206563686f204241442720323e2f6574632f755f6572723b206563686f2055533a243f3b20756e7365742045313b206576616c2027756d61736b20303032323b20756d61736b270d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "7472617020276563686f20545241505f555352312720555352313b206b696c6c202d555352312024243b205a3d6d61696e3b206563686f2042475f4f4b202620776169742024213b206563686f204d41494e5f5a3a245a3b20287472617020276563686f205355425f45584954272045584954293b202e202f6574632f742e73683b206364202f65746320262620707764202626202f7362696e2f726d746d70202f6574632f73685f6f7574202f6574632f742e7368202f6574632f755f6572720d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "413d24286563686f2022613a24286563686f20622922293b20423d606563686f2062745f6f6b603b20433d24282066616c736520293b2043533d243f3b206b3d333b206563686f2022533a24413a24423a2443533a242828202831302b35292a322d342029293a2428286b2b3d342c6b2a3229293a246b3a242828303f312f303a3929293a242828307831302b3031302929220d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "503d2f7573722f6c6f63616c2f62696e2f73683b206563686f2022504d3a247b50232a2f7d3a247b5023232a2f7d3a247b50252f2a7d3a247b5025252f2a7d3a247b443a3d6465667d223b20726561646f6e6c7920524f3d6669783b2028524f3d6261642920323e2f6574632f68645f6572723b206563686f2022524f3a243f3a24524f220d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "7b206563686f2027563d37273b206563686f2027636174203c3c454f46273b206563686f202748313a24563a242828562b3129293a24286563686f206f6b293a5c2456273b206563686f2027454f46273b206563686f2027636174203c3c2d454e44273b206563686f20270948323a2456273b206563686f202709454e44273b206563686f2027636174203c3c224c495422273b206563686f202748333a2456273b206563686f20274c4954273b207d203e202f6574632f68642e7368202626202f62696e2f7368202f6574632f68642e73680d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "42563d6e6f3b207b2042563d7965733b207d3b206361736520666f6f2e6320696e202862617229206563686f20583b3b202a2e6329206563686f2022434153453a244256223b3b20657361633b20666163742829207b206966205b2022243122202d6c652031205d3b207468656e206563686f20313b2072657475726e20303b2066693b20703d2428666163742024282824312d312929293b206563686f2024282824312a7029293b207d3b206563686f2022464143543a242866616374203529220d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "66322829207b20666f72206920696e203120323b20646f2072657475726e2034323b20646f6e653b206563686f204241443b207d3b2066323b206563686f20225245543a243f223b206563686f2829207b20636f6d6d616e64206563686f202257523a2431223b207d3b206563686f2068693b20636f6d6d616e64202d76206563686f3b20756e736574202d66206563686f20666163742066323b206563686f202243563a2428636f6d6d616e64202d762063617429223b202f7362696e2f726d746d70202f6574632f68642e7368202f6574632f68645f6572720d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "657869740d"
             --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
@@ -8244,6 +8268,23 @@ elseif(MICROS_BUILD_POSIX_SHELL_TEST)
             --exact-transcript-line "SUB_EXIT"
             --exact-transcript-line "SC:0:::"
             --exact-transcript-line "/etc"
+            --exact-transcript-line [=[micros$ A=$(echo "a:$(echo b)"); B=`echo bt_ok`; C=$( false ); CS=$?; k=3; echo "S:$A:$B:$CS:$(( (10+5)*2-4 )):$((k+=4,k*2)):$k:$((0?1/0:9)):$((0x10+010))"]=]
+            --exact-transcript-line "S:a:b:bt_ok:1:26:14:7:9:24"
+            --exact-transcript-line [=[micros$ P=/usr/local/bin/sh; echo "PM:${P#*/}:${P##*/}:${P%/*}:${P%%/*}:${D:=def}"; readonly RO=fix; (RO=bad) 2>/etc/hd_err; echo "RO:$?:$RO"]=]
+            --exact-transcript-line "PM:usr/local/bin/sh:sh:/usr/local/bin::def"
+            --exact-transcript-line "RO:1:fix"
+            --exact-transcript-line [=[micros$ { echo 'V=7'; echo 'cat <<EOF'; echo 'H1:$V:$((V+1)):$(echo ok):\$V'; echo 'EOF'; echo 'cat <<-END'; echo '	H2:$V'; echo '	END'; echo 'cat <<"LIT"'; echo 'H3:$V'; echo 'LIT'; } > /etc/hd.sh && /bin/sh /etc/hd.sh]=]
+            --exact-transcript-line [=[H1:7:8:ok:$V]=]
+            --exact-transcript-line "H2:7"
+            --exact-transcript-line [=[H3:$V]=]
+            --exact-transcript-line [=[micros$ BV=no; { BV=yes; }; case foo.c in (bar) echo X;; *.c) echo "CASE:$BV";; esac; fact() { if [ "$1" -le 1 ]; then echo 1; return 0; fi; p=$(fact $(($1-1))); echo $(($1*p)); }; echo "FACT:$(fact 5)"]=]
+            --exact-transcript-line "CASE:yes"
+            --exact-transcript-line "FACT:120"
+            --exact-transcript-line [=[micros$ f2() { for i in 1 2; do return 42; done; echo BAD; }; f2; echo "RET:$?"; echo() { command echo "WR:$1"; }; echo hi; command -v echo; unset -f echo fact f2; echo "CV:$(command -v cat)"; /sbin/rmtmp /etc/hd.sh /etc/hd_err]=]
+            --exact-transcript-line "RET:42"
+            --exact-transcript-line "WR:hi"
+            --exact-transcript-line "echo"
+            --exact-transcript-line "CV:/bin/cat"
             --exact-transcript-line [=[micros$ exit]=]
             --exact-transcript-line "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
@@ -8291,7 +8332,7 @@ elseif(MICROS_BUILD_POSIX_UTILS_TEST)
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "245020637574202d643a202d6632202f6574632f772f64617461207c20245020747220612d7a20412d5a207c2024502068656164202d6e2033207c202450207461696c202d6e2032202626202450207763202d6c202d77202f6574632f772f646174612026262024502067726570202d6e20275e353a27202f6574632f772f64757020262620245020636d70202d73202f6574632f772f64617461202f6574632f772f647570202626206563686f2054585f504153530d"
             --serial-input-step-trigger [=[micros$ ]=]
-            --serial-input-step-hex "245020726d202d7266202f6574632f772f61202f6574632f772f63202f6574632f772f647570202626202450206370202d70202f62696e2f707574696c73202f6574632f772f7763202626202f6574632f772f7763202d6c202f6574632f772f6461746120262620245020726d202f6574632f772f7763202626202450207472756520262620212024502066616c736520262620245020707764202626202450206563686f202d6e2044495350415443485f4f4b202626206563686f205f444f4e450d"
+            --serial-input-step-hex "245020726d202d7266202f6574632f772f61202f6574632f772f63202f6574632f772f647570202626202450206c6e202d73202f62696e2f707574696c73202f6574632f772f7763202626202f6574632f772f7763202d6c202f6574632f772f6461746120262620245020726d202f6574632f772f7763202626202450207472756520262620212024502066616c736520262620245020707764202626202450206563686f202d6e2044495350415443485f4f4b202626206563686f205f444f4e450d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "245020626173656e616d65202f6574632f772f646174612e747874202e747874202626202450206469726e616d65202f6574632f772f646174612e747874202626202450206964202d7520262620245020656e76202d69204b3d393920245020656e7620262620245020736c65657020302e303220262620245020726d202d7266202f6574632f772026262021205b202d65202f6574632f77205d202626206563686f205359535f504153530d"
             --serial-input-step-trigger [=[micros$ ]=]
@@ -8314,7 +8355,7 @@ elseif(MICROS_BUILD_POSIX_UTILS_TEST)
             --exact-transcript-line "4 4 /etc/w/data"
             --exact-transcript-line "4:5:gamma"
             --exact-transcript-line "TX_PASS"
-            --exact-transcript-line [=[micros$ $P rm -rf /etc/w/a /etc/w/c /etc/w/dup && $P cp -p /bin/putils /etc/w/wc && /etc/w/wc -l /etc/w/data && $P rm /etc/w/wc && $P true && ! $P false && $P pwd && $P echo -n DISPATCH_OK && echo _DONE]=]
+            --exact-transcript-line [=[micros$ $P rm -rf /etc/w/a /etc/w/c /etc/w/dup && $P ln -s /bin/putils /etc/w/wc && /etc/w/wc -l /etc/w/data && $P rm /etc/w/wc && $P true && ! $P false && $P pwd && $P echo -n DISPATCH_OK && echo _DONE]=]
             --exact-transcript-line "4 /etc/w/data"
             --exact-transcript-line "/"
             --exact-transcript-line "DISPATCH_OK_DONE"

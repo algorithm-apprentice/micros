@@ -57,6 +57,9 @@ void micros_posix_stdio_init(void);
 void micros_posix_stdio_flush_all(void);
 void micros_posix_heap_init(void);
 void micros_posix_env_init(char **envp);
+enum micros_application_client_error micros_posix_fork_call(
+    struct micros_application_pm_result *out
+);
 
 int micros_posix_set_errno(int err);
 int micros_posix_fail_pm(

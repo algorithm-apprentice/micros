@@ -3,10 +3,13 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 enum {
     PSH_MAX_PARSE_DEPTH = 48,
     PSH_MAX_EXPAND_DEPTH = 16,
+    PSH_MAX_ARITH_DEPTH = 16,
+    PSH_MAX_HEREDOC_PENDING = 16,
 };
 
 enum psh_tok_kind {
@@ -15,6 +18,7 @@ enum psh_tok_kind {
     PSH_TOK_WORD,
     PSH_TOK_IO_NUMBER,
     PSH_TOK_SEMI,
+    PSH_TOK_DSEMI,
     PSH_TOK_AMP,
     PSH_TOK_PIPE,
     PSH_TOK_AND_IF,
@@ -27,11 +31,16 @@ enum psh_tok_kind {
     PSH_TOK_CLOBBER,
     PSH_TOK_LTAND,
     PSH_TOK_GTAND,
+    PSH_TOK_DLESS,
+    PSH_TOK_DLESSDASH,
+    PSH_TOK_LESSGREAT,
 };
 
 struct psh_token {
     enum psh_tok_kind kind;
     char *text;
+    char *heredoc_body;
+    bool heredoc_quoted;
 };
 
 struct psh_tokens {
@@ -56,6 +65,9 @@ enum psh_redir_kind {
     PSH_REDIR_CLOBBER,
     PSH_REDIR_DUP_IN,
     PSH_REDIR_DUP_OUT,
+    PSH_REDIR_RW,
+    PSH_REDIR_HEREDOC,
+    PSH_REDIR_HEREDOC_LIT,
 };
 
 struct psh_redir {
@@ -71,14 +83,23 @@ enum psh_node_kind {
     PSH_NODE_OR,
     PSH_NODE_LIST,
     PSH_NODE_SUBSHELL,
+    PSH_NODE_BRACE,
     PSH_NODE_IF,
     PSH_NODE_WHILE,
     PSH_NODE_FOR,
+    PSH_NODE_CASE,
+    PSH_NODE_FUNCDEF,
 };
 
 struct psh_list_item {
     struct psh_node *cmd;
     bool async;
+};
+
+struct psh_case_item {
+    char **patterns;
+    size_t pattern_count;
+    struct psh_node *body;
 };
 
 struct psh_node {
@@ -125,6 +146,15 @@ struct psh_node {
             bool has_in;
             struct psh_node *body;
         } for_cmd;
+        struct {
+            char *word;
+            struct psh_case_item *items;
+            size_t item_count;
+        } case_cmd;
+        struct {
+            char *name;
+            struct psh_node *body;
+        } funcdef;
     } u;
 };
 
@@ -136,12 +166,15 @@ enum psh_parse_status {
 };
 
 enum psh_parse_status psh_parse_string(const char *input, struct psh_node **root_out);
+struct psh_node *psh_node_clone(const struct psh_node *node);
 void psh_node_free(struct psh_node *node);
 bool psh_is_valid_name(const char *s, size_t len);
 
 struct psh_expand_env {
     const char *(*get_var)(void *ctx, const char *name);
+    bool (*set_var)(void *ctx, const char *name, const char *value);
     bool (*list_dir)(void *ctx, const char *dir_path, char ***names_out, size_t *count_out);
+    bool (*cmd_subst)(void *ctx, const char *cmd, char **out_str, int *status_out);
     void *ctx;
     int last_status;
     long self_pid;
@@ -150,13 +183,45 @@ struct psh_expand_env {
     int argc;
     char *const *argv;
     bool nounset;
+    bool had_cmd_subst;
+    int last_cmd_subst_status;
+    bool fatal_error;
 };
 
+enum psh_arith_status {
+    PSH_ARITH_OK = 0,
+    PSH_ARITH_SYNTAX,
+    PSH_ARITH_DIVZERO,
+    PSH_ARITH_UNBOUND,
+    PSH_ARITH_OOM,
+};
+
+enum psh_arith_status psh_eval_arith(
+    const char *expr,
+    struct psh_expand_env *env,
+    int64_t *result_out
+);
+
 bool psh_glob_match(const char *pattern, const char *text);
+bool psh_pattern_match(const char *pattern, const char *text);
 
 bool psh_expand_single(
     const char *raw,
-    const struct psh_expand_env *env,
+    struct psh_expand_env *env,
+    char **out_str,
+    bool *unbound_error
+);
+
+bool psh_expand_pattern(
+    const char *raw,
+    struct psh_expand_env *env,
+    char **out_pat,
+    bool *unbound_error
+);
+
+bool psh_expand_heredoc(
+    const char *raw,
+    struct psh_expand_env *env,
     char **out_str,
     bool *unbound_error
 );
@@ -164,7 +229,7 @@ bool psh_expand_single(
 bool psh_expand_words(
     char *const *raw_words,
     size_t raw_count,
-    const struct psh_expand_env *env,
+    struct psh_expand_env *env,
     char ***out_argv,
     size_t *out_argc,
     bool *unbound_error

@@ -8,6 +8,7 @@
 #include "micros/timer.h"
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
+#include "micros/vm_dynamic.h"
 #include "kernel/diagnostic/diagnostic_history.h"
 #include "kernel/ipc/ipc_filter_runtime.h"
 #include "kernel/pm/pm_control_runtime.h"
@@ -156,10 +157,11 @@ bool scheduler_runtime_deliver_staged_signal(
     } chunks[2];
     size_t chunk_count = 0;
     uint64_t frame_sp;
-    uint64_t current;
+    uint64_t current = 0;
     size_t remaining;
     const uint8_t *source;
     bool writable = true;
+    bool translate_failed = false;
 
     if (!thread->signal_frame_pending) {
         return true;
@@ -194,6 +196,7 @@ bool scheduler_runtime_deliver_staged_signal(
                 || contiguous == 0
             ) {
                 writable = false;
+                translate_failed = true;
                 break;
             }
             chunk = contiguous < remaining ? contiguous : remaining;
@@ -205,6 +208,22 @@ bool scheduler_runtime_deliver_staged_signal(
         }
     }
     if (!writable) {
+        if (
+            translate_failed
+            && current >= MICROS_VM_DYNAMIC_BASE
+            && current < MICROS_VM_DYNAMIC_LIMIT
+            && micros_vm_dynamic_enqueue_vm_fault(
+                thread->owner,
+                selected,
+                current,
+                runtime->selected_context.sepc,
+                MICROS_EXCEPTION_STORE_PAGE_FAULT
+            )
+        ) {
+            /* Preserve committed IPC completion and staged signal while VM demand-maps/COW-splits. */
+            scheduler_runtime_copy_user_context(&thread->user_context, &runtime->selected_context);
+            return false;
+        }
         thread->signal_frame_pending = false;
         scheduler_runtime_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
         if (
@@ -347,6 +366,13 @@ static enum micros_scheduler_error select_user_return(
         }
         scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, frame);
         if (!scheduler_runtime_deliver_staged_signal(runtime, objects, plan.selected, hart, frame)) {
+            if (
+                outgoing.thread.generation != 0
+                && plan.selected.slot == outgoing.thread.slot
+                && plan.selected.generation == outgoing.thread.generation
+            ) {
+                outgoing.thread.generation = 0;
+            }
             continue;
         }
         break;

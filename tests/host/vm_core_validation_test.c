@@ -63,7 +63,7 @@ bool test_capacity_and_invariants(
         && vm_core_test_initialize_state(context)
             == MICROS_VM_CORE_OK
     );
-    executable_size = vm_core_test_build_elf(context, 5, 5, 5);
+    executable_size = vm_core_test_build_elf(context, 11, 10, 10);
     request_size = vm_core_test_build_request(context);
     EXPECT_TRUE(
         micros_vm_load_prepare(

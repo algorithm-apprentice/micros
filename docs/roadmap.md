@@ -203,6 +203,17 @@ system-wide process/service inspection (`PM_CONTROL_SYSTEM_SNAPSHOT`,
 complete kernel-to-userland runtime observability
 ([ADR-0185](adr/0185-load-accounting-and-system-inspection.md),
 `load-accounting`, `pm-service-requests`, `rs-core`, `test-qemu-sysinfo`).
+Under `SOM-18`, the pure standard POSIX C17 shell (`user/posix_sh/`) is
+completed with nested `$(...)` and backtick command substitution, 64-bit
+integer `$((...))` arithmetic expansion (`psh_arith.c`), `<<`/`<<-`/quoted
+here-documents, `case ... esac`, `{ ...; }` brace groups, recursive shell
+functions with cloned AST ownership and `return`, `readonly`, `command [-v]`,
+`unset -f`, and `${:=}`/`${:?}`/`${#}`/`${##}`/`${%}`/`${%%}` parameter
+modifiers, backed by the aligned 31-page (`124 KiB`) static application ELF
+image limit (`MICROS_APPLICATION_IMAGE_PAGE_MAX = 31`) and a 32 KiB
+demand-paged guarded main stack with static-stack `fork()` trampoline in
+`lib/posix/` ([ADR-0186](adr/0186-complete-posix-shell-and-31-page-application-images.md),
+`posix-shell`, `test-qemu-posix-shell`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

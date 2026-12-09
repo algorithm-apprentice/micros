@@ -36,6 +36,10 @@
             return false; \
         } \
     } while (false)
+enum {
+    VM_TEST_FRAME_COUNT = 48,
+};
+
 struct vm_lifecycle_fixture {
     struct micros_process_handle process;
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
@@ -58,7 +62,7 @@ static bool initialize_vm_lifecycle_fixture(
             + MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
         ) * MICROS_FRAME_SIZE;
 
-    EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, TEST_FRAME_COUNT));
+    EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, VM_TEST_FRAME_COUNT));
     for (
         index = 0;
         index < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
@@ -149,7 +153,7 @@ static bool claim_vm_data_frames(
     }
     EXPECT_TRUE(
         context->allocator.free_frame_count
-            == TEST_FRAME_COUNT
+            == VM_TEST_FRAME_COUNT
                 - MICROS_APPLICATION_RESIDENT_PAGE_MAX
         && context->ownership.owned_frame_count
             == MICROS_APPLICATION_RESIDENT_PAGE_MAX
@@ -184,7 +188,7 @@ static bool freeze_vm_process_frames(
     );
     EXPECT_TRUE(
         context->allocator.free_frame_count
-            == TEST_FRAME_COUNT
+            == VM_TEST_FRAME_COUNT
                 - MICROS_APPLICATION_RESIDENT_PAGE_MAX
                 - MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT
         && context->ownership.owned_frame_count
@@ -286,7 +290,7 @@ static bool release_vm_process_frames(
         &release
     );
     EXPECT_TRUE(
-        context->allocator.free_frame_count == TEST_FRAME_COUNT
+        context->allocator.free_frame_count == VM_TEST_FRAME_COUNT
         && context->ownership.owned_frame_count == 0
         && micros_frame_ownership_validate(&context->ownership)
             == MICROS_FRAME_OWNERSHIP_OK
@@ -342,7 +346,7 @@ static bool initialize_vm_atomic_fixture(
     fixture->table_frames[3] =
         TEST_BASE + (5 * MICROS_FRAME_SIZE);
 
-    EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, TEST_FRAME_COUNT));
+    EXPECT_TRUE(frame_ownership_test_initialize_fixture(context, VM_TEST_FRAME_COUNT));
     memset(&claim_sentinel, 0xa5, sizeof(claim_sentinel));
     claim = claim_sentinel;
     EXPECT_ERROR(
@@ -736,7 +740,7 @@ static bool rebind_vm_process_frames(
         &release
     );
     EXPECT_TRUE(
-        context->allocator.free_frame_count == TEST_FRAME_COUNT
+        context->allocator.free_frame_count == VM_TEST_FRAME_COUNT
         && context->ownership.owned_frame_count == 0
         && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
     );
@@ -799,7 +803,7 @@ static bool rebind_vm_process_frames(
             &release
         );
         EXPECT_TRUE(
-            context->allocator.free_frame_count == TEST_FRAME_COUNT
+            context->allocator.free_frame_count == VM_TEST_FRAME_COUNT
             && context->ownership.owned_frame_count == 0
             && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
         );

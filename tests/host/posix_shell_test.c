@@ -404,6 +404,280 @@ static bool test_vars_export_unset(void)
     }
     EXPECT_TRUE(found_e1);
     psh_vars_free_envp(envp);
+
+    /* Readonly protection and function registry clone/overwrite/unset */
+    EXPECT_TRUE(psh_var_set(&sh, "RO1", "v1", false));
+    EXPECT_TRUE(psh_var_readonly(&sh, "RO1") && psh_var_is_readonly(&sh, "RO1"));
+    EXPECT_TRUE(!psh_var_set(&sh, "RO1", "v2", false));
+    EXPECT_TRUE(!psh_var_unset(&sh, "RO1"));
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "RO1"), "v1") == 0);
+    {
+        struct psh_node *body1 = NULL;
+        struct psh_node *body2 = NULL;
+
+        EXPECT_TRUE(psh_parse_string("{ echo one; }", &body1) == PSH_PARSE_OK);
+        EXPECT_TRUE(psh_parse_string("{ echo two; }", &body2) == PSH_PARSE_OK);
+        EXPECT_TRUE(psh_func_set(&sh, "myfn", body1));
+        psh_node_free(body1);
+        EXPECT_TRUE(psh_func_get(&sh, "myfn") != NULL);
+        EXPECT_TRUE(psh_func_set(&sh, "myfn", body2));
+        psh_node_free(body2);
+        EXPECT_TRUE(psh_func_unset(&sh, "myfn") && psh_func_get(&sh, "myfn") == NULL);
+    }
+
+    psh_vars_free(&sh);
+    return true;
+}
+
+static bool test_som18_grammar_and_heredocs(void)
+{
+    struct psh_node *root = NULL;
+    struct psh_node *cloned = NULL;
+
+    /* Multiple here-docs on one line + <<- tab stripping + quoted delimiter */
+    EXPECT_TRUE(
+        psh_parse_string(
+            "cat <<EOF <<-'END'\nline1 $X\nEOF\n\t\tlit $Y\n\tEND\n",
+            &root
+        ) == PSH_PARSE_OK
+        && root != NULL
+        && root->kind == PSH_NODE_SIMPLE
+        && root->redir_count == 2
+        && root->redirs[0].kind == PSH_REDIR_HEREDOC
+        && strcmp(root->redirs[0].target, "line1 $X\n") == 0
+        && root->redirs[1].kind == PSH_REDIR_HEREDOC_LIT
+        && strcmp(root->redirs[1].target, "lit $Y\n") == 0
+    );
+    cloned = psh_node_clone(root);
+    EXPECT_TRUE(
+        cloned != NULL
+        && cloned->redir_count == 2
+        && strcmp(cloned->redirs[0].target, "line1 $X\n") == 0
+        && strcmp(cloned->redirs[1].target, "lit $Y\n") == 0
+    );
+    psh_node_free(cloned);
+    psh_node_free(root);
+
+    /* Unterminated here-doc must fail cleanly */
+    EXPECT_TRUE(psh_parse_string("cat <<EOF\nhello\n", &root) == PSH_PARSE_SYNTAX && root == NULL);
+    EXPECT_TRUE(psh_parse_string("cat <<EOF", &root) == PSH_PARSE_SYNTAX && root == NULL);
+
+    /* case ... esac with optional leading '(', '|', empty clause, and omitted trailing ';;' */
+    EXPECT_TRUE(
+        psh_parse_string(
+            "case $x in\n  (a|b) echo one;;\n  c) ;;\n  *) echo other\nesac > out\n",
+            &root
+        ) == PSH_PARSE_OK
+        && root != NULL
+        && root->kind == PSH_NODE_CASE
+        && strcmp(root->u.case_cmd.word, "$x") == 0
+        && root->u.case_cmd.item_count == 3
+        && root->u.case_cmd.items[0].pattern_count == 2
+        && strcmp(root->u.case_cmd.items[0].patterns[0], "a") == 0
+        && strcmp(root->u.case_cmd.items[0].patterns[1], "b") == 0
+        && root->u.case_cmd.items[1].body == NULL
+        && root->u.case_cmd.items[2].body != NULL
+        && root->redir_count == 1
+    );
+    cloned = psh_node_clone(root);
+    EXPECT_TRUE(cloned != NULL && cloned->kind == PSH_NODE_CASE && cloned->u.case_cmd.item_count == 3);
+    psh_node_free(cloned);
+    psh_node_free(root);
+
+    /* Brace group { ...; } and shell function definition with deep clone */
+    EXPECT_TRUE(
+        psh_parse_string("add() {\n  echo $(($1 + $2))\n} > /tmp/f\n", &root) == PSH_PARSE_OK
+        && root != NULL
+        && root->kind == PSH_NODE_FUNCDEF
+        && strcmp(root->u.funcdef.name, "add") == 0
+        && root->u.funcdef.body != NULL
+        && root->u.funcdef.body->kind == PSH_NODE_BRACE
+        && root->u.funcdef.body->redir_count == 1
+    );
+    cloned = psh_node_clone(root->u.funcdef.body);
+    EXPECT_TRUE(cloned != NULL && cloned->kind == PSH_NODE_BRACE && cloned->redir_count == 1);
+    psh_node_free(cloned);
+    psh_node_free(root);
+
+    /* Balanced $(...), $((...)), and `...` with nested quotes and case inside $(...) */
+    {
+        struct psh_tokens toks = {0};
+
+        EXPECT_TRUE(
+            psh_tokenize(
+                "echo \"$(case a in a) echo \"ok)\";; esac)\" $(( (2 + 3) * 4 )) `echo hi`",
+                &toks
+            ) == PSH_LEX_OK
+            && toks.count == 5
+            && strcmp(toks.items[1].text, "\"$(case a in a) echo \"ok)\";; esac)\"") == 0
+            && strcmp(toks.items[2].text, "$(( (2 + 3) * 4 ))") == 0
+            && strcmp(toks.items[3].text, "`echo hi`") == 0
+        );
+        psh_tokens_free(&toks);
+        EXPECT_TRUE(psh_tokenize("echo $(unterminated", &toks) == PSH_LEX_SYNTAX);
+        EXPECT_TRUE(psh_tokenize("echo $((1 + 2)", &toks) == PSH_LEX_SYNTAX);
+        EXPECT_TRUE(psh_tokenize("echo `unterminated", &toks) == PSH_LEX_SYNTAX);
+    }
+    return true;
+}
+
+static bool mock_shell_set_var(void *ctx, const char *name, const char *val)
+{
+    return psh_var_set((struct psh_shell *)ctx, name, val, false);
+}
+
+static const char *mock_shell_get_var(void *ctx, const char *name)
+{
+    return psh_var_get((const struct psh_shell *)ctx, name);
+}
+
+static bool mock_cmd_subst(void *ctx, const char *cmd, char **out_str, int *status_out)
+{
+    (void)ctx;
+    if (strcmp(cmd, "echo hi") == 0) {
+        *out_str = strdup("hi\n\n");
+        *status_out = 0;
+        return *out_str != NULL;
+    }
+    if (strcmp(cmd, "two words") == 0) {
+        *out_str = strdup("alpha  beta\n");
+        *status_out = 7;
+        return *out_str != NULL;
+    }
+    *out_str = strdup(cmd);
+    *status_out = 0;
+    return *out_str != NULL;
+}
+
+static bool test_arith_and_advanced_expansions(void)
+{
+    struct psh_shell sh = {0};
+    struct psh_expand_env env = {
+        .get_var = mock_shell_get_var,
+        .set_var = mock_shell_set_var,
+        .cmd_subst = mock_cmd_subst,
+        .ctx = &sh,
+    };
+    int64_t val = 0;
+    char *s = NULL;
+    bool unbound = false;
+
+    /* Precedence, hex/octal, unary, bitwise, shifts, short-circuit, ternary, assignments */
+    EXPECT_TRUE(psh_eval_arith("1 + 2 * 3", &env, &val) == PSH_ARITH_OK && val == 7);
+    EXPECT_TRUE(psh_eval_arith("(1 + 2) * 3 - 0x10 + 010", &env, &val) == PSH_ARITH_OK && val == 1);
+    EXPECT_TRUE(psh_eval_arith("1 ? 42 : 1 / 0", &env, &val) == PSH_ARITH_OK && val == 42);
+    EXPECT_TRUE(psh_eval_arith("0 && (1 / 0)", &env, &val) == PSH_ARITH_OK && val == 0);
+    EXPECT_TRUE(psh_eval_arith("1 || (1 / 0)", &env, &val) == PSH_ARITH_OK && val == 1);
+    EXPECT_TRUE(psh_eval_arith("1 / 0", &env, &val) == PSH_ARITH_DIVZERO);
+    EXPECT_TRUE(psh_eval_arith("1 % 0", &env, &val) == PSH_ARITH_DIVZERO);
+    EXPECT_TRUE(psh_eval_arith("a = 5, b = (a += 3) * 2, ++a + b++", &env, &val) == PSH_ARITH_OK && val == 25);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "a"), "9") == 0 && strcmp(psh_var_get(&sh, "b"), "17") == 0);
+    EXPECT_TRUE(psh_eval_arith("(1 << 4) | (3 << 1) ^ 2 & 7", &env, &val) == PSH_ARITH_OK && val == 20);
+    EXPECT_TRUE(psh_eval_arith("-16 >> 2", &env, &val) == PSH_ARITH_OK && val == -4);
+    EXPECT_TRUE(psh_eval_arith("(-9223372036854775807 - 1) / -1", &env, &val) == PSH_ARITH_OK);
+    EXPECT_TRUE(psh_eval_arith("(-9223372036854775807 - 1) % -1", &env, &val) == PSH_ARITH_OK && val == 0);
+
+    /* Self-referential variable must hit bounded depth error without crashing */
+    EXPECT_TRUE(psh_var_set(&sh, "LOOP", "LOOP", false));
+    EXPECT_TRUE(psh_eval_arith("LOOP", &env, &val) == PSH_ARITH_SYNTAX);
+
+    /* Command substitution (stripping trailing newlines, status, unquoted splitting) */
+    EXPECT_TRUE(psh_expand_single("x=$(echo hi)", &env, &s, &unbound) && strcmp(s, "x=hi") == 0 && env.had_cmd_subst && env.last_cmd_subst_status == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("y=`two words`", &env, &s, &unbound) && strcmp(s, "y=alpha  beta") == 0 && env.last_cmd_subst_status == 7);
+    free(s);
+    {
+        char *raw[] = {"$(two words)", "\"$(two words)\""};
+        char **argv = NULL;
+        size_t argc = 0;
+
+        EXPECT_TRUE(psh_expand_words(raw, 2, &env, &argv, &argc, &unbound));
+        EXPECT_TRUE(argc == 3 && strcmp(argv[0], "alpha") == 0 && strcmp(argv[1], "beta") == 0 && strcmp(argv[2], "alpha  beta") == 0);
+        psh_free_strv(argv, argc);
+    }
+
+    /* Arithmetic expansion inside strings */
+    EXPECT_TRUE(psh_expand_single("sum=$((a + 1))", &env, &s, &unbound) && strcmp(s, "sum=10") == 0);
+    free(s);
+
+    /* Parameter modifiers: :=, =, :?, #, ##, %, %% */
+    EXPECT_TRUE(psh_expand_single("${NEWV:=hello}", &env, &s, &unbound) && strcmp(s, "hello") == 0 && strcmp(psh_var_get(&sh, "NEWV"), "hello") == 0);
+    free(s);
+    EXPECT_TRUE(psh_var_set(&sh, "P", "/usr/local/bin/sh", false));
+    EXPECT_TRUE(psh_expand_single("${P#*/}", &env, &s, &unbound) && strcmp(s, "usr/local/bin/sh") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${P##*/}", &env, &s, &unbound) && strcmp(s, "sh") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${P%/*}", &env, &s, &unbound) && strcmp(s, "/usr/local/bin") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${P%%/*}", &env, &s, &unbound) && strcmp(s, "") == 0);
+    free(s);
+    EXPECT_TRUE(psh_var_set(&sh, "DOT", ".hidden", false));
+    EXPECT_TRUE(psh_expand_single("${DOT#?}", &env, &s, &unbound) && strcmp(s, "hidden") == 0);
+    free(s);
+    env.fatal_error = false;
+    EXPECT_TRUE(!psh_expand_single("${UNSET_REQ:?missing}", &env, &s, &unbound) && env.fatal_error);
+    env.fatal_error = false;
+
+    /* Here-doc expansion keeps quotes literal while expanding $var, $(...), $((...)), and \$ */
+    EXPECT_TRUE(
+        psh_expand_heredoc("'q' \"d\" $a $((1+2)) $(echo hi) \\$a \\x\n", &env, &s, &unbound)
+        && strcmp(s, "'q' \"d\" 9 3 hi $a \\x\n") == 0
+    );
+    free(s);
+
+    /* Case pattern expansion preserves quoted metacharacters literally */
+    EXPECT_TRUE(psh_expand_pattern("\"a*\"", &env, &s, &unbound) && psh_pattern_match(s, "a*") && !psh_pattern_match(s, "abc"));
+    free(s);
+    EXPECT_TRUE(psh_expand_pattern("a*", &env, &s, &unbound) && psh_pattern_match(s, "abc"));
+    free(s);
+
+    psh_vars_free(&sh);
+    return true;
+}
+
+static bool test_randomized_arith_fuzz(void)
+{
+    static const char *const atoms[] = {
+        "0", "1", "7", "-3", "0x10", "010", "x", "y", "(", ")",
+        "+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^",
+        "&&", "||", "==", "!=", "<", "<=", ">", ">=", "?", ":", ",",
+        "=", "+=", "-=", "++", "--", "!", "~"
+    };
+    uint64_t seed = UINT64_C(0x4152495448465a31);
+    uint64_t rng = seed;
+    struct psh_shell sh = {0};
+    struct psh_expand_env env = {
+        .get_var = mock_shell_get_var,
+        .set_var = mock_shell_set_var,
+        .ctx = &sh,
+    };
+    char expr[160];
+
+    for (size_t iter = 0; iter < 1500; ++iter) {
+        size_t pos = 0;
+        size_t count;
+        int64_t out = 0;
+
+        rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+        count = 1U + (size_t)((rng >> 32) % 12U);
+        for (size_t j = 0; j < count; ++j) {
+            const char *tok;
+            size_t tlen;
+
+            rng = rng * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+            tok = atoms[(rng >> 32) % (sizeof(atoms) / sizeof(atoms[0]))];
+            tlen = strlen(tok);
+            if (pos + tlen + 2U >= sizeof(expr)) {
+                break;
+            }
+            memcpy(expr + pos, tok, tlen);
+            pos += tlen;
+            expr[pos++] = ' ';
+        }
+        expr[pos] = '\0';
+        (void)psh_eval_arith(expr, &env, &out);
+    }
     psh_vars_free(&sh);
     return true;
 }
@@ -411,9 +685,11 @@ static bool test_vars_export_unset(void)
 static bool test_randomized_parser_fuzz(void)
 {
     static const char *const pieces[] = {
-        "echo", "a", "A=1", "'q'", "\"d\"", " ", "\n", ";", "&", "|",
-        "&&", "||", "(", ")", "<", ">", ">>", "2>&1", "if", "then",
-        "elif", "else", "fi", "while", "until", "for", "in", "do", "done", "!", "#", "${X:-y}"
+        "echo", "a", "A=1", "'q'", "\"d\"", " ", "\n", ";", ";;", "&", "|",
+        "&&", "||", "(", ")", "{", "}", "<", ">", ">>", "<>", "2>&1",
+        "if", "then", "elif", "else", "fi", "while", "until", "for", "in",
+        "do", "done", "case", "esac", "f()", "!", "#", "${X:-y}", "${X##*}",
+        "$(echo a)", "$((1+2))", "`a`"
     };
     uint64_t seed = UINT64_C(0x50534846555a5a01);
     uint64_t rng = seed;
@@ -444,10 +720,19 @@ static bool test_randomized_parser_fuzz(void)
         line[pos] = '\0';
         st = psh_parse_string(line, &root);
         if (st == PSH_PARSE_OK) {
+            struct psh_node *cloned;
+
             if (root == NULL) {
                 fprintf(stderr, "FUZZ FAIL seed=0x%" PRIx64 " iter=%zu line=[%s]\n", seed, iter, line);
                 return false;
             }
+            cloned = psh_node_clone(root);
+            if (cloned == NULL) {
+                fprintf(stderr, "FUZZ CLONE FAIL seed=0x%" PRIx64 " iter=%zu line=[%s]\n", seed, iter, line);
+                psh_node_free(root);
+                return false;
+            }
+            psh_node_free(cloned);
             psh_node_free(root);
         } else if (root != NULL) {
             fprintf(stderr, "FUZZ FAIL seed=0x%" PRIx64 " iter=%zu line=[%s]\n", seed, iter, line);
@@ -458,6 +743,147 @@ static bool test_randomized_parser_fuzz(void)
     return true;
 }
 
+static bool test_review_regressions(void)
+{
+    struct psh_shell sh = {0};
+    char *pos_args[] = {
+        "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "tenval"
+    };
+    struct psh_expand_env env = {
+        .get_var = mock_shell_get_var,
+        .set_var = mock_shell_set_var,
+        .cmd_subst = mock_cmd_subst,
+        .ctx = &sh,
+        .arg0 = "sh",
+        .argc = 10,
+        .argv = pos_args,
+    };
+    int64_t val = 0;
+    char *s = NULL;
+    char **fields = NULL;
+    size_t nfields = 0;
+    bool unbound = false;
+    struct psh_node *root = NULL;
+
+    /* Unary double negation / double plus on numbers (--5 -> 5, ++5 -> 5) while ++x still increments. */
+    EXPECT_TRUE(psh_var_set(&sh, "x", "-5", false));
+    EXPECT_TRUE(psh_eval_arith("--5", &env, &val) == PSH_ARITH_OK && val == 5);
+    EXPECT_TRUE(psh_eval_arith("++5", &env, &val) == PSH_ARITH_OK && val == 5);
+    EXPECT_TRUE(psh_eval_arith("- -5", &env, &val) == PSH_ARITH_OK && val == 5);
+    EXPECT_TRUE(psh_eval_arith("++x", &env, &val) == PSH_ARITH_OK && val == -4);
+    EXPECT_TRUE(psh_expand_single("$((-$x))", &env, &s, &unbound) && strcmp(s, "4") == 0);
+    free(s);
+
+    /* Nested double-quoted parameter expansion preserves quoting and single quotes literally. */
+    EXPECT_TRUE(psh_var_set(&sh, "FOO", "a  b", false));
+    EXPECT_TRUE(psh_var_set(&sh, "X", "don't", false));
+    {
+        char *w1[] = {"\"${UNSET:-\"$FOO\"}\""};
+        char *w2[] = {"\"${UNSET:-\"*.txt\"}\""};
+
+        EXPECT_TRUE(psh_expand_words(w1, 1, &env, &fields, &nfields, &unbound));
+        EXPECT_TRUE(nfields == 1 && strcmp(fields[0], "a  b") == 0);
+        psh_free_strv(fields, nfields);
+        EXPECT_TRUE(psh_expand_words(w2, 1, &env, &fields, &nfields, &unbound));
+        EXPECT_TRUE(nfields == 1 && strcmp(fields[0], "*.txt") == 0);
+        psh_free_strv(fields, nfields);
+    }
+    EXPECT_TRUE(psh_expand_single("\"${X#don'}\"", &env, &s, &unbound) && strcmp(s, "t") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("\"${Y:=don't}\"", &env, &s, &unbound) && strcmp(s, "don't") == 0);
+    free(s);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "Y"), "don't") == 0);
+
+    /* Multi-digit positional parameters: ${10}, ${#10}, ${10:-def}, ${11:-fallback}. */
+    EXPECT_TRUE(psh_expand_single("${10}", &env, &s, &unbound) && strcmp(s, "tenval") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${#10}", &env, &s, &unbound) && strcmp(s, "6") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${10:-def}", &env, &s, &unbound) && strcmp(s, "tenval") == 0);
+    free(s);
+    EXPECT_TRUE(psh_expand_single("${11:-fallback}", &env, &s, &unbound) && strcmp(s, "fallback") == 0);
+    free(s);
+
+    /* Invalid braced parameter forms fail with fatal_error = true. */
+    {
+        static const char *const bad_braced[] = {
+            "${}", "${/}", "${FOO:x}", "${#FOO:-bar}", "${10x}", "${#10:-x}"
+        };
+
+        for (size_t i = 0; i < sizeof(bad_braced) / sizeof(bad_braced[0]); ++i) {
+            env.fatal_error = false;
+            EXPECT_TRUE(!psh_expand_single(bad_braced[i], &env, &s, &unbound) && env.fatal_error);
+            free(s);
+            s = NULL;
+        }
+    }
+
+    /* Unterminated expansions inside here-documents fail with fatal_error = true. */
+    {
+        static const char *const bad_hdocs[] = {
+            "${UNSET\n",
+            "${A:-${B}\n",
+            "$((1+2\n",
+            "$(( (1+2))\n",
+            "$(echo hi\n",
+            "$( (echo hi)\n",
+            "`echo hi\n",
+        };
+
+        for (size_t i = 0; i < sizeof(bad_hdocs) / sizeof(bad_hdocs[0]); ++i) {
+            env.fatal_error = false;
+            EXPECT_TRUE(!psh_expand_heredoc(bad_hdocs[i], &env, &s, &unbound) && env.fatal_error);
+            free(s);
+            s = NULL;
+        }
+    }
+    env.fatal_error = false;
+
+    /* Command substitution scanner tracks command position so 'case'/'in' args and nested loops work. */
+    EXPECT_TRUE(psh_parse_string("echo $(echo case in foo)", &root) == PSH_PARSE_OK);
+    EXPECT_TRUE(
+        root != NULL
+        && root->kind == PSH_NODE_SIMPLE
+        && root->u.simple.word_count == 2
+        && strcmp(root->u.simple.words[1], "$(echo case in foo)") == 0
+    );
+    psh_node_free(root);
+    root = NULL;
+
+    EXPECT_TRUE(
+        psh_parse_string("echo $(case x in x) for i in a b; do echo $i; done ;; esac)", &root)
+        == PSH_PARSE_OK
+    );
+    EXPECT_TRUE(root != NULL && root->kind == PSH_NODE_SIMPLE && root->u.simple.word_count == 2);
+    psh_node_free(root);
+    root = NULL;
+
+    /* Double-quoted backslash in here-doc delimiter stays literal when not before $ ` " \ */
+    EXPECT_TRUE(
+        psh_parse_string("cat <<\"E\\X\"\nhello\nE\\X\n", &root) == PSH_PARSE_OK
+        && root != NULL
+        && root->kind == PSH_NODE_SIMPLE
+        && root->redir_count == 1
+        && root->redirs[0].kind == PSH_REDIR_HEREDOC_LIT
+        && strcmp(root->redirs[0].target, "hello\n") == 0
+    );
+    psh_node_free(root);
+    root = NULL;
+
+    /* Variable restore preserves exported bit and unset rejects invalid names. */
+    EXPECT_TRUE(psh_var_set(&sh, "TMPV", "orig", false));
+    EXPECT_TRUE(!psh_var_is_exported(&sh, "TMPV"));
+    EXPECT_TRUE(psh_var_set(&sh, "TMPV", "temp", true));
+    EXPECT_TRUE(psh_var_is_exported(&sh, "TMPV"));
+    psh_var_restore(&sh, "TMPV", true, "orig", false);
+    EXPECT_TRUE(strcmp(psh_var_get(&sh, "TMPV"), "orig") == 0 && !psh_var_is_exported(&sh, "TMPV"));
+    EXPECT_TRUE(!psh_var_unset(&sh, "1BAD"));
+    EXPECT_TRUE(!psh_func_unset(&sh, "1BAD"));
+
+    psh_vars_free(&sh);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -465,6 +891,10 @@ int main(void)
         || !test_parser_ast()
         || !test_expander_and_glob()
         || !test_vars_export_unset()
+        || !test_som18_grammar_and_heredocs()
+        || !test_arith_and_advanced_expansions()
+        || !test_review_regressions()
+        || !test_randomized_arith_fuzz()
         || !test_randomized_parser_fuzz()
     ) {
         return 1;

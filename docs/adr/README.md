@@ -201,3 +201,4 @@ to make the project appear more consistent than it was.
 | [0183](0183-process-tracing-resource-usage-and-core-dumps.md) | Process tracing, resource usage, and core-dump lifecycle (SOM-26) | Accepted |
 | [0184](0184-production-shutdown-and-reboot-policy.md) | Production shutdown and reboot policy (SOM-27) | Accepted |
 | [0185](0185-load-accounting-and-system-inspection.md) | Runnable-load accounting, history, and system-wide process/service inspection (SOM-21, SOM-22) | Accepted |
+| [0186](0186-complete-posix-shell-and-31-page-application-images.md) | Complete POSIX shell language and 31-page static application images (SOM-18) | Accepted |

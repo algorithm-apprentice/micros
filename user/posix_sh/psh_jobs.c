@@ -60,8 +60,47 @@ void psh_jobs_init(struct psh_shell *sh)
     }
 }
 
+void psh_jobs_reap_hdocs(struct psh_shell *sh, bool exiting)
+{
+    size_t keep = 0;
+    bool has_bg = false;
+
+    if (exiting) {
+        for (size_t i = 0; i < PSH_JOB_CAP; ++i) {
+            if (sh->jobs[i].active && !sh->jobs[i].done) {
+                has_bg = true;
+                break;
+            }
+        }
+    }
+    for (size_t i = 0; i < sh->exec_hdoc_count; ++i) {
+        pid_t pid = sh->exec_hdocs[i].pid;
+        int fd = sh->exec_hdocs[i].fd;
+        int st = 0;
+        pid_t r = waitpid(pid, &st, WNOHANG);
+
+        if (r == pid || (r < 0 && errno == ECHILD)) {
+            continue;
+        }
+        if (exiting) {
+            if (fd >= 0 && fd != STDOUT_FILENO && fd != STDERR_FILENO) {
+                (void)close(fd);
+            }
+            if (!has_bg) {
+                (void)kill(pid, SIGTERM);
+                while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+                }
+                continue;
+            }
+        }
+        sh->exec_hdocs[keep++] = sh->exec_hdocs[i];
+    }
+    sh->exec_hdoc_count = keep;
+}
+
 void psh_jobs_free(struct psh_shell *sh)
 {
+    psh_jobs_reap_hdocs(sh, true);
     if (
         sh->interactive
         && sh->orig_fg_pgid > 0
@@ -110,8 +149,16 @@ void psh_jobs_prepare_child(struct psh_shell *sh, bool is_bg_non_interactive)
         free(sh->jobs[i].command);
         memset(&sh->jobs[i], 0, sizeof(sh->jobs[i]));
     }
+    sh->exec_hdoc_count = 0;
     sh->interactive = false;
     sh->orig_fg_pgid = 0;
+    sh->func_depth = 0;
+    sh->dot_depth = 0;
+    sh->loop_depth = 0;
+    sh->return_requested = false;
+    sh->return_code = 0;
+    sh->break_count = 0;
+    sh->continue_count = 0;
 }
 
 int psh_status_from_wait(int wstatus)
@@ -154,6 +201,7 @@ static void job_clear_slot(struct psh_job *j)
 
 void psh_jobs_reap_nonblocking(struct psh_shell *sh, bool print_done)
 {
+    psh_jobs_reap_hdocs(sh, false);
     for (;;) {
         int st = 0;
         pid_t pid = waitpid(-1, &st, WNOHANG | WUNTRACED);

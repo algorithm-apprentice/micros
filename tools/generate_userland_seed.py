@@ -55,7 +55,7 @@ def build_userland_seed(images, *, mfs_root=False):
             ("shell", "/bin/sh"),
             ("ps", "/bin/ps"),
         )
-    elif {"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() and not (
+    elif ({"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() or "posix_shell_unlink" in images) and not (
         {"echo", "ls", "ps"} & images.keys()
     ):
         paths = tuple(entry for entry in APPLICATION_PATHS if entry[0] in {"init", "shell", "cat"})

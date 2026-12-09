@@ -50,6 +50,7 @@ static struct psh_var *var_insert_slot(struct psh_shell *sh, const char *name)
         sh->vars[sh->var_count].name = ndup;
         sh->vars[sh->var_count].value = NULL;
         sh->vars[sh->var_count].exported = false;
+        sh->vars[sh->var_count].readonly = false;
         return &sh->vars[sh->var_count++];
     }
 }
@@ -102,6 +103,14 @@ void psh_vars_free(struct psh_shell *sh)
     sh->vars = NULL;
     sh->var_count = 0;
     sh->var_cap = 0;
+    for (size_t i = 0; i < sh->func_count; ++i) {
+        free(sh->funcs[i].name);
+        psh_node_free(sh->funcs[i].body);
+    }
+    free(sh->funcs);
+    sh->funcs = NULL;
+    sh->func_count = 0;
+    sh->func_cap = 0;
     psh_free_strv(sh->pos_argv, (size_t)sh->pos_argc);
     sh->pos_argv = NULL;
     sh->pos_argc = 0;
@@ -124,11 +133,15 @@ bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool
     if (name == NULL || value == NULL || !psh_is_valid_name(name, strlen(name))) {
         return false;
     }
+    v = var_find(sh, name);
+    if (v != NULL && v->readonly) {
+        (void)fprintf(stderr, "sh: %s: readonly variable\n", name);
+        return false;
+    }
     vdup = var_dup_str(value);
     if (vdup == NULL) {
         return false;
     }
-    v = var_find(sh, name);
     if (v == NULL) {
         v = var_insert_slot(sh, name);
         if (v == NULL) {
@@ -147,8 +160,16 @@ bool psh_var_set(struct psh_shell *sh, const char *name, const char *value, bool
 
 bool psh_var_unset(struct psh_shell *sh, const char *name)
 {
+    if (name == NULL || !psh_is_valid_name(name, strlen(name))) {
+        (void)fprintf(stderr, "sh: unset: %s: bad variable name\n", name != NULL ? name : "");
+        return false;
+    }
     for (size_t i = 0; i < sh->var_count; ++i) {
         if (strcmp(sh->vars[i].name, name) == 0) {
+            if (sh->vars[i].readonly) {
+                (void)fprintf(stderr, "sh: unset: %s: readonly variable\n", name);
+                return false;
+            }
             free(sh->vars[i].name);
             free(sh->vars[i].value);
             for (size_t j = i + 1U; j < sh->var_count; ++j) {
@@ -176,6 +197,145 @@ bool psh_var_export(struct psh_shell *sh, const char *name)
         }
     }
     v->exported = true;
+    return true;
+}
+
+bool psh_var_is_exported(const struct psh_shell *sh, const char *name)
+{
+    const struct psh_var *v = var_find(sh, name);
+
+    return v != NULL && v->exported;
+}
+
+void psh_var_restore(
+    struct psh_shell *sh,
+    const char *name,
+    bool had_value,
+    const char *old_value,
+    bool was_exported
+)
+{
+    struct psh_var *v;
+
+    if (had_value && old_value != NULL) {
+        (void)psh_var_set(sh, name, old_value, false);
+        v = var_find(sh, name);
+        if (v != NULL) {
+            v->exported = was_exported;
+        }
+        return;
+    }
+    v = var_find(sh, name);
+    if (v == NULL || v->readonly) {
+        return;
+    }
+    if (was_exported) {
+        free(v->value);
+        v->value = NULL;
+        v->exported = true;
+    } else {
+        (void)psh_var_unset(sh, name);
+    }
+}
+
+bool psh_var_readonly(struct psh_shell *sh, const char *name)
+{
+    struct psh_var *v;
+
+    if (name == NULL || !psh_is_valid_name(name, strlen(name))) {
+        return false;
+    }
+    v = var_find(sh, name);
+    if (v == NULL) {
+        v = var_insert_slot(sh, name);
+        if (v == NULL) {
+            return false;
+        }
+    }
+    v->readonly = true;
+    return true;
+}
+
+bool psh_var_is_readonly(const struct psh_shell *sh, const char *name)
+{
+    const struct psh_var *v = var_find(sh, name);
+
+    return v != NULL && v->readonly;
+}
+
+bool psh_func_set(struct psh_shell *sh, const char *name, const struct psh_node *body)
+{
+    struct psh_node *cloned;
+
+    if (name == NULL || body == NULL || !psh_is_valid_name(name, strlen(name))) {
+        return false;
+    }
+    cloned = psh_node_clone(body);
+    if (cloned == NULL) {
+        return false;
+    }
+    for (size_t i = 0; i < sh->func_count; ++i) {
+        if (strcmp(sh->funcs[i].name, name) == 0) {
+            psh_node_free(sh->funcs[i].body);
+            sh->funcs[i].body = cloned;
+            return true;
+        }
+    }
+    if (sh->func_count == sh->func_cap) {
+        size_t ncap = sh->func_cap == 0 ? 8U : sh->func_cap * 2U;
+        struct psh_func *grown = (struct psh_func *)realloc(sh->funcs, ncap * sizeof(*grown));
+
+        if (grown == NULL) {
+            psh_node_free(cloned);
+            return false;
+        }
+        sh->funcs = grown;
+        sh->func_cap = ncap;
+    }
+    {
+        char *ndup = var_dup_str(name);
+
+        if (ndup == NULL) {
+            psh_node_free(cloned);
+            return false;
+        }
+        sh->funcs[sh->func_count].name = ndup;
+        sh->funcs[sh->func_count].body = cloned;
+        ++sh->func_count;
+        return true;
+    }
+}
+
+const struct psh_node *psh_func_get(const struct psh_shell *sh, const char *name)
+{
+    if (sh == NULL || name == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0; i < sh->func_count; ++i) {
+        if (strcmp(sh->funcs[i].name, name) == 0) {
+            return sh->funcs[i].body;
+        }
+    }
+    return NULL;
+}
+
+bool psh_func_unset(struct psh_shell *sh, const char *name)
+{
+    if (sh == NULL || name == NULL || !psh_is_valid_name(name, strlen(name))) {
+        (void)fprintf(stderr, "sh: unset: %s: bad function name\n", name != NULL ? name : "");
+        return false;
+    }
+    for (size_t i = 0; i < sh->func_count; ++i) {
+        if (strcmp(sh->funcs[i].name, name) == 0) {
+            free(sh->funcs[i].name);
+            psh_node_free(sh->funcs[i].body);
+            for (size_t j = i + 1U; j < sh->func_count; ++j) {
+                sh->funcs[j - 1U] = sh->funcs[j];
+            }
+            --sh->func_count;
+            return true;
+        }
+    }
     return true;
 }
 

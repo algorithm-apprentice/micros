@@ -922,11 +922,24 @@ int pu_cmd_mv(int argc, char **argv)
     return rc;
 }
 
-static int pfs_link_one(const char *src, const char *dest, bool force)
+static int pfs_link_one(const char *src, const char *dest, bool force, bool symbolic)
 {
     struct stat sst;
     struct stat dst_st;
 
+    if (symbolic) {
+        if (lstat(dest, &dst_st) == 0 && force) {
+            if (unlink(dest) != 0) {
+                pfs_perror("ln", dest);
+                return 1;
+            }
+        }
+        if (symlink(src, dest) != 0) {
+            pfs_perror("ln", dest);
+            return 1;
+        }
+        return 0;
+    }
     if (stat(src, &sst) != 0) {
         pfs_perror("ln", src);
         return 1;
@@ -957,6 +970,7 @@ static int pfs_link_one(const char *src, const char *dest, bool force)
 int pu_cmd_ln(int argc, char **argv)
 {
     bool force = false;
+    bool symbolic = false;
     int opt;
     int nsrc;
     const char *dst;
@@ -966,8 +980,9 @@ int pu_cmd_ln(int argc, char **argv)
 
     optind = 1;
     opterr = 0;
-    while ((opt = getopt(argc, argv, "f")) != -1) {
+    while ((opt = getopt(argc, argv, "fs")) != -1) {
         if (opt == 'f') force = true;
+        else if (opt == 's') symbolic = true;
         else {
             (void)fprintf(stderr, "ln: invalid option -%c\n", optopt);
             return 1;
@@ -975,7 +990,7 @@ int pu_cmd_ln(int argc, char **argv)
     }
     nsrc = argc - optind - 1;
     if (nsrc < 1) {
-        (void)fprintf(stderr, "ln: usage: ln [-f] target link_name\n");
+        (void)fprintf(stderr, "ln: usage: ln [-fs] target link_name\n");
         return 1;
     }
     dst = argv[argc - 1];
@@ -997,12 +1012,12 @@ int pu_cmd_ln(int argc, char **argv)
             if (target == NULL) {
                 (void)fprintf(stderr, "ln: %s: path error\n", argv[i]);
                 rc = 1;
-            } else if (pfs_link_one(argv[i], target, force) != 0) {
+            } else if (pfs_link_one(argv[i], target, force, symbolic) != 0) {
                 rc = 1;
             }
             free(target);
             free(base);
-        } else if (pfs_link_one(argv[i], dst, force) != 0) {
+        } else if (pfs_link_one(argv[i], dst, force, symbolic) != 0) {
             rc = 1;
         }
     }

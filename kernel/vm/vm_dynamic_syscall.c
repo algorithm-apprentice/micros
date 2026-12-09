@@ -1201,6 +1201,81 @@ bool micros_vm_dynamic_handle_user_page_fault(
     return true;
 }
 
+bool micros_vm_dynamic_enqueue_vm_fault(
+    struct micros_process_handle owner,
+    struct micros_thread_handle thread_handle,
+    uint64_t fault_address,
+    uint64_t fault_pc,
+    uint32_t cause_code
+)
+{
+    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
+    struct micros_kernel_objects *objects = micros_kernel_object_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    const struct micros_process *process;
+    const struct micros_thread *thread;
+    struct micros_ipc_kernel_notification_plan notify_plan;
+    uint16_t slot = owner.slot;
+    uint16_t tail;
+
+    if (
+        bootstrap == NULL
+        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || vm == NULL
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || objects == NULL
+        || registry == NULL
+        || slot >= MICROS_PROCESS_CAPACITY
+        || vm->vm_fault_count >= MICROS_PROCESS_CAPACITY
+        || vm->last_fault_token == UINT64_MAX
+        || fault_address < MICROS_VM_DYNAMIC_BASE
+        || fault_address >= MICROS_VM_DYNAMIC_LIMIT
+        || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
+        || vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE
+        || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
+        || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, owner)
+        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+    ) {
+        return false;
+    }
+    if (
+        micros_ipc_prepare_kernel_notification(
+            registry, objects, vm->endpoint, MICROS_KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
+        ) != MICROS_IPC_OK
+    ) {
+        return false;
+    }
+    if (
+        micros_thread_runtime_flags_set(
+            objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT
+        ) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return false;
+    }
+    if (objects->threads[thread_handle.slot].page_faults < UINT32_MAX) {
+        ++objects->threads[thread_handle.slot].page_faults;
+    }
+    ++vm->last_fault_token;
+    vm->faults[slot] = (struct micros_vm_fault_record){
+        .state = MICROS_VM_FAULT_STATE_PENDING,
+        .cause = cause_code,
+        .endpoint = process->primary_endpoint,
+        .flags = 0,
+        .fault_token = vm->last_fault_token,
+        .fault_address = fault_address,
+        .fault_pc = fault_pc,
+    };
+    tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
+    vm->vm_fault_queue[tail] = slot;
+    ++vm->vm_fault_count;
+    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+    return true;
+}
+
 bool micros_vm_dynamic_enqueue_pm_fault(
     struct micros_process_handle owner,
     struct micros_thread_handle thread_handle,
