@@ -3421,6 +3421,13 @@ if(MICROS_BUILD_HOST_TESTS)
         lib/posix/posix_iconv_core.c
     )
     add_executable(
+        posix_wordexp_test
+        tests/host/posix_wordexp_test.c
+        lib/posix/posix_wordexp_core.c
+        lib/posix/posix_fnmatch.c
+    )
+    target_compile_definitions(posix_wordexp_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
         tty_ldisc_test
         tests/host/tty_ldisc_test.c
         lib/tty/tty_ldisc.c
@@ -3681,6 +3688,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_math_test
             posix_time_test
             posix_wchar_iconv_test
+            posix_wordexp_test
             tty_ldisc_test
             posix_shell_test
             posix_utils_test
@@ -3743,6 +3751,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-math COMMAND posix_math_test)
     add_test(NAME posix-time COMMAND posix_time_test)
     add_test(NAME posix-wchar-iconv COMMAND posix_wchar_iconv_test)
+    add_test(NAME posix-wordexp COMMAND posix_wordexp_test)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
     add_test(NAME posix-utils COMMAND posix_utils_test)
@@ -3785,6 +3794,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_math_test
         posix_time_test
         posix_wchar_iconv_test
+        posix_wordexp_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -3826,6 +3836,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_math_test
         posix_time_test
         posix_wchar_iconv_test
+        posix_wordexp_test
         tty_ldisc_test
         posix_shell_test
         posix_utils_test
@@ -4071,6 +4082,8 @@ if(
             lib/posix/posix_reboot.c
             lib/posix/posix_sysinfo.c
             lib/posix/posix_signal.c
+            lib/posix/posix_setjmp.S
+            lib/posix/posix_setjmp.c
             lib/posix/posix_time_core.c
             lib/posix/posix_time.c
             lib/posix/posix_termios.c
@@ -4089,6 +4102,8 @@ if(
             lib/posix/posix_sysconf.c
             lib/posix/posix_fnmatch.c
             lib/posix/posix_glob.c
+            lib/posix/posix_wordexp_core.c
+            lib/posix/posix_wordexp.c
             lib/posix/posix_regex.c
             lib/posix/posix_pwdgrp.c
         )

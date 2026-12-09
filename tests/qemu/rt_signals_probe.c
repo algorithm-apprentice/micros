@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <mqueue.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -14,6 +15,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <wordexp.h>
 
 static volatile sig_atomic_t g_rt_handler_hits;
 static volatile sig_atomic_t g_rt_handler_signo;
@@ -480,6 +482,299 @@ static int check_system_and_popen(void)
     return 0;
 }
 
+static sigjmp_buf g_sj_sig_env;
+static volatile sig_atomic_t g_sj_sig_count;
+static sigjmp_buf g_sj_pth_env;
+static volatile sig_atomic_t g_sj_pth_count;
+static volatile uint64_t g_sj_sink;
+
+static void sj_usr1_handler(int signo)
+{
+    if (signo == SIGUSR1) {
+        g_sj_sig_count = g_sj_sig_count + 1;
+        siglongjmp(g_sj_sig_env, 100 + (int)g_sj_sig_count);
+    }
+}
+
+static void sj_usr2_pth_handler(int signo)
+{
+    if (signo == SIGUSR2) {
+        g_sj_pth_count = g_sj_pth_count + 1;
+        siglongjmp(g_sj_pth_env, 200 + (int)g_sj_pth_count);
+    }
+}
+
+static __attribute__((noinline)) uint64_t sj_touch_value(uint64_t x)
+{
+    g_sj_sink = x;
+    return x;
+}
+
+static __attribute__((noinline)) void sj_nested_jump(jmp_buf env, int depth, int val)
+{
+    /* Clobber all 12 callee-saved registers across a noinline call before longjmp. */
+    uint64_t c0 = sj_touch_value((uint64_t)depth + 1U);
+    uint64_t c1 = sj_touch_value(c0 + 3U);
+    uint64_t c2 = sj_touch_value(c1 + 5U);
+    uint64_t c3 = sj_touch_value(c2 + 7U);
+    uint64_t c4 = sj_touch_value(c3 + 11U);
+    uint64_t c5 = sj_touch_value(c4 + 13U);
+    uint64_t c6 = sj_touch_value(c5 + 17U);
+    uint64_t c7 = sj_touch_value(c6 + 19U);
+    uint64_t c8 = sj_touch_value(c7 + 23U);
+    uint64_t c9 = sj_touch_value(c8 + 29U);
+    uint64_t c10 = sj_touch_value(c9 + 31U);
+    uint64_t c11 = sj_touch_value(c10 + 37U);
+
+    g_sj_sink = c0 ^ c1 ^ c2 ^ c3 ^ c4 ^ c5 ^ c6 ^ c7 ^ c8 ^ c9 ^ c10 ^ c11;
+    if (depth > 0) {
+        sj_nested_jump(env, depth - 1, val);
+    }
+    longjmp(env, val);
+}
+
+static __attribute__((noinline)) int sj_check_callee_saved_regs(void)
+{
+    jmp_buf jb;
+    uint64_t r0 = sj_touch_value(UINT64_C(0x11110001));
+    uint64_t r1 = sj_touch_value(UINT64_C(0x11110002));
+    uint64_t r2 = sj_touch_value(UINT64_C(0x11110003));
+    uint64_t r3 = sj_touch_value(UINT64_C(0x11110004));
+    uint64_t r4 = sj_touch_value(UINT64_C(0x11110005));
+    uint64_t r5 = sj_touch_value(UINT64_C(0x11110006));
+    uint64_t r6 = sj_touch_value(UINT64_C(0x11110007));
+    uint64_t r7 = sj_touch_value(UINT64_C(0x11110008));
+    uint64_t r8 = sj_touch_value(UINT64_C(0x11110009));
+    uint64_t r9 = sj_touch_value(UINT64_C(0x1111000a));
+    uint64_t r10 = sj_touch_value(UINT64_C(0x1111000b));
+    uint64_t r11 = sj_touch_value(UINT64_C(0x1111000c));
+
+    if (setjmp(jb) == 0) {
+        sj_nested_jump(jb, 1, 99);
+    }
+    if (r0 != UINT64_C(0x11110001) || r1 != UINT64_C(0x11110002)
+        || r2 != UINT64_C(0x11110003) || r3 != UINT64_C(0x11110004)
+        || r4 != UINT64_C(0x11110005) || r5 != UINT64_C(0x11110006)
+        || r6 != UINT64_C(0x11110007) || r7 != UINT64_C(0x11110008)
+        || r8 != UINT64_C(0x11110009) || r9 != UINT64_C(0x1111000a)
+        || r10 != UINT64_C(0x1111000b) || r11 != UINT64_C(0x1111000c)) {
+        return 1;
+    }
+    return 0;
+}
+
+static void *sj_pthread_fn(void *arg)
+{
+    sigset_t m;
+    sigset_t cur;
+    struct sigaction sa;
+    struct sigaction old_sa;
+
+    (void)arg;
+    sigemptyset(&m);
+    sigaddset(&m, SIGUSR2);
+    if (pthread_sigmask(SIG_UNBLOCK, &m, NULL) != 0) {
+        return (void *)(uintptr_t)1;
+    }
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = sj_usr2_pth_handler;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGUSR2, &sa, &old_sa) != 0) {
+        return (void *)(uintptr_t)2;
+    }
+    g_sj_pth_count = 0;
+    /* Jump out of a pthread_kill()-delivered signal handler twice, proving mask restoration. */
+    for (int iter = 1; iter <= 2; ++iter) {
+        int rc = sigsetjmp(g_sj_pth_env, 1);
+
+        if (rc == 0) {
+            if (pthread_kill(pthread_self(), SIGUSR2) != 0) {
+                (void)sigaction(SIGUSR2, &old_sa, NULL);
+                return (void *)(uintptr_t)3;
+            }
+            (void)sigaction(SIGUSR2, &old_sa, NULL);
+            return (void *)(uintptr_t)4;
+        }
+        if (rc != 200 + iter || g_sj_pth_count != iter) {
+            (void)sigaction(SIGUSR2, &old_sa, NULL);
+            return (void *)(uintptr_t)5;
+        }
+        sigemptyset(&cur);
+        if (pthread_sigmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR2) != 0) {
+            (void)sigaction(SIGUSR2, &old_sa, NULL);
+            return (void *)(uintptr_t)6;
+        }
+    }
+    if (sigaction(SIGUSR2, &old_sa, NULL) != 0) {
+        return (void *)(uintptr_t)7;
+    }
+    return NULL;
+}
+
+static int check_setjmp_and_sigsetjmp(void)
+{
+    jmp_buf jb;
+    sigjmp_buf sjb;
+    volatile int step = 0;
+    volatile int rc;
+    sigset_t mask;
+    sigset_t cur;
+    struct sigaction sa;
+    struct sigaction old_sa;
+    pthread_t th;
+    void *tret = NULL;
+
+#ifndef setjmp
+    return 100;
+#endif
+    /* 1. Basic setjmp/longjmp across nested frames: val==0 maps to 1, neg & pos preserved. */
+    rc = setjmp(jb);
+    if (rc == 0) {
+        step = 1;
+        sj_nested_jump(jb, 3, 0);
+    }
+    if (step == 1) {
+        if (rc != 1) return 101;
+        step = 2;
+        sj_nested_jump(jb, 2, -17);
+    }
+    if (step == 2) {
+        if (rc != -17) return 102;
+        step = 3;
+        sj_nested_jump(jb, 1, 42);
+    }
+    if (step != 3 || rc != 42) return 103;
+    if (sj_check_callee_saved_regs() != 0) return 103;
+
+    /* 2. sigsetjmp(sjb, 1) restores signal mask; sigsetjmp(sjb, 0) does NOT restore mask. */
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGUSR2);
+    if (sigprocmask(SIG_UNBLOCK, &mask, NULL) != 0) return 104;
+    rc = sigsetjmp(sjb, 1);
+    if (rc == 0) {
+        if (sigprocmask(SIG_BLOCK, &mask, NULL) != 0) return 105;
+        errno = ENOENT;
+        siglongjmp(sjb, 77);
+    }
+    if (rc != 77 || errno != ENOENT) return 106;
+    if (sigprocmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR2) != 0) return 107;
+
+    rc = sigsetjmp(sjb, 0);
+    if (rc == 0) {
+        if (sigprocmask(SIG_BLOCK, &mask, NULL) != 0) return 108;
+        siglongjmp(sjb, 0);
+    }
+    if (rc != 1) return 109;
+    if (sigprocmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR2) != 1) return 110;
+    if (sigprocmask(SIG_UNBLOCK, &mask, NULL) != 0) return 111;
+
+    /* 3. siglongjmp OUT of a kernel-delivered signal handler TWICE proves SIGUSR1 unblocked! */
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = sj_usr1_handler;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGUSR1, &sa, &old_sa) != 0) return 112;
+    g_sj_sig_count = 0;
+    for (int iter = 1; iter <= 2; ++iter) {
+        rc = sigsetjmp(g_sj_sig_env, 1);
+        if (rc == 0) {
+            if (kill(getpid(), SIGUSR1) != 0) return 113;
+            return 114;
+        }
+        if (rc != 100 + iter || g_sj_sig_count != iter) return 115;
+        if (sigprocmask(SIG_SETMASK, NULL, &cur) != 0 || sigismember(&cur, SIGUSR1) != 0) {
+            return 116;
+        }
+    }
+    if (sigaction(SIGUSR1, &old_sa, NULL) != 0) return 117;
+
+    /* 4. sigsetjmp/siglongjmp inside a POSIX thread restores per-thread signal mask. */
+    if (pthread_create(&th, NULL, sj_pthread_fn, NULL) != 0) return 118;
+    if (pthread_join(th, &tret) != 0 || tret != NULL) return 119;
+    return 0;
+}
+
+static int check_wordexp(void)
+{
+    wordexp_t we;
+    int fd1;
+    int fd2;
+    int rc;
+
+    if (setenv("HOME", "/etc", 1) != 0 || setenv("WVAR", "hello_world", 1) != 0) {
+        return 120;
+    }
+    /* Create 2 temp files to verify real RAMFS pathname globbing via wordexp(). */
+    fd1 = open("/etc/wx_a.wex", O_WRONLY | O_CREAT | O_EXCL, 0644);
+    fd2 = open("/etc/wx_b.wex", O_WRONLY | O_CREAT | O_EXCL, 0644);
+    if (fd1 < 0 || fd2 < 0) return 121;
+    (void)close(fd1);
+    (void)close(fd2);
+
+    /* 1. Tilde + parameter + trim + arith + real $(...) (suppressing stderr!) & backtick + glob. */
+    rc = wordexp(
+        "~/sub ${WVAR#hello_} $((6 * 7)) $(cd /no_such_dir; echo cmd_a cmd_b) `echo bt_ok` /etc/wx_*.wex '/etc/wx_*.wex'",
+        &we, 0
+    );
+    (void)unlink("/etc/wx_a.wex");
+    (void)unlink("/etc/wx_b.wex");
+    if (rc != 0 || we.we_wordc != 9U
+        || strcmp(we.we_wordv[0], "/etc/sub") != 0
+        || strcmp(we.we_wordv[1], "world") != 0
+        || strcmp(we.we_wordv[2], "42") != 0
+        || strcmp(we.we_wordv[3], "cmd_a") != 0
+        || strcmp(we.we_wordv[4], "cmd_b") != 0
+        || strcmp(we.we_wordv[5], "bt_ok") != 0
+        || strcmp(we.we_wordv[6], "/etc/wx_a.wex") != 0
+        || strcmp(we.we_wordv[7], "/etc/wx_b.wex") != 0
+        || strcmp(we.we_wordv[8], "/etc/wx_*.wex") != 0
+        || we.we_wordv[9] != NULL) {
+        fprintf(stderr, "wordexp rc=%d wordc=%zu\n", rc, we.we_wordc);
+        for (size_t i = 0; rc == 0 && i < we.we_wordc; ++i) {
+            fprintf(stderr, "  [%zu]=<%s>\n", i, we.we_wordv[i]);
+        }
+        wordfree(&we);
+        return 128;
+    }
+    wordfree(&we);
+
+    /* Re-verify exact count + WRDE_DOOFFS + WRDE_APPEND + WRDE_REUSE + error flags. */
+    we.we_offs = 1U;
+    rc = wordexp("~/sub ${WVAR#hello_} $((6 * 7))", &we, WRDE_DOOFFS);
+    if (rc != 0 || we.we_wordc != 3U || we.we_wordv[0] != NULL
+        || strcmp(we.we_wordv[1], "/etc/sub") != 0
+        || strcmp(we.we_wordv[2], "world") != 0
+        || strcmp(we.we_wordv[3], "42") != 0 || we.we_wordv[4] != NULL) {
+        wordfree(&we);
+        return 122;
+    }
+    we.we_wordv[0] = "argv0";
+    if (wordexp("$(echo blocked)", &we, WRDE_DOOFFS | WRDE_APPEND | WRDE_NOCMD) != WRDE_CMDSUB) {
+        wordfree(&we);
+        return 123;
+    }
+    if (wordexp("$NO_SUCH_VAR", &we, WRDE_DOOFFS | WRDE_APPEND | WRDE_UNDEF) != WRDE_BADVAL) {
+        wordfree(&we);
+        return 124;
+    }
+    if (wordexp("bad | pipe", &we, WRDE_DOOFFS | WRDE_APPEND) != WRDE_BADCHAR) {
+        wordfree(&we);
+        return 125;
+    }
+    if (wordexp("'appended word'", &we, WRDE_DOOFFS | WRDE_APPEND) != 0
+        || we.we_wordc != 4U || strcmp(we.we_wordv[0], "argv0") != 0
+        || strcmp(we.we_wordv[4], "appended word") != 0) {
+        wordfree(&we);
+        return 126;
+    }
+    if (wordexp("reused", &we, WRDE_REUSE) != 0
+        || we.we_wordc != 1U || strcmp(we.we_wordv[0], "reused") != 0 || we.we_wordv[1] != NULL) {
+        wordfree(&we);
+        return 127;
+    }
+    wordfree(&we);
+    return 0;
+}
+
 int main(void)
 {
     int rc;
@@ -500,6 +795,16 @@ int main(void)
         return 1;
     }
     rc = check_system_and_popen();
+    if (rc != 0) {
+        fprintf(stderr, "rt_signals_probe step %d failed (errno=%d)\n", rc, errno);
+        return 1;
+    }
+    rc = check_setjmp_and_sigsetjmp();
+    if (rc != 0) {
+        fprintf(stderr, "rt_signals_probe step %d failed (errno=%d)\n", rc, errno);
+        return 1;
+    }
+    rc = check_wordexp();
     if (rc != 0) {
         fprintf(stderr, "rt_signals_probe step %d failed (errno=%d)\n", rc, errno);
         return 1;
