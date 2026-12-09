@@ -1,4 +1,5 @@
 #include "kernel/pm/pm_control_internal.h"
+#include "micros/sched.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -493,6 +494,24 @@ enum micros_syscall_abi_result micros_pm_control_decode(
         candidate.command = MICROS_PM_CONTROL_SYSTEM_SNAPSHOT;
         candidate.output_address = arguments->a1;
         candidate.trace_length = (uint32_t)arguments->a2;
+        result = MICROS_SYSCALL_ABI_OK;
+    } else if (arguments->a0 == MICROS_PM_CONTROL_SET_PRIORITY) {
+        if (
+            arguments->a1 > UINT32_MAX
+            || arguments->a1 == MICROS_ENDPOINT_NONE
+            || arguments->a1 == MICROS_ENDPOINT_ANY
+            || arguments->a2 < MICROS_SCHED_USER_PRIORITY_MIN
+            || arguments->a2 > MICROS_SCHED_USER_PRIORITY_MAX
+            || arguments->a3 != 0
+            || arguments->a4 != 0
+            || arguments->a5 != 0
+            || arguments->a6 != 0
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate.command = MICROS_PM_CONTROL_SET_PRIORITY;
+        candidate.endpoint = (uint32_t)arguments->a1;
+        candidate.priority = (uint32_t)arguments->a2;
         result = MICROS_SYSCALL_ABI_OK;
     } else {
         return MICROS_SYSCALL_ABI_ARGUMENT;

@@ -503,6 +503,36 @@ static enum micros_syscall_return handle_system_snapshot(
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
+static enum micros_syscall_return handle_set_priority(
+    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct micros_pm_control_request *request
+)
+{
+    enum micros_pm_control_error err;
+    bool sealed = runtime->bootstrap != NULL
+        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+
+    err = micros_pm_control_set_priority(
+        runtime->state,
+        runtime->objects,
+        runtime->registry,
+        runtime->handoff,
+        sealed,
+        request->endpoint,
+        (uint8_t)request->priority
+    );
+    if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+    }
+    if (err == MICROS_PM_CONTROL_ERROR_STATE) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
+    if (err != MICROS_PM_CONTROL_OK) {
+        micros_pm_control_syscall_fail(runtime);
+    }
+    return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+}
+
 enum micros_syscall_return micros_pm_control_syscall_handle_trace(
     const struct micros_pm_control_syscall_runtime *runtime,
     const struct micros_pm_control_request *request
@@ -523,6 +553,8 @@ enum micros_syscall_return micros_pm_control_syscall_handle_trace(
         return handle_query_load(runtime, request);
     case MICROS_PM_CONTROL_SYSTEM_SNAPSHOT:
         return handle_system_snapshot(runtime, request);
+    case MICROS_PM_CONTROL_SET_PRIORITY:
+        return handle_set_priority(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);
     }

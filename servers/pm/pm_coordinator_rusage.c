@@ -1,6 +1,7 @@
 #include "servers/pm/pm_coordinator_internal.h"
 #include "servers/pm/pm_internal.h"
 
+#include "micros/sched.h"
 #include "micros/spawn.h"
 #include "micros/user_address_space.h"
 #include "micros/vm_dynamic.h"
@@ -310,6 +311,186 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
         MICROS_PM_MESSAGE_RLIMIT, MICROS_PM_RESULT_OK, cur, max, 0, 0, &response->message
     );
     return MICROS_PM_COORDINATOR_OK;
+}
+
+uint8_t micros_pm_nice_to_kernel_priority(int8_t nice_value)
+{
+    int32_t v = (int32_t)nice_value;
+    int32_t prio;
+
+    if (v < MICROS_PM_NICE_MIN) {
+        v = MICROS_PM_NICE_MIN;
+    } else if (v > MICROS_PM_NICE_MAX) {
+        v = MICROS_PM_NICE_MAX;
+    }
+    if (v == 0) {
+        prio = MICROS_APPLICATION_SCHEDULER_PRIORITY;
+    } else if (v < 0) {
+        int32_t delta = ((-v) * (MICROS_APPLICATION_SCHEDULER_PRIORITY - MICROS_SCHED_USER_PRIORITY_MIN)
+            + (-MICROS_PM_NICE_MIN - 1)) / (-MICROS_PM_NICE_MIN);
+        prio = MICROS_APPLICATION_SCHEDULER_PRIORITY - delta;
+    } else {
+        int32_t delta = (v * (MICROS_SCHED_USER_PRIORITY_MAX - MICROS_APPLICATION_SCHEDULER_PRIORITY)
+            + (MICROS_PM_NICE_MAX - 1)) / MICROS_PM_NICE_MAX;
+        prio = MICROS_APPLICATION_SCHEDULER_PRIORITY + delta;
+    }
+    if (prio < MICROS_SCHED_USER_PRIORITY_MIN) {
+        prio = MICROS_SCHED_USER_PRIORITY_MIN;
+    } else if (prio > MICROS_SCHED_USER_PRIORITY_MAX) {
+        prio = MICROS_SCHED_USER_PRIORITY_MAX;
+    }
+    return (uint8_t)prio;
+}
+
+static bool priority_record_matches(
+    const struct micros_pm_process_record *rec,
+    uint32_t which,
+    uint64_t target_id
+)
+{
+    if (rec->state != MICROS_PM_PROCESS_RUNNING) {
+        return false;
+    }
+    if (which == MICROS_PM_PRIO_PROCESS) {
+        return rec->pid == target_id;
+    }
+    if (which == MICROS_PM_PRIO_PGRP) {
+        return rec->pgid == target_id;
+    }
+    return (uint64_t)rec->euid == target_id;
+}
+
+enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+)
+{
+    struct micros_pm_request request;
+    struct micros_pm_process_handle caller;
+    enum micros_pm_result rejection;
+    enum pm_coordinator_step step;
+    const struct micros_pm_process_record *proc;
+    uint32_t which;
+    uint64_t target_id;
+    size_t matched = 0;
+
+    if (coordinator == NULL || message == NULL || response == NULL) {
+        return MICROS_PM_COORDINATOR_ERROR_ARGUMENT;
+    }
+    step = pm_coordinator_preflight_call(
+        coordinator, MICROS_PM_MESSAGE_PRIORITY, message, &request, &caller, &rejection
+    );
+    if (step == PM_COORDINATOR_CORRUPT) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    response->reply_token = message->reply_token;
+    if (step == PM_COORDINATOR_REJECTED) {
+        build_custom_reply(message->type, rejection, 0, 0, 0, 0, &response->message);
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    proc = &coordinator->table->records[caller.slot];
+    which = request.time_arg0;
+    target_id = request.time_val0;
+    if (target_id == 0) {
+        if (which == MICROS_PM_PRIO_PROCESS) {
+            target_id = proc->pid;
+        } else if (which == MICROS_PM_PRIO_PGRP) {
+            target_id = proc->pgid;
+        } else {
+            target_id = (uint64_t)proc->euid;
+        }
+    }
+
+    if (request.flags == MICROS_PM_PRIO_GET) {
+        int32_t best = MICROS_PM_NICE_MAX + 1;
+
+        for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+            const struct micros_pm_process_record *rec = &coordinator->table->records[i];
+
+            if (!priority_record_matches(rec, which, target_id)) {
+                continue;
+            }
+            ++matched;
+            if ((int32_t)rec->nice_value < best) {
+                best = (int32_t)rec->nice_value;
+            }
+        }
+        if (matched == 0) {
+            build_custom_reply(
+                MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
+                &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        build_custom_reply(
+            MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_OK,
+            (uint64_t)(int64_t)best, 0, 0, 0, &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
+
+    {
+        int32_t clamped = (int32_t)request.time_arg1;
+        bool is_root = (proc->euid == MICROS_CRED_UID_ROOT);
+        bool had_eperm = false;
+        bool had_eacces = false;
+        size_t changed = 0;
+
+        if (clamped < MICROS_PM_NICE_MIN) {
+            clamped = MICROS_PM_NICE_MIN;
+        } else if (clamped > MICROS_PM_NICE_MAX) {
+            clamped = MICROS_PM_NICE_MAX;
+        }
+        for (size_t i = 0; i < MICROS_PM_PROCESS_CAPACITY; ++i) {
+            struct micros_pm_process_record *rec = &coordinator->table->records[i];
+
+            if (!priority_record_matches(rec, which, target_id)) {
+                continue;
+            }
+            ++matched;
+            if (!is_root && proc->euid != rec->euid && proc->ruid != rec->euid) {
+                had_eperm = true;
+                continue;
+            }
+            if (!is_root && clamped < (int32_t)rec->nice_value) {
+                had_eacces = true;
+                continue;
+            }
+            if (backend != NULL && backend->set_priority != NULL) {
+                uint8_t kprio = micros_pm_nice_to_kernel_priority((int8_t)clamped);
+                if (backend->set_priority(backend_context, rec->endpoint, kprio)
+                    != MICROS_SYSCALL_ABI_OK) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+            }
+            rec->nice_value = (int8_t)clamped;
+            ++changed;
+        }
+        if (matched == 0) {
+            build_custom_reply(
+                MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_NOT_FOUND, 0, 0, 0, 0,
+                &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        if (changed == 0) {
+            build_custom_reply(
+                MICROS_PM_MESSAGE_PRIORITY,
+                had_eacces ? MICROS_PM_RESULT_DENIED : (had_eperm ? MICROS_PM_RESULT_ACCESS : MICROS_PM_RESULT_ACCESS),
+                0, 0, 0, 0, &response->message
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        build_custom_reply(
+            MICROS_PM_MESSAGE_PRIORITY, MICROS_PM_RESULT_OK,
+            (uint64_t)(int64_t)clamped, 0, 0, 0, &response->message
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
 }
 
 /* ---- Standard RISC-V64 ELF64 ET_CORE image builder + VFS WRITE_CORE ---- */

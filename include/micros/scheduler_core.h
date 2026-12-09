@@ -102,6 +102,12 @@ enum micros_kernel_object_error micros_thread_install_policy(
     uint64_t quantum_counter_ticks
 );
 
+enum micros_kernel_object_error micros_thread_set_priority(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread,
+    uint8_t priority
+);
+
 enum micros_kernel_object_error micros_hart_pick_ready(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart,

@@ -379,6 +379,66 @@ enum micros_kernel_object_error micros_thread_install_policy(
     return MICROS_KERNEL_OBJECT_OK;
 }
 
+enum micros_kernel_object_error micros_thread_set_priority(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle,
+    uint8_t priority
+)
+{
+    struct micros_thread *thread;
+    struct micros_hart *hart;
+    enum micros_kernel_object_error error;
+
+    if (priority >= MICROS_SCHEDULER_PRIORITY_COUNT) {
+        return MICROS_KERNEL_OBJECT_ERROR_POLICY;
+    }
+    error = scheduler_core_preflight_thread_operation(objects, thread_handle);
+    if (error != MICROS_KERNEL_OBJECT_OK) {
+        return error;
+    }
+    error = scheduler_core_resolve_thread_mutable(objects, thread_handle, &thread);
+    if (error != MICROS_KERNEL_OBJECT_OK) {
+        return error;
+    }
+    if (
+        !thread->scheduler_assigned
+        || scheduler_core_thread_is_current(objects, thread_handle)
+    ) {
+        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+    }
+    if (thread->scheduler_priority == priority) {
+        return MICROS_KERNEL_OBJECT_OK;
+    }
+    error = scheduler_core_resolve_hart_mutable(
+        objects,
+        thread->scheduler_hart,
+        &hart
+    );
+    if (error != MICROS_KERNEL_OBJECT_OK) {
+        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+    }
+    if (thread->runtime_flags == 0) {
+        error = scheduler_core_preflight_tail_enqueue(
+            objects,
+            hart,
+            thread_handle,
+            priority
+        );
+        if (error != MICROS_KERNEL_OBJECT_OK) {
+            return error;
+        }
+        error = scheduler_core_queue_dequeue(objects, hart, thread_handle);
+        if (error != MICROS_KERNEL_OBJECT_OK) {
+            return error;
+        }
+        thread->scheduler_priority = priority;
+        scheduler_core_queue_enqueue_tail_prevalidated(objects, hart, thread_handle);
+    } else {
+        thread->scheduler_priority = priority;
+    }
+    return MICROS_KERNEL_OBJECT_OK;
+}
+
 enum micros_kernel_object_error micros_hart_pick_ready(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,

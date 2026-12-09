@@ -24,7 +24,7 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
 static bool result_is_defined(enum micros_pm_result result)
 {
     return (
-        result >= MICROS_PM_RESULT_AGAIN
+        result >= MICROS_PM_RESULT_DENIED
         && result <= MICROS_PM_RESULT_OK
     );
 }
@@ -87,6 +87,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_LOAD_INFO
         && message->type != MICROS_PM_MESSAGE_SIGQUEUE
         && message->type != MICROS_PM_MESSAGE_SIGTIMEDWAIT
+        && message->type != MICROS_PM_MESSAGE_PRIORITY
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -146,6 +147,18 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
             || (flags == MICROS_PM_RLIMIT_GET && (rlim_cur != 0 || rlim_max != 0))
             || (flags == MICROS_PM_RLIMIT_SET && rlim_cur > rlim_max)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_PRIORITY) {
+        uint32_t which = read_u32_le(&message->payload[8]);
+        uint32_t raw_nice = read_u32_le(&message->payload[12]);
+
+        if (
+            (flags != MICROS_PM_PRIO_GET && flags != MICROS_PM_PRIO_SET)
+            || which > MICROS_PM_PRIO_USER
+            || (flags == MICROS_PM_PRIO_GET && raw_nice != 0)
+            || !pm_common_bytes_are_zero(&message->payload[24], 24)
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
@@ -524,6 +537,10 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         decoded.time_arg0 = read_u32_le(&message->payload[8]);
         decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
         decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
+    } else if (message->type == MICROS_PM_MESSAGE_PRIORITY) {
+        decoded.time_arg0 = read_u32_le(&message->payload[8]);
+        decoded.time_arg1 = read_u32_le(&message->payload[12]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
     } else if (message->type == MICROS_PM_MESSAGE_PTRACE) {
         decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
         decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);

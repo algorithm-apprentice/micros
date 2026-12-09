@@ -11,6 +11,7 @@
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
 #include "micros/frame_ownership.h"
+#include "micros/sched.h"
 #include "micros/scheduler_core.h"
 #include "micros/user_address_space.h"
 
@@ -652,5 +653,57 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
         }
     }
     snapshot_out->record_count = out_count;
+    return MICROS_PM_CONTROL_OK;
+}
+
+enum micros_pm_control_error micros_pm_control_set_priority(
+    const struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    bool bootstrap_sealed,
+    uint32_t endpoint,
+    uint8_t priority
+)
+{
+    struct micros_process_handle process_handle;
+    struct micros_thread_handle thread_handle;
+    const struct micros_thread *thread = NULL;
+    enum micros_pm_control_error err;
+    enum micros_kernel_object_error sched_err;
+
+    if (
+        priority < MICROS_SCHED_USER_PRIORITY_MIN
+        || priority > MICROS_SCHED_USER_PRIORITY_MAX
+    ) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    err = micros_pm_control_query_load_preflight(
+        state, objects, registry, vm, bootstrap_sealed
+    );
+    if (err != MICROS_PM_CONTROL_OK) {
+        return err;
+    }
+    err = trace_resolve_target(
+        state, objects, registry, vm, endpoint, false,
+        &process_handle, &thread_handle, &thread, NULL
+    );
+    if (err != MICROS_PM_CONTROL_OK) {
+        return err;
+    }
+    if ((thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    sched_err = micros_thread_set_priority(objects, thread_handle, priority);
+    if (sched_err == MICROS_KERNEL_OBJECT_ERROR_STATE) {
+        return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    if (sched_err == MICROS_KERNEL_OBJECT_ERROR_POLICY
+        || sched_err == MICROS_KERNEL_OBJECT_ERROR_ARGUMENT) {
+        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+    }
+    if (sched_err != MICROS_KERNEL_OBJECT_OK) {
+        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    }
     return MICROS_PM_CONTROL_OK;
 }

@@ -129,6 +129,9 @@ struct micros_pm_coordinator_backend {
     micros_runtime_result_t (*system_snapshot)(
         void *context, struct micros_kernel_system_snapshot *snapshot_out
     );
+    micros_runtime_result_t (*set_priority)(
+        void *context, micros_endpoint_t endpoint, uint8_t priority
+    );
     micros_runtime_result_t (*grant_create)(
         void *context, micros_endpoint_t grantee, uintptr_t base,
         size_t length, uint32_t permissions, micros_grant_t *grant
@@ -310,6 +313,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_rusage_request(
     struct micros_pm_coordinator_response *response
 );
 enum micros_pm_coordinator_error micros_pm_coordinator_rlimit_request(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *message,
+    struct micros_pm_coordinator_response *response
+);
+enum micros_pm_coordinator_error micros_pm_coordinator_priority_request(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
