@@ -213,7 +213,14 @@ modifiers, backed by the aligned 31-page (`124 KiB`) static application ELF
 image limit (`MICROS_APPLICATION_IMAGE_PAGE_MAX = 31`) and a 32 KiB
 demand-paged guarded main stack with static-stack `fork()` trampoline in
 `lib/posix/` ([ADR-0186](adr/0186-complete-posix-shell-and-31-page-application-images.md),
-`posix-shell`, `test-qemu-posix-shell`).
+`posix-shell`, `test-qemu-posix-shell`). Under `SOM-19`, the specialized
+POSIX.1-2024 multi-call utilities suite (`user/posix_ext_utils/` ->
+`/bin/xutils`: `sed`, `awk` with soft-float-free 64-bit fixed-point decimal
+arithmetic, `find` with `-exec {} +` and `-L` loop detection, `xargs`,
+Myers-SES `diff`, and `ustar`/`cpio` `pax` with `-s` and path-traversal
+hardening) completes Milestone 10
+([ADR-0187](adr/0187-specialized-posix-utilities-xutils.md), `posix-ext-utils`,
+`test-qemu-posix-ext-utils`), leaving only Milestone 11 (`SOM-28`) remaining.
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
