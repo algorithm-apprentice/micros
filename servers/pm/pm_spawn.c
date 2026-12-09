@@ -563,6 +563,7 @@ void pm_spawn_commit_activation(
         record->egid = parent->egid;
         record->sgid = parent->egid;
         record->ngroups = parent->ngroups;
+        record->nice_value = parent->nice_value;
         for (size_t g = 0; g < MICROS_CRED_GROUPS_MAX; ++g) {
             record->groups[g] = parent->groups[g];
         }
@@ -727,6 +728,7 @@ enum micros_pm_model_error micros_pm_fork_complete(
     record->egid = parent_record->egid;
     record->sgid = parent_record->sgid;
     record->ngroups = parent_record->ngroups;
+    record->nice_value = parent_record->nice_value;
     for (size_t g = 0; g < MICROS_CRED_GROUPS_MAX; ++g) {
         record->groups[g] = parent_record->groups[g];
     }

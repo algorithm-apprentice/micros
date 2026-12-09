@@ -430,6 +430,30 @@ static bool test_exit_decodes(void)
     arguments.a2 = 1;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
 
+    /* SET_PRIORITY decode: accepts application band [9..15], rejects server priorities and bad args. */
+    arguments = (struct micros_syscall_arguments){
+        .a0 = MICROS_PM_CONTROL_SET_PRIORITY,
+        .a1 = UINT32_C(0x00123004),
+        .a2 = 13,
+        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+    };
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.command == MICROS_PM_CONTROL_SET_PRIORITY
+        && request.endpoint == UINT32_C(0x00123004)
+        && request.priority == 13
+    );
+    arguments.a2 = 8;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a2 = 16;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a2 = 9;
+    arguments.a1 = MICROS_ENDPOINT_NONE;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a1 = UINT32_C(0x00123004);
+    arguments.a3 = 1;
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+
     arguments = (struct micros_syscall_arguments){
         .a0 = 19,
         .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,

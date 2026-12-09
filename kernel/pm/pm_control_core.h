@@ -49,7 +49,7 @@ struct micros_pm_control_request {
     uint32_t trace_length;
     uint64_t trace_address;
     uint32_t shutdown_mode;
-    uint32_t shutdown_reserved;
+    uint32_t priority;
 };
 
 struct micros_pm_control_state {
@@ -611,6 +611,16 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
     size_t binding_count,
     uint64_t uptime_ns,
     struct micros_kernel_system_snapshot *snapshot_out
+);
+
+enum micros_pm_control_error micros_pm_control_set_priority_apply(
+    const struct micros_pm_control_state *state,
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    bool bootstrap_sealed,
+    uint32_t endpoint,
+    uint8_t priority
 );
 
 #endif

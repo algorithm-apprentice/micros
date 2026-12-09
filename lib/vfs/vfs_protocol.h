@@ -74,6 +74,9 @@ static inline bool micros_vfs_success_fields_are_valid(
         return descriptor == 0 && mode == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_READLINK:
         return descriptor == 0 && mode == 0 && count >= 1 && count <= MICROS_VFS_SYMLINK_MAX && position == 0;
+    case MICROS_VFS_MESSAGE_STATVFS:
+    case MICROS_VFS_MESSAGE_FSTATVFS:
+        return descriptor == 0 && mode == 0 && count == sizeof(struct micros_vfs_statvfs) && position == 0;
     case MICROS_VFS_MESSAGE_UMASK:
         return descriptor == 0 && (mode & ~UINT32_C(0777)) == 0 && count == 0 && position == 0;
     case MICROS_VFS_MESSAGE_MAP_FILE:

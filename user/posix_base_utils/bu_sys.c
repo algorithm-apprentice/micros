@@ -17,7 +17,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/times.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -478,13 +480,20 @@ int bu_cmd_nice(int argc, char **argv)
 
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
         if (strcmp(argv[i], "--") == 0) { ++i; break; }
-        if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
-            if (!bu_parse_long(argv[++i], &inc)) return 125;
+        if (strcmp(argv[i], "-n") == 0) {
+            if (i + 1 >= argc || !bu_parse_long(argv[++i], &inc)) return 125;
+            ++i;
+        } else if (strncmp(argv[i], "-n", 2U) == 0) {
+            if (!bu_parse_long(argv[i] + 2, &inc)) return 125;
             ++i;
         } else return 125;
     }
-    (void)inc;
     if (i >= argc) return 125;
+    int adj = inc < INT_MIN ? INT_MIN : (inc > INT_MAX ? INT_MAX : (int)inc);
+    errno = 0;
+    if (nice(adj) == -1 && errno != 0) {
+        (void)fprintf(stderr, "nice: cannot set niceness: %s\n", strerror(errno));
+    }
     (void)execvp(argv[i], argv + i);
     return errno == ENOENT ? 127 : 126;
 }
@@ -493,22 +502,63 @@ int bu_cmd_renice(int argc, char **argv)
 {
     int i = 1;
     long inc = 0;
+    bool has_n = false;
+    int which = PRIO_PROCESS;
 
-    if (i + 1 < argc && strcmp(argv[i], "-n") == 0) {
-        if (!bu_parse_long(argv[i + 1], &inc)) return 1;
-        i += 2;
-    }
     while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
-        if (strcmp(argv[i], "-p") == 0 || strcmp(argv[i], "-g") == 0 || strcmp(argv[i], "-u") == 0) {
+        if (strcmp(argv[i], "--") == 0) { ++i; break; }
+        if (strcmp(argv[i], "-n") == 0) {
+            if (i + 1 >= argc || !bu_parse_long(argv[++i], &inc)) return 1;
+            has_n = true;
             ++i;
-        } else break;
+        } else if (strncmp(argv[i], "-n", 2U) == 0) {
+            if (!bu_parse_long(argv[i] + 2, &inc)) return 1;
+            has_n = true;
+            ++i;
+        } else if (strcmp(argv[i], "-p") == 0) {
+            which = PRIO_PROCESS;
+            ++i;
+        } else if (strcmp(argv[i], "-g") == 0) {
+            which = PRIO_PGRP;
+            ++i;
+        } else if (strcmp(argv[i], "-u") == 0) {
+            which = PRIO_USER;
+            ++i;
+        } else return 1;
     }
-    (void)inc;
-    if (i >= argc) return 1;
+    if (!has_n || i >= argc) return 1;
+    int64_t clamped_inc = inc < -40 ? -40 : (inc > 40 ? 40 : (int64_t)inc);
     int rc = 0;
     for (; i < argc; ++i) {
-        long pid = 0;
-        if (!bu_parse_long(argv[i], &pid) || pid <= 0 || kill((pid_t)pid, 0) != 0) rc = 1;
+        id_t who = 0;
+        if (which == PRIO_USER) {
+            uid_t uid = 0;
+            if (!sys_parse_uid(argv[i], &uid)) { rc = 1; continue; }
+            if (uid == 0 && getuid() != 0) {
+                (void)fprintf(stderr, "renice: %s: %s\n", argv[i], strerror(EPERM));
+                rc = 1;
+                continue;
+            }
+            who = (id_t)uid;
+        } else {
+            long id = 0;
+            if (!bu_parse_long(argv[i], &id) || id <= 0) { rc = 1; continue; }
+            who = (id_t)id;
+        }
+        errno = 0;
+        int cur = getpriority(which, who);
+        if (cur == -1 && errno != 0) {
+            (void)fprintf(stderr, "renice: %s: %s\n", argv[i], strerror(errno));
+            rc = 1;
+            continue;
+        }
+        int64_t next = (int64_t)cur + clamped_inc;
+        if (next < -20) next = -20;
+        if (next > 19) next = 19;
+        if (setpriority(which, who, (int)next) != 0) {
+            (void)fprintf(stderr, "renice: %s: %s\n", argv[i], strerror(errno));
+            rc = 1;
+        }
     }
     return rc;
 }
@@ -600,6 +650,36 @@ int bu_cmd_timeout(int argc, char **argv)
 
 /* ==================== df / du ==================== */
 
+static uint64_t df_scale_blocks(uint64_t blocks, uint64_t frsize, uint64_t unit)
+{
+    if (frsize == 0) frsize = 512ULL;
+    if (frsize >= unit && (frsize % unit) == 0) {
+        uint64_t mul = frsize / unit;
+        return blocks > UINT64_MAX / mul ? UINT64_MAX : blocks * mul;
+    }
+    if (unit > frsize && (unit % frsize) == 0) {
+        return blocks / (unit / frsize);
+    }
+    uint64_t q = blocks / unit;
+    uint64_t r = blocks % unit;
+    uint64_t hi = (q > UINT64_MAX / frsize) ? UINT64_MAX : q * frsize;
+    uint64_t lo = (r > UINT64_MAX / frsize) ? ((r / unit) * frsize) : ((r * frsize) / unit);
+    return (hi > UINT64_MAX - lo) ? UINT64_MAX : (hi + lo);
+}
+
+static uint64_t df_percent_ceil(uint64_t used, uint64_t avail)
+{
+    uint64_t denom = (used > UINT64_MAX - avail) ? UINT64_MAX : (used + avail);
+    if (denom == 0) return 0ULL;
+    if (used <= (UINT64_MAX - (denom - 1ULL)) / 100ULL) {
+        return (used * 100ULL + denom - 1ULL) / denom;
+    }
+    uint64_t step = denom / 100ULL;
+    if (step == 0) return 100ULL;
+    uint64_t pct = (used + step - 1ULL) / step;
+    return pct > 100ULL ? 100ULL : pct;
+}
+
 int bu_cmd_df(int argc, char **argv)
 {
     bool kb = false;
@@ -620,15 +700,23 @@ int bu_cmd_df(int argc, char **argv)
     char **paths = np > 0 ? argv + i : def_p;
     if (np == 0) np = 1;
     int rc = 0;
+    uint64_t unit = kb ? 1024ULL : 512ULL;
     for (int k = 0; k < np; ++k) {
-        struct stat st;
-        if (stat(paths[k], &st) != 0) { rc = 1; continue; }
-        unsigned long total = kb ? 1024UL : 2048UL;
-        unsigned long used = (unsigned long)(st.st_blocks > 0 ? (kb ? (st.st_blocks + 1) / 2 : st.st_blocks) : 1);
-        if (used > total) total = used;
-        unsigned long avail = total - used;
-        unsigned long pct = total > 0 ? (used * 100UL) / total : 0UL;
-        (void)printf("rootfs %lu %lu %lu %lu%% %s\n", total, used, avail, pct, paths[k]);
+        struct statvfs sv;
+        if (statvfs(paths[k], &sv) != 0) {
+            (void)fprintf(stderr, "df: %s: %s\n", paths[k], strerror(errno));
+            rc = 1;
+            continue;
+        }
+        uint64_t fr = sv.f_frsize != 0 ? (uint64_t)sv.f_frsize : (uint64_t)sv.f_bsize;
+        uint64_t total = df_scale_blocks((uint64_t)sv.f_blocks, fr, unit);
+        uint64_t used_raw = (sv.f_blocks >= sv.f_bfree) ? (uint64_t)(sv.f_blocks - sv.f_bfree) : 0ULL;
+        uint64_t used = df_scale_blocks(used_raw, fr, unit);
+        uint64_t avail = df_scale_blocks((uint64_t)sv.f_bavail, fr, unit);
+        uint64_t pct = df_percent_ceil(used, avail);
+        (void)printf("rootfs %llu %llu %llu %llu%% %s\n",
+            (unsigned long long)total, (unsigned long long)used,
+            (unsigned long long)avail, (unsigned long long)pct, paths[k]);
     }
     (void)fflush(stdout);
     return rc;

@@ -44,6 +44,8 @@ bool micros_vfs_application_type_is_known(uint32_t type)
     case MICROS_VFS_MESSAGE_MAP_IO:
     case MICROS_VFS_MESSAGE_SOCKET:
     case MICROS_VFS_MESSAGE_SYNC:
+    case MICROS_VFS_MESSAGE_STATVFS:
+    case MICROS_VFS_MESSAGE_FSTATVFS:
         return true;
     default:
         return false;
@@ -620,6 +622,7 @@ static enum micros_vfs_core_error dispatch_application_request(
     case MICROS_VFS_MESSAGE_FSTAT:
     case MICROS_VFS_MESSAGE_FTRUNCATE:
     case MICROS_VFS_MESSAGE_FSYNC:
+    case MICROS_VFS_MESSAGE_FSTATVFS:
         return vfs_descriptor_handle_request(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_UMASK:
         return vfs_cred_handle_umask(state, process_slot, request, action);
@@ -647,6 +650,8 @@ static enum micros_vfs_core_error dispatch_application_request(
         return vfs_socket_handle(state, process_slot, request, io, action);
     case MICROS_VFS_MESSAGE_SYNC:
         return vfs_namespace_handle_sync(state, request, io, action);
+    case MICROS_VFS_MESSAGE_STATVFS:
+        return vfs_namespace_handle_statvfs(state, process_slot, request, io, action);
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

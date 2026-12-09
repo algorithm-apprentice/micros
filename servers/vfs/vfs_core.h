@@ -141,6 +141,7 @@ enum micros_vfs_ramfs_operation {
     MICROS_VFS_RAMFS_READLINK,
     MICROS_VFS_RAMFS_MKSOCK,
     MICROS_VFS_RAMFS_UNMOUNT,
+    MICROS_VFS_RAMFS_STATVFS,
 };
 
 enum micros_vfs_tty_operation {

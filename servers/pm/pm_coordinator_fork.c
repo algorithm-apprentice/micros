@@ -395,6 +395,16 @@ enum micros_pm_coordinator_error micros_pm_coordinator_fork_request(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
+    {
+        int8_t child_nice = coordinator->table->records[child_handle.slot].nice_value;
+        if (child_nice != 0 && backend->set_priority != NULL) {
+            (void)backend->set_priority(
+                backend_context,
+                child_endpoint,
+                micros_pm_nice_to_kernel_priority(child_nice)
+            );
+        }
+    }
     return pm_coordinator_reply_response(
         MICROS_PM_MESSAGE_FORK, request.reply_token, MICROS_PM_RESULT_OK, child_pid,
         MICROS_PM_EXIT_NONE, 0, response

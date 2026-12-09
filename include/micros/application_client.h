@@ -747,6 +747,34 @@ enum micros_application_client_error micros_application_sync(
     struct micros_application_vfs_result *result
 );
 
+enum micros_application_client_error micros_application_statvfs(
+    struct micros_application_client *client,
+    const char *path,
+    struct micros_vfs_statvfs *out,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_fstatvfs(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    struct micros_vfs_statvfs *out,
+    struct micros_application_vfs_result *result
+);
+
+enum micros_application_client_error micros_application_getpriority(
+    uint32_t which,
+    uint64_t who,
+    int32_t *nice_out,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_setpriority(
+    uint32_t which,
+    uint64_t who,
+    int32_t value,
+    struct micros_application_pm_result *result
+);
+
 enum micros_application_client_error micros_application_load_info(
     struct micros_load_info *info_out,
     struct micros_application_pm_result *result

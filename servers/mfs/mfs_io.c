@@ -187,6 +187,43 @@ enum micros_mfs_result mfs_stat(struct mfs_request *request)
             grant, (const uint8_t *)&stat, sizeof(stat)) ? MICROS_MFS_RESULT_OK : MICROS_MFS_RESULT_GRANT;
 }
 
+enum micros_mfs_result mfs_statvfs(struct mfs_request *request)
+{
+    const uint8_t *payload = request->message->payload;
+    const struct micros_mfs_state *state = request->state;
+    const uint8_t *imap = state->metadata[MICROS_MFS_IMAP_BLOCK - 1].bytes;
+    const uint8_t *zmap = state->metadata[MICROS_MFS_ZMAP_BLOCK - 1].bytes;
+    uint32_t data_end;
+    uint32_t total_blocks;
+    uint32_t free_blocks = 0;
+    uint32_t total_files;
+    uint32_t free_files = 0;
+
+    if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 8, 40)) {
+        return MICROS_MFS_RESULT_MALFORMED;
+    }
+    data_end = mfs_data_end(state);
+    total_blocks = data_end - MICROS_MFS_FIRST_DATA_BLOCK;
+    for (uint32_t block = MICROS_MFS_FIRST_DATA_BLOCK; block < data_end; ++block) {
+        if (!mfs_bitmap_get(zmap, block)) {
+            ++free_blocks;
+        }
+    }
+    total_files = state->sb.inode_count - 1U;
+    for (uint32_t ino = 1; ino < state->sb.inode_count; ++ino) {
+        if (!mfs_bitmap_get(imap, ino)) {
+            ++free_files;
+        }
+    }
+    request->reply.aux[0] = state->sb.block_size;
+    request->reply.aux[1] = MICROS_MFS_NAME_MAX;
+    request->reply.aux[2] = MICROS_MFS_FSID;
+    request->reply.value[0] = (uint64_t)total_blocks | ((uint64_t)free_blocks << 32);
+    request->reply.value[1] = (uint64_t)total_files | ((uint64_t)free_files << 32);
+    request->reply.value[2] = 0;
+    return MICROS_MFS_RESULT_OK;
+}
+
 enum micros_mfs_result mfs_setattr(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;

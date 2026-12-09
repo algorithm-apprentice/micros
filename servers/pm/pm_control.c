@@ -588,3 +588,23 @@ micros_runtime_result_t micros_pm_control_system_snapshot(
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }
+
+micros_runtime_result_t micros_pm_control_set_priority(
+    uint32_t endpoint,
+    uint8_t priority
+)
+{
+    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_PM_CONTROL_SET_PRIORITY,
+        endpoint,
+        (uint64_t)priority,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_PM_CONTROL
+    );
+}

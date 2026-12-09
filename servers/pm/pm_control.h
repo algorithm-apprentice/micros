@@ -135,4 +135,9 @@ micros_runtime_result_t micros_pm_control_system_snapshot(
     struct micros_kernel_system_snapshot *snapshot_out
 );
 
+micros_runtime_result_t micros_pm_control_set_priority(
+    uint32_t endpoint,
+    uint8_t priority
+);
+
 #endif

@@ -294,7 +294,8 @@ struct micros_pm_process_record {
     uint8_t ngroups;
     uint8_t sleep_clock_id;
     uint8_t sleep_flags;
-    uint8_t reserved2[2];
+    int8_t nice_value;
+    uint8_t reserved2;
     uint64_t sleep_reply_token;
     uint64_t sleep_deadline_ns;
     uint64_t pgid;
@@ -426,6 +427,8 @@ enum micros_pm_model_error micros_pm_build_result(
     int32_t exit_code,
     struct micros_ipc_message *message
 );
+
+uint8_t micros_pm_nice_to_kernel_priority(int8_t nice_value);
 
 enum micros_pm_model_error micros_pm_build_process_list_result(
     enum micros_pm_result result,

@@ -3638,6 +3638,183 @@ enum micros_vfs_core_error vfs_namespace_handle_sync(
     return MICROS_VFS_CORE_OK;
 }
 
+enum micros_vfs_core_error vfs_namespace_query_statvfs(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    bool synthetic_dev,
+    struct micros_vfs_statvfs *out,
+    enum micros_vfs_result *result
+)
+{
+    struct micros_vfs_ramfs_request req = {
+        .operation = MICROS_VFS_RAMFS_STATVFS,
+    };
+    struct micros_vfs_ramfs_response resp = {0};
+
+    vfs_zero_bytes(out, sizeof(*out));
+    if (synthetic_dev) {
+        out->bsize = MICROS_VFS_TRANSFER_MAX;
+        out->frsize = MICROS_VFS_TRANSFER_MAX;
+        out->fsid = MICROS_VFS_SERVICE_ID;
+        out->namemax = MICROS_VFS_NAME_MAX;
+        *result = MICROS_VFS_RESULT_OK;
+        return MICROS_VFS_CORE_OK;
+    }
+    if (io == NULL || io->ramfs_call == NULL) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (io->ramfs_call(io->context, &req, &resp) != MICROS_VFS_BACKEND_OK) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    if (resp.result != MICROS_RAMFS_RESULT_OK) {
+        *result = resp.failure != MICROS_VFS_RESULT_OK ? resp.failure : MICROS_VFS_RESULT_IO;
+        return MICROS_VFS_CORE_OK;
+    }
+    {
+        uint32_t bsize = (uint32_t)resp.node;
+        uint32_t blocks = (uint32_t)(resp.node >> 32);
+        uint32_t bfree = (uint32_t)resp.file_size;
+        uint32_t bavail = (uint32_t)(resp.file_size >> 32);
+        uint32_t files = (uint32_t)resp.position;
+        uint32_t ffree = (uint32_t)(resp.position >> 32);
+
+        if (bsize == 0 || bfree > blocks || bavail > blocks || ffree > files || resp.count == 0) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        out->bsize = bsize;
+        out->frsize = bsize;
+        out->blocks = blocks;
+        out->bfree = bfree;
+        out->bavail = bavail;
+        out->files = files;
+        out->ffree = ffree;
+        out->favail = ffree;
+        out->fsid = resp.mode & UINT32_C(0xffff);
+        out->flag = (resp.mode >> 16) & UINT32_C(0xffff);
+        if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0) {
+            out->flag |= MICROS_VFS_STATVFS_RDONLY;
+        }
+        out->namemax = resp.count;
+    }
+    *result = MICROS_VFS_RESULT_OK;
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_namespace_handle_statvfs(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+)
+{
+    struct micros_vfs_ramfs_response response = {0};
+    struct micros_vfs_statvfs sv;
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    enum micros_vfs_core_error error;
+    bool synthetic_dev = false;
+
+    if (
+        request->descriptor != 0
+        || request->open_flags != 0
+        || request->mode != 0
+        || request->target_descriptor != 0
+        || request->command != 0
+        || request->argument != 0
+        || request->seek_offset != 0
+        || request->path_length < 2
+        || request->path_length > MICROS_VFS_PATH_MAX
+        || request->grant == 0
+        || request->grant == MICROS_GRANT_NONE
+        || request->count != sizeof(struct micros_vfs_statvfs)
+        || UINT64_MAX - request->grant_offset < request->count
+        || UINT64_MAX - request->grant_offset < request->path_length
+    ) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    error = vfs_copy_application_path(state, request, io, &result);
+    if (error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        if (error == MICROS_VFS_CORE_OK) {
+            vfs_prepare_result(request, result, action);
+        }
+        return error;
+    }
+    if (
+        vfs_pty_path_is_selected(state->client_page, request->path_length)
+        || vfs_ctty_path_is_selected(state->client_page, request->path_length)
+    ) {
+        struct micros_vfs_result_action probe_action = {0};
+
+        vfs_pty_path_metadata(state, process_slot, request, &probe_action);
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (probe_action.result != MICROS_VFS_RESULT_OK) {
+            vfs_prepare_result(request, probe_action.result, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        synthetic_dev = true;
+    } else if (vfs_console_path_is_selected(state->client_page, request->path_length)) {
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        synthetic_dev = true;
+    } else {
+        if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        error = lookup_path(
+            state, request, &state->processes[process_slot], false, io, &response, &result
+        );
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        if (error != MICROS_VFS_CORE_OK) {
+            return error;
+        }
+        if (result != MICROS_VFS_RESULT_OK) {
+            vfs_prepare_result(request, result, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (vfs_putnode(io, response.node, 1) != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    }
+    error = vfs_namespace_query_statvfs(state, io, synthetic_dev, &sv, &result);
+    if (error != MICROS_VFS_CORE_OK) {
+        return error;
+    }
+    if (result != MICROS_VFS_RESULT_OK) {
+        vfs_prepare_result(request, result, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    if (io == NULL || io->client_copy == NULL) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
+    {
+        enum micros_vfs_client_result cr = io->client_copy(
+            io->context,
+            MICROS_VFS_CLIENT_TO_APPLICATION,
+            request->source,
+            request->grant,
+            request->grant_offset,
+            (uint8_t *)&sv,
+            sizeof(sv)
+        );
+        if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (cr == MICROS_VFS_CLIENT_REJECTED) {
+            vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
+            return MICROS_VFS_CORE_OK;
+        }
+    }
+    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    action->transferred_count = sizeof(sv);
+    return MICROS_VFS_CORE_OK;
+}
+
 enum micros_vfs_core_error vfs_namespace_handle_quiesce(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,

@@ -295,6 +295,22 @@ tracking per ADR-0081
 `test-qemu-posix-shell`, `test-qemu-posix-lang-utils`,
 `test-qemu-posix-base-utils`).
 
+The ninth post-matrix closure closes `NYI-07b` by adding service-backed
+filesystem statistics (`<sys/statvfs.h>`, `statvfs()`, `fstatvfs()` over
+`VFS`/`RAMFS`/`MFS`) and kernel/PM-backed scheduling priority
+(`micros_thread_set_priority()`, `MICROS_PM_CONTROL_SET_PRIORITY` strictly
+confined to application priorities `[9..15]` centered at `12` below static
+services at `8`, `MICROS_PM_MESSAGE_PRIORITY`, `nice()`, `getpriority()`,
+`setpriority()`), wiring `/bin/butils` `df`, `nice`, and `renice` to live
+server interfaces while honestly retaining `SOM-28: subprofile_verified` and
+enumerating the remaining mandatory Base audit items `NYI-10`..`NYI-13` per
+ADR-0081
+([ADR-0197](adr/0197-statvfs-process-priority-and-complete-posix-2024-conformance.md),
+`scheduler-core`, `pm-coordinator`, `ramfs-core`, `mfs-core`, `vfs-core`,
+`vfs-mfs`, `posix-base-utils`, `posix-conformance-workload`,
+`test-qemu-posix-base-utils`, `test-qemu-posix-conformance`,
+`test-qemu-mfs-root`).
+
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
 | Platform, memory, objects and protected communication | Implemented and exercised by native and QEMU gates; kernel, VM, PM and TTY hot-path baseline fixes (37 nodes through TTY02) are merged | [System overview](architecture/system-overview.md) |
@@ -302,7 +318,7 @@ tracking per ADR-0081
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 22 System Interfaces families and 24 complete Option Groups, 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md), [ADR-0196](adr/0196-complete-posix-2024-base-utilities-and-full-conformance.md)); full ADR-0081 complete-POSIX exit awaits only `NYI-07b` (service-backed `df` `statvfs` and `nice`/`renice` priority) | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 55 `include/posix/` headers, 22 System Interfaces families, 24 complete Option Groups (zero `subprofile_gaps`), 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)..[ADR-0197](adr/0197-statvfs-process-priority-and-complete-posix-2024-conformance.md)); full ADR-0081 complete-POSIX exit awaits closing `NYI-10`..`NYI-13` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

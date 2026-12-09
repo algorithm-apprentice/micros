@@ -272,6 +272,24 @@ enum micros_ramfs_result ramfs_handle_mount(
     return MICROS_RAMFS_RESULT_OK;
 }
 
+enum micros_ramfs_result ramfs_handle_statvfs(
+    const struct micros_ramfs_state *state,
+    struct ramfs_result_fields *fields
+)
+{
+    uint32_t bfree = (uint32_t)(MICROS_RAMFS_BLOCK_CAPACITY - state->allocated_block_count);
+    uint32_t ffree = (uint32_t)(MICROS_RAMFS_NODE_CAPACITY - state->node_count);
+
+    fields->node = (uint64_t)MICROS_RAMFS_BLOCK_SIZE
+        | ((uint64_t)MICROS_RAMFS_BLOCK_CAPACITY << 32);
+    fields->file_size = (uint64_t)bfree | ((uint64_t)bfree << 32);
+    fields->position = (uint64_t)MICROS_RAMFS_NODE_CAPACITY
+        | ((uint64_t)ffree << 32);
+    fields->count = MICROS_RAMFS_NAME_MAX;
+    fields->mode = (uint32_t)MICROS_RAMFS_SERVICE_ID;
+    return MICROS_RAMFS_RESULT_OK;
+}
+
 enum micros_ramfs_result ramfs_handle_putnode(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request

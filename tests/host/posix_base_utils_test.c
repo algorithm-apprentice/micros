@@ -8,7 +8,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -390,6 +392,17 @@ static void test_sys_utils(void)
         EXPECT_STR_EQ(out, "ASCII text\n");
         char *av4[] = {"df", "-k", dir, NULL};
         EXPECT_TRUE(run_io(bu_cmd_df, av4, 3, NULL, out, sizeof(out)) == 0 && strstr(out, "1024-blocks") != NULL);
+        {
+            struct statvfs sv;
+            unsigned long long total_k = 0, used_k = 0, avail_k = 0;
+            EXPECT_TRUE(statvfs(dir, &sv) == 0);
+            const char *nl = strchr(out, '\n');
+            EXPECT_TRUE(nl != NULL && sscanf(nl + 1, "rootfs %llu %llu %llu", &total_k, &used_k, &avail_k) == 3);
+            unsigned long long exp_total = (unsigned long long)sv.f_blocks * ((unsigned long long)(sv.f_frsize ? sv.f_frsize : sv.f_bsize) / 1024ULL);
+            EXPECT_TRUE(total_k == exp_total && total_k > 0);
+            char *av4_bad[] = {"df", "/no_such_df_path_xyz", NULL};
+            EXPECT_TRUE(run_io(bu_cmd_df, av4_bad, 2, NULL, out, sizeof(out)) == 1);
+        }
         char *av5[] = {"du", "-s", dir, NULL};
         EXPECT_TRUE(run_io(bu_cmd_du, av5, 3, NULL, out, sizeof(out)) == 0 && strstr(out, dir) != NULL);
         char *av6[] = {"mkfifo", fifo, NULL};
@@ -515,13 +528,28 @@ static void test_sys_utils(void)
             EXPECT_TRUE(pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
         }
         {
+            int pfd[2];
+            EXPECT_TRUE(pipe(pfd) == 0);
+            int base_nice = getpriority(PRIO_PROCESS, 0);
             pid_t pid = fork();
             if (pid == 0) {
-                char *av[] = {"nice", "-n", "5", "/bin/true", NULL};
-                _exit(bu_cmd_nice(4, av));
+                (void)close(pfd[0]);
+                (void)dup2(pfd[1], STDOUT_FILENO);
+                (void)close(pfd[1]);
+                char *av[] = {"nice", "-n", "5", "/bin/sh", "-c", "echo ok; exec sleep 5", NULL};
+                _exit(bu_cmd_nice(6, av));
             }
+            (void)close(pfd[1]);
+            char line[16] = {0};
+            ssize_t r = read(pfd[0], line, sizeof(line) - 1U);
+            (void)close(pfd[0]);
+            EXPECT_TRUE(r >= 2 && strncmp(line, "ok", 2) == 0);
+            int child_nice = getpriority(PRIO_PROCESS, (id_t)pid);
+            int exp_nice = base_nice + 5 > 19 ? 19 : base_nice + 5;
+            EXPECT_TRUE(child_nice == exp_nice);
+            (void)kill(pid, SIGKILL);
             int st = 0;
-            EXPECT_TRUE(pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+            EXPECT_TRUE(waitpid(pid, &st, 0) == pid);
         }
         {
             pid_t pid = fork();
@@ -544,9 +572,38 @@ static void test_sys_utils(void)
         char *av3[] = {"time", "-p", "/bin/true", NULL};
         EXPECT_TRUE(bu_cmd_time(3, av3) == 0);
         char pid_s[32];
-        (void)snprintf(pid_s, sizeof(pid_s), "%ld", (long)getpid());
-        char *av4[] = {"renice", "-n", "0", pid_s, NULL};
-        EXPECT_TRUE(bu_cmd_renice(4, av4) == 0);
+        int pfd[2];
+        EXPECT_TRUE(pipe(pfd) == 0);
+        pid_t rpid = fork();
+        if (rpid == 0) {
+            char b;
+            (void)close(pfd[1]);
+            (void)read(pfd[0], &b, 1);
+            (void)close(pfd[0]);
+            _exit(0);
+        }
+        (void)close(pfd[0]);
+        int before_n = getpriority(PRIO_PROCESS, (id_t)rpid);
+        (void)snprintf(pid_s, sizeof(pid_s), "%ld", (long)rpid);
+        char *av4[] = {"renice", "-n", "3", "-p", pid_s, NULL};
+        EXPECT_TRUE(bu_cmd_renice(5, av4) == 0);
+        int after_n = getpriority(PRIO_PROCESS, (id_t)rpid);
+        int exp_n = before_n + 3 > 19 ? 19 : before_n + 3;
+        EXPECT_TRUE(after_n == exp_n);
+        char *av4_bad[] = {"renice", "-n", "1", "-p", "999999", NULL};
+        EXPECT_TRUE(bu_cmd_renice(5, av4_bad) == 1);
+        /* Overflow-safe large positive increment clamps cleanly to 19 without UB. */
+        char *av4_huge[] = {"renice", "-n", "9223372036854775807", "-p", pid_s, NULL};
+        EXPECT_TRUE(bu_cmd_renice(5, av4_huge) == 0);
+        EXPECT_TRUE(getpriority(PRIO_PROCESS, (id_t)rpid) == 19);
+        /* Non-root renice -u root must not silently retarget caller via who==0. */
+        if (getuid() != 0) {
+            char *av4_root[] = {"renice", "-n", "5", "-u", "root", NULL};
+            EXPECT_TRUE(bu_cmd_renice(5, av4_root) == 1);
+        }
+        (void)close(pfd[1]);
+        int rst = 0;
+        EXPECT_TRUE(waitpid(rpid, &rst, 0) == rpid);
     }
 
     (void)unlink(fpath);

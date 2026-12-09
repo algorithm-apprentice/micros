@@ -20,6 +20,7 @@ static const uint8_t pm_errno_map[] = {
     [-(int)MICROS_PM_RESULT_INTERRUPTED] = MICROS_POSIX_EINTR,
     [-(int)MICROS_PM_RESULT_NOT_TTY] = MICROS_POSIX_ENOTTY,
     [-(int)MICROS_PM_RESULT_AGAIN] = MICROS_POSIX_EAGAIN,
+    [-(int)MICROS_PM_RESULT_DENIED] = MICROS_POSIX_EACCES,
 };
 
 static const uint8_t vfs_errno_map[] = {

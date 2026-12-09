@@ -1164,6 +1164,35 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
     case MICROS_VFS_RAMFS_PUTNODE:
         result = fixture_putnode(fixture, request);
         break;
+    case MICROS_VFS_RAMFS_STATVFS: {
+        uint32_t live_nodes = 0;
+        uint32_t used_blocks = 0;
+
+        for (size_t i = 0; i < MICROS_RAMFS_NODE_CAPACITY; ++i) {
+            if (fixture->nodes[i].live) {
+                ++live_nodes;
+                if (fixture->nodes[i].size != 0) {
+                    used_blocks += (uint32_t)((fixture->nodes[i].size + MICROS_RAMFS_BLOCK_SIZE - 1)
+                        / MICROS_RAMFS_BLOCK_SIZE);
+                }
+            }
+        }
+        if (used_blocks > MICROS_RAMFS_BLOCK_CAPACITY) {
+            used_blocks = MICROS_RAMFS_BLOCK_CAPACITY;
+        }
+        uint32_t bfree = MICROS_RAMFS_BLOCK_CAPACITY - used_blocks;
+        uint32_t ffree = MICROS_RAMFS_NODE_CAPACITY - live_nodes;
+
+        response->node = (uint64_t)MICROS_RAMFS_BLOCK_SIZE
+            | ((uint64_t)MICROS_RAMFS_BLOCK_CAPACITY << 32);
+        response->file_size = (uint64_t)bfree | ((uint64_t)bfree << 32);
+        response->position = (uint64_t)MICROS_RAMFS_NODE_CAPACITY
+            | ((uint64_t)ffree << 32);
+        response->count = MICROS_RAMFS_NAME_MAX;
+        response->mode = (uint32_t)MICROS_RAMFS_SERVICE_ID;
+        result = MICROS_RAMFS_RESULT_OK;
+        break;
+    }
     default:
         return MICROS_VFS_BACKEND_INVARIANT;
     }

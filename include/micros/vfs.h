@@ -145,6 +145,31 @@ enum {
 #define MICROS_VFS_MESSAGE_MAP_IO UINT32_C(0x00040027)
 #define MICROS_VFS_MESSAGE_SOCKET UINT32_C(0x00040028)
 #define MICROS_VFS_MESSAGE_SYNC UINT32_C(0x00040029)
+#define MICROS_VFS_MESSAGE_STATVFS UINT32_C(0x0004002a)
+#define MICROS_VFS_MESSAGE_FSTATVFS UINT32_C(0x0004002b)
+
+#define MICROS_VFS_STATVFS_RDONLY UINT32_C(0x00000001)
+#define MICROS_VFS_STATVFS_NOSUID UINT32_C(0x00000002)
+
+struct micros_vfs_statvfs {
+    uint64_t bsize;
+    uint64_t frsize;
+    uint64_t blocks;
+    uint64_t bfree;
+    uint64_t bavail;
+    uint64_t files;
+    uint64_t ffree;
+    uint64_t favail;
+    uint64_t fsid;
+    uint64_t flag;
+    uint64_t namemax;
+    uint64_t reserved;
+};
+
+_Static_assert(
+    sizeof(struct micros_vfs_statvfs) == 96,
+    "VFS statvfs wire ABI changed"
+);
 
 enum micros_vfs_socket_command {
     MICROS_VFS_SOCKET_CREATE = 1,

@@ -75,6 +75,7 @@ static enum micros_syscall_return dispatch_command(
     case MICROS_PM_CONTROL_SHUTDOWN:
     case MICROS_PM_CONTROL_QUERY_LOAD:
     case MICROS_PM_CONTROL_SYSTEM_SNAPSHOT:
+    case MICROS_PM_CONTROL_SET_PRIORITY:
         return micros_pm_control_syscall_handle_trace(runtime, request);
     default:
         micros_pm_control_syscall_fail(runtime);

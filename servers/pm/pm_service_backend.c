@@ -199,6 +199,14 @@ static micros_runtime_result_t service_backend_system_snapshot(
     return micros_pm_control_system_snapshot(snapshot_out);
 }
 
+static micros_runtime_result_t service_backend_set_priority(
+    void *context, micros_endpoint_t endpoint, uint8_t priority
+)
+{
+    (void)context;
+    return micros_pm_control_set_priority(endpoint, priority);
+}
+
 static micros_runtime_result_t service_backend_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
     uint32_t permissions, micros_grant_t *grant
@@ -275,6 +283,7 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .system_shutdown = service_backend_system_shutdown,
         .query_load = service_backend_query_load,
         .system_snapshot = service_backend_system_snapshot,
+        .set_priority = service_backend_set_priority,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

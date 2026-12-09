@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -197,6 +199,103 @@ static const char *__attribute__((noinline)) probe_fmt(char *out)
     return NULL;
 }
 
+static bool parse_df_row(const char *out, unsigned long long *tot, unsigned long long *used, unsigned long long *avail)
+{
+    const char *p = strchr(out, '\n');
+    char *e = NULL;
+
+    if (p == NULL || strncmp(p + 1, "rootfs ", 7U) != 0) return false;
+    p += 8;
+    *tot = strtoull(p, &e, 10);
+    if (e == p || *e != ' ') return false;
+    p = e + 1;
+    *used = strtoull(p, &e, 10);
+    if (e == p || *e != ' ') return false;
+    p = e + 1;
+    *avail = strtoull(p, &e, 10);
+    return e != p && *e == ' ';
+}
+
+static const char *__attribute__((noinline)) probe_df_nice(char *out)
+{
+    int rc = 0;
+    {
+        unsigned long long t1 = 0, u1 = 0, a1 = 0;
+        unsigned long long t2 = 0, u2 = 0, a2 = 0;
+        unsigned long long t3 = 0, u3 = 0, a3 = 0;
+        char *av[] = {"/bin/butils", "df", "-k", "/", NULL};
+        if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strstr(out, "1024-blocks") == NULL) return "df";
+        if (!parse_df_row(out, &t1, &u1, &a1) || t1 != 256ULL) return "df_base";
+        int bfd = open("/etc/bu_dfbig", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (bfd < 0) return "df_open";
+        char *blk = (char *)calloc(1U, 4096U);
+        if (blk == NULL) { (void)close(bfd); (void)unlink("/etc/bu_dfbig"); return "df_oom"; }
+        blk[0] = 'Z';
+        ssize_t w1 = write(bfd, blk, 4096U);
+        ssize_t w2 = write(bfd, blk, 4096U);
+        free(blk);
+        (void)close(bfd);
+        if (w1 != 4096 || w2 != 4096) { (void)unlink("/etc/bu_dfbig"); return "df_write"; }
+        if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) { (void)unlink("/etc/bu_dfbig"); return "df_grown"; }
+        if (!parse_df_row(out, &t2, &u2, &a2) || t2 != t1 || u2 != u1 + 8ULL || a2 + 8ULL != a1) {
+            (void)unlink("/etc/bu_dfbig");
+            return "df_delta";
+        }
+        (void)unlink("/etc/bu_dfbig");
+        if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return "df_post";
+        if (!parse_df_row(out, &t3, &u3, &a3) || u3 != u1 || a3 != a1) return "df_reclaim";
+        struct statvfs sv_con;
+        if (statvfs("/dev/console", &sv_con) != 0 || sv_con.f_bsize == 0 || sv_con.f_blocks != 0) return "statvfs_dev";
+    }
+    {
+        int in_p[2], out_p[2];
+        if (pipe(in_p) != 0 || pipe(out_p) != 0) return "nice_pipe";
+        pid_t npid = fork();
+        if (npid < 0) return "nice_fork";
+        if (npid == 0) {
+            (void)dup2(in_p[0], STDIN_FILENO);
+            (void)dup2(out_p[1], STDOUT_FILENO);
+            (void)dup2(out_p[1], STDERR_FILENO);
+            (void)close(in_p[0]); (void)close(in_p[1]);
+            (void)close(out_p[0]); (void)close(out_p[1]);
+            char *av[] = {"/bin/butils", "nice", "-n", "-5", "/bin/butils", "dd", "bs=2", NULL};
+            (void)execv("/bin/butils", av);
+            _exit(127);
+        }
+        (void)close(in_p[0]);
+        (void)close(out_p[1]);
+        char ping[2] = {'O', 'K'};
+        char pong[2] = {0, 0};
+        if (write(in_p[1], ping, 2U) != 2 || read(out_p[0], pong, 2U) != 2
+            || pong[0] != 'O' || pong[1] != 'K') {
+            (void)close(in_p[1]); (void)close(out_p[0]); (void)waitpid(npid, NULL, 0);
+            return "nice_sync";
+        }
+        errno = 0;
+        int n1 = getpriority(PRIO_PROCESS, (id_t)npid);
+        if (errno != 0 || n1 != -5) {
+            (void)close(in_p[1]); (void)close(out_p[0]); (void)waitpid(npid, NULL, 0);
+            return "nice_prio";
+        }
+        char pid_s[24];
+        (void)snprintf(pid_s, sizeof(pid_s), "%ld", (long)npid);
+        char *rav[] = {"/bin/butils", "renice", "-n", "14", "-p", pid_s, NULL};
+        if (run_cmd(rav, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) {
+            (void)close(in_p[1]); (void)close(out_p[0]); (void)waitpid(npid, NULL, 0);
+            return "renice_cmd";
+        }
+        errno = 0;
+        int n2 = getpriority(PRIO_PROCESS, (id_t)npid);
+        (void)close(in_p[1]);
+        while (read(out_p[0], out, 64U) > 0) {}
+        (void)close(out_p[0]);
+        int nst = 0;
+        (void)waitpid(npid, &nst, 0);
+        if (errno != 0 || n2 != 9 || !WIFEXITED(nst) || WEXITSTATUS(nst) != 0) return "renice_prio";
+    }
+    return NULL;
+}
+
 static const char *__attribute__((noinline)) probe_sys(char *out)
 {
     int rc = -1;
@@ -243,8 +342,8 @@ static const char *__attribute__((noinline)) probe_sys(char *out)
         if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return "chown";
     }
     {
-        char *av[] = {"/bin/butils", "df", "-k", "/etc", NULL};
-        if (run_cmd(av, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strstr(out, "1024-blocks") == NULL) return "df";
+        const char *df_err = probe_df_nice(out);
+        if (df_err != NULL) return df_err;
     }
     {
         char *av[] = {"/bin/butils", "du", "-s", "/etc/bu_f1", NULL};

@@ -137,7 +137,9 @@ static bool validation_reserved_fields_are_clear(
         && record->reserved1 == 0
         && record->wait.reserved == 0
         && record->wait.pending_child.reserved == 0
-        && pm_common_bytes_are_zero(record->reserved2, sizeof(record->reserved2))
+        && record->nice_value >= MICROS_PM_NICE_MIN
+        && record->nice_value <= MICROS_PM_NICE_MAX
+        && record->reserved2 == 0
     );
 }
 
@@ -187,6 +189,7 @@ static bool validation_released_record_is_valid(
         && record->egid == 0
         && record->sgid == 0
         && record->ngroups == 0
+        && record->nice_value == 0
         && (
             record->state != MICROS_PM_PROCESS_FREE
             || record->generation != UINT32_MAX

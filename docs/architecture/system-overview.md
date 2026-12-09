@@ -397,11 +397,13 @@ executable file cap), and the POSIX CRT (`lib/posix/posix_crt.c`) pivots
 `main()` onto a 32 KiB demand-paged dynamic stack with a `PROT_NONE` guard page
 and static-stack `fork()` trampoline.
 
-The v0.1 application thread is fixed to hart 0, priority 9, a
-1,000,000-counter-tick quantum, and preemptible scheduling. Static services
-remain at priority 8, so activation cannot preempt PM before the mandatory
-post-activation commits, while any ready service can preempt application
-work.
+The v0.1 application thread is fixed to hart 0, a 1,000,000-counter-tick
+quantum, preemptible scheduling, and default priority 12 within the bounded
+application priority band `[9..15]` (with POSIX `nice` in `[-20, 19]` mapped
+monotonically across `[9..15]`). Static services remain at priority 8, so
+neither activation nor any `nice < 0` application can preempt PM before
+mandatory post-activation commits or starve core OS services, while any ready
+service can preempt application work.
 
 The complete bounded transaction, wire formats, ELF subset, stack ABI,
 rollback, and normal-exit ordering are fixed by

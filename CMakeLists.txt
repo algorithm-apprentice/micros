@@ -4064,6 +4064,7 @@ if(
             lib/posix/posix_socket.c
             lib/posix/posix_netdb.c
             lib/posix/posix_stat.c
+            lib/posix/posix_statvfs.c
             lib/posix/posix_wait.c
             lib/posix/posix_resource.c
             lib/posix/posix_ptrace.c

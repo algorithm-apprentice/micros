@@ -4128,6 +4128,260 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     return true;
 }
 
+struct prio_mock_ctx {
+    uint32_t set_count;
+    micros_endpoint_t last_endpoint;
+    uint8_t last_priority;
+    micros_runtime_result_t force_result;
+};
+
+static micros_runtime_result_t prio_mock_set_priority(
+    void *context, micros_endpoint_t endpoint, uint8_t priority
+)
+{
+    struct prio_mock_ctx *ctx = context;
+
+    ++ctx->set_count;
+    ctx->last_endpoint = endpoint;
+    ctx->last_priority = priority;
+    return ctx->force_result != 0 ? ctx->force_result : MICROS_SYSCALL_ABI_OK;
+}
+
+static bool coordinator_priority_lifecycle(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    struct prio_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .set_priority = prio_mock_set_priority,
+    };
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    micros_endpoint_t ep1;
+    uint64_t pid1;
+    micros_endpoint_t ep2;
+    uint64_t pid2;
+    uint8_t prev_kprio = 0;
+
+    /* Monotonic nice-to-kernel-priority mapping across full [-20, 19] band strictly below server prio 8. */
+    COORDINATOR_EXPECT(
+        micros_pm_nice_to_kernel_priority(0) == MICROS_APPLICATION_SCHEDULER_PRIORITY
+        && micros_pm_nice_to_kernel_priority(-20) == MICROS_APPLICATION_PRIORITY_MIN
+        && micros_pm_nice_to_kernel_priority(19) == MICROS_APPLICATION_PRIORITY_MAX
+    );
+    for (int n = -20; n <= 19; ++n) {
+        uint8_t kp = micros_pm_nice_to_kernel_priority((int8_t)n);
+        COORDINATOR_EXPECT(
+            kp >= MICROS_APPLICATION_PRIORITY_MIN
+            && kp <= MICROS_APPLICATION_PRIORITY_MAX
+            && kp >= prev_kprio
+        );
+        prev_kprio = kp;
+    }
+
+    memset(&ctx, 0, sizeof(ctx));
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ep1 = fixture.table.records[0].endpoint;
+    pid1 = fixture.table.records[0].pid;
+    ep2 = fixture.table.records[1].endpoint;
+    pid2 = fixture.table.records[1].pid;
+
+    /* Default nice value is 0. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9501;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_GET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && (int64_t)read_u64_sig(&resp.message.payload[16]) == 0
+    );
+
+    /* Root sets child nice to 10 -> clamped and kernel set_priority invoked with mapped prio. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9502;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u32_sig(&msg.payload[12], 10U);
+    write_u64_sig(&msg.payload[16], pid2);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].nice_value == 10
+        && ctx.set_count == 1
+        && ctx.last_endpoint == ep2
+        && ctx.last_priority == micros_pm_nice_to_kernel_priority(10)
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* Non-root process (uid=1000) can raise its own nice value, cannot lower it (EACCES), cannot touch root (EPERM). */
+    fixture.table.records[1].ruid = 1000;
+    fixture.table.records[1].euid = 1000;
+    fixture.table.records[1].suid = 1000;
+
+    /* Try lowering own nice from 10 to 5 as non-root -> DENIED (EACCES). */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9503;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u32_sig(&msg.payload[12], 5U);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_DENIED
+        && fixture.table.records[1].nice_value == 10
+    );
+
+    /* Try changing root process as non-root -> ACCESS (EPERM). */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9504;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u32_sig(&msg.payload[12], 15U);
+    write_u64_sig(&msg.payload[16], pid1);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_ACCESS
+        && fixture.table.records[0].nice_value == 0
+    );
+
+    /* Non-root raises own nice from 10 to 25 (clamped to 19) -> OK. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep2;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9505;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u32_sig(&msg.payload[12], 25U);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].nice_value == 19
+        && ctx.set_count == 2
+        && ctx.last_priority == 15
+    );
+
+    /* PRIO_PGRP GET returns lowest nice value in the group (0 from pid1 vs 19 from pid2). */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9506;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_GET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PGRP);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && (int64_t)read_u64_sig(&resp.message.payload[16]) == 0
+    );
+
+    /* PRIO_USER GET for uid=1000 returns 19; unknown pid returns NOT_FOUND (ESRCH). */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9507;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_GET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_USER);
+    write_u64_sig(&msg.payload[16], 1000ULL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && (int64_t)read_u64_sig(&resp.message.payload[16]) == 19
+    );
+
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9508;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_GET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u64_sig(&msg.payload[16], 99999ULL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_NOT_FOUND
+    );
+
+    /* Root lowers child nice to -30 (clamped to -20) -> OK and kernel prio MICROS_APPLICATION_PRIORITY_MIN. */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9509;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u32_sig(&msg.payload[12], (uint32_t)(int32_t)(-30));
+    write_u64_sig(&msg.payload[16], pid2);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && fixture.table.records[1].nice_value == -20
+        && ctx.set_count == 3
+        && ctx.last_priority == MICROS_APPLICATION_PRIORITY_MIN
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* PRIO_USER matches real UID (ruid=1000) even for a set-UID root process (euid=0). */
+    fixture.table.records[1].ruid = 1000;
+    fixture.table.records[1].euid = 0;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9510;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_GET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_USER);
+    write_u64_sig(&msg.payload[16], 1000ULL);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && (int64_t)read_u64_sig(&resp.message.payload[16]) == -20
+    );
+
+    /* Racing fault-killed target returning MICROS_SYSCALL_ABI_STATE from kernel must not crash PM. */
+    ctx.force_result = MICROS_SYSCALL_ABI_STATE;
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_PRIORITY;
+    msg.reply_token = 9511;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_PRIO_SET);
+    write_u32_sig(&msg.payload[8], MICROS_PM_PRIO_PROCESS);
+    write_u32_sig(&msg.payload[12], 5U);
+    write_u64_sig(&msg.payload[16], pid2);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_priority_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    ctx.force_result = 0;
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
@@ -4142,5 +4396,6 @@ bool test_coordinator_nested_independent_wait_replies(void)
         && coordinator_ptrace_rusage_and_coredump_lifecycle()
         && coordinator_ptrace_rusage_review_regressions()
         && coordinator_production_shutdown_lifecycle()
-        && coordinator_rt_signals_and_sigtimedwait_lifecycle();
+        && coordinator_rt_signals_and_sigtimedwait_lifecycle()
+        && coordinator_priority_lifecycle();
 }

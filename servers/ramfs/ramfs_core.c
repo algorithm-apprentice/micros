@@ -122,6 +122,9 @@ static enum micros_ramfs_core_error dispatch_request(
     case MICROS_RAMFS_MESSAGE_PUTNODE:
         *result = ramfs_handle_putnode(state, request);
         break;
+    case MICROS_RAMFS_MESSAGE_STATVFS:
+        *result = ramfs_handle_statvfs(state, fields);
+        break;
     default:
         return MICROS_RAMFS_CORE_ERROR_INVARIANT;
     }

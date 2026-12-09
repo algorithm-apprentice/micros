@@ -440,9 +440,10 @@ ADRs, real `include/posix/` headers and declared symbols, matching `<unistd.h>`
 workflows, zero private-header leaks across pure-POSIX targets, and honest
 ADR-0081 classification (`SOM-28` cannot claim complete conformance while any
 `not_yet_implemented` mandatory Base row or option `subprofile_gaps` remain).
-Unimplemented mandatory Base surfaces (`NYI-01`..`NYI-08`), unclaimed optional/
-XSI option groups, normative ISO C conditional surfaces, and future platform
-extensions are enumerated separately rather than hidden.
+Unimplemented mandatory Base surfaces (`NYI-10`..`NYI-13`, remaining after
+closing `NYI-01`..`NYI-08` and `NYI-07b`), unclaimed optional/XSI option groups,
+normative ISO C conditional surfaces, and future platform extensions are
+enumerated separately rather than hidden.
 
 The unchanged representative C17 workload (`tests/qemu/posix_conformance_workload.c`)
 executes identically under host ASan/UBSan (`posix-conformance-workload`) and

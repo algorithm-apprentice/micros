@@ -354,6 +354,11 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
             &context->coordinator, backend, context, request, &response
         );
         break;
+    case MICROS_PM_MESSAGE_PRIORITY:
+        error = micros_pm_coordinator_priority_request(
+            &context->coordinator, backend, context, request, &response
+        );
+        break;
     case MICROS_PM_MESSAGE_PTRACE:
         error = micros_pm_coordinator_ptrace_request(
             &context->coordinator, backend, context, request, &response

@@ -352,6 +352,34 @@ static bool io_block_capacity_exhaustion(
         )
     );
     EXPECT_TRUE(fixture->bus.calls == 0);
+    /* Verify STATVFS reports exact live capacity (64/64 blocks used, 0 free, 5/64 nodes used). */
+    work->message = ramfs_test_request(MICROS_RAMFS_MESSAGE_STATVFS);
+    EXPECT_TRUE(
+        ramfs_test_call_expect(
+            fixture,
+            &work->message,
+            MICROS_RAMFS_RESULT_OK,
+            &work->action
+        )
+    );
+    {
+        uint64_t f_node = ramfs_test_read_u64_le(&work->action.message.payload[16]);
+        uint64_t f_size = ramfs_test_read_u64_le(&work->action.message.payload[24]);
+        uint64_t f_pos = ramfs_test_read_u64_le(&work->action.message.payload[32]);
+        uint32_t f_cnt = ramfs_test_read_u32_le(&work->action.message.payload[40]);
+        uint32_t f_mode = ramfs_test_read_u32_le(&work->action.message.payload[44]);
+
+        EXPECT_TRUE(
+            (uint32_t)f_node == MICROS_RAMFS_BLOCK_SIZE
+            && (uint32_t)(f_node >> 32) == MICROS_RAMFS_BLOCK_CAPACITY
+            && (uint32_t)f_size == 0
+            && (uint32_t)(f_size >> 32) == 0
+            && (uint32_t)f_pos == MICROS_RAMFS_NODE_CAPACITY
+            && (uint32_t)(f_pos >> 32) == (MICROS_RAMFS_NODE_CAPACITY - fixture->state.node_count)
+            && f_cnt == MICROS_RAMFS_NAME_MAX
+            && f_mode == MICROS_RAMFS_SERVICE_ID
+        );
+    }
     return true;
 }
 

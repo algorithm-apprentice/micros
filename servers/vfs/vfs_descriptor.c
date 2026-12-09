@@ -121,6 +121,24 @@ static bool fcntl_argument_is_valid(uint32_t command, uint32_t argument)
 
 static enum micros_vfs_result validate_descriptor_request(const struct micros_vfs_request *request)
 {
+    if (request->type == MICROS_VFS_MESSAGE_FSTATVFS) {
+        if (
+            request->path_length != 0
+            || request->open_flags != 0
+            || request->mode != 0
+            || request->target_descriptor != 0
+            || request->command != 0
+            || request->argument != 0
+            || request->seek_offset != 0
+            || request->grant == 0
+            || request->grant == MICROS_GRANT_NONE
+            || request->count != sizeof(struct micros_vfs_statvfs)
+            || UINT64_MAX - request->grant_offset < request->count
+        ) {
+            return MICROS_VFS_RESULT_MALFORMED;
+        }
+        return MICROS_VFS_RESULT_OK;
+    }
     if (request->grant != 0 || request->grant_offset != 0 || request->path_length != 0
         || request->count != 0 || request->open_flags != 0 || request->mode != 0) {
         return MICROS_VFS_RESULT_MALFORMED;
@@ -394,6 +412,68 @@ static enum micros_vfs_result fsync_file(
     return MICROS_VFS_RESULT_STATE;
 }
 
+static enum micros_vfs_result fstatvfs_file(
+    struct micros_vfs_state *state, const struct micros_vfs_open_file *file,
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action, enum micros_vfs_core_error *error
+)
+{
+    struct micros_vfs_statvfs sv;
+    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    bool synthetic_dev = true;
+
+    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
+        return MICROS_VFS_RESULT_BUSY;
+    }
+    switch ((enum micros_vfs_object_kind)file->kind) {
+    case MICROS_VFS_OBJECT_RAMFS:
+        synthetic_dev = false;
+        break;
+    case MICROS_VFS_OBJECT_PIPE:
+        synthetic_dev = (state->pipes[file->pipe - 1].vnode == 0);
+        break;
+    case MICROS_VFS_OBJECT_SOCKET:
+        synthetic_dev = (state->sockets[file->socket - 1].bound_node == 0);
+        break;
+    case MICROS_VFS_OBJECT_CONSOLE:
+    case MICROS_VFS_OBJECT_PTY_MASTER:
+    case MICROS_VFS_OBJECT_PTY_SLAVE:
+        synthetic_dev = true;
+        break;
+    case MICROS_VFS_OBJECT_NONE:
+    default:
+        return MICROS_VFS_RESULT_STATE;
+    }
+    *error = vfs_namespace_query_statvfs(state, io, synthetic_dev, &sv, &result);
+    if (*error != MICROS_VFS_CORE_OK || result != MICROS_VFS_RESULT_OK) {
+        return result;
+    }
+    if (io == NULL || io->client_copy == NULL) {
+        *error = MICROS_VFS_CORE_ERROR_INVARIANT;
+        return MICROS_VFS_RESULT_STATE;
+    }
+    {
+        enum micros_vfs_client_result cr = io->client_copy(
+            io->context,
+            MICROS_VFS_CLIENT_TO_APPLICATION,
+            request->source,
+            request->grant,
+            request->grant_offset,
+            (uint8_t *)&sv,
+            sizeof(sv)
+        );
+        if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+            *error = MICROS_VFS_CORE_ERROR_INVARIANT;
+            return MICROS_VFS_RESULT_STATE;
+        }
+        if (cr == MICROS_VFS_CLIENT_REJECTED) {
+            return MICROS_VFS_RESULT_GRANT;
+        }
+    }
+    action->transferred_count = sizeof(sv);
+    return MICROS_VFS_RESULT_OK;
+}
+
 enum micros_vfs_core_error vfs_descriptor_handle_request(
     struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_request *request,
     const struct micros_vfs_io *io, struct micros_vfs_result_action *action
@@ -430,6 +510,9 @@ enum micros_vfs_core_error vfs_descriptor_handle_request(
         break;
     case MICROS_VFS_MESSAGE_FSYNC:
         result = fsync_file(state, file, io, &error);
+        break;
+    case MICROS_VFS_MESSAGE_FSTATVFS:
+        result = fstatvfs_file(state, file, request, io, action, &error);
         break;
     default:
         return MICROS_VFS_CORE_ERROR_INVARIANT;

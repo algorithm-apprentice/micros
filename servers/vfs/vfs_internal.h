@@ -382,6 +382,22 @@ enum micros_vfs_core_error vfs_namespace_handle_sync(
     struct micros_vfs_result_action *action
 );
 
+enum micros_vfs_core_error vfs_namespace_query_statvfs(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    bool synthetic_dev,
+    struct micros_vfs_statvfs *out,
+    enum micros_vfs_result *result
+);
+
+enum micros_vfs_core_error vfs_namespace_handle_statvfs(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+
 enum micros_vfs_core_error vfs_namespace_handle_quiesce(
     struct micros_vfs_state *state,
     const struct micros_vfs_control_request *request,

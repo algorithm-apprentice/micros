@@ -5,6 +5,7 @@
 #include <sys/resource.h>
 #include <sys/times.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 void micros_posix_fill_rusage(
     const struct micros_pm_rusage_snapshot *snap,
@@ -172,4 +173,84 @@ pid_t wait4(pid_t pid, int *wstatus, int options, struct rusage *rusage)
 pid_t wait3(int *wstatus, int options, struct rusage *rusage)
 {
     return wait4(-1, wstatus, options, rusage);
+}
+
+static bool prio_which_to_pm(int which, uint32_t *pm_which)
+{
+    if (which == PRIO_PROCESS) {
+        *pm_which = MICROS_PM_PRIO_PROCESS;
+        return true;
+    }
+    if (which == PRIO_PGRP) {
+        *pm_which = MICROS_PM_PRIO_PGRP;
+        return true;
+    }
+    if (which == PRIO_USER) {
+        *pm_which = MICROS_PM_PRIO_USER;
+        return true;
+    }
+    return false;
+}
+
+int getpriority(int which, id_t who)
+{
+    uint32_t pm_which = 0;
+    int32_t nice_val = 0;
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (!prio_which_to_pm(which, &pm_which)) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_getpriority(pm_which, (uint64_t)who, &nice_val, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return (int)nice_val;
+}
+
+int setpriority(int which, id_t who, int value)
+{
+    uint32_t pm_which = 0;
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (!prio_which_to_pm(which, &pm_which)) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    err = micros_application_setpriority(pm_which, (uint64_t)who, (int32_t)value, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return 0;
+}
+
+int nice(int incr)
+{
+    int32_t cur = 0;
+    int64_t target;
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+
+    if (incr < 0 && geteuid() != 0) {
+        return micros_posix_set_errno(EPERM);
+    }
+    err = micros_application_getpriority(MICROS_PM_PRIO_PROCESS, 0, &cur, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    target = (int64_t)cur + (int64_t)incr;
+    if (target < MICROS_PM_NICE_MIN) {
+        target = MICROS_PM_NICE_MIN;
+    } else if (target > MICROS_PM_NICE_MAX) {
+        target = MICROS_PM_NICE_MAX;
+    }
+    err = micros_application_setpriority(MICROS_PM_PRIO_PROCESS, 0, (int32_t)target, &res);
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_PM_RESULT_DENIED) {
+            return micros_posix_set_errno(EPERM);
+        }
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return (int)target;
 }

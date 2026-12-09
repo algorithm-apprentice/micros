@@ -262,6 +262,45 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
             77
         )
     );
+    /* Verify micros_thread_set_priority migrates ready queues without resetting remaining ticks. */
+    fixture->objects.threads[fixture->threads[1].slot].remaining_counter_ticks = 33;
+    EXPECT_ERROR(
+        MICROS_KERNEL_OBJECT_OK,
+        micros_thread_set_priority(&fixture->objects, fixture->threads[1], 6)
+    );
+    EXPECT_TRUE(
+        fixture->objects.threads[fixture->threads[1].slot].scheduler_priority == 6
+        && fixture->objects.threads[fixture->threads[1].slot].remaining_counter_ticks == 33
+        && scheduler_host_handles_equal(
+            fixture->objects.harts[fixture->harts[0].slot].ready_head[6], fixture->threads[1]
+        )
+        && micros_scheduler_core_validate(&fixture->objects) == MICROS_KERNEL_OBJECT_OK
+    );
+    /* Blocked thread updates priority in place while preserving NO_QUANTUM and remaining ticks. */
+    EXPECT_ERROR(
+        MICROS_KERNEL_OBJECT_OK,
+        micros_thread_runtime_flags_set(
+            &fixture->objects, fixture->threads[1], MICROS_THREAD_RTS_NO_QUANTUM
+        )
+    );
+    EXPECT_ERROR(
+        MICROS_KERNEL_OBJECT_OK,
+        micros_thread_set_priority(&fixture->objects, fixture->threads[1], 13)
+    );
+    EXPECT_TRUE(
+        fixture->objects.threads[fixture->threads[1].slot].scheduler_priority == 13
+        && (fixture->objects.threads[fixture->threads[1].slot].runtime_flags
+            & MICROS_THREAD_RTS_NO_QUANTUM) != 0
+        && fixture->objects.threads[fixture->threads[1].slot].remaining_counter_ticks == 33
+        && !fixture->objects.threads[fixture->threads[1].slot].ready_linked
+        && micros_scheduler_core_validate(&fixture->objects) == MICROS_KERNEL_OBJECT_OK
+    );
+    EXPECT_UNCHANGED(
+        MICROS_KERNEL_OBJECT_ERROR_POLICY,
+        micros_thread_set_priority(
+            &fixture->objects, fixture->threads[1], MICROS_SCHEDULER_PRIORITY_COUNT
+        )
+    );
     return true;
 }
 

@@ -520,6 +520,17 @@ static micros_runtime_result_t exchange_mutations(
               && load32(message->payload + 8) == 8 && load32(message->payload + 12) == 5);
         result_message(message, MICROS_MFS_RESULT_OK);
         return MICROS_SYSCALL_ABI_OK;
+    case 17:
+        CHECK(type == MICROS_MFS_MESSAGE_STATVFS);
+        result_message(message, MICROS_MFS_RESULT_OK);
+        store32(message->payload + 12, MICROS_MFS_BLOCK_SIZE);
+        store32(message->payload + 16, MICROS_MFS_NAME_MAX);
+        store32(message->payload + 20, MICROS_MFS_FSID);
+        store32(message->payload + 24, 200U);
+        store32(message->payload + 28, 150U);
+        store32(message->payload + 32, 127U);
+        store32(message->payload + 36, 120U);
+        return MICROS_SYSCALL_ABI_OK;
     default:
         CHECK(false);
         return MICROS_SYSCALL_ABI_STATE;
@@ -672,7 +683,22 @@ static void test_mfs_mutations_and_fifo(void)
         CHECK(micros_vfs_mfs_call(&mount, &req, &reply) == MICROS_VFS_BACKEND_OK
               && reply.result == MICROS_RAMFS_RESULT_OK && reply.node == 0);
     }
-    CHECK(calls == 16 && grants == 0);
+    {
+        const struct micros_vfs_ramfs_request req = {
+            .operation = MICROS_VFS_RAMFS_STATVFS,
+        };
+        CHECK(micros_vfs_mfs_call(&mount, &req, &reply) == MICROS_VFS_BACKEND_OK
+              && reply.result == MICROS_RAMFS_RESULT_OK
+              && (uint32_t)reply.node == MICROS_MFS_BLOCK_SIZE
+              && (uint32_t)(reply.node >> 32) == 200U
+              && (uint32_t)reply.file_size == 150U
+              && (uint32_t)(reply.file_size >> 32) == 150U
+              && (uint32_t)reply.position == 127U
+              && (uint32_t)(reply.position >> 32) == 120U
+              && reply.count == MICROS_MFS_NAME_MAX
+              && reply.mode == MICROS_MFS_FSID);
+    }
+    CHECK(calls == 17 && grants == 0);
     {
         /* Component lengths in (MICROS_MFS_NAME_MAX, MICROS_VFS_NAME_MAX] map cleanly to RANGE. */
         static const uint8_t long_rename[MICROS_VFS_NAME_MAX + 8] = {0};
@@ -706,7 +732,7 @@ static void test_mfs_mutations_and_fifo(void)
                   && reply.result == MICROS_RAMFS_RESULT_RANGE);
         }
         CHECK(micros_vfs_mfs_call(&mount, &over_vfs, &reply) == MICROS_VFS_BACKEND_INVARIANT);
-        CHECK(calls == 16 && grants == 0);
+        CHECK(calls == 17 && grants == 0);
     }
 }
 
