@@ -751,6 +751,9 @@ static enum we_assign_op wa_match_assign_op(const char **p)
 {
     const char *s = *p;
 
+    if (s[0] == '\0') {
+        return WE_ASSIGN_NONE;
+    }
     if (s[0] == '=' && s[1] != '=') {
         *p = s + 1;
         return WE_ASSIGN_EQ;

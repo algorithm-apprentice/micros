@@ -490,6 +490,13 @@ static bool test_review_regressions(void)
           && strcmp(mock_get_env(&mc, "N"), "20") == 0);
     micros_wordfree_run(&we);
     CHECK(micros_wordexp_run("$((N <<= 64))", &we, 0, &ops) == MICROS_WRDE_SYNTAX);
+    /* Bare trailing identifier in wa_assign must not over-read past NUL under ASan. */
+    CHECK(micros_wordexp_run("$((N)) $((1, N)) $((0 ? 1 : N))", &we, MICROS_WRDE_UNDEF, &ops) == 0
+          && we.we_wordc == 3U
+          && strcmp(we.we_wordv[0], "20") == 0
+          && strcmp(we.we_wordv[1], "20") == 0
+          && strcmp(we.we_wordv[2], "20") == 0);
+    micros_wordfree_run(&we);
 
     /* Finding 6: quoting inside double-quoted ${...} */
     CHECK(micros_wordexp_run(
