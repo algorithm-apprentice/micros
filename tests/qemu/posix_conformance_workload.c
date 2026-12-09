@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <fnmatch.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -791,6 +792,137 @@ static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
     return true;
 }
 
+static bool check_posix_limit_at_least(int sc_name, long min_val)
+{
+    long v;
+
+    errno = 0;
+    v = sysconf(sc_name);
+    if (v == -1L && errno == 0) {
+        return true; /* Indeterminate / unlimited on host (e.g. Linux glibc). */
+    }
+    return v >= min_val;
+}
+
+static void *ceiling_barrier_worker(void *arg)
+{
+    pthread_barrier_t *bar = (pthread_barrier_t *)arg;
+
+    (void)pthread_barrier_wait(bar);
+    return NULL;
+}
+
+static __attribute__((noinline)) bool workload_minimum_ceilings(void)
+{
+    /* 1. Verify POSIX.1-2024 minimum constant ceilings via sysconf(). */
+    if (
+        !check_posix_limit_at_least(_SC_OPEN_MAX, _POSIX_OPEN_MAX)
+        || !check_posix_limit_at_least(_SC_CHILD_MAX, _POSIX_CHILD_MAX)
+        || !check_posix_limit_at_least(_SC_SEM_NSEMS_MAX, _POSIX_SEM_NSEMS_MAX)
+        || !check_posix_limit_at_least(_SC_THREAD_KEYS_MAX, _POSIX_THREAD_KEYS_MAX)
+        || !check_posix_limit_at_least(_SC_THREAD_THREADS_MAX, _POSIX_THREAD_THREADS_MAX)
+        || !check_posix_limit_at_least(_SC_HOST_NAME_MAX, 64L)
+        || !check_posix_limit_at_least(_SC_STREAM_MAX, _POSIX_STREAM_MAX)
+    ) {
+        return false;
+    }
+
+    /* 2. Open 24 simultaneous FDs and verify poll() on a high-numbered FD (>= 20). */
+    int pfd[2] = {-1, -1};
+    int dups[22];
+    int n_dups = 0;
+    bool fd_ok = false;
+
+    for (int i = 0; i < 22; ++i) {
+        dups[i] = -1;
+    }
+    if (pipe(pfd) != 0) {
+        return false;
+    }
+    for (int i = 0; i < 22; ++i) {
+        int d = dup(pfd[0]);
+
+        if (d < 0) {
+            goto fd_cleanup;
+        }
+        dups[n_dups++] = d;
+    }
+    {
+        int hi_fd = dups[n_dups - 1];
+        struct pollfd pf = {.fd = hi_fd, .events = POLLIN, .revents = 0};
+        char ch = 'Z';
+        char got = 0;
+
+        if (hi_fd >= 20 && write(pfd[1], &ch, 1) == 1
+            && poll(&pf, 1, 500) == 1 && (pf.revents & POLLIN) != 0
+            && read(hi_fd, &got, 1) == 1 && got == 'Z') {
+            fd_ok = true;
+        }
+    }
+fd_cleanup:
+    for (int i = 0; i < n_dups; ++i) {
+        (void)close(dups[i]);
+    }
+    (void)close(pfd[0]);
+    (void)close(pfd[1]);
+    if (!fd_ok) {
+        return false;
+    }
+
+    /* 3. Create 128 simultaneous pthread_key_t TLS keys (>= _POSIX_THREAD_KEYS_MAX). */
+    static pthread_key_t keys[128];
+    int created_keys = 0;
+    bool keys_ok = true;
+
+    for (int i = 0; i < 128; ++i) {
+        if (pthread_key_create(&keys[i], NULL) != 0) {
+            keys_ok = false;
+            break;
+        }
+        ++created_keys;
+    }
+    if (keys_ok) {
+        if (
+            pthread_setspecific(keys[0], (void *)(uintptr_t)0x101U) != 0
+            || pthread_setspecific(keys[127], (void *)(uintptr_t)0x202U) != 0
+            || pthread_getspecific(keys[0]) != (void *)(uintptr_t)0x101U
+            || pthread_getspecific(keys[127]) != (void *)(uintptr_t)0x202U
+        ) {
+            keys_ok = false;
+        }
+    }
+    for (int i = 0; i < created_keys; ++i) {
+        (void)pthread_key_delete(keys[i]);
+    }
+    if (!keys_ok) {
+        return false;
+    }
+
+    /* 4. Run 18 simultaneous worker threads (exceeding old 16-slot limit) with barrier sync. */
+    enum { CEILING_WORKERS = 18 };
+    static pthread_t workers[CEILING_WORKERS];
+    pthread_barrier_t bar;
+    int spawned = 0;
+
+    if (pthread_barrier_init(&bar, NULL, (unsigned int)(CEILING_WORKERS + 1)) != 0) {
+        return false;
+    }
+    for (int i = 0; i < CEILING_WORKERS; ++i) {
+        if (pthread_create(&workers[i], NULL, ceiling_barrier_worker, &bar) != 0) {
+            break;
+        }
+        ++spawned;
+    }
+    if (spawned == CEILING_WORKERS) {
+        (void)pthread_barrier_wait(&bar);
+    }
+    for (int i = 0; i < spawned; ++i) {
+        (void)pthread_join(workers[i], NULL);
+    }
+    (void)pthread_barrier_destroy(&bar);
+    return spawned == CEILING_WORKERS;
+}
+
 int main(void)
 {
     const char *scratch_dir = getenv("TMPDIR");
@@ -808,6 +940,10 @@ int main(void)
     }
     if (!workload_profile_mq_regex_clock()) {
         (void)fprintf(stderr, "workload_profile_mq_regex_clock failed\n");
+        return 1;
+    }
+    if (!workload_minimum_ceilings()) {
+        (void)fprintf(stderr, "workload_minimum_ceilings failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");

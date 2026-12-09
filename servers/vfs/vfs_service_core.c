@@ -966,11 +966,12 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         break;
     }
     case MICROS_VFS_MESSAGE_POLL:
-        if (!bytes_are_zero(&message->payload[16], 32)) {
+        if (!bytes_are_zero(&message->payload[20], 28)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
         decoded.command = read_u32_le(&message->payload[8]);
-        decoded.count = read_u32_le(&message->payload[12]);
+        decoded.argument = read_u32_le(&message->payload[12]);
+        decoded.count = read_u32_le(&message->payload[16]);
         break;
     case MICROS_VFS_MESSAGE_MAP_IO: {
         uint64_t raw_off = read_u64_le(&message->payload[24]);

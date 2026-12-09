@@ -3457,8 +3457,8 @@ static bool advisory_record_locks_randomized_model(struct vfs_core_test_context 
 }
 
 static struct micros_vfs_request poll_request(
-    micros_endpoint_t ep, uint64_t token, uint16_t want_in, uint16_t want_out,
-    uint16_t check_valid, uint32_t flags
+    micros_endpoint_t ep, uint64_t token, uint32_t want_in, uint32_t want_out,
+    uint32_t check_valid, uint32_t flags
 )
 {
     return (struct micros_vfs_request){
@@ -3467,7 +3467,8 @@ static struct micros_vfs_request poll_request(
         .flags = flags,
         .source = ep,
         .reply_token = token,
-        .command = (uint32_t)want_in | ((uint32_t)want_out << 16),
+        .command = want_in,
+        .argument = want_out,
         .count = check_valid,
     };
 }
@@ -3516,26 +3517,27 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
     CHECK(exit_process(context, p2));
     CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
 
-    /* 2. Nonblocking poll: regular file ready, closed fd -> POLLNVAL, pipe IN/OUT/HUP/ERR. */
-    uint16_t b_keep = (uint16_t)(1U << fd_keep);
-    uint16_t b_closed = (uint16_t)(1U << 12);
+    /* 2. Nonblocking poll: regular file ready, closed high fd (24) -> POLLNVAL, pipe IN/OUT/HUP/ERR. */
+    uint32_t b_keep = UINT32_C(1) << fd_keep;
+    uint32_t b_closed = UINT32_C(1) << 24;
     req = poll_request(p1, 3010, b_keep | b_closed, b_keep, b_keep | b_closed, 0);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && (uint16_t)act.position == b_keep
-          && (uint16_t)(act.position >> 16) == b_keep
-          && (uint16_t)act.transferred_count == b_closed);
+          && (uint32_t)act.position == b_keep
+          && (uint32_t)(act.position >> 32) == b_keep
+          && act.transferred_count == 0
+          && act.mode == b_closed);
 
     /* Console POLLIN queries TTY (false -> 0 / AGAIN on BLOCK; true -> POLLIN). */
     context->fixture.tty_poll_ready = false;
     req = poll_request(p1, 3011, 1U, 0, 1U, 0);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.position == 0 && act.transferred_count == 0);
+          && act.position == 0 && act.transferred_count == 0 && act.mode == 0);
     req = poll_request(p1, 3012, 1U, 0, 1U, MICROS_VFS_POLL_BLOCK);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_AGAIN);
     context->fixture.tty_poll_ready = true;
     req = poll_request(p1, 3013, 1U, 0, 1U, MICROS_VFS_POLL_BLOCK);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && (uint16_t)act.position == 1U);
+          && (uint32_t)act.position == 1U);
     context->fixture.tty_poll_ready = false;
 
     /* Pipe readiness + blocking poll wake + HUP + ERR + EINTR + EXIT cleanup! */
@@ -3545,11 +3547,11 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     pr = act.descriptor;
     pw = act.mode;
-    uint16_t b_pr = (uint16_t)(1U << pr);
-    uint16_t b_pw = (uint16_t)(1U << pw);
+    uint32_t b_pr = UINT32_C(1) << pr;
+    uint32_t b_pw = UINT32_C(1) << pw;
     req = poll_request(p1, 30140, b_pr, b_pw, b_pr | b_pw, 0);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && (uint16_t)act.position == 0 && (uint16_t)(act.position >> 16) == b_pw);
+          && (uint32_t)act.position == 0 && (uint32_t)(act.position >> 32) == b_pw);
     CHECK(share_end(context, pw, p2));
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pw, MICROS_VFS_RESULT_OK));
     uint32_t p2_pw = 0;
@@ -3581,7 +3583,7 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
           && context->fixture.async_reply_count == 1
           && context->fixture.async_replies[0].reply_token == 3015
           && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK
-          && (uint16_t)context->fixture.async_replies[0].position == b_pr);
+          && (uint32_t)context->fixture.async_replies[0].position == b_pr);
     /* Drain bytes, park again, interrupt with CONSOLE_ONLY (stays parked) then INTERRUPT_ALL (EINTR)! */
     req = transfer(context, p1, pr, 3017, NULL, 2);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
@@ -3612,13 +3614,13 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
               && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_INTERRUPTED);
     }
 
-    /* p1 closes pr -> p2 polling p2_pw sees POLLERR (bit in position >> 48) and NOT POLLOUT! */
+    /* p1 closes pr -> p2 polling p2_pw sees POLLERR (bit in transferred_count >> 32) and NOT POLLOUT! */
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pr, MICROS_VFS_RESULT_OK));
-    uint16_t b_p2_pw = (uint16_t)(1U << p2_pw);
+    uint32_t b_p2_pw = UINT32_C(1) << p2_pw;
     req = poll_request(p2, 3021, 0, b_p2_pw, b_p2_pw, 0);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && (uint16_t)(act.position >> 16) == 0
-          && (uint16_t)(act.position >> 48) == b_p2_pw);
+          && (uint32_t)(act.position >> 32) == 0
+          && (uint32_t)(act.transferred_count >> 32) == b_p2_pw);
     CHECK(exit_process(context, p2));
 
     /* 3. PTY master/slave poll wakeup + HUP + EXIT cleanup of parked poll waiter! */
@@ -3627,8 +3629,8 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
     CHECK(pty_open_pair(context, &master, &slave));
     CHECK(share_end(context, slave, p2));
     uint32_t p2_slave = slave;
-    uint16_t b_master = (uint16_t)(1U << master);
-    uint16_t b_p2_slave = (uint16_t)(1U << p2_slave);
+    uint32_t b_master = UINT32_C(1) << master;
+    uint32_t b_p2_slave = UINT32_C(1) << p2_slave;
     /* Master parks on POLLIN -> p2 writes to slave -> wakes master with POLLIN! */
     req = poll_request(p1, 3030, b_master, 0, b_master, MICROS_VFS_POLL_BLOCK);
     CHECK(dispatch(context, &req, &act) && !act.active && context->state.poll_waiter_count == 1);
@@ -3638,7 +3640,7 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
           && context->state.poll_waiter_count == 0
           && context->fixture.async_reply_count == 1
           && context->fixture.async_replies[0].reply_token == 3030
-          && (uint16_t)context->fixture.async_replies[0].position == b_master);
+          && (uint32_t)context->fixture.async_replies[0].position == b_master);
     /* Master writes a line to slave, then closes master -> hung-up slave has BOTH POLLIN and POLLHUP
      * (and NOT POLLOUT)! */
     req = transfer(context, p1, master, 30310, (const uint8_t *)"ln\n", 3);
@@ -3646,27 +3648,27 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
     req = poll_request(p2, 3032, b_p2_slave, b_p2_slave, b_p2_slave, 0);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && (uint16_t)act.position == b_p2_slave
-          && (uint16_t)(act.position >> 16) == 0
-          && (uint16_t)(act.position >> 32) == b_p2_slave);
+          && (uint32_t)act.position == b_p2_slave
+          && (uint32_t)(act.position >> 32) == 0
+          && (uint32_t)act.transferred_count == b_p2_slave);
     CHECK(exit_process(context, p2));
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
 
     /* PTY master after slave close reports POLLHUP WITHOUT POLLOUT (mutually exclusive!);
      * exiting while actively parked in MICROS_VFS_WAITER_POLL cleans up poll_waiter_count! */
     CHECK(pty_open_pair(context, &master, &slave));
-    b_master = (uint16_t)(1U << master);
+    b_master = UINT32_C(1) << master;
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, slave, MICROS_VFS_RESULT_OK));
     req = poll_request(p1, 3033, b_master, b_master, b_master, 0);
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && (uint16_t)(act.position >> 16) == 0
-          && (uint16_t)(act.position >> 32) == b_master);
+          && (uint32_t)(act.position >> 32) == 0
+          && (uint32_t)act.transferred_count == b_master);
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, master, MICROS_VFS_RESULT_OK));
 
     CHECK(pty_open_pair(context, &master, &slave));
     CHECK(share_end(context, slave, p2));
     p2_slave = slave;
-    b_p2_slave = (uint16_t)(1U << p2_slave);
+    b_p2_slave = UINT32_C(1) << p2_slave;
     req = poll_request(p2, 3034, b_p2_slave, 0, b_p2_slave, MICROS_VFS_POLL_BLOCK);
     CHECK(dispatch(context, &req, &act) && !act.active && context->state.poll_waiter_count == 1);
     CHECK(exit_process(context, p2) && context->state.poll_waiter_count == 0);

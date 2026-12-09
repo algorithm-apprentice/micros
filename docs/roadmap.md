@@ -260,6 +260,12 @@ closure closes `NYI-01` with complete `<aio.h>` Asynchronous I/O (`AIO`,
 `_POSIX_ASYNCHRONOUS_IO = 202405L`, `aio_read`, `aio_write`, `aio_fsync`,
 `aio_error`, `aio_return`, `aio_cancel`, `aio_suspend`, `lio_listio`)
 ([ADR-0192](adr/0192-posix-asynchronous-io.md), `posix-libc`, `test-qemu-aio`).
+The fifth post-matrix closure closes `NYI-08` by raising `OPEN_MAX`/`FOPEN_MAX`
+and VFS descriptor capacity to 32 (with 32-bit VFS poll masks), `_SC_CHILD_MAX`
+to 48, `SEM_NSEMS_MAX` to 256, `PTHREAD_KEYS_MAX` to 128 (lazy per-thread TLS),
+`PTHREAD_THREADS_MAX` to 64, and `HOST_NAME_MAX` to 255
+([ADR-0193](adr/0193-posix-minimum-ceilings-and-32-descriptor-vfs-poll.md),
+`vfs-core`, `posix-conformance-workload`, `test-qemu-posix-conformance`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

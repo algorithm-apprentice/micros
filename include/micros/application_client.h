@@ -200,7 +200,7 @@ enum micros_application_client_error micros_application_flock(
     int64_t start, int64_t length, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_poll(
-    uint16_t want_in, uint16_t want_out, uint16_t check_valid, uint32_t flags,
+    uint32_t want_in, uint32_t want_out, uint32_t check_valid, uint32_t flags,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_socket_call(

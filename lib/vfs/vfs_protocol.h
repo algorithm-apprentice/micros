@@ -107,7 +107,7 @@ static inline bool micros_vfs_success_fields_are_valid(
         return (descriptor == MICROS_VFS_LOCK_RD || descriptor == MICROS_VFS_LOCK_WR)
             && position <= INT64_MAX && count <= INT64_MAX;
     case MICROS_VFS_MESSAGE_POLL:
-        return descriptor == 0 && mode == 0 && count <= UINT16_MAX;
+        return descriptor == 0;
     case MICROS_VFS_MESSAGE_MAP_IO:
         if (mode != 0) {
             return descriptor < MICROS_VFS_MAP_PIN_CAPACITY

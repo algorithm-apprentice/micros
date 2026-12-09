@@ -8,7 +8,7 @@
 #define EOF (-1)
 #define BUFSIZ 512
 #define FILENAME_MAX 256
-#define FOPEN_MAX 16
+#define FOPEN_MAX 32
 
 #define SEEK_SET 0
 #define SEEK_CUR 1

@@ -436,10 +436,10 @@ static bool sock_inet_tcp_udp_poll_and_eintr(struct vfs_core_test_context *ctx)
     {
         struct micros_vfs_request pol = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_POLL);
         pol.source = p2;
-        pol.command = (uint32_t)(1U << cli) << 16;
-        pol.count = (uint32_t)(1U << cli);
+        pol.argument = UINT32_C(1) << cli;
+        pol.count = UINT32_C(1) << cli;
         CHECK(dispatch(ctx, &pol, &act) && act.result == MICROS_VFS_RESULT_OK
-              && ((act.position >> 16) & (UINT64_C(1) << cli)) != 0);
+              && ((act.position >> 32) & (UINT64_C(1) << cli)) != 0);
     }
     CHECK(sock_wire_out(ctx, p2, cli, MICROS_VFS_SOCKET_GETSOCKOPT,
                         (MICROS_VFS_SOL_SOCKET << 16) | MICROS_VFS_SO_ERROR,
@@ -925,14 +925,14 @@ static bool sock_review_regressions(struct vfs_core_test_context *ctx)
     uint32_t dp1 = 0;
     CHECK(sock_pair(ctx, ep1, MICROS_VFS_SOCK_DGRAM, &dp0, &dp1));
     CHECK(close_fd(ctx, ep1, dp0));
-    uint16_t dp1_bit = (uint16_t)(UINT16_C(1) << dp1);
+    uint32_t dp1_bit = UINT32_C(1) << dp1;
     struct micros_vfs_request preq = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_POLL);
     preq.source = ep1;
     preq.command = dp1_bit; /* want_in */
     preq.count = dp1_bit;   /* check_valid */
     CHECK(dispatch(ctx, &preq, &act) && act.active && act.result == MICROS_VFS_RESULT_OK);
-    uint16_t got_in = (uint16_t)(act.position & UINT16_MAX);
-    uint16_t got_hup = (uint16_t)((act.position >> 32) & UINT16_MAX);
+    uint32_t got_in = (uint32_t)(act.position & UINT32_MAX);
+    uint32_t got_hup = (uint32_t)(act.transferred_count & UINT32_MAX);
     CHECK((got_hup & dp1_bit) != 0 && (got_in & dp1_bit) == 0);
     CHECK(close_fd(ctx, ep1, dp1));
 

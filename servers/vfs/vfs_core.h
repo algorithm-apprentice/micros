@@ -18,7 +18,7 @@
 
 enum {
     MICROS_VFS_PROCESS_CAPACITY = MICROS_PROCESS_CAPACITY,
-    MICROS_VFS_DESCRIPTOR_CAPACITY = 16,
+    MICROS_VFS_DESCRIPTOR_CAPACITY = 32,
     MICROS_VFS_OPEN_FILE_CAPACITY =
         MICROS_VFS_PROCESS_CAPACITY * MICROS_VFS_DESCRIPTOR_CAPACITY,
     MICROS_VFS_VNODE_CAPACITY = MICROS_RAMFS_NODE_CAPACITY,
@@ -210,7 +210,7 @@ struct micros_vfs_process_record {
 };
 
 _Static_assert(
-    sizeof(struct micros_vfs_process_record) == 168,
+    sizeof(struct micros_vfs_process_record) == 216,
     "micros_vfs_process_record must remain tightly packed without unnamed padding"
 );
 
@@ -405,11 +405,10 @@ struct micros_vfs_lock_waiter {
 struct micros_vfs_poll_waiter {
     uint64_t reply_token;
     micros_endpoint_t endpoint;
-    uint16_t want_in;
-    uint16_t want_out;
-    uint16_t check_valid;
-    uint16_t reserved0;
-    uint8_t reserved1[28];
+    uint32_t want_in;
+    uint32_t want_out;
+    uint32_t check_valid;
+    uint8_t reserved1[24];
 };
 
 enum micros_vfs_socket_state {
