@@ -8557,6 +8557,7 @@ elseif(MICROS_BUILD_POSIX_SHELL_TEST)
             --marker "RET:42"
             --marker "WR:hi"
             --marker "CV:/bin/cat"
+            --marker "GO:a:;b:val;:4"
             --marker "MICROS_POSIX_SHELL_TEST_PASS init=production shell=foreground resources=baseline"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "6e3d313b6e3d323b6e3d333b6e3d343b6e3d353b6e3d363b6e3d373b6e3d383b6e3d393b6e3d31303b6e3d31313b6e3d31323b6e3d31333b6e3d31343b6e3d31353b6e3d31363b583d2768656c6c6f20776f726c64273b413d3120423d24413b6563686f202224582220247b553a2d6465667d20247b23587d20244220246e20262620212066616c7365202626205b2021203d2021205d202626206563686f20515f504153530d"
@@ -8578,6 +8579,8 @@ elseif(MICROS_BUILD_POSIX_SHELL_TEST)
             --serial-input-step-hex "7b206563686f2027563d37273b206563686f2027636174203c3c454f46273b206563686f202748313a24563a242828562b3129293a24286563686f206f6b293a5c2456273b206563686f2027454f46273b206563686f2027636174203c3c2d454e44273b206563686f20270948323a2456273b206563686f202709454e44273b206563686f2027636174203c3c224c495422273b206563686f202748333a2456273b206563686f20274c4954273b207d203e202f6574632f68642e7368202626202f62696e2f7368202f6574632f68642e73680d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "42563d6e6f3b207b2042563d7965733b207d3b206361736520666f6f2e6320696e202862617229206563686f20583b3b202a2e6329206563686f2022434153453a244256223b3b20657361633b20666163742829207b206966205b2022243122202d6c652031205d3b207468656e206563686f20313b2072657475726e20303b2066693b20703d2428666163742024282824312d312929293b206563686f2024282824312a7029293b207d3b206563686f2022464143543a242866616374203529220d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "4f5054494e443d313b20523d3b207768696c65206765746f707473202261623a22206f202d61202d622076616c20726573743b20646f20523d222452246f3a244f50544152473b223b20646f6e653b20616c6961732068693d276563686f204849273b206869206f6b3b20747970652068692074696d6573206361743b20756e616c6961732068693b2068617368202d723b2068617368206361743b2074696d6573203e2f6574632f68645f657272202626205b202d73202f6574632f68645f657272205d202626206563686f2022474f3a24523a244f5054494e44220d"
             --serial-input-step-trigger [=[micros$ ]=]
             --serial-input-step-hex "66322829207b20666f72206920696e203120323b20646f2072657475726e2034323b20646f6e653b206563686f204241443b207d3b2066323b206563686f20225245543a243f223b206563686f2829207b20636f6d6d616e64206563686f202257523a2431223b207d3b206563686f2068693b20636f6d6d616e64202d76206563686f3b20756e736574202d66206563686f20666163742066323b206563686f202243563a2428636f6d6d616e64202d762063617429223b202f7362696e2f726d746d70202f6574632f68642e7368202f6574632f68645f6572720d"
             --serial-input-step-trigger [=[micros$ ]=]
@@ -8624,6 +8627,12 @@ elseif(MICROS_BUILD_POSIX_SHELL_TEST)
             --exact-transcript-line [=[micros$ BV=no; { BV=yes; }; case foo.c in (bar) echo X;; *.c) echo "CASE:$BV";; esac; fact() { if [ "$1" -le 1 ]; then echo 1; return 0; fi; p=$(fact $(($1-1))); echo $(($1*p)); }; echo "FACT:$(fact 5)"]=]
             --exact-transcript-line "CASE:yes"
             --exact-transcript-line "FACT:120"
+            --exact-transcript-line [=[micros$ OPTIND=1; R=; while getopts "ab:" o -a -b val rest; do R="$R$o:$OPTARG;"; done; alias hi='echo HI'; hi ok; type hi times cat; unalias hi; hash -r; hash cat; times >/etc/hd_err && [ -s /etc/hd_err ] && echo "GO:$R:$OPTIND"]=]
+            --exact-transcript-line "HI ok"
+            --exact-transcript-line "hi is an alias for echo HI"
+            --exact-transcript-line "times is a special shell builtin"
+            --exact-transcript-line "cat is /bin/cat"
+            --exact-transcript-line "GO:a:;b:val;:4"
             --exact-transcript-line [=[micros$ f2() { for i in 1 2; do return 42; done; echo BAD; }; f2; echo "RET:$?"; echo() { command echo "WR:$1"; }; echo hi; command -v echo; unset -f echo fact f2; echo "CV:$(command -v cat)"; /sbin/rmtmp /etc/hd.sh /etc/hd_err]=]
             --exact-transcript-line "RET:42"
             --exact-transcript-line "WR:hi"

@@ -424,6 +424,11 @@ static bool test_vars_export_unset(void)
         psh_node_free(body2);
         EXPECT_TRUE(psh_func_unset(&sh, "myfn") && psh_func_get(&sh, "myfn") == NULL);
     }
+    EXPECT_TRUE(psh_alias_set(&sh, "ll", "ls -l"));
+    EXPECT_TRUE(psh_alias_get(&sh, "ll") != NULL && strcmp(psh_alias_get(&sh, "ll"), "ls -l") == 0);
+    EXPECT_TRUE(psh_alias_set(&sh, "ll", "ls -la"));
+    EXPECT_TRUE(strcmp(psh_alias_get(&sh, "ll"), "ls -la") == 0);
+    EXPECT_TRUE(psh_alias_unset(&sh, "ll") && psh_alias_get(&sh, "ll") == NULL);
 
     psh_vars_free(&sh);
     return true;

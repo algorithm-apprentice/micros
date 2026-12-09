@@ -111,6 +111,7 @@ void psh_vars_free(struct psh_shell *sh)
     sh->funcs = NULL;
     sh->func_count = 0;
     sh->func_cap = 0;
+    psh_alias_clear(sh);
     psh_free_strv(sh->pos_argv, (size_t)sh->pos_argc);
     sh->pos_argv = NULL;
     sh->pos_argc = 0;
@@ -337,6 +338,96 @@ bool psh_func_unset(struct psh_shell *sh, const char *name)
         }
     }
     return true;
+}
+
+bool psh_alias_set(struct psh_shell *sh, const char *name, const char *value)
+{
+    if (sh == NULL || name == NULL || value == NULL || name[0] == '\0') {
+        return false;
+    }
+    for (size_t i = 0; i < sh->alias_count; ++i) {
+        if (strcmp(sh->aliases[i].name, name) == 0) {
+            char *vdup = var_dup_str(value);
+
+            if (vdup == NULL) {
+                return false;
+            }
+            free(sh->aliases[i].value);
+            sh->aliases[i].value = vdup;
+            return true;
+        }
+    }
+    if (sh->alias_count == sh->alias_cap) {
+        size_t ncap = sh->alias_cap == 0 ? 8U : sh->alias_cap * 2U;
+        struct psh_alias *grown = (struct psh_alias *)realloc(sh->aliases, ncap * sizeof(*grown));
+
+        if (grown == NULL) {
+            return false;
+        }
+        sh->aliases = grown;
+        sh->alias_cap = ncap;
+    }
+    {
+        char *ndup = var_dup_str(name);
+        char *vdup = var_dup_str(value);
+
+        if (ndup == NULL || vdup == NULL) {
+            free(ndup);
+            free(vdup);
+            return false;
+        }
+        sh->aliases[sh->alias_count].name = ndup;
+        sh->aliases[sh->alias_count].value = vdup;
+        ++sh->alias_count;
+        return true;
+    }
+}
+
+const char *psh_alias_get(const struct psh_shell *sh, const char *name)
+{
+    if (sh == NULL || name == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0; i < sh->alias_count; ++i) {
+        if (strcmp(sh->aliases[i].name, name) == 0) {
+            return sh->aliases[i].value;
+        }
+    }
+    return NULL;
+}
+
+bool psh_alias_unset(struct psh_shell *sh, const char *name)
+{
+    if (sh == NULL || name == NULL) {
+        return false;
+    }
+    for (size_t i = 0; i < sh->alias_count; ++i) {
+        if (strcmp(sh->aliases[i].name, name) == 0) {
+            free(sh->aliases[i].name);
+            free(sh->aliases[i].value);
+            for (size_t j = i + 1U; j < sh->alias_count; ++j) {
+                sh->aliases[j - 1U] = sh->aliases[j];
+            }
+            --sh->alias_count;
+            return true;
+        }
+    }
+    return false;
+}
+
+void psh_alias_clear(struct psh_shell *sh)
+{
+    if (sh == NULL) {
+        return;
+    }
+    for (size_t i = 0; i < sh->alias_count; ++i) {
+        free(sh->aliases[i].name);
+        free(sh->aliases[i].value);
+    }
+    free(sh->aliases);
+    sh->aliases = NULL;
+    sh->alias_count = 0;
+    sh->alias_cap = 0;
 }
 
 static char *var_make_kv(const char *name, const char *value)

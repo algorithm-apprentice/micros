@@ -806,7 +806,9 @@ static int blt_type(struct psh_shell *sh, int argc, char **argv)
         const char *name = argv[i];
         char *resolved;
 
-        if (blt_is_reserved_word(name)) {
+        if (psh_alias_get(sh, name) != NULL) {
+            (void)printf("%s is an alias for %s\n", name, psh_alias_get(sh, name));
+        } else if (blt_is_reserved_word(name)) {
             (void)printf("%s is a shell keyword\n", name);
         } else if (psh_is_special_builtin(name)) {
             (void)printf("%s is a special shell builtin\n", name);
@@ -1007,6 +1009,71 @@ static int blt_getopts(struct psh_shell *sh, int argc, char **argv)
     }
 }
 
+static int blt_alias(struct psh_shell *sh, int argc, char **argv)
+{
+    int rc = 0;
+
+    if (argc == 1) {
+        for (size_t i = 0; i < sh->alias_count; ++i) {
+            (void)printf("%s='%s'\n", sh->aliases[i].name, sh->aliases[i].value);
+        }
+        return fflush(stdout) == 0 ? 0 : 1;
+    }
+    for (int i = 1; i < argc; ++i) {
+        const char *eq = strchr(argv[i], '=');
+
+        if (eq != NULL) {
+            size_t nlen = (size_t)(eq - argv[i]);
+            char *nm = (char *)malloc(nlen + 1U);
+
+            if (nm == NULL) {
+                return 1;
+            }
+            memcpy(nm, argv[i], nlen);
+            nm[nlen] = '\0';
+            if (!psh_alias_set(sh, nm, eq + 1)) {
+                rc = 1;
+            }
+            free(nm);
+        } else {
+            const char *val = psh_alias_get(sh, argv[i]);
+
+            if (val == NULL) {
+                (void)fprintf(stderr, "sh: alias: %s: not found\n", argv[i]);
+                rc = 1;
+            } else {
+                (void)printf("%s='%s'\n", argv[i], val);
+            }
+        }
+    }
+    return fflush(stdout) == 0 ? rc : 1;
+}
+
+static int blt_unalias(struct psh_shell *sh, int argc, char **argv)
+{
+    int i = 1;
+    int rc = 0;
+
+    if (argc < 2) {
+        (void)fprintf(stderr, "sh: unalias: usage: unalias [-a] name...\n");
+        return 2;
+    }
+    if (strcmp(argv[1], "-a") == 0) {
+        psh_alias_clear(sh);
+        return 0;
+    }
+    if (strcmp(argv[1], "--") == 0) {
+        i = 2;
+    }
+    for (; i < argc; ++i) {
+        if (!psh_alias_unset(sh, argv[i])) {
+            (void)fprintf(stderr, "sh: unalias: %s: not found\n", argv[i]);
+            rc = 1;
+        }
+    }
+    return rc;
+}
+
 bool psh_is_special_builtin(const char *name)
 {
     static const char *const names[] = {
@@ -1032,6 +1099,7 @@ bool psh_is_builtin(const char *name)
         "readonly", "unset", "set", "shift", "break", "continue", "umask",
         "eval", ".", "exec", "command", "test", "[", "read", "kill", "jobs",
         "fg", "bg", "wait", "trap", "getopts", "times", "type", "hash",
+        "alias", "unalias",
     };
 
     if (name == NULL) {
@@ -1241,5 +1309,7 @@ int psh_run_builtin(struct psh_shell *sh, int argc, char **argv)
     if (strcmp(cmd, "bg") == 0) return blt_fg_bg(sh, argc, argv, false);
     if (strcmp(cmd, "wait") == 0) return blt_wait(sh, argc, argv);
     if (strcmp(cmd, "trap") == 0) return blt_trap(sh, argc, argv);
+    if (strcmp(cmd, "alias") == 0) return blt_alias(sh, argc, argv);
+    if (strcmp(cmd, "unalias") == 0) return blt_unalias(sh, argc, argv);
     return 127;
 }

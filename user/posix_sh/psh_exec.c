@@ -760,6 +760,78 @@ static __attribute__((noinline)) int exe_run_simple(struct psh_shell *sh, const 
         (void)fprintf(stderr, "\n");
     }
 
+    /* Alias expansion for unquoted simple command name. */
+    if (
+        argc > 0 && node->u.simple.word_count > 0 && node->u.simple.words[0] != NULL
+        && strpbrk(node->u.simple.words[0], "'\"\\$") == NULL
+        && sh->alias_depth < 16
+        && (sh->expanding_alias == NULL || strcmp(sh->expanding_alias, argv[0]) != 0)
+    ) {
+        const char *aval = psh_alias_get(sh, argv[0]);
+
+        if (aval != NULL) {
+            size_t cap = strlen(aval) + 1U;
+            char *buf;
+            size_t pos;
+            struct exe_redir_save *save = NULL;
+            char *prev_alias;
+            int status;
+
+            for (size_t i = 1; i < argc; ++i) {
+                cap += 3U + strlen(argv[i]) * 4U;
+            }
+            buf = (char *)malloc(cap);
+            if (buf == NULL) {
+                psh_free_strv(as_names, as_count);
+                psh_free_strv(as_vals, as_count);
+                psh_free_strv(argv, argc);
+                return 1;
+            }
+            pos = strlen(aval);
+            memcpy(buf, aval, pos);
+            for (size_t i = 1; i < argc; ++i) {
+                buf[pos++] = ' ';
+                buf[pos++] = '\'';
+                for (const char *s = argv[i]; *s != '\0'; ++s) {
+                    if (*s == '\'') {
+                        memcpy(buf + pos, "'\\''", 4U);
+                        pos += 4U;
+                    } else {
+                        buf[pos++] = *s;
+                    }
+                }
+                buf[pos++] = '\'';
+            }
+            buf[pos] = '\0';
+            if (node->redir_count > 0) {
+                save = (struct exe_redir_save *)calloc(1, sizeof(*save));
+                if (save == NULL || !exe_apply_redirs(sh, node->redirs, node->redir_count, save, false)) {
+                    free(save);
+                    free(buf);
+                    psh_free_strv(as_names, as_count);
+                    psh_free_strv(as_vals, as_count);
+                    psh_free_strv(argv, argc);
+                    return 1;
+                }
+            }
+            prev_alias = sh->expanding_alias;
+            sh->expanding_alias = argv[0];
+            ++sh->alias_depth;
+            status = psh_eval_string(sh, buf);
+            --sh->alias_depth;
+            sh->expanding_alias = prev_alias;
+            if (save != NULL) {
+                exe_restore_redirs(save);
+                free(save);
+            }
+            free(buf);
+            psh_free_strv(as_names, as_count);
+            psh_free_strv(as_vals, as_count);
+            psh_free_strv(argv, argc);
+            return status;
+        }
+    }
+
     /* POSIX command search order: special builtin -> shell function -> regular builtin -> external. */
     {
         bool is_special = psh_is_special_builtin(argv[0]);
