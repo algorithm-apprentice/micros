@@ -450,6 +450,15 @@
       }
     },
     {
+      "name": "riscv64-math-test",
+      "displayName": "RISC-V 64 POSIX math, fenv, and soft-float integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-math-test",
+      "cacheVariables": {
+        "MICROS_BUILD_MATH_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -1133,6 +1142,11 @@
       "name": "test-qemu-dlfcn",
       "configurePreset": "riscv64-dlfcn-test",
       "targets": ["test-qemu-dlfcn"]
+    },
+    {
+      "name": "test-qemu-math",
+      "configurePreset": "riscv64-math-test",
+      "targets": ["test-qemu-math"]
     },
     {
       "name": "build-tty-service-image",
@@ -2036,6 +2050,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-dlfcn-test" },
         { "type": "build", "name": "test-qemu-dlfcn" }
+      ]
+    },
+    {
+      "name": "test-qemu-math",
+      "steps": [
+        { "type": "configure", "name": "riscv64-math-test" },
+        { "type": "build", "name": "test-qemu-math" }
       ]
     },
     {

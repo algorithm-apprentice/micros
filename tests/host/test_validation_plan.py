@@ -374,6 +374,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-posix-ext-utils",
                         "test-qemu-posix-conformance",
                         "test-qemu-dlfcn",
+                        "test-qemu-math",
                     ]
                     if path in shared_application_inputs else ["test-qemu-pm-service"],
                     validation_plan.affected_workflows([path]),
@@ -1174,6 +1175,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-posix-ext-utils": "user/posix_ext_utils/xu_main.c",
             "test-qemu-posix-conformance": "tests/qemu/posix_conformance_workload.c",
             "test-qemu-dlfcn": "tests/qemu/dlfcn_probe.c",
+            "test-qemu-math": "tests/qemu/math_fenv_probe.c",
         }
         self.assertEqual(
             set(validation_plan.QEMU_WORKFLOWS),

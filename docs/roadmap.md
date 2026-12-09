@@ -244,7 +244,11 @@ Clang/LLD `-fPIC -shared` RISC-V64 ELF64 `ET_DYN` shared objects over strict
 W^X Sv39 VM pages with RELRO, `fence.i`, `DT_NEEDED`, constructors/destructors,
 `RTLD_LOCAL`/`RTLD_GLOBAL`/`RTLD_DEFAULT`/`RTLD_NEXT`, and thread-local
 `dlerror()` ([ADR-0189](adr/0189-posix-dynamic-linker-dlfcn.md), `posix-dlfcn`,
-`test-qemu-dlfcn`).
+`test-qemu-dlfcn`). The second post-matrix closure closes `NYI-05` with a
+self-contained RV64IMAC IEEE-754 soft-float runtime, per-thread `<fenv.h>`,
+`<math.h>`, `strtod`/`strtof`/`strtold`, and pure-integer `%f`/`%e`/`%g`/`%a`
+formatting ([ADR-0190](adr/0190-posix-math-fenv-and-ieee754-softfp.md),
+`posix-math`, `test-qemu-math`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

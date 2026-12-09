@@ -205,3 +205,4 @@ to make the project appear more consistent than it was.
 | [0187](0187-specialized-posix-utilities-xutils.md) | Specialized POSIX.1-2024 utilities multi-call suite (SOM-19) | Accepted |
 | [0188](0188-posix-2024-conformance-matrix-and-workload-gate.md) | Versioned POSIX.1-2024 capability matrix, subprofile baseline, and unchanged workload gate (SOM-28) | Accepted |
 | [0189](0189-posix-dynamic-linker-dlfcn.md) | POSIX dynamic linker (`<dlfcn.h>`) over W^X dynamic VM regions | Accepted |
+| [0190](0190-posix-math-fenv-and-ieee754-softfp.md) | IEEE-754 soft-float runtime, `<fenv.h>`, `<math.h>`, and float formatting on RV64IMAC | Accepted |
