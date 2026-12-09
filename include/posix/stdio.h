@@ -81,5 +81,6 @@ int dprintf(int fd, const char *restrict fmt, ...);
 void perror(const char *s);
 int remove(const char *pathname);
 int rename(const char *oldpath, const char *newpath);
+int renameat(int oldfd, const char *oldpath, int newfd, const char *newpath);
 
 #endif

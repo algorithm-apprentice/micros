@@ -62,13 +62,22 @@ struct stat {
 #define st_mtime st_mtim.tv_sec
 #define st_ctime st_ctim.tv_sec
 
+#define UTIME_NOW ((1L << 30) - 1L)
+#define UTIME_OMIT ((1L << 30) - 2L)
+
 int stat(const char *restrict path, struct stat *restrict buf);
 int lstat(const char *restrict path, struct stat *restrict buf);
 int fstat(int fd, struct stat *buf);
+int fstatat(int fd, const char *restrict path, struct stat *restrict buf, int flag);
 int chmod(const char *path, mode_t mode);
 int fchmod(int fd, mode_t mode);
+int fchmodat(int fd, const char *path, mode_t mode, int flag);
 mode_t umask(mode_t mask);
 int mkdir(const char *path, mode_t mode);
+int mkdirat(int fd, const char *path, mode_t mode);
 int mkfifo(const char *path, mode_t mode);
+int mkfifoat(int fd, const char *path, mode_t mode);
+int utimensat(int fd, const char *path, const struct timespec times[2], int flag);
+int futimens(int fd, const struct timespec times[2]);
 
 #endif

@@ -679,6 +679,105 @@ micros_runtime_result_t micros_runtime_call(
         ) {
             valid = true;
             build_vfs_result(message, MICROS_VFS_MESSAGE_SYNC, MICROS_VFS_RESULT_OK, 0, 0, 0);
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_FCHDIR
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+            && read_u32(message->payload + 8) == 5
+        ) {
+            valid = true;
+            build_vfs_result(message, MICROS_VFS_MESSAGE_FCHDIR, 0, 0, 0, 0);
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_PIPE
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+            && read_u32(message->payload + 8) == (MICROS_VFS_FD_CLOEXEC | MICROS_VFS_FD_CLOFORK)
+            && read_u32(message->payload + 12) == MICROS_VFS_OPEN_NONBLOCK
+        ) {
+            valid = true;
+            build_vfs_result(message, MICROS_VFS_MESSAGE_PIPE, 3, 4, 0, 0);
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_DUP2
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+            && read_u32(message->payload + 4) == MICROS_VFS_DUP2_REJECT_SAME
+            && read_u32(message->payload + 8) == 3
+            && read_u32(message->payload + 12) == 6
+            && read_u32(message->payload + 16) == MICROS_VFS_FD_CLOEXEC
+        ) {
+            valid = true;
+            build_vfs_result(message, MICROS_VFS_MESSAGE_DUP2, 6, 0, 0, 0);
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_FUTIMENS
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+            && read_u32(message->payload + 8) == 5
+            && read_u32(message->payload + 12) == (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)
+            && read_u64(message->payload + 16) == 100
+            && read_u64(message->payload + 24) == 200
+            && read_u64(message->payload + 32) == 300
+        ) {
+            valid = true;
+            build_vfs_result(message, MICROS_VFS_MESSAGE_FUTIMENS, 0, 0, 0, 0);
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_STAT
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+            && read_u32(message->payload + 4) == (MICROS_VFS_PATH_AT_DIRFD | MICROS_VFS_STAT_NOFOLLOW)
+            && read_u32(message->payload + 24) == sizeof(struct micros_vfs_stat_info)
+            && read_u32(message->payload + 40) == 5
+            && runtime.grant_active
+        ) {
+            struct micros_vfs_stat_info info = {
+                .ino = UINT64_C(0x100000002), .size = 12, .blocks = 1,
+                .atime_ns = 100, .mtime_ns = 200, .ctime_ns = 300,
+                .mode = UINT32_C(0x8000) | 0644U, .nlink = 2, .blksize = 4096,
+            };
+            copy_bytes((void *)runtime.grant_base, &info, sizeof(info));
+            valid = true;
+            clear_bytes(message, sizeof(*message));
+            message->source = micros_application_vfs_endpoint;
+            message->type = MICROS_VFS_MESSAGE_RESULT;
+            write_u32(message->payload + 0, MICROS_VFS_PROTOCOL_VERSION);
+            write_u32(message->payload + 4, MICROS_VFS_MESSAGE_STAT);
+            write_u32(message->payload + 8, MICROS_VFS_RESULT_OK);
+            write_u32(message->payload + 20, info.mode);
+            write_u64(message->payload + 24, info.size);
+            write_u64(message->payload + 32, info.ino);
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_FSTAT
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+            && read_u32(message->payload + 8) == 5
+            && read_u32(message->payload + 24) == sizeof(struct micros_vfs_stat_info)
+            && runtime.grant_active
+        ) {
+            struct micros_vfs_stat_info info = {
+                .ino = UINT64_C(0x100000003), .size = 24, .blocks = 1,
+                .atime_ns = 400, .mtime_ns = 500, .ctime_ns = 600,
+                .mode = UINT32_C(0x8000) | 0600U, .nlink = 1, .blksize = 4096,
+            };
+            copy_bytes((void *)runtime.grant_base, &info, sizeof(info));
+            valid = true;
+            clear_bytes(message, sizeof(*message));
+            message->source = micros_application_vfs_endpoint;
+            message->type = MICROS_VFS_MESSAGE_RESULT;
+            write_u32(message->payload + 0, MICROS_VFS_PROTOCOL_VERSION);
+            write_u32(message->payload + 4, MICROS_VFS_MESSAGE_FSTAT);
+            write_u32(message->payload + 8, MICROS_VFS_RESULT_OK);
+            write_u32(message->payload + 20, info.mode);
+            write_u64(message->payload + 24, info.size);
+            write_u64(message->payload + 32, info.ino);
+        } else if (
+            destination == micros_application_vfs_endpoint
+            && message->type == MICROS_VFS_MESSAGE_UTIMENS
+            && read_u32(message->payload) == MICROS_VFS_PROTOCOL_VERSION
+            && read_u32(message->payload + 4) == (MICROS_VFS_PATH_AT_DIRFD | MICROS_VFS_PATH_NOFOLLOW)
+            && read_u32(message->payload + 40) == 5
+            && runtime.grant_active
+        ) {
+            valid = true;
+            build_vfs_result(message, MICROS_VFS_MESSAGE_UTIMENS, 0, 0, 0, 0);
         } else if (valid && message->type == MICROS_PM_MESSAGE_LOAD_INFO) {
             uint32_t grant = read_u32(message->payload + 8);
             uint32_t req_size = read_u32(message->payload + 12);
@@ -1734,6 +1833,35 @@ static bool test_pm_som26_clients(void)
             && ssnap.records[0].command_length == 2
             && ssnap.records[0].command[0] == 'v' && ssnap.records[0].command[1] == 'm'
         );
+        {
+            struct micros_vfs_stat_info si = {0};
+            struct micros_vfs_utimens ut = {
+                .atime_ns = 100, .mtime_ns = 200, .ctime_ns = 300,
+                .flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET,
+            };
+
+            EXPECT_TRUE(
+                micros_application_fchdir(5, &vfs) == MICROS_APPLICATION_CLIENT_OK
+                && vfs.result == MICROS_VFS_RESULT_OK
+                && micros_application_pipe_flags(
+                    MICROS_VFS_FD_CLOEXEC | MICROS_VFS_FD_CLOFORK,
+                    MICROS_VFS_OPEN_NONBLOCK, &vfs
+                ) == MICROS_APPLICATION_CLIENT_OK
+                && vfs.descriptor == 3 && vfs.mode == 4
+                && micros_application_dup3(3, 6, MICROS_VFS_FD_CLOEXEC, &vfs)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && vfs.descriptor == 6
+                && micros_application_futimens(5, &ut, &vfs) == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_utimensat(&cli, true, 5, "a", true, &ut, &vfs)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && micros_application_statat_info(&cli, true, 5, "a", true, &si, &vfs)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && si.atime_ns == 100 && si.mtime_ns == 200 && si.nlink == 2
+                && micros_application_fstat_info(&cli, 5, &si, &vfs)
+                    == MICROS_APPLICATION_CLIENT_OK
+                && si.atime_ns == 400 && si.mtime_ns == 500 && si.size == 24
+            );
+        }
     }
     return true;
 }
