@@ -11,6 +11,13 @@ enum {
     MICROS_PTHREAD_MUTEX_RECURSIVE = 2,
     MICROS_PTHREAD_MUTEX_DEFAULT = MICROS_PTHREAD_MUTEX_NORMAL,
 
+    MICROS_PTHREAD_MUTEX_STALLED = 0,
+    MICROS_PTHREAD_MUTEX_ROBUST = 1,
+
+    MICROS_PTHREAD_MUTEX_CONSISTENT = 0,
+    MICROS_PTHREAD_MUTEX_OWNERDEAD = 1,
+    MICROS_PTHREAD_MUTEX_NOTRECOVERABLE = 2,
+
     MICROS_PTHREAD_PROCESS_PRIVATE = 0,
     MICROS_PTHREAD_PROCESS_SHARED = 1,
 
@@ -27,7 +34,9 @@ struct micros_pthread_mutex_state {
     uint32_t recursion;
     uint64_t owner_id;
     uint32_t waiters;
-    uint32_t destroyed;
+    uint16_t destroyed;
+    uint8_t robust;
+    uint8_t robust_state;
 };
 
 struct micros_pthread_cond_state {
@@ -92,12 +101,27 @@ _Static_assert(sizeof(struct micros_pthread_rwlock_state) == 32, "rwlock state m
 _Static_assert(sizeof(struct micros_pthread_barrier_state) == 32, "barrier state must be 32 bytes");
 _Static_assert(sizeof(struct micros_pthread_spin_state) == 8, "spin state must be 8 bytes");
 
+typedef bool (*micros_pthread_owner_dead_fn)(uint64_t owner_id, bool pshared, void *ctx);
+
 int micros_pthread_mutex_init_state(
     struct micros_pthread_mutex_state *m, uint32_t type, uint32_t pshared
+);
+int micros_pthread_mutex_init_state_ex(
+    struct micros_pthread_mutex_state *m, uint32_t type, uint32_t pshared, uint32_t robust
 );
 int micros_pthread_mutex_destroy_state(struct micros_pthread_mutex_state *m);
 int micros_pthread_mutex_try_lock_state(
     struct micros_pthread_mutex_state *m, uint64_t caller_owner, bool is_blocking
+);
+int micros_pthread_mutex_try_lock_robust(
+    struct micros_pthread_mutex_state *m,
+    uint64_t caller_owner,
+    bool is_blocking,
+    micros_pthread_owner_dead_fn owner_dead_fn,
+    void *owner_dead_ctx
+);
+int micros_pthread_mutex_consistent_state(
+    struct micros_pthread_mutex_state *m, uint64_t caller_owner
 );
 void micros_pthread_mutex_waiter_adjust(struct micros_pthread_mutex_state *m, int delta);
 int micros_pthread_mutex_unlock_state(struct micros_pthread_mutex_state *m, uint64_t caller_owner);

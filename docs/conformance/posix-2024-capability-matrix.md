@@ -11,9 +11,9 @@ and verified automatically by `tools/check_posix_conformance.py` and
 - Governing ADR: [ADR-0188](../adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
 - `_XOPEN_UNIX` claimed: `no`
-- System interface families verified: `19`
-- Claimed POSIX option groups verified: `21` (`17` complete, `4` subprofile)
-- Mandatory Base rows marked `not_yet_implemented`: `7`
+- System interface families verified: `20`
+- Claimed POSIX option groups verified: `22` (`22` complete, `0` subprofile)
+- Mandatory Base rows marked `not_yet_implemented`: `5`
 - Optional / XSI / conditional / future rows documented: `9`
 - Staged-omission manifest (`SOM-01`..`SOM-28`): `27/28` complete (`SOM-28`: `subprofile_verified`)
 
@@ -44,10 +44,10 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `_POSIX_READER_WRITER_LOCKS` | `202405L` | `_SC_READER_WRITER_LOCKS` | Claimed |
 | `_POSIX_REGEXP` | `1` | `_SC_REGEXP` | Claimed |
 | `_POSIX_SHELL` | `1` | `_SC_SHELL` | Claimed |
+| `_POSIX_REALTIME_SIGNALS` | `202405L` | `_SC_REALTIME_SIGNALS` | Claimed |
 | `_POSIX_THREAD_SAFE_FUNCTIONS` | `(-1)` | `_SC_THREAD_SAFE_FUNCTIONS` | Explicitly unclaimed (`-1`) |
 | `_POSIX_CPUTIME` | `(-1)` | `_SC_CPUTIME` | Explicitly unclaimed (`-1`) |
 | `_POSIX_THREAD_CPUTIME` | `(-1)` | `_SC_THREAD_CPUTIME` | Explicitly unclaimed (`-1`) |
-| `_POSIX_REALTIME_SIGNALS` | `(-1)` | `_SC_REALTIME_SIGNALS` | Explicitly unclaimed (`-1`) |
 | `_POSIX_ASYNCHRONOUS_IO` | `(-1)` | `_SC_ASYNCHRONOUS_IO` | Explicitly unclaimed (`-1`) |
 | `_POSIX_PRIORITIZED_IO` | `(-1)` | `_SC_PRIORITIZED_IO` | Explicitly unclaimed (`-1`) |
 | `_POSIX_SYNCHRONIZED_IO` | `(-1)` | `_SC_SYNCHRONIZED_IO` | Explicitly unclaimed (`-1`) |
@@ -79,6 +79,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-SI-16` | Resource Usage, Resource Limits, and Process CPU Accounting | `posix_mandatory` | `SOM-26` | ADR-0183 | `sys/resource.h`, `sys/times.h` | `kernel-objects`, `scheduler-core`, `pm-coordinator`, `posix-libc`, `posix-conformance-workload` | `test-qemu-ptrace-coredump`, `test-qemu-posix-conformance` |
 | `POSIX-SI-17` | Dynamic Linking (<dlfcn.h>: ELF64 ET_DYN Shared Objects over W^X VM) | `posix_mandatory` | `SOM-17`, `SOM-28` | ADR-0189 | `dlfcn.h` | `posix-dlfcn` | `test-qemu-dlfcn` |
 | `POSIX-SI-18` | Floating-Point Environment (<fenv.h>), Math Library (<math.h>), strtod/strtof, and Float Formatting (%f/%e/%g/%a) | `posix_mandatory` | `SOM-17`, `SOM-28` | ADR-0190 | `fenv.h`, `math.h`, `stdlib.h` | `posix-math`, `posix-libc` | `test-qemu-math` |
+| `POSIX-SI-19` | Realtime Signals, Synchronous Signal Waits, SIGEV_THREAD, Robust Mutexes, and Shell Libc Wrappers | `posix_mandatory` | `SOM-12`, `SOM-14`, `SOM-15`, `SOM-08`, `SOM-18`, `SOM-28` | ADR-0191 | `signal.h`, `pthread.h`, `errno.h`, `stdlib.h`, `stdio.h`, `time.h`, `mqueue.h` | `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-rt-signals` |
 | `POSIX-EXT-01` | Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo) | `minix_posix_extension` | `SOM-21`, `SOM-22`, `SOM-26`, `SOM-27` | ADR-0183, ADR-0184, ADR-0185 | `sys/ptrace.h`, `sys/reboot.h`, `sys/sysinfo.h`, `stdlib.h`, `unistd.h` | `load-accounting`, `pm-coordinator`, `rs-core`, `sched-core`, `vfs-core`, `posix-libc` | `test-qemu-ptrace-coredump`, `test-qemu-shutdown`, `test-qemu-sysinfo` |
 
 ## Claimed POSIX.1-2024 Option Groups
@@ -87,11 +88,11 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `JOB` | `_POSIX_JOB_CONTROL` | `_SC_JOB_CONTROL` | `complete` | none | ADR-0161, ADR-0188 | `setpgid`, `tcgetpgrp`, `tcsetpgrp` | `test-qemu-job-control`, `test-qemu-posix-conformance` |
 | `SAVED_IDS` | `_POSIX_SAVED_IDS` | `_SC_SAVED_IDS` | `complete` | none | ADR-0162, ADR-0188 | `setuid`, `seteuid`, `setgid`, `setegid` | `test-qemu-credentials`, `test-qemu-posix-conformance` |
-| `THR` | `_POSIX_THREADS` | `_SC_THREADS` | `subprofile` | sigwait; robust mutexes (PTHREAD_MUTEX_ROBUST, pthread_mutex_consistent, EOWNERDEAD) | ADR-0177, ADR-0188 | `pthread_create`, `pthread_join`, `pthread_mutex_lock`, `pthread_cond_wait` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
+| `THR` | `_POSIX_THREADS` | `_SC_THREADS` | `complete` | none | ADR-0177, ADR-0188, ADR-0191 | `pthread_create`, `pthread_join`, `pthread_mutex_lock`, `pthread_cond_wait`, `sigwait`, `PTHREAD_MUTEX_ROBUST`, `pthread_mutex_consistent` | `test-qemu-pthread`, `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
 | `TSA` | `_POSIX_THREAD_ATTR_STACKADDR` | `_SC_THREAD_ATTR_STACKADDR` | `complete` | none | ADR-0177, ADR-0188 | `pthread_attr_getstack`, `pthread_attr_setstack` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `TSS` | `_POSIX_THREAD_ATTR_STACKSIZE` | `_SC_THREAD_ATTR_STACKSIZE` | `complete` | none | ADR-0177, ADR-0188 | `pthread_attr_getstacksize`, `pthread_attr_setstacksize` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `TSH` | `_POSIX_THREAD_PROCESS_SHARED` | `_SC_THREAD_PROCESS_SHARED` | `complete` | none | ADR-0177, ADR-0188 | `pthread_mutexattr_getpshared`, `pthread_mutexattr_setpshared`, `pthread_condattr_setpshared` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
-| `TMR` | `_POSIX_TIMERS` | `_SC_TIMERS` | `subprofile` | SIGEV_THREAD timer notification | ADR-0163, ADR-0188 | `clock_gettime`, `clock_settime`, `clock_getres`, `nanosleep`, `timer_create`, `timer_settime` | `test-qemu-timers`, `test-qemu-posix-conformance` |
+| `TMR` | `_POSIX_TIMERS` | `_SC_TIMERS` | `complete` | none | ADR-0163, ADR-0188, ADR-0191 | `clock_gettime`, `clock_settime`, `clock_getres`, `nanosleep`, `timer_create`, `timer_settime`, `SIGEV_THREAD` | `test-qemu-timers`, `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
 | `MON` | `_POSIX_MONOTONIC_CLOCK` | `_SC_MONOTONIC_CLOCK` | `complete` | none | ADR-0163, ADR-0188 | `CLOCK_MONOTONIC`, `clock_gettime` | `test-qemu-timers`, `test-qemu-posix-conformance` |
 | `CS` | `_POSIX_CLOCK_SELECTION` | `_SC_CLOCK_SELECTION` | `complete` | none | ADR-0163, ADR-0177, ADR-0188 | `clock_nanosleep`, `pthread_condattr_getclock`, `pthread_condattr_setclock` | `test-qemu-timers`, `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `TMO` | `_POSIX_TIMEOUTS` | `_SC_TIMEOUTS` | `complete` | none | ADR-0176, ADR-0177, ADR-0188 | `pthread_mutex_timedlock`, `pthread_mutex_clocklock`, `pthread_rwlock_timedrdlock`, `pthread_rwlock_timedwrlock`, `pthread_rwlock_clockrdlock`, `pthread_rwlock_clockwrlock`, `sem_timedwait`, `sem_clockwait`, `mq_timedsend`, `mq_timedreceive` | `test-qemu-pthread`, `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
@@ -99,13 +100,14 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `MPR` | `_POSIX_MEMORY_PROTECTION` | `_SC_MEMORY_PROTECTION` | `complete` | none | ADR-0155, ADR-0175, ADR-0188 | `mprotect` | `test-qemu-vm-fault`, `test-qemu-posix-conformance` |
 | `SHM` | `_POSIX_SHARED_MEMORY_OBJECTS` | `_SC_SHARED_MEMORY_OBJECTS` | `complete` | none | ADR-0175, ADR-0188 | `shm_open`, `shm_unlink`, `S_TYPEISSHM` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
 | `SEM` | `_POSIX_SEMAPHORES` | `_SC_SEMAPHORES` | `complete` | none | ADR-0176, ADR-0188 | `sem_init`, `sem_open`, `sem_wait`, `sem_post`, `sem_unlink`, `S_TYPEISSEM` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
-| `MSG` | `_POSIX_MESSAGE_PASSING` | `_SC_MESSAGE_PASSING` | `subprofile` | SIGEV_THREAD message-queue notification | ADR-0176, ADR-0188 | `mq_open`, `mq_send`, `mq_receive`, `mq_notify`, `mq_unlink`, `S_TYPEISMQ` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
+| `MSG` | `_POSIX_MESSAGE_PASSING` | `_SC_MESSAGE_PASSING` | `complete` | none | ADR-0176, ADR-0188, ADR-0191 | `mq_open`, `mq_send`, `mq_receive`, `mq_notify`, `mq_unlink`, `S_TYPEISMQ`, `SIGEV_THREAD` | `test-qemu-posix-libc`, `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
 | `FSC` | `_POSIX_FSYNC` | `_SC_FSYNC` | `complete` | none | ADR-0152, ADR-0156, ADR-0188 | `fsync` | `test-qemu-mfs-root`, `test-qemu-posix-conformance` |
 | `BAR` | `_POSIX_BARRIERS` | `_SC_BARRIERS` | `complete` | none | ADR-0177, ADR-0188 | `pthread_barrier_init`, `pthread_barrier_wait`, `pthread_barrier_destroy` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `SPI` | `_POSIX_SPIN_LOCKS` | `_SC_SPIN_LOCKS` | `complete` | none | ADR-0177, ADR-0188 | `pthread_spin_init`, `pthread_spin_lock`, `pthread_spin_unlock` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `RWL` | `_POSIX_READER_WRITER_LOCKS` | `_SC_READER_WRITER_LOCKS` | `complete` | none | ADR-0177, ADR-0188 | `pthread_rwlock_init`, `pthread_rwlock_rdlock`, `pthread_rwlock_wrlock`, `pthread_rwlock_clockrdlock`, `pthread_rwlock_clockwrlock`, `pthread_rwlock_unlock` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `REGEXP` | `_POSIX_REGEXP` | `_SC_REGEXP` | `complete` | none | ADR-0167, ADR-0188 | `regcomp`, `regexec`, `regerror`, `regfree` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
-| `SHELL` | `_POSIX_SHELL` | `_SC_SHELL` | `subprofile` | libc system() and popen()/pclose() wrappers | ADR-0165, ADR-0186, ADR-0188 | `_POSIX_SHELL` | `test-qemu-posix-shell`, `test-qemu-posix-conformance` |
+| `SHELL` | `_POSIX_SHELL` | `_SC_SHELL` | `complete` | none | ADR-0165, ADR-0186, ADR-0188, ADR-0191 | `_POSIX_SHELL`, `system`, `popen`, `pclose` | `test-qemu-posix-shell`, `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
+| `RTS` | `_POSIX_REALTIME_SIGNALS` | `_SC_REALTIME_SIGNALS` | `complete` | none | ADR-0191 | `SIGRTMIN`, `SIGRTMAX`, `sigqueue`, `sigwaitinfo`, `sigtimedwait`, `SI_QUEUE` | `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
 
 ## Shell and Utilities Surface
 
@@ -121,8 +123,6 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | ID | Classification | Surface | Normative POSIX.1-2024 Condition / Scope |
 | --- | --- | --- | --- |
 | `NYI-01` | `not_yet_implemented` | Asynchronous I/O (<aio.h>: aio_read, aio_write, aio_suspend, aio_cancel, aio_error, aio_return, lio_listio) | Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_ASYNCHRONOUS_IO currently -1; tracked before complete ADR-0081 closure) |
-| `NYI-02` | `not_yet_implemented` | Realtime Signals (sigqueue, sigtimedwait, sigwaitinfo, SIGRTMIN..SIGRTMAX) | Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_REALTIME_SIGNALS currently -1; tracked before complete ADR-0081 closure) |
-| `NYI-03` | `not_yet_implemented` | Remaining Base Signal, Thread, Timer, and Shell-Libc Interfaces (sigpending, sigwait, SIGEV_THREAD, robust mutexes, system, popen/pclose) | Mandatory Base IEEE Std 1003.1-2024 subprofile gaps in THR/TMR/MSG/SHELL; tracked before complete ADR-0081 closure |
 | `NYI-04` | `not_yet_implemented` | Calendar Broken-Down Time (struct tm, gmtime/gmtime_r, localtime/localtime_r, mktime, strftime, tzset) and Stdio Stream Locking (flockfile, getc_unlocked, rand_r, getlogin_r) | Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_THREAD_SAFE_FUNCTIONS currently -1; reentrant getpwnam_r/getpwuid_r/getgrnam_r/getgrgid_r/strerror_r/strtok_r/ttyname_r/ptsname_r are verified) |
 | `NYI-06` | `not_yet_implemented` | Character-Set Conversion (<iconv.h>) and Wide/Multibyte Characters (<wchar.h>, <wctype.h>) | Mandatory Base IEEE Std 1003.1-2024 interfaces (currently omitted under C/POSIX single-byte locale baseline; <dlfcn.h> is verified in POSIX-SI-17) |
 | `NYI-07` | `not_yet_implemented` | Remaining Mandatory Base Utilities (ed, bc, m4, lp, mailx, dd, od, expr, printf, date, chown, chgrp, uname, tty, stty, nohup, nice, df, du, comm, join, paste, fold, split, expand, unexpand, cksum, getconf, patch, realpath, readlink, file, pr, tsort, locale, logger, mkfifo, pathchk, etc.) | Mandatory Base Shell & Utilities in IEEE Std 1003.1-2024 beyond /bin/sh, /bin/putils, /bin/xutils, and /bin/ps |
@@ -160,6 +160,7 @@ zero project-private `#include` directives and zero `__micros__` target branches
 - `tests/qemu/dlfcn_lib_b.c`
 - `tests/qemu/dlfcn_lib_override.c`
 - `tests/qemu/math_fenv_probe.c`
+- `tests/qemu/rt_signals_probe.c`
 
 ## Staged-Omission Manifest Closure (`SOM-01`..`SOM-28`)
 

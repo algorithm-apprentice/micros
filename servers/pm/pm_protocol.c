@@ -24,7 +24,7 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
 static bool result_is_defined(enum micros_pm_result result)
 {
     return (
-        result >= MICROS_PM_RESULT_NOT_TTY
+        result >= MICROS_PM_RESULT_AGAIN
         && result <= MICROS_PM_RESULT_OK
     );
 }
@@ -85,6 +85,8 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         && message->type != MICROS_PM_MESSAGE_PTRACE
         && message->type != MICROS_PM_MESSAGE_SHUTDOWN
         && message->type != MICROS_PM_MESSAGE_LOAD_INFO
+        && message->type != MICROS_PM_MESSAGE_SIGQUEUE
+        && message->type != MICROS_PM_MESSAGE_SIGTIMEDWAIT
     ) {
         return MICROS_PM_PROTOCOL_BAD_TYPE;
     }
@@ -268,6 +270,37 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
+    } else if (message->type == MICROS_PM_MESSAGE_SIGQUEUE) {
+        int32_t si_code = (int32_t)read_u32_le(&message->payload[8]);
+        uint32_t pad = read_u32_le(&message->payload[12]);
+        uint64_t target_pid = pm_common_read_u64_le(&message->payload[16]);
+
+        if (
+            (flags != 0 && !micros_signal_is_valid(flags))
+            || !micros_si_code_is_valid(si_code)
+            || pad != 0
+            || target_pid == 0
+            || !pm_common_bytes_are_zero(&message->payload[32], 16)
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
+    } else if (message->type == MICROS_PM_MESSAGE_SIGTIMEDWAIT) {
+        uint64_t mask = pm_common_read_u64_le(&message->payload[8]);
+        uint64_t sec = pm_common_read_u64_le(&message->payload[16]);
+        uint64_t nsec = pm_common_read_u64_le(&message->payload[24]);
+
+        if (
+            (flags & ~MICROS_PM_SIGWAIT_HAS_TIMEOUT) != 0
+            || (mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+            || !pm_common_bytes_are_zero(&message->payload[32], 16)
+            || ((flags & MICROS_PM_SIGWAIT_HAS_TIMEOUT) == 0 && (sec != 0 || nsec != 0))
+            || ((flags & MICROS_PM_SIGWAIT_HAS_TIMEOUT) != 0
+                && (nsec >= MICROS_CLOCK_NS_PER_SEC
+                    || sec > (uint64_t)INT64_MAX / MICROS_CLOCK_NS_PER_SEC
+                    || sec * MICROS_CLOCK_NS_PER_SEC > (uint64_t)INT64_MAX - nsec))
+        ) {
+            return MICROS_PM_PROTOCOL_MALFORMED;
+        }
     } else if (message->type == MICROS_PM_MESSAGE_GETCRED) {
         if (flags != 0 || !pm_common_bytes_are_zero(&message->payload[8], 40)) {
             return MICROS_PM_PROTOCOL_MALFORMED;
@@ -384,7 +417,6 @@ enum micros_pm_protocol_status micros_pm_decode_request(
                 || (arg1 != 0 && arg1 != MICROS_TIMER_SIGEV_NONE
                     && !micros_signal_is_valid(arg1))
                 || val_ns != 0
-                || int_ns != 0
             ) {
                 return MICROS_PM_PROTOCOL_MALFORMED;
             }
@@ -556,6 +588,15 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         || message->type == MICROS_PM_MESSAGE_SIGSUSPEND
     ) {
         decoded.signal_mask = pm_common_read_u64_le(&message->payload[8]);
+    } else if (message->type == MICROS_PM_MESSAGE_SIGQUEUE) {
+        decoded.signal_number = flags;
+        decoded.exit_code = (int32_t)read_u32_le(&message->payload[8]);
+        decoded.child_pid = pm_common_read_u64_le(&message->payload[16]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[24]);
+    } else if (message->type == MICROS_PM_MESSAGE_SIGTIMEDWAIT) {
+        decoded.signal_mask = pm_common_read_u64_le(&message->payload[8]);
+        decoded.time_val0 = pm_common_read_u64_le(&message->payload[16]);
+        decoded.time_val1 = pm_common_read_u64_le(&message->payload[24]);
     } else if (message->type == MICROS_PM_MESSAGE_SIGRETURN) {
         decoded.child_pid = pm_common_read_u64_le(&message->payload[8]);
     } else if (message->type != MICROS_PM_MESSAGE_FORK) {
@@ -609,6 +650,7 @@ enum micros_pm_model_error micros_pm_build_result(
             }
         } else if (
             request_type == MICROS_PM_MESSAGE_KILL
+            || request_type == MICROS_PM_MESSAGE_SIGQUEUE
             || request_type == MICROS_PM_MESSAGE_SETPGID
             || request_type == MICROS_PM_MESSAGE_TCSETPGRP
             || request_type == MICROS_PM_MESSAGE_TIOCSCTTY
@@ -766,6 +808,44 @@ enum micros_pm_model_error micros_pm_build_sigprocmask_result(
     if (result == MICROS_PM_RESULT_OK) {
         pm_common_write_u64_le(&built.payload[16], old_mask);
         pm_common_write_u64_le(&built.payload[24], pending_mask);
+    }
+    *message = built;
+    return MICROS_PM_MODEL_OK;
+}
+
+enum micros_pm_model_error micros_pm_build_sigwait_result(
+    enum micros_pm_result result,
+    uint32_t signo,
+    int32_t si_code,
+    uint32_t si_pid,
+    uint32_t si_uid,
+    uint64_t si_value,
+    struct micros_ipc_message *message
+)
+{
+    struct micros_ipc_message built;
+
+    if (
+        message == NULL
+        || !result_is_defined(result)
+        || (result != MICROS_PM_RESULT_OK
+            && (signo != 0 || si_code != 0 || si_pid != 0 || si_uid != 0 || si_value != 0))
+        || (result == MICROS_PM_RESULT_OK
+            && (!micros_signal_is_valid(signo) || !micros_si_code_is_valid(si_code)))
+    ) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    pm_common_zero_bytes(&built, sizeof(built));
+    built.type = MICROS_PM_MESSAGE_RESULT;
+    write_u32_le(&built.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_le(&built.payload[4], MICROS_PM_MESSAGE_SIGTIMEDWAIT);
+    write_u32_le(&built.payload[8], (uint32_t)(int32_t)result);
+    if (result == MICROS_PM_RESULT_OK) {
+        write_u32_le(&built.payload[12], signo);
+        write_u32_le(&built.payload[16], (uint32_t)si_code);
+        write_u32_le(&built.payload[20], si_pid);
+        write_u32_le(&built.payload[24], si_uid);
+        pm_common_write_u64_le(&built.payload[32], si_value);
     }
     *message = built;
     return MICROS_PM_MODEL_OK;

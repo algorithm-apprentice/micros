@@ -34,12 +34,14 @@ enum {
     MICROS_SIGPROF = 27,
     MICROS_SIGWINCH = 28,
     MICROS_SIGSYS = 31,
+    MICROS_SIGRTMIN = 32,
+    MICROS_SIGRTMAX = 63,
     MICROS_SIGNAL_MIN = 1,
-    MICROS_SIGNAL_MAX = 31,
+    MICROS_SIGNAL_MAX = 63,
 };
 
 #define MICROS_SIGNAL_BIT(signo) (UINT64_C(1) << ((uint32_t)(signo) - 1U))
-#define MICROS_SIGNAL_ALL_MASK UINT64_C(0x000000007fffffff)
+#define MICROS_SIGNAL_ALL_MASK UINT64_C(0x7fffffffffffffff)
 #define MICROS_SIGNAL_UNCATCHABLE_MASK \
     (MICROS_SIGNAL_BIT(MICROS_SIGKILL) | MICROS_SIGNAL_BIT(MICROS_SIGSTOP))
 #define MICROS_SIGNAL_STOP_MASK \
@@ -76,12 +78,28 @@ enum micros_sigmask_how {
 #define MICROS_SIGNAL_FRAME_VERSION UINT32_C(1)
 #define MICROS_FAULT_CAUSE_SIGNAL_STACK UINT32_C(0x1000000f)
 
+enum {
+    MICROS_SI_USER = 0,
+    MICROS_SI_QUEUE = -1,
+    MICROS_SI_TIMER = -2,
+    MICROS_SI_ASYNCIO = -3,
+    MICROS_SI_MESGQ = -4,
+};
+
+#define micros_si_code_is_valid(code) \
+    ((int32_t)(code) >= MICROS_SI_MESGQ && (int32_t)(code) <= MICROS_SI_USER)
+
 struct micros_pm_signal_delivery {
     uint32_t signo;
     uint32_t flags;
     uint64_t handler_pc;
     uint64_t restorer_pc;
     uint64_t saved_mask;
+    int32_t si_code;
+    uint32_t si_pid;
+    uint32_t si_uid;
+    uint32_t reserved;
+    uint64_t si_value;
 };
 
 struct micros_pm_signal_return_result {
@@ -98,11 +116,15 @@ struct micros_signal_frame {
     uint64_t saved_mask;
     uint64_t flags;
     struct micros_user_context saved_context;
-    uint64_t reserved;
+    int32_t si_code;
+    uint32_t si_pid;
+    uint32_t si_uid;
+    uint32_t reserved;
+    uint64_t si_value;
 };
 
 _Static_assert(
-    sizeof(struct micros_pm_signal_delivery) == 32,
+    sizeof(struct micros_pm_signal_delivery) == 56,
     "PM signal delivery descriptor size changed"
 );
 _Static_assert(
@@ -117,9 +139,9 @@ _Static_assert(
     "PM signal return result offsets changed"
 );
 _Static_assert(
-    sizeof(struct micros_signal_frame) == 304
+    sizeof(struct micros_signal_frame) == 320
         && sizeof(struct micros_signal_frame) % 16 == 0,
-    "signal frame ABI must be 304 bytes and 16-byte aligned"
+    "signal frame ABI must be 320 bytes and 16-byte aligned"
 );
 _Static_assert(
     offsetof(struct micros_signal_frame, magic) == 0
@@ -127,7 +149,12 @@ _Static_assert(
         && offsetof(struct micros_signal_frame, signo) == 12
         && offsetof(struct micros_signal_frame, saved_mask) == 16
         && offsetof(struct micros_signal_frame, flags) == 24
-        && offsetof(struct micros_signal_frame, saved_context) == 32,
+        && offsetof(struct micros_signal_frame, saved_context) == 32
+        && offsetof(struct micros_signal_frame, si_code) == 296
+        && offsetof(struct micros_signal_frame, si_pid) == 300
+        && offsetof(struct micros_signal_frame, si_uid) == 304
+        && offsetof(struct micros_signal_frame, reserved) == 308
+        && offsetof(struct micros_signal_frame, si_value) == 312,
     "signal frame offsets changed"
 );
 

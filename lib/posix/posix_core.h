@@ -71,6 +71,8 @@ enum {
     MICROS_POSIX_EHOSTUNREACH = 113,
     MICROS_POSIX_EALREADY = 114,
     MICROS_POSIX_EINPROGRESS = 115,
+    MICROS_POSIX_EOWNERDEAD = 130,
+    MICROS_POSIX_ENOTRECOVERABLE = 131,
 };
 
 int micros_posix_errno_from_pm(enum micros_pm_result result);

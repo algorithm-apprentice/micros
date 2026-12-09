@@ -162,6 +162,8 @@ enum micros_pm_control_error micros_pm_control_signal_stage_preflight(
     }
     if (
         !micros_signal_is_valid(delivery->signo)
+        || !micros_si_code_is_valid(delivery->si_code)
+        || delivery->reserved != 0
         || (delivery->flags & ~MICROS_SA_DEFINED_MASK) != 0
         || (delivery->saved_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
         || !user_pc_is_canonical(delivery->handler_pc)
@@ -352,6 +354,7 @@ enum micros_pm_control_error micros_pm_control_signal_return_preflight(
         || !micros_signal_is_valid(frame->signo)
         || (frame->saved_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
         || (frame->flags & ~MICROS_SA_DEFINED_MASK) != 0
+        || !micros_si_code_is_valid(frame->si_code)
         || frame->reserved != 0
         || !user_pc_is_canonical(frame->saved_context.sepc)
     ) {

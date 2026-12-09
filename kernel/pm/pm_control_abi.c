@@ -192,18 +192,21 @@ static enum micros_syscall_abi_result decode_signal_command(
     candidate->command = (uint32_t)arguments->a0;
     candidate->endpoint = (uint32_t)arguments->a1;
     if (arguments->a0 == MICROS_PM_CONTROL_SIGNAL_STAGE) {
-        uint32_t signo = (uint32_t)arguments->a2;
-        uint32_t flags = (uint32_t)(arguments->a2 >> 32);
+        uint32_t signo = (uint32_t)(arguments->a2 & UINT64_C(0xff));
+        int32_t si_code = (int32_t)(int8_t)((arguments->a2 >> 8) & UINT64_C(0xff));
+        uint32_t si_pid = (uint32_t)((arguments->a2 >> 16) & UINT64_C(0xffff));
+        uint32_t flags = (uint32_t)((arguments->a2 >> 32) & UINT64_C(0xff));
+        uint32_t si_uid = (uint32_t)((arguments->a2 >> 40) & UINT64_C(0xffffff));
 
         if (
             !micros_signal_is_valid(signo)
+            || !micros_si_code_is_valid(si_code)
             || (flags & ~MICROS_SA_DEFINED_MASK) != 0
             || arguments->a3 == 0
             || (arguments->a3 % 2) != 0
             || arguments->a4 == 0
             || (arguments->a4 % 2) != 0
             || (arguments->a5 & ~MICROS_SIGNAL_ALL_MASK) != 0
-            || arguments->a6 != 0
         ) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
@@ -212,6 +215,10 @@ static enum micros_syscall_abi_result decode_signal_command(
         candidate->signal_handler_pc = arguments->a3;
         candidate->signal_restorer_pc = arguments->a4;
         candidate->signal_saved_mask = arguments->a5;
+        candidate->signal_si_code = si_code;
+        candidate->signal_si_pid = si_pid;
+        candidate->signal_si_uid = si_uid;
+        candidate->signal_si_value = arguments->a6;
     } else if (arguments->a0 == MICROS_PM_CONTROL_SIGNAL_RETURN) {
         if (
             arguments->a2 == 0

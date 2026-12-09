@@ -38,9 +38,12 @@ struct micros_pm_control_request {
     uint64_t signal_handler_pc;
     uint64_t signal_restorer_pc;
     uint64_t signal_saved_mask;
-    uint64_t signal_frame_sp;
+    int32_t signal_si_code;
+    uint32_t signal_si_pid;
+    uint32_t signal_si_uid;
     uint32_t signal_stop;
-    uint32_t signal_reserved;
+    uint64_t signal_si_value;
+    uint64_t signal_frame_sp;
     uint64_t timer_deadline_ns;
     uint32_t trace_write;
     uint32_t trace_length;

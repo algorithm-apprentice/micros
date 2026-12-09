@@ -161,6 +161,45 @@ bool pm_signal_find_running_by_pid(
     uint64_t pid,
     struct micros_pm_process_handle *handle
 );
+bool pm_signal_queue_has_space(
+    const struct micros_pm_table *table,
+    uint16_t slot
+);
+bool pm_signal_queue_push(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo,
+    int32_t si_code,
+    uint64_t sender_pid,
+    uint32_t sender_uid,
+    uint64_t si_value
+);
+bool pm_signal_queue_peek(
+    const struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo,
+    int32_t *si_code,
+    uint32_t *si_pid,
+    uint32_t *si_uid,
+    uint64_t *si_value,
+    size_t *index_out
+);
+bool pm_signal_queue_pop_index(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo,
+    size_t index
+);
+void pm_signal_queue_discard_signo(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint32_t signo
+);
+void pm_signal_queue_discard_mask(
+    struct micros_pm_table *table,
+    uint16_t slot,
+    uint64_t mask
+);
 bool pm_signal_state_is_clear(const struct micros_pm_signal_state *signals);
 bool pm_signal_record_is_valid(
     const struct micros_pm_table *table,

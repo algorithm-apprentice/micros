@@ -13,10 +13,13 @@ struct sigevent;
 
 #define TIMER_ABSTIME 1
 
+#ifndef _MICROS_STRUCT_TIMESPEC_DEFINED
+#define _MICROS_STRUCT_TIMESPEC_DEFINED
 struct timespec {
     time_t tv_sec;
     long tv_nsec;
 };
+#endif
 
 struct itimerspec {
     struct timespec it_interval;

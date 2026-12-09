@@ -148,6 +148,12 @@ static enum micros_pm_coordinator_error deliver_signal_action(
     void *backend_context,
     struct micros_pm_process_handle target_handle,
     uint32_t signo,
+    int32_t si_code,
+    uint32_t si_pid,
+    uint32_t si_uid,
+    uint64_t si_value,
+    bool has_q_entry,
+    size_t q_index,
     bool target_is_pm_caller,
     bool fault_claimed,
     bool *target_died,
@@ -171,6 +177,10 @@ static enum micros_pm_coordinator_error deliver_signal_action(
         uint64_t new_mask;
         bool was_sigsuspend =
             (target->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0;
+        bool was_sigwait =
+            (target->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) != 0;
+        bool was_sigwait_timeout =
+            (target->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0;
         uint64_t suspend_reply_token = target->signals.sigsuspend_reply_token;
         micros_runtime_result_t status;
 
@@ -185,6 +195,11 @@ static enum micros_pm_coordinator_error deliver_signal_action(
             .handler_pc = entry->handler_pc,
             .restorer_pc = entry->restorer_pc,
             .saved_mask = saved_mask,
+            .si_code = si_code,
+            .si_pid = si_pid,
+            .si_uid = si_uid,
+            .reserved = 0,
+            .si_value = si_value,
         };
         status = backend->signal_stage(backend_context, target->endpoint, &delivery);
         if (status == MICROS_SYSCALL_ABI_STATE) {
@@ -200,9 +215,14 @@ static enum micros_pm_coordinator_error deliver_signal_action(
         } else if (status != MICROS_SYSCALL_ABI_OK) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         } else {
+            if (has_q_entry) {
+                if (pm_signal_queue_pop_index(table, target_handle.slot, signo, q_index)) {
+                    target->signals.pending |= bit;
+                }
+            }
             new_mask = (
                 target->signals.mask
-                | (uint64_t)entry->sa_mask
+                | entry->sa_mask
                 | ((entry->flags & MICROS_SA_NODEFER) != 0 ? 0 : bit)
             ) & MICROS_SIGNAL_ALL_MASK & ~MICROS_SIGNAL_UNCATCHABLE_MASK;
             target->signals.mask = new_mask;
@@ -220,6 +240,37 @@ static enum micros_pm_coordinator_error deliver_signal_action(
                     micros_pm_build_result(
                         MICROS_PM_MESSAGE_SIGSUSPEND, MICROS_PM_RESULT_INTERRUPTED,
                         0, MICROS_PM_EXIT_NONE, 0, &reply
+                    ) != MICROS_PM_MODEL_OK
+                ) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+                rep_status = backend->reply(backend_context, suspend_reply_token, &reply);
+                if (rep_status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
+                    return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                }
+            } else if (was_sigwait) {
+                struct micros_ipc_message reply;
+                micros_runtime_result_t rep_status;
+
+                target->signals.flags &= (uint8_t)~(
+                    MICROS_PM_SIGNAL_FLAG_SIGWAIT | MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT
+                );
+                target->signals.sigsuspend_saved_mask = 0;
+                target->signals.sigsuspend_reply_token = 0;
+                if (was_sigwait_timeout) {
+                    target->sleep_deadline_ns = 0;
+                    target->sleep_clock_id = 0;
+                    target->sleep_flags = 0;
+                    if (
+                        pm_timer_rearm_kernel(coordinator, backend, backend_context)
+                            != MICROS_PM_COORDINATOR_OK
+                    ) {
+                        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+                    }
+                }
+                if (
+                    micros_pm_build_sigwait_result(
+                        MICROS_PM_RESULT_INTERRUPTED, 0, 0, 0, 0, 0, &reply
                     ) != MICROS_PM_MODEL_OK
                 ) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
@@ -270,6 +321,11 @@ static enum micros_pm_coordinator_error deliver_signal_action(
         }
     }
 
+    if (has_q_entry) {
+        if (pm_signal_queue_pop_index(table, target_handle.slot, signo, q_index)) {
+            target->signals.pending |= bit;
+        }
+    }
     if (
         !force_terminate
         && ((target->signals.ignored & bit) != 0
@@ -438,15 +494,39 @@ static enum micros_pm_coordinator_error deliver_pending_signals(
         bit = MICROS_SIGNAL_BIT(signo);
         target->signals.pending &= ~bit;
         if (signo != MICROS_SIGKILL && pm_ptrace_is_traced(table, target_handle.slot)) {
+            int32_t q_code = MICROS_SI_USER;
+            uint32_t q_pid = 0;
+            uint32_t q_uid = 0;
+            uint64_t q_val = 0;
+            size_t q_idx = 0;
+
+            if (pm_signal_queue_peek(
+                    table, target_handle.slot, signo, &q_code, &q_pid, &q_uid, &q_val, &q_idx)) {
+                if (pm_signal_queue_pop_index(table, target_handle.slot, signo, q_idx)) {
+                    target->signals.pending |= bit;
+                }
+            }
             return pm_ptrace_stop_and_notify(
                 coordinator, backend, backend_context, target_handle,
                 signo, false, target_is_pm_caller
             );
         }
-        err = deliver_signal_action(
-            coordinator, backend, backend_context, target_handle, signo,
-            target_is_pm_caller, false, target_died, &stop_loop, orphan_witness
-        );
+        {
+            int32_t q_code = MICROS_SI_USER;
+            uint32_t q_pid = 0;
+            uint32_t q_uid = 0;
+            uint64_t q_val = 0;
+            size_t q_idx = 0;
+            bool has_q = pm_signal_queue_peek(
+                table, target_handle.slot, signo, &q_code, &q_pid, &q_uid, &q_val, &q_idx
+            );
+
+            err = deliver_signal_action(
+                coordinator, backend, backend_context, target_handle, signo,
+                q_code, q_pid, q_uid, q_val, has_q, q_idx,
+                target_is_pm_caller, false, target_died, &stop_loop, orphan_witness
+            );
+        }
         if (err != MICROS_PM_COORDINATOR_OK || stop_loop) {
             return err;
         }
@@ -484,6 +564,7 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
             }
         }
         target->signals.pending &= ~MICROS_SIGNAL_STOP_MASK;
+        pm_signal_queue_discard_mask(table, target_handle.slot, MICROS_SIGNAL_STOP_MASK);
         if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
             if (
                 backend->signal_stop == NULL
@@ -510,7 +591,8 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
             } else {
                 err = deliver_signal_action(
                     coordinator, backend, backend_context, target_handle,
-                    MICROS_SIGCONT, false, false, target_died, &stop_loop, NULL
+                    MICROS_SIGCONT, MICROS_SI_USER, 0, 0, 0, false, 0,
+                    false, false, target_died, &stop_loop, NULL
                 );
                 if (err != MICROS_PM_COORDINATOR_OK || stop_loop || *target_died) {
                     return err;
@@ -525,7 +607,8 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
     if (signo == MICROS_SIGKILL) {
         return deliver_signal_action(
             coordinator, backend, backend_context, target_handle,
-            MICROS_SIGKILL, false, fault_claimed, target_died, &stop_loop, NULL
+            MICROS_SIGKILL, MICROS_SI_USER, 0, 0, 0, false, 0,
+            false, fault_claimed, target_died, &stop_loop, NULL
         );
     }
 
@@ -550,7 +633,8 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
     if (!micros_signal_is_uncatchable(signo) && (target->signals.caught & bit) != 0) {
         return deliver_signal_action(
             coordinator, backend, backend_context, target_handle,
-            signo, false, fault_claimed, target_died, &stop_loop, NULL
+            signo, MICROS_SI_USER, 0, 0, 0, false, 0,
+            false, fault_claimed, target_died, &stop_loop, NULL
         );
     }
 
@@ -583,9 +667,11 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
             }
         }
         target->signals.pending &= ~MICROS_SIGNAL_BIT(MICROS_SIGCONT);
+        pm_signal_queue_discard_mask(table, target_handle.slot, MICROS_SIGNAL_BIT(MICROS_SIGCONT));
         err = deliver_signal_action(
             coordinator, backend, backend_context, target_handle,
-            signo, false, false, target_died, &stop_loop, NULL
+            signo, MICROS_SI_USER, 0, 0, 0, false, 0,
+            false, false, target_died, &stop_loop, NULL
         );
         if (err != MICROS_PM_COORDINATOR_OK || stop_loop || *target_died) {
             return err;
@@ -598,7 +684,8 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
     /* Default terminate / core dump: preserve PM_CLAIMED into EXIT_STOPPED for accurate core image. */
     return deliver_signal_action(
         coordinator, backend, backend_context, target_handle,
-        signo, false, fault_claimed, target_died, &stop_loop, NULL
+        signo, MICROS_SI_USER, 0, 0, 0, false, 0,
+        false, fault_claimed, target_died, &stop_loop, NULL
     );
 }
 
@@ -615,13 +702,19 @@ enum micros_pm_coordinator_error pm_coordinator_deliver_pending_signals(
                                    target_is_pm_caller, target_died, NULL);
 }
 
-enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
+enum micros_pm_coordinator_error pm_coordinator_post_signal_info(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     struct micros_pm_process_handle target_handle,
     uint32_t signo,
+    int32_t si_code,
+    uint64_t sender_pid,
+    uint32_t sender_uid,
+    uint64_t si_value,
+    bool enqueue_rt,
     bool target_is_pm_caller,
+    bool *queue_full,
     bool *target_died,
     uint16_t *orphan_witness
 )
@@ -630,12 +723,33 @@ enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
     uint64_t bit = MICROS_SIGNAL_BIT(signo);
     enum micros_pm_coordinator_error err;
 
+    if (queue_full != NULL) {
+        *queue_full = false;
+    }
     *target_died = false;
     if (target->state != MICROS_PM_PROCESS_RUNNING) {
         return MICROS_PM_COORDINATOR_OK;
     }
+    bool wakes_sigwait =
+        (target->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) != 0
+        && (target->signals.sigsuspend_saved_mask & bit) != 0
+        && (target->signals.ignored & bit) == 0;
+
     if (signo == MICROS_SIGCONT) {
+        if (
+            !wakes_sigwait
+            && (target->signals.caught & bit) != 0
+            && enqueue_rt
+            && queue_full != NULL
+            && !pm_signal_queue_has_space(coordinator->table, target_handle.slot)
+        ) {
+            *queue_full = true;
+            return MICROS_PM_COORDINATOR_OK;
+        }
         target->signals.pending &= ~MICROS_SIGNAL_STOP_MASK;
+        pm_signal_queue_discard_mask(
+            coordinator->table, target_handle.slot, MICROS_SIGNAL_STOP_MASK
+        );
         if ((target->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
             if (
                 (coordinator->table->ext[target_handle.slot].trace_flags
@@ -661,25 +775,120 @@ enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
                 return err;
             }
         }
-        if ((target->signals.caught & bit) != 0) {
-            target->signals.pending |= bit;
+        if (target->state != MICROS_PM_PROCESS_RUNNING) {
+            *target_died = true;
+            return MICROS_PM_COORDINATOR_OK;
         }
-        return deliver_pending_signals(
-            coordinator, backend, backend_context, target_handle,
-            target_is_pm_caller, target_died, orphan_witness
+        if (!wakes_sigwait) {
+            if ((target->signals.caught & bit) != 0) {
+                if (enqueue_rt) {
+                    if (!pm_signal_queue_push(
+                            coordinator->table, target_handle.slot, signo, si_code,
+                            sender_pid, sender_uid, si_value)) {
+                        if (queue_full != NULL) {
+                            *queue_full = true;
+                            return MICROS_PM_COORDINATOR_OK;
+                        }
+                    }
+                } else if (sender_pid != 0 && (target->signals.pending & bit) == 0) {
+                    (void)pm_signal_queue_push(
+                        coordinator->table, target_handle.slot, signo, si_code,
+                        sender_pid, sender_uid, si_value
+                    );
+                }
+                target->signals.pending |= bit;
+            }
+            return deliver_pending_signals(
+                coordinator, backend, backend_context, target_handle,
+                target_is_pm_caller, target_died, orphan_witness
+            );
+        }
+    }
+    if (wakes_sigwait) {
+        uint64_t wait_token = target->signals.sigsuspend_reply_token;
+        bool had_timeout =
+            (target->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT) != 0;
+        struct micros_ipc_message reply;
+        micros_runtime_result_t rep_status;
+
+        target->signals.flags &= (uint8_t)~(
+            MICROS_PM_SIGNAL_FLAG_SIGWAIT | MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT
         );
+        target->signals.sigsuspend_saved_mask = 0;
+        target->signals.sigsuspend_reply_token = 0;
+        if (had_timeout) {
+            target->sleep_deadline_ns = 0;
+            target->sleep_clock_id = 0;
+            target->sleep_flags = 0;
+            err = pm_timer_rearm_kernel(coordinator, backend, backend_context);
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+        }
+        if (
+            micros_pm_build_sigwait_result(
+                MICROS_PM_RESULT_OK, signo, si_code, (uint32_t)sender_pid, sender_uid,
+                si_value, &reply
+            ) != MICROS_PM_MODEL_OK
+        ) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        rep_status = backend->reply(backend_context, wait_token, &reply);
+        if (rep_status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        return MICROS_PM_COORDINATOR_OK;
     }
     if (micros_signal_default_action(signo) == MICROS_SIGNAL_DEFAULT_STOP
         && (target->signals.caught & bit) == 0 && (target->signals.ignored & bit) == 0) {
         target->signals.pending &= ~MICROS_SIGNAL_BIT(MICROS_SIGCONT);
+        pm_signal_queue_discard_mask(
+            coordinator->table, target_handle.slot, MICROS_SIGNAL_BIT(MICROS_SIGCONT)
+        );
     }
     if (signal_is_discarded_on_post(coordinator->table, target_handle.slot, target, signo)) {
         return MICROS_PM_COORDINATOR_OK;
+    }
+    if (enqueue_rt) {
+        if (!pm_signal_queue_push(
+                coordinator->table, target_handle.slot, signo, si_code,
+                sender_pid, sender_uid, si_value)) {
+            if (queue_full != NULL) {
+                *queue_full = true;
+                return MICROS_PM_COORDINATOR_OK;
+            }
+        }
+    } else if (
+        sender_pid != 0
+        && !micros_signal_is_uncatchable(signo)
+        && (target->signals.pending & bit) == 0
+    ) {
+        (void)pm_signal_queue_push(
+            coordinator->table, target_handle.slot, signo, si_code,
+            sender_pid, sender_uid, si_value
+        );
     }
     target->signals.pending |= bit;
     return deliver_pending_signals(
         coordinator, backend, backend_context, target_handle,
         target_is_pm_caller, target_died, orphan_witness
+    );
+}
+
+enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target_handle,
+    uint32_t signo,
+    bool target_is_pm_caller,
+    bool *target_died,
+    uint16_t *orphan_witness
+)
+{
+    return pm_coordinator_post_signal_info(
+        coordinator, backend, backend_context, target_handle, signo,
+        MICROS_SI_USER, 0, 0, 0, false, target_is_pm_caller, NULL, target_died, orphan_witness
     );
 }
 
@@ -827,6 +1036,8 @@ static enum micros_pm_coordinator_error handle_kill(
 {
     struct micros_pm_table *table = coordinator->table;
     struct micros_pm_process_handle target = caller;
+    uint64_t sender_pid = table->records[caller.slot].pid;
+    uint32_t sender_uid = table->records[caller.slot].ruid;
     bool self_target = false;
     bool died = false;
     enum micros_pm_coordinator_error err;
@@ -935,8 +1146,9 @@ static enum micros_pm_coordinator_error handle_kill(
                 if (rec->state != MICROS_PM_PROCESS_RUNNING || rec->generation != gens[k]) {
                     continue;
                 }
-                err = pm_coordinator_post_signal(
-                    coordinator, backend, backend_context, h, request->signal_number, false, &died
+                err = pm_coordinator_post_signal_info(
+                    coordinator, backend, backend_context, h, request->signal_number,
+                    MICROS_SI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, NULL
                 );
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
@@ -972,9 +1184,9 @@ static enum micros_pm_coordinator_error handle_kill(
                     }
                     consumed = true;
                 }
-                err = pm_coordinator_post_signal(
-                    coordinator, backend, backend_context, caller,
-                    request->signal_number, true, &died
+                err = pm_coordinator_post_signal_info(
+                    coordinator, backend, backend_context, caller, request->signal_number,
+                    MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
                 );
                 if (err != MICROS_PM_COORDINATOR_OK) {
                     return err;
@@ -1041,9 +1253,9 @@ static enum micros_pm_coordinator_error handle_kill(
             if (rep_status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }
-            err = pm_coordinator_post_signal(
-                coordinator, backend, backend_context, caller,
-                request->signal_number, true, &died
+            err = pm_coordinator_post_signal_info(
+                coordinator, backend, backend_context, caller, request->signal_number,
+                MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
             );
             if (err != MICROS_PM_COORDINATOR_OK) {
                 return err;
@@ -1051,9 +1263,9 @@ static enum micros_pm_coordinator_error handle_kill(
             pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
             return MICROS_PM_COORDINATOR_OK;
         }
-        err = pm_coordinator_post_signal(
-            coordinator, backend, backend_context, caller,
-            request->signal_number, true, &died
+        err = pm_coordinator_post_signal_info(
+            coordinator, backend, backend_context, caller, request->signal_number,
+            MICROS_SI_USER, sender_pid, sender_uid, 0, false, true, NULL, &died, NULL
         );
         if (err != MICROS_PM_COORDINATOR_OK) {
             return err;
@@ -1068,9 +1280,9 @@ static enum micros_pm_coordinator_error handle_kill(
         );
     }
 
-    err = pm_coordinator_post_signal(
-        coordinator, backend, backend_context, target,
-        request->signal_number, false, &died
+    err = pm_coordinator_post_signal_info(
+        coordinator, backend, backend_context, target, request->signal_number,
+        MICROS_SI_USER, sender_pid, sender_uid, 0, false, false, NULL, &died, NULL
     );
     if (err != MICROS_PM_COORDINATOR_OK) {
         return err;
@@ -1206,7 +1418,7 @@ static enum micros_pm_coordinator_error handle_sigsuspend(
 
     if (
         rec->wait.active
-        || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGSUSPEND) != 0
+        || (rec->signals.flags & (MICROS_PM_SIGNAL_FLAG_SIGSUSPEND | MICROS_PM_SIGNAL_FLAG_SIGWAIT)) != 0
         || rec->sleep_reply_token != 0
     ) {
         return pm_coordinator_reply_response(
@@ -1228,6 +1440,281 @@ static enum micros_pm_coordinator_error handle_sigsuspend(
     }
     /* Whether blocked, immediately replied EINTR by deliver_pending_signals, or killed,
      * the caller is already handled without an additional outer reply. */
+    pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
+    return MICROS_PM_COORDINATOR_OK;
+}
+
+static enum micros_pm_coordinator_error handle_sigqueue(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_pm_request *request,
+    struct micros_pm_process_handle caller,
+    struct micros_pm_coordinator_response *response
+)
+{
+    struct micros_pm_table *table = coordinator->table;
+    struct micros_pm_process_handle target = {0};
+    const struct micros_pm_process_record *caller_rec = &table->records[caller.slot];
+    bool self_target = false;
+    bool queue_full = false;
+    bool died = false;
+    enum micros_pm_coordinator_error err;
+
+    if (!pm_signal_find_running_by_pid(table, request->child_pid, &target)) {
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token, MICROS_PM_RESULT_NOT_FOUND,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+    self_target = pm_common_handles_equal(target, caller);
+    if (
+        !self_target
+        && !pm_cred_can_signal(
+            caller_rec, &table->records[target.slot], request->signal_number
+        )
+    ) {
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token, MICROS_PM_RESULT_ACCESS,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+    if (request->signal_number == 0) {
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token, MICROS_PM_RESULT_OK,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+    if (self_target) {
+        bool will_stop = pm_coordinator_self_post_will_stop(
+            table, caller.slot, request->signal_number
+        );
+
+        if (will_stop) {
+            bool needs_queue_slot =
+                request->signal_number == MICROS_SIGCONT
+                    ? (caller_rec->signals.caught & MICROS_SIGNAL_BIT(MICROS_SIGCONT)) != 0
+                    : !signal_is_discarded_on_post(
+                        table, caller.slot, caller_rec, request->signal_number
+                    );
+            struct micros_ipc_message ok_reply;
+            micros_runtime_result_t rep_status;
+
+            if (needs_queue_slot && !pm_signal_queue_has_space(table, caller.slot)) {
+                return pm_coordinator_reply_response(
+                    MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token, MICROS_PM_RESULT_AGAIN,
+                    0, MICROS_PM_EXIT_NONE, 0, response
+                );
+            }
+            if (
+                micros_pm_build_result(
+                    MICROS_PM_MESSAGE_SIGQUEUE, MICROS_PM_RESULT_OK,
+                    0, MICROS_PM_EXIT_NONE, 0, &ok_reply
+                ) != MICROS_PM_MODEL_OK
+            ) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            rep_status = backend->reply(backend_context, request->reply_token, &ok_reply);
+            if (rep_status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(rep_status)) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
+            err = pm_coordinator_post_signal_info(
+                coordinator, backend, backend_context, caller,
+                request->signal_number, request->exit_code,
+                caller_rec->pid, caller_rec->ruid, request->time_val0,
+                true, true, &queue_full, &died, NULL
+            );
+            if (err != MICROS_PM_COORDINATOR_OK) {
+                return err;
+            }
+            pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        err = pm_coordinator_post_signal_info(
+            coordinator, backend, backend_context, caller,
+            request->signal_number, request->exit_code,
+            caller_rec->pid, caller_rec->ruid, request->time_val0,
+            true, true, &queue_full, &died, NULL
+        );
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            return err;
+        }
+        if (died) {
+            pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
+            return MICROS_PM_COORDINATOR_OK;
+        }
+        return pm_coordinator_reply_response(
+            MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token,
+            queue_full ? MICROS_PM_RESULT_AGAIN : MICROS_PM_RESULT_OK,
+            0, MICROS_PM_EXIT_NONE, 0, response
+        );
+    }
+
+    err = pm_coordinator_post_signal_info(
+        coordinator, backend, backend_context, target,
+        request->signal_number, request->exit_code,
+        caller_rec->pid, caller_rec->ruid, request->time_val0,
+        true, false, &queue_full, &died, NULL
+    );
+    if (err != MICROS_PM_COORDINATOR_OK) {
+        return err;
+    }
+    if (
+        table->records[caller.slot].state != MICROS_PM_PROCESS_RUNNING
+        || table->records[caller.slot].generation != caller.generation
+    ) {
+        pm_coordinator_no_reply_response(
+            MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+        );
+        return MICROS_PM_COORDINATOR_OK;
+    }
+    return pm_coordinator_reply_response(
+        MICROS_PM_MESSAGE_SIGQUEUE, request->reply_token,
+        queue_full ? MICROS_PM_RESULT_AGAIN : MICROS_PM_RESULT_OK,
+        0, MICROS_PM_EXIT_NONE, 0, response
+    );
+}
+
+static enum micros_pm_coordinator_error build_sigwait_reply(
+    uint64_t reply_token,
+    enum micros_pm_result res,
+    uint32_t signo,
+    int32_t si_code,
+    uint32_t si_pid,
+    uint32_t si_uid,
+    uint64_t si_value,
+    struct micros_pm_coordinator_response *response
+)
+{
+    struct micros_pm_coordinator_response built;
+
+    pm_common_zero_bytes(&built, sizeof(built));
+    built.kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
+    built.reply_token = reply_token;
+    if (
+        micros_pm_build_sigwait_result(
+            res, signo, si_code, si_pid, si_uid, si_value, &built.message
+        ) != MICROS_PM_MODEL_OK
+    ) {
+        return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+    }
+    *response = built;
+    return MICROS_PM_COORDINATOR_OK;
+}
+
+static enum micros_pm_coordinator_error handle_sigtimedwait(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_pm_request *request,
+    struct micros_pm_process_handle caller,
+    struct micros_pm_coordinator_response *response
+)
+{
+    struct micros_pm_table *table = coordinator->table;
+    struct micros_pm_process_record *rec = &table->records[caller.slot];
+    uint64_t wait_set =
+        request->signal_mask & MICROS_SIGNAL_ALL_MASK & ~MICROS_SIGNAL_UNCATCHABLE_MASK;
+    uint64_t ready_mask = rec->signals.pending & wait_set;
+    bool has_timeout = (request->flags & MICROS_PM_SIGWAIT_HAS_TIMEOUT) != 0;
+
+    if (
+        rec->wait.active
+        || (rec->signals.flags & (MICROS_PM_SIGNAL_FLAG_SIGSUSPEND | MICROS_PM_SIGNAL_FLAG_SIGWAIT)) != 0
+        || rec->sleep_reply_token != 0
+    ) {
+        return build_sigwait_reply(
+            request->reply_token, MICROS_PM_RESULT_BUSY, 0, 0, 0, 0, 0, response
+        );
+    }
+    if (ready_mask != 0) {
+        uint32_t signo = lowest_signal_bit(ready_mask);
+        uint64_t bit = MICROS_SIGNAL_BIT(signo);
+        int32_t q_code = MICROS_SI_USER;
+        uint32_t q_pid = 0;
+        uint32_t q_uid = 0;
+        uint64_t q_val = 0;
+        size_t q_idx = 0;
+
+        if (pm_signal_queue_peek(
+                table, caller.slot, signo, &q_code, &q_pid, &q_uid, &q_val, &q_idx)) {
+            if (!pm_signal_queue_pop_index(table, caller.slot, signo, q_idx)) {
+                rec->signals.pending &= ~bit;
+            }
+        } else {
+            rec->signals.pending &= ~bit;
+        }
+        return build_sigwait_reply(
+            request->reply_token, MICROS_PM_RESULT_OK, signo, q_code, q_pid, q_uid, q_val, response
+        );
+    }
+    if (has_timeout && request->time_val0 == 0 && request->time_val1 == 0) {
+        return build_sigwait_reply(
+            request->reply_token, MICROS_PM_RESULT_AGAIN, 0, 0, 0, 0, 0, response
+        );
+    }
+    uint64_t deadline_ns = 0;
+
+    if (has_timeout) {
+        struct micros_pm_clock_info info;
+        uint64_t rel_ns = request->time_val0 * MICROS_CLOCK_NS_PER_SEC + request->time_val1;
+
+        pm_common_zero_bytes(&info, sizeof(info));
+        if (
+            backend->clock_read == NULL
+            || backend->clock_read(backend_context, 0, &info) != MICROS_SYSCALL_ABI_OK
+            || info.version != MICROS_PM_CLOCK_INFO_VERSION
+            || info.size != MICROS_PM_CLOCK_INFO_SIZE
+            || info.reserved != 0
+        ) {
+            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        }
+        deadline_ns = UINT64_MAX - info.monotonic_ns < rel_ns
+            ? UINT64_MAX : info.monotonic_ns + rel_ns;
+    }
+    rec->signals.sigsuspend_saved_mask = wait_set;
+    rec->signals.sigsuspend_reply_token = request->reply_token;
+    rec->signals.flags |= MICROS_PM_SIGNAL_FLAG_SIGWAIT;
+    if (rec->signals.pending != 0) {
+        bool died = false;
+        enum micros_pm_coordinator_error flush_err = pm_coordinator_deliver_pending_signals(
+            coordinator, backend, backend_context, caller, true, &died
+        );
+
+        if (flush_err != MICROS_PM_COORDINATOR_OK) {
+            return flush_err;
+        }
+        if (
+            died
+            || rec->state != MICROS_PM_PROCESS_RUNNING
+            || (rec->signals.flags & MICROS_PM_SIGNAL_FLAG_SIGWAIT) == 0
+        ) {
+            pm_coordinator_no_reply_response(
+                MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response
+            );
+            return MICROS_PM_COORDINATOR_OK;
+        }
+    }
+    if (has_timeout) {
+        enum micros_pm_coordinator_error err;
+
+        rec->sleep_clock_id = MICROS_CLOCK_MONOTONIC;
+        rec->sleep_flags = 0;
+        rec->sleep_deadline_ns = deadline_ns;
+        rec->signals.flags |= MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT;
+        err = pm_timer_arm_kernel(coordinator, backend, backend_context);
+        if (err != MICROS_PM_COORDINATOR_OK) {
+            rec->signals.flags &= (uint8_t)~(
+                MICROS_PM_SIGNAL_FLAG_SIGWAIT | MICROS_PM_SIGNAL_FLAG_SIGWAIT_TIMEOUT
+            );
+            rec->signals.sigsuspend_saved_mask = 0;
+            rec->signals.sigsuspend_reply_token = 0;
+            rec->sleep_deadline_ns = 0;
+            rec->sleep_clock_id = 0;
+            rec->sleep_flags = 0;
+            return err;
+        }
+    }
     pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
     return MICROS_PM_COORDINATOR_OK;
 }
@@ -1387,6 +1874,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_signal_request(
             *response = built;
             return MICROS_PM_COORDINATOR_OK;
         }
+        if (message->type == MICROS_PM_MESSAGE_SIGTIMEDWAIT) {
+            return build_sigwait_reply(
+                message->reply_token, rejection, 0, 0, 0, 0, 0, response
+            );
+        }
         return pm_coordinator_reply_response(
             message->type, message->reply_token, rejection, 0, MICROS_PM_EXIT_NONE, 0, response
         );
@@ -1403,6 +1895,10 @@ enum micros_pm_coordinator_error micros_pm_coordinator_signal_request(
         return handle_sigsuspend(coordinator, backend, backend_context, &request, caller, response);
     case MICROS_PM_MESSAGE_SIGRETURN:
         return handle_sigreturn(coordinator, backend, backend_context, &request, caller, response);
+    case MICROS_PM_MESSAGE_SIGQUEUE:
+        return handle_sigqueue(coordinator, backend, backend_context, &request, caller, response);
+    case MICROS_PM_MESSAGE_SIGTIMEDWAIT:
+        return handle_sigtimedwait(coordinator, backend, backend_context, &request, caller, response);
     default:
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }

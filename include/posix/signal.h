@@ -33,7 +33,9 @@ typedef uint64_t sigset_t;
 #define SIGPROF 27
 #define SIGWINCH 28
 #define SIGSYS 31
-#define NSIG 32
+#define SIGRTMIN 32
+#define SIGRTMAX 63
+#define NSIG 64
 
 #define SIG_DFL ((void (*)(int))0)
 #define SIG_IGN ((void (*)(int))1)
@@ -51,6 +53,21 @@ typedef uint64_t sigset_t;
 
 #define SIGEV_NONE 0
 #define SIGEV_SIGNAL 1
+#define SIGEV_THREAD 2
+
+#define SI_USER 0
+#define SI_QUEUE (-1)
+#define SI_TIMER (-2)
+#define SI_ASYNCIO (-3)
+#define SI_MESGQ (-4)
+
+#ifndef _MICROS_STRUCT_TIMESPEC_DEFINED
+#define _MICROS_STRUCT_TIMESPEC_DEFINED
+struct timespec {
+    time_t tv_sec;
+    long tv_nsec;
+};
+#endif
 
 union sigval {
     int sival_int;
@@ -61,6 +78,8 @@ struct sigevent {
     int sigev_notify;
     int sigev_signo;
     union sigval sigev_value;
+    void (*sigev_notify_function)(union sigval);
+    pthread_attr_t *sigev_notify_attributes;
 };
 
 typedef struct {
@@ -94,7 +113,16 @@ int sigaction(
 );
 void (*signal(int signum, void (*handler)(int)))(int);
 int sigprocmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset);
+int sigpending(sigset_t *set);
 int sigsuspend(const sigset_t *mask);
+int sigwait(const sigset_t *restrict set, int *restrict sig);
+int sigwaitinfo(const sigset_t *restrict set, siginfo_t *restrict info);
+int sigtimedwait(
+    const sigset_t *restrict set,
+    siginfo_t *restrict info,
+    const struct timespec *restrict timeout
+);
+int sigqueue(pid_t pid, int signo, const union sigval value);
 int kill(pid_t pid, int sig);
 int killpg(pid_t pgrp, int sig);
 int raise(int sig);

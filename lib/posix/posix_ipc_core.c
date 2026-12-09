@@ -202,13 +202,14 @@ int micros_posix_mq_init_shm(
     return 0;
 }
 
-int micros_posix_mq_try_send(
+int micros_posix_mq_try_send_ex(
     struct micros_posix_mq_shm *shm,
     const void *msg_ptr,
     size_t msg_len,
     unsigned int msg_prio,
     int64_t *notify_pid_out,
-    uint32_t *notify_signo_out
+    uint32_t *notify_signo_out,
+    uint64_t *notify_sival64_out
 )
 {
     bool was_empty;
@@ -219,6 +220,9 @@ int micros_posix_mq_try_send(
     }
     if (notify_signo_out != NULL) {
         *notify_signo_out = 0;
+    }
+    if (notify_sival64_out != NULL) {
+        *notify_sival64_out = 0;
     }
     if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC) {
         return MICROS_POSIX_EBADF;
@@ -265,19 +269,42 @@ int micros_posix_mq_try_send(
 
     if (was_empty && __atomic_load_n(&shm->recv_waiters, __ATOMIC_ACQUIRE) == 0
         && shm->notify_pid != 0) {
-        if (notify_pid_out != NULL) {
-            *notify_pid_out = shm->notify_pid;
-        }
-        if (notify_signo_out != NULL) {
-            *notify_signo_out = shm->notify_signo;
+        if (shm->notify_mode == MICROS_POSIX_MQ_NOTIFY_THREAD) {
+            __atomic_fetch_add(&shm->notify_thread_seq, 1U, __ATOMIC_RELEASE);
+        } else {
+            if (notify_pid_out != NULL) {
+                *notify_pid_out = shm->notify_pid;
+            }
+            if (notify_signo_out != NULL) {
+                *notify_signo_out = shm->notify_signo;
+            }
+            if (notify_sival64_out != NULL) {
+                *notify_sival64_out = shm->notify_sival64;
+            }
         }
         shm->notify_pid = 0;
         shm->notify_owner_token = 0;
         shm->notify_signo = 0;
         shm->notify_sival_int = 0;
+        shm->notify_mode = 0;
+        shm->notify_sival64 = 0;
     }
     mq_lock_release(shm);
     return 0;
+}
+
+int micros_posix_mq_try_send(
+    struct micros_posix_mq_shm *shm,
+    const void *msg_ptr,
+    size_t msg_len,
+    unsigned int msg_prio,
+    int64_t *notify_pid_out,
+    uint32_t *notify_signo_out
+)
+{
+    return micros_posix_mq_try_send_ex(
+        shm, msg_ptr, msg_len, msg_prio, notify_pid_out, notify_signo_out, NULL
+    );
 }
 
 int micros_posix_mq_try_receive(
@@ -353,18 +380,27 @@ int micros_posix_mq_try_receive(
     return 0;
 }
 
-int micros_posix_mq_notify_set(
+int micros_posix_mq_notify_set_ex(
     struct micros_posix_mq_shm *shm,
     int64_t caller_pid,
     uint64_t owner_token,
     bool register_new,
+    uint32_t notify_mode,
     uint32_t signo,
-    uint32_t sival_int,
-    int64_t *existing_pid_out
+    uint64_t sival64,
+    int64_t *existing_pid_out,
+    uint32_t *notify_seq_out,
+    uint64_t *cleared_token_out
 )
 {
     if (existing_pid_out != NULL) {
         *existing_pid_out = 0;
+    }
+    if (notify_seq_out != NULL) {
+        *notify_seq_out = 0;
+    }
+    if (cleared_token_out != NULL) {
+        *cleared_token_out = 0;
     }
     if (shm == NULL || __atomic_load_n(&shm->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_MQ_MAGIC) {
         return MICROS_POSIX_EBADF;
@@ -372,10 +408,15 @@ int micros_posix_mq_notify_set(
     mq_lock_acquire(shm);
     if (!register_new) {
         if (shm->notify_pid == caller_pid) {
+            if (cleared_token_out != NULL) {
+                *cleared_token_out = shm->notify_owner_token;
+            }
             shm->notify_pid = 0;
             shm->notify_owner_token = 0;
             shm->notify_signo = 0;
             shm->notify_sival_int = 0;
+            shm->notify_mode = 0;
+            shm->notify_sival64 = 0;
         }
         mq_lock_release(shm);
         return 0;
@@ -390,9 +431,32 @@ int micros_posix_mq_notify_set(
     shm->notify_pid = caller_pid;
     shm->notify_owner_token = owner_token;
     shm->notify_signo = signo;
-    shm->notify_sival_int = sival_int;
+    shm->notify_sival_int = (uint32_t)sival64;
+    shm->notify_mode = notify_mode;
+    shm->notify_sival64 = sival64;
+    if (notify_seq_out != NULL) {
+        *notify_seq_out = shm->notify_thread_seq;
+    }
     mq_lock_release(shm);
     return 0;
+}
+
+int micros_posix_mq_notify_set(
+    struct micros_posix_mq_shm *shm,
+    int64_t caller_pid,
+    uint64_t owner_token,
+    bool register_new,
+    uint32_t signo,
+    uint32_t sival_int,
+    int64_t *existing_pid_out
+)
+{
+    uint32_t mode = signo == 0 ? MICROS_POSIX_MQ_NOTIFY_NONE : MICROS_POSIX_MQ_NOTIFY_SIGNAL;
+
+    return micros_posix_mq_notify_set_ex(
+        shm, caller_pid, owner_token, register_new, mode, signo, (uint64_t)sival_int,
+        existing_pid_out, NULL, NULL
+    );
 }
 
 void micros_posix_mq_reclaim_stale_notify(
@@ -410,6 +474,8 @@ void micros_posix_mq_reclaim_stale_notify(
         shm->notify_owner_token = 0;
         shm->notify_signo = 0;
         shm->notify_sival_int = 0;
+        shm->notify_mode = 0;
+        shm->notify_sival64 = 0;
     }
     mq_lock_release(shm);
 }
@@ -429,6 +495,8 @@ void micros_posix_mq_clear_owner_notify(
         shm->notify_owner_token = 0;
         shm->notify_signo = 0;
         shm->notify_sival_int = 0;
+        shm->notify_mode = 0;
+        shm->notify_sival64 = 0;
     }
     mq_lock_release(shm);
 }

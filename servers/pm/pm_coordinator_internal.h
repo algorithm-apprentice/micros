@@ -113,6 +113,22 @@ enum micros_pm_coordinator_error pm_coordinator_post_signal(
     bool target_is_pm_caller,
     bool *target_died
 );
+enum micros_pm_coordinator_error pm_coordinator_post_signal_info(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    struct micros_pm_process_handle target,
+    uint32_t signo,
+    int32_t si_code,
+    uint64_t sender_pid,
+    uint32_t sender_uid,
+    uint64_t si_value,
+    bool enqueue_rt,
+    bool target_is_pm_caller,
+    bool *queue_full,
+    bool *target_died,
+    uint16_t *orphan_witness
+);
 enum micros_pm_coordinator_error pm_coordinator_post_group_signal(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,
@@ -209,6 +225,11 @@ enum micros_pm_coordinator_error pm_timer_interrupt_sleep(
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context,
     struct micros_pm_process_handle target
+);
+enum micros_pm_coordinator_error pm_timer_arm_kernel(
+    struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
 );
 enum micros_pm_coordinator_error pm_timer_rearm_kernel(
     struct micros_pm_coordinator *coordinator,

@@ -313,11 +313,15 @@ micros_runtime_result_t micros_pm_control_signal_stage(
     return micros_runtime_raw_syscall(
         MICROS_PM_CONTROL_SIGNAL_STAGE,
         endpoint,
-        (uint64_t)delivery->signo | ((uint64_t)delivery->flags << 32),
+        ((uint64_t)(delivery->signo & UINT32_C(0xff)))
+            | ((uint64_t)(uint8_t)(int8_t)delivery->si_code << 8)
+            | ((uint64_t)(delivery->si_pid & UINT32_C(0xffff)) << 16)
+            | ((uint64_t)(delivery->flags & UINT32_C(0xff)) << 32)
+            | ((uint64_t)(delivery->si_uid & UINT32_C(0xffffff)) << 40),
         delivery->handler_pc,
         delivery->restorer_pc,
         delivery->saved_mask,
-        0,
+        delivery->si_value,
         MICROS_SYSCALL_ABI_PM_CONTROL
     );
 }

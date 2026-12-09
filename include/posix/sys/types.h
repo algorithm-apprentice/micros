@@ -24,4 +24,11 @@ typedef int32_t timer_t;
 typedef uint32_t useconds_t;
 typedef uintptr_t pthread_t;
 
+typedef struct __micros_pthread_attr {
+    int __detachstate;
+    size_t __stacksize;
+    size_t __guardsize;
+    void *__stackaddr;
+} pthread_attr_t;
+
 #endif

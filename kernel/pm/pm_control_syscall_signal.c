@@ -75,6 +75,11 @@ static enum micros_syscall_return handle_signal_stage(
         .handler_pc = request->signal_handler_pc,
         .restorer_pc = request->signal_restorer_pc,
         .saved_mask = request->signal_saved_mask,
+        .si_code = request->signal_si_code,
+        .si_pid = request->signal_si_pid,
+        .si_uid = request->signal_si_uid,
+        .reserved = 0,
+        .si_value = request->signal_si_value,
     };
     struct micros_pm_control_signal_stage_plan plan;
     enum micros_pm_control_error error;

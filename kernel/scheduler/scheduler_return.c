@@ -241,6 +241,11 @@ bool scheduler_runtime_deliver_staged_signal(
     sigframe.signo = thread->signal_delivery.signo;
     sigframe.saved_mask = thread->signal_delivery.saved_mask;
     sigframe.flags = thread->signal_delivery.flags;
+    sigframe.si_code = thread->signal_delivery.si_code;
+    sigframe.si_pid = thread->signal_delivery.si_pid;
+    sigframe.si_uid = thread->signal_delivery.si_uid;
+    sigframe.reserved = 0;
+    sigframe.si_value = thread->signal_delivery.si_value;
     scheduler_runtime_copy_user_context(&sigframe.saved_context, &runtime->selected_context);
     source = (const uint8_t *)&sigframe;
     for (size_t i = 0; i < chunk_count; ++i) {

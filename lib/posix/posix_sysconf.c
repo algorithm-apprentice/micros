@@ -129,10 +129,15 @@ long sysconf(int name)
         return _POSIX_REGEXP;
     case _SC_SHELL:
         return _POSIX_SHELL;
+    case _SC_REALTIME_SIGNALS:
+        return _POSIX_REALTIME_SIGNALS;
+    case _SC_RTSIG_MAX:
+        return RTSIG_MAX;
+    case _SC_SIGQUEUE_MAX:
+        return SIGQUEUE_MAX;
     case _SC_THREAD_SAFE_FUNCTIONS:
     case _SC_CPUTIME:
     case _SC_THREAD_CPUTIME:
-    case _SC_REALTIME_SIGNALS:
     case _SC_ASYNCHRONOUS_IO:
     case _SC_PRIORITIZED_IO:
     case _SC_SYNCHRONIZED_IO:

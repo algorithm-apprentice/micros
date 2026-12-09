@@ -51,6 +51,16 @@ struct micros_application_sigprocmask_result {
     uint64_t pending_mask;
 };
 
+struct micros_application_sigwait_result {
+    enum micros_pm_result result;
+    uint32_t signo;
+    int32_t si_code;
+    uint32_t si_pid;
+    uint32_t si_uid;
+    uint32_t reserved;
+    uint64_t si_value;
+};
+
 struct micros_application_process_snapshot {
     uint32_t record_count;
     uint32_t reserved;
@@ -366,6 +376,20 @@ enum micros_application_client_error micros_application_sigsuspend(
     uint64_t mask,
     struct micros_application_pm_result *result
 );
+enum micros_application_client_error micros_application_sigqueue(
+    uint64_t target_pid,
+    uint32_t signo,
+    int32_t si_code,
+    uint64_t si_value,
+    struct micros_application_pm_result *result
+);
+enum micros_application_client_error micros_application_sigtimedwait(
+    uint64_t wait_set,
+    bool has_timeout,
+    uint64_t timeout_sec,
+    uint64_t timeout_nsec,
+    struct micros_application_sigwait_result *result
+);
 
 void micros_application_sigreturn(uintptr_t frame_sp);
 void micros_application_sigreturn_trampoline(void);
@@ -574,6 +598,12 @@ enum micros_application_client_error micros_application_getitimer(
 enum micros_application_client_error micros_application_timer_create(
     uint32_t clock_id,
     uint32_t signo,
+    struct micros_application_time_result *result
+);
+enum micros_application_client_error micros_application_timer_create_sival(
+    uint32_t clock_id,
+    uint32_t signo,
+    uint64_t sival,
     struct micros_application_time_result *result
 );
 

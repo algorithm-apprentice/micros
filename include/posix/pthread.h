@@ -16,6 +16,9 @@
 #define PTHREAD_MUTEX_RECURSIVE 2
 #define PTHREAD_MUTEX_DEFAULT PTHREAD_MUTEX_NORMAL
 
+#define PTHREAD_MUTEX_STALLED 0
+#define PTHREAD_MUTEX_ROBUST 1
+
 #define PTHREAD_PROCESS_PRIVATE 0
 #define PTHREAD_PROCESS_SHARED 1
 
@@ -34,19 +37,13 @@
 #define PTHREAD_ONCE_INIT {0}
 
 typedef struct {
-    int __detachstate;
-    size_t __stacksize;
-    size_t __guardsize;
-    void *__stackaddr;
-} pthread_attr_t;
-
-typedef struct {
     uint64_t __data[4];
 } pthread_mutex_t;
 
 typedef struct {
     int __type;
     int __pshared;
+    int __robust;
 } pthread_mutexattr_t;
 
 typedef struct {
@@ -143,6 +140,9 @@ int pthread_mutexattr_gettype(const pthread_mutexattr_t *restrict attr, int *res
 int pthread_mutexattr_settype(pthread_mutexattr_t *attr, int type);
 int pthread_mutexattr_getpshared(const pthread_mutexattr_t *restrict attr, int *restrict pshared);
 int pthread_mutexattr_setpshared(pthread_mutexattr_t *attr, int pshared);
+int pthread_mutexattr_getrobust(const pthread_mutexattr_t *restrict attr, int *restrict robust);
+int pthread_mutexattr_setrobust(pthread_mutexattr_t *attr, int robust);
+int pthread_mutex_consistent(pthread_mutex_t *mutex);
 
 int pthread_mutex_init(
     pthread_mutex_t *restrict mutex,

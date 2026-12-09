@@ -829,8 +829,16 @@ pid_t _Fork(void)
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);
     }
-    if (res.pid == 0 && micros_posix_pthread_hooks != NULL) {
-        micros_posix_pthread_hooks->atfork_child(false);
+    if (res.pid == 0) {
+        if (micros_posix_time_atfork_child_hook != NULL) {
+            micros_posix_time_atfork_child_hook();
+        }
+        if (micros_posix_mq_atfork_child_hook != NULL) {
+            micros_posix_mq_atfork_child_hook();
+        }
+        if (micros_posix_pthread_hooks != NULL) {
+            micros_posix_pthread_hooks->atfork_child(false);
+        }
     }
     return (pid_t)res.pid;
 }
@@ -854,12 +862,18 @@ pid_t fork(void)
         }
         return -1;
     }
-    if (micros_posix_pthread_hooks != NULL) {
-        if (res.pid == 0) {
-            micros_posix_pthread_hooks->atfork_child(true);
-        } else {
-            micros_posix_pthread_hooks->atfork_parent();
+    if (res.pid == 0) {
+        if (micros_posix_time_atfork_child_hook != NULL) {
+            micros_posix_time_atfork_child_hook();
         }
+        if (micros_posix_mq_atfork_child_hook != NULL) {
+            micros_posix_mq_atfork_child_hook();
+        }
+        if (micros_posix_pthread_hooks != NULL) {
+            micros_posix_pthread_hooks->atfork_child(true);
+        }
+    } else if (micros_posix_pthread_hooks != NULL) {
+        micros_posix_pthread_hooks->atfork_parent();
     }
     return (pid_t)res.pid;
 }

@@ -311,6 +311,8 @@ static enum micros_pm_coordinator_response_kind serve_coordinator_request(
     case MICROS_PM_MESSAGE_SIGPROCMASK:
     case MICROS_PM_MESSAGE_SIGSUSPEND:
     case MICROS_PM_MESSAGE_SIGRETURN:
+    case MICROS_PM_MESSAGE_SIGQUEUE:
+    case MICROS_PM_MESSAGE_SIGTIMEDWAIT:
         error = micros_pm_coordinator_signal_request(
             &context->coordinator, backend, context, request, &response
         );

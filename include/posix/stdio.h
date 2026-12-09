@@ -26,6 +26,8 @@ extern FILE *stderr;
 
 FILE *fopen(const char *restrict pathname, const char *restrict mode);
 FILE *fdopen(int fd, const char *mode);
+FILE *popen(const char *command, const char *mode);
+int pclose(FILE *stream);
 int fclose(FILE *stream);
 int fflush(FILE *stream);
 

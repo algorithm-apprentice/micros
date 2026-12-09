@@ -309,13 +309,32 @@ static bool test_exit_decodes(void)
     );
     arguments.a2 = 0;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
-    arguments.a2 = 32;
+    arguments.a2 = MICROS_SIGNAL_MAX + 1U;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    /* Valid realtime signal with si_code, si_pid, si_uid, si_value */
+    arguments.a2 = (uint64_t)MICROS_SIGRTMIN
+        | ((uint64_t)(uint8_t)(int8_t)MICROS_SI_QUEUE << 8)
+        | ((uint64_t)7U << 16)
+        | ((uint64_t)MICROS_SA_NODEFER << 32)
+        | ((uint64_t)1000U << 40);
+    arguments.a6 = UINT64_C(0x1122334455667788);
+    EXPECT_TRUE(
+        micros_pm_control_decode(&arguments, &request) == MICROS_SYSCALL_ABI_OK
+        && request.signal_signo == MICROS_SIGRTMIN
+        && request.signal_si_code == MICROS_SI_QUEUE
+        && request.signal_si_pid == 7U
+        && request.signal_si_uid == 1000U
+        && request.signal_si_value == UINT64_C(0x1122334455667788)
+    );
+    /* Invalid si_code rejected */
+    arguments.a2 = (uint64_t)MICROS_SIGRTMIN | ((uint64_t)(uint8_t)(int8_t)(-9) << 8);
+    EXPECT_TRUE(decode_failure_preserves_request(arguments));
+    arguments.a6 = 0;
     arguments.a2 = MICROS_SIGUSR1;
     arguments.a3 += 1;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
     arguments.a3 -= 1;
-    arguments.a5 = UINT64_C(1) << 31;
+    arguments.a5 = UINT64_C(1) << 63;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
 
     /* SIGNAL_RETURN decode */

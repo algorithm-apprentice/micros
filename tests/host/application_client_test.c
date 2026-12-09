@@ -25,6 +25,9 @@ enum fake_operation {
     FAKE_SIGACTION,
     FAKE_SIGPROCMASK,
     FAKE_SIGSUSPEND,
+    FAKE_SIGTIMEDWAIT_OK,
+    FAKE_SIGTIMEDWAIT_BAD_SOURCE,
+    FAKE_SIGTIMEDWAIT_BAD_TOKEN,
     FAKE_JOB_CONTROL,
     FAKE_CREDENTIALS,
     FAKE_TIMERS,
@@ -816,6 +819,29 @@ micros_runtime_result_t micros_runtime_call(
             );
         }
         break;
+    case FAKE_SIGTIMEDWAIT_OK:
+    case FAKE_SIGTIMEDWAIT_BAD_SOURCE:
+    case FAKE_SIGTIMEDWAIT_BAD_TOKEN:
+        valid = destination == micros_application_pm_endpoint
+            && message->type == MICROS_PM_MESSAGE_SIGTIMEDWAIT
+            && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION;
+        if (valid) {
+            clear_bytes(message, sizeof(*message));
+            message->source = runtime.operation == FAKE_SIGTIMEDWAIT_BAD_SOURCE
+                ? micros_application_vfs_endpoint
+                : micros_application_pm_endpoint;
+            message->type = MICROS_PM_MESSAGE_RESULT;
+            message->reply_token = runtime.operation == FAKE_SIGTIMEDWAIT_BAD_TOKEN ? 7U : 0U;
+            write_u32(message->payload + 0, MICROS_PM_PROTOCOL_VERSION);
+            write_u32(message->payload + 4, MICROS_PM_MESSAGE_SIGTIMEDWAIT);
+            write_u32(message->payload + 8, MICROS_PM_RESULT_OK);
+            write_u32(message->payload + 12, MICROS_SIGRTMIN);
+            write_u32(message->payload + 16, (uint32_t)MICROS_SI_QUEUE);
+            write_u32(message->payload + 20, 5U);
+            write_u32(message->payload + 24, 1000U);
+            write_u64(message->payload + 32, UINT64_C(0x1234));
+        }
+        break;
     case FAKE_JOB_CONTROL:
         valid = destination == micros_application_pm_endpoint
             && read_u32(message->payload) == MICROS_PM_PROTOCOL_VERSION;
@@ -1222,6 +1248,34 @@ static bool test_pm_clients(void)
             && micros_application_sigsuspend(~MICROS_SIGNAL_ALL_MASK, &result)
                 == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
+        {
+            struct micros_application_sigwait_result sw_res;
+
+            fake_reset(FAKE_SIGTIMEDWAIT_OK);
+            EXPECT_TRUE(
+                micros_application_sigtimedwait(
+                    MICROS_SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                ) == MICROS_APPLICATION_CLIENT_OK
+                && sw_res.result == MICROS_PM_RESULT_OK
+                && sw_res.signo == MICROS_SIGRTMIN
+                && sw_res.si_code == MICROS_SI_QUEUE
+                && sw_res.si_pid == 5U
+                && sw_res.si_uid == 1000U
+                && sw_res.si_value == UINT64_C(0x1234)
+            );
+            fake_reset(FAKE_SIGTIMEDWAIT_BAD_SOURCE);
+            EXPECT_TRUE(
+                micros_application_sigtimedwait(
+                    MICROS_SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+            );
+            fake_reset(FAKE_SIGTIMEDWAIT_BAD_TOKEN);
+            EXPECT_TRUE(
+                micros_application_sigtimedwait(
+                    MICROS_SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
+            );
+        }
         fake_reset(FAKE_JOB_CONTROL);
         EXPECT_TRUE(
             micros_application_setpgid(5, 5, &result) == MICROS_APPLICATION_CLIENT_OK
