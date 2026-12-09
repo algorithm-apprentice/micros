@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -26,6 +26,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -1789,6 +1790,123 @@ static __attribute__((noinline)) bool workload_iconv_sub(void)
     return true;
 }
 
+static __attribute__((noinline)) bool workload_statvfs_and_priority_sub(const char *scratch_dir)
+{
+    struct statvfs sv_root;
+    struct statvfs sv_fd;
+    char path[128];
+    int fd;
+    int p1[2] = {-1, -1};
+    int p2[2] = {-1, -1};
+    int base_n;
+    int exp_n1;
+    int exp_n2;
+    pid_t pid;
+    bool ok = false;
+
+    if (
+        statvfs(scratch_dir, &sv_root) != 0
+        || sv_root.f_bsize == 0
+        || sv_root.f_frsize == 0
+        || sv_root.f_blocks == 0
+        || sv_root.f_bfree > sv_root.f_blocks
+        || sv_root.f_namemax == 0
+    ) {
+        return false;
+    }
+    errno = 0;
+    if (statvfs("/nonexistent_statvfs_probe_xyz", &sv_fd) != -1 || errno != ENOENT) {
+        return false;
+    }
+    (void)snprintf(path, sizeof(path), "%s/sv_%ld.dat", scratch_dir, (long)getpid());
+    fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) {
+        return false;
+    }
+    if (
+        fstatvfs(fd, &sv_fd) != 0
+        || sv_fd.f_frsize != sv_root.f_frsize
+        || sv_fd.f_blocks != sv_root.f_blocks
+        || sv_fd.f_namemax != sv_root.f_namemax
+    ) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
+    (void)close(fd);
+    (void)unlink(path);
+
+    errno = 0;
+    base_n = getpriority(PRIO_PROCESS, 0);
+    if (errno != 0 || base_n < -20 || base_n > 19) {
+        return false;
+    }
+    errno = 0;
+    if (getpriority(PRIO_PROCESS, (id_t)999999) != -1 || errno != ESRCH) {
+        return false;
+    }
+    exp_n1 = base_n + 5 > 19 ? 19 : base_n + 5;
+    exp_n2 = exp_n1 + 3 > 19 ? 19 : exp_n1 + 3;
+    if (pipe(p1) != 0 || pipe(p2) != 0) {
+        if (p1[0] >= 0) { (void)close(p1[0]); (void)close(p1[1]); }
+        return false;
+    }
+    pid = fork();
+    if (pid < 0) {
+        (void)close(p1[0]); (void)close(p1[1]);
+        (void)close(p2[0]); (void)close(p2[1]);
+        return false;
+    }
+    if (pid == 0) {
+        char b = 'R';
+        int n1;
+        int n2;
+
+        (void)close(p1[0]);
+        (void)close(p2[1]);
+        errno = 0;
+        n1 = nice(5);
+        if (errno != 0 || n1 != exp_n1) _exit(11);
+        errno = 0;
+        if (getpriority(PRIO_PROCESS, 0) != exp_n1 || errno != 0) _exit(12);
+        if (write(p1[1], &b, 1) != 1) _exit(13);
+        (void)close(p1[1]);
+        if (read(p2[0], &b, 1) != 1) _exit(14);
+        (void)close(p2[0]);
+        errno = 0;
+        n2 = getpriority(PRIO_PROCESS, 0);
+        if (errno != 0 || n2 != exp_n2) _exit(15);
+        _exit(0);
+    }
+    (void)close(p1[1]);
+    (void)close(p2[0]);
+    {
+        char b = 0;
+        int st = 0;
+
+        if (read(p1[0], &b, 1) == 1 && b == 'R') {
+            errno = 0;
+            if (
+                getpriority(PRIO_PROCESS, (id_t)pid) == exp_n1
+                && errno == 0
+                && setpriority(PRIO_PROCESS, (id_t)pid, exp_n2) == 0
+                && getpriority(PRIO_PROCESS, (id_t)pid) == exp_n2
+                && errno == 0
+                && write(p2[1], &b, 1) == 1
+            ) {
+                ok = true;
+            }
+        }
+        (void)close(p1[0]);
+        (void)close(p2[1]);
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 int main(void)
 {
     const char *scratch_dir = getenv("TMPDIR");
@@ -1830,6 +1948,10 @@ int main(void)
     }
     if (!workload_iconv_sub()) {
         (void)fprintf(stderr, "workload_iconv_sub failed\n");
+        return 1;
+    }
+    if (!workload_statvfs_and_priority_sub(scratch_dir)) {
+        (void)fprintf(stderr, "workload_statvfs_and_priority_sub failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");

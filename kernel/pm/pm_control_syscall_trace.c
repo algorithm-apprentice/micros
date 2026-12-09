@@ -512,7 +512,7 @@ static enum micros_syscall_return handle_set_priority(
     bool sealed = runtime->bootstrap != NULL
         && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
 
-    err = micros_pm_control_set_priority(
+    err = micros_pm_control_set_priority_apply(
         runtime->state,
         runtime->objects,
         runtime->registry,

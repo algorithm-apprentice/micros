@@ -1,6 +1,7 @@
 #include "lib/application/client_internal.h"
 #include "lib/runtime/raw_syscall.h"
 #include "micros/application_runtime.h"
+#include "micros/mfs.h"
 #include "micros/ramfs.h"
 #include "micros/runtime.h"
 #include "micros/vm_file.h"
@@ -361,6 +362,30 @@ static bool read_directory(void)
         return false;
     }
     fd = reply.descriptor;
+    {
+        struct micros_vfs_statvfs sv_path;
+        struct micros_vfs_statvfs sv_fd;
+
+        if (micros_application_statvfs(&client, "/persist/", &sv_path, &reply)
+                != MICROS_APPLICATION_CLIENT_OK
+            || reply.result != MICROS_VFS_RESULT_OK
+            || micros_application_fstatvfs(&client, fd, &sv_fd, &reply)
+                != MICROS_APPLICATION_CLIENT_OK
+            || reply.result != MICROS_VFS_RESULT_OK
+            || sv_path.bsize != MICROS_MFS_BLOCK_SIZE
+            || sv_path.frsize != MICROS_MFS_BLOCK_SIZE
+            || sv_path.blocks == 0
+            || sv_path.bfree >= sv_path.blocks
+            || sv_path.files != MICROS_MFS_INODE_CAPACITY - 1U
+            || sv_path.ffree >= sv_path.files
+            || sv_path.fsid != MICROS_MFS_FSID
+            || sv_path.namemax != MICROS_MFS_NAME_MAX
+            || sv_fd.blocks != sv_path.blocks
+            || sv_fd.bfree != sv_path.bfree
+            || sv_fd.ffree != sv_path.ffree) {
+            return false;
+        }
+    }
     for (size_t i = 0; i < sizeof(directory_entries) / sizeof(directory_entries[0]); ++i) {
         const char *name = directory_entries[i].name;
         size_t length;

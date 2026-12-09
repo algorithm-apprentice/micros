@@ -656,7 +656,7 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
     return MICROS_PM_CONTROL_OK;
 }
 
-enum micros_pm_control_error micros_pm_control_set_priority(
+enum micros_pm_control_error micros_pm_control_set_priority_apply(
     const struct micros_pm_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
