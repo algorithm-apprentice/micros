@@ -229,19 +229,9 @@ int mkfifo(const char *path, mode_t mode)
 
 static bool stt_prepare_utimens(const struct timespec times[2], struct micros_vfs_utimens *out)
 {
-    struct timespec now = {0};
-    uint64_t now_ns = 0;
-
     (void)micros_runtime_memset(out, 0, sizeof(*out));
     if (times == NULL) {
-        if (clock_gettime(CLOCK_REALTIME, &now) == 0 && now.tv_sec >= 0 && now.tv_nsec >= 0) {
-            now_ns = (uint64_t)now.tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)now.tv_nsec;
-        }
-        out->flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET
-            | MICROS_VFS_UTIME_BOTH_NOW;
-        out->atime_ns = now_ns;
-        out->mtime_ns = now_ns;
-        out->ctime_ns = now_ns;
+        out->flags = MICROS_VFS_UTIME_ATIME_NOW | MICROS_VFS_UTIME_MTIME_NOW;
         return true;
     }
     for (int i = 0; i < 2; ++i) {
@@ -255,26 +245,19 @@ static bool stt_prepare_utimens(const struct timespec times[2], struct micros_vf
             }
         }
     }
-    if (times[0].tv_nsec != UTIME_OMIT || times[1].tv_nsec != UTIME_OMIT) {
-        if (clock_gettime(CLOCK_REALTIME, &now) == 0 && now.tv_sec >= 0 && now.tv_nsec >= 0) {
-            now_ns = (uint64_t)now.tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)now.tv_nsec;
-        }
-        out->ctime_ns = now_ns;
-    }
-    if (times[0].tv_nsec != UTIME_OMIT) {
+    if (times[0].tv_nsec == UTIME_NOW) {
+        out->flags |= MICROS_VFS_UTIME_ATIME_NOW;
+    } else if (times[0].tv_nsec != UTIME_OMIT) {
         out->flags |= MICROS_VFS_UTIME_ATIME_SET;
-        out->atime_ns = times[0].tv_nsec == UTIME_NOW
-            ? now_ns
-            : ((uint64_t)times[0].tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)times[0].tv_nsec);
+        out->atime_ns = (uint64_t)times[0].tv_sec * MICROS_CLOCK_NS_PER_SEC
+            + (uint64_t)times[0].tv_nsec;
     }
-    if (times[1].tv_nsec != UTIME_OMIT) {
+    if (times[1].tv_nsec == UTIME_NOW) {
+        out->flags |= MICROS_VFS_UTIME_MTIME_NOW;
+    } else if (times[1].tv_nsec != UTIME_OMIT) {
         out->flags |= MICROS_VFS_UTIME_MTIME_SET;
-        out->mtime_ns = times[1].tv_nsec == UTIME_NOW
-            ? now_ns
-            : ((uint64_t)times[1].tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)times[1].tv_nsec);
-    }
-    if (times[0].tv_nsec == UTIME_NOW && times[1].tv_nsec == UTIME_NOW) {
-        out->flags |= MICROS_VFS_UTIME_BOTH_NOW;
+        out->mtime_ns = (uint64_t)times[1].tv_sec * MICROS_CLOCK_NS_PER_SEC
+            + (uint64_t)times[1].tv_nsec;
     }
     return true;
 }

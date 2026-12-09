@@ -715,7 +715,8 @@ micros_runtime_result_t micros_runtime_call(
             && read_u32(message->payload + 12) == (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)
             && read_u64(message->payload + 16) == 100
             && read_u64(message->payload + 24) == 200
-            && read_u64(message->payload + 32) == 300
+            && read_u64(message->payload + 32) == 0
+            && read_u64(message->payload + 40) == 0
         ) {
             valid = true;
             build_vfs_result(message, MICROS_VFS_MESSAGE_FUTIMENS, 0, 0, 0, 0);
@@ -1836,8 +1837,13 @@ static bool test_pm_som26_clients(void)
         {
             struct micros_vfs_stat_info si = {0};
             struct micros_vfs_utimens ut = {
-                .atime_ns = 100, .mtime_ns = 200, .ctime_ns = 300,
+                .atime_ns = 100, .mtime_ns = 200,
                 .flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET,
+            };
+            struct micros_vfs_utimens bad_ut = {
+                .atime_ns = 100, .mtime_ns = 200,
+                .flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET,
+                .reserved = 1,
             };
 
             EXPECT_TRUE(
@@ -1851,6 +1857,10 @@ static bool test_pm_som26_clients(void)
                 && micros_application_dup3(3, 6, MICROS_VFS_FD_CLOEXEC, &vfs)
                     == MICROS_APPLICATION_CLIENT_OK
                 && vfs.descriptor == 6
+                && micros_application_futimens(5, &bad_ut, &vfs)
+                    == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
+                && micros_application_utimensat(&cli, true, 5, "a", true, &bad_ut, &vfs)
+                    == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
                 && micros_application_futimens(5, &ut, &vfs) == MICROS_APPLICATION_CLIENT_OK
                 && micros_application_utimensat(&cli, true, 5, "a", true, &ut, &vfs)
                     == MICROS_APPLICATION_CLIENT_OK

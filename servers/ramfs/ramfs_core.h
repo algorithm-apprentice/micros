@@ -61,6 +61,7 @@ struct micros_ramfs_request {
     uint32_t attr_mask;
     uint64_t atime_ns;
     uint64_t mtime_ns;
+    uint64_t ctime_ns;
     micros_grant_t grant;
     uint32_t length;
     uint32_t count;

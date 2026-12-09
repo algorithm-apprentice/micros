@@ -1051,15 +1051,12 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         }
         if ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0) {
             node->atime_ns = request->atime_ns;
-            if (request->atime_ns > node->ctime_ns) {
-                node->ctime_ns = request->atime_ns;
-            }
         }
         if ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0) {
             node->mtime_ns = request->mtime_ns;
-            if (request->mtime_ns > node->ctime_ns) {
-                node->ctime_ns = request->mtime_ns;
-            }
+        }
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+            node->ctime_ns = request->ctime_ns;
         }
         response->node = request->node;
         response->file_size = node->size;

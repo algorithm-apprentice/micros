@@ -299,6 +299,11 @@ enum micros_pm_coordinator_error micros_pm_coordinator_timer_tick(
     const struct micros_pm_coordinator_backend *backend,
     void *backend_context
 );
+enum micros_pm_coordinator_error micros_pm_coordinator_sync_clock(
+    const struct micros_pm_coordinator *coordinator,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context
+);
 enum micros_pm_coordinator_error micros_pm_coordinator_vfs_notification(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend,

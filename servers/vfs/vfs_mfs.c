@@ -613,12 +613,20 @@ static bool setattr_node(const struct micros_vfs_mfs *mount,
     if (!node_is_valid(request->node)
         || (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) != 0
         || ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) == 0 && request->atime_ns != 0)
-        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) == 0 && request->mtime_ns != 0)) {
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) == 0 && request->mtime_ns != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) == 0 && request->ctime_ns != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0
+            && (request->attr_mask
+                & (MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID | MICROS_RAMFS_SETATTR_GID)) != 0)) {
         return false;
     }
     store32(message.payload + 4, request->attr_mask);
-    store32(message.payload + 16, request->mode);
-    store32(message.payload + 20, request->uid);
+    if ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+        store64(message.payload + 16, request->ctime_ns);
+    } else {
+        store32(message.payload + 16, request->mode);
+        store32(message.payload + 20, request->uid);
+    }
     store32(message.payload + 24, request->gid);
     store64(message.payload + 32, request->atime_ns);
     store64(message.payload + 40, request->mtime_ns);

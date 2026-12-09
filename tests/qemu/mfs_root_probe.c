@@ -552,7 +552,6 @@ static bool check_mfs_mutations_and_fifo(bool write)
             struct micros_vfs_utimens ut = {
                 .atime_ns = UINT64_C(1700000101000000123),
                 .mtime_ns = UINT64_C(1700000102000000456),
-                .ctime_ns = UINT64_C(1700000102000000456),
                 .flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET,
             };
             struct micros_vfs_stat_info si = {0};
@@ -578,6 +577,7 @@ static bool check_mfs_mutations_and_fifo(bool write)
                     != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
                 || si.atime_ns != UINT64_C(1700000101000000123)
                 || si.mtime_ns != UINT64_C(1700000102000000456)
+                || si.ctime_ns == 0
                 || si.nlink != 2U
                 || micros_application_close(d_fd, &reply) != MICROS_APPLICATION_CLIENT_OK
                 || reply.result != MICROS_VFS_RESULT_OK
@@ -620,6 +620,7 @@ static bool check_mfs_mutations_and_fifo(bool write)
                 != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
             || si_final.atime_ns != UINT64_C(1700000101000000123)
             || si_final.mtime_ns != UINT64_C(1700000102000000456)
+            || si_final.ctime_ns == 0
             || si_final.nlink != 2U
             || micros_application_statat_info(&client, true, d_fd, "hlink_tgt", true, &si_htgt, &reply)
                 != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK

@@ -95,7 +95,7 @@ static bool vfs_control_command_is_defined(
 {
     return (
         command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_QUIESCE
+        && command <= MICROS_VFS_CONTROL_SYNC_CLOCK
     );
 }
 
@@ -370,6 +370,10 @@ static bool ramfs_request_is_exact(
             && ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 || request->gid == 0)
             && ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0 || request->atime_ns == 0)
             && ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0 || request->mtime_ns == 0)
+            && ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0 || request->ctime_ns == 0)
+            && ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) == 0
+                || (request->attr_mask
+                    & (MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID | MICROS_RAMFS_SETATTR_GID)) == 0)
         );
     case MICROS_VFS_RAMFS_STAT_META:
         return (
@@ -385,6 +389,7 @@ static bool ramfs_request_is_exact(
             && request->attr_mask == 0
             && request->atime_ns == 0
             && request->mtime_ns == 0
+            && request->ctime_ns == 0
             && request->grant == 0
             && request->length == 0
             && request->count == 0
@@ -954,14 +959,13 @@ enum micros_vfs_protocol_status micros_vfs_service_decode_request(
         decoded.grant_offset = read_u64_le(&message->payload[16]);
         break;
     case MICROS_VFS_MESSAGE_FUTIMENS:
-        if (!bytes_are_zero(&message->payload[40], 8)) {
+        if (!bytes_are_zero(&message->payload[32], 16)) {
             return MICROS_VFS_PROTOCOL_MALFORMED;
         }
         decoded.descriptor = read_u32_le(&message->payload[8]);
         decoded.open_flags = read_u32_le(&message->payload[12]);
         decoded.atime_ns = read_u64_le(&message->payload[16]);
         decoded.mtime_ns = read_u64_le(&message->payload[24]);
-        decoded.ctime_ns = read_u64_le(&message->payload[32]);
         break;
     case MICROS_VFS_MESSAGE_STAT:
     case MICROS_VFS_MESSAGE_RENAME:
@@ -1338,6 +1342,11 @@ micros_vfs_service_decode_pm_control(
             return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
         }
         break;
+    case MICROS_VFS_CONTROL_SYNC_CLOCK:
+        if (!bytes_are_zero(&message->payload[16], 32)) {
+            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        }
+        break;
     }
     *request = decoded;
     return MICROS_VFS_CONTROL_PROTOCOL_OK;
@@ -1657,8 +1666,12 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
         write_u64_le(&built.payload[8], request->node);
         write_u32_le(&built.payload[16], request->attr_mask);
         write_u32_le(&built.payload[20], request->mode);
-        write_u32_le(&built.payload[24], request->uid);
-        write_u32_le(&built.payload[28], request->gid);
+        if ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+            write_u64_le(&built.payload[24], request->ctime_ns);
+        } else {
+            write_u32_le(&built.payload[24], request->uid);
+            write_u32_le(&built.payload[28], request->gid);
+        }
         write_u64_le(&built.payload[32], request->atime_ns);
         write_u64_le(&built.payload[40], request->mtime_ns);
         break;

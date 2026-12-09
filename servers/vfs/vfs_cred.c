@@ -114,6 +114,7 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
     uint32_t new_gid,
     uint64_t new_atime_ns,
     uint64_t new_mtime_ns,
+    uint64_t new_ctime_ns,
     const struct micros_vfs_io *io,
     enum micros_vfs_result *result
 )
@@ -127,6 +128,7 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
         .gid = (attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 ? new_gid : 0,
         .atime_ns = (attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0 ? new_atime_ns : 0,
         .mtime_ns = (attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0 ? new_mtime_ns : 0,
+        .ctime_ns = (attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0 ? new_ctime_ns : 0,
     };
     struct micros_vfs_ramfs_response resp = {0};
     size_t vnode_slot;
@@ -140,8 +142,12 @@ static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (resp.result != MICROS_RAMFS_RESULT_OK) {
-        if (resp.failure == MICROS_VFS_RESULT_IO) {
-            *result = MICROS_VFS_RESULT_IO;
+        if (resp.failure != MICROS_VFS_RESULT_OK) {
+            *result = resp.failure;
+            return MICROS_VFS_CORE_OK;
+        }
+        if (resp.result == MICROS_RAMFS_RESULT_NO_SPACE) {
+            *result = MICROS_VFS_RESULT_NO_SPACE;
             return MICROS_VFS_CORE_OK;
         }
         return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -175,7 +181,7 @@ static enum micros_vfs_core_error cred_apply_backend_setattr(
 )
 {
     return cred_apply_backend_setattr_ex(
-        state, node_handle, attr_mask, new_mode_bits, new_uid, new_gid, 0, 0, io, result
+        state, node_handle, attr_mask, new_mode_bits, new_uid, new_gid, 0, 0, 0, io, result
     );
 }
 
@@ -541,11 +547,58 @@ enum micros_vfs_core_error vfs_cred_handle_access(
     return MICROS_VFS_CORE_OK;
 }
 
+static uint64_t cred_realtime_from_mono(uint64_t monotonic_ns, int64_t offset_ns)
+{
+    if (offset_ns >= 0) {
+        uint64_t off = (uint64_t)offset_ns;
+
+        return UINT64_MAX - monotonic_ns < off ? UINT64_MAX : monotonic_ns + off;
+    }
+    {
+        uint64_t neg = (uint64_t)(-(offset_ns + 1)) + 1U;
+
+        return monotonic_ns >= neg ? monotonic_ns - neg : 0;
+    }
+}
+
+static bool cred_read_realtime_ns(
+    const struct micros_vfs_state *state,
+    const struct micros_vfs_io *io,
+    uint64_t *now_ns_out
+)
+{
+    struct micros_vfs_tty_request req = {
+        .operation = MICROS_VFS_TTY_CLOCK,
+        .request_id = UINT64_MAX,
+    };
+    struct micros_vfs_tty_response resp = {0};
+    uint64_t ticks;
+    uint64_t mono_ns;
+
+    if (vfs_console_call(io, &req, &resp) != MICROS_VFS_CORE_OK
+        || resp.request_id != UINT64_MAX || resp.result != MICROS_TTY_RESULT_OK) {
+        return false;
+    }
+    ticks = resp.transferred_count;
+    mono_ns = ticks <= UINT64_MAX / MICROS_CLOCK_NS_PER_TICK
+        ? ticks * MICROS_CLOCK_NS_PER_TICK : UINT64_MAX;
+    *now_ns_out = cred_realtime_from_mono(mono_ns, state->realtime_offset_ns);
+    return true;
+}
+
 static bool utimens_fields_are_valid(
-    uint32_t tf, uint64_t atime_ns, uint64_t mtime_ns, uint64_t ctime_ns
+    uint32_t tf, uint64_t atime_ns, uint64_t mtime_ns
 )
 {
     if ((tf & ~MICROS_VFS_UTIME_DEFINED_MASK) != 0) {
+        return false;
+    }
+    if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_ATIME_NOW))
+        == (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_ATIME_NOW)) {
+        return false;
+    }
+    if ((tf & (MICROS_VFS_UTIME_MTIME_SET | MICROS_VFS_UTIME_MTIME_NOW))
+        == (MICROS_VFS_UTIME_MTIME_SET | MICROS_VFS_UTIME_MTIME_NOW)) {
         return false;
     }
     if ((tf & MICROS_VFS_UTIME_ATIME_SET) == 0 && atime_ns != 0) {
@@ -553,16 +606,6 @@ static bool utimens_fields_are_valid(
     }
     if ((tf & MICROS_VFS_UTIME_MTIME_SET) == 0 && mtime_ns != 0) {
         return false;
-    }
-    if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)) == 0 && ctime_ns != 0) {
-        return false;
-    }
-    if ((tf & MICROS_VFS_UTIME_BOTH_NOW) != 0) {
-        if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET))
-                != (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)
-            || atime_ns != mtime_ns) {
-            return false;
-        }
     }
     return true;
 }
@@ -575,13 +618,13 @@ static enum micros_vfs_result utimens_check_permission(
     uint32_t tf
 )
 {
-    if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET)) == 0) {
+    if (tf == 0) {
         return MICROS_VFS_RESULT_OK;
     }
     if (proc->euid == MICROS_CRED_UID_ROOT || proc->euid == uid) {
         return MICROS_VFS_RESULT_OK;
     }
-    if ((tf & MICROS_VFS_UTIME_BOTH_NOW) != 0) {
+    if (tf == (MICROS_VFS_UTIME_ATIME_NOW | MICROS_VFS_UTIME_MTIME_NOW)) {
         return vfs_cred_check_permission(proc, mode, uid, gid, MICROS_VFS_W_OK, false)
             ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_ACCESS;
     }
@@ -592,11 +635,14 @@ static uint32_t utimens_attr_mask(uint32_t tf)
 {
     uint32_t mask = 0;
 
-    if ((tf & MICROS_VFS_UTIME_ATIME_SET) != 0) {
+    if ((tf & (MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_ATIME_NOW)) != 0) {
         mask |= MICROS_RAMFS_SETATTR_ATIME;
     }
-    if ((tf & MICROS_VFS_UTIME_MTIME_SET) != 0) {
+    if ((tf & (MICROS_VFS_UTIME_MTIME_SET | MICROS_VFS_UTIME_MTIME_NOW)) != 0) {
         mask |= MICROS_RAMFS_SETATTR_MTIME;
+    }
+    if (mask != 0) {
+        mask |= MICROS_RAMFS_SETATTR_CTIME;
     }
     return mask;
 }
@@ -628,7 +674,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             || request->command != 0 || request->argument != 0 || request->seek_offset != 0
             || request->path_length != 0 || request->grant != 0 || request->grant_offset != 0
             || !utimens_fields_are_valid(
-                request->open_flags, request->atime_ns, request->mtime_ns, request->ctime_ns
+                request->open_flags, request->atime_ns, request->mtime_ns
             )) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
@@ -640,7 +686,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         if (request->descriptor != 0 || request->count != 0 || request->open_flags != 0
             || request->mode != 0 || request->target_descriptor != 0 || request->command != 0
             || request->argument != 0 || request->seek_offset != 0
-            || request->atime_ns != 0 || request->mtime_ns != 0 || request->ctime_ns != 0
+            || request->atime_ns != 0 || request->mtime_ns != 0
             || request->grant == 0 || request->grant == MICROS_GRANT_NONE
             || request->path_length < 2
             || request->path_length > MICROS_VFS_PATH_MAX - sizeof(struct micros_vfs_utimens)
@@ -752,7 +798,7 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             }
         }
         if (ut.reserved != 0
-            || !utimens_fields_are_valid(ut.flags, ut.atime_ns, ut.mtime_ns, ut.ctime_ns)
+            || !utimens_fields_are_valid(ut.flags, ut.atime_ns, ut.mtime_ns)
             || state->client_page[request->path_length - 1] != 0) {
             state->client_page_owner = MICROS_VFS_PAGE_FREE;
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
@@ -815,9 +861,21 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         uint32_t mask = utimens_attr_mask(tf);
 
         if (mask != 0) {
-            error = cred_apply_backend_setattr_ex(
-                state, target_node, mask, 0, 0, 0, atime_ns, mtime_ns, io, &result
-            );
+            uint64_t now_ns = 0;
+
+            if (!cred_read_realtime_ns(state, io, &now_ns)) {
+                error = MICROS_VFS_CORE_ERROR_INVARIANT;
+            } else {
+                if ((tf & MICROS_VFS_UTIME_ATIME_NOW) != 0) {
+                    atime_ns = now_ns;
+                }
+                if ((tf & MICROS_VFS_UTIME_MTIME_NOW) != 0) {
+                    mtime_ns = now_ns;
+                }
+                error = cred_apply_backend_setattr_ex(
+                    state, target_node, mask, 0, 0, 0, atime_ns, mtime_ns, now_ns, io, &result
+                );
+            }
         }
     }
     if (release_node && vfs_putnode(io, target_node, 1) != MICROS_VFS_CORE_OK) {
@@ -827,6 +885,26 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
         return error;
     }
     vfs_prepare_result(request, result, action);
+    return MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_cred_handle_sync_clock(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_control_request *request,
+    struct micros_vfs_control_result_action *action
+)
+{
+    uint64_t raw = request->lifecycle_token;
+
+    if (state->phase != MICROS_VFS_PHASE_MOUNTED
+        || request->semantic_pid != 0 || request->image_token != 0
+        || request->descriptor_token != 0 || request->extra != 0) {
+        vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    state->realtime_offset_ns = raw <= INT64_MAX
+        ? (int64_t)raw : -1 - (int64_t)(UINT64_MAX - raw);
+    vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_OK, action);
     return MICROS_VFS_CORE_OK;
 }
 

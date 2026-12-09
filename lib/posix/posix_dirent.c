@@ -37,9 +37,18 @@ static unsigned char dir_mode_to_dtype(uint32_t mode)
 DIR *fdopendir(int fd)
 {
     struct stat st;
+    int fl;
     DIR *dir;
 
     if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        errno = EBADF;
+        return NULL;
+    }
+    fl = fcntl(fd, F_GETFL);
+    if (fl < 0) {
+        return NULL;
+    }
+    if ((fl & O_ACCMODE) != O_RDONLY && (fl & O_ACCMODE) != O_RDWR) {
         errno = EBADF;
         return NULL;
     }

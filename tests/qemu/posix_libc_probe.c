@@ -231,6 +231,16 @@ static int check_core_libc(void)
     return 1;
 }
 
+static int ts_ge(struct timespec a, struct timespec b)
+{
+    return a.tv_sec > b.tv_sec || (a.tv_sec == b.tv_sec && a.tv_nsec >= b.tv_nsec);
+}
+
+static int ts_between(struct timespec v, struct timespec lo, struct timespec hi)
+{
+    return ts_ge(v, lo) && ts_ge(hi, v);
+}
+
 static __attribute__((noinline)) int check_dirfd_at_and_atomic_flags(void)
 {
     int d1 = -1;
@@ -311,36 +321,42 @@ static __attribute__((noinline)) int check_dirfd_at_and_atomic_flags(void)
         goto fail;
     }
 
-    /* 3. utimensat + futimens + stat/fstatat/fstat nanosecond timestamp readback */
-    ts[0].tv_sec = 1700001000;
-    ts[0].tv_nsec = 123456789L;
-    ts[1].tv_sec = 1700002000;
-    ts[1].tv_nsec = 987654321L;
-    if (utimensat(d1, "f1", ts, 0) != 0
-        || fstatat(d1, "f1", &st, 0) != 0
-        || st.st_atim.tv_sec != 1700001000 || st.st_atim.tv_nsec != 123456789L
-        || st.st_mtim.tv_sec != 1700002000 || st.st_mtim.tv_nsec != 987654321L) {
-        goto fail;
-    }
-    ts[0].tv_sec = 0;
-    ts[0].tv_nsec = UTIME_OMIT;
-    ts[1].tv_sec = 1700003000;
-    ts[1].tv_nsec = 555555555L;
-    if (futimens(fd, ts) != 0 || fstat(fd, &st) != 0
-        || st.st_atim.tv_sec != 1700001000 || st.st_atim.tv_nsec != 123456789L
-        || st.st_mtim.tv_sec != 1700003000 || st.st_mtim.tv_nsec != 555555555L) {
-        goto fail;
-    }
-    /* UTIME_NOW / NULL uses live CLOCK_REALTIME; AT_SYMLINK_NOFOLLOW updates symlink timestamps */
-    ts[0].tv_sec = 1700004000;
-    ts[0].tv_nsec = 111L;
-    ts[1].tv_sec = 1700004001;
-    ts[1].tv_nsec = 222L;
-    if (utimensat(d1, "sym", ts, AT_SYMLINK_NOFOLLOW) != 0
-        || fstatat(d1, "sym", &st, AT_SYMLINK_NOFOLLOW) != 0
-        || st.st_atim.tv_sec != 1700004000 || st.st_mtim.tv_sec != 1700004001
-        || utimensat(d1, "f1", NULL, 0) != 0) {
-        goto fail;
+    /* 3. utimensat + futimens + authoritative VFS clock + clock_settime sync + ctime */
+    {
+        struct timespec set_t = {1700005000, 0};
+        struct timespec before = {0};
+        struct timespec after = {0};
+        struct timespec past_ts[2] = {{1000, 123456789L}, {2000, 987654321L}};
+        struct timespec fut_ts[2] = {{0, UTIME_OMIT}, {1900000000, 555555555L}};
+        struct timespec sym_ts[2] = {{1700004000, 111L}, {1700004001, 222L}};
+
+        if (clock_settime(CLOCK_REALTIME, &set_t) != 0
+            || clock_gettime(CLOCK_REALTIME, &before) != 0
+            || utimensat(d1, "f1", past_ts, 0) != 0
+            || clock_gettime(CLOCK_REALTIME, &after) != 0
+            || fstatat(d1, "f1", &st, 0) != 0
+            || st.st_atim.tv_sec != 1000 || st.st_atim.tv_nsec != 123456789L
+            || st.st_mtim.tv_sec != 2000 || st.st_mtim.tv_nsec != 987654321L
+            || !ts_between(st.st_ctim, before, after)
+            || clock_gettime(CLOCK_REALTIME, &before) != 0
+            || futimens(fd, fut_ts) != 0
+            || clock_gettime(CLOCK_REALTIME, &after) != 0
+            || fstat(fd, &st) != 0
+            || st.st_atim.tv_sec != 1000 || st.st_mtim.tv_sec != 1900000000
+            || !ts_between(st.st_ctim, before, after)
+            || utimensat(d1, "sym", sym_ts, AT_SYMLINK_NOFOLLOW) != 0
+            || fstatat(d1, "sym", &st, AT_SYMLINK_NOFOLLOW) != 0
+            || st.st_atim.tv_sec != 1700004000 || st.st_mtim.tv_sec != 1700004001
+            || unlinkat(d1, "sym", 0) != 0
+            || clock_gettime(CLOCK_REALTIME, &before) != 0
+            || utimensat(d1, "f1", NULL, 0) != 0
+            || clock_gettime(CLOCK_REALTIME, &after) != 0
+            || fstat(fd, &st) != 0
+            || !ts_between(st.st_atim, before, after)
+            || !ts_between(st.st_mtim, before, after)
+            || !ts_between(st.st_ctim, before, after)) {
+            goto fail;
+        }
     }
     ts[0].tv_sec = 0;
     ts[0].tv_nsec = 1000000000L;
@@ -351,19 +367,34 @@ static __attribute__((noinline)) int check_dirfd_at_and_atomic_flags(void)
         goto fail;
     }
 
-    /* 4. fdopendir + dirfd + fchdir + getcwd + renameat + unlinkat */
+    /* 4. O_SEARCH/O_EXEC F_GETFL + fdopendir EBADF/OK + read EBADF + fchdir + unlink nlink == 0 */
+    if ((fcntl(d1, F_GETFL) & O_ACCMODE) != O_SEARCH
+        || (errno = 0, fdopendir(d1) != NULL || errno != EBADF)) {
+        goto fail;
+    }
     {
-        int dup_d1 = dup(d1);
+        int rd1 = open("/at1", O_RDONLY | O_DIRECTORY);
+        int xf = openat(d1, "f1", O_EXEC);
         DIR *dp;
         struct dirent *de;
         int found_f1 = 0;
 
-        if (dup_d1 < 0) {
+        if (rd1 < 0 || xf >= 0 || errno != EACCES
+            || fchmodat(d1, "f1", 0755, 0) != 0 || (xf = openat(d1, "f1", O_EXEC)) < 0
+            || (fcntl(xf, F_GETFL) & O_ACCMODE) != O_EXEC
+            || (errno = 0, read(xf, buf, 1) != -1 || errno != EBADF)
+            || close(xf) != 0) {
+            if (xf >= 0) {
+                (void)close(xf);
+            }
+            if (rd1 >= 0) {
+                (void)close(rd1);
+            }
             goto fail;
         }
-        dp = fdopendir(dup_d1);
-        if (dp == NULL || dirfd(dp) != dup_d1) {
-            (void)close(dup_d1);
+        dp = fdopendir(rd1);
+        if (dp == NULL || dirfd(dp) != rd1) {
+            (void)close(rd1);
             goto fail;
         }
         while ((de = readdir(dp)) != NULL) {
@@ -376,18 +407,14 @@ static __attribute__((noinline)) int check_dirfd_at_and_atomic_flags(void)
         }
     }
     errno = 0;
-    if (fchdir(fd) != -1 || errno != ENOTDIR) {
-        goto fail;
-    }
-    if (fchdir(d1) != 0 || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, "/at1") != 0
-        || fchdir(oldcwd) != 0) {
-        goto fail;
-    }
-    if (renameat(d1, "fifo", d2, "fifo_moved") != 0
+    if (fchdir(fd) != -1 || errno != ENOTDIR
+        || fchdir(d1) != 0 || getcwd(cwd, sizeof(cwd)) == NULL || strcmp(cwd, "/at1") != 0
+        || fchdir(oldcwd) != 0
+        || renameat(d1, "fifo", d2, "fifo_moved") != 0
         || unlinkat(d2, "fifo_moved", 0) != 0
         || unlinkat(d1, "sub", AT_REMOVEDIR) != 0
-        || unlinkat(d1, "sym", 0) != 0
-        || unlinkat(d1, "f1", 0) != 0) {
+        || unlinkat(d1, "f1", 0) != 0
+        || fstat(fd, &st) != 0 || st.st_nlink != 0) {
         goto fail;
     }
 

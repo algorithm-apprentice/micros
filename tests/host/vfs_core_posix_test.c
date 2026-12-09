@@ -4557,12 +4557,27 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     }
 
-    /* 6. UTIMENS + FUTIMENS + extended STAT/FSTAT info + permission checks (EPERM vs EACCES) */
+    /* 6. UTIMENS + FUTIMENS + authoritative VFS clock + extended STAT/FSTAT + permissions */
     {
+        /* Sync VFS wall clock offset via PM control (SYNC_CLOCK) and set TTY clock ticks. */
+        struct micros_vfs_control_request clk_req = {
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_SYNC_CLOCK,
+            .source = context->state.pm_endpoint,
+            .reply_token = 9101,
+            .lifecycle_token = UINT64_C(1700000000000000000),
+        };
+        struct micros_vfs_control_result_action clk_act = {0};
+
+        context->fixture.tty_ticks = 100000; /* 10 ms -> VFS now = 1700000000_010000000 */
+        CHECK(micros_vfs_handle_control(&context->state, &clk_req, &context->fixture.io, &clk_act)
+                  == MICROS_VFS_CORE_OK
+              && clk_act.active && clk_act.result == MICROS_VFS_CONTROL_RESULT_OK);
+
+        /* Explicit PAST timestamps: ctime_ns must equal authoritative VFS now (NOT max()) */
         struct micros_vfs_utimens ut = {
-            .atime_ns = UINT64_C(1700000010000000123),
-            .mtime_ns = UINT64_C(1700000020000000456),
-            .ctime_ns = UINT64_C(1700000020000000456),
+            .atime_ns = UINT64_C(1000000123),
+            .mtime_ns = UINT64_C(2000000456),
             .flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET,
         };
         memset(buf, 0, sizeof(buf));
@@ -4577,7 +4592,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
 
-        /* Extended STAT reads back exact timestamps */
+        /* Extended STAT reads back exact past timestamps AND authoritative VFS ctime_ns */
         memset(buf, 0, sizeof(buf));
         memcpy(buf, "alpha", 6);
         req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_STAT);
@@ -4592,19 +4607,20 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
         memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
-        CHECK(info.atime_ns == UINT64_C(1700000010000000123)
-              && info.mtime_ns == UINT64_C(1700000020000000456)
+        CHECK(info.atime_ns == UINT64_C(1000000123)
+              && info.mtime_ns == UINT64_C(2000000456)
+              && info.ctime_ns == UINT64_C(1700000000010000000)
               && info.nlink == 1U && info.blksize == 4096U);
 
-        /* FUTIMENS updates only mtime (leaving atime preserved) */
+        /* FUTIMENS updates only mtime to a FUTURE timestamp: ctime_ns must still equal VFS now */
+        context->fixture.tty_ticks = 200000; /* 20 ms -> VFS now = 1700000000_020000000 */
         req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FUTIMENS);
         req.descriptor = file_fd;
         req.open_flags = MICROS_VFS_UTIME_MTIME_SET;
-        req.mtime_ns = UINT64_C(1700000030000000789);
-        req.ctime_ns = UINT64_C(1700000030000000789);
+        req.mtime_ns = UINT64_C(1900000030000000789);
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
 
-        /* Extended FSTAT reads back updated mtime and preserved atime */
+        /* Extended FSTAT reads back updated future mtime, preserved atime, and VFS now ctime */
         memset(buf, 0, sizeof(buf));
         req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
         req.descriptor = file_fd;
@@ -4615,11 +4631,13 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
         memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
-        CHECK(info.atime_ns == UINT64_C(1700000010000000123)
-              && info.mtime_ns == UINT64_C(1700000030000000789));
+        CHECK(info.atime_ns == UINT64_C(1000000123)
+              && info.mtime_ns == UINT64_C(1900000030000000789)
+              && info.ctime_ns == UINT64_C(1700000000020000000));
 
         /* Non-owner (uid 1000) on root-owned 0666 file:
-         * explicit timestamp -> PERM (EPERM); BOTH_NOW with W_OK -> OK; BOTH_NOW on 0644 -> ACCESS */
+         * explicit -> PERM; partial NOW -> PERM; forging non-zero ts with NOW -> MALFORMED;
+         * valid BOTH NOW with W_OK -> OK with authoritative VFS now; on 0644 -> ACCESS */
         req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "alpha", 0, 0666);
         req.flags = MICROS_VFS_PATH_AT_DIRFD;
         req.dirfd = d1_fd;
@@ -4630,17 +4648,42 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.descriptor = file_fd;
         req.open_flags = MICROS_VFS_UTIME_ATIME_SET;
         req.atime_ns = UINT64_C(1700000040000000000);
-        req.ctime_ns = UINT64_C(1700000040000000000);
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
 
+        /* Partial ATIME_NOW (mtime omitted) requires owner -> PERM */
         req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FUTIMENS);
         req.descriptor = file_fd;
-        req.open_flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET
-            | MICROS_VFS_UTIME_BOTH_NOW;
-        req.atime_ns = UINT64_C(1700000050000000000);
-        req.mtime_ns = UINT64_C(1700000050000000000);
-        req.ctime_ns = UINT64_C(1700000050000000000);
+        req.open_flags = MICROS_VFS_UTIME_ATIME_NOW;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_PERM);
+
+        /* Non-owner attempting to pass forged timestamp alongside ATIME_NOW|MTIME_NOW -> MALFORMED */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FUTIMENS);
+        req.descriptor = file_fd;
+        req.open_flags = MICROS_VFS_UTIME_ATIME_NOW | MICROS_VFS_UTIME_MTIME_NOW;
+        req.atime_ns = UINT64_C(999999999999);
+        req.mtime_ns = UINT64_C(999999999999);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+
+        /* Valid BOTH NOW with zero client timestamps -> OK using VFS clock */
+        context->fixture.tty_ticks = 300000; /* 30 ms -> VFS now = 1700000000_030000000 */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FUTIMENS);
+        req.descriptor = file_fd;
+        req.open_flags = MICROS_VFS_UTIME_ATIME_NOW | MICROS_VFS_UTIME_MTIME_NOW;
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        memset(buf, 0, sizeof(buf));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+        req.descriptor = file_fd;
+        req.count = sizeof(struct micros_vfs_stat_info);
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(info)
+        );
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+        CHECK(info.atime_ns == UINT64_C(1700000000030000000)
+              && info.mtime_ns == UINT64_C(1700000000030000000)
+              && info.ctime_ns == UINT64_C(1700000000030000000));
 
         CHECK(sync_cred_ids(context, p1, 0, 0, 0, 0));
         req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "alpha", 0, 0644);
@@ -4651,18 +4694,27 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
 
         req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FUTIMENS);
         req.descriptor = file_fd;
-        req.open_flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET
-            | MICROS_VFS_UTIME_BOTH_NOW;
-        req.atime_ns = UINT64_C(1700000050000000000);
-        req.mtime_ns = UINT64_C(1700000050000000000);
-        req.ctime_ns = UINT64_C(1700000050000000000);
+        req.open_flags = MICROS_VFS_UTIME_ATIME_NOW | MICROS_VFS_UTIME_MTIME_NOW;
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
 
-        /* both_omit succeeds even for non-owner without write permission */
+        /* both_omit succeeds without updating ctime even for non-owner without write permission */
+        context->fixture.tty_ticks = 400000;
         req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FUTIMENS);
         req.descriptor = file_fd;
         req.open_flags = 0;
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        memset(buf, 0, sizeof(buf));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+        req.descriptor = file_fd;
+        req.count = sizeof(struct micros_vfs_stat_info);
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(info)
+        );
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+        CHECK(info.ctime_ns == UINT64_C(1700000000030000000));
         CHECK(sync_cred_ids(context, p1, 0, 0, 0, 0));
     }
 
@@ -4717,6 +4769,157 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, 25, MICROS_VFS_RESULT_OK));
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, rfd, MICROS_VFS_RESULT_OK));
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, wfd, MICROS_VFS_RESULT_OK));
+    }
+
+    /* 9. O_SEARCH / O_EXEC distinct access authority (non-root 0111 vs 0444, GETDENTS/READ EBADF,
+     * F_GETFL round-trip, O_SEARCH dirfd & fchdir surviving chmod 0000) */
+    {
+        uint32_t xdir_fd;
+        uint32_t rdir_fd;
+        uint32_t xfile_fd;
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/xdir", 0, 0755);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/rdir", 0, 0755);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/xdir/execf",
+            MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0111
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/xdir/readf",
+            MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0444
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/xdir/execf", 0, 0111);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/xdir/readf", 0, 0444);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/xdir", 0, 0111);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/rdir", 0, 0444);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        /* Switch to non-root uid 1000 */
+        CHECK(sync_cred_ids(context, p1, 1000, 1000, 1000, 1000));
+        /* 0111 dir: OPEN_READ -> ACCESS; OPEN_EXEC -> OK + F_GETFL == OPEN_EXEC */
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/xdir",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/xdir",
+            MICROS_VFS_OPEN_EXEC | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        xdir_fd = act.descriptor;
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCNTL);
+        req.descriptor = xdir_fd;
+        req.command = MICROS_VFS_FCNTL_GETFL;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.descriptor == MICROS_VFS_OPEN_EXEC);
+        /* GETDENTS on O_SEARCH dirfd must fail with ACCESS (not readable!) */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.descriptor = xdir_fd;
+        req.count = MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf,
+            MICROS_VFS_DIRECTORY_RECORD_SIZE
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+        /* 0444 dir: OPEN_EXEC -> ACCESS; OPEN_READ -> OK; FCHDIR on O_RDONLY 0444 dir -> ACCESS */
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/rdir",
+            MICROS_VFS_OPEN_EXEC | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/rdir",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        rdir_fd = act.descriptor;
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHDIR);
+        req.descriptor = rdir_fd;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+        /* Regular files under O_SEARCH xdir_fd: 0111 execf opens with O_EXEC, 0444 readf -> ACCESS */
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "readf", MICROS_VFS_OPEN_EXEC, 0
+        );
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = xdir_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "execf", MICROS_VFS_OPEN_EXEC, 0
+        );
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = xdir_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        xfile_fd = act.descriptor;
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_READ);
+        req.descriptor = xfile_fd;
+        req.count = 8;
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, 8
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+
+        /* Even after root chmods /xdir to 0000, O_SEARCH xdir_fd still resolves relative paths & fchdir */
+        CHECK(sync_cred_ids(context, p1, 0, 0, 0, 0));
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/xdir", 0, 0000);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(sync_cred_ids(context, p1, 1000, 1000, 1000, 1000));
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "./readf", 0, 0);
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = xdir_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHDIR);
+        req.descriptor = xdir_fd;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        /* Malformed OPEN_EXEC combinations rejected; /dev/console with OPEN_EXEC rejected */
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/dev/console", MICROS_VFS_OPEN_EXEC, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/rdir",
+            MICROS_VFS_OPEN_EXEC | MICROS_VFS_OPEN_READ, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
+
+        CHECK(sync_cred_ids(context, p1, 0, 0, 0, 0));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHDIR);
+        req.descriptor = d1_fd;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, xfile_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, xdir_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, rdir_fd, MICROS_VFS_RESULT_OK));
+    }
+
+    /* 10. Unlinked-while-open fstat must report st_nlink == 0 (not fallback 1) */
+    {
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_UNLINK, "alpha", 0, 0);
+        req.flags = MICROS_VFS_PATH_AT_DIRFD;
+        req.dirfd = d1_fd;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        memset(buf, 0, sizeof(buf));
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+        req.descriptor = file_fd;
+        req.count = sizeof(struct micros_vfs_stat_info);
+        req.grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(info)
+        );
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
+        CHECK(info.nlink == 0U);
     }
 
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, file_fd, MICROS_VFS_RESULT_OK));

@@ -1279,6 +1279,7 @@ enum micros_application_client_error micros_application_utimensat(
         client == NULL
         || utimens == NULL
         || result == NULL
+        || utimens->reserved != 0
         || (has_dirfd && dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
         || !application_client_string_size(
             path, MICROS_VFS_PATH_MAX - sizeof(*utimens), &path_size
@@ -1330,7 +1331,6 @@ enum micros_application_client_error micros_application_futimens(
     application_client_write_u32(&message.payload[12], utimens->flags);
     application_client_write_u64(&message.payload[16], utimens->atime_ns);
     application_client_write_u64(&message.payload[24], utimens->mtime_ns);
-    application_client_write_u64(&message.payload[32], utimens->ctime_ns);
     return application_client_vfs_call(&message, message.type, result);
 }
 

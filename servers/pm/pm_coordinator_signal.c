@@ -1665,7 +1665,7 @@ static enum micros_pm_coordinator_error handle_sigtimedwait(
             || backend->clock_read(backend_context, 0, &info) != MICROS_SYSCALL_ABI_OK
             || info.version != MICROS_PM_CLOCK_INFO_VERSION
             || info.size != MICROS_PM_CLOCK_INFO_SIZE
-            || info.reserved != 0
+            || info.boot_ns > (uint64_t)INT64_MAX
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }

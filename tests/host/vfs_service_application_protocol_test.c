@@ -215,10 +215,11 @@ bool vfs_service_application_protocol_run(struct vfs_service_test_context *conte
     vfs_service_test_write_u32_le(&message.payload[12], MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET);
     vfs_service_test_write_u64_le(&message.payload[16], 111);
     vfs_service_test_write_u64_le(&message.payload[24], 222);
-    vfs_service_test_write_u64_le(&message.payload[32], 333);
     EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_OK
                 && request.descriptor == 5 && request.atime_ns == 111
-                && request.mtime_ns == 222 && request.ctime_ns == 333);
+                && request.mtime_ns == 222);
+    vfs_service_test_write_u64_le(&message.payload[32], 333);
+    EXPECT_TRUE(micros_vfs_service_decode_request(&message, &request) == MICROS_VFS_PROTOCOL_MALFORMED);
 
     message = vfs_service_test_request_message(context, MICROS_VFS_MESSAGE_PIPE);
     vfs_service_test_write_u32_le(&message.payload[8], MICROS_VFS_FD_CLOEXEC);

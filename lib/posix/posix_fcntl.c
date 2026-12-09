@@ -18,8 +18,10 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     ) {
         return false;
     }
-    if (acc == O_RDONLY || acc == O_EXEC) {
+    if (acc == O_RDONLY) {
         out |= MICROS_VFS_OPEN_READ;
+    } else if (acc == O_EXEC) {
+        out |= MICROS_VFS_OPEN_EXEC;
     } else if (acc == O_WRONLY) {
         out |= MICROS_VFS_OPEN_WRITE;
     } else if (acc == O_RDWR) {
@@ -66,8 +68,11 @@ static int fcn_reverse_fl(uint32_t vfs_flags)
     int out = 0;
     bool r = (vfs_flags & MICROS_VFS_OPEN_READ) != 0;
     bool w = (vfs_flags & MICROS_VFS_OPEN_WRITE) != 0;
+    bool x = (vfs_flags & MICROS_VFS_OPEN_EXEC) != 0;
 
-    if (r && w) {
+    if (x) {
+        out = O_EXEC;
+    } else if (r && w) {
         out = O_RDWR;
     } else if (w) {
         out = O_WRONLY;

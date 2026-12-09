@@ -359,8 +359,7 @@ static enum micros_vfs_result stat_file(
                 vfs_prepare_result(request, meta_res, action);
                 return meta_res;
             }
-            nlink = meta.count != 0
-                ? meta.count : (vfs_mode_is_directory(action->mode) ? 2U : 1U);
+            nlink = meta.count;
         }
         *error = vfs_namespace_write_stat_info(
             request, io, action, nlink, meta.node, meta.file_size, meta.position
@@ -391,7 +390,8 @@ static enum micros_vfs_result fchdir_file(
     if (!vfs_mode_is_directory(vnode->mode)) {
         return MICROS_VFS_RESULT_NOT_DIRECTORY;
     }
-    if (!vfs_cred_check_permission(process, vnode->mode, vnode->uid, vnode->gid, MICROS_VFS_X_OK, false)) {
+    if ((file->access & MICROS_VFS_ACCESS_EXEC) == 0
+        && !vfs_cred_check_permission(process, vnode->mode, vnode->uid, vnode->gid, MICROS_VFS_X_OK, false)) {
         return MICROS_VFS_RESULT_ACCESS;
     }
     if (process->working_directory_vnode != file->vnode) {

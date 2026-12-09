@@ -429,9 +429,11 @@ enum micros_mfs_result mfs_link(struct mfs_request *request)
         return MICROS_MFS_RESULT_IO;
     }
     ++target->nlink;
-    target->ctime = timestamp;
-    parent->ctime = timestamp;
-    parent->mtime = timestamp;
+    if (timestamp != 0) {
+        target->ctime = timestamp;
+        parent->ctime = timestamp;
+        parent->mtime = timestamp;
+    }
     return MICROS_MFS_RESULT_OK;
 }
 
@@ -456,11 +458,13 @@ static enum micros_mfs_result remove_link(
     if (parent == NULL || inode == NULL) {
         return MICROS_MFS_RESULT_IO;
     }
-    parent->mtime = timestamp;
-    parent->ctime = timestamp;
     parent->nlink -= directory;
     inode->nlink = directory ? 0 : inode->nlink - 1;
-    inode->ctime = timestamp;
+    if (timestamp != 0) {
+        parent->mtime = timestamp;
+        parent->ctime = timestamp;
+        inode->ctime = timestamp;
+    }
     if (inode->nlink == 0 && request->state->open_refs[ino] == 0) {
         return mfs_reclaim_inode(request, ino);
     }
@@ -585,9 +589,11 @@ static enum micros_mfs_result move_link(
         --old_parent->nlink;
         ++new_parent->nlink;
     }
-    old_parent->mtime = old_parent->ctime = timestamp;
-    new_parent->mtime = new_parent->ctime = timestamp;
-    target->ctime = timestamp;
+    if (timestamp != 0) {
+        old_parent->mtime = old_parent->ctime = timestamp;
+        new_parent->mtime = new_parent->ctime = timestamp;
+        target->ctime = timestamp;
+    }
     return MICROS_MFS_RESULT_OK;
 }
 

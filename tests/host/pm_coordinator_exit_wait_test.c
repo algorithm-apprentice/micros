@@ -321,6 +321,9 @@ struct signal_mock_ctx {
     uint64_t pty_signals;
     uint64_t mock_mono_ns;
     uint64_t mock_cpu_ns;
+    uint64_t mock_boot_ns;
+    uint32_t vfs_clock_sync_count;
+    int64_t last_vfs_clock_offset;
     uint64_t last_armed_ns;
     uint32_t arm_count;
     uint32_t stage_log_count;
@@ -338,6 +341,7 @@ static micros_runtime_result_t sig_mock_clock_read(
     info->size = MICROS_PM_CLOCK_INFO_SIZE;
     info->monotonic_ns = ctx->mock_mono_ns;
     info->process_cpu_ns = ep != 0 ? ctx->mock_cpu_ns : 0;
+    info->boot_ns = ctx->mock_boot_ns;
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -469,6 +473,15 @@ static micros_runtime_result_t sig_mock_call(
             ctx->pty_signals = 0;
         } else if (cmd == MICROS_VFS_CONTROL_SYNC_JOB_STATE) {
             ++ctx->vfs_sync_count;
+        } else if (cmd == MICROS_VFS_CONTROL_SYNC_CLOCK) {
+            uint64_t raw = 0;
+
+            for (size_t i = 0; i < 8; ++i) {
+                raw |= (uint64_t)msg->payload[8 + i] << (i * 8);
+            }
+            ++ctx->vfs_clock_sync_count;
+            ctx->last_vfs_clock_offset = raw <= INT64_MAX
+                ? (int64_t)raw : -1 - (int64_t)(UINT64_MAX - raw);
         } else if (cmd == MICROS_VFS_CONTROL_POP_BG_TTIN) {
             uint64_t action = (uint32_t)msg->payload[8] | ((uint32_t)msg->payload[9] << 8);
 
@@ -2019,8 +2032,15 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         && read_u64_sig(&resp.message.payload[24]) == UINT64_C(123456700)
     );
 
-    /* 2. CLOCK_SETTIME: non-root p3 -> ACCESS; root ep2 sets REALTIME = 100.0s,
-     * MONOTONIC stays 1.0s! */
+    /* 2. CLOCK_SETTIME + boot sync: non-root p3 -> ACCESS; root ep2 sets REALTIME = 100.0s,
+     * MONOTONIC stays 1.0s, and VFS receives SYNC_CLOCK with (target - (mono + boot))! */
+    ctx.mock_boot_ns = UINT64_C(50000000); /* 50 ms boot counter */
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_sync_clock(&fixture.coordinator, &backend, &ctx)
+            == MICROS_PM_COORDINATOR_OK
+        && ctx.vfs_clock_sync_count == 1
+        && ctx.last_vfs_clock_offset == -INT64_C(50000000)
+    );
     fixture.table.records[p3.slot].euid = 1000;
     msg.source = ep3;
     msg.reply_token = 5003;
@@ -2039,6 +2059,9 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         micros_pm_coordinator_timer_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && ctx.vfs_clock_sync_count == 2
+        && ctx.last_vfs_clock_offset
+            == (INT64_C(100000000000) - INT64_C(1000000000) - INT64_C(50000000))
     );
     write_u32_sig(&msg.payload[4], MICROS_PM_CLOCK_GETTIME);
     write_u64_sig(&msg.payload[16], 0);

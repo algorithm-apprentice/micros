@@ -386,6 +386,15 @@ static enum micros_vfs_core_error validate_open_file_shape(
             ) == 0
         )
         || (
+            (open_file->access & MICROS_VFS_ACCESS_EXEC) != 0
+            && (
+                open_file->access != MICROS_VFS_ACCESS_EXEC
+                || open_file->kind != MICROS_VFS_OBJECT_RAMFS
+                || (open_file->open_flags
+                    & (MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_TRUNC)) != 0
+            )
+        )
+        || (
             open_file->open_flags
                 & (
                     MICROS_VFS_OPEN_CREATE

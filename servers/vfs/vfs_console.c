@@ -71,6 +71,10 @@ void vfs_console_open(
         vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_DIRECTORY, action);
         return;
     }
+    if ((flags & MICROS_VFS_OPEN_EXEC) != 0) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
+        return;
+    }
     if ((flags & MICROS_VFS_OPEN_EXCLUSIVE) != 0) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_EXISTS, action);
         return;

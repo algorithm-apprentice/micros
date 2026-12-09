@@ -230,6 +230,24 @@ static void test_metadata_and_links(void)
     CHECK(info.mode == (MICROS_MFS_MODE_REGULAR | 0640));
     CHECK(info.uid == 33 && info.gid == 44 && info.atime == 55 && info.mtime == 66);
 
+    request = mfs_test_request(MICROS_MFS_MESSAGE_SETATTR, file);
+    mfs_test_put32(
+        request.payload + 4,
+        MICROS_MFS_SETATTR_ATIME | MICROS_MFS_SETATTR_MTIME | MICROS_MFS_SETATTR_CTIME
+    );
+    mfs_test_put64(request.payload + 16, 88);
+    mfs_test_put64(request.payload + 32, 11);
+    mfs_test_put64(request.payload + 40, 66);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    info = stat_node(file);
+    CHECK(info.atime == 11 && info.mtime == 66 && info.ctime == 88);
+    /* Combining CTIME with MODE/UID/GID or non-zero payload[24..27] is MALFORMED. */
+    mfs_test_put32(request.payload + 4, MICROS_MFS_SETATTR_CTIME | MICROS_MFS_SETATTR_MODE);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_MALFORMED);
+    mfs_test_put32(request.payload + 4, MICROS_MFS_SETATTR_CTIME);
+    mfs_test_put32(request.payload + 24, 1);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_MALFORMED);
+
     request = mfs_test_request(MICROS_MFS_MESSAGE_SYMLINK, root);
     disk.grants[1] = (struct mfs_test_grant){name, sizeof(name) - 1, MICROS_GRANT_PERMISSION_READ};
     disk.grants[2] = (struct mfs_test_grant){target, sizeof(target) - 1, MICROS_GRANT_PERMISSION_READ};
@@ -275,7 +293,7 @@ static void test_metadata_and_links(void)
     CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_EXISTS);
     CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
     CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "alias") == MICROS_MFS_RESULT_OK);
-    CHECK(stat_node(file).mtime == 66);
+    CHECK(stat_node(file).mtime == 66 && stat_node(file).ctime == 88);
     CHECK(lock_range(file, MICROS_MFS_LOCK_OP_GETLK, 1, MICROS_MFS_LOCK_WRLCK, 0, 0) == MICROS_MFS_RESULT_OK);
     CHECK(mfs_test_get32(reply.payload + 12) == MICROS_MFS_LOCK_UNLCK);
 }

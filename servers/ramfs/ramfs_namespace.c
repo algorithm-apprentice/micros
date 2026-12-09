@@ -835,6 +835,10 @@ enum micros_ramfs_core_error ramfs_handle_setattr(
         || ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) == 0 && request->gid != 0)
         || ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) == 0 && request->atime_ns != 0)
         || ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) == 0 && request->mtime_ns != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) == 0 && request->ctime_ns != 0)
+        || ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0
+            && (request->attr_mask
+                & (MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID | MICROS_RAMFS_SETATTR_GID)) != 0)
     ) {
         *result = MICROS_RAMFS_RESULT_MALFORMED;
         return MICROS_RAMFS_CORE_OK;
@@ -858,15 +862,12 @@ enum micros_ramfs_core_error ramfs_handle_setattr(
     }
     if ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0) {
         node->atime_ns = request->atime_ns;
-        if (request->atime_ns > node->ctime_ns) {
-            node->ctime_ns = request->atime_ns;
-        }
     }
     if ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0) {
         node->mtime_ns = request->mtime_ns;
-        if (request->mtime_ns > node->ctime_ns) {
-            node->ctime_ns = request->mtime_ns;
-        }
+    }
+    if ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+        node->ctime_ns = request->ctime_ns;
     }
     fields->node = ramfs_node_handle(slot, node);
     fields->file_size = node->size;

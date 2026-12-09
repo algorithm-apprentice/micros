@@ -226,10 +226,10 @@ struct micros_vfs_open_file {
         uint16_t pty;
         uint16_t socket;
     };
+    uint16_t access;
     uint8_t state;
     uint8_t kind;
-    uint8_t access;
-    uint8_t reserved[3];
+    uint8_t reserved[2];
 };
 
 _Static_assert(
@@ -552,6 +552,7 @@ struct micros_vfs_state {
     uint64_t last_descriptor_token;
     uint64_t ctty_sid;
     uint64_t ctty_fg_pgid;
+    int64_t realtime_offset_ns;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
     uint8_t socket_reserved0;
@@ -605,7 +606,6 @@ struct micros_vfs_request {
     uint32_t dirfd2;
     uint64_t atime_ns;
     uint64_t mtime_ns;
-    uint64_t ctime_ns;
 };
 
 struct micros_vfs_result_action {
@@ -666,6 +666,7 @@ struct micros_vfs_ramfs_request {
     uint32_t attr_mask;
     uint64_t atime_ns;
     uint64_t mtime_ns;
+    uint64_t ctime_ns;
     micros_grant_t grant;
     uint32_t length;
     uint32_t count;

@@ -542,8 +542,11 @@ static micros_runtime_result_t exchange_mutations(
         return MICROS_SYSCALL_ABI_OK;
     case 18:
         CHECK(type == MICROS_MFS_MESSAGE_SETATTR
-              && load32(message->payload + 4) == (MICROS_MFS_SETATTR_ATIME | MICROS_MFS_SETATTR_MTIME)
+              && load32(message->payload + 4)
+                  == (MICROS_MFS_SETATTR_ATIME | MICROS_MFS_SETATTR_MTIME | MICROS_MFS_SETATTR_CTIME)
               && load32(message->payload + 8) == 5 && load32(message->payload + 12) == 2
+              && load64(message->payload + 16) == UINT64_C(1700000007000000333)
+              && load32(message->payload + 24) == 0
               && load64(message->payload + 32) == UINT64_C(1700000005000000111)
               && load64(message->payload + 40) == UINT64_C(1700000006000000222));
         result_message(message, MICROS_MFS_RESULT_OK);
@@ -738,9 +741,11 @@ static void test_mfs_mutations_and_fifo(void)
     {
         const struct micros_vfs_ramfs_request req = {
             .operation = MICROS_VFS_RAMFS_SETATTR, .node = node5,
-            .attr_mask = MICROS_RAMFS_SETATTR_ATIME | MICROS_RAMFS_SETATTR_MTIME,
+            .attr_mask = MICROS_RAMFS_SETATTR_ATIME | MICROS_RAMFS_SETATTR_MTIME
+                | MICROS_RAMFS_SETATTR_CTIME,
             .atime_ns = UINT64_C(1700000005000000111),
             .mtime_ns = UINT64_C(1700000006000000222),
+            .ctime_ns = UINT64_C(1700000007000000333),
         };
         CHECK(micros_vfs_mfs_call(&mount, &req, &reply) == MICROS_VFS_BACKEND_OK
               && reply.result == MICROS_RAMFS_RESULT_OK);
