@@ -19,13 +19,35 @@ static pthread_mutex_t g_cb_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cb_cond = PTHREAD_COND_INITIALIZER;
 static int g_aio_cb_hits;
 static int g_aio_cb_val;
+static int g_aio_cb_usr1_blocked;
 static int g_lio_cb_hits;
 static int g_lio_cb_val;
+static struct aiocb g_sighandler_cb;
+static volatile sig_atomic_t g_sighandler_done;
+static volatile sig_atomic_t g_sighandler_err;
+static volatile sig_atomic_t g_sighandler_ret;
+
+static void aio_siginfo_reaper(int signo, siginfo_t *info, void *ucontext)
+{
+    (void)signo;
+    (void)ucontext;
+    if (info != NULL && info->si_code == SI_ASYNCIO && info->si_value.sival_int == 799) {
+        /* Async-signal-safe calls to aio_error() and aio_return() from signal handler! */
+        g_sighandler_err = aio_error(&g_sighandler_cb);
+        g_sighandler_ret = (sig_atomic_t)aio_return(&g_sighandler_cb);
+        g_sighandler_done = 1;
+    }
+}
 
 static void aio_thread_cb(union sigval sv)
 {
+    sigset_t cur_mask;
+
+    (void)sigemptyset(&cur_mask);
+    (void)pthread_sigmask(SIG_SETMASK, NULL, &cur_mask);
     (void)pthread_mutex_lock(&g_cb_lock);
     g_aio_cb_val = sv.sival_int;
+    g_aio_cb_usr1_blocked = sigismember(&cur_mask, SIGUSR1);
     ++g_aio_cb_hits;
     (void)pthread_cond_broadcast(&g_cb_cond);
     (void)pthread_mutex_unlock(&g_cb_lock);
@@ -107,11 +129,12 @@ static int check_regular_file_and_notifications(void)
         return 16;
     }
 
-    /* 2. aio_fsync(O_SYNC) with SIGEV_THREAD */
+    /* 2. aio_fsync(O_SYNC) with SIGEV_THREAD and nonzero aio_reqprio (ignored per POSIX) */
     static struct aiocb fcb;
 
     memset(&fcb, 0, sizeof(fcb));
     fcb.aio_fildes = fd;
+    fcb.aio_reqprio = 99;
     fcb.aio_sigevent.sigev_notify = SIGEV_THREAD;
     fcb.aio_sigevent.sigev_value.sival_int = 702;
     fcb.aio_sigevent.sigev_notify_function = aio_thread_cb;
@@ -119,7 +142,45 @@ static int check_regular_file_and_notifications(void)
     const struct aiocb *flist[1] = {&fcb};
     if (aio_suspend(flist, 1, &wait_ts) != 0) return 18;
     if (aio_error(&fcb) != 0 || aio_return(&fcb) != 0) return 19;
-    if (wait_cb_counter(&g_aio_cb_hits, 1) != 0 || g_aio_cb_val != 702) return 20;
+    if (wait_cb_counter(&g_aio_cb_hits, 1) != 0 || g_aio_cb_val != 702
+        || g_aio_cb_usr1_blocked != 0) {
+        return 20;
+    }
+
+    /* 2b. Async-signal-safe aio_error() + aio_return() inside SA_SIGINFO handler */
+    {
+        struct sigaction sa;
+        char sbuf[4];
+
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_sigaction = aio_siginfo_reaper;
+        sa.sa_flags = SA_SIGINFO;
+        (void)sigemptyset(&sa.sa_mask);
+        if (sigaction(SIGRTMIN + 3, &sa, NULL) != 0) return 201;
+        g_sighandler_done = 0;
+        g_sighandler_err = -1;
+        g_sighandler_ret = -1;
+        memset(&g_sighandler_cb, 0, sizeof(g_sighandler_cb));
+        g_sighandler_cb.aio_fildes = fd;
+        g_sighandler_cb.aio_offset = 0;
+        g_sighandler_cb.aio_buf = sbuf;
+        g_sighandler_cb.aio_nbytes = 4;
+        g_sighandler_cb.aio_sigevent.sigev_notify = SIGEV_SIGNAL;
+        g_sighandler_cb.aio_sigevent.sigev_signo = SIGRTMIN + 3;
+        g_sighandler_cb.aio_sigevent.sigev_value.sival_int = 799;
+        if (aio_read(&g_sighandler_cb) != 0) return 202;
+        for (int tries = 0; g_sighandler_done == 0 && tries < 200; ++tries) {
+            struct timespec brief = {0, 5000000L};
+
+            (void)nanosleep(&brief, NULL);
+        }
+        if (g_sighandler_done != 1 || g_sighandler_err != 0 || g_sighandler_ret != 4) {
+            return 203;
+        }
+        sa.sa_handler = SIG_DFL;
+        sa.sa_flags = 0;
+        (void)sigaction(SIGRTMIN + 3, &sa, NULL);
+    }
 
     /* 3. aio_read verifying patched bytes and unchanged FD offset */
     static struct aiocb rcb;
@@ -282,6 +343,26 @@ static int check_cancel_and_concurrent_pipe(void)
     if (aio_error(&pw) != 0 || aio_return(&pw) != 8) return 66;
     if (memcmp(pbuf, "PIPEAIO!", 8) != 0) return 67;
     if (aio_cancel(pfd[0], &pr) != AIO_ALLDONE) return 68;
+
+    /* 3. Back-to-back lio_listio(LIO_WAIT) concurrent pipe read + write while a worker is
+     *    parked idle: must spawn worker 2 and complete without deadlocking! */
+    memset(pbuf, 0, sizeof(pbuf));
+    memset(&pr, 0, sizeof(pr));
+    memset(&pw, 0, sizeof(pw));
+    pr.aio_fildes = pfd[0];
+    pr.aio_buf = pbuf;
+    pr.aio_nbytes = 6;
+    pr.aio_lio_opcode = LIO_READ;
+    pw.aio_fildes = pfd[1];
+    pw.aio_buf = (void *)(uintptr_t)"LIOPW!";
+    pw.aio_nbytes = 6;
+    pw.aio_lio_opcode = LIO_WRITE;
+    struct aiocb *b2b[2] = {&pr, &pw};
+    if (lio_listio(LIO_WAIT, b2b, 2, NULL) != 0) return 681;
+    if (aio_error(&pr) != 0 || aio_return(&pr) != 6) return 682;
+    if (aio_error(&pw) != 0 || aio_return(&pw) != 6) return 683;
+    if (memcmp(pbuf, "LIOPW!", 6) != 0) return 684;
+
     (void)close(pfd[0]);
     (void)close(pfd[1]);
 
@@ -403,6 +484,20 @@ static int check_lio_listio_and_fork(void)
     errno = 0;
     if (aio_return(&bad) != -1 || errno != EBADF) return 85;
     if (aio_error(&c0) != 0 || aio_return(&c0) != 8) return 86;
+
+    /* 4b. Duplicate cb_ptr in lio_listio must NOT clobber the live in-flight aiocb! */
+    memset(b0, 0, sizeof(b0));
+    memset(&c0, 0, sizeof(c0));
+    c0.aio_fildes = fd;
+    c0.aio_offset = 0;
+    c0.aio_buf = b0;
+    c0.aio_nbytes = 8;
+    c0.aio_lio_opcode = LIO_READ;
+    struct aiocb *duplist[2] = {&c0, &c0};
+    errno = 0;
+    if (lio_listio(LIO_WAIT, duplist, 2, NULL) != -1 || errno != EIO) return 861;
+    if (aio_error(&c0) != 0 || aio_return(&c0) != 8) return 862;
+    if (memcmp(b0, "ALPHA___", 8) != 0) return 863;
 
     /* 5. fork() child uses AIO cleanly after parent AIO activity */
     pid_t pid = fork();

@@ -48,6 +48,7 @@ struct micros_aio_notify {
     int32_t kind;
     int32_t signo;
     uint64_t sival64;
+    uint64_t sigmask;
     uintptr_t thread_fn;
     bool has_attr;
     uint8_t attr_bytes[MICROS_AIO_NOTIFY_ATTR_BYTES];
