@@ -441,6 +441,15 @@
       }
     },
     {
+      "name": "riscv64-dlfcn-test",
+      "displayName": "RISC-V 64 POSIX dynamic linker (<dlfcn.h>) integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-dlfcn-test",
+      "cacheVariables": {
+        "MICROS_BUILD_DLFCN_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-ds-service-test",
       "displayName": "RISC-V 64 DS service registry integration test",
       "inherits": "riscv64-debug",
@@ -1119,6 +1128,11 @@
       "name": "test-qemu-posix-conformance",
       "configurePreset": "riscv64-posix-conformance-test",
       "targets": ["test-qemu-posix-conformance"]
+    },
+    {
+      "name": "test-qemu-dlfcn",
+      "configurePreset": "riscv64-dlfcn-test",
+      "targets": ["test-qemu-dlfcn"]
     },
     {
       "name": "build-tty-service-image",
@@ -2015,6 +2029,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-posix-conformance-test" },
         { "type": "build", "name": "test-qemu-posix-conformance" }
+      ]
+    },
+    {
+      "name": "test-qemu-dlfcn",
+      "steps": [
+        { "type": "configure", "name": "riscv64-dlfcn-test" },
+        { "type": "build", "name": "test-qemu-dlfcn" }
       ]
     },
     {

@@ -174,6 +174,24 @@ class UserlandSeedTest(unittest.TestCase):
             set(files),
         )
 
+    def test_dlfcn_minimal_seed_set_with_shared_libs(self):
+        minimal = {
+            "init": parse_elf(build_application_elf()),
+            "shell": parse_elf(build_application_elf()),
+            "dlfcn": parse_elf(build_application_elf()),
+        }
+        fake_so = bytearray(64)
+        fake_so[0:7] = b"\x7fELF\x02\x01\x01"
+        fake_so[16:20] = b"\x03\x00\xf3\x00"  # ET_DYN, EM_RISCV
+        seed = generate_userland_seed.build_userland_seed(
+            minimal, shared_libs={"/lib/libdemo.so": bytes(fake_so)}
+        )
+        files = seed_files(seed)
+        self.assertEqual(
+            {"/sbin/init", "/bin/sh", "/sbin/dltest", "/lib/libdemo.so", "/etc/motd"},
+            set(files),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

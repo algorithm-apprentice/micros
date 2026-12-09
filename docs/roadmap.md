@@ -238,6 +238,13 @@ with `SOM-01`..`SOM-27` complete while honestly tracking the remaining mandatory
 Base rows (`NYI-01`..`NYI-08`) and option `subprofile_gaps` open before full
 [ADR-0081](adr/0081-complete-posix-compatible-system-goal.md) complete-POSIX
 exit ([ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)).
+The first post-matrix mandatory Base closure delivers the POSIX.1-2024 dynamic
+linker (`<dlfcn.h>`: `dlopen`, `dlsym`, `dlclose`, `dlerror`) loading real
+Clang/LLD `-fPIC -shared` RISC-V64 ELF64 `ET_DYN` shared objects over strict
+W^X Sv39 VM pages with RELRO, `fence.i`, `DT_NEEDED`, constructors/destructors,
+`RTLD_LOCAL`/`RTLD_GLOBAL`/`RTLD_DEFAULT`/`RTLD_NEXT`, and thread-local
+`dlerror()` ([ADR-0189](adr/0189-posix-dynamic-linker-dlfcn.md), `posix-dlfcn`,
+`test-qemu-dlfcn`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |

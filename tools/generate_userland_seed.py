@@ -35,7 +35,16 @@ def _checked_snapshot(image, role):
     return snapshot
 
 
-def build_userland_seed(images, *, mfs_root=False):
+def _validate_shared_library_bytes(data, target_path):
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        raise ElfFormatError(f"{target_path}: not a little-endian ELF64 shared object")
+    e_type, e_machine = struct.unpack_from("<HH", data, 16)
+    if e_type != 3 or e_machine != 243:
+        raise ElfFormatError(f"{target_path}: expected RISC-V64 ET_DYN shared object")
+    return bytes(data)
+
+
+def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
     if "posix_utils" in images and not any(k in images for k in ("echo", "cat", "ls", "ps")):
         paths = (
             ("init", "/sbin/init"),
@@ -48,7 +57,7 @@ def build_userland_seed(images, *, mfs_root=False):
             ("shell", "/bin/sh"),
             ("posix_ext_utils", "/bin/xutils"),
         )
-    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images) and not any(
+    elif ("pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images or "dlfcn" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
         paths = (
@@ -111,6 +120,8 @@ def build_userland_seed(images, *, mfs_root=False):
         paths += (("posix_ext_utils_probe", "/sbin/xutilstest"),)
     if "posix_conformance" in images:
         paths += (("posix_conformance", "/sbin/conftest"),)
+    if "dlfcn" in images:
+        paths += (("dlfcn", "/sbin/dltest"),)
     if set(images) != {role for role, _ in paths}:
         raise ElfFormatError("userland application set is incomplete")
     snapshots = {
@@ -123,6 +134,9 @@ def build_userland_seed(images, *, mfs_root=False):
         {"path": "/etc", "type": "directory", "mode": "0755"},
         {"path": "/sbin", "type": "directory", "mode": "0755"},
     ]
+    shared_items = list(shared_libs.items()) if shared_libs else []
+    if shared_items:
+        entries.append({"path": "/lib", "type": "directory", "mode": "0755"})
     with tempfile.TemporaryDirectory(prefix="micros-userland-seed-") as temporary:
         root = Path(temporary)
         for role, path in paths:
@@ -130,6 +144,18 @@ def build_userland_seed(images, *, mfs_root=False):
             (root / source).write_bytes(snapshots[role])
             entries.append({
                 "path": path,
+                "type": "file",
+                "mode": "0555",
+                "source": source,
+            })
+        for idx, (target_path, raw_bytes) in enumerate(shared_items):
+            if not target_path.startswith("/lib/") or "/" in target_path[5:]:
+                raise ElfFormatError(f"shared library path must be under /lib/: {target_path}")
+            validated = _validate_shared_library_bytes(raw_bytes, target_path)
+            source = f"shlib_{idx}.so"
+            (root / source).write_bytes(validated)
+            entries.append({
+                "path": target_path,
                 "type": "file",
                 "mode": "0555",
                 "source": source,
@@ -185,6 +211,8 @@ def main(argv=None):
     parser.add_argument("--posix-ext-utils-elf", type=Path)
     parser.add_argument("--posix-ext-utils-probe-elf", type=Path)
     parser.add_argument("--posix-conformance-elf", type=Path)
+    parser.add_argument("--dlfcn-elf", type=Path)
+    parser.add_argument("--shared-lib", action="append", default=[])
     parser.add_argument("--output", required=True, type=Path)
     arguments = parser.parse_args(argv)
     try:
@@ -237,7 +265,15 @@ def main(argv=None):
             images["posix_ext_utils_probe"] = check_application_elf.load_validated_elf(arguments.posix_ext_utils_probe_elf)
         if arguments.posix_conformance_elf is not None:
             images["posix_conformance"] = check_application_elf.load_validated_elf(arguments.posix_conformance_elf)
-        seed = build_userland_seed(images, mfs_root=arguments.mfs_root)
+        if arguments.dlfcn_elf is not None:
+            images["dlfcn"] = check_application_elf.load_validated_elf(arguments.dlfcn_elf)
+        shared_libs = {}
+        for spec in arguments.shared_lib:
+            if "=" not in spec:
+                raise ElfFormatError(f"invalid --shared-lib specification: {spec}")
+            target_path, src_path = spec.split("=", 1)
+            shared_libs[target_path] = Path(src_path).read_bytes()
+        seed = build_userland_seed(images, mfs_root=arguments.mfs_root, shared_libs=shared_libs)
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
         arguments.output.write_bytes(seed)
     except (

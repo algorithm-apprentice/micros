@@ -11,7 +11,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 - Governing ADR: [ADR-0188](../adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
 - `_XOPEN_UNIX` claimed: `no`
-- System interface families verified: `17`
+- System interface families verified: `18`
 - Claimed POSIX option groups verified: `21` (`17` complete, `4` subprofile)
 - Mandatory Base rows marked `not_yet_implemented`: `8`
 - Optional / XSI / conditional / future rows documented: `9`
@@ -77,6 +77,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-SI-14` | POSIX Sockets (AF_UNIX and AF_INET Loopback TCP/UDP) and Address Resolution | `posix_mandatory` | `SOM-16` | ADR-0178 | `sys/socket.h`, `sys/un.h`, `netinet/in.h`, `netinet/tcp.h`, `arpa/inet.h`, `netdb.h` | `vfs-core`, `posix-libc`, `posix-conformance-workload` | `test-qemu-sockets`, `test-qemu-posix-conformance` |
 | `POSIX-SI-15` | Locale, Regular Expressions, Pattern Matching, Globbing, System Identity, and sysconf | `posix_mandatory` | `SOM-20`, `SOM-28` | ADR-0167, ADR-0188 | `locale.h`, `fnmatch.h`, `glob.h`, `regex.h`, `sys/utsname.h`, `unistd.h` | `posix-sysdb`, `posix-conformance-workload` | `test-qemu-posix-libc`, `test-qemu-posix-conformance` |
 | `POSIX-SI-16` | Resource Usage, Resource Limits, and Process CPU Accounting | `posix_mandatory` | `SOM-26` | ADR-0183 | `sys/resource.h`, `sys/times.h` | `kernel-objects`, `scheduler-core`, `pm-coordinator`, `posix-libc`, `posix-conformance-workload` | `test-qemu-ptrace-coredump`, `test-qemu-posix-conformance` |
+| `POSIX-SI-17` | Dynamic Linking (<dlfcn.h>: ELF64 ET_DYN Shared Objects over W^X VM) | `posix_mandatory` | `SOM-17`, `SOM-28` | ADR-0189 | `dlfcn.h` | `posix-dlfcn` | `test-qemu-dlfcn` |
 | `POSIX-EXT-01` | Process Tracing (ptrace), System Shutdown (reboot/sync), and Load Inspection (sysinfo) | `minix_posix_extension` | `SOM-21`, `SOM-22`, `SOM-26`, `SOM-27` | ADR-0183, ADR-0184, ADR-0185 | `sys/ptrace.h`, `sys/reboot.h`, `sys/sysinfo.h`, `stdlib.h`, `unistd.h` | `load-accounting`, `pm-coordinator`, `rs-core`, `sched-core`, `vfs-core`, `posix-libc` | `test-qemu-ptrace-coredump`, `test-qemu-shutdown`, `test-qemu-sysinfo` |
 
 ## Claimed POSIX.1-2024 Option Groups
@@ -123,7 +124,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `NYI-03` | `not_yet_implemented` | Remaining Base Signal, Thread, Timer, and Shell-Libc Interfaces (sigpending, sigwait, SIGEV_THREAD, robust mutexes, system, popen/pclose) | Mandatory Base IEEE Std 1003.1-2024 subprofile gaps in THR/TMR/MSG/SHELL; tracked before complete ADR-0081 closure |
 | `NYI-04` | `not_yet_implemented` | Calendar Broken-Down Time (struct tm, gmtime/gmtime_r, localtime/localtime_r, mktime, strftime, tzset) and Stdio Stream Locking (flockfile, getc_unlocked, rand_r, getlogin_r) | Mandatory Base since IEEE Std 1003.1-2008/2024 (_POSIX_THREAD_SAFE_FUNCTIONS currently -1; reentrant getpwnam_r/getpwuid_r/getgrnam_r/getgrgid_r/strerror_r/strtok_r/ttyname_r/ptsname_r are verified) |
 | `NYI-05` | `not_yet_implemented` | Floating-Point Math, Environment, and Formatting (<math.h>, <fenv.h>, printf %f/%e/%g) | Mandatory Base ISO C17 / IEEE Std 1003.1-2024 interfaces (requires soft-float runtime or RV64FD target support; currently omitted on RV64IMAC soft-float-free build) |
-| `NYI-06` | `not_yet_implemented` | Dynamic Linker (<dlfcn.h>), Character-Set Conversion (<iconv.h>), and Wide/Multibyte Characters (<wchar.h>, <wctype.h>) | Mandatory Base IEEE Std 1003.1-2024 interfaces (currently omitted under static ELF64 and C/POSIX single-byte locale baseline) |
+| `NYI-06` | `not_yet_implemented` | Character-Set Conversion (<iconv.h>) and Wide/Multibyte Characters (<wchar.h>, <wctype.h>) | Mandatory Base IEEE Std 1003.1-2024 interfaces (currently omitted under C/POSIX single-byte locale baseline; <dlfcn.h> is verified in POSIX-SI-17) |
 | `NYI-07` | `not_yet_implemented` | Remaining Mandatory Base Utilities (ed, bc, m4, lp, mailx, dd, od, expr, printf, date, chown, chgrp, uname, tty, stty, nohup, nice, df, du, comm, join, paste, fold, split, expand, unexpand, cksum, getconf, patch, realpath, readlink, file, pr, tsort, locale, logger, mkfifo, pathchk, etc.) | Mandatory Base Shell & Utilities in IEEE Std 1003.1-2024 beyond /bin/sh, /bin/putils, /bin/xutils, and /bin/ps |
 | `NYI-08` | `not_yet_implemented` | POSIX Minimum Constant Ceilings (OPEN_MAX=16 < 20, _SC_CHILD_MAX=16 < 25, SEM_NSEMS_MAX=8 < 256, PTHREAD_KEYS_MAX=32 < 128, PTHREAD_THREADS_MAX=16 < 64) | Bounded educational table capacities in include/posix/limits.h and lib/posix/posix_sysconf.c currently below IEEE Std 1003.1-2024 _POSIX_* minimums |
 | `OPT-01` | `unclaimed_optional` | Prioritized and Synchronized I/O (O_DSYNC/O_RSYNC, fdatasync) | Optional IEEE Std 1003.1-2024 Option Groups PIO, SIO (_POSIX_PRIORITIZED_IO = -1, _POSIX_SYNCHRONIZED_IO = -1) |
@@ -154,6 +155,10 @@ zero project-private `#include` directives and zero `__micros__` target branches
 - `tests/qemu/shutdown_probe.c`
 - `tests/qemu/sysinfo_probe.c`
 - `tests/qemu/termios_probe.c`
+- `tests/qemu/dlfcn_probe.c`
+- `tests/qemu/dlfcn_lib_a.c`
+- `tests/qemu/dlfcn_lib_b.c`
+- `tests/qemu/dlfcn_lib_override.c`
 
 ## Staged-Omission Manifest Closure (`SOM-01`..`SOM-28`)
 

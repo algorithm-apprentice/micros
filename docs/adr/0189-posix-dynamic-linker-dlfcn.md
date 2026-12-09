@@ -58,9 +58,9 @@ Split the dynamic linker cleanly into two layers:
    - Performs cycle-safe, bounds-checked symbol lookup across both `.gnu.hash`
      and SysV `.hash` tables.
    - Applies RISC-V64 `RELA` relocations (`R_RISCV_NONE`, `R_RISCV_64`,
-     `R_RISCV_RELATIVE`, `R_RISCV_COPY`, `R_RISCV_JUMP_SLOT`,
-     `R_RISCV_IRELATIVE`) with strict destination-bounds checks and `STB_WEAK`
-     undefined resolution to `0`.
+     `R_RISCV_RELATIVE`, `R_RISCV_COPY`, `R_RISCV_JUMP_SLOT`) with strict
+     writable-segment destination bounds checks and `STB_WEAK` undefined
+     resolution to `0`.
    - Computes exact per-page final protection runs (including `PT_GNU_RELRO`
      downgrade to `PROT_READ`).
 2. **Target runtime (`lib/posix/posix_dlfcn.c`)**:
