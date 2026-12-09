@@ -57,6 +57,7 @@
 #define _POSIX_TIMER_MAX 32
 #define _POSIX_DELAYTIMER_MAX 32
 #define _POSIX_TTY_NAME_MAX 9
+#define _POSIX_TZNAME_MAX 6
 #define PATH_MAX 256
 #define NAME_MAX 60
 #define PIPE_BUF 512
@@ -68,6 +69,7 @@
 #define LOGIN_NAME_MAX 64
 #define HOST_NAME_MAX 255
 #define TTY_NAME_MAX 64
+#define TZNAME_MAX 31
 #define TIMER_MAX 32
 #define DELAYTIMER_MAX 32
 #define RE_DUP_MAX 255

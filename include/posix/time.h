@@ -12,6 +12,8 @@ struct sigevent;
 #define CLOCK_THREAD_CPUTIME_ID 3
 
 #define TIMER_ABSTIME 1
+#define CLOCKS_PER_SEC ((clock_t)1000000L)
+#define TIME_UTC 1
 
 #ifndef _MICROS_STRUCT_TIMESPEC_DEFINED
 #define _MICROS_STRUCT_TIMESPEC_DEFINED
@@ -25,6 +27,24 @@ struct itimerspec {
     struct timespec it_interval;
     struct timespec it_value;
 };
+
+struct tm {
+    int tm_sec;
+    int tm_min;
+    int tm_hour;
+    int tm_mday;
+    int tm_mon;
+    int tm_year;
+    int tm_wday;
+    int tm_yday;
+    int tm_isdst;
+    long tm_gmtoff;
+    const char *tm_zone;
+};
+
+extern char *tzname[2];
+extern long timezone;
+extern int daylight;
 
 int clock_gettime(clockid_t clockid, struct timespec *tp);
 int clock_settime(clockid_t clockid, const struct timespec *tp);
@@ -54,5 +74,25 @@ int timer_getoverrun(timer_t timerid);
 int timer_delete(timer_t timerid);
 
 time_t time(time_t *tloc);
+clock_t clock(void);
+double difftime(time_t time1, time_t time0);
+void tzset(void);
+struct tm *gmtime(const time_t *timer);
+struct tm *gmtime_r(const time_t *restrict timer, struct tm *restrict result);
+struct tm *localtime(const time_t *timer);
+struct tm *localtime_r(const time_t *restrict timer, struct tm *restrict result);
+time_t mktime(struct tm *timeptr);
+time_t timegm(struct tm *timeptr);
+char *asctime(const struct tm *timeptr);
+char *asctime_r(const struct tm *restrict tm, char *restrict buf);
+char *ctime(const time_t *timer);
+char *ctime_r(const time_t *timer, char *buf);
+int timespec_get(struct timespec *ts, int base);
+size_t strftime(
+    char *restrict s,
+    size_t maxsize,
+    const char *restrict format,
+    const struct tm *restrict timeptr
+);
 
 #endif

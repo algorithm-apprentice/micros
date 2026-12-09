@@ -87,6 +87,8 @@ int setegid(gid_t egid);
 int setregid(gid_t rgid, gid_t egid);
 int getgroups(int size, gid_t list[]);
 int setgroups(size_t size, const gid_t *list);
+char *getlogin(void);
+int getlogin_r(char *name, size_t namesize);
 
 unsigned int sleep(unsigned int seconds);
 int usleep(useconds_t usec);
@@ -120,9 +122,9 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _POSIX_SHELL 1
 #define _POSIX_REALTIME_SIGNALS 202405L
 #define _POSIX_ASYNCHRONOUS_IO 202405L
+#define _POSIX_THREAD_SAFE_FUNCTIONS 202405L
 
 /* Explicitly unclaimed or partial optional groups (ADR-0188). */
-#define _POSIX_THREAD_SAFE_FUNCTIONS (-1)
 #define _POSIX_CPUTIME (-1)
 #define _POSIX_THREAD_CPUTIME (-1)
 #define _POSIX_PRIORITIZED_IO (-1)
@@ -201,6 +203,7 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_TIMER_MAX 65
 #define _SC_DELAYTIMER_MAX 66
 #define _SC_TTY_NAME_MAX 67
+#define _SC_TZNAME_MAX 68
 
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2

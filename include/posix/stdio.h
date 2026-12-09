@@ -37,14 +37,22 @@ size_t fwrite(const void *restrict ptr, size_t size, size_t nmemb, FILE *restric
 int fgetc(FILE *stream);
 int getc(FILE *stream);
 int getchar(void);
+int getc_unlocked(FILE *stream);
+int getchar_unlocked(void);
 int ungetc(int c, FILE *stream);
 char *fgets(char *restrict s, int size, FILE *restrict stream);
 
 int fputc(int c, FILE *stream);
 int putc(int c, FILE *stream);
 int putchar(int c);
+int putc_unlocked(int c, FILE *stream);
+int putchar_unlocked(int c);
 int fputs(const char *restrict s, FILE *restrict stream);
 int puts(const char *s);
+
+void flockfile(FILE *file);
+int ftrylockfile(FILE *file);
+void funlockfile(FILE *file);
 
 int fseek(FILE *stream, long offset, int whence);
 int fseeko(FILE *stream, off_t offset, int whence);

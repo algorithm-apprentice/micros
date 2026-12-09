@@ -995,6 +995,364 @@ fd_cleanup:
     return spawned == CEILING_WORKERS && main_fenv_ok && gate.fenv_failures == 0;
 }
 
+struct sio_lock_test_ctx {
+    FILE *fp;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    int tried;
+    int trylock_failed_ok;
+    int write_ok;
+};
+
+static void *sio_lock_worker(void *arg)
+{
+    struct sio_lock_test_ctx *c = (struct sio_lock_test_ctx *)arg;
+    const char *msg = "BBBB\n";
+    int try_rc = ftrylockfile(c->fp);
+
+    (void)pthread_mutex_lock(&c->mu);
+    c->trylock_failed_ok = (try_rc != 0) ? 1 : 0;
+    c->tried = 1;
+    (void)pthread_cond_signal(&c->cv);
+    (void)pthread_mutex_unlock(&c->mu);
+
+    if (try_rc == 0) {
+        funlockfile(c->fp);
+        return NULL;
+    }
+    flockfile(c->fp);
+    c->write_ok = 1;
+    for (size_t i = 0; msg[i] != '\0'; ++i) {
+        if (putc_unlocked((unsigned char)msg[i], c->fp) == EOF) {
+            c->write_ok = 0;
+        }
+        (void)sched_yield();
+    }
+    if (fflush(c->fp) != 0) {
+        c->write_ok = 0;
+    }
+    funlockfile(c->fp);
+    return NULL;
+}
+
+static __attribute__((noinline)) bool workload_calendar_time_sub(void)
+{
+    struct tm tm;
+    char buf[96];
+    char saved_tz[64];
+    const char *old_tz = getenv("TZ");
+    bool had_old_tz = false;
+    bool ok = false;
+
+    if (old_tz != NULL && strlen(old_tz) < sizeof(saved_tz)) {
+        memcpy(saved_tz, old_tz, strlen(old_tz) + 1U);
+        had_old_tz = true;
+    }
+
+    /* 1. UTC gmtime_r across epoch, leap day 2024, pre-1970, and post-Y2038 */
+    {
+        time_t t0 = 0;
+        time_t t_leap = 1709220600;
+        time_t t_pre = -86400;
+        time_t t_2038 = (time_t)2147483648LL;
+
+        if (
+            gmtime_r(&t0, &tm) != &tm
+            || tm.tm_year != 70 || tm.tm_mon != 0 || tm.tm_mday != 1 || tm.tm_wday != 4
+            || gmtime_r(&t_leap, &tm) != &tm
+            || tm.tm_year != 124 || tm.tm_mon != 1 || tm.tm_mday != 29
+            || tm.tm_hour != 15 || tm.tm_min != 30
+            || gmtime_r(&t_pre, &tm) != &tm
+            || tm.tm_year != 69 || tm.tm_mon != 11 || tm.tm_mday != 31
+            || gmtime_r(&t_2038, &tm) != &tm
+            || tm.tm_year != 138 || tm.tm_mon != 0 || tm.tm_mday != 19
+            || tm.tm_hour != 3 || tm.tm_min != 14 || tm.tm_sec != 8
+        ) {
+            goto restore_tz;
+        }
+    }
+
+    /* 2. POSIX TZ + DST + localtime_r + mktime + difftime + strftime + asctime_r + ctime_r */
+    if (setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1) != 0) {
+        goto restore_tz;
+    }
+    tzset();
+    if (strcmp(tzname[0], "EST") != 0 || strcmp(tzname[1], "EDT") != 0) {
+        goto restore_tz;
+    }
+    {
+        time_t winter = 1768496400; /* 2026-01-15 17:00:00 UTC == 12:00:00 EST */
+        time_t summer = 1783188309; /* 2026-07-04 18:05:09 UTC == 14:05:09 EDT */
+        struct tm mk_in;
+        char asc[32];
+
+        if (
+            localtime_r(&winter, &tm) != &tm
+            || tm.tm_hour != 12 || tm.tm_isdst != 0
+            || strftime(buf, sizeof(buf), "%F %T %Z %z", &tm) == 0
+            || strcmp(buf, "2026-01-15 12:00:00 EST -0500") != 0
+        ) {
+            goto restore_tz;
+        }
+        if (
+            localtime_r(&summer, &tm) != &tm
+            || tm.tm_hour != 14 || tm.tm_min != 5 || tm.tm_sec != 9 || tm.tm_isdst != 1
+            || strftime(buf, sizeof(buf), "%F %T %Z %z %G-W%V", &tm) == 0
+            || strcmp(buf, "2026-07-04 14:05:09 EDT -0400 2026-W27") != 0
+        ) {
+            goto restore_tz;
+        }
+        memset(&mk_in, 0, sizeof(mk_in));
+        mk_in.tm_year = 126;
+        mk_in.tm_mon = 6;
+        mk_in.tm_mday = 4;
+        mk_in.tm_hour = 14;
+        mk_in.tm_min = 4;
+        mk_in.tm_sec = 69; /* normalizes to 14:05:09 */
+        mk_in.tm_isdst = -1;
+        if (
+            mktime(&mk_in) != summer
+            || mk_in.tm_min != 5 || mk_in.tm_sec != 9 || mk_in.tm_isdst != 1
+        ) {
+            goto restore_tz;
+        }
+        if (difftime(summer, winter) != 14691909.0) {
+            goto restore_tz;
+        }
+        if (
+            asctime_r(&mk_in, asc) != asc
+            || strcmp(asc, "Sat Jul  4 14:05:09 2026\n") != 0
+            || ctime_r(&summer, asc) != asc
+            || strcmp(asc, "Sat Jul  4 14:05:09 2026\n") != 0
+            || gmtime(&summer) == NULL
+            || localtime(&summer) == NULL
+            || strcmp(ctime(&summer), "Sat Jul  4 14:05:09 2026\n") != 0
+            || strcmp(asctime(localtime(&summer)), "Sat Jul  4 14:05:09 2026\n") != 0
+        ) {
+            goto restore_tz;
+        }
+        if (clock() == (clock_t)-1) {
+            goto restore_tz;
+        }
+    }
+    ok = true;
+
+restore_tz:
+    if (had_old_tz) {
+        (void)setenv("TZ", saved_tz, 1);
+    } else {
+        (void)unsetenv("TZ");
+    }
+    tzset();
+    return ok;
+}
+
+struct sio_cancel_ctx {
+    FILE *rfp;
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    int started;
+};
+
+static void *sio_cancel_reader(void *arg)
+{
+    struct sio_cancel_ctx *c = (struct sio_cancel_ctx *)arg;
+    char line[32];
+
+    (void)pthread_mutex_lock(&c->mu);
+    c->started = 1;
+    (void)pthread_cond_signal(&c->cv);
+    (void)pthread_mutex_unlock(&c->mu);
+    (void)fgets(line, (int)sizeof(line), c->rfp);
+    return NULL;
+}
+
+static __attribute__((noinline)) bool workload_stdio_cancel_unlock_sub(void)
+{
+    int pfd[2] = {-1, -1};
+    FILE *rfp = NULL;
+    struct sio_cancel_ctx cctx;
+    pthread_t th;
+    void *ret = NULL;
+    bool ok = false;
+
+    if (pipe(pfd) != 0) {
+        return false;
+    }
+    rfp = fdopen(pfd[0], "r");
+    if (rfp == NULL) {
+        (void)close(pfd[0]);
+        (void)close(pfd[1]);
+        return false;
+    }
+    memset(&cctx, 0, sizeof(cctx));
+    cctx.rfp = rfp;
+    if (pthread_mutex_init(&cctx.mu, NULL) != 0) {
+        (void)fclose(rfp);
+        (void)close(pfd[1]);
+        return false;
+    }
+    if (pthread_cond_init(&cctx.cv, NULL) != 0) {
+        (void)pthread_mutex_destroy(&cctx.mu);
+        (void)fclose(rfp);
+        (void)close(pfd[1]);
+        return false;
+    }
+    if (pthread_create(&th, NULL, sio_cancel_reader, &cctx) == 0) {
+        (void)pthread_mutex_lock(&cctx.mu);
+        while (cctx.started == 0) {
+            (void)pthread_cond_wait(&cctx.cv, &cctx.mu);
+        }
+        (void)pthread_mutex_unlock(&cctx.mu);
+        while (ftrylockfile(rfp) == 0) {
+            funlockfile(rfp);
+            (void)sched_yield();
+        }
+        if (
+            pthread_cancel(th) == 0
+            && pthread_join(th, &ret) == 0
+            && ret == PTHREAD_CANCELED
+            && fflush(NULL) == 0
+        ) {
+            ok = true;
+        }
+    }
+    (void)pthread_cond_destroy(&cctx.cv);
+    (void)pthread_mutex_destroy(&cctx.mu);
+    if (fclose(rfp) != 0) {
+        ok = false;
+    }
+    (void)close(pfd[1]);
+    return ok;
+}
+
+static __attribute__((noinline)) bool workload_stdio_lock_and_tsf_sub(const char *scratch_dir)
+{
+    char path[128];
+    FILE *fp;
+    struct sio_lock_test_ctx ctx;
+    pthread_t th;
+    bool ok = false;
+
+    if (
+        !check_posix_option(_SC_THREAD_SAFE_FUNCTIONS, _POSIX_THREAD_SAFE_FUNCTIONS)
+        || sysconf(_SC_THREAD_SAFE_FUNCTIONS) < 200809L
+        || !check_posix_limit_at_least(_SC_TZNAME_MAX, _POSIX_TZNAME_MAX)
+    ) {
+        return false;
+    }
+
+    /* 1. rand_r determinism across independent seeds */
+    {
+        unsigned int s1 = 12345U;
+        unsigned int s2 = 12345U;
+        unsigned int s3 = 54321U;
+        int a1 = rand_r(&s1);
+        int a2 = rand_r(&s1);
+        int b1 = rand_r(&s2);
+        int b2 = rand_r(&s2);
+        int c1 = rand_r(&s3);
+
+        if (a1 != b1 || a2 != b2 || a1 < 0 || a1 > RAND_MAX || c1 < 0 || c1 > RAND_MAX) {
+            return false;
+        }
+    }
+
+    /* 2. getlogin_r (ERANGE on 0-byte and 1-byte buffers + non-empty name when login context exists) */
+    {
+        char tiny[1];
+        char lname[LOGIN_NAME_MAX];
+        int rc_zero = getlogin_r(tiny, 0);
+        int rc_small = getlogin_r(tiny, sizeof(tiny));
+        int rc_ok = getlogin_r(lname, sizeof(lname));
+
+        if (rc_ok == 0) {
+            if (lname[0] == '\0' || rc_zero != ERANGE || rc_small != ERANGE) {
+                return false;
+            }
+        } else if (rc_ok != ENXIO && rc_ok != ENOENT && rc_ok != ENOTTY) {
+            return false;
+        }
+    }
+
+    /* 3. Recursive flockfile/ftrylockfile/funlockfile + cross-thread non-interleaving + *_unlocked */
+    (void)snprintf(path, sizeof(path), "%s/sio_%ld.txt", scratch_dir, (long)getpid());
+    fp = fopen(path, "w+");
+    if (fp == NULL) {
+        return false;
+    }
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.fp = fp;
+    if (pthread_mutex_init(&ctx.mu, NULL) != 0) {
+        (void)fclose(fp);
+        (void)unlink(path);
+        return false;
+    }
+    if (pthread_cond_init(&ctx.cv, NULL) != 0) {
+        (void)pthread_mutex_destroy(&ctx.mu);
+        (void)fclose(fp);
+        (void)unlink(path);
+        return false;
+    }
+
+    flockfile(fp);
+    if (ftrylockfile(fp) != 0) {
+        funlockfile(fp);
+        goto sio_cleanup;
+    }
+    if (pthread_create(&th, NULL, sio_lock_worker, &ctx) != 0) {
+        funlockfile(fp);
+        funlockfile(fp);
+        goto sio_cleanup;
+    }
+    (void)pthread_mutex_lock(&ctx.mu);
+    while (ctx.tried == 0) {
+        (void)pthread_cond_wait(&ctx.cv, &ctx.mu);
+    }
+    (void)pthread_mutex_unlock(&ctx.mu);
+
+    {
+        const char *msg = "AAAA\n";
+
+        for (size_t i = 0; msg[i] != '\0'; ++i) {
+            if (putc_unlocked((unsigned char)msg[i], fp) == EOF) {
+                funlockfile(fp);
+                funlockfile(fp);
+                (void)pthread_join(th, NULL);
+                goto sio_cleanup;
+            }
+            (void)sched_yield();
+        }
+        (void)fflush(fp);
+    }
+    /* Release both recursive acquisitions so worker can acquire fp! */
+    funlockfile(fp);
+    funlockfile(fp);
+    (void)pthread_join(th, NULL);
+
+    if (ctx.trylock_failed_ok != 0 && ctx.write_ok != 0) {
+        char got[16];
+        size_t n = 0;
+        int ch;
+
+        rewind(fp);
+        flockfile(fp);
+        while (n + 1U < sizeof(got) && (ch = getc_unlocked(fp)) != EOF) {
+            got[n++] = (char)ch;
+        }
+        funlockfile(fp);
+        got[n] = '\0';
+        ok = (strcmp(got, "AAAA\nBBBB\n") == 0);
+    }
+
+sio_cleanup:
+    (void)pthread_cond_destroy(&ctx.cv);
+    (void)pthread_mutex_destroy(&ctx.mu);
+    (void)fclose(fp);
+    (void)unlink(path);
+    return ok;
+}
+
 int main(void)
 {
     const char *scratch_dir = getenv("TMPDIR");
@@ -1016,6 +1374,18 @@ int main(void)
     }
     if (!workload_minimum_ceilings()) {
         (void)fprintf(stderr, "workload_minimum_ceilings failed\n");
+        return 1;
+    }
+    if (!workload_calendar_time_sub()) {
+        (void)fprintf(stderr, "workload_calendar_time_sub failed\n");
+        return 1;
+    }
+    if (!workload_stdio_lock_and_tsf_sub(scratch_dir)) {
+        (void)fprintf(stderr, "workload_stdio_lock_and_tsf_sub failed\n");
+        return 1;
+    }
+    if (!workload_stdio_cancel_unlock_sub()) {
+        (void)fprintf(stderr, "workload_stdio_cancel_unlock_sub failed\n");
         return 1;
     }
     (void)printf("MICROS_POSIX_CONFORMANCE_WORKLOAD_PASS\n");

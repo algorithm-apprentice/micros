@@ -38,6 +38,7 @@ void (*micros_posix_mman_exit_hook)(void);
 void (*micros_posix_time_atfork_child_hook)(void);
 void (*micros_posix_mq_atfork_child_hook)(void);
 void (*micros_posix_aio_atfork_child_hook)(void);
+void (*micros_posix_stdio_atfork_child_hook)(void);
 const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
 
 struct micros_application_client *micros_posix_acquire_client(int *slot_out)

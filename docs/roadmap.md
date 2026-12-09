@@ -265,7 +265,16 @@ and VFS descriptor capacity to 32 (with 32-bit VFS poll masks), `_SC_CHILD_MAX`
 to 48, `SEM_NSEMS_MAX` to 256, `PTHREAD_KEYS_MAX` to 128 (lazy per-thread TLS),
 `PTHREAD_THREADS_MAX` to 64, and `HOST_NAME_MAX` to 255
 ([ADR-0193](adr/0193-posix-minimum-ceilings-and-32-descriptor-vfs-poll.md),
-`vfs-core`, `posix-conformance-workload`, `test-qemu-posix-conformance`).
+`vfs-core`, `posix-conformance-workload`, `test-qemu-posix-conformance`). The
+sixth post-matrix closure closes `NYI-04` with portable calendar broken-down
+time and POSIX `TZ` evaluation (`struct tm`, `tzset`, `gmtime`/`gmtime_r`,
+`localtime`/`localtime_r`, `mktime`/`timegm`, `strftime`, `asctime`/`ctime`,
+`difftime`, `clock`, `timespec_get`), cancellation-safe recursive `<stdio.h>`
+stream locking (`flockfile`/`ftrylockfile`/`funlockfile`/`*_unlocked`),
+`rand_r`, `getlogin`/`getlogin_r`, and `_POSIX_THREAD_SAFE_FUNCTIONS = 202405L`
+(`TSF` complete)
+([ADR-0194](adr/0194-posix-calendar-time-stdio-locking-and-thread-safe-functions.md),
+`posix-time`, `posix-conformance-workload`, `test-qemu-posix-conformance`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
@@ -274,7 +283,7 @@ to 48, `SEM_NSEMS_MAX` to 256, `PTHREAD_KEYS_MAX` to 128 (lazy per-thread TLS),
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, Milestone 9 POSIX System Interfaces, 3 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)); full ADR-0081 complete-POSIX exit awaits remaining `NYI-04`, `NYI-06`, and `NYI-07` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, Milestone 9 POSIX System Interfaces, 3 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)); full ADR-0081 complete-POSIX exit awaits remaining `NYI-06` and `NYI-07` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

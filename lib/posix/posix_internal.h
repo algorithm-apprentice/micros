@@ -12,6 +12,8 @@
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
 
+struct __micros_pthread_cleanup_node;
+
 struct micros_posix_pthread_hooks {
     int *(*errno_location)(void);
     void (*testcancel)(void);
@@ -40,6 +42,12 @@ struct micros_posix_pthread_hooks {
     );
     bool (*cancel_pending)(void);
     uint64_t (*thread_key_hook)(void);
+    void (*cleanup_push)(
+        struct __micros_pthread_cleanup_node *node,
+        void (*routine)(void *),
+        void *arg
+    );
+    void (*cleanup_pop)(struct __micros_pthread_cleanup_node *node, int execute);
 };
 
 extern struct micros_posix_allocator micros_posix_heap;
@@ -50,6 +58,7 @@ extern void (*micros_posix_mman_exit_hook)(void);
 extern void (*micros_posix_time_atfork_child_hook)(void);
 extern void (*micros_posix_mq_atfork_child_hook)(void);
 extern void (*micros_posix_aio_atfork_child_hook)(void);
+extern void (*micros_posix_stdio_atfork_child_hook)(void);
 extern const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
 
 struct micros_fenv_state;
