@@ -3,6 +3,7 @@
 
 #include "lib/spawn/spawn_request.h"
 #include "micros/bounded_sort.h"
+#include "micros/endpoint.h"
 
 struct pm_snapshot_entry {
     uint16_t slot;
@@ -282,5 +283,226 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
         );
     }
     *record_count = count;
+    return MICROS_PM_MODEL_OK;
+}
+
+static const struct micros_kernel_process_info *pm_find_kernel_proc(
+    const struct micros_kernel_system_snapshot *ksnap,
+    uint32_t endpoint
+)
+{
+    if (ksnap == NULL || endpoint == MICROS_ENDPOINT_NONE) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < ksnap->record_count; ++i) {
+        if (ksnap->records[i].endpoint == endpoint) {
+            return &ksnap->records[i];
+        }
+    }
+    return NULL;
+}
+
+static void pm_write_system_record(
+    uint8_t *bytes,
+    uint32_t state,
+    uint32_t flags,
+    uint32_t pid,
+    uint32_t ppid,
+    uint32_t pgid,
+    uint32_t uid,
+    uint32_t endpoint,
+    uint8_t priority,
+    uint8_t thread_count,
+    uint8_t profile,
+    uint32_t cpu_ms,
+    uint32_t rss_kib,
+    const uint8_t *cmd,
+    uint8_t cmd_len
+)
+{
+    uint8_t len = cmd_len > MICROS_PM_SYSTEM_COMMAND_CAPACITY
+        ? MICROS_PM_SYSTEM_COMMAND_CAPACITY : cmd_len;
+
+    pm_snapshot_write_u32(&bytes[0], MICROS_PM_SYSTEM_RECORD_VERSION);
+    pm_snapshot_write_u32(&bytes[4], MICROS_PM_SYSTEM_RECORD_SIZE);
+    pm_snapshot_write_u32(&bytes[8], state);
+    pm_snapshot_write_u32(&bytes[12], flags);
+    pm_snapshot_write_u32(&bytes[16], pid);
+    pm_snapshot_write_u32(&bytes[20], ppid);
+    pm_snapshot_write_u32(&bytes[24], pgid);
+    pm_snapshot_write_u32(&bytes[28], uid);
+    pm_snapshot_write_u32(&bytes[32], endpoint);
+    bytes[36] = priority;
+    bytes[37] = thread_count;
+    bytes[38] = profile;
+    bytes[39] = len;
+    pm_snapshot_write_u32(&bytes[40], cpu_ms);
+    pm_snapshot_write_u32(&bytes[44], rss_kib);
+    for (uint8_t i = 0; i < len; ++i) {
+        bytes[48 + i] = cmd[i];
+    }
+}
+
+enum micros_pm_model_error micros_pm_system_snapshot_build(
+    const struct micros_pm_table *table,
+    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE],
+    uint32_t *record_count
+)
+{
+    struct pm_snapshot_entry entries[MICROS_PM_PROCESS_RECORD_CAPACITY];
+    uint32_t pm_count = 0;
+    uint32_t out_count = 0;
+
+    if (table == NULL || kernel_snapshot == NULL || page == NULL || record_count == NULL) {
+        return MICROS_PM_MODEL_ERROR_ARGUMENT;
+    }
+    if (
+        micros_pm_table_validate_metadata(table) != MICROS_PM_MODEL_OK
+        || kernel_snapshot->version != MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION
+        || kernel_snapshot->size != MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
+        || kernel_snapshot->record_count > MICROS_KERNEL_SYSTEM_SNAPSHOT_CAPACITY
+    ) {
+        return MICROS_PM_MODEL_ERROR_INVARIANT;
+    }
+
+    for (size_t index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
+        const struct micros_pm_process_record *record = &table->records[index];
+
+        if (!pm_validation_record_is_valid(table, (uint16_t)index, record)) {
+            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        }
+        if (
+            record->state != MICROS_PM_PROCESS_RUNNING
+            && record->state != MICROS_PM_PROCESS_ZOMBIE
+        ) {
+            continue;
+        }
+        if (
+            pm_count == MICROS_PM_PROCESS_RECORD_CAPACITY
+            || !micros_pm_command_name_validate(&record->command)
+            || !pm_snapshot_parent_pid(
+                table, (uint16_t)index, record, &entries[pm_count].parent_pid
+            )
+        ) {
+            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        }
+        entries[pm_count].slot = (uint16_t)index;
+        entries[pm_count].reserved0 = 0;
+        entries[pm_count].reserved1 = 0;
+        ++pm_count;
+    }
+    if (
+        micros_bounded_sort(
+            entries, pm_count, sizeof(entries[0]), pm_snapshot_compare_entries, (void *)table
+        ) != MICROS_BOUNDED_SORT_OK
+    ) {
+        return MICROS_PM_MODEL_ERROR_INVARIANT;
+    }
+
+    pm_common_zero_bytes(page, MICROS_PM_PROCESS_LIST_BUFFER_SIZE);
+
+    /* 1. Emit live kernel/bootstrap system services (non-application profiles) first. */
+    for (
+        uint32_t i = 0;
+        i < kernel_snapshot->record_count && out_count < MICROS_PM_PROCESS_RECORD_CAPACITY;
+        ++i
+    ) {
+        const struct micros_kernel_process_info *krec = &kernel_snapshot->records[i];
+        static const uint8_t fallback_name[3] = {'s', 'v', 'c'};
+        uint32_t kstate;
+        uint32_t kflags;
+
+        if (krec->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+            continue;
+        }
+        kstate = (krec->ready_linked != 0 || krec->runtime_flags == 0)
+            ? MICROS_PM_PROCESS_PUBLIC_RUNNING
+            : MICROS_PM_PROCESS_PUBLIC_SLEEPING;
+        kflags = MICROS_PM_PROCESS_FLAG_SERVICE
+            | (krec->ready_linked != 0 ? MICROS_PM_PROCESS_FLAG_READY : 0);
+        pm_write_system_record(
+            &page[out_count * MICROS_PM_SYSTEM_RECORD_SIZE],
+            kstate,
+            kflags,
+            0,
+            0,
+            0,
+            0,
+            krec->endpoint,
+            krec->priority,
+            krec->thread_count,
+            (uint8_t)krec->privilege_profile,
+            krec->cpu_ms,
+            krec->rss_kib,
+            krec->name_length != 0 ? krec->name : fallback_name,
+            krec->name_length != 0 ? krec->name_length : 3U
+        );
+        ++out_count;
+    }
+
+    /* 2. Emit PM-owned user applications enriched with live kernel attributes. */
+    for (
+        uint32_t i = 0;
+        i < pm_count && out_count < MICROS_PM_PROCESS_RECORD_CAPACITY;
+        ++i
+    ) {
+        const struct micros_pm_process_record *rec = &table->records[entries[i].slot];
+        const struct micros_kernel_process_info *krec =
+            rec->state == MICROS_PM_PROCESS_RUNNING
+                ? pm_find_kernel_proc(kernel_snapshot, rec->endpoint)
+                : NULL;
+        uint32_t ustate;
+        uint32_t uflags = 0;
+        uint8_t prio = 0;
+        uint8_t tcount = 0;
+        uint32_t cpu_ms = 0;
+        uint32_t rss_kib = 0;
+
+        if (rec->reaper) {
+            uflags |= MICROS_PM_PROCESS_FLAG_REAPER;
+        }
+        if (rec->has_ctty) {
+            uflags |= MICROS_PM_PROCESS_FLAG_TTY;
+        }
+        if (rec->state == MICROS_PM_PROCESS_ZOMBIE) {
+            ustate = MICROS_PM_PROCESS_PUBLIC_ZOMBIE;
+        } else if ((rec->signals.flags & MICROS_PM_SIGNAL_FLAG_STOPPED) != 0) {
+            ustate = MICROS_PM_PROCESS_PUBLIC_STOPPED;
+        } else if (krec != NULL && krec->ready_linked == 0 && krec->runtime_flags != 0) {
+            ustate = MICROS_PM_PROCESS_PUBLIC_SLEEPING;
+        } else {
+            ustate = MICROS_PM_PROCESS_PUBLIC_RUNNING;
+        }
+        if (krec != NULL) {
+            if (krec->ready_linked != 0) {
+                uflags |= MICROS_PM_PROCESS_FLAG_READY;
+            }
+            prio = krec->priority;
+            tcount = krec->thread_count;
+            cpu_ms = krec->cpu_ms;
+            rss_kib = krec->rss_kib;
+        }
+        pm_write_system_record(
+            &page[out_count * MICROS_PM_SYSTEM_RECORD_SIZE],
+            ustate,
+            uflags,
+            (uint32_t)rec->pid,
+            (uint32_t)entries[i].parent_pid,
+            (uint32_t)rec->pgid,
+            rec->euid,
+            rec->endpoint,
+            prio,
+            tcount,
+            MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            cpu_ms,
+            rss_kib,
+            rec->command.bytes,
+            (uint8_t)rec->command.length
+        );
+        ++out_count;
+    }
+
+    *record_count = out_count;
     return MICROS_PM_MODEL_OK;
 }

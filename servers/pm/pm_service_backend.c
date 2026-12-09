@@ -183,6 +183,22 @@ static micros_runtime_result_t service_backend_system_shutdown(
     return micros_pm_control_shutdown(mode);
 }
 
+static micros_runtime_result_t service_backend_query_load(
+    void *context, struct micros_load_info *info_out
+)
+{
+    (void)context;
+    return micros_pm_control_query_load(info_out);
+}
+
+static micros_runtime_result_t service_backend_system_snapshot(
+    void *context, struct micros_kernel_system_snapshot *snapshot_out
+)
+{
+    (void)context;
+    return micros_pm_control_system_snapshot(snapshot_out);
+}
+
 static micros_runtime_result_t service_backend_grant_create(
     void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
     uint32_t permissions, micros_grant_t *grant
@@ -257,6 +273,8 @@ const struct micros_pm_coordinator_backend *pm_service_backend_get(void)
         .trace_mem = service_backend_trace_mem,
         .trace_resume = service_backend_trace_resume,
         .system_shutdown = service_backend_system_shutdown,
+        .query_load = service_backend_query_load,
+        .system_snapshot = service_backend_system_snapshot,
         .grant_create = service_backend_grant_create,
         .grant_revoke = service_backend_grant_revoke,
         .grant_copy_from = service_backend_grant_copy,

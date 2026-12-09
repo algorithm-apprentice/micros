@@ -529,6 +529,19 @@ static bool rs_backend_sched_stop(
         || res == MICROS_SCHED_RESULT_NOT_FOUND;
 }
 
+static bool rs_backend_copy_to_caller(
+    void *context,
+    micros_endpoint_t caller,
+    micros_grant_t grant,
+    const void *src,
+    size_t length
+)
+{
+    (void)context;
+    return micros_runtime_grant_copy_to(caller, grant, 0, (uintptr_t)src, length)
+        == MICROS_SYSCALL_ABI_OK;
+}
+
 static void rs_backend_notify_dependency(
     void *context,
     micros_endpoint_t subscriber,
@@ -549,6 +562,7 @@ void micros_service_main(void)
     const struct micros_rs_backend backend = {
         .context = &env,
         .copy_label_from_caller = rs_backend_copy_label,
+        .copy_to_caller = rs_backend_copy_to_caller,
         .ds_publish_endpoint = rs_backend_ds_publish_endpoint,
         .ds_publish_u64 = rs_backend_ds_publish_u64,
         .ds_unpublish = rs_backend_ds_unpublish,

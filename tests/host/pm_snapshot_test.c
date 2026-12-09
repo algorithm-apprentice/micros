@@ -218,10 +218,115 @@ static bool test_process_list_protocol(void)
     return true;
 }
 
+static bool test_system_snapshot_merge_and_load_protocol(void)
+{
+    struct micros_pm_table table;
+    struct micros_pm_process_handle init;
+    struct micros_kernel_system_snapshot ksnap;
+    uint8_t page[MICROS_PM_PROCESS_LIST_BUFFER_SIZE];
+    uint32_t count = 0;
+    struct micros_ipc_message msg;
+    struct micros_pm_request req;
+    const struct micros_pm_system_snapshot_record *recs;
+
+    EXPECT_TRUE(pm_test_initialize_running_init(&table, &init));
+    memset(&ksnap, 0, sizeof(ksnap));
+    ksnap.version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
+    ksnap.size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
+    ksnap.record_count = 3;
+    ksnap.records[0].endpoint = UINT32_C(0x00001001);
+    ksnap.records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_VM;
+    ksnap.records[0].priority = 2;
+    ksnap.records[0].thread_count = 1;
+    ksnap.records[0].ready_linked = 0;
+    ksnap.records[0].runtime_flags = MICROS_THREAD_RTS_IPC_RECEIVE;
+    ksnap.records[0].rss_kib = 96;
+    ksnap.records[0].name_length = 2;
+    memcpy(ksnap.records[0].name, "vm", 2);
+
+    ksnap.records[1].endpoint = UINT32_C(0x00001002);
+    ksnap.records[1].privilege_profile = MICROS_PRIVILEGE_PROFILE_PM;
+    ksnap.records[1].priority = 3;
+    ksnap.records[1].thread_count = 1;
+    ksnap.records[1].ready_linked = 1;
+    ksnap.records[1].cpu_ms = 12;
+    ksnap.records[1].rss_kib = 128;
+    ksnap.records[1].name_length = 2;
+    memcpy(ksnap.records[1].name, "pm", 2);
+
+    ksnap.records[2].endpoint = table.records[init.slot].endpoint;
+    ksnap.records[2].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
+    ksnap.records[2].priority = 7;
+    ksnap.records[2].thread_count = 1;
+    ksnap.records[2].ready_linked = 1;
+    ksnap.records[2].cpu_ms = 5;
+    ksnap.records[2].rss_kib = 32;
+
+    EXPECT_TRUE(
+        micros_pm_system_snapshot_build(&table, &ksnap, page, &count) == MICROS_PM_MODEL_OK
+        && count == 3
+    );
+    recs = (const struct micros_pm_system_snapshot_record *)page;
+    EXPECT_TRUE(
+        recs[0].pid == 0
+        && (recs[0].flags & MICROS_PM_PROCESS_FLAG_SERVICE) != 0
+        && recs[0].state == MICROS_PM_PROCESS_PUBLIC_SLEEPING
+        && recs[0].rss_kib == 96
+        && recs[0].command_length == 2
+        && memcmp(recs[0].command, "vm", 2) == 0
+        && recs[1].pid == 0
+        && recs[1].state == MICROS_PM_PROCESS_PUBLIC_RUNNING
+        && (recs[1].flags & MICROS_PM_PROCESS_FLAG_READY) != 0
+        && recs[1].cpu_ms == 12
+        && recs[2].pid == 1
+        && (recs[2].flags & (MICROS_PM_PROCESS_FLAG_REAPER | MICROS_PM_PROCESS_FLAG_READY))
+            == (MICROS_PM_PROCESS_FLAG_REAPER | MICROS_PM_PROCESS_FLAG_READY)
+        && recs[2].priority == 7
+        && recs[2].cpu_ms == 5
+        && recs[2].rss_kib == 32
+        && recs[2].command_length == table.records[init.slot].command.length
+        && memcmp(recs[2].command, table.records[init.slot].command.bytes, recs[2].command_length) == 0
+    );
+
+    /* PROCESS_LIST with SYSTEM flag decodes cleanly, unknown flag rejected */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = table.records[init.slot].endpoint;
+    msg.type = MICROS_PM_MESSAGE_PROCESS_LIST;
+    msg.reply_token = 5;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[4], MICROS_PM_PROCESS_LIST_FLAG_SYSTEM);
+    pm_test_write_u32_le(&msg.payload[8], 7);
+    pm_test_write_u32_le(&msg.payload[12], MICROS_PM_PROCESS_LIST_BUFFER_SIZE);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &req) == MICROS_PM_PROTOCOL_OK
+        && req.flags == MICROS_PM_PROCESS_LIST_FLAG_SYSTEM
+    );
+    pm_test_write_u32_le(&msg.payload[4], 2);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &req) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    /* LOAD_INFO decodes cleanly and validates size/grant */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = table.records[init.slot].endpoint;
+    msg.type = MICROS_PM_MESSAGE_LOAD_INFO;
+    msg.reply_token = 6;
+    pm_test_write_u32_le(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    pm_test_write_u32_le(&msg.payload[8], 9);
+    pm_test_write_u32_le(&msg.payload[12], MICROS_LOAD_INFO_SIZE);
+    EXPECT_TRUE(
+        micros_pm_decode_request(&msg, &req) == MICROS_PM_PROTOCOL_OK
+        && req.grant == 9
+        && req.request_size == MICROS_LOAD_INFO_SIZE
+    );
+    pm_test_write_u32_le(&msg.payload[12], 128);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &req) == MICROS_PM_PROTOCOL_MALFORMED);
+    return true;
+}
+
 bool test_process_snapshot_contract(void)
 {
     return test_command_name()
         && test_snapshot_rows()
         && test_snapshot_busy_is_atomic()
-        && test_process_list_protocol();
+        && test_process_list_protocol()
+        && test_system_snapshot_merge_and_load_protocol();
 }

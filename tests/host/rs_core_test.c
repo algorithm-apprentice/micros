@@ -850,6 +850,74 @@ static bool test_rs_shutdown_reverse_dependency_and_auth(void)
     return true;
 }
 
+static struct micros_rs_service_info mock_rs_listed[MICROS_RS_SERVICE_CAPACITY];
+static size_t mock_rs_listed_bytes;
+
+static bool mock_rs_copy_to_caller(
+    void *ctx, micros_endpoint_t caller, micros_grant_t grant, const void *src, size_t len
+)
+{
+    (void)ctx;
+    (void)caller;
+    (void)grant;
+    if (len > sizeof(mock_rs_listed)) {
+        return false;
+    }
+    memcpy(mock_rs_listed, src, len);
+    mock_rs_listed_bytes = len;
+    return true;
+}
+
+static bool test_rs_list_services(void)
+{
+    struct micros_rs_state st;
+    struct mock_rs_env env;
+    struct micros_rs_backend backend;
+    struct micros_ipc_message req;
+    struct micros_ipc_message rep;
+    micros_endpoint_t rs_ep = make_ep(7, 1);
+    micros_endpoint_t admin_ep = make_ep(3, 1);
+    micros_endpoint_t blk_ep = make_ep(8, 1);
+    micros_endpoint_t mfs_ep = make_ep(9, 1);
+
+    memset(&env, 0, sizeof(env));
+    env.rs_ep = rs_ep;
+    backend = make_backend(&env);
+    backend.copy_to_caller = mock_rs_copy_to_caller;
+    EXPECT_TRUE(micros_rs_state_initialize(&st, rs_ep, admin_ep));
+
+    env.grant_label = "blk";
+    req = make_up(admin_ep, 3, blk_ep, MICROS_RS_POLICY_DISCARD, 1, 5, 6, 20000, 0);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    env.grant_label = "mfs";
+    req = make_up(admin_ep, 3, mfs_ep, MICROS_RS_POLICY_PRESERVE, 2, 6, 7, 30000, 0);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+
+    mock_rs_listed_bytes = 0;
+    memset(mock_rs_listed, 0, sizeof(mock_rs_listed));
+    memset(&req, 0, sizeof(req));
+    req.source = admin_ep;
+    req.type = MICROS_RS_MESSAGE_LIST;
+    write_u32(&req.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    write_u32(&req.payload[8], 1);
+    write_u32(&req.payload[12], 8 * MICROS_RS_SERVICE_INFO_SIZE);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_OK);
+    EXPECT_TRUE(read_u32(&rep.payload[32]) == 2);
+    EXPECT_TRUE(mock_rs_listed_bytes == 2 * MICROS_RS_SERVICE_INFO_SIZE);
+    EXPECT_TRUE(mock_rs_listed[0].endpoint == blk_ep && strcmp(mock_rs_listed[0].label, "blk") == 0);
+    EXPECT_TRUE(mock_rs_listed[1].endpoint == mfs_ep && strcmp(mock_rs_listed[1].label, "mfs") == 0);
+
+    /* Unaligned buffer size rejected */
+    write_u32(&req.payload[12], 10);
+    micros_rs_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(reply_res(&rep) == MICROS_RS_RESULT_MALFORMED);
+    return true;
+}
+
 int main(void)
 {
     if (
@@ -858,6 +926,7 @@ int main(void)
         || !test_ready_rollback_and_preserve_restart_no_redundant_republish()
         || !test_dead_dependency_subscriber_purged_and_densely_packed()
         || !test_rs_shutdown_reverse_dependency_and_auth()
+        || !test_rs_list_services()
     ) {
         return 1;
     }

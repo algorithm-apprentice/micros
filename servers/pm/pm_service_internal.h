@@ -86,6 +86,14 @@ pm_service_serve_process_list(
     const struct micros_ipc_message *request,
     struct micros_ipc_message *reply
 );
+enum micros_pm_coordinator_response_kind
+pm_service_serve_load_info(
+    struct pm_service_context *context,
+    const struct micros_pm_coordinator_backend *backend,
+    void *backend_context,
+    const struct micros_ipc_message *request,
+    struct micros_ipc_message *reply
+);
 #endif
 #ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
 _Noreturn void pm_service_run_scratch_preemption_test(

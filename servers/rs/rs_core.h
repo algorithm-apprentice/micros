@@ -70,6 +70,13 @@ struct micros_rs_backend {
         uint8_t *dst,
         size_t length
     );
+    bool (*copy_to_caller)(
+        void *context,
+        micros_endpoint_t caller,
+        micros_grant_t grant,
+        const void *src,
+        size_t length
+    );
     bool (*ds_publish_endpoint)(
         void *context,
         const char *key,

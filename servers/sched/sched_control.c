@@ -70,3 +70,22 @@ micros_runtime_result_t micros_sched_control_detach_syscall(void)
         MICROS_SYSCALL_ABI_SCHED_CONTROL
     );
 }
+
+micros_runtime_result_t micros_sched_control_query_load_syscall(
+    struct micros_load_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return micros_runtime_raw_syscall(
+        MICROS_SCHED_CONTROL_QUERY_LOAD,
+        (uintptr_t)info_out,
+        sizeof(*info_out),
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_SCHED_CONTROL
+    );
+}
