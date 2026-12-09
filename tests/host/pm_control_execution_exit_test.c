@@ -1573,11 +1573,11 @@ static bool test_trace_and_rusage_lifecycle(
             ) == MICROS_PM_CONTROL_OK
             && micros_pm_control_system_snapshot_fill(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                false, manifest_entries, bindings, 1, 99999, &sys_snap
+                &context->ownership, false, manifest_entries, bindings, 1, 99999, &sys_snap
             ) == MICROS_PM_CONTROL_ERROR_STATE
             && micros_pm_control_system_snapshot_fill(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
-                true, manifest_entries, bindings, 1, 99999, &sys_snap
+                &context->ownership, true, manifest_entries, bindings, 1, 99999, &sys_snap
             ) == MICROS_PM_CONTROL_OK
             && sys_snap.version == MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION
             && sys_snap.size == MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
@@ -1588,11 +1588,12 @@ static bool test_trace_and_rusage_lifecycle(
             if (sys_snap.records[i].endpoint == context->control.endpoint) {
                 found_pm = sys_snap.records[i].name_length == 2
                     && memcmp(sys_snap.records[i].name, "pm", 2) == 0
-                    && sys_snap.records[i].rss_kib == 48;
+                    && sys_snap.records[i].rss_kib >= 48;
             }
             if (sys_snap.records[i].endpoint == child_endpoint) {
                 found_child = sys_snap.records[i].thread_count == 1
-                    && sys_snap.records[i].privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION;
+                    && sys_snap.records[i].privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+                    && sys_snap.records[i].rss_kib > 0;
             }
         }
         EXPECT_TRUE(found_pm && found_child);

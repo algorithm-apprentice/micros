@@ -148,7 +148,18 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
         timer_result == MICROS_TIMER_INTERRUPT_HANDLED
         || timer_result == MICROS_TIMER_INTERRUPT_HANDLED_SPURIOUS
     ) {
-        micros_bootstrap_runtime_check_deadline(riscv_read_time());
+        uint64_t now = riscv_read_time();
+        struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
+
+        micros_bootstrap_runtime_check_deadline(now);
+        /* Sample runnable count BEFORE waking sleeping timers/alarms so idle ticks record 0. */
+        if (objects != NULL) {
+            micros_load_accounting_on_tick(
+                micros_load_accounting_runtime_state(),
+                objects,
+                now
+            );
+        }
     }
     if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
         hart->reschedule_pending = true;

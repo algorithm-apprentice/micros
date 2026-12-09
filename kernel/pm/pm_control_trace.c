@@ -540,11 +540,17 @@ enum micros_pm_control_error micros_pm_control_query_load_preflight(
     return MICROS_PM_CONTROL_OK;
 }
 
+_Static_assert(
+    MICROS_PROCESS_CAPACITY <= MICROS_KERNEL_SYSTEM_SNAPSHOT_CAPACITY,
+    "Kernel system snapshot capacity must cover all process slots"
+);
+
 enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     const struct micros_vm_handoff_state *vm,
+    const struct micros_frame_ownership *ownership,
     bool bootstrap_sealed,
     const struct micros_bootstrap_manifest_entry *manifest_entries,
     const struct micros_bootstrap_binding *bindings,
@@ -602,6 +608,15 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
                 dst->rss_kib = thread->maxrss_kib;
                 dst->voluntary_switches = thread->voluntary_switches;
                 dst->involuntary_switches = thread->involuntary_switches;
+            }
+        }
+        if (ownership != NULL) {
+            uint64_t pages = ownership->process_frames[slot].count
+                + vm->mappings[slot].shared_mapped_count;
+            uint64_t kib = pages > (UINT32_MAX / 4U) ? UINT32_MAX : (pages * 4U);
+
+            if ((uint32_t)kib > dst->rss_kib) {
+                dst->rss_kib = (uint32_t)kib;
             }
         }
         if (manifest_entries != NULL && bindings != NULL) {

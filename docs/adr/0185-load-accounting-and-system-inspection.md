@@ -44,12 +44,13 @@ and strictly gated read-only export mechanisms:
     bounded step count (`<= MICROS_LOAD_HISTORY_SLOTS`), ensuring deterministic
     history rollover and fresh timestamps without spinning.
   - Updates 1-minute, 5-minute, and 15-minute exponentially weighted moving
-    averages in Q16.16 integer fixed-point (`MICROS_LOAD_FIXED_SCALE = 65536`,
-    matching `SI_LOAD_SHIFT = 16`, with zero floating-point operations in the
-    kernel):
-    - `EXP_1 = 65427` (`round(65536 * exp(-0.1 / 60))`)
-    - `EXP_5 = 65514` (`round(65536 * exp(-0.1 / 300))`)
-    - `EXP_15 = 65529` (`round(65536 * exp(-0.1 / 900))`)
+    averages internally in Q32.32 integer fixed-point (eliminating Q16.16
+    steady-state rounding deadzones with zero floating-point operations in the
+    kernel), exporting Q16.16 (`MICROS_LOAD_FIXED_SCALE = 65536`, matching
+    `SI_LOAD_SHIFT = 16`):
+    - `ALPHA_1M_Q32 = 7152317` (`round((1 - exp(-0.1 / 60)) * 2^32)`)
+    - `ALPHA_5M_Q32 = 1431417` (`round((1 - exp(-0.1 / 300)) * 2^32)`)
+    - `ALPHA_15M_Q32 = 477192` (`round((1 - exp(-0.1 / 900)) * 2^32)`)
   - Exports `struct micros_load_info` (256 bytes, `_Static_assert` locked):
     `version`, `size`, `fixed_scale`, `history_capacity`, `current_runnable`
     (live instantaneous sum of `ready_count` across live harts at query time),
@@ -123,8 +124,8 @@ and strictly gated read-only export mechanisms:
     backed by `MICROS_PM_PROCESS_LIST_FLAG_SYSTEM` so `-e`/`-A` exposes live
     bootstrap/system services (`[vm]`, `[pm]`, `[tty]`, `[ramfs]`, `[vfs]`, ...)
     coherently alongside user processes (`init`, `sh`, applications).
-  - `user/posix_utils/pu_sys.c`: adds `uptime` displaying uptime, Q16.16
-    1m/5m/15m load averages, current runnable count, and live process count.
+  - `user/posix_utils/pu_sys.c`: adds `uptime` displaying uptime, live process
+    count, and Q16.16 1m/5m/15m load averages via `sysinfo()`.
 
 ## Consequences
 

@@ -189,6 +189,28 @@ static bool test_history_rollover_and_ewma_convergence(void)
             && load.last_sample_counter == 2300ULL * interval
         );
     }
+
+    /* Q32.32 deadzone regression: steady runnable=1 converges to exact 65536 (1.00) on avg_15m,
+     * and steady runnable=0 decays to exact 0 (0.00) with zero Q16.16 rounding stall! */
+    micros_load_accounting_initialize(&load, 0, interval);
+    for (uint64_t s = 1; s <= 120000; ++s) {
+        micros_load_accounting_record_sample(&load, 1U, s * interval);
+    }
+    EXPECT_TRUE(
+        micros_load_accounting_snapshot(&load, &objects, 120000ULL * interval, &info)
+        && info.avg_1m == MICROS_LOAD_FIXED_SCALE
+        && info.avg_5m == MICROS_LOAD_FIXED_SCALE
+        && info.avg_15m == MICROS_LOAD_FIXED_SCALE
+    );
+    for (uint64_t s = 120001; s <= 240000; ++s) {
+        micros_load_accounting_record_sample(&load, 0U, s * interval);
+    }
+    EXPECT_TRUE(
+        micros_load_accounting_snapshot(&load, &objects, 240000ULL * interval, &info)
+        && info.avg_1m == 0U
+        && info.avg_5m == 0U
+        && info.avg_15m == 0U
+    );
     return true;
 }
 

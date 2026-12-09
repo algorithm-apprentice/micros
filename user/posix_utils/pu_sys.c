@@ -6,7 +6,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__has_include)
+#if __has_include(<sys/sysinfo.h>)
+#define PU_HAVE_SYSINFO 1
 #include <sys/sysinfo.h>
+#endif
+#elif defined(__linux__) || defined(__riscv)
+#define PU_HAVE_SYSINFO 1
+#include <sys/sysinfo.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -262,6 +270,7 @@ int pu_cmd_false(int argc, char **argv)
     return 1;
 }
 
+#ifdef PU_HAVE_SYSINFO
 static void pu_format_load_q16(unsigned long fixed, unsigned long *whole_out, unsigned long *frac_out)
 {
     unsigned long scale = 1UL << SI_LOAD_SHIFT;
@@ -276,28 +285,46 @@ static void pu_format_load_q16(unsigned long fixed, unsigned long *whole_out, un
     *whole_out = whole;
     *frac_out = frac;
 }
+#endif
 
 int pu_cmd_uptime(int argc, char **argv)
 {
-    struct sysinfo si;
-    unsigned long w1, f1, w5, f5, w15, f15;
-
     if (argc > 1) {
         (void)fprintf(stderr, "uptime: extra operand '%s'\n", argv[1]);
         return 1;
     }
-    if (sysinfo(&si) != 0) {
-        (void)fprintf(stderr, "uptime: sysinfo failed\n");
-        return 1;
+#ifdef PU_HAVE_SYSINFO
+    {
+        struct sysinfo si;
+        unsigned long w1, f1, w5, f5, w15, f15;
+
+        if (sysinfo(&si) != 0) {
+            (void)fprintf(stderr, "uptime: sysinfo failed\n");
+            return 1;
+        }
+        pu_format_load_q16(si.loads[0], &w1, &f1);
+        pu_format_load_q16(si.loads[1], &w5, &f5);
+        pu_format_load_q16(si.loads[2], &w15, &f15);
+        (void)printf(
+            "up %lds, %u procs, load average: %lu.%02lu, %lu.%02lu, %lu.%02lu\n",
+            si.uptime,
+            (unsigned int)si.procs,
+            w1, f1, w5, f5, w15, f15
+        );
     }
-    pu_format_load_q16(si.loads[0], &w1, &f1);
-    pu_format_load_q16(si.loads[1], &w5, &f5);
-    pu_format_load_q16(si.loads[2], &w15, &f15);
-    (void)printf(
-        "up %lds, %u procs, load average: %lu.%02lu, %lu.%02lu, %lu.%02lu\n",
-        si.uptime,
-        (unsigned int)si.procs,
-        w1, f1, w5, f5, w15, f15
-    );
+#else
+    {
+        double loads[3] = {0.0, 0.0, 0.0};
+
+        if (getloadavg(loads, 3) < 0) {
+            (void)fprintf(stderr, "uptime: getloadavg failed\n");
+            return 1;
+        }
+        (void)printf(
+            "up 0s, 0 procs, load average: %.2f, %.2f, %.2f\n",
+            loads[0], loads[1], loads[2]
+        );
+    }
+#endif
     return pus_stdout_ok() ? 0 : 1;
 }

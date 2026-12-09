@@ -22,15 +22,30 @@ static uint64_t load_ticks_to_ns(uint64_t ticks)
         : ticks * MICROS_CLOCK_NS_PER_TICK;
 }
 
-static uint32_t load_ewma_step(uint32_t prev, uint32_t runnable, uint64_t exp_factor)
-{
-    uint64_t fixed_runnable = (uint64_t)runnable * (uint64_t)MICROS_LOAD_FIXED_SCALE;
-    uint64_t one_minus_exp = (uint64_t)MICROS_LOAD_FIXED_SCALE - exp_factor;
-    uint64_t next = ((uint64_t)prev * exp_factor + fixed_runnable * one_minus_exp
-                     + (uint64_t)(MICROS_LOAD_FIXED_SCALE / 2U))
-        / (uint64_t)MICROS_LOAD_FIXED_SCALE;
+/* Q32.32 integer alpha = round((1 - exp(-0.1 / T)) * 2^32) for 100 ms cadence.
+ * Keeps steady-state rounding deadzone < 0.07 LSB of exported Q16.16. */
+#define MICROS_LOAD_ALPHA_1M_Q32 UINT64_C(7152317)
+#define MICROS_LOAD_ALPHA_5M_Q32 UINT64_C(1431417)
+#define MICROS_LOAD_ALPHA_15M_Q32 UINT64_C(477192)
 
-    return next > UINT32_MAX ? UINT32_MAX : (uint32_t)next;
+static uint64_t load_ewma_step_q32(uint64_t prev_q32, uint32_t runnable, uint64_t alpha_q32)
+{
+    uint64_t target_q32 = (uint64_t)runnable << 32;
+    uint64_t diff = target_q32 >= prev_q32 ? (target_q32 - prev_q32) : (prev_q32 - target_q32);
+    uint64_t delta = (diff >> 32) * alpha_q32
+        + (((diff & UINT64_C(0xffffffff)) * alpha_q32 + (UINT64_C(1) << 31)) >> 32);
+
+    if (target_q32 >= prev_q32) {
+        return UINT64_MAX - prev_q32 < delta ? UINT64_MAX : prev_q32 + delta;
+    }
+    return delta >= prev_q32 ? 0 : prev_q32 - delta;
+}
+
+static uint32_t load_q32_to_q16(uint64_t val_q32)
+{
+    uint64_t rounded = (val_q32 + (UINT64_C(1) << 15)) >> 16;
+
+    return rounded > UINT32_MAX ? UINT32_MAX : (uint32_t)rounded;
 }
 
 struct micros_load_accounting_state *micros_load_accounting_runtime_state(void)
@@ -90,9 +105,9 @@ void micros_load_accounting_record_sample(
         ++state->sample_count;
     }
     state->last_sample_counter = sample_counter;
-    state->avg_1m = load_ewma_step(state->avg_1m, runnable, MICROS_LOAD_EXP_1M);
-    state->avg_5m = load_ewma_step(state->avg_5m, runnable, MICROS_LOAD_EXP_5M);
-    state->avg_15m = load_ewma_step(state->avg_15m, runnable, MICROS_LOAD_EXP_15M);
+    state->avg_1m_q32 = load_ewma_step_q32(state->avg_1m_q32, runnable, MICROS_LOAD_ALPHA_1M_Q32);
+    state->avg_5m_q32 = load_ewma_step_q32(state->avg_5m_q32, runnable, MICROS_LOAD_ALPHA_5M_Q32);
+    state->avg_15m_q32 = load_ewma_step_q32(state->avg_15m_q32, runnable, MICROS_LOAD_ALPHA_15M_Q32);
 }
 
 void micros_load_accounting_on_tick(
@@ -169,9 +184,9 @@ bool micros_load_accounting_snapshot(
     out->uptime_ns = load_ticks_to_ns(uptime_ticks);
     out->idle_ns = load_ticks_to_ns(idle_ticks);
     out->kernel_ns = load_ticks_to_ns(kernel_ticks);
-    out->avg_1m = state->avg_1m;
-    out->avg_5m = state->avg_5m;
-    out->avg_15m = state->avg_15m;
+    out->avg_1m = load_q32_to_q16(state->avg_1m_q32);
+    out->avg_5m = load_q32_to_q16(state->avg_5m_q32);
+    out->avg_15m = load_q32_to_q16(state->avg_15m_q32);
     for (size_t i = 0; i < MICROS_LOAD_HISTORY_SLOTS; ++i) {
         out->history[i] = state->history[i];
     }

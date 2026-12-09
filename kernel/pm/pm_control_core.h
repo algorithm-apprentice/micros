@@ -601,6 +601,7 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     const struct micros_vm_handoff_state *vm,
+    const struct micros_frame_ownership *ownership,
     bool bootstrap_sealed,
     const struct micros_bootstrap_manifest_entry *manifest_entries,
     const struct micros_bootstrap_binding *bindings,

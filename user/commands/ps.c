@@ -13,7 +13,7 @@ static union {
     struct micros_application_process_snapshot pm;
     struct micros_application_system_process_snapshot sys;
 } ps_snap;
-static uint8_t ps_line[160];
+static uint8_t ps_line[256];
 
 enum ps_column {
     PS_COL_PID = 1,
@@ -304,6 +304,7 @@ static bool ps_parse_u32(const char *s, uint32_t *out)
 static bool ps_parse_format(const char *spec, struct ps_options *opts)
 {
     const char *p = spec;
+    size_t start_cols = opts->col_count;
 
     if (spec == NULL || spec[0] == '\0') {
         return false;
@@ -352,7 +353,7 @@ static bool ps_parse_format(const char *spec, struct ps_options *opts)
         }
         opts->cols[opts->col_count++] = col;
     }
-    return opts->col_count > 0;
+    return opts->col_count > start_cols;
 }
 
 static bool ps_parse_options(int argc, char *argv[], struct ps_options *opts)

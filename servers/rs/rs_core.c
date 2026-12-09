@@ -1495,7 +1495,7 @@ static void rs_handle_query(
 }
 
 static void rs_handle_list(
-    const struct micros_rs_state *state,
+    struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *response
@@ -1505,7 +1505,7 @@ static void rs_handle_list(
     uint32_t buffer_size;
     uint32_t capacity;
     uint32_t count = 0;
-    struct micros_rs_service_info records[MICROS_RS_SERVICE_CAPACITY];
+    struct micros_rs_service_info *records = state->list_scratch;
 
     if (
         rs_read_u32_le(&request->payload[4]) != 0
@@ -1531,7 +1531,7 @@ static void rs_handle_list(
         return;
     }
     capacity = buffer_size / MICROS_RS_SERVICE_INFO_SIZE;
-    rs_clear_bytes(records, sizeof(records));
+    rs_clear_bytes(records, sizeof(state->list_scratch));
     for (uint16_t i = 0; i < state->service_count && count < capacity; ++i) {
         const struct micros_rs_service *svc = &state->services[i];
         struct micros_rs_service_info *dst;
@@ -1565,9 +1565,11 @@ static void rs_handle_list(
             (size_t)count * sizeof(records[0])
         )
     ) {
+        rs_clear_bytes(records, sizeof(state->list_scratch));
         rs_format_reply(response, MICROS_RS_MESSAGE_LIST, MICROS_RS_RESULT_GRANT, NULL, 0);
         return;
     }
+    rs_clear_bytes(records, sizeof(state->list_scratch));
     rs_format_reply(response, MICROS_RS_MESSAGE_LIST, MICROS_RS_RESULT_OK, NULL, count);
 }
 

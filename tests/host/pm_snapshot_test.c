@@ -262,6 +262,12 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     ksnap.records[2].cpu_ms = 5;
     ksnap.records[2].rss_kib = 32;
 
+    /* Reserved uninitialized kernel slot (profile == 0) must NOT appear as a service! */
+    ksnap.record_count = 4;
+    ksnap.records[3].endpoint = MICROS_ENDPOINT_NONE;
+    ksnap.records[3].privilege_profile = 0;
+    ksnap.records[3].runtime_flags = 0;
+
     EXPECT_TRUE(
         micros_pm_system_snapshot_build(&table, &ksnap, page, &count) == MICROS_PM_MODEL_OK
         && count == 3
@@ -319,6 +325,18 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     );
     pm_test_write_u32_le(&msg.payload[12], 128);
     EXPECT_TRUE(micros_pm_decode_request(&msg, &req) == MICROS_PM_PROTOCOL_MALFORMED);
+
+    /* SPAWNING process causes micros_pm_system_snapshot_build() to return STATE (busy), not trap. */
+    {
+        struct micros_pm_process_handle child;
+        uint64_t cpid = 0;
+
+        EXPECT_TRUE(
+            micros_pm_begin_spawn(&table, init, 99, &child, &cpid) == MICROS_PM_MODEL_OK
+            && micros_pm_system_snapshot_build(&table, &ksnap, page, &count)
+                == MICROS_PM_MODEL_ERROR_STATE
+        );
+    }
     return true;
 }
 

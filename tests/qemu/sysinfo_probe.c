@@ -67,6 +67,7 @@ static uint64_t double_to_bits(double value)
 
 static struct micros_load_info base;
 static struct micros_load_info busy;
+static struct micros_load_info post_kill;
 static struct micros_load_info after;
 static char ps_buf[2048];
 
@@ -222,15 +223,29 @@ int main(void)
         }
     }
 
-    /* Stop spinners, reap, and verify instantaneous runnable count drops below peak */
+    /* Stop spinners, reap, capture post_kill baseline, then sleep 350ms while idle:
+     * verify idle ticks advance sample_count, drop runnable count below peak, and decay avg_1m! */
     if (kill(c1, SIGKILL) != 0 || kill(c2, SIGKILL) != 0) {
         fail_step(18);
     }
     if (waitpid(c1, &st, 0) != c1 || waitpid(c2, &st, 0) != c2) {
         fail_step(19);
     }
-    if (getloadinfo(&after) != 0 || after.current_runnable >= peak_runnable) {
-        fail_step(20);
+    {
+        struct timespec idle_ts = {0, 350000000L};
+
+        if (getloadinfo(&post_kill) != 0) {
+            fail_step(20);
+        }
+        (void)nanosleep(&idle_ts, NULL);
+        if (
+            getloadinfo(&after) != 0
+            || after.current_runnable >= peak_runnable
+            || after.sample_count <= post_kill.sample_count
+            || after.avg_1m >= post_kill.avg_1m
+        ) {
+            fail_step(20);
+        }
     }
 
     /* 4. SOM-22: System-wide ps -e lists bootstrap services AND user processes coherently */
@@ -257,9 +272,11 @@ int main(void)
         }
     }
 
-    /* 5. ps -ef full format shows UID/PID/PPID/PGID/PRI/TIME/STAT/COMMAND */
+    /* 5. ps -ef full format shows UID/PID/PPID/PGID/PRI/TIME/STAT/COMMAND,
+     *    and ps -p 1 -o pid,rss,comm reports real live non-zero RSS for static ELF init! */
     {
         char *av_ef[] = {"ps", "-ef", NULL};
+        char *av_rss[] = {"ps", "-p", "1", "-o", "pid,rss,comm", NULL};
 
         if (run_ps_capture(av_ef, ps_buf, sizeof(ps_buf)) <= 0) {
             fail_step(23);
@@ -270,6 +287,14 @@ int main(void)
             || strstr(ps_buf, " init\n") == NULL
         ) {
             fail_step(24);
+        }
+        if (
+            run_ps_capture(av_rss, ps_buf, sizeof(ps_buf)) <= 0
+            || strstr(ps_buf, "PID RSS COMMAND\n") == NULL
+            || strstr(ps_buf, "1 0 init\n") != NULL
+            || strstr(ps_buf, " init\n") == NULL
+        ) {
+            fail_step(29);
         }
     }
 

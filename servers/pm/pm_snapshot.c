@@ -286,22 +286,6 @@ enum micros_pm_model_error micros_pm_process_snapshot_build(
     return MICROS_PM_MODEL_OK;
 }
 
-static const struct micros_kernel_process_info *pm_find_kernel_proc(
-    const struct micros_kernel_system_snapshot *ksnap,
-    uint32_t endpoint
-)
-{
-    if (ksnap == NULL || endpoint == MICROS_ENDPOINT_NONE) {
-        return NULL;
-    }
-    for (uint32_t i = 0; i < ksnap->record_count; ++i) {
-        if (ksnap->records[i].endpoint == endpoint) {
-            return &ksnap->records[i];
-        }
-    }
-    return NULL;
-}
-
 static void pm_write_system_record(
     uint8_t *bytes,
     uint32_t state,
@@ -351,8 +335,11 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
 )
 {
     struct pm_snapshot_entry entries[MICROS_PM_PROCESS_RECORD_CAPACITY];
+    int16_t slot_to_krec[MICROS_PROCESS_CAPACITY];
+    const uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
     uint32_t pm_count = 0;
     uint32_t out_count = 0;
+    bool busy = false;
 
     if (table == NULL || kernel_snapshot == NULL || page == NULL || record_count == NULL) {
         return MICROS_PM_MODEL_ERROR_ARGUMENT;
@@ -371,6 +358,13 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
 
         if (!pm_validation_record_is_valid(table, (uint16_t)index, record)) {
             return MICROS_PM_MODEL_ERROR_INVARIANT;
+        }
+        if (
+            record->state == MICROS_PM_PROCESS_SPAWNING
+            || record->state == MICROS_PM_PROCESS_EXITING
+        ) {
+            busy = true;
+            continue;
         }
         if (
             record->state != MICROS_PM_PROCESS_RUNNING
@@ -392,6 +386,9 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
         entries[pm_count].reserved1 = 0;
         ++pm_count;
     }
+    if (busy) {
+        return MICROS_PM_MODEL_ERROR_STATE;
+    }
     if (
         micros_bounded_sort(
             entries, pm_count, sizeof(entries[0]), pm_snapshot_compare_entries, (void *)table
@@ -399,10 +396,31 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
     ) {
         return MICROS_PM_MODEL_ERROR_INVARIANT;
     }
+    for (uint32_t index = 1; index < pm_count; ++index) {
+        if (
+            table->records[entries[index - 1].slot].pid
+                >= table->records[entries[index].slot].pid
+        ) {
+            return MICROS_PM_MODEL_ERROR_INVARIANT;
+        }
+    }
+
+    /* Build O(1) endpoint-slot -> kernel_snapshot index table. */
+    for (size_t s = 0; s < MICROS_PROCESS_CAPACITY; ++s) {
+        slot_to_krec[s] = -1;
+    }
+    for (uint32_t i = 0; i < kernel_snapshot->record_count; ++i) {
+        uint32_t ep = kernel_snapshot->records[i].endpoint;
+        uint32_t slot = ep & slot_mask;
+
+        if (ep != MICROS_ENDPOINT_NONE && ep != MICROS_ENDPOINT_ANY && slot < MICROS_PROCESS_CAPACITY) {
+            slot_to_krec[slot] = (int16_t)i;
+        }
+    }
 
     pm_common_zero_bytes(page, MICROS_PM_PROCESS_LIST_BUFFER_SIZE);
 
-    /* 1. Emit live kernel/bootstrap system services (non-application profiles) first. */
+    /* 1. Emit live kernel/bootstrap system services (initialized non-application profiles) first. */
     for (
         uint32_t i = 0;
         i < kernel_snapshot->record_count && out_count < MICROS_PM_PROCESS_RECORD_CAPACITY;
@@ -413,7 +431,10 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
         uint32_t kstate;
         uint32_t kflags;
 
-        if (krec->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+        if (
+            krec->privilege_profile == 0
+            || krec->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+        ) {
             continue;
         }
         kstate = (krec->ready_linked != 0 || krec->runtime_flags == 0)
@@ -441,23 +462,35 @@ enum micros_pm_model_error micros_pm_system_snapshot_build(
         ++out_count;
     }
 
-    /* 2. Emit PM-owned user applications enriched with live kernel attributes. */
+    /* 2. Emit PM-owned user applications enriched with live kernel attributes in O(1). */
     for (
         uint32_t i = 0;
         i < pm_count && out_count < MICROS_PM_PROCESS_RECORD_CAPACITY;
         ++i
     ) {
         const struct micros_pm_process_record *rec = &table->records[entries[i].slot];
-        const struct micros_kernel_process_info *krec =
-            rec->state == MICROS_PM_PROCESS_RUNNING
-                ? pm_find_kernel_proc(kernel_snapshot, rec->endpoint)
-                : NULL;
+        const struct micros_kernel_process_info *krec = NULL;
         uint32_t ustate;
         uint32_t uflags = 0;
         uint8_t prio = 0;
         uint8_t tcount = 0;
         uint32_t cpu_ms = 0;
         uint32_t rss_kib = 0;
+
+        if (
+            rec->state == MICROS_PM_PROCESS_RUNNING
+            && rec->endpoint != MICROS_ENDPOINT_NONE
+            && rec->endpoint != MICROS_ENDPOINT_ANY
+        ) {
+            uint32_t slot = rec->endpoint & slot_mask;
+            if (slot < MICROS_PROCESS_CAPACITY && slot_to_krec[slot] >= 0) {
+                const struct micros_kernel_process_info *cand =
+                    &kernel_snapshot->records[slot_to_krec[slot]];
+                if (cand->endpoint == rec->endpoint) {
+                    krec = cand;
+                }
+            }
+        }
 
         if (rec->reaper) {
             uflags |= MICROS_PM_PROCESS_FLAG_REAPER;

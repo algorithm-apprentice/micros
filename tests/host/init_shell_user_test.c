@@ -815,6 +815,31 @@ static bool test_ps(void)
             && output_is("ps: error\n")
             && fake.last_write_descriptor == 2
         );
+        /* Empty separator-only second -o argument must be rejected */
+        {
+            char *empty_o_argv[] = {"ps", "-o", "pid", "-o", ",,,", NULL};
+
+            fake.output_size = 0;
+            EXPECT_TRUE(
+                micros_ps_run(5, empty_o_argv, envp) == 1
+                && output_is("ps: error\n")
+                && fake.last_write_descriptor == 2
+            );
+        }
+        /* Worst-case 10-column -o output with 16-char service name must format cleanly without trapping */
+        {
+            char *wide_argv[] = {
+                "ps", "-e", "-o", "comm,comm,comm,comm,comm,comm,comm,comm,comm,comm", NULL
+            };
+
+            fake.sys_snapshot.records[0].command_length = 16;
+            memcpy(fake.sys_snapshot.records[0].command, "bootstrap-launch", 16);
+            fake.output_size = 0;
+            EXPECT_TRUE(
+                micros_ps_run(4, wide_argv, envp) == 0
+                && strstr((const char *)fake.output, "[bootstrap-launch]") != NULL
+            );
+        }
     }
     return true;
 }

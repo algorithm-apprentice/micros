@@ -3576,8 +3576,7 @@ if(MICROS_BUILD_HOST_TESTS)
             ds_core_test
             ds_model_test
             load_accounting_test
-            load_accounting_test
-        sched_control_test
+            sched_control_test
             sched_core_test
             sched_model_test
             rs_core_test

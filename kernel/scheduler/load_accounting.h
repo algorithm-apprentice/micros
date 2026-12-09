@@ -15,10 +15,9 @@ struct micros_load_accounting_state {
     uint64_t sample_interval_ticks;
     uint64_t last_sample_counter;
     uint64_t sample_count;
-    uint32_t avg_1m;
-    uint32_t avg_5m;
-    uint32_t avg_15m;
-    uint32_t reserved1;
+    uint64_t avg_1m_q32;
+    uint64_t avg_5m_q32;
+    uint64_t avg_15m_q32;
     uint16_t history[MICROS_LOAD_HISTORY_SLOTS];
 };
 

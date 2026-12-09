@@ -474,6 +474,7 @@ static enum micros_syscall_return handle_system_snapshot(
         runtime->objects,
         runtime->registry,
         runtime->handoff,
+        runtime->ownership,
         sealed,
         runtime->bootstrap != NULL ? runtime->bootstrap->manifest.entries : NULL,
         runtime->bootstrap != NULL ? runtime->bootstrap->bindings : NULL,
