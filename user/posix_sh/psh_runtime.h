@@ -80,6 +80,8 @@ struct psh_shell {
     int dot_depth;
     int break_count;
     int continue_count;
+    long getopts_last_ind;
+    size_t getopts_char_off;
     bool return_requested;
     int return_code;
     bool exit_requested;
