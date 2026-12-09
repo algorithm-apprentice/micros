@@ -30,3 +30,8 @@ int libb_add(int x)
 {
     return x + libb_base + libb_ctor_val;
 }
+
+int shared_order_tag(void)
+{
+    return 2;
+}

@@ -269,6 +269,12 @@ static bool mock_resolver(
         *size_out = sizeof(g_copy_source);
         return true;
     }
+    if (strcmp(name, "exp_func") == 0 && !is_copy_reloc) {
+        /* Used by STV_PROTECTED test to verify protected symbols are not preempted. */
+        *addr_out = (uintptr_t)0xbaadf00d0000ULL;
+        *size_out = 16;
+        return true;
+    }
     return false;
 }
 
@@ -321,7 +327,8 @@ static int test_valid_so(bool use_gnu_hash)
         mapped, &plan, &dyn, load_bias, mock_resolver, NULL, err, sizeof(err)
     ));
     EXPECT_TRUE(get_u64(mapped + 0x2200) == (uint64_t)load_bias + 0x1020);
-    EXPECT_TRUE(get_u64(mapped + 0x2208) == (uint64_t)load_bias + 0x1014);
+    /* exp_func is default-visibility global so mock_resolver preempts it -> 0xbaadf00d0000 + 4. */
+    EXPECT_TRUE(get_u64(mapped + 0x2208) == UINT64_C(0xbaadf00d0004));
     EXPECT_TRUE(get_u64(mapped + 0x2210) == 0);
     EXPECT_TRUE(get_u64(mapped + 0x3020) == UINT64_C(0xdeadbeef0000));
     EXPECT_TRUE(get_u64(mapped + 0x3040) == g_copy_source);
@@ -393,6 +400,101 @@ static int test_negative_cases(void)
     put_u64(file_buf + 64 + 56 + 16, 0x0500); /* overlaps page 0 */
     put_u64(file_buf + 64 + 56 + 8, 0x0500);
     EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+
+    /* 7. .gnu.hash bloom_shift >= 32 and symoffset == UINT32_MAX rejected cleanly (Finding 1) */
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u32(file_buf + 0x480 + 12, 32U); /* bloom_shift = 32 */
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u32(file_buf + 0x480 + 4, UINT32_MAX); /* symoffset = UINT32_MAX */
+    put_u32(file_buf + 0x480 + 24, UINT32_MAX); /* bucket[0] = UINT32_MAX */
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+
+    /* 8. R_RISCV_COPY with r_sym==0, local sym, or oversized st_size rejected (Finding 2) */
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u64(file_buf + 0x500 + 2 * 24 + 8, 4U); /* R_RISCV_COPY with r_sym=0 */
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!micros_dl_apply_relocations(
+        mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
+    ));
+
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    file_buf[0x200 + 3 * 24 + 4] = 1U; /* STB_LOCAL on ext_copy */
+    put_u16(file_buf + 0x200 + 3 * 24 + 6, 4); /* defined local */
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    /* Local defined copy target must still resolve through resolver, not synthetic load_bias. */
+    EXPECT_TRUE(micros_dl_apply_relocations(
+        mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
+    ));
+
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u64(file_buf + 0x200 + 3 * 24 + 16, 64); /* st_size=64 > sym_size=8 */
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!micros_dl_apply_relocations(
+        mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
+    ));
+
+    /* 9. STV_HIDDEN hidden from lookup; STV_PROTECTED not preempted; SHN_ABS ignores load_bias (Finding 5) */
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    file_buf[0x200 + 5 * 24 + 5] = 2U; /* exp_data = STV_HIDDEN */
+    file_buf[0x200 + 4 * 24 + 5] = 3U; /* exp_func = STV_PROTECTED */
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_data", NULL, NULL, NULL));
+    EXPECT_TRUE(micros_dl_apply_relocations(
+        mapped, &plan, &dyn, 0x40500000ULL, mock_resolver, NULL, err, sizeof(err)
+    ));
+    /* Protected exp_func binds locally to load_bias + 0x1010 + addend 4, NOT mock_resolver 0xbaadf00d0000. */
+    EXPECT_TRUE(get_u64(mapped + 0x2208) == UINT64_C(0x40501014));
+
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u16(file_buf + 0x200 + 4 * 24 + 6, 0xfff1U); /* SHN_ABS */
+    put_u64(file_buf + 0x200 + 4 * 24 + 8, 0x12345678ULL);
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+    {
+        uintptr_t abs_addr = 0;
+
+        EXPECT_TRUE(micros_dl_lookup_symbol(mapped, &plan, &dyn, 0x40500000ULL, "exp_func", &abs_addr, NULL, NULL));
+        EXPECT_TRUE(abs_addr == (uintptr_t)0x12345678ULL);
+    }
+
+    /* 10. DT_INIT in non-executable RW segment and DT_REL/DT_RELR rejected (Finding 6 & Polish 1/2) */
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u64(file_buf + 0x2000 + 18 * 16 + 0, 12); /* DT_INIT (replaces DT_NULL) */
+    put_u64(file_buf + 0x2000 + 18 * 16 + 8, 0x3000); /* inside RW page, not RX! */
+    put_u64(file_buf + 0x2000 + 19 * 16 + 0, 0);
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u64(file_buf + 0x2000 + 18 * 16 + 0, 36); /* DT_RELR */
+    put_u64(file_buf + 0x2000 + 18 * 16 + 8, 0x3000);
+    put_u64(file_buf + 0x2000 + 19 * 16 + 0, 35); /* DT_RELRSZ */
+    put_u64(file_buf + 0x2000 + 19 * 16 + 8, 8);
+    put_u64(file_buf + 0x2000 + 20 * 16 + 0, 0);
+    EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+    EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+    EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+
+    /* p_memsz == 0 && p_filesz > 0 rejected */
+    build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+    put_u64(file_buf + 64 + 3 * 56 + 40, 0); /* memsz = 0 while filesz = 0x100 */
+    EXPECT_TRUE(!micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
     return 0;
 }
 
@@ -407,10 +509,12 @@ static int test_fuzz_corrupted_elf(void)
     uint8_t base_img[0x4000];
     uint8_t mut_img[0x4000];
     uint8_t *mapped = (uint8_t *)malloc(MICROS_DL_MAX_IMAGE_SIZE);
-    uint32_t seed = UINT32_C(0x20261209);
+    uint32_t init_seed = UINT32_C(0x20261209);
+    uint32_t seed = init_seed;
     char err[128];
 
     EXPECT_TRUE(mapped != NULL);
+    printf("posix-dlfcn fuzz seed=0x%08x iterations=1000\n", init_seed);
     for (uint32_t iter = 0; iter < 1000U; ++iter) {
         struct micros_dl_image_plan plan;
         struct micros_dl_dynamic_info dyn;

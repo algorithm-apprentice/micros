@@ -1,3 +1,4 @@
+#include <dlfcn.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,4 +60,16 @@ int liba_format_sum(int x)
 int poly_value(int x)
 {
     return x * 2;
+}
+
+int shared_order_tag(void)
+{
+    return 1;
+}
+
+int liba_next_order_tag(void)
+{
+    int (*next_fn)(void) = (int (*)(void))dlsym(RTLD_NEXT, "shared_order_tag");
+
+    return next_fn != NULL ? next_fn() : -1;
 }

@@ -149,7 +149,7 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
                 "source": source,
             })
         for idx, (target_path, raw_bytes) in enumerate(shared_items):
-            if not target_path.startswith("/lib/") or "/" in target_path[5:]:
+            if not target_path.startswith("/lib/") or not target_path[5:] or "/" in target_path[5:]:
                 raise ElfFormatError(f"shared library path must be under /lib/: {target_path}")
             validated = _validate_shared_library_bytes(raw_bytes, target_path)
             source = f"shlib_{idx}.so"

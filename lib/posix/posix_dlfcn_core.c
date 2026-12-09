@@ -45,6 +45,8 @@ enum {
     DT_SONAME = 14,
     DT_RPATH = 15,
     DT_SYMBOLIC = 16,
+    DT_REL = 17,
+    DT_RELSZ = 18,
     DT_PLTREL = 20,
     DT_JMPREL = 23,
     DT_BIND_NOW = 24,
@@ -54,6 +56,8 @@ enum {
     DT_FINI_ARRAYSZ = 28,
     DT_RUNPATH = 29,
     DT_FLAGS = 30,
+    DT_RELRSZ = 35,
+    DT_RELR = 36,
     DT_GNU_HASH = 0x6ffffef5U,
 };
 
@@ -71,6 +75,7 @@ enum {
 
 enum {
     SHN_UNDEF = 0,
+    SHN_ABS = 0xfff1U,
 };
 
 enum {
@@ -79,7 +84,6 @@ enum {
     R_RISCV_RELATIVE = 3,
     R_RISCV_COPY = 4,
     R_RISCV_JUMP_SLOT = 5,
-    R_RISCV_IRELATIVE = 58,
 };
 
 static uint16_t read_u16_le(const uint8_t *p)
@@ -157,6 +161,14 @@ static void set_err_sym(char *err, size_t cap, const char *prefix, const char *s
     err[off] = '\0';
 }
 
+static uintptr_t sym_resolve_addr(uintptr_t load_bias, uint16_t st_shndx, uint64_t st_value)
+{
+    if (st_shndx == SHN_ABS) {
+        return (uintptr_t)st_value;
+    }
+    return (uintptr_t)((uint64_t)load_bias + st_value);
+}
+
 static bool va_range_valid(
     const struct micros_dl_image_plan *plan, uint64_t va, uint64_t len, uint64_t *off_out
 )
@@ -176,17 +188,24 @@ static bool va_range_valid(
     return true;
 }
 
-static bool va_in_writable_load_segment(
-    const struct micros_dl_image_plan *plan, uint64_t va, uint64_t len
+static bool va_in_load_segment_with_prot(
+    const struct micros_dl_image_plan *plan,
+    uint64_t va,
+    uint64_t len,
+    uint32_t req_prot,
+    uint64_t *off_out
 )
 {
+    if (!va_range_valid(plan, va, len, off_out)) {
+        return false;
+    }
     for (size_t i = 0; i < plan->load_count; ++i) {
         const struct micros_dl_segment *seg = &plan->loads[i];
         uint64_t seg_start;
         uint64_t seg_end_raw;
         uint64_t seg_end;
 
-        if ((seg->prot & MICROS_DL_PROT_WRITE) == 0) {
+        if ((seg->prot & req_prot) != req_prot) {
             continue;
         }
         seg_start = seg->vaddr & ~((uint64_t)MICROS_DL_PAGE_SIZE - 1U);
@@ -306,6 +325,10 @@ bool micros_dl_parse_elf(
             uint64_t seg_end;
             uint32_t prot = MICROS_DL_PROT_NONE;
 
+            if (p_filesz > p_memsz) {
+                set_err(err, err_cap, "PT_LOAD filesz exceeds memsz");
+                return false;
+            }
             if (p_memsz == 0) {
                 continue;
             }
@@ -313,7 +336,7 @@ bool micros_dl_parse_elf(
                 set_err(err, err_cap, "too many PT_LOAD segments");
                 return false;
             }
-            if (p_filesz > p_memsz || p_offset > file_size || p_filesz > file_size - p_offset) {
+            if (p_offset > file_size || p_filesz > file_size - p_offset) {
                 set_err(err, err_cap, "PT_LOAD segment out of file bounds");
                 return false;
             }
@@ -348,7 +371,7 @@ bool micros_dl_parse_elf(
             seg_end = (seg_end_raw + (uint64_t)MICROS_DL_PAGE_SIZE - 1U)
                 & ~((uint64_t)MICROS_DL_PAGE_SIZE - 1U);
 
-            /* Reject overlapping page ranges with conflicting permissions. */
+            /* Reject any overlapping PT_LOAD page ranges. */
             for (size_t j = 0; j < plan->load_count; ++j) {
                 uint64_t o_start = plan->loads[j].vaddr & ~((uint64_t)MICROS_DL_PAGE_SIZE - 1U);
                 uint64_t o_end = (plan->loads[j].vaddr + plan->loads[j].mem_size
@@ -382,6 +405,10 @@ bool micros_dl_parse_elf(
             plan->dynamic_vaddr = p_vaddr;
             plan->dynamic_size = p_memsz;
         } else if (p_type == PT_GNU_RELRO) {
+            if (plan->has_relro) {
+                set_err(err, err_cap, "duplicate PT_GNU_RELRO segment");
+                return false;
+            }
             if (p_memsz > 0) {
                 if (p_memsz > UINT64_MAX - p_vaddr) {
                     set_err(err, err_cap, "PT_GNU_RELRO overflow");
@@ -406,8 +433,11 @@ bool micros_dl_parse_elf(
     plan->max_vaddr = max_va;
     plan->map_size = max_va - min_va;
 
-    if (plan->has_dynamic && !va_range_valid(plan, plan->dynamic_vaddr, plan->dynamic_size, NULL)) {
-        set_err(err, err_cap, "PT_DYNAMIC outside mapped image");
+    if (plan->has_dynamic
+        && !va_in_load_segment_with_prot(
+            plan, plan->dynamic_vaddr, plan->dynamic_size, MICROS_DL_PROT_READ, NULL
+        )) {
+        set_err(err, err_cap, "PT_DYNAMIC outside readable PT_LOAD segment");
         return false;
     }
     if (plan->has_relro && !va_range_valid(plan, plan->relro_vaddr, plan->relro_size, NULL)) {
@@ -462,22 +492,29 @@ static bool derive_gnu_hash_sym_count(
     uint32_t nbuckets;
     uint32_t symoffset;
     uint32_t bloom_size;
+    uint32_t bloom_shift;
     uint64_t header_bytes;
     uint64_t buckets_off;
     uint64_t chains_off;
     uint32_t max_sym = 0;
 
-    if (!va_range_valid(plan, gnu_hash_va, 16U, &off)) {
+    if (!va_in_load_segment_with_prot(plan, gnu_hash_va, 16U, MICROS_DL_PROT_READ, &off)) {
         return false;
     }
     nbuckets = read_u32_le(mapped + off + 0);
     symoffset = read_u32_le(mapped + off + 4);
     bloom_size = read_u32_le(mapped + off + 8);
-    if (nbuckets == 0 || nbuckets > MICROS_DL_MAX_HASH_STEPS || bloom_size == 0 || bloom_size > 4096U) {
+    bloom_shift = read_u32_le(mapped + off + 12);
+    if (
+        nbuckets == 0 || nbuckets > MICROS_DL_MAX_HASH_STEPS
+        || symoffset >= MICROS_DL_MAX_HASH_STEPS
+        || bloom_size == 0 || bloom_size > 4096U
+        || bloom_shift >= 32U
+    ) {
         return false;
     }
     header_bytes = 16U + (uint64_t)bloom_size * 8U + (uint64_t)nbuckets * 4U;
-    if (!va_range_valid(plan, gnu_hash_va, header_bytes, &off)) {
+    if (!va_in_load_segment_with_prot(plan, gnu_hash_va, header_bytes, MICROS_DL_PROT_READ, &off)) {
         return false;
     }
     buckets_off = off + 16U + (uint64_t)bloom_size * 8U;
@@ -486,6 +523,9 @@ static bool derive_gnu_hash_sym_count(
     for (uint32_t i = 0; i < nbuckets; ++i) {
         uint32_t b = read_u32_le(mapped + buckets_off + (uint64_t)i * 4U);
 
+        if (b >= MICROS_DL_MAX_HASH_STEPS) {
+            return false;
+        }
         if (b > max_sym) {
             max_sym = b;
         }
@@ -495,11 +535,17 @@ static bool derive_gnu_hash_sym_count(
         return true;
     }
     for (uint32_t steps = 0; steps < MICROS_DL_MAX_HASH_STEPS; ++steps) {
-        uint64_t c_idx = (uint64_t)(max_sym - symoffset);
-        uint64_t c_off = chains_off + c_idx * 4U;
+        uint64_t c_idx;
+        uint64_t c_va;
+        uint64_t c_off = 0;
         uint32_t val;
 
-        if (c_off + 4U > plan->map_size) {
+        if (max_sym >= MICROS_DL_MAX_HASH_STEPS) {
+            return false;
+        }
+        c_idx = (uint64_t)(max_sym - symoffset);
+        c_va = plan->min_vaddr + chains_off + c_idx * 4U;
+        if (!va_in_load_segment_with_prot(plan, c_va, 4U, MICROS_DL_PROT_READ, &c_off)) {
             return false;
         }
         val = read_u32_le(mapped + c_off);
@@ -522,6 +568,10 @@ bool micros_dl_parse_dynamic(
 {
     uint64_t dyn_off = 0;
     size_t max_entries;
+    uint64_t relsz = 0;
+    uint64_t relrsz = 0;
+    bool has_rel = false;
+    bool has_relr = false;
 
     if (mapped == NULL || plan == NULL || dyn == NULL) {
         set_err(err, err_cap, "invalid dynamic parse arguments");
@@ -531,8 +581,10 @@ bool micros_dl_parse_dynamic(
     if (!plan->has_dynamic) {
         return true;
     }
-    if (!va_range_valid(plan, plan->dynamic_vaddr, plan->dynamic_size, &dyn_off)) {
-        set_err(err, err_cap, "PT_DYNAMIC out of bounds");
+    if (!va_in_load_segment_with_prot(
+            plan, plan->dynamic_vaddr, plan->dynamic_size, MICROS_DL_PROT_READ, &dyn_off
+        )) {
+        set_err(err, err_cap, "PT_DYNAMIC out of readable segment");
         return false;
     }
     max_entries = (size_t)(plan->dynamic_size / ELF_DYN_SIZE);
@@ -583,6 +635,18 @@ bool micros_dl_parse_dynamic(
             break;
         case DT_RELAENT:
             dyn->relaent = val;
+            break;
+        case DT_REL:
+            has_rel = true;
+            break;
+        case DT_RELSZ:
+            relsz = val;
+            break;
+        case DT_RELR:
+            has_relr = true;
+            break;
+        case DT_RELRSZ:
+            relrsz = val;
             break;
         case DT_JMPREL:
             dyn->has_jmprel = true;
@@ -651,11 +715,14 @@ bool micros_dl_parse_dynamic(
         }
     }
 
-    if (dyn->has_strtab) {
-        uint64_t str_off = 0;
+    if ((has_rel && relsz > 0) || (has_relr && relrsz > 0)) {
+        set_err(err, err_cap, "unsupported DT_REL or DT_RELR relocation format");
+        return false;
+    }
 
-        if (!va_range_valid(plan, dyn->strtab_va, dyn->strsz, &str_off)) {
-            set_err(err, err_cap, "DT_STRTAB out of bounds");
+    if (dyn->has_strtab) {
+        if (!va_in_load_segment_with_prot(plan, dyn->strtab_va, dyn->strsz, MICROS_DL_PROT_READ, NULL)) {
+            set_err(err, err_cap, "DT_STRTAB out of readable segment");
             return false;
         }
     }
@@ -664,8 +731,8 @@ bool micros_dl_parse_dynamic(
             set_err(err, err_cap, "unsupported DT_SYMENT size");
             return false;
         }
-        if (!va_range_valid(plan, dyn->symtab_va, 0, NULL)) {
-            set_err(err, err_cap, "DT_SYMTAB out of bounds");
+        if (!va_in_load_segment_with_prot(plan, dyn->symtab_va, 0, MICROS_DL_PROT_READ, NULL)) {
+            set_err(err, err_cap, "DT_SYMTAB out of readable segment");
             return false;
         }
     }
@@ -675,8 +742,8 @@ bool micros_dl_parse_dynamic(
         uint32_t nchain;
         uint64_t total_hash_bytes;
 
-        if (!va_range_valid(plan, dyn->hash_va, 8U, &h_off)) {
-            set_err(err, err_cap, "DT_HASH header out of bounds");
+        if (!va_in_load_segment_with_prot(plan, dyn->hash_va, 8U, MICROS_DL_PROT_READ, &h_off)) {
+            set_err(err, err_cap, "DT_HASH header out of readable segment");
             return false;
         }
         nbucket = read_u32_le(mapped + h_off);
@@ -686,8 +753,8 @@ bool micros_dl_parse_dynamic(
             return false;
         }
         total_hash_bytes = 8U + ((uint64_t)nbucket + (uint64_t)nchain) * 4U;
-        if (!va_range_valid(plan, dyn->hash_va, total_hash_bytes, NULL)) {
-            set_err(err, err_cap, "DT_HASH table out of bounds");
+        if (!va_in_load_segment_with_prot(plan, dyn->hash_va, total_hash_bytes, MICROS_DL_PROT_READ, NULL)) {
+            set_err(err, err_cap, "DT_HASH table out of readable segment");
             return false;
         }
         dyn->sym_count = nchain;
@@ -696,7 +763,7 @@ bool micros_dl_parse_dynamic(
         uint32_t gnu_count = 0;
 
         if (!derive_gnu_hash_sym_count(mapped, plan, dyn->gnu_hash_va, &gnu_count)) {
-            set_err(err, err_cap, "DT_GNU_HASH invalid or out of bounds");
+            set_err(err, err_cap, "DT_GNU_HASH invalid or out of readable segment");
             return false;
         }
         if (gnu_count > dyn->sym_count) {
@@ -706,46 +773,52 @@ bool micros_dl_parse_dynamic(
     if (dyn->has_symtab && dyn->sym_count > 0) {
         uint64_t sym_bytes = (uint64_t)dyn->sym_count * ELF_SYM_SIZE;
 
-        if (!va_range_valid(plan, dyn->symtab_va, sym_bytes, NULL)) {
-            set_err(err, err_cap, "DT_SYMTAB exceeds mapped image");
+        if (!va_in_load_segment_with_prot(plan, dyn->symtab_va, sym_bytes, MICROS_DL_PROT_READ, NULL)) {
+            set_err(err, err_cap, "DT_SYMTAB exceeds readable segment");
             return false;
         }
     }
     if (dyn->has_rela && dyn->relasz > 0) {
         if ((dyn->relaent != 0 && dyn->relaent != ELF_RELA_SIZE)
             || (dyn->relasz % ELF_RELA_SIZE) != 0
-            || !va_range_valid(plan, dyn->rela_va, dyn->relasz, NULL)) {
-            set_err(err, err_cap, "DT_RELA invalid or out of bounds");
+            || !va_in_load_segment_with_prot(plan, dyn->rela_va, dyn->relasz, MICROS_DL_PROT_READ, NULL)) {
+            set_err(err, err_cap, "DT_RELA invalid or out of readable segment");
             return false;
         }
     }
     if (dyn->has_jmprel && dyn->pltrelsz > 0) {
         if (dyn->pltrel_type != DT_RELA
             || (dyn->pltrelsz % ELF_RELA_SIZE) != 0
-            || !va_range_valid(plan, dyn->jmprel_va, dyn->pltrelsz, NULL)) {
-            set_err(err, err_cap, "DT_JMPREL invalid or out of bounds");
+            || !va_in_load_segment_with_prot(plan, dyn->jmprel_va, dyn->pltrelsz, MICROS_DL_PROT_READ, NULL)) {
+            set_err(err, err_cap, "DT_JMPREL invalid or out of readable segment");
             return false;
         }
     }
-    if (dyn->has_init && !va_range_valid(plan, dyn->init_va, 2U, NULL)) {
-        set_err(err, err_cap, "DT_INIT out of bounds");
+    if (dyn->has_init
+        && !va_in_load_segment_with_prot(plan, dyn->init_va, 2U, MICROS_DL_PROT_EXEC, NULL)) {
+        set_err(err, err_cap, "DT_INIT out of executable segment");
         return false;
     }
-    if (dyn->has_fini && !va_range_valid(plan, dyn->fini_va, 2U, NULL)) {
-        set_err(err, err_cap, "DT_FINI out of bounds");
+    if (dyn->has_fini
+        && !va_in_load_segment_with_prot(plan, dyn->fini_va, 2U, MICROS_DL_PROT_EXEC, NULL)) {
+        set_err(err, err_cap, "DT_FINI out of executable segment");
         return false;
     }
     if (dyn->has_init_array && dyn->init_arraysz > 0) {
         if ((dyn->init_arraysz % 8U) != 0
-            || !va_range_valid(plan, dyn->init_array_va, dyn->init_arraysz, NULL)) {
-            set_err(err, err_cap, "DT_INIT_ARRAY invalid or out of bounds");
+            || !va_in_load_segment_with_prot(
+                plan, dyn->init_array_va, dyn->init_arraysz, MICROS_DL_PROT_READ, NULL
+            )) {
+            set_err(err, err_cap, "DT_INIT_ARRAY invalid or out of readable segment");
             return false;
         }
     }
     if (dyn->has_fini_array && dyn->fini_arraysz > 0) {
         if ((dyn->fini_arraysz % 8U) != 0
-            || !va_range_valid(plan, dyn->fini_array_va, dyn->fini_arraysz, NULL)) {
-            set_err(err, err_cap, "DT_FINI_ARRAY invalid or out of bounds");
+            || !va_in_load_segment_with_prot(
+                plan, dyn->fini_array_va, dyn->fini_arraysz, MICROS_DL_PROT_READ, NULL
+            )) {
+            set_err(err, err_cap, "DT_FINI_ARRAY invalid or out of readable segment");
             return false;
         }
     }
@@ -766,7 +839,7 @@ const char *micros_dl_dyn_string(
     if (mapped == NULL || plan == NULL || dyn == NULL || !dyn->has_strtab || offset >= dyn->strsz) {
         return NULL;
     }
-    if (!va_range_valid(plan, dyn->strtab_va, dyn->strsz, &base_off)) {
+    if (!va_in_load_segment_with_prot(plan, dyn->strtab_va, dyn->strsz, MICROS_DL_PROT_READ, &base_off)) {
         return NULL;
     }
     str = (const char *)(mapped + base_off + offset);
@@ -793,7 +866,9 @@ static bool symbol_matches_index(
     const uint8_t *sym;
     uint32_t st_name;
     uint8_t st_info;
+    uint8_t st_other;
     uint8_t bind;
+    uint8_t vis;
     uint16_t st_shndx;
     uint64_t st_value;
     uint64_t st_size;
@@ -802,18 +877,27 @@ static bool symbol_matches_index(
     if (sym_idx >= dyn->sym_count) {
         return false;
     }
-    if (!va_range_valid(plan, dyn->symtab_va + (uint64_t)sym_idx * ELF_SYM_SIZE, ELF_SYM_SIZE, &sym_off)) {
+    if (!va_in_load_segment_with_prot(
+            plan, dyn->symtab_va + (uint64_t)sym_idx * ELF_SYM_SIZE, ELF_SYM_SIZE, MICROS_DL_PROT_READ, &sym_off
+        )) {
         return false;
     }
     sym = mapped + sym_off;
     st_name = read_u32_le(sym + 0);
     st_info = sym[4];
+    st_other = sym[5];
     st_shndx = read_u16_le(sym + 6);
     st_value = read_u64_le(sym + 8);
     st_size = read_u64_le(sym + 16);
     bind = (uint8_t)(st_info >> 4);
+    vis = (uint8_t)(st_other & 0x3U);
 
-    if (st_shndx == SHN_UNDEF || (bind != MICROS_DL_STB_GLOBAL && bind != MICROS_DL_STB_WEAK)) {
+    if (
+        st_shndx == SHN_UNDEF
+        || (bind != MICROS_DL_STB_GLOBAL && bind != MICROS_DL_STB_WEAK)
+        || vis == STV_HIDDEN
+        || vis == STV_INTERNAL
+    ) {
         return false;
     }
     cand = micros_dl_dyn_string(mapped, plan, dyn, st_name);
@@ -821,7 +905,7 @@ static bool symbol_matches_index(
         return false;
     }
     if (addr_out != NULL) {
-        *addr_out = (uintptr_t)((uint64_t)load_bias + st_value);
+        *addr_out = sym_resolve_addr(load_bias, st_shndx, st_value);
     }
     if (size_out != NULL) {
         *size_out = st_size;
@@ -860,36 +944,46 @@ bool micros_dl_lookup_symbol(
         uint64_t chains_off;
         uint32_t idx;
 
-        if (!va_range_valid(plan, dyn->gnu_hash_va, 16U, &off)) {
+        if (!va_in_load_segment_with_prot(plan, dyn->gnu_hash_va, 16U, MICROS_DL_PROT_READ, &off)) {
             return false;
         }
         nbuckets = read_u32_le(mapped + off + 0);
         symoffset = read_u32_le(mapped + off + 4);
         bloom_size = read_u32_le(mapped + off + 8);
         bloom_shift = read_u32_le(mapped + off + 12);
-        if (nbuckets == 0 || bloom_size == 0 || bloom_size > 4096U || nbuckets > MICROS_DL_MAX_HASH_STEPS
-            || !va_range_valid(
-                plan, dyn->gnu_hash_va, 16U + (uint64_t)bloom_size * 8U + (uint64_t)nbuckets * 4U, &off
-            )) {
+        if (
+            nbuckets == 0 || nbuckets > MICROS_DL_MAX_HASH_STEPS
+            || symoffset >= MICROS_DL_MAX_HASH_STEPS
+            || bloom_size == 0 || bloom_size > 4096U
+            || bloom_shift >= 32U
+            || !va_in_load_segment_with_prot(
+                plan,
+                dyn->gnu_hash_va,
+                16U + (uint64_t)bloom_size * 8U + (uint64_t)nbuckets * 4U,
+                MICROS_DL_PROT_READ,
+                &off
+            )
+        ) {
             return false;
         }
         h = micros_dl_gnu_hash(name);
         bloom_word = read_u64_le(mapped + off + 16U + (uint64_t)((h / 64U) % bloom_size) * 8U);
-        mask = (UINT64_C(1) << (h & 63U)) | (UINT64_C(1) << ((h >> (bloom_shift & 63U)) & 63U));
+        mask = (UINT64_C(1) << (h & 63U)) | (UINT64_C(1) << (((uint64_t)h >> bloom_shift) & 63U));
         if ((bloom_word & mask) != mask) {
             return false;
         }
         buckets_off = off + 16U + (uint64_t)bloom_size * 8U;
         chains_off = buckets_off + (uint64_t)nbuckets * 4U;
         idx = read_u32_le(mapped + buckets_off + (uint64_t)(h % nbuckets) * 4U);
-        if (idx < symoffset) {
+        if (idx < symoffset || idx >= dyn->sym_count) {
             return false;
         }
-        for (uint32_t steps = 0; steps < MICROS_DL_MAX_HASH_STEPS; ++steps) {
-            uint64_t c_off = chains_off + (uint64_t)(idx - symoffset) * 4U;
+        for (uint32_t steps = 0; steps < MICROS_DL_MAX_HASH_STEPS && idx < dyn->sym_count; ++steps) {
+            uint64_t c_va = plan->min_vaddr + chains_off + (uint64_t)(idx - symoffset) * 4U;
+            uint64_t c_off = 0;
             uint32_t chain_val;
 
-            if (c_off + 4U > plan->map_size) {
+            if (!va_in_load_segment_with_prot(plan, c_va, 4U, MICROS_DL_PROT_READ, &c_off)) {
                 return false;
             }
             chain_val = read_u32_le(mapped + c_off);
@@ -913,14 +1007,14 @@ bool micros_dl_lookup_symbol(
         uint32_t h;
         uint32_t idx;
 
-        if (!va_range_valid(plan, dyn->hash_va, 8U, &off)) {
+        if (!va_in_load_segment_with_prot(plan, dyn->hash_va, 8U, MICROS_DL_PROT_READ, &off)) {
             return false;
         }
         nbucket = read_u32_le(mapped + off);
         nchain = read_u32_le(mapped + off + 4);
         if (nbucket == 0 || nbucket > MICROS_DL_MAX_HASH_STEPS || nchain > MICROS_DL_MAX_HASH_STEPS
-            || !va_range_valid(
-                plan, dyn->hash_va, 8U + ((uint64_t)nbucket + (uint64_t)nchain) * 4U, &off
+            || !va_in_load_segment_with_prot(
+                plan, dyn->hash_va, 8U + ((uint64_t)nbucket + (uint64_t)nchain) * 4U, MICROS_DL_PROT_READ, &off
             )) {
             return false;
         }
@@ -960,8 +1054,8 @@ static bool apply_rela_table(
     if (count == 0) {
         return true;
     }
-    if (!va_range_valid(plan, table_va, table_sz, &tab_off)) {
-        set_err(err, err_cap, "relocation table out of bounds");
+    if (!va_in_load_segment_with_prot(plan, table_va, table_sz, MICROS_DL_PROT_READ, &tab_off)) {
+        set_err(err, err_cap, "relocation table out of readable segment");
         return false;
     }
     for (size_t i = 0; i < count; ++i) {
@@ -977,7 +1071,7 @@ static bool apply_rela_table(
             continue;
         }
         if (r_type == R_RISCV_RELATIVE) {
-            if (!va_range_valid(plan, r_offset, 8U, &dst_off) || !va_in_writable_load_segment(plan, r_offset, 8U)) {
+            if (!va_in_load_segment_with_prot(plan, r_offset, 8U, MICROS_DL_PROT_WRITE, &dst_off)) {
                 set_err(err, err_cap, "R_RISCV_RELATIVE target out of writable segment");
                 return false;
             }
@@ -986,6 +1080,10 @@ static bool apply_rela_table(
         }
         if (r_type != R_RISCV_64 && r_type != R_RISCV_JUMP_SLOT && r_type != R_RISCV_COPY) {
             set_err(err, err_cap, "unsupported RISC-V relocation type");
+            return false;
+        }
+        if (r_type == R_RISCV_COPY && r_sym == 0) {
+            set_err(err, err_cap, "R_RISCV_COPY requires a non-zero symbol index");
             return false;
         }
 
@@ -1006,7 +1104,9 @@ static bool apply_rela_table(
             const char *sym_name;
 
             if (!dyn->has_symtab || r_sym >= dyn->sym_count
-                || !va_range_valid(plan, dyn->symtab_va + (uint64_t)r_sym * ELF_SYM_SIZE, ELF_SYM_SIZE, &sym_off)) {
+                || !va_in_load_segment_with_prot(
+                    plan, dyn->symtab_va + (uint64_t)r_sym * ELF_SYM_SIZE, ELF_SYM_SIZE, MICROS_DL_PROT_READ, &sym_off
+                )) {
                 set_err(err, err_cap, "relocation symbol index out of bounds");
                 return false;
             }
@@ -1020,8 +1120,13 @@ static bool apply_rela_table(
             bind = (uint8_t)(st_info >> 4);
             vis = (uint8_t)(st_other & 0x3U);
 
-            if (bind == MICROS_DL_STB_LOCAL || (st_shndx != SHN_UNDEF && (vis == STV_HIDDEN || vis == STV_INTERNAL))) {
-                sym_addr = (uintptr_t)((uint64_t)load_bias + st_value);
+            if (bind == MICROS_DL_STB_LOCAL && st_shndx == SHN_UNDEF) {
+                set_err(err, err_cap, "undefined local symbol in relocation");
+                return false;
+            }
+            if (r_type != R_RISCV_COPY && st_shndx != SHN_UNDEF
+                && (bind == MICROS_DL_STB_LOCAL || vis == STV_HIDDEN || vis == STV_INTERNAL || vis == STV_PROTECTED)) {
+                sym_addr = sym_resolve_addr(load_bias, st_shndx, st_value);
                 sym_size = st_size;
             } else {
                 bool found = false;
@@ -1032,7 +1137,7 @@ static bool apply_rela_table(
                     return false;
                 }
                 if (dyn->symbolic && st_shndx != SHN_UNDEF && r_type != R_RISCV_COPY) {
-                    sym_addr = (uintptr_t)((uint64_t)load_bias + st_value);
+                    sym_addr = sym_resolve_addr(load_bias, st_shndx, st_value);
                     sym_size = st_size;
                     found = true;
                 } else if (resolver != NULL) {
@@ -1040,9 +1145,9 @@ static bool apply_rela_table(
                 }
                 if (!found) {
                     if (st_shndx != SHN_UNDEF && r_type != R_RISCV_COPY) {
-                        sym_addr = (uintptr_t)((uint64_t)load_bias + st_value);
+                        sym_addr = sym_resolve_addr(load_bias, st_shndx, st_value);
                         sym_size = st_size;
-                    } else if (bind == MICROS_DL_STB_WEAK) {
+                    } else if (bind == MICROS_DL_STB_WEAK && r_type != R_RISCV_COPY) {
                         sym_addr = 0;
                         sym_size = 0;
                     } else {
@@ -1055,19 +1160,18 @@ static bool apply_rela_table(
                 uint64_t copy_len = st_size;
 
                 if (copy_len > 0) {
-                    if (sym_addr == 0
-                        || !va_range_valid(plan, r_offset, copy_len, &dst_off)
-                        || !va_in_writable_load_segment(plan, r_offset, copy_len)) {
-                        set_err(err, err_cap, "R_RISCV_COPY target out of writable segment");
+                    if (sym_addr == 0 || sym_size < copy_len
+                        || !va_in_load_segment_with_prot(plan, r_offset, copy_len, MICROS_DL_PROT_WRITE, &dst_off)) {
+                        set_err(err, err_cap, "R_RISCV_COPY source size or destination invalid");
                         return false;
                     }
-                    memcpy(mapped + dst_off, (const void *)sym_addr, (size_t)copy_len);
+                    memmove(mapped + dst_off, (const void *)sym_addr, (size_t)copy_len);
                 }
                 continue;
             }
         }
 
-        if (!va_range_valid(plan, r_offset, 8U, &dst_off) || !va_in_writable_load_segment(plan, r_offset, 8U)) {
+        if (!va_in_load_segment_with_prot(plan, r_offset, 8U, MICROS_DL_PROT_WRITE, &dst_off)) {
             set_err(err, err_cap, "relocation target out of writable segment");
             return false;
         }

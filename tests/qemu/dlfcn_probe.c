@@ -2,8 +2,11 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 typedef size_t (*strlen_fn_t)(const char *);
 typedef int (*int_void_fn_t)(void);
@@ -12,9 +15,22 @@ typedef void (*set_cb_fn_t)(void (*)(int));
 
 static int g_dtor_log[4];
 static int g_dtor_len = 0;
+static void *g_reentrant_close_handle = NULL;
+static int_int_fn_t g_reentrant_b_add = NULL;
+static int g_reentrant_b_result = 0;
 
 static void record_dtor(int tag)
 {
+    if (tag == 1 && g_reentrant_close_handle != NULL) {
+        void *h = g_reentrant_close_handle;
+
+        g_reentrant_close_handle = NULL;
+        /* Re-entrant dlclose() inside libdl_a's destructor must NOT unmap its dep libdl_b! */
+        (void)dlclose(h);
+        if (g_reentrant_b_add != NULL) {
+            g_reentrant_b_result = g_reentrant_b_add(1);
+        }
+    }
     if (g_dtor_len < 4) {
         g_dtor_log[g_dtor_len++] = tag;
     }
@@ -105,14 +121,58 @@ static int check_deps_ctors_dtors_and_promotion(void)
     if (ha2 != ha) return 26;
     if (dlsym(RTLD_DEFAULT, "liba_compute") != (void *)compute) return 27;
 
+    /* Verify BFS global search_order: libdl_a (1) precedes DT_NEEDED libdl_b (2) in RTLD_DEFAULT & RTLD_NEXT. */
+    {
+        int_void_fn_t def_tag = (int_void_fn_t)dlsym(RTLD_DEFAULT, "shared_order_tag");
+        int_void_fn_t next_tag = (int_void_fn_t)dlsym(ha, "liba_next_order_tag");
+
+        if (def_tag == NULL || next_tag == NULL || def_tag() != 1 || next_tag() != 2) {
+            return 33;
+        }
+    }
+
+    /* Verify forged 64-bit handles with high/extra bits are rejected cleanly. */
+    {
+        void *forged_hi = (void *)((uintptr_t)ha | ((uintptr_t)0xdeadU << 40));
+        void *forged_lo = (void *)((uintptr_t)ha | (uintptr_t)0x80U);
+
+        if (dlsym(forged_hi, "liba_compute") != NULL || dlerror() == NULL) return 34;
+        if (dlclose(forged_lo) != -1 || dlerror() == NULL) return 35;
+    }
+
+    /* Verify fork() child can call into already-loaded shared object cleanly. */
+    {
+        pid_t pid;
+
+        fflush(stdout);
+        fflush(stderr);
+        pid = fork();
+        if (pid < 0) return 36;
+        if (pid == 0) {
+            _exit(compute(5) == 215 ? 0 : 77);
+        }
+        {
+            int st = 0;
+
+            while (waitpid(pid, &st, 0) < 0) {}
+            if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) return 37;
+        }
+    }
+
+    /* Open an unrelated helper library to test re-entrant dlclose() inside libdl_a's destructor. */
+    g_reentrant_close_handle = dlopen("libdl_override.so", RTLD_NOW | RTLD_LOCAL);
+    if (g_reentrant_close_handle == NULL) return 38;
+    g_reentrant_b_add = b_add;
+    g_reentrant_b_result = 0;
+
     set_a_cb(record_dtor);
     set_b_cb(record_dtor);
 
     /* First dlclose drops refcount 2->1: destructors must not run yet. */
     if (dlclose(ha2) != 0 || g_dtor_len != 0) return 28;
-    /* Second dlclose drops refcount 1->0: libdl_a dtor (1) then libdl_b dtor (2). */
+    /* Second dlclose drops refcount 1->0: libdl_a dtor (1, calling re-entrant dlclose + libb_add) then libdl_b dtor (2). */
     if (dlclose(ha) != 0) return 29;
-    if (g_dtor_len != 2 || g_dtor_log[0] != 1 || g_dtor_log[1] != 2) return 30;
+    if (g_dtor_len != 2 || g_dtor_log[0] != 1 || g_dtor_log[1] != 2 || g_reentrant_b_result != 108) return 30;
 
     /* Stale handle must be rejected cleanly. */
     if (dlsym(ha, "liba_compute") != NULL || dlerror() == NULL) return 31;
@@ -142,11 +202,18 @@ static int check_rtld_next_and_thread_dlerror(void)
     /* override_strlen delegates via RTLD_NEXT to libc strlen. */
     if (ov_sl("micros") != 6U) return 43;
 
-    /* Thread-local dlerror isolation. */
+    /* Thread-local dlerror isolation AND continuity across first pthread_create(). */
     (void)dlerror();
+    if (dlopen("/lib/pre_thread_missing.so", RTLD_NOW) != NULL) return 44;
     if (pthread_create(&th, NULL, err_worker_thread, &worker_ok) != 0) return 44;
     if (pthread_join(th, NULL) != 0 || worker_ok != 1) return 45;
-    if (dlerror() != NULL) return 46;
+    {
+        char *main_err = dlerror();
+
+        if (main_err == NULL || strstr(main_err, "pre_thread_missing.so") == NULL || dlerror() != NULL) {
+            return 46;
+        }
+    }
 
     if (dlclose(ha) != 0 || dlclose(ho) != 0) return 47;
     return 0;

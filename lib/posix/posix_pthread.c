@@ -229,6 +229,14 @@ static int *pt_errno_hook(void)
     return NULL;
 }
 
+static uint64_t pt_thread_key_hook(void)
+{
+    if (pthread_current == NULL || pthread_slots == NULL || pthread_current == &pthread_slots[0]) {
+        return 0;
+    }
+    return (uint64_t)pthread_current->id;
+}
+
 static int pt_sleep_hook(
     clockid_t clockid,
     int flags,
@@ -446,6 +454,7 @@ static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .atfork_child = pt_atfork_child_hook,
     .sigmask_hook = pt_sigmask_hook,
     .cancel_pending = micros_pthread_cancel_is_pending,
+    .thread_key_hook = pt_thread_key_hook,
 };
 
 static bool pt_ensure_init(void)
