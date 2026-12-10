@@ -8,6 +8,20 @@ static bool wait_reply_failure_is_expected(micros_runtime_result_t result)
         || result == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING;
 }
 
+void pm_coordinator_attach_waitid_info(
+    const struct micros_pm_wait_outcome *outcome,
+    struct micros_ipc_message *message
+)
+{
+    if (outcome->waitid_info && outcome->result == MICROS_PM_RESULT_OK && outcome->child_pid != 0) {
+        message->payload[32] = (uint8_t)outcome->child_uid;
+        message->payload[33] = (uint8_t)(outcome->child_uid >> 8);
+        message->payload[34] = (uint8_t)(outcome->child_uid >> 16);
+        message->payload[35] = (uint8_t)(outcome->child_uid >> 24);
+        message->payload[36] = outcome->traced_stop ? 1U : 0U;
+    }
+}
+
 enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend, void *context,
@@ -34,7 +48,8 @@ enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
-        {
+        pm_coordinator_attach_waitid_info(outcome, &message);
+        if (!outcome->nowait) {
             micros_grant_t rgrant =
                 coordinator->table->ext[outcome->parent.slot].wait_rusage_grant;
             bool rejected = false;
@@ -75,11 +90,13 @@ enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
         if (status != MICROS_SYSCALL_ABI_OK && !wait_reply_failure_is_expected(status)) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
-        if (micros_pm_wait_reply_complete(
-            coordinator->table, outcome->parent, outcome->reply_token,
-            status == MICROS_SYSCALL_ABI_OK
-        ) != MICROS_PM_MODEL_OK) {
-            return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+        if (!outcome->nowait) {
+            if (micros_pm_wait_reply_complete(
+                coordinator->table, outcome->parent, outcome->reply_token,
+                status == MICROS_SYSCALL_ABI_OK
+            ) != MICROS_PM_MODEL_OK) {
+                return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
+            }
         }
     }
     return MICROS_PM_COORDINATOR_OK;
@@ -142,14 +159,19 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
     }
     if (
         outcome.child_pid == 0
+        || outcome.nowait
         || outcome.exit_kind == MICROS_PM_EXIT_STOPPED
         || outcome.exit_kind == MICROS_PM_EXIT_CONTINUED
     ) {
         coordinator->table->ext[caller.slot].wait_rusage_grant = 0;
-        return pm_coordinator_reply_response(
+        error = pm_coordinator_reply_response(
             request.type, outcome.reply_token, outcome.result,
             outcome.child_pid, outcome.exit_kind, outcome.exit_code, response
         );
+        if (error == MICROS_PM_COORDINATOR_OK) {
+            pm_coordinator_attach_waitid_info(&outcome, &response->message);
+        }
+        return error;
     }
     if (request.grant != 0) {
         bool grant_rejected = false;

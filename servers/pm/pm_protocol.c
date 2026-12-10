@@ -121,6 +121,7 @@ enum micros_pm_protocol_status micros_pm_decode_request(
             || !pm_common_bytes_are_zero(&message->payload[28], 20)
             || (want_rusage && (rusage_grant == 0 || rusage_grant == MICROS_GRANT_NONE))
             || (!want_rusage && rusage_grant != 0)
+            || (want_rusage && (flags & MICROS_PM_WAIT_NOWAIT) != 0)
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
@@ -484,12 +485,15 @@ enum micros_pm_protocol_status micros_pm_decode_request(
         || message->type == MICROS_PM_MESSAGE_EXEC
     ) {
         uint32_t request_size = read_u32_le(&message->payload[12]);
+        bool is_fexec = (message->type == MICROS_PM_MESSAGE_EXEC)
+            && (flags == MICROS_PM_EXEC_FLAG_FD);
 
         if (
-            flags != 0
+            (!is_fexec && flags != 0)
             || request_size < MICROS_SPAWN_REQUEST_SIZE_MIN
             || request_size > MICROS_SPAWN_REQUEST_SIZE_MAX
-            || !pm_common_bytes_are_zero(&message->payload[16], 32)
+            || (!is_fexec && !pm_common_bytes_are_zero(&message->payload[16], 32))
+            || (is_fexec && !pm_common_bytes_are_zero(&message->payload[20], 28))
         ) {
             return MICROS_PM_PROTOCOL_MALFORMED;
         }
@@ -619,6 +623,9 @@ enum micros_pm_protocol_status micros_pm_decode_request(
     } else if (message->type != MICROS_PM_MESSAGE_FORK) {
         decoded.grant = read_u32_le(&message->payload[8]);
         decoded.request_size = read_u32_le(&message->payload[12]);
+        if (message->type == MICROS_PM_MESSAGE_EXEC && flags == MICROS_PM_EXEC_FLAG_FD) {
+            decoded.time_arg0 = read_u32_le(&message->payload[16]);
+        }
     }
     *request = decoded;
     return MICROS_PM_PROTOCOL_OK;

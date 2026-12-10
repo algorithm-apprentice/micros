@@ -140,6 +140,16 @@ enum micros_application_client_error micros_application_exec(
     struct micros_application_pm_result *result
 );
 
+enum micros_application_client_error micros_application_fexec(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    const char *const arguments[],
+    size_t argument_count,
+    const char *const environment[],
+    size_t environment_count,
+    struct micros_application_pm_result *result
+);
+
 /* Returns child_pid in parent and pid == 0 (with updated micros_application_pid) in child. */
 enum micros_application_client_error micros_application_fork(
     struct micros_application_pm_result *result
@@ -417,6 +427,14 @@ enum micros_application_client_error micros_application_mprotect(
 enum micros_application_client_error micros_application_wait_flags(
     uint64_t pid,
     uint32_t flags,
+    struct micros_application_pm_result *result
+);
+
+enum micros_application_client_error micros_application_waitid(
+    uint64_t selector,
+    uint32_t flags,
+    uint32_t *child_uid_out,
+    bool *traced_stop_out,
     struct micros_application_pm_result *result
 );
 

@@ -74,6 +74,10 @@ enum micros_pm_coordinator_error pm_coordinator_vm_exchange(
     uint32_t command, const uint64_t arguments[5],
     struct micros_pm_coordinator_control_result *result
 );
+void pm_coordinator_attach_waitid_info(
+    const struct micros_pm_wait_outcome *outcome,
+    struct micros_ipc_message *message
+);
 enum micros_pm_coordinator_error pm_coordinator_complete_wait_outcomes(
     struct micros_pm_coordinator *coordinator,
     const struct micros_pm_coordinator_backend *backend, void *context,

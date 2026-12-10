@@ -532,14 +532,21 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
     pm_test_write_u32_le(&msg.payload[8], 3);
     EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
 
-    /* WAIT with MICROS_PM_WAIT_RUSAGE (requires grant != 0) & undefined bit 0x20 */
+    /* WAIT with MICROS_PM_WAIT_RUSAGE (requires grant != 0), WAITID bits, & undefined bit 0x100 */
     msg = pm_test_wait_request(MICROS_PM_WAIT_RUSAGE, 2);
     pm_test_write_u32_le(&msg.payload[24], 7);
     EXPECT_TRUE(
         micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK
         && context->request.grant == 7
     );
-    msg = pm_test_wait_request(UINT32_C(0x20), 0);
+    msg = pm_test_wait_request(MICROS_PM_WAIT_RUSAGE | MICROS_PM_WAIT_NOWAIT, 2);
+    pm_test_write_u32_le(&msg.payload[24], 7);
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
+    msg = pm_test_wait_request(
+        MICROS_PM_WAIT_NOEXITED | MICROS_PM_WAIT_NOWAIT | MICROS_PM_WAIT_WAITID, 0
+    );
+    EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_OK);
+    msg = pm_test_wait_request(UINT32_C(0x100), 0);
     EXPECT_TRUE(micros_pm_decode_request(&msg, &context->request) == MICROS_PM_PROTOCOL_MALFORMED);
 
     /* GETRUSAGE, RLIMIT, PTRACE */
