@@ -174,6 +174,10 @@ long sysconf(int name)
         return TZNAME_MAX;
     case _SC_THREAD_SAFE_FUNCTIONS:
         return _POSIX_THREAD_SAFE_FUNCTIONS;
+    case _SC_V8_LP64_OFF64:
+        return _POSIX_V8_LP64_OFF64;
+    case _SC_V8_LPBIG_OFFBIG:
+        return _POSIX_V8_LPBIG_OFFBIG;
     case _SC_CPUTIME:
     case _SC_THREAD_CPUTIME:
     case _SC_PRIORITIZED_IO:
@@ -183,6 +187,8 @@ long sysconf(int name)
     case _SC_SPAWN:
     case _SC_MEMLOCK:
     case _SC_TYPED_MEMORY_OBJECTS:
+    case _SC_V8_ILP32_OFF32:
+    case _SC_V8_ILP32_OFFBIG:
         return -1;
     default:
         errno = EINVAL;

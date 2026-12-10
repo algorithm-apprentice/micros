@@ -88,11 +88,23 @@ char *asctime_r(const struct tm *restrict tm, char *restrict buf);
 char *ctime(const time_t *timer);
 char *ctime_r(const time_t *timer, char *buf);
 int timespec_get(struct timespec *ts, int base);
+#ifndef _MICROS_LOCALE_T_DEFINED
+#define _MICROS_LOCALE_T_DEFINED
+typedef struct __micros_locale *locale_t;
+#endif
+
 size_t strftime(
     char *restrict s,
     size_t maxsize,
     const char *restrict format,
     const struct tm *restrict timeptr
+);
+size_t strftime_l(
+    char *restrict s,
+    size_t maxsize,
+    const char *restrict format,
+    const struct tm *restrict timeptr,
+    locale_t locale
 );
 
 #endif

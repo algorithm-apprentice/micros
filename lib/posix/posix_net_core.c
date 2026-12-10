@@ -438,6 +438,48 @@ int micros_posix_proto_num_for_name(const char *name)
     return -1;
 }
 
+bool micros_posix_proto_entry_at(size_t index, const char **name_out, int *proto_out)
+{
+    if (index >= sizeof(known_protos) / sizeof(known_protos[0])) {
+        return false;
+    }
+    *name_out = known_protos[index].name;
+    *proto_out = known_protos[index].proto;
+    return true;
+}
+
+bool micros_posix_service_entry_at(
+    size_t index,
+    const char **name_out,
+    uint16_t *port_host_out,
+    const char **proto_out
+)
+{
+    size_t cur = 0;
+
+    for (size_t i = 0; i < sizeof(known_services) / sizeof(known_services[0]); ++i) {
+        if (known_services[i].tcp) {
+            if (cur == index) {
+                *name_out = known_services[i].name;
+                *port_host_out = known_services[i].port;
+                *proto_out = "tcp";
+                return true;
+            }
+            ++cur;
+        }
+        if (known_services[i].udp) {
+            if (cur == index) {
+                *name_out = known_services[i].name;
+                *port_host_out = known_services[i].port;
+                *proto_out = "udp";
+                return true;
+            }
+            ++cur;
+        }
+    }
+    return false;
+}
+
 const char *micros_posix_gai_strerror_text(int ecode)
 {
     switch (ecode) {

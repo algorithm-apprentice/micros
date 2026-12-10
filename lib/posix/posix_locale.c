@@ -11,7 +11,7 @@
 #include <string.h>
 
 struct __micros_locale {
-    bool utf8;
+    uint8_t mask;
 };
 
 struct plc_thread_slot {
@@ -19,13 +19,17 @@ struct plc_thread_slot {
     locale_t loc;
 };
 
-static struct __micros_locale plc_locale_c = {.utf8 = false};
-static struct __micros_locale plc_locale_utf8 = {.utf8 = true};
-static bool plc_global_utf8;
+enum {
+    PLC_ALL_CAT_BITS = 0x3fU, /* bits 0..5 -> LC_COLLATE(1)..LC_MESSAGES(6) */
+};
+
+static struct __micros_locale plc_locales[64];
+static uint8_t plc_global_mask;
 static struct plc_thread_slot *plc_thread_slots;
 
 static char plc_c_name[] = "C";
 static char plc_utf8_name[] = "C.UTF-8";
+static char plc_mixed_name[10];
 static char plc_dot[] = ".";
 static char plc_empty[] = "";
 
@@ -56,7 +60,7 @@ static struct lconv plc_c_lconv = {
     .int_n_sign_posn = CHAR_MAX,
 };
 
-static uint64_t plc_thread_key(void)
+static inline uint64_t plc_thread_key(void)
 {
     if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->thread_key_hook != NULL) {
         return micros_posix_pthread_hooks->thread_key_hook();
@@ -67,6 +71,7 @@ static uint64_t plc_thread_key(void)
 static bool plc_parse_locale_name(int category, const char *locale, bool *utf8_out)
 {
     const char *eff = locale;
+    const char *rest;
 
     if (eff == NULL) {
         return false;
@@ -86,51 +91,82 @@ static bool plc_parse_locale_name(int category, const char *locale, bool *utf8_o
         }
         eff = (v != NULL && v[0] != '\0') ? v : "C";
     }
-    if (strcmp(eff, "C") == 0 || strcmp(eff, "POSIX") == 0) {
+    if (eff[0] == 'C') {
+        rest = eff + 1;
+    } else if (strncmp(eff, "POSIX", 5) == 0) {
+        rest = eff + 5;
+    } else {
+        return false;
+    }
+    if (rest[0] == '\0') {
         *utf8_out = false;
         return true;
     }
-    if (
-        strcmp(eff, "C.UTF-8") == 0
-        || strcmp(eff, "C.utf8") == 0
-        || strcmp(eff, "POSIX.UTF-8") == 0
-        || strcmp(eff, "POSIX.utf8") == 0
-    ) {
+    if (strcmp(rest, ".UTF-8") == 0 || strcmp(rest, ".utf8") == 0) {
         *utf8_out = true;
         return true;
     }
     return false;
 }
 
-bool micros_posix_locale_is_utf8(void)
+static bool plc_valid_obj(const struct __micros_locale *loc)
 {
-    if (plc_thread_slots != NULL) {
-        uint64_t key = plc_thread_key();
-        size_t slot = (size_t)(key & 0xffU);
-
-        if (slot < PTHREAD_THREADS_MAX && plc_thread_slots[slot].key == key
-            && plc_thread_slots[slot].loc != NULL
-            && plc_thread_slots[slot].loc != LC_GLOBAL_LOCALE) {
-            return plc_thread_slots[slot].loc->utf8;
-        }
-    }
-    return plc_global_utf8;
+    return loc >= plc_locales && loc < plc_locales + 64;
 }
 
-bool micros_posix_locale_obj_is_utf8(struct __micros_locale *loc)
+static locale_t plc_loc_for_mask(uint8_t mask)
 {
-    if (loc == &plc_locale_utf8) {
-        return true;
+    mask &= PLC_ALL_CAT_BITS;
+    plc_locales[mask].mask = mask;
+    return &plc_locales[mask];
+}
+
+static uint8_t plc_cat_bit(int category)
+{
+    return (uint8_t)(1U << (unsigned int)(category - LC_COLLATE));
+}
+
+uint8_t micros_posix_locale_mask(void)
+{
+    struct plc_thread_slot *slots = plc_thread_slots;
+
+    if (slots != NULL) {
+        const struct micros_posix_pthread_hooks *h = micros_posix_pthread_hooks;
+        uint64_t key = (h != NULL && h->thread_key_hook != NULL) ? h->thread_key_hook() : 0ULL;
+        struct plc_thread_slot *s = &slots[key & 63U];
+
+        if (s->key == key && s->loc != NULL && s->loc != LC_GLOBAL_LOCALE) {
+            return s->loc->mask;
+        }
     }
-    if (loc == &plc_locale_c) {
-        return false;
-    }
-    return plc_global_utf8;
+    return plc_global_mask;
+}
+
+uint8_t micros_posix_locale_obj_mask(struct __micros_locale *loc)
+{
+    return plc_valid_obj(loc) ? loc->mask : plc_global_mask;
 }
 
 size_t __micros_mb_cur_max(void)
 {
     return micros_posix_locale_is_utf8() ? 4U : 1U;
+}
+
+static char *plc_format_all(uint8_t mask)
+{
+    if (mask == 0U) {
+        return plc_c_name;
+    }
+    if (mask == PLC_ALL_CAT_BITS) {
+        return plc_utf8_name;
+    }
+    plc_mixed_name[0] = 'C';
+    plc_mixed_name[1] = ':';
+    for (unsigned int i = 0; i < 6U; ++i) {
+        plc_mixed_name[2U + i] = ((mask >> i) & 1U) != 0U ? '1' : '0';
+    }
+    plc_mixed_name[8] = '\0';
+    return plc_mixed_name;
 }
 
 char *setlocale(int category, const char *locale)
@@ -141,13 +177,45 @@ char *setlocale(int category, const char *locale)
         return NULL;
     }
     if (locale == NULL) {
-        return plc_global_utf8 ? plc_utf8_name : plc_c_name;
+        if (category == LC_ALL) {
+            return plc_format_all(plc_global_mask);
+        }
+        return (plc_global_mask & plc_cat_bit(category)) != 0U ? plc_utf8_name : plc_c_name;
+    }
+    if (category == LC_ALL) {
+        uint8_t new_mask = 0U;
+
+        if (locale[0] == 'C' && locale[1] == ':' && strlen(locale) == 8U) {
+            for (unsigned int i = 0; i < 6U; ++i) {
+                char ch = locale[2U + i];
+
+                if (ch != '0' && ch != '1') {
+                    return NULL;
+                }
+                if (ch == '1') {
+                    new_mask |= (uint8_t)(1U << i);
+                }
+            }
+        } else {
+            for (int cat = LC_COLLATE; cat <= LC_MESSAGES; ++cat) {
+                if (!plc_parse_locale_name(cat, locale, &utf8)) {
+                    return NULL;
+                }
+                if (utf8) {
+                    new_mask |= plc_cat_bit(cat);
+                }
+            }
+        }
+        plc_global_mask = new_mask;
+        return plc_format_all(plc_global_mask);
     }
     if (!plc_parse_locale_name(category, locale, &utf8)) {
         return NULL;
     }
-    if (category == LC_ALL || category == LC_CTYPE) {
-        plc_global_utf8 = utf8;
+    if (utf8) {
+        plc_global_mask |= plc_cat_bit(category);
+    } else {
+        plc_global_mask &= (uint8_t)~plc_cat_bit(category);
     }
     return utf8 ? plc_utf8_name : plc_c_name;
 }
@@ -160,46 +228,39 @@ struct lconv *localeconv(void)
 locale_t newlocale(int category_mask, const char *locale, locale_t base)
 {
     bool utf8 = false;
+    uint8_t mask = 0U;
 
     if ((category_mask & ~LC_ALL_MASK) != 0 || locale == NULL) {
         errno = EINVAL;
         return (locale_t)0;
     }
-    if (base != (locale_t)0 && base != &plc_locale_c && base != &plc_locale_utf8) {
-        errno = EINVAL;
-        return (locale_t)0;
+    if (base != (locale_t)0) {
+        if (!plc_valid_obj(base)) {
+            errno = EINVAL;
+            return (locale_t)0;
+        }
+        mask = (uint8_t)(base - plc_locales);
     }
     if (category_mask == 0) {
-        return base != (locale_t)0 ? base : &plc_locale_c;
+        return plc_loc_for_mask(mask);
     }
-    {
-        static const struct {
-            int mask;
-            int cat;
-        } cats[] = {
-            {LC_COLLATE_MASK, LC_COLLATE},
-            {LC_CTYPE_MASK, LC_CTYPE},
-            {LC_MONETARY_MASK, LC_MONETARY},
-            {LC_NUMERIC_MASK, LC_NUMERIC},
-            {LC_TIME_MASK, LC_TIME},
-            {LC_MESSAGES_MASK, LC_MESSAGES},
-        };
-        bool ctype_utf8 = (base == &plc_locale_utf8);
+    for (int cat = LC_COLLATE; cat <= LC_MESSAGES; ++cat) {
+        uint8_t bit = plc_cat_bit(cat);
 
-        for (size_t i = 0; i < sizeof(cats) / sizeof(cats[0]); ++i) {
-            if ((category_mask & cats[i].mask) == 0) {
-                continue;
-            }
-            if (!plc_parse_locale_name(cats[i].cat, locale, &utf8)) {
-                errno = ENOENT;
-                return (locale_t)0;
-            }
-            if (cats[i].cat == LC_CTYPE) {
-                ctype_utf8 = utf8;
-            }
+        if ((category_mask & (int)bit) == 0) {
+            continue;
         }
-        return ctype_utf8 ? &plc_locale_utf8 : &plc_locale_c;
+        if (!plc_parse_locale_name(cat, locale, &utf8)) {
+            errno = ENOENT;
+            return (locale_t)0;
+        }
+        if (utf8) {
+            mask |= bit;
+        } else {
+            mask &= (uint8_t)~bit;
+        }
     }
+    return plc_loc_for_mask(mask);
 }
 
 locale_t duplocale(locale_t locobj)
@@ -209,9 +270,9 @@ locale_t duplocale(locale_t locobj)
         return (locale_t)0;
     }
     if (locobj == LC_GLOBAL_LOCALE) {
-        return plc_global_utf8 ? &plc_locale_utf8 : &plc_locale_c;
+        return plc_loc_for_mask(plc_global_mask);
     }
-    if (locobj != &plc_locale_c && locobj != &plc_locale_utf8) {
+    if (!plc_valid_obj(locobj)) {
         errno = EINVAL;
         return (locale_t)0;
     }
@@ -226,12 +287,9 @@ void freelocale(locale_t locobj)
 locale_t uselocale(locale_t newloc)
 {
     uint64_t key = plc_thread_key();
-    size_t slot = (size_t)(key & 0xffU);
+    size_t slot = (size_t)(key & 63U);
     locale_t prev = LC_GLOBAL_LOCALE;
 
-    if (slot >= PTHREAD_THREADS_MAX) {
-        slot = 0;
-    }
     if (plc_thread_slots != NULL && plc_thread_slots[slot].key == key
         && plc_thread_slots[slot].loc != NULL) {
         prev = plc_thread_slots[slot].loc;
@@ -239,7 +297,7 @@ locale_t uselocale(locale_t newloc)
     if (newloc == (locale_t)0) {
         return prev;
     }
-    if (newloc != LC_GLOBAL_LOCALE && newloc != &plc_locale_c && newloc != &plc_locale_utf8) {
+    if (newloc != LC_GLOBAL_LOCALE && !plc_valid_obj(newloc)) {
         errno = EINVAL;
         return (locale_t)0;
     }

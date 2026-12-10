@@ -75,6 +75,11 @@ static const struct lu_applet lu_applets[] = {
     {"ed", lu_cmd_ed},
     {"bc", lu_cmd_bc},
     {"m4", lu_cmd_m4},
+    {"gencat", lu_cmd_gencat},
+    {"msgfmt", lu_cmd_msgfmt},
+    {"xgettext", lu_cmd_xgettext},
+    {"gettext", lu_cmd_gettext},
+    {"ngettext", lu_cmd_ngettext},
 };
 
 int main(int argc, char *argv[])

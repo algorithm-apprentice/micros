@@ -360,8 +360,10 @@ static void test_sys_utils(void)
         char *av1[] = {"uname", "-s", NULL};
         EXPECT_TRUE(run_io(bu_cmd_uname, av1, 2, NULL, out, sizeof(out)) == 0 && out[0] != '\0');
         char *av2[] = {"getconf", "PATH", NULL};
+        char want_path[128];
+        EXPECT_TRUE(confstr(_CS_PATH, want_path, sizeof(want_path)) > 0);
         EXPECT_TRUE(run_io(bu_cmd_getconf, av2, 2, NULL, out, sizeof(out)) == 0);
-        EXPECT_STR_EQ(out, "/bin:/usr/bin\n");
+        EXPECT_TRUE(strncmp(out, want_path, strlen(want_path)) == 0 && out[strlen(want_path)] == '\n');
         char *av3[] = {"getconf", "_POSIX_VERSION", NULL};
         EXPECT_TRUE(run_io(bu_cmd_getconf, av3, 2, NULL, out, sizeof(out)) == 0 && atoi(out) > 200000);
         char *av4[] = {"locale", "-a", NULL};

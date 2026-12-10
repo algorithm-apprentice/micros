@@ -142,6 +142,8 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _POSIX_REALTIME_SIGNALS 202405L
 #define _POSIX_ASYNCHRONOUS_IO 202405L
 #define _POSIX_THREAD_SAFE_FUNCTIONS 202405L
+#define _POSIX_V8_LP64_OFF64 1
+#define _POSIX_V8_LPBIG_OFFBIG 1
 
 /* Explicitly unclaimed or partial optional groups (ADR-0188). */
 #define _POSIX_CPUTIME (-1)
@@ -153,6 +155,8 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _POSIX_SPAWN (-1)
 #define _POSIX_MEMLOCK (-1)
 #define _POSIX_TYPED_MEMORY_OBJECTS (-1)
+#define _POSIX_V8_ILP32_OFF32 (-1)
+#define _POSIX_V8_ILP32_OFFBIG (-1)
 
 #define _SC_ARG_MAX 1
 #define _SC_CHILD_MAX 2
@@ -223,6 +227,10 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_DELAYTIMER_MAX 66
 #define _SC_TTY_NAME_MAX 67
 #define _SC_TZNAME_MAX 68
+#define _SC_V8_ILP32_OFF32 69
+#define _SC_V8_ILP32_OFFBIG 70
+#define _SC_V8_LP64_OFF64 71
+#define _SC_V8_LPBIG_OFFBIG 72
 
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2
@@ -234,6 +242,22 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _PC_NO_TRUNC 8
 
 #define _CS_PATH 1
+#define _CS_POSIX_V8_ILP32_OFF32_CFLAGS 2
+#define _CS_POSIX_V8_ILP32_OFF32_LDFLAGS 3
+#define _CS_POSIX_V8_ILP32_OFF32_LIBS 4
+#define _CS_POSIX_V8_ILP32_OFFBIG_CFLAGS 5
+#define _CS_POSIX_V8_ILP32_OFFBIG_LDFLAGS 6
+#define _CS_POSIX_V8_ILP32_OFFBIG_LIBS 7
+#define _CS_POSIX_V8_LP64_OFF64_CFLAGS 8
+#define _CS_POSIX_V8_LP64_OFF64_LDFLAGS 9
+#define _CS_POSIX_V8_LP64_OFF64_LIBS 10
+#define _CS_POSIX_V8_LPBIG_OFFBIG_CFLAGS 11
+#define _CS_POSIX_V8_LPBIG_OFFBIG_LDFLAGS 12
+#define _CS_POSIX_V8_LPBIG_OFFBIG_LIBS 13
+#define _CS_POSIX_V8_THREADS_CFLAGS 14
+#define _CS_POSIX_V8_THREADS_LDFLAGS 15
+#define _CS_POSIX_V8_WIDTH_RESTRICTED_ENVS 16
+#define _CS_V8_ENV 17
 
 long sysconf(int name);
 long pathconf(const char *path, int name);

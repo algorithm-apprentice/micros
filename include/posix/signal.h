@@ -138,5 +138,7 @@ int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict ol
 int pthread_kill(pthread_t thread, int sig);
 int sig2str(int signum, char *str);
 int str2sig(const char *restrict str, int *restrict pnum);
+void psignal(int signum, const char *message);
+void psiginfo(const siginfo_t *pinfo, const char *message);
 
 #endif

@@ -3447,6 +3447,16 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_compile_definitions(posix_wstdio_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
+        posix_libintl_test
+        tests/host/posix_libintl_test.c
+        lib/posix/posix_libintl_core.c
+        lib/posix/posix_issue8_core.c
+        lib/posix/posix_fpfmt_core.c
+        lib/posix/posix_softfp_core.c
+        lib/posix/posix_wchar_core.c
+    )
+    target_compile_definitions(posix_libintl_test PRIVATE MICROS_HOST_TEST=1)
+    add_executable(
         posix_issue8_test
         tests/host/posix_issue8_test.c
         lib/posix/posix_issue8_core.c
@@ -3503,6 +3513,12 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_lang_utils/lu_ed.c
         user/posix_lang_utils/lu_bc.c
         user/posix_lang_utils/lu_m4.c
+        user/posix_lang_utils/lu_msg.c
+        lib/posix/posix_libintl_core.c
+        lib/posix/posix_issue8_core.c
+        lib/posix/posix_fpfmt_core.c
+        lib/posix/posix_softfp_core.c
+        lib/posix/posix_wchar_core.c
     )
     target_compile_definitions(posix_lang_utils_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
@@ -3722,6 +3738,7 @@ if(MICROS_BUILD_HOST_TESTS)
             posix_wordexp_test
             posix_scanf_test
             posix_wstdio_test
+            posix_libintl_test
             posix_issue8_test
             tty_ldisc_test
             posix_shell_test
@@ -3788,6 +3805,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME posix-wordexp COMMAND posix_wordexp_test)
     add_test(NAME posix-scanf COMMAND posix_scanf_test)
     add_test(NAME posix-wstdio COMMAND posix_wstdio_test)
+    add_test(NAME posix-libintl COMMAND posix_libintl_test)
     add_test(NAME posix-issue8 COMMAND posix_issue8_test)
     add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
     add_test(NAME posix-shell COMMAND posix_shell_test)
@@ -3834,6 +3852,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_wordexp_test
         posix_scanf_test
         posix_wstdio_test
+        posix_libintl_test
         posix_issue8_test
         tty_ldisc_test
         posix_shell_test
@@ -3879,6 +3898,7 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_wordexp_test
         posix_scanf_test
         posix_wstdio_test
+        posix_libintl_test
         posix_issue8_test
         tty_ldisc_test
         posix_shell_test
@@ -4155,6 +4175,8 @@ if(
             lib/posix/posix_wordexp.c
             lib/posix/posix_issue8_core.c
             lib/posix/posix_issue8.c
+            lib/posix/posix_libintl_core.c
+            lib/posix/posix_libintl.c
             lib/posix/posix_regex.c
             lib/posix/posix_pwdgrp.c
         )
@@ -4436,6 +4458,7 @@ if(
                 user/posix_lang_utils/lu_ed.c
                 user/posix_lang_utils/lu_bc.c
                 user/posix_lang_utils/lu_m4.c
+                user/posix_lang_utils/lu_msg.c
             )
             target_compile_options(micros_posix_lang_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(

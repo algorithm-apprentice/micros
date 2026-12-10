@@ -127,8 +127,24 @@ void micros_posix_fill_rusage(
 
 struct __micros_file;
 struct __micros_locale;
-bool micros_posix_locale_is_utf8(void);
-bool micros_posix_locale_obj_is_utf8(struct __micros_locale *loc);
+uint8_t micros_posix_locale_mask(void);
+uint8_t micros_posix_locale_obj_mask(struct __micros_locale *loc);
+static inline bool micros_posix_locale_category_is_utf8(int category)
+{
+    return ((micros_posix_locale_mask() >> (unsigned int)(category - 1)) & 1U) != 0U;
+}
+static inline bool micros_posix_locale_obj_category_is_utf8(struct __micros_locale *loc, int category)
+{
+    return ((micros_posix_locale_obj_mask(loc) >> (unsigned int)(category - 1)) & 1U) != 0U;
+}
+static inline bool micros_posix_locale_is_utf8(void)
+{
+    return (micros_posix_locale_mask() & 2U) != 0U;
+}
+static inline bool micros_posix_locale_obj_is_utf8(struct __micros_locale *loc)
+{
+    return (micros_posix_locale_obj_mask(loc) & 2U) != 0U;
+}
 void micros_posix_stdio_lock_enter(
     struct __micros_file *stream,
     struct __micros_pthread_cleanup_node *node

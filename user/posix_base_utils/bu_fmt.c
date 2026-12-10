@@ -97,7 +97,7 @@ static void od_print_addr(uint64_t off, char radix)
 static void od_print_row(const uint8_t *buf, size_t n, struct od_fmt fmt)
 {
     if (fmt.type == 'c' || fmt.type == 'a') {
-        static const char *const ascii_names[32] = {
+        static const char ascii_names[32][4] = {
             "nul","soh","stx","etx","eot","enq","ack","bel",
             " bs"," ht"," nl"," vt"," ff"," cr"," so"," si",
             "dle","dc1","dc2","dc3","dc4","nak","syn","etb",

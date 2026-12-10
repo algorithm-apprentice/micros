@@ -714,46 +714,62 @@ static __attribute__((noinline)) bool workload_profile_mq_regex_clock(void)
     struct timespec rem;
 
     /* Verify core POSIX.1-2024 compile-time vs runtime sysconf consistency. */
-    if (
-        !check_posix_option(_SC_VERSION, _POSIX_VERSION)
-        || !check_posix_option(_SC_2_VERSION, _POSIX2_VERSION)
-        || sysconf(_SC_PAGESIZE) < 4096L
-        || !check_posix_option(_SC_JOB_CONTROL, _POSIX_JOB_CONTROL)
-        || !check_posix_option(_SC_SAVED_IDS, _POSIX_SAVED_IDS)
-        || !check_posix_option(_SC_THREADS, _POSIX_THREADS)
-        || !check_posix_option(_SC_THREAD_ATTR_STACKADDR, _POSIX_THREAD_ATTR_STACKADDR)
-        || !check_posix_option(_SC_THREAD_ATTR_STACKSIZE, _POSIX_THREAD_ATTR_STACKSIZE)
-        || !check_posix_option(_SC_THREAD_PROCESS_SHARED, _POSIX_THREAD_PROCESS_SHARED)
-        || !check_posix_option(_SC_TIMERS, _POSIX_TIMERS)
-        || !check_posix_option(_SC_MONOTONIC_CLOCK, _POSIX_MONOTONIC_CLOCK)
-        || !check_posix_option(_SC_CLOCK_SELECTION, _POSIX_CLOCK_SELECTION)
-        || !check_posix_option(_SC_TIMEOUTS, _POSIX_TIMEOUTS)
-        || !check_posix_option(_SC_MAPPED_FILES, _POSIX_MAPPED_FILES)
-        || !check_posix_option(_SC_MEMORY_PROTECTION, _POSIX_MEMORY_PROTECTION)
-        || !check_posix_option(_SC_SHARED_MEMORY_OBJECTS, _POSIX_SHARED_MEMORY_OBJECTS)
-        || !check_posix_option(_SC_SEMAPHORES, _POSIX_SEMAPHORES)
-        || !check_posix_option(_SC_MESSAGE_PASSING, _POSIX_MESSAGE_PASSING)
-        || !check_posix_option(_SC_FSYNC, _POSIX_FSYNC)
-        || !check_posix_option(_SC_BARRIERS, _POSIX_BARRIERS)
-        || !check_posix_option(_SC_SPIN_LOCKS, _POSIX_SPIN_LOCKS)
-        || !check_posix_option(_SC_READER_WRITER_LOCKS, _POSIX_READER_WRITER_LOCKS)
-        || !check_posix_option(_SC_REGEXP, _POSIX_REGEXP)
-        || !check_posix_option(_SC_SHELL, _POSIX_SHELL)
-        || !check_posix_option(_SC_THREAD_SAFE_FUNCTIONS, _POSIX_THREAD_SAFE_FUNCTIONS)
-        || !check_posix_option(_SC_CPUTIME, _POSIX_CPUTIME)
-        || !check_posix_option(_SC_THREAD_CPUTIME, _POSIX_THREAD_CPUTIME)
-        || !check_posix_option(_SC_REALTIME_SIGNALS, _POSIX_REALTIME_SIGNALS)
-        || !check_posix_option(_SC_ASYNCHRONOUS_IO, _POSIX_ASYNCHRONOUS_IO)
-        || !check_posix_option(_SC_PRIORITIZED_IO, _POSIX_PRIORITIZED_IO)
-        || !check_posix_option(_SC_SYNCHRONIZED_IO, _POSIX_SYNCHRONIZED_IO)
-        || !check_posix_option(_SC_RAW_SOCKETS, _POSIX_RAW_SOCKETS)
-        || !check_posix_option(_SC_IPV6, _POSIX_IPV6)
-        || !check_posix_option(_SC_SPAWN, _POSIX_SPAWN)
-        || !check_posix_option(_SC_MEMLOCK, _POSIX_MEMLOCK)
-        || !check_posix_option(_SC_TYPED_MEMORY_OBJECTS, _POSIX_TYPED_MEMORY_OBJECTS)
-        || !workload_uname_check()
-    ) {
-        return false;
+    {
+        static const struct {
+            int sc;
+            long val;
+        } opts[] = {
+            {_SC_VERSION, _POSIX_VERSION},
+            {_SC_2_VERSION, _POSIX2_VERSION},
+            {_SC_JOB_CONTROL, _POSIX_JOB_CONTROL},
+            {_SC_SAVED_IDS, _POSIX_SAVED_IDS},
+            {_SC_THREADS, _POSIX_THREADS},
+            {_SC_THREAD_ATTR_STACKADDR, _POSIX_THREAD_ATTR_STACKADDR},
+            {_SC_THREAD_ATTR_STACKSIZE, _POSIX_THREAD_ATTR_STACKSIZE},
+            {_SC_THREAD_PROCESS_SHARED, _POSIX_THREAD_PROCESS_SHARED},
+            {_SC_TIMERS, _POSIX_TIMERS},
+            {_SC_MONOTONIC_CLOCK, _POSIX_MONOTONIC_CLOCK},
+            {_SC_CLOCK_SELECTION, _POSIX_CLOCK_SELECTION},
+            {_SC_TIMEOUTS, _POSIX_TIMEOUTS},
+            {_SC_MAPPED_FILES, _POSIX_MAPPED_FILES},
+            {_SC_MEMORY_PROTECTION, _POSIX_MEMORY_PROTECTION},
+            {_SC_SHARED_MEMORY_OBJECTS, _POSIX_SHARED_MEMORY_OBJECTS},
+            {_SC_SEMAPHORES, _POSIX_SEMAPHORES},
+            {_SC_MESSAGE_PASSING, _POSIX_MESSAGE_PASSING},
+            {_SC_FSYNC, _POSIX_FSYNC},
+            {_SC_BARRIERS, _POSIX_BARRIERS},
+            {_SC_SPIN_LOCKS, _POSIX_SPIN_LOCKS},
+            {_SC_READER_WRITER_LOCKS, _POSIX_READER_WRITER_LOCKS},
+            {_SC_REGEXP, _POSIX_REGEXP},
+            {_SC_SHELL, _POSIX_SHELL},
+            {_SC_THREAD_SAFE_FUNCTIONS, _POSIX_THREAD_SAFE_FUNCTIONS},
+            {_SC_CPUTIME, _POSIX_CPUTIME},
+            {_SC_THREAD_CPUTIME, _POSIX_THREAD_CPUTIME},
+            {_SC_REALTIME_SIGNALS, _POSIX_REALTIME_SIGNALS},
+            {_SC_ASYNCHRONOUS_IO, _POSIX_ASYNCHRONOUS_IO},
+            {_SC_PRIORITIZED_IO, _POSIX_PRIORITIZED_IO},
+            {_SC_SYNCHRONIZED_IO, _POSIX_SYNCHRONIZED_IO},
+            {_SC_RAW_SOCKETS, _POSIX_RAW_SOCKETS},
+            {_SC_IPV6, _POSIX_IPV6},
+            {_SC_SPAWN, _POSIX_SPAWN},
+            {_SC_MEMLOCK, _POSIX_MEMLOCK},
+            {_SC_TYPED_MEMORY_OBJECTS, _POSIX_TYPED_MEMORY_OBJECTS},
+#ifdef _POSIX_V8_LP64_OFF64
+            {_SC_V8_LP64_OFF64, _POSIX_V8_LP64_OFF64},
+            {_SC_V8_LPBIG_OFFBIG, _POSIX_V8_LPBIG_OFFBIG},
+            {_SC_V8_ILP32_OFF32, _POSIX_V8_ILP32_OFF32},
+            {_SC_V8_ILP32_OFFBIG, _POSIX_V8_ILP32_OFFBIG},
+#endif
+        };
+
+        if (sysconf(_SC_PAGESIZE) < 4096L || !workload_uname_check()) {
+            return false;
+        }
+        for (size_t i = 0; i < sizeof(opts) / sizeof(opts[0]); ++i) {
+            if (!check_posix_option(opts[i].sc, opts[i].val)) {
+                return false;
+            }
+        }
     }
     errno = 0;
     if (sysconf(99999) != -1 || errno != EINVAL) {

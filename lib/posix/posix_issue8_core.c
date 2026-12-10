@@ -600,6 +600,71 @@ static bool cat_put_entry(struct micros_cat_db *db, int set_id, int msg_id, cons
     return true;
 }
 
+static void cat_del_entry(struct micros_cat_db *db, int set_id, int msg_id)
+{
+    for (size_t i = 0; i < db->count; ++i) {
+        if (db->entries[i].set_id == set_id && db->entries[i].msg_id == msg_id) {
+            free(db->entries[i].text);
+            db->entries[i] = db->entries[db->count - 1U];
+            --db->count;
+            return;
+        }
+    }
+}
+
+static void cat_del_set(struct micros_cat_db *db, int set_id)
+{
+    size_t i = 0;
+
+    while (i < db->count) {
+        if (db->entries[i].set_id == set_id) {
+            free(db->entries[i].text);
+            db->entries[i] = db->entries[db->count - 1U];
+            --db->count;
+        } else {
+            ++i;
+        }
+    }
+}
+
+static char *cat_unescape(const char *s, size_t n, size_t *out_len)
+{
+    char *buf = (char *)malloc(n + 1U);
+    size_t out = 0;
+
+    if (buf == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        if (s[i] == '\\' && i + 1U < n) {
+            char c = s[++i];
+
+            if (c == 'n') buf[out++] = '\n';
+            else if (c == 't') buf[out++] = '\t';
+            else if (c == 'r') buf[out++] = '\r';
+            else if (c == 'b') buf[out++] = '\b';
+            else if (c == 'f') buf[out++] = '\f';
+            else if (c == 'v') buf[out++] = '\v';
+            else if (c == '\\') buf[out++] = '\\';
+            else if (c >= '0' && c <= '7') {
+                unsigned int v = (unsigned int)(c - '0');
+
+                for (int k = 0; k < 2 && i + 1U < n && s[i + 1U] >= '0' && s[i + 1U] <= '7'; ++k) {
+                    v = (v << 3) | (unsigned int)(s[++i] - '0');
+                }
+                buf[out++] = (char)(unsigned char)(v & 0xffU);
+            } else {
+                buf[out++] = c;
+            }
+        } else {
+            buf[out++] = s[i];
+        }
+    }
+    buf[out] = '\0';
+    *out_len = out;
+    return buf;
+}
+
 struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *err_out)
 {
     struct micros_cat_db *db = (struct micros_cat_db *)calloc(1U, sizeof(*db));
@@ -656,6 +721,25 @@ struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *e
                 if (any && v > 0) {
                     cur_set = v;
                 }
+            } else if (kw + 6U <= end && memcmp(data + kw, "delset", 6U) == 0
+                       && (kw + 6U == end || data[kw + 6U] == ' ' || data[kw + 6U] == '\t')) {
+                size_t p = kw + 6U;
+                int v = 0;
+                bool any = false;
+
+                while (p < end && (data[p] == ' ' || data[p] == '\t')) {
+                    ++p;
+                }
+                while (p < end && data[p] >= '0' && data[p] <= '9') {
+                    any = true;
+                    if (v < 1000000) {
+                        v = v * 10 + (data[p] - '0');
+                    }
+                    ++p;
+                }
+                if (any && v > 0) {
+                    cat_del_set(db, v);
+                }
             } else if (kw + 5U <= end && memcmp(data + kw, "quote", 5U) == 0
                        && (kw + 5U == end || data[kw + 5U] == ' ' || data[kw + 5U] == '\t')) {
                 size_t p = kw + 5U;
@@ -680,19 +764,28 @@ struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *e
             if (mid <= 0 || (p < end && data[p] != ' ' && data[p] != '\t')) {
                 continue;
             }
-            if (p < end) {
-                ++p;
+            if (p == end) {
+                cat_del_entry(db, cur_set, mid);
+                continue;
             }
+            ++p;
             if (quote_ch != '\0' && p < end && data[p] == quote_ch) {
                 ++p;
                 if (end > p && data[end - 1U] == quote_ch) {
                     --end;
                 }
             }
-            if (!cat_put_entry(db, cur_set, mid, data + p, end - p)) {
-                micros_cat_free_core(db);
-                if (err_out != NULL) *err_out = ENOMEM;
-                return NULL;
+            {
+                size_t ulen = 0;
+                char *unesc = cat_unescape(data + p, end - p, &ulen);
+                bool ok = unesc != NULL && cat_put_entry(db, cur_set, mid, unesc, ulen);
+
+                free(unesc);
+                if (!ok) {
+                    micros_cat_free_core(db);
+                    if (err_out != NULL) *err_out = ENOMEM;
+                    return NULL;
+                }
             }
         }
     }
