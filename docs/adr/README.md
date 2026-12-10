@@ -218,3 +218,4 @@ to make the project appear more consistent than it was.
 | [0200](0200-complete-posix-stdio-scanf-memstreams.md) | Complete POSIX.1-2024 `<stdio.h>` (`*scanf`, memory streams, `freopen`, `tmpfile`, `getdelim`, `asprintf`, `fgetpos`) | Accepted |
 | [0201](0201-posix-2024-issue8-headers-utilities-and-complete-conformance.md) | POSIX.1-2024 Issue 8 Base headers, libc utilities, and final mandatory audit | Accepted |
 | [0202](0202-posix-2024-service-runtime-issue8-interfaces.md) | POSIX.1-2024 service and runtime Issue 8 Base interfaces | Accepted |
+| [0203](0203-posix-2024-libintl-message-utilities-and-complete-conformance.md) | POSIX.1-2024 `<libintl.h>`, Base message utilities, final mandatory surfaces, and complete conformance promotion | Accepted |
