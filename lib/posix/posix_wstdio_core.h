@@ -63,6 +63,8 @@ struct micros_wscanf_ops {
     int64_t (*getwc_fn)(void *ctx);
     /* Pushes back one wide char; returns wc or -1 on failure. */
     int64_t (*ungetwc_fn)(void *ctx, wchar_t wc);
+    /* Optional: returns true if an underlying stream error (e.g. EILSEQ/EIO) occurred. */
+    bool (*ferror_fn)(void *ctx);
     bool utf8;
     struct micros_fenv_state *fenv;
 };

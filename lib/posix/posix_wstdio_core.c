@@ -2503,5 +2503,8 @@ int micros_wscanf_run(
     free(allocs.items);
     va_end(ap_copy);
     free(pos_args);
+    if (!any_conversion && in.eof && ops->ferror_fn != NULL && ops->ferror_fn(ops->ctx)) {
+        return -1;
+    }
     return assigned;
 }

@@ -206,6 +206,17 @@ static int64_t pw_file_ungetwc(void *ctx, wchar_t wc)
     return rc == (uint32_t)WEOF ? -1 : (int64_t)rc;
 }
 
+static bool pw_file_ferror(void *ctx)
+{
+    uint32_t *flags = NULL;
+    uint32_t err_flag = 0;
+
+    return micros_posix_stdio_wide_state(
+               (FILE *)ctx, NULL, NULL, &flags, NULL, &err_flag, NULL, NULL
+           )
+        && (*flags & err_flag) != 0;
+}
+
 int vfwscanf(FILE *restrict stream, const wchar_t *restrict format, va_list arg)
 {
     struct __micros_pthread_cleanup_node guard;
@@ -241,23 +252,17 @@ int vfwscanf(FILE *restrict stream, const wchar_t *restrict format, va_list arg)
     if (*orient == 0) {
         *orient = 1;
     }
-    {
-        bool had_err = (*flags & err_flag) != 0;
-
-        ops = (struct micros_wscanf_ops){
-            .ctx = stream,
-            .getwc_fn = pw_file_getwc,
-            .ungetwc_fn = pw_file_ungetwc,
-            .utf8 = micros_posix_locale_is_utf8(),
-            .fenv = micros_posix_fenv_current(),
-        };
-        rc = micros_wscanf_run(&ops, format, arg, &err);
-        if (err == EILSEQ) {
-            *flags |= err_flag;
-        }
-        if (!had_err && (*flags & err_flag) != 0 && rc == 0) {
-            rc = EOF;
-        }
+    ops = (struct micros_wscanf_ops){
+        .ctx = stream,
+        .getwc_fn = pw_file_getwc,
+        .ungetwc_fn = pw_file_ungetwc,
+        .ferror_fn = pw_file_ferror,
+        .utf8 = micros_posix_locale_is_utf8(),
+        .fenv = micros_posix_fenv_current(),
+    };
+    rc = micros_wscanf_run(&ops, format, arg, &err);
+    if (err == EILSEQ) {
+        *flags |= err_flag;
     }
     micros_posix_stdio_lock_leave(stream, &guard, true);
     if (err != 0) {

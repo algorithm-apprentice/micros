@@ -759,12 +759,17 @@ static __attribute__((noinline)) int check_nyi15_wide_stdio_and_locale(void)
                 return 119;
             }
         }
+        (void)fclose(fp);
         /* Invalid UTF-8 byte followed by '5' must fail fwscanf with EOF + EILSEQ (never step over 0xFF!) */
         fp = fopen("/etc/wstdio_t", "wb");
         if (fp == NULL) return 1191;
-        if (fwrite("\xFF" "5", 1, 2, fp) != 2 || fclose(fp) != 0) {
-            (void)unlink("/etc/wstdio_t");
-            return 1192;
+        {
+            size_t nw = fwrite("\xFF" "5", 1, 2, fp);
+
+            if (fclose(fp) != 0 || nw != 2) {
+                (void)unlink("/etc/wstdio_t");
+                return 1192;
+            }
         }
         fp = fopen("/etc/wstdio_t", "rb");
         if (fp == NULL) {
@@ -780,6 +785,33 @@ static __attribute__((noinline)) int check_nyi15_wide_stdio_and_locale(void)
                 (void)fclose(fp);
                 (void)unlink("/etc/wstdio_t");
                 return 1194;
+            }
+        }
+        (void)fclose(fp);
+        /* Completed suppressed conversion %*d terminating on 0xFF must return 0 (NOT EOF),
+         * while whitespace-only format hitting 0xFF before any conversion returns EOF! */
+        fp = fopen("/etc/wstdio_t", "wb");
+        if (fp == NULL) return 1195;
+        {
+            size_t nw = fwrite("12\xFF", 1, 3, fp);
+
+            if (fclose(fp) != 0 || nw != 3) {
+                (void)unlink("/etc/wstdio_t");
+                return 1196;
+            }
+        }
+        fp = fopen("/etc/wstdio_t", "rb");
+        if (fp == NULL) {
+            (void)unlink("/etc/wstdio_t");
+            return 1197;
+        }
+        {
+            int unused = 0;
+
+            if (fwscanf(fp, L"%*d %d", &unused) != 0 || !ferror(fp)) {
+                (void)fclose(fp);
+                (void)unlink("/etc/wstdio_t");
+                return 1198;
             }
         }
         (void)fclose(fp);

@@ -126,6 +126,22 @@ static int64_t err_then_five_ungetwc(void *ctx, wchar_t wc)
     return (int64_t)(uint32_t)wc;
 }
 
+static bool always_ferror(void *ctx)
+{
+    (void)ctx;
+    return true;
+}
+
+static int64_t twelve_then_err_getwc(void *ctx)
+{
+    int *calls = (int *)ctx;
+
+    if (*calls == 0) { (*calls)++; return (int64_t)L'1'; }
+    if (*calls == 1) { (*calls)++; return (int64_t)L'2'; }
+    (*calls)++;
+    return -1;
+}
+
 static int run_wscanf_ops(
     const struct micros_wscanf_ops *ops,
     int *err_out,
@@ -429,6 +445,14 @@ static int test_wscanf(void)
 
         /* Must call getwc_fn ONLY ONCE and return EOF (-1) without reading L'5'! */
         CHECK(run_wscanf_ops(&eops, &err, L"%d", &x) == -1 && calls == 1 && x == 99);
+        /* Whitespace-only format hitting stream error before any conversion -> EOF (-1) */
+        calls = 0;
+        eops.ferror_fn = always_ferror;
+        CHECK(run_wscanf_ops(&eops, &err, L" ") == -1 && calls == 1);
+        /* Completed suppressed conversion %*d ending on stream error -> 0 (NOT EOF!) */
+        calls = 0;
+        eops.getwc_fn = twelve_then_err_getwc;
+        CHECK(run_wscanf_ops(&eops, &err, L"%*d") == 0 && calls == 3);
         rev.cur = rev.start;
         CHECK(run_wscanf_str(&rev, true, &err, L"%l[z-a]", rbuf) == 1 && wcscmp(rbuf, L"z-a") == 0);
     }
