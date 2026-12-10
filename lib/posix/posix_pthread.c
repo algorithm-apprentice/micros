@@ -70,7 +70,6 @@ static uint32_t pthread_pm_mask_lock;
 static uint32_t pthread_init_state; /* 0 = uninit, 1 = initializing, 2 = ready */
 static uint32_t pthread_live_count;
 static uint32_t pthread_io_wake_seq;
-static sigset_t pthread_pm_mask;
 static struct micros_pthread_tls_table pthread_tls_table;
 static struct pthread_atfork_entry pthread_atfork_entries[PT_ATFORK_MAX];
 static size_t pthread_atfork_count;
@@ -200,8 +199,9 @@ static void pt_sync_pm_mask(void)
 {
     sigset_t effective = MICROS_SIGNAL_ALL_MASK;
     bool any = false;
+    struct micros_application_sigprocmask_result res = {0};
 
-    if (pthread_slots == NULL) {
+    if (__atomic_load_n(&pthread_slots, __ATOMIC_ACQUIRE) == NULL) {
         return;
     }
     pt_spin_lock(&pthread_pm_mask_lock);
@@ -216,16 +216,10 @@ static void pt_sync_pm_mask(void)
         effective = 0U;
     }
     effective &= MICROS_SIGNAL_ALL_MASK;
-    bool changed = effective != pthread_pm_mask;
-    if (changed) {
-        pthread_pm_mask = effective;
-    }
     pt_spin_unlock(&pthread_table_lock);
-    if (changed) {
-        struct micros_application_sigprocmask_result res = {0};
-
-        (void)micros_application_sigprocmask(MICROS_SIG_SETMASK, effective, &res);
-    }
+    /* Always push to PM: kernel signal delivery alters PM's mask without updating user space
+     * (e.g. siglongjmp() out of a signal handler relies on sigprocmask(SIG_SETMASK) restoring it). */
+    (void)micros_application_sigprocmask(MICROS_SIG_SETMASK, effective, &res);
     pt_spin_unlock(&pthread_pm_mask_lock);
 }
 
@@ -685,7 +679,6 @@ static void pt_atfork_child_hook(bool run_handlers)
             self->kernel_token = 0U;
         }
         __atomic_store_n(&pthread_live_count, 1U, __ATOMIC_RELEASE);
-        pthread_pm_mask = self->sig_mask & MICROS_SIGNAL_ALL_MASK;
     }
     if (!run_handlers) {
         return;
@@ -923,7 +916,6 @@ static bool pt_ensure_init(void)
                     == MICROS_APPLICATION_CLIENT_OK
                 && mres.result == MICROS_PM_RESULT_OK) {
                 main_tcb->sig_mask = mres.old_mask & MICROS_SIGNAL_ALL_MASK;
-                pthread_pm_mask = main_tcb->sig_mask;
             }
             __atomic_store_n(&pthread_slots, slots, __ATOMIC_RELEASE);
             __atomic_store_n(&pthread_live_count, 1U, __ATOMIC_RELEASE);
