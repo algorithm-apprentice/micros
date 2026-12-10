@@ -352,10 +352,12 @@ their actual authority boundaries.
 | Application runtime | Checked ELF, canonical argv/env/auxv, independent startup bytes, non-result registers and normal-return PM exit: [runtime map](architecture/application-runtime.md) |
 | Complete validators | Retain boundary/corruption and Clang-AST work-shape controls, including every inactive field, exact bitmap bounds and count domination: [ADR-0076](adr/0076-bounded-complete-frame-ownership-validation.md), [ADR-0077](adr/0077-bounded-complete-vm-boot-database-validation.md), [valid VM cases](adr/0078-valid-vm-boot-database-boundary-evidence.md) |
 
-The actual current VM boot object has seven-address-space capacity and
-364,704 bytes; the service configuration remains 128 bytes and the production
-manifest remains six services. Earlier six-slot sizes are historical, not
-alternative accepted current layouts.
+The actual current VM boot object has eight-address-space capacity and
+364,736 bytes ([ADR-0207](adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md));
+the service configuration remains 128 bytes and the boot manifests have six
+(RAMFS), seven (MFS or NET), or eight (unified full-OS) active services.
+Earlier six- and seven-slot sizes are historical, not alternative accepted
+current layouts.
 
 Serial input is driven by exact ready lines/prompts, never sleeps.
 Unrelated workflows keep stdin disconnected. Guests retain their own

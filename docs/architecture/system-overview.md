@@ -391,12 +391,13 @@ applications request anonymous `mmap`/`munmap`/`mprotect` regions from VM in
 to VM, which either maps/restores pages and resumes execution or kills the
 offending process through PM (`MICROS_PM_EXIT_FAULT`) without panicking the
 kernel. Static service faults remain fatal. Under
-[ADR-0186](../adr/0186-complete-posix-shell-and-31-page-application-images.md),
-static application images scale up to 31 pages (`0x40000000..0x4001f000`, 124
-KiB within the single static Sv39 L0 leaf table and unchanged 128 KiB
-executable file cap), and the POSIX CRT (`lib/posix/posix_crt.c`) pivots
-`main()` onto a 32 KiB demand-paged dynamic stack with a `PROT_NONE` guard page
-and static-stack `fork()` trampoline.
+[ADR-0186](../adr/0186-complete-posix-shell-and-31-page-application-images.md)
+and [ADR-0207](../adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md),
+static application images scale up to 127 pages (`0x40000000..0x4007f000`, 508
+KiB within the single static Sv39 L0 leaf table with a 512 KiB executable file
+cap and `MICROS_VM_FILE_ADDRESS = 0x401ff000`), and the POSIX CRT
+(`lib/posix/posix_crt.c`) pivots `main()` onto a 32 KiB demand-paged dynamic
+stack with a `PROT_NONE` guard page and static-stack `fork()` trampoline.
 
 The v0.1 application thread is fixed to hart 0, a 1,000,000-counter-tick
 quantum, preemptible scheduling, and default priority 12 within the bounded
@@ -708,9 +709,10 @@ before replaying diagnostic history; it never follows user or older trap epochs.
   impossible under the immutable profiles.
 - Bootstrap-only privileges become unavailable after their transition point.
 - The immutable bootstrap manifest is versioned, pointer-free, stores at most
-  seven entries, and is completely validated before manifest-directed service
-  mutation; the RAMFS and MFS boot manifests have six and seven active entries,
-  respectively.
+  eight entries ([ADR-0207](../adr/0207-lifted-elf-spawn-limits-and-unified-os-image.md)),
+  and is completely validated before manifest-directed service mutation; the
+  RAMFS, MFS/NET, and unified full-OS boot manifests have six, seven, and eight
+  active entries, respectively.
 - Service IDs, process slots, thread handles, image IDs, profile IDs, and
   endpoint generations remain distinct identities.
 - Every static service image, stack, and execution context exists before the

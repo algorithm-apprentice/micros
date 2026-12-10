@@ -96,6 +96,24 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             generate_mfs_root_image.build_image(seed, disk_blocks=8)
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/etc/bad\0name", 0o100644, b"x", False),),
+            )
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/etc/trailing/", 0o100644, b"x", False),),
+            )
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(
+                    ("/sbin/huge", 0o100755, bytes(1033 * 4096), False),
+                ),
+                disk_blocks=2048,
+            )
 
 
 if __name__ == "__main__":

@@ -680,7 +680,7 @@ artifact checks.
 | --- | --- |
 | `cmake --workflow --preset build-tty-service-image` | Real TTY ELF, startup and freestanding service contract |
 | `cmake --workflow --preset build-ramfs-service-image` | Canonical seed plus real RAMFS ELF; complete load footprint and external stack within 192 pages |
-| `cmake --workflow --preset build-vfs-service-image` | Real VFS ELF and private adapters; complete footprint and external stack within 128 pages |
+| `cmake --workflow --preset build-vfs-service-image` | Real VFS ELF and private adapters; complete footprint and external stack within 240 pages |
 | `cmake --workflow --preset build-ds-service-image` | Real DS (Data Store) ELF; complete footprint and external stack within 64 pages |
 | `cmake --workflow --preset test-qemu-ds` | Boots seven-service RISC-V64 system with real DS, controller, and subscriber peers; verifies dynamic endpoint/MEM publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
 | `cmake --workflow --preset build-sched-service-image` | Real SCHED (user-space scheduler policy) ELF; complete footprint and external stack within 32 pages |

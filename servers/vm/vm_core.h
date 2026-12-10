@@ -321,7 +321,7 @@ _Static_assert(
 _Static_assert(
     sizeof(struct micros_vm_mapping_record)
         == MICROS_VM_MAPPING_RECORD_SIZE,
-    "VM mapping records must remain exactly 896 bytes"
+    "VM mapping records must remain exactly 3200 bytes"
 );
 _Static_assert(
     offsetof(struct micros_vm_mapping_record, load_token) == 0
@@ -343,7 +343,7 @@ _Static_assert(
 _Static_assert(
     sizeof(((struct micros_vm_state *)0)->mapping_records)
         == MICROS_VM_MAPPING_RECORD_ARRAY_SIZE,
-    "VM mapping record array must remain exactly fourteen pages"
+    "VM mapping record array must remain exactly fifty pages"
 );
 _Static_assert(
     sizeof(((struct micros_vm_state *)0)->free_bitmap)

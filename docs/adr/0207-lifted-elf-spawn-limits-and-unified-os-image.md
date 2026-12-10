@@ -49,8 +49,9 @@ real command lines:
 - Move `struct micros_vm_elf_plan` and `data_frames[128]` scratch storage in
   `servers/vm/vm_load.c` from stack into `struct micros_vm_state` BSS so `VM`
   stays well under `-Wframe-larger-than=1792`.
-- Raise `VM` and `VFS` static resident page limits (`VM: 320`, `VFS: 240`) to
-  accommodate the 512 KiB executable staging buffer in each service.
+- Raise `VM` and `VFS` static resident page limits (`VM: 384`, `VFS: 240`) to
+  accommodate the 512 KiB executable staging buffer in each service, expanded
+  64 x 3200-byte VM mapping records, and the 8704-entry VM key workspace.
 
 ### 2. Lift Spawn Argument and Environment Capacity to 32 / 32
 
@@ -78,20 +79,24 @@ real command lines:
 - Add the unified 8-service OS topology (`MICROS_BUILD_FULL_OS`, preset
   `riscv64-os-full-test`, workflow `test-qemu-os-full`):
   1. `bootstrap-launcher` (1)
-  2. `vm` (2) - with `VM_FILE` for `MAP_SHARED` MFS file pages
+  2. `vm` (2) - dynamic `MAP_SHARED`/`MAP_PRIVATE` VM regions plus single-page
+     read-only private `VM_FILE` slot (`0x401ff000`)
   3. `pm` (3)
   4. `tty` (4)
   5. `blk` (5) - VirtIO-Blk MMIO v2
   6. `vfs` (6) - persistent `MFS` root (service 7) + `NET` delegation (service 8)
   7. `mfs` (7) - persistent MINIX filesystem over `BLK`
   8. `net` (8) - VirtIO-Net MMIO v2 dual-stack TCP/IPv4/IPv6/RAW/DNS server
-- Verify the unified image on QEMU `virt -smp 4` with both a persistent
-  VirtIO-Blk MFS root disk (carrying `/sbin/init`, real POSIX `/bin/sh`,
-  `/bin/putils`, `/bin/ps`, `/sbin/osfulltest`, and `/etc/resolv.conf`) and a
-  VirtIO-Net Layer-2 peer across two boots: concurrent 4-hart multi-threaded
-  persistent disk + network I/O, 28-arg/24-env `execv`, >140 KiB (>35-page) ELF
-  execution, DHCPv4/DNS/TCPv4/IPv6/TCPv6/RAW ICMPv4/v6, POSIX shell scripts,
-  two-boot disk persistence, and exact baseline resource restoration.
+- Verify the unified image on QEMU `virt -smp 4` with both a 4 MiB persistent
+  VirtIO-Blk MFS root disk (carrying `/sbin/init`, `/bin/sh`, `/bin/echo`,
+  `/bin/cat`, `/bin/ls`, `/bin/ps`, `/sbin/osfulltest`, `/persist`, and
+  `/etc/resolv.conf`) and a VirtIO-Net Layer-2 peer across two cold boots:
+  206 KiB / 55-page pure POSIX `/sbin/osfulltest` ELF execution, 28-arg/24-env
+  `fork` + `execve`, 4 concurrent 1:1 preemptive pthreads across 4 harts
+  performing SMP compute, persistent MFS `MAP_SHARED` `mmap`+`msync` writeback,
+  and live VirtIO-Net DNS A+AAAA (`/etc/resolv.conf` on MFS) + DHCPv4/TCPv4 +
+  UDPv6 + RAW ICMPv4, cold-reboot persistence and reboot networking,
+  interactive shell commands, and exact baseline resource restoration.
 
 ## Consequences
 

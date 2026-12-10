@@ -670,7 +670,7 @@ static bool validate_configuration_shape(
     struct micros_vfs_service_endpoints *endpoints
 )
 {
-    struct micros_vfs_service_endpoints selected;
+    struct micros_vfs_service_endpoints selected = {0};
     size_t index;
     size_t other;
 

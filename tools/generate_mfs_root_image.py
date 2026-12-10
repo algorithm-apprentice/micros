@@ -119,7 +119,13 @@ def _merge_extra_nodes(nodes, extra_entries):
         return idx
 
     for guest_path, mode, data, is_dir in extra_entries:
-        if not guest_path.startswith("/") or "//" in guest_path or guest_path == "/":
+        if (
+            not guest_path.startswith("/")
+            or "//" in guest_path
+            or "\0" in guest_path
+            or guest_path == "/"
+            or (not is_dir and guest_path.endswith("/"))
+        ):
             raise ValueError(f"invalid guest path: {guest_path}")
         clean = guest_path.rstrip("/")
         if is_dir:
@@ -130,7 +136,12 @@ def _merge_extra_nodes(nodes, extra_entries):
         parent_path, _, leaf = clean.rpartition("/")
         parent_idx = ensure_dir(parent_path)
         name_bytes = leaf.encode("ascii")
-        if not name_bytes or len(name_bytes) > NAME_MAX or name_bytes in (b".", b".."):
+        if (
+            not name_bytes
+            or len(name_bytes) > NAME_MAX
+            or b"\0" in name_bytes
+            or name_bytes in (b".", b"..")
+        ):
             raise ValueError(f"invalid file name: {clean}")
         idx = len(nodes)
         nodes.append((parent_idx, name_bytes, mode, data, False))
@@ -154,6 +165,8 @@ def build_image(seed, *, extra_entries=(), disk_blocks=DISK_BLOCKS):
 
     def allocate(content):
         nonlocal next_block
+        if len(content) > BLOCK_SIZE:
+            raise ValueError("MFS block payload exceeds block size")
         if next_block >= disk_blocks - JOURNAL_BLOCKS:
             raise ValueError("root image exceeds its disk budget")
         block = next_block
@@ -177,8 +190,12 @@ def build_image(seed, *, extra_entries=(), disk_blocks=DISK_BLOCKS):
             data = data.ljust((len(data) + BLOCK_SIZE - 1) // BLOCK_SIZE * BLOCK_SIZE, b"\0")
             links = 2 + sum(is_dir for _, _, is_dir in children[ino - 1])
         blocks = [allocate(data[offset:offset + BLOCK_SIZE]) for offset in range(0, len(data), BLOCK_SIZE)]
+        if directory and len(blocks) > 32:
+            raise ValueError("MFS directory exceeds maximum directory blocks")
         direct = (blocks[:DIRECT_COUNT] + [0] * DIRECT_COUNT)[:DIRECT_COUNT]
         indirect = blocks[DIRECT_COUNT:]
+        if len(indirect) > BLOCK_SIZE // 4:
+            raise ValueError("MFS file exceeds single-indirect block limit")
         indirect_block = allocate(struct.pack(f"<{len(indirect)}I", *indirect)) if indirect else 0
         mark(INODE_MAP, ino)
         INODE.pack_into(disk, INODE_TABLE * BLOCK_SIZE + ino * INODE.size,
@@ -202,7 +219,7 @@ def _parse_extra_entries(args):
         errors = check_application_elf.validate_elf(image)
         if errors:
             raise ValueError(f"{guest_path}: " + "; ".join(errors))
-        entries.append((guest_path, 0o100755, host_path.read_bytes(), False))
+        entries.append((guest_path, 0o100755, bytes(image.data), False))
     for spec in args.add_text:
         guest_path, sep, text = spec.partition("=")
         if not sep or not guest_path:
