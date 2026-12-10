@@ -397,9 +397,7 @@ enum micros_vfs_core_error vfs_namespace_lookup_child(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    for (size_t i = 0; i < name_length; ++i) {
-        state->backend_page[i] = name[i];
-    }
+    vfs_copy_bytes(state->backend_page, name, name_length);
     state->backend_page[name_length] = 0;
     error = ramfs_lookup_raw(
         state, parent_node, root_node, state->backend_page,
@@ -527,9 +525,7 @@ static enum micros_vfs_core_error lookup_path_walk(
         }
     }
     work_path = use_backend_page ? state->backend_page : scratch;
-    for (size_t i = 0; i <= end; ++i) {
-        work_path[i] = path[i];
-    }
+    vfs_copy_bytes(work_path, path, end + 1);
     cur_node = start->node;
     cur_mode = start->mode;
     cur_uid = start->uid;
@@ -572,9 +568,7 @@ static enum micros_vfs_core_error lookup_path_walk(
             *result = MICROS_VFS_RESULT_ACCESS;
             goto walk_fail;
         }
-        for (size_t i = 0; i < comp_len; ++i) {
-            comp_buf[i] = work_path[comp_start + i];
-        }
+        vfs_copy_bytes(comp_buf, &work_path[comp_start], comp_len);
         comp_buf[comp_len] = 0;
         error = ramfs_lookup_raw(
             state, cur_node, root->node, comp_buf, (uint32_t)(comp_len + 1),
@@ -733,9 +727,7 @@ walk_fail_error:
         && symlink_depth != 0
         && *result == MICROS_VFS_RESULT_NOT_FOUND
     ) {
-        for (size_t i = 0; i <= end; ++i) {
-            ((uint8_t *)path)[i] = work_path[i];
-        }
+        vfs_copy_bytes((uint8_t *)path, work_path, end + 1);
         *resolved_path_length = (uint32_t)(end + 1);
     }
     if (held && vfs_putnode(io, cur_node, 1) != MICROS_VFS_CORE_OK) {
@@ -1041,11 +1033,8 @@ static enum micros_vfs_core_error call_create(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    vfs_zero_bytes(state->client_page, name_length + 1);
-    while (name_length != 0) {
-        --name_length;
-        state->client_page[name_length] = name[name_length];
-    }
+    vfs_copy_bytes(state->client_page, name, name_length);
+    state->client_page[name_length] = 0;
     state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     error = vfs_create_backend_grant(
         state,
@@ -2629,10 +2618,8 @@ enum micros_vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
         }
         return error;
     }
-    vfs_zero_bytes(state->client_page, name_length + 1);
-    for (size_t i = 0; i < name_length; ++i) {
-        state->client_page[i] = name[i];
-    }
+    vfs_copy_bytes(state->client_page, name, name_length);
+    state->client_page[name_length] = 0;
     state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     error = vfs_create_backend_grant(
         state, io, state->ramfs_endpoint, state->client_page, name_length + 1,
@@ -2832,13 +2819,10 @@ enum micros_vfs_core_error vfs_namespace_handle_rename(
         }
     }
     total_names = old_name_len + 1 + new_name_len + 1;
-    vfs_zero_bytes(state->client_page, total_names);
-    for (size_t i = 0; i < old_name_len; ++i) {
-        state->client_page[i] = old_name[i];
-    }
-    for (size_t i = 0; i < new_name_len; ++i) {
-        state->client_page[old_name_len + 1 + i] = new_name[i];
-    }
+    vfs_copy_bytes(state->client_page, old_name, old_name_len);
+    state->client_page[old_name_len] = 0;
+    vfs_copy_bytes(&state->client_page[old_name_len + 1], new_name, new_name_len);
+    state->client_page[old_name_len + 1 + new_name_len] = 0;
     state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     if (!state->mfs_root) {
         error = vfs_create_backend_grant(
@@ -3001,10 +2985,8 @@ enum micros_vfs_core_error vfs_namespace_handle_link(
         vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
         return MICROS_VFS_CORE_OK;
     }
-    vfs_zero_bytes(state->client_page, new_name_len + 1);
-    for (size_t i = 0; i < new_name_len; ++i) {
-        state->client_page[i] = new_name[i];
-    }
+    vfs_copy_bytes(state->client_page, new_name, new_name_len);
+    state->client_page[new_name_len] = 0;
     state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     error = vfs_create_backend_grant(
         state, io, state->ramfs_endpoint, state->client_page, new_name_len + 1,
@@ -3228,12 +3210,8 @@ enum micros_vfs_core_error vfs_namespace_handle_symlink(
         &created_mode, &created_uid, &created_gid
     );
     size_t total = name_len + 1 + target_len;
-    for (size_t i = 0; i <= name_len; ++i) {
-        state->backend_page[i] = name[i];
-    }
-    for (size_t i = 0; i < target_len; ++i) {
-        state->backend_page[name_len + 1 + i] = target[i];
-    }
+    vfs_copy_bytes(state->backend_page, name, name_len + 1);
+    vfs_copy_bytes(&state->backend_page[name_len + 1], target, target_len);
     state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     struct micros_vfs_ramfs_request ramfs_req = {
         .operation = MICROS_VFS_RAMFS_SYMLINK,
@@ -3429,9 +3407,7 @@ enum micros_vfs_core_error vfs_namespace_create_socket_node(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
-    for (uint32_t i = 0; i < path_len; ++i) {
-        state->client_page[i] = path[i];
-    }
+    vfs_copy_bytes(state->client_page, path, path_len);
     state->client_page[path_len] = 0;
     req.path_length = path_len + 1;
     if (vfs_console_path_is_selected(state->client_page, req.path_length)
@@ -3551,9 +3527,7 @@ enum micros_vfs_core_error vfs_namespace_lookup_socket_node(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
-    for (uint32_t i = 0; i < path_len; ++i) {
-        state->client_page[i] = path[i];
-    }
+    vfs_copy_bytes(state->client_page, path, path_len);
     state->client_page[path_len] = 0;
     req.path_length = path_len + 1;
     if (vfs_console_path_is_selected(state->client_page, req.path_length)
@@ -3665,9 +3639,7 @@ enum micros_vfs_core_error vfs_namespace_write_core(
     }
 
     /* Resolve "core" in process CWD without following a final symlink. */
-    for (size_t i = 0; i < sizeof(core_name); ++i) {
-        state->backend_page[i] = core_name[i];
-    }
+    vfs_copy_bytes(state->backend_page, core_name, sizeof(core_name));
     error = ramfs_lookup_raw(
         state, cwd->node, state->vnodes[process->root_vnode - 1].node,
         state->backend_page, (uint32_t)sizeof(core_name),
@@ -3707,10 +3679,7 @@ enum micros_vfs_core_error vfs_namespace_write_core(
         if (vfs_putnode(io, lookup_resp.node, 1) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        vfs_zero_bytes(state->client_page, sizeof(core_name));
-        for (size_t i = 0; i < sizeof(core_name); ++i) {
-            state->client_page[i] = core_name[i];
-        }
+        vfs_copy_bytes(state->client_page, core_name, sizeof(core_name));
         state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         error = vfs_create_backend_grant(

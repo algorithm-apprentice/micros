@@ -1,5 +1,6 @@
 #include "servers/vfs/vfs_internal.h"
 
+#include "lib/runtime/memory.h"
 #include "lib/spawn/spawn_request.h"
 
 #define MICROS_VFS_INITIALIZATION_MAGIC \
@@ -7,23 +8,43 @@
 
 void vfs_zero_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
+    (void)micros_runtime_memset(storage, 0, size);
+}
 
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+void vfs_copy_bytes(
+    void *restrict destination,
+    const void *restrict source,
+    size_t size
+)
+{
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 bool vfs_bytes_are_zero(const void *storage, size_t size)
 {
     const uint8_t *bytes = storage;
-    size_t index;
+    size_t offset = 0;
 
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
+    while (offset < size && (((uintptr_t)(bytes + offset) & (sizeof(uint64_t) - 1U)) != 0)) {
+        if (bytes[offset] != 0) {
             return false;
         }
+        ++offset;
+    }
+    while (size - offset >= sizeof(uint64_t)) {
+        uint64_t word = 0;
+
+        micros_runtime_memcpy(&word, bytes + offset, sizeof(word));
+        if (word != 0) {
+            return false;
+        }
+        offset += sizeof(uint64_t);
+    }
+    while (offset < size) {
+        if (bytes[offset] != 0) {
+            return false;
+        }
+        ++offset;
     }
     return true;
 }

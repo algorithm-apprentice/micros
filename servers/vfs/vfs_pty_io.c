@@ -189,9 +189,15 @@ static enum micros_vfs_core_error pty_perform_read(
     uint64_t timing_position = 0;
 
     if (queue == MICROS_VFS_PTY_MASTER_READ) {
+        size_t first = MICROS_VFS_PTY_OUTPUT_CAPACITY - (size_t)pair->output_head;
+
         bytes = pair->output_count < request->count ? pair->output_count : request->count;
-        for (size_t i = 0; i < bytes; ++i) {
-            buffer[i] = pair->output[(pair->output_head + i) % MICROS_VFS_PTY_OUTPUT_CAPACITY];
+        if (first > bytes) {
+            first = bytes;
+        }
+        vfs_copy_bytes(buffer, &pair->output[pair->output_head], first);
+        if (bytes > first) {
+            vfs_copy_bytes(buffer + first, pair->output, bytes - first);
         }
     } else {
         const struct micros_termios_wire *attrs = &pair->line.termios;

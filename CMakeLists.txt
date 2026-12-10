@@ -2050,6 +2050,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_dependencies(ramfs_model_test ramfs_seed_image)
     add_executable(
         vfs_test
+        lib/runtime/memory.c
         ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_VFS_PORTABLE_SOURCES}
         ${MICROS_VFS_TEST_FIXTURE_SOURCES}
@@ -2058,6 +2059,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         vfs_model_test
+        lib/runtime/memory.c
         ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_VFS_PORTABLE_SOURCES}
         ${MICROS_VFS_TEST_FIXTURE_SOURCES}
@@ -2065,6 +2067,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         vfs_service_test
+        lib/runtime/memory.c
         ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_VFS_PORTABLE_SOURCES}
         servers/vfs/vfs_service_core.c
@@ -3758,6 +3761,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         vfs_net_test
+        lib/runtime/memory.c
         ${MICROS_VFS_PORTABLE_SOURCES}
         ${MICROS_SPAWN_REQUEST_SOURCES}
         ${MICROS_VFS_TEST_FIXTURE_SOURCES}

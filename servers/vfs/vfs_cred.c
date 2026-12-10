@@ -100,9 +100,7 @@ void vfs_cred_copy_process(
     dst->umask = src->umask;
     dst->ngroups = src->ngroups;
     dst->cred_reserved = 0;
-    for (size_t i = 0; i < MICROS_CRED_GROUPS_MAX; ++i) {
-        dst->groups[i] = src->groups[i];
-    }
+    vfs_copy_bytes(dst->groups, src->groups, sizeof(dst->groups));
 }
 
 static enum micros_vfs_core_error cred_apply_backend_setattr_ex(
@@ -786,16 +784,9 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
             return MICROS_VFS_CORE_OK;
         }
-        {
-            const uint8_t *src = state->client_page;
-            uint8_t *dst = (uint8_t *)&ut;
-
-            for (size_t i = 0; i < sizeof(ut); ++i) {
-                dst[i] = src[i];
-            }
-            for (size_t i = 0; i < request->path_length; ++i) {
-                state->client_page[i] = state->client_page[sizeof(ut) + i];
-            }
+        vfs_copy_bytes(&ut, state->client_page, sizeof(ut));
+        for (size_t i = 0; i < request->path_length; ++i) {
+            state->client_page[i] = state->client_page[sizeof(ut) + i];
         }
         if (ut.reserved != 0
             || !utimens_fields_are_valid(ut.flags, ut.atime_ns, ut.mtime_ns)
@@ -955,9 +946,7 @@ enum micros_vfs_core_error vfs_cred_handle_sync(
             }
         }
         state->processes[slot].ngroups = (uint8_t)ngroups;
-        for (size_t i = 0; i < MICROS_CRED_GROUPS_MAX; ++i) {
-            state->processes[slot].groups[i] = g[i];
-        }
+        vfs_copy_bytes(state->processes[slot].groups, g, sizeof(state->processes[slot].groups));
     } else {
         state->processes[slot].ruid = (uint32_t)request->semantic_pid;
         state->processes[slot].euid = (uint32_t)(request->semantic_pid >> 32);

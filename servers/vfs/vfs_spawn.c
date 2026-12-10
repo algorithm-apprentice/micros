@@ -100,7 +100,9 @@ static enum micros_vfs_core_error discard_spawn_preparation(
     const struct micros_vfs_io *io,
     uint64_t node,
     micros_grant_t executable_grant,
-    micros_grant_t request_grant
+    micros_grant_t request_grant,
+    size_t request_bytes_used,
+    size_t executable_bytes_used
 )
 {
     if (
@@ -123,14 +125,12 @@ static enum micros_vfs_core_error discard_spawn_preparation(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    vfs_zero_bytes(
-        state->spawn_request_bytes,
-        sizeof(state->spawn_request_bytes)
-    );
-    vfs_zero_bytes(
-        state->spawn_executable_bytes,
-        sizeof(state->spawn_executable_bytes)
-    );
+    if (request_bytes_used != 0) {
+        vfs_zero_bytes(state->spawn_request_bytes, request_bytes_used);
+    }
+    if (executable_bytes_used != 0) {
+        vfs_zero_bytes(state->spawn_executable_bytes, executable_bytes_used);
+    }
     return MICROS_VFS_CORE_OK;
 }
 
@@ -249,11 +249,13 @@ static enum micros_vfs_core_error read_spawn_executable(
     struct micros_vfs_state *state,
     const struct micros_vfs_ramfs_response *lookup,
     const struct micros_vfs_io *io,
+    size_t *written_bytes,
     enum micros_vfs_control_result *result
 )
 {
     uint64_t offset = 0;
 
+    *written_bytes = 0;
     while (offset < lookup->file_size) {
         struct micros_vfs_ramfs_request request = {
             .operation = MICROS_VFS_RAMFS_READ,
@@ -285,6 +287,7 @@ static enum micros_vfs_core_error read_spawn_executable(
             return error;
         }
         request.grant = grant;
+        *written_bytes = (size_t)(offset + request.count);
         bool called = io->ramfs_call != NULL
             && io->ramfs_call(io->context, &request, &response) == MICROS_VFS_BACKEND_OK;
         if (vfs_revoke_backend_grant(io, grant) != MICROS_VFS_CORE_OK || !called) {
@@ -464,7 +467,7 @@ static enum micros_vfs_core_error load_spawn_request(
             : MICROS_VFS_CONTROL_RESULT_TOO_BIG;
         vfs_zero_bytes(
             state->spawn_request_bytes,
-            sizeof(state->spawn_request_bytes)
+            request->request_size
         );
         vfs_prepare_control_result(request, *result, action);
         return MICROS_VFS_CORE_OK;
@@ -521,6 +524,7 @@ static enum micros_vfs_core_error transfer_spawn_executable(
     const struct micros_vfs_control_request *request,
     const struct micros_vfs_ramfs_response *lookup,
     const struct micros_vfs_io *io,
+    size_t *written_bytes,
     micros_grant_t *executable_grant,
     micros_grant_t *request_grant,
     enum micros_vfs_control_result *result
@@ -528,11 +532,13 @@ static enum micros_vfs_core_error transfer_spawn_executable(
 {
     enum micros_vfs_core_error error;
 
+    *written_bytes = 0;
     if (*result == MICROS_VFS_CONTROL_RESULT_OK) {
         error = read_spawn_executable(
             state,
             lookup,
             io,
+            written_bytes,
             result
         );
         if (error != MICROS_VFS_CORE_OK) {
@@ -643,6 +649,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
     uint16_t start_vnode = 1;
     size_t reserved_vnode_slot = 0;
     size_t executable_vnode_slot = 0;
+    size_t executable_written = 0;
     bool by_fd = (request->extra & MICROS_VFS_PREPARE_IMAGE_BY_FD) != 0;
     bool opened_exec = false;
     enum micros_vfs_control_result result =
@@ -680,23 +687,23 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         uint32_t exec_fd = (uint32_t)(request->extra & UINT32_C(0xffffffff));
 
         if (!vfs_find_process(state, request->parent_endpoint, &caller_slot)) {
-            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+            vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
             return MICROS_VFS_CORE_OK;
         }
         if (vfs_resolve_descriptor(state, caller_slot, exec_fd, &open_slot, &open_file)
             != MICROS_VFS_RESULT_OK) {
-            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+            vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_DESCRIPTOR, action);
             return MICROS_VFS_CORE_OK;
         }
         if ((open_file->access & (MICROS_VFS_ACCESS_EXEC | MICROS_VFS_ACCESS_READ)) == 0) {
-            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+            vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_DESCRIPTOR, action);
             return MICROS_VFS_CORE_OK;
         }
         if (open_file->kind != MICROS_VFS_OBJECT_RAMFS || open_file->vnode == 0) {
-            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+            vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -710,12 +717,12 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
                     || !vfs_cred_check_permission(
                         caller_proc, vnode->mode, vnode->uid, vnode->gid, MICROS_VFS_X_OK, false
                     )))) {
-            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+            vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
             return MICROS_VFS_CORE_OK;
         }
         if (vnode->local_reference_count == UINT32_MAX) {
-            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+            vfs_zero_bytes(state->spawn_request_bytes, request->request_size);
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -747,7 +754,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         if (result != MICROS_VFS_CONTROL_RESULT_OK) {
             vfs_zero_bytes(
                 state->spawn_request_bytes,
-                sizeof(state->spawn_request_bytes)
+                request->request_size
             );
             vfs_prepare_control_result(request, result, action);
             return MICROS_VFS_CORE_OK;
@@ -762,7 +769,8 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
                 ))
         ) {
             error = discard_spawn_preparation(
-                state, io, lookup.node, MICROS_GRANT_NONE, MICROS_GRANT_NONE
+                state, io, lookup.node, MICROS_GRANT_NONE, MICROS_GRANT_NONE,
+                request->request_size, 0
             );
             if (error != MICROS_VFS_CORE_OK) {
                 return error;
@@ -784,6 +792,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
         request,
         &lookup,
         io,
+        &executable_written,
         &executable_grant,
         &request_grant,
         &result
@@ -797,7 +806,9 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
             io,
             by_fd ? 0 : lookup.node,
             executable_grant,
-            request_grant
+            request_grant,
+            request->request_size,
+            executable_written
         );
         if (error != MICROS_VFS_CORE_OK) {
             return error;
@@ -1068,14 +1079,11 @@ static void commit_spawn_descriptors(
     state->spawn.child_root_vnode = preparation->root_vnode;
     state->spawn.child_working_directory_vnode =
         preparation->working_directory_vnode;
-    for (
-        descriptor = 0;
-        descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY;
-        ++descriptor
-    ) {
-        state->spawn.child_descriptors[descriptor] =
-            preparation->child_descriptors[descriptor];
-    }
+    vfs_copy_bytes(
+        state->spawn.child_descriptors,
+        preparation->child_descriptors,
+        sizeof(state->spawn.child_descriptors)
+    );
 }
 
 enum micros_vfs_core_error vfs_spawn_prepare_descriptors(
@@ -1275,7 +1283,6 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
 {
     struct micros_vfs_process_record *child;
     size_t existing_process_slot;
-    size_t descriptor;
 
     if (
         !hidden_control_request_is_canonical(state, request)
@@ -1326,14 +1333,11 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
             vfs_cred_copy_process(child, &state->processes[parent_slot]);
         }
     }
-    for (
-        descriptor = 0;
-        descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY;
-        ++descriptor
-    ) {
-        child->descriptors[descriptor] =
-            state->spawn.child_descriptors[descriptor];
-    }
+    vfs_copy_bytes(
+        child->descriptors,
+        state->spawn.child_descriptors,
+        sizeof(child->descriptors)
+    );
     state->spawn.phase = MICROS_VFS_SPAWN_HIDDEN_COMMITTED;
     state->spawn.child_endpoint = request->child_endpoint;
     vfs_prepare_control_result(
@@ -1458,11 +1462,11 @@ enum micros_vfs_core_error vfs_spawn_release_image(
     }
     vfs_zero_bytes(
         state->spawn_request_bytes,
-        sizeof(state->spawn_request_bytes)
+        state->spawn.request_size
     );
     vfs_zero_bytes(
         state->spawn_executable_bytes,
-        sizeof(state->spawn_executable_bytes)
+        state->spawn.executable_size
     );
     vfs_zero_bytes(&state->spawn, sizeof(state->spawn));
     vfs_prepare_control_result(
@@ -1532,8 +1536,8 @@ enum micros_vfs_core_error vfs_spawn_exec_commit(
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
-        vfs_zero_bytes(state->spawn_executable_bytes, sizeof(state->spawn_executable_bytes));
+        vfs_zero_bytes(state->spawn_request_bytes, state->spawn.request_size);
+        vfs_zero_bytes(state->spawn_executable_bytes, state->spawn.executable_size);
         vfs_zero_bytes(&state->spawn, sizeof(state->spawn));
 
         if (io->file_exit != NULL && !io->file_exit(io->context, request->child_endpoint)) {
