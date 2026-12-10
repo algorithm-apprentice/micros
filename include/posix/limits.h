@@ -91,6 +91,7 @@
 #define AIO_LISTIO_MAX 16
 #define AIO_MAX 32
 #define AIO_PRIO_DELTA_MAX 0
+#define GETENTROPY_MAX 256
 #define NZERO 20
 
 #endif

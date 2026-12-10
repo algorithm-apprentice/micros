@@ -47,6 +47,7 @@ enum {
     MICROS_POSIX_ENOSYS = 38,
     MICROS_POSIX_ENOTEMPTY = 39,
     MICROS_POSIX_ELOOP = 40,
+    MICROS_POSIX_ENOMSG = 42,
     MICROS_POSIX_EOVERFLOW = 75,
     MICROS_POSIX_EILSEQ = 84,
     MICROS_POSIX_ENOTSOCK = 88,
@@ -107,6 +108,11 @@ void micros_posix_alloc_init(
 );
 void *micros_posix_alloc_malloc(struct micros_posix_allocator *alloc, size_t size);
 void *micros_posix_alloc_calloc(struct micros_posix_allocator *alloc, size_t nmemb, size_t size);
+void *micros_posix_alloc_aligned(
+    struct micros_posix_allocator *alloc,
+    size_t alignment,
+    size_t size
+);
 void *micros_posix_alloc_realloc(struct micros_posix_allocator *alloc, void *ptr, size_t size);
 void micros_posix_alloc_free(struct micros_posix_allocator *alloc, void *ptr);
 bool micros_posix_alloc_validate(const struct micros_posix_allocator *alloc);
@@ -156,6 +162,13 @@ void micros_posix_qsort(
     size_t nmemb,
     size_t size,
     int (*compar)(const void *, const void *)
+);
+void micros_posix_qsort_r(
+    void *base,
+    size_t nmemb,
+    size_t size,
+    int (*compar)(const void *, const void *, void *),
+    void *arg
 );
 void *micros_posix_bsearch(
     const void *key,

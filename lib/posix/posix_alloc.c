@@ -292,6 +292,63 @@ void *micros_posix_alloc_calloc(struct micros_posix_allocator *alloc, size_t nme
     return ptr;
 }
 
+void *micros_posix_alloc_aligned(
+    struct micros_posix_allocator *alloc,
+    size_t alignment,
+    size_t size
+)
+{
+    size_t aligned_size;
+    size_t overhead;
+    size_t total;
+    struct micros_posix_alloc_chunk *chunk;
+    uintptr_t raw_start;
+    uintptr_t payload;
+    struct micros_posix_alloc_block *blk;
+
+    if (alloc == NULL || alignment == 0 || (alignment & (alignment - 1U)) != 0) {
+        return NULL;
+    }
+    if (alignment <= PA_ALIGN) {
+        return micros_posix_alloc_malloc(alloc, size);
+    }
+    if (size == 0) {
+        size = 1U;
+    }
+    aligned_size = pa_align_up(size, PA_ALIGN);
+    if (aligned_size == 0) {
+        return NULL;
+    }
+    if (alignment > SIZE_MAX - sizeof(*chunk) - sizeof(*blk)) {
+        return NULL;
+    }
+    overhead = sizeof(*chunk) + sizeof(*blk) + alignment;
+    if (aligned_size > SIZE_MAX - overhead) {
+        return NULL;
+    }
+    total = pa_align_up(overhead + aligned_size, PA_PAGE_SIZE);
+    if (total == 0) {
+        return NULL;
+    }
+    chunk = pa_alloc_chunk(alloc, total, true);
+    if (chunk == NULL) {
+        return NULL;
+    }
+    raw_start = (uintptr_t)chunk + sizeof(*chunk) + sizeof(*blk);
+    payload = (raw_start + (alignment - 1U)) & ~(uintptr_t)(alignment - 1U);
+    blk = (struct micros_posix_alloc_block *)(payload - sizeof(*blk));
+    blk->magic = PA_MAGIC_BLOCK;
+    blk->flags = PA_FLAG_LARGE;
+    blk->size = ((uintptr_t)chunk + total) - payload;
+    blk->chunk = chunk;
+    blk->prev = NULL;
+    blk->next = NULL;
+    blk->reserved = 0;
+    chunk->first_block = blk;
+    ++alloc->active_allocations;
+    return (void *)payload;
+}
+
 void micros_posix_alloc_free(struct micros_posix_allocator *alloc, void *ptr)
 {
     struct micros_posix_alloc_block *blk;
@@ -437,6 +494,16 @@ bool micros_posix_alloc_validate(const struct micros_posix_allocator *alloc)
         }
         if (chunk->next != NULL && chunk->next->prev != chunk) {
             return false;
+        }
+        if ((chunk->flags & PA_FLAG_LARGE) != 0) {
+            if (
+                chunk->first_block == NULL
+                || (const uint8_t *)chunk->first_block < (const uint8_t *)chunk + sizeof(*chunk)
+                || (const uint8_t *)chunk->first_block >= (const uint8_t *)chunk + chunk->mapped_size
+            ) {
+                return false;
+            }
+            sum_bytes = (size_t)((const uint8_t *)chunk->first_block - (const uint8_t *)chunk);
         }
         total_mapped += chunk->mapped_size;
         for (blk = chunk->first_block; blk != NULL; blk = blk->next) {

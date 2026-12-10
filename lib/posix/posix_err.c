@@ -168,6 +168,7 @@ int micros_posix_errno_from_client(enum micros_application_client_error error)
     X(MICROS_POSIX_ENOSYS, "Function not implemented") \
     X(MICROS_POSIX_ENOTEMPTY, "Directory not empty") \
     X(MICROS_POSIX_ELOOP, "Too many levels of symbolic links") \
+    X(MICROS_POSIX_ENOMSG, "No message of desired type") \
     X(MICROS_POSIX_EOVERFLOW, "Value too large for defined data type") \
     X(MICROS_POSIX_EILSEQ, "Invalid or incomplete multibyte or wide character") \
     X(MICROS_POSIX_ENOTSOCK, "Socket operation on non-socket") \
