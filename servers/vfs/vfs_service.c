@@ -276,6 +276,7 @@ static enum micros_vfs_backend_grant_result backend_grant_create(
             endpoint != runtime->endpoints.ramfs
             && endpoint != runtime->endpoints.tty
             && endpoint != runtime->endpoints.vm
+            && (runtime->endpoints.net == 0U || endpoint != runtime->endpoints.net)
         )
         || (
             permission != MICROS_GRANT_PERMISSION_READ
@@ -509,6 +510,18 @@ static bool vm_populate_shared(
     return vfs_call_vm_user(runtime, &message, vm_result);
 }
 
+static bool net_call(void *context, struct micros_ipc_message *message)
+{
+    const struct vfs_service_runtime *runtime = context;
+
+    if (runtime == NULL || runtime->endpoints.net == 0U || message == NULL) {
+        return false;
+    }
+    return micros_runtime_call(runtime->endpoints.net, message) == MICROS_SYSCALL_ABI_OK
+        && message->source == runtime->endpoints.net
+        && message->reply_token == 0U;
+}
+
 void micros_service_main(void)
 {
     struct vfs_service_runtime runtime;
@@ -527,6 +540,7 @@ void micros_service_main(void)
         .reply_application = reply_application,
         .vm_authorize_shared = vm_authorize_shared,
         .vm_populate_shared = vm_populate_shared,
+        .net_call = net_call,
 #ifdef MICROS_VFS_MFS_ROOT
         .file_exit = file_exit,
         .file_pending = file_pending,
@@ -545,6 +559,10 @@ void micros_service_main(void)
         );
 #elif defined(MICROS_VFS_MFS_ROOT)
     configuration_is_valid = micros_vfs_service_validate_mfs_configuration(
+        &micros_bootstrap_service_config, &runtime.endpoints
+    );
+#elif defined(MICROS_BUILD_NET_TEST)
+    configuration_is_valid = micros_vfs_service_validate_net_configuration(
         &micros_bootstrap_service_config, &runtime.endpoints
     );
 #else
@@ -569,6 +587,7 @@ void micros_service_main(void)
     ) {
         __builtin_trap();
     }
+    vfs_state.net_endpoint = runtime.endpoints.net;
 #ifdef MICROS_VFS_MFS_ROOT
     runtime.mfs = (struct micros_vfs_mfs){
         .io = &io,

@@ -1078,6 +1078,10 @@ enum micros_vfs_core_error vfs_socket_handle_rw(
     bool nonblock = (open_file->open_flags & MICROS_VFS_OPEN_NONBLOCK) != 0
         || (is_read && (request->flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0);
 
+    if (sock->net_handle != 0U) {
+        return vfs_net_handle_rw(state, process_slot, open_file, sock, sock_ref, request, io, action);
+    }
+
     if (io == NULL || io->client_copy == NULL || state->client_page_owner != MICROS_VFS_PAGE_FREE) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -1322,7 +1326,7 @@ enum micros_vfs_core_error vfs_socket_wake(
     }
     struct micros_vfs_socket *sock = &state->sockets[socket_ref - 1];
 
-    if (sock->state == MICROS_VFS_SOCK_FREE) {
+    if (sock->state == MICROS_VFS_SOCK_FREE || sock->net_handle != 0U) {
         return MICROS_VFS_CORE_OK;
     }
     if (sock->rx_waiter_first == 0 && sock->tx_waiter_first == 0) {

@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 enum {
     MICROS_FENV_SLOTS = PTHREAD_THREADS_MAX,
@@ -27,7 +28,8 @@ const fenv_t __micros_fe_dfl_env = {
     .__excepts = 0,
 };
 
-static struct fenv_thread_slot fenv_slots[MICROS_FENV_SLOTS];
+static struct fenv_thread_slot fenv_slot0;
+static struct fenv_thread_slot *fenv_extra_slots;
 
 static uint64_t fenv_thread_key(void)
 {
@@ -41,12 +43,33 @@ struct micros_fenv_state *micros_posix_fenv_current(void)
 {
     uint64_t key = fenv_thread_key();
     size_t slot = (size_t)(key & 0xffU);
-    struct fenv_thread_slot *entry;
+    struct fenv_thread_slot *entry = &fenv_slot0;
 
-    if (slot >= MICROS_FENV_SLOTS) {
-        slot = 0;
+    if (slot > 0U && slot < MICROS_FENV_SLOTS) {
+        struct fenv_thread_slot *table = __atomic_load_n(&fenv_extra_slots, __ATOMIC_ACQUIRE);
+
+        if (table == NULL) {
+            struct fenv_thread_slot *fresh = (struct fenv_thread_slot *)calloc(
+                MICROS_FENV_SLOTS, sizeof(*fresh)
+            );
+
+            if (fresh != NULL) {
+                struct fenv_thread_slot *expected = NULL;
+
+                if (__atomic_compare_exchange_n(
+                        &fenv_extra_slots, &expected, fresh, false,
+                        __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+                    table = fresh;
+                } else {
+                    free(fresh);
+                    table = expected;
+                }
+            }
+        }
+        if (table != NULL) {
+            entry = &table[slot];
+        }
     }
-    entry = &fenv_slots[slot];
     if (!entry->used || entry->thread_key != key) {
         entry->used = true;
         entry->thread_key = key;

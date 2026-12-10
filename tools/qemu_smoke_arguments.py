@@ -103,6 +103,12 @@ def _add_execution_arguments(
         help="Optional raw disk image path attached as a QEMU virtio-blk-device",
     )
     parser.add_argument(
+        "--virtio-net",
+        choices=("peer", "user"),
+        default=None,
+        help="Optional QEMU virtio-net-device backend: deterministic L2 peer or SLIRP user",
+    )
+    parser.add_argument(
         "--smp",
         type=int,
         default=1,

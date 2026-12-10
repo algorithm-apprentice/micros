@@ -333,10 +333,33 @@ int catclose(nl_catd catd)
 
 /* ---- <net/if.h> ---- */
 
+static bool net_eth0_present(void)
+{
+    struct micros_application_vfs_result res = {0};
+
+    if (
+        micros_application_socket_call(
+            NULL, MICROS_VFS_AF_INET6, MICROS_VFS_SOCKET_CREATE, MICROS_VFS_SOCK_DGRAM,
+            0U, 0U, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VFS_RESULT_OK
+    ) {
+        (void)micros_application_close(res.descriptor, &res);
+        return true;
+    }
+    return false;
+}
+
 unsigned int if_nametoindex(const char *ifname)
 {
-    if (ifname != NULL && strcmp(ifname, "lo") == 0) {
+    if (ifname == NULL) {
+        return 0U;
+    }
+    if (strcmp(ifname, "lo") == 0) {
         return 1U;
+    }
+    if (strcmp(ifname, "eth0") == 0 && net_eth0_present()) {
+        return 2U;
     }
     return 0U;
 }
@@ -351,13 +374,19 @@ char *if_indextoname(unsigned int ifindex, char *ifname)
         memcpy(ifname, "lo", 3U);
         return ifname;
     }
+    if (ifindex == 2U && net_eth0_present()) {
+        memcpy(ifname, "eth0", 5U);
+        return ifname;
+    }
     errno = ENXIO;
     return NULL;
 }
 
 struct if_nameindex *if_nameindex(void)
 {
-    struct if_nameindex *list = (struct if_nameindex *)calloc(2U, sizeof(*list));
+    bool has_eth0 = net_eth0_present();
+    size_t count = has_eth0 ? 3U : 2U;
+    struct if_nameindex *list = (struct if_nameindex *)calloc(count, sizeof(*list));
     char *lo;
 
     if (list == NULL) {
@@ -373,8 +402,24 @@ struct if_nameindex *if_nameindex(void)
     memcpy(lo, "lo", 3U);
     list[0].if_index = 1U;
     list[0].if_name = lo;
-    list[1].if_index = 0U;
-    list[1].if_name = NULL;
+    if (has_eth0) {
+        char *eth0 = (char *)malloc(5U);
+
+        if (eth0 == NULL) {
+            free(lo);
+            free(list);
+            errno = ENOBUFS;
+            return NULL;
+        }
+        memcpy(eth0, "eth0", 5U);
+        list[1].if_index = 2U;
+        list[1].if_name = eth0;
+        list[2].if_index = 0U;
+        list[2].if_name = NULL;
+    } else {
+        list[1].if_index = 0U;
+        list[1].if_name = NULL;
+    }
     return list;
 }
 

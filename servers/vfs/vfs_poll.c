@@ -32,7 +32,7 @@ static bool poll_query_console_in(const struct micros_vfs_io *io, bool *ready_ou
 }
 
 static bool poll_evaluate_process(
-    const struct micros_vfs_state *state, size_t process_slot,
+    struct micros_vfs_state *state, size_t process_slot,
     uint32_t want_in, uint32_t want_out, uint32_t check_valid,
     const struct micros_vfs_io *io, struct poll_masks *out
 )
@@ -40,6 +40,7 @@ static bool poll_evaluate_process(
     const struct micros_vfs_process_record *proc = &state->processes[process_slot];
     bool console_queried = false;
     bool console_readable = false;
+    bool net_queried = false;
 
     vfs_zero_bytes(out, sizeof(*out));
     for (uint32_t fd = 0; fd < MICROS_VFS_DESCRIPTOR_CAPACITY; ++fd) {
@@ -145,6 +146,10 @@ static bool poll_evaluate_process(
             bool gh = false;
             bool ge = false;
 
+            if (!net_queried && state->sockets[file->socket - 1].net_handle != 0U) {
+                vfs_net_refresh_poll_masks(state, io);
+                net_queried = true;
+            }
             vfs_socket_poll_masks(
                 state, file->socket, (want_in & bit) != 0, (want_out & bit) != 0,
                 &gi, &go, &gh, &ge

@@ -18,6 +18,10 @@ from tools.qemu_smoke_execution import (
     run_qemu,
 )
 
+from tools.qemu_smoke_net_peer import (
+    VirtioNetPeer,
+)
+
 from tools.qemu_smoke_outcome import (
     matches_expected_result,
     classify_smoke,
@@ -145,24 +149,42 @@ def main(argv=None):
     expected_outcome = SmokeOutcome(arguments.expect)
     successful_runs = []
     for memory in arguments.memory:
-        command = build_qemu_command(
-            qemu=arguments.qemu,
-            kernel=str(arguments.kernel.resolve()),
-            memory=memory,
-            virtio_blk_drive=(
-                str(arguments.virtio_blk_drive.resolve())
-                if arguments.virtio_blk_drive is not None
-                else None
-            ),
-            smp=arguments.smp,
-        )
+        net_peer = None
+        virtio_net_spec = None
+        pass_fds = ()
         try:
+            if arguments.virtio_net == "peer":
+                net_peer = VirtioNetPeer()
+                net_peer.start()
+                virtio_net_spec = f"fd:{net_peer.qemu_fd}"
+                pass_fds = (net_peer.qemu_fd,)
+            elif arguments.virtio_net == "user":
+                virtio_net_spec = "user"
+            cmd_kwargs = {
+                "qemu": arguments.qemu,
+                "kernel": str(arguments.kernel.resolve()),
+                "memory": memory,
+                "virtio_blk_drive": (
+                    str(arguments.virtio_blk_drive.resolve())
+                    if arguments.virtio_blk_drive is not None
+                    else None
+                ),
+                "smp": arguments.smp,
+            }
+            if virtio_net_spec is not None:
+                cmd_kwargs["virtio_net"] = virtio_net_spec
+            command = build_qemu_command(**cmd_kwargs)
+            run_kwargs = {
+                "serial_input_trigger": arguments.serial_input_trigger,
+                "serial_input": arguments.serial_input,
+                "serial_input_steps": arguments.serial_input_steps,
+            }
+            if pass_fds:
+                run_kwargs["pass_fds"] = pass_fds
             result = run_qemu(
                 command,
                 arguments.timeout,
-                serial_input_trigger=arguments.serial_input_trigger,
-                serial_input=arguments.serial_input,
-                serial_input_steps=arguments.serial_input_steps,
+                **run_kwargs,
             )
         except FileNotFoundError:
             print(
@@ -170,6 +192,9 @@ def main(argv=None):
                 file=sys.stderr,
             )
             return 2
+        finally:
+            if net_peer is not None:
+                net_peer.stop()
 
         outcome = classify_smoke(
             output=result.output,

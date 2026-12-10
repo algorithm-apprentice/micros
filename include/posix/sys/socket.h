@@ -107,6 +107,7 @@ static inline struct cmsghdr *__micros_cmsg_nxthdr(
 
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
+#define SOCK_RAW 3
 #define SOCK_SEQPACKET 5
 
 #define SOCK_NONBLOCK 0x0800

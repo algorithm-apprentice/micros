@@ -677,6 +677,61 @@ void vfs_socket_fill_addr_wire(
 
 bool vfs_socket_state_is_valid(const struct micros_vfs_state *state);
 
+/* Optional NET server socket delegation (servers/vfs/vfs_net.c) */
+bool vfs_net_is_active(
+    const struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+enum micros_vfs_core_error vfs_net_handle_create(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_net_handle_socket(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    struct micros_vfs_open_file *open_file,
+    struct micros_vfs_socket *sock,
+    uint16_t sock_ref,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+enum micros_vfs_core_error vfs_net_handle_rw(
+    struct micros_vfs_state *state,
+    size_t process_slot,
+    const struct micros_vfs_open_file *open_file,
+    struct micros_vfs_socket *sock,
+    uint16_t sock_ref,
+    const struct micros_vfs_request *request,
+    const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
+);
+void vfs_net_release_socket(
+    struct micros_vfs_state *state,
+    struct micros_vfs_socket *sock,
+    const struct micros_vfs_io *io
+);
+void vfs_net_poll_masks(
+    const struct micros_vfs_socket *sock,
+    bool want_in,
+    bool want_out,
+    bool *got_in,
+    bool *got_out,
+    bool *got_hup,
+    bool *got_err
+);
+void vfs_net_refresh_poll_masks(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+enum micros_vfs_core_error vfs_net_on_notification(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
+);
+
 enum micros_vfs_core_error vfs_console_handle_read(
     struct micros_vfs_state *state,
     size_t process_slot,

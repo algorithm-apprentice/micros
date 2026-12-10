@@ -84,7 +84,7 @@ static uint32_t pthread_pm_mask_lock;
 static uint32_t pthread_init_state; /* 0 = uninit, 1 = initializing, 2 = ready */
 static uint32_t pthread_live_count;
 static uint32_t pthread_io_wake_seq;
-static struct micros_pthread_tls_table pthread_tls_table;
+static struct micros_pthread_tls_table *pthread_tls_table;
 static struct pthread_atfork_entry pthread_atfork_entries[PT_ATFORK_MAX];
 static size_t pthread_atfork_count;
 
@@ -1414,13 +1414,14 @@ static void pt_run_tls_destructors_locked_safe(struct micros_pthread_tls_values 
 
             pt_spin_lock(&pthread_table_lock);
             if (
-                pthread_tls_table.keys[k].in_use
-                && pthread_tls_table.keys[k].destructor != NULL
-                && vals->slots[k].generation == pthread_tls_table.keys[k].generation
+                pthread_tls_table != NULL
+                && pthread_tls_table->keys[k].in_use
+                && pthread_tls_table->keys[k].destructor != NULL
+                && vals->slots[k].generation == pthread_tls_table->keys[k].generation
                 && vals->slots[k].value != NULL
             ) {
                 v = vals->slots[k].value;
-                dtor = pthread_tls_table.keys[k].destructor;
+                dtor = pthread_tls_table->keys[k].destructor;
                 vals->slots[k].value = NULL;
             }
             pt_spin_unlock(&pthread_table_lock);
@@ -1654,8 +1655,23 @@ int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
     if (key == NULL) {
         return EINVAL;
     }
+    if (__atomic_load_n(&pthread_tls_table, __ATOMIC_ACQUIRE) == NULL) {
+        struct micros_pthread_tls_table *fresh = (struct micros_pthread_tls_table *)calloc(
+            1, sizeof(*fresh)
+        );
+
+        if (fresh == NULL) {
+            return ENOMEM;
+        }
+        struct micros_pthread_tls_table *expected = NULL;
+
+        if (!__atomic_compare_exchange_n(
+                &pthread_tls_table, &expected, fresh, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+            free(fresh);
+        }
+    }
     pt_spin_lock(&pthread_table_lock);
-    rc = micros_pthread_tls_key_create_state(&pthread_tls_table, &k, destructor);
+    rc = micros_pthread_tls_key_create_state(pthread_tls_table, &k, destructor);
     pt_spin_unlock(&pthread_table_lock);
     if (rc == 0) {
         *key = k;
@@ -1671,7 +1687,9 @@ int pthread_key_delete(pthread_key_t key)
         return EINVAL;
     }
     pt_spin_lock(&pthread_table_lock);
-    rc = micros_pthread_tls_key_delete_state(&pthread_tls_table, key);
+    rc = pthread_tls_table != NULL
+        ? micros_pthread_tls_key_delete_state(pthread_tls_table, key)
+        : EINVAL;
     pt_spin_unlock(&pthread_table_lock);
     return rc;
 }
@@ -1689,7 +1707,9 @@ void *pthread_getspecific(pthread_key_t key)
         return NULL;
     }
     pt_spin_lock(&pthread_table_lock);
-    val = micros_pthread_tls_get_state(&pthread_tls_table, self->tls, key);
+    val = pthread_tls_table != NULL
+        ? micros_pthread_tls_get_state(pthread_tls_table, self->tls, key)
+        : NULL;
     pt_spin_unlock(&pthread_table_lock);
     return val;
 }
@@ -1707,7 +1727,7 @@ int pthread_setspecific(pthread_key_t key, const void *value)
         return EINVAL;
     }
     pt_spin_lock(&pthread_table_lock);
-    if (!pthread_tls_table.keys[key].in_use) {
+    if (pthread_tls_table == NULL || !pthread_tls_table->keys[key].in_use) {
         pt_spin_unlock(&pthread_table_lock);
         return EINVAL;
     }
@@ -1726,7 +1746,7 @@ int pthread_setspecific(pthread_key_t key, const void *value)
         self->tls = fresh;
         pt_spin_lock(&pthread_table_lock);
     }
-    rc = micros_pthread_tls_set_state(&pthread_tls_table, self->tls, key, value);
+    rc = micros_pthread_tls_set_state(pthread_tls_table, self->tls, key, value);
     pt_spin_unlock(&pthread_table_lock);
     return rc;
 }

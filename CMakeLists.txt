@@ -180,6 +180,8 @@ option(
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
+option(MICROS_BUILD_NET_SERVICE_IMAGE "Build the standalone NET service ELF" OFF)
+option(MICROS_BUILD_NET_TEST "Build the VirtIO-Net, TCP/IP, IPv6, DNS, and raw sockets integration image" OFF)
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
 option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integration image" OFF)
 option(MICROS_BUILD_EXEC_TEST "Build the transactional exec integration image" OFF)
@@ -432,8 +434,11 @@ endif()
 if(MICROS_BUILD_SYSINFO_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SMP_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST))
     message(FATAL_ERROR "The load accounting and system inspection test requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_SMP_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST))
+if(MICROS_BUILD_SMP_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST OR MICROS_BUILD_NET_TEST))
     message(FATAL_ERROR "The multi-hart SMP integration test requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_NET_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_SMP_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST))
+    message(FATAL_ERROR "The VirtIO-Net TCP/IP integration test requires the RAMFS shell test image")
 endif()
 
 set(MICROS_PYTHON_ARGS -E -S -B)
@@ -812,6 +817,7 @@ set(
     servers/vfs/vfs_poll.c
     servers/vfs/vfs_socket.c
     servers/vfs/vfs_socket_io.c
+    servers/vfs/vfs_net.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_tty_ioctl.c
@@ -1562,6 +1568,9 @@ set(
     kernel/blk/virtio_blk_mmio.c
     kernel/blk/blk_control_core.c
     kernel/blk/blk_control_syscall.c
+    kernel/net/virtio_net_mmio.c
+    kernel/net/net_control_core.c
+    kernel/net/net_control_syscall.c
     kernel/irq/irq_core.c
     kernel/irq/irq_runtime.c
     kernel/irq/irq_syscall.c
@@ -1577,6 +1586,17 @@ set(
     servers/mfs/mfs_namespace.c
     servers/mfs/mfs_recovery.c
     servers/mfs/mfs_storage.c
+)
+
+set(
+    MICROS_NET_CORE_SOURCES
+    servers/net/net_core.c
+    servers/net/net_eth_arp.c
+    servers/net/net_ipv4.c
+    servers/net/net_ipv6.c
+    servers/net/net_udp.c
+    servers/net/net_tcp.c
+    servers/net/net_dhcp.c
 )
 
 set(
@@ -3703,6 +3723,34 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/blk_control_test.c
     )
     add_executable(
+        net_control_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/net/virtio_net_mmio.c
+        kernel/net/net_control_core.c
+        tests/host/net_control_test.c
+    )
+    add_executable(
+        net_core_test
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/net_core_test.c
+    )
+    add_executable(
+        net_model_test
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/net_model_test.c
+    )
+    add_executable(
+        vfs_net_test
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        tests/host/vfs_core_test_fixture.c
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/vfs_net_test.c
+    )
+    add_executable(
         blk_core_test
         servers/blk/blk_core.c
         tests/host/blk_core_test.c
@@ -3789,6 +3837,10 @@ if(MICROS_BUILD_HOST_TESTS)
             ipc_filter_test
             grant_ext_test
             blk_control_test
+            net_control_test
+            net_core_test
+            net_model_test
+            vfs_net_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -3858,6 +3910,10 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME ipc-filter COMMAND ipc_filter_test)
     add_test(NAME grant-ext COMMAND grant_ext_test)
     add_test(NAME blk-control COMMAND blk_control_test)
+    add_test(NAME net-control COMMAND net_control_test)
+    add_test(NAME net-core COMMAND net_core_test)
+    add_test(NAME net-model COMMAND net_model_test)
+    add_test(NAME vfs-net COMMAND vfs_net_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -3907,6 +3963,10 @@ if(MICROS_BUILD_HOST_TESTS)
         ipc_filter_test
         grant_ext_test
         blk_control_test
+        net_control_test
+        net_core_test
+        net_model_test
+        vfs_net_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -3955,6 +4015,10 @@ if(MICROS_BUILD_HOST_TESTS)
         ipc_filter_test
         grant_ext_test
         blk_control_test
+        net_control_test
+        net_core_test
+        net_model_test
+        vfs_net_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -4456,6 +4520,11 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --smp-elf "$<TARGET_FILE:micros_smp_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_smp_probe)
         endif()
+        if(MICROS_BUILD_NET_TEST)
+            micros_add_posix_application(micros_net_probe nettest tests/qemu/net_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --net-elf "$<TARGET_FILE:micros_net_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_net_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -4727,7 +4796,7 @@ if(
             # Retain ps for system-wide process/service inspection tests.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
-        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -5297,6 +5366,8 @@ if(
                 servers/vfs/vfs_mfs.c
             )
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_VFS_MFS_ROOT=1)
+        elseif(MICROS_BUILD_NET_TEST)
+            target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_NET_TEST=1)
         endif()
     endif()
 
@@ -5514,6 +5585,22 @@ if(
         )
     endif()
 
+    if(MICROS_BUILD_NET_SERVICE_IMAGE OR MICROS_BUILD_NET_TEST)
+        micros_add_bootstrap_user(
+            micros_net_service micros-net-service
+            ${MICROS_NET_CORE_SOURCES} servers/net/net_service.c
+        )
+        target_compile_options(micros_net_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
+        add_custom_command(
+            TARGET micros_net_service POST_BUILD
+            COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
+                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 96 --stack-page-count 1
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+    endif()
+
     micros_add_bootstrap_user(
         micros_bootstrap_launcher
         micros-bootstrap-launcher
@@ -5592,6 +5679,8 @@ if(
                     servers/vm/vm_file.c
                     servers/vm/vm_file_runtime.c
                 )
+            elseif(MICROS_BUILD_NET_TEST)
+                target_compile_definitions(micros_vm_server PRIVATE MICROS_BUILD_NET_TEST=1)
             endif()
         elseif(MICROS_BUILD_ELF_SPAWN_TEST)
             target_compile_definitions(
@@ -5879,6 +5968,12 @@ if(
                     --mfs-elf "$<TARGET_FILE:micros_mfs_service>"
                 )
                 set(MICROS_INIT_SHELL_ROOT_TARGETS micros_blk_service micros_mfs_service)
+            elseif(MICROS_BUILD_NET_TEST)
+                set(MICROS_INIT_SHELL_ROOT_ELFS
+                    --ramfs-elf "$<TARGET_FILE:micros_ramfs_service>"
+                    --net-elf "$<TARGET_FILE:micros_net_service>"
+                )
+                set(MICROS_INIT_SHELL_ROOT_TARGETS micros_ramfs_service micros_net_service)
             else()
                 set(MICROS_INIT_SHELL_ROOT_ELFS --ramfs-elf "$<TARGET_FILE:micros_ramfs_service>")
                 set(MICROS_INIT_SHELL_ROOT_TARGETS micros_ramfs_service)
@@ -7180,6 +7275,9 @@ if(MICROS_BUILD_INIT_SHELL)
     endif()
     if(MICROS_BUILD_SMP_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_SMP_TEST=1)
+    endif()
+    if(MICROS_BUILD_NET_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_NET_TEST=1)
     endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
@@ -8737,6 +8835,43 @@ elseif(MICROS_BUILD_SMP_TEST)
             --exact-transcript-line "MICROS_SMP_PROBE_PASS"
             --exact-transcript-line [=[micros$ exit]=]
             --exact-transcript-line "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 90
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_NET_TEST)
+    add_custom_target(
+        test-qemu-net
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --virtio-net peer
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_NET_PROBE_PASS"
+            --marker "MICROS_NET_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f6e6574746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/nettest]=]
+            --exact-transcript-line "MICROS_NET_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_NET_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

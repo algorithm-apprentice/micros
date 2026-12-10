@@ -12,8 +12,11 @@ enum micros_vfs_core_error vfs_create_backend_grant(
 )
 {
     enum micros_vfs_backend_grant_result grant_result;
-    /* Short controls may use the client page while console I/O retains the backend page. */
-    enum micros_vfs_page_owner owner = local == state->client_page && endpoint == state->tty_endpoint
+    /* Short controls and NET delegation use client_page while console I/O retains backend_page. */
+    enum micros_vfs_page_owner owner =
+        local == state->client_page
+            && (endpoint == state->tty_endpoint
+                || (state->net_endpoint != 0U && endpoint == state->net_endpoint))
         ? state->client_page_owner : state->backend_page_owner;
 
     if (

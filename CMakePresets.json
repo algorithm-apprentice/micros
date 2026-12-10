@@ -405,6 +405,15 @@
       }
     },
     {
+      "name": "riscv64-net-test",
+      "displayName": "RISC-V 64 VirtIO-Net, isolated NET TCP/IP, IPv6, DNS, and raw sockets integration test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-net-test",
+      "cacheVariables": {
+        "MICROS_BUILD_NET_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-libc-test",
       "displayName": "RISC-V 64 public POSIX headers and libc integration test",
       "inherits": "riscv64-shell-test",
@@ -1162,6 +1171,11 @@
       "name": "test-qemu-smp",
       "configurePreset": "riscv64-smp-test",
       "targets": ["test-qemu-smp"]
+    },
+    {
+      "name": "test-qemu-net",
+      "configurePreset": "riscv64-net-test",
+      "targets": ["test-qemu-net"]
     },
     {
       "name": "test-qemu-posix-libc",
@@ -2085,6 +2099,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-smp-test" },
         { "type": "build", "name": "test-qemu-smp" }
+      ]
+    },
+    {
+      "name": "test-qemu-net",
+      "steps": [
+        { "type": "configure", "name": "riscv64-net-test" },
+        { "type": "build", "name": "test-qemu-net" }
       ]
     },
     {

@@ -1,0 +1,215 @@
+#include "servers/net/net_internal.h"
+
+static bool ipv4_on_link(const struct micros_net_state *state, uint32_t dst_be)
+{
+    if (state->cfg.ipv4_be == 0U || state->cfg.netmask_be == 0U) {
+        return true;
+    }
+    return (dst_be & state->cfg.netmask_be) == (state->cfg.ipv4_be & state->cfg.netmask_be);
+}
+
+static uint32_t ipv4_next_hop(const struct micros_net_state *state, uint32_t dst_be)
+{
+    if (dst_be == UINT32_C(0xffffffff) || ipv4_on_link(state, dst_be)) {
+        return dst_be;
+    }
+    return state->cfg.gateway_v4_be != 0U ? state->cfg.gateway_v4_be : dst_be;
+}
+
+static void ipv4_handle_icmp(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint32_t src_be,
+    uint32_t dst_be,
+    const uint8_t *icmp,
+    size_t len
+)
+{
+    if (len < 8U) {
+        return;
+    }
+    if (net_ipv4_checksum(icmp, len) != 0U) {
+        return;
+    }
+    uint8_t type = icmp[0];
+    uint8_t code = icmp[1];
+
+    if (type == NET_ICMP_ECHO_REQUEST && code == 0U) {
+        if (len > MICROS_NET_MTU_DEFAULT - 20U) {
+            return;
+        }
+        uint32_t reply_src = net_ipv4_is_local(state, dst_be) ? dst_be : state->cfg.ipv4_be;
+
+        net_copy(state->l4_tx_buf, icmp, len);
+        state->l4_tx_buf[0] = NET_ICMP_ECHO_REPLY;
+        state->l4_tx_buf[1] = 0U;
+        state->l4_tx_buf[2] = 0U;
+        state->l4_tx_buf[3] = 0U;
+        uint16_t ck = net_ipv4_checksum(state->l4_tx_buf, len);
+        net_wr16(&state->l4_tx_buf[2], ck);
+        (void)net_ipv4_tx(
+            state, io, reply_src, src_be, MICROS_VFS_IPPROTO_ICMP, 64U, state->l4_tx_buf, len
+        );
+    }
+}
+
+void net_ipv4_rx(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    const uint8_t *pkt,
+    size_t len
+)
+{
+    if (len < 20U) {
+        ++state->stats_rx_drops;
+        return;
+    }
+    uint8_t ver = (uint8_t)(pkt[0] >> 4);
+    size_t ihl = (size_t)(pkt[0] & 0x0fU) * 4U;
+    uint16_t total_len = net_rd16(&pkt[2]);
+    uint16_t frag = net_rd16(&pkt[6]);
+
+    if (ver != 4U || ihl < 20U || ihl > len || total_len < ihl || total_len > len) {
+        ++state->stats_rx_drops;
+        return;
+    }
+    /* Reject fragmented IPv4 packets (MF=0x2000 or non-zero fragment offset). */
+    if ((frag & UINT16_C(0x3fff)) != 0U) {
+        ++state->stats_rx_drops;
+        return;
+    }
+    if (net_ipv4_checksum(pkt, ihl) != 0U) {
+        ++state->stats_rx_drops;
+        return;
+    }
+    uint8_t proto = pkt[9];
+    uint32_t src_be = net_ipv4_from_bytes(&pkt[12]);
+    uint32_t dst_be = net_ipv4_from_bytes(&pkt[16]);
+    bool is_bcast = (dst_be == UINT32_C(0xffffffff))
+        || (state->cfg.netmask_be != 0U
+            && (dst_be | state->cfg.netmask_be) == UINT32_C(0xffffffff)
+            && ipv4_on_link(state, dst_be));
+
+    if (!net_ipv4_is_local(state, dst_be) && !is_bcast) {
+        /* Allow DHCP replies only while DHCP client is actively negotiating a lease. */
+        if (
+            !(
+                (state->dhcp.phase == MICROS_DHCP_SELECTING
+                 || state->dhcp.phase == MICROS_DHCP_REQUESTING)
+                && proto == MICROS_VFS_IPPROTO_UDP
+            )
+        ) {
+            return;
+        }
+    }
+
+    const uint8_t *payload = pkt + ihl;
+    size_t payload_len = (size_t)total_len - ihl;
+
+    /* Deliver copy to matching raw IPv4 sockets (with full IPv4 header, POSIX/BSD convention). */
+    net_raw_rx_v4(state, src_be, proto, pkt, (size_t)total_len);
+
+    switch (proto) {
+    case MICROS_VFS_IPPROTO_ICMP:
+        ipv4_handle_icmp(state, io, src_be, dst_be, payload, payload_len);
+        break;
+    case MICROS_VFS_IPPROTO_UDP:
+        net_udp_rx_v4(state, io, src_be, dst_be, payload, payload_len);
+        break;
+    case MICROS_VFS_IPPROTO_TCP:
+        net_tcp_rx_v4(state, io, src_be, dst_be, payload, payload_len);
+        break;
+    default:
+        break;
+    }
+}
+
+bool net_ipv4_tx(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    uint32_t src_be,
+    uint32_t dst_be,
+    uint8_t proto,
+    uint8_t ttl,
+    const uint8_t *payload,
+    size_t payload_len
+)
+{
+    size_t total_len = 20U + payload_len;
+
+    if (total_len > MICROS_NET_MTU_DEFAULT || (payload_len > 0U && payload == NULL)) {
+        return false;
+    }
+    if (src_be == 0U) {
+        src_be = net_ipv4_is_loopback(dst_be)
+            ? net_ipv4_make(127U, 0U, 0U, 1U)
+            : state->cfg.ipv4_be;
+    }
+    if (ttl == 0U) {
+        ttl = 64U;
+    }
+    uint8_t *hdr = state->ip_tx_buf;
+
+    hdr[0] = 0x45U;
+    hdr[1] = 0U;
+    net_wr16(&hdr[2], (uint16_t)total_len);
+    net_wr16(&hdr[4], ++state->ipv4_id_seq);
+    net_wr16(&hdr[6], UINT16_C(0x4000)); /* DF */
+    hdr[8] = ttl;
+    hdr[9] = proto;
+    hdr[10] = 0U;
+    hdr[11] = 0U;
+    net_ipv4_to_bytes(src_be, &hdr[12]);
+    net_ipv4_to_bytes(dst_be, &hdr[16]);
+    uint16_t ck = net_ipv4_checksum(hdr, 20U);
+    net_wr16(&hdr[10], ck);
+    if (payload_len > 0U) {
+        net_copy(&hdr[20], payload, payload_len);
+    }
+
+    if (net_ipv4_is_local(state, dst_be)) {
+        net_loopback_deliver(state, io, false, hdr, total_len);
+        return true;
+    }
+    uint32_t nh = ipv4_next_hop(state, dst_be);
+
+    return net_arp_send_or_queue(state, io, nh, hdr, total_len);
+}
+
+bool net_ipv4_tx_raw_packet(
+    struct micros_net_state *state,
+    const struct micros_net_io *io,
+    const uint8_t *raw_ip_pkt,
+    size_t len
+)
+{
+    if (raw_ip_pkt == NULL || len < 20U || len > MICROS_NET_MTU_DEFAULT) {
+        return false;
+    }
+    uint8_t ver = (uint8_t)(raw_ip_pkt[0] >> 4);
+    size_t ihl = (size_t)(raw_ip_pkt[0] & 0x0fU) * 4U;
+
+    if (ver != 4U || ihl < 20U || ihl > len) {
+        return false;
+    }
+    net_copy(state->ip_tx_buf, raw_ip_pkt, len);
+    net_wr16(&state->ip_tx_buf[2], (uint16_t)len);
+    if (net_rd16(&state->ip_tx_buf[4]) == 0U) {
+        net_wr16(&state->ip_tx_buf[4], ++state->ipv4_id_seq);
+    }
+    if (net_ipv4_from_bytes(&state->ip_tx_buf[12]) == 0U) {
+        net_ipv4_to_bytes(state->cfg.ipv4_be, &state->ip_tx_buf[12]);
+    }
+    state->ip_tx_buf[10] = 0U;
+    state->ip_tx_buf[11] = 0U;
+    uint16_t ck = net_ipv4_checksum(state->ip_tx_buf, ihl);
+    net_wr16(&state->ip_tx_buf[10], ck);
+
+    uint32_t dst_be = net_ipv4_from_bytes(&state->ip_tx_buf[16]);
+
+    if (net_ipv4_is_local(state, dst_be)) {
+        net_loopback_deliver(state, io, false, state->ip_tx_buf, len);
+        return true;
+    }
+    return net_arp_send_or_queue(state, io, ipv4_next_hop(state, dst_be), state->ip_tx_buf, len);
+}

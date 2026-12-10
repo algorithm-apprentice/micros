@@ -38,6 +38,7 @@ struct micros_vfs_service_endpoints {
     micros_endpoint_t tty;
     micros_endpoint_t ramfs;
     micros_endpoint_t self;
+    micros_endpoint_t net;
 };
 
 struct micros_vfs_service_reply_action {
@@ -52,6 +53,11 @@ bool micros_vfs_service_validate_configuration(
 );
 
 bool micros_vfs_service_validate_mfs_configuration(
+    const volatile struct micros_bootstrap_service_config *config,
+    struct micros_vfs_service_endpoints *endpoints
+);
+
+bool micros_vfs_service_validate_net_configuration(
     const volatile struct micros_bootstrap_service_config *config,
     struct micros_vfs_service_endpoints *endpoints
 );

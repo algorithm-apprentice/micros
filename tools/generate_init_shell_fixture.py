@@ -27,12 +27,17 @@ RAMFS_SERVICES = CORE_SERVICES + (
     ("ramfs", 5, "RAMFS", 8, None, 1),
     ("vfs", 6, "VFS", 16, None, 1),
 )
+NET_SERVICES = RAMFS_SERVICES + (
+    ("net", 7, "NET", 32, None, 1),
+)
 MFS_SERVICES = CORE_SERVICES + (
     ("blk", 5, "BLK", 8, None, 1),
     ("vfs", 6, "VFS", 64, None, 1),
     ("mfs", 7, "MFS", 16, None, 1),
 )
-FIXED_LIMITS = {"vm": 200, "pm": 40, "ramfs": 192, "vfs": 128, "blk": 48, "mfs": 64}
+FIXED_LIMITS = {
+    "vm": 200, "pm": 40, "ramfs": 192, "vfs": 128, "blk": 48, "mfs": 64, "net": 96,
+}
 OBJECTS = (
     ("vm", "service_context", "VM_CONTEXT"),
     ("pm", "service_context", "PM_CONTEXT"),
@@ -222,10 +227,15 @@ def _render_objects(descriptors, services):
 
 
 def render_fixture(images):
-    services = MFS_SERVICES if "mfs" in images else RAMFS_SERVICES
+    if "mfs" in images:
+        services = MFS_SERVICES
+    elif "net" in images:
+        services = NET_SERVICES
+    else:
+        services = RAMFS_SERVICES
     roles = {service[0] for service in services}
     if set(images) - {"init", "mfs_probe"} != roles:
-        raise ElfFormatError("expected exactly one RAMFS or MFS root topology")
+        raise ElfFormatError("expected exactly one RAMFS, NET, or MFS root topology")
     if "mfs_probe" in images and ("init" not in images or "mfs" not in images):
         raise ElfFormatError("MFS probe reporting needs the MFS shell test image")
     descriptors, limits = _service_descriptors(images, services)
@@ -260,7 +270,7 @@ def main(argv=None):
         description="Generate the checked init and shell boot images and manifest.",
     )
     common = (*[service[0] for service in CORE_SERVICES], "vfs")
-    optional = ("ramfs", "blk", "mfs", "init", "mfs_probe")
+    optional = ("ramfs", "blk", "mfs", "net", "init", "mfs_probe")
     for role in (*common, *optional):
         parser.add_argument(f"--{role.replace('_', '-')}-elf", required=role in common, type=Path)
     parser.add_argument("--output", required=True, type=Path)
