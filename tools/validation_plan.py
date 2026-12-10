@@ -77,6 +77,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-ptrace-coredump",
     "test-qemu-shutdown",
     "test-qemu-sysinfo",
+    "test-qemu-smp",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -1078,7 +1079,11 @@ PATH_CLASSIFICATION_EQUIVALENTS = (('tools/run_qemu_smoke.py',
    'kernel/scheduler/scheduler_core_accounting.c',
    'kernel/scheduler/load_accounting.c',
    'kernel/scheduler/load_accounting.h',
-   'kernel/scheduler/scheduler_core_private.h')),
+   'kernel/scheduler/scheduler_core_private.h',
+   'kernel/smp/smp_core.c',
+   'kernel/smp/smp_core.h',
+   'kernel/smp/smp_runtime.c',
+   'kernel/smp/smp_runtime.h')),
  ('kernel/scheduler.c',
   ('kernel/scheduler_context.c',
    'kernel/scheduler_completion.c',
@@ -1695,6 +1700,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-ptrace-coredump",
     "test-qemu-shutdown",
     "test-qemu-sysinfo",
+    "test-qemu-smp",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -2723,6 +2729,12 @@ GATE_INPUTS["test-qemu-shutdown"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-sysinfo"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/sysinfo_probe.c",
+    "include/posix/",
+    "lib/posix/",
+)
+GATE_INPUTS["test-qemu-smp"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/smp_probe.c",
+    "kernel/smp/",
     "include/posix/",
     "lib/posix/",
 )

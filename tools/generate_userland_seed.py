@@ -69,7 +69,7 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
             ("shell", "/bin/sh"),
             ("posix_base_utils", "/bin/butils"),
         )
-    elif ({"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() or "pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images or "aio" in images) and not any(
+    elif ({"posix_libc_probe", "posix_sysdb_probe"} <= images.keys() or "pthread" in images or "sockets" in images or "ptrace_coredump" in images or "shutdown" in images or "smp" in images or "posix_conformance" in images or "dlfcn" in images or "math" in images or "rt_signals" in images or "aio" in images) and not any(
         k in images for k in ("echo", "cat", "ls", "ps")
     ):
         paths = (
@@ -126,6 +126,8 @@ def build_userland_seed(images, *, mfs_root=False, shared_libs=None):
         paths += (("shutdown", "/sbin/shutdowntest"),)
     if "sysinfo" in images:
         paths += (("sysinfo", "/sbin/sysinfotest"),)
+    if "smp" in images:
+        paths += (("smp", "/sbin/smptest"),)
     if "posix_libc_probe" in images:
         paths += (("posix_libc_probe", "/sbin/posixtest"),)
     if "posix_sysdb_probe" in images:
@@ -230,6 +232,7 @@ def main(argv=None):
     parser.add_argument("--ptrace-coredump-elf", type=Path)
     parser.add_argument("--shutdown-elf", type=Path)
     parser.add_argument("--sysinfo-elf", type=Path)
+    parser.add_argument("--smp-elf", type=Path)
     parser.add_argument("--posix-libc-probe-elf", type=Path)
     parser.add_argument("--posix-sysdb-probe-elf", type=Path)
     parser.add_argument("--posix-shell-unlink-elf", type=Path)
@@ -284,6 +287,8 @@ def main(argv=None):
             images["shutdown"] = check_application_elf.load_validated_elf(arguments.shutdown_elf)
         if arguments.sysinfo_elf is not None:
             images["sysinfo"] = check_application_elf.load_validated_elf(arguments.sysinfo_elf)
+        if arguments.smp_elf is not None:
+            images["smp"] = check_application_elf.load_validated_elf(arguments.smp_elf)
         if arguments.posix_libc_probe_elf is not None:
             images["posix_libc_probe"] = check_application_elf.load_validated_elf(arguments.posix_libc_probe_elf)
         if arguments.posix_sysdb_probe_elf is not None:

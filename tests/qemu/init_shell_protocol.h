@@ -40,6 +40,8 @@ enum {
     MICROS_INIT_SHELL_FINAL_PID = 2,
 #elif defined(MICROS_BUILD_SYSINFO_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 10,
+#elif defined(MICROS_BUILD_SMP_TEST)
+    MICROS_INIT_SHELL_FINAL_PID = 10,
 #elif defined(MICROS_BUILD_POSIX_LIBC_TEST)
     MICROS_INIT_SHELL_FINAL_PID = 15,
 #elif defined(MICROS_BUILD_POSIX_SHELL_TEST)
@@ -117,6 +119,9 @@ enum {
 #elif defined(MICROS_BUILD_SYSINFO_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_SYSINFO_TEST_PASS init=production shell=foreground resources=baseline\n"
+#elif defined(MICROS_BUILD_SMP_TEST)
+#define MICROS_INIT_SHELL_PASS \
+    "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline\n"
 #elif defined(MICROS_BUILD_POSIX_LIBC_TEST)
 #define MICROS_INIT_SHELL_PASS \
     "MICROS_POSIX_LIBC_TEST_PASS init=production shell=foreground resources=baseline\n"

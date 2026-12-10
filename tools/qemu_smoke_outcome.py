@@ -209,6 +209,7 @@ def _matches_object_reports(
     require_objects_ready,
     require_object_model_test_report,
     require_nested_trap_test_report,
+    smp=1,
 ):
     if (
         require_scheduler_test_report
@@ -236,7 +237,7 @@ def _matches_object_reports(
     if (
         require_objects_ready
         and (
-            not _has_complete_objects_ready(result.output)
+            not _has_complete_objects_ready(result.output, smp=smp)
             or not _objects_ready_precedes_target_outcome(result.output)
         )
     ):
@@ -350,6 +351,7 @@ def matches_expected_result(
     expected_vm_self_fault_ownership=None,
     require_diagnostic_history=None,
     require_diagnostic_forwarding=False,
+    smp=1,
 ):
     output_lines = result.output.splitlines()
 
@@ -408,6 +410,7 @@ def matches_expected_result(
         require_objects_ready=require_objects_ready,
         require_object_model_test_report=require_object_model_test_report,
         require_nested_trap_test_report=require_nested_trap_test_report,
+        smp=smp,
     ):
         return False
     if not _matches_fault_reports(

@@ -111,6 +111,7 @@ def _matches_observed_run(
         ),
         require_diagnostic_history=arguments.require_diagnostic_history,
         require_diagnostic_forwarding=arguments.require_diagnostic_forwarding,
+        smp=arguments.smp,
     )
 
 
@@ -153,6 +154,7 @@ def main(argv=None):
                 if arguments.virtio_blk_drive is not None
                 else None
             ),
+            smp=arguments.smp,
         )
         try:
             result = run_qemu(

@@ -125,6 +125,32 @@ class TapOutputTest(
     pass
 
 
+class SmpSmokeTest(unittest.TestCase):
+    def test_build_qemu_command_supports_smp(self):
+        cmd_default = run_qemu_smoke.build_qemu_command(
+            qemu="qemu-system-riscv64",
+            kernel="/tmp/micros.elf",
+        )
+        self.assertEqual(cmd_default[cmd_default.index("-smp") + 1], "1")
+        cmd_smp4 = run_qemu_smoke.build_qemu_command(
+            qemu="qemu-system-riscv64",
+            kernel="/tmp/micros.elf",
+            smp=4,
+        )
+        self.assertEqual(cmd_smp4[cmd_smp4.index("-smp") + 1], "4")
+
+    def test_objects_ready_allows_nonzero_boot_hart_for_smp(self):
+        output = (
+            "MICROS_BOOT 0.1.0\n"
+            "MICROS_OBJECTS_READY processes=0x0000000000000000 threads=0x0000000000000000 "
+            "harts=0x0000000000000001 max-threads=0x0000000000000001 max-harts=0x0000000000000001 "
+            "boot-hart=0x0000000000000002\n"
+            "MICROS_TRAP_READY\n"
+        )
+        self.assertFalse(run_qemu_smoke._has_complete_objects_ready(output, smp=1))
+        self.assertTrue(run_qemu_smoke._has_complete_objects_ready(output, smp=4))
+        self.assertFalse(run_qemu_smoke._has_complete_objects_ready(output, smp=2))
+
 
 if __name__ == "__main__":
     unittest.main()

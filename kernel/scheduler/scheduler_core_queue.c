@@ -167,6 +167,25 @@ enum micros_kernel_object_error scheduler_core_queue_pick(
     return MICROS_KERNEL_OBJECT_ERROR_EMPTY;
 }
 
+static bool other_hart_is_in_kernel(
+    const struct micros_kernel_objects *objects,
+    const struct micros_hart *target_hart
+)
+{
+    for (size_t i = 0; i < MICROS_HART_CAPACITY; ++i) {
+        const struct micros_hart *other = &objects->harts[i];
+
+        if (
+            other != target_hart
+            && other->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && other->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 enum micros_kernel_object_error scheduler_core_preflight_tail_enqueue(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
@@ -190,7 +209,7 @@ enum micros_kernel_object_error scheduler_core_preflight_tail_enqueue(
             && current->scheduler_priority > priority
         ) {
             if (hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD) {
-                if (objects->registered_hart_count > 1) {
+                if (other_hart_is_in_kernel(objects, hart)) {
                     return MICROS_KERNEL_OBJECT_OK;
                 }
                 return MICROS_KERNEL_OBJECT_ERROR_STATE;

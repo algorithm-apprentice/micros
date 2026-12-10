@@ -39,7 +39,7 @@ checked policy (`max_harts = 1`) rather than a structural collapse.
 
 ## Decision
 
-Deliver Stage A1 — a single unified SMP-capable RISC-V64 microkernel that runs
+Deliver Stage A1: a single unified SMP-capable RISC-V64 microkernel that runs
 identically on `-smp 1` (zero regressions on all existing single-hart gates)
 and brings up all discovered secondary harts (up to `MICROS_HART_CAPACITY = 8`)
 on `-smp 2..8`:
