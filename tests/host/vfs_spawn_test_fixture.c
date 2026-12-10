@@ -102,7 +102,7 @@ void vfs_spawn_test_set_descriptor_actions(struct vfs_spawn_test_context *contex
 size_t vfs_spawn_test_build_oversized_stack_request(struct vfs_spawn_test_context *context,
                                                     const char *path) {
     enum {
-        STRING_SIZE = 120,
+        STRING_SIZE = 40,
     };
     size_t path_size = strlen(path) + 1;
     size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;

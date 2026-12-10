@@ -23,7 +23,7 @@ SERVICES = (
     ("ramfs", 5, "RAMFS", 8, None, 1),
     ("vfs", 6, "VFS", 16, None, 1),
 )
-FIXED_LIMITS = {"vm": 200, "pm": 40, "ramfs": 192, "vfs": 128}
+FIXED_LIMITS = {"vm": 384, "pm": 40, "ramfs": 192, "vfs": 240}
 APPLICATIONS = ("init", "child")
 OBJECTS = (
     ("vm", "service_context", "VM_CONTEXT"),

@@ -113,8 +113,9 @@ static enum micros_ramfs_result lookup_resolve_authority(
     struct fixture_lookup_context *selected
 )
 {
-    struct vfs_test_backend_grant *grant =
-        vfs_test_fixture_lookup_backend_grant(
+    struct vfs_test_backend_grant *grant = request->path != NULL
+        ? NULL
+        : vfs_test_fixture_lookup_backend_grant(
             fixture,
             request->grant,
             fixture->ramfs_endpoint,
@@ -131,7 +132,7 @@ static enum micros_ramfs_result lookup_resolve_authority(
     );
 
     if (
-        grant == NULL
+        (request->path == NULL && grant == NULL)
         || start == NULL
         || root == NULL
         || start->backend_references == 0
@@ -139,11 +140,11 @@ static enum micros_ramfs_result lookup_resolve_authority(
         || request->length == 0
         || request->length > MICROS_RAMFS_PATH_MAX
     ) {
-        return grant == NULL
+        return (request->path == NULL && grant == NULL)
             ? MICROS_RAMFS_RESULT_GRANT
             : MICROS_RAMFS_RESULT_NODE;
     }
-    selected->path = grant->local;
+    selected->path = request->path != NULL ? request->path : grant->local;
     selected->path_length = request->length;
     return MICROS_RAMFS_RESULT_OK;
 }

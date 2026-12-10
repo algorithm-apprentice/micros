@@ -1,0 +1,80 @@
+#!/usr/bin/env -S python3.15 -E -S -B
+
+"""Drive the unified 8-service full OS (4-hart SMP + MFS + VirtIO-Net) across two boots."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tools import qemu_smoke_cli
+from tools.run_qemu_blk_reboot import build_smoke_argv
+
+
+PASS = "MICROS_FULL_OS_TEST_PASS init=production shell=foreground resources=baseline"
+BOOT1_PASS = "MICROS_OS_FULL_BOOT1_PASS elf_pages=large spawn=28x24 smp=4harts mfs=written net=v4v6dns"
+BOOT2_PASS = "MICROS_OS_FULL_BOOT2_PASS persisted=ok net=ok"
+
+
+def run_boot(args, disk, *, boot_number):
+    is_boot1 = boot_number == 1
+    probe_cmd = "/sbin/osfulltest boot1" if is_boot1 else "/sbin/osfulltest boot2"
+    probe_pass = BOOT1_PASS if is_boot1 else BOOT2_PASS
+    forbid_pass = BOOT2_PASS if is_boot1 else BOOT1_PASS
+    echo_cmd = "echo hello full os" if is_boot1 else "echo hello reboot"
+    echo_out = "hello full os" if is_boot1 else "hello reboot"
+
+    argv = build_smoke_argv(args, disk, PASS)
+    argv.extend((
+        "--smp", "4",
+        "--virtio-net", "peer",
+        "--marker", probe_pass,
+        "--forbid-marker", forbid_pass,
+        "--report-transcript",
+    ))
+    commands = (
+        (echo_cmd, (echo_out,)),
+        (probe_cmd, (probe_pass,)),
+        ("cat /etc/resolv.conf", ("nameserver 10.0.2.3",)),
+        ("ls /persist", ("osfull.dat",)),
+        ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "8 2 RUN ps")),
+        ("exit", (PASS,)),
+    )
+    for line in ("MICROS_INIT_TEST_READY pid=1", "micros shell 0.1.0"):
+        argv.extend(("--exact-transcript-line", line))
+    for command, lines in commands:
+        argv.extend((
+            "--serial-input-step-trigger", "micros$ ",
+            "--serial-input-step-hex", (command + "\r").encode("ascii").hex(),
+            "--exact-transcript-line", "micros$ " + command,
+        ))
+        for line in lines:
+            argv.extend(("--exact-transcript-line", line))
+    return qemu_smoke_cli.main(argv)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
+    parser.add_argument("--kernel", required=True, type=Path)
+    parser.add_argument("--seed-image", required=True, type=Path)
+    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--marker", action="append", default=[])
+    args = parser.parse_args(argv)
+    with tempfile.TemporaryDirectory(prefix="micros-os-full-") as directory:
+        disk = Path(directory) / "os-full.img"
+        shutil.copyfile(args.seed_image, disk)
+        for boot_number in (1, 2):
+            status = run_boot(args, disk, boot_number=boot_number)
+            if status != 0:
+                return status
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

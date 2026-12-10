@@ -67,17 +67,20 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
         && plan.pages[2].file_size == 0
     );
 
-    file_size = spawn_abi_test_build_valid_elf(context, 11, 10, 10);
+    file_size = spawn_abi_test_build_valid_elf(context, 43, 42, 42);
     EXPECT_TRUE(
         micros_vm_elf_plan(context->elf_bytes, file_size, &plan)
             == MICROS_VM_ELF_OK
+        && micros_vm_elf_plan_matches(context->elf_bytes, file_size, &plan)
         && plan.page_count == MICROS_APPLICATION_IMAGE_PAGE_MAX
         && plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].virtual_address
             == MICROS_APPLICATION_ENTRY
                 + (MICROS_APPLICATION_IMAGE_PAGE_MAX - 1) * UINT64_C(4096)
         && plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].file_size == 0
     );
-    file_size = spawn_abi_test_build_valid_elf(context, 11, 10, 11);
+    plan.pages[MICROS_APPLICATION_IMAGE_PAGE_MAX - 1].file_size = 1;
+    EXPECT_TRUE(!micros_vm_elf_plan_matches(context->elf_bytes, file_size, &plan));
+    file_size = spawn_abi_test_build_valid_elf(context, 43, 42, 43);
     EXPECT_TRUE(
         elf_plan_is_unchanged_on_error(context,
             file_size,
@@ -92,6 +95,19 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
             MICROS_APPLICATION_EXECUTABLE_SIZE_MAX,
             &plan
         ) == MICROS_VM_ELF_OK
+        && micros_vm_elf_plan_matches(
+            context->elf_bytes,
+            MICROS_APPLICATION_EXECUTABLE_SIZE_MAX,
+            &plan
+        )
+    );
+    plan.pages[plan.page_count].file_size = 1;
+    EXPECT_TRUE(
+        !micros_vm_elf_plan_matches(
+            context->elf_bytes,
+            MICROS_APPLICATION_EXECUTABLE_SIZE_MAX,
+            &plan
+        )
     );
     EXPECT_TRUE(
         elf_plan_is_unchanged_on_error(context,

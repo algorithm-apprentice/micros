@@ -93,13 +93,13 @@ class ApplicationElfCheckerTest(unittest.TestCase):
 
     def test_enforces_file_and_resident_budgets(self):
         data = build_application_elf()
-        data.extend(bytes(131073 - len(data)))
-        self.assertIn("131072", "\n".join(application_errors(data)))
+        data.extend(bytes(524289 - len(data)))
+        self.assertIn("524288", "\n".join(application_errors(data)))
         image = parse_elf(bytes(build_application_elf()))
         programs = list(image.programs)
-        programs[2] = replace(programs[2], memory_size=30 * PAGE_SIZE)
+        programs[2] = replace(programs[2], memory_size=126 * PAGE_SIZE)
         changed = replace(image, programs=tuple(programs))
-        self.assertIn("31 image pages", "\n".join(check_application_elf.validate_elf(changed)))
+        self.assertIn("127 image pages", "\n".join(check_application_elf.validate_elf(changed)))
 
     def test_reuses_denied_section_and_load_closure_checks(self):
         for name in (".got", ".init_array", ".tdata", ".eh_frame", ".llvm_prf_data"):

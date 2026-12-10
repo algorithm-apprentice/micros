@@ -10,7 +10,7 @@
 
 enum {
     MICROS_BOOTSTRAP_MANIFEST_VERSION = 1,
-    MICROS_BOOTSTRAP_SERVICE_CAPACITY = 7,
+    MICROS_BOOTSTRAP_SERVICE_CAPACITY = 8,
     MICROS_BOOTSTRAP_SERVICE_ID_LIMIT = 63,
     MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE = 64,
     MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE = 192,
@@ -319,7 +319,7 @@ struct micros_bootstrap_service_config {
     struct micros_bootstrap_service_endpoint
         services[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
     uint64_t manifest_view_address;
-    uint64_t reserved[5];
+    uint64_t reserved[4];
 };
 
 _Static_assert(
@@ -504,11 +504,11 @@ _Static_assert(
         && offsetof(
             struct micros_bootstrap_service_config,
             manifest_view_address
-        ) == 80
+        ) == 88
         && offsetof(
             struct micros_bootstrap_service_config,
             reserved
-        ) == 88,
+        ) == 96,
     "bootstrap service configuration offsets changed"
 );
 

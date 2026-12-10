@@ -680,7 +680,7 @@ artifact checks.
 | --- | --- |
 | `cmake --workflow --preset build-tty-service-image` | Real TTY ELF, startup and freestanding service contract |
 | `cmake --workflow --preset build-ramfs-service-image` | Canonical seed plus real RAMFS ELF; complete load footprint and external stack within 192 pages |
-| `cmake --workflow --preset build-vfs-service-image` | Real VFS ELF and private adapters; complete footprint and external stack within 128 pages |
+| `cmake --workflow --preset build-vfs-service-image` | Real VFS ELF and private adapters; complete footprint and external stack within 240 pages |
 | `cmake --workflow --preset build-ds-service-image` | Real DS (Data Store) ELF; complete footprint and external stack within 64 pages |
 | `cmake --workflow --preset test-qemu-ds` | Boots seven-service RISC-V64 system with real DS, controller, and subscriber peers; verifies dynamic endpoint/MEM publication, exact-direction grants, ownership isolation, async kernel notifications, `REPLACE_OWNER` invalidation, and `PURGE_OWNER` cleanup |
 | `cmake --workflow --preset build-sched-service-image` | Real SCHED (user-space scheduler policy) ELF; complete footprint and external stack within 32 pages |
@@ -697,6 +697,8 @@ artifact checks.
 | `cmake --workflow --preset test-qemu-mfs` | Stops the first RISC-V64 QEMU instance at the guest's durable dirty-volume marker; boots a second on the same image to check data and metadata, orphan recovery, and clean unmount/remount |
 | `cmake --workflow --preset build-mfs-root-image` | Builds the bootable seven-service kernel, checked service and application ELFs, and the initial MFS disk |
 | `cmake --workflow --preset test-qemu-mfs-root` | Rejects a blank disk without formatting it, checks descriptor I/O and private file mappings through VFS, and verifies persistence and ownership balance across two cold boots |
+| `cmake --workflow --preset build-os-full-image` | Builds the unified eight-service kernel (`launcher`, `vm`, `pm`, `tty`, `blk`, `vfs`, `mfs`, `net`), checked service and application ELFs, and the initial 4 MiB MFS disk with `/etc/resolv.conf` |
+| `cmake --workflow --preset test-qemu-os-full` | Boots the unified eight-service OS image twice on 4-hart QEMU `virt -smp 4` with a shared 4 MiB persistent MFS disk and VirtIO-Net peer; verifies lifted 127-page ELF loading (206 KiB / 55-page `/sbin/osfulltest`), 28-arg/24-env `fork`+`execve`, 4-hart concurrent SMP pthreads + MFS `MAP_SHARED` persistence + VirtIO-Net dual-stack TCPv4/UDPv6/RAW ICMP/DNS, reboot persistence, and exact resource baseline restoration |
 | `cmake --workflow --preset test-qemu-vm-fault` | Boots the production shell and verifies multi-L0 demand-zero `mmap`, grants over mapped buffers, `mprotect`/`PROT_NONE` preservation, partial `munmap`, fatal user fault containment (`MICROS_PM_EXIT_FAULT`), and baseline resource equality |
 | `cmake --workflow --preset test-qemu-vfs-posix` | Boots production init and shell, streams 8 KiB through a child's pipe-backed stdout, checks EOF, broken pipe, descriptor flags, seek and metadata, and compares the resource baseline |
 | `cmake --workflow --preset test-qemu-exec` | Boots production init and shell, runs `/sbin/exectest` to verify failed `exec` rollback, dynamic `mmap`/`PROT_NONE` teardown, `FD_CLOEXEC` pipe EOF, preserved PID/descriptors/offset, chained `exec` into `/bin/ps` with updated command name, and exact baseline resource restoration |

@@ -35,8 +35,11 @@ MFS_SERVICES = CORE_SERVICES + (
     ("vfs", 6, "VFS", 64, None, 1),
     ("mfs", 7, "MFS", 16, None, 1),
 )
+FULL_OS_SERVICES = MFS_SERVICES + (
+    ("net", 8, "NET", 32, None, 1),
+)
 FIXED_LIMITS = {
-    "vm": 200, "pm": 40, "ramfs": 192, "vfs": 128, "blk": 48, "mfs": 64, "net": 96,
+    "vm": 384, "pm": 40, "ramfs": 192, "vfs": 240, "blk": 48, "mfs": 64, "net": 96,
 }
 OBJECTS = (
     ("vm", "service_context", "VM_CONTEXT"),
@@ -227,7 +230,9 @@ def _render_objects(descriptors, services):
 
 
 def render_fixture(images):
-    if "mfs" in images:
+    if "mfs" in images and "net" in images:
+        services = FULL_OS_SERVICES
+    elif "mfs" in images:
         services = MFS_SERVICES
     elif "net" in images:
         services = NET_SERVICES
@@ -235,7 +240,9 @@ def render_fixture(images):
         services = RAMFS_SERVICES
     roles = {service[0] for service in services}
     if set(images) - {"init", "mfs_probe"} != roles:
-        raise ElfFormatError("expected exactly one RAMFS, NET, or MFS root topology")
+        raise ElfFormatError(
+            "expected exactly one RAMFS, NET, MFS, or FULL_OS root topology"
+        )
     if "mfs_probe" in images and ("init" not in images or "mfs" not in images):
         raise ElfFormatError("MFS probe reporting needs the MFS shell test image")
     descriptors, limits = _service_descriptors(images, services)

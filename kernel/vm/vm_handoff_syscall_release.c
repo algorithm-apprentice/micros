@@ -155,7 +155,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(
     const struct micros_vm_load_abort_request *request
 )
 {
-    struct abort_command_plans plans;
+    static struct abort_command_plans plans;
     struct micros_process_handle reserved_process;
     enum micros_vm_handoff_error vm_error;
     enum reservation_check_result reservation;
@@ -169,6 +169,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(
         &plans.action
     );
     if (vm_error != MICROS_VM_HANDOFF_OK) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         if (micros_vm_handoff_syscall_map_error(vm_error, &result)) {
             return micros_vm_handoff_syscall_return_result(frame, result);
         }
@@ -188,12 +189,14 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(
         &reserved_process
     );
     if (reservation == RESERVATION_CHECK_STATE) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         return micros_vm_handoff_syscall_return_result(
             frame,
             MICROS_SYSCALL_ABI_STATE
         );
     }
     if (reservation != RESERVATION_CHECK_OK) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         micros_vm_handoff_syscall_fail(
             hart,
             frame,
@@ -213,6 +216,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_abort(
         prepare_loading_abort_release(hart, frame, state, &plans);
     }
     commit_abort_release(state, &plans);
+    micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
     return micros_vm_handoff_syscall_return_result(
         frame,
         MICROS_SYSCALL_ABI_OK
@@ -226,28 +230,28 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
     const struct micros_vm_exit_release_request *request
 )
 {
-    struct micros_vm_exit_release_action action;
-    struct micros_user_address_space_vm_teardown_plan address_plan;
-    struct micros_frame_vm_process_release_plan ownership_plan;
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    static struct {
+        struct micros_vm_exit_release_action action;
+        struct micros_user_address_space_vm_teardown_plan address_plan;
+        struct micros_frame_vm_process_release_plan ownership_plan;
+        uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    } plans;
     enum micros_vm_handoff_error vm_error;
     enum micros_user_address_space_error address_error;
     enum micros_frame_ownership_error ownership_error;
     enum micros_syscall_abi_result result;
     size_t index;
 
-    micros_vm_handoff_syscall_clear_bytes(&action, sizeof(action));
-    micros_vm_handoff_syscall_clear_bytes(&address_plan, sizeof(address_plan));
-    micros_vm_handoff_syscall_clear_bytes(&ownership_plan, sizeof(ownership_plan));
-    micros_vm_handoff_syscall_clear_bytes(data_frames, sizeof(data_frames));
+    micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
     vm_error = micros_vm_exit_release_preflight(
         state,
         request->exit_token,
         request->load_token,
         request->mapping_generation,
-        &action
+        &plans.action
     );
     if (vm_error != MICROS_VM_HANDOFF_OK) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         if (micros_vm_handoff_syscall_map_error(vm_error, &result)) {
             return micros_vm_handoff_syscall_return_result(frame, result);
         }
@@ -259,14 +263,15 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
         );
     }
     address_error = micros_user_address_space_prepare_vm_teardown(
-        action.process,
-        action.root_physical_address,
-        action.table_frames,
-        action.entries,
-        action.entry_count,
-        &address_plan
+        plans.action.process,
+        plans.action.root_physical_address,
+        plans.action.table_frames,
+        plans.action.entries,
+        plans.action.entry_count,
+        &plans.address_plan
     );
     if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         micros_vm_handoff_syscall_fail(
             hart,
             frame,
@@ -274,36 +279,38 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_exit_release(
             state
         );
     }
-    for (index = 0; index < action.entry_count; ++index) {
-        data_frames[index] =
-            action.entries[index].physical_address;
+    for (index = 0; index < plans.action.entry_count; ++index) {
+        plans.data_frames[index] =
+            plans.action.entries[index].physical_address;
     }
     ownership_error =
         micros_frame_ownership_runtime_vm_release_process_preflight(
-            action.process,
-            data_frames,
-            action.entry_count,
-            action.table_frames,
-            &ownership_plan
+            plans.action.process,
+            plans.data_frames,
+            plans.action.entry_count,
+            plans.action.table_frames,
+            &plans.ownership_plan
         );
-        if (ownership_error != MICROS_FRAME_OWNERSHIP_OK) {
-            micros_vm_handoff_syscall_fail(
-                hart,
-                frame,
+    if (ownership_error != MICROS_FRAME_OWNERSHIP_OK) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
+        micros_vm_handoff_syscall_fail(
+            hart,
+            frame,
             MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
 
     micros_user_address_space_commit_vm_teardown_prevalidated(
-        &address_plan
+        &plans.address_plan
     );
     micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
-        &ownership_plan
+        &plans.ownership_plan
     );
     micros_vm_exit_release_commit_prevalidated(
         state,
-        action.process
+        plans.action.process
     );
+    micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
     return micros_vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }

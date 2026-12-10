@@ -93,7 +93,7 @@ static bool check_control_request(
 
 bool test_coordinator_vfs_control_contract(void)
 {
-    const uint64_t request = UINT64_C(256) << 32 | UINT64_C(0x100);
+    const uint64_t request = (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | UINT64_C(0x100);
     const uint64_t executable = UINT64_C(4096) << 32 | UINT64_C(0x101);
     const micros_endpoint_t child =
         (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(6);
@@ -166,7 +166,7 @@ bool test_coordinator_vfs_control_contract(void)
 
 bool test_coordinator_vm_control_contract(void)
 {
-    const uint64_t request = UINT64_C(256) << 32 | UINT64_C(0x100);
+    const uint64_t request = (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | UINT64_C(0x100);
     const uint64_t executable = UINT64_C(4096) << 32 | UINT64_C(0x101);
     const micros_endpoint_t peer =
         (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1);
@@ -301,19 +301,21 @@ static bool check_vfs_output_rejections(micros_endpoint_t peer)
     } invalid[] = {
         {16, 0},
         {24, 0},
-        {24, UINT64_C(131073) << 32 | 1},
+        {24, (uint64_t)(MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1) << 32 | 1},
         {24, UINT64_C(4096) << 32},
         {32, 0},
-        {32, UINT64_C(255) << 32 | 1},
+        {32, (uint64_t)(MICROS_SPAWN_REQUEST_SIZE_MIN - 1) << 32 | 1},
         {32, UINT64_C(4097) << 32 | 1},
-        {32, UINT64_C(256) << 32},
+        {32, (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32},
         {40, 1},
     };
     size_t index;
 
     coordinator_test_write_word(&baseline.payload[16], 77);
     coordinator_test_write_word(&baseline.payload[24], UINT64_C(4096) << 32 | 1);
-    coordinator_test_write_word(&baseline.payload[32], UINT64_C(256) << 32 | 2);
+    coordinator_test_write_word(
+        &baseline.payload[32], (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | 2
+    );
     for (index = 0; index < sizeof(invalid) / sizeof(invalid[0]); ++index) {
         message = baseline;
         coordinator_test_write_word(&message.payload[invalid[index].offset], invalid[index].word);

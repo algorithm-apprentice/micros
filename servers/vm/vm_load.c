@@ -139,28 +139,33 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     const struct micros_application_stack_values *stack_values
 )
 {
-    struct micros_vm_elf_plan elf_plan;
     struct micros_application_stack_plan stack_plan;
     uint64_t table_frames[MICROS_VM_PAGE_TABLE_FRAME_COUNT] = {0};
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX] = {0};
     enum micros_vm_core_error error;
     size_t page_count;
 
+    vm_core_zero_bytes(&state->scratch_elf_plan, sizeof(state->scratch_elf_plan));
+    vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
     error = prepare_binary_plans(
         state, executable_bytes, executable_size,
-        request_bytes, request_size, &elf_plan, &stack_plan
+        request_bytes, request_size, &state->scratch_elf_plan, &stack_plan
     );
     if (error != MICROS_VM_CORE_OK) {
+        vm_core_zero_bytes(&state->scratch_elf_plan, sizeof(state->scratch_elf_plan));
         return error;
     }
-    page_count = elf_plan.page_count + 1;
+    page_count = state->scratch_elf_plan.page_count + 1;
     error = vm_core_reserve_frames(
-        state, page_count, table_frames, data_frames
+        state, page_count, table_frames, state->scratch_data_frames
     );
     if (error == MICROS_VM_CORE_ERROR_NO_SPACE) {
+        vm_core_zero_bytes(&state->scratch_elf_plan, sizeof(state->scratch_elf_plan));
+        vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
         return vm_core_prepare_failure(state, MICROS_VM_CORE_ERROR_NO_SPACE);
     }
     if (error != MICROS_VM_CORE_OK) {
+        vm_core_zero_bytes(&state->scratch_elf_plan, sizeof(state->scratch_elf_plan));
+        vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
         return error;
     }
     publish_load_input(
@@ -178,16 +183,18 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     state->transaction.executable_size = (uint32_t)executable_size;
     state->transaction.request_size = (uint32_t)request_size;
     state->transaction.page_count = (uint32_t)page_count;
-    state->transaction.elf_plan = elf_plan;
+    state->transaction.elf_plan = state->scratch_elf_plan;
     state->transaction.stack_plan = stack_plan;
     vm_core_copy_bytes(
         state->transaction.table_frames, table_frames, sizeof(state->transaction.table_frames)
     );
     vm_core_copy_bytes(
         state->transaction.data_frames,
-        data_frames,
+        state->scratch_data_frames,
         page_count * sizeof(state->transaction.data_frames[0])
     );
+    vm_core_zero_bytes(&state->scratch_elf_plan, sizeof(state->scratch_elf_plan));
+    vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
     state->phase = MICROS_VM_LOADER_INPUT_COPIED;
     return MICROS_VM_CORE_OK;
 }
@@ -298,7 +305,6 @@ enum micros_vm_core_error micros_vm_fork_load_prepare(
 )
 {
     uint64_t table_frames[MICROS_VM_PAGE_TABLE_FRAME_COUNT] = {0};
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX] = {0};
     enum micros_vm_core_error error;
     size_t parent_slot;
     const struct micros_vm_mapping_record *parent_record;
@@ -345,8 +351,10 @@ enum micros_vm_core_error micros_vm_fork_load_prepare(
         }
     }
     page_count = parent_record->entry_count - MICROS_VM_PAGE_TABLE_FRAME_COUNT;
-    error = vm_core_reserve_frames(state, page_count, table_frames, data_frames);
+    vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
+    error = vm_core_reserve_frames(state, page_count, table_frames, state->scratch_data_frames);
     if (error != MICROS_VM_CORE_OK) {
+        vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
         return error;
     }
     vm_core_clear_input_buffers(state);
@@ -356,7 +364,12 @@ enum micros_vm_core_error micros_vm_fork_load_prepare(
     state->transaction.fork_parent_load_token = parent_load_token;
     state->transaction.page_count = (uint32_t)page_count;
     vm_core_copy_bytes(state->transaction.table_frames, table_frames, sizeof(table_frames));
-    vm_core_copy_bytes(state->transaction.data_frames, data_frames, sizeof(data_frames));
+    vm_core_copy_bytes(
+        state->transaction.data_frames,
+        state->scratch_data_frames,
+        sizeof(state->transaction.data_frames)
+    );
+    vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
     state->phase = MICROS_VM_LOADER_INPUT_COPIED;
     return MICROS_VM_CORE_OK;
 }
@@ -599,7 +612,7 @@ enum micros_vm_core_error micros_vm_load_bind(
     uint64_t load_token
 )
 {
-    struct micros_vm_mapping_record candidate;
+    struct micros_vm_mapping_record *candidate;
     struct vm_core_membership_view membership;
     enum micros_vm_core_error error = vm_core_validate_selected_state(state);
     bool available;
@@ -625,22 +638,23 @@ enum micros_vm_core_error micros_vm_load_bind(
         || !load_record_identity_is_available(state, load_token)) {
         return MICROS_VM_CORE_ERROR_STATE;
     }
-    vm_core_zero_bytes(&candidate, sizeof(candidate));
-    candidate.load_token = load_token;
-    candidate.semantic_pid = state->transaction.semantic_pid;
-    candidate.process_generation = process.generation;
-    candidate.process_slot = process.slot;
-    candidate.phase = MICROS_VM_MAPPING_RECORD_LOADING;
-    candidate.entry_count = (uint8_t)(
-        MICROS_VM_PAGE_TABLE_FRAME_COUNT + state->transaction.page_count
-    );
     error = vm_core_membership_begin(state, &membership);
     if (error != MICROS_VM_CORE_OK) {
         return error;
     }
-    available = build_load_table_entries(state, &membership, &candidate)
-        && build_load_data_entries(state, &membership, &candidate);
+    candidate = &state->mapping_records[process.slot];
+    candidate->load_token = load_token;
+    candidate->semantic_pid = state->transaction.semantic_pid;
+    candidate->process_generation = process.generation;
+    candidate->process_slot = process.slot;
+    candidate->phase = MICROS_VM_MAPPING_RECORD_LOADING;
+    candidate->entry_count = (uint8_t)(
+        MICROS_VM_PAGE_TABLE_FRAME_COUNT + state->transaction.page_count
+    );
+    available = build_load_table_entries(state, &membership, candidate)
+        && build_load_data_entries(state, &membership, candidate);
     if (!vm_core_membership_end(&membership) || !available) {
+        vm_core_zero_bytes(candidate, sizeof(*candidate));
         return MICROS_VM_CORE_ERROR_INVARIANT;
     }
     for (index = 0; index < MICROS_VM_PAGE_TABLE_FRAME_COUNT; ++index) {
@@ -651,7 +665,6 @@ enum micros_vm_core_error micros_vm_load_bind(
         );
         state->boot_info->frame_states[frame_index] = MICROS_VM_LOCAL_FRAME_LOAD_RESERVED;
     }
-    state->mapping_records[process.slot] = candidate;
     state->transaction.process.slot = process.slot;
     state->transaction.process.generation = process.generation;
     state->transaction.load_token = load_token;

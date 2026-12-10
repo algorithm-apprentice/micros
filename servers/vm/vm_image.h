@@ -1,6 +1,7 @@
 #ifndef MICROS_SERVERS_VM_IMAGE_H
 #define MICROS_SERVERS_VM_IMAGE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -87,6 +88,12 @@ enum micros_vm_elf_error micros_vm_elf_plan(
     const uint8_t *file_bytes,
     size_t file_size,
     struct micros_vm_elf_plan *plan
+);
+
+bool micros_vm_elf_plan_matches(
+    const uint8_t *file_bytes,
+    size_t file_size,
+    const struct micros_vm_elf_plan *expected
 );
 
 #endif

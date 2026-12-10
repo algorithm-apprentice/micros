@@ -15,7 +15,7 @@ enum {
     MICROS_VM_MAPPING_ENTRY_CAPACITY =
         MICROS_APPLICATION_RESIDENT_PAGE_MAX
             + MICROS_VM_PAGE_TABLE_FRAME_COUNT,
-    MICROS_VM_MAPPING_RECORD_SIZE = 896,
+    MICROS_VM_MAPPING_RECORD_SIZE = 3200,
     MICROS_VM_MAPPING_RECORD_ARRAY_SIZE =
         MICROS_VM_MAPPING_RECORD_CAPACITY
             * MICROS_VM_MAPPING_RECORD_SIZE,
@@ -168,6 +168,8 @@ struct micros_vm_state {
     uint32_t free_page_cache[MICROS_VM_FREE_PAGE_CACHE_CAPACITY];
     uint8_t executable_bytes[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX];
     uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    struct micros_vm_elf_plan scratch_elf_plan;
+    uint64_t scratch_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 enum micros_vm_core_error micros_vm_state_initialize(
@@ -319,7 +321,7 @@ _Static_assert(
 _Static_assert(
     sizeof(struct micros_vm_mapping_record)
         == MICROS_VM_MAPPING_RECORD_SIZE,
-    "VM mapping records must remain exactly 896 bytes"
+    "VM mapping records must remain exactly 3200 bytes"
 );
 _Static_assert(
     offsetof(struct micros_vm_mapping_record, load_token) == 0
@@ -341,7 +343,7 @@ _Static_assert(
 _Static_assert(
     sizeof(((struct micros_vm_state *)0)->mapping_records)
         == MICROS_VM_MAPPING_RECORD_ARRAY_SIZE,
-    "VM mapping record array must remain exactly fourteen pages"
+    "VM mapping record array must remain exactly fifty pages"
 );
 _Static_assert(
     sizeof(((struct micros_vm_state *)0)->free_bitmap)
@@ -355,7 +357,7 @@ _Static_assert(
 );
 _Static_assert(
     sizeof(struct micros_vm_state)
-        <= 56 * MICROS_APPLICATION_STACK_PAGE_SIZE,
+        <= 192 * MICROS_APPLICATION_STACK_PAGE_SIZE,
     "VM portable state exceeds its resident-memory budget"
 );
 

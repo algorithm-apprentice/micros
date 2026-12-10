@@ -139,7 +139,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_freeze(
     const struct micros_vm_load_freeze_request *request
 )
 {
-    struct freeze_command_plans plans;
+    static struct freeze_command_plans plans;
     enum vm_fixed_object_error object_error;
     enum micros_vm_handoff_error vm_error;
     enum reservation_check_result reservation;
@@ -155,6 +155,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_freeze(
         &plans
     );
     if (object_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         return micros_vm_handoff_syscall_return_result(
             frame,
             MICROS_SYSCALL_ABI_MEMORY_FAULT
@@ -167,6 +168,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_freeze(
         &plans.state
     );
     if (vm_error != MICROS_VM_HANDOFF_OK) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         if (micros_vm_handoff_syscall_map_error(vm_error, &result)) {
             return micros_vm_handoff_syscall_return_result(frame, result);
         }
@@ -186,12 +188,14 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_freeze(
         &plans
     );
     if (reservation == RESERVATION_CHECK_STATE) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         return micros_vm_handoff_syscall_return_result(
             frame,
             MICROS_SYSCALL_ABI_STATE
         );
     }
     if (reservation != RESERVATION_CHECK_OK) {
+        micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
         micros_vm_handoff_syscall_fail(
             hart,
             frame,
@@ -213,6 +217,7 @@ enum micros_syscall_return micros_vm_handoff_syscall_handle_load_freeze(
         &plans.output,
         &plans.state.result
     );
+    micros_vm_handoff_syscall_clear_bytes(&plans, sizeof(plans));
     return micros_vm_handoff_syscall_return_result(
         frame,
         MICROS_SYSCALL_ABI_OK

@@ -212,7 +212,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
 
     /* Regression: overlapping input/output buffers are rejected without mutation */
     {
-        uint8_t overlap_buffer[512];
+        uint8_t overlap_buffer[1024];
         const char *overlap_arguments[1];
 
         memset(overlap_buffer, 0x55, sizeof(overlap_buffer));

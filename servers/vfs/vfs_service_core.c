@@ -670,7 +670,7 @@ static bool validate_configuration_shape(
     struct micros_vfs_service_endpoints *endpoints
 )
 {
-    struct micros_vfs_service_endpoints selected;
+    struct micros_vfs_service_endpoints selected = {0};
     size_t index;
     size_t other;
 
@@ -769,7 +769,7 @@ bool micros_vfs_service_validate_mfs_configuration(
 {
     return validate_configuration_shape(
         config,
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY,
+        MICROS_INIT_SHELL_MFS_SERVICE_ID,
         MICROS_INIT_SHELL_MFS_SERVICE_ID,
         endpoints
     );
@@ -794,6 +794,26 @@ bool micros_vfs_service_validate_net_configuration(
     return endpoints->net != 0U;
 }
 
+bool micros_vfs_service_validate_full_os_configuration(
+    const volatile struct micros_bootstrap_service_config *config,
+    struct micros_vfs_service_endpoints *endpoints
+)
+{
+    if (
+        !validate_configuration_shape(
+            config,
+            MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID,
+            MICROS_INIT_SHELL_MFS_SERVICE_ID,
+            endpoints
+        )
+    ) {
+        return false;
+    }
+    endpoints->net =
+        config->services[MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID - 1U].endpoint;
+    return endpoints->net != 0U;
+}
+
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
 bool micros_vfs_service_validate_test_configuration(
     const volatile struct micros_bootstrap_service_config *config,
@@ -805,7 +825,7 @@ bool micros_vfs_service_validate_test_configuration(
         application_endpoint == NULL
         || !validate_configuration_shape(
             config,
-            MICROS_BOOTSTRAP_SERVICE_CAPACITY,
+            MICROS_VFS_SERVICE_ID + 1,
             MICROS_RAMFS_SERVICE_ID,
             endpoints
         )
@@ -813,7 +833,7 @@ bool micros_vfs_service_validate_test_configuration(
         return false;
     }
     *application_endpoint =
-        config->services[MICROS_BOOTSTRAP_SERVICE_CAPACITY - 1].endpoint;
+        config->services[MICROS_VFS_SERVICE_ID].endpoint;
     return true;
 }
 #endif

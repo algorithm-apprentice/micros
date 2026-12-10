@@ -122,7 +122,7 @@ class ElfSpawnFixtureTest(unittest.TestCase):
                     generate_elf_spawn_fixture.render_fixture(images)
 
     def test_enforces_each_fixed_production_service_budget(self):
-        for role, limit in (("pm", 40), ("vm", 200), ("ramfs", 192), ("vfs", 128)):
+        for role, limit in (("pm", 40), ("vm", 384), ("ramfs", 192), ("vfs", 240)):
             images = self.images()
             images[role] = image_with_page_count(images[role], limit)
             with self.subTest(role=role), self.assertRaises(ElfFormatError):
@@ -130,7 +130,7 @@ class ElfSpawnFixtureTest(unittest.TestCase):
 
     def test_accepts_exact_fixed_limits_but_rejects_aggregate_excess(self):
         images = self.images()
-        for role, limit in (("pm", 40), ("vm", 200), ("ramfs", 192), ("vfs", 128)):
+        for role, limit in (("pm", 40), ("vm", 384), ("ramfs", 192), ("vfs", 240)):
             images[role] = image_with_page_count(images[role], limit - 1)
         self.assertIn(".user_page_limit = 192", generate_elf_spawn_fixture.render_fixture(images))
         images["launcher"] = image_with_page_count(images["launcher"], 4096)

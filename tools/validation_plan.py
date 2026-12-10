@@ -79,6 +79,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-sysinfo",
     "test-qemu-smp",
     "test-qemu-net",
+    "test-qemu-os-full",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -120,6 +121,7 @@ IMAGE_WORKFLOWS = (
     "build-mfs-service-image",
     "build-application-images",
     "build-mfs-root-image",
+    "build-os-full-image",
 )
 
 IMAGE_INPUTS = {
@@ -1707,6 +1709,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-sysinfo",
     "test-qemu-smp",
     "test-qemu-net",
+    "test-qemu-os-full",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -2756,6 +2759,20 @@ GATE_INPUTS["test-qemu-net"] = GATE_INPUTS["test-qemu-shell"] + (
     "lib/posix/",
     "tools/qemu_smoke_net_peer.py",
 )
+GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INPUTS + (
+    "tests/qemu/os_full_probe.c",
+    "include/micros/net.h",
+    "kernel/net/",
+    "kernel/smp/",
+    "kernel/thread/",
+    "servers/net/",
+    "servers/vfs/vfs_net.c",
+    "include/posix/",
+    "lib/posix/",
+    "tools/qemu_smoke_net_peer.py",
+    "tools/run_qemu_blk_reboot.py",
+    "tools/run_qemu_os_full.py",
+)
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",
     "tests/qemu/posix_sysdb_probe.c",
@@ -2844,6 +2861,11 @@ IMAGE_INPUTS["build-mfs-root-image"] = MFS_ROOT_INPUTS + BOOTSTRAP_CROSS_GATE_IN
     "tools/generate_ramfs_seed.py",
     "tools/generate_userland_seed.py",
     "user/",
+)
+IMAGE_INPUTS["build-os-full-image"] = IMAGE_INPUTS["build-mfs-root-image"] + (
+    "include/micros/net.h",
+    "kernel/net/",
+    "servers/net/",
 )
 
 for bootstrap_workflow in BOOTSTRAP_CROSS_GATE_WORKFLOWS:

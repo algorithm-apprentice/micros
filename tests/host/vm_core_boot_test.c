@@ -28,13 +28,13 @@ bool test_record_abi(
 {
     return (
         sizeof(struct micros_vm_mapping_entry) == 24
-        && sizeof(struct micros_vm_mapping_record) == 896
-        && sizeof(context->state.mapping_records) == 57344
+        && sizeof(struct micros_vm_mapping_record) == MICROS_VM_MAPPING_RECORD_SIZE
+        && sizeof(context->state.mapping_records) == 64 * MICROS_VM_MAPPING_RECORD_SIZE
         && sizeof(context->state.free_bitmap) == 32768
         && sizeof(struct micros_vm_state)
-            <= 56 * MICROS_APPLICATION_STACK_PAGE_SIZE
+            <= 192 * MICROS_APPLICATION_STACK_PAGE_SIZE
         && offsetof(struct micros_vm_mapping_record, entries) == 32
-        && MICROS_VM_MAPPING_ENTRY_CAPACITY == 36
+        && MICROS_VM_MAPPING_ENTRY_CAPACITY == 132
     );
 }
 

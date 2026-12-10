@@ -1,4 +1,5 @@
 #include "tests/host/pm_test_internal.h"
+#include "micros/spawn.h"
 
 struct pm_protocol_case {
     struct micros_ipc_message message;
@@ -34,18 +35,18 @@ static bool check_successful_requests(struct pm_protocol_case *context)
         && context->request.child_pid == UINT64_C(45)
         && context->request.exit_code == 0
     );
-    context->message = pm_test_spawn_request(UINT32_C(0x1234), 256);
+    context->message = pm_test_spawn_request(UINT32_C(0x1234), MICROS_SPAWN_REQUEST_SIZE_MIN);
     EXPECT_TRUE(
         micros_pm_decode_request(&context->message, &context->request)
             == MICROS_PM_PROTOCOL_OK
         && context->request.type == MICROS_PM_MESSAGE_SPAWN
         && context->request.flags == 0
         && context->request.grant == UINT32_C(0x1234)
-        && context->request.request_size == 256
+        && context->request.request_size == MICROS_SPAWN_REQUEST_SIZE_MIN
         && context->request.child_pid == 0
         && context->request.exit_code == 0
     );
-    context->message = pm_test_spawn_request(UINT32_MAX, 256);
+    context->message = pm_test_spawn_request(UINT32_MAX, MICROS_SPAWN_REQUEST_SIZE_MIN);
     EXPECT_TRUE(
         micros_pm_decode_request(&context->message, &context->request)
             == MICROS_PM_PROTOCOL_OK
@@ -87,7 +88,7 @@ static bool check_rejected_requests(struct pm_protocol_case *context)
             == MICROS_PM_PROTOCOL_MALFORMED
         && memcmp(&context->request, &context->sentinel, sizeof(context->request)) == 0
     );
-    context->message = pm_test_spawn_request(1, 255);
+    context->message = pm_test_spawn_request(1, MICROS_SPAWN_REQUEST_SIZE_MIN - 1);
     context->request = context->sentinel;
     EXPECT_TRUE(
         micros_pm_decode_request(&context->message, &context->request)
@@ -101,7 +102,7 @@ static bool check_rejected_requests(struct pm_protocol_case *context)
             == MICROS_PM_PROTOCOL_MALFORMED
         && memcmp(&context->request, &context->sentinel, sizeof(context->request)) == 0
     );
-    context->message = pm_test_spawn_request(1, 256);
+    context->message = pm_test_spawn_request(1, MICROS_SPAWN_REQUEST_SIZE_MIN);
     pm_test_write_u32_le(&context->message.payload[4], 1);
     context->request = context->sentinel;
     EXPECT_TRUE(

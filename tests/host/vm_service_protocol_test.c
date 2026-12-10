@@ -11,7 +11,10 @@ bool test_vm_service_configuration(struct vm_core_test_context *context)
     struct micros_vm_service_backend backend;
     struct micros_ipc_message request;
     struct micros_ipc_message reply;
-    const uint64_t arguments[5] = {101, 2, UINT64_C(1) << 32 | 11, UINT64_C(256) << 32 | 12, 0};
+    const uint64_t arguments[5] = {
+        101, 2, UINT64_C(1) << 32 | 11,
+        (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | 12, 0,
+    };
 
     VM_SERVICE_EXPECT(vm_service_test_initialize(&fixture, context));
     previous = fixture.service;
@@ -72,7 +75,10 @@ bool test_vm_service_protocol_boundaries(struct vm_core_test_context *context)
     struct vm_service_test_fixture fixture;
     const uint64_t frozen[5] = {195, 301, 2, 0, 0};
     const uint64_t exit[5] = {701, 195, 301, 2, 0};
-    const uint64_t load[5] = {101, 2, UINT64_C(1) << 32 | 11, UINT64_C(256) << 32 | 12, 0};
+    const uint64_t load[5] = {
+        101, 2, UINT64_C(1) << 32 | 11,
+        (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | 12, 0,
+    };
     uint32_t command;
 
     VM_SERVICE_EXPECT(vm_service_test_initialize(&fixture, context));
