@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 
+#include "lib/runtime/memory.h"
 #include "micros/sv39.h"
 
 #define MICROS_TTY_HANDOFF_INITIALIZATION_MAGIC \
@@ -9,12 +10,7 @@
 
 static void zero_bytes(void *value, size_t size)
 {
-    uint8_t *bytes = value;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    micros_runtime_memset(value, 0, size);
 }
 
 static bool console_phase_is_preowned(

@@ -388,6 +388,24 @@ bool ramfs_test_seed_state_is_exact_and_invariants_fail_closed(
         micros_ramfs_state_validate(&fixture->corrupt_state)
             == MICROS_RAMFS_CORE_ERROR_INVARIANT
     );
+    fixture->corrupt_state = fixture->state;
+    fixture->corrupt_state.nodes[0].first_child = MICROS_RAMFS_NODE_NONE;
+    EXPECT_TRUE(
+        micros_ramfs_state_validate(&fixture->corrupt_state)
+            == MICROS_RAMFS_CORE_ERROR_INVARIANT
+    );
+    fixture->corrupt_state = fixture->state;
+    fixture->corrupt_state.node_search = MICROS_RAMFS_NODE_CAPACITY;
+    EXPECT_TRUE(
+        micros_ramfs_state_validate(&fixture->corrupt_state)
+            == MICROS_RAMFS_CORE_ERROR_INVARIANT
+    );
+    fixture->corrupt_state = fixture->state;
+    fixture->corrupt_state.block_search = MICROS_RAMFS_BLOCK_CAPACITY;
+    EXPECT_TRUE(
+        micros_ramfs_state_validate(&fixture->corrupt_state)
+            == MICROS_RAMFS_CORE_ERROR_INVARIANT
+    );
     return true;
 }
 

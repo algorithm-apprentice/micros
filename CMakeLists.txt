@@ -2024,12 +2024,16 @@ if(MICROS_BUILD_HOST_TESTS)
     endif()
     add_executable(
         ramfs_seed_test
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
         servers/ramfs/ramfs_seed.c
         ${MICROS_RAMFS_SEED_HOST_TEST_SOURCES}
     )
     add_dependencies(ramfs_seed_test ramfs_seed_image)
     add_executable(
         ramfs_test
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
         ${MICROS_RAMFS_CORE_SOURCES}
         servers/ramfs/ramfs_seed.c
         ${MICROS_RAMFS_HOST_TEST_SOURCES}
@@ -2037,6 +2041,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_dependencies(ramfs_test ramfs_seed_image)
     add_executable(
         ramfs_model_test
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
         ${MICROS_RAMFS_CORE_SOURCES}
         servers/ramfs/ramfs_seed.c
         ${MICROS_RAMFS_MODEL_HOST_TEST_SOURCES}
@@ -2085,6 +2091,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         tty_service_test
+        lib/runtime/memory.c
         servers/tty/tty_core.c
         lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
@@ -2096,6 +2103,7 @@ if(MICROS_BUILD_HOST_TESTS)
     target_compile_definitions(tty_service_test PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
     add_executable(
         tty_uart_test
+        lib/runtime/memory.c
         servers/tty/tty_core.c
         lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
@@ -2103,6 +2111,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         tty_model_test
+        lib/runtime/memory.c
         servers/tty/tty_core.c
         lib/tty/tty_ldisc.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
@@ -2129,12 +2138,14 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         tty_interrupt_test
+        lib/runtime/memory.c
         kernel/tty/tty_handoff_core.c
         kernel/tty/tty_interrupt.c
         tests/host/tty_interrupt_test.c
     )
     add_executable(
         tty_control_syscall_test
+        lib/runtime/memory.c
         kernel/tty/tty_control_core.c
         kernel/tty/tty_control_syscall.c
         kernel/tty/tty_handoff_core.c
@@ -5320,6 +5331,7 @@ if(
             micros_ramfs_service
             micros-ramfs-service
             "${MICROS_RAMFS_EMBEDDED_SEED_SOURCE}"
+            lib/algorithm/bounded_sort.c
             ${MICROS_RAMFS_CORE_SOURCES}
             servers/ramfs/ramfs_seed.c
             servers/ramfs/ramfs_service.c

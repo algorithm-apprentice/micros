@@ -1,15 +1,12 @@
 #include "kernel/tty/uart_console_core.h"
 
+#include "lib/runtime/memory.h"
+
 #include <stddef.h>
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    micros_runtime_memset(storage, 0, size);
 }
 
 enum micros_uart_console_error micros_uart_console_validate(

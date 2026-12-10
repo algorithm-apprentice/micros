@@ -67,6 +67,56 @@ bool ramfs_node_is_socket(const struct micros_ramfs_node *node)
     ) == MICROS_RAMFS_MODE_SOCKET;
 }
 
+void ramfs_link_child(
+    struct micros_ramfs_state *state,
+    uint16_t parent_slot,
+    uint16_t child_slot
+)
+{
+    struct micros_ramfs_node *parent = &state->nodes[parent_slot];
+    struct micros_ramfs_node *child = &state->nodes[child_slot];
+    uint16_t prev = MICROS_RAMFS_NODE_NONE;
+    uint16_t cur = parent->first_child;
+
+    while (cur != MICROS_RAMFS_NODE_NONE && cur < child_slot) {
+        prev = cur;
+        cur = state->nodes[cur].next_sibling;
+    }
+    child->prev_sibling = prev;
+    child->next_sibling = cur;
+    if (prev == MICROS_RAMFS_NODE_NONE) {
+        parent->first_child = child_slot;
+    } else {
+        state->nodes[prev].next_sibling = child_slot;
+    }
+    if (cur != MICROS_RAMFS_NODE_NONE) {
+        state->nodes[cur].prev_sibling = child_slot;
+    }
+}
+
+void ramfs_unlink_child(
+    struct micros_ramfs_state *state,
+    uint16_t parent_slot,
+    uint16_t child_slot
+)
+{
+    struct micros_ramfs_node *parent = &state->nodes[parent_slot];
+    struct micros_ramfs_node *child = &state->nodes[child_slot];
+    uint16_t prev = child->prev_sibling;
+    uint16_t next = child->next_sibling;
+
+    if (prev == MICROS_RAMFS_NODE_NONE) {
+        parent->first_child = next;
+    } else {
+        state->nodes[prev].next_sibling = next;
+    }
+    if (next != MICROS_RAMFS_NODE_NONE) {
+        state->nodes[next].prev_sibling = prev;
+    }
+    child->prev_sibling = MICROS_RAMFS_NODE_NONE;
+    child->next_sibling = MICROS_RAMFS_NODE_NONE;
+}
+
 void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot)
 {
     struct micros_ramfs_node *node = &state->nodes[slot];
@@ -81,11 +131,27 @@ void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot)
             state->block_owner[block] = MICROS_RAMFS_NODE_NONE;
             state->block_logical[block] = MICROS_RAMFS_BLOCK_NONE;
             --state->allocated_block_count;
+            if (
+                state->block_owner[state->block_search] != MICROS_RAMFS_NODE_NONE
+                || block < state->block_search
+            ) {
+                state->block_search = block;
+            }
         }
     }
     ramfs_initialize_empty_node(node);
     node->generation = saved_generation;
     --state->node_count;
+    if (
+        saved_generation < UINT32_MAX
+        && (
+            state->nodes[state->node_search].live
+            || state->nodes[state->node_search].generation == UINT32_MAX
+            || slot < state->node_search
+        )
+    ) {
+        state->node_search = slot;
+    }
 }
 
 uint64_t micros_ramfs_handle(uint16_t slot, uint32_t generation)
@@ -127,6 +193,9 @@ void ramfs_initialize_empty_node(struct micros_ramfs_node *node)
     size_t index;
 
     ramfs_zero_bytes(node, sizeof(*node));
+    node->first_child = MICROS_RAMFS_NODE_NONE;
+    node->next_sibling = MICROS_RAMFS_NODE_NONE;
+    node->prev_sibling = MICROS_RAMFS_NODE_NONE;
     for (index = 0; index < MICROS_RAMFS_BLOCK_CAPACITY; ++index) {
         node->blocks[index] = MICROS_RAMFS_BLOCK_NONE;
     }
@@ -224,9 +293,12 @@ bool ramfs_find_free_node(
     uint16_t *slot
 )
 {
-    uint16_t index;
+    uint16_t start = state->node_search;
+    uint16_t offset;
 
-    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+    for (offset = 0; offset < MICROS_RAMFS_NODE_CAPACITY; ++offset) {
+        uint16_t index = (uint16_t)((start + offset) % MICROS_RAMFS_NODE_CAPACITY);
+
         if (
             !state->nodes[index].live
             && state->nodes[index].generation < UINT32_MAX
@@ -243,9 +315,12 @@ bool ramfs_find_free_block(
     uint16_t *block
 )
 {
-    uint16_t index;
+    uint16_t start = state->block_search;
+    uint16_t offset;
 
-    for (index = 0; index < MICROS_RAMFS_BLOCK_CAPACITY; ++index) {
+    for (offset = 0; offset < MICROS_RAMFS_BLOCK_CAPACITY; ++offset) {
+        uint16_t index = (uint16_t)((start + offset) % MICROS_RAMFS_BLOCK_CAPACITY);
+
         if (state->block_owner[index] == MICROS_RAMFS_NODE_NONE) {
             *block = index;
             return true;

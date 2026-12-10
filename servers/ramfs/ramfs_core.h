@@ -75,7 +75,9 @@ struct micros_ramfs_node {
     uint32_t link_count;
     uint32_t reference_count;
     uint16_t name_length;
-    uint16_t reserved1;
+    uint16_t first_child;
+    uint16_t next_sibling;
+    uint16_t prev_sibling;
     uint64_t parent;
     uint64_t size;
     uint64_t atime_ns;
@@ -93,7 +95,8 @@ struct micros_ramfs_state {
     enum micros_ramfs_phase phase;
     uint16_t node_count;
     uint16_t allocated_block_count;
-    uint32_t reserved;
+    uint16_t node_search;
+    uint16_t block_search;
     struct micros_ramfs_node nodes[MICROS_RAMFS_NODE_CAPACITY];
     uint16_t block_owner[MICROS_RAMFS_BLOCK_CAPACITY];
     uint16_t block_logical[MICROS_RAMFS_BLOCK_CAPACITY];

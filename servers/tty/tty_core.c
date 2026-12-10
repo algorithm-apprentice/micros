@@ -1,5 +1,6 @@
 #include "servers/tty/tty_core.h"
 
+#include "lib/runtime/memory.h"
 #include "lib/tty/tty_ldisc.h"
 
 #include <stddef.h>
@@ -9,12 +10,7 @@
 
 static void zero_bytes(void *value, size_t size)
 {
-    uint8_t *bytes = value;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    micros_runtime_memset(value, 0, size);
 }
 
 static bool bytes_are_zero(const uint8_t *bytes, size_t size)

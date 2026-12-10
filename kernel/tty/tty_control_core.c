@@ -1,27 +1,18 @@
 #include "kernel/tty/tty_control_core.h"
 
+#include "lib/runtime/memory.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    micros_runtime_memset(storage, 0, size);
 }
 
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
-    uint8_t *output = destination;
-    const uint8_t *input = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
-    }
+    micros_runtime_memcpy(destination, source, size);
 }
 
 static bool pointer_is_aligned(const void *pointer, size_t alignment)

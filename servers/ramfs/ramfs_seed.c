@@ -1,5 +1,8 @@
 #include "servers/ramfs/ramfs_seed.h"
 
+#include "lib/runtime/memory.h"
+#include "micros/bounded_sort.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -47,12 +50,7 @@ static bool seed_bytes_are_zero(const uint8_t *bytes, size_t size)
 
 static void zero_plan(struct micros_ramfs_seed_plan *plan)
 {
-    uint8_t *bytes = (uint8_t *)plan;
-    size_t index;
-
-    for (index = 0; index < sizeof(*plan); ++index) {
-        bytes[index] = 0;
-    }
+    micros_runtime_memset(plan, 0, sizeof(*plan));
 }
 
 static const uint8_t *entry_at(
@@ -248,21 +246,73 @@ static enum micros_ramfs_seed_error validate_name(
     return MICROS_RAMFS_SEED_OK;
 }
 
-static bool has_duplicate_name(
-    const uint8_t *image,
-    size_t current_index
+static int seed_compare_entry_indices(
+    const void *left_ptr,
+    const void *right_ptr,
+    void *context
 )
 {
-    const uint8_t *current = entry_at(image, current_index);
-    uint16_t parent = seed_read_u16_le(&current[0]);
+    const uint8_t *image = context;
+    uint16_t left_index = *(const uint16_t *)left_ptr;
+    uint16_t right_index = *(const uint16_t *)right_ptr;
+    const uint8_t *left = entry_at(image, left_index);
+    const uint8_t *right = entry_at(image, right_index);
+    uint16_t left_parent = seed_read_u16_le(&left[0]);
+    uint16_t right_parent = seed_read_u16_le(&right[0]);
+    uint16_t left_len;
+    uint16_t right_len;
+    uint16_t idx;
+
+    if (left_parent != right_parent) {
+        return left_parent < right_parent ? -1 : 1;
+    }
+    left_len = seed_read_u16_le(&left[2]);
+    right_len = seed_read_u16_le(&right[2]);
+    if (left_len != right_len) {
+        return left_len < right_len ? -1 : 1;
+    }
+    for (idx = 0; idx < left_len; ++idx) {
+        if (left[16 + idx] != right[16 + idx]) {
+            return left[16 + idx] < right[16 + idx] ? -1 : 1;
+        }
+    }
+    return left_index < right_index ? -1 : (left_index > right_index ? 1 : 0);
+}
+
+static bool has_any_duplicate_sibling_name(
+    const uint8_t *image,
+    uint16_t entry_count
+)
+{
+    uint16_t order[MICROS_RAMFS_SEED_ENTRY_CAPACITY];
+    size_t count;
     size_t index;
 
-    for (index = 1; index < current_index; ++index) {
-        const uint8_t *candidate = entry_at(image, index);
+    if (entry_count <= 2) {
+        return false;
+    }
+    count = (size_t)(entry_count - 1U);
+    for (index = 0; index < count; ++index) {
+        order[index] = (uint16_t)(index + 1U);
+    }
+    if (
+        micros_bounded_sort(
+            order,
+            count,
+            sizeof(order[0]),
+            seed_compare_entry_indices,
+            (void *)image
+        ) != MICROS_BOUNDED_SORT_OK
+    ) {
+        return true;
+    }
+    for (index = 1; index < count; ++index) {
+        const uint8_t *prev = entry_at(image, order[index - 1]);
+        const uint8_t *curr = entry_at(image, order[index]);
 
         if (
-            seed_read_u16_le(&candidate[0]) == parent
-            && seed_names_equal(current, candidate)
+            seed_read_u16_le(&prev[0]) == seed_read_u16_le(&curr[0])
+            && seed_names_equal(prev, curr)
         ) {
             return true;
         }
@@ -285,10 +335,7 @@ static enum micros_ramfs_seed_error validate_active_entries(
         const uint8_t *entry = entry_at(image, index);
         uint16_t parent = seed_read_u16_le(&entry[0]);
         uint32_t mode = seed_read_u32_le(&entry[4]);
-        uint32_t entry_data_offset = seed_read_u32_le(&entry[8]);
-        uint32_t entry_data_size = seed_read_u32_le(&entry[12]);
         uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
-        uint32_t blocks;
         enum micros_ramfs_seed_error error;
 
         if (!seed_bytes_are_zero(&entry[80], 48)) {
@@ -309,17 +356,23 @@ static enum micros_ramfs_seed_error validate_active_entries(
             if (type != MICROS_RAMFS_MODE_DIRECTORY) {
                 return MICROS_RAMFS_SEED_ERROR_MODE;
             }
-        } else {
-            if (
-                parent >= index
-                || !entry_is_directory(entry_at(image, parent))
-            ) {
-                return MICROS_RAMFS_SEED_ERROR_PARENT;
-            }
-            if (has_duplicate_name(image, index)) {
-                return MICROS_RAMFS_SEED_ERROR_NAME;
-            }
+        } else if (
+            parent >= index
+            || !entry_is_directory(entry_at(image, parent))
+        ) {
+            return MICROS_RAMFS_SEED_ERROR_PARENT;
         }
+    }
+    if (has_any_duplicate_sibling_name(image, entry_count)) {
+        return MICROS_RAMFS_SEED_ERROR_NAME;
+    }
+    for (index = 0; index < entry_count; ++index) {
+        const uint8_t *entry = entry_at(image, index);
+        uint32_t mode = seed_read_u32_le(&entry[4]);
+        uint32_t entry_data_offset = seed_read_u32_le(&entry[8]);
+        uint32_t entry_data_size = seed_read_u32_le(&entry[12]);
+        uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
+        uint32_t blocks;
 
         if (type == MICROS_RAMFS_MODE_DIRECTORY) {
             if (entry_data_offset != 0 || entry_data_size != 0) {

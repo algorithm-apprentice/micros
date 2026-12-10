@@ -1,5 +1,7 @@
 #include "servers/tty/tty_diagnostic.h"
 
+#include "lib/runtime/memory.h"
+
 #include "servers/tty/tty_control.h"
 #include "micros/bootstrap.h"
 
@@ -103,9 +105,11 @@ bool micros_tty_diagnostic_progress(
         if (count > diagnostic->length - diagnostic->offset) {
             count = diagnostic->length - diagnostic->offset;
         }
-        for (size_t index = 0; index < count; ++index) {
-            span[index] = diagnostic->snapshot[MICROS_DIAGNOSTIC_HEADER_SIZE + diagnostic->offset + index];
-        }
+        micros_runtime_memcpy(
+            span,
+            &diagnostic->snapshot[MICROS_DIAGNOSTIC_HEADER_SIZE + diagnostic->offset],
+            count
+        );
         if (micros_tty_uart_commit_output(io->uart, io->bus, MICROS_TERMIOS_DEFAULT_OFLAG,
                                           count, &effects) != MICROS_TTY_UART_OK
             || effects.consumed_source > count

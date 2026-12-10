@@ -140,6 +140,7 @@ IMAGE_INPUTS = {
         "CMakePresets.json",
         "cmake/",
         "include/micros/",
+        "lib/algorithm/",
         "lib/runtime/",
         "servers/ramfs/",
         "tools/check_user_elf.py",
@@ -2323,10 +2324,12 @@ for ramfs_retained_workflow in RAMFS_RETAINED_GATE_WORKFLOWS:
 GATE_INPUTS["test-qemu-ramfs"] = GATE_INPUTS[
     "test-qemu-tty"
 ] + (
+    "include/micros/bounded_sort.h",
     "include/micros/ramfs.h",
     "kernel/ramfs_service_test.c",
     "kernel/ramfs_service_test.h",
     "kernel/ramfs_service_test_fixture.h",
+    "lib/algorithm/",
     "servers/ramfs/",
     "tests/host/ramfs_model_test.c",
     "tests/host/test_generate_ramfs_service_fixture.py",
@@ -2934,6 +2937,8 @@ SLOW_MODEL_INPUTS = {
         "include/micros/grant.h",
         "include/micros/ipc.h",
         "include/micros/tty.h",
+        "lib/runtime/memory.c",
+        "lib/runtime/memory.h",
         "servers/tty/tty_core.c",
         "servers/tty/tty_core.h",
         "servers/tty/tty_service_core.c",
@@ -2945,9 +2950,13 @@ SLOW_MODEL_INPUTS = {
     "test-ramfs-model": (
         "CMakeLists.txt",
         "CMakePresets.json",
+        "include/micros/bounded_sort.h",
         "include/micros/grant.h",
         "include/micros/ipc.h",
         "include/micros/ramfs.h",
+        "lib/algorithm/",
+        "lib/runtime/memory.c",
+        "lib/runtime/memory.h",
         "servers/ramfs/",
         "tests/host/ramfs_model_test.c",
         "tools/generate_ramfs_seed.py",
