@@ -1,5 +1,6 @@
 #include "kernel/pm/pm_control_syscall_internal.h"
 
+#include "arch/riscv64/mmu.h"
 #include "kernel/ipc/ipc_buffer_internal.h"
 #include "kernel/pm/pm_control_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
@@ -93,7 +94,7 @@ static enum micros_syscall_return handle_prepare_execution(
         &prepare,
         &binding
     );
-    __asm__ volatile("fence.i" : : : "memory");
+    micros_riscv_publish_instructions();
     micros_pm_control_output_commit_prevalidated(
         &output,
         &prepare.result
@@ -251,7 +252,7 @@ static enum micros_syscall_return handle_prepare_fork(
         &prepare,
         &binding
     );
-    __asm__ volatile("fence.i" : : : "memory");
+    micros_riscv_publish_instructions();
     micros_pm_control_output_commit_prevalidated(&output, &prepare.result);
     return micros_pm_control_syscall_return_result(
         runtime, MICROS_SYSCALL_ABI_OK

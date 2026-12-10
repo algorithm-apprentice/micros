@@ -6,6 +6,7 @@
 #include "arch/riscv64/scheduler_context.h"
 #include "arch/riscv64/trap_context.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
@@ -15,6 +16,16 @@ static struct scheduler_runtime_context runtime_state;
 struct scheduler_runtime_context *scheduler_runtime_state(void)
 {
     return &runtime_state;
+}
+
+size_t scheduler_runtime_hart_slot(const struct micros_hart *hart)
+{
+    struct micros_hart_handle handle =
+        micros_kernel_object_runtime_hart_handle(hart);
+
+    return handle.generation != 0U && handle.slot < MICROS_HART_CAPACITY
+        ? (size_t)handle.slot
+        : 0U;
 }
 
 enum micros_scheduler_error scheduler_runtime_map_object_error(
@@ -73,12 +84,14 @@ void scheduler_runtime_clear_bytes(void *storage, size_t size)
 enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
     struct scheduler_runtime_context *runtime,
     struct micros_kernel_objects *objects,
+    const struct micros_hart *hart,
     struct micros_thread_handle thread_handle
 )
 {
     const struct micros_thread *thread;
     const struct micros_process *process;
     uint64_t root;
+    size_t slot = scheduler_runtime_hart_slot(hart);
 
     if (
         objects == NULL
@@ -100,23 +113,26 @@ enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
     ) {
         return MICROS_SCHEDULER_ERROR_CONTEXT;
     }
-    runtime->selected_root = root;
+    runtime->selected_root[slot] = root;
     return MICROS_SCHEDULER_OK;
 }
 
 enum micros_scheduler_error scheduler_runtime_load_selected_context(
     struct scheduler_runtime_context *runtime,
+    const struct micros_hart *hart,
     struct micros_thread_handle thread
 )
 {
+    size_t slot = scheduler_runtime_hart_slot(hart);
+
     return (
         micros_user_execution_inspect(
             thread,
-            &runtime->selected_context
+            &runtime->selected_context[slot]
         ) == MICROS_USER_EXECUTION_OK
         && MICROS_OBJ02_VALIDATE_CONTEXT(
             thread,
-            &runtime->selected_context
+            &runtime->selected_context[slot]
         ) == MICROS_USER_EXECUTION_OK
     )
         ? MICROS_SCHEDULER_OK
@@ -182,11 +198,13 @@ void scheduler_runtime_enter_selected_thread(
     struct micros_trap_frame *frame
 )
 {
-    scheduler_runtime_activate_prevalidated_root(hart, runtime->selected_root, frame);
+    size_t slot = scheduler_runtime_hart_slot(hart);
+
+    scheduler_runtime_activate_prevalidated_root(hart, runtime->selected_root[slot], frame);
     if (frame != NULL) {
         micros_user_execution_install_return_frame(
             frame,
-            &runtime->selected_context,
+            &runtime->selected_context[slot],
             hart
         );
     }

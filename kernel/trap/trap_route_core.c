@@ -6,6 +6,7 @@
 #define MICROS_SCAUSE_CODE_MASK (MICROS_SCAUSE_INTERRUPT - 1)
 
 enum {
+    MICROS_INTERRUPT_SUPERVISOR_SOFTWARE = 1,
     MICROS_INTERRUPT_SUPERVISOR_TIMER = 5,
     MICROS_INTERRUPT_SUPERVISOR_EXTERNAL = 9,
 };
@@ -21,6 +22,11 @@ enum micros_trap_interrupt_route micros_trap_interrupt_route_classify(
         return MICROS_TRAP_INTERRUPT_NONE;
     }
     cause_code = scause & MICROS_SCAUSE_CODE_MASK;
+    if (cause_code == MICROS_INTERRUPT_SUPERVISOR_SOFTWARE) {
+        return supervisor_origin
+            ? MICROS_TRAP_INTERRUPT_SUPERVISOR_SOFTWARE
+            : MICROS_TRAP_INTERRUPT_USER_SOFTWARE;
+    }
     if (cause_code == MICROS_INTERRUPT_SUPERVISOR_TIMER) {
         return supervisor_origin
             ? MICROS_TRAP_INTERRUPT_SUPERVISOR_TIMER

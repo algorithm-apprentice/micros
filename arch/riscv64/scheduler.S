@@ -11,6 +11,7 @@ micros_scheduler_idle_pivot:
     csrw sscratch, a0
     mv tp, a0
     ld sp, MICROS_HART_TRAP_PRIMARY_TOP_OFFSET(a0)
+    call micros_smp_kernel_lock_release_if_held
     j micros_scheduler_idle_wait
 .size micros_scheduler_idle_pivot, . - micros_scheduler_idle_pivot
 

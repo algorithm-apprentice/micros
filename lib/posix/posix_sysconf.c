@@ -1,9 +1,12 @@
+#include "lib/posix/posix_internal.h"
+
 #include <errno.h>
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/sysinfo.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
@@ -75,8 +78,19 @@ long sysconf(int name)
     case _SC_2_VERSION:
         return _POSIX2_VERSION;
     case _SC_NPROCESSORS_CONF:
-    case _SC_NPROCESSORS_ONLN:
+    case _SC_NPROCESSORS_ONLN: {
+        struct micros_load_info li;
+        struct micros_application_pm_result pm_res;
+
+        if (
+            micros_application_load_info(&li, &pm_res) == MICROS_APPLICATION_CLIENT_OK
+            && pm_res.result == MICROS_PM_RESULT_OK
+            && li.online_harts > 0U
+        ) {
+            return (long)li.online_harts;
+        }
         return 1;
+    }
     case _SC_LINE_MAX:
         return LINE_MAX;
     case _SC_LOGIN_NAME_MAX:

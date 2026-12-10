@@ -51,7 +51,7 @@ def parse_objects_ready(output):
     return tuple(int(value, 16) for value in match.groups())
 
 
-def _has_complete_objects_ready(output):
+def _has_complete_objects_ready(output, *, smp=1):
     output_lines = output.splitlines()
     boot_indices = [
         index
@@ -75,7 +75,8 @@ def _has_complete_objects_ready(output):
         and len(trap_indices) == 1
         and boot_indices[0] < ready_indices[0] < trap_indices[0]
         and ready is not None
-        and ready == (0, 0, 1, 1, 1, 0)
+        and ready[:5] == (0, 0, 1, 1, 1)
+        and (ready[5] == 0 if smp == 1 else 0 <= ready[5] < smp)
     )
 
 

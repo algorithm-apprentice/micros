@@ -146,7 +146,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `COND-01` | `conditionally_inapplicable` | Complex Arithmetic (<complex.h>) | Conditionally optional per ISO C17 __STDC_NO_COMPLEX__ and IEEE Std 1003.1-2024 |
 | `COND-02` | `conditionally_inapplicable` | Strict IEC 60559 Floating-Point Semantics (ISO C Annex F) | Conditionally optional per ISO C17 / IEEE Std 1003.1-2024 when __STDC_IEC_559__ is not defined |
 | `COND-03` | `conditionally_inapplicable` | ISO C11/C17 Threads (<threads.h>) | Conditionally optional per ISO C17 __STDC_NO_THREADS__ (defined as 1); POSIX <pthread.h> is complete |
-| `FUT-01` | `future_platform_extension` | External Physical/VirtIO NIC Packet Driver Beyond Loopback and Multi-Hart SMP / 1:1 Kernel Threads | Permanent non-prerequisites for POSIX source conformance per ADR-0081; single-hart RV64IMAC execution with M:1 POSIX threads (ADR-0177) |
+| `FUT-01` | `future_platform_extension` | External Physical/VirtIO NIC Packet Driver Beyond Loopback and 1:1 Kernel-Scheduled Multi-Hart Threads | Permanent non-prerequisites for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation complete (ADR-0204, test-qemu-smp) while M:1 POSIX threads (ADR-0177) and loopback networking remain the active baseline |
 
 ## Pure-POSIX Zero-Private-Header Targets
 

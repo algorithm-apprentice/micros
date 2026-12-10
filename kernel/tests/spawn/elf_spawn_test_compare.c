@@ -53,7 +53,9 @@ static bool same_process(
 #define SAME_HANDLE(a, b) ((a).slot == (b).slot && (a).generation == (b).generation)
 
 static bool same_thread(
-    const struct micros_thread *a, const struct micros_thread *b
+    const struct micros_thread *a,
+    const struct micros_thread *b,
+    bool multi_hart
 )
 {
     return (
@@ -68,10 +70,13 @@ static bool same_thread(
         && a->scheduler_assigned == b->scheduler_assigned
         && a->scheduler_preemptible == b->scheduler_preemptible
         && a->scheduler_priority == b->scheduler_priority
-        && SAME_HANDLE(a->scheduler_hart, b->scheduler_hart)
+        && (multi_hart
+            ? (!a->scheduler_assigned
+                || (a->scheduler_hart.generation != 0 && b->scheduler_hart.generation != 0))
+            : SAME_HANDLE(a->scheduler_hart, b->scheduler_hart))
         && a->quantum_counter_ticks == b->quantum_counter_ticks
         && a->ready_linked == b->ready_linked
-        && SAME_HANDLE(a->ready_next, b->ready_next)
+        && (multi_hart || SAME_HANDLE(a->ready_next, b->ready_next))
         && a->ipc_queue_kind == b->ipc_queue_kind
         && SAME_HANDLE(a->ipc_next, b->ipc_next)
         && SAME(a, b, ipc_outbound_message)
@@ -89,7 +94,9 @@ static bool same_thread(
 }
 
 static bool same_hart(
-    const struct micros_hart *a, const struct micros_hart *b
+    const struct micros_hart *a,
+    const struct micros_hart *b,
+    bool multi_hart
 )
 {
     size_t prio;
@@ -102,19 +109,26 @@ static bool same_hart(
         || a->trap_installed != b->trap_installed
         || a->idle_primary_stack_bottom != b->idle_primary_stack_bottom
         || a->idle_primary_stack_top != b->idle_primary_stack_top
-        || a->trap.primary_stack_bottom != b->trap.primary_stack_bottom
-        || a->trap.primary_stack_top != b->trap.primary_stack_top
         || a->trap.emergency_stack_bottom != b->trap.emergency_stack_bottom
         || a->trap.emergency_stack_top != b->trap.emergency_stack_top
-        || !SAME_HANDLE(a->current_thread, b->current_thread)
         || a->interrupt_depth != b->interrupt_depth
         || a->preempt_disable_count != b->preempt_disable_count
-        || a->ready_count != b->ready_count
-        || a->reschedule_pending != b->reschedule_pending
         || a->timer.initialized != b->timer.initialized
         || a->timer.active != b->timer.active
         || a->timer.interval != b->timer.interval
         || a->timer.test_stop_after != b->timer.test_stop_after
+    ) {
+        return false;
+    }
+    if (multi_hart) {
+        return true;
+    }
+    if (
+        a->trap.primary_stack_bottom != b->trap.primary_stack_bottom
+        || a->trap.primary_stack_top != b->trap.primary_stack_top
+        || !SAME_HANDLE(a->current_thread, b->current_thread)
+        || a->ready_count != b->ready_count
+        || a->reschedule_pending != b->reschedule_pending
     ) {
         return false;
     }
@@ -159,6 +173,13 @@ static bool same_objects(
 )
 {
     size_t index;
+    bool multi_hart;
+    uint32_t ready_a = 0;
+    uint32_t ready_b = 0;
+    size_t active_a = 0;
+    size_t active_b = 0;
+    struct micros_thread_handle running_a = {0, 0};
+    struct micros_thread_handle running_b = {0, 0};
 
     if (
         a->initialization_magic != b->initialization_magic
@@ -170,18 +191,39 @@ static bool same_objects(
     ) {
         return false;
     }
+    multi_hart = a->registered_hart_count > 1;
     for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
         if (!same_process(&a->processes[index], &b->processes[index])) {
             return false;
         }
     }
     for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
-        if (!same_thread(&a->threads[index], &b->threads[index])) {
+        if (!same_thread(&a->threads[index], &b->threads[index], multi_hart)) {
             return false;
         }
     }
     for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
-        if (!same_hart(&a->harts[index], &b->harts[index])) {
+        if (!same_hart(&a->harts[index], &b->harts[index], multi_hart)) {
+            return false;
+        }
+        if (a->harts[index].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+            ready_a += a->harts[index].ready_count;
+            ready_b += b->harts[index].ready_count;
+            if (a->harts[index].current_thread.generation != 0) {
+                ++active_a;
+                running_a = a->harts[index].current_thread;
+            }
+            if (b->harts[index].current_thread.generation != 0) {
+                ++active_b;
+                running_b = b->harts[index].current_thread;
+            }
+        }
+    }
+    if (multi_hart) {
+        if (ready_a != ready_b || active_a != active_b) {
+            return false;
+        }
+        if (active_a == 1 && !SAME_HANDLE(running_a, running_b)) {
             return false;
         }
     }

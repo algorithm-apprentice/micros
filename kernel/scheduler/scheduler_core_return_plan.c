@@ -254,7 +254,11 @@ static enum micros_kernel_object_error select_and_renew_candidate(
     enum micros_kernel_object_error error;
 
     if (!scheduler_core_thread_handle_is_null(candidate->outgoing)
-        && objects->threads[candidate->outgoing.slot].runtime_flags == 0) {
+        && objects->threads[candidate->outgoing.slot].runtime_flags == 0
+        && !(
+            hart->reschedule_pending
+            && objects->threads[candidate->outgoing.slot].scheduler_preemptible
+        )) {
         cursor = return_queue_at_priority(
             candidate, cursors, objects->threads[candidate->outgoing.slot].scheduler_priority
         );

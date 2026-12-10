@@ -109,13 +109,10 @@ static bool prepare_runtime_resources_are_valid(
 
     if (
         state->last_prepared_token == UINT64_MAX
-        || objects->registered_hart_count != 1
+        || objects->registered_hart_count == 0
         || objects->harts[
             MICROS_APPLICATION_SCHEDULER_HART
         ].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-        || objects->harts[
-            MICROS_APPLICATION_SCHEDULER_HART
-        ].hardware_id != MICROS_APPLICATION_SCHEDULER_HART
         || scheduler_core_preflight_hart(
             objects, (struct micros_hart_handle){
                 MICROS_APPLICATION_SCHEDULER_HART,

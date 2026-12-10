@@ -30,7 +30,7 @@ void syscall_resolve_context(
 
     context->objects =
         micros_kernel_object_runtime_authoritative_registry();
-    context->hart = micros_kernel_object_runtime_boot_hart_handle();
+    context->hart = micros_kernel_object_runtime_hart_handle(hart);
     if (
         context->objects == NULL
         || context->hart.slot >= MICROS_HART_CAPACITY

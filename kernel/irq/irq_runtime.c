@@ -6,6 +6,7 @@
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "micros/kernel_object_runtime.h"
 #include "kernel/platform/plic.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "kernel/tty/tty_interrupt.h"
 #include "micros/ipc_core.h"
@@ -55,6 +56,9 @@ static void rt_sync_external_enable(void *ctx)
     } else {
         riscv_external_interrupt_disable();
     }
+    micros_smp_kick_all_other_harts(
+        micros_kernel_object_runtime_current_hart()
+    );
 }
 
 static bool rt_notify_endpoint(

@@ -104,6 +104,130 @@ micros_kernel_object_runtime_boot_hart_handle(void)
     return boot_hart_handle;
 }
 
+struct micros_hart *micros_kernel_object_runtime_current_hart(void)
+{
+    struct micros_hart *hart;
+
+    if (!runtime_ready) {
+        return NULL;
+    }
+    hart = micros_kernel_object_runtime_hart_from_context(riscv_read_tp());
+    if (hart != NULL) {
+        return hart;
+    }
+    return micros_kernel_object_runtime_boot_hart();
+}
+
+struct micros_hart_handle micros_kernel_object_runtime_hart_handle(
+    const struct micros_hart *hart
+)
+{
+    struct micros_hart_handle invalid = {0, 0};
+    uintptr_t base;
+    uintptr_t addr;
+    size_t slot;
+
+    if (!runtime_ready || hart == NULL) {
+        return invalid;
+    }
+    base = (uintptr_t)&kernel_objects.harts[0];
+    addr = (uintptr_t)hart;
+    if (
+        addr < base
+        || addr - base >= sizeof(kernel_objects.harts)
+        || (addr - base) % sizeof(kernel_objects.harts[0]) != 0U
+    ) {
+        return invalid;
+    }
+    slot = (size_t)(addr - base) / sizeof(kernel_objects.harts[0]);
+    if (
+        kernel_objects.harts[slot].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || kernel_objects.harts[slot].generation == 0U
+    ) {
+        return invalid;
+    }
+    return (struct micros_hart_handle){
+        (uint16_t)slot,
+        kernel_objects.harts[slot].generation,
+    };
+}
+
+struct micros_hart_handle
+micros_kernel_object_runtime_current_hart_handle(void)
+{
+    return micros_kernel_object_runtime_hart_handle(
+        micros_kernel_object_runtime_current_hart()
+    );
+}
+
+enum micros_kernel_object_error
+micros_kernel_object_runtime_expand_max_harts(size_t max_harts)
+{
+    enum micros_kernel_object_error error;
+    uintptr_t saved_status;
+
+    if (!runtime_ready) {
+        return MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
+    }
+    if (
+        max_harts < kernel_objects.registered_hart_count
+        || max_harts == 0U
+        || max_harts > MICROS_HART_CAPACITY
+    ) {
+        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+    }
+    saved_status = riscv_irq_save();
+    kernel_objects.max_harts = max_harts;
+    error = micros_kernel_objects_validate(&kernel_objects);
+    riscv_irq_restore(saved_status);
+    return error;
+}
+
+enum micros_kernel_object_error
+micros_kernel_object_runtime_register_secondary_hart(
+    uintptr_t hardware_id,
+    uintptr_t primary_stack_bottom,
+    uintptr_t primary_stack_top,
+    uintptr_t emergency_stack_bottom,
+    uintptr_t emergency_stack_top,
+    struct micros_hart_handle *handle_out,
+    struct micros_hart **hart_out
+)
+{
+    struct micros_hart_handle handle = {0, 0};
+    enum micros_kernel_object_error error;
+    uintptr_t saved_status;
+
+    if (!runtime_ready) {
+        return MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
+    }
+    saved_status = riscv_irq_save();
+    error = micros_hart_register(&kernel_objects, hardware_id, &handle);
+    if (error == MICROS_KERNEL_OBJECT_OK) {
+        error = micros_hart_install_trap_stacks(
+            &kernel_objects,
+            handle,
+            primary_stack_bottom,
+            primary_stack_top,
+            emergency_stack_bottom,
+            emergency_stack_top
+        );
+    }
+    if (error == MICROS_KERNEL_OBJECT_OK) {
+        error = micros_kernel_objects_validate(&kernel_objects);
+    }
+    if (error == MICROS_KERNEL_OBJECT_OK) {
+        if (handle_out != NULL) {
+            *handle_out = handle;
+        }
+        if (hart_out != NULL) {
+            *hart_out = &kernel_objects.harts[handle.slot];
+        }
+    }
+    riscv_irq_restore(saved_status);
+    return error;
+}
+
 struct micros_hart *
 micros_kernel_object_runtime_hart_from_context(uintptr_t hart_context)
 {

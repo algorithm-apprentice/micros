@@ -350,7 +350,13 @@ static bool test_authority_and_policy(void)
         ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
     );
     EXPECT_TRUE(
-        micros_sched_control_set_policy(
+        !micros_sched_control_can_quiesce_target(
+            &f->state, &f->objects, &f->registry, f->worker_a_proc, f->worker_b_ep
+        )
+        && !micros_sched_control_can_quiesce_target(
+            &f->state, &f->objects, &f->registry, f->sched_proc, f->worker_b_ep
+        )
+        && micros_sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->worker_a_proc,
             f->worker_b_ep, 7, 25000, MICROS_SCHED_CONTROL_FLAG_MANAGE
         ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
@@ -377,6 +383,15 @@ static bool test_authority_and_policy(void)
         micros_sched_control_attach(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 4
         ) == MICROS_SYSCALL_ABI_OK
+        && micros_sched_control_can_quiesce_target(
+            &f->state, &f->objects, &f->registry, f->sched_proc, f->worker_b_ep
+        )
+        && !micros_sched_control_can_quiesce_target(
+            &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep
+        )
+        && !micros_sched_control_can_quiesce_target(
+            &f->state, &f->objects, &f->registry, f->worker_a_proc, f->worker_b_ep
+        )
     );
     EXPECT_TRUE(
         micros_sched_control_attach(

@@ -589,6 +589,6 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
         clear_page(plan->old_table_frames[index]);
     }
     micros_riscv_publish_page_table();
-    __asm__ volatile("fence.i" ::: "memory");
+    micros_riscv_publish_instructions();
     clear_bytes(plan, sizeof(*plan));
 }

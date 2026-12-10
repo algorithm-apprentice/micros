@@ -18,6 +18,26 @@ _start:
     j 3b
 .size _start, . - _start
 
+.balign 4
+.globl micros_secondary_hart_entry
+.type micros_secondary_hart_entry, @function
+micros_secondary_hart_entry:
+    /* OpenSBI HSM entry: a0 = hart_id, a1 = opaque (struct micros_hart *). */
+    csrci sstatus, 2
+    mv s0, a0
+    mv s1, a1
+    ld sp, 0(s1)
+    la t0, micros_smp_kernel_root_pa
+    ld a0, 0(t0)
+    call micros_riscv_activate_sv39
+    mv a0, s0
+    mv a1, s1
+    call micros_smp_secondary_main
+1:
+    wfi
+    j 1b
+.size micros_secondary_hart_entry, . - micros_secondary_hart_entry
+
 .section .stack, "aw", @nobits
 .balign 16
 .globl __boot_stack_bottom

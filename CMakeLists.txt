@@ -194,6 +194,7 @@ option(MICROS_BUILD_SOCKETS_TEST "Build the POSIX sockets and networking integra
 option(MICROS_BUILD_PTRACE_COREDUMP_TEST "Build the ptrace, rusage, and ELF core-dump integration image" OFF)
 option(MICROS_BUILD_SHUTDOWN_TEST "Build the production shutdown and live cold-reboot integration image" OFF)
 option(MICROS_BUILD_SYSINFO_TEST "Build the runnable-load accounting and system-wide inspection integration image" OFF)
+option(MICROS_BUILD_SMP_TEST "Build the multi-hart SMP parallel execution, TLB shootdown, and cross-hart signal integration image" OFF)
 option(MICROS_BUILD_POSIX_LIBC_TEST "Build the public POSIX headers and libc integration image" OFF)
 option(MICROS_BUILD_POSIX_SHELL_TEST "Build the POSIX shell language integration image" OFF)
 option(MICROS_BUILD_POSIX_UTILS_TEST "Build the mandatory POSIX utilities integration image" OFF)
@@ -428,8 +429,11 @@ endif()
 if(MICROS_BUILD_SHUTDOWN_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST))
     message(FATAL_ERROR "The production shutdown test requires the RAMFS shell test image")
 endif()
-if(MICROS_BUILD_SYSINFO_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST))
+if(MICROS_BUILD_SYSINFO_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SMP_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST))
     message(FATAL_ERROR "The load accounting and system inspection test requires the RAMFS shell test image")
+endif()
+if(MICROS_BUILD_SMP_TEST AND (NOT MICROS_BUILD_SHELL_TEST OR MICROS_BUILD_MFS_ROOT OR MICROS_BUILD_VM_FAULT_TEST OR MICROS_BUILD_VFS_POSIX_TEST OR MICROS_BUILD_EXEC_TEST OR MICROS_BUILD_FORK_TEST OR MICROS_BUILD_SIGNALS_TEST OR MICROS_BUILD_JOB_CONTROL_TEST OR MICROS_BUILD_CREDENTIALS_TEST OR MICROS_BUILD_TIMERS_TEST OR MICROS_BUILD_TERMIOS_TEST OR MICROS_BUILD_PTHREAD_TEST OR MICROS_BUILD_SOCKETS_TEST OR MICROS_BUILD_PTRACE_COREDUMP_TEST OR MICROS_BUILD_SHUTDOWN_TEST OR MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_POSIX_LIBC_TEST OR MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_POSIX_CONFORMANCE_TEST OR MICROS_BUILD_DLFCN_TEST OR MICROS_BUILD_MATH_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_AIO_TEST))
+    message(FATAL_ERROR "The multi-hart SMP integration test requires the RAMFS shell test image")
 endif()
 
 set(MICROS_PYTHON_ARGS -E -S -B)
@@ -3607,6 +3611,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/load_accounting_test.c
     )
     add_executable(
+        smp_core_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/platform/fdt.c
+        kernel/smp/smp_core.c
+        tests/host/smp_core_test.c
+    )
+    target_link_libraries(smp_core_test PRIVATE pthread)
+    add_executable(
         sched_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -3753,6 +3766,7 @@ if(MICROS_BUILD_HOST_TESTS)
             ds_core_test
             ds_model_test
             load_accounting_test
+            smp_core_test
             sched_control_test
             sched_core_test
             sched_model_test
@@ -3820,6 +3834,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME ds-core COMMAND ds_core_test)
     add_test(NAME ds-model COMMAND ds_model_test)
     add_test(NAME load-accounting COMMAND load_accounting_test)
+    add_test(NAME smp-core COMMAND smp_core_test)
     add_test(NAME sched-control COMMAND sched_control_test)
     add_test(NAME sched-core COMMAND sched_core_test)
     add_test(NAME sched-model COMMAND sched_model_test)
@@ -3867,6 +3882,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_core_test
         ds_model_test
         load_accounting_test
+        smp_core_test
         sched_control_test
         sched_core_test
         sched_model_test
@@ -3913,6 +3929,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_core_test
         ds_model_test
         load_accounting_test
+        smp_core_test
         sched_control_test
         sched_core_test
         sched_model_test
@@ -4401,6 +4418,11 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --sysinfo-elf "$<TARGET_FILE:micros_sysinfo_probe>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_sysinfo_probe)
         endif()
+        if(MICROS_BUILD_SMP_TEST)
+            micros_add_posix_application(micros_smp_probe smptest tests/qemu/smp_probe.c)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --smp-elf "$<TARGET_FILE:micros_smp_probe>")
+            list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_smp_probe)
+        endif()
         if(MICROS_BUILD_POSIX_SHELL_TEST)
             micros_discard_local_symbols(micros_init)
             micros_add_application(micros_posix_shell_unlink rmtmp
@@ -4672,7 +4694,7 @@ if(
             # Retain ps for system-wide process/service inspection tests.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
-        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST)
+        elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST)
             list(APPEND MICROS_USERLAND_BASE_OPTIONS
                 --echo-elf "$<TARGET_FILE:micros_echo>"
                 --cat-elf "$<TARGET_FILE:micros_cat>"
@@ -6578,6 +6600,8 @@ add_executable(
     ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
     ${MICROS_SCHEDULER_CORE_SOURCES}
     ${MICROS_SCHEDULER_RUNTIME_SOURCES}
+    kernel/smp/smp_core.c
+    kernel/smp/smp_runtime.c
     ${MICROS_BLK_RUNTIME_SOURCES}
     ${MICROS_BOOT_FOUNDATION_SOURCES}
     kernel/diagnostic/panic.c
@@ -7118,6 +7142,9 @@ if(MICROS_BUILD_INIT_SHELL)
     endif()
     if(MICROS_BUILD_SYSINFO_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_SYSINFO_TEST=1)
+    endif()
+    if(MICROS_BUILD_SMP_TEST)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_SMP_TEST=1)
     endif()
     if(MICROS_BUILD_POSIX_SHELL_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_POSIX_SHELL_TEST=1)
@@ -8637,6 +8664,44 @@ elseif(MICROS_BUILD_SYSINFO_TEST)
             --exact-transcript-line "MICROS_SYSINFO_PROBE_PASS"
             --exact-transcript-line [=[micros$ exit]=]
             --exact-transcript-line "MICROS_SYSINFO_TEST_PASS init=production shell=foreground resources=baseline"
+            --report-transcript
+            --require-fdt-events
+            --require-fdt-reservations
+            --require-trap-ready
+            --require-frame-allocator-ready
+            --require-mmu-ready
+            --require-frame-ownership-ready
+            --require-objects-ready
+            --timeout 90
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+elseif(MICROS_BUILD_SMP_TEST)
+    add_custom_target(
+        test-qemu-smp
+        COMMAND
+            "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_smoke.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --smp 4
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+            --marker "MICROS_FDT_READY"
+            --marker "MICROS_SMP_READY harts=0x0000000000000004 online=0x0000000000000004"
+            --marker "MICROS_SMP_PROBE_PASS"
+            --marker "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "2f7362696e2f736d70746573740d"
+            --serial-input-step-trigger [=[micros$ ]=]
+            --serial-input-step-hex "657869740d"
+            --exact-transcript-line "MICROS_INIT_TEST_READY pid=1"
+            --exact-transcript-line "micros shell 0.1.0"
+            --exact-transcript-line [=[micros$ /sbin/smptest]=]
+            --exact-transcript-line "MICROS_SMP_PROBE_PASS"
+            --exact-transcript-line [=[micros$ exit]=]
+            --exact-transcript-line "MICROS_SMP_TEST_PASS init=production shell=foreground resources=baseline"
             --report-transcript
             --require-fdt-events
             --require-fdt-reservations

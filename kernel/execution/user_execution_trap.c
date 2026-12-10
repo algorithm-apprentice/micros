@@ -28,7 +28,7 @@ static void copy_context(
 static _Noreturn void panic_invariant(const char *reason)
 {
     struct micros_hart *hart =
-        micros_kernel_object_runtime_boot_hart();
+        micros_kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
     MICROS_PANIC(hart_id, reason);

@@ -473,6 +473,7 @@ static bool kernel_object_validation_free_hart_is_clear(
 }
 
 static bool kernel_object_validation_hart_stack_state_matches(
+    const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
     size_t index,
     struct kernel_object_stack_geometry *geometry
@@ -492,9 +493,14 @@ static bool kernel_object_validation_hart_stack_state_matches(
                 hart->trap.emergency_stack_bottom,
                 hart->trap.emergency_stack_top
             )
-            || hart->trap.entry_t0 != 0
-            || hart->trap.entry_t1 != 0
-            || hart->trap.entry_t2 != 0
+            || (
+                objects->registered_hart_count == 1
+                && (
+                    hart->trap.entry_t0 != 0
+                    || hart->trap.entry_t1 != 0
+                    || hart->trap.entry_t2 != 0
+                )
+            )
         ) {
             return false;
         }
@@ -609,7 +615,7 @@ static bool kernel_object_validation_hart_slots_match(
                 return false;
             }
         }
-        if (!kernel_object_validation_hart_stack_state_matches(hart, index, geometry)) {
+        if (!kernel_object_validation_hart_stack_state_matches(objects, hart, index, geometry)) {
             return false;
         }
         if (!hart->timer.initialized) {

@@ -219,3 +219,4 @@ to make the project appear more consistent than it was.
 | [0201](0201-posix-2024-issue8-headers-utilities-and-complete-conformance.md) | POSIX.1-2024 Issue 8 Base headers, libc utilities, and final mandatory audit | Accepted |
 | [0202](0202-posix-2024-service-runtime-issue8-interfaces.md) | POSIX.1-2024 service and runtime Issue 8 Base interfaces | Accepted |
 | [0203](0203-posix-2024-libintl-message-utilities-and-complete-conformance.md) | POSIX.1-2024 `<libintl.h>`, Base message utilities, final mandatory surfaces, and complete conformance promotion | Accepted |
+| [0204](0204-multi-hart-smp-microkernel-foundation.md) | Multi-hart SMP microkernel foundation (OpenSBI HSM/sIPI/RFENCE, kernel spinlock, remote TLB shootdown, and work-stealing) | Accepted |

@@ -445,6 +445,60 @@ enum micros_syscall_abi_result micros_sched_control_detach(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+bool micros_sched_control_can_quiesce_target(
+    const struct micros_sched_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    struct micros_process_handle caller_process,
+    micros_endpoint_t target_endpoint
+)
+{
+    const struct micros_endpoint_record *target_record;
+    const struct micros_process *target_process;
+    struct micros_process_handle target_handle;
+
+    if (
+        state == NULL
+        || objects == NULL
+        || registry == NULL
+        || !caller_has_sched_authority(objects, registry, caller_process)
+        || !state->attached
+        || !process_handles_equal(caller_process, state->sched_process)
+    ) {
+        return false;
+    }
+    if (
+        micros_endpoint_resolve_active(
+            registry, objects, target_endpoint, &target_record
+        ) != MICROS_ENDPOINT_OK
+    ) {
+        return false;
+    }
+    target_handle = target_record->owner;
+    if (target_handle.slot >= MICROS_PROCESS_CAPACITY) {
+        return false;
+    }
+    target_process = &objects->processes[target_handle.slot];
+    if (
+        target_process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || target_process->generation != target_handle.generation
+        || target_process->primary_endpoint != target_endpoint
+        || target_process->live_thread_count != 1
+        || target_process->sole_thread.generation == 0
+        || target_process->sole_thread.slot >= MICROS_THREAD_CAPACITY
+    ) {
+        return false;
+    }
+    if (
+        process_handles_equal(target_handle, state->sched_process)
+        || target_process->privilege_profile
+            == MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+    ) {
+        return false;
+    }
+    return true;
+}
+
 enum micros_syscall_abi_result micros_sched_control_set_policy(
     struct micros_sched_control_state *state,
     struct micros_kernel_objects *objects,

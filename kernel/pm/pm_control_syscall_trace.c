@@ -4,7 +4,9 @@
 #include <stdint.h>
 
 #include "arch/riscv64/interrupt.h"
+#include "arch/riscv64/mmu.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/scheduler/load_accounting.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "lib/runtime/memory.h"
@@ -318,7 +320,7 @@ static enum micros_syscall_return handle_trace_mem(
     if (write) {
         copy_spans_to_spans(target_spans, target_count, pm_spans, pm_count);
         if (target_exec) {
-            __asm__ volatile("fence.i" ::: "memory");
+            micros_riscv_publish_instructions();
         }
     } else {
         copy_spans_to_spans(pm_spans, pm_count, target_spans, target_count);
@@ -508,10 +510,22 @@ static enum micros_syscall_return handle_set_priority(
     const struct micros_pm_control_request *request
 )
 {
+    struct micros_thread_handle quiesced_thread = {0, 0};
+    enum micros_smp_quiesce_result qres;
     enum micros_pm_control_error err;
     bool sealed = runtime->bootstrap != NULL
         && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
 
+    qres = micros_smp_quiesce_endpoint(
+        runtime->objects,
+        runtime->registry,
+        request->endpoint,
+        runtime->hart,
+        &quiesced_thread
+    );
+    if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+        return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+    }
     err = micros_pm_control_set_priority_apply(
         runtime->state,
         runtime->objects,
@@ -521,6 +535,9 @@ static enum micros_syscall_return handle_set_priority(
         request->endpoint,
         (uint8_t)request->priority
     );
+    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+        micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+    }
     if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
     }

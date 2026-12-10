@@ -34,6 +34,21 @@ bool uart_console_handoff_is_active(void);
 bool uart_console_handoff_is_quiesced(void);
 bool uart_console_panic_is_active(void);
 intptr_t sbi_set_timer(uint64_t absolute_time);
+intptr_t sbi_send_ipi(uint64_t hart_mask, uint64_t hart_mask_base);
+intptr_t sbi_remote_fence_i(uint64_t hart_mask, uint64_t hart_mask_base);
+intptr_t sbi_remote_sfence_vma(
+    uint64_t hart_mask,
+    uint64_t hart_mask_base,
+    uint64_t start_addr,
+    uint64_t size
+);
+intptr_t sbi_hart_start(
+    uintptr_t hartid,
+    uintptr_t start_addr,
+    uintptr_t opaque
+);
+intptr_t sbi_hart_stop(void);
+intptr_t sbi_hart_get_status(uintptr_t hartid, intptr_t *status_out);
 intptr_t sbi_system_reset(uint32_t reset_type, uint32_t reset_reason);
 uint64_t riscv_read_time(void);
 

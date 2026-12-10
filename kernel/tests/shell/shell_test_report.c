@@ -2,11 +2,80 @@
 
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
+#include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/platform/plic.h"
+#include "kernel/scheduler/scheduler_core_private.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
+#include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/trap.h"
 #include "tests/qemu/init_shell_protocol.h"
+
+static void init_shell_wait_other_harts_idle(struct micros_hart *self)
+{
+    struct micros_kernel_objects *objects;
+
+    if (!micros_smp_is_active()) {
+        return;
+    }
+    objects = micros_kernel_object_runtime_authoritative_registry();
+    if (objects == NULL) {
+        return;
+    }
+    for (uint32_t attempt = 0U; attempt < 200000U; ++attempt) {
+        bool other_busy = false;
+        struct micros_thread_handle self_thr = self->current_thread;
+
+        for (size_t i = 0; i < MICROS_HART_CAPACITY; ++i) {
+            const struct micros_hart *h = &objects->harts[i];
+
+            if (h == self || h->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+                continue;
+            }
+            if (h->current_thread.generation != 0U || h->ready_count != 0U) {
+                other_busy = true;
+                if (h->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_IDLE && h->ready_count != 0U) {
+                    micros_smp_send_reschedule_ipi_to_slot(i);
+                }
+            }
+        }
+        for (size_t t = 0; t < MICROS_THREAD_CAPACITY; ++t) {
+            const struct micros_thread *thr = &objects->threads[t];
+
+            if (
+                thr->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                || !thr->scheduler_assigned
+            ) {
+                continue;
+            }
+            if (t == self_thr.slot && thr->generation == self_thr.generation) {
+                continue;
+            }
+            if (thr->runtime_flags == 0U || thr->ready_linked) {
+                other_busy = true;
+                micros_smp_kick_idle_hart(self);
+                break;
+            }
+        }
+        if (!other_busy) {
+            if (
+                self_thr.generation != 0U
+                && self_thr.slot < MICROS_THREAD_CAPACITY
+                && objects->threads[self_thr.slot].runtime_flags == MICROS_THREAD_RTS_PREEMPTED
+                && !objects->threads[self_thr.slot].ready_linked
+            ) {
+                objects->threads[self_thr.slot].runtime_flags = 0U;
+                scheduler_core_queue_enqueue_head_prevalidated(objects, self, self_thr);
+            }
+            return;
+        }
+        micros_smp_kernel_lock_release();
+        for (volatile int spin = 0; spin < 64; ++spin) {
+        }
+        micros_smp_kernel_lock_acquire();
+    }
+}
 
 static _Noreturn void init_shell_report_failure(
     struct micros_hart *hart,
@@ -206,6 +275,7 @@ bool init_shell_test_process_report(
         );
     }
     if (frame->a0 == MICROS_INIT_SHELL_REPORT_BASELINE) {
+        init_shell_wait_other_harts_idle(hart);
         if (
             !init_shell_baseline(
                 context,
@@ -223,6 +293,7 @@ bool init_shell_test_process_report(
         return true;
     }
     if (frame->a0 == MICROS_INIT_SHELL_REPORT_FINAL) {
+        init_shell_wait_other_harts_idle(hart);
         if (!init_shell_final(context, process)
 #ifdef MICROS_BUILD_MFS_ROOT
             || !context->file_leaves_checked

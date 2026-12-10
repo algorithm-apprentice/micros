@@ -15,19 +15,19 @@ micros_riscv_activate_sv39:
 .size micros_riscv_activate_sv39, . - micros_riscv_activate_sv39
 
 .balign 4
-.globl micros_riscv_publish_page_table
-.type micros_riscv_publish_page_table, @function
-micros_riscv_publish_page_table:
+.globl micros_riscv_local_sfence_vma
+.type micros_riscv_local_sfence_vma, @function
+micros_riscv_local_sfence_vma:
     fence rw, rw
     sfence.vma x0, x0
     ret
-.size micros_riscv_publish_page_table, . - micros_riscv_publish_page_table
+.size micros_riscv_local_sfence_vma, . - micros_riscv_local_sfence_vma
 
 .balign 4
-.globl micros_riscv_publish_page_table_address
-.type micros_riscv_publish_page_table_address, @function
-micros_riscv_publish_page_table_address:
+.globl micros_riscv_local_sfence_vma_address
+.type micros_riscv_local_sfence_vma_address, @function
+micros_riscv_local_sfence_vma_address:
     fence rw, rw
     sfence.vma a0, x0
     ret
-.size micros_riscv_publish_page_table_address, . - micros_riscv_publish_page_table_address
+.size micros_riscv_local_sfence_vma_address, . - micros_riscv_local_sfence_vma_address

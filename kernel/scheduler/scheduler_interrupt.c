@@ -19,7 +19,7 @@ enum micros_scheduler_error micros_scheduler_user_trap_enter(
         scheduler_runtime_state();
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        micros_kernel_object_runtime_hart_handle(hart);
     enum micros_kernel_object_error error;
 
     if (
@@ -32,6 +32,7 @@ enum micros_scheduler_error micros_scheduler_user_trap_enter(
     }
     if (
         (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+        || hart_handle.generation == 0U
         || hart != &objects->harts[hart_handle.slot]
     ) {
         return MICROS_SCHEDULER_ERROR_STATE;
@@ -81,7 +82,10 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
         struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
 
         micros_bootstrap_runtime_check_deadline(now);
-        if (objects != NULL) {
+        if (
+            objects != NULL
+            && hart == micros_kernel_object_runtime_boot_hart()
+        ) {
             micros_load_accounting_on_tick(
                 micros_load_accounting_runtime_state(),
                 objects,
@@ -89,7 +93,10 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
             );
         }
     }
-    if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
+    if (
+        timer_result == MICROS_TIMER_INTERRUPT_HANDLED
+        && hart == micros_kernel_object_runtime_boot_hart()
+    ) {
         micros_sched_control_note_user_timer_tick();
     }
     return error;
@@ -104,10 +111,15 @@ micros_scheduler_enter_supervisor_interrupt(
         scheduler_runtime_state();
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        micros_kernel_object_runtime_hart_handle(hart);
     enum micros_kernel_object_error error;
 
-    if (!runtime->scheduler_initialized || objects == NULL || hart == NULL) {
+    if (
+        !runtime->scheduler_initialized
+        || objects == NULL
+        || hart == NULL
+        || hart_handle.generation == 0U
+    ) {
         return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
     }
     if (
@@ -153,7 +165,10 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
 
         micros_bootstrap_runtime_check_deadline(now);
         /* Sample runnable count BEFORE waking sleeping timers/alarms so idle ticks record 0. */
-        if (objects != NULL) {
+        if (
+            objects != NULL
+            && hart == micros_kernel_object_runtime_boot_hart()
+        ) {
             micros_load_accounting_on_tick(
                 micros_load_accounting_runtime_state(),
                 objects,
@@ -163,7 +178,9 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
     }
     if (timer_result == MICROS_TIMER_INTERRUPT_HANDLED) {
         hart->reschedule_pending = true;
-        micros_sched_control_runtime_timer_tick();
+        if (hart == micros_kernel_object_runtime_boot_hart()) {
+            micros_sched_control_runtime_timer_tick();
+        }
         micros_pm_control_runtime_check_timer(riscv_read_time());
         micros_ipc_filter_runtime_check_alarms(riscv_read_time());
 #ifdef MICROS_BUILD_SCHEDULER_TEST

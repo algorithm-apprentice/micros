@@ -121,4 +121,12 @@ enum micros_syscall_abi_result micros_sched_control_authorize_load_query(
     struct micros_process_handle caller_process
 );
 
+bool micros_sched_control_can_quiesce_target(
+    const struct micros_sched_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    struct micros_process_handle caller_process,
+    micros_endpoint_t target_endpoint
+);
+
 #endif

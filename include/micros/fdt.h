@@ -10,6 +10,7 @@ enum {
     MICROS_FDT_MAX_MEMORY_RANGES = 16,
     MICROS_FDT_MAX_RESERVATION_RANGES = 32,
     MICROS_FDT_MAX_RESERVED_MEMORY_RANGES = 32,
+    MICROS_FDT_MAX_CPUS = 8,
 };
 
 struct micros_fdt_range {
@@ -29,6 +30,8 @@ struct micros_fdt_memory_map {
         reservation_ranges[MICROS_FDT_MAX_RESERVATION_RANGES];
     struct micros_fdt_range
         reserved_memory_ranges[MICROS_FDT_MAX_RESERVED_MEMORY_RANGES];
+    size_t cpu_count;
+    uint64_t cpu_hart_ids[MICROS_FDT_MAX_CPUS];
 };
 
 enum micros_fdt_error {

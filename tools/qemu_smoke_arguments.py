@@ -102,6 +102,12 @@ def _add_execution_arguments(
         type=Path,
         help="Optional raw disk image path attached as a QEMU virtio-blk-device",
     )
+    parser.add_argument(
+        "--smp",
+        type=int,
+        default=1,
+        help="Number of RISC-V64 harts passed to QEMU -smp (1..8, default: 1)",
+    )
 
 
 def _add_platform_report_arguments(
@@ -474,4 +480,6 @@ def parse_arguments(argv):
     )
     if arguments.report_transcript and len(arguments.memory) != 1:
         parser.error("--report-transcript requires exactly one memory size")
+    if arguments.smp < 1 or arguments.smp > 8:
+        parser.error("--smp must be between 1 and 8")
     return arguments

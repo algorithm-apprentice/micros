@@ -71,6 +71,7 @@ static enum micros_kernel_object_error validate_hart_accounting(
     }
     if (
         hart->reschedule_pending
+        && objects->registered_hart_count == 1
         && !scheduler_core_hart_has_assigned_thread(objects, hart_handle)
     ) {
         return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;

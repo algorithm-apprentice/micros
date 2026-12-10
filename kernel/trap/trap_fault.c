@@ -29,7 +29,7 @@ void trap_fail_active_bootstrap_service_trap(
         )
         || micros_hart_current_thread(
             micros_kernel_object_runtime_registry(),
-            micros_kernel_object_runtime_boot_hart_handle(),
+            micros_kernel_object_runtime_hart_handle(hart),
             &current
         ) != MICROS_KERNEL_OBJECT_OK
     ) {
@@ -85,6 +85,7 @@ void trap_record_tty_owner_failure(void)
 }
 
 static bool trap_vm_fault_is_current(
+    struct micros_hart *hart,
     struct micros_trap_frame *frame,
     uint64_t cause_code,
     const struct micros_vm_handoff_state *handoff,
@@ -103,7 +104,7 @@ static bool trap_vm_fault_is_current(
         )
         || micros_hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            micros_kernel_object_runtime_hart_handle(hart),
             current
         ) != MICROS_KERNEL_OBJECT_OK
         || current->slot != handoff->thread.slot
@@ -279,7 +280,7 @@ bool trap_handle_vm_self_fault(
     enum micros_vm_self_fault_action action;
 
     if (!trap_vm_fault_is_current(
-        frame, cause_code, handoff, objects, &current
+        hart, frame, cause_code, handoff, objects, &current
     )) {
         return false;
     }

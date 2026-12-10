@@ -35,7 +35,7 @@ def resolve_symbol_address(nm, kernel, symbol):
     return parse_nm_symbol_address(completed.stdout, symbol)
 
 
-def build_qemu_command(*, qemu, kernel, memory="128M", virtio_blk_drive=None):
+def build_qemu_command(*, qemu, kernel, memory="128M", virtio_blk_drive=None, smp=1):
     command = [
         qemu,
         "-machine",
@@ -43,7 +43,7 @@ def build_qemu_command(*, qemu, kernel, memory="128M", virtio_blk_drive=None):
         "-cpu",
         "rv64",
         "-smp",
-        "1",
+        str(smp),
         "-m",
         memory,
         "-display",

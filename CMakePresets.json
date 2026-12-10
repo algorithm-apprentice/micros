@@ -396,6 +396,15 @@
       }
     },
     {
+      "name": "riscv64-smp-test",
+      "displayName": "RISC-V 64 4-hart SMP parallel execution, TLB shootdown, and cross-hart signal test",
+      "inherits": "riscv64-shell-test",
+      "binaryDir": "${sourceDir}/build/riscv64-smp-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SMP_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-posix-libc-test",
       "displayName": "RISC-V 64 public POSIX headers and libc integration test",
       "inherits": "riscv64-shell-test",
@@ -1148,6 +1157,11 @@
       "name": "test-qemu-sysinfo",
       "configurePreset": "riscv64-sysinfo-test",
       "targets": ["test-qemu-sysinfo"]
+    },
+    {
+      "name": "test-qemu-smp",
+      "configurePreset": "riscv64-smp-test",
+      "targets": ["test-qemu-smp"]
     },
     {
       "name": "test-qemu-posix-libc",
@@ -2064,6 +2078,13 @@
       "steps": [
         { "type": "configure", "name": "riscv64-sysinfo-test" },
         { "type": "build", "name": "test-qemu-sysinfo" }
+      ]
+    },
+    {
+      "name": "test-qemu-smp",
+      "steps": [
+        { "type": "configure", "name": "riscv64-smp-test" },
+        { "type": "build", "name": "test-qemu-smp" }
       ]
     },
     {

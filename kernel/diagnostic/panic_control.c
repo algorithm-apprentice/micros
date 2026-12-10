@@ -5,13 +5,29 @@
 #include "kernel/diagnostic/panic_control_core.h"
 
 static struct micros_panic_control panic_control;
+static uintptr_t panic_owner_token;
 
 bool micros_panic_claim_first(void)
 {
     enum micros_panic_enter_result result;
+    uintptr_t self_token = riscv_read_tp() | (uintptr_t)1U;
+    uintptr_t expected = 0U;
 
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
+    if (!__atomic_compare_exchange_n(
+            &panic_owner_token,
+            &expected,
+            self_token,
+            false,
+            __ATOMIC_ACQ_REL,
+            __ATOMIC_ACQUIRE
+        )) {
+        if (expected != self_token) {
+            micros_panic_halt();
+        }
+        return false;
+    }
     result = micros_panic_control_enter(&panic_control);
     if (result == MICROS_PANIC_ENTRY_INVARIANT) {
         micros_panic_halt();
