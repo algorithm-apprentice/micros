@@ -440,15 +440,16 @@ ADRs, real `include/posix/` headers and declared symbols, matching `<unistd.h>`
 workflows, zero private-header leaks across pure-POSIX targets, and honest
 ADR-0081 classification (`SOM-28` cannot claim complete conformance while any
 `not_yet_implemented` mandatory Base row or option `subprofile_gaps` remain).
-Unimplemented mandatory Base surfaces (`NYI-16`, remaining after
-closing `NYI-01`..`NYI-08`, `NYI-07b`, and `NYI-10`..`NYI-15`), unclaimed
-optional/XSI option groups, normative ISO C conditional surfaces, and future
-platform extensions are enumerated separately rather than hidden.
+With all mandatory Base gaps closed (`NYI-01`..`NYI-16`), zero
+`not_yet_implemented` rows remain (`conformance_scope: "posix_2024_complete"`,
+`SOM-28: "complete"`), while unclaimed optional/XSI option groups, normative
+ISO C conditional surfaces, and future platform extensions remain enumerated
+explicitly rather than hidden.
 
 The unchanged representative C17 workload (`tests/qemu/posix_conformance_workload.c`)
 executes identically under host ASan/UBSan (`posix-conformance-workload`) and
-RISC-V64 QEMU (`test-qemu-posix-conformance`), verifying the POSIX.1-2024
-subprofile baseline alongside the
+RISC-V64 QEMU (`test-qemu-posix-conformance`), verifying POSIX.1-2024
+conformance alongside the
 [staged-omission manifest](research/posix-staged-omission-manifest.md).
 
 ## Machine-readable output
