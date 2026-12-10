@@ -30,6 +30,19 @@ enum pthread_slot_state {
 
 _Static_assert(sizeof(pthread_once_t) == 8, "pthread_once_t must be 8 bytes per ADR-0177");
 
+enum {
+    PT_FWD_SIGINFO_SLOTS = 4,
+    PT_FWD_SIGINFO_WRITING = 0x40000000,
+};
+
+struct pt_fwd_siginfo {
+    uint32_t state;
+    int32_t si_code;
+    int32_t si_pid;
+    uint32_t si_uid;
+    uint64_t si_value;
+};
+
 struct micros_pthread_tcb {
     enum pthread_slot_state state;
     uint32_t generation;
@@ -41,6 +54,7 @@ struct micros_pthread_tcb {
     volatile sig_atomic_t sig_epoch;
     sigset_t sig_mask;
     sigset_t sig_pending;
+    struct pt_fwd_siginfo fwd_info[PT_FWD_SIGINFO_SLOTS];
     bool detached;
     bool joiner_active;
     bool stack_owned;
@@ -234,6 +248,56 @@ static void pt_wake_thread_event(struct micros_pthread_tcb *t)
     }
 }
 
+static void pt_stash_fwd_siginfo(
+    struct micros_pthread_tcb *target,
+    int signo,
+    const struct micros_signal_frame *frame
+)
+{
+    if (target == NULL || frame == NULL || signo < 1 || signo >= NSIG) {
+        return;
+    }
+    for (uint32_t i = 0; i < PT_FWD_SIGINFO_SLOTS; ++i) {
+        uint32_t expected = 0U;
+
+        if (__atomic_compare_exchange_n(
+                &target->fwd_info[i].state,
+                &expected,
+                PT_FWD_SIGINFO_WRITING,
+                false,
+                __ATOMIC_ACQUIRE,
+                __ATOMIC_RELAXED
+            )) {
+            target->fwd_info[i].si_code = frame->si_code;
+            target->fwd_info[i].si_pid = (int32_t)frame->si_pid;
+            target->fwd_info[i].si_uid = frame->si_uid;
+            target->fwd_info[i].si_value = frame->si_value;
+            __atomic_store_n(&target->fwd_info[i].state, (uint32_t)signo, __ATOMIC_RELEASE);
+            return;
+        }
+    }
+}
+
+static bool pt_take_fwd_siginfo(struct micros_pthread_tcb *self, int signo, siginfo_t *out)
+{
+    if (self == NULL || out == NULL || signo < 1 || signo >= NSIG) {
+        return false;
+    }
+    for (uint32_t i = 0; i < PT_FWD_SIGINFO_SLOTS; ++i) {
+        if (__atomic_load_n(&self->fwd_info[i].state, __ATOMIC_ACQUIRE) == (uint32_t)signo) {
+            memset(out, 0, sizeof(*out));
+            out->si_signo = signo;
+            out->si_code = self->fwd_info[i].si_code;
+            out->si_pid = (pid_t)self->fwd_info[i].si_pid;
+            out->si_uid = (uid_t)self->fwd_info[i].si_uid;
+            out->si_value.sival_ptr = (void *)(uintptr_t)self->fwd_info[i].si_value;
+            __atomic_store_n(&self->fwd_info[i].state, 0U, __ATOMIC_RELEASE);
+            return true;
+        }
+    }
+    return false;
+}
+
 static void pt_deliver_pending_signals(void)
 {
     struct micros_pthread_tcb *self = pt_self();
@@ -266,7 +330,10 @@ static void pt_deliver_pending_signals(void)
         if ((old & bit) == 0U) {
             continue;
         }
-        if (!micros_posix_signal_dispatch_user(sig)) {
+        siginfo_t fwd_info;
+        const siginfo_t *fwd_ptr = pt_take_fwd_siginfo(self, sig, &fwd_info) ? &fwd_info : NULL;
+
+        if (!micros_posix_signal_dispatch_user(sig, fwd_ptr)) {
             struct micros_application_pm_result pm_res = {0};
 
             (void)micros_application_kill((uint64_t)getpid(), (uint32_t)sig, &pm_res);
@@ -323,7 +390,7 @@ static uint64_t pt_thread_key_hook(void)
     return (uint64_t)self->id;
 }
 
-static bool pt_sig_accept_or_forward_hook(int signo)
+static bool pt_sig_accept_or_forward_hook(int signo, const struct micros_signal_frame *frame)
 {
     struct micros_pthread_tcb *self = pt_self();
     struct micros_pthread_tcb *slots = __atomic_load_n(&pthread_slots, __ATOMIC_ACQUIRE);
@@ -347,12 +414,14 @@ static bool pt_sig_accept_or_forward_hook(int signo)
                 && __atomic_load_n(&cand->kernel_token, __ATOMIC_ACQUIRE) != 0U
                 && (__atomic_load_n(&cand->sig_mask, __ATOMIC_ACQUIRE) & bit) == 0U
             ) {
+                pt_stash_fwd_siginfo(cand, signo, frame);
                 __atomic_fetch_or(&cand->sig_pending, bit, __ATOMIC_ACQ_REL);
                 pt_wake_thread_event(cand);
                 return false;
             }
         }
     }
+    pt_stash_fwd_siginfo(self, signo, frame);
     __atomic_fetch_or(&self->sig_pending, bit, __ATOMIC_ACQ_REL);
     return false;
 }
@@ -671,6 +740,7 @@ static void pt_atfork_child_hook(bool run_handlers)
         }
         self->joiner_active = false;
         self->sig_pending = 0U;
+        memset(self->fwd_info, 0, sizeof(self->fwd_info));
         self->client_busy = 0U;
         self->kernel_alive = 1U;
         if (micros_runtime_thread_self(&sinfo) == MICROS_SYSCALL_ABI_OK) {
@@ -731,11 +801,17 @@ static int pt_consume_local_pending(sigset_t wait_set, siginfo_t *info_out)
                     break;
                 }
                 if (info_out != NULL) {
-                    memset(info_out, 0, sizeof(*info_out));
-                    info_out->si_signo = s;
-                    info_out->si_code = SI_USER;
-                    info_out->si_pid = getpid();
-                    info_out->si_uid = getuid();
+                    if (!pt_take_fwd_siginfo(self, s, info_out)) {
+                        memset(info_out, 0, sizeof(*info_out));
+                        info_out->si_signo = s;
+                        info_out->si_code = SI_USER;
+                        info_out->si_pid = getpid();
+                        info_out->si_uid = getuid();
+                    }
+                } else {
+                    siginfo_t discard;
+
+                    (void)pt_take_fwd_siginfo(self, s, &discard);
                 }
                 return s;
             }

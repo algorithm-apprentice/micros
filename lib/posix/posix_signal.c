@@ -18,7 +18,7 @@ struct sig_handler_slot {
 
 static struct sig_handler_slot sig_table[NSIG];
 
-bool micros_posix_signal_dispatch_user(int signum)
+bool micros_posix_signal_dispatch_user(int signum, const siginfo_t *fwd_info)
 {
     if (signum < 1 || signum >= NSIG) {
         return false;
@@ -60,6 +60,9 @@ bool micros_posix_signal_dispatch_user(int signum)
     if (is_siginfo) {
         siginfo_t info = {0};
 
+        if (fwd_info != NULL) {
+            info = *fwd_info;
+        }
         info.si_signo = signum;
         slot.fn.sigaction_fn(signum, &info, NULL);
     } else {
@@ -80,7 +83,7 @@ static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *
         if (
             micros_posix_pthread_hooks != NULL
             && micros_posix_pthread_hooks->sig_accept_or_forward != NULL
-            && !micros_posix_pthread_hooks->sig_accept_or_forward((int)signo)
+            && !micros_posix_pthread_hooks->sig_accept_or_forward((int)signo, frame)
         ) {
             errno = saved_errno;
             return;

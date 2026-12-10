@@ -39,7 +39,7 @@ struct micros_posix_pthread_hooks {
     void (*atfork_parent)(void);
     void (*atfork_child)(bool run_handlers);
     int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
-    bool (*sig_accept_or_forward)(int signo);
+    bool (*sig_accept_or_forward)(int signo, const struct micros_signal_frame *frame);
     void (*deliver_pending_signals)(void);
     sigset_t (*sigpending_hook)(void);
     int (*sigwait_hook)(
@@ -81,7 +81,7 @@ struct micros_fenv_state;
 struct micros_fenv_state *micros_posix_fenv_current(void);
 
 void micros_posix_testcancel_if_active(void);
-bool micros_posix_signal_dispatch_user(int signum);
+bool micros_posix_signal_dispatch_user(int signum, const siginfo_t *fwd_info);
 int micros_posix_raw_clock_nanosleep(
     clockid_t clockid,
     int flags,
