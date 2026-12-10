@@ -149,4 +149,29 @@ bool micros_posix_stdio_wide_state(
     uint32_t *write_flag_out
 );
 
+enum {
+    MICROS_STDIO_OPEN_READ = 0x02U,
+    MICROS_STDIO_OPEN_WRITE = 0x04U,
+    MICROS_STDIO_OPEN_APPEND = 0x80U,
+};
+
+struct micros_stdio_backend {
+    ssize_t (*read)(void *ctx, uint8_t *dst, size_t len);
+    ssize_t (*write)(void *ctx, const uint8_t *src, size_t len);
+    off_t (*seek)(void *ctx, off_t offset, int whence);
+    int (*flush)(void *ctx);
+    int (*close)(void *ctx);
+};
+
+struct __micros_file *micros_posix_stdio_open_backend(
+    uint32_t open_flags,
+    int8_t initial_orient,
+    const struct micros_stdio_backend *backend,
+    void *backend_ctx
+);
+bool micros_posix_stdio_is_readable_unlocked(struct __micros_file *stream);
+void micros_posix_stdio_set_err_unlocked(struct __micros_file *stream);
+void micros_posix_stdio_set_byte_orient_unlocked(struct __micros_file *stream);
+int micros_posix_stdio_ungetc_unlocked(int c, struct __micros_file *stream);
+
 #endif

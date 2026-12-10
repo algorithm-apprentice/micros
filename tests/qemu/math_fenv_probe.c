@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fenv.h>
+#include <locale.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -7,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #pragma STDC FENV_ACCESS ON
 
@@ -229,6 +231,153 @@ static int check_strtod_and_printf(void)
     }
     if (snprintf(buf, sizeof(buf), "%.2Lf %d", 3.25L, 77) != 7 || strcmp(buf, "3.25 77") != 0) {
         return 71;
+    }
+
+    /* RV64 soft-float scanf (%f/%lf/%Lf/%a + ERANGE) and UTF-8 %ls/%l[...]/EILSEQ */
+    {
+        float sf = 0.0f;
+        double sd = 0.0;
+        long double sld = 0.0L;
+        wchar_t ws[16] = {0};
+        char bad_u8[4] = "\xff\xfe";
+        FILE *fp;
+
+        if (sscanf(" -2.5 3.25 0x1.8p+1", "%f %lf %La", &sf, &sd, &sld) != 3
+            || sf != -2.5f || sd != 3.25 || sld != 3.0L) {
+            return 72;
+        }
+        errno = 0;
+        if (sscanf("1e500", "%lf", &sd) != 1 || !isinf(sd) || errno != ERANGE) {
+            return 73;
+        }
+        if (setlocale(LC_CTYPE, "C.UTF-8") == NULL) {
+            return 74;
+        }
+        if (sscanf("caf\xc3\xa9", "%4ls", ws) != 1 || wcscmp(ws, L"caf\x00e9") != 0) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 75;
+        }
+        if (sscanf("caf\xc3\xa8", "%l[caf\xc3\xa9]", ws) != 1 || wcscmp(ws, L"caf") != 0) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 76;
+        }
+        if (sscanf("\xc3\xa8\xc3\xa9", "%l[^\xc3\xa9]", ws) != 1 || wcscmp(ws, L"\x00e8") != 0) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 77;
+        }
+        fp = fmemopen(bad_u8, 2, "r");
+        if (fp == NULL) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 78;
+        }
+        errno = 0;
+        if (fscanf(fp, "%ls", ws) != EOF || errno != EILSEQ || !ferror(fp)) {
+            fclose(fp);
+            (void)setlocale(LC_CTYPE, "C");
+            return 79;
+        }
+        fclose(fp);
+        (void)setlocale(LC_CTYPE, "C");
+    }
+
+    /* getdelim growth >128B, *lineptr!=NULL && *n==0, stale ferror, vfscanf errors, EMFILE */
+    {
+        char big[200];
+        FILE *fp;
+        char *line = NULL;
+        size_t cap = 0;
+        int dummy = 0;
+
+        memset(big, 'x', 180);
+        big[180] = '\n';
+        memcpy(big + 181, "end", 3);
+        fp = fmemopen(big, 184, "r");
+        if (fp == NULL) return 80;
+        errno = 0;
+        if (getdelim(NULL, &cap, '\n', fp) != -1 || errno != EINVAL) {
+            fclose(fp);
+            return 81;
+        }
+        line = (char *)malloc(4);
+        cap = 0;
+        if (line == NULL || getline(&line, &cap, fp) != 181 || cap < 182
+            || line[0] != 'x' || line[180] != '\n' || line[181] != '\0') {
+            free(line);
+            fclose(fp);
+            return 82;
+        }
+        if (fputc('z', fp) != EOF || !ferror(fp)
+            || getline(&line, &cap, fp) != 3 || strcmp(line, "end") != 0 || !ferror(fp)) {
+            free(line);
+            fclose(fp);
+            return 83;
+        }
+        free(line);
+        fclose(fp);
+
+        fp = fmemopen(big, 4, "r");
+        if (fp == NULL || fwide(fp, 0) != 0 || fscanf(fp, "") != 0 || fwide(fp, 0) >= 0) {
+            if (fp != NULL) fclose(fp);
+            return 84;
+        }
+        fclose(fp);
+        {
+            char *mb = NULL;
+            size_t ms = 0;
+
+            fp = open_memstream(&mb, &ms);
+            if (fp == NULL || fwide(fp, 0) >= 0) {
+                if (fp != NULL) fclose(fp);
+                free(mb);
+                return 84;
+            }
+            fclose(fp);
+            free(mb);
+        }
+
+        fp = fmemopen(big, 8, "w");
+        if (fp == NULL) return 85;
+        errno = 0;
+        if (fscanf(fp, "%d", &dummy) != EOF || errno != EBADF || !ferror(fp)) {
+            fclose(fp);
+            return 86;
+        }
+        clearerr(fp);
+        line = NULL;
+        cap = 0;
+        errno = 0;
+        if (getline(&line, &cap, fp) != -1 || errno != EBADF || !ferror(fp)) {
+            free(line);
+            fclose(fp);
+            return 87;
+        }
+        free(line);
+        fclose(fp);
+    }
+    {
+        FILE *slots[FOPEN_MAX];
+        size_t opened = 0;
+        char dummy[4] = "x";
+        char *sentinel_buf = dummy;
+        size_t sentinel_sz = 777U;
+        FILE *fail_fp;
+
+        memset(slots, 0, sizeof(slots));
+        for (size_t i = 0; i < FOPEN_MAX; ++i) {
+            FILE *s = fmemopen(dummy, 1, "r");
+
+            if (s == NULL) break;
+            slots[opened++] = s;
+        }
+        errno = 0;
+        fail_fp = open_memstream(&sentinel_buf, &sentinel_sz);
+        for (size_t i = 0; i < opened; ++i) {
+            fclose(slots[i]);
+        }
+        if (fail_fp != NULL || errno != EMFILE || sentinel_buf != dummy || sentinel_sz != 777U) {
+            if (fail_fp != NULL) fclose(fail_fp);
+            return 88;
+        }
     }
     return 0;
 }

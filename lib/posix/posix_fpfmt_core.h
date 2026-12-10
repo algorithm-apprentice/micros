@@ -31,8 +31,9 @@ void micros_fpfmt_format_f64(
     void *ctx
 );
 
-/* Pure-integer IEEE binary128 -> binary64 (round-to-nearest-even) for printf %L conversions. */
+/* Pure-integer IEEE binary128 <-> binary64 conversions for printf/scanf %L conversions. */
 uint64_t micros_fpfmt_f128_to_f64_bits(uint64_t lo, uint64_t hi);
+void micros_fpfmt_f64_to_f128_bits(uint64_t bits, uint64_t *lo_out, uint64_t *hi_out);
 
 /*
  * Parse a C17/POSIX floating-point string into IEEE-754 binary64 or binary32 bits
