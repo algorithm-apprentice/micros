@@ -335,36 +335,38 @@ static int dns_query_type(
     struct addrinfo **tail
 )
 {
-    static uint16_t s_txid = 0x4d49U;
-    uint8_t *pkt = (uint8_t *)malloc(512U);
+    static uint32_t s_txid = 0x4d49U;
+    uint8_t *buf = (uint8_t *)malloc(1024U);
 
-    if (pkt == NULL) {
+    if (buf == NULL) {
         return EAI_MEMORY;
     }
+    uint8_t *qbuf = buf;
+    uint8_t *rbuf = buf + 512U;
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
 
     if (fd < 0) {
-        free(pkt);
+        free(buf);
         return EAI_NONAME;
     }
-    uint16_t qid = ++s_txid;
-    memset(pkt, 0, 12U);
-    pkt[0] = (uint8_t)(qid >> 8);
-    pkt[1] = (uint8_t)qid;
-    pkt[2] = 0x01U; /* RD = 1 */
-    pkt[5] = 0x01U; /* QDCOUNT = 1 */
-    size_t qn_len = dns_encode_qname(host, pkt + 12U, 256U);
+    uint16_t qid = (uint16_t)__atomic_add_fetch(&s_txid, 1U, __ATOMIC_RELAXED);
+    memset(qbuf, 0, 12U);
+    qbuf[0] = (uint8_t)(qid >> 8);
+    qbuf[1] = (uint8_t)qid;
+    qbuf[2] = 0x01U; /* RD = 1 */
+    qbuf[5] = 0x01U; /* QDCOUNT = 1 */
+    size_t qn_len = dns_encode_qname(host, qbuf + 12U, 256U);
 
     if (qn_len == 0 || 12U + qn_len + 4U > 512U) {
         (void)close(fd);
-        free(pkt);
+        free(buf);
         return EAI_NONAME;
     }
     size_t qlen = 12U + qn_len;
-    pkt[qlen++] = (uint8_t)(qtype >> 8);
-    pkt[qlen++] = (uint8_t)qtype;
-    pkt[qlen++] = 0U;
-    pkt[qlen++] = 1U; /* QCLASS = IN */
+    qbuf[qlen++] = (uint8_t)(qtype >> 8);
+    qbuf[qlen++] = (uint8_t)qtype;
+    qbuf[qlen++] = 0U;
+    qbuf[qlen++] = 1U; /* QCLASS = IN */
 
     struct sockaddr_in ns;
     memset(&ns, 0, sizeof(ns));
@@ -374,33 +376,42 @@ static int dns_query_type(
 
     ssize_t rlen = -1;
     for (int attempt = 0; attempt < 2; ++attempt) {
-        if (sendto(fd, pkt, qlen, 0, (const struct sockaddr *)&ns, (socklen_t)sizeof(ns)) < 0) {
+        if (sendto(fd, qbuf, qlen, 0, (const struct sockaddr *)&ns, (socklen_t)sizeof(ns)) < 0) {
             break;
         }
         struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
         int pr = poll(&pfd, 1, 500);
 
         if (pr > 0 && (pfd.revents & POLLIN) != 0) {
-            rlen = recvfrom(fd, pkt, 512U, MSG_DONTWAIT, NULL, NULL);
-            if (rlen >= 12 && dns_rd16_be(pkt) == qid && (pkt[2] & 0x80U) != 0U) {
+            struct sockaddr_in from;
+            socklen_t flen = (socklen_t)sizeof(from);
+
+            memset(&from, 0, sizeof(from));
+            rlen = recvfrom(fd, rbuf, 512U, MSG_DONTWAIT, (struct sockaddr *)&from, &flen);
+            if (rlen >= 12
+                && from.sin_family == AF_INET
+                && from.sin_addr.s_addr == ns.sin_addr.s_addr
+                && from.sin_port == ns.sin_port
+                && dns_rd16_be(rbuf) == qid
+                && (rbuf[2] & 0x80U) != 0U) {
                 break;
             }
             rlen = -1;
         }
     }
     (void)close(fd);
-    if (rlen < 12 || (pkt[3] & 0x0fU) != 0U) {
-        free(pkt);
+    if (rlen < 12 || (rbuf[3] & 0x0fU) != 0U) {
+        free(buf);
         return EAI_NONAME;
     }
     size_t len = (size_t)rlen;
-    uint16_t qdcount = dns_rd16_be(pkt + 4);
-    uint16_t ancount = dns_rd16_be(pkt + 6);
+    uint16_t qdcount = dns_rd16_be(rbuf + 4);
+    uint16_t ancount = dns_rd16_be(rbuf + 6);
     size_t off = 12U;
 
     for (uint16_t i = 0; i < qdcount; ++i) {
-        if (!dns_skip_name(pkt, len, &off) || off + 4U > len) {
-            free(pkt);
+        if (!dns_skip_name(rbuf, len, &off) || off + 4U > len) {
+            free(buf);
             return EAI_NONAME;
         }
         off += 4U;
@@ -408,12 +419,12 @@ static int dns_query_type(
     int found = 0;
 
     for (uint16_t i = 0; i < ancount; ++i) {
-        if (!dns_skip_name(pkt, len, &off) || off + 10U > len) {
+        if (!dns_skip_name(rbuf, len, &off) || off + 10U > len) {
             break;
         }
-        uint16_t rtype = dns_rd16_be(pkt + off);
-        uint16_t rclass = dns_rd16_be(pkt + off + 2);
-        uint16_t rdlen = dns_rd16_be(pkt + off + 8);
+        uint16_t rtype = dns_rd16_be(rbuf + off);
+        uint16_t rclass = dns_rd16_be(rbuf + off + 2);
+        uint16_t rdlen = dns_rd16_be(rbuf + off + 8);
         off += 10U;
         if (off + rdlen > len) {
             break;
@@ -421,24 +432,24 @@ static int dns_query_type(
         if (rclass == 1U && rtype == 1U && rdlen == 4U && qtype == 1U) {
             uint32_t nbo = 0;
 
-            memcpy(&nbo, pkt + off, 4U);
+            memcpy(&nbo, rbuf + off, 4U);
             struct gai_node *node = gai_alloc_v4(
                 nbo, port_host, socktype, protocol, found == 0 ? canon : NULL
             );
 
             if (node == NULL) {
-                free(pkt);
+                free(buf);
                 return EAI_MEMORY;
             }
             gai_append(head, tail, node);
             ++found;
         } else if (rclass == 1U && rtype == 28U && rdlen == 16U && qtype == 28U) {
             struct gai_node *node = gai_alloc_v6(
-                pkt + off, port_host, socktype, protocol, found == 0 ? canon : NULL
+                rbuf + off, port_host, socktype, protocol, found == 0 ? canon : NULL
             );
 
             if (node == NULL) {
-                free(pkt);
+                free(buf);
                 return EAI_MEMORY;
             }
             gai_append(head, tail, node);
@@ -446,7 +457,7 @@ static int dns_query_type(
         }
         off += rdlen;
     }
-    free(pkt);
+    free(buf);
     return found > 0 ? 0 : EAI_NONAME;
 }
 

@@ -152,28 +152,28 @@ def main(argv=None):
         net_peer = None
         virtio_net_spec = None
         pass_fds = ()
-        if arguments.virtio_net == "peer":
-            net_peer = VirtioNetPeer()
-            net_peer.start()
-            virtio_net_spec = f"fd:{net_peer.qemu_fd}"
-            pass_fds = (net_peer.qemu_fd,)
-        elif arguments.virtio_net == "user":
-            virtio_net_spec = "user"
-        cmd_kwargs = {
-            "qemu": arguments.qemu,
-            "kernel": str(arguments.kernel.resolve()),
-            "memory": memory,
-            "virtio_blk_drive": (
-                str(arguments.virtio_blk_drive.resolve())
-                if arguments.virtio_blk_drive is not None
-                else None
-            ),
-            "smp": arguments.smp,
-        }
-        if virtio_net_spec is not None:
-            cmd_kwargs["virtio_net"] = virtio_net_spec
-        command = build_qemu_command(**cmd_kwargs)
         try:
+            if arguments.virtio_net == "peer":
+                net_peer = VirtioNetPeer()
+                net_peer.start()
+                virtio_net_spec = f"fd:{net_peer.qemu_fd}"
+                pass_fds = (net_peer.qemu_fd,)
+            elif arguments.virtio_net == "user":
+                virtio_net_spec = "user"
+            cmd_kwargs = {
+                "qemu": arguments.qemu,
+                "kernel": str(arguments.kernel.resolve()),
+                "memory": memory,
+                "virtio_blk_drive": (
+                    str(arguments.virtio_blk_drive.resolve())
+                    if arguments.virtio_blk_drive is not None
+                    else None
+                ),
+                "smp": arguments.smp,
+            }
+            if virtio_net_spec is not None:
+                cmd_kwargs["virtio_net"] = virtio_net_spec
+            command = build_qemu_command(**cmd_kwargs)
             run_kwargs = {
                 "serial_input_trigger": arguments.serial_input_trigger,
                 "serial_input": arguments.serial_input,

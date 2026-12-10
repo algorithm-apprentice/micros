@@ -120,7 +120,7 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         struct micros_net_poll_snapshot snap;
 
         micros_net_fill_poll_snapshot(&h->net, &snap);
-        memcpy(h->vfs.state.backend_page, &snap, sizeof(snap));
+        memcpy(h->vfs.state.client_page, &snap, sizeof(snap));
         memset(msg, 0, sizeof(*msg));
         msg->type = MICROS_NET_MESSAGE_RESULT;
         wr32_le(&msg->payload[0], MICROS_NET_PROTOCOL_VERSION);
@@ -157,7 +157,7 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
     case MICROS_NET_SOCK_BIND: {
         struct micros_net_addr addr;
 
-        memcpy(wire, h->vfs.state.backend_page, sizeof(*wire));
+        memcpy(wire, h->vfs.state.client_page, sizeof(*wire));
         wire_to_net(&wire->addr, &addr);
         res = micros_net_socket_bind(&h->net, handle, &addr);
         v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16;
@@ -176,16 +176,20 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         if (res == MICROS_VFS_RESULT_OK && grant != MICROS_GRANT_NONE) {
             memset(wire, 0, sizeof(*wire));
             net_to_wire(&peer, &wire->addr);
-            memcpy(h->vfs.state.backend_page, wire, sizeof(*wire));
+            memcpy(h->vfs.state.client_page, wire, sizeof(*wire));
         }
         v0 = nh;
-        v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, res == MICROS_VFS_RESULT_OK ? nh : handle) << 16;
+        uint16_t lpm = micros_net_socket_poll_mask(&h->net, handle);
+
+        v1 = res == MICROS_VFS_RESULT_OK
+            ? (((uint32_t)micros_net_socket_poll_mask(&h->net, nh) << 16) | lpm)
+            : ((uint32_t)lpm << 16);
         break;
     }
     case MICROS_NET_SOCK_CONNECT: {
         struct micros_net_addr addr;
 
-        memcpy(wire, h->vfs.state.backend_page, sizeof(*wire));
+        memcpy(wire, h->vfs.state.client_page, sizeof(*wire));
         wire_to_net(&wire->addr, &addr);
         res = micros_net_socket_connect(&h->net, &nio, handle, &addr, arg0 != 0U);
         v1 = (uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16;
@@ -196,7 +200,7 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         struct micros_net_addr dst;
         const struct micros_net_addr *dst_ptr = NULL;
 
-        memcpy(h->xfer, h->vfs.state.backend_page, grant_len);
+        memcpy(h->xfer, h->vfs.state.client_page, grant_len);
         if (wire->addr.family != MICROS_VFS_AF_UNSPEC) {
             wire_to_net(&wire->addr, &dst);
             dst_ptr = &dst;
@@ -224,7 +228,7 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
             net_to_wire(&src, &wire->addr);
             wire->data_len = (uint32_t)got;
             wire->flags = oflags;
-            memcpy(h->vfs.state.backend_page, h->xfer, sizeof(*wire) + cb);
+            memcpy(h->vfs.state.client_page, h->xfer, sizeof(*wire) + cb);
         }
         v0 = (uint32_t)got;
         v1 = (oflags & 0xffffU) | ((uint32_t)micros_net_socket_poll_mask(&h->net, handle) << 16);
@@ -245,7 +249,7 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         if (res == MICROS_VFS_RESULT_OK) {
             memset(wire, 0, sizeof(*wire));
             net_to_wire(&addr, &wire->addr);
-            memcpy(h->vfs.state.backend_page, wire, sizeof(*wire));
+            memcpy(h->vfs.state.client_page, wire, sizeof(*wire));
         }
         break;
     }
@@ -256,13 +260,13 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
         res = micros_net_socket_getsockopt(&h->net, handle, arg0, arg1, wire->opt_val, &olen);
         if (res == MICROS_VFS_RESULT_OK) {
             wire->data_len = olen;
-            memcpy(h->vfs.state.backend_page, wire, sizeof(*wire));
+            memcpy(h->vfs.state.client_page, wire, sizeof(*wire));
         }
         v0 = olen;
         break;
     }
     case MICROS_NET_SOCK_SETSOCKOPT:
-        memcpy(wire, h->vfs.state.backend_page, sizeof(*wire));
+        memcpy(wire, h->vfs.state.client_page, sizeof(*wire));
         res = micros_net_socket_setsockopt(&h->net, handle, arg0, arg1, wire->opt_val, wire->data_len);
         break;
     default:
@@ -529,6 +533,75 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     uint32_t unix_fd = act.descriptor;
     CHECK(h.net_calls == net_calls_before);
+
+    /* 4. Review regressions:
+     *    (a) NET socket ops + notification wakeups while TTY holds backend_page
+     *    (b) RECV with max_fds > 0 (recvmsg with msg_control) + bad write grant non-destructive
+     *    (c) CREATE rejects proto > 255 with PROTO_NO_SUPPORT */
+    req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+    req.source = p1;
+    req.descriptor = MICROS_VFS_AF_INET;
+    req.command = MICROS_VFS_SOCKET_CREATE;
+    req.argument = MICROS_VFS_SOCK_STREAM | (UINT32_C(256) << 16);
+    CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_PROTO_NO_SUPPORT);
+
+    /* Start a real pending async TTY console read from p3 that retains state->backend_page */
+    micros_endpoint_t p3 = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 11U);
+    uint8_t tty_buf[16];
+    micros_grant_t tty_grant = MICROS_GRANT_NONE;
+
+    CHECK(micros_vfs_attach_console(&h.vfs.state, p3, 0, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+    memset(tty_buf, 0, sizeof(tty_buf));
+    CHECK(add_grant(&h, p3, tty_buf, sizeof(tty_buf), MICROS_GRANT_PERMISSION_WRITE, &tty_grant));
+    req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_READ);
+    req.source = p3;
+    req.descriptor = 0U; /* stdin console */
+    req.grant = tty_grant;
+    req.count = sizeof(tty_buf);
+    CHECK(vfs_dispatch(&h, &req, &act) && !act.active);
+    CHECK(h.vfs.state.backend_page_owner == MICROS_VFS_PAGE_TTY_READ);
+    h.vfs.state.backend_page[0] = 0xA5U;
+
+    static const uint8_t msg2[] = "tty-live";
+    CHECK(add_grant(&h, p2, msg2, 8U, MICROS_GRANT_PERMISSION_READ, &g));
+    req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_WRITE);
+    req.source = p2;
+    req.descriptor = cli_fd;
+    req.grant = g;
+    req.count = 8U;
+    CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 8U);
+    CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+
+    /* Pre-validated bad (READ-only) write grant on RECV must fail GRANT without consuming "tty-live"! */
+    memset(buf, 0, sizeof(buf));
+    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 16U, MICROS_GRANT_PERMISSION_READ, &g));
+    req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+    req.source = p1;
+    req.descriptor = acc_fd;
+    req.command = MICROS_VFS_SOCKET_RECV;
+    req.argument = MICROS_VFS_MSG_DONTWAIT | (UINT32_C(4) << 16); /* max_fds = 4 (recvmsg) */
+    req.grant = g;
+    req.count = (uint32_t)(sizeof(*sw) + 16U);
+    CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_GRANT);
+    CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+
+    /* Valid WRITE grant with max_fds = 4 still reads intact "tty-live" and leaves backend_page untouched! */
+    memset(buf, 0, sizeof(buf));
+    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 16U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    req.grant = g;
+    CHECK(vfs_dispatch(&h, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 8U);
+    memcpy(buf, vfs_test_fixture_application_bytes(&h.vfs.fixture, g), sizeof(*sw) + 8U);
+    CHECK(memcmp(buf + sizeof(*sw), "tty-live", 8U) == 0);
+    CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
+    CHECK(micros_vfs_handle_net_notification(&h.vfs.state, &h.io) == MICROS_VFS_CORE_OK);
+    CHECK(h.vfs.state.backend_page_owner == MICROS_VFS_PAGE_TTY_READ
+          && h.vfs.state.backend_page[0] == 0xA5U);
+
+    /* Detach p3 cleanly (cancels pending TTY read and releases backend_page) */
+    CHECK(micros_vfs_detach(&h.vfs.state, p3, &h.io, &trusted) == MICROS_VFS_CORE_OK
+          && trusted == MICROS_VFS_TRUSTED_OK);
+    CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, tty_grant));
 
     /* Close all descriptors and validate VFS invariants */
     uint32_t p1_fds[4] = { srv_fd, acc_fd, raw_fd, unix_fd };

@@ -91,8 +91,14 @@ void net_ipv4_rx(
             && ipv4_on_link(state, dst_be));
 
     if (!net_ipv4_is_local(state, dst_be) && !is_bcast) {
-        /* Allow DHCP replies while DHCP client is unbound. */
-        if (!(state->dhcp.phase != MICROS_DHCP_IDLE && proto == MICROS_VFS_IPPROTO_UDP)) {
+        /* Allow DHCP replies only while DHCP client is actively negotiating a lease. */
+        if (
+            !(
+                (state->dhcp.phase == MICROS_DHCP_SELECTING
+                 || state->dhcp.phase == MICROS_DHCP_REQUESTING)
+                && proto == MICROS_VFS_IPPROTO_UDP
+            )
+        ) {
             return;
         }
     }

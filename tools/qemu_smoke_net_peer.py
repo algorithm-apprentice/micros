@@ -138,14 +138,20 @@ class VirtioNetPeer:
         self._send_eth(dst_mac, ETH_IPV4, bytes(hdr) + payload)
 
     def _send_ipv6(
-        self, dst_mac: bytes, src_ip: bytes, dst_ip: bytes, next_hdr: int, payload: bytes
+        self,
+        dst_mac: bytes,
+        src_ip: bytes,
+        dst_ip: bytes,
+        next_hdr: int,
+        payload: bytes,
+        hop_limit: int = 64,
     ) -> None:
         hdr = struct.pack(
             "!IHBB16s16s",
             0x60000000,
             len(payload),
             next_hdr,
-            64,
+            hop_limit,
             src_ip,
             dst_ip,
         )
@@ -489,7 +495,7 @@ class VirtioNetPeer:
                     )
                     csum = ipv6_l4_checksum(target, src_ip, 58, bytes(na))
                     struct.pack_into("!H", na, 2, csum)
-                    self._send_ipv6(src_mac, target, src_ip, 58, bytes(na))
+                    self._send_ipv6(src_mac, target, src_ip, 58, bytes(na), hop_limit=255)
                     self.stats["ndp_replies"] += 1
             elif itype == 128 and payload[1] == 0 and dst_ip == PEER_IPV6:
                 reply = bytearray(payload)

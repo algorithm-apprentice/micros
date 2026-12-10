@@ -88,6 +88,7 @@ enum micros_virtio_net_rx_status {
 
 struct micros_virtio_net_device {
     bool initialized;
+    bool has_status;
     uint32_t slot_index;
     uintptr_t mmio_base;
     struct micros_net_device_info info;

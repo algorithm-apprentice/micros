@@ -118,7 +118,7 @@ void net_ipv6_rx(
     }
     const uint8_t *payload = pkt + 40;
 
-    net_raw_rx_v6(state, src, next_hdr, payload, payload_len);
+    net_raw_rx_v6(state, src, dst, next_hdr, payload, payload_len);
 
     switch (next_hdr) {
     case MICROS_VFS_IPPROTO_ICMPV6:

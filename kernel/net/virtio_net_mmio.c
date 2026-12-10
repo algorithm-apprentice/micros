@@ -242,6 +242,8 @@ static bool vnet_init_slot(
         dma->rx_avail.ring[i] = i;
     }
     dma->rx_avail.idx = MICROS_VIRTIO_NET_RX_QUEUE_SIZE;
+    /* TX completions are polled synchronously; suppress TX IRQs so they never race RX IRQs. */
+    dma->tx_avail.flags = 1U;
 
     if (
         !vnet_setup_queue(
@@ -277,6 +279,7 @@ static bool vnet_init_slot(
     ops->fence(ops->context);
 
     device->initialized = true;
+    device->has_status = (drv_lo & MICROS_VIRTIO_NET_F_STATUS) != 0U;
     device->slot_index = slot_index;
     device->mmio_base = base;
     device->dma = dma;
@@ -397,7 +400,6 @@ bool micros_virtio_net_transmit(
 
             ops->fence(ops->context);
             used_id = used->ring[prev_used % MICROS_VIRTIO_NET_TX_QUEUE_SIZE].id;
-            vnet_ack_isr(device, ops);
             if (used_id != 0U) {
                 vnet_fail_closed(device, ops);
                 return false;
@@ -512,7 +514,7 @@ uint32_t micros_virtio_net_read_link_flags(
             ops,
             device->mmio_base,
             (device->info.flags & MICROS_NET_INFO_FLAG_HAS_MAC) != 0U,
-            true,
+            device->has_status,
             ignored_mac,
             &flags
         )

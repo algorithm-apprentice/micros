@@ -184,7 +184,9 @@ static void fake_write32(void *ctx, uintptr_t base, uint32_t off, uint32_t val)
                 dev->inject_bad_tx_id ? 7U : (uint32_t)did;
             used->ring[used->idx % MICROS_VIRTIO_NET_TX_QUEUE_SIZE].len = 0U;
             used->idx = (uint16_t)(used->idx + 1U);
-            dev->isr |= 1U;
+            if ((avail->flags & 1U) == 0U) {
+                dev->isr |= 1U;
+            }
         }
         break;
     default:
@@ -334,6 +336,7 @@ int main(void)
     CHECK(info.irq_source == 3U);
     CHECK(memcmp(info.mac, dev.mac, 6U) == 0);
     CHECK(dma.rx_avail.idx == MICROS_VIRTIO_NET_RX_QUEUE_SIZE);
+    CHECK((dma.tx_avail.flags & 1U) != 0U);
 
     CHECK(micros_net_control_irq_source(&state, &registry, &objects, net_proc, &irq)
         == MICROS_SYSCALL_ABI_OK && irq == 3U);

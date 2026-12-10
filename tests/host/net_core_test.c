@@ -582,6 +582,62 @@ static int test_dhcpv4_handshake(struct virtual_lan *lan)
     return 0;
 }
 
+static int test_review_regressions(struct virtual_lan *lan)
+{
+    /* 1. IPV6_V6ONLY = 1 allows binding same port as an AF_INET socket */
+    uint32_t s4 = 0U, s6 = 0U;
+    uint32_t one = 1U;
+    struct micros_net_addr a4 = make_v4(0, 0, 0, 0, 9123U);
+    struct micros_net_addr a6 = { .family = MICROS_VFS_AF_INET6, .port = 9123U };
+
+    CHECK(micros_net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &s4)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(&lan->nodes[0], s4, &a4) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &s6)
+          == MICROS_VFS_RESULT_OK);
+    /* Dual-stack (v6only=0) conflicts with s4 on port 9123 */
+    CHECK(micros_net_socket_bind(&lan->nodes[0], s6, &a6) == MICROS_VFS_RESULT_ADDR_IN_USE);
+    /* With IPV6_V6ONLY=1, bind succeeds */
+    CHECK(micros_net_socket_setsockopt(&lan->nodes[0], s6, MICROS_VFS_IPPROTO_IPV6,
+                                       MICROS_VFS_IPV6_V6ONLY, &one, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(&lan->nodes[0], s6, &a6) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], s4) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], s6) == MICROS_VFS_RESULT_OK);
+
+    /* 2. Orphaned FIN_WAIT_2 TCP socket is reclaimed after deadline (no slot leak) */
+    uint32_t srv = 0U, cli = 0U, acc = 0U;
+    struct micros_net_addr ls = make_v4(10, 0, 2, 2, 9200U);
+    struct micros_net_addr peer;
+
+    CHECK(micros_net_socket_create(&lan->nodes[1], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &srv)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_bind(&lan->nodes[1], srv, &ls) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_listen(&lan->nodes[1], srv, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &cli)
+          == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_connect(&lan->nodes[0], &lan->ios[0], cli, &ls, true)
+          == MICROS_VFS_RESULT_IN_PROGRESS);
+    lan_drain(lan);
+    CHECK(micros_net_socket_accept(&lan->nodes[1], srv, &acc, &peer) == MICROS_VFS_RESULT_OK);
+
+    /* Close client (enters FIN_WAIT_1 -> peer ACKs -> FIN_WAIT_2 while peer never closes) */
+    CHECK(micros_net_socket_close(&lan->nodes[0], &lan->ios[0], cli) == MICROS_VFS_RESULT_OK);
+    lan_drain(lan);
+    /* Verify client entered orphaned FIN_WAIT_2 with an armed timeout */
+    uint64_t next_ms = micros_net_next_timeout_ms(&lan->nodes[0], lan->clock_ms);
+    CHECK(next_ms > 0U);
+    lan->clock_ms += next_ms + 100U;
+    micros_net_tick(&lan->nodes[0], &lan->ios[0]);
+    /* All slots on node 0 must now be free! */
+    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+        CHECK(!lan->nodes[0].sockets[i].in_use);
+    }
+    CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], acc) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_socket_close(&lan->nodes[1], &lan->ios[1], srv) == MICROS_VFS_RESULT_OK);
+    lan_drain(lan);
+    return 0;
+}
+
 int main(void)
 {
     static struct virtual_lan lan;
@@ -592,6 +648,7 @@ int main(void)
     if (test_udp_v4_v6_and_dualstack(&lan) != 0) return 1;
     if (test_tcp_v4_v6_streaming_and_retrans(&lan) != 0) return 1;
     if (test_dhcpv4_handshake(&lan) != 0) return 1;
+    if (test_review_regressions(&lan) != 0) return 1;
     printf("net_core_test: ok\n");
     return 0;
 }

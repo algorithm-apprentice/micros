@@ -41,7 +41,7 @@ From first principles in a microkernel:
 - Add `MICROS_SYSCALL_ABI_NET_CONTROL = 26`,
   `MICROS_KERNEL_OPERATION_NET_CONTROL = UINT64_C(0x800)`, and
   `MICROS_PRIVILEGE_PROFILE_NET = 13`.
-- Provide five mechanism-only commands in `include/micros/net.h`:
+- Provide six mechanism-only commands in `include/micros/net.h`:
   - `MICROS_NET_CONTROL_IDENTIFY = 1`: probes QEMU `virt` VirtIO-MMIO slots
     `0..7` (`0x10001000..0x10008000`) for modern VirtIO-MMIO v2
     `virtio-net-device` (`DeviceID = 1`), negotiates `VIRTIO_F_VERSION_1`,
@@ -59,6 +59,9 @@ From first principles in a microkernel:
   - `MICROS_NET_CONTROL_IRQ_INFO = 4`: returns the PLIC IRQ source
     (`1 + slot_index`) for dynamic registration via `IRQ_CONTROL`.
   - `MICROS_NET_CONTROL_LINK_STATUS = 5`: reads current VirtIO-Net link flags.
+  - `MICROS_NET_CONTROL_CLOCK_MS = 6`: returns monotonic milliseconds from the
+    platform `mtime` counter for protocol timers (`scounteren` does not expose
+    `rdtime` to U-mode).
 - Implement `kernel/net/virtio_net_mmio.{h,c}` and
   `kernel/net/net_control_core.{h,c}` as portable C17 over
   `struct micros_virtio_mmio_ops` for ASan/UBSan host testing.
@@ -67,7 +70,7 @@ From first principles in a microkernel:
 
 - Privilege profile `NET` (`id = 13`):
   - Operations: `RECEIVE | CALL | REPLY | REPLY_RECEIVE | NOTIFY | IPC_FILTER`.
-  - Call targets: `BOOTSTRAP_LAUNCHER` (and optional `DS`).
+  - Call targets: `BOOTSTRAP_LAUNCHER` (and optional `DS`, `RS`).
   - Notify targets: `VFS` (`MICROS_VFS_NET_EVENT_READY`).
   - Kernel operations: `MICROS_KERNEL_OPERATION_NET_CONTROL |
     MICROS_KERNEL_OPERATION_IRQ_CONTROL` with `irq_mask = MICROS_IRQ_VIRTIO_MASK`.
@@ -117,7 +120,9 @@ From first principles in a microkernel:
   ICMPv6, UDP, TCP, raw sockets, and DNS resolution over QEMU `virt` VirtIO-Net
   with full microkernel isolation, zero kernel protocol parsing, and full
   `poll`/`select`/`fork`/`exec`/`EINTR` interoperability.
-- Closes `FUT-01` (hardware networking) and `OPT-03` (`_POSIX_IPV6` and
-  `_POSIX_RAW_SOCKETS`) in the capability matrix.
+- Delivers `FUT-01` (hardware networking) and `OPT-03` (IPv6 and raw socket
+  transport) in the `NET`-enabled bootstrap topology while keeping `_POSIX_IPV6`
+  and `_POSIX_RAW_SOCKETS` honestly `-1` in the 6-service loopback-only
+  conformance image until unified MFS+NET bootstrap promotes them globally.
 - Existing non-network boot profiles and all 40+ existing QEMU tests remain
   unchanged and regression-free.

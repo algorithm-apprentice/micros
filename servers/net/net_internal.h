@@ -164,7 +164,8 @@ bool net_port_in_use(
     uint8_t protocol,
     uint16_t port,
     const struct micros_net_addr *bind_addr,
-    bool reuseaddr
+    bool reuseaddr,
+    bool v6only
 );
 size_t net_ring_write(
     uint8_t *buf,
@@ -340,6 +341,7 @@ void net_raw_rx_v4(
 void net_raw_rx_v6(
     struct micros_net_state *state,
     const uint8_t src[16],
+    const uint8_t dst[16],
     uint8_t next_hdr,
     const uint8_t *payload,
     size_t payload_len

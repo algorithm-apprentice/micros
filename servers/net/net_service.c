@@ -157,7 +157,7 @@ static void net_addr_to_wire(
     }
 }
 
-static void net_svc_drain_rx(void)
+static bool net_svc_drain_rx(void)
 {
     size_t rx_len = 0U;
 
@@ -166,11 +166,19 @@ static void net_svc_drain_rx(void)
             net_rx_frame_buf, sizeof(net_rx_frame_buf), &rx_len
         );
 
+        if (r == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+            return false;
+        }
+        if (r == MICROS_SYSCALL_ABI_RANGE) {
+            /* Single oversized/malformed RX frame was dropped and re-posted; keep draining. */
+            continue;
+        }
         if (r != MICROS_SYSCALL_ABI_OK) {
-            break;
+            return false;
         }
         micros_net_rx_frame(&net_state, &k_net_hw_io, net_rx_frame_buf, rx_len);
     }
+    return true;
 }
 
 static void build_result(
@@ -274,11 +282,12 @@ static void handle_socket_message(
                 return;
             }
         }
-        uint16_t pm = r == MICROS_VFS_RESULT_OK
-            ? micros_net_socket_poll_mask(&net_state, new_h)
-            : micros_net_socket_poll_mask(&net_state, handle);
+        uint16_t listener_pm = micros_net_socket_poll_mask(&net_state, handle);
+        uint32_t v1 = r == MICROS_VFS_RESULT_OK
+            ? (((uint32_t)micros_net_socket_poll_mask(&net_state, new_h) << 16) | listener_pm)
+            : ((uint32_t)listener_pm << 16);
 
-        build_result(reply, r, new_h, (uint32_t)pm << 16);
+        build_result(reply, r, new_h, v1);
         return;
     }
     case MICROS_NET_SOCK_CONNECT: {
@@ -505,8 +514,12 @@ void micros_service_main(void)
     micros_net_dhcp_start(&net_state, &k_net_hw_io);
 
     for (;;) {
-        net_svc_drain_rx();
+        bool rx_more = net_svc_drain_rx();
+
         micros_net_tick(&net_state, &k_net_hw_io);
+        if (!rx_more) {
+            rx_more = net_svc_drain_rx();
+        }
         if (micros_net_consume_readiness_dirty(&net_state)) {
             (void)micros_runtime_notify(vfs_ep, MICROS_VFS_NET_EVENT_READY);
         }
@@ -516,10 +529,12 @@ void micros_service_main(void)
         micros_runtime_result_t r;
 
         net_zero(&msg, sizeof(msg));
-        if (wait_ms == 0U && irq_hook != MICROS_IRQ_HOOK_NONE) {
+        if (!rx_more && wait_ms == 0U && irq_hook != MICROS_IRQ_HOOK_NONE) {
             r = micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg);
         } else {
-            if (wait_ms == 0U) {
+            if (rx_more) {
+                wait_ms = 1U;
+            } else if (wait_ms == 0U) {
                 wait_ms = 10U;
             }
             uint64_t ns = wait_ms * UINT64_C(1000000);

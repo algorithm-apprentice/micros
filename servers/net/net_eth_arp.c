@@ -303,12 +303,12 @@ void net_ndp_rx(
 )
 {
     (void)dst_ip;
-    if (len < 24U) {
+    if (len < 16U) {
         return;
     }
     uint8_t type = icmp[0];
 
-    if (type == NET_ICMPV6_NEIGHBOR_SOL) {
+    if (type == NET_ICMPV6_NEIGHBOR_SOL && len >= 24U) {
         const uint8_t *target = &icmp[8];
         const uint8_t *opt = icmp + 24;
         size_t opt_rem = len - 24U;
@@ -355,7 +355,7 @@ void net_ndp_rx(
                 state, io, target, reply_dst, MICROS_VFS_IPPROTO_ICMPV6, 255U, na, sizeof(na)
             );
         }
-    } else if (type == NET_ICMPV6_NEIGHBOR_ADV) {
+    } else if (type == NET_ICMPV6_NEIGHBOR_ADV && len >= 24U) {
         const uint8_t *target = &icmp[8];
         const uint8_t *opt = icmp + 24;
         size_t opt_rem = len - 24U;

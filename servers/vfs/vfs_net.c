@@ -87,7 +87,7 @@ static enum micros_vfs_core_error vnet_exchange(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         enum micros_vfs_core_error gerr = vfs_create_backend_grant(
-            state, io, state->net_endpoint, state->backend_page, grant_len, grant_perm, &grant, &gres
+            state, io, state->net_endpoint, state->client_page, grant_len, grant_perm, &grant, &gres
         );
 
         if (gerr != MICROS_VFS_CORE_OK) {
@@ -199,6 +199,10 @@ enum micros_vfs_core_error vfs_net_handle_create(
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
+    if (proto > 255U) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_PROTO_NO_SUPPORT, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (!vfs_find_free_descriptor(proc, 0, &fd)) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR_LIMIT, action);
         return MICROS_VFS_CORE_OK;
@@ -290,6 +294,27 @@ static enum micros_vfs_core_error vnet_try_accept(
         *res_out = MICROS_VFS_RESULT_NO_BUFS;
         return MICROS_VFS_CORE_OK;
     }
+    if (app_grant != 0 && app_count == sizeof(struct micros_vfs_socket_wire)) {
+        if (io->client_validate == NULL) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        enum micros_vfs_client_result vr = io->client_validate(
+            io->context,
+            app_ep,
+            app_grant,
+            app_offset,
+            sizeof(struct micros_vfs_socket_wire),
+            MICROS_GRANT_PERMISSION_WRITE
+        );
+
+        if (vr == MICROS_VFS_CLIENT_REJECTED) {
+            *res_out = MICROS_VFS_RESULT_GRANT;
+            return MICROS_VFS_CORE_OK;
+        }
+        if (vr != MICROS_VFS_CLIENT_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+    }
     enum micros_vfs_core_error err = vnet_exchange(
         state,
         io,
@@ -304,9 +329,14 @@ static enum micros_vfs_core_error vnet_try_accept(
         &v1
     );
 
-    if (err != MICROS_VFS_CORE_OK || *res_out != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_VFS_CORE_OK) {
         return err;
     }
+    if (*res_out != MICROS_VFS_RESULT_OK) {
+        sock->net_poll_mask = (uint16_t)(v1 >> 16);
+        return MICROS_VFS_CORE_OK;
+    }
+    sock->net_poll_mask = (uint16_t)(v1 & UINT32_C(0xffff));
     if (app_grant != 0 && app_count == sizeof(struct micros_vfs_socket_wire)) {
         enum micros_vfs_client_result cr = io->client_copy(
             io->context,
@@ -314,7 +344,7 @@ static enum micros_vfs_core_error vnet_try_accept(
             app_ep,
             app_grant,
             app_offset,
-            state->backend_page,
+            state->client_page,
             sizeof(struct micros_vfs_socket_wire)
         );
 
@@ -430,7 +460,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
     enum micros_vfs_core_error err;
     bool nonblock = (open_file->open_flags & MICROS_VFS_OPEN_NONBLOCK) != 0;
 
-    if (state->backend_page_owner != MICROS_VFS_PAGE_FREE || io == NULL || io->client_copy == NULL) {
+    if (state->client_page_owner != MICROS_VFS_PAGE_FREE || io == NULL || io->client_copy == NULL) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
 
@@ -441,14 +471,14 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         enum micros_vfs_client_result cr = io->client_copy(
             io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
             request->source, request->grant, request->grant_offset,
-            state->backend_page, sizeof(struct micros_vfs_socket_wire)
+            state->client_page, sizeof(struct micros_vfs_socket_wire)
         );
         if (cr != MICROS_VFS_CLIENT_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
@@ -459,7 +489,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             state, io, MICROS_NET_SOCK_BIND, sock->net_handle, 0U, 0U,
             MICROS_GRANT_PERMISSION_READ, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (err != MICROS_VFS_CORE_OK) return err;
         if (res == MICROS_VFS_RESULT_OK) {
             sock->state = MICROS_VFS_SOCK_BOUND;
@@ -502,13 +532,13 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         err = vnet_try_accept(
             state, process_slot, sock, accept_flags,
             request->source, request->grant, request->grant_offset, request->count,
             io, &res, &new_fd
         );
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (err != MICROS_VFS_CORE_OK) return err;
         if (res == MICROS_VFS_RESULT_AGAIN && !nonblock) {
             if (state->pending.endpoint == request->source) {
@@ -544,14 +574,14 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         enum micros_vfs_client_result cr = io->client_copy(
             io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
             request->source, request->grant, request->grant_offset,
-            state->backend_page, sizeof(struct micros_vfs_socket_wire)
+            state->client_page, sizeof(struct micros_vfs_socket_wire)
         );
         if (cr != MICROS_VFS_CLIENT_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
@@ -562,7 +592,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             state, io, MICROS_NET_SOCK_CONNECT, sock->net_handle, nonblock ? 1U : 0U, 0U,
             MICROS_GRANT_PERMISSION_READ, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (err != MICROS_VFS_CORE_OK) return err;
         sock->net_poll_mask = (uint16_t)(v1 >> 16);
         if (res == MICROS_VFS_RESULT_OK) {
@@ -607,14 +637,14 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         enum micros_vfs_client_result cr = io->client_copy(
             io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
             request->source, request->grant, request->grant_offset,
-            state->backend_page, request->count
+            state->client_page, request->count
         );
         if (cr != MICROS_VFS_CLIENT_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
@@ -622,21 +652,21 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         const struct micros_vfs_socket_wire *wire =
-            (const struct micros_vfs_socket_wire *)state->backend_page;
+            (const struct micros_vfs_socket_wire *)state->client_page;
         uint32_t payload_len = wire->data_len;
 
         if (payload_len > request->count - MICROS_VFS_SOCKET_WIRE_HEADER_SIZE) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
         if (wire->fd_count > 0U) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
             return MICROS_VFS_CORE_OK;
         }
         err = vnet_try_send_buf(state, sock, msg_flags, payload_len, io, &res, &v0);
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (err != MICROS_VFS_CORE_OK) return err;
         if (res == MICROS_VFS_RESULT_AGAIN && !nb) {
             if (state->pending.endpoint == request->source) {
@@ -666,26 +696,41 @@ enum micros_vfs_core_error vfs_net_handle_socket(
         return MICROS_VFS_CORE_OK;
     }
     case MICROS_VFS_SOCKET_RECV: {
-        uint32_t msg_flags = request->argument & UINT32_C(0x00ffffff);
+        uint32_t msg_flags = request->argument & UINT32_C(0xffff);
+        uint32_t max_fds = (request->argument >> 16) & UINT32_C(0xff);
         bool nb = nonblock || (msg_flags & MICROS_VFS_MSG_DONTWAIT) != 0;
+        enum micros_vfs_result val_res = MICROS_VFS_RESULT_OK;
 
-        if ((msg_flags & ~MICROS_VFS_MSG_RECV_MASK) != 0
+        if ((request->argument >> 24) != 0U
+            || max_fds > MICROS_VFS_SOCKET_SCM_RIGHTS_MAX
+            || (msg_flags & ~MICROS_VFS_MSG_RECV_MASK) != 0
             || request->grant == 0 || request->grant == MICROS_GRANT_NONE
             || request->count < MICROS_VFS_SOCKET_WIRE_HEADER_SIZE
             || request->count > MICROS_VFS_TRANSFER_MAX) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
+        if (
+            vfs_validate_application_range(
+                request, io, MICROS_GRANT_PERMISSION_WRITE, &val_res
+            ) != MICROS_VFS_CORE_OK
+        ) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (val_res != MICROS_VFS_RESULT_OK) {
+            vfs_prepare_result(request, val_res, action);
+            return MICROS_VFS_CORE_OK;
+        }
         uint32_t cap = request->count - MICROS_VFS_SOCKET_WIRE_HEADER_SIZE;
 
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         err = vnet_try_recv_buf(state, sock, msg_flags, cap, io, &res, &v0);
         if (err != MICROS_VFS_CORE_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return err;
         }
         if (res == MICROS_VFS_RESULT_AGAIN && !nb) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (state->pending.endpoint == request->source) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
                 return MICROS_VFS_CORE_OK;
@@ -711,10 +756,10 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             enum micros_vfs_client_result cr = io->client_copy(
                 io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
                 request->source, request->grant, request->grant_offset,
-                state->backend_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + copy_bytes
+                state->client_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + copy_bytes
             );
 
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
@@ -726,7 +771,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             action->transferred_count = v0;
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -754,29 +799,29 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         err = vnet_exchange(
             state, io, cmd, sock->net_handle, 0U, 0U,
             MICROS_GRANT_PERMISSION_WRITE, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
         if (err != MICROS_VFS_CORE_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return err;
         }
         if (res == MICROS_VFS_RESULT_OK) {
             enum micros_vfs_client_result cr = io->client_copy(
                 io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
                 request->source, request->grant, request->grant_offset,
-                state->backend_page, sizeof(struct micros_vfs_socket_wire)
+                state->client_page, sizeof(struct micros_vfs_socket_wire)
             );
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
             }
             if (cr != MICROS_VFS_CLIENT_OK) return MICROS_VFS_CORE_ERROR_INVARIANT;
         } else {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
         }
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
@@ -824,29 +869,29 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             return cr == MICROS_VFS_CLIENT_INVARIANT
                 ? MICROS_VFS_CORE_ERROR_INVARIANT : MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         err = vnet_exchange(
             state, io, MICROS_NET_SOCK_GETSOCKOPT, sock->net_handle, level, opt,
             MICROS_GRANT_PERMISSION_WRITE, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
         if (err != MICROS_VFS_CORE_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return err;
         }
         if (res == MICROS_VFS_RESULT_OK) {
             enum micros_vfs_client_result cr = io->client_copy(
                 io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
                 request->source, request->grant, request->grant_offset,
-                state->backend_page, sizeof(struct micros_vfs_socket_wire)
+                state->client_page, sizeof(struct micros_vfs_socket_wire)
             );
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
             }
             if (cr != MICROS_VFS_CLIENT_OK) return MICROS_VFS_CORE_ERROR_INVARIANT;
         } else {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
         }
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
@@ -859,27 +904,27 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         enum micros_vfs_client_result cr = io->client_copy(
             io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
             request->source, request->grant, request->grant_offset,
-            state->backend_page, sizeof(struct micros_vfs_socket_wire)
+            state->client_page, sizeof(struct micros_vfs_socket_wire)
         );
         if (cr != MICROS_VFS_CLIENT_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
             }
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)state->backend_page;
+        struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)state->client_page;
 
         if (level == MICROS_VFS_SOL_SOCKET && opt == MICROS_VFS_SO_RCVTIMEO) {
             uint64_t sec = (uint64_t)wire->opt_val[0] | ((uint64_t)wire->opt_val[1] << 32);
             uint64_t usec = (uint64_t)wire->opt_val[2] | ((uint64_t)wire->opt_val[3] << 32);
 
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if ((int64_t)sec < 0 || usec >= UINT64_C(1000000)) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
                 return MICROS_VFS_CORE_OK;
@@ -893,7 +938,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             uint64_t sec = (uint64_t)wire->opt_val[0] | ((uint64_t)wire->opt_val[1] << 32);
             uint64_t usec = (uint64_t)wire->opt_val[2] | ((uint64_t)wire->opt_val[3] << 32);
 
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if ((int64_t)sec < 0 || usec >= UINT64_C(1000000)) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
                 return MICROS_VFS_CORE_OK;
@@ -916,7 +961,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             state, io, MICROS_NET_SOCK_SETSOCKOPT, sock->net_handle, level, opt,
             MICROS_GRANT_PERMISSION_READ, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (err != MICROS_VFS_CORE_OK) return err;
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
@@ -947,7 +992,7 @@ enum micros_vfs_core_error vfs_net_handle_rw(
     uint32_t max_payload = MICROS_VFS_SOCKET_PAYLOAD_MAX;
     uint32_t count = request->count < max_payload ? request->count : max_payload;
 
-    if (state->backend_page_owner != MICROS_VFS_PAGE_FREE || io == NULL || io->client_copy == NULL) {
+    if (state->client_page_owner != MICROS_VFS_PAGE_FREE || io == NULL || io->client_copy == NULL) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (
@@ -965,18 +1010,18 @@ enum micros_vfs_core_error vfs_net_handle_rw(
         return MICROS_VFS_CORE_OK;
     }
 
-    state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+    state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     if (is_read) {
         enum micros_vfs_core_error err = vnet_try_recv_buf(
             state, sock, 0U, count, io, &res, &xfer
         );
 
         if (err != MICROS_VFS_CORE_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return err;
         }
         if (res == MICROS_VFS_RESULT_AGAIN && !nonblock) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (state->pending.endpoint == request->source) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
                 return MICROS_VFS_CORE_OK;
@@ -1001,10 +1046,10 @@ enum micros_vfs_core_error vfs_net_handle_rw(
             enum micros_vfs_client_result cr = io->client_copy(
                 io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
                 request->source, request->grant, request->grant_offset,
-                state->backend_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, to_copy
+                state->client_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, to_copy
             );
 
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
@@ -1014,22 +1059,22 @@ enum micros_vfs_core_error vfs_net_handle_rw(
             action->transferred_count = to_copy;
             return MICROS_VFS_CORE_OK;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
     }
 
     /* write() on socket fd */
-    vfs_zero_bytes(state->backend_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE);
+    vfs_zero_bytes(state->client_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE);
     if (count > 0U) {
         enum micros_vfs_client_result cr = io->client_copy(
             io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
             request->source, request->grant, request->grant_offset,
-            state->backend_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, count
+            state->client_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, count
         );
 
         if (cr != MICROS_VFS_CLIENT_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (cr == MICROS_VFS_CLIENT_REJECTED) {
                 vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
                 return MICROS_VFS_CORE_OK;
@@ -1037,10 +1082,10 @@ enum micros_vfs_core_error vfs_net_handle_rw(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
     }
-    ((struct micros_vfs_socket_wire *)state->backend_page)->data_len = count;
+    ((struct micros_vfs_socket_wire *)state->client_page)->data_len = count;
     enum micros_vfs_core_error err = vnet_try_send_buf(state, sock, 0U, count, io, &res, &xfer);
 
-    state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
     if (err != MICROS_VFS_CORE_OK) return err;
     if (res == MICROS_VFS_RESULT_AGAIN && !nonblock) {
         if (state->pending.endpoint == request->source) {
@@ -1117,16 +1162,16 @@ void vfs_net_refresh_poll_masks(
     micros_grant_t grant = MICROS_GRANT_NONE;
     enum micros_vfs_result gres = MICROS_VFS_RESULT_OK;
 
-    if (!vfs_net_is_active(state, io) || state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
+    if (!vfs_net_is_active(state, io) || state->client_page_owner != MICROS_VFS_PAGE_FREE) {
         return;
     }
-    state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+    state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
     if (
         vfs_create_backend_grant(
             state,
             io,
             state->net_endpoint,
-            state->backend_page,
+            state->client_page,
             sizeof(struct micros_net_poll_snapshot),
             MICROS_GRANT_PERMISSION_WRITE,
             &grant,
@@ -1134,7 +1179,7 @@ void vfs_net_refresh_poll_masks(
         ) != MICROS_VFS_CORE_OK
         || gres != MICROS_VFS_RESULT_OK
     ) {
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return;
     }
     vfs_zero_bytes(&msg, sizeof(msg));
@@ -1147,7 +1192,7 @@ void vfs_net_refresh_poll_masks(
     if (ok && msg.type == MICROS_NET_MESSAGE_RESULT
         && (enum micros_vfs_result)(int32_t)vnet_rd32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK) {
         const struct micros_net_poll_snapshot *snap =
-            (const struct micros_net_poll_snapshot *)state->backend_page;
+            (const struct micros_net_poll_snapshot *)state->client_page;
         uint32_t n = snap->count < MICROS_NET_POLL_CAPACITY ? snap->count : MICROS_NET_POLL_CAPACITY;
 
         for (size_t s = 0; s < MICROS_VFS_SOCKET_CAPACITY; ++s) {
@@ -1162,7 +1207,7 @@ void vfs_net_refresh_poll_masks(
             }
         }
     }
-    state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+    state->client_page_owner = MICROS_VFS_PAGE_FREE;
 }
 
 static enum micros_vfs_core_error vnet_wake_socket_waiters(
@@ -1172,6 +1217,11 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
 )
 {
     struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1U];
+
+    if (state->client_page_owner != MICROS_VFS_PAGE_FREE || io == NULL
+        || io->client_copy == NULL || io->reply_application == NULL) {
+        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    }
 
     /* 1. Wake TX / CONNECT waiters */
     while (sock->tx_waiter_first != 0U) {
@@ -1196,7 +1246,7 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
                 uint32_t v0 = 0U, v1 = 0U;
                 enum micros_vfs_result gopt_res = MICROS_VFS_RESULT_OK;
 
-                state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+                state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
                 (void)vnet_exchange(
                     state, io, MICROS_NET_SOCK_GETSOCKOPT, sock->net_handle,
                     MICROS_VFS_SOL_SOCKET, MICROS_VFS_SO_ERROR,
@@ -1204,13 +1254,13 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
                     &gopt_res, &v0, &v1
                 );
                 if (gopt_res == MICROS_VFS_RESULT_OK) {
-                    int32_t soerr = (int32_t)((struct micros_vfs_socket_wire *)state->backend_page)->opt_val[0];
+                    int32_t soerr = (int32_t)((struct micros_vfs_socket_wire *)state->client_page)->opt_val[0];
 
                     conn_res = soerr != 0 ? (enum micros_vfs_result)soerr : MICROS_VFS_RESULT_CONN_REFUSED;
                 } else {
                     conn_res = MICROS_VFS_RESULT_CONN_REFUSED;
                 }
-                state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+                state->client_page_owner = MICROS_VFS_PAGE_FREE;
                 sock->state = MICROS_VFS_SOCK_CLOSED_PEER;
             } else {
                 sock->state = MICROS_VFS_SOCK_CONNECTED;
@@ -1225,33 +1275,33 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
         if ((sock->net_poll_mask & (MICROS_NET_POLL_OUT | MICROS_NET_POLL_ERR | MICROS_NET_POLL_HUP)) == 0U) {
             break;
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         uint32_t payload_len = 0U;
         enum micros_vfs_client_result cr;
 
         if (w.req_type == MICROS_VFS_MESSAGE_WRITE) {
-            vfs_zero_bytes(state->backend_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE);
+            vfs_zero_bytes(state->client_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE);
             cr = w.count > 0U
                 ? io->client_copy(
                     io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
                     w.endpoint, w.grant, w.grant_offset,
-                    state->backend_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, w.count
+                    state->client_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, w.count
                 )
                 : MICROS_VFS_CLIENT_OK;
             payload_len = w.count;
-            ((struct micros_vfs_socket_wire *)state->backend_page)->data_len = payload_len;
+            ((struct micros_vfs_socket_wire *)state->client_page)->data_len = payload_len;
         } else {
             cr = io->client_copy(
                 io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
-                w.endpoint, w.grant, w.grant_offset, state->backend_page, w.count
+                w.endpoint, w.grant, w.grant_offset, state->client_page, w.count
             );
-            payload_len = ((const struct micros_vfs_socket_wire *)state->backend_page)->data_len;
+            payload_len = ((const struct micros_vfs_socket_wire *)state->client_page)->data_len;
             if (payload_len > w.count - MICROS_VFS_SOCKET_WIRE_HEADER_SIZE) {
                 payload_len = w.count - MICROS_VFS_SOCKET_WIRE_HEADER_SIZE;
             }
         }
         if (cr != MICROS_VFS_CLIENT_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             vfs_socket_unlink_waiter(state, pslot);
             reply.result = MICROS_VFS_RESULT_GRANT;
             if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
@@ -1265,7 +1315,7 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
             state, sock, w.msg_flags, payload_len, io, &sres, &sent
         );
 
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         if (serr != MICROS_VFS_CORE_OK) return serr;
         if (sres == MICROS_VFS_RESULT_AGAIN) {
             break;
@@ -1296,13 +1346,13 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
             enum micros_vfs_result ares = MICROS_VFS_RESULT_OK;
             uint32_t new_fd = 0U;
 
-            state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+            state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
             enum micros_vfs_core_error aerr = vnet_try_accept(
                 state, pslot, sock, w.msg_flags,
                 w.endpoint, w.grant, w.grant_offset, w.count,
                 io, &ares, &new_fd
             );
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             if (aerr != MICROS_VFS_CORE_OK) return aerr;
             if (ares == MICROS_VFS_RESULT_AGAIN) {
                 break;
@@ -1323,16 +1373,34 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
         enum micros_vfs_result rres = MICROS_VFS_RESULT_OK;
         uint32_t got = 0U;
 
-        state->backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+        if (io->client_validate != NULL) {
+            enum micros_vfs_client_result vr = io->client_validate(
+                io->context, w.endpoint, w.grant, w.grant_offset, w.count,
+                MICROS_GRANT_PERMISSION_WRITE
+            );
+
+            if (vr == MICROS_VFS_CLIENT_REJECTED) {
+                vfs_socket_unlink_waiter(state, pslot);
+                reply.result = MICROS_VFS_RESULT_GRANT;
+                if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                continue;
+            }
+            if (vr != MICROS_VFS_CLIENT_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+        state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         enum micros_vfs_core_error rerr = vnet_try_recv_buf(
             state, sock, w.msg_flags, cap, io, &rres, &got
         );
         if (rerr != MICROS_VFS_CORE_OK) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             return rerr;
         }
         if (rres == MICROS_VFS_RESULT_AGAIN) {
-            state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
             break;
         }
         vfs_socket_unlink_waiter(state, pslot);
@@ -1345,7 +1413,7 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
                     cr = io->client_copy(
                         io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
                         w.endpoint, w.grant, w.grant_offset,
-                        state->backend_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, copy_bytes
+                        state->client_page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE, copy_bytes
                     );
                 }
                 reply.transferred_count = copy_bytes;
@@ -1353,7 +1421,7 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
                 cr = io->client_copy(
                     io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
                     w.endpoint, w.grant, w.grant_offset,
-                    state->backend_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + copy_bytes
+                    state->client_page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + copy_bytes
                 );
                 reply.transferred_count = got;
             }
@@ -1362,7 +1430,7 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
                 reply.transferred_count = 0U;
             }
         }
-        state->backend_page_owner = MICROS_VFS_PAGE_FREE;
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
         reply.result = rres;
         if (io->reply_application(io->context, &reply) != MICROS_VFS_BACKEND_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;

@@ -221,16 +221,20 @@ static void tcp_flush_tx(
     }
     for (;;) {
         uint32_t in_flight = s->snd_nxt - s->snd_una;
-        uint32_t wnd_cap = s->snd_wnd > 0U ? s->snd_wnd : (uint32_t)mss;
 
         if (in_flight >= s->tx_len) {
             break;
         }
-        if (in_flight >= wnd_cap) {
+        if (s->snd_wnd == 0U) {
+            /* Zero window: defer emission until window update or persist probe. */
+            tcp_arm_retrans(s, now_ms);
+            break;
+        }
+        if (in_flight >= s->snd_wnd) {
             break;
         }
         size_t avail = (size_t)s->tx_len - (size_t)in_flight;
-        size_t allowed = (size_t)(wnd_cap - in_flight);
+        size_t allowed = (size_t)(s->snd_wnd - in_flight);
         size_t take = avail < allowed ? avail : allowed;
 
         if (take > mss) {
@@ -455,7 +459,7 @@ static void tcp_process_segment(
 
     if (s->tcp_state == MICROS_TCP_SYN_SENT) {
         if (has_rst) {
-            if (!has_ack || ack == s->snd_nxt) {
+            if (has_ack && ack == s->snd_nxt) {
                 s->tcp_state = MICROS_TCP_CLOSED;
                 s->connected = false;
                 s->so_error = MICROS_VFS_RESULT_CONN_REFUSED;
@@ -488,6 +492,13 @@ static void tcp_process_segment(
     }
 
     if (has_rst) {
+        uint32_t rcv_wnd = (uint32_t)(MICROS_NET_TCP_BUF_SIZE - s->rx_len);
+        bool seq_in_wnd = net_seq_le(s->rcv_nxt, seq)
+            && (rcv_wnd == 0U ? seq == s->rcv_nxt : net_seq_lt(seq, s->rcv_nxt + rcv_wnd));
+
+        if (!seq_in_wnd) {
+            return;
+        }
         if (s->tcp_state == MICROS_TCP_SYN_RCVD && !s->accepted_ready) {
             net_release_socket_slot(state, slot);
             return;
@@ -564,9 +575,11 @@ static void tcp_process_segment(
     }
 
     /* Process ACK */
-    if (has_ack) {
+    if (has_ack && net_seq_le(s->snd_una, ack) && net_seq_le(ack, s->snd_nxt)) {
+        uint32_t prev_wnd = s->snd_wnd;
+
         s->snd_wnd = wnd;
-        if (net_seq_gt(ack, s->snd_una) && net_seq_le(ack, s->snd_nxt)) {
+        if (net_seq_gt(ack, s->snd_una)) {
             uint32_t delta = ack - s->snd_una;
             uint32_t data_acked = delta < s->tx_len ? delta : s->tx_len;
 
@@ -586,6 +599,9 @@ static void tcp_process_segment(
             if (s->fin_queued && net_seq_gt(ack, s->fin_seq)) {
                 if (s->tcp_state == MICROS_TCP_FIN_WAIT_1) {
                     s->tcp_state = MICROS_TCP_FIN_WAIT_2;
+                    if (s->owner_closed) {
+                        s->timewait_deadline_ms = now_ms + MICROS_NET_TCP_TIMEWAIT_MS;
+                    }
                 } else if (s->tcp_state == MICROS_TCP_CLOSING) {
                     tcp_enter_time_wait(state, s, now_ms);
                     return;
@@ -598,6 +614,12 @@ static void tcp_process_segment(
                     }
                     return;
                 }
+            }
+            tcp_flush_tx(state, io, s);
+        } else if (wnd > prev_wnd) {
+            /* Pure window-update ACK (ack == snd_una, expanded window): flush queued TX. */
+            if (s->snd_una == s->snd_nxt) {
+                s->retrans_deadline_ms = 0U;
             }
             tcp_flush_tx(state, io, s);
         }
@@ -662,6 +684,16 @@ static void tcp_process_segment(
         } else if (s->tcp_state == MICROS_TCP_FIN_WAIT_2) {
             tcp_enter_time_wait(state, s, now_ms);
         }
+    } else if (
+        has_fin
+        && payload_len == 0U
+        && net_seq_lt(seq, s->rcv_nxt)
+        && (s->tcp_state == MICROS_TCP_CLOSE_WAIT
+            || s->tcp_state == MICROS_TCP_CLOSING
+            || s->tcp_state == MICROS_TCP_LAST_ACK)
+    ) {
+        /* Duplicate FIN retransmission: re-acknowledge current rcv_nxt. */
+        need_ack = true;
     }
 
     if (need_ack) {
@@ -1031,6 +1063,9 @@ void net_tcp_close(
             return;
         }
     }
+    if (s->tcp_state == MICROS_TCP_FIN_WAIT_2 && s->timewait_deadline_ms == 0U) {
+        s->timewait_deadline_ms = tcp_now(io) + MICROS_NET_TCP_TIMEWAIT_MS;
+    }
     if (s->tcp_state == MICROS_TCP_CLOSED) {
         net_release_socket_slot(state, slot);
     }
@@ -1076,6 +1111,15 @@ void net_tcp_tick(
             }
             continue;
         }
+        if (
+            s->tcp_state == MICROS_TCP_FIN_WAIT_2
+            && s->owner_closed
+            && s->timewait_deadline_ms != 0U
+            && now_ms >= s->timewait_deadline_ms
+        ) {
+            net_release_socket_slot(state, i);
+            continue;
+        }
         if (s->retrans_deadline_ms == 0U || now_ms < s->retrans_deadline_ms) {
             continue;
         }
@@ -1109,17 +1153,40 @@ void net_tcp_tick(
             );
         } else if (s->tx_len > 0U) {
             size_t mss = tcp_mss_for(s);
-            size_t take = s->tx_len < mss ? s->tx_len : mss;
-            uint8_t flags = NET_TCP_ACK | NET_TCP_PSH;
+            uint32_t in_flight = s->snd_nxt - s->snd_una;
 
-            net_ring_peek_at(
-                s->tx_buf, s->tx_head, MICROS_NET_TCP_BUF_SIZE, 0U, state->tcp_chunk_buf, take
-            );
-            if (s->fin_queued && (s->snd_una + (uint32_t)take) == s->fin_seq) {
-                flags |= NET_TCP_FIN;
+            if (in_flight == 0U && s->snd_wnd == 0U) {
+                /* RFC 9293 zero-window persist probe: emit 1 byte and advance snd_nxt. */
+                net_ring_peek_at(
+                    s->tx_buf, s->tx_head, MICROS_NET_TCP_BUF_SIZE, 0U, state->tcp_chunk_buf, 1U
+                );
+                s->snd_nxt = s->snd_una + 1U;
+                tcp_send_segment(
+                    state, io, s, s->snd_una, s->rcv_nxt, NET_TCP_ACK, 0U, state->tcp_chunk_buf, 1U
+                );
+            } else if (in_flight > 0U) {
+                size_t take = s->tx_len < in_flight ? s->tx_len : (size_t)in_flight;
+
+                if (take > mss) {
+                    take = mss;
+                }
+                uint8_t flags = NET_TCP_ACK | NET_TCP_PSH;
+
+                net_ring_peek_at(
+                    s->tx_buf, s->tx_head, MICROS_NET_TCP_BUF_SIZE, 0U, state->tcp_chunk_buf, take
+                );
+                if (
+                    s->fin_queued
+                    && net_seq_gt(s->snd_nxt, s->fin_seq)
+                    && (s->snd_una + (uint32_t)take) == s->fin_seq
+                ) {
+                    flags |= NET_TCP_FIN;
+                }
+                tcp_send_segment(
+                    state, io, s, s->snd_una, s->rcv_nxt, flags, 0U, state->tcp_chunk_buf, take
+                );
             }
-            tcp_send_segment(state, io, s, s->snd_una, s->rcv_nxt, flags, 0U, state->tcp_chunk_buf, take);
-        } else if (s->fin_queued && net_seq_le(s->snd_una, s->fin_seq)) {
+        } else if (s->fin_queued && net_seq_le(s->snd_una, s->fin_seq) && net_seq_gt(s->snd_nxt, s->fin_seq)) {
             tcp_send_segment(
                 state, io, s, s->fin_seq, s->rcv_nxt, NET_TCP_FIN | NET_TCP_ACK, 0U, NULL, 0U
             );

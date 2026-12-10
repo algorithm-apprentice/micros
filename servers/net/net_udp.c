@@ -279,7 +279,13 @@ enum micros_vfs_result net_udp_send(
         if (8U + len > MICROS_NET_MTU_DEFAULT - 20U) {
             return MICROS_VFS_RESULT_MSG_SIZE;
         }
-        uint32_t src_v4 = s->domain == MICROS_VFS_AF_INET ? net_ipv4_from_bytes(s->local.ip) : 0U;
+        uint32_t src_v4 = 0U;
+
+        if (s->domain == MICROS_VFS_AF_INET) {
+            src_v4 = net_ipv4_from_bytes(s->local.ip);
+        } else if (s->bound && net_ipv6_is_v4mapped(s->local.ip)) {
+            src_v4 = net_extract_v4mapped(s->local.ip);
+        }
 
         if (src_v4 == 0U) {
             src_v4 = net_ipv4_is_loopback(dst_v4_be)
@@ -316,6 +322,8 @@ enum micros_vfs_result net_udp_send(
     }
     if (net_ipv6_is_zero(s->local.ip)) {
         net_ipv6_select_src(state, dst_v6, src_v6);
+    } else if (net_ipv6_is_v4mapped(s->local.ip)) {
+        return MICROS_VFS_RESULT_NET_UNREACH;
     } else {
         net_copy(src_v6, s->local.ip, 16U);
     }
@@ -390,6 +398,7 @@ void net_raw_rx_v4(
 void net_raw_rx_v6(
     struct micros_net_state *state,
     const uint8_t src[16],
+    const uint8_t dst[16],
     uint8_t next_hdr,
     const uint8_t *payload,
     size_t payload_len
@@ -414,6 +423,9 @@ void net_raw_rx_v6(
             continue;
         }
         if (s->protocol != next_hdr && s->protocol != MICROS_VFS_IPPROTO_RAW) {
+            continue;
+        }
+        if (s->bound && !net_ipv6_is_zero(s->local.ip) && !net_eq(s->local.ip, dst, 16U)) {
             continue;
         }
         if (s->connected && !net_ipv6_is_zero(s->peer.ip) && !net_eq(s->peer.ip, src, 16U)) {

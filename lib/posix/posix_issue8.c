@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <uchar.h>
@@ -336,15 +335,18 @@ int catclose(nl_catd catd)
 
 static bool net_eth0_present(void)
 {
-    int saved = errno;
-    int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    struct micros_application_vfs_result res = {0};
 
-    if (fd >= 0) {
-        (void)close(fd);
-        errno = saved;
+    if (
+        micros_application_socket_call(
+            NULL, MICROS_VFS_AF_INET6, MICROS_VFS_SOCKET_CREATE, MICROS_VFS_SOCK_DGRAM,
+            0U, 0U, &res
+        ) == MICROS_APPLICATION_CLIENT_OK
+        && res.result == MICROS_VFS_RESULT_OK
+    ) {
+        (void)micros_application_close(NULL, res.descriptor, &res);
         return true;
     }
-    errno = saved;
     return false;
 }
 

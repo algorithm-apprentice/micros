@@ -340,7 +340,8 @@ bool net_port_in_use(
     uint8_t protocol,
     uint16_t port,
     const struct micros_net_addr *bind_addr,
-    bool reuseaddr
+    bool reuseaddr,
+    bool v6only
 )
 {
     for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
@@ -380,10 +381,10 @@ bool net_port_in_use(
             }
             return true;
         }
-        /* Cross-family conflict only when IPv6 socket is dual-stack (!v6only). */
+        /* Cross-family conflict only when either IPv6 socket is dual-stack (!v6only). */
         if (
             (s->domain == MICROS_VFS_AF_INET6 && !s->v6only)
-            || (domain == MICROS_VFS_AF_INET6)
+            || (domain == MICROS_VFS_AF_INET6 && !v6only)
         ) {
             if (!(reuseaddr && s->reuseaddr)) {
                 return true;
@@ -411,7 +412,7 @@ uint16_t net_alloc_ephemeral_port(
         state->next_ephemeral_port = (port == MICROS_NET_EPHEMERAL_MAX)
             ? MICROS_NET_EPHEMERAL_MIN
             : (uint16_t)(port + 1U);
-        if (!net_port_in_use(state, -1, domain, sock_type, protocol, port, NULL, false)) {
+        if (!net_port_in_use(state, -1, domain, sock_type, protocol, port, NULL, false, false)) {
             return port;
         }
     }
@@ -654,7 +655,8 @@ uint64_t micros_net_next_timeout_ms(
             earliest = s->retrans_deadline_ms;
         }
         if (
-            s->tcp_state == MICROS_TCP_TIME_WAIT
+            (s->tcp_state == MICROS_TCP_TIME_WAIT
+             || (s->tcp_state == MICROS_TCP_FIN_WAIT_2 && s->owner_closed))
             && s->timewait_deadline_ms != 0U
             && (earliest == 0U || s->timewait_deadline_ms < earliest)
         ) {
@@ -812,7 +814,8 @@ enum micros_vfs_result micros_net_socket_bind(
             }
         } else if (
             net_port_in_use(
-                state, (int16_t)slot, s->domain, s->sock_type, s->protocol, port, addr, s->reuseaddr
+                state, (int16_t)slot, s->domain, s->sock_type, s->protocol,
+                port, addr, s->reuseaddr, s->v6only
             )
         ) {
             return MICROS_VFS_RESULT_ADDR_IN_USE;
