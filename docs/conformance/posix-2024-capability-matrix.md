@@ -97,7 +97,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `JOB` | `_POSIX_JOB_CONTROL` | `_SC_JOB_CONTROL` | `complete` | none | ADR-0161, ADR-0188 | `setpgid`, `tcgetpgrp`, `tcsetpgrp` | `test-qemu-job-control`, `test-qemu-posix-conformance` |
 | `SAVED_IDS` | `_POSIX_SAVED_IDS` | `_SC_SAVED_IDS` | `complete` | none | ADR-0162, ADR-0188 | `setuid`, `seteuid`, `setgid`, `setegid` | `test-qemu-credentials`, `test-qemu-posix-conformance` |
-| `THR` | `_POSIX_THREADS` | `_SC_THREADS` | `complete` | none | ADR-0177, ADR-0188, ADR-0191 | `pthread_create`, `pthread_join`, `pthread_mutex_lock`, `pthread_cond_wait`, `sigwait`, `PTHREAD_MUTEX_ROBUST`, `pthread_mutex_consistent` | `test-qemu-pthread`, `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
+| `THR` | `_POSIX_THREADS` | `_SC_THREADS` | `complete` | none | ADR-0177, ADR-0188, ADR-0191, ADR-0205 | `pthread_create`, `pthread_join`, `pthread_mutex_lock`, `pthread_cond_wait`, `sigwait`, `PTHREAD_MUTEX_ROBUST`, `pthread_mutex_consistent` | `test-qemu-pthread`, `test-qemu-smp`, `test-qemu-rt-signals`, `test-qemu-posix-conformance` |
 | `TSA` | `_POSIX_THREAD_ATTR_STACKADDR` | `_SC_THREAD_ATTR_STACKADDR` | `complete` | none | ADR-0177, ADR-0188 | `pthread_attr_getstack`, `pthread_attr_setstack` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `TSS` | `_POSIX_THREAD_ATTR_STACKSIZE` | `_SC_THREAD_ATTR_STACKSIZE` | `complete` | none | ADR-0177, ADR-0188 | `pthread_attr_getstacksize`, `pthread_attr_setstacksize` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
 | `TSH` | `_POSIX_THREAD_PROCESS_SHARED` | `_SC_THREAD_PROCESS_SHARED` | `complete` | none | ADR-0177, ADR-0188 | `pthread_mutexattr_getpshared`, `pthread_mutexattr_setpshared`, `pthread_condattr_setpshared` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
@@ -146,7 +146,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `COND-01` | `conditionally_inapplicable` | Complex Arithmetic (<complex.h>) | Conditionally optional per ISO C17 __STDC_NO_COMPLEX__ and IEEE Std 1003.1-2024 |
 | `COND-02` | `conditionally_inapplicable` | Strict IEC 60559 Floating-Point Semantics (ISO C Annex F) | Conditionally optional per ISO C17 / IEEE Std 1003.1-2024 when __STDC_IEC_559__ is not defined |
 | `COND-03` | `conditionally_inapplicable` | ISO C11/C17 Threads (<threads.h>) | Conditionally optional per ISO C17 __STDC_NO_THREADS__ (defined as 1); POSIX <pthread.h> is complete |
-| `FUT-01` | `future_platform_extension` | External Physical/VirtIO NIC Packet Driver Beyond Loopback and 1:1 Kernel-Scheduled Multi-Hart Threads | Permanent non-prerequisites for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation complete (ADR-0204, test-qemu-smp) while M:1 POSIX threads (ADR-0177) and loopback networking remain the active baseline |
+| `FUT-01` | `future_platform_extension` | External Physical/VirtIO NIC Packet Driver Beyond Loopback Networking | Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204) and 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp) are complete while loopback networking remains the active baseline |
 
 ## Pure-POSIX Zero-Private-Header Targets
 
@@ -189,7 +189,7 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-05` | `complete` | ADR-0151, ADR-0152, ADR-0153 | `blk-core`, `blk-model`, `mfs-core`, `mfs-model`, `vfs-mfs` | `test-qemu-blk`, `test-qemu-mfs`, `test-qemu-mfs-root` |
 | `SOM-06` | `complete` | ADR-0157, ADR-0158, ADR-0164, ADR-0202 | `pm-lifecycle`, `pm-coordinator`, `vm-core` | `test-qemu-exec`, `test-qemu-fork`, `test-qemu-rt-signals` |
 | `SOM-07` | `complete` | ADR-0161, ADR-0165, ADR-0186 | `pm-lifecycle`, `tty-core`, `posix-shell` | `test-qemu-job-control`, `test-qemu-posix-shell` |
-| `SOM-08` | `complete` | ADR-0177 | `posix-libc`, `posix-conformance-workload` | `test-qemu-pthread`, `test-qemu-posix-conformance` |
+| `SOM-08` | `complete` | ADR-0177, ADR-0205 | `posix-libc`, `thread-control`, `posix-conformance-workload` | `test-qemu-pthread`, `test-qemu-smp`, `test-qemu-posix-conformance` |
 | `SOM-09` | `complete` | ADR-0160, ADR-0170, ADR-0186 | `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-signals`, `test-qemu-job-control`, `test-qemu-posix-shell` |
 | `SOM-10` | `complete` | ADR-0163, ADR-0164, ADR-0183 | `pm-coordinator`, `posix-libc` | `test-qemu-timers`, `test-qemu-ptrace-coredump` |
 | `SOM-11` | `complete` | ADR-0162, ADR-0167, ADR-0202 | `pm-coordinator`, `vfs-core`, `posix-sysdb` | `test-qemu-credentials`, `test-qemu-rt-signals`, `test-qemu-posix-libc` |

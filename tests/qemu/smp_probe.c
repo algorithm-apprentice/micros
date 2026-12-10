@@ -1,4 +1,6 @@
 #include <errno.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -6,16 +8,22 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/sysinfo.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+extern char **environ;
 
 enum {
     SMP_HARTS = 4,
     SMP_PINGPONG_ROUNDS = 1000,
     SMP_CONTEND_ITERS = 50000,
     SMP_COW_PAGES = 4,
+    SMP_MT_MUTEX_ITERS = 200,
+    SMP_MT_BARRIER_ROUNDS = 8,
+    SMP_MT_MALLOC_ITERS = 64,
 };
 
 struct smp_shared_page {
@@ -26,6 +34,8 @@ struct smp_shared_page {
     uint32_t per_proc_count[SMP_HARTS];
     uint32_t spinner_ready;
     uint32_t sigusr1_seen;
+    uint32_t mt_kill_ready;
+    uint32_t main_ptexit_worker_done;
 };
 
 static struct smp_shared_page *g_shm;
@@ -72,7 +82,399 @@ static void sigusr1_handler(int sig)
     }
 }
 
-int main(void)
+/* ---- Section 5: 4-hart parallel pthread spin barrier & ring ping-pong ---- */
+
+static uint32_t pt_arrived;
+static uint32_t pt_turn;
+static uint32_t pt_total_atomic;
+static uint32_t pt_contended_sum;
+static uint32_t pt_per_thread_count[SMP_HARTS];
+
+static void run_pthread_ring_body(uint32_t id)
+{
+    __atomic_fetch_add(&pt_arrived, 1U, __ATOMIC_ACQ_REL);
+    while (__atomic_load_n(&pt_arrived, __ATOMIC_ACQUIRE) < SMP_HARTS) {
+    }
+
+    for (uint32_t round = 0; round < SMP_PINGPONG_ROUNDS; ++round) {
+        while (__atomic_load_n(&pt_turn, __ATOMIC_ACQUIRE) != id) {
+        }
+        pt_per_thread_count[id] += 1U;
+        __atomic_fetch_add(&pt_total_atomic, 1U, __ATOMIC_SEQ_CST);
+        __atomic_store_n(&pt_turn, (id + 1U) % SMP_HARTS, __ATOMIC_RELEASE);
+    }
+
+    for (uint32_t i = 0; i < SMP_CONTEND_ITERS; ++i) {
+        __atomic_fetch_add(&pt_contended_sum, 1U, __ATOMIC_RELAXED);
+    }
+}
+
+static void *pthread_ring_worker(void *arg)
+{
+    run_pthread_ring_body((uint32_t)(uintptr_t)arg);
+    return NULL;
+}
+
+/* ---- Section 6: 4-hart futex sync + malloc + concurrent demand-zero faults + VFS ---- */
+
+static pthread_mutex_t mt_mtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_barrier_t mt_bar;
+static sem_t mt_sem;
+static uint32_t mt_mutex_counter;
+static uint32_t mt_barrier_serials;
+static uint32_t mt_fault_start;
+static uint8_t *mt_fault_pages;
+static uint32_t mt_worker_errors;
+
+static void *mt_stress_worker(void *arg)
+{
+    uint32_t id = (uint32_t)(uintptr_t)arg;
+
+    /* 6a. Contended futex mutex. */
+    for (uint32_t i = 0; i < SMP_MT_MUTEX_ITERS; ++i) {
+        if (pthread_mutex_lock(&mt_mtx) != 0) {
+            __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+            return (void *)1;
+        }
+        ++mt_mutex_counter;
+        if (pthread_mutex_unlock(&mt_mtx) != 0) {
+            __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+            return (void *)2;
+        }
+    }
+
+    /* 6b. Multi-round futex barrier. */
+    for (uint32_t r = 0; r < SMP_MT_BARRIER_ROUNDS; ++r) {
+        int brc = pthread_barrier_wait(&mt_bar);
+
+        if (brc == PTHREAD_BARRIER_SERIAL_THREAD) {
+            __atomic_fetch_add(&mt_barrier_serials, 1U, __ATOMIC_RELAXED);
+        } else if (brc != 0) {
+            __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+            return (void *)3;
+        }
+    }
+
+    /* 6c. Concurrent thread-safe malloc/free churn across 4 harts. */
+    for (uint32_t i = 0; i < SMP_MT_MALLOC_ITERS; ++i) {
+        size_t sz = 32U + ((id * 17U + i * 29U) & 255U);
+        uint8_t tag = (uint8_t)(0x20U + id * 16U + (i & 15U));
+        uint8_t *blk = (uint8_t *)malloc(sz);
+
+        if (blk == NULL) {
+            __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+            return (void *)4;
+        }
+        memset(blk, tag, sz);
+        if (blk[0] != tag || blk[sz - 1U] != tag) {
+            free(blk);
+            __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+            return (void *)5;
+        }
+        free(blk);
+    }
+
+    /* 6d. Simultaneous demand-zero page faults from 4 sibling threads in ONE process. */
+    __atomic_fetch_add(&mt_fault_start, 1U, __ATOMIC_ACQ_REL);
+    while (__atomic_load_n(&mt_fault_start, __ATOMIC_ACQUIRE) < SMP_HARTS) {
+    }
+    {
+        uint8_t *my_page = mt_fault_pages + (size_t)id * 4096U;
+        uint8_t marker = (uint8_t)(0x70U + id);
+
+        my_page[0] = marker;
+        my_page[2048] = (uint8_t)(marker ^ 0x55U);
+        my_page[4095] = (uint8_t)(marker ^ 0xAAU);
+        if (my_page[0] != marker || my_page[4095] != (uint8_t)(marker ^ 0xAAU)) {
+            __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+            return (void *)6;
+        }
+    }
+
+    /* 6e. Concurrent VFS stat() + PM getpid() via per-thread bounce clients & reply tokens. */
+    for (uint32_t i = 0; i < 8U; ++i) {
+        struct stat st;
+
+        if (stat("/sbin/smptest", &st) != 0 || st.st_size <= 0 || getpid() <= 0) {
+            __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+            return (void *)7;
+        }
+    }
+
+    if (sem_post(&mt_sem) != 0) {
+        __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+        return (void *)8;
+    }
+    return NULL;
+}
+
+/* ---- Section 7 helpers: multi-threaded execve, SIGKILL, main pthread_exit ---- */
+
+static uint32_t exec_sibling_beats[2];
+
+static void *exec_spin_worker(void *arg)
+{
+    uint32_t idx = (uint32_t)(uintptr_t)arg;
+
+    for (;;) {
+        __atomic_fetch_add(&exec_sibling_beats[idx], 1U, __ATOMIC_RELAXED);
+    }
+}
+
+static void *kill_spin_worker(void *arg)
+{
+    (void)arg;
+    __atomic_fetch_add(&g_shm->mt_kill_ready, 1U, __ATOMIC_ACQ_REL);
+    for (;;) {
+        __asm__ volatile("" ::: "memory");
+    }
+}
+
+static void *main_ptexit_worker(void *arg)
+{
+    struct timespec nap = {.tv_sec = 0, .tv_nsec = 15000000L};
+
+    (void)arg;
+    (void)nanosleep(&nap, NULL);
+    __atomic_store_n(&g_shm->main_ptexit_worker_done, 1U, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void run_pthread_smp_tests(void)
+{
+    pthread_t th[SMP_HARTS - 1];
+    uint64_t t0;
+    uint64_t t1;
+    void *ret = NULL;
+
+    /* 5. True 4-hart parallel pthread spin barrier + 4000-handoff ring + 200k amoadd. */
+    pt_arrived = 0U;
+    pt_turn = 0U;
+    pt_total_atomic = 0U;
+    pt_contended_sum = 0U;
+    memset(pt_per_thread_count, 0, sizeof(pt_per_thread_count));
+
+    for (uint32_t k = 1; k < SMP_HARTS; ++k) {
+        if (pthread_create(&th[k - 1], NULL, pthread_ring_worker, (void *)(uintptr_t)k) != 0) {
+            fail_step(30);
+        }
+    }
+    t0 = monotonic_ns();
+    run_pthread_ring_body(0U);
+    t1 = monotonic_ns();
+    for (uint32_t k = 1; k < SMP_HARTS; ++k) {
+        if (pthread_join(th[k - 1], &ret) != 0 || ret != NULL) {
+            fail_step(31);
+        }
+    }
+    if (
+        __atomic_load_n(&pt_arrived, __ATOMIC_ACQUIRE) != SMP_HARTS
+        || __atomic_load_n(&pt_total_atomic, __ATOMIC_ACQUIRE) != SMP_HARTS * SMP_PINGPONG_ROUNDS
+        || __atomic_load_n(&pt_contended_sum, __ATOMIC_ACQUIRE) != SMP_HARTS * SMP_CONTEND_ITERS
+    ) {
+        fail_step(32);
+    }
+    for (uint32_t k = 0; k < SMP_HARTS; ++k) {
+        if (pt_per_thread_count[k] != SMP_PINGPONG_ROUNDS) {
+            fail_step(33);
+        }
+    }
+    if (t1 < t0 || (t1 - t0) > UINT64_C(10000000000)) {
+        fail_step(34);
+    }
+
+    /* 6. 4-hart futex mutex/barrier/sem + malloc + concurrent page faults + VFS. */
+    mt_mutex_counter = 0U;
+    mt_barrier_serials = 0U;
+    mt_fault_start = 0U;
+    mt_worker_errors = 0U;
+    mt_fault_pages = (uint8_t *)mmap(
+        NULL, SMP_HARTS * 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
+    );
+    if (mt_fault_pages == MAP_FAILED) {
+        fail_step(35);
+    }
+    if (pthread_barrier_init(&mt_bar, NULL, SMP_HARTS) != 0 || sem_init(&mt_sem, 0, 0) != 0) {
+        fail_step(36);
+    }
+    for (uint32_t k = 1; k < SMP_HARTS; ++k) {
+        if (pthread_create(&th[k - 1], NULL, mt_stress_worker, (void *)(uintptr_t)k) != 0) {
+            fail_step(37);
+        }
+    }
+    if (mt_stress_worker((void *)(uintptr_t)0) != NULL) {
+        fail_step(38);
+    }
+    for (uint32_t k = 0; k < SMP_HARTS; ++k) {
+        if (sem_wait(&mt_sem) != 0) {
+            fail_step(39);
+        }
+    }
+    for (uint32_t k = 1; k < SMP_HARTS; ++k) {
+        if (pthread_join(th[k - 1], &ret) != 0 || ret != NULL) {
+            fail_step(40);
+        }
+    }
+    if (
+        mt_worker_errors != 0U
+        || mt_mutex_counter != SMP_HARTS * SMP_MT_MUTEX_ITERS
+        || mt_barrier_serials != SMP_MT_BARRIER_ROUNDS
+    ) {
+        fail_step(41);
+    }
+    for (uint32_t k = 0; k < SMP_HARTS; ++k) {
+        uint8_t marker = (uint8_t)(0x70U + k);
+
+        if (mt_fault_pages[(size_t)k * 4096U] != marker
+            || mt_fault_pages[(size_t)k * 4096U + 4095U] != (uint8_t)(marker ^ 0xAAU)) {
+            fail_step(42);
+        }
+    }
+    if (
+        pthread_barrier_destroy(&mt_bar) != 0
+        || sem_destroy(&mt_sem) != 0
+        || munmap(mt_fault_pages, SMP_HARTS * 4096U) != 0
+    ) {
+        fail_step(43);
+    }
+
+    /* 7a. Multi-threaded execve: failed ENOENT preserves siblings; successful exec terminates them. */
+    {
+        int pfd[2];
+        pid_t pid;
+        int st = 0;
+        char buf[32];
+        ssize_t n;
+
+        if (pipe(pfd) != 0) {
+            fail_step(44);
+        }
+        pid = fork();
+        if (pid < 0) {
+            fail_step(45);
+        }
+        if (pid == 0) {
+            pthread_t s1, s2;
+            char *bad_argv[2] = {"bad", NULL};
+            char *good_argv[3] = {"smptest", "--exec-ok", NULL};
+
+            (void)close(pfd[0]);
+            if (dup2(pfd[1], STDOUT_FILENO) < 0) {
+                _exit(61);
+            }
+            (void)close(pfd[1]);
+            exec_sibling_beats[0] = 0U;
+            exec_sibling_beats[1] = 0U;
+            if (pthread_create(&s1, NULL, exec_spin_worker, (void *)0) != 0
+                || pthread_create(&s2, NULL, exec_spin_worker, (void *)1) != 0) {
+                _exit(62);
+            }
+            while (__atomic_load_n(&exec_sibling_beats[0], __ATOMIC_RELAXED) == 0U
+                   || __atomic_load_n(&exec_sibling_beats[1], __ATOMIC_RELAXED) == 0U) {
+            }
+            errno = 0;
+            if (execve("/nonexistent-smp-mt", bad_argv, environ) != -1 || errno != ENOENT) {
+                _exit(63);
+            }
+            /* Both spinning siblings MUST still be alive after failed execve()! */
+            uint32_t b0 = __atomic_load_n(&exec_sibling_beats[0], __ATOMIC_RELAXED);
+            uint32_t b1 = __atomic_load_n(&exec_sibling_beats[1], __ATOMIC_RELAXED);
+
+            while (__atomic_load_n(&exec_sibling_beats[0], __ATOMIC_RELAXED) == b0
+                   || __atomic_load_n(&exec_sibling_beats[1], __ATOMIC_RELAXED) == b1) {
+            }
+            (void)execve("/sbin/smptest", good_argv, environ);
+            _exit(100 + errno);
+        }
+        (void)close(pfd[1]);
+        memset(buf, 0, sizeof(buf));
+        n = 0;
+        while ((size_t)n < sizeof(buf) - 1U) {
+            ssize_t r = read(pfd[0], buf + n, sizeof(buf) - 1U - (size_t)n);
+
+            if (r <= 0) {
+                break;
+            }
+            n += r;
+        }
+        (void)close(pfd[0]);
+        if (
+            waitpid(pid, &st, 0) != pid || !WIFEXITED(st) || WEXITSTATUS(st) != 0
+            || n < 14 || memcmp(buf, "SMP_MT_EXEC_OK", 14) != 0
+        ) {
+            fail_step(46);
+        }
+    }
+
+    /* 7b. Multi-threaded setpriority() + SIGKILL teardown across 4 hot spinning threads. */
+    {
+        pid_t pid;
+        int st = 0;
+
+        __atomic_store_n(&g_shm->mt_kill_ready, 0U, __ATOMIC_RELEASE);
+        pid = fork();
+        if (pid < 0) {
+            fail_step(47);
+        }
+        if (pid == 0) {
+            pthread_t k1, k2, k3;
+
+            if (pthread_create(&k1, NULL, kill_spin_worker, NULL) != 0
+                || pthread_create(&k2, NULL, kill_spin_worker, NULL) != 0
+                || pthread_create(&k3, NULL, kill_spin_worker, NULL) != 0) {
+                _exit(71);
+            }
+            kill_spin_worker(NULL);
+            _exit(72);
+        }
+        while (__atomic_load_n(&g_shm->mt_kill_ready, __ATOMIC_ACQUIRE) < SMP_HARTS) {
+        }
+        if (setpriority(PRIO_PROCESS, (id_t)pid, 6) != 0
+            || (errno = 0, getpriority(PRIO_PROCESS, (id_t)pid) != 6 || errno != 0)) {
+            (void)kill(pid, SIGKILL);
+            (void)waitpid(pid, &st, 0);
+            fail_step(48);
+        }
+        if (kill(pid, SIGKILL) != 0
+            || waitpid(pid, &st, 0) != pid
+            || !WIFSIGNALED(st)
+            || WTERMSIG(st) != SIGKILL) {
+            fail_step(49);
+        }
+    }
+
+    /* 7c. Main thread calls pthread_exit() while detached worker finishes and exits process. */
+    {
+        pid_t pid;
+        int st = 0;
+
+        __atomic_store_n(&g_shm->main_ptexit_worker_done, 0U, __ATOMIC_RELEASE);
+        pid = fork();
+        if (pid < 0) {
+            fail_step(50);
+        }
+        if (pid == 0) {
+            pthread_t w;
+            pthread_attr_t attr;
+
+            if (pthread_attr_init(&attr) != 0
+                || pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) != 0
+                || pthread_create(&w, &attr, main_ptexit_worker, NULL) != 0
+                || pthread_attr_destroy(&attr) != 0) {
+                _exit(81);
+            }
+            pthread_exit(NULL);
+        }
+        if (
+            waitpid(pid, &st, 0) != pid || !WIFEXITED(st) || WEXITSTATUS(st) != 0
+            || __atomic_load_n(&g_shm->main_ptexit_worker_done, __ATOMIC_ACQUIRE) != 1U
+        ) {
+            fail_step(51);
+        }
+    }
+}
+
+int main(int argc, char *argv[])
 {
     struct micros_load_info li;
     pid_t workers[SMP_HARTS - 1];
@@ -82,6 +484,13 @@ int main(void)
     uint64_t t0;
     uint64_t t1;
     int st = 0;
+
+    if (argc == 2 && strcmp(argv[1], "--exec-ok") == 0) {
+        if (write(STDOUT_FILENO, "SMP_MT_EXEC_OK\n", 15) != 15) {
+            return 2;
+        }
+        return 0;
+    }
 
     /* 1. Verify 4 online harts via sysconf() and getloadinfo(). */
     if (sysconf(_SC_NPROCESSORS_CONF) != SMP_HARTS) {
@@ -138,11 +547,6 @@ int main(void)
             fail_step(8);
         }
     }
-    /*
-     * 4000 pure-spin cross-process handoffs without yielding would require ~40s
-     * under 10ms single-hart preemption; requiring < 10s proves real multi-hart
-     * concurrent U-mode execution across harts.
-     */
     if (t1 < t0 || (t1 - t0) > UINT64_C(10000000000)) {
         fail_step(9);
     }
@@ -226,7 +630,6 @@ int main(void)
     }
     while (__atomic_load_n(&g_shm->spinner_ready, __ATOMIC_ACQUIRE) == 0U) {
     }
-    /* Cross-hart setpriority() while target is spinning in U-mode on another hart. */
     if (setpriority(PRIO_PROCESS, (id_t)spinner, 5) != 0) {
         (void)kill(spinner, SIGKILL);
         (void)waitpid(spinner, &st, 0);
@@ -258,6 +661,9 @@ int main(void)
     if (waitpid(spinner, &st, 0) != spinner || !WIFSIGNALED(st) || WTERMSIG(st) != SIGKILL) {
         fail_step(19);
     }
+
+    /* 5-7. True 1:1 4-hart parallel pthreads, futexes, concurrent faults/malloc/VFS, exec/kill/exit. */
+    run_pthread_smp_tests();
 
     if (munmap(g_shm, 4096) != 0) {
         fail_step(20);
