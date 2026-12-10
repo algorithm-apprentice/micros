@@ -50,12 +50,24 @@ int main(void)
         micros_trap_interrupt_route_classify(
             false,
             SCAUSE_INTERRUPT | UINT64_C(1)
-        ) == MICROS_TRAP_INTERRUPT_USER_OTHER
+        ) == MICROS_TRAP_INTERRUPT_USER_SOFTWARE
     );
     EXPECT_TRUE(
         micros_trap_interrupt_route_classify(
             true,
             SCAUSE_INTERRUPT | UINT64_C(1)
+        ) == MICROS_TRAP_INTERRUPT_SUPERVISOR_SOFTWARE
+    );
+    EXPECT_TRUE(
+        micros_trap_interrupt_route_classify(
+            false,
+            SCAUSE_INTERRUPT | UINT64_C(3)
+        ) == MICROS_TRAP_INTERRUPT_USER_OTHER
+    );
+    EXPECT_TRUE(
+        micros_trap_interrupt_route_classify(
+            true,
+            SCAUSE_INTERRUPT | UINT64_C(3)
         ) == MICROS_TRAP_INTERRUPT_SUPERVISOR_OTHER
     );
     EXPECT_TRUE(

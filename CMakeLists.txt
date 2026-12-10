@@ -3607,6 +3607,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/load_accounting_test.c
     )
     add_executable(
+        smp_core_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/platform/fdt.c
+        kernel/smp/smp_core.c
+        tests/host/smp_core_test.c
+    )
+    target_link_libraries(smp_core_test PRIVATE pthread)
+    add_executable(
         sched_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
@@ -3753,6 +3762,7 @@ if(MICROS_BUILD_HOST_TESTS)
             ds_core_test
             ds_model_test
             load_accounting_test
+            smp_core_test
             sched_control_test
             sched_core_test
             sched_model_test
@@ -3820,6 +3830,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME ds-core COMMAND ds_core_test)
     add_test(NAME ds-model COMMAND ds_model_test)
     add_test(NAME load-accounting COMMAND load_accounting_test)
+    add_test(NAME smp-core COMMAND smp_core_test)
     add_test(NAME sched-control COMMAND sched_control_test)
     add_test(NAME sched-core COMMAND sched_core_test)
     add_test(NAME sched-model COMMAND sched_model_test)
@@ -3867,6 +3878,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_core_test
         ds_model_test
         load_accounting_test
+        smp_core_test
         sched_control_test
         sched_core_test
         sched_model_test
@@ -3913,6 +3925,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_core_test
         ds_model_test
         load_accounting_test
+        smp_core_test
         sched_control_test
         sched_core_test
         sched_model_test
