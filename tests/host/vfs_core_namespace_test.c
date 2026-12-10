@@ -351,5 +351,38 @@ bool vfs_core_namespace_mutation_finish(
                 "/tmp/note"
             )
     );
+    /* VFS05: chdir must release old cwd before publishing the new cwd. */
+    {
+        uint16_t tmp_vnode;
+
+        selected = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_CHDIR, "/tmp", 0, 0
+        );
+        EXPECT_TRUE(
+            micros_vfs_handle_request(
+                &context->state, &selected, &context->fixture.io, &action
+            ) == MICROS_VFS_CORE_OK
+            && action.result == MICROS_VFS_RESULT_OK
+            && vfs_test_fixture_revoke_application_grant(&context->fixture, selected.grant)
+        );
+        tmp_vnode = context->state.processes[0].working_directory_vnode;
+        EXPECT_TRUE(tmp_vnode != 1);
+        /* Inject PUTNODE failure on releasing /tmp during chdir("/");
+         * working_directory_vnode must remain tmp_vnode (not prematurely published to 1). */
+        context->fixture.inject_ramfs_result = true;
+        context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_PUTNODE;
+        context->fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_STATE;
+        selected = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_CHDIR, "/", 0, 0
+        );
+        EXPECT_TRUE(
+            micros_vfs_handle_request(
+                &context->state, &selected, &context->fixture.io, &action
+            ) == MICROS_VFS_CORE_ERROR_INVARIANT
+            && context->state.processes[0].working_directory_vnode == tmp_vnode
+            && vfs_test_fixture_revoke_application_grant(&context->fixture, selected.grant)
+        );
+        context->fixture.inject_ramfs_result = false;
+    }
     return true;
 }

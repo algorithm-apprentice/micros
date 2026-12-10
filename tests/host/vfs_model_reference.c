@@ -132,10 +132,6 @@ static bool reference_integrate_vnode(struct vfs_model *selected, uint64_t node,
         }
         ++vnode->local_reference_count;
         ++vnode->backend_reference_count;
-        if (vnode->backend_reference_count == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD) {
-            vnode->backend_reference_count = 1;
-            ++selected->coverage.threshold_cleanup;
-        }
         return true;
     }
     if (!reference_find_free_vnode(&selected->reference, slot)) {
@@ -152,7 +148,8 @@ static bool reference_integrate_vnode(struct vfs_model *selected, uint64_t node,
     return true;
 }
 
-static bool reference_release_vnode(struct reference_state *reference, size_t slot) {
+static bool reference_release_vnode(struct vfs_model *selected, size_t slot) {
+    struct reference_state *reference = &selected->reference;
     struct micros_vfs_vnode *vnode;
 
     if (slot >= MICROS_VFS_VNODE_CAPACITY ||
@@ -167,12 +164,16 @@ static bool reference_release_vnode(struct reference_state *reference, size_t sl
             return false;
         }
         memset(vnode, 0, sizeof(*vnode));
+    } else if (vnode->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD) {
+        vnode->backend_reference_count = 1;
+        ++selected->coverage.threshold_cleanup;
     }
     return true;
 }
 
-bool reference_close(struct reference_state *reference, micros_endpoint_t endpoint,
+bool reference_close(struct vfs_model *selected, micros_endpoint_t endpoint,
                      uint32_t descriptor) {
+    struct reference_state *reference = &selected->reference;
     size_t process_slot;
     uint16_t open_file_reference;
     struct micros_vfs_open_file *open_file;
@@ -201,7 +202,7 @@ bool reference_close(struct reference_state *reference, micros_endpoint_t endpoi
         release_vnode = true;
     }
     memset(open_file, 0, sizeof(*open_file));
-    return !release_vnode || reference_release_vnode(reference, vnode_slot);
+    return !release_vnode || reference_release_vnode(selected, vnode_slot);
 }
 
 bool reference_attach(struct reference_state *reference, micros_endpoint_t endpoint) {
@@ -254,7 +255,8 @@ bool reference_attach(struct reference_state *reference, micros_endpoint_t endpo
     return true;
 }
 
-bool reference_detach(struct reference_state *reference, micros_endpoint_t endpoint) {
+bool reference_detach(struct vfs_model *selected, micros_endpoint_t endpoint) {
+    struct reference_state *reference = &selected->reference;
     size_t process_slot;
     size_t descriptor;
     size_t root_slot;
@@ -267,12 +269,12 @@ bool reference_detach(struct reference_state *reference, micros_endpoint_t endpo
     cwd_slot = reference->processes[process_slot].working_directory_vnode - 1;
     for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         if (reference->processes[process_slot].descriptors[descriptor] != 0 &&
-            !reference_close(reference, endpoint, (uint32_t)descriptor)) {
+            !reference_close(selected, endpoint, (uint32_t)descriptor)) {
             return false;
         }
     }
-    if (!reference_release_vnode(reference, cwd_slot) ||
-        !reference_release_vnode(reference, root_slot)) {
+    if (!reference_release_vnode(selected, cwd_slot) ||
+        !reference_release_vnode(selected, root_slot)) {
         return false;
     }
     memset(&reference->processes[process_slot], 0, sizeof(reference->processes[process_slot]));
@@ -351,14 +353,32 @@ bool reference_chdir(struct vfs_model *selected, micros_endpoint_t endpoint, uin
     size_t vnode_slot;
     size_t old_slot;
 
-    if (!reference_find_process(&selected->reference, endpoint, &process_slot) ||
-        !reference_integrate_vnode(selected, node, mode, 0, &vnode_slot)) {
+    if (!reference_find_process(&selected->reference, endpoint, &process_slot)) {
         return false;
     }
     old_slot = selected->reference.processes[process_slot].working_directory_vnode - 1;
+    if (selected->reference.vnodes[old_slot].node == node) {
+        struct micros_vfs_vnode *current = &selected->reference.vnodes[old_slot];
+
+        if (current->mode != mode || current->size != 0) {
+            return false;
+        }
+        ++current->backend_reference_count;
+        if (current->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD) {
+            current->backend_reference_count = 1;
+            ++selected->coverage.threshold_cleanup;
+        }
+        return true;
+    }
+    if (!reference_integrate_vnode(selected, node, mode, 0, &vnode_slot)) {
+        return false;
+    }
+    if (!reference_release_vnode(selected, old_slot)) {
+        return false;
+    }
     selected->reference.processes[process_slot].working_directory_vnode =
         (uint16_t)(vnode_slot + 1);
-    return reference_release_vnode(&selected->reference, old_slot);
+    return true;
 }
 
 void reference_clear_pending(struct reference_state *reference) {

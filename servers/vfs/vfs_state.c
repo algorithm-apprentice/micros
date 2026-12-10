@@ -695,8 +695,6 @@ static enum micros_vfs_core_error validate_vnodes(
             || !vfs_mode_is_canonical(vnode->mode)
             || vnode->backend_reference_count == 0
             || (state->mfs_root && vnode->backend_reference_count != 1)
-            || vnode->backend_reference_count
-                >= MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
             || (
                 (vfs_mode_is_directory(vnode->mode) || vfs_mode_is_fifo(vnode->mode)
                     || vfs_mode_is_socket(vnode->mode))

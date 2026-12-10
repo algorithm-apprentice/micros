@@ -873,21 +873,6 @@ enum micros_vfs_core_error vfs_namespace_integrate_vnode(
         }
         ++vnode->local_reference_count;
         ++vnode->backend_reference_count;
-        if (
-            vnode->backend_reference_count
-                == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
-        ) {
-            if (
-                vfs_putnode(
-                    io,
-                    vnode->node,
-                    MICROS_VFS_BACKEND_REFERENCE_THRESHOLD - 1
-                ) != MICROS_VFS_CORE_OK
-            ) {
-                return MICROS_VFS_CORE_ERROR_INVARIANT;
-            }
-            vnode->backend_reference_count = 1;
-        }
         return MICROS_VFS_CORE_OK;
     }
     if (
@@ -2072,6 +2057,38 @@ enum micros_vfs_core_error vfs_namespace_handle_chdir(
         vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
         return MICROS_VFS_CORE_OK;
     }
+    old_vnode_slot = process->working_directory_vnode - 1;
+    if (state->vnodes[old_vnode_slot].node == response.node) {
+        struct micros_vfs_vnode *current = &state->vnodes[old_vnode_slot];
+
+        if (
+            current->mode != response.mode
+            || current->uid != (uint32_t)response.position
+            || current->gid != (uint32_t)(response.position >> 32)
+            || current->size != response.file_size
+            || current->backend_reference_count == UINT32_MAX
+        ) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        if (state->mfs_root) {
+            if (vfs_putnode(io, current->node, 1) != MICROS_VFS_CORE_OK) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+        } else {
+            ++current->backend_reference_count;
+            if (current->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD) {
+                if (
+                    vfs_putnode(io, current->node, current->backend_reference_count - 1)
+                        != MICROS_VFS_CORE_OK
+                ) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+                current->backend_reference_count = 1;
+            }
+        }
+        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        return MICROS_VFS_CORE_OK;
+    }
     if (
         vfs_namespace_integrate_vnode(
             state,
@@ -2083,9 +2100,6 @@ enum micros_vfs_core_error vfs_namespace_handle_chdir(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    old_vnode_slot = process->working_directory_vnode - 1;
-    process->working_directory_vnode =
-        (uint16_t)(vnode_slot + 1);
     if (
         vfs_release_vnode_reference(
             state,
@@ -2095,6 +2109,8 @@ enum micros_vfs_core_error vfs_namespace_handle_chdir(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
+    process->working_directory_vnode =
+        (uint16_t)(vnode_slot + 1);
     vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
     return MICROS_VFS_CORE_OK;
 }
@@ -4121,11 +4137,11 @@ enum micros_vfs_core_error vfs_namespace_handle_quiesce(
             if (proc->working_directory_vnode != proc->root_vnode) {
                 uint16_t old_cwd = proc->working_directory_vnode;
 
-                proc->working_directory_vnode = proc->root_vnode;
                 ++state->vnodes[proc->root_vnode - 1].local_reference_count;
                 if (vfs_release_vnode_reference(state, old_cwd - 1, io) != MICROS_VFS_CORE_OK) {
                     return MICROS_VFS_CORE_ERROR_INVARIANT;
                 }
+                proc->working_directory_vnode = proc->root_vnode;
             }
         }
         if (io->ramfs_call(io->context, &umount_req, &umount_resp) != MICROS_VFS_BACKEND_OK) {

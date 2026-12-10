@@ -285,6 +285,18 @@ enum micros_vfs_core_error vfs_release_vnode_reference(
     vnode = &state->vnodes[vnode_slot];
     --vnode->local_reference_count;
     if (vnode->local_reference_count != 0) {
+        if (
+            !state->mfs_root
+            && vnode->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
+        ) {
+            if (
+                vfs_putnode(io, vnode->node, vnode->backend_reference_count - 1)
+                    != MICROS_VFS_CORE_OK
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vnode->backend_reference_count = 1;
+        }
         return MICROS_VFS_CORE_OK;
     }
     if (

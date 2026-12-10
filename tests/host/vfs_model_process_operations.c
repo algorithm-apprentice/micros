@@ -23,7 +23,7 @@ bool model_detach_and_finish_cycle(struct vfs_model *selected) {
                      micros_vfs_detach(&selected->production, VFS_MODEL_SECOND_ENDPOINT,
                                        &selected->fixture.io, &result) == MICROS_VFS_CORE_OK &&
                          result == MICROS_VFS_TRUSTED_OK &&
-                         reference_detach(&selected->reference, VFS_MODEL_SECOND_ENDPOINT));
+                         reference_detach(selected, VFS_MODEL_SECOND_ENDPOINT));
         ++selected->coverage.detach;
     } else {
         MODEL_EXPECT(selected,

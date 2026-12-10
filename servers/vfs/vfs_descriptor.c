@@ -401,11 +401,11 @@ static enum micros_vfs_result fchdir_file(
             return MICROS_VFS_RESULT_NO_SPACE;
         }
         ++vnode->local_reference_count;
-        process->working_directory_vnode = file->vnode;
         *error = vfs_release_vnode_reference(state, old_slot, io);
         if (*error != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_RESULT_STATE;
         }
+        process->working_directory_vnode = file->vnode;
     }
     return MICROS_VFS_RESULT_OK;
 }

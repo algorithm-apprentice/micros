@@ -213,7 +213,7 @@ bool model_close(struct vfs_model *selected, micros_endpoint_t endpoint, uint32_
                  micros_vfs_handle_request(&selected->production, &request, &selected->fixture.io,
                                            &action) == MICROS_VFS_CORE_OK &&
                      action.result == MICROS_VFS_RESULT_OK &&
-                     reference_close(&selected->reference, endpoint, descriptor));
+                     reference_close(selected, endpoint, descriptor));
     ++selected->coverage.close;
     return compare_transition(selected);
 }
