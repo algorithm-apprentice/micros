@@ -3513,6 +3513,12 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_lang_utils/lu_ed.c
         user/posix_lang_utils/lu_bc.c
         user/posix_lang_utils/lu_m4.c
+        user/posix_lang_utils/lu_msg.c
+        lib/posix/posix_libintl_core.c
+        lib/posix/posix_issue8_core.c
+        lib/posix/posix_fpfmt_core.c
+        lib/posix/posix_softfp_core.c
+        lib/posix/posix_wchar_core.c
     )
     target_compile_definitions(posix_lang_utils_test PRIVATE MICROS_HOST_TEST=1)
     add_executable(
@@ -4452,6 +4458,7 @@ if(
                 user/posix_lang_utils/lu_ed.c
                 user/posix_lang_utils/lu_bc.c
                 user/posix_lang_utils/lu_m4.c
+                user/posix_lang_utils/lu_msg.c
             )
             target_compile_options(micros_posix_lang_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
