@@ -67,6 +67,7 @@ struct vfs_test_fixture {
     micros_endpoint_t pm_endpoint;
     micros_endpoint_t ramfs_endpoint;
     micros_endpoint_t tty_endpoint;
+    micros_endpoint_t net_endpoint;
     struct vfs_test_application_grant
         application_grants[VFS_TEST_APPLICATION_GRANT_CAPACITY];
     struct vfs_test_backend_grant

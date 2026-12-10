@@ -955,3 +955,30 @@ micros_runtime_result_t micros_runtime_net_link_status(
     }
     return res;
 }
+
+micros_runtime_result_t micros_runtime_net_clock_ms(
+    uint64_t *ms_out
+)
+{
+    micros_runtime_result_t res;
+
+    if (ms_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    *ms_out = 0U;
+    res = runtime_syscall(
+        MICROS_NET_CONTROL_CLOCK_MS,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_NET_CONTROL
+    );
+    if (res >= 0) {
+        *ms_out = (uint64_t)res;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    return res;
+}

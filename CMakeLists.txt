@@ -180,6 +180,8 @@ option(
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
+option(MICROS_BUILD_NET_SERVICE_IMAGE "Build the standalone NET service ELF" OFF)
+option(MICROS_BUILD_NET_TEST "Build the VirtIO-Net, TCP/IP, IPv6, DNS, and raw sockets integration image" OFF)
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
 option(MICROS_BUILD_VFS_POSIX_TEST "Build the VFS descriptor and pipe integration image" OFF)
 option(MICROS_BUILD_EXEC_TEST "Build the transactional exec integration image" OFF)
@@ -812,6 +814,7 @@ set(
     servers/vfs/vfs_poll.c
     servers/vfs/vfs_socket.c
     servers/vfs/vfs_socket_io.c
+    servers/vfs/vfs_net.c
     servers/vfs/vfs_pipe.c
     servers/vfs/vfs_console.c
     servers/vfs/vfs_tty_ioctl.c
@@ -3736,6 +3739,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/net_model_test.c
     )
     add_executable(
+        vfs_net_test
+        ${MICROS_VFS_PORTABLE_SOURCES}
+        ${MICROS_SPAWN_REQUEST_SOURCES}
+        ${MICROS_VFS_TEST_FIXTURE_SOURCES}
+        tests/host/vfs_core_test_fixture.c
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/vfs_net_test.c
+    )
+    add_executable(
         blk_core_test
         servers/blk/blk_core.c
         tests/host/blk_core_test.c
@@ -3825,6 +3837,7 @@ if(MICROS_BUILD_HOST_TESTS)
             net_control_test
             net_core_test
             net_model_test
+            vfs_net_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -3897,6 +3910,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME net-control COMMAND net_control_test)
     add_test(NAME net-core COMMAND net_core_test)
     add_test(NAME net-model COMMAND net_model_test)
+    add_test(NAME vfs-net COMMAND vfs_net_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -3949,6 +3963,7 @@ if(MICROS_BUILD_HOST_TESTS)
         net_control_test
         net_core_test
         net_model_test
+        vfs_net_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -4000,6 +4015,7 @@ if(MICROS_BUILD_HOST_TESTS)
         net_control_test
         net_core_test
         net_model_test
+        vfs_net_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -5342,6 +5358,8 @@ if(
                 servers/vfs/vfs_mfs.c
             )
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_VFS_MFS_ROOT=1)
+        elseif(MICROS_BUILD_NET_TEST)
+            target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_NET_TEST=1)
         endif()
     endif()
 
@@ -5554,6 +5572,22 @@ if(
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
                 --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 64 --stack-page-count 1
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+            VERBATIM
+        )
+    endif()
+
+    if(MICROS_BUILD_NET_SERVICE_IMAGE OR MICROS_BUILD_NET_TEST)
+        micros_add_bootstrap_user(
+            micros_net_service micros-net-service
+            ${MICROS_NET_CORE_SOURCES} servers/net/net_service.c
+        )
+        target_compile_options(micros_net_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
+        add_custom_command(
+            TARGET micros_net_service POST_BUILD
+            COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
+                --elf "$<TARGET_FILE:micros_net_service>" --resident-page-limit 96 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )

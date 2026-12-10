@@ -8,6 +8,8 @@
 #include "lib/tty/tty_ldisc.h"
 #include "micros/endpoint.h"
 #include "micros/grant.h"
+#include "micros/ipc.h"
+#include "micros/net.h"
 #include "micros/kernel_objects.h"
 #include "micros/pm.h"
 #include "micros/ramfs.h"
@@ -431,6 +433,7 @@ enum micros_vfs_socket_waiter_op {
     MICROS_VFS_SOCK_WAIT_ACCEPT = 1,
     MICROS_VFS_SOCK_WAIT_RECV = 2,
     MICROS_VFS_SOCK_WAIT_SEND = 3,
+    MICROS_VFS_SOCK_WAIT_CONNECT = 4,
 };
 
 struct micros_vfs_socket_dgram {
@@ -448,6 +451,8 @@ struct micros_vfs_socket {
     uint8_t domain;
     uint8_t sock_type;
     uint8_t protocol;
+    uint32_t net_handle;
+    uint16_t net_poll_mask;
     uint16_t open_refs;
     uint16_t peer;
     uint16_t listener;
@@ -546,6 +551,7 @@ struct micros_vfs_state {
     micros_endpoint_t pm_endpoint;
     micros_endpoint_t ramfs_endpoint; /* Selected root filesystem endpoint. */
     micros_endpoint_t tty_endpoint;
+    micros_endpoint_t net_endpoint; /* Optional isolated NET server endpoint (0 if absent). */
     bool mfs_root;
     bool console_tostop;
     uint8_t poll_waiter_count;
@@ -780,6 +786,7 @@ struct micros_vfs_io {
         micros_grant_t grant, uint32_t flags, uint64_t backing_key,
         uint64_t file_page_index, int32_t *vm_result
     );
+    bool (*net_call)(void *context, struct micros_ipc_message *message);
     void *context;
 };
 
@@ -846,6 +853,11 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
     uint64_t events,
     const struct micros_vfs_io *io,
     struct micros_vfs_result_action *action
+);
+
+enum micros_vfs_core_error micros_vfs_handle_net_notification(
+    struct micros_vfs_state *state,
+    const struct micros_vfs_io *io
 );
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)

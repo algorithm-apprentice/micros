@@ -775,6 +775,25 @@ bool micros_vfs_service_validate_mfs_configuration(
     );
 }
 
+bool micros_vfs_service_validate_net_configuration(
+    const volatile struct micros_bootstrap_service_config *config,
+    struct micros_vfs_service_endpoints *endpoints
+)
+{
+    if (
+        !validate_configuration_shape(
+            config,
+            MICROS_NET_SERVICE_ID,
+            MICROS_RAMFS_SERVICE_ID,
+            endpoints
+        )
+    ) {
+        return false;
+    }
+    endpoints->net = config->services[MICROS_NET_SERVICE_ID - 1U].endpoint;
+    return endpoints->net != 0U;
+}
+
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
 bool micros_vfs_service_validate_test_configuration(
     const volatile struct micros_bootstrap_service_config *config,
@@ -2183,6 +2202,20 @@ enum micros_vfs_service_error micros_vfs_service_handle_message(
         return publish_control_result(&control_result, action);
     }
     if (message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (state->net_endpoint != 0U && message->source == state->net_endpoint) {
+            uint64_t events = read_u64_le(&message->payload[0]);
+
+            if (
+                message->reply_token != 0
+                || events == 0
+                || (events & ~MICROS_VFS_NET_EVENT_READY) != 0
+                || !bytes_are_zero(&message->payload[8], 40)
+                || micros_vfs_handle_net_notification(state, io) != MICROS_VFS_CORE_OK
+            ) {
+                return MICROS_VFS_SERVICE_ERROR_INVARIANT;
+            }
+            return MICROS_VFS_SERVICE_OK;
+        }
         error = dispatch_tty_notification(
             state,
             message,

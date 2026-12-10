@@ -355,6 +355,21 @@ enum micros_syscall_return micros_net_control_handle_captured_user_ecall(
         retval = (res == MICROS_SYSCALL_ABI_OK) ? (int64_t)flags : (int64_t)res;
         break;
     }
+    case MICROS_NET_CONTROL_CLOCK_MS: {
+        enum micros_syscall_abi_result auth;
+
+        if (arguments->a1 != 0U || arguments->a2 != 0U) {
+            retval = (int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+            break;
+        }
+        auth = micros_net_control_authorize(registry, objects, context->process);
+        if (auth != MICROS_SYSCALL_ABI_OK) {
+            retval = (int64_t)auth;
+            break;
+        }
+        retval = (int64_t)(riscv_read_time() / UINT64_C(10000));
+        break;
+    }
     default:
         retval = (int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
         break;

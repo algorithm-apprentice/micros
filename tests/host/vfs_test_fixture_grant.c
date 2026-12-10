@@ -174,6 +174,7 @@ vfs_test_fixture_backend_grant_create(
             endpoint != fixture->vm_endpoint
             && endpoint != fixture->ramfs_endpoint
             && endpoint != fixture->tty_endpoint
+            && (fixture->net_endpoint == 0U || endpoint != fixture->net_endpoint)
         )
         || grant == NULL
     ) {

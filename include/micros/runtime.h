@@ -275,4 +275,8 @@ micros_runtime_result_t micros_runtime_net_link_status(
     uint32_t *flags_out
 );
 
+micros_runtime_result_t micros_runtime_net_clock_ms(
+    uint64_t *ms_out
+);
+
 #endif

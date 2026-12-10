@@ -94,6 +94,20 @@ static int encode_sockaddr_to_wire(
         wire->ipv4 = sin.sin_addr.s_addr;
         return 0;
     }
+    if (fam == AF_INET6) {
+        if ((size_t)addrlen < sizeof(struct sockaddr_in6)) {
+            return EINVAL;
+        }
+        struct sockaddr_in6 sin6;
+
+        (void)micros_runtime_memcpy(&sin6, addr, sizeof(sin6));
+        wire->family = MICROS_VFS_AF_INET6;
+        wire->port = sin6.sin6_port;
+        wire->ipv4 = sin6.sin6_flowinfo;
+        wire->reserved = sin6.sin6_scope_id;
+        (void)micros_runtime_memcpy(wire->path, &sin6.sin6_addr, 16U);
+        return 0;
+    }
     return EAFNOSUPPORT;
 }
 
@@ -119,6 +133,23 @@ static void decode_wire_to_sockaddr(
             (void)micros_runtime_memcpy(addr, &sin, copy);
         }
         *addrlen = (socklen_t)sizeof(sin);
+        return;
+    }
+    if (wire->family == MICROS_VFS_AF_INET6) {
+        struct sockaddr_in6 sin6;
+
+        (void)micros_runtime_memset(&sin6, 0, sizeof(sin6));
+        sin6.sin6_family = AF_INET6;
+        sin6.sin6_port = wire->port;
+        sin6.sin6_flowinfo = wire->ipv4;
+        sin6.sin6_scope_id = wire->reserved;
+        (void)micros_runtime_memcpy(&sin6.sin6_addr, wire->path, 16U);
+        socklen_t copy = *addrlen < (socklen_t)sizeof(sin6) ? *addrlen : (socklen_t)sizeof(sin6);
+
+        if (copy > 0) {
+            (void)micros_runtime_memcpy(addr, &sin6, copy);
+        }
+        *addrlen = (socklen_t)sizeof(sin6);
         return;
     }
     if (wire->family == MICROS_VFS_AF_UNIX) {
@@ -999,6 +1030,7 @@ int setsockopt(
         }
         (void)micros_runtime_memcpy(&val, option_value, sizeof(val));
         wire->opt_val[0] = (uint32_t)val;
+        wire->data_len = 4U;
     }
     struct micros_application_vfs_result res = {0};
     uint32_t arg = ((uint32_t)level << 16) | (uint32_t)option_name;
