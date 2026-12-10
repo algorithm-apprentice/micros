@@ -1,16 +1,13 @@
 #include "tty_service_internal.h"
 
+#include "lib/runtime/memory.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
 void tty_service_request_clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    micros_runtime_memset(storage, 0, size);
 }
 
 enum micros_tty_service_error tty_service_prepare_reply(

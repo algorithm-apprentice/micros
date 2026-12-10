@@ -2085,6 +2085,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         tty_service_test
+        lib/runtime/memory.c
         servers/tty/tty_core.c
         lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
@@ -2096,6 +2097,7 @@ if(MICROS_BUILD_HOST_TESTS)
     target_compile_definitions(tty_service_test PRIVATE MICROS_TEST_TTY_OUTPUT_DRAIN=1)
     add_executable(
         tty_uart_test
+        lib/runtime/memory.c
         servers/tty/tty_core.c
         lib/tty/tty_ldisc.c
         servers/tty/tty_uart.c
@@ -2103,6 +2105,7 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         tty_model_test
+        lib/runtime/memory.c
         servers/tty/tty_core.c
         lib/tty/tty_ldisc.c
         ${MICROS_TTY_SERVICE_CORE_SOURCES}
@@ -2129,12 +2132,14 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     add_executable(
         tty_interrupt_test
+        lib/runtime/memory.c
         kernel/tty/tty_handoff_core.c
         kernel/tty/tty_interrupt.c
         tests/host/tty_interrupt_test.c
     )
     add_executable(
         tty_control_syscall_test
+        lib/runtime/memory.c
         kernel/tty/tty_control_core.c
         kernel/tty/tty_control_syscall.c
         kernel/tty/tty_handoff_core.c

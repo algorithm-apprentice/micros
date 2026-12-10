@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/runtime/memory.h"
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
 #include "micros/tty.h"
@@ -39,12 +40,7 @@ static volatile uint64_t tty_service_data =
 
 static void tty_service_clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    micros_runtime_memset(storage, 0, size);
 }
 
 static bool tty_service_bytes_are_zero(
