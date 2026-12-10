@@ -296,14 +296,19 @@ static enum micros_syscall_return handle_kill_begin(
             if (
                 ep_rec->owner.slot < MICROS_PROCESS_CAPACITY
                 && runtime->handoff->faults[ep_rec->owner.slot].endpoint == request->endpoint
-                && (runtime->handoff->faults[ep_rec->owner.slot].state
-                        == MICROS_VM_FAULT_STATE_PENDING
-                    || runtime->handoff->faults[ep_rec->owner.slot].state
-                        == MICROS_VM_FAULT_STATE_CLAIMED)
             ) {
-                runtime->handoff->faults[ep_rec->owner.slot].flags |=
-                    MICROS_VM_FAULT_FLAG_KILL_PENDING;
-                vm_busy = true;
+                uint32_t fstate = runtime->handoff->faults[ep_rec->owner.slot].state;
+
+                if (
+                    fstate == MICROS_VM_FAULT_STATE_PENDING
+                    || fstate == MICROS_VM_FAULT_STATE_CLAIMED
+                ) {
+                    runtime->handoff->faults[ep_rec->owner.slot].flags |=
+                        MICROS_VM_FAULT_FLAG_KILL_PENDING;
+                    vm_busy = true;
+                } else if (fstate == MICROS_VM_FAULT_STATE_KILLED) {
+                    vm_busy = true;
+                }
             }
             if (
                 !vm_busy

@@ -456,6 +456,7 @@ bool ipc_notify_test_make_reply_wait_current(
     uint64_t reply_token = caller->ipc_reply_token;
     micros_endpoint_t reply_callee = caller->ipc_reply_callee;
     uint32_t reply_phase = caller->ipc_reply_phase;
+    uint32_t call_type = caller->ipc_call_type;
     struct micros_thread_handle request_receiver = caller->ipc_request_receiver;
 
     caller->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
@@ -463,6 +464,7 @@ bool ipc_notify_test_make_reply_wait_current(
     caller->ipc_reply_token = 0;
     caller->ipc_reply_callee = 0;
     caller->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    caller->ipc_call_type = 0;
     caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     if (
         micros_endpoint_registry_validate_objects(
@@ -478,6 +480,7 @@ bool ipc_notify_test_make_reply_wait_current(
     caller->ipc_reply_token = reply_token;
     caller->ipc_reply_callee = reply_callee;
     caller->ipc_reply_phase = reply_phase;
+    caller->ipc_call_type = call_type;
     caller->ipc_request_receiver = request_receiver;
     return micros_endpoint_registry_validate_objects(
         &fixture->registry,

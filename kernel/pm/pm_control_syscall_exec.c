@@ -4,6 +4,7 @@
 #include "kernel/grant/grant_runtime_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/scheduler/sched_control_syscall.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/thread/thread_control_syscall.h"
 #include "micros/grant_runtime.h"
@@ -42,13 +43,15 @@ static enum micros_syscall_return handle_exec_begin(
         ) {
             struct micros_thread_handle caller_thread = {0, 0};
             struct micros_thread_handle all_threads[MICROS_PROCESS_MAX_THREADS];
+            struct micros_smp_quiesce_set qset;
+            enum micros_smp_quiesce_result qres;
             size_t count = 0U;
             bool blocked_on_vm = false;
 
+            qset.count = 0U;
+            qset.process_locked = false;
             if (
                 ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY
-                || runtime->handoff->faults[ep_rec->owner.slot].state
-                    != MICROS_VM_FAULT_STATE_NONE
                 || !micros_process_find_ipc_reply_thread_by_type(
                        runtime->objects,
                        ep_rec->owner,
@@ -56,6 +59,22 @@ static enum micros_syscall_return handle_exec_begin(
                        MICROS_PM_MESSAGE_EXEC,
                        &caller_thread
                    )
+            ) {
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            qres = micros_smp_quiesce_process(
+                runtime->objects, ep_rec->owner, runtime->hart, caller_thread, &qset
+            );
+            if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            if (
+                runtime->handoff->faults[ep_rec->owner.slot].state
+                    != MICROS_VM_FAULT_STATE_NONE
                 || !micros_process_collect_live_threads(
                        runtime->objects,
                        ep_rec->owner,
@@ -64,6 +83,9 @@ static enum micros_syscall_return handle_exec_begin(
                        &count
                    )
             ) {
+                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                    micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+                }
                 return micros_pm_control_syscall_return_result(
                     runtime, MICROS_SYSCALL_ABI_STATE
                 );
@@ -90,9 +112,15 @@ static enum micros_syscall_return handle_exec_begin(
                        runtime->hart
                    )
             ) {
+                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                    micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+                }
                 return micros_pm_control_syscall_return_result(
                     runtime, MICROS_SYSCALL_ABI_STATE
                 );
+            }
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
             }
         }
     }
