@@ -121,6 +121,44 @@ static int check_deps_ctors_dtors_and_promotion(void)
     if (ha2 != ha) return 26;
     if (dlsym(RTLD_DEFAULT, "liba_compute") != (void *)compute) return 27;
 
+    /* Verify dladdr() on .so function, interior offset, base header, libc export, NULL/stack,
+     * and non-mutation of dlerror(). */
+    {
+        Dl_info_t info;
+        Dl_info_t info_base;
+        int local_var = 0;
+
+        if (dladdr((void *)(uintptr_t)compute, &info) == 0
+            || info.dli_fname == NULL || strstr(info.dli_fname, "libdl_a.so") == NULL
+            || info.dli_fbase == NULL
+            || info.dli_sname == NULL || strcmp(info.dli_sname, "liba_compute") != 0
+            || info.dli_saddr != (void *)(uintptr_t)compute) {
+            return 270;
+        }
+        if (dladdr((const void *)((uintptr_t)compute + 4U), &info) == 0
+            || info.dli_sname == NULL || strcmp(info.dli_sname, "liba_compute") != 0
+            || info.dli_saddr != (void *)(uintptr_t)compute) {
+            return 271;
+        }
+        if (dladdr(info.dli_fbase, &info_base) == 0
+            || info_base.dli_fbase != info.dli_fbase
+            || info_base.dli_sname != NULL || info_base.dli_saddr != NULL) {
+            return 272;
+        }
+        if (dladdr((void *)(uintptr_t)strlen, &info) == 0
+            || info.dli_sname == NULL || strcmp(info.dli_sname, "strlen") != 0
+            || info.dli_saddr != (void *)(uintptr_t)strlen) {
+            return 273;
+        }
+        if (dladdr(NULL, &info) != 0 || dladdr(&local_var, &info) != 0) {
+            return 274;
+        }
+        /* dladdr() must NOT clear or overwrite pending dlerror(). */
+        if (dlsym(ha, "no_such_dladdr_sym") != NULL) return 275;
+        if (dladdr(NULL, &info) != 0) return 276;
+        if (dlerror() == NULL || dlerror() != NULL) return 277;
+    }
+
     /* Verify BFS global search_order: libdl_a (1) precedes DT_NEEDED libdl_b (2) in RTLD_DEFAULT & RTLD_NEXT. */
     {
         int_void_fn_t def_tag = (int_void_fn_t)dlsym(RTLD_DEFAULT, "shared_order_tag");
@@ -174,7 +212,12 @@ static int check_deps_ctors_dtors_and_promotion(void)
     if (dlclose(ha) != 0) return 29;
     if (g_dtor_len != 2 || g_dtor_log[0] != 1 || g_dtor_log[1] != 2 || g_reentrant_b_result != 108) return 30;
 
-    /* Stale handle must be rejected cleanly. */
+    /* Stale handle must be rejected cleanly and unmapped symbol no longer resolves via dladdr(). */
+    {
+        Dl_info_t gone;
+
+        if (dladdr((void *)(uintptr_t)compute, &gone) != 0) return 320;
+    }
     if (dlsym(ha, "liba_compute") != NULL || dlerror() == NULL) return 31;
     if (dlclose(ha) != -1 || dlerror() == NULL) return 32;
     return 0;

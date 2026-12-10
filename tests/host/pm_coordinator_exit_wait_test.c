@@ -4595,6 +4595,19 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
     );
     msg.payload[20] = 1U;
     COORDINATOR_EXPECT(micros_pm_decode_request(&msg, &decoded) == MICROS_PM_PROTOCOL_MALFORMED);
+    {
+        uint64_t vargs[5] = {
+            1U, 1U, ep1,
+            ((uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32) | 1U,
+            MICROS_VFS_PREPARE_IMAGE_BY_FD | 7U,
+        };
+        struct micros_ipc_message vmsg;
+
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_build_vfs_control(MICROS_VFS_CONTROL_PREPARE_IMAGE, vargs, &vmsg)
+                == MICROS_PM_COORDINATOR_PROTOCOL_OK
+        );
+    }
     return true;
 }
 

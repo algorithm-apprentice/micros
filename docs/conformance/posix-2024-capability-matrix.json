@@ -215,11 +215,11 @@
     },
     {
       "id": "POSIX-SI-03",
-      "area": "Process Creation (COW fork/_Fork), Image Replacement (exec), and Wait Lifecycle",
+      "area": "Process Creation (COW fork/_Fork), Image Replacement (exec/fexecve), and Wait Lifecycle (wait/waitpid/waitid)",
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-06", "SOM-17"],
-      "adrs": ["0157", "0158", "0164", "0183", "0186", "0188"],
+      "adrs": ["0157", "0158", "0164", "0183", "0186", "0188", "0202"],
       "headers": [
         "include/posix/unistd.h",
         "include/posix/sys/wait.h"
@@ -229,6 +229,7 @@
         "_Fork",
         "_exit",
         "execve",
+        "fexecve",
         "execv",
         "execvp",
         "execl",
@@ -238,6 +239,14 @@
         "getppid",
         "wait",
         "waitpid",
+        "waitid",
+        "idtype_t",
+        "P_ALL",
+        "P_PID",
+        "P_PGID",
+        "WEXITED",
+        "WSTOPPED",
+        "WNOWAIT",
         "wait4",
         "wait3",
         "WIFEXITED",
@@ -255,7 +264,7 @@
         "lib/posix/posix_wait.c"
       ],
       "native_tests": ["pm-lifecycle", "pm-coordinator", "vm-core", "posix-libc", "posix-conformance-workload"],
-      "qemu_workflows": ["test-qemu-exec", "test-qemu-fork", "test-qemu-posix-libc", "test-qemu-posix-conformance"]
+      "qemu_workflows": ["test-qemu-exec", "test-qemu-fork", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-posix-conformance"]
     },
     {
       "id": "POSIX-SI-04",
@@ -291,7 +300,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-09", "SOM-17"],
-      "adrs": ["0160", "0164", "0170", "0186"],
+      "adrs": ["0160", "0164", "0170", "0186", "0202"],
       "headers": [
         "include/posix/signal.h"
       ],
@@ -322,7 +331,13 @@
         "SIGTSTP",
         "SIGTTIN",
         "SIGTTOU",
-        "SIGWINCH"
+        "SIGWINCH",
+        "CLD_EXITED",
+        "CLD_KILLED",
+        "CLD_DUMPED",
+        "CLD_TRAPPED",
+        "CLD_STOPPED",
+        "CLD_CONTINUED"
       ],
       "implementations": [
         "kernel/",
@@ -338,7 +353,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-11", "SOM-20"],
-      "adrs": ["0162", "0167", "0194"],
+      "adrs": ["0162", "0167", "0194", "0202"],
       "headers": [
         "include/posix/unistd.h",
         "include/posix/pwd.h",
@@ -352,9 +367,13 @@
         "setuid",
         "seteuid",
         "setreuid",
+        "getresuid",
+        "setresuid",
         "setgid",
         "setegid",
         "setregid",
+        "getresgid",
+        "setresgid",
         "getgroups",
         "setgroups",
         "access",
@@ -380,7 +399,7 @@
         "lib/posix/posix_pwdgrp.c"
       ],
       "native_tests": ["pm-coordinator", "vfs-core", "posix-sysdb"],
-      "qemu_workflows": ["test-qemu-credentials", "test-qemu-posix-libc"]
+      "qemu_workflows": ["test-qemu-credentials", "test-qemu-rt-signals", "test-qemu-posix-libc"]
     },
     {
       "id": "POSIX-SI-07",
@@ -455,7 +474,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-05", "SOM-12", "SOM-17"],
-      "adrs": ["0152", "0153", "0156", "0159", "0172", "0173", "0174", "0188", "0193", "0197", "0198"],
+      "adrs": ["0152", "0153", "0156", "0159", "0172", "0173", "0174", "0188", "0193", "0197", "0198", "0202"],
       "headers": [
         "include/posix/fcntl.h",
         "include/posix/dirent.h",
@@ -474,6 +493,7 @@
         "O_NONBLOCK",
         "O_EXEC",
         "O_SEARCH",
+        "O_TTY_INIT",
         "AT_FDCWD",
         "AT_SYMLINK_NOFOLLOW",
         "AT_REMOVEDIR",
@@ -484,12 +504,17 @@
         "F_GETLK",
         "F_SETLK",
         "F_SETLKW",
+        "F_OFD_GETLK",
+        "F_OFD_SETLK",
+        "F_OFD_SETLKW",
         "opendir",
         "fdopendir",
         "dirfd",
         "readdir",
         "closedir",
         "rewinddir",
+        "posix_dent",
+        "posix_getdents",
         "stat",
         "lstat",
         "fstat",
@@ -518,6 +543,8 @@
         "pread",
         "pwrite",
         "close",
+        "POSIX_CLOSE_RESTART",
+        "posix_close",
         "lseek",
         "dup",
         "dup2",
@@ -556,7 +583,7 @@
         "lib/posix/posix_unistd.c"
       ],
       "native_tests": ["vfs-core", "vfs-mfs", "ramfs-core", "mfs-core", "posix-libc", "posix-conformance-workload"],
-      "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-posix-libc", "test-qemu-posix-base-utils", "test-qemu-posix-conformance"]
+      "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-posix-base-utils", "test-qemu-posix-conformance"]
     },
     {
       "id": "POSIX-SI-09",
@@ -783,7 +810,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-16"],
-      "adrs": ["0178"],
+      "adrs": ["0178", "0202"],
       "headers": [
         "include/posix/sys/socket.h",
         "include/posix/sys/un.h",
@@ -806,6 +833,7 @@
         "recvfrom",
         "sendmsg",
         "recvmsg",
+        "MSG_CMSG_CLOFORK",
         "shutdown",
         "setsockopt",
         "getsockopt",
@@ -832,7 +860,7 @@
         "lib/posix/posix_netdb.c"
       ],
       "native_tests": ["vfs-core", "posix-libc", "posix-conformance-workload"],
-      "qemu_workflows": ["test-qemu-sockets", "test-qemu-posix-conformance"]
+      "qemu_workflows": ["test-qemu-sockets", "test-qemu-rt-signals", "test-qemu-posix-conformance"]
     },
     {
       "id": "POSIX-SI-15",
@@ -921,7 +949,7 @@
       "category": "posix_mandatory",
       "status": "verified",
       "som_ids": ["SOM-17", "SOM-28"],
-      "adrs": ["0189"],
+      "adrs": ["0189", "0202"],
       "headers": [
         "include/posix/dlfcn.h"
       ],
@@ -932,10 +960,12 @@
         "RTLD_GLOBAL",
         "RTLD_NEXT",
         "RTLD_DEFAULT",
+        "Dl_info_t",
         "dlopen",
         "dlsym",
         "dlclose",
-        "dlerror"
+        "dlerror",
+        "dladdr"
       ],
       "implementations": [
         "lib/posix/posix_dlfcn_core.c",
@@ -1518,12 +1548,6 @@
   ],
   "unclaimed_and_conditional": [
     {
-      "id": "NYI-14",
-      "surface": "Service/runtime mandatory Issue 8 Base interfaces (F_OFD_GETLK/F_OFD_SETLK/F_OFD_SETLKW, MSG_CMSG_CLOFORK, posix_getdents/struct posix_dent, fexecve, waitid/idtype_t/P_ALL/P_PID/P_PGID/WEXITED/WSTOPPED/WNOWAIT, getresuid/getresgid/setresuid/setresgid, dladdr/Dl_info_t, O_TTY_INIT, posix_close/POSIX_CLOSE_RESTART)",
-      "posix_condition": "Unconditional mandatory IEEE Std 1003.1-2024 Issue 8 Base System Interfaces",
-      "classification": "not_yet_implemented"
-    },
-    {
       "id": "NYI-15",
       "surface": "Remaining mandatory <wchar.h> wide formatted I/O and locale helpers (fwprintf/wprintf/vfwprintf/vwprintf, fwscanf/wscanf/swscanf/vfwscanf/vwscanf/vswscanf, open_wmemstream, wcscoll_l/wcsxfrm_l/wcscasecmp_l/wcsncasecmp_l)",
       "posix_condition": "Unconditional mandatory ISO C17 / IEEE Std 1003.1-2024 Base <wchar.h> functions",
@@ -1602,18 +1626,18 @@
     { "som_id": "SOM-03", "status": "complete", "adrs": ["0179"], "native_tests": ["irq-core", "blk-control", "tty-core"], "qemu_workflows": ["test-qemu-irq-routing"] },
     { "som_id": "SOM-04", "status": "complete", "adrs": ["0154", "0155"], "native_tests": ["vm-core", "vm-dynamic", "vm-file", "vm-region"], "qemu_workflows": ["test-qemu-vm-fault"] },
     { "som_id": "SOM-05", "status": "complete", "adrs": ["0151", "0152", "0153"], "native_tests": ["blk-core", "blk-model", "mfs-core", "mfs-model", "vfs-mfs"], "qemu_workflows": ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root"] },
-    { "som_id": "SOM-06", "status": "complete", "adrs": ["0157", "0158", "0164"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vm-core"], "qemu_workflows": ["test-qemu-exec", "test-qemu-fork"] },
+    { "som_id": "SOM-06", "status": "complete", "adrs": ["0157", "0158", "0164", "0202"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vm-core"], "qemu_workflows": ["test-qemu-exec", "test-qemu-fork", "test-qemu-rt-signals"] },
     { "som_id": "SOM-07", "status": "complete", "adrs": ["0161", "0165", "0186"], "native_tests": ["pm-lifecycle", "tty-core", "posix-shell"], "qemu_workflows": ["test-qemu-job-control", "test-qemu-posix-shell"] },
     { "som_id": "SOM-08", "status": "complete", "adrs": ["0177"], "native_tests": ["posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-09", "status": "complete", "adrs": ["0160", "0170", "0186"], "native_tests": ["pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-signals", "test-qemu-job-control", "test-qemu-posix-shell"] },
     { "som_id": "SOM-10", "status": "complete", "adrs": ["0163", "0164", "0183"], "native_tests": ["pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-timers", "test-qemu-ptrace-coredump"] },
-    { "som_id": "SOM-11", "status": "complete", "adrs": ["0162", "0167"], "native_tests": ["pm-coordinator", "vfs-core", "posix-sysdb"], "qemu_workflows": ["test-qemu-credentials", "test-qemu-posix-libc"] },
-    { "som_id": "SOM-12", "status": "complete", "adrs": ["0156", "0159", "0172", "0173", "0174", "0197", "0198"], "native_tests": ["vfs-core", "vfs-mfs", "ramfs-core", "mfs-core", "posix-libc"], "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-posix-libc", "test-qemu-posix-base-utils"] },
+    { "som_id": "SOM-11", "status": "complete", "adrs": ["0162", "0167", "0202"], "native_tests": ["pm-coordinator", "vfs-core", "posix-sysdb"], "qemu_workflows": ["test-qemu-credentials", "test-qemu-rt-signals", "test-qemu-posix-libc"] },
+    { "som_id": "SOM-12", "status": "complete", "adrs": ["0156", "0159", "0172", "0173", "0174", "0197", "0198", "0202"], "native_tests": ["vfs-core", "vfs-mfs", "ramfs-core", "mfs-core", "posix-libc"], "qemu_workflows": ["test-qemu-vfs-posix", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-posix-base-utils"] },
     { "som_id": "SOM-13", "status": "complete", "adrs": ["0168", "0169", "0170", "0171"], "native_tests": ["tty-core", "tty-ldisc", "vfs-core"], "qemu_workflows": ["test-qemu-termios"] },
     { "som_id": "SOM-14", "status": "complete", "adrs": ["0155", "0158", "0175"], "native_tests": ["vm-core", "vm-dynamic", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-mfs-root", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-15", "status": "complete", "adrs": ["0176"], "native_tests": ["posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
-    { "som_id": "SOM-16", "status": "complete", "adrs": ["0178"], "native_tests": ["vfs-core", "posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-sockets", "test-qemu-posix-conformance"] },
-    { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0197", "0198", "0199", "0200", "0201"], "native_tests": ["posix-libc", "posix-sysdb", "posix-dlfcn", "posix-math", "posix-time", "posix-wchar-iconv", "posix-wordexp", "posix-scanf", "posix-issue8", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-dlfcn", "test-qemu-math", "test-qemu-rt-signals", "test-qemu-aio", "test-qemu-posix-conformance"] },
+    { "som_id": "SOM-16", "status": "complete", "adrs": ["0178", "0202"], "native_tests": ["vfs-core", "posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-sockets", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
+    { "som_id": "SOM-17", "status": "complete", "adrs": ["0164", "0167", "0174", "0175", "0176", "0177", "0178", "0183", "0184", "0185", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0197", "0198", "0199", "0200", "0201", "0202"], "native_tests": ["posix-libc", "posix-sysdb", "posix-dlfcn", "posix-math", "posix-time", "posix-wchar-iconv", "posix-wordexp", "posix-scanf", "posix-issue8", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-dlfcn", "test-qemu-math", "test-qemu-rt-signals", "test-qemu-aio", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-18", "status": "complete", "adrs": ["0165", "0186", "0196"], "native_tests": ["posix-shell"], "qemu_workflows": ["test-qemu-posix-shell"] },
     { "som_id": "SOM-19", "status": "complete", "adrs": ["0166", "0185", "0187", "0196", "0197"], "native_tests": ["posix-utils", "posix-ext-utils", "posix-lang-utils", "posix-base-utils"], "qemu_workflows": ["test-qemu-posix-utils", "test-qemu-posix-ext-utils", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-sysinfo"] },
     { "som_id": "SOM-20", "status": "complete", "adrs": ["0167", "0195"], "native_tests": ["posix-sysdb", "posix-wchar-iconv"], "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"] },
@@ -1624,6 +1648,6 @@
     { "som_id": "SOM-25", "status": "complete", "adrs": ["0182"], "native_tests": ["grant-ext", "user-runtime"], "qemu_workflows": ["test-qemu-grant-ext"] },
     { "som_id": "SOM-26", "status": "complete", "adrs": ["0183"], "native_tests": ["kernel-objects", "scheduler-core", "vfs-core", "pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-ptrace-coredump"] },
     { "som_id": "SOM-27", "status": "complete", "adrs": ["0184"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vfs-core", "vfs-service-core", "vfs-mfs", "rs-core", "posix-libc"], "qemu_workflows": ["test-qemu-shutdown"] },
-    { "som_id": "SOM-28", "status": "subprofile_verified", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201"], "native_tests": ["posix-conformance-workload", "posix-lang-utils", "posix-base-utils", "posix-wordexp", "posix-scanf", "posix-issue8"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-math"] }
+    { "som_id": "SOM-28", "status": "subprofile_verified", "adrs": ["0081", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202"], "native_tests": ["posix-conformance-workload", "posix-lang-utils", "posix-base-utils", "posix-wordexp", "posix-scanf", "posix-issue8", "posix-dlfcn"], "qemu_workflows": ["test-qemu-posix-conformance", "test-qemu-posix-lang-utils", "test-qemu-posix-base-utils", "test-qemu-mfs-root", "test-qemu-rt-signals", "test-qemu-dlfcn", "test-qemu-posix-libc", "test-qemu-math"] }
   ]
 }

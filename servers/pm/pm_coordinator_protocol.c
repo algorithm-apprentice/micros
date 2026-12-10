@@ -104,6 +104,9 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
             && (
                 (arguments[4] == 0 && endpoint_word_is_valid(arguments[2]))
                 || (arguments[4] == 1 && arguments[2] == 0)
+                || ((arguments[4] & MICROS_VFS_PREPARE_IMAGE_BY_FD) != 0
+                    && (arguments[4] & ~MICROS_VFS_PREPARE_IMAGE_BY_FD) <= UINT32_MAX
+                    && endpoint_word_is_valid(arguments[2]))
             )
         );
     case MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS:
