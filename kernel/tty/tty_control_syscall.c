@@ -10,6 +10,9 @@
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/platform/plic.h"
+#if defined(__riscv)
+#include "kernel/smp/smp_runtime.h"
+#endif
 #include "kernel/tty/tty_control_core.h"
 #include "kernel/tty/tty_control_syscall_core.h"
 #include "kernel/tty/tty_fault.h"
@@ -191,6 +194,9 @@ static enum micros_syscall_return handle_commit(
     micros_plic_commit_tty_prepare_prevalidated(&plic_plan);
     micros_plic_commit_tty_enable_prevalidated(&plic_plan);
     riscv_external_interrupt_enable();
+#if defined(__riscv)
+    micros_smp_kick_all_other_harts(hart);
+#endif
 
     if (
         riscv_timer_interrupt_is_enabled() != timer_was_enabled

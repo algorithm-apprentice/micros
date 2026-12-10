@@ -10,8 +10,8 @@ struct scheduler_runtime_context {
     bool scheduler_timer_enabled;
     bool scheduler_start_timer_prepared;
     uint64_t scheduler_preemption_interval;
-    struct micros_user_context selected_context;
-    uint64_t selected_root;
+    struct micros_user_context selected_context[MICROS_HART_CAPACITY];
+    uint64_t selected_root[MICROS_HART_CAPACITY];
     uint64_t scheduler_kernel_root;
 };
 
@@ -66,16 +66,22 @@ void scheduler_runtime_copy_user_context(
 
 void scheduler_runtime_clear_bytes(void *storage, size_t size);
 
+size_t scheduler_runtime_hart_slot(const struct micros_hart *hart);
+
 enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
     struct scheduler_runtime_context *runtime,
     struct micros_kernel_objects *objects,
+    const struct micros_hart *hart,
     struct micros_thread_handle thread_handle
 );
 
 enum micros_scheduler_error scheduler_runtime_load_selected_context(
     struct scheduler_runtime_context *runtime,
+    const struct micros_hart *hart,
     struct micros_thread_handle thread
 );
+
+void micros_scheduler_secondary_hart_prepare(struct micros_hart *hart);
 
 _Noreturn void scheduler_runtime_panic_scheduler_invariant(
     struct micros_hart *hart,

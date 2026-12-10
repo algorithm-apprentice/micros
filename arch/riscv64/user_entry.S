@@ -2,6 +2,23 @@
 
 .section .text, "ax", @progbits
 .balign 4
+.globl micros_riscv_exit_user_trap
+.type micros_riscv_exit_user_trap, @function
+micros_riscv_exit_user_trap:
+    /* a0 = struct micros_hart * (restored to sscratch)
+     * a1 = const struct micros_user_context * (per-hart private buffer)
+     * a2 = struct micros_ticket_lock * (NULL if lock not held) */
+    beqz a2, 1f
+    lw t0, 4(a2)
+    addi t0, t0, 1
+    fence rw, w
+    sw t0, 4(a2)
+1:
+    csrw sscratch, a0
+    mv a0, a1
+    j micros_riscv_enter_user
+.size micros_riscv_exit_user_trap, . - micros_riscv_exit_user_trap
+
 .globl micros_riscv_enter_user
 .type micros_riscv_enter_user, @function
 micros_riscv_enter_user:

@@ -5,6 +5,7 @@
 #include "arch/riscv64/platform.h"
 #include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/kernel_address_space.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
@@ -57,6 +58,28 @@ enum micros_scheduler_error micros_scheduler_initialize(
             riscv_irq_restore(saved_status);
             return scheduler_runtime_map_object_error(error);
         }
+        for (size_t h = 0; h < MICROS_HART_CAPACITY; ++h) {
+            if (
+                h == hart_handle.slot
+                || objects->harts[h].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            ) {
+                continue;
+            }
+            struct micros_hart_handle sec_handle = {
+                (uint16_t)h,
+                objects->harts[h].generation,
+            };
+
+            error = micros_scheduler_accounting_initialize(
+                objects,
+                sec_handle,
+                boot_counter
+            );
+            if (error != MICROS_KERNEL_OBJECT_OK) {
+                riscv_irq_restore(saved_status);
+                return scheduler_runtime_map_object_error(error);
+            }
+        }
         micros_load_accounting_initialize(
             micros_load_accounting_runtime_state(),
             boot_counter,
@@ -101,11 +124,11 @@ enum micros_scheduler_error micros_scheduler_admit(
     if (
         micros_user_execution_inspect(
             thread,
-            &runtime->selected_context
+            &runtime->selected_context[hart.slot]
         ) != MICROS_USER_EXECUTION_OK
         || micros_user_execution_validate_context(
             thread,
-            &runtime->selected_context
+            &runtime->selected_context[hart.slot]
         ) != MICROS_USER_EXECUTION_OK
     ) {
         riscv_irq_restore(saved_status);
@@ -259,6 +282,7 @@ enum micros_scheduler_error micros_scheduler_start(void)
     scheduler_error = scheduler_runtime_validate_selected_thread(
         runtime,
         objects,
+        hart,
         plan.selected
     );
     if (scheduler_error != MICROS_SCHEDULER_OK) {
@@ -273,7 +297,7 @@ enum micros_scheduler_error micros_scheduler_start(void)
         hart,
         NULL
     );
-    scheduler_error = scheduler_runtime_load_selected_context(runtime, plan.selected);
+    scheduler_error = scheduler_runtime_load_selected_context(runtime, hart, plan.selected);
     if (scheduler_error != MICROS_SCHEDULER_OK) {
         MICROS_OBJ02_RETURN_CANCEL();
         riscv_irq_restore(saved_status);
@@ -290,6 +314,7 @@ enum micros_scheduler_error micros_scheduler_start(void)
         return scheduler_error;
     }
     preflight_start_accounting_or_panic(hart, &accounting);
+    micros_smp_kernel_lock_acquire();
     scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, NULL);
     micros_scheduler_apply_return_plan(objects, &plan);
     scheduler_runtime_enter_selected_thread(
@@ -308,5 +333,36 @@ enum micros_scheduler_error micros_scheduler_start(void)
     }
 #endif
     (void)saved_status;
-    micros_riscv_enter_user(&runtime->selected_context);
+    micros_smp_release_secondary_harts();
+    if (micros_smp_is_active()) {
+        micros_smp_exit_to_user(
+            hart,
+            &runtime->selected_context[scheduler_runtime_hart_slot(hart)]
+        );
+    }
+    micros_riscv_enter_user(
+        &runtime->selected_context[scheduler_runtime_hart_slot(hart)]
+    );
+}
+
+void micros_scheduler_secondary_hart_prepare(struct micros_hart *hart)
+{
+    struct scheduler_runtime_context *runtime = scheduler_runtime_state();
+
+    if (hart == NULL || !runtime->scheduler_initialized) {
+        MICROS_PANIC(hart == NULL ? 0 : hart->hardware_id, "smp-secondary-sched-state");
+    }
+    if (!micros_timer_initialize(hart)) {
+        MICROS_PANIC(hart->hardware_id, "smp-secondary-timer-init");
+    }
+    if (
+        runtime->scheduler_timer_enabled
+        && !micros_timer_start(hart, runtime->scheduler_preemption_interval)
+    ) {
+        MICROS_PANIC(hart->hardware_id, "smp-secondary-timer-start");
+    }
+    hart->accounting_started_at = riscv_read_time();
+    hart->accounting_owner = MICROS_SCHEDULER_ACCOUNTING_IDLE;
+    hart->accounted_thread = (struct micros_thread_handle){0, 0};
+    riscv_software_interrupt_raise_self();
 }

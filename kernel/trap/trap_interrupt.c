@@ -1,6 +1,8 @@
 #include "kernel/trap/trap_internal.h"
 
+#include "arch/riscv64/interrupt.h"
 #include "kernel/irq/irq_runtime.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
 #include "micros/scheduler.h"
@@ -84,6 +86,26 @@ bool trap_handle_supervisor_interrupt(
     if ((frame->scause & MICROS_SCAUSE_INTERRUPT) != 0) {
         if (
             interrupt_route
+                == MICROS_TRAP_INTERRUPT_SUPERVISOR_SOFTWARE
+        ) {
+            riscv_software_interrupt_clear();
+            if (micros_scheduler_is_initialized()) {
+                if (
+                    micros_scheduler_enter_supervisor_interrupt(hart)
+                        != MICROS_SCHEDULER_OK
+                ) {
+                    MICROS_TRAP_PANIC(
+                        hart->hardware_id,
+                        "scheduler-software-entry",
+                        frame
+                    );
+                }
+                hart->reschedule_pending = true;
+            }
+            return true;
+        }
+        if (
+            interrupt_route
                 == MICROS_TRAP_INTERRUPT_SUPERVISOR_EXTERNAL
         ) {
             if (
@@ -98,6 +120,10 @@ bool trap_handle_supervisor_interrupt(
                 );
             }
             micros_irq_runtime_dispatch_external(hart, frame);
+            micros_smp_dispatch_pending_work(
+                micros_kernel_object_runtime_registry(),
+                hart
+            );
             return true;
         }
         if (
@@ -109,6 +135,10 @@ bool trap_handle_supervisor_interrupt(
                     hart,
                     frame,
                     micros_scheduler_handle_supervisor_timer(hart)
+                );
+                micros_smp_dispatch_pending_work(
+                    micros_kernel_object_runtime_registry(),
+                    hart
                 );
                 return true;
             }

@@ -1142,7 +1142,7 @@ bool micros_vm_dynamic_handle_user_page_fault(
         || objects == NULL
         || registry == NULL
         || micros_hart_current_thread(
-               objects, micros_kernel_object_runtime_boot_hart_handle(), &current_thread
+               objects, micros_kernel_object_runtime_hart_handle(hart), &current_thread
            ) != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
         || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
@@ -1365,7 +1365,7 @@ bool micros_vm_dynamic_handle_user_exception(
     if (
         objects == NULL
         || micros_hart_current_thread(
-               objects, micros_kernel_object_runtime_boot_hart_handle(), &current_thread
+               objects, micros_kernel_object_runtime_hart_handle(hart), &current_thread
            ) != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, current_thread, &thread) != MICROS_KERNEL_OBJECT_OK
         || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0

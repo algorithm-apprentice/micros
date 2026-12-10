@@ -4,8 +4,16 @@
 #include "tests/qemu/panic_trace_kernel.h"
 enum {
     SBI_EXT_TIME = 0x54494d45,
+    SBI_EXT_IPI = 0x735049,
+    SBI_EXT_RFENCE = 0x52464e43,
+    SBI_EXT_HSM = 0x48534d,
     SBI_EXT_SYSTEM_RESET = 0x53525354,
     SBI_SET_TIMER = 0,
+    SBI_IPI_SEND_IPI = 0,
+    SBI_RFENCE_REMOTE_SFENCE_VMA = 1,
+    SBI_HSM_HART_START = 0,
+    SBI_HSM_HART_STOP = 1,
+    SBI_HSM_HART_GET_STATUS = 2,
     SBI_SYSTEM_RESET = 0,
 };
 
@@ -23,6 +31,101 @@ intptr_t sbi_set_timer(uint64_t absolute_time)
         : "memory");
 
     (void)value;
+    return (intptr_t)argument0;
+}
+
+intptr_t sbi_send_ipi(uint64_t hart_mask, uint64_t hart_mask_base)
+{
+    register uintptr_t argument0 __asm__("a0") = (uintptr_t)hart_mask;
+    register uintptr_t argument1 __asm__("a1") = (uintptr_t)hart_mask_base;
+    register uintptr_t function_id __asm__("a6") = SBI_IPI_SEND_IPI;
+    register uintptr_t extension_id __asm__("a7") = SBI_EXT_IPI;
+
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument0), "+r"(argument1)
+        : "r"(function_id), "r"(extension_id)
+        : "memory");
+
+    return (intptr_t)argument0;
+}
+
+intptr_t sbi_remote_sfence_vma(
+    uint64_t hart_mask,
+    uint64_t hart_mask_base,
+    uint64_t start_addr,
+    uint64_t size
+)
+{
+    register uintptr_t argument0 __asm__("a0") = (uintptr_t)hart_mask;
+    register uintptr_t argument1 __asm__("a1") = (uintptr_t)hart_mask_base;
+    register uintptr_t argument2 __asm__("a2") = (uintptr_t)start_addr;
+    register uintptr_t argument3 __asm__("a3") = (uintptr_t)size;
+    register uintptr_t function_id __asm__("a6") = SBI_RFENCE_REMOTE_SFENCE_VMA;
+    register uintptr_t extension_id __asm__("a7") = SBI_EXT_RFENCE;
+
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument0), "+r"(argument1)
+        : "r"(argument2), "r"(argument3), "r"(function_id), "r"(extension_id)
+        : "memory");
+
+    return (intptr_t)argument0;
+}
+
+intptr_t sbi_hart_start(
+    uintptr_t hartid,
+    uintptr_t start_addr,
+    uintptr_t opaque
+)
+{
+    register uintptr_t argument0 __asm__("a0") = hartid;
+    register uintptr_t argument1 __asm__("a1") = start_addr;
+    register uintptr_t argument2 __asm__("a2") = opaque;
+    register uintptr_t function_id __asm__("a6") = SBI_HSM_HART_START;
+    register uintptr_t extension_id __asm__("a7") = SBI_EXT_HSM;
+
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument0), "+r"(argument1)
+        : "r"(argument2), "r"(function_id), "r"(extension_id)
+        : "memory");
+
+    return (intptr_t)argument0;
+}
+
+intptr_t sbi_hart_stop(void)
+{
+    register uintptr_t argument0 __asm__("a0") = 0;
+    register uintptr_t argument1 __asm__("a1") = 0;
+    register uintptr_t function_id __asm__("a6") = SBI_HSM_HART_STOP;
+    register uintptr_t extension_id __asm__("a7") = SBI_EXT_HSM;
+
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument0), "+r"(argument1)
+        : "r"(function_id), "r"(extension_id)
+        : "memory");
+
+    return (intptr_t)argument0;
+}
+
+intptr_t sbi_hart_get_status(uintptr_t hartid, intptr_t *status_out)
+{
+    register uintptr_t argument0 __asm__("a0") = hartid;
+    register uintptr_t argument1 __asm__("a1") = 0;
+    register uintptr_t function_id __asm__("a6") = SBI_HSM_HART_GET_STATUS;
+    register uintptr_t extension_id __asm__("a7") = SBI_EXT_HSM;
+
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument0), "+r"(argument1)
+        : "r"(function_id), "r"(extension_id)
+        : "memory");
+
+    if (status_out != 0) {
+        *status_out = (intptr_t)argument1;
+    }
     return (intptr_t)argument0;
 }
 

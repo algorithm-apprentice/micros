@@ -190,6 +190,9 @@ enum micros_kernel_object_error scheduler_core_preflight_tail_enqueue(
             && current->scheduler_priority > priority
         ) {
             if (hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD) {
+                if (objects->registered_hart_count > 1) {
+                    return MICROS_KERNEL_OBJECT_OK;
+                }
                 return MICROS_KERNEL_OBJECT_ERROR_STATE;
             }
             return scheduler_core_preflight_queue_endpoints(objects, hart, current->scheduler_priority);
@@ -223,25 +226,29 @@ void scheduler_core_queue_enqueue_tail_prevalidated(
             && current->scheduler_priority
                 > thread->scheduler_priority
         ) {
-            uint8_t priority = current->scheduler_priority;
+            if (hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD) {
+                hart->reschedule_pending = true;
+            } else {
+                uint8_t priority = current->scheduler_priority;
 
-            hart->ready_head[priority] = current->ready_next;
-            if (
-                scheduler_core_thread_handles_equal(
-                    hart->ready_tail[priority],
-                    hart->current_thread
-                )
-            ) {
-                hart->ready_tail[priority] =
-                    scheduler_core_null_thread_handle();
+                hart->ready_head[priority] = current->ready_next;
+                if (
+                    scheduler_core_thread_handles_equal(
+                        hart->ready_tail[priority],
+                        hart->current_thread
+                    )
+                ) {
+                    hart->ready_tail[priority] =
+                        scheduler_core_null_thread_handle();
+                }
+                current->ready_linked = false;
+                current->ready_next = scheduler_core_null_thread_handle();
+                if (hart->ready_count > 0) {
+                    --hart->ready_count;
+                }
+                current->runtime_flags |=
+                    MICROS_THREAD_RTS_PREEMPTED;
             }
-            current->ready_linked = false;
-            current->ready_next = scheduler_core_null_thread_handle();
-            if (hart->ready_count > 0) {
-                --hart->ready_count;
-            }
-            current->runtime_flags |=
-                MICROS_THREAD_RTS_PREEMPTED;
         }
     }
 }

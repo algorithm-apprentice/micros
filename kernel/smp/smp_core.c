@@ -113,10 +113,19 @@ bool micros_smp_select_idle_hart(
     return false;
 }
 
-bool micros_smp_select_steal_candidate(
+static bool smp_bitmap_test(const uint64_t *bitmap, size_t slot)
+{
+    if (bitmap == NULL || slot >= MICROS_THREAD_CAPACITY) {
+        return false;
+    }
+    return (bitmap[slot / 64U] & (UINT64_C(1) << (slot % 64U))) != 0U;
+}
+
+bool micros_smp_select_steal_candidate_filtered(
     const struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,
     size_t thief_slot,
+    const uint64_t *quiesce_bitmap,
     size_t *victim_slot_out,
     struct micros_thread_handle *thread_out
 )
@@ -162,7 +171,8 @@ bool micros_smp_select_steal_candidate(
                 }
                 thread = &objects->threads[cursor.slot];
                 if (
-                    !scheduler_core_thread_handles_equal(cursor, victim->current_thread)
+                    !smp_bitmap_test(quiesce_bitmap, cursor.slot)
+                    && !scheduler_core_thread_handles_equal(cursor, victim->current_thread)
                     && !scheduler_core_thread_handles_equal(cursor, victim->accounted_thread)
                     && thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
                     && thread->generation == cursor.generation
@@ -192,10 +202,24 @@ bool micros_smp_select_steal_candidate(
     return true;
 }
 
-bool micros_smp_steal_runnable_thread(
+bool micros_smp_select_steal_candidate(
+    const struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    size_t thief_slot,
+    size_t *victim_slot_out,
+    struct micros_thread_handle *thread_out
+)
+{
+    return micros_smp_select_steal_candidate_filtered(
+        objects, online_slot_mask, thief_slot, NULL, victim_slot_out, thread_out
+    );
+}
+
+bool micros_smp_steal_runnable_thread_filtered(
     struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,
     struct micros_hart_handle thief_handle,
+    const uint64_t *quiesce_bitmap,
     struct micros_thread_handle *stolen_out
 )
 {
@@ -219,10 +243,11 @@ bool micros_smp_steal_runnable_thread(
     ) {
         return false;
     }
-    if (!micros_smp_select_steal_candidate(
+    if (!micros_smp_select_steal_candidate_filtered(
             objects,
             online_slot_mask,
             thief_handle.slot,
+            quiesce_bitmap,
             &victim_slot,
             &candidate
         )) {
@@ -249,4 +274,16 @@ bool micros_smp_steal_runnable_thread(
         *stolen_out = candidate;
     }
     return true;
+}
+
+bool micros_smp_steal_runnable_thread(
+    struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    struct micros_hart_handle thief_handle,
+    struct micros_thread_handle *stolen_out
+)
+{
+    return micros_smp_steal_runnable_thread_filtered(
+        objects, online_slot_mask, thief_handle, NULL, stolen_out
+    );
 }

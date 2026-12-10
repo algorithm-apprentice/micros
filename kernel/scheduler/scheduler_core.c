@@ -267,7 +267,10 @@ enum micros_kernel_object_error scheduler_core_preflight_thread(
     return MICROS_KERNEL_OBJECT_OK;
 }
 
-static bool selected_hart_stacks_are_valid(const struct micros_hart *hart)
+static bool selected_hart_stacks_are_valid(
+    const struct micros_kernel_objects *objects,
+    const struct micros_hart *hart
+)
 {
     if (!hart->trap_installed) {
         return (
@@ -289,9 +292,14 @@ static bool selected_hart_stacks_are_valid(const struct micros_hart *hart)
             hart->trap.emergency_stack_bottom,
             hart->trap.emergency_stack_top
         )
-        && hart->trap.entry_t0 == 0
-        && hart->trap.entry_t1 == 0
-        && hart->trap.entry_t2 == 0
+        && (
+            objects->registered_hart_count > 1
+            || (
+                hart->trap.entry_t0 == 0
+                && hart->trap.entry_t1 == 0
+                && hart->trap.entry_t2 == 0
+            )
+        )
     );
 }
 
@@ -342,7 +350,7 @@ enum micros_kernel_object_error scheduler_core_preflight_hart(
     if (error != MICROS_KERNEL_OBJECT_OK) {
         return error;
     }
-    if (!selected_hart_stacks_are_valid(hart)) {
+    if (!selected_hart_stacks_are_valid(objects, hart)) {
         return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (!scheduler_core_thread_handle_is_null(hart->current_thread)) {

@@ -80,7 +80,7 @@ bool init_shell_test_current_process(
         || objects == NULL
         || micros_hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            micros_kernel_object_runtime_current_hart_handle(),
             &current
         ) != MICROS_KERNEL_OBJECT_OK
         || micros_thread_resolve(

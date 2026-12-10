@@ -1,5 +1,6 @@
 #include "kernel/trap/trap_internal.h"
 
+#include "arch/riscv64/interrupt.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
@@ -142,12 +143,29 @@ void trap_handle_user_trap(
     uint64_t cause_code
 )
 {
+    bool user_software =
+        interrupt_route == MICROS_TRAP_INTERRUPT_USER_SOFTWARE;
     bool user_timer =
         interrupt_route == MICROS_TRAP_INTERRUPT_USER_TIMER;
     bool user_external =
         interrupt_route == MICROS_TRAP_INTERRUPT_USER_EXTERNAL;
 
     trap_capture_user_context(hart, frame);
+    if (user_software) {
+        riscv_software_interrupt_clear();
+        hart->reschedule_pending = true;
+        if (
+            micros_scheduler_select_user_return(hart, frame)
+                != MICROS_SCHEDULER_OK
+        ) {
+            MICROS_TRAP_PANIC(
+                hart->hardware_id,
+                "scheduler-software-return",
+                frame
+            );
+        }
+        return;
+    }
     if (trap_route_user_faults(
         hart, frame, user_timer, user_external, cause_code
     )) {

@@ -391,7 +391,7 @@ micros_user_execution_validate_trap_capture(
     struct micros_kernel_objects *registry =
         micros_kernel_object_runtime_authoritative_registry();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        micros_kernel_object_runtime_hart_handle(hart);
     const struct micros_thread *thread;
     const struct micros_process *process;
     uintptr_t frame_address = (uintptr_t)frame;
@@ -456,7 +456,7 @@ micros_user_execution_validate_return(
     struct micros_kernel_objects *objects =
         micros_kernel_object_runtime_authoritative_registry();
     struct micros_hart_handle hart_handle =
-        micros_kernel_object_runtime_boot_hart_handle();
+        micros_kernel_object_runtime_hart_handle(hart);
     struct micros_thread_handle thread_handle;
     const struct micros_thread *thread;
     const struct micros_process *process;

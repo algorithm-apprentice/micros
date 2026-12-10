@@ -6591,6 +6591,8 @@ add_executable(
     ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
     ${MICROS_SCHEDULER_CORE_SOURCES}
     ${MICROS_SCHEDULER_RUNTIME_SOURCES}
+    kernel/smp/smp_core.c
+    kernel/smp/smp_runtime.c
     ${MICROS_BLK_RUNTIME_SOURCES}
     ${MICROS_BOOT_FOUNDATION_SOURCES}
     kernel/diagnostic/panic.c

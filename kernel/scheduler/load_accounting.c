@@ -187,6 +187,9 @@ bool micros_load_accounting_snapshot(
     out->avg_1m = load_q32_to_q16(state->avg_1m_q32);
     out->avg_5m = load_q32_to_q16(state->avg_5m_q32);
     out->avg_15m = load_q32_to_q16(state->avg_15m_q32);
+    out->online_harts = (uint32_t)(
+        objects->registered_hart_count > 0 ? objects->registered_hart_count : 1
+    );
     for (size_t i = 0; i < MICROS_LOAD_HISTORY_SLOTS; ++i) {
         out->history[i] = state->history[i];
     }

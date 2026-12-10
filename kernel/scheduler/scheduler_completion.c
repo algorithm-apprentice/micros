@@ -79,9 +79,12 @@ preflight_selected_completion(
 
 static enum scheduler_completion_error commit_selected_completion(
     struct scheduler_runtime_context *runtime,
+    const struct micros_hart *hart,
     struct scheduler_completion_commit *completion
 )
 {
+    size_t slot = scheduler_runtime_hart_slot(hart);
+
     if (completion == NULL) {
         return SCHEDULER_COMPLETION_INVARIANT;
     }
@@ -98,10 +101,10 @@ static enum scheduler_completion_error commit_selected_completion(
         completion->request_caller->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
         completion->request_caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     }
-    runtime->selected_context.a0 = completion->abi_result;
+    runtime->selected_context[slot].a0 = completion->abi_result;
     scheduler_runtime_copy_user_context(
         &completion->thread->user_context,
-        &runtime->selected_context
+        &runtime->selected_context[slot]
     );
     completion->thread->ipc_receive_buffer = 0;
     completion->thread->ipc_delivery_pending = false;
@@ -156,7 +159,7 @@ void scheduler_runtime_commit_completion_or_panic(
 )
 {
     enum scheduler_completion_error error =
-        commit_selected_completion(runtime, completion);
+        commit_selected_completion(runtime, hart, completion);
 
     if (error != SCHEDULER_COMPLETION_OK) {
         panic_completion(hart, frame, error);

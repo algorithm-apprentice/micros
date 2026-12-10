@@ -25,6 +25,29 @@ struct micros_hart *micros_kernel_object_runtime_boot_hart(void);
 struct micros_hart_handle
 micros_kernel_object_runtime_boot_hart_handle(void);
 
+struct micros_hart *micros_kernel_object_runtime_current_hart(void);
+
+struct micros_hart_handle
+micros_kernel_object_runtime_current_hart_handle(void);
+
+struct micros_hart_handle micros_kernel_object_runtime_hart_handle(
+    const struct micros_hart *hart
+);
+
+enum micros_kernel_object_error
+micros_kernel_object_runtime_expand_max_harts(size_t max_harts);
+
+enum micros_kernel_object_error
+micros_kernel_object_runtime_register_secondary_hart(
+    uintptr_t hardware_id,
+    uintptr_t primary_stack_bottom,
+    uintptr_t primary_stack_top,
+    uintptr_t emergency_stack_bottom,
+    uintptr_t emergency_stack_top,
+    struct micros_hart_handle *handle_out,
+    struct micros_hart **hart_out
+);
+
 struct micros_hart *
 micros_kernel_object_runtime_hart_from_context(uintptr_t hart_context);
 

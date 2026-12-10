@@ -4,6 +4,7 @@
 #include "kernel/blk/blk_control_syscall.h"
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/platform/plic.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/bootstrap_memory.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_address_space.h"
@@ -210,6 +211,11 @@ void boot_initialize_memory(struct boot_context *boot)
     );
     uart_write(" phase=bootstrap\n");
     uart_flush();
+    micros_smp_initialize(
+        &boot->memory_map,
+        boot->hart_id,
+        boot->address_space->root_physical_address
+    );
 }
 
 void boot_shutdown(void)

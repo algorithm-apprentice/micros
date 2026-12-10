@@ -30,12 +30,29 @@ bool micros_smp_select_idle_hart(
     size_t *target_slot_out
 );
 
+bool micros_smp_select_steal_candidate_filtered(
+    const struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    size_t thief_slot,
+    const uint64_t *quiesce_bitmap,
+    size_t *victim_slot_out,
+    struct micros_thread_handle *thread_out
+);
+
 bool micros_smp_select_steal_candidate(
     const struct micros_kernel_objects *objects,
     uint64_t online_slot_mask,
     size_t thief_slot,
     size_t *victim_slot_out,
     struct micros_thread_handle *thread_out
+);
+
+bool micros_smp_steal_runnable_thread_filtered(
+    struct micros_kernel_objects *objects,
+    uint64_t online_slot_mask,
+    struct micros_hart_handle thief_handle,
+    const uint64_t *quiesce_bitmap,
+    struct micros_thread_handle *stolen_out
 );
 
 bool micros_smp_steal_runnable_thread(

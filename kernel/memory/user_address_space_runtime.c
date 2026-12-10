@@ -343,7 +343,7 @@ uint64_t micros_user_address_space_active_root(void) {
 }
 
 _Noreturn void micros_user_address_space_panic_invariant(const char *reason) {
-    struct micros_hart *hart = micros_kernel_object_runtime_boot_hart();
+    struct micros_hart *hart = micros_kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
     MICROS_PANIC(hart_id, reason);

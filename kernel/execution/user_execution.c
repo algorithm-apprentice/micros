@@ -45,7 +45,7 @@ static void clear_bytes(void *storage, size_t size)
 static _Noreturn void panic_invariant(const char *reason)
 {
     struct micros_hart *hart =
-        micros_kernel_object_runtime_boot_hart();
+        micros_kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
     MICROS_PANIC(hart_id, reason);
@@ -169,9 +169,8 @@ prepare_post_handoff_binding(
     if (
         scheduler_core_preflight_hart(objects, hart_handle, &hart)
             != MICROS_KERNEL_OBJECT_OK
-        || objects->registered_hart_count != 1
+        || objects->registered_hart_count == 0
         || hart_handle.slot != 0
-        || hart->hardware_id != 0
         || !derive_stack_bounds(
             thread_handle,
             &candidate->kernel_stack_bottom,
@@ -180,13 +179,20 @@ prepare_post_handoff_binding(
     ) {
         return MICROS_USER_EXECUTION_ERROR_STACK;
     }
-    if (kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
-                                      hart->trap.primary_stack_bottom, hart->trap.primary_stack_top)
-        || kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
-                                         hart->idle_primary_stack_bottom, hart->idle_primary_stack_top)
-        || kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
-                                         hart->trap.emergency_stack_bottom, hart->trap.emergency_stack_top)) {
-        return MICROS_USER_EXECUTION_ERROR_STACK;
+    for (size_t h = 0; h < MICROS_HART_CAPACITY; ++h) {
+        const struct micros_hart *check_hart = &objects->harts[h];
+
+        if (check_hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+            continue;
+        }
+        if (kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
+                                          check_hart->trap.primary_stack_bottom, check_hart->trap.primary_stack_top)
+            || kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
+                                             check_hart->idle_primary_stack_bottom, check_hart->idle_primary_stack_top)
+            || kernel_object_ranges_overlap(candidate->kernel_stack_bottom, candidate->kernel_stack_top,
+                                             check_hart->trap.emergency_stack_bottom, check_hart->trap.emergency_stack_top)) {
+            return MICROS_USER_EXECUTION_ERROR_STACK;
+        }
     }
     candidate->hart = hart_handle;
     copy_bytes(

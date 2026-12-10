@@ -606,9 +606,7 @@ enum micros_pm_control_error micros_pm_control_validate_selected_objects(
     }
     if (scheduler_core_preflight_thread(objects, handle, &thread) != MICROS_KERNEL_OBJECT_OK
         || scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart) != MICROS_KERNEL_OBJECT_OK
-        || objects->registered_hart_count != 1
-        || thread->scheduler_hart.slot != MICROS_APPLICATION_SCHEDULER_HART
-        || hart->hardware_id != MICROS_APPLICATION_SCHEDULER_HART
+        || objects->registered_hart_count == 0
         || (hart->current_thread.slot == handle.slot && hart->current_thread.generation == handle.generation)) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }

@@ -424,9 +424,11 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
     if (
         !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
-        || thread->scheduler_hart.slot != MICROS_APPLICATION_SCHEDULER_HART
+        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || objects->harts[thread->scheduler_hart.slot].slot_state
+            != MICROS_KERNEL_OBJECT_SLOT_LIVE
         || thread->scheduler_hart.generation
-            != objects->harts[MICROS_APPLICATION_SCHEDULER_HART].generation
+            != objects->harts[thread->scheduler_hart.slot].generation
         || thread->quantum_counter_ticks == 0
     ) {
         return MICROS_PM_CONTROL_ERROR_STATE;
@@ -434,8 +436,7 @@ enum micros_pm_control_error micros_pm_control_trace_resume_preflight(
     if (
         scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart)
             != MICROS_KERNEL_OBJECT_OK
-        || objects->registered_hart_count != 1
-        || hart->hardware_id != MICROS_APPLICATION_SCHEDULER_HART
+        || objects->registered_hart_count == 0
         || (hart->current_thread.slot == candidate.thread.slot
             && hart->current_thread.generation == candidate.thread.generation)
     ) {

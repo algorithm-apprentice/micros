@@ -8,6 +8,7 @@
 
 #include "arch/riscv64/platform.h"
 #include "kernel/pm/pm_control_runtime_core.h"
+#include "kernel/smp/smp_runtime.h"
 #include "lib/runtime/memory.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -82,22 +83,43 @@ static enum micros_syscall_return handle_signal_stage(
         .si_value = request->signal_si_value,
     };
     struct micros_pm_control_signal_stage_plan plan;
+    struct micros_thread_handle quiesced_thread = {0, 0};
+    bool quiesced;
     enum micros_pm_control_error error;
 
+    quiesced = micros_smp_quiesce_endpoint(
+        runtime->objects,
+        runtime->registry,
+        request->endpoint,
+        runtime->hart,
+        &quiesced_thread
+    );
     error = micros_pm_control_signal_stage_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
         request->endpoint, &delivery, &plan
     );
     if (error == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
     }
     if (error == MICROS_PM_CONTROL_ERROR_STATE) {
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
     if (error != MICROS_PM_CONTROL_OK) {
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         micros_pm_control_syscall_fail(runtime);
     }
     micros_pm_control_signal_stage_commit_prevalidated(runtime->objects, runtime->handoff, &plan);
+    if (quiesced) {
+        micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+    }
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
@@ -107,19 +129,37 @@ static enum micros_syscall_return handle_signal_stop(
 )
 {
     struct micros_pm_control_signal_stop_plan plan;
+    struct micros_thread_handle quiesced_thread = {0, 0};
+    bool quiesced;
     enum micros_pm_control_error error;
 
+    quiesced = micros_smp_quiesce_endpoint(
+        runtime->objects,
+        runtime->registry,
+        request->endpoint,
+        runtime->hart,
+        &quiesced_thread
+    );
     error = micros_pm_control_signal_stop_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
         request->endpoint, request->signal_stop != 0, &plan
     );
     if (error == MICROS_PM_CONTROL_ERROR_STATE) {
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
     if (error != MICROS_PM_CONTROL_OK) {
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         micros_pm_control_syscall_fail(runtime);
     }
     micros_pm_control_signal_stop_commit_prevalidated(runtime->objects, &plan);
+    if (quiesced) {
+        micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+    }
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
@@ -187,6 +227,8 @@ static enum micros_syscall_return handle_kill_begin(
 {
     struct micros_pm_control_exit_begin_plan begin;
     struct micros_pm_control_output_plan output;
+    struct micros_thread_handle quiesced_thread = {0, 0};
+    bool quiesced;
     enum micros_pm_control_output_error output_error;
     enum micros_pm_control_error control_error;
 
@@ -199,6 +241,13 @@ static enum micros_syscall_return handle_kill_begin(
     if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    quiesced = micros_smp_quiesce_endpoint(
+        runtime->objects,
+        runtime->registry,
+        request->endpoint,
+        runtime->hart,
+        &quiesced_thread
+    );
     control_error = micros_pm_control_kill_begin_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
         request->endpoint, &begin
@@ -220,9 +269,15 @@ static enum micros_syscall_return handle_kill_begin(
             runtime->handoff->faults[endpoint->owner.slot].flags |=
                 MICROS_VM_FAULT_FLAG_KILL_PENDING;
         }
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
     if (control_error != MICROS_PM_CONTROL_OK) {
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         micros_pm_control_syscall_fail(runtime);
     }
     if (
@@ -230,11 +285,17 @@ static enum micros_syscall_return handle_kill_begin(
             runtime->objects, runtime->ownership, runtime->handoff, begin.process
         ) != MICROS_PM_CONTROL_OK
     ) {
+        if (quiesced) {
+            micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        }
         micros_pm_control_syscall_fail(runtime);
     }
     micros_pm_control_kill_begin_commit_prevalidated(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff, &begin
     );
+    if (quiesced) {
+        micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+    }
     if (!micros_ipc_async_runtime_close_endpoint(request->endpoint)
         || !micros_ipc_filter_runtime_close_endpoint(request->endpoint)
         || !micros_grant_ext_runtime_close_endpoint(request->endpoint)) {

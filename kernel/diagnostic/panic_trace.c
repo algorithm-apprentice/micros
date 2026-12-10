@@ -71,10 +71,10 @@ static void trace_resolve_owners(struct micros_panic_trace_view *view)
         return;
     }
     objects = micros_kernel_object_runtime_registry();
-    if (objects == NULL || objects->max_harts != 1 || objects->registered_hart_count != 1) {
+    if (objects == NULL || objects->max_harts == 0 || objects->registered_hart_count == 0) {
         return;
     }
-    handle = micros_kernel_object_runtime_boot_hart_handle();
+    handle = micros_kernel_object_runtime_current_hart_handle();
     if (micros_hart_resolve(objects, handle, &hart) != MICROS_KERNEL_OBJECT_OK) {
         return;
     }
@@ -86,6 +86,12 @@ static void trace_resolve_owners(struct micros_panic_trace_view *view)
     view->idle_top = hart->idle_primary_stack_top;
     view->installed_emergency_bottom = hart->trap.emergency_stack_bottom;
     view->installed_emergency_top = hart->trap.emergency_stack_top;
+    if (handle.slot != 0) {
+        view->primary_bottom = hart->idle_primary_stack_bottom;
+        view->primary_top = hart->idle_primary_stack_top;
+        view->emergency_bottom = hart->trap.emergency_stack_bottom;
+        view->emergency_top = hart->trap.emergency_stack_top;
+    }
     view->selected_bottom = hart->trap.primary_stack_bottom;
     view->selected_top = hart->trap.primary_stack_top;
     if (view->sp < view->bank_bottom || view->sp >= view->bank_top) {
