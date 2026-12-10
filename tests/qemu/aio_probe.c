@@ -1,11 +1,14 @@
-#define _POSIX_C_SOURCE 200809L
+#define _POSIX_C_SOURCE 202405L
 #include <aio.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <locale.h>
+#include <math.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,6 +17,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 static pthread_mutex_t g_cb_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cb_cond = PTHREAD_COND_INITIALIZER;
@@ -532,6 +536,378 @@ static int check_lio_listio_and_fork(void)
     return 0;
 }
 
+static int helper_vfwprintf(FILE *fp, const wchar_t *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vfwprintf(fp, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static int helper_vwprintf(const wchar_t *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vwprintf(fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static int helper_vfwscanf(FILE *fp, const wchar_t *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vfwscanf(fp, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static int helper_vwscanf(const wchar_t *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vwscanf(fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static int helper_vswscanf(const wchar_t *ws, const wchar_t *fmt, ...)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = vswscanf(ws, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+
+static __attribute__((noinline)) int check_nyi15_wmemstream(void)
+{
+    wchar_t *wbuf = NULL;
+    size_t wsz = 99;
+    FILE *fp;
+
+    errno = 0;
+    if (open_wmemstream(NULL, &wsz) != NULL || errno != EINVAL) return 100;
+    errno = 0;
+    if (open_wmemstream(&wbuf, NULL) != NULL || errno != EINVAL) return 101;
+
+    (void)setlocale(LC_ALL, "C");
+    fp = open_wmemstream(&wbuf, &wsz);
+    if (fp == NULL) return 102;
+    if (fwide(fp, 0) <= 0 || fwide(fp, -1) <= 0) {
+        (void)fclose(fp);
+        free(wbuf);
+        return 103;
+    }
+    /* Non-ASCII wchar_t succeeds directly in C locale without multibyte encoding! */
+    if (fwprintf(fp, L"A%lc%lcD", (wint_t)0x03B1, (wint_t)0x20AC) != 4) {
+        (void)fclose(fp);
+        free(wbuf);
+        return 104;
+    }
+    if (fflush(fp) != 0 || wsz != 4 || wbuf == NULL
+        || wbuf[0] != L'A' || wbuf[1] != (wchar_t)0x03B1
+        || wbuf[2] != (wchar_t)0x20AC || wbuf[3] != L'D' || wbuf[4] != L'\0') {
+        (void)fclose(fp);
+        free(wbuf);
+        return 105;
+    }
+    /* Seek back to 2 (in wchar_t units), flush publishes size 2 while saving buf[2] */
+    if (fseek(fp, 2L, SEEK_SET) != 0 || ftell(fp) != 2L || fflush(fp) != 0
+        || wsz != 2 || wbuf[2] != L'\0') {
+        (void)fclose(fp);
+        free(wbuf);
+        return 106;
+    }
+    /* Seek forward to END restores saved buf[2]; seek past end zero-fills hole */
+    if (fseek(fp, 0L, SEEK_END) != 0 || ftell(fp) != 4L || fflush(fp) != 0
+        || wsz != 4 || wbuf[2] != (wchar_t)0x20AC) {
+        (void)fclose(fp);
+        free(wbuf);
+        return 107;
+    }
+    if (fseek(fp, 2L, SEEK_CUR) != 0 || fputwc(L'Z', fp) != (wint_t)L'Z'
+        || fclose(fp) != 0 || wsz != 7
+        || wbuf[4] != L'\0' || wbuf[5] != L'\0' || wbuf[6] != L'Z' || wbuf[7] != L'\0') {
+        free(wbuf);
+        return 108;
+    }
+    free(wbuf);
+
+    /* EMFILE exhaustion cleanup check */
+    static FILE *held[FOPEN_MAX];
+    static wchar_t *hbuf[FOPEN_MAX];
+    static size_t hsz[FOPEN_MAX];
+    int nheld = 0;
+
+    memset(held, 0, sizeof(held));
+    memset(hbuf, 0, sizeof(hbuf));
+    while (nheld < FOPEN_MAX) {
+        FILE *f = open_wmemstream(&hbuf[nheld], &hsz[nheld]);
+
+        if (f == NULL) {
+            break;
+        }
+        held[nheld++] = f;
+    }
+    if (nheld == 0 || errno != EMFILE) {
+        for (int i = 0; i < nheld; ++i) {
+            (void)fclose(held[i]);
+            free(hbuf[i]);
+        }
+        return 109;
+    }
+    for (int i = 0; i < nheld; ++i) {
+        (void)fclose(held[i]);
+        free(hbuf[i]);
+    }
+    return 0;
+}
+
+static __attribute__((noinline)) int check_nyi15_wide_stdio_and_locale(void)
+{
+    int rc = check_nyi15_wmemstream();
+
+    if (rc != 0) {
+        return rc;
+    }
+
+    /* 2. fwprintf / vfwprintf + fwscanf / vfwscanf on real UTF-8 file + RV64 long double */
+    {
+        FILE *fp;
+        int npos = 0;
+
+        if (setlocale(LC_ALL, "C.UTF-8") == NULL) return 110;
+        fp = fopen("/etc/wstdio_t", "w");
+        if (fp == NULL) return 111;
+        if (fwprintf(fp, L"%2$*1$.*3$d %2$#x %4$.2f %5$.2Lf %6$ls ",
+                     5, 42, 3, -3.25, (long double)2.5L, L"alpha") <= 0) {
+            (void)fclose(fp);
+            (void)unlink("/etc/wstdio_t");
+            return 112;
+        }
+        if (helper_vfwprintf(fp, L"%s %lc%n\n", "\xCE\xB1\xCE\xB2", (wint_t)0x20AC, &npos) <= 0
+            || npos != 4) {
+            (void)fclose(fp);
+            (void)unlink("/etc/wstdio_t");
+            return 113;
+        }
+        /* fwscanf on write-only stream fails EBADF */
+        {
+            int dummy = 0;
+
+            errno = 0;
+            if (fwscanf(fp, L"%d", &dummy) != EOF || !ferror(fp) || errno != EBADF) {
+                (void)fclose(fp);
+                (void)unlink("/etc/wstdio_t");
+                return 114;
+            }
+            clearerr(fp);
+        }
+        if (fclose(fp) != 0) {
+            (void)unlink("/etc/wstdio_t");
+            return 115;
+        }
+
+        fp = fopen("/etc/wstdio_t", "r");
+        if (fp == NULL) {
+            (void)unlink("/etc/wstdio_t");
+            return 116;
+        }
+        {
+            int dval = 0;
+            unsigned int xval = 0;
+            double fval = 0.0;
+            long double ldval = 0.0L;
+            wchar_t *mword = NULL;
+            char mb_greek[16] = {0};
+            wchar_t euro = 0;
+            int consumed = 0;
+
+            if (fwscanf(fp, L"%d %x %lf %Lf %mls", &dval, &xval, &fval, &ldval, &mword) != 5
+                || dval != 42 || xval != 0x2aU || fval != -3.25 || ldval != 2.5L
+                || mword == NULL || wcscmp(mword, L"alpha") != 0) {
+                free(mword);
+                (void)fclose(fp);
+                (void)unlink("/etc/wstdio_t");
+                return 117;
+            }
+            free(mword);
+            if (helper_vfwscanf(fp, L" %s %lc%n", mb_greek, &euro, &consumed) != 2
+                || strcmp(mb_greek, "\xCE\xB1\xCE\xB2") != 0
+                || euro != (wchar_t)0x20AC || consumed <= 0) {
+                (void)fclose(fp);
+                (void)unlink("/etc/wstdio_t");
+                return 118;
+            }
+            /* fwprintf on read-only stream fails EBADF */
+            errno = 0;
+            if (fwprintf(fp, L"x") != -1 || !ferror(fp) || errno != EBADF) {
+                (void)fclose(fp);
+                (void)unlink("/etc/wstdio_t");
+                return 119;
+            }
+        }
+        (void)fclose(fp);
+        if (unlink("/etc/wstdio_t") != 0) return 120;
+    }
+
+    /* 3. swscanf / vswscanf edge cases (positional, scanset, %m, inf/nan, EOF vs 0, EILSEQ) */
+    {
+        int a = 0;
+        wchar_t wtok[16] = {0};
+        wchar_t *scan_m = NULL;
+        void *p = (void *)1;
+        double infv = 0.0;
+        double nanv = 0.0;
+
+        if (swscanf(L"tok 99 (nil) inf nan(1)", L"%2$ls %1$d %3$p %4$lf %5$lf",
+                    &a, wtok, &p, &infv, &nanv) != 5
+            || a != 99 || wcscmp(wtok, L"tok") != 0 || p != NULL
+            || !isinf(infv) || !isnan(nanv)) {
+            return 121;
+        }
+        if (helper_vswscanf(L"abc123!", L"%*3ls%ml[0-9]", &scan_m) != 1
+            || scan_m == NULL || wcscmp(scan_m, L"123") != 0) {
+            free(scan_m);
+            return 122;
+        }
+        free(scan_m);
+        if (swscanf(L"   ", L"%d", &a) != EOF || swscanf(L"xyz", L"%d", &a) != 0) {
+            return 123;
+        }
+        (void)setlocale(LC_ALL, "C");
+        {
+            wchar_t non_ascii[2] = {(wchar_t)0x03B1, L'\0'};
+            char mb[8];
+
+            errno = 0;
+            if (swscanf(non_ascii, L"%s", mb) != EOF || errno != EILSEQ) {
+                return 124;
+            }
+        }
+        (void)setlocale(LC_ALL, "C.UTF-8");
+    }
+
+    /* 4. wprintf / vwprintf / wscanf / vwscanf via piped child stdin/stdout */
+    {
+        int p_in[2];
+        int p_out[2];
+        pid_t pid;
+
+        if (pipe(p_in) != 0) return 125;
+        if (pipe(p_out) != 0) {
+            (void)close(p_in[0]);
+            (void)close(p_in[1]);
+            return 126;
+        }
+        fflush(stdout);
+        fflush(stderr);
+        pid = fork();
+        if (pid < 0) {
+            (void)close(p_in[0]);
+            (void)close(p_in[1]);
+            (void)close(p_out[0]);
+            (void)close(p_out[1]);
+            return 127;
+        }
+        if (pid == 0) {
+            int n1 = 0;
+            int n2 = 0;
+
+            (void)close(p_in[1]);
+            (void)close(p_out[0]);
+            if (dup2(p_in[0], STDIN_FILENO) < 0 || dup2(p_out[1], STDOUT_FILENO) < 0) {
+                _exit(2);
+            }
+            (void)close(p_in[0]);
+            (void)close(p_out[1]);
+            (void)setlocale(LC_ALL, "C.UTF-8");
+            if (wscanf(L"%d", &n1) != 1 || helper_vwscanf(L" %d", &n2) != 1) {
+                _exit(3);
+            }
+            if (wprintf(L"%d+", n1) < 0 || helper_vwprintf(L"%d=%d", n2, n1 + n2) < 0) {
+                _exit(4);
+            }
+            (void)fflush(stdout);
+            _exit(0);
+        }
+        {
+            char obuf[32];
+            ssize_t nr;
+            int st = 0;
+
+            (void)close(p_in[0]);
+            (void)close(p_out[1]);
+            (void)write(p_in[1], "17 25\n", 6);
+            (void)close(p_in[1]);
+            memset(obuf, 0, sizeof(obuf));
+            nr = read(p_out[0], obuf, sizeof(obuf) - 1U);
+            (void)close(p_out[0]);
+            while (waitpid(pid, &st, 0) < 0) {
+                if (errno != EINTR) return 128;
+            }
+            if (!WIFEXITED(st) || WEXITSTATUS(st) != 0
+                || nr != 8 || strcmp(obuf, "17+25=42") != 0) {
+                return 129;
+            }
+        }
+    }
+
+    /* 5. wcscoll_l / wcsxfrm_l / wcscasecmp_l / wcsncasecmp_l */
+    {
+        locale_t lc_c = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+        locale_t lc_u8 = newlocale(LC_ALL_MASK, "C.UTF-8", (locale_t)0);
+        wchar_t xbuf[16];
+        wchar_t u_hi[2] = {(wchar_t)0x00C9, L'\0'}; /* Latin Capital E Acute */
+        wchar_t u_lo[2] = {(wchar_t)0x00E9, L'\0'}; /* Latin Small E Acute */
+
+        if (lc_c == (locale_t)0 || lc_u8 == (locale_t)0) {
+            if (lc_c != (locale_t)0) freelocale(lc_c);
+            if (lc_u8 != (locale_t)0) freelocale(lc_u8);
+            return 130;
+        }
+        if (wcscoll_l(L"abc", L"abd", lc_u8) >= 0 || wcscoll_l(L"abc", L"abc", lc_c) != 0) {
+            freelocale(lc_c);
+            freelocale(lc_u8);
+            return 131;
+        }
+        if (wcsxfrm_l(NULL, L"hello", 0, lc_u8) != 5
+            || wcsxfrm_l(xbuf, L"hello", 16, lc_u8) != 5
+            || wcscmp(xbuf, L"hello") != 0) {
+            freelocale(lc_c);
+            freelocale(lc_u8);
+            return 132;
+        }
+        if (wcscasecmp_l(L"AbC", L"aBc", lc_c) != 0
+            || wcsncasecmp_l(L"AbCx", L"aBcy", 3, lc_c) != 0
+            || wcsncasecmp_l(L"AbCx", L"aBcy", 4, lc_c) >= 0
+            || wcscasecmp_l(u_hi, u_lo, lc_u8) != 0
+            || wcsncasecmp_l(u_hi, u_lo, 1, lc_u8) != 0
+            || wcscasecmp_l(u_hi, u_lo, lc_c) >= 0) {
+            freelocale(lc_c);
+            freelocale(lc_u8);
+            return 133;
+        }
+        freelocale(lc_c);
+        freelocale(lc_u8);
+    }
+
+    (void)setlocale(LC_ALL, "C");
+    return 0;
+}
+
 int main(void)
 {
     int rc;
@@ -547,6 +923,11 @@ int main(void)
         return 1;
     }
     rc = check_lio_listio_and_fork();
+    if (rc != 0) {
+        fprintf(stderr, "aio_probe step %d failed (errno=%d)\n", rc, errno);
+        return 1;
+    }
+    rc = check_nyi15_wide_stdio_and_locale();
     if (rc != 0) {
         fprintf(stderr, "aio_probe step %d failed (errno=%d)\n", rc, errno);
         return 1;
