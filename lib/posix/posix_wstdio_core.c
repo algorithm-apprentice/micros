@@ -361,6 +361,7 @@ static bool wp_parse_spec(const wchar_t *p, struct wp_spec *sp)
         else if (*p == L' ') sp->flags |= MICROS_FPFMT_SPACE;
         else if (*p == L'#') sp->flags |= MICROS_FPFMT_HASH;
         else if (*p == L'0') sp->flags |= MICROS_FPFMT_ZERO;
+        else if (*p == L'\'') { /* POSIX [CX] grouping flag (no-op in C/C.UTF-8) */ }
         else break;
         ++p;
     }
@@ -383,9 +384,9 @@ static bool wp_parse_spec(const wchar_t *p, struct wp_spec *sp)
 
         sp->has_width = true;
         while (*p >= L'0' && *p <= L'9') {
-            if (w <= (INT_MAX - 9) / 10) {
-                w = w * 10 + (int)(*p - L'0');
-            }
+            int d = (int)(*p - L'0');
+
+            w = (w > (INT_MAX - d) / 10) ? INT_MAX : (w * 10 + d);
             ++p;
         }
         sp->width = w;
@@ -411,9 +412,9 @@ static bool wp_parse_spec(const wchar_t *p, struct wp_spec *sp)
             int pr = 0;
 
             while (*p >= L'0' && *p <= L'9') {
-                if (pr <= (INT_MAX - 9) / 10) {
-                    pr = pr * 10 + (int)(*p - L'0');
-                }
+                int d = (int)(*p - L'0');
+
+                pr = (pr > (INT_MAX - d) / 10) ? INT_MAX : (pr * 10 + d);
                 ++p;
             }
             sp->prec = pr;
@@ -733,6 +734,34 @@ static void wp_format_int(
     }
 }
 
+static int wp_next_mb_wc(
+    const char **pp,
+    struct micros_mbstate *st,
+    bool utf8,
+    wchar_t *wc_out
+)
+{
+    for (;;) {
+        int32_t wc = 0;
+        int err = 0;
+        size_t r = micros_mbrtowc_core(&wc, *pp, 1U, st, utf8, &err);
+
+        if (r == (size_t)-1) {
+            return -1;
+        }
+        if (r == (size_t)-2) {
+            ++(*pp);
+            continue;
+        }
+        if (r == 0) {
+            return 0;
+        }
+        ++(*pp);
+        *wc_out = (wchar_t)wc;
+        return 1;
+    }
+}
+
 static void wp_format_cstr(
     struct wp_out *out,
     const struct wp_spec *sp,
@@ -750,26 +779,19 @@ static void wp_format_cstr(
         s = "(null)";
     }
     p = s;
-    while (wlen < limit && *p != '\0') {
-        int32_t wc = 0;
-        int err = 0;
-        size_t avail = 0;
-        size_t r;
+    while (wlen < limit) {
+        wchar_t wc = 0;
+        int rc = wp_next_mb_wc(&p, &st, out->ops->utf8, &wc);
 
-        while (avail < 4U && p[avail] != '\0') {
-            ++avail;
-        }
-        r = micros_mbrtowc_core(&wc, p, avail, &st, out->ops->utf8, &err);
-        if (r == (size_t)-1 || r == (size_t)-2) {
+        if (rc < 0) {
             out->failed = true;
             out->err = EILSEQ;
             return;
         }
-        if (r == 0) {
+        if (rc == 0) {
             break;
         }
         ++wlen;
-        p += r;
     }
     if (sp->width > 0 && (size_t)sp->width > wlen) {
         pad = (size_t)sp->width - wlen;
@@ -780,17 +802,10 @@ static void wp_format_cstr(
     st = (struct micros_mbstate){0};
     p = s;
     for (size_t i = 0; i < wlen && !out->failed; ++i) {
-        int32_t wc = 0;
-        int err = 0;
-        size_t avail = 0;
-        size_t r;
+        wchar_t wc = 0;
 
-        while (avail < 4U && p[avail] != '\0') {
-            ++avail;
-        }
-        r = micros_mbrtowc_core(&wc, p, avail, &st, out->ops->utf8, &err);
-        wp_emit(out, (wchar_t)wc);
-        p += r;
+        (void)wp_next_mb_wc(&p, &st, out->ops->utf8, &wc);
+        wp_emit(out, wc);
     }
     if (left) {
         wp_emit_rep(out, L' ', pad);
@@ -1073,6 +1088,7 @@ union ws_arg {
 struct ws_in {
     const struct micros_wscanf_ops *ops;
     size_t consumed;
+    bool eof;
 };
 
 struct ws_spec {
@@ -1097,7 +1113,11 @@ enum ws_status {
 };
 
 struct ws_alloc_slot {
-    void **slot;
+    bool is_wide;
+    union {
+        char **cp;
+        wchar_t **wp;
+    } slot;
     void *ptr;
 };
 
@@ -1107,8 +1127,16 @@ struct ws_alloc_list {
     size_t cap;
 };
 
-static bool ws_alloc_record(struct ws_alloc_list *allocs, void **slot, void *ptr)
+static bool ws_alloc_record(
+    struct ws_alloc_list *allocs,
+    bool is_wide,
+    char **cp,
+    wchar_t **wp,
+    void *ptr
+)
 {
+    struct ws_alloc_slot entry;
+
     if (allocs->count == allocs->cap) {
         size_t ncap = allocs->cap == 0 ? 4U : allocs->cap * 2U;
         struct ws_alloc_slot *ni = (struct ws_alloc_slot *)realloc(
@@ -1121,7 +1149,14 @@ static bool ws_alloc_record(struct ws_alloc_list *allocs, void **slot, void *ptr
         allocs->items = ni;
         allocs->cap = ncap;
     }
-    allocs->items[allocs->count++] = (struct ws_alloc_slot){.slot = slot, .ptr = ptr};
+    entry.is_wide = is_wide;
+    entry.ptr = ptr;
+    if (is_wide) {
+        entry.slot.wp = wp;
+    } else {
+        entry.slot.cp = cp;
+    }
+    allocs->items[allocs->count++] = entry;
     return true;
 }
 
@@ -1143,9 +1178,15 @@ static wchar_t ws_ascii_lower(int64_t wc)
 
 static int64_t ws_getwc(struct ws_in *in)
 {
-    int64_t wc = in->ops->getwc_fn(in->ops->ctx);
+    int64_t wc;
 
-    if (wc != WS_WEOF) {
+    if (in->eof) {
+        return WS_WEOF;
+    }
+    wc = in->ops->getwc_fn(in->ops->ctx);
+    if (wc == WS_WEOF) {
+        in->eof = true;
+    } else {
         ++in->consumed;
     }
     return wc;
@@ -1182,6 +1223,67 @@ static int ws_digit_val(int64_t wc)
     if (wc >= L'a' && wc <= L'f') return (int)(wc - L'a') + 10;
     if (wc >= L'A' && wc <= L'F') return (int)(wc - L'A') + 10;
     return -1;
+}
+
+static enum ws_arg_kind ws_conv_arg_kind(wchar_t conv, enum wp_len_mod len_mod, bool alloc_m)
+{
+    switch (conv) {
+    case L'd':
+    case L'i':
+    case L'n':
+        switch (len_mod) {
+        case WP_LEN_HH: return WS_ARG_SCHAR;
+        case WP_LEN_H: return WS_ARG_SHORT;
+        case WP_LEN_NONE: return WS_ARG_INT;
+        case WP_LEN_L: return WS_ARG_LONG;
+        case WP_LEN_LL: return WS_ARG_LLONG;
+        case WP_LEN_J: return WS_ARG_INTMAX;
+        case WP_LEN_Z:
+        case WP_LEN_T: return WS_ARG_PTRDIFF;
+        default: return WS_ARG_NONE;
+        }
+    case L'u':
+    case L'o':
+    case L'x':
+    case L'X':
+        switch (len_mod) {
+        case WP_LEN_HH: return WS_ARG_UCHAR;
+        case WP_LEN_H: return WS_ARG_USHORT;
+        case WP_LEN_NONE: return WS_ARG_UINT;
+        case WP_LEN_L: return WS_ARG_ULONG;
+        case WP_LEN_LL: return WS_ARG_ULLONG;
+        case WP_LEN_J: return WS_ARG_UINTMAX;
+        case WP_LEN_Z:
+        case WP_LEN_T: return WS_ARG_SIZE;
+        default: return WS_ARG_NONE;
+        }
+    case L'a':
+    case L'A':
+    case L'e':
+    case L'E':
+    case L'f':
+    case L'F':
+    case L'g':
+    case L'G':
+        if (len_mod == WP_LEN_NONE) return WS_ARG_FLOAT;
+        if (len_mod == WP_LEN_L) return WS_ARG_DOUBLE;
+        if (len_mod == WP_LEN_CAP_L) return WS_ARG_LDOUBLE;
+        return WS_ARG_NONE;
+    case L'p':
+        return len_mod == WP_LEN_NONE ? WS_ARG_VOIDPP : WS_ARG_NONE;
+    case L's':
+    case L'c':
+    case L'[':
+        if (len_mod == WP_LEN_L) {
+            return alloc_m ? WS_ARG_WCHARPP : WS_ARG_WCHARP;
+        }
+        if (len_mod == WP_LEN_NONE) {
+            return alloc_m ? WS_ARG_CHARPP : WS_ARG_CHARP;
+        }
+        return WS_ARG_NONE;
+    default:
+        return WS_ARG_NONE;
+    }
 }
 
 static bool ws_parse_spec(const wchar_t *p, struct ws_spec *sp)
@@ -1267,18 +1369,27 @@ static bool ws_parse_spec(const wchar_t *p, struct ws_spec *sp)
         ++p;
     }
 
-    if (*p == L'\0') {
+    if (*p == L'\0' || *p == L'%') {
         return false;
     }
     sp->conv = *p++;
     if (sp->conv == L'C') {
+        if (sp->len_mod != WP_LEN_NONE) {
+            return false;
+        }
         sp->conv = L'c';
         sp->len_mod = WP_LEN_L;
     } else if (sp->conv == L'S') {
+        if (sp->len_mod != WP_LEN_NONE) {
+            return false;
+        }
         sp->conv = L's';
         sp->len_mod = WP_LEN_L;
     }
     if (sp->alloc_m && sp->conv != L's' && sp->conv != L'c' && sp->conv != L'[') {
+        return false;
+    }
+    if (ws_conv_arg_kind(sp->conv, sp->len_mod, sp->alloc_m) == WS_ARG_NONE) {
         return false;
     }
     if (sp->conv == L'[') {
@@ -1307,63 +1418,7 @@ static enum ws_arg_kind ws_spec_arg_kind(const struct ws_spec *sp)
     if (sp->suppress || sp->conv == L'%') {
         return WS_ARG_NONE;
     }
-    switch (sp->conv) {
-    case L'd':
-    case L'i':
-    case L'n':
-        switch (sp->len_mod) {
-        case WP_LEN_HH: return WS_ARG_SCHAR;
-        case WP_LEN_H: return WS_ARG_SHORT;
-        case WP_LEN_NONE: return WS_ARG_INT;
-        case WP_LEN_L: return WS_ARG_LONG;
-        case WP_LEN_LL: return WS_ARG_LLONG;
-        case WP_LEN_J: return WS_ARG_INTMAX;
-        case WP_LEN_Z:
-        case WP_LEN_T: return WS_ARG_PTRDIFF;
-        default: return WS_ARG_NONE;
-        }
-    case L'u':
-    case L'o':
-    case L'x':
-    case L'X':
-        switch (sp->len_mod) {
-        case WP_LEN_HH: return WS_ARG_UCHAR;
-        case WP_LEN_H: return WS_ARG_USHORT;
-        case WP_LEN_NONE: return WS_ARG_UINT;
-        case WP_LEN_L: return WS_ARG_ULONG;
-        case WP_LEN_LL: return WS_ARG_ULLONG;
-        case WP_LEN_J: return WS_ARG_UINTMAX;
-        case WP_LEN_Z:
-        case WP_LEN_T: return WS_ARG_SIZE;
-        default: return WS_ARG_NONE;
-        }
-    case L'a':
-    case L'A':
-    case L'e':
-    case L'E':
-    case L'f':
-    case L'F':
-    case L'g':
-    case L'G':
-        if (sp->len_mod == WP_LEN_NONE) return WS_ARG_FLOAT;
-        if (sp->len_mod == WP_LEN_L) return WS_ARG_DOUBLE;
-        if (sp->len_mod == WP_LEN_CAP_L) return WS_ARG_LDOUBLE;
-        return WS_ARG_NONE;
-    case L'p':
-        return sp->len_mod == WP_LEN_NONE ? WS_ARG_VOIDPP : WS_ARG_NONE;
-    case L's':
-    case L'c':
-    case L'[':
-        if (sp->len_mod == WP_LEN_L) {
-            return sp->alloc_m ? WS_ARG_WCHARPP : WS_ARG_WCHARP;
-        }
-        if (sp->len_mod == WP_LEN_NONE) {
-            return sp->alloc_m ? WS_ARG_CHARPP : WS_ARG_CHARP;
-        }
-        return WS_ARG_NONE;
-    default:
-        return WS_ARG_NONE;
-    }
+    return ws_conv_arg_kind(sp->conv, sp->len_mod, sp->alloc_m);
 }
 
 static union ws_arg ws_va_read(va_list *ap, enum ws_arg_kind kind)
@@ -1991,8 +2046,7 @@ static __attribute__((noinline)) enum ws_status ws_scan_float(
             }
         }
         if (has_digits) {
-            bool need_exp = is_hex;
-            bool exp_ok = !need_exp;
+            bool exp_ok = true;
 
             if (wc != WS_WEOF && rem > 0
                 && ((!is_hex && (wc == L'e' || wc == L'E'))
@@ -2095,11 +2149,8 @@ static bool ws_scanset_match(const struct ws_spec *sp, wchar_t wc)
         ++p;
     }
     while (p < end) {
-        if (p + 2 < end && p[1] == L'-') {
-            wchar_t lo = p[0];
-            wchar_t hi = p[2];
-
-            if (lo <= hi && wc >= lo && wc <= hi) {
+        if (p + 2 < end && p[1] == L'-' && p[0] <= p[2]) {
+            if (wc >= p[0] && wc <= p[2]) {
                 hit = true;
             }
             p += 3;
@@ -2257,7 +2308,7 @@ static __attribute__((noinline)) enum ws_status ws_scan_chars(
                 }
             }
             if (sp->alloc_m) {
-                if (!ws_alloc_record(allocs, (void **)arg.p_wcharpp, wc_alloc)) {
+                if (!ws_alloc_record(allocs, true, NULL, arg.p_wcharpp, wc_alloc)) {
                     free(wc_alloc);
                     return WS_MEM_FAIL;
                 }
@@ -2272,7 +2323,7 @@ static __attribute__((noinline)) enum ws_status ws_scan_chars(
                 }
             }
             if (sp->alloc_m) {
-                if (!ws_alloc_record(allocs, (void **)arg.p_charpp, mb_alloc)) {
+                if (!ws_alloc_record(allocs, false, arg.p_charpp, NULL, mb_alloc)) {
                     free(mb_alloc);
                     return WS_MEM_FAIL;
                 }
@@ -2287,8 +2338,12 @@ static void ws_free_allocs(struct ws_alloc_list *allocs)
 {
     for (size_t i = 0; i < allocs->count; ++i) {
         free(allocs->items[i].ptr);
-        if (allocs->items[i].slot != NULL) {
-            *allocs->items[i].slot = NULL;
+        if (allocs->items[i].is_wide) {
+            if (allocs->items[i].slot.wp != NULL) {
+                *allocs->items[i].slot.wp = NULL;
+            }
+        } else if (allocs->items[i].slot.cp != NULL) {
+            *allocs->items[i].slot.cp = NULL;
         }
     }
     free(allocs->items);

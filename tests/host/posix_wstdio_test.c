@@ -110,6 +110,38 @@ static int run_wscanf_str(
     return rc;
 }
 
+static int64_t err_then_five_getwc(void *ctx)
+{
+    int *calls = (int *)ctx;
+
+    if ((*calls)++ == 0) {
+        return -1; /* simulated EILSEQ WEOF on first read */
+    }
+    return (int64_t)L'5';
+}
+
+static int64_t err_then_five_ungetwc(void *ctx, wchar_t wc)
+{
+    (void)ctx;
+    return (int64_t)(uint32_t)wc;
+}
+
+static int run_wscanf_ops(
+    const struct micros_wscanf_ops *ops,
+    int *err_out,
+    const wchar_t *fmt,
+    ...
+)
+{
+    va_list ap;
+    int rc;
+
+    va_start(ap, fmt);
+    rc = micros_wscanf_run(ops, fmt, ap, err_out);
+    va_end(ap);
+    return rc;
+}
+
 static int test_wmstream(void)
 {
     wchar_t *buf = NULL;
@@ -227,6 +259,27 @@ static int test_wprintf(void)
     CHECK(run_wprintf_buf(&s, true, &err, L"%2$d", 1, 2) == -1 && err == EINVAL);
     CHECK(run_wprintf_buf(&s, true, &err, L"%1$d %1$ls", 1) == -1 && err == EINVAL);
 
+    /* Non-NUL-terminated exact-size heap buffer with %.2s must NOT read past allocation (ASan!) */
+    {
+        char *nonul2 = (char *)malloc(2U);
+        char *nonul3 = (char *)malloc(3U);
+
+        CHECK(nonul2 != NULL && nonul3 != NULL);
+        nonul2[0] = 'a';
+        nonul2[1] = 'b';
+        nonul3[0] = 'a';
+        nonul3[1] = (char)0xCE;
+        nonul3[2] = (char)0xB1;
+        CHECK(run_wprintf_buf(&s, true, &err, L"%.2s", nonul2) == 2 && wcscmp(s.buf, L"ab") == 0);
+        CHECK(run_wprintf_buf(&s, true, &err, L"%.2s", nonul3) == 2
+              && s.buf[0] == L'a' && s.buf[1] == (wchar_t)0x03B1);
+        free(nonul2);
+        free(nonul3);
+    }
+
+    /* POSIX [CX] grouping flag ' accepted cleanly in C/C.UTF-8 */
+    CHECK(run_wprintf_buf(&s, true, &err, L"%'d", 1000) == 4 && wcscmp(s.buf, L"1000") == 0);
+
     /* Overflow sink returns -1 */
     s.cap = 4;
     CHECK(run_wprintf_buf(&s, true, &err, L"abcdef") == -1);
@@ -322,6 +375,62 @@ static int test_wscanf(void)
         ov.cur = ov.start;
         err = 0;
         CHECK(run_wscanf_str(&ov, true, &err, L"%lld", &v) == 1 && v == LLONG_MAX && err == ERANGE);
+    }
+
+    /* 7. Hexadecimal floats without p/P exponent (ISO C17 7.22.1.3 / 7.29.2.2) */
+    {
+        struct wstr_src h1 = {L"0x1.8 0x10 0x1p2", NULL};
+        double a = 0.0, b = 0.0, c = 0.0;
+
+        h1.cur = h1.start;
+        CHECK(run_wscanf_str(&h1, true, &err, L"%lf %la %3lf", &a, &b, &c) == 3);
+        CHECK(a == 1.5 && b == 16.0 && c == 1.0);
+    }
+
+    /* 8. Invalid suppressed specifiers & modified %% rejected with EINVAL */
+    {
+        struct wstr_src src = {L"hello 42", NULL};
+        int x = 0;
+
+        src.cur = src.start;
+        CHECK(run_wscanf_str(&src, true, &err, L"%*q") == -1 && err == EINVAL);
+        src.cur = src.start;
+        CHECK(run_wscanf_str(&src, true, &err, L"%*1$d", &x) == -1 && err == EINVAL);
+        src.cur = src.start;
+        CHECK(run_wscanf_str(&src, true, &err, L"%*Ld") == -1 && err == EINVAL);
+        src.cur = src.start;
+        CHECK(run_wscanf_str(&src, true, &err, L"%5%") == -1 && err == EINVAL);
+        src.cur = src.start;
+        CHECK(run_wscanf_str(&src, true, &err, L"%*%") == -1 && err == EINVAL);
+        /* Invalid %*q is rejected up-front in pre-scan before %mls allocates anything! */
+        {
+            wchar_t *wptr = (wchar_t *)(uintptr_t)0x1;
+
+            src.cur = src.start;
+            CHECK(run_wscanf_str(&src, true, &err, L"%mls %*q", &wptr) == -1
+                  && err == EINVAL && wptr == (wchar_t *)(uintptr_t)0x1);
+        }
+    }
+
+    /* 9. Latched EOF/error prevents skipping past WEOF error into subsequent characters */
+    {
+        int calls = 0;
+        int x = 99;
+        struct micros_fenv_state fenv = {0};
+        struct micros_wscanf_ops eops = {
+            .ctx = &calls,
+            .getwc_fn = err_then_five_getwc,
+            .ungetwc_fn = err_then_five_ungetwc,
+            .utf8 = true,
+            .fenv = &fenv,
+        };
+        struct wstr_src rev = {L"z-a!", NULL};
+        wchar_t rbuf[8] = {0};
+
+        /* Must call getwc_fn ONLY ONCE and return EOF (-1) without reading L'5'! */
+        CHECK(run_wscanf_ops(&eops, &err, L"%d", &x) == -1 && calls == 1 && x == 99);
+        rev.cur = rev.start;
+        CHECK(run_wscanf_str(&rev, true, &err, L"%l[z-a]", rbuf) == 1 && wcscmp(rbuf, L"z-a") == 0);
     }
     return 0;
 }

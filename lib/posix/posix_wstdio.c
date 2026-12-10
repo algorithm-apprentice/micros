@@ -241,16 +241,23 @@ int vfwscanf(FILE *restrict stream, const wchar_t *restrict format, va_list arg)
     if (*orient == 0) {
         *orient = 1;
     }
-    ops = (struct micros_wscanf_ops){
-        .ctx = stream,
-        .getwc_fn = pw_file_getwc,
-        .ungetwc_fn = pw_file_ungetwc,
-        .utf8 = micros_posix_locale_is_utf8(),
-        .fenv = micros_posix_fenv_current(),
-    };
-    rc = micros_wscanf_run(&ops, format, arg, &err);
-    if (err == EILSEQ) {
-        *flags |= err_flag;
+    {
+        bool had_err = (*flags & err_flag) != 0;
+
+        ops = (struct micros_wscanf_ops){
+            .ctx = stream,
+            .getwc_fn = pw_file_getwc,
+            .ungetwc_fn = pw_file_ungetwc,
+            .utf8 = micros_posix_locale_is_utf8(),
+            .fenv = micros_posix_fenv_current(),
+        };
+        rc = micros_wscanf_run(&ops, format, arg, &err);
+        if (err == EILSEQ) {
+            *flags |= err_flag;
+        }
+        if (!had_err && (*flags & err_flag) != 0 && rc == 0) {
+            rc = EOF;
+        }
     }
     micros_posix_stdio_lock_leave(stream, &guard, true);
     if (err != 0) {

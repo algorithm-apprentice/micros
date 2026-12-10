@@ -759,11 +759,34 @@ static __attribute__((noinline)) int check_nyi15_wide_stdio_and_locale(void)
                 return 119;
             }
         }
+        /* Invalid UTF-8 byte followed by '5' must fail fwscanf with EOF + EILSEQ (never step over 0xFF!) */
+        fp = fopen("/etc/wstdio_t", "wb");
+        if (fp == NULL) return 1191;
+        if (fwrite("\xFF" "5", 1, 2, fp) != 2 || fclose(fp) != 0) {
+            (void)unlink("/etc/wstdio_t");
+            return 1192;
+        }
+        fp = fopen("/etc/wstdio_t", "rb");
+        if (fp == NULL) {
+            (void)unlink("/etc/wstdio_t");
+            return 1193;
+        }
+        {
+            int badx = 77;
+
+            errno = 0;
+            if (fwscanf(fp, L"%d", &badx) != EOF || badx != 77
+                || !ferror(fp) || feof(fp) || errno != EILSEQ) {
+                (void)fclose(fp);
+                (void)unlink("/etc/wstdio_t");
+                return 1194;
+            }
+        }
         (void)fclose(fp);
         if (unlink("/etc/wstdio_t") != 0) return 120;
     }
 
-    /* 3. swscanf / vswscanf edge cases (positional, scanset, %m, inf/nan, EOF vs 0, EILSEQ) */
+    /* 3. swscanf / vswscanf edge cases (positional, scanset, %m, inf/nan, hex float, EOF vs 0, EILSEQ) */
     {
         int a = 0;
         wchar_t wtok[16] = {0};
@@ -771,11 +794,12 @@ static __attribute__((noinline)) int check_nyi15_wide_stdio_and_locale(void)
         void *p = (void *)1;
         double infv = 0.0;
         double nanv = 0.0;
+        double hflt = 0.0;
 
-        if (swscanf(L"tok 99 (nil) inf nan(1)", L"%2$ls %1$d %3$p %4$lf %5$lf",
-                    &a, wtok, &p, &infv, &nanv) != 5
+        if (swscanf(L"tok 99 (nil) inf nan(1) 0x1.8", L"%2$ls %1$d %3$p %4$lf %5$lf %6$lf",
+                    &a, wtok, &p, &infv, &nanv, &hflt) != 6
             || a != 99 || wcscmp(wtok, L"tok") != 0 || p != NULL
-            || !isinf(infv) || !isnan(nanv)) {
+            || !isinf(infv) || !isnan(nanv) || hflt != 1.5) {
             return 121;
         }
         if (helper_vswscanf(L"abc123!", L"%*3ls%ml[0-9]", &scan_m) != 1

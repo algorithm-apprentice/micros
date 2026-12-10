@@ -1,11 +1,15 @@
 #ifndef _MICROS_POSIX_WCHAR_H
 #define _MICROS_POSIX_WCHAR_H
 
-#include <locale.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+
+#ifndef _MICROS_LOCALE_T_DEFINED
+#define _MICROS_LOCALE_T_DEFINED
+typedef struct __micros_locale *locale_t;
+#endif
 
 #ifndef _MICROS_WINT_T_DEFINED
 #define _MICROS_WINT_T_DEFINED
