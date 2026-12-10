@@ -283,7 +283,22 @@ static int check_cancel_and_concurrent_pipe(void)
     (void)sigaddset(&set, SIGRTMIN + 1);
     if (sigprocmask(SIG_BLOCK, &set, &old_mask) != 0) return 50;
 
-    /* 1. AIO_CANCELED on queued regular-file request + SI_ASYNCIO notification */
+    /* 1. AIO_CANCELED on queued regular-file request + SI_ASYNCIO notification.
+     *    Occupy the 2-worker AIO pool with two blocking empty-pipe reads (FIFO seq order)
+     *    so ccb is guaranteed to stay QUEUED under preemptive 1:1 / SMP scheduling. */
+    int hold_pfd[2];
+    static struct aiocb hold_cb[2];
+    char hold_buf[2];
+
+    if (pipe(hold_pfd) != 0) return 501;
+    memset(hold_cb, 0, sizeof(hold_cb));
+    for (int i = 0; i < 2; ++i) {
+        hold_cb[i].aio_fildes = hold_pfd[0];
+        hold_cb[i].aio_buf = &hold_buf[i];
+        hold_cb[i].aio_nbytes = 1;
+        if (aio_read(&hold_cb[i]) != 0) return 502;
+    }
+
     int fd = open("/etc/aio_test_2", O_RDWR);
     if (fd < 0) return 51;
     struct aiocb ccb;
@@ -298,7 +313,6 @@ static int check_cancel_and_concurrent_pipe(void)
     ccb.aio_sigevent.sigev_signo = SIGRTMIN + 1;
     ccb.aio_sigevent.sigev_value.sival_int = 703;
     if (aio_write(&ccb) != 0) return 52;
-    /* Before yielding, request is still QUEUED -> must return AIO_CANCELED */
     if (aio_cancel(fd, &ccb) != AIO_CANCELED) return 53;
     if (aio_error(&ccb) != ECANCELED) return 54;
     errno = 0;
@@ -309,6 +323,15 @@ static int check_cancel_and_concurrent_pipe(void)
     }
     if (aio_cancel(fd, &ccb) != AIO_ALLDONE) return 57;
     (void)close(fd);
+    if (write(hold_pfd[1], "OK", 2) != 2) return 503;
+    for (int i = 0; i < 2; ++i) {
+        const struct aiocb *hlist[1] = {&hold_cb[i]};
+
+        if (aio_suspend(hlist, 1, &wait_ts) != 0) return 504;
+        if (aio_error(&hold_cb[i]) != 0 || aio_return(&hold_cb[i]) != 1) return 505;
+    }
+    (void)close(hold_pfd[0]);
+    (void)close(hold_pfd[1]);
 
     /* 2. Concurrent pipe aio_read (IN_PROGRESS -> AIO_NOTCANCELED + aio_suspend EAGAIN)
      *    unblocked by pipe aio_write on the second worker -> completes cleanly! */
