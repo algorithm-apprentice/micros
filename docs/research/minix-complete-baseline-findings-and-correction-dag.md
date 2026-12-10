@@ -32,9 +32,10 @@ Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md):
 ## Current correction progress
 
 The counts in the fixed audit block above describe the original audit, not
-the remaining work. This table is the current closure record through TTY02
-and validation simplification #248. Each listed runtime outcome completes
-its required evidence and independent review before merge.
+the remaining work. This table is the current closure record through TTY03,
+RAM01-RAM05 (ADR-0208), and validation simplification #248. Each listed
+runtime outcome completes its required evidence and independent review before
+merge.
 
 | Outcome | Accepted implementation/barrier | Finding closure | Contract or evidence |
 | --- | --- | --- | --- |
@@ -74,32 +75,36 @@ its required evidence and independent review before merge.
 | TTY02 | [Implementation and evidence](../architecture/tty-output-and-request-lifetimes.md#current-implementation-and-evidence), following design #293 | B09-F004/F005/F006 | [TTY output and request lifetimes](../architecture/tty-output-and-request-lifetimes.md) |
 | TTY03, RAM01-RAM05 | [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md) | B09-F007, B10-F001..F006 | Shared TTY/RAMFS runtime block transfers, O(1) RAMFS hot-path header checks, per-directory child lists, retained allocation origins, MINIX error precedence, and O(e log e) seed duplicate validation (`tty-core`, `tty-service-core`, `ramfs-seed`, `ramfs-core`, `ramfs-model`, `test-qemu-tty`, `test-qemu-ramfs`, `test-qemu-shell`) |
 
-Of the original 79 pre-node finding records, these outcomes close 57:
-three evidence-foundation records and fifty-four runtime records.
-**22 remain: 15 foundation/runtime records before node Q and seven B13
-records.** The separately staged B04-F005 is not included in that remaining
-pre-node count. Closing foundation tooling does not certify every still-open
-operation's work bound or the future B13 stack.
+Of the original 79 pre-node finding records, these outcomes close 64:
+three evidence-foundation records and sixty-one runtime records.
+**15 remain: 8 foundation/runtime records before node Q (VFS01-VFS05,
+LIFE01-LIFE02) and seven B13 records (addressed in v0.1).** The separately
+staged B04-F005 is not included in that remaining pre-node count.
 
 All nine B02 findings, the pre-node B04 findings, six B05, four B06,
-six B07, six B08 and the first six B09 runtime findings are closed; B04-F005 retains its post-node
-staged replacement point. VM06 removes the permanent kernel transport
-duplicate without changing the VM wire, memory policy or handoff authority.
-PM01 removes repeated ordinary PM audits and linear caller lookup, and rotates
-both independent reservation allocators without changing wait policy.
-PM02 restores first-slot wait scans and the direct original-parent exit
-offer before init, including shared-parent priority and independent reply
-restoration. PM03 removes repeated whole-system operation-13 admission while
-retaining selected slot resources, the complete child certificate and
-publication/teardown order. PM04 delegates PM request, state, context and
-plan movement to the shared word primitives while retaining complete
-zeroing, snapshot input shapes and output plans. TTY01 restores the raw
-receive ring and per-claim acknowledgment boundary, with selected terminal
-and kernel IRQ checks and retained complete diagnostics. TTY02 restores
-shared physical output, retained write grants/cancellation, full canonical
-admission and opaque request identity, including the dependent VFS lifetime.
-The next preferred runtime outcome is **TTY03**, covering the remaining
-TTY movement. LIFE01's cross-service plans remain separate.
+six B07, six B08, all seven B09, and all six B10 runtime findings are closed;
+B04-F005 retains its post-node staged replacement point. VM06 removes the
+permanent kernel transport duplicate without changing the VM wire, memory
+policy or handoff authority. PM01 removes repeated ordinary PM audits and
+linear caller lookup, and rotates both independent reservation allocators
+without changing wait policy. PM02 restores first-slot wait scans and the
+direct original-parent exit offer before init, including shared-parent
+priority and independent reply restoration. PM03 removes repeated whole-system
+operation-13 admission while retaining selected slot resources, the complete
+child certificate and publication/teardown order. PM04 delegates PM request,
+state, context and plan movement to the shared word primitives while retaining
+complete zeroing, snapshot input shapes and output plans. TTY01 restores the
+raw receive ring and per-claim acknowledgment boundary, with selected terminal
+and kernel IRQ checks and retained complete diagnostics. TTY02 restores shared
+physical output, retained write grants/cancellation, full canonical admission
+and opaque request identity, including the dependent VFS lifetime. TTY03 and
+RAM01-RAM05 (ADR-0208) close the remaining TTY byte-serial transfers and all
+six B10 RAMFS hot-path findings (diagnostic-only complete validation,
+per-directory child lists, retained node/block search origins, MINIX lookup
+and creation error precedence, block-span transfers with exact scratch clears,
+and `micros_bounded_sort` seed duplicate validation). The next preferred
+runtime outcome is **VFS01** (closing B11 VFS hot-path findings). LIFE01's
+cross-service plans remain separate.
 
 Validation simplification #248 follows separate design #247 / ADR-0123.
 It changes no runtime finding, node or edge. Current contracts replace the

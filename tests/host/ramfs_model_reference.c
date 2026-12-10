@@ -231,11 +231,11 @@ static enum micros_ramfs_result reference_walk_lookup(
             ++position;
         }
         component_length = position - component_start;
-        if (component_length > MICROS_RAMFS_NAME_MAX) {
-            return MICROS_RAMFS_RESULT_RANGE;
-        }
         if (!reference_is_directory(&reference->nodes[current])) {
             return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        }
+        if (component_length > MICROS_RAMFS_NAME_MAX) {
+            return MICROS_RAMFS_RESULT_RANGE;
         }
         if (
             component_length == 1

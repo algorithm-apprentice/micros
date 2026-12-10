@@ -182,6 +182,28 @@ static bool lookup_trailing_missing_bounds(
             &work->action
         )
     );
+    {
+        uint8_t file_then_overlong[sizeof("/etc/motd/") - 1 + MICROS_RAMFS_NAME_MAX + 2];
+
+        memcpy(file_then_overlong, "/etc/motd/", sizeof("/etc/motd/") - 1);
+        memset(
+            &file_then_overlong[sizeof("/etc/motd/") - 1],
+            'b',
+            MICROS_RAMFS_NAME_MAX + 1
+        );
+        file_then_overlong[sizeof(file_then_overlong) - 1] = 0;
+        EXPECT_TRUE(
+            ramfs_test_lookup_path(
+                fixture,
+                work->root,
+                work->root,
+                file_then_overlong,
+                sizeof(file_then_overlong),
+                MICROS_RAMFS_RESULT_NOT_DIRECTORY,
+                &work->action
+            )
+        );
+    }
 
     memset(work->overlong, 'a', sizeof(work->overlong));
     work->overlong[sizeof(work->overlong) - 1] = 0;
@@ -1114,6 +1136,21 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
             fixture, root, root, sym_slash, sizeof(sym_slash), MICROS_RAMFS_RESULT_SYMLINK, &action));
         EXPECT_TRUE(ramfs_test_lookup_path(
             fixture, root, root, sym_child, sizeof(sym_child), MICROS_RAMFS_RESULT_SYMLINK, &action));
+        {
+            uint8_t sym_overlong[sizeof("/slink/") - 1 + MICROS_RAMFS_NAME_MAX + 2];
+
+            memcpy(sym_overlong, "/slink/", sizeof("/slink/") - 1);
+            memset(
+                &sym_overlong[sizeof("/slink/") - 1],
+                'c',
+                MICROS_RAMFS_NAME_MAX + 1
+            );
+            sym_overlong[sizeof(sym_overlong) - 1] = 0;
+            EXPECT_TRUE(ramfs_test_lookup_path(
+                fixture, root, root, sym_overlong, sizeof(sym_overlong),
+                MICROS_RAMFS_RESULT_SYMLINK, &action
+            ));
+        }
         /* Full READLINK and truncated READLINK. */
         ramfs_test_reset_bus(fixture);
         memset(&msg, 0, sizeof(msg));

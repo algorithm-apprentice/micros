@@ -137,13 +137,13 @@ static enum micros_ramfs_core_error walk_staged_lookup(
             ++position;
         }
         component_length = position - component_start;
-        if (component_length > MICROS_RAMFS_NAME_MAX) {
-            *result = MICROS_RAMFS_RESULT_RANGE;
-            goto lookup_done;
-        }
         if (!ramfs_node_is_directory(&state->nodes[current_slot])) {
             *result = ramfs_node_is_symlink(&state->nodes[current_slot])
                 ? MICROS_RAMFS_RESULT_SYMLINK : MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+            goto lookup_done;
+        }
+        if (component_length > MICROS_RAMFS_NAME_MAX) {
+            *result = MICROS_RAMFS_RESULT_RANGE;
             goto lookup_done;
         }
         if (
