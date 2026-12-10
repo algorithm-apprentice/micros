@@ -65,10 +65,14 @@ extensions:
    - Define `reclen_t` (`uint16_t`) in `<sys/types.h>`, `DT_BLK` / `DT_SOCK`
      and `struct posix_dent` (`d_ino`, `d_reclen`, `d_type`, `d_name[]`) in
      `<dirent.h>`, and `MICROS_VFS_GETDENTS_POSIX = 0x1` in `include/micros/vfs.h`.
-   - Keep existing `MICROS_VFS_MESSAGE_GETDENTS` (`flags == 0`) wire format
-     completely unchanged. When `flags == MICROS_VFS_GETDENTS_POSIX`, VFS packs
-     8-byte-aligned `struct posix_dent` records (max `72` bytes each) directly
-     into `client_page` with real `d_ino` and `d_type` and replies with
+   - Keep existing `MICROS_VFS_MESSAGE_GETDENTS` (`flags == 0`) and
+     `MICROS_MFS_MESSAGE_GETDENTS` (`flags == 0`) wire formats completely
+     unchanged. When `flags == MICROS_VFS_GETDENTS_POSIX`, VFS queries MFS with
+     `MICROS_MFS_GETDENTS_FLAG_EXT = 0x1` (72-byte `struct micros_mfs_dirent_ext`
+     carrying each entry's live 32-bit inode generation so `d_ino == st_ino`
+     holds even after inode slot reuse and vnode eviction), packs 8-byte-aligned
+     `struct posix_dent` records (max `72` bytes each) directly into
+     `client_page` with exact `d_ino` and `d_type`, and replies with
      `mode == MICROS_VFS_GETDENTS_POSIX`.
    - To preserve exact directory cursor position on both RAMFS and MFS without
      dropping entries, VFS requests `min(max_batch, count / 72)` backend

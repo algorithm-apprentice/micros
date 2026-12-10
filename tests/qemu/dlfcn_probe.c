@@ -18,6 +18,8 @@ static int g_dtor_len = 0;
 static void *g_reentrant_close_handle = NULL;
 static int_int_fn_t g_reentrant_b_add = NULL;
 static int g_reentrant_b_result = 0;
+static int_int_fn_t g_reentrant_a_compute = NULL;
+static int g_dtor_dladdr_ok = 0;
 
 static void record_dtor(int tag)
 {
@@ -25,6 +27,15 @@ static void record_dtor(int tag)
         void *h = g_reentrant_close_handle;
 
         g_reentrant_close_handle = NULL;
+        /* dladdr() inside libdl_a's destructor (DL_OBJ_UNLOADING) must still resolve liba_compute! */
+        if (g_reentrant_a_compute != NULL) {
+            Dl_info_t dinfo;
+
+            if (dladdr((void *)(uintptr_t)g_reentrant_a_compute, &dinfo) != 0
+                && dinfo.dli_sname != NULL && strcmp(dinfo.dli_sname, "liba_compute") == 0) {
+                g_dtor_dladdr_ok = 1;
+            }
+        }
         /* Re-entrant dlclose() inside libdl_a's destructor must NOT unmap its dep libdl_b! */
         (void)dlclose(h);
         if (g_reentrant_b_add != NULL) {
@@ -150,7 +161,8 @@ static int check_deps_ctors_dtors_and_promotion(void)
             || info.dli_saddr != (void *)(uintptr_t)strlen) {
             return 273;
         }
-        if (dladdr(NULL, &info) != 0 || dladdr(&local_var, &info) != 0) {
+        if (dladdr(NULL, &info) != 0 || dladdr(&local_var, &info) != 0
+            || dladdr((void *)(uintptr_t)0x4001e000ULL, &info) != 0) {
             return 274;
         }
         /* dladdr() must NOT clear or overwrite pending dlerror(). */
@@ -202,6 +214,8 @@ static int check_deps_ctors_dtors_and_promotion(void)
     if (g_reentrant_close_handle == NULL) return 38;
     g_reentrant_b_add = b_add;
     g_reentrant_b_result = 0;
+    g_reentrant_a_compute = compute;
+    g_dtor_dladdr_ok = 0;
 
     set_a_cb(record_dtor);
     set_b_cb(record_dtor);
@@ -210,7 +224,8 @@ static int check_deps_ctors_dtors_and_promotion(void)
     if (dlclose(ha2) != 0 || g_dtor_len != 0) return 28;
     /* Second dlclose drops refcount 1->0: libdl_a dtor (1, calling re-entrant dlclose + libb_add) then libdl_b dtor (2). */
     if (dlclose(ha) != 0) return 29;
-    if (g_dtor_len != 2 || g_dtor_log[0] != 1 || g_dtor_log[1] != 2 || g_reentrant_b_result != 108) return 30;
+    if (g_dtor_len != 2 || g_dtor_log[0] != 1 || g_dtor_log[1] != 2
+        || g_reentrant_b_result != 108 || g_dtor_dladdr_ok != 1) return 30;
 
     /* Stale handle must be rejected cleanly and unmapped symbol no longer resolves via dladdr(). */
     {

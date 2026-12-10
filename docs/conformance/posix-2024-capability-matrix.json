@@ -345,7 +345,7 @@
         "lib/posix/posix_signal.c"
       ],
       "native_tests": ["pm-lifecycle", "pm-coordinator", "posix-libc", "posix-conformance-workload"],
-      "qemu_workflows": ["test-qemu-signals", "test-qemu-job-control", "test-qemu-posix-libc", "test-qemu-posix-conformance"]
+      "qemu_workflows": ["test-qemu-signals", "test-qemu-job-control", "test-qemu-rt-signals", "test-qemu-posix-libc", "test-qemu-posix-conformance"]
     },
     {
       "id": "POSIX-SI-06",

@@ -657,16 +657,19 @@ enum micros_mfs_result mfs_rename(struct mfs_request *request)
 enum micros_mfs_result mfs_getdents(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;
+    uint32_t flags = mfs_read_u32_le(payload + 4);
     uint32_t cursor = mfs_read_u32_le(payload + 16);
     micros_grant_t grant = mfs_read_u32_le(payload + 20);
     uint32_t capacity = mfs_read_u32_le(payload + 24);
+    bool ext = (flags & MICROS_MFS_GETDENTS_FLAG_EXT) != 0;
+    size_t rec_size = ext ? MICROS_MFS_DIRENT_EXT_SIZE : MICROS_MFS_DIRENT_SIZE;
     uint32_t dir;
     uint32_t end;
     size_t written = 0;
     enum micros_mfs_result result;
 
-    if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 28, 20)
-        || grant == MICROS_GRANT_NONE || capacity < MICROS_MFS_DIRENT_SIZE
+    if ((flags & ~MICROS_MFS_GETDENTS_FLAG_EXT) != 0 || !mfs_bytes_are_zero(payload + 28, 20)
+        || grant == MICROS_GRANT_NONE || capacity < rec_size
         || capacity > MICROS_MFS_TRANSFER_MAX) {
         return MICROS_MFS_RESULT_MALFORMED;
     }
@@ -678,7 +681,7 @@ enum micros_mfs_result mfs_getdents(struct mfs_request *request)
     if (cursor > end) {
         return MICROS_MFS_RESULT_RANGE;
     }
-    while (cursor < end && capacity - written >= MICROS_MFS_DIRENT_SIZE) {
+    while (cursor < end && capacity - written >= rec_size) {
         const union micros_mfs_block *block;
         size_t slot = cursor % MICROS_MFS_DIRENTS_PER_BLOCK;
 
@@ -686,15 +689,28 @@ enum micros_mfs_result mfs_getdents(struct mfs_request *request)
         if (result != MICROS_MFS_RESULT_OK) {
             return result;
         }
-        for (; slot < MICROS_MFS_DIRENTS_PER_BLOCK && capacity - written >= MICROS_MFS_DIRENT_SIZE;
+        for (; slot < MICROS_MFS_DIRENTS_PER_BLOCK && capacity - written >= rec_size;
              ++slot, ++cursor) {
             if (!mounted_dirent_valid(request, dir, cursor, &block->dirents[slot])) {
                 return MICROS_MFS_RESULT_CORRUPT;
             }
             if (block->dirents[slot].inode != 0) {
-                micros_runtime_memcpy(request->state->bounce + written, &block->dirents[slot],
-                                      MICROS_MFS_DIRENT_SIZE);
-                written += MICROS_MFS_DIRENT_SIZE;
+                if (ext) {
+                    struct micros_mfs_dirent_ext rec = {
+                        .inode = block->dirents[slot].inode,
+                        .generation = mfs_inode(request, block->dirents[slot].inode)->generation,
+                        .name_len = block->dirents[slot].name_len,
+                        .file_type = block->dirents[slot].file_type,
+                        .reserved = 0,
+                    };
+
+                    micros_runtime_memcpy(rec.name, block->dirents[slot].name, MICROS_MFS_NAME_MAX);
+                    micros_runtime_memcpy(request->state->bounce + written, &rec, rec_size);
+                } else {
+                    micros_runtime_memcpy(request->state->bounce + written, &block->dirents[slot],
+                                          MICROS_MFS_DIRENT_SIZE);
+                }
+                written += rec_size;
             }
         }
     }

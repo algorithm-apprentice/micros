@@ -5246,6 +5246,10 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
         exec_fd = act.descriptor;
 
+        /* Revoke execute bits AFTER open(O_EXEC): POSIX fexecve on O_EXEC fd must still succeed! */
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/fexec_bin", 0, 0644);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
         req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/ofdlk", MICROS_VFS_OPEN_READ, 0);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
         noexec_fd = act.descriptor;
@@ -5272,17 +5276,22 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         /* Invalid fd -> DESCRIPTOR */
         CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
               == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR);
-        /* O_WRONLY fd -> DESCRIPTOR */
+        /* O_WRONLY console fd 1 -> DESCRIPTOR (EBADF before non-RAMFS EACCES) */
+        ctrl.reply_token = 6046;
+        ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | 1U;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR);
+        /* O_WRONLY regular fd -> DESCRIPTOR */
         ctrl.reply_token = 6042;
         ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | wo_fd;
         CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
               == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR);
-        /* Non-executable 0644 fd -> ACCESS */
+        /* Non-executable 0644 O_RDONLY fd -> ACCESS */
         ctrl.reply_token = 6043;
         ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | noexec_fd;
         CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
               == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
-        /* Valid unlinked O_EXEC fd -> OK with exact bytes, followed by RELEASE_IMAGE! */
+        /* Valid unlinked, chmod-0644 O_EXEC fd -> OK with exact bytes, followed by RELEASE_IMAGE! */
         ctrl.reply_token = 6044;
         ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | exec_fd;
         CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)

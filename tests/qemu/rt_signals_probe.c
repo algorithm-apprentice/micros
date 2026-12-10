@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <mqueue.h>
 #include <pthread.h>
+#include <sched.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -834,9 +835,63 @@ static __attribute__((noinline)) int check_nyi14_ofd_and_dents(void)
     errno = 0;
     if (posix_close(-1, 0) != -1 || errno != EBADF) goto fail_ofd;
 
-    /* Now OFD refcount is 0 -> fd2 acquires lock cleanly! */
+    /* Now OFD refcount is 0 -> fd2 acquires lock cleanly, then verify F_OFD_SETLKW blocking wakeup! */
     fl = (struct flock){.l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 16, .l_pid = 0};
     if (fcntl(fd2, F_OFD_SETLK, &fl) != 0) goto fail_ofd;
+    {
+        int lp[2];
+        pid_t lpid;
+
+        if (pipe(lp) != 0) goto fail_ofd;
+        lpid = fork();
+        if (lpid < 0) {
+            (void)close(lp[0]);
+            (void)close(lp[1]);
+            goto fail_ofd;
+        }
+        if (lpid == 0) {
+            int cfd = open("/etc/ofd_t", O_RDWR);
+            struct flock cfl = {
+                .l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 16, .l_pid = 0,
+            };
+            char b = 'W';
+
+            (void)close(lp[0]);
+            (void)close(fd2);
+            if (cfd < 0) {
+                (void)close(lp[1]);
+                _exit(91);
+            }
+            /* Release parent's lock? No: parent still holds fd2! Signal ready and block in F_OFD_SETLKW! */
+            (void)write(lp[1], &b, 1);
+            (void)close(lp[1]);
+            if (fcntl(cfd, F_OFD_SETLKW, &cfl) != 0) {
+                (void)close(cfd);
+                _exit(92);
+            }
+            (void)close(cfd);
+            _exit(0);
+        }
+        {
+            char rb = 0;
+            int st = 0;
+
+            (void)close(lp[1]);
+            if (read(lp[0], &rb, 1) != 1 || rb != 'W') {
+                (void)close(lp[0]);
+                goto fail_ofd;
+            }
+            (void)close(lp[0]);
+            /* Yield so child enters VFS F_OFD_SETLKW waiter, then unlock fd2 to wake child cleanly. */
+            for (int y = 0; y < 8; ++y) {
+                (void)sched_yield();
+            }
+            fl.l_type = F_UNLCK;
+            if (fcntl(fd2, F_OFD_SETLK, &fl) != 0) goto fail_ofd;
+            while (waitpid(lpid, &st, 0) < 0) {}
+            if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) goto fail_ofd;
+        }
+    }
     (void)close(fd2);
     (void)unlink("/etc/ofd_t");
 

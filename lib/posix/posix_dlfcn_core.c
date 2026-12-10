@@ -1079,10 +1079,16 @@ bool micros_dl_lookup_addr(
         st_shndx = read_u16_le(sym + 6);
         st_value = read_u64_le(sym + 8);
         st_size = read_u64_le(sym + 16);
-        if (st_name == 0 || st_shndx == SHN_UNDEF || st_shndx == SHN_ABS
-            || (bind != MICROS_DL_STB_GLOBAL && bind != MICROS_DL_STB_WEAK)
-            || vis == STV_HIDDEN || vis == STV_INTERNAL) {
-            continue;
+        {
+            uint8_t type = (uint8_t)(sym[4] & 0xfU);
+
+            if (st_name == 0 || st_shndx == SHN_UNDEF || st_shndx >= 0xff00U
+                || type == 3U || type == 4U || type == 6U
+                || (bind != MICROS_DL_STB_GLOBAL && bind != MICROS_DL_STB_WEAK)
+                || vis == STV_HIDDEN || vis == STV_INTERNAL
+                || !va_range_valid(plan, st_value, st_size > 0 ? st_size : 1U, NULL)) {
+                continue;
+            }
         }
         saddr = sym_resolve_addr(load_bias, st_shndx, st_value);
         if (target_addr < saddr) {

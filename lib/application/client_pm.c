@@ -145,13 +145,8 @@ application_client_pm_image_call(
     );
     application_client_write_u32(&message.payload[4], flags);
     application_client_write_u32(&message.payload[8], grant);
-    application_client_write_u32(
-        &message.payload[12],
-        (uint32_t)request_size
-    );
-    if (flags != 0) {
-        application_client_write_u32(&message.payload[16], extra_u32);
-    }
+    application_client_write_u32(&message.payload[12], (uint32_t)request_size);
+    application_client_write_u32(&message.payload[16], extra_u32);
     error = application_client_pm_call(&message);
     revoked = micros_runtime_grant_revoke(grant)
         == MICROS_SYSCALL_ABI_OK;

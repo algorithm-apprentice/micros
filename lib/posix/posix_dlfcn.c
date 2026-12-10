@@ -1214,6 +1214,9 @@ char *dlerror(void)
     return slot->msg;
 }
 
+extern const uint8_t __micros_user_image_start[];
+extern const uint8_t __micros_user_image_end[];
+
 int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
 {
     uintptr_t target = (uintptr_t)addr;
@@ -1226,7 +1229,7 @@ int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
         return 0;
     }
     for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
-        if (dl_objects[i].state == DL_OBJ_LOADED) {
+        if (dl_objects[i].state == DL_OBJ_LOADED || dl_objects[i].state == DL_OBJ_UNLOADING) {
             uintptr_t base = (uintptr_t)dl_objects[i].map_base;
 
             if (target >= base && target < base + dl_objects[i].map_size) {
@@ -1249,17 +1252,16 @@ int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
     for (size_t i = 0; i < sizeof(dl_libc_exports) / sizeof(dl_libc_exports[0]); ++i) {
         if (dl_libc_exports[i].addr == target) {
             dlip->dli_fname = "";
-            dlip->dli_fbase = (void *)(uintptr_t)MICROS_APPLICATION_ENTRY;
+            dlip->dli_fbase = (void *)(uintptr_t)__micros_user_image_start;
             dlip->dli_sname = dl_libc_exports[i].name;
             dlip->dli_saddr = (void *)dl_libc_exports[i].addr;
             return 1;
         }
     }
-    if (target >= (uintptr_t)MICROS_APPLICATION_ENTRY
-        && target < (uintptr_t)MICROS_APPLICATION_ENTRY
-            + (uintptr_t)MICROS_APPLICATION_IMAGE_PAGE_MAX * (uintptr_t)MICROS_DL_PAGE_SIZE) {
+    if (target >= (uintptr_t)__micros_user_image_start
+        && target < (uintptr_t)__micros_user_image_end) {
         dlip->dli_fname = "";
-        dlip->dli_fbase = (void *)(uintptr_t)MICROS_APPLICATION_ENTRY;
+        dlip->dli_fbase = (void *)(uintptr_t)__micros_user_image_start;
         return 1;
     }
     return 0;

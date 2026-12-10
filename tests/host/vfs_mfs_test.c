@@ -1286,6 +1286,152 @@ static void test_mfs_sync_and_quiesce_unmount(void)
     }
 }
 
+static void test_mfs_posix_getdents_generation(void)
+{
+    static struct micros_vfs_state vstate;
+    const micros_endpoint_t pm_ep = 0x20001U;
+    const micros_endpoint_t app = 0x50001U;
+    enum micros_vfs_trusted_result attached;
+    struct micros_vfs_result_action action;
+    struct micros_vfs_io real_vfs_io = {
+        .backend_grant_create = real_grant_create,
+        .backend_grant_revoke = real_grant_revoke,
+        .client_validate = real_client_validate,
+        .client_copy = real_client_copy,
+        .tty_call = real_tty_call,
+        .reply_application = real_async_reply,
+    };
+    struct micros_vfs_mfs real_mount = {
+        .endpoint = endpoint,
+        .io = &real_vfs_io,
+        .exchange = real_mfs_exchange,
+    };
+    uint64_t ino_b = 0;
+    uint32_t dfd;
+    bool found_b = false;
+
+    memset(&real_mfs_disk, 0, sizeof(real_mfs_disk));
+    real_mfs_backend = mfs_test_backend(&real_mfs_disk);
+    CHECK(micros_mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    {
+        struct micros_ipc_message req = mfs_test_request(MICROS_MFS_MESSAGE_MKFS, (struct mfs_test_node){0});
+        struct micros_ipc_message rep;
+
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MICROS_MFS_RESULT_OK);
+    }
+    real_vfs_io.context = &real_mount;
+    real_vfs_io.ramfs_call = quiesce_mfs_ramfs;
+    CHECK(micros_vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
+          == MICROS_VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(micros_vfs_mount(&vstate, &real_vfs_io) == MICROS_VFS_CORE_OK);
+    CHECK(micros_vfs_attach_console(&vstate, app, 0, &attached) == MICROS_VFS_CORE_OK
+          && attached == MICROS_VFS_TRUSTED_OK);
+
+    /* Create /a, close it, unlink it -> frees inode slot with generation 1. */
+    memcpy(real_client_buf, "/a", 3);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 100,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            .mode = 0644, .grant = 1, .path_length = 3,
+        };
+        uint32_t fd;
+
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+        fd = action.descriptor;
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 101, .descriptor = fd,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+        memcpy(real_client_buf, "/a", 3);
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_UNLINK, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 102, .grant = 1, .path_length = 3,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* Create /b reusing the freed inode slot (generation == 2), then close /b so vnode is evicted. */
+    memcpy(real_client_buf, "/b", 3);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 103,
+            .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            .mode = 0644, .grant = 1, .path_length = 3,
+        };
+        uint32_t fd;
+
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+        fd = action.descriptor;
+        req = (struct micros_vfs_request){
+            .type = MICROS_VFS_MESSAGE_CLOSE, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 104, .descriptor = fd,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+    }
+
+    /* STAT /b -> verify generation >= 2 and record exact st_ino. */
+    memcpy(real_client_buf, "/b", 3);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_STAT, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 105, .grant = 1, .path_length = 3,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+        ino_b = action.position;
+        CHECK((ino_b >> 32) == 2U);
+    }
+
+    /* Open / and call MICROS_VFS_GETDENTS_POSIX -> "b" must report exact d_ino == st_ino (gen 2)! */
+    memcpy(real_client_buf, "/", 2);
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_OPEN, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .source = app, .reply_token = 106, .open_flags = MICROS_VFS_OPEN_READ,
+            .grant = 1, .path_length = 2,
+        };
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK);
+        dfd = action.descriptor;
+    }
+    {
+        struct micros_vfs_request req = {
+            .type = MICROS_VFS_MESSAGE_GETDENTS, .version = MICROS_VFS_PROTOCOL_VERSION,
+            .flags = MICROS_VFS_GETDENTS_POSIX,
+            .source = app, .reply_token = 107, .descriptor = dfd, .grant = 1, .count = 256,
+        };
+        size_t off = 0;
+
+        CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
+              && action.active && action.result == MICROS_VFS_RESULT_OK
+              && action.mode == MICROS_VFS_GETDENTS_POSIX && action.transferred_count > 0);
+        while (off < action.transferred_count) {
+            uint64_t d_ino = 0;
+            uint16_t d_reclen = 0;
+
+            memcpy(&d_ino, real_client_buf + off, 8);
+            memcpy(&d_reclen, real_client_buf + off + 8, 2);
+            CHECK(d_reclen >= 16U && (d_reclen % 8U) == 0 && off + d_reclen <= action.transferred_count);
+            if (strcmp((const char *)(real_client_buf + off + 11), "b") == 0) {
+                CHECK(d_ino == ino_b && real_client_buf[off + 10] == 8U);
+                found_b = true;
+            }
+            off += d_reclen;
+        }
+        CHECK(found_b);
+    }
+}
+
 int main(void)
 {
     test_lookup();
@@ -1294,5 +1440,6 @@ int main(void)
     test_mfs_mutations_and_fifo();
     test_fsync_errors_and_map_file_truncate();
     test_mfs_sync_and_quiesce_unmount();
+    test_mfs_posix_getdents_generation();
     return EXIT_SUCCESS;
 }

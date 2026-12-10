@@ -480,6 +480,7 @@ static enum micros_vfs_core_error load_spawn_request(
 static void classify_spawn_executable(
     struct micros_vfs_state *state,
     const struct micros_vfs_ramfs_response *lookup,
+    bool opened_exec,
     size_t *reserved_vnode_slot,
     size_t *executable_vnode_slot,
     enum micros_vfs_control_result *result
@@ -491,7 +492,7 @@ static void classify_spawn_executable(
         (
             lookup->mode & MICROS_RAMFS_MODE_TYPE_MASK
         ) != MICROS_RAMFS_MODE_REGULAR
-        || (lookup->mode & UINT32_C(0111)) == 0
+        || (!opened_exec && (lookup->mode & UINT32_C(0111)) == 0)
     ) {
         *result = MICROS_VFS_CONTROL_RESULT_ACCESS;
     } else if (lookup->file_size == 0) {
@@ -643,6 +644,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
     size_t reserved_vnode_slot = 0;
     size_t executable_vnode_slot = 0;
     bool by_fd = (request->extra & MICROS_VFS_PREPARE_IMAGE_BY_FD) != 0;
+    bool opened_exec = false;
     enum micros_vfs_control_result result =
         MICROS_VFS_CONTROL_RESULT_OK;
     enum micros_vfs_core_error error;
@@ -688,25 +690,26 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_DESCRIPTOR, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (open_file->kind != MICROS_VFS_OBJECT_RAMFS || open_file->vnode == 0) {
-            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
-            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
-            return MICROS_VFS_CORE_OK;
-        }
         if ((open_file->access & (MICROS_VFS_ACCESS_EXEC | MICROS_VFS_ACCESS_READ)) == 0) {
             vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_DESCRIPTOR, action);
             return MICROS_VFS_CORE_OK;
         }
+        if (open_file->kind != MICROS_VFS_OBJECT_RAMFS || open_file->vnode == 0) {
+            vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
+            vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
+            return MICROS_VFS_CORE_OK;
+        }
         const struct micros_vfs_process_record *caller_proc = &state->processes[caller_slot];
         const struct micros_vfs_vnode *vnode = &state->vnodes[open_file->vnode - 1];
 
+        opened_exec = (open_file->access & MICROS_VFS_ACCESS_EXEC) != 0;
         if ((vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
-            || (vnode->mode & UINT32_C(0111)) == 0
-            || ((open_file->access & MICROS_VFS_ACCESS_EXEC) == 0
-                && !vfs_cred_check_permission(
-                    caller_proc, vnode->mode, vnode->uid, vnode->gid, MICROS_VFS_X_OK, false
-                ))) {
+            || (!opened_exec
+                && ((vnode->mode & UINT32_C(0111)) == 0
+                    || !vfs_cred_check_permission(
+                        caller_proc, vnode->mode, vnode->uid, vnode->gid, MICROS_VFS_X_OK, false
+                    )))) {
             vfs_zero_bytes(state->spawn_request_bytes, sizeof(state->spawn_request_bytes));
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
             return MICROS_VFS_CORE_OK;
@@ -771,6 +774,7 @@ enum micros_vfs_core_error vfs_spawn_prepare_image(
     classify_spawn_executable(
         state,
         &lookup,
+        opened_exec,
         &reserved_vnode_slot,
         &executable_vnode_slot,
         &result
