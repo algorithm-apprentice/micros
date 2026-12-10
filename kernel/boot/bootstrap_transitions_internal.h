@@ -14,7 +14,7 @@ struct bootstrap_transition_plan {
 
 _Static_assert(sizeof(struct micros_bootstrap_runtime_entry) == 48,
                "Bootstrap runtime entry layout changed");
-_Static_assert(sizeof(struct micros_bootstrap_runtime) <= 448,
+_Static_assert(sizeof(struct micros_bootstrap_runtime) <= 512,
                "Bootstrap runtime exceeds its storage bound");
 _Static_assert(sizeof(struct bootstrap_transition_plan) <= 64,
                "Bootstrap transition plan exceeds its storage bound");

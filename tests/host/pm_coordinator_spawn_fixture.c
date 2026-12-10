@@ -447,15 +447,21 @@ bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixt
             == MICROS_PM_COORDINATOR_OK
         && micros_pm_enable_runtime(&fixture->table, &event) == MICROS_PM_MODEL_OK
     );
-    fixture->request_size = 271;
+    fixture->request_size = MICROS_SPAWN_REQUEST_HEADER_SIZE + 15;
     spawn_fixture_write_u32(&fixture->request[0], MICROS_SPAWN_REQUEST_VERSION);
     spawn_fixture_write_u32(&fixture->request[4], MICROS_SPAWN_REQUEST_HEADER_SIZE);
     spawn_fixture_write_u32(&fixture->request[8], (uint32_t)fixture->request_size);
-    spawn_fixture_write_u32(&fixture->request[16], UINT32_C(256) | UINT32_C(10) << 16);
+    spawn_fixture_write_u32(
+        &fixture->request[16],
+        (uint32_t)MICROS_SPAWN_REQUEST_HEADER_SIZE | UINT32_C(10) << 16
+    );
     fixture->request[24] = 1;
-    spawn_fixture_write_u32(&fixture->request[32], UINT32_C(266) | UINT32_C(5) << 16);
-    memcpy(&fixture->request[256], "/bin/init", 10);
-    memcpy(&fixture->request[266], "init", 5);
+    spawn_fixture_write_u32(
+        &fixture->request[32],
+        (uint32_t)(MICROS_SPAWN_REQUEST_HEADER_SIZE + 10) | UINT32_C(5) << 16
+    );
+    memcpy(&fixture->request[MICROS_SPAWN_REQUEST_HEADER_SIZE], "/bin/init", 10);
+    memcpy(&fixture->request[MICROS_SPAWN_REQUEST_HEADER_SIZE + 10], "init", 5);
     return true;
 }
 

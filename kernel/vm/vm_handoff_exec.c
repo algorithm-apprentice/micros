@@ -15,7 +15,6 @@ enum micros_vm_handoff_error micros_vm_exec_swap_preflight(
     struct micros_vm_exec_swap_action *action
 )
 {
-    struct micros_vm_exec_swap_action candidate;
     const struct micros_vm_kernel_mapping_record *caller_record;
     const struct micros_vm_kernel_mapping_record *staging_record;
     enum micros_vm_handoff_error error;
@@ -103,39 +102,38 @@ enum micros_vm_handoff_error micros_vm_exec_swap_preflight(
         return MICROS_VM_HANDOFF_ERROR_CAPACITY;
     }
 
-    micros_vm_handoff_clear_bytes(&candidate, sizeof(candidate));
-    candidate.caller = caller;
-    candidate.staging = staging;
-    candidate.old_root_physical_address = caller_record->root_physical_address;
-    candidate.new_root_physical_address = staging_record->root_physical_address;
-    candidate.final_load_token = final_load_token;
-    candidate.staging_mapping_generation = staging_record->mapping_generation;
-    candidate.old_entry_count = caller_record->entry_count;
-    candidate.new_entry_count = staging_record->entry_count;
+    micros_vm_handoff_clear_bytes(action, sizeof(*action));
+    action->caller = caller;
+    action->staging = staging;
+    action->old_root_physical_address = caller_record->root_physical_address;
+    action->new_root_physical_address = staging_record->root_physical_address;
+    action->final_load_token = final_load_token;
+    action->staging_mapping_generation = staging_record->mapping_generation;
+    action->old_entry_count = caller_record->entry_count;
+    action->new_entry_count = staging_record->entry_count;
     micros_vm_handoff_copy_bytes(
-        candidate.old_table_frames,
+        action->old_table_frames,
         caller_record->table_frames,
-        sizeof(candidate.old_table_frames)
+        sizeof(action->old_table_frames)
     );
     micros_vm_handoff_copy_bytes(
-        candidate.new_table_frames,
+        action->new_table_frames,
         staging_record->table_frames,
-        sizeof(candidate.new_table_frames)
+        sizeof(action->new_table_frames)
     );
     micros_vm_handoff_copy_bytes(
-        candidate.old_entries,
+        action->old_entries,
         caller_record->entries,
-        sizeof(candidate.old_entries)
+        sizeof(action->old_entries)
     );
     micros_vm_handoff_copy_bytes(
-        candidate.new_entries,
+        action->new_entries,
         staging_record->entries,
-        sizeof(candidate.new_entries)
+        sizeof(action->new_entries)
     );
-    candidate.result.version = MICROS_VM_EXEC_SWAP_RESULT_VERSION;
-    candidate.result.size = MICROS_VM_EXEC_SWAP_RESULT_SIZE;
-    candidate.result.final_load_token = final_load_token;
-    micros_vm_handoff_copy_bytes(action, &candidate, sizeof(candidate));
+    action->result.version = MICROS_VM_EXEC_SWAP_RESULT_VERSION;
+    action->result.size = MICROS_VM_EXEC_SWAP_RESULT_SIZE;
+    action->result.final_load_token = final_load_token;
     return MICROS_VM_HANDOFF_OK;
 }
 

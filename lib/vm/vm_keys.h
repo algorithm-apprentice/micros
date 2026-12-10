@@ -7,7 +7,7 @@
 
 enum {
     MICROS_VM_KEYS32_CAPACITY = 4096,
-    MICROS_VM_KEYS64_CAPACITY = 2048,
+    MICROS_VM_KEYS64_CAPACITY = 8704,
 };
 
 struct micros_vm_key_view {

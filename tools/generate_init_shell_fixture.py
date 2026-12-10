@@ -36,7 +36,7 @@ MFS_SERVICES = CORE_SERVICES + (
     ("mfs", 7, "MFS", 16, None, 1),
 )
 FIXED_LIMITS = {
-    "vm": 200, "pm": 40, "ramfs": 192, "vfs": 128, "blk": 48, "mfs": 64, "net": 96,
+    "vm": 384, "pm": 40, "ramfs": 192, "vfs": 240, "blk": 48, "mfs": 64, "net": 96,
 }
 OBJECTS = (
     ("vm", "service_context", "VM_CONTEXT"),

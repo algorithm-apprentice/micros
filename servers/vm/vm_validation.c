@@ -222,7 +222,6 @@ static bool vm_core_transaction_plans_are_canonical(
     const struct micros_vm_state *state
 )
 {
-    struct micros_vm_elf_plan elf_plan;
     struct micros_application_stack_plan stack_plan;
 
     if (state->transaction.fork_parent_load_token != 0) {
@@ -245,11 +244,11 @@ static bool vm_core_transaction_plans_are_canonical(
         );
     }
     if (
-        micros_vm_elf_plan(
+        !micros_vm_elf_plan_matches(
             state->executable_bytes,
             state->transaction.executable_size,
-            &elf_plan
-        ) != MICROS_VM_ELF_OK
+            &state->transaction.elf_plan
+        )
         || micros_application_stack_plan(
             state->request_bytes,
             state->transaction.request_size,
@@ -258,16 +257,9 @@ static bool vm_core_transaction_plans_are_canonical(
     ) {
         return false;
     }
-    return (
-        vm_core_bytes_equal(
-            &elf_plan,
-            &state->transaction.elf_plan,
-            sizeof(elf_plan)
-        )
-        && vm_core_stack_plan_equal(
-            &stack_plan,
-            &state->transaction.stack_plan
-        )
+    return vm_core_stack_plan_equal(
+        &stack_plan,
+        &state->transaction.stack_plan
     );
 }
 

@@ -31,7 +31,7 @@ enum coordinator_mock_step {
 struct coordinator_spawn_fixture {
     struct micros_pm_table table;
     struct micros_pm_coordinator coordinator;
-    uint8_t request[512];
+    uint8_t request[1024];
     size_t request_size;
     uint32_t trace[64];
     size_t trace_count;

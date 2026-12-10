@@ -32,7 +32,7 @@ class TtyServiceFixtureGeneratorTest(unittest.TestCase):
 
         self.assertEqual(271778, len(output))
         self.assertEqual(
-            "567b9d582b639908fef65b41efbfe10496a5e2c02edc28af02fa8b9b2d99cee1",
+            "b7c109e1d2e186a105dc8245dd7adfe68aa954c82b969e4a67bb8d9491527b93",
             hashlib.sha256(output).hexdigest(),
         )
 

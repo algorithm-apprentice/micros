@@ -222,3 +222,4 @@ to make the project appear more consistent than it was.
 | [0204](0204-multi-hart-smp-microkernel-foundation.md) | Multi-hart SMP microkernel foundation (OpenSBI HSM/sIPI/RFENCE, kernel spinlock, remote TLB shootdown, and work-stealing) | Accepted |
 | [0205](0205-kernel-scheduled-threads-and-multi-hart-pthreads.md) | True 1:1 preemptive kernel-scheduled threads and multi-hart POSIX pthreads | Accepted |
 | [0206](0206-virtio-net-user-space-tcpip-ipv6-raw-sockets.md) | VirtIO-Net MMIO, isolated user-space NET TCP/IP server, IPv6, and raw sockets | Accepted |
+| [0207](0207-lifted-elf-spawn-limits-and-unified-os-image.md) | Lifted ELF/spawn limits (127 pages, 32 args/envs), 8-service bootstrap, and unified persistent-MFS + NET OS image | Accepted |

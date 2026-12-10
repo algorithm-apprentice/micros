@@ -4,7 +4,7 @@
 #include "micros/frame_allocator.h"
 
 enum {
-    VM_KEY_PENDING_CAPACITY = 13,
+    VM_KEY_PENDING_CAPACITY = 15,
 };
 
 struct vm_key_partition {
@@ -28,7 +28,7 @@ struct vm_key_workspace {
 
 _Static_assert(ATOMIC_POINTER_LOCK_FREE == 2, "VM key borrowing must be lock-free");
 _Static_assert(MICROS_FRAME_SIZE == 4096, "page keys reserve twelve ordinal bits");
-_Static_assert(sizeof(struct vm_key_workspace) <= 16 * 1024 + 256,
+_Static_assert(sizeof(struct vm_key_workspace) <= 70 * 1024,
                "VM key storage must fit its Accepted image budget");
 
 static struct vm_key_workspace workspace;

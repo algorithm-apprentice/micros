@@ -92,7 +92,7 @@ class VfsServiceFixtureGeneratorTest(unittest.TestCase):
 
         self.assertEqual(
             generate_vfs_service_fixture.VFS_RESIDENT_PAGE_LIMIT,
-            128,
+            240,
         )
         self.assertIn("micros_vfs_service_test_images", output)
         self.assertIn(

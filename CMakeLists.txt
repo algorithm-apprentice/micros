@@ -5341,7 +5341,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vfs_service>"
                 --resident-page-limit
-                128
+                240
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -5655,7 +5655,7 @@ if(
                 --elf
                 "$<TARGET_FILE:micros_vm_server>"
                 --resident-page-limit
-                200
+                384
                 --stack-page-count
                 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

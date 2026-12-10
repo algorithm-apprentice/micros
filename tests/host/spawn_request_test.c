@@ -34,13 +34,13 @@ bool test_spawn_request_contract(struct spawn_abi_test_context *context)
     );
 
     EXPECT_TRUE(
-        MICROS_SPAWN_REQUEST_HEADER_SIZE == 256
-        && MICROS_SPAWN_REQUEST_SIZE_MIN == 256
+        MICROS_SPAWN_REQUEST_HEADER_SIZE == 640
+        && MICROS_SPAWN_REQUEST_SIZE_MIN == 640
         && MICROS_SPAWN_REQUEST_SIZE_MAX == 4096
         && MICROS_SPAWN_STRING_SIZE_MAX == 256
         && MICROS_SPAWN_PATH_SIZE_MAX == 256
-        && MICROS_SPAWN_ARGUMENT_CAPACITY == 8
-        && MICROS_SPAWN_ENVIRONMENT_CAPACITY == 8
+        && MICROS_SPAWN_ARGUMENT_CAPACITY == 32
+        && MICROS_SPAWN_ENVIRONMENT_CAPACITY == 32
         && MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY == 8
         && MICROS_SPAWN_DESCRIPTOR_CAPACITY == 32
     );
@@ -123,20 +123,24 @@ bool test_spawn_request_boundaries(struct spawn_abi_test_context *context)
     path.bytes = context->boundary_path;
     path.size = sizeof(context->boundary_path);
     for (index = 0; index < MICROS_SPAWN_ARGUMENT_CAPACITY; ++index) {
+        uint16_t size = index == 0 ? 256 : 64;
+
         spawn_abi_test_fill_plain_string(
             context->boundary_arguments[index],
-            sizeof(context->boundary_arguments[index]),
-            (uint8_t)('a' + index)
+            size,
+            (uint8_t)('a' + (index % 26))
         );
         arguments[index].bytes = context->boundary_arguments[index];
-        arguments[index].size = sizeof(context->boundary_arguments[index]);
+        arguments[index].size = size;
     }
     for (index = 0; index < MICROS_SPAWN_ENVIRONMENT_CAPACITY; ++index) {
-        uint16_t size = index < 5 ? 256 : (index == 5 ? 248 : 4);
+        uint16_t size = index == 0 ? 256 : (index == 1 ? 104 : 20);
 
         spawn_abi_test_fill_environment_string(context->boundary_environment[index], size);
         environment[index].bytes = context->boundary_environment[index];
         environment[index].size = size;
+    }
+    for (index = 0; index < MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY; ++index) {
         actions[index].source = 0;
         actions[index].destination = (uint16_t)index;
         actions[index].operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE;
@@ -162,8 +166,11 @@ bool test_spawn_request_boundaries(struct spawn_abi_test_context *context)
             == MICROS_SPAWN_ENVIRONMENT_CAPACITY
         && request.descriptor_action_count
             == MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY
-        && request.environment[5].size == 248
-        && request.environment[7].size == 4
+        && request.arguments[0].size == 256
+        && request.arguments[31].size == 64
+        && request.environment[0].size == 256
+        && request.environment[1].size == 104
+        && request.environment[31].size == 20
     );
     return true;
 }

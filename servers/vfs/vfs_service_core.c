@@ -769,7 +769,7 @@ bool micros_vfs_service_validate_mfs_configuration(
 {
     return validate_configuration_shape(
         config,
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY,
+        MICROS_INIT_SHELL_MFS_SERVICE_ID,
         MICROS_INIT_SHELL_MFS_SERVICE_ID,
         endpoints
     );
@@ -805,7 +805,7 @@ bool micros_vfs_service_validate_test_configuration(
         application_endpoint == NULL
         || !validate_configuration_shape(
             config,
-            MICROS_BOOTSTRAP_SERVICE_CAPACITY,
+            MICROS_VFS_SERVICE_ID + 1,
             MICROS_RAMFS_SERVICE_ID,
             endpoints
         )
@@ -813,7 +813,7 @@ bool micros_vfs_service_validate_test_configuration(
         return false;
     }
     *application_endpoint =
-        config->services[MICROS_BOOTSTRAP_SERVICE_CAPACITY - 1].endpoint;
+        config->services[MICROS_VFS_SERVICE_ID].endpoint;
     return true;
 }
 #endif

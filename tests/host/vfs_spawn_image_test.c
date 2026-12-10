@@ -215,6 +215,7 @@ static bool oversized_executable_rolls_back(struct vfs_spawn_test_context *conte
     size_t request_size;
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
+    context->state.mfs_root = true;
     vfs_spawn_test_fill_executable(context, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
         &context->fixture, "large", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),

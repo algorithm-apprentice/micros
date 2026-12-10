@@ -37,7 +37,7 @@
         } \
     } while (false)
 enum {
-    VM_TEST_FRAME_COUNT = 48,
+    VM_TEST_FRAME_COUNT = MICROS_APPLICATION_RESIDENT_PAGE_MAX + 16,
 };
 
 struct vm_lifecycle_fixture {

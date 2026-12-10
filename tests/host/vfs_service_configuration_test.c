@@ -81,7 +81,7 @@ static bool mfs_configuration_is_exact(void) {
     struct micros_vfs_service_endpoints endpoints;
 
     EXPECT_TRUE(!micros_vfs_service_validate_mfs_configuration(&config, &endpoints));
-    config.service_count = MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+    config.service_count = MICROS_INIT_SHELL_MFS_SERVICE_ID;
     config.services[6] = (struct micros_bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_MFS_SERVICE_ID, .endpoint = UINT32_C(0x00002006),
     };

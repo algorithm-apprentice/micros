@@ -104,9 +104,9 @@ static bool validate_configuration(
             != MICROS_RAMFS_SERVICE_ID
         || (
             micros_bootstrap_service_config.service_count
-                != MICROS_RAMFS_SERVICE_ID + 1
-            && micros_bootstrap_service_config.service_count
-                != MICROS_BOOTSTRAP_SERVICE_CAPACITY
+                < MICROS_RAMFS_SERVICE_ID + 1
+            || micros_bootstrap_service_config.service_count
+                > MICROS_BOOTSTRAP_SERVICE_CAPACITY
         )
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config

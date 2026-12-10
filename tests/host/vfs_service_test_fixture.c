@@ -124,7 +124,7 @@ struct micros_bootstrap_service_config
 vfs_service_test_config(const struct vfs_service_test_context *context) {
     struct micros_bootstrap_service_config config = vfs_service_test_production_config();
 
-    config.service_count = MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+    config.service_count = MICROS_VFS_SERVICE_ID + 1;
     config.services[6].service_id = 7;
     config.services[6].endpoint = context->application_endpoint;
     return config;
