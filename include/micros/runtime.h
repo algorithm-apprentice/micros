@@ -13,6 +13,7 @@
 #include "micros/ipc_filter.h"
 #include "micros/irq.h"
 #include "micros/syscall_abi.h"
+#include "micros/thread_control.h"
 
 typedef int64_t micros_runtime_result_t;
 
@@ -210,6 +211,44 @@ micros_runtime_result_t micros_runtime_grant_ext_validate(
     uint64_t grant_offset,
     uint64_t length,
     uint32_t required_permissions
+);
+
+micros_runtime_result_t micros_runtime_thread_create(
+    uintptr_t entry_pc,
+    uintptr_t stack_top,
+    uintptr_t arg0,
+    uintptr_t tp_value,
+    uint64_t *token_out
+);
+
+micros_runtime_result_t micros_runtime_thread_exit(
+    uint32_t *clear_tid_addr
+);
+
+micros_runtime_result_t micros_runtime_thread_yield(void);
+
+micros_runtime_result_t micros_runtime_futex_wait(
+    const uint32_t *uaddr,
+    uint32_t expected,
+    uint64_t timeout_ns,
+    uint32_t flags
+);
+
+micros_runtime_result_t micros_runtime_futex_wake(
+    const uint32_t *uaddr,
+    uint32_t max_wake,
+    uint32_t flags,
+    uint32_t *woken_out
+);
+
+micros_runtime_result_t micros_runtime_thread_self(
+    struct micros_thread_self_info *info_out
+);
+
+micros_runtime_result_t micros_runtime_thread_terminate_siblings(void);
+
+micros_runtime_result_t micros_runtime_thread_interrupt(
+    uint64_t target_thread_token
 );
 
 #endif

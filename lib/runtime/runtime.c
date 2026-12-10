@@ -681,3 +681,146 @@ micros_runtime_result_t micros_runtime_grant_ext_validate(
         MICROS_SYSCALL_ABI_GRANT_EXT
     );
 }
+
+micros_runtime_result_t micros_runtime_thread_create(
+    uintptr_t entry_pc,
+    uintptr_t stack_top,
+    uintptr_t arg0,
+    uintptr_t tp_value,
+    uint64_t *token_out
+)
+{
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_CREATE,
+        (uint64_t)entry_pc,
+        (uint64_t)stack_top,
+        (uint64_t)arg0,
+        (uint64_t)tp_value,
+        (uint64_t)(uintptr_t)token_out,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_thread_exit(
+    uint32_t *clear_tid_addr
+)
+{
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_EXIT,
+        (uint64_t)(uintptr_t)clear_tid_addr,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_thread_yield(void)
+{
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_YIELD,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_futex_wait(
+    const uint32_t *uaddr,
+    uint32_t expected,
+    uint64_t timeout_ns,
+    uint32_t flags
+)
+{
+    if (uaddr == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_FUTEX_WAIT,
+        (uint64_t)(uintptr_t)uaddr,
+        (uint64_t)expected,
+        timeout_ns,
+        (uint64_t)flags,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_futex_wake(
+    const uint32_t *uaddr,
+    uint32_t max_wake,
+    uint32_t flags,
+    uint32_t *woken_out
+)
+{
+    if (uaddr == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_FUTEX_WAKE,
+        (uint64_t)(uintptr_t)uaddr,
+        (uint64_t)max_wake,
+        (uint64_t)flags,
+        (uint64_t)(uintptr_t)woken_out,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_thread_self(
+    struct micros_thread_self_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_SELF,
+        (uint64_t)(uintptr_t)info_out,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_thread_terminate_siblings(void)
+{
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_thread_interrupt(
+    uint64_t target_thread_token
+)
+{
+    return runtime_syscall(
+        MICROS_THREAD_CONTROL_INTERRUPT,
+        target_thread_token,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_THREAD_CONTROL
+    );
+}
