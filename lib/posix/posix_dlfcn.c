@@ -46,6 +46,7 @@ struct dl_object {
     int deps[MICROS_DL_MAX_NEEDED];
     size_t dep_count;
     char dir[MICROS_DL_PATH_MAX];
+    char path[MICROS_DL_PATH_MAX];
 };
 
 struct dl_err_slot {
@@ -81,56 +82,57 @@ struct dl_export_entry {
     uintptr_t addr;
 };
 
+static const struct dl_export_entry dl_libc_exports[] = {
+    {"malloc", (uintptr_t)malloc},
+    {"calloc", (uintptr_t)calloc},
+    {"realloc", (uintptr_t)realloc},
+    {"free", (uintptr_t)free},
+    {"memcpy", (uintptr_t)memcpy},
+    {"memmove", (uintptr_t)memmove},
+    {"memset", (uintptr_t)memset},
+    {"memcmp", (uintptr_t)memcmp},
+    {"strlen", (uintptr_t)strlen},
+    {"strnlen", (uintptr_t)strnlen},
+    {"strcmp", (uintptr_t)strcmp},
+    {"strncmp", (uintptr_t)strncmp},
+    {"strcpy", (uintptr_t)strcpy},
+    {"strncpy", (uintptr_t)strncpy},
+    {"strchr", (uintptr_t)strchr},
+    {"strrchr", (uintptr_t)strrchr},
+    {"strstr", (uintptr_t)strstr},
+    {"snprintf", (uintptr_t)snprintf},
+    {"vsnprintf", (uintptr_t)vsnprintf},
+    {"printf", (uintptr_t)printf},
+    {"fprintf", (uintptr_t)fprintf},
+    {"puts", (uintptr_t)puts},
+    {"open", (uintptr_t)open},
+    {"close", (uintptr_t)close},
+    {"read", (uintptr_t)read},
+    {"write", (uintptr_t)write},
+    {"lseek", (uintptr_t)lseek},
+    {"pipe", (uintptr_t)pipe},
+    {"stat", (uintptr_t)stat},
+    {"fstat", (uintptr_t)fstat},
+    {"unlink", (uintptr_t)unlink},
+    {"getpid", (uintptr_t)getpid},
+    {"getppid", (uintptr_t)getppid},
+    {"mmap", (uintptr_t)mmap},
+    {"munmap", (uintptr_t)munmap},
+    {"mprotect", (uintptr_t)mprotect},
+    {"__micros_errno_location", (uintptr_t)__micros_errno_location},
+    {"dlopen", (uintptr_t)dlopen},
+    {"dlsym", (uintptr_t)dlsym},
+    {"dlclose", (uintptr_t)dlclose},
+    {"dlerror", (uintptr_t)dlerror},
+    {"dladdr", (uintptr_t)dladdr},
+};
+
 static uintptr_t dl_lookup_libc_export(const char *name, bool *found_out)
 {
-    static const struct dl_export_entry exports[] = {
-        {"malloc", (uintptr_t)malloc},
-        {"calloc", (uintptr_t)calloc},
-        {"realloc", (uintptr_t)realloc},
-        {"free", (uintptr_t)free},
-        {"memcpy", (uintptr_t)memcpy},
-        {"memmove", (uintptr_t)memmove},
-        {"memset", (uintptr_t)memset},
-        {"memcmp", (uintptr_t)memcmp},
-        {"strlen", (uintptr_t)strlen},
-        {"strnlen", (uintptr_t)strnlen},
-        {"strcmp", (uintptr_t)strcmp},
-        {"strncmp", (uintptr_t)strncmp},
-        {"strcpy", (uintptr_t)strcpy},
-        {"strncpy", (uintptr_t)strncpy},
-        {"strchr", (uintptr_t)strchr},
-        {"strrchr", (uintptr_t)strrchr},
-        {"strstr", (uintptr_t)strstr},
-        {"snprintf", (uintptr_t)snprintf},
-        {"vsnprintf", (uintptr_t)vsnprintf},
-        {"printf", (uintptr_t)printf},
-        {"fprintf", (uintptr_t)fprintf},
-        {"puts", (uintptr_t)puts},
-        {"open", (uintptr_t)open},
-        {"close", (uintptr_t)close},
-        {"read", (uintptr_t)read},
-        {"write", (uintptr_t)write},
-        {"lseek", (uintptr_t)lseek},
-        {"pipe", (uintptr_t)pipe},
-        {"stat", (uintptr_t)stat},
-        {"fstat", (uintptr_t)fstat},
-        {"unlink", (uintptr_t)unlink},
-        {"getpid", (uintptr_t)getpid},
-        {"getppid", (uintptr_t)getppid},
-        {"mmap", (uintptr_t)mmap},
-        {"munmap", (uintptr_t)munmap},
-        {"mprotect", (uintptr_t)mprotect},
-        {"__micros_errno_location", (uintptr_t)__micros_errno_location},
-        {"dlopen", (uintptr_t)dlopen},
-        {"dlsym", (uintptr_t)dlsym},
-        {"dlclose", (uintptr_t)dlclose},
-        {"dlerror", (uintptr_t)dlerror},
-    };
-
-    for (size_t i = 0; i < sizeof(exports) / sizeof(exports[0]); ++i) {
-        if (strcmp(exports[i].name, name) == 0) {
+    for (size_t i = 0; i < sizeof(dl_libc_exports) / sizeof(dl_libc_exports[0]); ++i) {
+        if (strcmp(dl_libc_exports[i].name, name) == 0) {
             *found_out = true;
-            return exports[i].addr;
+            return dl_libc_exports[i].addr;
         }
     }
     *found_out = false;
@@ -736,6 +738,15 @@ static int dl_load_recursive(
     obj->map_base = (uint8_t *)mapped;
     obj->map_size = (size_t)obj->plan.map_size;
     obj->load_bias = (uintptr_t)mapped - (uintptr_t)obj->plan.min_vaddr;
+    {
+        size_t rlen = strlen(resolved);
+
+        if (rlen >= sizeof(obj->path)) {
+            rlen = sizeof(obj->path) - 1U;
+        }
+        memcpy(obj->path, resolved, rlen);
+        obj->path[rlen] = '\0';
+    }
     dl_extract_dir(resolved, obj->dir, sizeof(obj->dir));
     free(resolved);
 
@@ -1201,4 +1212,55 @@ char *dlerror(void)
     }
     slot->pending = false;
     return slot->msg;
+}
+
+int dladdr(const void *restrict addr, Dl_info_t *restrict dlip)
+{
+    uintptr_t target = (uintptr_t)addr;
+
+    if (dlip == NULL) {
+        return 0;
+    }
+    memset(dlip, 0, sizeof(*dlip));
+    if (addr == NULL) {
+        return 0;
+    }
+    for (int i = 0; i < MICROS_DL_MAX_OBJECTS; ++i) {
+        if (dl_objects[i].state == DL_OBJ_LOADED) {
+            uintptr_t base = (uintptr_t)dl_objects[i].map_base;
+
+            if (target >= base && target < base + dl_objects[i].map_size) {
+                const char *sname = NULL;
+                uintptr_t saddr = 0;
+
+                dlip->dli_fname = dl_objects[i].path;
+                dlip->dli_fbase = (void *)dl_objects[i].map_base;
+                if (micros_dl_lookup_addr(
+                        dl_objects[i].map_base, &dl_objects[i].plan, &dl_objects[i].dyn,
+                        dl_objects[i].load_bias, target, &sname, &saddr
+                    )) {
+                    dlip->dli_sname = sname;
+                    dlip->dli_saddr = (void *)saddr;
+                }
+                return 1;
+            }
+        }
+    }
+    for (size_t i = 0; i < sizeof(dl_libc_exports) / sizeof(dl_libc_exports[0]); ++i) {
+        if (dl_libc_exports[i].addr == target) {
+            dlip->dli_fname = "";
+            dlip->dli_fbase = (void *)(uintptr_t)MICROS_APPLICATION_ENTRY;
+            dlip->dli_sname = dl_libc_exports[i].name;
+            dlip->dli_saddr = (void *)dl_libc_exports[i].addr;
+            return 1;
+        }
+    }
+    if (target >= (uintptr_t)MICROS_APPLICATION_ENTRY
+        && target < (uintptr_t)MICROS_APPLICATION_ENTRY
+            + (uintptr_t)MICROS_APPLICATION_IMAGE_PAGE_MAX * (uintptr_t)MICROS_DL_PAGE_SIZE) {
+        dlip->dli_fname = "";
+        dlip->dli_fbase = (void *)(uintptr_t)MICROS_APPLICATION_ENTRY;
+        return 1;
+    }
+    return 0;
 }

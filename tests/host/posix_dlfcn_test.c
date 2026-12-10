@@ -323,6 +323,21 @@ static int test_valid_so(bool use_gnu_hash)
     EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "ext_fn", &addr, &sz, &bind));
     EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "nope", &addr, &sz, &bind));
 
+    /* dladdr reverse symbol lookup */
+    {
+        const char *sname = NULL;
+        uintptr_t saddr = 0;
+
+        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+        EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_func") == 0 && saddr == load_bias + 0x1010);
+        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x101c, &sname, &saddr));
+        EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_func") == 0 && saddr == load_bias + 0x1010);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1020, &sname, &saddr));
+        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x3004, &sname, &saddr));
+        EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_data") == 0 && saddr == load_bias + 0x3000);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x0000, &sname, &saddr));
+    }
+
     EXPECT_TRUE(micros_dl_apply_relocations(
         mapped, &plan, &dyn, load_bias, mock_resolver, NULL, err, sizeof(err)
     ));

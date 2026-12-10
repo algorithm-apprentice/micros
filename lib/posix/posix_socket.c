@@ -394,7 +394,8 @@ static uint32_t map_send_flags(int flags, bool *valid)
 
 static uint32_t map_recv_flags(int flags, bool *valid)
 {
-    int known = MSG_PEEK | MSG_TRUNC | MSG_DONTWAIT | MSG_WAITALL | MSG_CMSG_CLOEXEC;
+    int known = MSG_PEEK | MSG_TRUNC | MSG_DONTWAIT | MSG_WAITALL
+        | MSG_CMSG_CLOEXEC | MSG_CMSG_CLOFORK;
     uint32_t out = 0;
 
     if ((flags & ~known) != 0) {
@@ -415,6 +416,9 @@ static uint32_t map_recv_flags(int flags, bool *valid)
     }
     if ((flags & MSG_CMSG_CLOEXEC) != 0) {
         out |= MICROS_VFS_MSG_CMSG_CLOEXEC;
+    }
+    if ((flags & MSG_CMSG_CLOFORK) != 0) {
+        out |= MICROS_VFS_MSG_CMSG_CLOFORK;
     }
     *valid = true;
     return out;

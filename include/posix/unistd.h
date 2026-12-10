@@ -25,11 +25,14 @@ extern int optind;
 extern int opterr;
 extern int optopt;
 
+#define POSIX_CLOSE_RESTART 0
+
 ssize_t read(int fd, void *buf, size_t count);
 ssize_t write(int fd, const void *buf, size_t count);
 ssize_t pread(int fd, void *buf, size_t count, off_t offset);
 ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset);
 int close(int fd);
+int posix_close(int fildes, int flag);
 off_t lseek(int fd, off_t offset, int whence);
 int dup(int oldfd);
 int dup2(int oldfd, int newfd);
@@ -69,6 +72,7 @@ pid_t fork(void);
 pid_t _Fork(void);
 _Noreturn void _exit(int status);
 int execve(const char *pathname, char *const argv[], char *const envp[]);
+int fexecve(int fd, char *const argv[], char *const envp[]);
 int execv(const char *pathname, char *const argv[]);
 int execvp(const char *file, char *const argv[]);
 int execl(const char *pathname, const char *arg, ...);
@@ -92,9 +96,13 @@ gid_t getegid(void);
 int setuid(uid_t uid);
 int seteuid(uid_t euid);
 int setreuid(uid_t ruid, uid_t euid);
+int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid);
+int setresuid(uid_t ruid, uid_t euid, uid_t suid);
 int setgid(gid_t gid);
 int setegid(gid_t egid);
 int setregid(gid_t rgid, gid_t egid);
+int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid);
+int setresgid(gid_t rgid, gid_t egid, gid_t sgid);
 int getgroups(int size, gid_t list[]);
 int setgroups(size_t size, const gid_t *list);
 char *getlogin(void);

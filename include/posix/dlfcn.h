@@ -9,9 +9,17 @@
 #define RTLD_NEXT ((void *)(-1))
 #define RTLD_DEFAULT ((void *)0)
 
+typedef struct {
+    const char *dli_fname;
+    void *dli_fbase;
+    const char *dli_sname;
+    void *dli_saddr;
+} Dl_info_t;
+
 void *dlopen(const char *file, int mode);
 void *dlsym(void *restrict handle, const char *restrict name);
 int dlclose(void *handle);
 char *dlerror(void);
+int dladdr(const void *restrict addr, Dl_info_t *restrict dlip);
 
 #endif

@@ -138,6 +138,7 @@ static inline struct cmsghdr *__micros_cmsg_nxthdr(
 #define MSG_EOR 0x0080
 #define MSG_WAITALL 0x0100
 #define MSG_CMSG_CLOEXEC 0x0400
+#define MSG_CMSG_CLOFORK 0x0800
 #define MSG_NOSIGNAL 0x4000
 
 #define SHUT_RD 0

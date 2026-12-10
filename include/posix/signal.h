@@ -62,6 +62,13 @@ typedef uint64_t sigset_t;
 #define SI_ASYNCIO (-3)
 #define SI_MESGQ (-4)
 
+#define CLD_EXITED 1
+#define CLD_KILLED 2
+#define CLD_DUMPED 3
+#define CLD_TRAPPED 4
+#define CLD_STOPPED 5
+#define CLD_CONTINUED 6
+
 #ifndef _MICROS_STRUCT_TIMESPEC_DEFINED
 #define _MICROS_STRUCT_TIMESPEC_DEFINED
 struct timespec {

@@ -13,7 +13,8 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     if (
         (oflag & ~(
             O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND
-            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_CLOFORK | O_NOCTTY | O_NOFOLLOW
+            | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC | O_CLOFORK
+            | O_NOCTTY | O_NOFOLLOW | O_TTY_INIT
         )) != 0
     ) {
         return false;
@@ -212,12 +213,15 @@ int fcntl(int fd, int cmd, ...)
         }
         return 0;
     }
-    if (cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW) {
+    if (cmd == F_GETLK || cmd == F_SETLK || cmd == F_SETLKW
+        || cmd == F_OFD_GETLK || cmd == F_OFD_SETLK || cmd == F_OFD_SETLKW) {
         va_list ap;
         struct flock *fl;
         enum micros_vfs_flock_command vcmd;
         enum micros_vfs_lock_type vtype;
         enum micros_vfs_seek_whence vwhence;
+        bool is_ofd = cmd == F_OFD_GETLK || cmd == F_OFD_SETLK || cmd == F_OFD_SETLKW;
+        bool is_get = cmd == F_GETLK || cmd == F_OFD_GETLK;
 
         va_start(ap, cmd);
         fl = va_arg(ap, struct flock *);
@@ -225,8 +229,22 @@ int fcntl(int fd, int cmd, ...)
         if (fl == NULL) {
             return micros_posix_set_errno(EFAULT);
         }
-        vcmd = cmd == F_GETLK ? MICROS_VFS_FLOCK_GETLK
-            : (cmd == F_SETLK ? MICROS_VFS_FLOCK_SETLK : MICROS_VFS_FLOCK_SETLKW);
+        if (is_ofd && fl->l_pid != 0) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        if (cmd == F_GETLK) {
+            vcmd = MICROS_VFS_FLOCK_GETLK;
+        } else if (cmd == F_SETLK) {
+            vcmd = MICROS_VFS_FLOCK_SETLK;
+        } else if (cmd == F_SETLKW) {
+            vcmd = MICROS_VFS_FLOCK_SETLKW;
+        } else if (cmd == F_OFD_GETLK) {
+            vcmd = MICROS_VFS_FLOCK_OFD_GETLK;
+        } else if (cmd == F_OFD_SETLK) {
+            vcmd = MICROS_VFS_FLOCK_OFD_SETLK;
+        } else {
+            vcmd = MICROS_VFS_FLOCK_OFD_SETLKW;
+        }
         if (fl->l_type == F_RDLCK) {
             vtype = MICROS_VFS_LOCK_RD;
         } else if (fl->l_type == F_WRLCK) {
@@ -251,15 +269,17 @@ int fcntl(int fd, int cmd, ...)
         if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, res.result);
         }
-        if (cmd == F_GETLK) {
+        if (is_get) {
             if (res.descriptor == MICROS_VFS_LOCK_UN) {
                 fl->l_type = F_UNLCK;
             } else {
+                uint64_t raw_pid = (uint64_t)res.uid | ((uint64_t)res.gid << 32);
+
                 fl->l_type = res.descriptor == MICROS_VFS_LOCK_RD ? F_RDLCK : F_WRLCK;
                 fl->l_whence = SEEK_SET;
                 fl->l_start = (off_t)res.position;
                 fl->l_len = (off_t)res.count;
-                fl->l_pid = (pid_t)((uint64_t)res.uid | ((uint64_t)res.gid << 32));
+                fl->l_pid = raw_pid == UINT64_MAX ? (pid_t)-1 : (pid_t)raw_pid;
             }
         }
         return 0;
