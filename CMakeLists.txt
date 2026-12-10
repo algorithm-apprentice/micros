@@ -4189,6 +4189,10 @@ if(
                 "${target}"
                 PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>
             )
+            target_compile_definitions(
+                "${target}"
+                PRIVATE __STDC_NO_COMPLEX__=1 __STDC_NO_THREADS__=1
+            )
         endfunction()
         micros_add_application(
             micros_init

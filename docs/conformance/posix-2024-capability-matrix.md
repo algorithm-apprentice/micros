@@ -6,16 +6,16 @@ and verified automatically by `tools/check_posix_conformance.py` and
 
 - Schema version: `1.0`
 - Target standard: `IEEE Std 1003.1-2024 (Base Specifications, Issue 8)`
-- Conformance scope: `posix_2024_complete`
+- Conformance scope: `posix_2024_subprofile_baseline`
 - Target architecture: `riscv64 (RV64IMAC, Sv39, single hart, QEMU virt + OpenSBI)`
 - Governing ADR: [ADR-0188](../adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)
 - `_POSIX_VERSION`: `202405L` (`_POSIX2_VERSION`: `202405L`)
 - `_XOPEN_UNIX` claimed: `no`
 - System interface families verified: `24`
 - Claimed POSIX option groups verified: `24` (`24` complete, `0` subprofile)
-- Mandatory Base rows marked `not_yet_implemented`: `0`
-- Optional / XSI / conditional / future rows documented: `9`
-- Staged-omission manifest (`SOM-01`..`SOM-28`): `28/28` complete (`SOM-28`: `complete`)
+- Mandatory Base rows marked `not_yet_implemented`: `3`
+- Optional / XSI / conditional / future rows documented: `10`
+- Staged-omission manifest (`SOM-01`..`SOM-28`): `27/28` complete (`SOM-28`: `subprofile_verified`)
 
 ## Claimed Feature-Test Macros and `sysconf()` Profile
 
@@ -130,6 +130,9 @@ and verified automatically by `tools/check_posix_conformance.py` and
 
 | ID | Classification | Surface | Normative POSIX.1-2024 Condition / Scope |
 | --- | --- | --- | --- |
+| `NYI-14` | `not_yet_implemented` | Service/runtime mandatory Issue 8 Base interfaces (F_OFD_GETLK/F_OFD_SETLK/F_OFD_SETLKW, MSG_CMSG_CLOFORK, posix_getdents/struct posix_dent, fexecve, waitid/idtype_t/P_ALL/P_PID/P_PGID/WEXITED/WSTOPPED/WNOWAIT, getresuid/getresgid/setresuid/setresgid, dladdr/Dl_info_t, O_TTY_INIT, posix_close/POSIX_CLOSE_RESTART) | Unconditional mandatory IEEE Std 1003.1-2024 Issue 8 Base System Interfaces |
+| `NYI-15` | `not_yet_implemented` | Remaining mandatory <wchar.h> wide formatted I/O and locale helpers (fwprintf/wprintf/vfwprintf/vwprintf, fwscanf/wscanf/swscanf/vfwscanf/vwscanf/vswscanf, open_wmemstream, wcscoll_l/wcsxfrm_l/wcscasecmp_l/wcsncasecmp_l) | Unconditional mandatory ISO C17 / IEEE Std 1003.1-2024 Base <wchar.h> functions |
+| `NYI-16` | `not_yet_implemented` | Issue 8 <libintl.h> (gettext/dgettext/dcgettext/ngettext/dngettext/dcngettext/textdomain/bindtextdomain/bind_textdomain_codeset and *_l), Base message utilities (gencat, gettext, ngettext, msgfmt, xgettext), psiginfo/psignal, strftime_l, getsubopt, remaining <errno.h> Base macros (EBADMSG/EIDRM/EMULTIHOP/ENOLINK/EPROTO/ESTALE/ETXTBSY), _CS_V8_*/_POSIX_V8_*, and <netdb.h> database iterators (sethostent/gethostent/endhostent, getnet*, getproto*, getserv*) | Unconditional mandatory IEEE Std 1003.1-2024 Issue 8 Base header, utilities, and System Interfaces |
 | `OPT-01` | `unclaimed_optional` | Prioritized and Synchronized I/O (O_DSYNC/O_RSYNC, fdatasync) | Optional IEEE Std 1003.1-2024 Option Groups PIO, SIO (_POSIX_PRIORITIZED_IO = -1, _POSIX_SYNCHRONIZED_IO = -1) |
 | `OPT-02` | `unclaimed_optional` | POSIX Spawn (<spawn.h>), Memory Locking (mlock/mlockall), and Typed Memory Objects | Optional IEEE Std 1003.1-2024 Option Groups SPN, ML, TYM (_POSIX_SPAWN = -1, _POSIX_MEMLOCK = -1, _POSIX_TYPED_MEMORY_OBJECTS = -1) |
 | `OPT-03` | `unclaimed_optional` | IPv6 Socket Transport and Raw Sockets | Optional IEEE Std 1003.1-2024 Option Groups IP6, RS (_POSIX_IPV6 = -1, _POSIX_RAW_SOCKETS = -1); AF_INET loopback TCP/UDP and AF_UNIX are verified |
@@ -138,6 +141,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `XSI-01` | `unclaimed_xsi` | X/Open System Interfaces (_XOPEN_UNIX, SysV IPC msgget/semget/shmget, <ftw.h>, <utmpx.h>, <syslog.h>) | Optional XSI extension profile (_XOPEN_UNIX not defined) |
 | `COND-01` | `conditionally_inapplicable` | Complex Arithmetic (<complex.h>) | Conditionally optional per ISO C17 __STDC_NO_COMPLEX__ and IEEE Std 1003.1-2024 |
 | `COND-02` | `conditionally_inapplicable` | Strict IEC 60559 Floating-Point Semantics (ISO C Annex F) | Conditionally optional per ISO C17 / IEEE Std 1003.1-2024 when __STDC_IEC_559__ is not defined |
+| `COND-03` | `conditionally_inapplicable` | ISO C11/C17 Threads (<threads.h>) | Conditionally optional per ISO C17 __STDC_NO_THREADS__ (defined as 1); POSIX <pthread.h> is complete |
 | `FUT-01` | `future_platform_extension` | External Physical/VirtIO NIC Packet Driver Beyond Loopback and Multi-Hart SMP / 1:1 Kernel Threads | Permanent non-prerequisites for POSIX source conformance per ADR-0081; single-hart RV64IMAC execution with M:1 POSIX threads (ADR-0177) |
 
 ## Pure-POSIX Zero-Private-Header Targets
@@ -201,4 +205,4 @@ zero project-private `#include` directives and zero `__micros__` target branches
 | `SOM-25` | `complete` | ADR-0182 | `grant-ext`, `user-runtime` | `test-qemu-grant-ext` |
 | `SOM-26` | `complete` | ADR-0183 | `kernel-objects`, `scheduler-core`, `vfs-core`, `pm-lifecycle`, `pm-coordinator`, `posix-libc` | `test-qemu-ptrace-coredump` |
 | `SOM-27` | `complete` | ADR-0184 | `pm-lifecycle`, `pm-coordinator`, `vfs-core`, `vfs-service-core`, `vfs-mfs`, `rs-core`, `posix-libc` | `test-qemu-shutdown` |
-| `SOM-28` | `complete` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils`, `posix-wordexp`, `posix-scanf`, `posix-issue8` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-mfs-root`, `test-qemu-rt-signals`, `test-qemu-posix-libc`, `test-qemu-math` |
+| `SOM-28` | `subprofile_verified` | ADR-0081, ADR-0188, ADR-0189, ADR-0190, ADR-0191, ADR-0192, ADR-0193, ADR-0194, ADR-0195, ADR-0196, ADR-0197, ADR-0198, ADR-0199, ADR-0200, ADR-0201 | `posix-conformance-workload`, `posix-lang-utils`, `posix-base-utils`, `posix-wordexp`, `posix-scanf`, `posix-issue8` | `test-qemu-posix-conformance`, `test-qemu-posix-lang-utils`, `test-qemu-posix-base-utils`, `test-qemu-mfs-root`, `test-qemu-rt-signals`, `test-qemu-posix-libc`, `test-qemu-math` |

@@ -67,8 +67,29 @@ static bool test_endian_and_uchar(void)
         /* Invalid unpaired low surrogate and broken high+BMP sequence -> EILSEQ */
         CHECK(micros_c16rtomb_core(mb, 0xDC00U, &st, true, &err) == (size_t)-1 && err == EILSEQ);
         CHECK(micros_c16rtomb_core(mb, 0xD800U, &st, true, &err) == 0U);
+        CHECK(!micros_mbsinit_core(&st));
         CHECK(micros_c16rtomb_core(mb, 'A', &st, true, &err) == (size_t)-1 && err == EILSEQ);
+        CHECK(micros_mbsinit_core(&st));
         CHECK(micros_c16rtomb_core(NULL, 0, &st, true, &err) == 1U);
+
+        /* Finding 1.2: mbsinit + s==NULL state equivalence on pending surrogates & partial UTF-8 */
+        st = (struct micros_mbstate){0};
+        CHECK(micros_mbrtoc16_core(&u16, grin, 4U, &st, true, &err) == 4U && !micros_mbsinit_core(&st));
+        CHECK(micros_mbrtoc16_core(NULL, NULL, 0U, &st, true, &err) == (size_t)-3
+              && micros_mbsinit_core(&st));
+        /* Partial UTF-8 sequence followed by s == NULL -> EILSEQ */
+        CHECK(micros_mbrtoc16_core(&u16, "\xc3", 1U, &st, true, &err) == (size_t)-2
+              && !micros_mbsinit_core(&st));
+        CHECK(micros_mbrtoc16_core(&u16, NULL, 0U, &st, true, &err) == (size_t)-1 && err == EILSEQ);
+        /* Partial UTF-8 in mbrtoc32 followed by s == NULL -> EILSEQ */
+        st = (struct micros_mbstate){0};
+        CHECK(micros_mbrtoc32_core(&u32, "\xc3", 1U, &st, true, &err) == (size_t)-2);
+        CHECK(micros_mbrtoc32_core(&u32, NULL, 0U, &st, true, &err) == (size_t)-1 && err == EILSEQ);
+        /* Buffered high surrogate in c16rtomb followed by s == NULL -> EILSEQ */
+        st = (struct micros_mbstate){0};
+        CHECK(micros_c16rtomb_core(mb, 0xD83DU, &st, true, &err) == 0U && !micros_mbsinit_core(&st));
+        CHECK(micros_c16rtomb_core(NULL, 0U, &st, true, &err) == (size_t)-1 && err == EILSEQ
+              && micros_mbsinit_core(&st));
 
         /* UTF-32 conversion + surrogate/out-of-range rejection */
         st = (struct micros_mbstate){0};
@@ -100,11 +121,23 @@ static bool test_strfmon_and_catalogs(void)
     CHECK(call_strfmon(buf, sizeof(buf), &err, "%+(n", 1.0) == -1 && err == EINVAL);
     CHECK(call_strfmon(buf, 4U, &err, "%n", 1234.56) == -1 && err == E2BIG);
     CHECK(call_strfmon(buf, sizeof(buf), &err, "%n", (double)NAN) > 0 && strcmp(buf, "nan") == 0);
+    /* Finding 1.4: Inf/NaN ignore (#n / () and large width/prec immediately fail with E2BIG */
+    CHECK(call_strfmon(buf, sizeof(buf), &err, "%(#6.2n", -(double)INFINITY) == 4
+          && strcmp(buf, "-inf") == 0);
+    CHECK(call_strfmon(buf, sizeof(buf), &err, "%(#6.2n", (double)INFINITY) == 3
+          && strcmp(buf, "inf") == 0);
+    CHECK(call_strfmon(buf, sizeof(buf), &err, "%#6.2n", (double)NAN) == 3
+          && strcmp(buf, "nan") == 0);
+    CHECK(call_strfmon(buf, sizeof(buf), &err, "%(8#6.2n", -(double)INFINITY) == 8
+          && strcmp(buf, "    -inf") == 0);
+    CHECK(call_strfmon(buf, sizeof(buf), &err, "%.99999n", 1.0) == -1 && err == E2BIG);
+    CHECK(call_strfmon(buf, sizeof(buf), &err, "%200000.2n", 1.0) == -1 && err == E2BIG);
 
     /* 2. nl_types catalog parsing, lookup, and NLSPATH expansion */
     {
         const char *cat_txt =
             "$ comment line\n"
+            "$quoted comment must not set quote_ch\n"
             "$quote \"\n"
             "$set 1\n"
             "1 \"Hello world\"\n"
@@ -128,6 +161,13 @@ static bool test_strfmon_and_catalogs(void)
         CHECK(micros_nlspath_expand_core(
             "/%l/%t/%c/%N%%", 14U, "msg", "fr_CA.UTF-8", path, sizeof(path)
         ) && strcmp(path, "/fr/CA/UTF-8/msg%") == 0);
+        /* Finding 1.5: empty territory and post-dot underscore */
+        CHECK(micros_nlspath_expand_core(
+            "/%l/%t/%c", 9U, "msg", "en_.UTF-8", path, sizeof(path)
+        ) && strcmp(path, "/en//UTF-8") == 0);
+        CHECK(micros_nlspath_expand_core(
+            "/%l/%t/%c", 9U, "msg", "C.ISO_8859-1", path, sizeof(path)
+        ) && strcmp(path, "/C//ISO_8859-1") == 0);
     }
     return true;
 }
@@ -309,6 +349,7 @@ static bool test_realpath_core(void)
         {"/a/loop1", MICROS_RP_SYMLINK, "loop2"},
         {"/a/loop2", MICROS_RP_SYMLINK, "loop1"},
         {"/a/dangling", MICROS_RP_SYMLINK, "no_such"},
+        {"/a/toolong", MICROS_RP_SYMLINK, "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
     };
     struct mock_fs fs = {
         .cwd = "/a/b",
@@ -340,6 +381,9 @@ static bool test_realpath_core(void)
           && err == ELOOP);
     CHECK(micros_realpath_core("/a/dangling", out, sizeof(out), &ops, &err) == NULL
           && err == ENOENT);
+    /* Finding 1.6: truncated readlink target (len >= path_max) must return ENAMETOOLONG */
+    CHECK(micros_realpath_core("/a/toolong", out, 32U, &ops, &err) == NULL
+          && err == ENAMETOOLONG);
     CHECK(micros_realpath_core("", out, sizeof(out), &ops, &err) == NULL && err == ENOENT);
     CHECK(micros_realpath_core(NULL, out, sizeof(out), &ops, &err) == NULL && err == EINVAL);
     return true;

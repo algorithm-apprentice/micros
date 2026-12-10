@@ -31,6 +31,10 @@
 
 #pragma STDC FENV_ACCESS ON
 
+#if !defined(__STDC_NO_COMPLEX__) || !defined(__STDC_NO_THREADS__)
+#error "Expected __STDC_NO_COMPLEX__ and __STDC_NO_THREADS__ to be defined on micros"
+#endif
+
 static bool near_d(double got, double want, double tol)
 {
     return !isnan(got) && fabs(got - want) <= tol;
@@ -575,9 +579,9 @@ static __attribute__((noinline)) int check_issue8_headers(void)
     return 0;
 }
 
-static __attribute__((noinline)) int check_issue8_fs_and_proc(void)
+static __attribute__((noinline)) int check_issue8_fs(void)
 {
-    /* 1. mkdtemp, mkstemp, mkostemp (O_CLOEXEC|O_APPEND), realpath, scandir/alphasort */
+    /* mkdtemp, mkstemp, mkostemp (O_CLOEXEC|O_APPEND + O_SYNC/half-bit EINVAL), realpath, scandir */
     char dtmpl[] = "/i8d_XXXXXX";
     char ftmpl[64];
     char rbuf[PATH_MAX];
@@ -602,12 +606,22 @@ static __attribute__((noinline)) int check_issue8_fs_and_proc(void)
     close(fd);
     fd = -1;
 
-    /* Invalid mkostemp flag -> EINVAL */
+    /* Invalid mkostemp flags (O_TRUNC, O_SYNC, half-bit 0x1000) -> EINVAL without mutating template */
     {
         char bad[] = "/i8b_XXXXXX";
 
         errno = 0;
-        if (mkostemp(bad, O_TRUNC) != -1 || errno != EINVAL) goto cleanup_fs;
+        if (mkostemp(bad, O_TRUNC) != -1 || errno != EINVAL || strcmp(bad, "/i8b_XXXXXX") != 0) {
+            goto cleanup_fs;
+        }
+        errno = 0;
+        if (mkostemp(bad, O_SYNC) != -1 || errno != EINVAL || strcmp(bad, "/i8b_XXXXXX") != 0) {
+            goto cleanup_fs;
+        }
+        errno = 0;
+        if (mkostemp(bad, 0x1000) != -1 || errno != EINVAL || strcmp(bad, "/i8b_XXXXXX") != 0) {
+            goto cleanup_fs;
+        }
     }
 
     /* Symlink + realpath + ELOOP + scandir/alphasort */
@@ -658,9 +672,12 @@ cleanup_fs:
     if (fd >= 0) close(fd);
     (void)unlink(ftmpl);
     (void)rmdir(dtmpl);
-    if (!ok) return 121;
+    return ok ? 0 : 121;
+}
 
-    /* 2. confstr, getentropy, secure_getenv, at_quick_exit / quick_exit */
+static __attribute__((noinline)) int check_issue8_proc(void)
+{
+    /* confstr, getentropy, secure_getenv, at_quick_exit / quick_exit */
     {
         char cbuf[32];
         uint8_t e1[32];
@@ -771,17 +788,20 @@ static __attribute__((noinline)) int check_issue8_strings_and_alloc(void)
     {
         lldiv_t ld = lldiv(-17LL, 5LL);
         imaxdiv_t id = imaxdiv(23, 4);
-        int64_t sv = 0;
+        intmax_t sv = 0;
+        char pbuf[32];
 
         if (ld.quot != -3LL || ld.rem != -2LL || imaxabs(-99) != 99
             || id.quot != 5 || id.rem != 3
             || wcstoimax(L"-42", NULL, 10) != -42 || wcstoumax(L"0x2a", NULL, 0) != 42U
-            || sscanf("123456789012", "%" SCNd64, &sv) != 1 || sv != 123456789012LL) {
+            || sscanf("123456789012", "%" SCNdMAX, &sv) != 1 || sv != 123456789012LL
+            || snprintf(pbuf, sizeof(pbuf), "%" PRIdMAX " %" PRIuLEAST16, sv, (uint_least16_t)42) <= 0
+            || strcmp(pbuf, "123456789012 42") != 0) {
             return 140;
         }
     }
 
-    /* qsort_r, reallocarray, posix_memalign, aligned_alloc */
+    /* qsort_r, reallocarray, posix_memalign, aligned_alloc (C17 DR 460 non-multiple & 0 size) */
     qsort_r(nums, 4U, sizeof(nums[0]), cmp_i32_ctx, &dir);
     if (nums[0] != 7 || nums[3] != -1) return 141;
 
@@ -799,11 +819,18 @@ static __attribute__((noinline)) int check_issue8_strings_and_alloc(void)
         free(p);
         return 145;
     }
-    q = aligned_alloc(256U, 512U);
-    if (q == NULL || ((uintptr_t)q % 256U) != 0) {
+    q = aligned_alloc(64U, 100U);
+    if (q == NULL || ((uintptr_t)q % 64U) != 0) {
         free(p);
         free(q);
         return 146;
+    }
+    free(q);
+    q = aligned_alloc(64U, 0U);
+    if (q == NULL || ((uintptr_t)q % 64U) != 0) {
+        free(p);
+        free(q);
+        return 147;
     }
     free(p);
     free(q);
@@ -834,7 +861,12 @@ int main(void)
         fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
         return 1;
     }
-    rc = check_issue8_fs_and_proc();
+    rc = check_issue8_fs();
+    if (rc != 0) {
+        fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
+        return 1;
+    }
+    rc = check_issue8_proc();
     if (rc != 0) {
         fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
         return 1;

@@ -23,7 +23,7 @@ static bool pw_str_eq(const char *a, const char *b)
 
 bool micros_mbsinit_core(const struct micros_mbstate *ps)
 {
-    return ps == NULL || ps->expected == 0;
+    return ps == NULL || (ps->expected == 0 && ps->reserved == 0);
 }
 
 size_t micros_mbrtowc_core(

@@ -220,7 +220,7 @@ nl_catd catopen(const char *name, int oflag)
     if (strchr(name, '/') != NULL) {
         fd = i8_open_catalog_file(name);
     } else {
-        const char *nlspath = getenv("NLSPATH");
+        const char *nlspath = secure_getenv("NLSPATH");
         const char *loc = (oflag & NL_CAT_LOCALE) != 0
             ? setlocale(LC_MESSAGES, NULL)
             : getenv("LANG");
@@ -359,13 +359,13 @@ struct if_nameindex *if_nameindex(void)
     char *lo;
 
     if (list == NULL) {
-        errno = ENOMEM;
+        errno = ENOBUFS;
         return NULL;
     }
     lo = (char *)malloc(3U);
     if (lo == NULL) {
         free(list);
-        errno = ENOMEM;
+        errno = ENOBUFS;
         return NULL;
     }
     memcpy(lo, "lo", 3U);
@@ -472,7 +472,7 @@ void *aligned_alloc(size_t alignment, size_t size)
 {
     void *p;
 
-    if (alignment == 0 || (alignment & (alignment - 1U)) != 0 || (size % alignment) != 0) {
+    if (alignment == 0 || (alignment & (alignment - 1U)) != 0) {
         errno = EINVAL;
         return NULL;
     }
@@ -518,39 +518,50 @@ lldiv_t lldiv(long long numer, long long denom)
 
 static void (*i8_quick_exit_fns[ATEXIT_MAX])(void);
 static size_t i8_quick_exit_count;
+static bool i8_quick_exit_running;
+static int i8_quick_exit_lock;
+
+static void i8_qe_lock(void)
+{
+    while (__atomic_test_and_set(&i8_quick_exit_lock, __ATOMIC_ACQUIRE)) {
+    }
+}
+
+static void i8_qe_unlock(void)
+{
+    __atomic_clear(&i8_quick_exit_lock, __ATOMIC_RELEASE);
+}
 
 int at_quick_exit(void (*func)(void))
 {
-    size_t idx;
+    int rc = -1;
 
     if (func == NULL) {
         return -1;
     }
-    for (;;) {
-        idx = __atomic_load_n(&i8_quick_exit_count, __ATOMIC_ACQUIRE);
-        if (idx >= ATEXIT_MAX) {
-            return -1;
-        }
-        if (__atomic_compare_exchange_n(
-                &i8_quick_exit_count, &idx, idx + 1U, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED
-            )) {
-            i8_quick_exit_fns[idx] = func;
-            return 0;
-        }
+    i8_qe_lock();
+    if (!i8_quick_exit_running && i8_quick_exit_count < ATEXIT_MAX) {
+        i8_quick_exit_fns[i8_quick_exit_count++] = func;
+        rc = 0;
     }
+    i8_qe_unlock();
+    return rc;
 }
 
 _Noreturn void quick_exit(int status)
 {
-    size_t count = __atomic_exchange_n(&i8_quick_exit_count, 0U, __ATOMIC_ACQ_REL);
+    i8_qe_lock();
+    i8_quick_exit_running = true;
+    while (i8_quick_exit_count > 0) {
+        void (*fn)(void) = i8_quick_exit_fns[--i8_quick_exit_count];
 
-    while (count > 0) {
-        void (*fn)(void) = i8_quick_exit_fns[--count];
-
+        i8_qe_unlock();
         if (fn != NULL) {
             fn();
         }
+        i8_qe_lock();
     }
+    i8_qe_unlock();
     _Exit(status);
 }
 
@@ -641,7 +652,7 @@ static bool i8_fill_template_suffix(char *tmpl, size_t len)
 int mkostemp(char *template, int flags)
 {
     size_t len;
-    const int allowed = O_APPEND | O_CLOEXEC | O_CLOFORK | O_SYNC;
+    const int allowed = O_APPEND | O_CLOEXEC | O_CLOFORK;
 
     if (template == NULL || (flags & ~allowed) != 0) {
         errno = EINVAL;

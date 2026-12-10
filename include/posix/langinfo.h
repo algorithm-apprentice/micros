@@ -3,7 +3,10 @@
 
 #include <locale.h>
 
+#ifndef _MICROS_NL_ITEM_DEFINED
+#define _MICROS_NL_ITEM_DEFINED
 typedef int nl_item;
+#endif
 
 #define CODESET 1
 #define D_T_FMT 2

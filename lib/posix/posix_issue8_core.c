@@ -66,6 +66,13 @@ uint64_t micros_le64toh(uint64_t v) { return v; }
 
 /* ---- UTF-16 / UTF-32 conversions ---- */
 
+static void i8_normalize_wc_err(int raw_err, int *err_out)
+{
+    if (err_out != NULL && raw_err != 0) {
+        *err_out = EILSEQ;
+    }
+}
+
 size_t micros_mbrtoc16_core(
     uint16_t *pc16,
     const char *s,
@@ -75,15 +82,21 @@ size_t micros_mbrtoc16_core(
     int *err_out
 )
 {
+    struct micros_mbstate dummy = {0};
     int32_t wc = 0;
+    int raw_err = 0;
     size_t rc;
 
     if (err_out != NULL) {
         *err_out = 0;
     }
+    if (ps == NULL) {
+        ps = &dummy;
+    }
     if (s == NULL) {
-        *ps = (struct micros_mbstate){0};
-        return 0;
+        pc16 = NULL;
+        s = "";
+        n = 1U;
     }
     if (ps->reserved == 1U) {
         if (pc16 != NULL) {
@@ -92,8 +105,9 @@ size_t micros_mbrtoc16_core(
         *ps = (struct micros_mbstate){0};
         return (size_t)-3;
     }
-    rc = micros_mbrtowc_core(&wc, s, n, ps, utf8, err_out);
+    rc = micros_mbrtowc_core(&wc, s, n, ps, utf8, &raw_err);
     if (rc == (size_t)-1 || rc == (size_t)-2) {
+        i8_normalize_wc_err(raw_err, err_out);
         return rc;
     }
     if ((uint32_t)wc <= 0xFFFFU) {
@@ -129,12 +143,20 @@ size_t micros_c16rtomb_core(
     int *err_out
 )
 {
+    struct micros_mbstate dummy = {0};
+    int raw_err = 0;
+    size_t rc;
+
     if (err_out != NULL) {
         *err_out = 0;
     }
+    if (ps == NULL) {
+        ps = &dummy;
+    }
     if (s == NULL) {
-        *ps = (struct micros_mbstate){0};
-        return 1U;
+        char scratch[4];
+
+        return micros_c16rtomb_core(scratch, 0U, ps, utf8, err_out);
     }
     if (ps->reserved == 1U) {
         uint32_t hi = ps->codepoint;
@@ -149,7 +171,9 @@ size_t micros_c16rtomb_core(
         {
             uint32_t cp = 0x10000U + ((hi - 0xD800U) << 10) + ((uint32_t)c16 - 0xDC00U);
 
-            return micros_wcrtomb_core(s, (int32_t)cp, ps, utf8, err_out);
+            rc = micros_wcrtomb_core(s, (int32_t)cp, ps, utf8, &raw_err);
+            i8_normalize_wc_err(raw_err, err_out);
+            return rc;
         }
     }
     if (c16 >= 0xD800U && c16 <= 0xDBFFU) {
@@ -163,7 +187,9 @@ size_t micros_c16rtomb_core(
         }
         return (size_t)-1;
     }
-    return micros_wcrtomb_core(s, (int32_t)c16, ps, utf8, err_out);
+    rc = micros_wcrtomb_core(s, (int32_t)c16, ps, utf8, &raw_err);
+    i8_normalize_wc_err(raw_err, err_out);
+    return rc;
 }
 
 size_t micros_mbrtoc32_core(
@@ -175,18 +201,25 @@ size_t micros_mbrtoc32_core(
     int *err_out
 )
 {
+    struct micros_mbstate dummy = {0};
     int32_t wc = 0;
+    int raw_err = 0;
     size_t rc;
 
     if (err_out != NULL) {
         *err_out = 0;
     }
-    if (s == NULL) {
-        *ps = (struct micros_mbstate){0};
-        return 0;
+    if (ps == NULL) {
+        ps = &dummy;
     }
-    rc = micros_mbrtowc_core(&wc, s, n, ps, utf8, err_out);
+    if (s == NULL) {
+        pc32 = NULL;
+        s = "";
+        n = 1U;
+    }
+    rc = micros_mbrtowc_core(&wc, s, n, ps, utf8, &raw_err);
     if (rc == (size_t)-1 || rc == (size_t)-2) {
+        i8_normalize_wc_err(raw_err, err_out);
         return rc;
     }
     if (pc32 != NULL) {
@@ -203,12 +236,20 @@ size_t micros_c32rtomb_core(
     int *err_out
 )
 {
+    struct micros_mbstate dummy = {0};
+    int raw_err = 0;
+    size_t rc;
+
     if (err_out != NULL) {
         *err_out = 0;
     }
+    if (ps == NULL) {
+        ps = &dummy;
+    }
     if (s == NULL) {
-        *ps = (struct micros_mbstate){0};
-        return 1U;
+        char scratch[4];
+
+        return micros_c32rtomb_core(scratch, 0U, ps, utf8, err_out);
     }
     if (c32 > 0x10FFFFU || (c32 >= 0xD800U && c32 <= 0xDFFFU)) {
         if (err_out != NULL) {
@@ -216,7 +257,9 @@ size_t micros_c32rtomb_core(
         }
         return (size_t)-1;
     }
-    return micros_wcrtomb_core(s, (int32_t)c32, ps, utf8, err_out);
+    rc = micros_wcrtomb_core(s, (int32_t)c32, ps, utf8, &raw_err);
+    i8_normalize_wc_err(raw_err, err_out);
+    return rc;
 }
 
 /* ---- Monetary formatting (POSIX strfmon / C locale) ---- */
@@ -251,17 +294,18 @@ static void fm_emit_fp(void *ctx, char c)
     }
 }
 
-static int fm_parse_uint(const char **pp)
+static size_t fm_parse_size(const char **pp, bool *overflow_out)
 {
-    int v = 0;
+    size_t v = 0;
 
+    *overflow_out = false;
     while (**pp >= '0' && **pp <= '9') {
-        int d = **pp - '0';
+        size_t d = (size_t)(**pp - '0');
 
-        if (v > (100000 - d) / 10) {
-            v = 100000;
+        if (v > (SIZE_MAX - d) / 10U) {
+            *overflow_out = true;
         } else {
-            v = v * 10 + d;
+            v = v * 10U + d;
         }
         ++(*pp);
     }
@@ -305,9 +349,13 @@ int64_t micros_vstrfmon_core(
             bool paren = false;
             bool plus_sign = false;
             bool left_justify = false;
-            int width = 0;
-            int left_prec = -1;
-            int right_prec = 2; /* C/POSIX default frac_digits */
+            size_t width = 0;
+            bool width_ovf = false;
+            bool has_left = false;
+            size_t left_prec = 0;
+            bool lp_ovf = false;
+            size_t right_prec = 2; /* C/POSIX default frac_digits */
+            bool rp_ovf = false;
             char conv;
 
             for (;;) {
@@ -338,7 +386,7 @@ int64_t micros_vstrfmon_core(
                 return -1;
             }
             if (*p >= '0' && *p <= '9') {
-                width = fm_parse_uint(&p);
+                width = fm_parse_size(&p, &width_ovf);
             }
             if (*p == '#') {
                 ++p;
@@ -346,7 +394,8 @@ int64_t micros_vstrfmon_core(
                     if (err_out != NULL) *err_out = EINVAL;
                     return -1;
                 }
-                left_prec = fm_parse_uint(&p);
+                has_left = true;
+                left_prec = fm_parse_size(&p, &lp_ovf);
             }
             if (*p == '.') {
                 ++p;
@@ -354,7 +403,7 @@ int64_t micros_vstrfmon_core(
                     if (err_out != NULL) *err_out = EINVAL;
                     return -1;
                 }
-                right_prec = fm_parse_uint(&p);
+                right_prec = fm_parse_size(&p, &rp_ovf);
             }
             conv = *p;
             if (conv != 'i' && conv != 'n') {
@@ -390,10 +439,23 @@ int64_t micros_vstrfmon_core(
                 is_special = ((bits >> 52) & 0x7ffU) == 0x7ffU;
                 is_nan = is_special && ((bits & UINT64_C(0x000fffffffffffff)) != 0);
 
-                micros_fpfmt_format_f64(abs_bits, 'f', right_prec, 0U, 0, fm_emit_fp, &num);
+                if (width_ovf || width >= maxsize) {
+                    if (err_out != NULL) *err_out = E2BIG;
+                    return -1;
+                }
+                if (!is_special) {
+                    if ((has_left && (lp_ovf || left_prec >= maxsize))
+                        || rp_ovf || right_prec >= maxsize || right_prec > (size_t)INT_MAX) {
+                        if (err_out != NULL) *err_out = E2BIG;
+                        return -1;
+                    }
+                }
+
+                micros_fpfmt_format_f64(
+                    abs_bits, 'f', is_special ? 0 : (int)right_prec, 0U, 0, fm_emit_fp, &num
+                );
                 if (num.overflow) {
-                    /* Very large value: allocate sufficient buffer (up to 400 + right_prec). */
-                    size_t need = 400U + (size_t)right_prec + 16U;
+                    size_t need = 400U + (is_special ? 0U : right_prec) + 16U;
 
                     heap_raw = (char *)malloc(need);
                     if (heap_raw == NULL) {
@@ -401,7 +463,9 @@ int64_t micros_vstrfmon_core(
                         return -1;
                     }
                     num = (struct fm_buf){.data = heap_raw, .cap = need, .len = 0, .overflow = false};
-                    micros_fpfmt_format_f64(abs_bits, 'f', right_prec, 0U, 0, fm_emit_fp, &num);
+                    micros_fpfmt_format_f64(
+                        abs_bits, 'f', is_special ? 0 : (int)right_prec, 0U, 0, fm_emit_fp, &num
+                    );
                     if (num.overflow) {
                         free(heap_raw);
                         if (err_out != NULL) *err_out = E2BIG;
@@ -412,32 +476,36 @@ int64_t micros_vstrfmon_core(
                 digits = num.data;
                 dlen = num.len;
 
-                if (!is_special) {
+                if (is_special) {
+                    if (neg && !is_nan) {
+                        pre[pre_len++] = '-';
+                    }
+                } else {
                     while (int_digits < dlen && digits[int_digits] != '.') {
                         ++int_digits;
                     }
-                    if (left_prec > 0 && (size_t)left_prec > int_digits) {
-                        fill_count = (size_t)left_prec - int_digits;
+                    if (has_left && left_prec > int_digits) {
+                        fill_count = left_prec - int_digits;
                     }
-                }
-                if (neg && !is_nan) {
-                    if (paren) {
-                        pre[pre_len++] = '(';
-                        post[post_len++] = ')';
-                    } else {
-                        pre[pre_len++] = '-';
-                    }
-                } else if (left_prec >= 0) {
-                    /* Reserve sign column width when #n left precision is specified. */
-                    pre[pre_len++] = ' ';
-                    if (paren) {
-                        post[post_len++] = ' ';
+                    if (neg) {
+                        if (paren) {
+                            pre[pre_len++] = '(';
+                            post[post_len++] = ')';
+                        } else {
+                            pre[pre_len++] = '-';
+                        }
+                    } else if (has_left) {
+                        /* Reserve sign column width when #n left precision is specified. */
+                        pre[pre_len++] = ' ';
+                        if (paren) {
+                            post[post_len++] = ' ';
+                        }
                     }
                 }
 
                 field_len = pre_len + fill_count + dlen + post_len;
-                if (width > 0 && (size_t)width > field_len) {
-                    pad = (size_t)width - field_len;
+                if (width > field_len) {
+                    pad = width - field_len;
                 }
                 if (!left_justify) {
                     for (size_t k = 0; k < pad; ++k) {
@@ -588,7 +656,8 @@ struct micros_cat_db *micros_cat_parse_core(const char *data, size_t len, int *e
                 if (any && v > 0) {
                     cur_set = v;
                 }
-            } else if (kw + 5U <= end && memcmp(data + kw, "quote", 5U) == 0) {
+            } else if (kw + 5U <= end && memcmp(data + kw, "quote", 5U) == 0
+                       && (kw + 5U == end || data[kw + 5U] == ' ' || data[kw + 5U] == '\t')) {
                 size_t p = kw + 5U;
 
                 while (p < end && (data[p] == ' ' || data[p] == '\t')) {
@@ -701,9 +770,9 @@ bool micros_nlspath_expand_core(
                     rlen = strlen(loc);
                 }
             } else if (tmpl[i] == 't') {
-                if (us != NULL) {
+                if (us != NULL && (dot == NULL || us < dot)) {
                     rep = us + 1;
-                    rlen = (dot != NULL && dot > rep) ? (size_t)(dot - rep) : strlen(rep);
+                    rlen = dot != NULL ? (size_t)(dot - rep) : strlen(rep);
                 }
             } else if (tmpl[i] == 'c') {
                 if (dot != NULL) {
@@ -1036,7 +1105,7 @@ char *micros_realpath_core(
     }
     out = (char *)malloc(path_max);
     work = (char *)malloc(path_max);
-    link_buf = (char *)malloc(path_max);
+    link_buf = (char *)malloc(path_max + 1U);
     if (out == NULL || work == NULL || link_buf == NULL) {
         free(out);
         free(work);
@@ -1135,13 +1204,17 @@ char *micros_realpath_core(
                 err = ELOOP;
                 goto fail;
             }
-            llen = ops->readlink_fn(ops->ctx, out, link_buf, path_max - 1U, &err);
+            llen = ops->readlink_fn(ops->ctx, out, link_buf, path_max, &err);
             if (llen < 0) {
                 if (err == 0) err = EIO;
                 goto fail;
             }
             if (llen == 0) {
                 err = ENOENT;
+                goto fail;
+            }
+            if ((size_t)llen >= path_max) {
+                err = ENAMETOOLONG;
                 goto fail;
             }
             link_buf[(size_t)llen] = '\0';

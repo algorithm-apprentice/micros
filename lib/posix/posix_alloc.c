@@ -499,7 +499,8 @@ bool micros_posix_alloc_validate(const struct micros_posix_allocator *alloc)
             if (
                 chunk->first_block == NULL
                 || (const uint8_t *)chunk->first_block < (const uint8_t *)chunk + sizeof(*chunk)
-                || (const uint8_t *)chunk->first_block >= (const uint8_t *)chunk + chunk->mapped_size
+                || (const uint8_t *)chunk->first_block
+                    > (const uint8_t *)chunk + chunk->mapped_size - sizeof(*blk)
             ) {
                 return false;
             }
