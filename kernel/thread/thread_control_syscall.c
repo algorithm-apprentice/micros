@@ -28,6 +28,34 @@
 static struct micros_futex_table futex_table;
 static bool futex_table_initialized;
 static struct micros_thread_handle sibling_term_winner[MICROS_PROCESS_CAPACITY];
+static uint32_t futex_interrupt_pending_gen[MICROS_THREAD_CAPACITY];
+
+static void clear_futex_interrupt_pending(struct micros_thread_handle thread)
+{
+    if (thread.slot < MICROS_THREAD_CAPACITY) {
+        futex_interrupt_pending_gen[thread.slot] = 0U;
+    }
+}
+
+static bool consume_futex_interrupt_pending(struct micros_thread_handle thread)
+{
+    if (
+        thread.slot < MICROS_THREAD_CAPACITY
+        && thread.generation != 0U
+        && futex_interrupt_pending_gen[thread.slot] == thread.generation
+    ) {
+        futex_interrupt_pending_gen[thread.slot] = 0U;
+        return true;
+    }
+    return false;
+}
+
+static void mark_futex_interrupt_pending(struct micros_thread_handle thread)
+{
+    if (thread.slot < MICROS_THREAD_CAPACITY && thread.generation != 0U) {
+        futex_interrupt_pending_gen[thread.slot] = thread.generation;
+    }
+}
 
 static void ensure_futex_initialized(void)
 {
@@ -43,6 +71,9 @@ void micros_thread_control_runtime_reset(void)
     futex_table_initialized = true;
     for (size_t i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
         sibling_term_winner[i] = (struct micros_thread_handle){0, 0};
+    }
+    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+        futex_interrupt_pending_gen[i] = 0U;
     }
 }
 
@@ -223,14 +254,16 @@ bool micros_thread_control_cancel_futex_for_signal(
     const struct micros_hart *current_hart
 )
 {
-    if (!futex_table_initialized || objects == NULL) {
+    if (objects == NULL || thread.generation == 0U || thread.slot >= MICROS_THREAD_CAPACITY) {
         return false;
     }
-    if (!micros_futex_cancel_thread(&futex_table, thread)) {
-        return false;
+    if (futex_table_initialized && micros_futex_cancel_thread(&futex_table, thread)) {
+        clear_futex_interrupt_pending(thread);
+        wake_futex_thread(objects, thread, MICROS_SYSCALL_ABI_INTERRUPTED, current_hart);
+        return true;
     }
-    wake_futex_thread(objects, thread, MICROS_SYSCALL_ABI_INTERRUPTED, current_hart);
-    return true;
+    mark_futex_interrupt_pending(thread);
+    return false;
 }
 
 static void unlink_thread_from_ipc_queue(
@@ -312,6 +345,7 @@ static void clear_thread_ipc_fields(struct micros_thread *thread)
     thread->ipc_reply_token = 0U;
     thread->ipc_reply_callee = 0U;
     thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    thread->ipc_call_type = 0U;
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
 }
 
@@ -340,6 +374,7 @@ static bool destroy_quiesced_sibling(
     if (futex_table_initialized) {
         (void)micros_futex_cancel_thread(&futex_table, sibling);
     }
+    clear_futex_interrupt_pending(sibling);
     unlink_thread_from_ipc_queue(registry, objects, sibling);
     clear_thread_ipc_fields(thread);
     if (
@@ -435,8 +470,8 @@ bool micros_thread_control_terminate_other_threads(
             return false;
         }
     }
-    /* Clear qset entries (terminated threads already cleared their quiesce slots). */
-    qset.count = 0U;
+    /* Release process quiesce lock and any remaining entries safely (generation-checked). */
+    micros_smp_unquiesce_set(objects, &qset, current_hart);
     if (process.slot < MICROS_PROCESS_CAPACITY) {
         sibling_term_winner[process.slot] = (struct micros_thread_handle){0, 0};
     }
@@ -511,6 +546,9 @@ static enum micros_syscall_abi_result handle_thread_create(
 
     if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
         return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    if (micros_smp_process_is_quiesced(context->process)) {
+        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
     }
     if (
         req->stack_top < MICROS_USER_VIRTUAL_BASE + 16U
@@ -594,6 +632,7 @@ static enum micros_syscall_abi_result handle_thread_create(
         (void)micros_thread_release(context->objects, new_thread);
         return MICROS_SYSCALL_ABI_STATE;
     }
+    clear_futex_interrupt_pending(new_thread);
     token = micros_thread_token_encode(new_thread.slot, new_thread.generation);
     if (req->output_address != 0U) {
         (void)copy_to_user_small(
@@ -699,6 +738,7 @@ static enum micros_syscall_return handle_thread_exit(
     if (futex_table_initialized) {
         (void)micros_futex_cancel_thread(&futex_table, context->current);
     }
+    clear_futex_interrupt_pending(context->current);
     context->objects->threads[context->current.slot].signal_frame_pending = false;
     (void)micros_runtime_memset(
         &context->objects->threads[context->current.slot].signal_delivery,
@@ -755,6 +795,10 @@ static enum micros_syscall_return handle_futex_wait(
     current_val = __atomic_load_n((const uint32_t *)uaddr_pa, __ATOMIC_ACQUIRE);
     if (current_val != req->futex_expected) {
         frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    if (consume_futex_interrupt_pending(context->current)) {
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_INTERRUPTED;
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
     if (req->futex_timeout_ns != 0U) {

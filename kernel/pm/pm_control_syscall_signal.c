@@ -268,15 +268,21 @@ static enum micros_syscall_return handle_kill_begin(
     if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
-    /* Collapse multi-threaded target into a single survivor unless VM fault/RPC is in flight. */
+    /* Collapse multi-threaded target into a single survivor unless VM fault/RPC or PM tx is busy. */
     {
         const struct micros_endpoint_record *ep_rec;
         const struct micros_process *proc;
 
         if (
-            micros_endpoint_resolve_active(
-                runtime->registry, runtime->objects, request->endpoint, &ep_rec
-            ) == MICROS_ENDPOINT_OK
+            runtime->state->active_transaction == 0
+            && runtime->state->prepared.token == 0
+            && runtime->state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE
+            && runtime->state->exec.phase == MICROS_PM_CONTROL_EXEC_NONE
+            && runtime->handoff->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+            && runtime->handoff->load.phase == MICROS_VM_LOAD_PHASE_IDLE
+            && micros_endpoint_resolve_active(
+                   runtime->registry, runtime->objects, request->endpoint, &ep_rec
+               ) == MICROS_ENDPOINT_OK
             && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == MICROS_KERNEL_OBJECT_OK
             && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
@@ -301,6 +307,16 @@ static enum micros_syscall_return handle_kill_begin(
             }
             if (
                 !vm_busy
+                && ep_rec->owner.slot < MICROS_PROCESS_CAPACITY
+                && runtime->handoff->faults[ep_rec->owner.slot].endpoint == request->endpoint
+                && runtime->handoff->faults[ep_rec->owner.slot].state
+                    == MICROS_VM_FAULT_STATE_PM_CLAIMED
+                && runtime->handoff->faults[ep_rec->owner.slot].fault_thread.generation != 0U
+            ) {
+                survivor = runtime->handoff->faults[ep_rec->owner.slot].fault_thread;
+            }
+            if (
+                !vm_busy
                 && micros_process_collect_live_threads(
                        runtime->objects, ep_rec->owner, threads, MICROS_PROCESS_MAX_THREADS, &count
                    )
@@ -320,6 +336,7 @@ static enum micros_syscall_return handle_kill_begin(
                         && t->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
                         && t->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_STAGED
                         && !(t->ipc_delivery_pending && t->ipc_inbound_message.reply_token != 0U)
+                        && (t->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) == 0U
                     ) {
                         survivor = threads[i];
                     }
@@ -351,8 +368,7 @@ static enum micros_syscall_return handle_kill_begin(
                 }
                 return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
             }
-            /* Re-record only survivor in qset so unquiesce does not touch freed sibling slots. */
-            qset.count = 0U;
+            /* Keep process quiesce lock and survivor in qset; cleared sibling slots are already freed. */
             if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
                 qset.threads[0] = survivor;
                 qset.count = 1U;

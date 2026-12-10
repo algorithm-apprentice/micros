@@ -9,6 +9,7 @@
 #include "kernel/vm/vm_handoff_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
+#include "micros/pm.h"
 #include "micros/scheduler_core.h"
 #include "micros/user_address_space.h"
 
@@ -86,11 +87,17 @@ static enum micros_pm_control_error resolve_active_application_mode(
     if (process->live_thread_count == 1) {
         selected = process->sole_thread;
     } else if (prefer_pm_reply) {
-        if (!micros_process_find_ipc_reply_thread(
-                objects, endpoint->owner, state->endpoint, &selected
+        if (!micros_process_find_ipc_reply_thread_by_type(
+                objects, endpoint->owner, state->endpoint, MICROS_PM_MESSAGE_SIGRETURN, &selected
             )) {
             return MICROS_PM_CONTROL_ERROR_STATE;
         }
+    } else if (
+        vm->faults[endpoint->owner.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED
+        && vm->faults[endpoint->owner.slot].endpoint == endpoint_value
+        && vm->faults[endpoint->owner.slot].fault_thread.generation != 0U
+    ) {
+        selected = vm->faults[endpoint->owner.slot].fault_thread;
     } else {
         struct micros_thread_handle candidates[MICROS_PROCESS_MAX_THREADS];
         size_t count = 0U;
@@ -275,12 +282,33 @@ void micros_pm_control_signal_stage_commit_prevalidated(
     thread->signal_frame_pending = true;
     thread->signal_delivery = plan->delivery;
     if (plan->clear_fault) {
+        struct micros_thread_handle siblings[MICROS_PROCESS_MAX_THREADS];
+        size_t sibling_count = 0U;
+
         micros_pm_control_clear_bytes(
             &vm->faults[plan->process.slot], sizeof(vm->faults[plan->process.slot])
         );
         (void)micros_thread_runtime_flags_unset(
             objects, plan->thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
         );
+        if (micros_process_collect_live_threads(
+                objects, plan->process, siblings, MICROS_PROCESS_MAX_THREADS, &sibling_count
+            )) {
+            for (size_t i = 0; i < sibling_count; ++i) {
+                const struct micros_thread *sib = &objects->threads[siblings[i].slot];
+
+                if (
+                    (siblings[i].slot != plan->thread.slot
+                        || siblings[i].generation != plan->thread.generation)
+                    && (sib->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
+                ) {
+                    uint32_t clear = MICROS_THREAD_RTS_PAGEFAULT
+                        | (sib->runtime_flags & MICROS_THREAD_RTS_INACTIVE);
+
+                    (void)micros_thread_runtime_flags_unset(objects, siblings[i], clear);
+                }
+            }
+        }
     }
 }
 
@@ -456,6 +484,7 @@ void micros_pm_control_signal_return_commit_prevalidated(
     thread->ipc_reply_token = 0;
     thread->ipc_reply_callee = 0;
     thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    thread->ipc_call_type = 0;
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     micros_pm_control_copy_bytes(
         &thread->user_context, &plan->restored_context, sizeof(thread->user_context)

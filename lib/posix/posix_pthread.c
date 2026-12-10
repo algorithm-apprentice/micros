@@ -66,6 +66,7 @@ struct pthread_atfork_entry {
 
 static struct micros_pthread_tcb *pthread_slots;
 static uint32_t pthread_table_lock;
+static uint32_t pthread_pm_mask_lock;
 static uint32_t pthread_init_state; /* 0 = uninit, 1 = initializing, 2 = ready */
 static uint32_t pthread_live_count;
 static uint32_t pthread_io_wake_seq;
@@ -203,6 +204,7 @@ static void pt_sync_pm_mask(void)
     if (pthread_slots == NULL) {
         return;
     }
+    pt_spin_lock(&pthread_pm_mask_lock);
     pt_spin_lock(&pthread_table_lock);
     for (uint32_t i = 0; i < PTHREAD_THREADS_MAX; ++i) {
         if (pthread_slots[i].state == PT_RUNNABLE) {
@@ -224,6 +226,7 @@ static void pt_sync_pm_mask(void)
 
         (void)micros_application_sigprocmask(MICROS_SIG_SETMASK, effective, &res);
     }
+    pt_spin_unlock(&pthread_pm_mask_lock);
 }
 
 static void pt_wake_thread_event(struct micros_pthread_tcb *t)
@@ -329,6 +332,7 @@ static uint64_t pt_thread_key_hook(void)
 static bool pt_sig_accept_or_forward_hook(int signo)
 {
     struct micros_pthread_tcb *self = pt_self();
+    struct micros_pthread_tcb *slots = __atomic_load_n(&pthread_slots, __ATOMIC_ACQUIRE);
     sigset_t bit;
 
     if (self == NULL || signo < 1 || signo >= NSIG) {
@@ -338,28 +342,21 @@ static bool pt_sig_accept_or_forward_hook(int signo)
     if ((__atomic_load_n(&self->sig_mask, __ATOMIC_ACQUIRE) & bit) == 0U) {
         return true;
     }
-    /* Current thread masks this signal; forward to an unmasked sibling if one exists. */
-    if (pthread_slots != NULL) {
-        struct micros_pthread_tcb *target = NULL;
-
-        pt_spin_lock(&pthread_table_lock);
+    /* Async-signal-safe lock-free scan: NEVER acquire pthread_table_lock in signal context! */
+    if (slots != NULL) {
         for (uint32_t i = 0; i < PTHREAD_THREADS_MAX; ++i) {
-            struct micros_pthread_tcb *cand = &pthread_slots[i];
+            struct micros_pthread_tcb *cand = &slots[i];
 
             if (
                 cand != self
-                && cand->state == PT_RUNNABLE
+                && __atomic_load_n(&cand->state, __ATOMIC_ACQUIRE) == PT_RUNNABLE
+                && __atomic_load_n(&cand->kernel_token, __ATOMIC_ACQUIRE) != 0U
                 && (__atomic_load_n(&cand->sig_mask, __ATOMIC_ACQUIRE) & bit) == 0U
             ) {
                 __atomic_fetch_or(&cand->sig_pending, bit, __ATOMIC_ACQ_REL);
-                target = cand;
-                break;
+                pt_wake_thread_event(cand);
+                return false;
             }
-        }
-        pt_spin_unlock(&pthread_table_lock);
-        if (target != NULL) {
-            pt_wake_thread_event(target);
-            return false;
         }
     }
     __atomic_fetch_or(&self->sig_pending, bit, __ATOMIC_ACQ_REL);
@@ -421,7 +418,7 @@ int micros_pthread_futex_wait_abs(
             return rerr;
         }
     }
-    if (cap_robust_poll && pshared) {
+    if (cap_robust_poll) {
         const uint64_t robust_cap_ns = UINT64_C(10000000);
 
         if (timeout_ns == 0U || timeout_ns > robust_cap_ns) {
@@ -502,7 +499,7 @@ static int pt_sleep_hook(
         }
     }
     for (;;) {
-        uint32_t seq;
+        uint32_t seq = __atomic_load_n(&self->wake_seq, __ATOMIC_ACQUIRE);
         int rerr = 0;
         uint64_t rem_ns;
 
@@ -532,7 +529,6 @@ static int pt_sleep_hook(
             }
             return EINTR;
         }
-        seq = __atomic_load_n(&self->wake_seq, __ATOMIC_ACQUIRE);
         rem_ns = pt_remaining_ns(clockid, &deadline, &rerr);
         if (rerr == ETIMEDOUT) {
             return 0;
@@ -641,12 +637,25 @@ static void pt_atfork_parent_hook(void)
     }
 }
 
+static void pt_atfork_lock_internal_hook(void)
+{
+    pt_spin_lock(&pthread_pm_mask_lock);
+    pt_spin_lock(&pthread_table_lock);
+}
+
+static void pt_atfork_unlock_internal_hook(void)
+{
+    pt_spin_unlock(&pthread_table_lock);
+    pt_spin_unlock(&pthread_pm_mask_lock);
+}
+
 static void pt_atfork_child_hook(bool run_handlers)
 {
     struct micros_pthread_tcb *self = pt_self();
     struct micros_thread_self_info sinfo = {0};
 
     __atomic_store_n(&pthread_table_lock, 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&pthread_pm_mask_lock, 0U, __ATOMIC_RELAXED);
     if (pthread_slots != NULL && self != NULL) {
         for (uint32_t i = 0; i < PTHREAD_THREADS_MAX; ++i) {
             struct micros_pthread_tcb *t = &pthread_slots[i];
@@ -654,7 +663,7 @@ static void pt_atfork_child_hook(bool run_handlers)
             if (t == self || t->state == PT_FREE) {
                 continue;
             }
-            if (t->tls != NULL) {
+            if (run_handlers && t->tls != NULL) {
                 free(t->tls);
             }
             if (t->stack_owned && t->map_base != NULL) {
@@ -859,10 +868,13 @@ static const struct micros_posix_pthread_hooks pt_hooks_table = {
     .sleep_hook = pt_sleep_hook,
     .io_wait_hook = pt_io_wait_hook,
     .atfork_prepare = pt_atfork_prepare_hook,
+    .atfork_lock_internal = pt_atfork_lock_internal_hook,
+    .atfork_unlock_internal = pt_atfork_unlock_internal_hook,
     .atfork_parent = pt_atfork_parent_hook,
     .atfork_child = pt_atfork_child_hook,
     .sigmask_hook = pt_sigmask_hook,
     .sig_accept_or_forward = pt_sig_accept_or_forward_hook,
+    .deliver_pending_signals = pt_deliver_pending_signals,
     .sigpending_hook = pt_sigpending_hook,
     .sigwait_hook = pt_sigwait_hook,
     .cancel_pending = micros_pthread_cancel_is_pending,
@@ -913,7 +925,7 @@ static bool pt_ensure_init(void)
                 main_tcb->sig_mask = mres.old_mask & MICROS_SIGNAL_ALL_MASK;
                 pthread_pm_mask = main_tcb->sig_mask;
             }
-            pthread_slots = slots;
+            __atomic_store_n(&pthread_slots, slots, __ATOMIC_RELEASE);
             __atomic_store_n(&pthread_live_count, 1U, __ATOMIC_RELEASE);
             micros_posix_pthread_hooks = &pt_hooks_table;
             __atomic_store_n(&pthread_init_state, 2U, __ATOMIC_RELEASE);
@@ -1273,7 +1285,6 @@ int pthread_create(
         gen = 1U;
     }
     memset(t, 0, sizeof(*t));
-    t->state = PT_RUNNABLE;
     t->generation = gen;
     new_id = ((pthread_t)gen << 8) | (pthread_t)(uint32_t)slot;
     t->id = new_id;
@@ -1288,30 +1299,72 @@ int pthread_create(
     t->cancel_state = PTHREAD_CANCEL_ENABLE;
     t->cancel_type = PTHREAD_CANCEL_DEFERRED;
     t->sig_mask = self != NULL ? __atomic_load_n(&self->sig_mask, __ATOMIC_ACQUIRE) : 0U;
+    __atomic_store_n(&t->state, PT_RUNNABLE, __ATOMIC_RELEASE);
     __atomic_fetch_add(&pthread_live_count, 1U, __ATOMIC_ACQ_REL);
-    *thread = new_id;
-    pt_spin_unlock(&pthread_table_lock);
-
-    kres = micros_runtime_thread_create(
-        (uintptr_t)pt_trampoline,
-        stack_top,
-        (uintptr_t)t,
-        (uintptr_t)t,
-        &t->kernel_token
-    );
+    for (;;) {
+        kres = micros_runtime_thread_create(
+            (uintptr_t)pt_trampoline,
+            stack_top,
+            (uintptr_t)t,
+            (uintptr_t)t,
+            &t->kernel_token
+        );
+        if (kres != MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+            break;
+        }
+        pt_spin_unlock(&pthread_table_lock);
+        (void)micros_runtime_thread_yield();
+        pt_spin_lock(&pthread_table_lock);
+    }
     if (kres != MICROS_SYSCALL_ABI_OK) {
         __atomic_fetch_sub(&pthread_live_count, 1U, __ATOMIC_ACQ_REL);
-        pt_spin_lock(&pthread_table_lock);
         uint32_t keep_gen = t->generation;
 
         memset(t, 0, sizeof(*t));
         t->generation = keep_gen;
-        t->state = PT_FREE;
+        __atomic_store_n(&t->state, PT_FREE, __ATOMIC_RELEASE);
         pt_spin_unlock(&pthread_table_lock);
         pt_release_resources(NULL, stack_owned, map_base, map_len);
         return EAGAIN;
     }
+    *thread = new_id;
+    pt_spin_unlock(&pthread_table_lock);
     return 0;
+}
+
+static void pt_run_tls_destructors_locked_safe(struct micros_pthread_tls_values *vals)
+{
+    if (vals == NULL) {
+        return;
+    }
+    for (uint32_t iter = 0; iter < MICROS_PTHREAD_DESTRUCTOR_ITERATIONS; ++iter) {
+        bool any = false;
+
+        for (uint32_t k = 0; k < MICROS_PTHREAD_KEYS_MAX; ++k) {
+            void *v = NULL;
+            void (*dtor)(void *) = NULL;
+
+            pt_spin_lock(&pthread_table_lock);
+            if (
+                pthread_tls_table.keys[k].in_use
+                && pthread_tls_table.keys[k].destructor != NULL
+                && vals->slots[k].generation == pthread_tls_table.keys[k].generation
+                && vals->slots[k].value != NULL
+            ) {
+                v = vals->slots[k].value;
+                dtor = pthread_tls_table.keys[k].destructor;
+                vals->slots[k].value = NULL;
+            }
+            pt_spin_unlock(&pthread_table_lock);
+            if (dtor != NULL) {
+                any = true;
+                dtor(v);
+            }
+        }
+        if (!any) {
+            break;
+        }
+    }
 }
 
 void pthread_exit(void *value_ptr)
@@ -1334,7 +1387,7 @@ void pthread_exit(void *value_ptr)
         }
     }
     if (self->tls != NULL) {
-        micros_pthread_tls_run_destructors(&pthread_tls_table, self->tls);
+        pt_run_tls_destructors_locked_safe(self->tls);
         free(self->tls);
         self->tls = NULL;
     }
@@ -1454,14 +1507,15 @@ int pthread_detach(pthread_t thread)
         return EINVAL;
     }
     if (t->state == PT_EXITED) {
+        /* Keep state == PT_EXITED (not PT_ZOMBIE_DETACHED) so pt_reap_zombies cannot reuse
+         * this slot while we wait for kernel_alive == 0 (prevents ABA). */
         t->detached = true;
-        t->state = PT_ZOMBIE_DETACHED;
         pt_spin_unlock(&pthread_table_lock);
         while (__atomic_load_n(&t->kernel_alive, __ATOMIC_ACQUIRE) != 0U) {
             (void)micros_runtime_futex_wait(&t->kernel_alive, 1U, 0U, MICROS_FUTEX_PRIVATE);
         }
         pt_spin_lock(&pthread_table_lock);
-        if (t->id == thread && t->state == PT_ZOMBIE_DETACHED) {
+        if (t->id == thread && t->state == PT_EXITED) {
             uint32_t gen = t->generation;
 
             tls = t->tls;
@@ -1470,7 +1524,7 @@ int pthread_detach(pthread_t thread)
             map_len = t->map_len;
             memset(t, 0, sizeof(*t));
             t->generation = gen;
-            t->state = PT_FREE;
+            __atomic_store_n(&t->state, PT_FREE, __ATOMIC_RELEASE);
         }
         pt_spin_unlock(&pthread_table_lock);
         pt_release_resources(tls, stack_owned, map_base, map_len);
@@ -1556,6 +1610,8 @@ int pthread_key_delete(pthread_key_t key)
 
 void *pthread_getspecific(pthread_key_t key)
 {
+    void *val;
+
     if (__atomic_load_n(&pthread_init_state, __ATOMIC_ACQUIRE) != 2U) {
         return NULL;
     }
@@ -1564,32 +1620,47 @@ void *pthread_getspecific(pthread_key_t key)
     if (self == NULL || self->tls == NULL) {
         return NULL;
     }
-    return micros_pthread_tls_get_state(&pthread_tls_table, self->tls, key);
+    pt_spin_lock(&pthread_table_lock);
+    val = micros_pthread_tls_get_state(&pthread_tls_table, self->tls, key);
+    pt_spin_unlock(&pthread_table_lock);
+    return val;
 }
 
 int pthread_setspecific(pthread_key_t key, const void *value)
 {
     struct micros_pthread_tcb *self;
+    int rc;
 
     if (!pt_ensure_init()) {
         return ENOMEM;
     }
     self = pt_self();
-    if (self == NULL || key >= MICROS_PTHREAD_KEYS_MAX || !pthread_tls_table.keys[key].in_use) {
+    if (self == NULL || key >= MICROS_PTHREAD_KEYS_MAX) {
+        return EINVAL;
+    }
+    pt_spin_lock(&pthread_table_lock);
+    if (!pthread_tls_table.keys[key].in_use) {
+        pt_spin_unlock(&pthread_table_lock);
         return EINVAL;
     }
     if (self->tls == NULL) {
         if (value == NULL) {
+            pt_spin_unlock(&pthread_table_lock);
             return 0;
         }
-        self->tls = (struct micros_pthread_tls_values *)calloc(
-            1, sizeof(*self->tls)
+        pt_spin_unlock(&pthread_table_lock);
+        struct micros_pthread_tls_values *fresh = (struct micros_pthread_tls_values *)calloc(
+            1, sizeof(*fresh)
         );
-        if (self->tls == NULL) {
+        if (fresh == NULL) {
             return ENOMEM;
         }
+        self->tls = fresh;
+        pt_spin_lock(&pthread_table_lock);
     }
-    return micros_pthread_tls_set_state(&pthread_tls_table, self->tls, key, value);
+    rc = micros_pthread_tls_set_state(&pthread_tls_table, self->tls, key, value);
+    pt_spin_unlock(&pthread_table_lock);
+    return rc;
 }
 
 void __micros_pthread_cleanup_push(

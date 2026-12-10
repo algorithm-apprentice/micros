@@ -2098,6 +2098,7 @@ if(MICROS_BUILD_HOST_TESTS)
         kernel/memory/frame_allocator.c
         ${MICROS_FRAME_OWNERSHIP_SOURCES}
         kernel/tty/tty_handoff_core.c
+        kernel/thread/thread_control_core.c
         ${MICROS_VM_HANDOFF_CORE_SOURCES}
         ${MICROS_VM_HANDOFF_SYSCALL_SOURCES}
         ${MICROS_VM_HANDOFF_SYSCALL_HOST_TEST_SOURCES}

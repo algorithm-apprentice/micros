@@ -66,6 +66,7 @@ void ipc_publish_sender_wait(
     thread->ipc_reply_token = reply_token;
     thread->ipc_reply_callee = reply_token == 0 ? 0 : destination->record->value;
     thread->ipc_reply_phase = reply_token == 0 ? MICROS_IPC_REPLY_PHASE_NONE : MICROS_IPC_REPLY_PHASE_QUEUED;
+    thread->ipc_call_type = reply_token == 0 ? 0 : message->type;
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     ipc_append_thread(sender->handle, tail, &target->sender_head, NULL);
 }
@@ -107,6 +108,7 @@ enum micros_ipc_error ipc_deliver_selected_sender(
         sender->thread->ipc_reply_token = reply_token;
         sender->thread->ipc_reply_callee = destination->record->value;
         sender->thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_STAGED;
+        sender->thread->ipc_call_type = message->type;
         sender->thread->ipc_request_receiver = selected->handle;
     }
     return MICROS_IPC_OK;

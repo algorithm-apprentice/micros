@@ -102,5 +102,6 @@ void ipc_commit_reply_delivery(const struct ipc_reply_preflight *plan)
     plan->caller->ipc_reply_token = 0;
     plan->caller->ipc_reply_callee = 0;
     plan->caller->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    plan->caller->ipc_call_type = 0;
     plan->caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
 }

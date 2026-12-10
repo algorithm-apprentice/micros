@@ -290,11 +290,35 @@ struct tim_watcher_args {
 };
 
 static struct tim_thread_slot *tim_thread_slots;
+static uint32_t tim_slots_lock;
 static uint64_t tim_tz_lock_owner;
+
+static void tim_slots_acquire(void)
+{
+    for (uint32_t spins = 0;;) {
+        uint32_t expected = 0U;
+
+        if (__atomic_compare_exchange_n(
+                &tim_slots_lock, &expected, 1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+            )) {
+            return;
+        }
+        if (++spins >= 64U) {
+            spins = 0U;
+            (void)micros_runtime_thread_yield();
+        }
+    }
+}
+
+static void tim_slots_release(void)
+{
+    __atomic_store_n(&tim_slots_lock, 0U, __ATOMIC_RELEASE);
+}
 
 static void tim_atfork_child(void)
 {
-    tim_tz_lock_owner = 0;
+    __atomic_store_n(&tim_tz_lock_owner, 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&tim_slots_lock, 0U, __ATOMIC_RELAXED);
     if (tim_thread_slots == NULL) {
         return;
     }
@@ -376,9 +400,9 @@ static void tim_watcher_cleanup(void *arg)
 {
     struct tim_watcher_args *wa = (struct tim_watcher_args *)arg;
 
-    if (wa->slot->watcher_gen == wa->watcher_gen) {
-        wa->slot->watcher_running = false;
-    }
+    tim_slots_acquire();
+    wa->slot->watcher_running = false;
+    tim_slots_release();
     free(wa);
 }
 
@@ -391,27 +415,37 @@ static void *tim_thread_watcher(void *arg)
 
     pthread_cleanup_push(tim_watcher_cleanup, wa);
     for (;;) {
+        uint64_t step_ns = 0;
+        void (*cb_fn)(union sigval) = NULL;
+        union sigval cb_val = {0};
+        bool cb_has_attr = false;
+        pthread_attr_t cb_attr;
+        uint32_t gen;
+        bool stop = false;
+
         pthread_testcancel();
+        tim_slots_acquire();
         if (
             !s->in_use
             || s->slot_gen != my_slot_gen
             || s->watcher_gen != my_watcher_gen
             || !s->armed
         ) {
+            tim_slots_release();
             break;
         }
-        uint32_t gen = s->generation;
+        gen = s->generation;
         clockid_t eff_clk = (s->clockid == CLOCK_REALTIME && s->abstime)
             ? CLOCK_REALTIME : CLOCK_MONOTONIC;
         uint64_t now = tim_now_ns(eff_clk);
 
         if (now >= s->deadline_ns) {
             uint64_t overdue = now - s->deadline_ns;
-            void (*cb_fn)(union sigval) = s->notify_fn;
-            union sigval cb_val = s->notify_val;
-            bool cb_has_attr = s->has_attr;
-            pthread_attr_t cb_attr = s->notify_attr;
 
+            cb_fn = s->notify_fn;
+            cb_val = s->notify_val;
+            cb_has_attr = s->has_attr;
+            cb_attr = s->notify_attr;
             if (s->interval_ns == 0) {
                 s->armed = false;
                 s->deadline_ns = 0;
@@ -433,29 +467,33 @@ static void *tim_thread_watcher(void *arg)
                     s->deadline_ns += periods * s->interval_ns;
                 }
             }
+            stop = !s->in_use || s->slot_gen != my_slot_gen
+                || s->watcher_gen != my_watcher_gen || !s->armed;
+        } else {
+            uint64_t rem = s->deadline_ns - now;
+
+            step_ns = rem < UINT64_C(2000000) ? rem : UINT64_C(2000000);
+        }
+        tim_slots_release();
+        if (cb_fn != NULL) {
             tim_dispatch_callback(cb_fn, cb_val, cb_has_attr, &cb_attr);
-            if (
-                !s->in_use
-                || s->slot_gen != my_slot_gen
-                || s->watcher_gen != my_watcher_gen
-                || !s->armed
-            ) {
+            if (stop) {
                 break;
             }
             continue;
         }
-        uint64_t rem = s->deadline_ns - now;
-        uint64_t step_ns = rem < UINT64_C(2000000) ? rem : UINT64_C(2000000);
-        struct timespec req;
+        {
+            struct timespec req;
 
-        tim_ns_to_ts(step_ns, &req);
-        (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &req, NULL);
-        if (
-            !s->in_use
-            || s->slot_gen != my_slot_gen
+            tim_ns_to_ts(step_ns, &req);
+            (void)clock_nanosleep(CLOCK_MONOTONIC, 0, &req, NULL);
+        }
+        tim_slots_acquire();
+        stop = !s->in_use || s->slot_gen != my_slot_gen
             || s->watcher_gen != my_watcher_gen
-            || (s->generation != gen && !s->armed)
-        ) {
+            || (s->generation != gen && !s->armed);
+        tim_slots_release();
+        if (stop) {
             break;
         }
     }
@@ -492,30 +530,38 @@ int timer_create(
             if (sevp->sigev_notify_function == NULL) {
                 return micros_posix_set_errno(EINVAL);
             }
+            tim_slots_acquire();
             if (tim_thread_slots == NULL) {
-                tim_thread_slots = (struct tim_thread_slot *)calloc(
-                    TIM_THREAD_MAX, sizeof(*tim_thread_slots)
+                tim_slots_release();
+                struct tim_thread_slot *fresh = (struct tim_thread_slot *)calloc(
+                    TIM_THREAD_MAX, sizeof(*fresh)
                 );
-                if (tim_thread_slots == NULL) {
+                if (fresh == NULL) {
                     return micros_posix_set_errno(ENOMEM);
                 }
-                micros_posix_time_atfork_child_hook = tim_atfork_child;
-            }
-            for (int i = 0; i < TIM_THREAD_MAX; ++i) {
-                if (!tim_thread_slots[i].in_use && !tim_thread_slots[i].watcher_running) {
-                    slot_idx = i;
-                    break;
+                tim_slots_acquire();
+                if (tim_thread_slots == NULL) {
+                    tim_thread_slots = fresh;
+                    micros_posix_time_atfork_child_hook = tim_atfork_child;
+                } else {
+                    free(fresh);
                 }
             }
-            if (slot_idx < 0) {
+            for (int tries = 0; tries < 64 && slot_idx < 0; ++tries) {
                 for (int i = 0; i < TIM_THREAD_MAX; ++i) {
-                    if (!tim_thread_slots[i].in_use) {
+                    if (!tim_thread_slots[i].in_use && !tim_thread_slots[i].watcher_running) {
                         slot_idx = i;
                         break;
                     }
                 }
+                if (slot_idx < 0) {
+                    tim_slots_release();
+                    (void)sched_yield();
+                    tim_slots_acquire();
+                }
             }
             if (slot_idx < 0) {
+                tim_slots_release();
                 return micros_posix_set_errno(EAGAIN);
             }
             struct tim_thread_slot *s = &tim_thread_slots[slot_idx];
@@ -533,6 +579,7 @@ int timer_create(
                 s->has_attr = true;
                 s->notify_attr = *sevp->sigev_notify_attributes;
             }
+            tim_slots_release();
             *timerid = (timer_t)(TIM_THREAD_ID_BASE + slot_idx);
             return 0;
         } else {
@@ -569,9 +616,11 @@ int timer_settime(
         return micros_posix_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
+        tim_slots_acquire();
         struct tim_thread_slot *s = tim_thread_lookup(timerid);
 
         if (s == NULL) {
+            tim_slots_release();
             return micros_posix_set_errno(EINVAL);
         }
         if (old_value != NULL) {
@@ -594,6 +643,7 @@ int timer_settime(
             s->armed = false;
             s->deadline_ns = 0;
             s->interval_ns = 0;
+            tim_slots_release();
             return 0;
         }
         s->abstime = (flags & TIMER_ABSTIME) != 0;
@@ -612,6 +662,7 @@ int timer_settime(
 
             if (wa == NULL) {
                 s->armed = false;
+                tim_slots_release();
                 return micros_posix_set_errno(ENOMEM);
             }
             ++s->watcher_gen;
@@ -621,13 +672,22 @@ int timer_settime(
             (void)pthread_attr_init(&wattr);
             (void)pthread_attr_setdetachstate(&wattr, PTHREAD_CREATE_DETACHED);
             s->watcher_running = true;
-            if (pthread_create(&s->watcher_tid, &wattr, tim_thread_watcher, wa) != 0) {
+            pthread_t wtid = 0;
+            tim_slots_release();
+            if (pthread_create(&wtid, &wattr, tim_thread_watcher, wa) != 0) {
                 free(wa);
+                tim_slots_acquire();
                 s->watcher_running = false;
                 s->armed = false;
+                tim_slots_release();
                 return micros_posix_set_errno(EAGAIN);
             }
+            tim_slots_acquire();
+            s->watcher_tid = wtid;
+            tim_slots_release();
+            return 0;
         }
+        tim_slots_release();
         return 0;
     }
     err = micros_application_timer_settime((uint32_t)timerid, (uint32_t)flags, val_ns, int_ns, &tr);
@@ -655,9 +715,11 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
         return micros_posix_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
+        tim_slots_acquire();
         struct tim_thread_slot *s = tim_thread_lookup(timerid);
 
         if (s == NULL) {
+            tim_slots_release();
             return micros_posix_set_errno(EINVAL);
         }
         if (s->armed) {
@@ -672,6 +734,7 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
             curr_value->it_value = (struct timespec){0, 0};
             curr_value->it_interval = (struct timespec){0, 0};
         }
+        tim_slots_release();
         return 0;
     }
     err = micros_application_timer_gettime((uint32_t)timerid, &tr);
@@ -697,12 +760,16 @@ int timer_getoverrun(timer_t timerid)
         return micros_posix_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
+        tim_slots_acquire();
         struct tim_thread_slot *s = tim_thread_lookup(timerid);
 
         if (s == NULL) {
+            tim_slots_release();
             return micros_posix_set_errno(EINVAL);
         }
-        return s->overruns;
+        int ov = s->overruns;
+        tim_slots_release();
+        return ov;
     }
     err = micros_application_timer_getoverrun((uint32_t)timerid, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK) {
@@ -725,9 +792,14 @@ int timer_delete(timer_t timerid)
         return micros_posix_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
+        pthread_t cancel_tid = 0;
+        bool had_watcher = false;
+
+        tim_slots_acquire();
         struct tim_thread_slot *s = tim_thread_lookup(timerid);
 
         if (s == NULL) {
+            tim_slots_release();
             return micros_posix_set_errno(EINVAL);
         }
         s->in_use = false;
@@ -735,9 +807,13 @@ int timer_delete(timer_t timerid)
         ++s->slot_gen;
         ++s->watcher_gen;
         ++s->generation;
-        if (s->watcher_running) {
-            (void)pthread_cancel(s->watcher_tid);
-            s->watcher_running = false;
+        if (s->watcher_running && s->watcher_tid != 0) {
+            cancel_tid = s->watcher_tid;
+            had_watcher = true;
+        }
+        tim_slots_release();
+        if (had_watcher) {
+            (void)pthread_cancel(cancel_tid);
             (void)sched_yield();
         }
         return 0;

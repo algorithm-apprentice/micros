@@ -117,6 +117,8 @@ static int test_decode_all_commands(void)
     CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
     CHECK(micros_thread_token_slot(req.target_thread_token) == 3U);
     CHECK(micros_thread_token_generation(req.target_thread_token) == 7U);
+    args.a1 = (UINT64_C(1) << 48) | micros_thread_token_encode(3U, 7U);
+    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
     args.a1 = 0ULL;
     CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
 
@@ -238,15 +240,28 @@ static int test_multithread_process_helpers_and_deadlock(void)
     CHECK(objects.threads[th[1].slot].ready_linked);
     CHECK(micros_scheduler_core_validate(&objects) == MICROS_KERNEL_OBJECT_OK);
 
-    /* Mark th[2] as blocked in IPC_REPLY waiting on srv_ep -> finder locates exact caller thread. */
+    /* Mark th[0] blocked in WAIT and th[2] blocked in FORK on srv_ep -> by-type selects exact thread! */
+    CHECK(micros_thread_runtime_flags_set(&objects, th[0], MICROS_THREAD_RTS_INACTIVE)
+        == MICROS_KERNEL_OBJECT_OK);
+    objects.threads[th[0].slot].runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
+    objects.threads[th[0].slot].ipc_reply_callee = srv_ep;
+    objects.threads[th[0].slot].ipc_reply_token = 0x1111ULL;
+    objects.threads[th[0].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+    objects.threads[th[0].slot].ipc_call_type = 10U;
+
     CHECK(micros_thread_runtime_flags_set(&objects, th[2], MICROS_THREAD_RTS_INACTIVE)
         == MICROS_KERNEL_OBJECT_OK);
     objects.threads[th[2].slot].runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
     objects.threads[th[2].slot].ipc_reply_callee = srv_ep;
     objects.threads[th[2].slot].ipc_reply_token = 0x1234ULL;
     objects.threads[th[2].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
-    CHECK(micros_process_find_ipc_reply_thread(&objects, p_app, srv_ep, &found));
+    objects.threads[th[2].slot].ipc_call_type = 20U;
+
+    CHECK(micros_process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 20U, &found));
     CHECK(found.slot == th[2].slot && found.generation == th[2].generation);
+    CHECK(micros_process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 10U, &found));
+    CHECK(found.slot == th[0].slot && found.generation == th[0].generation);
+    CHECK(!micros_process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 30U, &found));
     CHECK(!micros_process_find_ipc_reply_thread(&objects, p_app, app_ep, &found));
     return 0;
 }

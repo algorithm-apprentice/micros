@@ -737,6 +737,8 @@ enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
         return MICROS_SYSCALL_ABI_STATE;
     }
     if (!thread->sched_event_queued) {
+        struct micros_thread_handle siblings[MICROS_PROCESS_MAX_THREADS];
+        size_t sib_count = 0U;
         uint16_t tail = (uint16_t)(
             (state->event_head + state->event_count) % MICROS_PROCESS_CAPACITY
         );
@@ -749,7 +751,15 @@ enum micros_syscall_abi_result micros_sched_control_on_thread_quantum(
         ev->priority = thread->scheduler_priority;
         ev->quantum_ticks = thread->quantum_counter_ticks;
         ++state->event_count;
-        thread->sched_event_queued = true;
+        if (micros_process_collect_live_threads(
+                objects, thread->owner, siblings, MICROS_PROCESS_MAX_THREADS, &sib_count
+            ) && sib_count > 0U) {
+            for (size_t i = 0; i < sib_count; ++i) {
+                objects->threads[siblings[i].slot].sched_event_queued = true;
+            }
+        } else {
+            thread->sched_event_queued = true;
+        }
     }
     *should_notify = true;
     return MICROS_SYSCALL_ABI_OK;

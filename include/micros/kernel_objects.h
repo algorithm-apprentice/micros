@@ -138,6 +138,7 @@ struct micros_thread {
     uint64_t ipc_reply_token;
     uint32_t ipc_reply_callee;
     uint32_t ipc_reply_phase;
+    uint32_t ipc_call_type;
     struct micros_thread_handle ipc_request_receiver;
     bool signal_frame_pending;
     struct micros_pm_signal_delivery signal_delivery;

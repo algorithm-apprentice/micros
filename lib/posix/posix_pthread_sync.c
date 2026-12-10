@@ -621,6 +621,7 @@ static int rwlock_lock_core(
         if (wrc != 0) {
             micros_pthread_rwlock_waiter_adjust(rw, is_writer, -1);
             if (is_writer) {
+                micros_pthread_futex_wake((const uint32_t *)&rw->state, UINT32_MAX, pshared);
                 micros_pthread_futex_wake(&rw->waiting_writers, UINT32_MAX, pshared);
             }
             return wrc;

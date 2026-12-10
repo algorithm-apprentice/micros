@@ -148,6 +148,7 @@ enum micros_syscall_abi_result micros_thread_control_decode(
     case MICROS_THREAD_CONTROL_INTERRUPT:
         if (
             arguments->a1 == 0U
+            || (arguments->a1 >> 48) != 0U
             || arguments->a2 != 0U
             || arguments->a3 != 0U
             || arguments->a4 != 0U
@@ -481,10 +482,11 @@ bool micros_process_find_first_live_thread(
     return false;
 }
 
-bool micros_process_find_ipc_reply_thread(
+bool micros_process_find_ipc_reply_thread_by_type(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint32_t callee_endpoint,
+    uint32_t expected_call_type,
     struct micros_thread_handle *thread_out
 )
 {
@@ -517,6 +519,8 @@ bool micros_process_find_ipc_reply_thread(
             && sole->ipc_reply_callee == callee_endpoint
             && sole->ipc_reply_token != 0U
             && sole->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
+            && (expected_call_type == 0U || sole->ipc_call_type == 0U
+                || sole->ipc_call_type == expected_call_type)
         ) {
             *thread_out = proc->sole_thread;
             return true;
@@ -534,6 +538,7 @@ bool micros_process_find_ipc_reply_thread(
             && thread->ipc_reply_callee == callee_endpoint
             && thread->ipc_reply_token != 0U
             && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
+            && (expected_call_type == 0U || thread->ipc_call_type == expected_call_type)
         ) {
             *thread_out = (struct micros_thread_handle){
                 .slot = (uint16_t)i,
@@ -543,4 +548,16 @@ bool micros_process_find_ipc_reply_thread(
         }
     }
     return false;
+}
+
+bool micros_process_find_ipc_reply_thread(
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle process,
+    uint32_t callee_endpoint,
+    struct micros_thread_handle *thread_out
+)
+{
+    return micros_process_find_ipc_reply_thread_by_type(
+        objects, process, callee_endpoint, 0U, thread_out
+    );
 }

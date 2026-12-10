@@ -168,7 +168,13 @@ static enum micros_pm_control_error trace_resolve_target(
     {
         struct micros_thread_handle selected = {0, 0};
 
-        if (!micros_process_find_first_live_thread(objects, endpoint->owner, &selected)) {
+        if (
+            vm->faults[endpoint->owner.slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED
+            && vm->faults[endpoint->owner.slot].endpoint == endpoint_value
+            && vm->faults[endpoint->owner.slot].fault_thread.generation != 0U
+        ) {
+            selected = vm->faults[endpoint->owner.slot].fault_thread;
+        } else if (!micros_process_find_first_live_thread(objects, endpoint->owner, &selected)) {
             return MICROS_PM_CONTROL_ERROR_INVARIANT;
         }
         if (
@@ -520,6 +526,29 @@ enum micros_pm_control_error micros_pm_control_trace_resume_commit_prevalidated(
     micros_pm_control_clear_bytes(
         &vm->faults[plan->process.slot], sizeof(vm->faults[plan->process.slot])
     );
+    {
+        struct micros_thread_handle siblings[MICROS_PROCESS_MAX_THREADS];
+        size_t sibling_count = 0U;
+
+        if (micros_process_collect_live_threads(
+                objects, plan->process, siblings, MICROS_PROCESS_MAX_THREADS, &sibling_count
+            )) {
+            for (size_t i = 0; i < sibling_count; ++i) {
+                const struct micros_thread *sib = &objects->threads[siblings[i].slot];
+
+                if (
+                    (siblings[i].slot != plan->thread.slot
+                        || siblings[i].generation != plan->thread.generation)
+                    && (sib->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
+                ) {
+                    uint32_t sib_clear = MICROS_THREAD_RTS_PAGEFAULT
+                        | (sib->runtime_flags & MICROS_THREAD_RTS_INACTIVE);
+
+                    (void)micros_thread_runtime_flags_unset(objects, siblings[i], sib_clear);
+                }
+            }
+        }
+    }
     return MICROS_PM_CONTROL_OK;
 }
 
@@ -771,6 +800,29 @@ enum micros_pm_control_error micros_pm_control_set_priority_apply(
             ) || count == 0U) {
             threads[0] = thread_handle;
             count = 1U;
+        }
+        /* Pre-validate every thread before mutating any thread's priority (failure atomicity). */
+        for (size_t i = 0; i < count; ++i) {
+            const struct micros_thread *t;
+
+            if (
+                micros_thread_resolve(objects, threads[i], &t) != MICROS_KERNEL_OBJECT_OK
+                || !t->scheduler_assigned
+                || ((t->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
+                    && !trace_pm_claimed_fault_matches(vm, process_handle.slot, endpoint, t))
+            ) {
+                return MICROS_PM_CONTROL_ERROR_STATE;
+            }
+            if (
+                t->scheduler_hart.slot < MICROS_HART_CAPACITY
+                && objects->harts[t->scheduler_hart.slot].slot_state
+                    == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                && objects->harts[t->scheduler_hart.slot].current_thread.slot == threads[i].slot
+                && objects->harts[t->scheduler_hart.slot].current_thread.generation
+                    == threads[i].generation
+            ) {
+                return MICROS_PM_CONTROL_ERROR_STATE;
+            }
         }
         for (size_t i = 0; i < count; ++i) {
             sched_err = micros_thread_set_priority(objects, threads[i], priority);

@@ -119,4 +119,12 @@ bool micros_process_find_ipc_reply_thread(
     struct micros_thread_handle *thread_out
 );
 
+bool micros_process_find_ipc_reply_thread_by_type(
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle process,
+    uint32_t callee_endpoint,
+    uint32_t expected_call_type,
+    struct micros_thread_handle *thread_out
+);
+
 #endif

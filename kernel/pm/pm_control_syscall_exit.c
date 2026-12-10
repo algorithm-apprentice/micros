@@ -12,6 +12,7 @@
 #include "kernel/thread/thread_control_syscall.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
+#include "micros/pm.h"
 
 static enum micros_syscall_return handle_exit_begin(
     const struct micros_pm_control_syscall_runtime *runtime,
@@ -42,36 +43,72 @@ static enum micros_syscall_return handle_exit_begin(
         const struct micros_process *proc;
 
         if (
-            micros_endpoint_resolve_active(
-                runtime->registry, runtime->objects, request->endpoint, &ep_rec
-            ) == MICROS_ENDPOINT_OK
+            runtime->state->active_transaction == 0
+            && runtime->state->prepared.token == 0
+            && runtime->state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE
+            && runtime->state->exec.phase == MICROS_PM_CONTROL_EXEC_NONE
+            && runtime->handoff->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+            && runtime->handoff->load.phase == MICROS_VM_LOAD_PHASE_IDLE
+            && micros_endpoint_resolve_active(
+                   runtime->registry, runtime->objects, request->endpoint, &ep_rec
+               ) == MICROS_ENDPOINT_OK
             && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == MICROS_KERNEL_OBJECT_OK
             && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
             struct micros_thread_handle survivor = {0, 0};
+            struct micros_thread_handle all_threads[MICROS_PROCESS_MAX_THREADS];
+            size_t count = 0U;
+            bool vm_busy = false;
+            uint32_t fstate = ep_rec->owner.slot < MICROS_PROCESS_CAPACITY
+                ? runtime->handoff->faults[ep_rec->owner.slot].state
+                : MICROS_VM_FAULT_STATE_NONE;
 
-            if (
-                ep_rec->owner.slot < MICROS_PROCESS_CAPACITY
-                && runtime->handoff->faults[ep_rec->owner.slot].state
-                    == MICROS_VM_FAULT_STATE_PM_CLAIMED
-                && runtime->handoff->faults[ep_rec->owner.slot].fault_thread.generation != 0U
-            ) {
-                survivor = runtime->handoff->faults[ep_rec->owner.slot].fault_thread;
-            } else if (!micros_process_find_ipc_reply_thread(
-                           runtime->objects,
-                           ep_rec->owner,
-                           runtime->state->endpoint,
-                           &survivor
-                       )) {
-                (void)micros_process_find_first_live_thread(
-                    runtime->objects, ep_rec->owner, &survivor
+            if (fstate == MICROS_VM_FAULT_STATE_PENDING || fstate == MICROS_VM_FAULT_STATE_CLAIMED) {
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
                 );
             }
             if (
-                survivor.generation != 0U
-                && !micros_thread_control_terminate_other_threads(
+                fstate == MICROS_VM_FAULT_STATE_PM_CLAIMED
+                && runtime->handoff->faults[ep_rec->owner.slot].fault_thread.generation != 0U
+            ) {
+                survivor = runtime->handoff->faults[ep_rec->owner.slot].fault_thread;
+            } else if (!micros_process_find_ipc_reply_thread_by_type(
+                           runtime->objects,
+                           ep_rec->owner,
+                           runtime->state->endpoint,
+                           MICROS_PM_MESSAGE_EXIT,
+                           &survivor
+                       )) {
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            if (micros_process_collect_live_threads(
+                    runtime->objects,
+                    ep_rec->owner,
+                    all_threads,
+                    MICROS_PROCESS_MAX_THREADS,
+                    &count
+                )) {
+                for (size_t i = 0; i < count; ++i) {
+                    const struct micros_thread *t =
+                        &runtime->objects->threads[all_threads[i].slot];
+
+                    if (
+                        t->ipc_reply_token != 0U
+                        && t->ipc_reply_callee == runtime->handoff->endpoint
+                    ) {
+                        vm_busy = true;
+                        break;
+                    }
+                }
+            }
+            if (
+                vm_busy
+                || !micros_thread_control_terminate_other_threads(
                        runtime->objects,
                        runtime->registry,
                        runtime->handoff,

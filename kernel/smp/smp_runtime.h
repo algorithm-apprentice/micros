@@ -63,11 +63,14 @@ enum micros_smp_quiesce_result {
 };
 
 struct micros_smp_quiesce_set {
+    struct micros_process_handle process;
+    bool process_locked;
     struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
     size_t count;
 };
 
 bool micros_smp_thread_is_quiesced(struct micros_thread_handle thread);
+bool micros_smp_process_is_quiesced(struct micros_process_handle process);
 void micros_smp_clear_quiesced_thread(struct micros_thread_handle thread);
 enum micros_smp_quiesce_result micros_smp_quiesce_thread(
     struct micros_kernel_objects *objects,

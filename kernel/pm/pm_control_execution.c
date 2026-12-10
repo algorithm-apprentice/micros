@@ -10,6 +10,7 @@
 #include "kernel/vm/vm_handoff_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
+#include "micros/pm.h"
 #include "micros/scheduler_core.h"
 #include "micros/spawn.h"
 
@@ -428,8 +429,8 @@ enum micros_pm_control_error micros_pm_control_prepare_fork_preflight(
         struct micros_thread_handle parent_thread_handle = {0, 0};
 
         if (
-            !micros_process_find_ipc_reply_thread(
-                objects, parent_ep->owner, state->endpoint, &parent_thread_handle
+            !micros_process_find_ipc_reply_thread_by_type(
+                objects, parent_ep->owner, state->endpoint, MICROS_PM_MESSAGE_FORK, &parent_thread_handle
             )
             || micros_thread_resolve(objects, parent_thread_handle, &parent_thread)
                 != MICROS_KERNEL_OBJECT_OK

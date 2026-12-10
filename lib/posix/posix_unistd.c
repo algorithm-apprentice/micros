@@ -1020,11 +1020,18 @@ pid_t fork(void)
 
     if (micros_posix_pthread_hooks != NULL) {
         micros_posix_pthread_hooks->atfork_prepare();
+        if (micros_posix_pthread_hooks->atfork_lock_internal != NULL) {
+            micros_posix_pthread_hooks->atfork_lock_internal();
+        }
     }
     micros_posix_crt_atfork_prepare();
     err = micros_posix_fork_call(&res);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
         micros_posix_crt_atfork_parent();
+        if (micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->atfork_unlock_internal != NULL) {
+            micros_posix_pthread_hooks->atfork_unlock_internal();
+        }
         (void)micros_posix_fail_pm(err, res.result);
         if (micros_posix_pthread_hooks != NULL) {
             int saved = errno;
@@ -1054,6 +1061,9 @@ pid_t fork(void)
     } else {
         micros_posix_crt_atfork_parent();
         if (micros_posix_pthread_hooks != NULL) {
+            if (micros_posix_pthread_hooks->atfork_unlock_internal != NULL) {
+                micros_posix_pthread_hooks->atfork_unlock_internal();
+            }
             micros_posix_pthread_hooks->atfork_parent();
         }
     }

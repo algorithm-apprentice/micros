@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -191,14 +192,32 @@ static void *mt_stress_worker(void *arg)
         }
     }
 
-    /* 6e. Concurrent VFS stat() + PM getpid() via per-thread bounce clients & reply tokens. */
-    for (uint32_t i = 0; i < 8U; ++i) {
-        struct stat st;
+    /* 6e. Concurrent VFS stat() + pread() (exercises private bounce-client release!) + PM getpid(). */
+    {
+        int rfd = open("/sbin/smptest", O_RDONLY);
 
-        if (stat("/sbin/smptest", &st) != 0 || st.st_size <= 0 || getpid() <= 0) {
+        if (rfd < 0) {
             __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
             return (void *)7;
         }
+        for (uint32_t i = 0; i < 8U; ++i) {
+            struct stat st;
+            uint8_t elf_magic[4] = {0};
+
+            if (
+                stat("/sbin/smptest", &st) != 0
+                || st.st_size <= 0
+                || pread(rfd, elf_magic, 4U, 0) != 4
+                || elf_magic[0] != 0x7f
+                || elf_magic[1] != 'E'
+                || getpid() <= 0
+            ) {
+                (void)close(rfd);
+                __atomic_fetch_add(&mt_worker_errors, 1U, __ATOMIC_RELAXED);
+                return (void *)7;
+            }
+        }
+        (void)close(rfd);
     }
 
     if (sem_post(&mt_sem) != 0) {
@@ -228,6 +247,25 @@ static void *kill_spin_worker(void *arg)
     for (;;) {
         __asm__ volatile("" ::: "memory");
     }
+}
+
+static pthread_mutex_t robust_priv_mtx;
+static uint32_t robust_holder_locked;
+
+static void *robust_dead_holder(void *arg)
+{
+    (void)arg;
+    if (pthread_mutex_lock(&robust_priv_mtx) != 0) {
+        return (void *)1;
+    }
+    __atomic_store_n(&robust_holder_locked, 1U, __ATOMIC_RELEASE);
+    /* Hold lock briefly so main blocks in futex_wait, then exit without unlocking! */
+    {
+        struct timespec brief = {.tv_sec = 0, .tv_nsec = 4000000L};
+
+        (void)nanosleep(&brief, NULL);
+    }
+    return NULL;
 }
 
 static void *main_ptexit_worker(void *arg)
@@ -470,6 +508,37 @@ static void run_pthread_smp_tests(void)
             || __atomic_load_n(&g_shm->main_ptexit_worker_done, __ATOMIC_ACQUIRE) != 1U
         ) {
             fail_step(51);
+        }
+    }
+
+    /* 7d. Process-private PTHREAD_MUTEX_ROBUST wakes blocked waiter with EOWNERDEAD on owner exit. */
+    {
+        pthread_mutexattr_t rma;
+        pthread_t rth;
+        void *rret = NULL;
+
+        robust_holder_locked = 0U;
+        if (
+            pthread_mutexattr_init(&rma) != 0
+            || pthread_mutexattr_setrobust(&rma, PTHREAD_MUTEX_ROBUST) != 0
+            || pthread_mutex_init(&robust_priv_mtx, &rma) != 0
+            || pthread_mutexattr_destroy(&rma) != 0
+            || pthread_create(&rth, NULL, robust_dead_holder, NULL) != 0
+        ) {
+            fail_step(52);
+        }
+        while (__atomic_load_n(&robust_holder_locked, __ATOMIC_ACQUIRE) == 0U) {
+            sched_yield();
+        }
+        if (
+            pthread_mutex_lock(&robust_priv_mtx) != EOWNERDEAD
+            || pthread_mutex_consistent(&robust_priv_mtx) != 0
+            || pthread_mutex_unlock(&robust_priv_mtx) != 0
+            || pthread_join(rth, &rret) != 0
+            || rret != NULL
+            || pthread_mutex_destroy(&robust_priv_mtx) != 0
+        ) {
+            fail_step(53);
         }
     }
 }

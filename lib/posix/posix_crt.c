@@ -34,6 +34,7 @@ static volatile sig_atomic_t crt_signal_epoch;
 static void (*crt_atexit_funcs[ATEXIT_MAX])(void);
 static size_t crt_atexit_count;
 static uint32_t crt_atexit_lock;
+static uint32_t crt_exit_once;
 static uint32_t crt_fork_stack_lock;
 void (*micros_posix_dlfcn_exit_hook)(void);
 void (*micros_posix_mman_exit_hook)(void);
@@ -91,7 +92,7 @@ struct micros_application_client *micros_posix_acquire_client(int *slot_out)
 
         if (priv != NULL) {
             *(volatile uint8_t *)&priv->page[0] = 0;
-            *slot_out = -2;
+            *slot_out = 2;
             return priv;
         }
     }
@@ -121,7 +122,7 @@ struct micros_application_client *micros_posix_acquire_client(int *slot_out)
 
 void micros_posix_release_client(int slot)
 {
-    if (slot == -2) {
+    if (slot == 2) {
         if (
             micros_posix_pthread_hooks != NULL
             && micros_posix_pthread_hooks->release_thread_client != NULL
@@ -152,6 +153,7 @@ void micros_posix_crt_atfork_child(void)
     __atomic_store_n(&crt_client_busy[0], 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&crt_client_busy[1], 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&crt_atexit_lock, 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&crt_exit_once, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&crt_fork_stack_lock, 0U, __ATOMIC_RELAXED);
     micros_posix_libc_atfork_child();
 }
@@ -272,21 +274,42 @@ int atexit(void (*func)(void))
 
 _Noreturn void _exit(int status)
 {
-    (void)micros_runtime_thread_terminate_siblings();
+    while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+        (void)micros_runtime_thread_yield();
+    }
     micros_application_exit((int32_t)status);
 }
 
 _Noreturn void _Exit(int status)
 {
-    (void)micros_runtime_thread_terminate_siblings();
+    while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+        (void)micros_runtime_thread_yield();
+    }
     micros_application_exit((int32_t)status);
 }
 
 _Noreturn void exit(int status)
 {
-    while (crt_atexit_count > 0) {
-        void (*fn)(void) = crt_atexit_funcs[--crt_atexit_count];
+    uint32_t expected = 0U;
 
+    if (!__atomic_compare_exchange_n(
+            &crt_exit_once, &expected, 1U, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED
+        )) {
+        for (;;) {
+            (void)micros_runtime_thread_yield();
+        }
+    }
+    for (;;) {
+        void (*fn)(void) = NULL;
+
+        crt_spin_lock(&crt_atexit_lock);
+        if (crt_atexit_count > 0U) {
+            fn = crt_atexit_funcs[--crt_atexit_count];
+        } else {
+            crt_spin_unlock(&crt_atexit_lock);
+            break;
+        }
+        crt_spin_unlock(&crt_atexit_lock);
         if (fn != NULL) {
             fn();
         }

@@ -290,9 +290,10 @@ locale_t uselocale(locale_t newloc)
     size_t slot = (size_t)(key & 63U);
     locale_t prev = LC_GLOBAL_LOCALE;
 
-    if (plc_thread_slots != NULL && plc_thread_slots[slot].key == key
-        && plc_thread_slots[slot].loc != NULL) {
-        prev = plc_thread_slots[slot].loc;
+    struct plc_thread_slot *slots = __atomic_load_n(&plc_thread_slots, __ATOMIC_ACQUIRE);
+
+    if (slots != NULL && slots[slot].key == key && slots[slot].loc != NULL) {
+        prev = slots[slot].loc;
     }
     if (newloc == (locale_t)0) {
         return prev;
@@ -301,8 +302,6 @@ locale_t uselocale(locale_t newloc)
         errno = EINVAL;
         return (locale_t)0;
     }
-    struct plc_thread_slot *slots = __atomic_load_n(&plc_thread_slots, __ATOMIC_ACQUIRE);
-
     if (slots == NULL) {
         struct plc_thread_slot *fresh = (struct plc_thread_slot *)calloc(
             PTHREAD_THREADS_MAX, sizeof(*fresh)

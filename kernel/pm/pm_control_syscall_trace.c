@@ -354,6 +354,7 @@ static enum micros_syscall_return handle_trace_resume(
         ) != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    micros_smp_kick_idle_hart(runtime->hart);
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 

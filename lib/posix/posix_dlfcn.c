@@ -150,10 +150,9 @@ static uint64_t dl_thread_key(void)
 static struct dl_err_slot *dl_get_err_slot(bool create)
 {
     uint64_t key = dl_thread_key();
-    struct dl_err_slot *free_slot = NULL;
-    struct dl_err_slot *reclaim_slot = NULL;
-
+    size_t idx = (size_t)(key & (uint64_t)(MICROS_DL_MAX_ERR_SLOTS - 1U));
     struct dl_err_slot *slots = __atomic_load_n(&dl_err_slots, __ATOMIC_ACQUIRE);
+    struct dl_err_slot *entry;
 
     if (slots == NULL) {
         struct dl_err_slot *fresh;
@@ -177,27 +176,18 @@ static struct dl_err_slot *dl_get_err_slot(bool create)
             slots = fresh;
         }
     }
-    for (size_t i = 0; i < MICROS_DL_MAX_ERR_SLOTS; ++i) {
-        if (slots[i].used && slots[i].thread_key == key) {
-            return &slots[i];
-        }
-        if (!slots[i].used && free_slot == NULL) {
-            free_slot = &slots[i];
-        } else if (slots[i].used && !slots[i].pending && reclaim_slot == NULL) {
-            reclaim_slot = &slots[i];
-        }
+    entry = &slots[idx];
+    if (entry->used && entry->thread_key == key) {
+        return entry;
     }
     if (!create) {
         return NULL;
     }
-    if (free_slot == NULL) {
-        free_slot = reclaim_slot != NULL ? reclaim_slot : &slots[0];
-    }
-    free_slot->used = true;
-    free_slot->thread_key = key;
-    free_slot->pending = false;
-    free_slot->msg[0] = '\0';
-    return free_slot;
+    entry->used = true;
+    entry->thread_key = key;
+    entry->pending = false;
+    entry->msg[0] = '\0';
+    return entry;
 }
 
 static void dl_set_error(const char *msg)

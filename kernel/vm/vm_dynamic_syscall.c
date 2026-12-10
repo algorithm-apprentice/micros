@@ -1276,18 +1276,34 @@ bool micros_vm_dynamic_enqueue_vm_fault(
         || objects == NULL
         || registry == NULL
         || slot >= MICROS_PROCESS_CAPACITY
-        || vm->vm_fault_count >= MICROS_PROCESS_CAPACITY
-        || vm->last_fault_token == UINT64_MAX
         || fault_address < MICROS_VM_DYNAMIC_BASE
         || fault_address >= MICROS_VM_DYNAMIC_LIMIT
         || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
-        || vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE
         || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
         || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, owner)
         || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+    ) {
+        return false;
+    }
+    if (vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE) {
+        if (process->live_thread_count <= 1U) {
+            return false;
+        }
+        uint32_t wait_flags =
+            (vm->faults[slot].state == MICROS_VM_FAULT_STATE_KILLED
+                || vm->faults[slot].state == MICROS_VM_FAULT_STATE_PM_CLAIMED)
+                ? (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)
+                : MICROS_THREAD_RTS_PAGEFAULT;
+
+        return micros_thread_runtime_flags_set(objects, thread_handle, wait_flags)
+            == MICROS_KERNEL_OBJECT_OK;
+    }
+    if (
+        vm->vm_fault_count >= MICROS_PROCESS_CAPACITY
+        || vm->last_fault_token == UINT64_MAX
     ) {
         return false;
     }
@@ -1352,15 +1368,30 @@ bool micros_vm_dynamic_enqueue_pm_fault(
         || objects == NULL
         || registry == NULL
         || slot >= MICROS_PROCESS_CAPACITY
-        || vm->pm_fault_count >= MICROS_PROCESS_CAPACITY
         || vm->mappings[slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
         || !micros_vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
-        || vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE
         || micros_process_resolve(objects, owner, &process) != MICROS_KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || micros_thread_resolve(objects, thread_handle, &thread) != MICROS_KERNEL_OBJECT_OK
         || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, owner)
     ) {
+        return false;
+    }
+    if (vm->faults[slot].state != MICROS_VM_FAULT_STATE_NONE) {
+        if (process->live_thread_count <= 1U) {
+            return false;
+        }
+        if (
+            vm->faults[slot].state == MICROS_VM_FAULT_STATE_PENDING
+            || vm->faults[slot].state == MICROS_VM_FAULT_STATE_CLAIMED
+        ) {
+            vm->faults[slot].flags |= MICROS_VM_FAULT_FLAG_KILL_PENDING;
+        }
+        return micros_thread_runtime_flags_set(
+                   objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+               ) == MICROS_KERNEL_OBJECT_OK;
+    }
+    if (vm->pm_fault_count >= MICROS_PROCESS_CAPACITY) {
         return false;
     }
     if (
