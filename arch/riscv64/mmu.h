@@ -14,5 +14,6 @@ void micros_riscv_publish_page_table(void);
 void micros_riscv_publish_page_table_address(
     uint64_t virtual_address
 );
+void micros_riscv_publish_instructions(void);
 
 #endif

@@ -35,6 +35,7 @@ bool uart_console_handoff_is_quiesced(void);
 bool uart_console_panic_is_active(void);
 intptr_t sbi_set_timer(uint64_t absolute_time);
 intptr_t sbi_send_ipi(uint64_t hart_mask, uint64_t hart_mask_base);
+intptr_t sbi_remote_fence_i(uint64_t hart_mask, uint64_t hart_mask_base);
 intptr_t sbi_remote_sfence_vma(
     uint64_t hart_mask,
     uint64_t hart_mask_base,

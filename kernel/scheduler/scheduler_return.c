@@ -14,6 +14,7 @@
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
+#include "kernel/scheduler/scheduler_core_private.h"
 #include "kernel/smp/smp_runtime.h"
 #include "kernel/trap/trap_internal.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
@@ -140,6 +141,37 @@ static _Noreturn void publish_idle_return(
     hart->accounted_thread =
         (struct micros_thread_handle){0, 0};
     micros_scheduler_idle_pivot(hart);
+}
+
+static _Noreturn void detach_quiesced_and_idle(
+    struct scheduler_runtime_context *runtime,
+    struct micros_kernel_objects *objects,
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const struct scheduler_accounting_commit *accounting
+)
+{
+    if (
+        hart->current_thread.generation != 0U
+        && hart->current_thread.slot < MICROS_THREAD_CAPACITY
+    ) {
+        struct micros_thread *cur = &objects->threads[hart->current_thread.slot];
+
+        if ((cur->runtime_flags & MICROS_THREAD_RTS_PREEMPTED) != 0U) {
+            cur->runtime_flags &= ~MICROS_THREAD_RTS_PREEMPTED;
+            if (cur->runtime_flags == 0U && !cur->ready_linked) {
+                scheduler_core_queue_enqueue_head_prevalidated(
+                    objects, hart, hart->current_thread
+                );
+            }
+        }
+        hart->current_thread = (struct micros_thread_handle){0, 0};
+        hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
+        hart->trap.primary_stack_top = hart->idle_primary_stack_top;
+    }
+    hart->reschedule_pending = false;
+    micros_smp_dispatch_pending_work(objects, hart);
+    publish_idle_return(runtime, hart, frame, accounting);
 }
 
 bool scheduler_runtime_deliver_staged_signal(
@@ -319,10 +351,7 @@ static enum micros_scheduler_error select_user_return(
         if (scheduler_error != MICROS_SCHEDULER_OK) {
             return scheduler_error;
         }
-        hart->current_thread = (struct micros_thread_handle){0, 0};
-        hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
-        hart->trap.primary_stack_top = hart->idle_primary_stack_top;
-        publish_idle_return(runtime, hart, frame, &accounting);
+        detach_quiesced_and_idle(runtime, objects, hart, frame, &accounting);
     }
     micros_diagnostic_notify_pending(hart, frame);
     if (store_outgoing) {
@@ -381,10 +410,7 @@ static enum micros_scheduler_error select_user_return(
             if (scheduler_error != MICROS_SCHEDULER_OK) {
                 return scheduler_error;
             }
-            hart->current_thread = (struct micros_thread_handle){0, 0};
-            hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
-            hart->trap.primary_stack_top = hart->idle_primary_stack_top;
-            publish_idle_return(runtime, hart, frame, &accounting);
+            detach_quiesced_and_idle(runtime, objects, hart, frame, &accounting);
         }
 
         scheduler_error = scheduler_runtime_validate_selected_thread(

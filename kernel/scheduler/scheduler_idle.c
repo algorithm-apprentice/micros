@@ -105,7 +105,9 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         ) {
             MICROS_OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
             prepare_idle_timer_accounting(runtime, hart, &accounting);
+            hart->reschedule_pending = false;
             commit_idle_accounting(hart, &accounting);
+            micros_smp_dispatch_pending_work(objects, hart);
             micros_smp_kernel_lock_release();
             return;
         }

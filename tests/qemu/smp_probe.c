@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/sysinfo.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -224,6 +225,18 @@ int main(void)
         }
     }
     while (__atomic_load_n(&g_shm->spinner_ready, __ATOMIC_ACQUIRE) == 0U) {
+    }
+    /* Cross-hart setpriority() while target is spinning in U-mode on another hart. */
+    if (setpriority(PRIO_PROCESS, (id_t)spinner, 5) != 0) {
+        (void)kill(spinner, SIGKILL);
+        (void)waitpid(spinner, &st, 0);
+        fail_step(21);
+    }
+    errno = 0;
+    if (getpriority(PRIO_PROCESS, (id_t)spinner) != 5 || errno != 0) {
+        (void)kill(spinner, SIGKILL);
+        (void)waitpid(spinner, &st, 0);
+        fail_step(22);
     }
     if (kill(spinner, SIGUSR1) != 0) {
         fail_step(16);

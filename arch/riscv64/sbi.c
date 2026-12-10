@@ -10,6 +10,7 @@ enum {
     SBI_EXT_SYSTEM_RESET = 0x53525354,
     SBI_SET_TIMER = 0,
     SBI_IPI_SEND_IPI = 0,
+    SBI_RFENCE_REMOTE_FENCE_I = 0,
     SBI_RFENCE_REMOTE_SFENCE_VMA = 1,
     SBI_HSM_HART_START = 0,
     SBI_HSM_HART_STOP = 1,
@@ -40,6 +41,22 @@ intptr_t sbi_send_ipi(uint64_t hart_mask, uint64_t hart_mask_base)
     register uintptr_t argument1 __asm__("a1") = (uintptr_t)hart_mask_base;
     register uintptr_t function_id __asm__("a6") = SBI_IPI_SEND_IPI;
     register uintptr_t extension_id __asm__("a7") = SBI_EXT_IPI;
+
+    __asm__ volatile(
+        "ecall"
+        : "+r"(argument0), "+r"(argument1)
+        : "r"(function_id), "r"(extension_id)
+        : "memory");
+
+    return (intptr_t)argument0;
+}
+
+intptr_t sbi_remote_fence_i(uint64_t hart_mask, uint64_t hart_mask_base)
+{
+    register uintptr_t argument0 __asm__("a0") = (uintptr_t)hart_mask;
+    register uintptr_t argument1 __asm__("a1") = (uintptr_t)hart_mask_base;
+    register uintptr_t function_id __asm__("a6") = SBI_RFENCE_REMOTE_FENCE_I;
+    register uintptr_t extension_id __asm__("a7") = SBI_EXT_RFENCE;
 
     __asm__ volatile(
         "ecall"

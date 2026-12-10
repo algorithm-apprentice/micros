@@ -313,7 +313,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
         struct micros_thread_handle quiesced_thread = {0, 0};
-        bool quiesced;
+        enum micros_smp_quiesce_result qres = MICROS_SMP_QUIESCE_NOT_NEEDED;
 
         if (
             bootstrap != NULL
@@ -323,13 +323,27 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             result = MICROS_SYSCALL_ABI_STATE;
             break;
         }
-        quiesced = micros_smp_quiesce_endpoint(
-            objects,
-            registry,
-            request.target_endpoint,
-            hart,
-            &quiesced_thread
-        );
+        if (
+            micros_sched_control_can_quiesce_target(
+                &sched_control_state,
+                objects,
+                registry,
+                context->process,
+                request.target_endpoint
+            )
+        ) {
+            qres = micros_smp_quiesce_endpoint(
+                objects,
+                registry,
+                request.target_endpoint,
+                hart,
+                &quiesced_thread
+            );
+            if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+                result = MICROS_SYSCALL_ABI_STATE;
+                break;
+            }
+        }
         result = micros_sched_control_set_policy(
             &sched_control_state,
             objects,
@@ -340,7 +354,7 @@ enum micros_syscall_return micros_sched_control_handle_captured_user_ecall(
             request.quantum_counter_ticks,
             request.flags
         );
-        if (quiesced) {
+        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
             micros_smp_unquiesce_thread(objects, quiesced_thread, hart);
         }
         break;

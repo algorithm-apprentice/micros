@@ -374,7 +374,7 @@ static enum micros_syscall_abi_result do_map_page(
         micros_vm_handoff_syscall_read_fixed_object_prevalidated(
             &source_plan, (void *)(uintptr_t)pa
         );
-        __asm__ volatile("fence.i" ::: "memory");
+        micros_riscv_publish_instructions();
         return MICROS_SYSCALL_ABI_OK;
     }
 
@@ -427,7 +427,7 @@ static enum micros_syscall_abi_result do_map_page(
             ++mapping->shared_mapped_count;
             micros_riscv_publish_page_table();
             if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-                __asm__ volatile("fence.i" ::: "memory");
+                micros_riscv_publish_instructions();
             }
         } else {
             ++mapping->shared_hidden_count;
@@ -474,7 +474,7 @@ static enum micros_syscall_abi_result do_map_page(
             ++mapping->dynamic_page_count;
             micros_riscv_publish_page_table();
             if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-                __asm__ volatile("fence.i" ::: "memory");
+                micros_riscv_publish_instructions();
             }
         } else {
             ++mapping->hidden_page_count;
@@ -511,7 +511,7 @@ static enum micros_syscall_abi_result do_map_page(
         ++mapping->shared_mapped_count;
         micros_riscv_publish_page_table();
         if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-            __asm__ volatile("fence.i" ::: "memory");
+            micros_riscv_publish_instructions();
         }
         return MICROS_SYSCALL_ABI_OK;
     }
@@ -539,7 +539,7 @@ static enum micros_syscall_abi_result do_map_page(
     ++mapping->dynamic_page_count;
     micros_riscv_publish_page_table();
     if ((prot & MICROS_VM_PROT_EXEC) != 0) {
-        __asm__ volatile("fence.i" ::: "memory");
+        micros_riscv_publish_instructions();
     }
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -603,7 +603,7 @@ static enum micros_syscall_abi_result do_protect_page(
         l0_entries[leaf_index] = leaf_pte;
         micros_riscv_publish_page_table();
         if ((new_prot & MICROS_VM_PROT_EXEC) != 0) {
-            __asm__ volatile("fence.i" ::: "memory");
+            micros_riscv_publish_instructions();
         }
         return MICROS_SYSCALL_ABI_OK;
     }
@@ -647,7 +647,7 @@ static enum micros_syscall_abi_result do_protect_page(
     l0_entries[leaf_index] = leaf_pte;
     micros_riscv_publish_page_table();
     if ((new_prot & MICROS_VM_PROT_EXEC) != 0) {
-        __asm__ volatile("fence.i" ::: "memory");
+        micros_riscv_publish_instructions();
     }
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -1105,7 +1105,7 @@ static enum micros_syscall_abi_result do_cow_split(
     ++mapping->dynamic_page_count;
     micros_riscv_publish_page_table();
     if ((new_prot & MICROS_VM_PROT_EXEC) != 0) {
-        __asm__ volatile("fence.i" ::: "memory");
+        micros_riscv_publish_instructions();
     }
     return MICROS_SYSCALL_ABI_OK;
 }

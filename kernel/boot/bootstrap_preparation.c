@@ -1,5 +1,6 @@
 #include "kernel/boot/bootstrap_runtime_internal.h"
 
+#include "arch/riscv64/mmu.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/pm/pm_control_runtime.h"
@@ -254,7 +255,7 @@ static bool prepare_threads(
         }
         runtime->preparation_records[index].context_prepared = true;
     }
-    __asm__ volatile("fence.i" : : : "memory");
+    micros_riscv_publish_instructions();
     return true;
 }
 

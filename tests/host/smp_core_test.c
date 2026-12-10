@@ -319,11 +319,100 @@ static int test_fdt_cpus_discovery(void)
     return 0;
 }
 
+static int test_cross_hart_priority_preemption(void)
+{
+    static struct micros_kernel_objects objects;
+    struct micros_hart_handle harts[2];
+    struct micros_process_handle procs[2];
+    struct micros_thread_handle threads[2];
+    struct micros_user_context uctx;
+    struct micros_scheduler_return_plan plan;
+
+    memset(&objects, 0, sizeof(objects));
+    memset(&uctx, 0, sizeof(uctx));
+    uctx.sepc = UINT64_C(0x40000000);
+    uctx.sp = UINT64_C(0x7fffff00);
+
+    CHECK(micros_kernel_objects_initialize(&objects, 1U, 2U) == MICROS_KERNEL_OBJECT_OK);
+    for (size_t i = 0; i < 2U; ++i) {
+        uintptr_t pbot = UINT64_C(0x80300000) + (uintptr_t)i * 0x10000U;
+        uintptr_t ebot = pbot + 0x5000U;
+
+        CHECK(micros_hart_register(&objects, i, &harts[i]) == MICROS_KERNEL_OBJECT_OK);
+        CHECK(
+            micros_hart_install_trap_stacks(
+                &objects, harts[i],
+                pbot, pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
+                ebot, ebot + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+            ) == MICROS_KERNEL_OBJECT_OK
+        );
+        CHECK(
+            micros_scheduler_accounting_initialize(&objects, harts[i], 1000ULL)
+                == MICROS_KERNEL_OBJECT_OK
+        );
+    }
+
+    /* Admit low-priority thread[0] (prio 7) and blocked high-priority thread[1] (prio 2) on hart 0. */
+    for (size_t i = 0; i < 2U; ++i) {
+        uintptr_t kbot = UINT64_C(0x80400000) + (uintptr_t)i * 0x8000U;
+        uint8_t prio = i == 0U ? 7U : 2U;
+
+        CHECK(micros_process_create(&objects, &procs[i]) == MICROS_KERNEL_OBJECT_OK);
+        CHECK(micros_thread_create(&objects, procs[i], &threads[i]) == MICROS_KERNEL_OBJECT_OK);
+        CHECK(
+            micros_thread_attach_execution_context(
+                &objects, threads[i], kbot, kbot + MICROS_THREAD_KERNEL_STACK_SIZE, &uctx
+            ) == MICROS_KERNEL_OBJECT_OK
+        );
+        CHECK(
+            micros_thread_scheduler_admit(&objects, harts[0], threads[i], prio, 10000ULL, true)
+                == MICROS_KERNEL_OBJECT_OK
+        );
+    }
+    CHECK(
+        micros_thread_runtime_flags_set(&objects, threads[1], MICROS_THREAD_RTS_INACTIVE)
+            == MICROS_KERNEL_OBJECT_OK
+    );
+
+    /* Put hart 0 into U-mode running thread[0] (prio 7) while hart 1 stays in KERNEL accounting. */
+    CHECK(micros_hart_plan_user_return(&objects, harts[0], &plan) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(plan.selected.slot == threads[0].slot && plan.selected.generation == threads[0].generation);
+    micros_scheduler_apply_return_plan(&objects, &plan);
+    CHECK(
+        micros_scheduler_account_enter_thread(&objects, harts[0], threads[0], 1100ULL)
+            == MICROS_KERNEL_OBJECT_OK
+    );
+
+    /* Hart 1 (in KERNEL mode) wakes high-priority thread[1] on remote hart 0 -> sets reschedule_pending! */
+    CHECK(
+        micros_thread_runtime_flags_unset(&objects, threads[1], MICROS_THREAD_RTS_INACTIVE)
+            == MICROS_KERNEL_OBJECT_OK
+    );
+    CHECK(objects.harts[0].reschedule_pending);
+    CHECK(objects.threads[threads[0].slot].runtime_flags == 0U);
+    CHECK(micros_scheduler_core_validate(&objects) == MICROS_KERNEL_OBJECT_OK);
+
+    /* Hart 0 traps on SSIP (still with remaining quantum > 0!) -> must immediately preempt to thread[1]! */
+    CHECK(
+        micros_scheduler_account_user_trap(&objects, harts[0], 1200ULL)
+            == MICROS_KERNEL_OBJECT_OK
+    );
+    CHECK(objects.threads[threads[0].slot].remaining_counter_ticks > 0U);
+    CHECK(micros_hart_plan_user_return(&objects, harts[0], &plan) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(plan.selected.slot == threads[1].slot && plan.selected.generation == threads[1].generation);
+    micros_scheduler_apply_return_plan(&objects, &plan);
+    CHECK(!objects.harts[0].reschedule_pending);
+    CHECK(objects.harts[0].current_thread.slot == threads[1].slot);
+    CHECK(micros_scheduler_core_validate(&objects) == MICROS_KERNEL_OBJECT_OK);
+    return 0;
+}
+
 int main(void)
 {
     if (test_ticket_lock_stress() != 0) return 1;
     if (test_other_harts_mask() != 0) return 1;
     if (test_work_stealing_and_idle_selection() != 0) return 1;
     if (test_fdt_cpus_discovery() != 0) return 1;
+    if (test_cross_hart_priority_preemption() != 0) return 1;
     return 0;
 }

@@ -176,6 +176,14 @@ void micros_smp_initialize(
     }
 
     /*
+     * On QEMU virt, PLIC Context 1 routes external interrupts to hardware
+     * hart 0 S-mode. Fail explicitly if hart 0 was omitted or disabled in FDT.
+     */
+    if ((__atomic_load_n(&smp_online_hart_id_mask, __ATOMIC_ACQUIRE) & UINT64_C(1)) == 0U) {
+        MICROS_PANIC(boot_hart_id, "smp-hart0-missing");
+    }
+
+    /*
      * OpenSBI warm-initializes each secondary hart's PLIC context during
      * sbi_hart_start(). If the boot hart was not hart 0, starting hart 0
      * resets PLIC context 1's threshold register, so re-initialize PLIC
@@ -546,6 +554,24 @@ void micros_smp_tlb_shootdown_page(uint64_t virtual_address)
     }
 }
 
+void micros_smp_icache_shootdown_all(void)
+{
+    const struct micros_hart *self;
+    uint64_t other_mask;
+
+    if (!micros_smp_is_active()) {
+        return;
+    }
+    self = micros_kernel_object_runtime_current_hart();
+    other_mask = micros_smp_other_harts_mask(
+        micros_smp_online_hart_id_mask(),
+        self != NULL ? self->hardware_id : 0U
+    );
+    if (other_mask != 0U) {
+        (void)sbi_remote_fence_i(other_mask, 0U);
+    }
+}
+
 void micros_riscv_publish_page_table(void)
 {
     micros_riscv_local_sfence_vma();
@@ -556,6 +582,12 @@ void micros_riscv_publish_page_table_address(uint64_t virtual_address)
 {
     micros_riscv_local_sfence_vma_address(virtual_address);
     micros_smp_tlb_shootdown_page(virtual_address);
+}
+
+void micros_riscv_publish_instructions(void)
+{
+    __asm__ volatile("fence.i" ::: "memory");
+    micros_smp_icache_shootdown_all();
 }
 
 static bool thread_is_pending_vm_commit(struct micros_thread_handle thread)
@@ -602,27 +634,31 @@ bool micros_smp_thread_is_quiesced(struct micros_thread_handle thread)
     return thread_is_pending_vm_commit(thread);
 }
 
-bool micros_smp_quiesce_thread(
+enum micros_smp_quiesce_result micros_smp_quiesce_thread(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     const struct micros_hart *current_hart
 )
 {
+    uint64_t deadline;
+
     if (
         !micros_smp_is_active()
         || objects == NULL
         || thread.generation == 0U
         || thread.slot >= MICROS_THREAD_CAPACITY
     ) {
-        return false;
+        return MICROS_SMP_QUIESCE_NOT_NEEDED;
     }
-    if (smp_quiesce_refcount[thread.slot] < UINT8_MAX) {
-        ++smp_quiesce_refcount[thread.slot];
+    if (smp_quiesce_refcount[thread.slot] == UINT8_MAX) {
+        return MICROS_SMP_QUIESCE_TIMEOUT;
     }
+    ++smp_quiesce_refcount[thread.slot];
     smp_quiesce_bitmap[thread.slot / 64U] |=
         UINT64_C(1) << (thread.slot % 64U);
 
-    for (uint32_t attempt = 0U; attempt < 200000U; ++attempt) {
+    deadline = riscv_read_time() + UINT64_C(50000000);
+    for (;;) {
         struct micros_hart *running_hart = NULL;
 
         for (size_t i = 0; i < MICROS_HART_CAPACITY; ++i) {
@@ -640,7 +676,15 @@ bool micros_smp_quiesce_thread(
             }
         }
         if (running_hart == NULL) {
-            return true;
+            return MICROS_SMP_QUIESCE_ACTIVE;
+        }
+        if (riscv_read_time() >= deadline) {
+            --smp_quiesce_refcount[thread.slot];
+            if (smp_quiesce_refcount[thread.slot] == 0U) {
+                smp_quiesce_bitmap[thread.slot / 64U] &=
+                    ~(UINT64_C(1) << (thread.slot % 64U));
+            }
+            return MICROS_SMP_QUIESCE_TIMEOUT;
         }
         running_hart->reschedule_pending = true;
         if (running_hart->hardware_id < 64U) {
@@ -654,10 +698,9 @@ bool micros_smp_quiesce_thread(
         }
         micros_smp_kernel_lock_acquire();
     }
-    return true;
 }
 
-bool micros_smp_quiesce_endpoint(
+enum micros_smp_quiesce_result micros_smp_quiesce_endpoint(
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     uint32_t endpoint,
@@ -667,12 +710,13 @@ bool micros_smp_quiesce_endpoint(
 {
     const struct micros_endpoint_record *record;
     const struct micros_process *process;
+    enum micros_smp_quiesce_result result;
 
     if (quiesced_out != NULL) {
         *quiesced_out = (struct micros_thread_handle){0, 0};
     }
     if (!micros_smp_is_active() || objects == NULL || registry == NULL) {
-        return false;
+        return MICROS_SMP_QUIESCE_NOT_NEEDED;
     }
     if (
         micros_endpoint_resolve_active(registry, objects, endpoint, &record)
@@ -681,15 +725,13 @@ bool micros_smp_quiesce_endpoint(
             != MICROS_KERNEL_OBJECT_OK
         || process->sole_thread.generation == 0U
     ) {
-        return false;
+        return MICROS_SMP_QUIESCE_NOT_NEEDED;
     }
-    if (!micros_smp_quiesce_thread(objects, process->sole_thread, current_hart)) {
-        return false;
-    }
-    if (quiesced_out != NULL) {
+    result = micros_smp_quiesce_thread(objects, process->sole_thread, current_hart);
+    if (result == MICROS_SMP_QUIESCE_ACTIVE && quiesced_out != NULL) {
         *quiesced_out = process->sole_thread;
     }
-    return true;
+    return result;
 }
 
 void micros_smp_unquiesce_thread(

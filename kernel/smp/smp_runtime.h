@@ -54,14 +54,21 @@ void micros_smp_dispatch_pending_work(
 
 void micros_smp_tlb_shootdown_all(void);
 void micros_smp_tlb_shootdown_page(uint64_t virtual_address);
+void micros_smp_icache_shootdown_all(void);
+
+enum micros_smp_quiesce_result {
+    MICROS_SMP_QUIESCE_NOT_NEEDED = 0,
+    MICROS_SMP_QUIESCE_ACTIVE,
+    MICROS_SMP_QUIESCE_TIMEOUT,
+};
 
 bool micros_smp_thread_is_quiesced(struct micros_thread_handle thread);
-bool micros_smp_quiesce_thread(
+enum micros_smp_quiesce_result micros_smp_quiesce_thread(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     const struct micros_hart *current_hart
 );
-bool micros_smp_quiesce_endpoint(
+enum micros_smp_quiesce_result micros_smp_quiesce_endpoint(
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     uint32_t endpoint,

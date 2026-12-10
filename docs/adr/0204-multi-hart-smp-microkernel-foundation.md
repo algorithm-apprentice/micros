@@ -45,10 +45,11 @@ and brings up all discovered secondary harts (up to `MICROS_HART_CAPACITY = 8`)
 on `-smp 2..8`:
 
 1. **FDT `/cpus` Hart Discovery**:
-   - Extend `include/micros/fdt.h` and `kernel/platform/fdt.c` with
-     `micros_fdt_parse_cpus()` scanning `/cpus/cpu@*` nodes (`device_type =
+   - Extend `include/micros/fdt.h` and `kernel/platform/fdt.c` so
+     `micros_fdt_parse_memory_map()` scans `/cpus/cpu@*` nodes (`device_type =
      "cpu"`, `reg`, optional `status != "disabled"`), deduplicating hardware
-     hart IDs, and returning up to `MICROS_HART_CAPACITY` harts.
+     hart IDs, and populates `cpu_count` and `cpu_hart_ids[MICROS_FDT_MAX_CPUS]`
+     (up to `MICROS_HART_CAPACITY`).
    - On `-smp 1`, `max_harts` remains `1`, preserving exact `MICROS_OBJECTS_READY`
      compatibility across all existing single-hart tests. On `-smp N` (`N > 1`),
      `max_harts = N` and all secondary harts are registered in `kernel_objects`
@@ -58,8 +59,10 @@ on `-smp 2..8`:
    - Extend `arch/riscv64/platform.h` and `arch/riscv64/sbi.c` with:
      - `sbi_hart_start(hartid, start_addr, opaque)` (`SBI_EXT_HSM = 0x48534d`)
      - `sbi_send_ipi(hart_mask, hart_mask_base)` (`SBI_EXT_IPI = 0x735049`)
+     - `sbi_remote_fence_i(hart_mask, hart_mask_base)`
+       (`SBI_EXT_RFENCE = 0x52464e43`, FID `0`)
      - `sbi_remote_sfence_vma(hart_mask, hart_mask_base, start_addr, size)`
-       (`SBI_EXT_RFENCE = 0x52464e43`)
+       (`SBI_EXT_RFENCE = 0x52464e43`, FID `1`)
    - Add `micros_secondary_hart_entry` in `arch/riscv64/boot.S` which loads the
      per-hart primary stack, activates the shared kernel Sv39 `satp`, and enters
      `micros_smp_secondary_main(hart_id, hart_ptr)` to install per-hart `stvec`/
@@ -108,8 +111,13 @@ on `-smp 2..8`:
      updating `thread->scheduler_hart` cleanly under `micros_smp_kernel_lock`).
    - Whenever a thread becomes runnable while any other online hart is idle,
      kick an idle hart via `sbi_send_ipi()`.
-   - External PLIC interrupts remain routed to the boot hart (`context 1`) while
-     all harts handle local `STIP` timers and `SSIP` IPIs.
+   - External PLIC interrupts remain routed to hardware hart 0 S-mode
+     (PLIC context 1, verified online during SMP initialization, with PLIC
+     re-initialized after OpenSBI secondary-hart warm init and `sie.SEIE`
+     synced across harts), while all harts handle local `STIP` timers and
+     `SSIP` IPIs.
+   - Executable code writes broadcast remote I-cache synchronization via
+     `micros_riscv_publish_instructions()` (`fence.i` + `sbi_remote_fence_i`).
    - Propagate the live online hart count to user space (`struct micros_load_info`
      / `sysconf(_SC_NPROCESSORS_CONF)` and `sysconf(_SC_NPROCESSORS_ONLN)`).
 
