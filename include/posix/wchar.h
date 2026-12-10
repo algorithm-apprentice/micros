@@ -1,6 +1,7 @@
 #ifndef _MICROS_POSIX_WCHAR_H
 #define _MICROS_POSIX_WCHAR_H
 
+#include <locale.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -81,9 +82,18 @@ wchar_t *wcsncat(wchar_t *restrict ws1, const wchar_t *restrict ws2, size_t n);
 int wcscmp(const wchar_t *ws1, const wchar_t *ws2);
 int wcsncmp(const wchar_t *ws1, const wchar_t *ws2, size_t n);
 int wcscoll(const wchar_t *ws1, const wchar_t *ws2);
+int wcscoll_l(const wchar_t *ws1, const wchar_t *ws2, locale_t locale);
 size_t wcsxfrm(wchar_t *restrict ws1, const wchar_t *restrict ws2, size_t n);
+size_t wcsxfrm_l(
+    wchar_t *restrict ws1,
+    const wchar_t *restrict ws2,
+    size_t n,
+    locale_t locale
+);
 int wcscasecmp(const wchar_t *ws1, const wchar_t *ws2);
+int wcscasecmp_l(const wchar_t *ws1, const wchar_t *ws2, locale_t locale);
 int wcsncasecmp(const wchar_t *ws1, const wchar_t *ws2, size_t n);
+int wcsncasecmp_l(const wchar_t *ws1, const wchar_t *ws2, size_t n, locale_t locale);
 wchar_t *wcschr(const wchar_t *ws, wchar_t wc);
 wchar_t *wcsrchr(const wchar_t *ws, wchar_t wc);
 wchar_t *wcsstr(const wchar_t *restrict ws1, const wchar_t *restrict ws2);
@@ -126,6 +136,41 @@ int swprintf(
     const wchar_t *restrict format,
     ...
 );
+int vfwprintf(
+    FILE *restrict stream,
+    const wchar_t *restrict format,
+    va_list arg
+);
+int fwprintf(
+    FILE *restrict stream,
+    const wchar_t *restrict format,
+    ...
+);
+int vwprintf(const wchar_t *restrict format, va_list arg);
+int wprintf(const wchar_t *restrict format, ...);
+int vfwscanf(
+    FILE *restrict stream,
+    const wchar_t *restrict format,
+    va_list arg
+);
+int fwscanf(
+    FILE *restrict stream,
+    const wchar_t *restrict format,
+    ...
+);
+int vwscanf(const wchar_t *restrict format, va_list arg);
+int wscanf(const wchar_t *restrict format, ...);
+int vswscanf(
+    const wchar_t *restrict ws,
+    const wchar_t *restrict format,
+    va_list arg
+);
+int swscanf(
+    const wchar_t *restrict ws,
+    const wchar_t *restrict format,
+    ...
+);
+FILE *open_wmemstream(wchar_t **bufp, size_t *sizep);
 size_t wcsftime(
     wchar_t *restrict wcs,
     size_t maxsize,

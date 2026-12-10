@@ -4137,6 +4137,8 @@ if(
             lib/posix/posix_memstream.c
             lib/posix/posix_scanf_core.c
             lib/posix/posix_scanf.c
+            lib/posix/posix_wstdio_core.c
+            lib/posix/posix_wstdio.c
             lib/posix/posix_system.c
             lib/posix/posix_aio_core.c
             lib/posix/posix_aio.c

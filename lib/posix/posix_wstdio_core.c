@@ -1102,9 +1102,28 @@ struct ws_alloc_slot {
 };
 
 struct ws_alloc_list {
-    struct ws_alloc_slot items[WS_MAX_POS];
+    struct ws_alloc_slot *items;
     size_t count;
+    size_t cap;
 };
+
+static bool ws_alloc_record(struct ws_alloc_list *allocs, void **slot, void *ptr)
+{
+    if (allocs->count == allocs->cap) {
+        size_t ncap = allocs->cap == 0 ? 4U : allocs->cap * 2U;
+        struct ws_alloc_slot *ni = (struct ws_alloc_slot *)realloc(
+            allocs->items, ncap * sizeof(*ni)
+        );
+
+        if (ni == NULL) {
+            return false;
+        }
+        allocs->items = ni;
+        allocs->cap = ncap;
+    }
+    allocs->items[allocs->count++] = (struct ws_alloc_slot){.slot = slot, .ptr = ptr};
+    return true;
+}
 
 static bool ws_is_space(int64_t wc, bool utf8)
 {
@@ -1519,7 +1538,7 @@ static void ws_signed_bounds(enum ws_arg_kind kind, int64_t *min_out, int64_t *m
     }
 }
 
-static enum ws_status ws_scan_int(
+static __attribute__((noinline)) enum ws_status ws_scan_int(
     struct ws_in *in,
     const struct ws_spec *sp,
     enum ws_arg_kind kind,
@@ -1742,7 +1761,7 @@ static bool ws_tok_push(struct ws_tok *t, char ch)
     return true;
 }
 
-static enum ws_status ws_scan_float(
+static __attribute__((noinline)) enum ws_status ws_scan_float(
     struct ws_in *in,
     const struct ws_spec *sp,
     enum ws_arg_kind kind,
@@ -2146,7 +2165,7 @@ static bool ws_grow_wchars(wchar_t **buf, size_t *cap, size_t need)
     return true;
 }
 
-static enum ws_status ws_scan_chars(
+static __attribute__((noinline)) enum ws_status ws_scan_chars(
     struct ws_in *in,
     const struct ws_spec *sp,
     union ws_arg arg,
@@ -2238,12 +2257,11 @@ static enum ws_status ws_scan_chars(
                 }
             }
             if (sp->alloc_m) {
-                *arg.p_wcharpp = wc_alloc;
-                if (allocs->count < WS_MAX_POS) {
-                    allocs->items[allocs->count++] = (struct ws_alloc_slot){
-                        .slot = (void **)arg.p_wcharpp, .ptr = wc_alloc,
-                    };
+                if (!ws_alloc_record(allocs, (void **)arg.p_wcharpp, wc_alloc)) {
+                    free(wc_alloc);
+                    return WS_MEM_FAIL;
                 }
+                *arg.p_wcharpp = wc_alloc;
             }
         } else {
             if (!is_c) {
@@ -2254,12 +2272,11 @@ static enum ws_status ws_scan_chars(
                 }
             }
             if (sp->alloc_m) {
-                *arg.p_charpp = mb_alloc;
-                if (allocs->count < WS_MAX_POS) {
-                    allocs->items[allocs->count++] = (struct ws_alloc_slot){
-                        .slot = (void **)arg.p_charpp, .ptr = mb_alloc,
-                    };
+                if (!ws_alloc_record(allocs, (void **)arg.p_charpp, mb_alloc)) {
+                    free(mb_alloc);
+                    return WS_MEM_FAIL;
                 }
+                *arg.p_charpp = mb_alloc;
             }
         }
     }
@@ -2274,7 +2291,10 @@ static void ws_free_allocs(struct ws_alloc_list *allocs)
             *allocs->items[i].slot = NULL;
         }
     }
+    free(allocs->items);
+    allocs->items = NULL;
     allocs->count = 0;
+    allocs->cap = 0;
 }
 
 int micros_wscanf_run(
@@ -2320,6 +2340,7 @@ int micros_wscanf_run(
             int64_t wc = ws_getwc(&in);
 
             if (wc == WS_WEOF) {
+                free(allocs.items);
                 va_end(ap_copy);
                 free(pos_args);
                 return any_conversion ? assigned : -1;
@@ -2353,6 +2374,7 @@ int micros_wscanf_run(
                 ws_skip_ws(&in);
                 wc = ws_getwc(&in);
                 if (wc == WS_WEOF) {
+                    free(allocs.items);
                     va_end(ap_copy);
                     free(pos_args);
                     return any_conversion ? assigned : -1;
@@ -2401,6 +2423,7 @@ int micros_wscanf_run(
                     ++assigned;
                 }
             } else if (st == WS_INPUT_FAIL) {
+                free(allocs.items);
                 va_end(ap_copy);
                 free(pos_args);
                 return any_conversion ? assigned : -1;
@@ -2412,6 +2435,7 @@ int micros_wscanf_run(
                 return -1;
             } else if (st == WS_ILSEQ_FAIL) {
                 if (err_out != NULL) *err_out = EILSEQ;
+                free(allocs.items);
                 va_end(ap_copy);
                 free(pos_args);
                 return any_conversion ? assigned : -1;
@@ -2421,6 +2445,7 @@ int micros_wscanf_run(
         }
     }
 
+    free(allocs.items);
     va_end(ap_copy);
     free(pos_args);
     return assigned;
