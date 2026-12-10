@@ -102,17 +102,21 @@ static int test_mo_le_be_and_plural(void)
         CHECK(r != NULL && strcmp(r, "bonjour") == 0);
         r = micros_mo_lookup(db, "bye", 3, NULL);
         CHECK(r != NULL && strcmp(r, "salut") == 0);
-        CHECK(micros_mo_lookup(db, "file", 4, NULL) == NULL); /* singular key != plural key */
+        /* Primary key matches plural entry (returns msgstr[0]) */
+        r = micros_mo_lookup(db, "file", 4, NULL);
+        CHECK(r != NULL && strcmp(r, "f_one") == 0);
         CHECK(micros_mo_lookup(db, "missing", 7, NULL) == NULL);
 
-        /* Slavic 3-form plural verification */
+        /* Slavic 3-form plural verification (including differing msgid2 & singular fallback) */
         CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 1), "f_one") == 0);
         CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 21), "f_one") == 0);
-        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 2), "f_few") == 0);
+        CHECK(strcmp(micros_mo_lookup_plural(db, "file", "DIFFERENT_PLURAL", 2), "f_few") == 0);
         CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 24), "f_few") == 0);
         CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 0), "f_many") == 0);
         CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 11), "f_many") == 0);
         CHECK(strcmp(micros_mo_lookup_plural(db, "file", "files", 14), "f_many") == 0);
+        CHECK(strcmp(micros_mo_lookup_plural(db, "hello", "hellos", 1), "bonjour") == 0);
+        CHECK(micros_mo_lookup_plural(db, "", "x", 1) == NULL);
         CHECK(micros_mo_lookup_plural(db, "cat", "cats", 2) == NULL);
         micros_mo_free(db);
     }
@@ -164,10 +168,10 @@ static int test_plural_eval_edge_cases(void)
     CHECK(micros_mo_plural_eval("n / 0 + n % 0 + !0", 5, &ok) == 1U && ok);
     CHECK(micros_mo_plural_eval("((n + 2) * 3 - 4) / 2", 4, &ok) == 7U && ok);
     CHECK(micros_mo_plural_eval("1 ? 0 ? 10 : 20 : 30", 0, &ok) == 20U && ok);
-    /* Malformed & overly nested expressions fail closed without crashing */
+    /* Malformed & overly nested expressions (> MO_PLURAL_DEPTH_MAX=16) fail closed */
     (void)micros_mo_plural_eval("n +", 1, &ok);
     CHECK(!ok);
-    (void)micros_mo_plural_eval("((((((((((((((((((((((((((((((((((((1))))))))))))))))))))))))))))))))))))", 1, &ok);
+    (void)micros_mo_plural_eval("((((((((((((((((((1))))))))))))))))))", 1, &ok);
     CHECK(!ok);
     return 0;
 }

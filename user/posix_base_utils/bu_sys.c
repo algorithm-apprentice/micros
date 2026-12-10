@@ -372,7 +372,7 @@ int bu_cmd_stty(int argc, char **argv)
 
 /* ==================== nohup / nice / renice / timeout / kill ==================== */
 
-static const struct { const char *name; int num; } sys_sigs[] = {
+static const struct { char name[5]; uint8_t num; } sys_sigs[] = {
     {"HUP", SIGHUP}, {"INT", SIGINT}, {"QUIT", SIGQUIT}, {"ILL", SIGILL},
     {"ABRT", SIGABRT}, {"FPE", SIGFPE}, {"KILL", SIGKILL}, {"SEGV", SIGSEGV},
     {"PIPE", SIGPIPE}, {"ALRM", SIGALRM}, {"TERM", SIGTERM},
@@ -827,6 +827,19 @@ int bu_cmd_du(int argc, char **argv)
 
 /* ==================== getconf ==================== */
 
+static int getconf_lookup(const char *names, const uint16_t *ids, size_t count, const char *key)
+{
+    const char *p = names;
+
+    for (size_t k = 0; k < count; ++k) {
+        if (strcmp(key, p) == 0) {
+            return (int)ids[k];
+        }
+        p += strlen(p) + 1U;
+    }
+    return -1;
+}
+
 int bu_cmd_getconf(int argc, char **argv)
 {
     int i = 1;
@@ -834,61 +847,96 @@ int bu_cmd_getconf(int argc, char **argv)
     if (i >= argc) return 1;
     const char *name = argv[i];
     const char *path = (i + 1 < argc) ? argv[i + 1] : NULL;
+    const char *norm = (name[0] == '_' && strncmp(name + 1, "POSIX", 5) == 0) ? (name + 1) : name;
 
-    if (strcmp(name, "PATH") == 0) {
-        (void)puts("/bin:/usr/bin");
+    if (path != NULL) {
+        static const char pc_names[] =
+            "LINK_MAX\0MAX_CANON\0MAX_INPUT\0NAME_MAX\0PATH_MAX\0PIPE_BUF\0"
+            "POSIX_CHOWN_RESTRICTED\0POSIX_NO_TRUNC\0";
+        static const uint16_t pc_ids[] = {
+            _PC_LINK_MAX, _PC_MAX_CANON, _PC_MAX_INPUT, _PC_NAME_MAX,
+            _PC_PATH_MAX, _PC_PIPE_BUF, _PC_CHOWN_RESTRICTED, _PC_NO_TRUNC,
+        };
+        int id = getconf_lookup(pc_names, pc_ids, sizeof(pc_ids) / sizeof(pc_ids[0]), norm);
+        if (id < 0) return 1;
+        errno = 0;
+        long v = pathconf(path, id);
+        if (v < 0) {
+            if (errno != 0) return 1;
+            (void)puts("undefined");
+        } else {
+            (void)printf("%ld\n", v);
+        }
         (void)fflush(stdout);
         return 0;
     }
-    static const struct { const char *name; int id; } sc_tab[] = {
-        {"_POSIX_VERSION", _SC_VERSION},
-        {"POSIX_VERSION", _SC_VERSION},
-        {"PAGESIZE", _SC_PAGESIZE},
-        {"PAGE_SIZE", _SC_PAGESIZE},
-        {"CLK_TCK", _SC_CLK_TCK},
-        {"OPEN_MAX", _SC_OPEN_MAX},
-        {"ARG_MAX", _SC_ARG_MAX},
-        {"CHILD_MAX", _SC_CHILD_MAX},
-        {"LINE_MAX", _SC_LINE_MAX},
-        {"NGROUPS_MAX", _SC_NGROUPS_MAX},
-        {"_POSIX_THREADS", _SC_THREADS},
-        {"_POSIX_TIMERS", _SC_TIMERS},
-        {"_POSIX_ASYNCHRONOUS_IO", _SC_ASYNCHRONOUS_IO},
-        {"_POSIX_THREAD_SAFE_FUNCTIONS", _SC_THREAD_SAFE_FUNCTIONS},
-        {"_POSIX_MESSAGE_PASSING", _SC_MESSAGE_PASSING},
-        {"_POSIX_REALTIME_SIGNALS", _SC_REALTIME_SIGNALS},
-        {"_POSIX_SEMAPHORES", _SC_SEMAPHORES},
-        {"_POSIX_SHELL", _SC_SHELL},
-        {"POSIX2_VERSION", _SC_2_VERSION},
-    };
-    if (path != NULL) {
-        static const struct { const char *name; int id; } pc_tab[] = {
-            {"LINK_MAX", _PC_LINK_MAX}, {"MAX_CANON", _PC_MAX_CANON},
-            {"MAX_INPUT", _PC_MAX_INPUT}, {"NAME_MAX", _PC_NAME_MAX},
-            {"PATH_MAX", _PC_PATH_MAX}, {"PIPE_BUF", _PC_PIPE_BUF},
-            {"_POSIX_CHOWN_RESTRICTED", _PC_CHOWN_RESTRICTED},
-            {"_POSIX_NO_TRUNC", _PC_NO_TRUNC},
+    {
+        static const char cs_names[] =
+            "PATH\0"
+#ifdef _CS_POSIX_V8_WIDTH_RESTRICTED_ENVS
+            "POSIX_V8_WIDTH_RESTRICTED_ENVS\0V8_ENV\0"
+            "POSIX_V8_LP64_OFF64_CFLAGS\0POSIX_V8_LP64_OFF64_LDFLAGS\0POSIX_V8_LP64_OFF64_LIBS\0"
+            "POSIX_V8_LPBIG_OFFBIG_CFLAGS\0POSIX_V8_LPBIG_OFFBIG_LDFLAGS\0POSIX_V8_LPBIG_OFFBIG_LIBS\0"
+            "POSIX_V8_ILP32_OFF32_CFLAGS\0POSIX_V8_ILP32_OFF32_LDFLAGS\0POSIX_V8_ILP32_OFF32_LIBS\0"
+            "POSIX_V8_ILP32_OFFBIG_CFLAGS\0POSIX_V8_ILP32_OFFBIG_LDFLAGS\0POSIX_V8_ILP32_OFFBIG_LIBS\0"
+            "POSIX_V8_THREADS_CFLAGS\0POSIX_V8_THREADS_LDFLAGS\0"
+#endif
+        ;
+        static const uint16_t cs_ids[] = {
+            _CS_PATH,
+#ifdef _CS_POSIX_V8_WIDTH_RESTRICTED_ENVS
+            _CS_POSIX_V8_WIDTH_RESTRICTED_ENVS, _CS_V8_ENV,
+            _CS_POSIX_V8_LP64_OFF64_CFLAGS, _CS_POSIX_V8_LP64_OFF64_LDFLAGS, _CS_POSIX_V8_LP64_OFF64_LIBS,
+            _CS_POSIX_V8_LPBIG_OFFBIG_CFLAGS, _CS_POSIX_V8_LPBIG_OFFBIG_LDFLAGS, _CS_POSIX_V8_LPBIG_OFFBIG_LIBS,
+            _CS_POSIX_V8_ILP32_OFF32_CFLAGS, _CS_POSIX_V8_ILP32_OFF32_LDFLAGS, _CS_POSIX_V8_ILP32_OFF32_LIBS,
+            _CS_POSIX_V8_ILP32_OFFBIG_CFLAGS, _CS_POSIX_V8_ILP32_OFFBIG_LDFLAGS, _CS_POSIX_V8_ILP32_OFFBIG_LIBS,
+            _CS_POSIX_V8_THREADS_CFLAGS, _CS_POSIX_V8_THREADS_LDFLAGS,
+#endif
         };
-        for (size_t k = 0; k < sizeof(pc_tab) / sizeof(pc_tab[0]); ++k) {
-            if (strcmp(name, pc_tab[k].name) == 0) {
-                errno = 0;
-                long v = pathconf(path, pc_tab[k].id);
-                if (v < 0) {
-                    if (errno != 0) return 1;
-                    (void)puts("undefined");
-                } else {
-                    (void)printf("%ld\n", v);
-                }
-                (void)fflush(stdout);
-                return 0;
-            }
-        }
-        return 1;
-    }
-    for (size_t k = 0; k < sizeof(sc_tab) / sizeof(sc_tab[0]); ++k) {
-        if (strcmp(name, sc_tab[k].name) == 0) {
+        int cid = getconf_lookup(cs_names, cs_ids, sizeof(cs_ids) / sizeof(cs_ids[0]), name);
+        if (cid >= 0) {
+            char cbuf[128];
+            size_t n;
+
             errno = 0;
-            long v = sysconf(sc_tab[k].id);
+            n = confstr(cid, cbuf, sizeof(cbuf));
+            if (n == 0) {
+                if (errno != 0) return 1;
+                (void)puts("undefined");
+            } else {
+                (void)puts(cbuf);
+            }
+            (void)fflush(stdout);
+            return 0;
+        }
+    }
+    {
+        static const char sc_names[] =
+            "POSIX_VERSION\0PAGESIZE\0PAGE_SIZE\0CLK_TCK\0OPEN_MAX\0ARG_MAX\0"
+            "CHILD_MAX\0LINE_MAX\0NGROUPS_MAX\0POSIX_THREADS\0POSIX_TIMERS\0"
+            "POSIX_ASYNCHRONOUS_IO\0POSIX_THREAD_SAFE_FUNCTIONS\0"
+            "POSIX_MESSAGE_PASSING\0POSIX_REALTIME_SIGNALS\0POSIX_SEMAPHORES\0"
+            "POSIX_SHELL\0POSIX2_VERSION\0"
+#ifdef _SC_V8_LP64_OFF64
+            "POSIX_V8_LP64_OFF64\0POSIX_V8_LPBIG_OFFBIG\0"
+            "POSIX_V8_ILP32_OFF32\0POSIX_V8_ILP32_OFFBIG\0"
+#endif
+        ;
+        static const uint16_t sc_ids[] = {
+            _SC_VERSION, _SC_PAGESIZE, _SC_PAGESIZE, _SC_CLK_TCK, _SC_OPEN_MAX, _SC_ARG_MAX,
+            _SC_CHILD_MAX, _SC_LINE_MAX, _SC_NGROUPS_MAX, _SC_THREADS, _SC_TIMERS,
+            _SC_ASYNCHRONOUS_IO, _SC_THREAD_SAFE_FUNCTIONS,
+            _SC_MESSAGE_PASSING, _SC_REALTIME_SIGNALS, _SC_SEMAPHORES,
+            _SC_SHELL, _SC_2_VERSION,
+#ifdef _SC_V8_LP64_OFF64
+            _SC_V8_LP64_OFF64, _SC_V8_LPBIG_OFFBIG,
+            _SC_V8_ILP32_OFF32, _SC_V8_ILP32_OFFBIG,
+#endif
+        };
+        int sid = getconf_lookup(sc_names, sc_ids, sizeof(sc_ids) / sizeof(sc_ids[0]), norm);
+        if (sid >= 0) {
+            errno = 0;
+            long v = sysconf(sid);
             if (v < 0) {
                 if (errno != 0) return 1;
                 (void)puts("undefined");

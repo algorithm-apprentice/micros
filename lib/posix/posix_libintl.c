@@ -15,8 +15,6 @@
 #include <unistd.h>
 
 enum {
-    LI_MAX_BINDINGS = 16,
-    LI_MAX_CACHE = 8,
     LI_MAX_MO_BYTES = 65536,
 };
 
@@ -29,15 +27,17 @@ struct li_binding {
 struct li_cache_entry {
     char *path;
     struct micros_mo_db *db;
-    uint64_t stamp;
 };
 
 static char *li_cur_domain;
 static char li_default_domain[] = "messages";
 static char li_default_dir[] = "/usr/share/locale";
-static struct li_binding li_bindings[LI_MAX_BINDINGS];
-static struct li_cache_entry li_cache[LI_MAX_CACHE];
-static uint64_t li_cache_clock;
+static struct li_binding *li_bindings;
+static size_t li_binding_count;
+static size_t li_binding_cap;
+static struct li_cache_entry *li_cache;
+static size_t li_cache_count;
+static size_t li_cache_cap;
 
 static char *li_dup_str(const char *s)
 {
@@ -52,36 +52,44 @@ static char *li_dup_str(const char *s)
 
 static struct li_binding *li_find_binding(const char *domain, bool create)
 {
-    struct li_binding *empty = NULL;
-
-    for (size_t i = 0; i < LI_MAX_BINDINGS; ++i) {
-        if (li_bindings[i].domain != NULL) {
-            if (strcmp(li_bindings[i].domain, domain) == 0) {
-                return &li_bindings[i];
-            }
-        } else if (empty == NULL) {
-            empty = &li_bindings[i];
+    for (size_t i = 0; i < li_binding_count; ++i) {
+        if (strcmp(li_bindings[i].domain, domain) == 0) {
+            return &li_bindings[i];
         }
     }
-    if (!create || empty == NULL) {
+    if (!create) {
         return NULL;
     }
-    empty->domain = li_dup_str(domain);
-    if (empty->domain == NULL) {
-        return NULL;
+    if (li_binding_count == li_binding_cap) {
+        size_t ncap = li_binding_cap == 0 ? 8U : li_binding_cap * 2U;
+        struct li_binding *nb = (struct li_binding *)realloc(li_bindings, ncap * sizeof(*nb));
+
+        if (nb == NULL) {
+            return NULL;
+        }
+        li_bindings = nb;
+        li_binding_cap = ncap;
     }
-    return empty;
+    {
+        char *dom_copy = li_dup_str(domain);
+
+        if (dom_copy == NULL) {
+            return NULL;
+        }
+        li_bindings[li_binding_count].domain = dom_copy;
+        li_bindings[li_binding_count].dirname = NULL;
+        li_bindings[li_binding_count].codeset = NULL;
+        return &li_bindings[li_binding_count++];
+    }
 }
 
 static void li_cache_invalidate_all(void)
 {
-    for (size_t i = 0; i < LI_MAX_CACHE; ++i) {
+    for (size_t i = 0; i < li_cache_count; ++i) {
         free(li_cache[i].path);
         micros_mo_free(li_cache[i].db);
-        li_cache[i].path = NULL;
-        li_cache[i].db = NULL;
-        li_cache[i].stamp = 0;
     }
+    li_cache_count = 0;
 }
 
 char *textdomain(const char *domainname)
@@ -181,10 +189,19 @@ static const char *li_category_name(int category)
     }
 }
 
+static const struct micros_mo_db *li_cache_find(const char *path)
+{
+    for (size_t i = 0; i < li_cache_count; ++i) {
+        if (strcmp(li_cache[i].path, path) == 0) {
+            return li_cache[i].db;
+        }
+    }
+    return NULL;
+}
+
 static const struct micros_mo_db *li_load_mo(const char *path)
 {
-    size_t victim = 0;
-    uint64_t oldest = UINT64_MAX;
+    const struct micros_mo_db *existing = li_cache_find(path);
     int fd;
     uint8_t *buf = NULL;
     size_t len = 0;
@@ -192,18 +209,8 @@ static const struct micros_mo_db *li_load_mo(const char *path)
     struct micros_mo_db *db;
     char *path_copy;
 
-    for (size_t i = 0; i < LI_MAX_CACHE; ++i) {
-        if (li_cache[i].path != NULL && strcmp(li_cache[i].path, path) == 0) {
-            li_cache[i].stamp = ++li_cache_clock;
-            return li_cache[i].db;
-        }
-        if (li_cache[i].path == NULL) {
-            victim = i;
-            oldest = 0;
-        } else if (oldest > 0 && li_cache[i].stamp < oldest) {
-            oldest = li_cache[i].stamp;
-            victim = i;
-        }
+    if (existing != NULL) {
+        return existing;
     }
 
     fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -256,16 +263,33 @@ static const struct micros_mo_db *li_load_mo(const char *path)
     if (db == NULL) {
         return NULL;
     }
+    /* Re-check after blocking I/O in case another thread cached the same path. */
+    existing = li_cache_find(path);
+    if (existing != NULL) {
+        micros_mo_free(db);
+        return existing;
+    }
+    if (li_cache_count == li_cache_cap) {
+        size_t ncap = li_cache_cap == 0 ? 8U : li_cache_cap * 2U;
+        struct li_cache_entry *nc = (struct li_cache_entry *)realloc(
+            li_cache, ncap * sizeof(*nc)
+        );
+
+        if (nc == NULL) {
+            micros_mo_free(db);
+            return NULL;
+        }
+        li_cache = nc;
+        li_cache_cap = ncap;
+    }
     path_copy = li_dup_str(path);
     if (path_copy == NULL) {
         micros_mo_free(db);
         return NULL;
     }
-    free(li_cache[victim].path);
-    micros_mo_free(li_cache[victim].db);
-    li_cache[victim].path = path_copy;
-    li_cache[victim].db = db;
-    li_cache[victim].stamp = ++li_cache_clock;
+    li_cache[li_cache_count].path = path_copy;
+    li_cache[li_cache_count].db = db;
+    ++li_cache_count;
     return db;
 }
 
@@ -294,10 +318,10 @@ static const struct micros_mo_db *li_resolve_db(
             return NULL;
         }
         is_utf8 = (locale == LC_GLOBAL_LOCALE)
-            ? micros_posix_locale_is_utf8()
-            : micros_posix_locale_obj_is_utf8(locale);
+            ? micros_posix_locale_category_is_utf8(category)
+            : micros_posix_locale_obj_category_is_utf8(locale, category);
     } else {
-        is_utf8 = micros_posix_locale_is_utf8();
+        is_utf8 = micros_posix_locale_category_is_utf8(category);
     }
     /* Per POSIX.1-2024: "C"/"POSIX" locale does not translate messages. */
     if (!is_utf8) {

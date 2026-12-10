@@ -454,6 +454,13 @@ static void test_msg_utils(void)
             "msgid \"skip_fuzzy\"\n"
             "msgstr \"ignored\"\n"
             "\n"
+            "#, fuzzy\n"
+            "#~ msgid \"obsolete_old\"\n"
+            "#~ msgstr \"ancien\"\n"
+            "\n"
+            "msgid \"after_obsolete\"\n"
+            "msgstr \"preserved\"\n"
+            "\n"
             "msgid \"untranslated\"\n"
             "msgstr \"\"\n";
         EXPECT_TRUE(write(fpo, po, strlen(po)) == (ssize_t)strlen(po));
@@ -479,7 +486,9 @@ static void test_msg_utils(void)
                 EXPECT_TRUE(v != NULL && strcmp(v, "Fichier") == 0);
                 EXPECT_TRUE(micros_mo_lookup(db, "skip_fuzzy", 10, NULL) == NULL);
                 EXPECT_TRUE(micros_mo_lookup(db, "untranslated", 12, NULL) == NULL);
-                v = micros_mo_lookup_plural(db, "item", "items", 1);
+                v = micros_mo_lookup(db, "after_obsolete", 14, NULL);
+                EXPECT_TRUE(v != NULL && strcmp(v, "preserved") == 0);
+                v = micros_mo_lookup_plural(db, "item", "other_plural", 1);
                 EXPECT_TRUE(v != NULL && strcmp(v, "one_item") == 0);
                 v = micros_mo_lookup_plural(db, "item", "items", 3);
                 EXPECT_TRUE(v != NULL && strcmp(v, "few_items") == 0);
@@ -488,11 +497,20 @@ static void test_msg_utils(void)
                 micros_mo_free(db);
             }
         }
-        /* Duplicate msgid fails */
+        /* Duplicate msgid (singular/singular and singular/plural) fails */
         {
             char *av_dup[] = {"msgfmt", "-o", mo_path, "-", NULL};
             const char *dup_po = "msgid \"x\"\nmsgstr \"a\"\nmsgid \"x\"\nmsgstr \"b\"\n";
+            const char *dup_pl =
+                "msgid \"file\"\nmsgstr \"f1\"\n"
+                "msgid \"file\"\nmsgid_plural \"files\"\nmsgstr[0] \"f1\"\nmsgstr[1] \"f2\"\n";
             EXPECT_TRUE(run_io(lu_cmd_msgfmt, av_dup, 4, dup_po, out, sizeof(out)) != 0);
+            EXPECT_TRUE(run_io(lu_cmd_msgfmt, av_dup, 4, dup_pl, out, sizeof(out)) != 0);
+        }
+        /* Grouped short flags (-fv) work */
+        {
+            char *av_fv[] = {"msgfmt", "-fv", "-o", mo_path, po_path, NULL};
+            EXPECT_TRUE(run_io(lu_cmd_msgfmt, av_fv, 5, NULL, out, sizeof(out)) == 0);
         }
         (void)unlink(po_path);
         (void)unlink(mo_path);
@@ -508,7 +526,8 @@ static void test_msg_utils(void)
         EXPECT_TRUE(fc >= 0 && fex >= 0);
         const char *csrc =
             "#include \"ignored.h\"\n"
-            "/* NOTE: greeting */\n"
+            "/* NOTE: greeting\n"
+            "line two */\n"
             "const char *a = gettext(\"alpha \" \"beta\");\n"
             "const char *b = dgettext_l(\"dom\", \"delta\", loc);\n"
             "const char *c = ngettext(\"one\", \"many\", n);\n"
@@ -524,17 +543,26 @@ static void test_msg_utils(void)
             "xgettext", "-s", "-cNOTE:", "-kpgettext:1c,2", "-x", ex_path, "-o", "-", c_path, NULL
         };
         EXPECT_TRUE(run_io(lu_cmd_xgettext, av, 9, NULL, out, sizeof(out)) == 0);
-        EXPECT_TRUE(strstr(out, "#. NOTE: greeting\n") != NULL);
+        EXPECT_TRUE(strstr(out, "#. NOTE: greeting\n#. line two\n") != NULL);
         EXPECT_TRUE(strstr(out, "msgid \"alpha beta\"\nmsgstr \"\"\n") != NULL);
         EXPECT_TRUE(strstr(out, "msgid \"delta\"\nmsgstr \"\"\n") != NULL);
         EXPECT_TRUE(strstr(out, "msgid \"one\"\nmsgid_plural \"many\"\nmsgstr[0] \"\"\n") != NULL);
         EXPECT_TRUE(strstr(out, "msgctxt \"ctx\"\nmsgid \"save\"\nmsgstr \"\"\n") != NULL);
         EXPECT_TRUE(strstr(out, "excluded_msg") == NULL);
         EXPECT_TRUE(strstr(out, "ignored.h") == NULL);
-        /* Verify extracted .po is accepted by msgfmt */
+        /* Verify extracted .po (including multi-line comment) is accepted by msgfmt */
         {
             char *av_mf[] = {"msgfmt", "-o", "/dev/null", "-", NULL};
             EXPECT_TRUE(run_io(lu_cmd_msgfmt, av_mf, 4, out, out, sizeof(out)) == 0);
+        }
+        /* Bare -k clears defaults without consuming -o; grouped -as extracts all */
+        {
+            char *av_k[] = {"xgettext", "-k", "-o", "-", c_path, NULL};
+            EXPECT_TRUE(run_io(lu_cmd_xgettext, av_k, 5, NULL, out, sizeof(out)) == 0);
+            EXPECT_STR_EQ(out, "");
+            char *av_as[] = {"xgettext", "-as", "-o", "-", c_path, NULL};
+            EXPECT_TRUE(run_io(lu_cmd_xgettext, av_as, 5, NULL, out, sizeof(out)) == 0);
+            EXPECT_TRUE(strstr(out, "msgid \"alpha beta\"") != NULL);
         }
         (void)unlink(c_path);
         (void)unlink(ex_path);
@@ -554,8 +582,8 @@ static void test_msg_utils(void)
         EXPECT_TRUE(run_io(lu_cmd_gettext, av2, 4, NULL, out, sizeof(out)) == 0);
         EXPECT_STR_EQ(out, "one two\n");
 
-        char *av3[] = {"gettext", "-s", "-n", "raw", NULL};
-        EXPECT_TRUE(run_io(lu_cmd_gettext, av3, 4, NULL, out, sizeof(out)) == 0);
+        char *av3[] = {"gettext", "-sn", "raw", NULL};
+        EXPECT_TRUE(run_io(lu_cmd_gettext, av3, 3, NULL, out, sizeof(out)) == 0);
         EXPECT_STR_EQ(out, "raw");
 
         char *av4[] = {"ngettext", "1 file", "N files", "1", NULL};
@@ -568,6 +596,9 @@ static void test_msg_utils(void)
 
         char *av6[] = {"ngettext", "1 file", "N files", "bad", NULL};
         EXPECT_TRUE(run_io(lu_cmd_ngettext, av6, 4, NULL, out, sizeof(out)) != 0);
+
+        char *av7[] = {"ngettext", "1 file", "N files", " -1", NULL};
+        EXPECT_TRUE(run_io(lu_cmd_ngettext, av7, 4, NULL, out, sizeof(out)) != 0);
     }
 }
 

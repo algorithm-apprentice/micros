@@ -109,8 +109,9 @@ pass:
 
 - `micros` provides 67 public POSIX headers, 25 verified System Interfaces
   families, 26 complete claimed Option Groups (including `V8_LP64_OFF64` and
-  `V8_LPBIG_OFFBIG`), and 6 pure-POSIX shell/utility suites covering every
-  mandatory IEEE Std 1003.1-2024 Base interface and utility.
+  `V8_LPBIG_OFFBIG`), and 5 pure-POSIX shell/utility suites (`/bin/sh`,
+  `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`
+  covering every mandatory IEEE Std 1003.1-2024 Base interface and utility.
 - All new `<libintl.h>` and `<netdb.h>` runtime modules are `--gc-sections`
   isolated so existing static POSIX images remain within the 31-page and
   64-block RAMFS seed budgets.

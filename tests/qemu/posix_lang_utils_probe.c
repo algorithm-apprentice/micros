@@ -144,6 +144,9 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
             "msgid \"hello\"\n"
             "msgstr \"bonjour\"\n"
             "\n"
+            "msgid \"line1\\nline2\"\n"
+            "msgstr \"C:\\\\new\"\n"
+            "\n"
             "msgid \"item\"\n"
             "msgid_plural \"items\"\n"
             "msgstr[0] \"un\"\n"
@@ -160,7 +163,7 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
     }
     (void)unlink("/etc/demo.po");
 
-    /* Live gettext/ngettext utilities in C.UTF-8 vs C */
+    /* Live gettext/ngettext utilities in C.UTF-8, LC_MESSAGES-only, -e pre-lookup, and C */
     (void)setenv("TEXTDOMAIN", "demo", 1);
     (void)setenv("TEXTDOMAINDIR", "/etc/loc", 1);
     (void)setenv("LC_ALL", "C.UTF-8", 1);
@@ -168,6 +171,7 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
         char *av1[] = {"/bin/lutils", "gettext", "hello", NULL};
         char *av2[] = {"/bin/lutils", "ngettext", "item", "items", "3", NULL};
         char *av3[] = {"/bin/lutils", "ngettext", "item", "items", "11", NULL};
+        char *av4[] = {"/bin/lutils", "gettext", "-e", "line1\\nline2", NULL};
         if (run_cmd(av1, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "bonjour") != 0) {
             return fail("gt_utf8");
         }
@@ -177,7 +181,24 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
         if (run_cmd(av3, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "beaucoup") != 0) {
             return fail("ngt_many");
         }
+        /* -e expands escapes BEFORE lookup and emits translation backslash verbatim */
+        if (run_cmd(av4, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "C:\\new") != 0) {
+            return fail("gt_esc_prelookup");
+        }
     }
+    /* LC_MESSAGES-only env var translates without LC_ALL or LC_CTYPE */
+    (void)unsetenv("LC_ALL");
+    (void)unsetenv("LANG");
+    (void)setenv("LC_CTYPE", "C", 1);
+    (void)setenv("LC_MESSAGES", "C.UTF-8", 1);
+    {
+        char *av1[] = {"/bin/lutils", "gettext", "hello", NULL};
+        if (run_cmd(av1, NULL, 0, out, 1024U, &rc) != 0 || rc != 0 || strcmp(out, "bonjour") != 0) {
+            return fail("gt_lc_messages_only");
+        }
+    }
+    (void)unsetenv("LC_MESSAGES");
+    (void)unsetenv("LC_CTYPE");
     (void)setenv("LC_ALL", "C", 1);
     {
         char *av1[] = {"/bin/lutils", "gettext", "hello", NULL};
@@ -186,17 +207,47 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
         }
     }
 
-    /* Direct C <libintl.h> + *_l + errno preservation */
+    /* Direct C <libintl.h> + per-category LC_MESSAGES vs LC_CTYPE + *_l + lifetime + errno */
     {
         locale_t loc_c = newlocale(LC_ALL_MASK, "C", (locale_t)0);
         locale_t loc_u = newlocale(LC_ALL_MASK, "C.UTF-8", (locale_t)0);
+        locale_t loc_msg_only = newlocale(LC_MESSAGES_MASK, "C.UTF-8", (locale_t)0);
+        locale_t loc_ct_only = newlocale(LC_CTYPE_MASK, "C.UTF-8", (locale_t)0);
 
-        if (loc_c == (locale_t)0 || loc_u == (locale_t)0) return fail("li_newloc");
-        if (setlocale(LC_ALL, "C.UTF-8") == NULL) return fail("li_setloc");
+        if (loc_c == (locale_t)0 || loc_u == (locale_t)0
+            || loc_msg_only == (locale_t)0 || loc_ct_only == (locale_t)0) {
+            return fail("li_newloc");
+        }
         if (bindtextdomain("demo", "/etc/loc") == NULL) return fail("li_bind");
         if (bind_textdomain_codeset("demo", "UTF-8") == NULL) return fail("li_codeset");
         if (strcmp(textdomain("demo"), "demo") != 0) return fail("li_textdom");
 
+        /* Per-category isolation: LC_CTYPE=C.UTF-8 alone must NOT translate LC_MESSAGES */
+        if (setlocale(LC_ALL, "C") == NULL || setlocale(LC_CTYPE, "C.UTF-8") == NULL) {
+            return fail("li_set_ct");
+        }
+        if (strcmp(gettext("hello"), "hello") != 0) return fail("li_ct_no_trans");
+        /* LC_MESSAGES=C.UTF-8 alone MUST translate while LC_CTYPE stays C */
+        if (setlocale(LC_ALL, "C") == NULL || setlocale(LC_MESSAGES, "C.UTF-8") == NULL) {
+            return fail("li_set_msg");
+        }
+        if (MB_CUR_MAX != 1U || strcmp(gettext("hello"), "bonjour") != 0) return fail("li_msg_only");
+        /* Mixed LC_ALL query/restore round-trip */
+        {
+            const char *saved = setlocale(LC_ALL, NULL);
+            char mix_copy[64];
+
+            if (saved == NULL || strlen(saved) >= sizeof(mix_copy)) return fail("li_mix_get");
+            strcpy(mix_copy, saved);
+            if (setlocale(LC_ALL, "C") == NULL || strcmp(gettext("hello"), "hello") != 0) {
+                return fail("li_mix_c");
+            }
+            if (setlocale(LC_ALL, mix_copy) == NULL || strcmp(gettext("hello"), "bonjour") != 0) {
+                return fail("li_mix_restore");
+            }
+        }
+
+        if (setlocale(LC_ALL, "C.UTF-8") == NULL) return fail("li_setloc");
         errno = EPROTO;
         if (strcmp(gettext("hello"), "bonjour") != 0 || errno != EPROTO) return fail("li_gt");
         if (strcmp(dgettext("demo", "hello"), "bonjour") != 0 || errno != EPROTO) return fail("li_dgt");
@@ -204,15 +255,17 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
             return fail("li_dcgt");
         }
         if (strcmp(ngettext("item", "items", 1), "un") != 0 || errno != EPROTO) return fail("li_ngt1");
-        if (strcmp(dngettext("demo", "item", "items", 2), "peu") != 0 || errno != EPROTO) {
+        if (strcmp(dngettext("demo", "item", "other_pl", 2), "peu") != 0 || errno != EPROTO) {
             return fail("li_dngt2");
         }
         if (strcmp(dcngettext("demo", "item", "items", 14, LC_MESSAGES), "beaucoup") != 0
             || errno != EPROTO) {
             return fail("li_dcngt14");
         }
-        /* *_l respects explicit locale_t even when global locale differs */
+        /* *_l respects per-category locale_t even when global locale differs */
         if (strcmp(gettext_l("hello", loc_c), "hello") != 0) return fail("li_gt_lc");
+        if (strcmp(gettext_l("hello", loc_ct_only), "hello") != 0) return fail("li_gt_lct");
+        if (strcmp(gettext_l("hello", loc_msg_only), "bonjour") != 0) return fail("li_gt_lmsg");
         if (strcmp(dgettext_l("demo", "hello", loc_c), "hello") != 0) return fail("li_dgt_lc");
         if (strcmp(dcgettext_l("demo", "hello", LC_MESSAGES, loc_u), "bonjour") != 0) {
             return fail("li_dcgt_lu");
@@ -224,6 +277,33 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
         if (strcmp(dcngettext_l("demo", "item", "items", 1, LC_MESSAGES, loc_u), "un") != 0) {
             return fail("li_dcngt_lu");
         }
+        /* Lifetime check: returned pointer stays valid after loading 10 distinct .mo catalogs */
+        {
+            const char *pinned;
+            char prev_path[64] = "/etc/loc/C.UTF-8/LC_MESSAGES/demo.mo";
+
+            for (int d = 1; d <= 9; ++d) {
+                char dname[16];
+
+                (void)snprintf(dname, sizeof(dname), "d%d", d);
+                if (bindtextdomain(dname, "/etc/loc") == NULL) return fail("li_pin_bind");
+            }
+            pinned = dgettext("demo", "hello");
+            for (int d = 1; d <= 9; ++d) {
+                char dname[16];
+                char cur_path[64];
+
+                (void)snprintf(dname, sizeof(dname), "d%d", d);
+                (void)snprintf(cur_path, sizeof(cur_path), "/etc/loc/C.UTF-8/LC_MESSAGES/d%d.mo", d);
+                if (rename(prev_path, cur_path) != 0) return fail("li_pin_mv");
+                if (strcmp(dgettext(dname, "hello"), "bonjour") != 0) return fail("li_pin_load");
+                strcpy(prev_path, cur_path);
+            }
+            if (rename(prev_path, "/etc/loc/C.UTF-8/LC_MESSAGES/demo.mo") != 0) {
+                return fail("li_pin_mvback");
+            }
+            if (strcmp(pinned, "bonjour") != 0) return fail("li_pin_uaf");
+        }
         /* Missing domain preserves errno */
         errno = ESTALE;
         if (strcmp(dgettext("nonexistent_dom", "raw"), "raw") != 0 || errno != ESTALE) {
@@ -231,8 +311,15 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
         }
         freelocale(loc_c);
         freelocale(loc_u);
+        freelocale(loc_msg_only);
+        freelocale(loc_ct_only);
         (void)setlocale(LC_ALL, "C");
     }
+
+    (void)unlink("/etc/loc/C.UTF-8/LC_MESSAGES/demo.mo");
+    (void)rmdir("/etc/loc/C.UTF-8/LC_MESSAGES");
+    (void)rmdir("/etc/loc/C.UTF-8");
+    (void)rmdir("/etc/loc");
 
     /* 5. gencat -> catopen / catgets / catclose */
     if (write_file_str(
@@ -241,11 +328,14 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
         ) != 0) {
         return fail("gc_w1");
     }
-    if (write_file_str("/etc/gc2.msg", "$set 1\n2\n$delset 2\n") != 0) return fail("gc_w2");
     {
         char *av1[] = {"/bin/lutils", "gencat", "/etc/demo.cat", "/etc/gc1.msg", NULL};
-        char *av2[] = {"/bin/lutils", "gencat", "/etc/demo.cat", "/etc/gc2.msg", NULL};
         if (run_cmd(av1, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return fail("gc_exec1");
+    }
+    (void)unlink("/etc/gc1.msg");
+    if (write_file_str("/etc/gc2.msg", "$set 1\n2\n$delset 2\n") != 0) return fail("gc_w2");
+    {
+        char *av2[] = {"/bin/lutils", "gencat", "/etc/demo.cat", "/etc/gc2.msg", NULL};
         if (run_cmd(av2, NULL, 0, out, 1024U, &rc) != 0 || rc != 0) return fail("gc_exec2");
         nl_catd cd = catopen("/etc/demo.cat", 0);
         if (cd == (nl_catd)-1) return fail("gc_catopen");
@@ -254,13 +344,8 @@ static __attribute__((noinline)) int check_msg_utils_and_libintl(char *out)
         if (strcmp(catgets(cd, 2, 1, "DEF"), "DEF") != 0) return fail("gc_get3");
         if (catclose(cd) != 0) return fail("gc_close");
     }
-    (void)unlink("/etc/gc1.msg");
     (void)unlink("/etc/gc2.msg");
     (void)unlink("/etc/demo.cat");
-    (void)unlink("/etc/loc/C.UTF-8/LC_MESSAGES/demo.mo");
-    (void)rmdir("/etc/loc/C.UTF-8/LC_MESSAGES");
-    (void)rmdir("/etc/loc/C.UTF-8");
-    (void)rmdir("/etc/loc");
     return 0;
 }
 

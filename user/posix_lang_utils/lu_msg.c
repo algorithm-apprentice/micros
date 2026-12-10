@@ -565,11 +565,21 @@ static void po_table_free(struct po_table *t)
     t->cap = 0;
 }
 
+static size_t po_primary_len(const char *s, size_t len)
+{
+    const char *nul = len > 0U ? (const char *)memchr(s, '\0', len) : NULL;
+
+    return nul != NULL ? (size_t)(nul - s) : len;
+}
+
 static bool po_table_has(const struct po_table *t, const char *orig, size_t orig_len)
 {
+    size_t plen = po_primary_len(orig, orig_len);
+
     for (size_t i = 0; i < t->count; ++i) {
-        if (t->items[i].orig_len == orig_len
-            && (orig_len == 0 || memcmp(t->items[i].orig, orig, orig_len) == 0)) {
+        size_t iplen = po_primary_len(t->items[i].orig, t->items[i].orig_len);
+
+        if (iplen == plen && (plen == 0U || memcmp(t->items[i].orig, orig, plen) == 0)) {
             return true;
         }
     }
@@ -616,12 +626,14 @@ static int po_cmp_entry(const void *a, const void *b)
 {
     const struct po_entry *ea = (const struct po_entry *)a;
     const struct po_entry *eb = (const struct po_entry *)b;
-    size_t m = ea->orig_len < eb->orig_len ? ea->orig_len : eb->orig_len;
+    size_t la = po_primary_len(ea->orig, ea->orig_len);
+    size_t lb = po_primary_len(eb->orig, eb->orig_len);
+    size_t m = la < lb ? la : lb;
     int cmp = m > 0 ? memcmp(ea->orig, eb->orig, m) : 0;
 
     if (cmp != 0) return cmp;
-    if (ea->orig_len < eb->orig_len) return -1;
-    if (ea->orig_len > eb->orig_len) return 1;
+    if (la < lb) return -1;
+    if (la > lb) return 1;
     return 0;
 }
 
@@ -818,6 +830,8 @@ static bool po_parse_stream(
                     ok = false;
                     break;
                 }
+            } else {
+                po_block_reset(blk);
             }
             continue;
         }
@@ -1065,33 +1079,59 @@ int lu_cmd_msgfmt(int argc, char **argv)
             ++i;
             break;
         }
-        if (strcmp(argv[i], "-o") == 0) {
-            if (++i >= argc) return 1;
-            out_path = argv[i++];
-        } else if (strncmp(argv[i], "-o", 2) == 0) {
-            out_path = argv[i++] + 2;
-        } else if (strncmp(argv[i], "--output-file=", 14) == 0) {
-            out_path = argv[i++] + 14;
-        } else if (strcmp(argv[i], "-D") == 0) {
-            if (++i >= argc) return 1;
-            if (ndirs < 16U) dirs[ndirs++] = argv[i];
-            ++i;
-        } else if (strncmp(argv[i], "-D", 2) == 0) {
-            if (ndirs < 16U) dirs[ndirs++] = argv[i] + 2;
-            ++i;
-        } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0) {
-            verbose = true;
-            ++i;
-        } else if (strcmp(argv[i], "-f") == 0 || strcmp(argv[i], "--use-fuzzy") == 0) {
-            use_fuzzy = true;
-            ++i;
-        } else if (strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "--check") == 0
-                   || strcmp(argv[i], "--strict") == 0) {
-            ++i;
-        } else {
-            (void)fprintf(stderr, "msgfmt: unknown option %s\n", argv[i]);
-            return 1;
+        if (argv[i][1] == '-') {
+            if (strncmp(argv[i], "--output-file=", 14) == 0) {
+                out_path = argv[i++] + 14;
+            } else if (strcmp(argv[i], "--verbose") == 0) {
+                verbose = true;
+                ++i;
+            } else if (strcmp(argv[i], "--use-fuzzy") == 0) {
+                use_fuzzy = true;
+                ++i;
+            } else if (strcmp(argv[i], "--check") == 0 || strcmp(argv[i], "--strict") == 0) {
+                ++i;
+            } else {
+                (void)fprintf(stderr, "msgfmt: unknown option %s\n", argv[i]);
+                return 1;
+            }
+            continue;
         }
+        const char *p = argv[i] + 1;
+
+        while (*p != '\0') {
+            char opt = *p++;
+
+            if (opt == 'v') {
+                verbose = true;
+            } else if (opt == 'f') {
+                use_fuzzy = true;
+            } else if (opt == 'c') {
+                /* accepted */
+            } else if (opt == 'o') {
+                if (*p != '\0') {
+                    out_path = p;
+                } else {
+                    if (++i >= argc) return 1;
+                    out_path = argv[i];
+                }
+                break;
+            } else if (opt == 'D') {
+                const char *d;
+
+                if (*p != '\0') {
+                    d = p;
+                } else {
+                    if (++i >= argc) return 1;
+                    d = argv[i];
+                }
+                if (ndirs < 16U) dirs[ndirs++] = d;
+                break;
+            } else {
+                (void)fprintf(stderr, "msgfmt: unknown option -%c\n", opt);
+                return 1;
+            }
+        }
+        ++i;
     }
     if (i >= argc) {
         (void)fprintf(stderr, "msgfmt: no input file\n");
@@ -1774,6 +1814,24 @@ static bool xg_load_join_po(struct xg_state *st, const char *path)
     return ok;
 }
 
+static bool xg_write_comment(FILE *out, const char *cmt)
+{
+    const char *p = cmt;
+
+    for (;;) {
+        if (fputs("#. ", out) == EOF) return false;
+        while (*p != '\0' && *p != '\n') {
+            if (*p != '\r' && fputc((int)(unsigned char)*p, out) == EOF) {
+                return false;
+            }
+            ++p;
+        }
+        if (fputc('\n', out) == EOF) return false;
+        if (*p == '\0') return true;
+        ++p;
+    }
+}
+
 int lu_cmd_xgettext(int argc, char **argv)
 {
     struct xg_state st;
@@ -1782,7 +1840,6 @@ int lu_cmd_xgettext(int argc, char **argv)
     const char *out_dir = NULL;
     bool join_existing = false;
     bool sort_out = false;
-    bool cleared_defaults = false;
     int i = 1;
     char *out_path = NULL;
     int rc = 0;
@@ -1794,102 +1851,118 @@ int lu_cmd_xgettext(int argc, char **argv)
         return 1;
     }
 
-    while (i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
+    while (rc == 0 && i < argc && argv[i][0] == '-' && argv[i][1] != '\0') {
         if (strcmp(argv[i], "--") == 0) {
             ++i;
             break;
         }
-        if (strcmp(argv[i], "-a") == 0) {
-            st.extract_all = true;
-            ++i;
-        } else if (strcmp(argv[i], "-j") == 0) {
-            join_existing = true;
-            ++i;
-        } else if (strcmp(argv[i], "-n") == 0) {
-            st.add_locs = true;
-            ++i;
-        } else if (strcmp(argv[i], "--no-location") == 0) {
-            st.add_locs = false;
-            ++i;
-        } else if (strcmp(argv[i], "-s") == 0) {
-            sort_out = true;
-            ++i;
-        } else if (strcmp(argv[i], "-c") == 0) {
-            st.copy_comments = true;
-            st.comment_tag = "";
-            ++i;
-        } else if (strncmp(argv[i], "-c", 2) == 0) {
-            st.copy_comments = true;
-            st.comment_tag = argv[i] + 2;
-            ++i;
-        } else if (strcmp(argv[i], "-d") == 0) {
-            if (++i >= argc) { rc = 1; break; }
-            domain = argv[i++];
-        } else if (strncmp(argv[i], "-d", 2) == 0) {
-            domain = argv[i++] + 2;
-        } else if (strcmp(argv[i], "-o") == 0) {
-            if (++i >= argc) { rc = 1; break; }
-            out_opt = argv[i++];
-        } else if (strncmp(argv[i], "-o", 2) == 0) {
-            out_opt = argv[i++] + 2;
-        } else if (strcmp(argv[i], "-p") == 0) {
-            if (++i >= argc) { rc = 1; break; }
-            out_dir = argv[i++];
-        } else if (strncmp(argv[i], "-p", 2) == 0) {
-            out_dir = argv[i++] + 2;
-        } else if (strcmp(argv[i], "-m") == 0) {
-            st.prefix = "";
-            ++i;
-        } else if (strncmp(argv[i], "-m", 2) == 0) {
-            st.prefix = argv[i++] + 2;
-        } else if (strcmp(argv[i], "-M") == 0) {
-            st.suffix = "";
-            ++i;
-        } else if (strncmp(argv[i], "-M", 2) == 0) {
-            st.suffix = argv[i++] + 2;
-        } else if (strcmp(argv[i], "-k") == 0 || strncmp(argv[i], "-k", 2) == 0) {
-            const char *spec = argv[i][2] != '\0' ? (argv[i] + 2) : NULL;
-
-            if (spec == NULL) {
-                if (i + 1 < argc) {
-                    spec = argv[++i];
-                } else {
-                    spec = "";
-                }
-            }
-            ++i;
-            if (spec[0] == '\0') {
+        if (argv[i][1] == '-') {
+            if (strcmp(argv[i], "--no-location") == 0) {
+                st.add_locs = false;
+            } else if (strcmp(argv[i], "--keyword") == 0 || strcmp(argv[i], "--keyword=") == 0) {
                 for (size_t k = 0; k < st.kw_count; ++k) free(st.kws[k].name);
                 st.kw_count = 0;
-                cleared_defaults = true;
+            } else if (strncmp(argv[i], "--keyword=", 10) == 0) {
+                if (!xg_add_kw(&st, argv[i] + 10)) {
+                    (void)fprintf(stderr, "xgettext: invalid keyword spec %s\n", argv[i] + 10);
+                    rc = 1;
+                }
+            } else if (strcmp(argv[i], "--add-comments") == 0) {
+                st.copy_comments = true;
+                st.comment_tag = "";
+            } else if (strncmp(argv[i], "--add-comments=", 15) == 0) {
+                st.copy_comments = true;
+                st.comment_tag = argv[i] + 15;
             } else {
-                (void)cleared_defaults;
-                if (!xg_add_kw(&st, spec)) {
-                    (void)fprintf(stderr, "xgettext: invalid keyword spec %s\n", spec);
+                (void)fprintf(stderr, "xgettext: unknown option %s\n", argv[i]);
+                rc = 1;
+            }
+            ++i;
+            continue;
+        }
+        const char *p = argv[i] + 1;
+
+        while (rc == 0 && *p != '\0') {
+            char opt = *p++;
+
+            if (opt == 'a') {
+                st.extract_all = true;
+            } else if (opt == 'j') {
+                join_existing = true;
+            } else if (opt == 'n') {
+                st.add_locs = true;
+            } else if (opt == 's') {
+                sort_out = true;
+            } else if (opt == 'c') {
+                st.copy_comments = true;
+                st.comment_tag = p;
+                break;
+            } else if (opt == 'm') {
+                st.prefix = p;
+                break;
+            } else if (opt == 'M') {
+                st.suffix = p;
+                break;
+            } else if (opt == 'k') {
+                if (*p == '\0') {
+                    for (size_t k = 0; k < st.kw_count; ++k) free(st.kws[k].name);
+                    st.kw_count = 0;
+                } else if (!xg_add_kw(&st, p)) {
+                    (void)fprintf(stderr, "xgettext: invalid keyword spec %s\n", p);
+                    rc = 1;
+                }
+                break;
+            } else if (opt == 'd') {
+                if (*p != '\0') {
+                    domain = p;
+                } else {
+                    if (++i >= argc) { rc = 1; break; }
+                    domain = argv[i];
+                }
+                break;
+            } else if (opt == 'o') {
+                if (*p != '\0') {
+                    out_opt = p;
+                } else {
+                    if (++i >= argc) { rc = 1; break; }
+                    out_opt = argv[i];
+                }
+                break;
+            } else if (opt == 'p') {
+                if (*p != '\0') {
+                    out_dir = p;
+                } else {
+                    if (++i >= argc) { rc = 1; break; }
+                    out_dir = argv[i];
+                }
+                break;
+            } else if (opt == 'x') {
+                const char *xpath;
+                FILE *xfp;
+
+                if (*p != '\0') {
+                    xpath = p;
+                } else {
+                    if (++i >= argc) { rc = 1; break; }
+                    xpath = argv[i];
+                }
+                xfp = fopen(xpath, "rb");
+                if (xfp == NULL) {
+                    (void)fprintf(stderr, "xgettext: cannot open %s\n", xpath);
                     rc = 1;
                     break;
                 }
-            }
-        } else if (strcmp(argv[i], "-x") == 0 || strncmp(argv[i], "-x", 2) == 0) {
-            const char *xpath = argv[i][2] != '\0' ? (argv[i] + 2) : (++i < argc ? argv[i] : NULL);
-
-            if (xpath == NULL) { rc = 1; break; }
-            ++i;
-            FILE *xfp = fopen(xpath, "rb");
-
-            if (xfp == NULL) {
-                (void)fprintf(stderr, "xgettext: cannot open %s\n", xpath);
+                bool ok = po_parse_stream(xfp, &st.exclude, true, true, false, NULL);
+                (void)fclose(xfp);
+                if (!ok) rc = 1;
+                break;
+            } else {
+                (void)fprintf(stderr, "xgettext: unknown option -%c\n", opt);
                 rc = 1;
                 break;
             }
-            bool ok = po_parse_stream(xfp, &st.exclude, true, true, false, NULL);
-            (void)fclose(xfp);
-            if (!ok) { rc = 1; break; }
-        } else {
-            (void)fprintf(stderr, "xgettext: unknown option %s\n", argv[i]);
-            rc = 1;
-            break;
         }
+        ++i;
     }
 
     if (rc == 0) {
@@ -1964,7 +2037,7 @@ int lu_cmd_xgettext(int argc, char **argv)
                 const struct xg_item *it = &st.items[k];
 
                 if (k > 0 && fputc('\n', out) == EOF) { rc = 1; break; }
-                if (it->comment != NULL && fprintf(out, "#. %s\n", it->comment) < 0) {
+                if (it->comment != NULL && !xg_write_comment(out, it->comment)) {
                     rc = 1;
                     break;
                 }
@@ -2023,26 +2096,31 @@ int lu_cmd_xgettext(int argc, char **argv)
 
 /* ==================== gettext & ngettext Utilities ==================== */
 
-/* Write string with optional -e escape expansion; returns true if \c stopped output. */
-static bool gt_print_str(const char *s, bool expand_esc)
+/* Expand -e escape sequences into out BEFORE catalog lookup; sets *stop_out on \c. */
+static bool gt_expand_escapes(const char *s, struct lm_buf *out, bool *stop_out)
 {
-    if (!expand_esc) {
-        (void)fputs(s, stdout);
+    out->len = 0;
+    if (stop_out != NULL) *stop_out = false;
+    if (!lm_buf_reserve(out, strlen(s))) {
         return false;
     }
+    out->data[0] = '\0';
     for (size_t i = 0; s[i] != '\0'; ++i) {
         if (s[i] == '\\' && s[i + 1U] != '\0') {
             char c = s[++i];
+            char ch;
 
-            if (c == 'a') (void)putchar('\a');
-            else if (c == 'b') (void)putchar('\b');
-            else if (c == 'c') return true;
-            else if (c == 'f') (void)putchar('\f');
-            else if (c == 'n') (void)putchar('\n');
-            else if (c == 'r') (void)putchar('\r');
-            else if (c == 't') (void)putchar('\t');
-            else if (c == 'v') (void)putchar('\v');
-            else if (c == '\\') (void)putchar('\\');
+            if (c == 'a') ch = '\a';
+            else if (c == 'b') ch = '\b';
+            else if (c == 'c') {
+                if (stop_out != NULL) *stop_out = true;
+                return true;
+            } else if (c == 'f') ch = '\f';
+            else if (c == 'n') ch = '\n';
+            else if (c == 'r') ch = '\r';
+            else if (c == 't') ch = '\t';
+            else if (c == 'v') ch = '\v';
+            else if (c == '\\') ch = '\\';
             else if (c >= '0' && c <= '7') {
                 unsigned int v = (unsigned int)(c - '0');
                 int max_more = (c == '0') ? 3 : 2;
@@ -2050,16 +2128,17 @@ static bool gt_print_str(const char *s, bool expand_esc)
                 for (int k = 0; k < max_more && s[i + 1U] >= '0' && s[i + 1U] <= '7'; ++k) {
                     v = (v << 3) | (unsigned int)(s[++i] - '0');
                 }
-                (void)putchar((int)(v & 0xffU));
+                ch = (char)(unsigned char)(v & 0xffU);
             } else {
-                (void)putchar('\\');
-                (void)putchar((int)(unsigned char)c);
+                if (!lm_buf_push(out, '\\') || !lm_buf_push(out, c)) return false;
+                continue;
             }
+            if (!lm_buf_push(out, ch)) return false;
         } else {
-            (void)putchar((int)(unsigned char)s[i]);
+            if (!lm_buf_push(out, s[i])) return false;
         }
     }
-    return false;
+    return true;
 }
 
 int lu_cmd_gettext(int argc, char **argv)
@@ -2076,31 +2155,40 @@ int lu_cmd_gettext(int argc, char **argv)
             ++i;
             break;
         }
-        if (strcmp(argv[i], "-d") == 0) {
-            if (++i >= argc) return 1;
-            domain = argv[i++];
-        } else if (strncmp(argv[i], "-d", 2) == 0) {
-            domain = argv[i++] + 2;
-        } else if (strcmp(argv[i], "-e") == 0) {
-            expand_esc = true;
-            ++i;
-        } else if (strcmp(argv[i], "-E") == 0) {
-            expand_esc = false;
-            ++i;
-        } else if (strcmp(argv[i], "-n") == 0) {
-            no_newline = true;
-            ++i;
-        } else if (strcmp(argv[i], "-s") == 0) {
-            echo_mode = true;
-            ++i;
-        } else {
-            (void)fprintf(stderr, "gettext: unknown option %s\n", argv[i]);
-            return 1;
+        const char *p = argv[i] + 1;
+
+        while (*p != '\0') {
+            char opt = *p++;
+
+            if (opt == 'e') {
+                expand_esc = true;
+            } else if (opt == 'E') {
+                expand_esc = false;
+            } else if (opt == 'n') {
+                no_newline = true;
+            } else if (opt == 's') {
+                echo_mode = true;
+            } else if (opt == 'd') {
+                if (*p != '\0') {
+                    domain = p;
+                } else {
+                    if (++i >= argc) return 1;
+                    domain = argv[i];
+                }
+                break;
+            } else {
+                (void)fprintf(stderr, "gettext: unknown option -%c\n", opt);
+                return 1;
+            }
         }
+        ++i;
     }
 
     if (!echo_mode) {
         const char *msgid;
+        struct lm_buf exp = {0};
+        const char *query;
+        const char *out_s;
 
         if (i >= argc) {
             (void)fprintf(stderr, "gettext: missing msgid\n");
@@ -2118,17 +2206,25 @@ int lu_cmd_gettext(int argc, char **argv)
         if (domain == NULL) {
             domain = getenv("TEXTDOMAIN");
         }
-        const char *out_s = msgid;
-
+        query = msgid;
+        if (expand_esc) {
+            if (!gt_expand_escapes(msgid, &exp, NULL)) {
+                lm_buf_free(&exp);
+                return 1;
+            }
+            query = exp.data != NULL ? exp.data : "";
+        }
+        out_s = query;
         if (domain != NULL && domain[0] != '\0') {
             const char *dir = getenv("TEXTDOMAINDIR");
 
             if (dir != NULL && dir[0] != '\0') {
                 (void)bindtextdomain(domain, dir);
             }
-            out_s = dgettext(domain, msgid);
+            out_s = dgettext(domain, query);
         }
-        (void)gt_print_str(out_s != NULL ? out_s : msgid, expand_esc);
+        (void)fputs(out_s != NULL ? out_s : query, stdout);
+        lm_buf_free(&exp);
         (void)fflush(stdout);
         return 0;
     }
@@ -2144,22 +2240,32 @@ int lu_cmd_gettext(int argc, char **argv)
             (void)bindtextdomain(domain, dir);
         }
     }
-    bool stopped = false;
+    {
+        struct lm_buf exp = {0};
+        bool stopped = false;
 
-    for (int k = i; k < argc; ++k) {
-        const char *out_s = argv[k];
+        for (int k = i; k < argc; ++k) {
+            const char *query = argv[k];
+            const char *out_s;
 
-        if (k > i) (void)putchar(' ');
-        if (domain != NULL && domain[0] != '\0') {
-            out_s = dgettext(domain, argv[k]);
+            if (k > i) (void)putchar(' ');
+            if (expand_esc) {
+                if (!gt_expand_escapes(argv[k], &exp, &stopped)) {
+                    lm_buf_free(&exp);
+                    return 1;
+                }
+                query = exp.data != NULL ? exp.data : "";
+            }
+            out_s = (domain != NULL && domain[0] != '\0') ? dgettext(domain, query) : query;
+            (void)fputs(out_s != NULL ? out_s : query, stdout);
+            if (stopped) {
+                break;
+            }
         }
-        if (gt_print_str(out_s != NULL ? out_s : argv[k], expand_esc)) {
-            stopped = true;
-            break;
+        lm_buf_free(&exp);
+        if (!no_newline && !stopped) {
+            (void)putchar('\n');
         }
-    }
-    if (!no_newline && !stopped) {
-        (void)putchar('\n');
     }
     (void)fflush(stdout);
     return 0;
@@ -2175,6 +2281,10 @@ int lu_cmd_ngettext(int argc, char **argv)
     const char *cnt_str;
     char *end = NULL;
     unsigned long cnt;
+    struct lm_buf exp1 = {0};
+    struct lm_buf exp2 = {0};
+    const char *q1;
+    const char *q2;
     const char *out_s;
 
     (void)setlocale(LC_ALL, "");
@@ -2183,21 +2293,29 @@ int lu_cmd_ngettext(int argc, char **argv)
             ++i;
             break;
         }
-        if (strcmp(argv[i], "-d") == 0) {
-            if (++i >= argc) return 1;
-            domain = argv[i++];
-        } else if (strncmp(argv[i], "-d", 2) == 0) {
-            domain = argv[i++] + 2;
-        } else if (strcmp(argv[i], "-e") == 0) {
-            expand_esc = true;
-            ++i;
-        } else if (strcmp(argv[i], "-E") == 0) {
-            expand_esc = false;
-            ++i;
-        } else {
-            (void)fprintf(stderr, "ngettext: unknown option %s\n", argv[i]);
-            return 1;
+        const char *p = argv[i] + 1;
+
+        while (*p != '\0') {
+            char opt = *p++;
+
+            if (opt == 'e') {
+                expand_esc = true;
+            } else if (opt == 'E') {
+                expand_esc = false;
+            } else if (opt == 'd') {
+                if (*p != '\0') {
+                    domain = p;
+                } else {
+                    if (++i >= argc) return 1;
+                    domain = argv[i];
+                }
+                break;
+            } else {
+                (void)fprintf(stderr, "ngettext: unknown option -%c\n", opt);
+                return 1;
+            }
         }
+        ++i;
     }
 
     if (domain == NULL && i + 4 == argc) {
@@ -2214,7 +2332,10 @@ int lu_cmd_ngettext(int argc, char **argv)
         return 1;
     }
 
-    if (cnt_str[0] == '\0' || cnt_str[0] == '-') {
+    while (isspace((unsigned char)*cnt_str)) {
+        ++cnt_str;
+    }
+    if (!isdigit((unsigned char)*cnt_str)) {
         (void)fprintf(stderr, "ngettext: invalid count '%s'\n", cnt_str);
         return 1;
     }
@@ -2223,6 +2344,19 @@ int lu_cmd_ngettext(int argc, char **argv)
     if (errno != 0 || end == cnt_str || *end != '\0') {
         (void)fprintf(stderr, "ngettext: invalid count '%s'\n", cnt_str);
         return 1;
+    }
+
+    q1 = msgid1;
+    q2 = msgid2;
+    if (expand_esc) {
+        if (!gt_expand_escapes(msgid1, &exp1, NULL)
+            || !gt_expand_escapes(msgid2, &exp2, NULL)) {
+            lm_buf_free(&exp1);
+            lm_buf_free(&exp2);
+            return 1;
+        }
+        q1 = exp1.data != NULL ? exp1.data : "";
+        q2 = exp2.data != NULL ? exp2.data : "";
     }
 
     if (domain == NULL) {
@@ -2234,11 +2368,13 @@ int lu_cmd_ngettext(int argc, char **argv)
         if (dir != NULL && dir[0] != '\0') {
             (void)bindtextdomain(domain, dir);
         }
-        out_s = dngettext(domain, msgid1, msgid2, cnt);
+        out_s = dngettext(domain, q1, q2, cnt);
     } else {
-        out_s = (cnt == 1UL) ? msgid1 : msgid2;
+        out_s = (cnt == 1UL) ? q1 : q2;
     }
-    (void)gt_print_str(out_s != NULL ? out_s : ((cnt == 1UL) ? msgid1 : msgid2), expand_esc);
+    (void)fputs(out_s != NULL ? out_s : ((cnt == 1UL) ? q1 : q2), stdout);
+    lm_buf_free(&exp1);
+    lm_buf_free(&exp2);
     (void)fflush(stdout);
     return 0;
 }

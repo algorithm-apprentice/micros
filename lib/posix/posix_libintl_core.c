@@ -11,7 +11,7 @@
 
 enum {
     MO_HEADER_SIZE = 28U,
-    MO_PLURAL_DEPTH_MAX = 32U,
+    MO_PLURAL_DEPTH_MAX = 16U,
 };
 
 static uint32_t mo_read_u32(const uint8_t *p, bool swapped)
@@ -28,6 +28,13 @@ static uint32_t mo_read_u32(const uint8_t *p, bool swapped)
             | ((v & 0xff000000U) >> 24);
     }
     return v;
+}
+
+static size_t mo_primary_len(const uint8_t *s, size_t len)
+{
+    const uint8_t *nul = len > 0U ? (const uint8_t *)memchr(s, 0, len) : NULL;
+
+    return nul != NULL ? (size_t)(nul - s) : len;
 }
 
 static int mo_cmp_bytes(const uint8_t *a, size_t alen, const uint8_t *b, size_t blen)
@@ -169,12 +176,14 @@ struct micros_mo_db *micros_mo_parse(const uint8_t *bytes, size_t size)
             || bytes[(size_t)toff + (size_t)tlen] != 0U) {
             return NULL;
         }
+        size_t cur_plen = mo_primary_len(bytes + ooff, olen);
+
         if (i > 0 && sorted
-            && mo_cmp_bytes(prev_ptr, prev_len, bytes + ooff, olen) > 0) {
+            && mo_cmp_bytes(prev_ptr, prev_len, bytes + ooff, cur_plen) > 0) {
             sorted = false;
         }
         prev_ptr = bytes + ooff;
-        prev_len = olen;
+        prev_len = cur_plen;
     }
 
     db = (struct micros_mo_db *)calloc(1U, sizeof(*db));
@@ -224,7 +233,8 @@ const char *micros_mo_lookup(
             uint32_t mid = lo + (hi - lo) / 2U;
             uint32_t olen = mo_read_u32(db->data + (size_t)db->orig_tab_off + (size_t)mid * 8U, db->swapped);
             uint32_t ooff = mo_read_u32(db->data + (size_t)db->orig_tab_off + (size_t)mid * 8U + 4U, db->swapped);
-            int cmp = mo_cmp_bytes(db->data + ooff, olen, (const uint8_t *)key, key_len);
+            size_t plen = mo_primary_len(db->data + ooff, olen);
+            int cmp = mo_cmp_bytes(db->data + ooff, plen, (const uint8_t *)key, key_len);
 
             if (cmp == 0) {
                 uint32_t tlen = mo_read_u32(db->data + (size_t)db->trans_tab_off + (size_t)mid * 8U, db->swapped);
@@ -246,8 +256,9 @@ const char *micros_mo_lookup(
     for (uint32_t i = 0; i < db->nstrings; ++i) {
         uint32_t olen = mo_read_u32(db->data + (size_t)db->orig_tab_off + (size_t)i * 8U, db->swapped);
         uint32_t ooff = mo_read_u32(db->data + (size_t)db->orig_tab_off + (size_t)i * 8U + 4U, db->swapped);
+        size_t plen = mo_primary_len(db->data + ooff, olen);
 
-        if (olen == key_len && (olen == 0U || memcmp(db->data + ooff, key, olen) == 0)) {
+        if (plen == key_len && (plen == 0U || memcmp(db->data + ooff, key, plen) == 0)) {
             uint32_t tlen = mo_read_u32(db->data + (size_t)db->trans_tab_off + (size_t)i * 8U, db->swapped);
             uint32_t toff = mo_read_u32(db->data + (size_t)db->trans_tab_off + (size_t)i * 8U + 4U, db->swapped);
 
@@ -525,39 +536,19 @@ const char *micros_mo_lookup_plural(
     unsigned long n
 )
 {
-    char sbuf[160];
-    char *heap = NULL;
-    char *key = sbuf;
     size_t l1;
-    size_t l2;
-    size_t klen;
     size_t tlen = 0;
     const char *trans;
     uint64_t idx;
     const char *cur;
     const char *end;
 
-    if (db == NULL || msgid1 == NULL || msgid2 == NULL) {
+    (void)msgid2;
+    if (db == NULL || msgid1 == NULL || msgid2 == NULL || msgid1[0] == '\0') {
         return NULL;
     }
     l1 = strlen(msgid1);
-    l2 = strlen(msgid2);
-    if (l1 > SIZE_MAX - l2 - 2U) {
-        return NULL;
-    }
-    klen = l1 + 1U + l2;
-    if (klen + 1U > sizeof(sbuf)) {
-        heap = (char *)malloc(klen + 1U);
-        if (heap == NULL) {
-            return NULL;
-        }
-        key = heap;
-    }
-    memcpy(key, msgid1, l1);
-    key[l1] = '\0';
-    memcpy(key + l1 + 1U, msgid2, l2 + 1U);
-    trans = micros_mo_lookup(db, key, klen, &tlen);
-    free(heap);
+    trans = micros_mo_lookup(db, msgid1, l1, &tlen);
     if (trans == NULL) {
         return NULL;
     }
