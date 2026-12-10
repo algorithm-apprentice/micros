@@ -22,6 +22,13 @@ bool micros_posix_parse_port_service(
 const char *micros_posix_service_name_for_port(uint16_t port_host, bool dgram);
 const char *micros_posix_proto_name_for_num(int proto);
 int micros_posix_proto_num_for_name(const char *name);
+bool micros_posix_proto_entry_at(size_t index, const char **name_out, int *proto_out);
+bool micros_posix_service_entry_at(
+    size_t index,
+    const char **name_out,
+    uint16_t *port_host_out,
+    const char **proto_out
+);
 const char *micros_posix_gai_strerror_text(int ecode);
 
 #endif

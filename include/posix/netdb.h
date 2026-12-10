@@ -60,6 +60,7 @@ struct addrinfo {
 
 #define NI_MAXHOST 1025
 #define NI_MAXSERV 32
+#define IPPORT_RESERVED 1024
 
 #define EAI_AGAIN -3
 #define EAI_BADFLAGS -1
@@ -87,9 +88,23 @@ int getnameinfo(
     int flags
 );
 
+void sethostent(int stayopen);
+struct hostent *gethostent(void);
+void endhostent(void);
+void setnetent(int stayopen);
+struct netent *getnetent(void);
+struct netent *getnetbyname(const char *name);
+struct netent *getnetbyaddr(uint32_t net, int type);
+void endnetent(void);
+void setprotoent(int stayopen);
+struct protoent *getprotoent(void);
 struct protoent *getprotobyname(const char *name);
 struct protoent *getprotobynumber(int proto);
+void endprotoent(void);
+void setservent(int stayopen);
+struct servent *getservent(void);
 struct servent *getservbyname(const char *name, const char *proto);
 struct servent *getservbyport(int port, const char *proto);
+void endservent(void);
 
 #endif

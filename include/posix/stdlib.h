@@ -102,6 +102,7 @@ char *ptsname(int fd);
 int ptsname_r(int fd, char *name, size_t size);
 
 int getloadavg(double loadavg[], int nelem);
+int getsubopt(char **optionp, char *const *keylistp, char **valuep);
 int system(const char *command);
 
 int mblen(const char *s, size_t n);

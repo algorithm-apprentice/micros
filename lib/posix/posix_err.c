@@ -154,6 +154,7 @@ int micros_posix_errno_from_client(enum micros_application_client_error error)
     X(MICROS_POSIX_ENFILE, "Too many open files in system") \
     X(MICROS_POSIX_EMFILE, "Too many open files") \
     X(MICROS_POSIX_ENOTTY, "Inappropriate ioctl for device") \
+    X(MICROS_POSIX_ETXTBSY, "Text file busy") \
     X(MICROS_POSIX_EFBIG, "File too large") \
     X(MICROS_POSIX_ENOSPC, "No space left on device") \
     X(MICROS_POSIX_ESPIPE, "Illegal seek") \
@@ -169,6 +170,11 @@ int micros_posix_errno_from_client(enum micros_application_client_error error)
     X(MICROS_POSIX_ENOTEMPTY, "Directory not empty") \
     X(MICROS_POSIX_ELOOP, "Too many levels of symbolic links") \
     X(MICROS_POSIX_ENOMSG, "No message of desired type") \
+    X(MICROS_POSIX_EIDRM, "Identifier removed") \
+    X(MICROS_POSIX_ENOLINK, "Link has been severed") \
+    X(MICROS_POSIX_EPROTO, "Protocol error") \
+    X(MICROS_POSIX_EMULTIHOP, "Multihop attempted") \
+    X(MICROS_POSIX_EBADMSG, "Bad message") \
     X(MICROS_POSIX_EOVERFLOW, "Value too large for defined data type") \
     X(MICROS_POSIX_EILSEQ, "Invalid or incomplete multibyte or wide character") \
     X(MICROS_POSIX_ENOTSOCK, "Socket operation on non-socket") \
@@ -184,6 +190,7 @@ int micros_posix_errno_from_client(enum micros_application_client_error error)
     X(MICROS_POSIX_EADDRNOTAVAIL, "Cannot assign requested address") \
     X(MICROS_POSIX_ENETDOWN, "Network is down") \
     X(MICROS_POSIX_ENETUNREACH, "Network is unreachable") \
+    X(MICROS_POSIX_ENETRESET, "Network dropped connection on reset") \
     X(MICROS_POSIX_ECONNABORTED, "Software caused connection abort") \
     X(MICROS_POSIX_ECONNRESET, "Connection reset by peer") \
     X(MICROS_POSIX_ENOBUFS, "No buffer space available") \
@@ -194,6 +201,8 @@ int micros_posix_errno_from_client(enum micros_application_client_error error)
     X(MICROS_POSIX_EHOSTUNREACH, "No route to host") \
     X(MICROS_POSIX_EALREADY, "Operation already in progress") \
     X(MICROS_POSIX_EINPROGRESS, "Operation now in progress") \
+    X(MICROS_POSIX_ESTALE, "Stale file handle") \
+    X(MICROS_POSIX_EDQUOT, "Disk quota exceeded") \
     X(MICROS_POSIX_ECANCELED, "Operation canceled") \
     X(MICROS_POSIX_EOWNERDEAD, "Owner died") \
     X(MICROS_POSIX_ENOTRECOVERABLE, "State not recoverable")

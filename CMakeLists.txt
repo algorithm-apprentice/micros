@@ -4169,6 +4169,8 @@ if(
             lib/posix/posix_wordexp.c
             lib/posix/posix_issue8_core.c
             lib/posix/posix_issue8.c
+            lib/posix/posix_libintl_core.c
+            lib/posix/posix_libintl.c
             lib/posix/posix_regex.c
             lib/posix/posix_pwdgrp.c
         )

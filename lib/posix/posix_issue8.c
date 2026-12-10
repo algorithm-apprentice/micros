@@ -1,6 +1,7 @@
 #include "lib/posix/posix_core.h"
 #include "lib/posix/posix_internal.h"
 #include "lib/posix/posix_issue8_core.h"
+#include "lib/posix/posix_libintl_core.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -17,6 +18,7 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -391,21 +393,49 @@ void if_freenameindex(struct if_nameindex *ptr)
 
 size_t confstr(int name, char *buf, size_t len)
 {
-    static const char cs_path[] = "/bin:/sbin";
+    const char *val = NULL;
 
-    if (name == _CS_PATH) {
-        size_t need = sizeof(cs_path);
+    switch (name) {
+    case _CS_PATH:
+        val = "/bin:/sbin";
+        break;
+    case _CS_POSIX_V8_WIDTH_RESTRICTED_ENVS:
+        val = "POSIX_V8_LP64_OFF64\nPOSIX_V8_LPBIG_OFFBIG";
+        break;
+    case _CS_POSIX_V8_LP64_OFF64_CFLAGS:
+    case _CS_POSIX_V8_LP64_OFF64_LDFLAGS:
+    case _CS_POSIX_V8_LP64_OFF64_LIBS:
+    case _CS_POSIX_V8_LPBIG_OFFBIG_CFLAGS:
+    case _CS_POSIX_V8_LPBIG_OFFBIG_LDFLAGS:
+    case _CS_POSIX_V8_LPBIG_OFFBIG_LIBS:
+    case _CS_POSIX_V8_THREADS_CFLAGS:
+    case _CS_POSIX_V8_THREADS_LDFLAGS:
+    case _CS_V8_ENV:
+        val = "";
+        break;
+    case _CS_POSIX_V8_ILP32_OFF32_CFLAGS:
+    case _CS_POSIX_V8_ILP32_OFF32_LDFLAGS:
+    case _CS_POSIX_V8_ILP32_OFF32_LIBS:
+    case _CS_POSIX_V8_ILP32_OFFBIG_CFLAGS:
+    case _CS_POSIX_V8_ILP32_OFFBIG_LDFLAGS:
+    case _CS_POSIX_V8_ILP32_OFFBIG_LIBS:
+        /* Valid name, unsupported programming environment: return 0 without setting errno. */
+        return 0;
+    default:
+        errno = EINVAL;
+        return 0;
+    }
+    {
+        size_t need = strlen(val) + 1U;
 
         if (buf != NULL && len > 0) {
             size_t copy = len < need ? len - 1U : need - 1U;
 
-            memcpy(buf, cs_path, copy);
+            memcpy(buf, val, copy);
             buf[copy] = '\0';
         }
         return need;
     }
-    errno = EINVAL;
-    return 0;
 }
 
 static uint64_t i8_entropy_seq;
@@ -799,6 +829,40 @@ int sig2str(int signum, char *str)
 int str2sig(const char *restrict str, int *restrict pnum)
 {
     return micros_str2sig_core(str, pnum);
+}
+
+void psignal(int signum, const char *message)
+{
+    int saved = errno;
+    char rt_buf[32];
+    const char *desc = micros_strsignal_core(signum, rt_buf, sizeof(rt_buf));
+
+    if (message != NULL && message[0] != '\0') {
+        (void)fprintf(stderr, "%s: %s\n", message, desc);
+    } else {
+        (void)fprintf(stderr, "%s\n", desc);
+    }
+    errno = saved;
+}
+
+void psiginfo(const siginfo_t *pinfo, const char *message)
+{
+    int saved = errno;
+    char rt_buf[32];
+    int signo = pinfo != NULL ? pinfo->si_signo : -1;
+    const char *desc = micros_strsignal_core(signo, rt_buf, sizeof(rt_buf));
+
+    if (message != NULL && message[0] != '\0') {
+        (void)fprintf(stderr, "%s: %s\n", message, desc);
+    } else {
+        (void)fprintf(stderr, "%s\n", desc);
+    }
+    errno = saved;
+}
+
+int getsubopt(char **optionp, char *const *keylistp, char **valuep)
+{
+    return micros_getsubopt_core(optionp, keylistp, valuep);
 }
 
 int strcasecmp_l(const char *a, const char *b, locale_t locale)

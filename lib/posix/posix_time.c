@@ -1134,6 +1134,18 @@ size_t strftime(
     return micros_time_strftime(s, maxsize, format, &core, &tz);
 }
 
+size_t strftime_l(
+    char *restrict s,
+    size_t maxsize,
+    const char *restrict format,
+    const struct tm *restrict timeptr,
+    locale_t locale
+)
+{
+    (void)locale;
+    return strftime(s, maxsize, format, timeptr);
+}
+
 void micros_posix_sleep_1ms(void)
 {
     struct timespec ts = {.tv_sec = 0, .tv_nsec = 1000000L};

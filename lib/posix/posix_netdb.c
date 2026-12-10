@@ -389,3 +389,139 @@ struct servent *getservbyport(int port, const char *proto)
     }
     return getservbyname(name, dgram ? "udp" : "tcp");
 }
+
+static size_t ndb_host_idx;
+static size_t ndb_net_idx;
+static size_t ndb_proto_idx;
+static size_t ndb_serv_idx;
+
+void sethostent(int stayopen)
+{
+    (void)stayopen;
+    ndb_host_idx = 0;
+}
+
+void endhostent(void)
+{
+    ndb_host_idx = 0;
+}
+
+struct hostent *gethostent(void)
+{
+    static char hname[] = "localhost";
+    static uint32_t haddr;
+    static char *haddr_list[2];
+    static struct hostent hres;
+
+    if (ndb_host_idx != 0) {
+        return NULL;
+    }
+    ++ndb_host_idx;
+    haddr = htonl(INADDR_LOOPBACK);
+    haddr_list[0] = (char *)&haddr;
+    haddr_list[1] = NULL;
+    hres = (struct hostent){
+        .h_name = hname,
+        .h_aliases = empty_aliases,
+        .h_addrtype = AF_INET,
+        .h_length = (int)sizeof(haddr),
+        .h_addr_list = haddr_list,
+    };
+    return &hres;
+}
+
+void setnetent(int stayopen)
+{
+    (void)stayopen;
+    ndb_net_idx = 0;
+}
+
+void endnetent(void)
+{
+    ndb_net_idx = 0;
+}
+
+static struct netent *ndb_loopback_net(void)
+{
+    static char nname[] = "loopback";
+    static struct netent nres = {
+        .n_name = nname,
+        .n_aliases = empty_aliases,
+        .n_addrtype = AF_INET,
+        .n_net = UINT32_C(0x7f000000),
+    };
+
+    return &nres;
+}
+
+struct netent *getnetent(void)
+{
+    if (ndb_net_idx != 0) {
+        return NULL;
+    }
+    ++ndb_net_idx;
+    return ndb_loopback_net();
+}
+
+struct netent *getnetbyname(const char *name)
+{
+    if (streq_ci(name, "loopback")) {
+        return ndb_loopback_net();
+    }
+    return NULL;
+}
+
+struct netent *getnetbyaddr(uint32_t net, int type)
+{
+    if (type == AF_INET && (net == UINT32_C(0x7f000000) || net == UINT32_C(127))) {
+        return ndb_loopback_net();
+    }
+    return NULL;
+}
+
+void setprotoent(int stayopen)
+{
+    (void)stayopen;
+    ndb_proto_idx = 0;
+}
+
+void endprotoent(void)
+{
+    ndb_proto_idx = 0;
+}
+
+struct protoent *getprotoent(void)
+{
+    const char *name = NULL;
+    int proto = 0;
+
+    if (!micros_posix_proto_entry_at(ndb_proto_idx, &name, &proto)) {
+        return NULL;
+    }
+    ++ndb_proto_idx;
+    return getprotobynumber(proto);
+}
+
+void setservent(int stayopen)
+{
+    (void)stayopen;
+    ndb_serv_idx = 0;
+}
+
+void endservent(void)
+{
+    ndb_serv_idx = 0;
+}
+
+struct servent *getservent(void)
+{
+    const char *name = NULL;
+    uint16_t port = 0;
+    const char *proto = NULL;
+
+    if (!micros_posix_service_entry_at(ndb_serv_idx, &name, &port, &proto)) {
+        return NULL;
+    }
+    ++ndb_serv_idx;
+    return getservbyname(name, proto);
+}
