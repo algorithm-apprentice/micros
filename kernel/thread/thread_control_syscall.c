@@ -20,6 +20,7 @@
 #include "micros/endpoint.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/panic.h"
+#include "micros/pm.h"
 #include "micros/scheduler_core.h"
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
@@ -896,6 +897,112 @@ static enum micros_syscall_abi_result handle_futex_wake(
     return MICROS_SYSCALL_ABI_OK;
 }
 
+static enum micros_syscall_abi_result handle_terminate_siblings(
+    struct micros_hart *hart,
+    const struct micros_syscall_context *context
+)
+{
+    const struct micros_process *process;
+    const struct micros_thread *caller_thread;
+    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
+    const struct micros_pm_control_state *pm = micros_pm_control_runtime_state();
+    struct micros_smp_quiesce_set qset;
+    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    size_t count = 0U;
+    enum micros_smp_quiesce_result qres;
+    bool busy = false;
+
+    if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    if (process->live_thread_count <= 1U) {
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    if (
+        sibling_term_winner[context->process.slot].generation != 0U
+        && !thread_handles_equal(sibling_term_winner[context->process.slot], context->current)
+    ) {
+        hart->reschedule_pending = true;
+        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+    }
+    sibling_term_winner[context->process.slot] = context->current;
+    qset.count = 0U;
+    qset.process_locked = false;
+    qres = micros_smp_quiesce_process(
+        context->objects, context->process, hart, context->current, &qset
+    );
+    if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+        sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+        hart->reschedule_pending = true;
+        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+    }
+    /* Wait while any sibling has an in-flight VM fault or active synchronous VM/PM RPC so we
+     * never tear down a thread whose reply_token is actively being processed by VM or PM. */
+    if (
+        vm != NULL
+        && context->process.slot < MICROS_PROCESS_CAPACITY
+        && vm->faults[context->process.slot].state != MICROS_VM_FAULT_STATE_NONE
+    ) {
+        busy = true;
+    }
+    if (
+        !busy
+        && micros_process_collect_live_threads(
+               context->objects, context->process, threads, MICROS_PROCESS_MAX_THREADS, &count
+           )
+    ) {
+        for (size_t i = 0; i < count; ++i) {
+            const struct micros_thread *t;
+
+            if (thread_handles_equal(threads[i], context->current)) {
+                continue;
+            }
+            t = &context->objects->threads[threads[i].slot];
+            if (t->ipc_reply_token == 0U) {
+                continue;
+            }
+            if (vm != NULL && t->ipc_reply_callee == vm->endpoint) {
+                busy = true;
+                break;
+            }
+            if (
+                pm != NULL
+                && t->ipc_reply_callee == pm->endpoint
+                && t->ipc_call_type != MICROS_PM_MESSAGE_WAIT
+                && t->ipc_call_type != MICROS_PM_MESSAGE_SIGSUSPEND
+                && t->ipc_call_type != MICROS_PM_MESSAGE_SIGTIMEDWAIT
+            ) {
+                busy = true;
+                break;
+            }
+        }
+    }
+    if (busy) {
+        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+            micros_smp_unquiesce_set(context->objects, &qset, hart);
+        }
+        sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+        hart->reschedule_pending = true;
+        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+    }
+    if (
+        !micros_thread_control_terminate_other_threads(
+            context->objects, registry, vm, context->process, context->current, hart
+        )
+    ) {
+        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+            micros_smp_unquiesce_set(context->objects, &qset, hart);
+        }
+        sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+        micros_smp_unquiesce_set(context->objects, &qset, hart);
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
 enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -960,42 +1067,10 @@ enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)result;
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
-    case MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS: {
-        const struct micros_process *process;
-        const struct micros_thread *caller_thread;
-        struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
-        struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
-
-        if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
-            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
-            return MICROS_SYSCALL_RETURN_NORMAL;
-        }
-        if (process->live_thread_count <= 1U) {
-            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
-            return MICROS_SYSCALL_RETURN_NORMAL;
-        }
-        if (
-            sibling_term_winner[context->process.slot].generation != 0U
-            && !thread_handles_equal(sibling_term_winner[context->process.slot], context->current)
-        ) {
-            /* Another sibling already claimed process termination; park so it can quiesce us. */
-            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_WOULD_BLOCK;
-            hart->reschedule_pending = true;
-            return MICROS_SYSCALL_RETURN_NORMAL;
-        }
-        sibling_term_winner[context->process.slot] = context->current;
-        if (
-            !micros_thread_control_terminate_other_threads(
-                context->objects, registry, vm, context->process, context->current, hart
-            )
-        ) {
-            sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
-            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
-            return MICROS_SYSCALL_RETURN_NORMAL;
-        }
-        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
+    case MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS:
+        result = handle_terminate_siblings(hart, context);
+        frame->a0 = (uint64_t)(int64_t)result;
         return MICROS_SYSCALL_RETURN_NORMAL;
-    }
     case MICROS_THREAD_CONTROL_INTERRUPT: {
         const struct micros_process *process;
         const struct micros_thread *caller_thread;

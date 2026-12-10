@@ -163,12 +163,17 @@ void micros_service_main(void)
                 pm_service_serve_request(context, &message, &reply);
             pm_service_clear_bytes(&message, sizeof(message));
             if (kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY) {
-                if (micros_runtime_reply_receive(
+                micros_runtime_result_t rr = micros_runtime_reply_receive(
                     reply_token,
                     &reply,
                     MICROS_ENDPOINT_ANY,
                     &message
-                ) != MICROS_SYSCALL_ABI_OK) {
+                );
+
+                if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
+                    rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &message);
+                }
+                if (rr != MICROS_SYSCALL_ABI_OK) {
                     __builtin_trap();
                 }
             } else if (
