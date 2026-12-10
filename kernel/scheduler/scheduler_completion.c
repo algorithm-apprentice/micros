@@ -3,7 +3,12 @@
 
 #include "micros/ipc_abi.h"
 #include "micros/ipc_runtime.h"
+#include "micros/sv39.h"
+#include "micros/user_address_space.h"
+#include "micros/vm_dynamic.h"
 #include "kernel/endpoint/endpoint_internal.h"
+#include "kernel/trap/trap_internal.h"
+#include "kernel/vm/vm_dynamic_syscall.h"
 
 _Static_assert(sizeof(struct scheduler_completion_commit) <= 256, "selected completion storage is bounded");
 
@@ -131,7 +136,37 @@ static _Noreturn void panic_completion(
     );
 }
 
-void scheduler_runtime_preflight_completion_or_panic(
+static uint64_t find_unwritable_buffer_page(
+    struct micros_process_handle owner,
+    uint64_t receive_buffer
+)
+{
+    uint64_t current = receive_buffer;
+    size_t remaining = sizeof(struct micros_ipc_message);
+
+    while (remaining != 0U) {
+        uint64_t physical_address = 0U;
+        uint32_t permissions = 0U;
+        size_t contiguous = 0U;
+        size_t chunk;
+
+        if (
+            micros_user_address_space_translate(
+                owner, current, &physical_address, &permissions, &contiguous
+            ) != MICROS_USER_ADDRESS_SPACE_OK
+            || (permissions & MICROS_SV39_PERMISSION_WRITE) == 0U
+            || contiguous == 0U
+        ) {
+            return current;
+        }
+        chunk = contiguous < remaining ? contiguous : remaining;
+        current += chunk;
+        remaining -= chunk;
+    }
+    return receive_buffer;
+}
+
+bool scheduler_runtime_preflight_completion(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle selected,
     struct scheduler_completion_commit *completion,
@@ -146,9 +181,59 @@ void scheduler_runtime_preflight_completion_or_panic(
             completion
         );
 
-    if (error != SCHEDULER_COMPLETION_OK) {
-        panic_completion(hart, frame, error);
+    if (error == SCHEDULER_COMPLETION_OK) {
+        return true;
     }
+    if (error == SCHEDULER_COMPLETION_INVALID_BUFFER && objects != NULL) {
+        struct micros_thread *thread = &objects->threads[selected.slot];
+        const struct micros_process *process = NULL;
+
+        if (
+            selected.slot < MICROS_THREAD_CAPACITY
+            && thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && thread->generation == selected.generation
+            && thread->ipc_delivery_pending
+            && thread->ipc_inbound_message.reply_token == 0U
+            && micros_process_resolve(objects, thread->owner, &process)
+                == MICROS_KERNEL_OBJECT_OK
+            && process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+        ) {
+            uint64_t fault_va = find_unwritable_buffer_page(
+                thread->owner, thread->ipc_receive_buffer
+            );
+
+            /* Application sibling thread whose dynamic stack/heap IPC receive buffer became
+             * COW read-only after fork() (or unmapped/mprotected): route to VM to COW-split
+             * or fault cleanly instead of panicking the kernel. */
+            if (
+                fault_va >= MICROS_VM_DYNAMIC_BASE
+                && fault_va < MICROS_VM_DYNAMIC_LIMIT
+                && micros_vm_dynamic_enqueue_vm_fault(
+                    thread->owner,
+                    selected,
+                    fault_va,
+                    thread->user_context.sepc,
+                    MICROS_EXCEPTION_STORE_PAGE_FAULT
+                )
+            ) {
+                return false;
+            }
+            thread->ipc_receive_buffer = 0U;
+            thread->ipc_delivery_pending = false;
+            scheduler_runtime_clear_bytes(
+                &thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message)
+            );
+            thread->ipc_staged_result = MICROS_IPC_OK;
+            if (
+                micros_vm_dynamic_enqueue_pm_fault(
+                    thread->owner, selected, MICROS_EXCEPTION_STORE_PAGE_FAULT
+                )
+            ) {
+                return false;
+            }
+        }
+    }
+    panic_completion(hart, frame, error);
 }
 
 void scheduler_runtime_commit_completion_or_panic(

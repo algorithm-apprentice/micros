@@ -1653,6 +1653,18 @@ static enum micros_syscall_abi_result handle_fault_kill(
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
+    if (
+        objects->threads[fault_thread.slot].ipc_delivery_pending
+        && objects->threads[fault_thread.slot].ipc_inbound_message.reply_token == 0U
+    ) {
+        objects->threads[fault_thread.slot].ipc_receive_buffer = 0U;
+        objects->threads[fault_thread.slot].ipc_delivery_pending = false;
+        micros_vm_handoff_syscall_clear_bytes(
+            &objects->threads[fault_thread.slot].ipc_inbound_message,
+            sizeof(objects->threads[fault_thread.slot].ipc_inbound_message)
+        );
+        objects->threads[fault_thread.slot].ipc_staged_result = MICROS_IPC_OK;
+    }
     vm->faults[slot].fault_thread = fault_thread;
     vm->faults[slot].state = MICROS_VM_FAULT_STATE_KILLED;
     vm->faults[slot].cause = cause != 0 ? cause : vm->faults[slot].cause;

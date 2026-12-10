@@ -89,7 +89,7 @@ _Noreturn void scheduler_runtime_panic_scheduler_invariant(
     struct micros_trap_frame *frame
 );
 
-void scheduler_runtime_preflight_completion_or_panic(
+bool scheduler_runtime_preflight_completion(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle selected,
     struct scheduler_completion_commit *completion,

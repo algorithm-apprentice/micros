@@ -121,13 +121,15 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         ) {
             micros_scheduler_idle_accounting_panic(hart);
         }
-        scheduler_runtime_preflight_completion_or_panic(
+        if (!scheduler_runtime_preflight_completion(
             objects,
             plan.selected,
             &completion,
             hart,
             NULL
-        );
+        )) {
+            continue;
+        }
         if (
             scheduler_runtime_load_selected_context(runtime, hart, plan.selected)
                 != MICROS_SCHEDULER_OK

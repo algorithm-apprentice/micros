@@ -424,13 +424,22 @@ static enum micros_scheduler_error select_user_return(
         if (scheduler_error != MICROS_SCHEDULER_OK) {
             panic_invalid_context(hart, frame, false);
         }
-        scheduler_runtime_preflight_completion_or_panic(
+        if (!scheduler_runtime_preflight_completion(
             objects,
             plan.selected,
             &completion,
             hart,
             frame
-        );
+        )) {
+            if (
+                outgoing.thread.generation != 0
+                && plan.selected.slot == outgoing.thread.slot
+                && plan.selected.generation == outgoing.thread.generation
+            ) {
+                outgoing.thread.generation = 0;
+            }
+            continue;
+        }
         if (outgoing.thread.generation != 0
             && plan.selected.slot == outgoing.thread.slot
             && plan.selected.generation == outgoing.thread.generation) {
