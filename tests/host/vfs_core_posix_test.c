@@ -3168,7 +3168,9 @@ static bool advisory_record_locks_test(struct vfs_core_test_context *context)
     uint32_t fd_dir;
 
     CHECK(vfs_core_test_initialize_full(context));
-    context->state.processes[0].semantic_pid = UINT64_C(0x100000001);
+    context->state.processes[
+        p1 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+    ].semantic_pid = UINT64_C(0x100000001);
 
     /* 1. Open mode checks, non-regular rejections, and range normalization (SEEK_CUR/END, negative l_len, overflow). */
     req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 1100, "/lk");
@@ -3456,7 +3458,9 @@ static bool advisory_record_locks_randomized_model(struct vfs_core_test_context 
     uint32_t fd;
 
     CHECK(vfs_core_test_initialize_full(context));
-    context->state.processes[0].semantic_pid = 1;
+    context->state.processes[
+        eps[0] & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+    ].semantic_pid = 1;
     req = path_request(context, eps[0], MICROS_VFS_MESSAGE_OPEN, 1500, "/rmod");
     req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
     req.mode = 0644;

@@ -141,8 +141,11 @@ enum micros_vfs_core_error vfs_process_attach_console(
     struct micros_vfs_process_record *process;
     struct micros_vfs_vnode *root;
 
-    if (vfs_find_process(state, endpoint, &process_slot)) {
-        *result = MICROS_VFS_TRUSTED_EXISTS;
+    process_slot = vfs_endpoint_slot(endpoint);
+    if (state->processes[process_slot].state != MICROS_VFS_PROCESS_FREE) {
+        *result = state->processes[process_slot].endpoint == endpoint
+            ? MICROS_VFS_TRUSTED_EXISTS
+            : MICROS_VFS_TRUSTED_BUSY;
         return MICROS_VFS_CORE_OK;
     }
     if (
@@ -153,8 +156,7 @@ enum micros_vfs_core_error vfs_process_attach_console(
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
     if (
-        !vfs_find_free_process(state, &process_slot)
-        || !vfs_find_free_open_files(state, 3, open_file_slots)
+        !vfs_find_free_open_files(state, 3, open_file_slots)
         || state->vnodes[root_vnode].local_reference_count
             > UINT32_MAX - 2
     ) {

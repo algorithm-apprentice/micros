@@ -203,34 +203,12 @@ static void reference_release_frames(struct elf_reference_state *reference, cons
     }
 }
 
-static size_t reference_allocate_vfs_slot(const struct elf_reference_state *reference)
-{
-    size_t candidate;
-    size_t slot;
-
-    for (candidate = 0; candidate < MICROS_VFS_PROCESS_CAPACITY; ++candidate) {
-        bool used = false;
-
-        for (slot = 0; slot < MICROS_PM_PROCESS_CAPACITY; ++slot) {
-            if (reference->processes[slot].state == ELF_REFERENCE_RUNNING
-                && reference->processes[slot].vfs_slot == candidate) {
-                used = true;
-            }
-        }
-        if (!used) {
-            return candidate;
-        }
-    }
-    return MICROS_VFS_PROCESS_CAPACITY;
-}
-
 bool elf_reference_apply_spawn(struct elf_spawn_model_context *context)
 {
     struct elf_reference_state *reference = &context->reference;
     const struct elf_model_spawn_plan *plan = &context->spawn_plan;
     struct elf_reference_process *process;
     uint32_t frames[8];
-    size_t vfs_slot;
 
     elf_reference_spawn_trace(context);
     if (!plan->consumed) {
@@ -259,8 +237,8 @@ bool elf_reference_apply_spawn(struct elf_spawn_model_context *context)
         reference_clear_process(process);
         return true;
     }
-    vfs_slot = reference_allocate_vfs_slot(reference);
-    if (!plan->frozen || vfs_slot == MICROS_VFS_PROCESS_CAPACITY || context->supplied_slot == ELF_MODEL_NO_SLOT
+    if (!plan->frozen || context->supplied_slot == ELF_MODEL_NO_SLOT
+        || context->supplied_slot >= MICROS_VFS_PROCESS_CAPACITY
         || context->supplied_load == 0 || context->supplied_mapping == 0) {
         return false;
     }
@@ -269,7 +247,7 @@ bool elf_reference_apply_spawn(struct elf_spawn_model_context *context)
     process->parent = context->operation == ELF_MODEL_INIT ? ELF_MODEL_NO_SLOT : (uint16_t)context->parent;
     process->kernel_slot = (uint16_t)context->supplied_slot;
     process->kernel_generation = context->supplied_generation;
-    process->vfs_slot = (uint16_t)vfs_slot;
+    process->vfs_slot = (uint16_t)context->supplied_slot;
     process->load = context->supplied_load;
     process->mapping = context->supplied_mapping;
     memcpy(process->frames, frames, sizeof(frames));

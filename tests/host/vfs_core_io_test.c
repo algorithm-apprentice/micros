@@ -49,7 +49,9 @@ static bool open_seeded_file(
         ) == MICROS_RAMFS_MODE_REGULAR
         && action.transferred_count == 0
         && action.position == 0
-        && context->state.processes[0].descriptors[3] != 0
+        && context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] != 0
         && context->fixture.backend_grant_count == 0
         && micros_vfs_state_validate(&context->state)
             == MICROS_VFS_CORE_OK
@@ -82,7 +84,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
     selected.grant = destination;
     selected.count = 6;
     position = context->state.open_files[
-        context->state.processes[0].descriptors[3] - 1
+        context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] - 1
     ].position;
     ramfs_calls = context->fixture.ramfs_calls;
     context->fixture.force_backend_grant_capacity = true;
@@ -95,7 +99,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_NO_SPACE
         && context->state.open_files[
-            context->state.processes[0].descriptors[3] - 1
+            context->state.processes[
+                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            ].descriptors[3] - 1
         ].position == position
         && context->fixture.ramfs_calls == ramfs_calls
         && context->fixture.backend_grant_count == 0
@@ -123,7 +129,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         && context->fixture.backend_grant_count == 0
     );
     position = context->state.open_files[
-        context->state.processes[0].descriptors[3] - 1
+        context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] - 1
     ].position;
     EXPECT_TRUE(
         vfs_test_fixture_revoke_application_grant(
@@ -138,7 +146,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_GRANT
         && context->state.open_files[
-            context->state.processes[0].descriptors[3] - 1
+            context->state.processes[
+                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            ].descriptors[3] - 1
         ].position == position
     );
     selected = vfs_core_test_request(
@@ -263,7 +273,9 @@ static bool close_releases_backend_reference(
             &action
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_OK
-        && context->state.processes[0].descriptors[3] == 0
+        && context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] == 0
         && context->fixture.putnode_calls == putnode_calls + 1
         && context->fixture.last_putnode
             == UINT64_C(0x0000000100000002)
@@ -623,7 +635,9 @@ bool vfs_core_io_namespace_mutation_write(
         && context->fixture.backend_grant_count == 0
     );
     open_file_slot =
-        context->state.processes[0].descriptors[3] - 1;
+        context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] - 1;
     original_position =
         context->state.open_files[open_file_slot].position;
     original_size = context->state.vnodes[

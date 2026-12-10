@@ -200,7 +200,7 @@ static bool run_process_pressure(struct vfs_model *selected) {
                          MICROS_VFS_CORE_OK);
     for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
         micros_endpoint_t endpoint =
-            (micros_endpoint_t)(((uint32_t)index + 2) << MICROS_ENDPOINT_SLOT_BITS | UINT32_C(7));
+            (micros_endpoint_t)((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)index);
 
         MODEL_EXPECT(selected, micros_vfs_attach_console(&selected->pressure_state, endpoint, 0,
                                                          &result) == MICROS_VFS_CORE_OK &&
@@ -209,9 +209,9 @@ static bool run_process_pressure(struct vfs_model *selected) {
     MODEL_EXPECT(selected,
                  micros_vfs_attach_console(
                      &selected->pressure_state,
-                     (micros_endpoint_t)(UINT32_C(66) << MICROS_ENDPOINT_SLOT_BITS | UINT32_C(7)),
+                     (micros_endpoint_t)((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7)),
                      0, &result) == MICROS_VFS_CORE_OK &&
-                     result == MICROS_VFS_TRUSTED_NO_SPACE);
+                     result == MICROS_VFS_TRUSTED_BUSY);
     for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
         if (selected->pressure_state.processes[index].state == MICROS_VFS_PROCESS_ACTIVE) {
             ++active_processes;

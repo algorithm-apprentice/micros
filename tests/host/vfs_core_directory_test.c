@@ -133,7 +133,9 @@ static bool grant_failure_preserves_directory_cursor(
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_GRANT
         && context->state.open_files[
-            context->state.processes[0].descriptors[3] - 1
+            context->state.processes[
+                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            ].descriptors[3] - 1
         ].position == 3
     );
     context->fixture.reject_client_copy = false;

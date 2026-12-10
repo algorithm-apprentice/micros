@@ -281,7 +281,7 @@ struct micros_vfs_spawn_transaction {
     uint32_t request_size;
     uint32_t executable_size;
     uint16_t executable_vnode;
-    uint16_t child_process_reference;
+    uint16_t reserved1;
     micros_grant_t executable_grant;
     micros_grant_t request_grant;
     uint64_t pm_spawn_token;

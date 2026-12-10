@@ -637,9 +637,11 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
     uint32_t pipe_w_cloexec;
     uint32_t pipe_w_keep;
     size_t request_size;
-    size_t parent_slot = 0;
+    size_t parent_slot;
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
+    parent_slot = context->parent_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
         &context->fixture, "child", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),

@@ -82,6 +82,9 @@ bool vfs_core_state_corruption_run(
     struct micros_vfs_result_action action;
     micros_grant_t destination;
 
+    size_t app_slot = context->application_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     context->snapshot = context->state;
     context->state.vnodes[0].node =
@@ -91,14 +94,22 @@ bool vfs_core_state_corruption_run(
             == MICROS_VFS_CORE_ERROR_INVARIANT
     );
     context->state = context->snapshot;
-    context->state.processes[0].working_directory_vnode = 2;
+    context->state.processes[app_slot].working_directory_vnode = 2;
     --context->state.vnodes[0].local_reference_count;
     EXPECT_TRUE(
         micros_vfs_state_validate(&context->state)
             == MICROS_VFS_CORE_ERROR_INVARIANT
     );
     context->state = context->snapshot;
-    context->state.processes[0].descriptors[3] = 4;
+    context->state.processes[app_slot].descriptors[3] = 4;
+    EXPECT_TRUE(
+        micros_vfs_state_validate(&context->state)
+            == MICROS_VFS_CORE_ERROR_INVARIANT
+    );
+    context->state = context->snapshot;
+    /* Direct endpoint-slot invariant: process at wrong slot is rejected by diagnostic validation. */
+    context->state.processes[0] = context->state.processes[app_slot];
+    memset(&context->state.processes[app_slot], 0, sizeof(context->state.processes[app_slot]));
     EXPECT_TRUE(
         micros_vfs_state_validate(&context->state)
             == MICROS_VFS_CORE_ERROR_INVARIANT

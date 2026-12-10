@@ -24,6 +24,14 @@ bool vfs_endpoint_is_canonical(
     micros_endpoint_t endpoint
 );
 
+size_t vfs_endpoint_slot(
+    micros_endpoint_t endpoint
+);
+
+bool vfs_state_header_is_valid(
+    const struct micros_vfs_state *state
+);
+
 bool vfs_ramfs_handle_is_canonical(uint64_t node);
 bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t node);
 
@@ -78,11 +86,6 @@ size_t vfs_vnode_user_count(
 bool vfs_find_process(
     const struct micros_vfs_state *state,
     micros_endpoint_t endpoint,
-    size_t *process_slot
-);
-
-bool vfs_find_free_process(
-    const struct micros_vfs_state *state,
     size_t *process_slot
 );
 
@@ -463,7 +466,7 @@ enum micros_vfs_core_error vfs_pipe_wake(
 );
 
 bool vfs_pipe_state_is_valid(const struct micros_vfs_state *state);
-enum micros_vfs_core_error vfs_state_validate_runtime(const struct micros_vfs_state *state);
+/* Complete VFS state validation is diagnostic-only (micros_vfs_state_validate). */
 
 enum micros_vfs_core_error vfs_namespace_mount(
     struct micros_vfs_state *state,

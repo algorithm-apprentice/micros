@@ -261,7 +261,7 @@ bool micros_vfs_file_handle(
     struct micros_vfs_service_reply_action *action
 )
 {
-    if (vfs_state_validate_runtime(state) != MICROS_VFS_CORE_OK || !state->mfs_root
+    if (!vfs_state_header_is_valid(state) || !state->mfs_root
         || state->phase != MICROS_VFS_PHASE_MOUNTED) {
         return false;
     }

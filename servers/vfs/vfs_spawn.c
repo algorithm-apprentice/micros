@@ -834,7 +834,6 @@ struct spawn_descriptor_preparation {
     struct micros_spawn_request decoded;
     uint16_t child_descriptors[MICROS_VFS_DESCRIPTOR_CAPACITY];
     size_t open_file_slots[3];
-    size_t child_process_slot;
     uint16_t root_vnode;
     uint16_t working_directory_vnode;
 };
@@ -911,6 +910,8 @@ reserve_public_spawn_descriptors(
     const struct micros_vfs_process_record *parent;
     size_t parent_slot;
     size_t descriptor;
+    uint16_t incremented[MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY];
+    size_t incremented_count = 0;
 
     if (
         !vfs_find_process(
@@ -933,32 +934,27 @@ reserve_public_spawn_descriptors(
     ) {
         const struct micros_spawn_descriptor_action *item =
             &preparation->decoded.descriptor_actions[descriptor];
-        uint16_t reference =
-            parent->descriptors[item->source];
-        size_t same_reference_count = 1;
-        size_t prior;
+        uint16_t reference;
 
+        if (
+            item->source >= MICROS_VFS_DESCRIPTOR_CAPACITY
+            || item->destination >= MICROS_VFS_DESCRIPTOR_CAPACITY
+            || preparation->child_descriptors[item->destination] != 0
+        ) {
+            *result = MICROS_VFS_CONTROL_RESULT_STATE;
+            goto rollback;
+        }
+        reference = parent->descriptors[item->source];
         if (reference == 0) {
             *result = MICROS_VFS_CONTROL_RESULT_DESCRIPTOR;
-            return MICROS_VFS_CORE_OK;
+            goto rollback;
         }
-        for (prior = 0; prior < descriptor; ++prior) {
-            if (
-                parent->descriptors[
-                    preparation->decoded
-                        .descriptor_actions[prior].source
-                ] == reference
-            ) {
-                ++same_reference_count;
-            }
-        }
-        if (
-            state->open_files[reference - 1].reference_count
-                > UINT32_MAX - same_reference_count
-        ) {
+        if (state->open_files[reference - 1].reference_count == UINT32_MAX) {
             *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
-            return MICROS_VFS_CORE_OK;
+            goto rollback;
         }
+        ++state->open_files[reference - 1].reference_count;
+        incremented[incremented_count++] = reference;
         preparation->child_descriptors[item->destination] =
             reference;
     }
@@ -969,7 +965,7 @@ reserve_public_spawn_descriptors(
             .local_reference_count > UINT32_MAX - 2
     ) {
         *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
-        return MICROS_VFS_CORE_OK;
+        goto rollback;
     }
     if (
         preparation->root_vnode
@@ -983,6 +979,15 @@ reserve_public_spawn_descriptors(
         )
     ) {
         *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
+        goto rollback;
+    }
+    return MICROS_VFS_CORE_OK;
+
+rollback:
+    while (incremented_count != 0) {
+        --incremented_count;
+        --state->open_files[incremented[incremented_count] - 1]
+            .reference_count;
     }
     return MICROS_VFS_CORE_OK;
 }
@@ -993,9 +998,7 @@ static enum micros_vfs_core_error reserve_spawn_descriptor_state(
     enum micros_vfs_control_result *result
 )
 {
-    enum micros_vfs_core_error error;
-
-    error = state->spawn.trusted_init
+    return state->spawn.trusted_init
         ? reserve_trusted_spawn_descriptors(
             state,
             preparation,
@@ -1006,21 +1009,6 @@ static enum micros_vfs_core_error reserve_spawn_descriptor_state(
             preparation,
             result
         );
-    if (
-        error != MICROS_VFS_CORE_OK
-        || *result != MICROS_VFS_CONTROL_RESULT_OK
-    ) {
-        return error;
-    }
-    if (
-        !vfs_find_free_process(
-            state,
-            &preparation->child_process_slot
-        )
-    ) {
-        *result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
-    }
-    return MICROS_VFS_CORE_OK;
 }
 
 static void commit_spawn_descriptors(
@@ -1028,8 +1016,6 @@ static void commit_spawn_descriptors(
     const struct spawn_descriptor_preparation *preparation
 )
 {
-    size_t descriptor;
-
     if (state->spawn.trusted_init) {
         state->open_files[preparation->open_file_slots[0]] =
             (struct micros_vfs_open_file){
@@ -1049,20 +1035,6 @@ static void commit_spawn_descriptors(
             };
         state->open_files[preparation->open_file_slots[2]] =
             state->open_files[preparation->open_file_slots[1]];
-    } else {
-        for (
-            descriptor = 0;
-            descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY;
-            ++descriptor
-        ) {
-            uint16_t reference =
-                preparation->child_descriptors[descriptor];
-
-            if (reference != 0) {
-                ++state->open_files[reference - 1]
-                    .reference_count;
-            }
-        }
     }
     ++state->vnodes[preparation->root_vnode - 1]
         .local_reference_count;
@@ -1072,8 +1044,7 @@ static void commit_spawn_descriptors(
     ++state->last_descriptor_token;
     state->spawn.phase =
         MICROS_VFS_SPAWN_DESCRIPTORS_PREPARED;
-    state->spawn.child_process_reference =
-        (uint16_t)(preparation->child_process_slot + 1);
+    state->spawn.reserved1 = 0;
     state->spawn.descriptor_token =
         state->last_descriptor_token;
     state->spawn.child_root_vnode = preparation->root_vnode;
@@ -1232,7 +1203,7 @@ enum micros_vfs_core_error vfs_spawn_abort_descriptors(
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     state->spawn.phase = MICROS_VFS_SPAWN_IMAGE_PREPARED;
-    state->spawn.child_process_reference = 0;
+    state->spawn.reserved1 = 0;
     state->spawn.descriptor_token = 0;
     state->spawn.child_root_vnode = 0;
     state->spawn.child_working_directory_vnode = 0;
@@ -1282,7 +1253,7 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
 )
 {
     struct micros_vfs_process_record *child;
-    size_t existing_process_slot;
+    size_t child_slot;
 
     if (
         !hidden_control_request_is_canonical(state, request)
@@ -1294,11 +1265,6 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
         || request->image_token != state->spawn.image_token
         || request->descriptor_token
             != state->spawn.descriptor_token
-        || vfs_find_process(
-            state,
-            request->child_endpoint,
-            &existing_process_slot
-        )
     ) {
         vfs_prepare_control_result(
             request,
@@ -1307,9 +1273,16 @@ enum micros_vfs_core_error vfs_spawn_commit_hidden(
         );
         return MICROS_VFS_CORE_OK;
     }
-    child = &state->processes[
-        state->spawn.child_process_reference - 1
-    ];
+    child_slot = vfs_endpoint_slot(request->child_endpoint);
+    if (state->processes[child_slot].state != MICROS_VFS_PROCESS_FREE) {
+        vfs_prepare_control_result(
+            request,
+            MICROS_VFS_CONTROL_RESULT_STATE,
+            action
+        );
+        return MICROS_VFS_CORE_OK;
+    }
+    child = &state->processes[child_slot];
     child->state = MICROS_VFS_PROCESS_ACTIVE;
     child->endpoint = request->child_endpoint;
     child->semantic_pid = state->spawn.semantic_pid;
@@ -1388,7 +1361,7 @@ enum micros_vfs_core_error vfs_spawn_revert_hidden(
         return MICROS_VFS_CORE_OK;
     }
     child = &state->processes[
-        state->spawn.child_process_reference - 1
+        vfs_endpoint_slot(state->spawn.child_endpoint)
     ];
     vfs_zero_bytes(child, sizeof(*child));
     state->spawn.phase =
@@ -1584,6 +1557,10 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     struct micros_vfs_process_record *child;
     struct micros_vfs_vnode *root_node;
     struct micros_vfs_vnode *cwd_node;
+    uint16_t inc_files[MICROS_VFS_DESCRIPTOR_CAPACITY];
+    size_t inc_file_count = 0;
+    uint16_t inc_vnodes[MICROS_VFS_MAP_PIN_CAPACITY];
+    size_t inc_vnode_count = 0;
     uint32_t descriptor;
 
     if (
@@ -1608,7 +1585,6 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         || state->phase != MICROS_VFS_PHASE_MOUNTED
         || state->spawn.phase != MICROS_VFS_SPAWN_IDLE
         || !vfs_find_process(state, request->parent_endpoint, &parent_slot)
-        || vfs_find_process(state, request->child_endpoint, &child_slot)
         || state->pending.endpoint == request->parent_endpoint
         || state->processes[parent_slot].waiter_kind != MICROS_VFS_WAITER_NONE
     ) {
@@ -1617,9 +1593,10 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         );
         return MICROS_VFS_CORE_OK;
     }
-    if (!vfs_find_free_process(state, &child_slot)) {
+    child_slot = vfs_endpoint_slot(request->child_endpoint);
+    if (state->processes[child_slot].state != MICROS_VFS_PROCESS_FREE) {
         vfs_prepare_control_result(
-            request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
+            request, MICROS_VFS_CONTROL_RESULT_STATE, action
         );
         return MICROS_VFS_CORE_OK;
     }
@@ -1638,52 +1615,31 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         );
         return MICROS_VFS_CORE_OK;
     }
+    ++root_node->local_reference_count;
+    ++cwd_node->local_reference_count;
     for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         uint16_t file_ref = parent->descriptors[descriptor];
-        uint32_t occurrences = 0;
-        uint32_t scan;
 
         if (file_ref == 0 || (parent->descriptor_flags[descriptor] & MICROS_VFS_FD_CLOFORK) != 0) {
             continue;
         }
-        for (scan = 0; scan < MICROS_VFS_DESCRIPTOR_CAPACITY; ++scan) {
-            if (parent->descriptors[scan] == file_ref
-                && (parent->descriptor_flags[scan] & MICROS_VFS_FD_CLOFORK) == 0) {
-                ++occurrences;
-            }
+        if (state->open_files[file_ref - 1].reference_count == UINT32_MAX) {
+            goto fork_rollback;
         }
-        if (state->open_files[file_ref - 1].reference_count > UINT32_MAX - occurrences) {
-            vfs_prepare_control_result(
-                request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
-            );
-            return MICROS_VFS_CORE_OK;
-        }
+        ++state->open_files[file_ref - 1].reference_count;
+        inc_files[inc_file_count++] = file_ref;
     }
-
     for (size_t pin = 0; pin < MICROS_VFS_MAP_PIN_CAPACITY; ++pin) {
         uint16_t vref = (uint16_t)(parent->map_pins[pin] & MICROS_VFS_MAP_PIN_VNODE_MASK);
-        uint32_t occ = 0;
 
         if (vref == 0) {
             continue;
         }
-        if (parent->root_vnode == vref) {
-            ++occ;
+        if (state->vnodes[vref - 1].local_reference_count == UINT32_MAX) {
+            goto fork_rollback;
         }
-        if (parent->working_directory_vnode == vref) {
-            ++occ;
-        }
-        for (size_t s = 0; s < MICROS_VFS_MAP_PIN_CAPACITY; ++s) {
-            if ((parent->map_pins[s] & MICROS_VFS_MAP_PIN_VNODE_MASK) == vref) {
-                ++occ;
-            }
-        }
-        if (state->vnodes[vref - 1].local_reference_count > UINT32_MAX - occ) {
-            vfs_prepare_control_result(
-                request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
-            );
-            return MICROS_VFS_CORE_OK;
-        }
+        ++state->vnodes[vref - 1].local_reference_count;
+        inc_vnodes[inc_vnode_count++] = vref;
     }
 
     child = &state->processes[child_slot];
@@ -1697,8 +1653,6 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
     child->sid = parent->sid;
     child->has_ctty = parent->has_ctty;
     vfs_cred_copy_process(child, parent);
-    ++root_node->local_reference_count;
-    ++cwd_node->local_reference_count;
     for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         uint16_t file_ref = parent->descriptors[descriptor];
 
@@ -1707,19 +1661,26 @@ enum micros_vfs_core_error vfs_spawn_fork_process(
         }
         child->descriptors[descriptor] = file_ref;
         child->descriptor_flags[descriptor] = parent->descriptor_flags[descriptor];
-        ++state->open_files[file_ref - 1].reference_count;
     }
-    for (size_t pin = 0; pin < MICROS_VFS_MAP_PIN_CAPACITY; ++pin) {
-        uint16_t raw = parent->map_pins[pin];
-
-        if (raw == 0) {
-            continue;
-        }
-        child->map_pins[pin] = raw;
-        ++state->vnodes[(raw & MICROS_VFS_MAP_PIN_VNODE_MASK) - 1].local_reference_count;
-    }
+    vfs_copy_bytes(child->map_pins, parent->map_pins, sizeof(child->map_pins));
     vfs_prepare_control_result(
         request, MICROS_VFS_CONTROL_RESULT_OK, action
+    );
+    return MICROS_VFS_CORE_OK;
+
+fork_rollback:
+    while (inc_vnode_count != 0) {
+        --inc_vnode_count;
+        --state->vnodes[inc_vnodes[inc_vnode_count] - 1].local_reference_count;
+    }
+    while (inc_file_count != 0) {
+        --inc_file_count;
+        --state->open_files[inc_files[inc_file_count] - 1].reference_count;
+    }
+    --cwd_node->local_reference_count;
+    --root_node->local_reference_count;
+    vfs_prepare_control_result(
+        request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action
     );
     return MICROS_VFS_CORE_OK;
 }

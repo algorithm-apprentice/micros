@@ -44,28 +44,19 @@ const char *absolute_model_path(const char *path) {
     return path;
 }
 
-bool reference_find_process(const struct reference_state *reference, micros_endpoint_t endpoint,
-                            size_t *slot) {
-    size_t index;
-
-    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
-        if (reference->processes[index].state == MICROS_VFS_PROCESS_ACTIVE &&
-            reference->processes[index].endpoint == endpoint) {
-            *slot = index;
-            return true;
-        }
-    }
-    return false;
+static size_t reference_endpoint_slot(micros_endpoint_t endpoint) {
+    return (size_t)(endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
 }
 
-static bool reference_find_free_process(const struct reference_state *reference, size_t *slot) {
-    size_t index;
+bool reference_find_process(const struct reference_state *reference, micros_endpoint_t endpoint,
+                            size_t *slot) {
+    size_t index = reference_endpoint_slot(endpoint);
 
-    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
-        if (reference->processes[index].state == MICROS_VFS_PROCESS_FREE) {
-            *slot = index;
-            return true;
-        }
+    if (index < MICROS_VFS_PROCESS_CAPACITY &&
+        reference->processes[index].state == MICROS_VFS_PROCESS_ACTIVE &&
+        reference->processes[index].endpoint == endpoint) {
+        *slot = index;
+        return true;
     }
     return false;
 }
@@ -206,12 +197,12 @@ bool reference_close(struct vfs_model *selected, micros_endpoint_t endpoint,
 }
 
 bool reference_attach(struct reference_state *reference, micros_endpoint_t endpoint) {
-    size_t process_slot;
+    size_t process_slot = reference_endpoint_slot(endpoint);
     size_t open_file_slots[3];
     size_t index;
 
-    if (!reference_find_free_process(reference, &process_slot) ||
-        reference_find_process(reference, endpoint, &index)) {
+    if (process_slot >= MICROS_VFS_PROCESS_CAPACITY ||
+        reference->processes[process_slot].state != MICROS_VFS_PROCESS_FREE) {
         return false;
     }
     for (index = 0; index < 3; ++index) {

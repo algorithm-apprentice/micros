@@ -49,6 +49,14 @@ bool vfs_bytes_are_zero(const void *storage, size_t size)
     return true;
 }
 
+size_t vfs_endpoint_slot(micros_endpoint_t endpoint)
+{
+    uint32_t slot_mask =
+        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+
+    return (size_t)(endpoint & slot_mask);
+}
+
 bool vfs_endpoint_is_canonical(micros_endpoint_t endpoint)
 {
     uint32_t slot_mask =
@@ -63,6 +71,57 @@ bool vfs_endpoint_is_canonical(micros_endpoint_t endpoint)
         && generation != 0
         && generation <= MICROS_ENDPOINT_GENERATION_MAX
     );
+}
+
+bool vfs_state_header_is_valid(const struct micros_vfs_state *state)
+{
+    if (
+        state == NULL
+        || state->initialization_magic
+            != MICROS_VFS_INITIALIZATION_MAGIC
+        || (
+            state->phase != MICROS_VFS_PHASE_READY_UNMOUNTED
+            && state->phase != MICROS_VFS_PHASE_MOUNTED
+        )
+        || !vfs_endpoint_is_canonical(state->self_endpoint)
+        || !vfs_endpoint_is_canonical(state->vm_endpoint)
+        || !vfs_endpoint_is_canonical(state->pm_endpoint)
+        || !vfs_endpoint_is_canonical(state->ramfs_endpoint)
+        || !vfs_endpoint_is_canonical(state->tty_endpoint)
+        || state->self_endpoint == state->vm_endpoint
+        || state->self_endpoint == state->pm_endpoint
+        || state->self_endpoint == state->ramfs_endpoint
+        || state->self_endpoint == state->tty_endpoint
+        || state->vm_endpoint == state->pm_endpoint
+        || state->vm_endpoint == state->ramfs_endpoint
+        || state->vm_endpoint == state->tty_endpoint
+        || state->pm_endpoint == state->ramfs_endpoint
+        || state->pm_endpoint == state->tty_endpoint
+        || state->ramfs_endpoint == state->tty_endpoint
+        || state->reserved != 0
+        || (state->shutdown_flags & ~MICROS_VFS_SHUTDOWN_DEFINED_MASK) != 0
+        || state->client_page_owner != MICROS_VFS_PAGE_FREE
+        || state->spawn.phase > MICROS_VFS_SPAWN_HIDDEN_COMMITTED
+    ) {
+        return false;
+    }
+    if (state->phase == MICROS_VFS_PHASE_MOUNTED) {
+        if (
+            state->vnodes[0].state != MICROS_VFS_VNODE_ACTIVE
+            || !state->vnodes[0].mount_root
+            || state->vnodes[0].local_reference_count == 0
+            || state->vnodes[0].backend_reference_count == 0
+        ) {
+            return false;
+        }
+    } else if (
+        state->backend_page_owner != MICROS_VFS_PAGE_FREE
+        || state->pending.state != MICROS_VFS_PENDING_NONE
+        || state->spawn.phase != MICROS_VFS_SPAWN_IDLE
+    ) {
+        return false;
+    }
+    return true;
 }
 
 bool vfs_ramfs_handle_is_canonical(uint64_t node)
@@ -246,7 +305,6 @@ static enum micros_vfs_core_error validate_processes(
     ) {
         const struct micros_vfs_process_record *process =
             &state->processes[process_slot];
-        size_t other_slot;
 
         if (process->state == MICROS_VFS_PROCESS_FREE) {
             if (!free_process_is_canonical(process)
@@ -258,6 +316,7 @@ static enum micros_vfs_core_error validate_processes(
         if (
             process->state != MICROS_VFS_PROCESS_ACTIVE
             || !vfs_endpoint_is_canonical(process->endpoint)
+            || vfs_endpoint_slot(process->endpoint) != process_slot
             || process->endpoint == state->self_endpoint
             || process->endpoint == state->vm_endpoint
             || process->endpoint == state->pm_endpoint
@@ -345,20 +404,6 @@ static enum micros_vfs_core_error validate_processes(
             )
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
-        }
-        for (
-            other_slot = process_slot + 1;
-            other_slot < MICROS_VFS_PROCESS_CAPACITY;
-            ++other_slot
-        ) {
-            if (
-                state->processes[other_slot].state
-                    == MICROS_VFS_PROCESS_ACTIVE
-                && state->processes[other_slot].endpoint
-                    == process->endpoint
-            ) {
-                return MICROS_VFS_CORE_ERROR_INVARIANT;
-            }
         }
     }
     return MICROS_VFS_CORE_OK;
@@ -925,7 +970,7 @@ static bool spawn_descriptor_metadata_is_zero(
 )
 {
     return (
-        spawn->child_process_reference == 0
+        spawn->reserved1 == 0
         && spawn->descriptor_token == 0
         && spawn->child_root_vnode == 0
         && spawn->child_working_directory_vnode == 0
@@ -1088,16 +1133,13 @@ validate_spawn_descriptor_state(
 {
     const struct micros_vfs_spawn_transaction *spawn =
         &state->spawn;
-    const struct micros_vfs_process_record *child;
+    const struct micros_vfs_process_record *child = NULL;
     enum micros_vfs_core_error error;
 
     if (
-        spawn->descriptor_token == 0
+        spawn->reserved1 != 0
+        || spawn->descriptor_token == 0
         || spawn->descriptor_token != state->last_descriptor_token
-        || !vfs_reference_is_valid(
-            spawn->child_process_reference,
-            MICROS_VFS_PROCESS_CAPACITY
-        )
         || !vfs_reference_is_valid(
             spawn->child_root_vnode,
             MICROS_VFS_VNODE_CAPACITY
@@ -1117,9 +1159,6 @@ validate_spawn_descriptor_state(
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    child = &state->processes[
-        spawn->child_process_reference - 1
-    ];
     if (hidden_committed) {
         if (
             !vfs_endpoint_is_canonical(spawn->child_endpoint)
@@ -1128,16 +1167,18 @@ validate_spawn_descriptor_state(
             || spawn->child_endpoint == state->pm_endpoint
             || spawn->child_endpoint == state->ramfs_endpoint
             || spawn->child_endpoint == state->tty_endpoint
-            || child->state != MICROS_VFS_PROCESS_ACTIVE
+        ) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
+        child = &state->processes[vfs_endpoint_slot(spawn->child_endpoint)];
+        if (
+            child->state != MICROS_VFS_PROCESS_ACTIVE
             || child->endpoint != spawn->child_endpoint
             || child->semantic_pid != spawn->semantic_pid
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-    } else if (
-        spawn->child_endpoint != 0
-        || !free_process_is_canonical(child)
-    ) {
+    } else if (spawn->child_endpoint != 0) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     error = spawn->trusted_init
@@ -1182,6 +1223,7 @@ static enum micros_vfs_core_error validate_spawn_stage_metadata(
             spawn->reserved0,
             sizeof(spawn->reserved0)
         )
+        || spawn->reserved1 != 0
         || spawn->pm_spawn_token == 0
         || spawn->image_token == 0
         || spawn->image_token != state->last_image_token
@@ -1386,38 +1428,14 @@ enum micros_vfs_core_error micros_vfs_state_initialize(
     return MICROS_VFS_CORE_OK;
 }
 
-enum micros_vfs_core_error vfs_state_validate_runtime(
+static enum micros_vfs_core_error validate_state_core(
     const struct micros_vfs_state *state
 )
 {
     if (state == NULL) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
-    if (
-        state->initialization_magic
-            != MICROS_VFS_INITIALIZATION_MAGIC
-        || (
-            state->phase != MICROS_VFS_PHASE_READY_UNMOUNTED
-            && state->phase != MICROS_VFS_PHASE_MOUNTED
-        )
-        || !vfs_endpoint_is_canonical(state->self_endpoint)
-        || !vfs_endpoint_is_canonical(state->vm_endpoint)
-        || !vfs_endpoint_is_canonical(state->pm_endpoint)
-        || !vfs_endpoint_is_canonical(state->ramfs_endpoint)
-        || !vfs_endpoint_is_canonical(state->tty_endpoint)
-        || state->self_endpoint == state->vm_endpoint
-        || state->self_endpoint == state->pm_endpoint
-        || state->self_endpoint == state->ramfs_endpoint
-        || state->self_endpoint == state->tty_endpoint
-        || state->vm_endpoint == state->pm_endpoint
-        || state->vm_endpoint == state->ramfs_endpoint
-        || state->vm_endpoint == state->tty_endpoint
-        || state->pm_endpoint == state->ramfs_endpoint
-        || state->pm_endpoint == state->tty_endpoint
-        || state->ramfs_endpoint == state->tty_endpoint
-        || state->reserved != 0
-        || (state->shutdown_flags & ~MICROS_VFS_SHUTDOWN_DEFINED_MASK) != 0
-    ) {
+    if (!vfs_state_header_is_valid(state)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     if (state->phase == MICROS_VFS_PHASE_READY_UNMOUNTED) {
@@ -1487,7 +1505,7 @@ enum micros_vfs_core_error vfs_state_validate_runtime(
 
 enum micros_vfs_core_error micros_vfs_state_validate(const struct micros_vfs_state *state)
 {
-    enum micros_vfs_core_error error = vfs_state_validate_runtime(state);
+    enum micros_vfs_core_error error = validate_state_core(state);
 
     if (error == MICROS_VFS_CORE_OK
         && (!vfs_pipe_state_is_valid(state) || !vfs_pty_state_is_valid(state)
