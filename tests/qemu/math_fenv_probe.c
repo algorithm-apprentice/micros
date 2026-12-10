@@ -1,13 +1,32 @@
+#include <cpio.h>
+#include <ctype.h>
+#include <dirent.h>
+#include <endian.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <fenv.h>
+#include <inttypes.h>
+#include <limits.h>
 #include <locale.h>
 #include <math.h>
+#include <monetary.h>
+#include <net/if.h>
+#include <nl_types.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/endian.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <tar.h>
+#include <tgmath.h>
+#include <uchar.h>
+#include <unistd.h>
 #include <wchar.h>
 
 #pragma STDC FENV_ACCESS ON
@@ -382,6 +401,415 @@ static int check_strtod_and_printf(void)
     return 0;
 }
 
+static int qe_pipe_fd = -1;
+
+static void qe_first(void)
+{
+    if (qe_pipe_fd >= 0) {
+        (void)write(qe_pipe_fd, "1", 1);
+    }
+}
+
+static void qe_second(void)
+{
+    if (qe_pipe_fd >= 0) {
+        (void)write(qe_pipe_fd, "2", 1);
+    }
+}
+
+static int cmp_i32_ctx(const void *a, const void *b, void *arg)
+{
+    int va = *(const int *)a;
+    int vb = *(const int *)b;
+    int dir = *(const int *)arg;
+
+    return dir * ((va > vb) - (va < vb));
+}
+
+static int sel_no_dots(const struct dirent *d)
+{
+    return d->d_name[0] != '.';
+}
+
+static __attribute__((noinline)) int check_issue8_headers(void)
+{
+    /* 1. <endian.h> / <sys/endian.h> */
+    uint32_t (*be32_fn)(uint32_t) = htobe32;
+
+    if (BYTE_ORDER != LITTLE_ENDIAN || LITTLE_ENDIAN == BIG_ENDIAN) return 101;
+    if (htobe16(0x1234U) != 0x3412U || be16toh(0x3412U) != 0x1234U
+        || htole16(0x1234U) != 0x1234U || le16toh(0x1234U) != 0x1234U
+        || be32_fn(UINT32_C(0x12345678)) != UINT32_C(0x78563412)
+        || be32toh(UINT32_C(0x78563412)) != UINT32_C(0x12345678)
+        || htole32(UINT32_C(0x12345678)) != UINT32_C(0x12345678)
+        || le32toh(UINT32_C(0x12345678)) != UINT32_C(0x12345678)
+        || htobe64(UINT64_C(0x0102030405060708)) != UINT64_C(0x0807060504030201)
+        || be64toh(UINT64_C(0x0807060504030201)) != UINT64_C(0x0102030405060708)
+        || htole64(UINT64_C(0x0102030405060708)) != UINT64_C(0x0102030405060708)
+        || le64toh(UINT64_C(0x0102030405060708)) != UINT64_C(0x0102030405060708)) {
+        return 102;
+    }
+
+    /* 2. <tar.h> & <cpio.h> constants */
+    if (strcmp(TMAGIC, "ustar") != 0 || TMAGLEN != 6 || strcmp(TVERSION, "00") != 0
+        || REGTYPE != '0' || DIRTYPE != '5' || SYMTYPE != '2' || TSUID != 04000
+        || strcmp(MAGIC, "070707") != 0 || C_ISREG != 0100000 || C_ISDIR != 0040000) {
+        return 103;
+    }
+
+    /* 3. <tgmath.h> real type-generic dispatch (incl. int -> double per C17 7.25p3) */
+    {
+        float sf = sqrt(16.0f);
+        double sd = sqrt(16);
+        long double sld = sqrt(16.0L);
+        double pd = pow(2, 3.0f);
+
+        if (sizeof(sqrt(16.0f)) != sizeof(float)
+            || sizeof(sqrt(16)) != sizeof(double)
+            || sizeof(sqrt(16.0L)) != sizeof(long double)
+            || sizeof(pow(2, 3.0f)) != sizeof(double)
+            || sf != 4.0f || sd != 4.0 || sld != 4.0L || pd != 8.0
+            || fabs(-3.5f) != 3.5f || fma(2.0f, 3.0f, 4.0f) != 10.0f) {
+            return 104;
+        }
+    }
+
+    /* 4. <uchar.h>: UTF-16 surrogate pair + UTF-32 round-trip under C.UTF-8 */
+    {
+        const char grin[] = "\xf0\x9f\x98\x80";
+        mbstate_t st = {0};
+        char16_t c16 = 0;
+        char32_t c32 = 0;
+        char mb[8] = {0};
+
+        if (setlocale(LC_CTYPE, "C.UTF-8") == NULL) return 105;
+        if (mbrtoc16(&c16, grin, 4U, &st) != 4U || c16 != 0xD83DU
+            || mbrtoc16(&c16, grin + 4, 0U, &st) != (size_t)-3 || c16 != 0xDE00U) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 106;
+        }
+        if (c16rtomb(mb, 0xD83DU, &st) != 0U
+            || c16rtomb(mb, 0xDE00U, &st) != 4U || memcmp(mb, grin, 4U) != 0) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 107;
+        }
+        memset(&st, 0, sizeof(st));
+        if (mbrtoc32(&c32, grin, 4U, &st) != 4U || c32 != 0x1F600U
+            || c32rtomb(mb, 0x1F600U, &st) != 4U || memcmp(mb, grin, 4U) != 0) {
+            (void)setlocale(LC_CTYPE, "C");
+            return 108;
+        }
+        (void)setlocale(LC_CTYPE, "C");
+    }
+
+    /* 5. <monetary.h>: strfmon & strfmon_l */
+    {
+        char mbuf[64];
+        locale_t loc = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+
+        if (loc == (locale_t)0) return 109;
+        if (strfmon(mbuf, sizeof(mbuf), "%(#6.2n|%=*#5.2i", -42.1, 7.5) != 21
+            || strcmp(mbuf, "(    42.10)| ****7.50") != 0) {
+            freelocale(loc);
+            return 110;
+        }
+        if (strfmon_l(mbuf, sizeof(mbuf), loc, "%.0n", 12.6) != 2 || strcmp(mbuf, "13") != 0) {
+            freelocale(loc);
+            return 111;
+        }
+        errno = 0;
+        if (strfmon(mbuf, 3U, "%n", 1234.56) != -1 || errno != E2BIG) {
+            freelocale(loc);
+            return 112;
+        }
+        freelocale(loc);
+    }
+
+    /* 6. <net/if.h>: loopback interface discovery */
+    {
+        char ifname[IF_NAMESIZE];
+        struct if_nameindex *list;
+
+        if (if_nametoindex("lo") != 1U || if_nametoindex("eth9") != 0U) return 113;
+        if (if_indextoname(1U, ifname) != ifname || strcmp(ifname, "lo") != 0) return 114;
+        errno = 0;
+        if (if_indextoname(99U, ifname) != NULL || errno != ENXIO) return 115;
+        list = if_nameindex();
+        if (list == NULL || list[0].if_index != 1U || strcmp(list[0].if_name, "lo") != 0
+            || list[1].if_index != 0U || list[1].if_name != NULL) {
+            if_freenameindex(list);
+            return 116;
+        }
+        if_freenameindex(list);
+    }
+
+    /* 7. <nl_types.h>: catopen (direct + NLSPATH), catgets (hit + ENOMSG miss), catclose */
+    {
+        FILE *fp = fopen("/i8.cat", "w");
+        nl_catd cat;
+        int ok = 0;
+
+        if (fp == NULL) return 117;
+        (void)fputs("$quote \"\n$set 1\n1 \"Ready\"\n$set 2\n3 \"Done\"\n", fp);
+        fclose(fp);
+        if (setenv("NLSPATH", "/%N.cat", 1) == 0) {
+            cat = catopen("i8", NL_CAT_LOCALE);
+            if (cat != (nl_catd)-1) {
+                errno = 0;
+                if (strcmp(catgets(cat, 1, 1, "fb"), "Ready") == 0
+                    && strcmp(catgets(cat, 2, 3, "fb"), "Done") == 0
+                    && strcmp(catgets(cat, 9, 9, "fb"), "fb") == 0 && errno == ENOMSG
+                    && catclose(cat) == 0) {
+                    ok = 1;
+                } else {
+                    (void)catclose(cat);
+                }
+            }
+            (void)unsetenv("NLSPATH");
+        }
+        (void)remove("/i8.cat");
+        if (!ok) return 118;
+        errno = 0;
+        if (catclose((nl_catd)-1) != -1 || errno != EBADF) return 119;
+    }
+    return 0;
+}
+
+static __attribute__((noinline)) int check_issue8_fs_and_proc(void)
+{
+    /* 1. mkdtemp, mkstemp, mkostemp (O_CLOEXEC|O_APPEND), realpath, scandir/alphasort */
+    char dtmpl[] = "/i8d_XXXXXX";
+    char ftmpl[64];
+    char rbuf[PATH_MAX];
+    char *ralloc = NULL;
+    int fd = -1;
+    struct stat st;
+    int ok = 0;
+
+    if (mkdtemp(dtmpl) != dtmpl || stat(dtmpl, &st) != 0
+        || !S_ISDIR(st.st_mode) || (st.st_mode & 0777) != 0700) {
+        return 120;
+    }
+    snprintf(ftmpl, sizeof(ftmpl), "%s/f_XXXXXX", dtmpl);
+    fd = mkostemp(ftmpl, O_CLOEXEC | O_APPEND);
+    if (fd < 0) goto cleanup_fs;
+    if (fstat(fd, &st) != 0 || (st.st_mode & 0777) != 0600
+        || (fcntl(fd, F_GETFD) & FD_CLOEXEC) == 0
+        || (fcntl(fd, F_GETFL) & O_APPEND) == 0) {
+        close(fd);
+        goto cleanup_fs;
+    }
+    close(fd);
+    fd = -1;
+
+    /* Invalid mkostemp flag -> EINVAL */
+    {
+        char bad[] = "/i8b_XXXXXX";
+
+        errno = 0;
+        if (mkostemp(bad, O_TRUNC) != -1 || errno != EINVAL) goto cleanup_fs;
+    }
+
+    /* Symlink + realpath + ELOOP + scandir/alphasort */
+    {
+        char slink[64];
+        char loop1[64];
+        char loop2[64];
+        struct dirent **ents = NULL;
+        int nents;
+
+        snprintf(slink, sizeof(slink), "%s/link", dtmpl);
+        snprintf(loop1, sizeof(loop1), "%s/lp1", dtmpl);
+        snprintf(loop2, sizeof(loop2), "%s/lp2", dtmpl);
+        if (symlink(ftmpl, slink) != 0 || symlink("lp2", loop1) != 0
+            || symlink("lp1", loop2) != 0) {
+            goto cleanup_fs;
+        }
+        if (realpath(slink, rbuf) != rbuf || strcmp(rbuf, ftmpl) != 0) {
+            goto cleanup_links;
+        }
+        ralloc = realpath(slink, NULL);
+        if (ralloc == NULL || strcmp(ralloc, ftmpl) != 0) {
+            free(ralloc);
+            goto cleanup_links;
+        }
+        free(ralloc);
+        errno = 0;
+        if (realpath(loop1, rbuf) != NULL || errno != ELOOP) {
+            goto cleanup_links;
+        }
+        nents = scandir(dtmpl, &ents, sel_no_dots, alphasort);
+        if (nents == 4 && strcmp(ents[0]->d_name, ftmpl + strlen(dtmpl) + 1U) == 0
+            && strcmp(ents[1]->d_name, "link") == 0
+            && strcmp(ents[2]->d_name, "lp1") == 0
+            && strcmp(ents[3]->d_name, "lp2") == 0) {
+            ok = 1;
+        }
+        for (int i = 0; i < nents; ++i) {
+            free(ents[i]);
+        }
+        free(ents);
+    cleanup_links:
+        (void)unlink(slink);
+        (void)unlink(loop1);
+        (void)unlink(loop2);
+    }
+cleanup_fs:
+    if (fd >= 0) close(fd);
+    (void)unlink(ftmpl);
+    (void)rmdir(dtmpl);
+    if (!ok) return 121;
+
+    /* 2. confstr, getentropy, secure_getenv, at_quick_exit / quick_exit */
+    {
+        char cbuf[32];
+        uint8_t e1[32];
+        uint8_t e2[32];
+
+        if (confstr(_CS_PATH, NULL, 0) != 11U
+            || confstr(_CS_PATH, cbuf, sizeof(cbuf)) != 11U
+            || strcmp(cbuf, "/bin:/sbin") != 0) {
+            return 122;
+        }
+        errno = 0;
+        if (confstr(9999, cbuf, sizeof(cbuf)) != 0 || errno != EINVAL) return 123;
+        if (getentropy(e1, sizeof(e1)) != 0 || getentropy(e2, sizeof(e2)) != 0
+            || memcmp(e1, e2, sizeof(e1)) == 0) {
+            return 124;
+        }
+        errno = 0;
+        if (getentropy(e1, GETENTROPY_MAX + 1U) != -1 || errno != EIO) return 125;
+        if (setenv("I8_SEC", "yes", 1) != 0
+            || secure_getenv("I8_SEC") == NULL
+            || strcmp(secure_getenv("I8_SEC"), "yes") != 0) {
+            (void)unsetenv("I8_SEC");
+            return 126;
+        }
+        (void)unsetenv("I8_SEC");
+    }
+    {
+        int pfd[2];
+        pid_t pid;
+        int status = 0;
+        char got[4] = {0};
+
+        if (pipe(pfd) != 0) return 127;
+        pid = fork();
+        if (pid < 0) {
+            close(pfd[0]);
+            close(pfd[1]);
+            return 128;
+        }
+        if (pid == 0) {
+            close(pfd[0]);
+            qe_pipe_fd = pfd[1];
+            (void)at_quick_exit(qe_first);
+            (void)at_quick_exit(qe_second);
+            quick_exit(37);
+        }
+        close(pfd[1]);
+        {
+            size_t total = 0;
+
+            while (total < 2U) {
+                ssize_t r = read(pfd[0], got + total, sizeof(got) - total);
+
+                if (r <= 0) {
+                    break;
+                }
+                total += (size_t)r;
+            }
+            if (total != 2U || memcmp(got, "21", 2) != 0
+                || close(pfd[0]) != 0 || waitpid(pid, &status, 0) != pid
+                || !WIFEXITED(status) || WEXITSTATUS(status) != 37) {
+                return 129;
+            }
+        }
+    }
+    return 0;
+}
+
+static __attribute__((noinline)) int check_issue8_strings_and_alloc(void)
+{
+    char dst[32];
+    char sbuf[SIG2STR_MAX];
+    int sig = 0;
+    int nums[] = {3, -1, 7, 2};
+    int dir = -1;
+    void *p = NULL;
+    void *q = NULL;
+    locale_t loc;
+
+    /* String/memory helpers + strsignal + sig2str/str2sig */
+    if (strlcpy(dst, "hello", 4U) != 5U || strcmp(dst, "hel") != 0) return 130;
+    if (strlcat(dst, "lo!", 7U) != 6U || strcmp(dst, "hello!") != 0) return 131;
+    if (memmem("ab\0cd\0ef", 8U, "\0cd", 3U) == NULL) return 132;
+    if (stpcpy(dst, "xy") != dst + 2 || strcmp(dst, "xy") != 0) return 133;
+    if (stpncpy(dst, "hi", 4U) != dst + 2 || dst[3] != '\0') return 134;
+    if (memccpy(dst, "12:34", ':', 5U) != dst + 3 || memcmp(dst, "12:", 3) != 0) return 135;
+    if (strcoll("abc", "abd") >= 0 || strxfrm(dst, "abc", sizeof(dst)) != 3U
+        || strcmp(dst, "abc") != 0) {
+        return 136;
+    }
+    if (strcmp(strsignal(SIGTERM), "Terminated") != 0
+        || sig2str(SIGTERM, sbuf) != 0 || strcmp(sbuf, "TERM") != 0
+        || str2sig("RTMIN+2", &sig) != 0 || sig != SIGRTMIN + 2) {
+        return 137;
+    }
+
+    /* Locale-suffixed string/ctype helpers + inttypes/lldiv */
+    loc = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+    if (loc == (locale_t)0) return 138;
+    if (strcoll_l("a", "b", loc) >= 0 || strxfrm_l(NULL, "hello", 0, loc) != 5U
+        || strcasecmp_l("AbC", "aBc", loc) != 0 || strncasecmp_l("AbCd", "aBx", 2U, loc) != 0
+        || strerror_l(ENOENT, loc) == NULL
+        || !isalpha_l('Z', loc) || tolower_l('A', loc) != 'a' || toupper_l('z', loc) != 'Z') {
+        freelocale(loc);
+        return 139;
+    }
+    freelocale(loc);
+    {
+        lldiv_t ld = lldiv(-17LL, 5LL);
+        imaxdiv_t id = imaxdiv(23, 4);
+        int64_t sv = 0;
+
+        if (ld.quot != -3LL || ld.rem != -2LL || imaxabs(-99) != 99
+            || id.quot != 5 || id.rem != 3
+            || wcstoimax(L"-42", NULL, 10) != -42 || wcstoumax(L"0x2a", NULL, 0) != 42U
+            || sscanf("123456789012", "%" SCNd64, &sv) != 1 || sv != 123456789012LL) {
+            return 140;
+        }
+    }
+
+    /* qsort_r, reallocarray, posix_memalign, aligned_alloc */
+    qsort_r(nums, 4U, sizeof(nums[0]), cmp_i32_ctx, &dir);
+    if (nums[0] != 7 || nums[3] != -1) return 141;
+
+    p = reallocarray(NULL, 8U, sizeof(uint64_t));
+    if (p == NULL) return 142;
+    errno = 0;
+    if (reallocarray(p, SIZE_MAX / 2U, 4U) != NULL || errno != ENOMEM) {
+        free(p);
+        return 143;
+    }
+    free(p);
+
+    if (posix_memalign(&p, 3U, 32U) != EINVAL) return 144;
+    if (posix_memalign(&p, 64U, 128U) != 0 || ((uintptr_t)p % 64U) != 0) {
+        free(p);
+        return 145;
+    }
+    q = aligned_alloc(256U, 512U);
+    if (q == NULL || ((uintptr_t)q % 256U) != 0) {
+        free(p);
+        free(q);
+        return 146;
+    }
+    free(p);
+    free(q);
+    return 0;
+}
+
 int main(void)
 {
     int rc;
@@ -397,6 +825,21 @@ int main(void)
         return 1;
     }
     rc = check_strtod_and_printf();
+    if (rc != 0) {
+        fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
+        return 1;
+    }
+    rc = check_issue8_headers();
+    if (rc != 0) {
+        fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
+        return 1;
+    }
+    rc = check_issue8_fs_and_proc();
+    if (rc != 0) {
+        fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
+        return 1;
+    }
+    rc = check_issue8_strings_and_alloc();
     if (rc != 0) {
         fprintf(stderr, "math_fenv_probe step %d failed\n", rc);
         return 1;
