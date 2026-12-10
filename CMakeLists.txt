@@ -4086,12 +4086,21 @@ if(
                     TARGET "${target}"
                     POST_BUILD
                     COMMAND "${_MICROS_LLVM_OBJCOPY}"
-                        --discard-all
+                        --strip-all
                         --wildcard
-                        --strip-symbol=*
                         --keep-symbol=_start
-                        --keep-symbol=__micros_*
-                        --keep-symbol=micros_application_*
+                        --keep-symbol=__micros_user_*
+                        --keep-symbol=__micros_application_stack_top
+                        --keep-symbol=micros_application_start
+                        --keep-symbol=micros_application_main
+                        --keep-symbol=micros_application_start_returned
+                        --keep-symbol=micros_application_startup_failed
+                        --keep-symbol=micros_application_exit_returned
+                        --keep-symbol=micros_application_pm_endpoint
+                        --keep-symbol=micros_application_vfs_endpoint
+                        --keep-symbol=micros_application_vm_endpoint
+                        --keep-symbol=micros_application_pid
+                        --keep-symbol=micros_application_page_size
                         --keep-symbol=micros_runtime_raw_syscall
                         --keep-symbol=micros_init_shell_report
                         --keep-symbol=micros_bootstrap_service_config
@@ -4219,12 +4228,21 @@ if(
                     TARGET "${target}"
                     POST_BUILD
                     COMMAND "${_MICROS_LLVM_OBJCOPY}"
-                        --discard-all
+                        --strip-all
                         --wildcard
-                        --strip-symbol=*
                         --keep-symbol=_start
-                        --keep-symbol=__micros_*
-                        --keep-symbol=micros_application_*
+                        --keep-symbol=__micros_user_*
+                        --keep-symbol=__micros_application_stack_top
+                        --keep-symbol=micros_application_start
+                        --keep-symbol=micros_application_main
+                        --keep-symbol=micros_application_start_returned
+                        --keep-symbol=micros_application_startup_failed
+                        --keep-symbol=micros_application_exit_returned
+                        --keep-symbol=micros_application_pm_endpoint
+                        --keep-symbol=micros_application_vfs_endpoint
+                        --keep-symbol=micros_application_vm_endpoint
+                        --keep-symbol=micros_application_pid
+                        --keep-symbol=micros_application_page_size
                         --keep-symbol=micros_runtime_raw_syscall
                         --keep-symbol=micros_init_shell_report
                         --keep-symbol=micros_bootstrap_service_config
