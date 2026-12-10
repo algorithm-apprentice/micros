@@ -384,9 +384,10 @@ struct micros_vfs_flock_entry {
     uint64_t start;
     uint64_t end; /* Inclusive end byte offset (INT64_MAX represents to-EOF). */
     uint16_t vnode; /* 0 = free; 1..MICROS_VFS_VNODE_CAPACITY. */
-    uint16_t owner_slot; /* 1..MICROS_VFS_PROCESS_CAPACITY (one-based). */
+    uint16_t owner_slot; /* 1..PROCESS_CAPACITY if !is_ofd; 1..OPEN_FILE_CAPACITY if is_ofd. */
     uint8_t lock_type; /* MICROS_VFS_LOCK_RD or MICROS_VFS_LOCK_WR. */
-    uint8_t reserved[3];
+    uint8_t is_ofd; /* 0 = process-associated lock; 1 = open file description lock. */
+    uint8_t reserved[2];
 };
 
 _Static_assert(sizeof(struct micros_vfs_flock_entry) == 24, "flock entry stays bounded");
@@ -400,8 +401,10 @@ struct micros_vfs_lock_waiter {
     uint16_t descriptor;
     uint16_t previous;
     uint16_t next;
+    uint16_t open_file; /* One-based open_file slot when is_ofd != 0; 0 otherwise. */
     uint8_t lock_type;
-    uint8_t reserved[11];
+    uint8_t is_ofd;
+    uint8_t reserved[8];
 };
 
 struct micros_vfs_poll_waiter {

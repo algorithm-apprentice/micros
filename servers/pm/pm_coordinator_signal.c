@@ -118,6 +118,7 @@ static enum micros_pm_coordinator_error notify_parent_status_change(
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
+        pm_coordinator_attach_waitid_info(&outcome, &reply);
         status = backend->reply(backend_context, outcome.reply_token, &reply);
         if (status != MICROS_SYSCALL_ABI_OK && !reply_failure_is_expected(status)) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;

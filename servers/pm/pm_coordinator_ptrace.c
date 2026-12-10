@@ -184,6 +184,7 @@ enum micros_pm_coordinator_error pm_ptrace_stop_and_notify(
         ) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
+        pm_coordinator_attach_waitid_info(&outcome, &reply);
         status = backend->reply(backend_context, outcome.reply_token, &reply);
         if (status != MICROS_SYSCALL_ABI_OK && !ptrace_reply_failure_expected(status)) {
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;

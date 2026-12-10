@@ -1,9 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <mqueue.h>
 #include <pthread.h>
+#include <sched.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -12,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -775,6 +779,429 @@ static int check_wordexp(void)
     return 0;
 }
 
+static __attribute__((noinline)) int check_nyi14_ofd_and_dents(void)
+{
+    /* 1. F_OFD_SETLK / F_OFD_GETLK / F_OFD_SETLKW + O_TTY_INIT + posix_close */
+    int fd1 = open("/etc/ofd_t", O_RDWR | O_CREAT | O_TRUNC | O_TTY_INIT, 0600);
+    int fd2 = -1;
+    int fd1d = -1;
+    struct flock fl;
+
+    if (fd1 < 0) return 140;
+    if ((fcntl(fd1, F_GETFL) & O_TTY_INIT) != 0) {
+        (void)close(fd1);
+        (void)unlink("/etc/ofd_t");
+        return 141;
+    }
+    fd2 = open("/etc/ofd_t", O_RDWR);
+    if (fd2 < 0) {
+        (void)close(fd1);
+        (void)unlink("/etc/ofd_t");
+        return 142;
+    }
+    /* l_pid != 0 must fail EINVAL for F_OFD_* */
+    fl = (struct flock){.l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 16, .l_pid = 1};
+    errno = 0;
+    if (fcntl(fd1, F_OFD_SETLK, &fl) != -1 || errno != EINVAL) goto fail_ofd;
+    fl.l_pid = 0;
+    if (fcntl(fd1, F_OFD_SETLK, &fl) != 0) goto fail_ofd;
+
+    /* Distinct open() in same process conflicts and reports l_pid == (pid_t)-1 */
+    fl = (struct flock){.l_type = F_RDLCK, .l_whence = SEEK_SET, .l_start = 4, .l_len = 8, .l_pid = 0};
+    if (fcntl(fd2, F_OFD_GETLK, &fl) != 0 || fl.l_type != F_WRLCK
+        || fl.l_start != 0 || fl.l_len != 16 || fl.l_pid != (pid_t)-1) {
+        goto fail_ofd;
+    }
+    fl = (struct flock){.l_type = F_RDLCK, .l_whence = SEEK_SET, .l_start = 4, .l_len = 8, .l_pid = 0};
+    errno = 0;
+    if (fcntl(fd2, F_OFD_SETLK, &fl) != -1 || (errno != EAGAIN && errno != EACCES)) goto fail_ofd;
+    /* Process-associated F_GETLK also sees OFD conflict with l_pid == -1 */
+    fl = (struct flock){.l_type = F_RDLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 16, .l_pid = 0};
+    if (fcntl(fd2, F_GETLK, &fl) != 0 || fl.l_type != F_WRLCK || fl.l_pid != (pid_t)-1) goto fail_ofd;
+
+    /* dup() shares OFD; closing fd1 preserves lock until fd1d closes! */
+    fd1d = dup(fd1);
+    if (fd1d < 0) goto fail_ofd;
+    /* posix_close invalid flag -> EINVAL leaving fd1 open; valid POSIX_CLOSE_RESTART closes fd1 */
+    errno = 0;
+    if (posix_close(fd1, 0x1234) != -1 || errno != EINVAL) goto fail_ofd;
+    if (posix_close(fd1, POSIX_CLOSE_RESTART) != 0) goto fail_ofd;
+    fd1 = -1;
+    fl = (struct flock){.l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 16, .l_pid = 0};
+    errno = 0;
+    if (fcntl(fd2, F_OFD_SETLK, &fl) != -1 || (errno != EAGAIN && errno != EACCES)) goto fail_ofd;
+    if (posix_close(fd1d, 0) != 0) goto fail_ofd;
+    fd1d = -1;
+    errno = 0;
+    if (posix_close(-1, 0) != -1 || errno != EBADF) goto fail_ofd;
+
+    /* Now OFD refcount is 0 -> fd2 acquires lock cleanly, then verify F_OFD_SETLKW blocking wakeup! */
+    fl = (struct flock){.l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 16, .l_pid = 0};
+    if (fcntl(fd2, F_OFD_SETLK, &fl) != 0) goto fail_ofd;
+    {
+        int lp[2];
+        pid_t lpid;
+
+        if (pipe(lp) != 0) goto fail_ofd;
+        lpid = fork();
+        if (lpid < 0) {
+            (void)close(lp[0]);
+            (void)close(lp[1]);
+            goto fail_ofd;
+        }
+        if (lpid == 0) {
+            int cfd = open("/etc/ofd_t", O_RDWR);
+            struct flock cfl = {
+                .l_type = F_WRLCK, .l_whence = SEEK_SET, .l_start = 0, .l_len = 16, .l_pid = 0,
+            };
+            char b = 'W';
+
+            (void)close(lp[0]);
+            (void)close(fd2);
+            if (cfd < 0) {
+                (void)close(lp[1]);
+                _exit(91);
+            }
+            /* Release parent's lock? No: parent still holds fd2! Signal ready and block in F_OFD_SETLKW! */
+            (void)write(lp[1], &b, 1);
+            (void)close(lp[1]);
+            if (fcntl(cfd, F_OFD_SETLKW, &cfl) != 0) {
+                (void)close(cfd);
+                _exit(92);
+            }
+            (void)close(cfd);
+            _exit(0);
+        }
+        {
+            char rb = 0;
+            int st = 0;
+
+            (void)close(lp[1]);
+            if (read(lp[0], &rb, 1) != 1 || rb != 'W') {
+                (void)close(lp[0]);
+                goto fail_ofd;
+            }
+            (void)close(lp[0]);
+            /* Yield so child enters VFS F_OFD_SETLKW waiter, then unlock fd2 to wake child cleanly. */
+            for (int y = 0; y < 8; ++y) {
+                (void)sched_yield();
+            }
+            fl.l_type = F_UNLCK;
+            if (fcntl(fd2, F_OFD_SETLK, &fl) != 0) goto fail_ofd;
+            while (waitpid(lpid, &st, 0) < 0) {}
+            if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) goto fail_ofd;
+        }
+    }
+    (void)close(fd2);
+    (void)unlink("/etc/ofd_t");
+
+    /* 2. posix_getdents / struct posix_dent / DT_* */
+    {
+        int dfd = -1;
+        int ffd = -1;
+        struct stat st_f;
+        struct stat st_l;
+        _Alignas(struct posix_dent) unsigned char buf[256];
+        int seen_dot = 0;
+        int seen_dotdot = 0;
+        int seen_f1 = 0;
+        int seen_l1 = 0;
+        int ok = 0;
+
+        if (mkdir("/etc/pgd_dir", 0755) != 0) return 145;
+        ffd = open("/etc/pgd_dir/f1", O_WRONLY | O_CREAT | O_EXCL, 0644);
+        if (ffd < 0) goto cleanup_pgd;
+        /* Non-dir and write-only checks */
+        errno = 0;
+        if (posix_getdents(ffd, buf, sizeof(buf), 0) != -1 || errno != EBADF) goto cleanup_pgd;
+        (void)close(ffd);
+        ffd = open("/etc/pgd_dir/f1", O_RDONLY);
+        if (ffd < 0) goto cleanup_pgd;
+        errno = 0;
+        if (posix_getdents(ffd, buf, sizeof(buf), 0) != -1 || errno != ENOTDIR) goto cleanup_pgd;
+        (void)close(ffd);
+        ffd = -1;
+        if (symlink("f1", "/etc/pgd_dir/l1") != 0
+            || lstat("/etc/pgd_dir/f1", &st_f) != 0
+            || lstat("/etc/pgd_dir/l1", &st_l) != 0) {
+            goto cleanup_pgd;
+        }
+        dfd = open("/etc/pgd_dir", O_RDONLY | O_DIRECTORY);
+        if (dfd < 0) goto cleanup_pgd;
+        errno = 0;
+        if (posix_getdents(dfd, buf, sizeof(buf), 1) != -1 || errno != EINVAL) goto cleanup_pgd;
+        errno = 0;
+        if (posix_getdents(dfd, buf, 4U, 0) != -1 || errno != EINVAL) goto cleanup_pgd;
+        for (;;) {
+            ssize_t n = posix_getdents(dfd, buf, sizeof(buf), 0);
+            size_t off = 0;
+
+            if (n < 0) goto cleanup_pgd;
+            if (n == 0) break;
+            while (off < (size_t)n) {
+                const struct posix_dent *d = (const struct posix_dent *)(buf + off);
+
+                if (d->d_reclen < sizeof(struct posix_dent) || off + d->d_reclen > (size_t)n) {
+                    goto cleanup_pgd;
+                }
+                if (strcmp(d->d_name, ".") == 0 && d->d_type == DT_DIR) {
+                    seen_dot = 1;
+                } else if (strcmp(d->d_name, "..") == 0 && d->d_type == DT_DIR) {
+                    seen_dotdot = 1;
+                } else if (strcmp(d->d_name, "f1") == 0 && d->d_type == DT_REG && d->d_ino == st_f.st_ino) {
+                    seen_f1 = 1;
+                } else if (strcmp(d->d_name, "l1") == 0 && d->d_type == DT_LNK && d->d_ino == st_l.st_ino) {
+                    seen_l1 = 1;
+                }
+                off += d->d_reclen;
+            }
+        }
+        if (seen_dot && seen_dotdot && seen_f1 && seen_l1) {
+            ok = 1;
+        }
+    cleanup_pgd:
+        if (dfd >= 0) (void)close(dfd);
+        if (ffd >= 0) (void)close(ffd);
+        (void)unlink("/etc/pgd_dir/l1");
+        (void)unlink("/etc/pgd_dir/f1");
+        (void)rmdir("/etc/pgd_dir");
+        if (!ok) return 146;
+    }
+    return 0;
+
+fail_ofd:
+    if (fd1 >= 0) (void)close(fd1);
+    if (fd1d >= 0) (void)close(fd1d);
+    if (fd2 >= 0) (void)close(fd2);
+    (void)unlink("/etc/ofd_t");
+    return 143;
+}
+
+static __attribute__((noinline)) int check_nyi14_cmsg_fexec_waitid(void)
+{
+    /* 1. MSG_CMSG_CLOFORK via AF_UNIX SCM_RIGHTS (fork #1) */
+    {
+        int sp[2];
+        int send_fd;
+        int recv_fd = -1;
+        char cbuf[CMSG_SPACE(sizeof(int))];
+        char ch = 'A';
+        struct iovec iov = {.iov_base = &ch, .iov_len = 1};
+        struct msghdr msg;
+        struct cmsghdr *cm;
+        pid_t pid;
+        int status = 0;
+
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0) return 150;
+        send_fd = open("/etc/motd", O_RDONLY);
+        if (send_fd < 0) {
+            (void)close(sp[0]);
+            (void)close(sp[1]);
+            return 151;
+        }
+        memset(&msg, 0, sizeof(msg));
+        memset(cbuf, 0, sizeof(cbuf));
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf;
+        msg.msg_controllen = (socklen_t)CMSG_SPACE(sizeof(int));
+        cm = CMSG_FIRSTHDR(&msg);
+        cm->cmsg_level = SOL_SOCKET;
+        cm->cmsg_type = SCM_RIGHTS;
+        cm->cmsg_len = (socklen_t)CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(cm), &send_fd, sizeof(int));
+        if (sendmsg(sp[0], &msg, 0) != 1) {
+            (void)close(send_fd);
+            (void)close(sp[0]);
+            (void)close(sp[1]);
+            return 152;
+        }
+        (void)close(send_fd);
+
+        ch = 0;
+        memset(&msg, 0, sizeof(msg));
+        memset(cbuf, 0, sizeof(cbuf));
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf;
+        msg.msg_controllen = (socklen_t)sizeof(cbuf);
+        if (recvmsg(sp[1], &msg, MSG_CMSG_CLOFORK) != 1 || ch != 'A') {
+            (void)close(sp[0]);
+            (void)close(sp[1]);
+            return 153;
+        }
+        cm = CMSG_FIRSTHDR(&msg);
+        if (cm == NULL || cm->cmsg_level != SOL_SOCKET || cm->cmsg_type != SCM_RIGHTS) {
+            (void)close(sp[0]);
+            (void)close(sp[1]);
+            return 154;
+        }
+        memcpy(&recv_fd, CMSG_DATA(cm), sizeof(int));
+        if ((fcntl(recv_fd, F_GETFD) & (FD_CLOEXEC | FD_CLOFORK)) != FD_CLOFORK) {
+            (void)close(recv_fd);
+            (void)close(sp[0]);
+            (void)close(sp[1]);
+            return 155;
+        }
+        pid = fork();
+        if (pid < 0) return 156;
+        if (pid == 0) {
+            struct stat st;
+
+            _exit((fstat(recv_fd, &st) == -1 && errno == EBADF) ? 0 : 9);
+        }
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        {
+            struct stat st;
+            int parent_ok = (fstat(recv_fd, &st) == 0);
+
+            (void)close(recv_fd);
+            (void)close(sp[0]);
+            (void)close(sp[1]);
+            if (!parent_ok || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return 157;
+        }
+    }
+
+    /* 2. fexecve (O_EXEC | O_CLOEXEC, plus error cases EBADF / EACCES) (fork #2) */
+    {
+        int efd = open("/bin/sh", O_EXEC | O_CLOEXEC);
+        int ro_nonexec = open("/etc/motd", O_RDONLY);
+        int pfd[2];
+        char *const av[4] = {"sh", "-c", "echo fexec_ok", NULL};
+        char out[32] = {0};
+        pid_t pid;
+        int status = 0;
+
+        if (efd < 0 || ro_nonexec < 0) return 160;
+        errno = 0;
+        if (fexecve(-1, av, environ) != -1 || errno != EBADF) return 161;
+        errno = 0;
+        if (fexecve(ro_nonexec, av, environ) != -1 || errno != EACCES) {
+            (void)close(ro_nonexec);
+            (void)close(efd);
+            return 162;
+        }
+        (void)close(ro_nonexec);
+        if (pipe(pfd) != 0) {
+            (void)close(efd);
+            return 163;
+        }
+        pid = fork();
+        if (pid < 0) return 164;
+        if (pid == 0) {
+            (void)close(pfd[0]);
+            if (dup2(pfd[1], STDOUT_FILENO) < 0) _exit(2);
+            (void)close(pfd[1]);
+            (void)fexecve(efd, av, environ);
+            _exit(3);
+        }
+        (void)close(efd);
+        (void)close(pfd[1]);
+        {
+            size_t got = 0;
+
+            while (got < sizeof(out) - 1U) {
+                ssize_t r = read(pfd[0], out + got, sizeof(out) - 1U - got);
+
+                if (r <= 0) break;
+                got += (size_t)r;
+            }
+            (void)close(pfd[0]);
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || strcmp(out, "fexec_ok\n") != 0) {
+                return 165;
+            }
+        }
+    }
+
+    /* 3. waitid (P_PID/P_PGID/P_ALL, WSTOPPED/WCONTINUED/WEXITED/WNOWAIT, si_uid)
+     *    + getresuid/setresuid/getresgid/setresgid (fork #3) */
+    {
+        siginfo_t si;
+        pid_t child;
+        int sync_p[2];
+
+        errno = 0;
+        if (waitid(P_ALL, 0, &si, 0) != -1 || errno != EINVAL) return 170;
+        errno = 0;
+        if (waitid((idtype_t)99, 0, &si, WEXITED) != -1 || errno != EINVAL) return 171;
+        if (pipe(sync_p) != 0) return 171;
+
+        child = fork();
+        if (child < 0) {
+            (void)close(sync_p[0]);
+            (void)close(sync_p[1]);
+            return 172;
+        }
+        if (child == 0) {
+            uid_t ru = 0, eu = 0, su = 0;
+            gid_t rg = 0, eg = 0, sg = 0;
+            char ch = 0;
+
+            (void)close(sync_p[1]);
+            if (setresgid(1002, 1002, 1002) != 0) _exit(10);
+            if (setresuid(1001, 1001, 0) != 0) _exit(11);
+            if (getresuid(&ru, &eu, &su) != 0 || ru != 1001 || eu != 1001 || su != 0) _exit(12);
+            if (getresgid(&rg, &eg, &sg) != 0 || rg != 1002 || eg != 1002 || sg != 1002) _exit(13);
+            errno = 0;
+            if (setresuid(2000, (uid_t)-1, (uid_t)-1) != -1 || errno != EPERM) _exit(14);
+            if (setresuid((uid_t)-1, 0, (uid_t)-1) != 0) _exit(15);
+            if (getresuid(&ru, &eu, &su) != 0 || ru != 1001 || eu != 0 || su != 0) _exit(16);
+            (void)raise(SIGSTOP);
+            /* Stay alive until parent observes WCONTINUED and closes sync_p[1]. */
+            while (read(sync_p[0], &ch, 1) < 0 && errno == EINTR) {}
+            (void)close(sync_p[0]);
+            _exit(33);
+        }
+        (void)close(sync_p[0]);
+        /* WSTOPPED | WNOWAIT peeks stop without clearing; then WSTOPPED consumes it */
+        if (waitid(P_PID, (id_t)child, &si, WSTOPPED | WNOWAIT) != 0
+            || si.si_signo != SIGCHLD || si.si_pid != child || si.si_uid != 1001
+            || si.si_code != CLD_STOPPED || si.si_status != SIGSTOP) {
+            (void)close(sync_p[1]);
+            return 173;
+        }
+        if (waitid(P_PID, (id_t)child, &si, WSTOPPED) != 0
+            || si.si_code != CLD_STOPPED || si.si_status != SIGSTOP) {
+            (void)close(sync_p[1]);
+            return 174;
+        }
+        if (kill(child, SIGCONT) != 0) {
+            (void)close(sync_p[1]);
+            return 175;
+        }
+        if (waitid(P_PID, (id_t)child, &si, WCONTINUED) != 0
+            || si.si_signo != SIGCHLD || si.si_pid != child
+            || si.si_code != CLD_CONTINUED || si.si_status != SIGCONT) {
+            (void)close(sync_p[1]);
+            return 176;
+        }
+        /* Release child so it exits with 33. */
+        (void)close(sync_p[1]);
+        /* WEXITED | WNOWAIT peeks exit without reaping */
+        if (waitid(P_PID, (id_t)child, &si, WEXITED | WNOWAIT) != 0
+            || si.si_signo != SIGCHLD || si.si_pid != child || si.si_uid != 1001
+            || si.si_code != CLD_EXITED || si.si_status != 33) {
+            return 177;
+        }
+        /* WSTOPPED | WNOHANG must ignore zombie and zero si_signo/si_pid */
+        si.si_signo = 99;
+        si.si_pid = 99;
+        if (waitid(P_PID, (id_t)child, &si, WSTOPPED | WNOHANG) != 0
+            || si.si_signo != 0 || si.si_pid != 0) {
+            return 178;
+        }
+        /* Reap via P_PGID, then P_ALL returns ECHILD */
+        if (waitid(P_PGID, (id_t)getpgrp(), &si, WEXITED) != 0
+            || si.si_pid != child || si.si_code != CLD_EXITED || si.si_status != 33) {
+            return 179;
+        }
+        errno = 0;
+        if (waitid(P_ALL, 0, &si, WEXITED) != -1 || errno != ECHILD) return 180;
+    }
+    return 0;
+}
+
 int main(void)
 {
     int rc;
@@ -805,6 +1232,16 @@ int main(void)
         return 1;
     }
     rc = check_wordexp();
+    if (rc != 0) {
+        fprintf(stderr, "rt_signals_probe step %d failed (errno=%d)\n", rc, errno);
+        return 1;
+    }
+    rc = check_nyi14_ofd_and_dents();
+    if (rc != 0) {
+        fprintf(stderr, "rt_signals_probe step %d failed (errno=%d)\n", rc, errno);
+        return 1;
+    }
+    rc = check_nyi14_cmsg_fexec_waitid();
     if (rc != 0) {
         fprintf(stderr, "rt_signals_probe step %d failed (errno=%d)\n", rc, errno);
         return 1;

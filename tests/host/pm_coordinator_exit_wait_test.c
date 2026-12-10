@@ -4405,6 +4405,212 @@ static bool coordinator_priority_lifecycle(void)
     return true;
 }
 
+static bool coordinator_waitid_and_fexec_lifecycle(void)
+{
+    struct coordinator_spawn_fixture fixture;
+    struct signal_mock_ctx ctx;
+    const struct micros_pm_coordinator_backend backend = {
+        .exit_begin = sig_mock_kill_begin,
+        .exit_detach = sig_mock_exit_detach,
+        .release_exited_process = sig_mock_release,
+        .signal_stage = sig_mock_stage,
+        .signal_return = sig_mock_return,
+        .signal_stop = sig_mock_stop,
+        .kill_begin = sig_mock_kill_begin,
+        .clock_read = sig_mock_clock_read,
+        .timer_arm = sig_mock_timer_arm,
+        .call = sig_mock_call,
+        .reply = sig_mock_reply,
+    };
+    struct micros_ipc_message msg;
+    struct micros_pm_coordinator_response resp;
+    struct micros_pm_request decoded;
+    micros_endpoint_t ep1;
+    micros_endpoint_t ep2;
+    uint64_t pid2;
+    struct micros_pm_process_handle h2;
+    bool died = false;
+
+    memset(&ctx, 0, sizeof(ctx));
+    COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
+    ctx.coordinator = &fixture.coordinator;
+    ctx.mock_mono_ns = UINT64_C(6000000000);
+    ep1 = fixture.table.records[0].endpoint;
+    ep2 = fixture.table.records[1].endpoint;
+    pid2 = fixture.table.records[1].pid;
+    h2 = (struct micros_pm_process_handle){.slot = 1, .generation = fixture.table.records[1].generation};
+    fixture.table.records[1].ruid = 1007U;
+
+    /* 1. Stop child p2, verify WNOWAIT preserves STOP_UNREPORTED and returns child_uid=1007. */
+    COORDINATOR_EXPECT(
+        pm_coordinator_post_signal(&fixture.coordinator, &backend, &ctx, h2, MICROS_SIGSTOP, false, &died)
+            == MICROS_PM_COORDINATOR_OK
+        && !died
+    );
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_WAIT;
+    msg.reply_token = 9601;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(
+        &msg.payload[4],
+        MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_NOEXITED | MICROS_PM_WAIT_NOWAIT | MICROS_PM_WAIT_WAITID
+    );
+    write_u64_sig(&msg.payload[8], pid2);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u64_sig(&resp.message.payload[16]) == pid2
+        && read_u32_sig(&resp.message.payload[24]) == MICROS_PM_EXIT_STOPPED
+        && read_u32_sig(&resp.message.payload[28]) == MICROS_SIGSTOP
+        && read_u32_sig(&resp.message.payload[32]) == 1007U
+        && read_u32_sig(&resp.message.payload[36]) == 0U
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED) != 0
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* Consume stop without WNOWAIT, then WNOHANG sees pid==0 */
+    msg.reply_token = 9602;
+    write_u32_sig(&msg.payload[4], MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_NOEXITED | MICROS_PM_WAIT_WAITID);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && read_u64_sig(&resp.message.payload[16]) == pid2
+        && read_u32_sig(&resp.message.payload[32]) == 1007U
+        && (fixture.table.records[1].signals.flags & MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED) == 0
+    );
+    msg.reply_token = 9603;
+    write_u32_sig(
+        &msg.payload[4],
+        MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_NOEXITED | MICROS_PM_WAIT_NOHANG | MICROS_PM_WAIT_WAITID
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
+        && read_u64_sig(&resp.message.payload[16]) == 0U
+        && read_u32_sig(&resp.message.payload[32]) == 0U
+    );
+
+    /* 2. Parent blocks in WEXITED | WNOWAIT | WAITID; child exits -> wakes parent WITHOUT reaping! */
+    msg.reply_token = 9604;
+    write_u32_sig(&msg.payload[4], MICROS_PM_WAIT_NOWAIT | MICROS_PM_WAIT_WAITID);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_WAIT_BLOCKED
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    {
+        struct micros_ipc_message ex;
+
+        memset(&ex, 0, sizeof(ex));
+        ex.source = ep2;
+        ex.type = MICROS_PM_MESSAGE_EXIT;
+        ex.reply_token = 9605;
+        write_u32_sig(&ex.payload[0], MICROS_PM_PROTOCOL_VERSION);
+        write_u32_sig(&ex.payload[8], 42U);
+        ctx.reply_count = 0;
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_exit_request(&fixture.coordinator, &backend, &ctx, &ex, &resp)
+                == MICROS_PM_COORDINATOR_OK
+            && ctx.reply_count == 1
+            && ctx.last_reply_token == 9604
+            && read_u64_sig(&ctx.last_reply.payload[16]) == pid2
+            && read_u32_sig(&ctx.last_reply.payload[24]) == MICROS_PM_EXIT_NORMAL
+            && read_u32_sig(&ctx.last_reply.payload[28]) == 42U
+            && read_u32_sig(&ctx.last_reply.payload[32]) == 1007U
+            && fixture.table.records[1].state == MICROS_PM_PROCESS_ZOMBIE
+            && !fixture.table.records[1].reap_pending
+            && !fixture.table.records[0].wait.active
+            && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+        );
+    }
+
+    /* 3. NOEXITED | WNOHANG skips the zombie; immediate WEXITED | WNOWAIT sees zombie without reaping! */
+    msg.reply_token = 9606;
+    write_u32_sig(
+        &msg.payload[4],
+        MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_NOEXITED | MICROS_PM_WAIT_NOHANG | MICROS_PM_WAIT_WAITID
+    );
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && read_u64_sig(&resp.message.payload[16]) == 0U
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_ZOMBIE
+    );
+    msg.reply_token = 9607;
+    write_u32_sig(&msg.payload[4], MICROS_PM_WAIT_NOWAIT | MICROS_PM_WAIT_WAITID);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && resp.kind == MICROS_PM_COORDINATOR_RESPONSE_REPLY
+        && read_u64_sig(&resp.message.payload[16]) == pid2
+        && read_u32_sig(&resp.message.payload[28]) == 42U
+        && read_u32_sig(&resp.message.payload[32]) == 1007U
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_ZOMBIE
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+
+    /* 4. Final waitid without WNOWAIT reaps zombie and returns uid=1007; subsequent wait -> NO_CHILD */
+    ctx.reply_count = 0;
+    msg.reply_token = 9608;
+    write_u32_sig(&msg.payload[4], MICROS_PM_WAIT_WAITID);
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && ctx.reply_count == 1
+        && ctx.last_reply_token == 9608
+        && read_u64_sig(&ctx.last_reply.payload[16]) == pid2
+        && read_u32_sig(&ctx.last_reply.payload[32]) == 1007U
+        && fixture.table.records[1].state == MICROS_PM_PROCESS_FREE
+        && micros_pm_table_validate(&fixture.table) == MICROS_PM_MODEL_OK
+    );
+    msg.reply_token = 9609;
+    COORDINATOR_EXPECT(
+        micros_pm_coordinator_wait_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
+            == MICROS_PM_COORDINATOR_OK
+        && (int32_t)read_u32_sig(&resp.message.payload[8]) == MICROS_PM_RESULT_NO_CHILD
+    );
+
+    /* 5. Protocol check for MICROS_PM_EXEC_FLAG_FD (fexecve) */
+    memset(&msg, 0, sizeof(msg));
+    msg.source = ep1;
+    msg.type = MICROS_PM_MESSAGE_EXEC;
+    msg.reply_token = 9610;
+    write_u32_sig(&msg.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    write_u32_sig(&msg.payload[4], MICROS_PM_EXEC_FLAG_FD);
+    write_u32_sig(&msg.payload[8], 1U);
+    write_u32_sig(&msg.payload[12], MICROS_SPAWN_REQUEST_SIZE_MIN);
+    write_u32_sig(&msg.payload[16], 7U);
+    COORDINATOR_EXPECT(
+        micros_pm_decode_request(&msg, &decoded) == MICROS_PM_PROTOCOL_OK
+        && decoded.flags == MICROS_PM_EXEC_FLAG_FD
+        && decoded.time_arg0 == 7U
+    );
+    msg.payload[20] = 1U;
+    COORDINATOR_EXPECT(micros_pm_decode_request(&msg, &decoded) == MICROS_PM_PROTOCOL_MALFORMED);
+    {
+        uint64_t vargs[5] = {
+            1U, 1U, ep1,
+            ((uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32) | 1U,
+            MICROS_VFS_PREPARE_IMAGE_BY_FD | 7U,
+        };
+        struct micros_ipc_message vmsg;
+
+        COORDINATOR_EXPECT(
+            micros_pm_coordinator_build_vfs_control(MICROS_VFS_CONTROL_PREPARE_IMAGE, vargs, &vmsg)
+                == MICROS_PM_COORDINATOR_PROTOCOL_OK
+        );
+    }
+    return true;
+}
+
 bool test_coordinator_nested_independent_wait_replies(void)
 {
     return coordinator_nested_reply_case(0)
@@ -4420,5 +4626,6 @@ bool test_coordinator_nested_independent_wait_replies(void)
         && coordinator_ptrace_rusage_review_regressions()
         && coordinator_production_shutdown_lifecycle()
         && coordinator_rt_signals_and_sigtimedwait_lifecycle()
-        && coordinator_priority_lifecycle();
+        && coordinator_priority_lifecycle()
+        && coordinator_waitid_and_fexec_lifecycle();
 }

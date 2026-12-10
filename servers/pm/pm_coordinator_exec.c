@@ -112,6 +112,9 @@ static enum pm_coordinator_step classify_exec_vfs_prepare(
     case MICROS_VFS_CONTROL_RESULT_EXECUTABLE:
         *rejection = MICROS_PM_RESULT_EXECUTABLE;
         return PM_COORDINATOR_REJECTED;
+    case MICROS_VFS_CONTROL_RESULT_DESCRIPTOR:
+        *rejection = MICROS_PM_RESULT_DESCRIPTOR;
+        return PM_COORDINATOR_REJECTED;
     default:
         return PM_COORDINATOR_CORRUPT;
     }
@@ -308,7 +311,9 @@ enum micros_pm_coordinator_error micros_pm_coordinator_exec_request(
             caller_pid,
             caller_endpoint,
             ((uint64_t)request.request_size << 32) | vfs_grant,
-            0,
+            (request.flags & MICROS_PM_EXEC_FLAG_FD) != 0
+                ? (MICROS_VFS_PREPARE_IMAGE_BY_FD | (uint64_t)request.time_arg0)
+                : 0,
         };
         enum micros_pm_coordinator_error exchange_error = pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,

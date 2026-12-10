@@ -702,7 +702,7 @@ enum micros_application_client_error micros_application_flock(
         return error;
     }
     if (reply.result == MICROS_VFS_RESULT_OK) {
-        if (command == MICROS_VFS_FLOCK_GETLK) {
+        if (command == MICROS_VFS_FLOCK_GETLK || command == MICROS_VFS_FLOCK_OFD_GETLK) {
             if (reply.descriptor != MICROS_VFS_LOCK_RD && reply.descriptor != MICROS_VFS_LOCK_WR
                 && reply.descriptor != MICROS_VFS_LOCK_UN) {
                 return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
@@ -1050,6 +1050,50 @@ enum micros_application_client_error micros_application_getdents(
         0,
         result
     );
+}
+
+enum micros_application_client_error micros_application_getdents_posix(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    size_t count,
+    struct micros_application_vfs_result *result
+)
+{
+    struct micros_ipc_message message;
+    struct micros_application_vfs_result candidate;
+    enum micros_application_client_error error;
+
+    if (
+        result == NULL
+        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || count > MICROS_VFS_TRANSFER_MAX
+        || (count != 0 && client == NULL)
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_VFS_MESSAGE_GETDENTS;
+    application_client_payload_write_u32(&message, 0, MICROS_VFS_PROTOCOL_VERSION);
+    application_client_payload_write_u32(&message, 4, MICROS_VFS_GETDENTS_POSIX);
+    application_client_payload_write_u32(&message, 8, descriptor);
+    application_client_payload_write_u32(&message, 24, (uint32_t)count);
+    if (count == 0) {
+        error = application_client_vfs_call(&message, MICROS_VFS_MESSAGE_GETDENTS, &candidate);
+    } else {
+        application_client_clear(client->page, count);
+        error = application_client_vfs_grant_call(
+            client, &message, 12, 0, count, MICROS_GRANT_PERMISSION_WRITE, &candidate
+        );
+    }
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    if (candidate.result == MICROS_VFS_RESULT_OK
+        && (candidate.mode != MICROS_VFS_GETDENTS_POSIX || candidate.count > count)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    *result = candidate;
+    return MICROS_APPLICATION_CLIENT_OK;
 }
 
 enum micros_application_client_error micros_application_socket_call(

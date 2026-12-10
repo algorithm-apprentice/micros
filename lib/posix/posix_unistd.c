@@ -265,6 +265,14 @@ int close(int fd)
     return 0;
 }
 
+int posix_close(int fildes, int flag)
+{
+    if (flag != 0 && flag != POSIX_CLOSE_RESTART) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    return close(fildes);
+}
+
 off_t lseek(int fd, off_t offset, int whence)
 {
     struct micros_application_vfs_result res = {0};
@@ -1089,6 +1097,50 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
     return micros_posix_fail_pm(err, res.result);
 }
 
+int fexecve(int fd, char *const argv[], char *const envp[])
+{
+    size_t argc = 0;
+    size_t envc = 0;
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err;
+    struct micros_application_client *client;
+    int slot = -1;
+    static const char *const empty_vec[1] = {NULL};
+    const char *const *av = argv != NULL ? (const char *const *)argv : empty_vec;
+    const char *const *ev = envp != NULL ? (const char *const *)envp : empty_vec;
+
+    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        return micros_posix_set_errno(EBADF);
+    }
+    while (av[argc] != NULL) {
+        if (argc >= MICROS_SPAWN_ARGUMENT_CAPACITY) {
+            return micros_posix_set_errno(E2BIG);
+        }
+        ++argc;
+    }
+    while (ev[envc] != NULL) {
+        if (envc >= MICROS_SPAWN_ENVIRONMENT_CAPACITY) {
+            return micros_posix_set_errno(E2BIG);
+        }
+        ++envc;
+    }
+    client = micros_posix_acquire_client(&slot);
+    if (client == NULL) {
+        return -1;
+    }
+    err = micros_application_fexec(client, (uint32_t)fd, av, argc, ev, envc, &res);
+    micros_posix_release_client(slot);
+    if (err == MICROS_APPLICATION_CLIENT_OK) {
+        if (res.result == MICROS_PM_RESULT_ACCESS) {
+            return micros_posix_set_errno(EACCES);
+        }
+        if (res.result == MICROS_PM_RESULT_DESCRIPTOR) {
+            return micros_posix_set_errno(EBADF);
+        }
+    }
+    return micros_posix_fail_pm(err, res.result);
+}
+
 int execv(const char *pathname, char *const argv[])
 {
     return execve(pathname, argv, environ);
@@ -1432,6 +1484,35 @@ int setreuid(uid_t ruid, uid_t euid)
     return 0;
 }
 
+int getresuid(uid_t *ruid, uid_t *euid, uid_t *suid)
+{
+    struct micros_application_cred_result c = {0};
+    enum micros_application_client_error err;
+
+    if (ruid == NULL || euid == NULL || suid == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    err = micros_application_getcred(&c);
+    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, c.result);
+    }
+    *ruid = c.ruid;
+    *euid = c.euid;
+    *suid = c.suid;
+    return 0;
+}
+
+int setresuid(uid_t ruid, uid_t euid, uid_t suid)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err = micros_application_setresuid(ruid, euid, suid, &res);
+
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return 0;
+}
+
 int setgid(gid_t gid)
 {
     struct micros_application_pm_result res = {0};
@@ -1458,6 +1539,35 @@ int setregid(gid_t rgid, gid_t egid)
 {
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err = micros_application_setregid(rgid, egid, &res);
+
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, res.result);
+    }
+    return 0;
+}
+
+int getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid)
+{
+    struct micros_application_cred_result c = {0};
+    enum micros_application_client_error err;
+
+    if (rgid == NULL || egid == NULL || sgid == NULL) {
+        return micros_posix_set_errno(EFAULT);
+    }
+    err = micros_application_getcred(&c);
+    if (err != MICROS_APPLICATION_CLIENT_OK || c.result != MICROS_PM_RESULT_OK) {
+        return micros_posix_fail_pm(err, c.result);
+    }
+    *rgid = c.rgid;
+    *egid = c.egid;
+    *sgid = c.sgid;
+    return 0;
+}
+
+int setresgid(gid_t rgid, gid_t egid, gid_t sgid)
+{
+    struct micros_application_pm_result res = {0};
+    enum micros_application_client_error err = micros_application_setresgid(rgid, egid, sgid, &res);
 
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_PM_RESULT_OK) {
         return micros_posix_fail_pm(err, res.result);

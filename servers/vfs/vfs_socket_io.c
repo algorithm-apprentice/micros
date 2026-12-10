@@ -174,6 +174,7 @@ struct socket_recv_plan {
     bool is_stream;
     bool peek;
     bool cloexec;
+    bool clofork;
     bool transition_connecting;
     bool pop_dgram;
     bool wake_poll;
@@ -285,7 +286,10 @@ static enum micros_vfs_core_error commit_recv_plan(
                     return MICROS_VFS_CORE_ERROR_INVARIANT;
                 }
                 proc->descriptors[fd] = popped[i];
-                proc->descriptor_flags[fd] = plan->cloexec ? MICROS_VFS_FD_CLOEXEC : 0U;
+                proc->descriptor_flags[fd] = (uint8_t)(
+                    (plan->cloexec ? MICROS_VFS_FD_CLOEXEC : 0U)
+                    | (plan->clofork ? MICROS_VFS_FD_CLOFORK : 0U)
+                );
             } else if (vfs_release_open_file_reference(state, (size_t)(popped[i] - 1U), io)
                        != MICROS_VFS_CORE_OK) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
@@ -636,6 +640,7 @@ static enum micros_vfs_core_error plan_recv_now(
     plan->is_stream = sock->sock_type == MICROS_VFS_SOCK_STREAM;
     plan->peek = peek;
     plan->cloexec = (msg_flags & MICROS_VFS_MSG_CMSG_CLOEXEC) != 0;
+    plan->clofork = (msg_flags & MICROS_VFS_MSG_CMSG_CLOFORK) != 0;
     if (wire_out != NULL) {
         vfs_zero_bytes(wire_out, sizeof(*wire_out));
     }

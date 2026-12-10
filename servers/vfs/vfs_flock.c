@@ -22,19 +22,28 @@ static bool flock_ranges_overlap(uint64_t a_start, uint64_t a_end, uint64_t b_st
     return a_start <= b_end && b_start <= a_end;
 }
 
+static bool flock_entry_same_owner(
+    const struct micros_vfs_flock_entry *entry, uint16_t owner_slot, uint8_t owner_is_ofd
+)
+{
+    return entry->is_ofd == owner_is_ofd && entry->owner_slot == owner_slot;
+}
+
 static bool flock_entry_conflicts(
-    const struct micros_vfs_flock_entry *entry, uint16_t vnode, uint16_t owner_slot,
+    const struct micros_vfs_flock_entry *entry, uint16_t vnode,
+    uint16_t owner_slot, uint8_t owner_is_ofd,
     uint8_t lock_type, uint64_t start, uint64_t end
 )
 {
     return entry->vnode == vnode
-        && entry->owner_slot != owner_slot
+        && !flock_entry_same_owner(entry, owner_slot, owner_is_ofd)
         && (entry->lock_type == MICROS_VFS_LOCK_WR || lock_type == MICROS_VFS_LOCK_WR)
         && flock_ranges_overlap(entry->start, entry->end, start, end);
 }
 
 static bool flock_find_conflict(
-    const struct micros_vfs_state *state, uint16_t vnode, uint16_t owner_slot,
+    const struct micros_vfs_state *state, uint16_t vnode,
+    uint16_t owner_slot, uint8_t owner_is_ofd,
     uint8_t lock_type, uint64_t start, uint64_t end, size_t *best_slot
 )
 {
@@ -44,7 +53,7 @@ static bool flock_find_conflict(
     for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
         const struct micros_vfs_flock_entry *e = &state->locks[i];
 
-        if (!flock_entry_conflicts(e, vnode, owner_slot, lock_type, start, end)) {
+        if (!flock_entry_conflicts(e, vnode, owner_slot, owner_is_ofd, lock_type, start, end)) {
             continue;
         }
         if (!found || e->start < state->locks[chosen].start) {
@@ -128,7 +137,7 @@ static bool flock_alloc_slot(const struct micros_vfs_state *state, size_t *slot_
 }
 
 static enum micros_vfs_result flock_apply_owner_range(
-    struct micros_vfs_state *state, uint16_t vnode, uint16_t owner_slot,
+    struct micros_vfs_state *state, uint16_t vnode, uint16_t owner_slot, uint8_t owner_is_ofd,
     uint8_t lock_type, uint64_t start, uint64_t end
 )
 {
@@ -145,7 +154,9 @@ static enum micros_vfs_result flock_apply_owner_range(
             for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
                 const struct micros_vfs_flock_entry *e = &state->locks[i];
 
-                if (e->vnode != vnode || e->owner_slot != owner_slot || e->lock_type != lock_type) {
+                if (e->vnode != vnode
+                    || !flock_entry_same_owner(e, owner_slot, owner_is_ofd)
+                    || e->lock_type != lock_type) {
                     continue;
                 }
                 bool touches = (e->start <= end || (end < FLOCK_EOF && end + 1 == e->start))
@@ -172,7 +183,7 @@ static enum micros_vfs_result flock_apply_owner_range(
             ++free_slots;
             continue;
         }
-        if (e->vnode != vnode || e->owner_slot != owner_slot
+        if (e->vnode != vnode || !flock_entry_same_owner(e, owner_slot, owner_is_ofd)
             || !flock_ranges_overlap(e->start, e->end, start, end)) {
             continue;
         }
@@ -188,7 +199,7 @@ static enum micros_vfs_result flock_apply_owner_range(
     for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
         struct micros_vfs_flock_entry *e = &state->locks[i];
 
-        if (e->vnode != vnode || e->owner_slot != owner_slot
+        if (e->vnode != vnode || !flock_entry_same_owner(e, owner_slot, owner_is_ofd)
             || !flock_ranges_overlap(e->start, e->end, start, end)) {
             continue;
         }
@@ -209,6 +220,7 @@ static enum micros_vfs_result flock_apply_owner_range(
                 .vnode = vnode,
                 .owner_slot = owner_slot,
                 .lock_type = right_type,
+                .is_ofd = owner_is_ofd,
             };
         } else if (e->start < start) {
             e->end = start - 1;
@@ -228,6 +240,7 @@ static enum micros_vfs_result flock_apply_owner_range(
             .vnode = vnode,
             .owner_slot = owner_slot,
             .lock_type = lock_type,
+            .is_ofd = owner_is_ofd,
         };
     }
     return MICROS_VFS_RESULT_OK;
@@ -246,7 +259,8 @@ static bool flock_would_deadlock(
     for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
         const struct micros_vfs_flock_entry *e = &state->locks[i];
 
-        if (!flock_entry_conflicts(e, vnode, (uint16_t)(waiter_slot + 1), lock_type, start, end)) {
+        if (e->is_ofd != 0
+            || !flock_entry_conflicts(e, vnode, (uint16_t)(waiter_slot + 1), 0U, lock_type, start, end)) {
             continue;
         }
         uint8_t holder = (uint8_t)(e->owner_slot - 1);
@@ -265,10 +279,14 @@ static bool flock_would_deadlock(
         }
         const struct micros_vfs_lock_waiter *w = &state->waiters[cur].flock;
 
+        if (w->is_ofd != 0) {
+            continue;
+        }
         for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
             const struct micros_vfs_flock_entry *e = &state->locks[i];
 
-            if (!flock_entry_conflicts(e, w->vnode, (uint16_t)(cur + 1), w->lock_type, w->start, w->end)) {
+            if (e->is_ofd != 0
+                || !flock_entry_conflicts(e, w->vnode, (uint16_t)(cur + 1), 0U, w->lock_type, w->start, w->end)) {
                 continue;
             }
             uint8_t next = (uint8_t)(e->owner_slot - 1);
@@ -326,10 +344,11 @@ static enum micros_vfs_core_error flock_wake_waiters(
         while (cur != 0) {
             struct micros_vfs_lock_waiter w = state->waiters[cur - 1].flock;
             uint16_t next = w.next;
+            uint16_t w_owner = w.is_ofd != 0 ? w.open_file : cur;
 
-            if (!flock_find_conflict(state, w.vnode, cur, w.lock_type, w.start, w.end, NULL)) {
+            if (!flock_find_conflict(state, w.vnode, w_owner, w.is_ofd, w.lock_type, w.start, w.end, NULL)) {
                 enum micros_vfs_result res = flock_apply_owner_range(
-                    state, w.vnode, cur, w.lock_type, w.start, w.end
+                    state, w.vnode, w_owner, w.is_ofd, w.lock_type, w.start, w.end
                 );
                 struct micros_vfs_result_action reply = {
                     .active = true,
@@ -359,7 +378,27 @@ enum micros_vfs_core_error vfs_flock_release_process_vnode(
     bool released = false;
 
     for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
-        if (state->locks[i].vnode == vnode && state->locks[i].owner_slot == owner) {
+        if (state->locks[i].vnode == vnode
+            && state->locks[i].is_ofd == 0
+            && state->locks[i].owner_slot == owner) {
+            vfs_zero_bytes(&state->locks[i], sizeof(state->locks[i]));
+            released = true;
+        }
+    }
+    return released ? flock_wake_waiters(state, vnode, io) : MICROS_VFS_CORE_OK;
+}
+
+enum micros_vfs_core_error vfs_flock_release_ofd(
+    struct micros_vfs_state *state, uint16_t open_file_ref, uint16_t vnode,
+    const struct micros_vfs_io *io
+)
+{
+    bool released = false;
+
+    for (size_t i = 0; i < MICROS_VFS_LOCK_CAPACITY; ++i) {
+        if (state->locks[i].vnode == vnode
+            && state->locks[i].is_ofd != 0
+            && state->locks[i].owner_slot == open_file_ref) {
             vfs_zero_bytes(&state->locks[i], sizeof(state->locks[i]));
             released = true;
         }
@@ -407,14 +446,21 @@ enum micros_vfs_core_error vfs_flock_handle(
     uint64_t start = 0;
     uint64_t end = 0;
     enum micros_vfs_result res;
+    bool is_ofd;
+    uint32_t base_cmd;
 
     if (request->target_descriptor != 0 || request->grant != 0 || request->grant_offset != 0
         || request->path_length != 0 || request->count != 0 || request->open_flags != 0
         || request->mode != 0 || request->flags != 0
-        || request->command < MICROS_VFS_FLOCK_GETLK || request->command > MICROS_VFS_FLOCK_SETLKW
+        || request->command < MICROS_VFS_FLOCK_GETLK || request->command > MICROS_VFS_FLOCK_OFD_SETLKW
         || whence > MICROS_VFS_SEEK_END
-        || lock_type < MICROS_VFS_LOCK_RD || lock_type > MICROS_VFS_LOCK_UN
-        || (request->command == MICROS_VFS_FLOCK_GETLK && lock_type == MICROS_VFS_LOCK_UN)) {
+        || lock_type < MICROS_VFS_LOCK_RD || lock_type > MICROS_VFS_LOCK_UN) {
+        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        return MICROS_VFS_CORE_OK;
+    }
+    is_ofd = request->command >= MICROS_VFS_FLOCK_OFD_GETLK;
+    base_cmd = is_ofd ? (request->command - 3U) : request->command;
+    if (base_cmd == MICROS_VFS_FLOCK_GETLK && lock_type == MICROS_VFS_LOCK_UN) {
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
@@ -428,7 +474,7 @@ enum micros_vfs_core_error vfs_flock_handle(
         vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
         return MICROS_VFS_CORE_OK;
     }
-    if (request->command != MICROS_VFS_FLOCK_GETLK) {
+    if (base_cmd != MICROS_VFS_FLOCK_GETLK) {
         if ((lock_type == MICROS_VFS_LOCK_RD && (file->access & MICROS_VFS_ACCESS_READ) == 0)
             || (lock_type == MICROS_VFS_LOCK_WR && (file->access & MICROS_VFS_ACCESS_WRITE) == 0)) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_DESCRIPTOR, action);
@@ -443,18 +489,23 @@ enum micros_vfs_core_error vfs_flock_handle(
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
     }
-    uint16_t owner = (uint16_t)(process_slot + 1);
+    uint8_t owner_is_ofd = is_ofd ? 1U : 0U;
+    uint16_t owner = is_ofd ? (uint16_t)(file_slot + 1U) : (uint16_t)(process_slot + 1U);
 
-    if (request->command == MICROS_VFS_FLOCK_GETLK) {
+    if (base_cmd == MICROS_VFS_FLOCK_GETLK) {
         size_t conflict_slot = 0;
 
         vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
-        if (!flock_find_conflict(state, file->vnode, owner, (uint8_t)lock_type, start, end, &conflict_slot)) {
+        if (!flock_find_conflict(
+                state, file->vnode, owner, owner_is_ofd, (uint8_t)lock_type, start, end, &conflict_slot
+            )) {
             action->descriptor = MICROS_VFS_LOCK_UN;
             return MICROS_VFS_CORE_OK;
         }
         const struct micros_vfs_flock_entry *c = &state->locks[conflict_slot];
-        uint64_t pid = state->processes[c->owner_slot - 1].semantic_pid;
+        uint64_t pid = c->is_ofd != 0
+            ? UINT64_MAX
+            : state->processes[c->owner_slot - 1].semantic_pid;
 
         action->descriptor = c->lock_type;
         action->position = c->start;
@@ -464,12 +515,15 @@ enum micros_vfs_core_error vfs_flock_handle(
         return MICROS_VFS_CORE_OK;
     }
     if (lock_type != MICROS_VFS_LOCK_UN
-        && flock_find_conflict(state, file->vnode, owner, (uint8_t)lock_type, start, end, NULL)) {
-        if (request->command == MICROS_VFS_FLOCK_SETLK) {
+        && flock_find_conflict(
+            state, file->vnode, owner, owner_is_ofd, (uint8_t)lock_type, start, end, NULL
+        )) {
+        if (base_cmd == MICROS_VFS_FLOCK_SETLK) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_AGAIN, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (flock_would_deadlock(state, process_slot, file->vnode, (uint8_t)lock_type, start, end)) {
+        if (!is_ofd
+            && flock_would_deadlock(state, process_slot, file->vnode, (uint8_t)lock_type, start, end)) {
             vfs_prepare_result(request, MICROS_VFS_RESULT_DEADLK, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -483,6 +537,7 @@ enum micros_vfs_core_error vfs_flock_handle(
         }
         struct micros_vfs_vnode *vnode = &state->vnodes[file->vnode - 1];
         uint16_t prev = vnode->lock_waiter_last;
+        uint16_t proc_ref = (uint16_t)(process_slot + 1U);
 
         state->waiters[process_slot].flock = (struct micros_vfs_lock_waiter){
             .reply_token = request->reply_token,
@@ -493,19 +548,23 @@ enum micros_vfs_core_error vfs_flock_handle(
             .descriptor = (uint16_t)request->descriptor,
             .previous = prev,
             .next = 0,
+            .open_file = is_ofd ? (uint16_t)(file_slot + 1U) : 0U,
             .lock_type = (uint8_t)lock_type,
+            .is_ofd = owner_is_ofd,
         };
         if (prev != 0) {
-            state->waiters[prev - 1].flock.next = owner;
+            state->waiters[prev - 1].flock.next = proc_ref;
         } else {
-            vnode->lock_waiter_first = (uint8_t)owner;
+            vnode->lock_waiter_first = (uint8_t)proc_ref;
         }
-        vnode->lock_waiter_last = (uint8_t)owner;
+        vnode->lock_waiter_last = (uint8_t)proc_ref;
         process->waiter_kind = MICROS_VFS_WAITER_FLOCK;
         vfs_zero_bytes(action, sizeof(*action));
         return MICROS_VFS_CORE_OK;
     }
-    res = flock_apply_owner_range(state, file->vnode, owner, (uint8_t)lock_type, start, end);
+    res = flock_apply_owner_range(
+        state, file->vnode, owner, owner_is_ofd, (uint8_t)lock_type, start, end
+    );
     if (res != MICROS_VFS_RESULT_OK) {
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
@@ -552,17 +611,29 @@ bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
             continue;
         }
         if (!vfs_reference_is_valid(e->vnode, MICROS_VFS_VNODE_CAPACITY)
-            || !vfs_reference_is_valid(e->owner_slot, MICROS_VFS_PROCESS_CAPACITY)
+            || e->is_ofd > 1U
             || !flock_type_is_lock(e->lock_type)
             || !vfs_bytes_are_zero(e->reserved, sizeof(e->reserved))
             || e->start > FLOCK_EOF
             || e->end > FLOCK_EOF
             || e->start > e->end
             || state->vnodes[e->vnode - 1].state != MICROS_VFS_VNODE_ACTIVE
-            || !flock_mode_is_regular(state->vnodes[e->vnode - 1].mode)
-            || state->processes[e->owner_slot - 1].state != MICROS_VFS_PROCESS_ACTIVE
-            || !process_holds_vnode_descriptor(state, (size_t)(e->owner_slot - 1), e->vnode)) {
+            || !flock_mode_is_regular(state->vnodes[e->vnode - 1].mode)) {
             return false;
+        }
+        if (e->is_ofd == 0) {
+            if (!vfs_reference_is_valid(e->owner_slot, MICROS_VFS_PROCESS_CAPACITY)
+                || state->processes[e->owner_slot - 1].state != MICROS_VFS_PROCESS_ACTIVE
+                || !process_holds_vnode_descriptor(state, (size_t)(e->owner_slot - 1), e->vnode)) {
+                return false;
+            }
+        } else {
+            if (!vfs_reference_is_valid(e->owner_slot, MICROS_VFS_OPEN_FILE_CAPACITY)
+                || state->open_files[e->owner_slot - 1].state != MICROS_VFS_OPEN_FILE_ACTIVE
+                || state->open_files[e->owner_slot - 1].kind != MICROS_VFS_OBJECT_RAMFS
+                || state->open_files[e->owner_slot - 1].vnode != e->vnode) {
+                return false;
+            }
         }
         for (size_t j = i + 1; j < MICROS_VFS_LOCK_CAPACITY; ++j) {
             const struct micros_vfs_flock_entry *o = &state->locks[j];
@@ -570,8 +641,10 @@ bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
             if (o->vnode != e->vnode) {
                 continue;
             }
-            if (o->owner_slot != e->owner_slot) {
-                if (flock_entry_conflicts(o, e->vnode, e->owner_slot, e->lock_type, e->start, e->end)) {
+            if (!flock_entry_same_owner(o, e->owner_slot, e->is_ofd)) {
+                if (flock_entry_conflicts(
+                        o, e->vnode, e->owner_slot, e->is_ofd, e->lock_type, e->start, e->end
+                    )) {
                     return false;
                 }
             } else {
@@ -608,6 +681,7 @@ bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
 
             if (proc->state != MICROS_VFS_PROCESS_ACTIVE
                 || proc->waiter_kind != MICROS_VFS_WAITER_FLOCK
+                || w->is_ofd > 1U
                 || !vfs_bytes_are_zero(w->reserved, sizeof(w->reserved))
                 || !vfs_bytes_are_zero(
                     (const uint8_t *)&state->waiters[cur - 1] + sizeof(*w),
@@ -624,7 +698,8 @@ bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
             }
             uint16_t fref = proc->descriptors[w->descriptor];
 
-            if (!vfs_reference_is_valid(fref, MICROS_VFS_OPEN_FILE_CAPACITY)) {
+            if (!vfs_reference_is_valid(fref, MICROS_VFS_OPEN_FILE_CAPACITY)
+                || (w->is_ofd != 0 ? (w->open_file != fref) : (w->open_file != 0))) {
                 return false;
             }
             const struct micros_vfs_open_file *file = &state->open_files[fref - 1];

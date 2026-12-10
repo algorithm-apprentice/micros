@@ -21,6 +21,7 @@
 #define O_CLOFORK 0x40000
 #define O_CLOEXEC 0x80000
 #define O_SYNC 0x101000
+#define O_TTY_INIT 0x400000
 
 #define AT_FDCWD (-100)
 #define AT_SYMLINK_NOFOLLOW 0x100
@@ -39,6 +40,9 @@
 #define F_GETLK 5
 #define F_SETLK 6
 #define F_SETLKW 7
+#define F_OFD_GETLK 36
+#define F_OFD_SETLK 37
+#define F_OFD_SETLKW 38
 #define F_DUPFD_CLOEXEC 1030
 #define F_DUPFD_CLOFORK 1031
 

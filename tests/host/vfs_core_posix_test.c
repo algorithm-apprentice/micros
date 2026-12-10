@@ -1,5 +1,6 @@
 #include "tests/host/vfs_core_test_fixture.h"
 #include "tests/host/vfs_test_suites.h"
+#include "lib/spawn/spawn_request.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -4928,6 +4929,397 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
     return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
 }
 
+static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context *context)
+{
+    micros_endpoint_t p1;
+    micros_endpoint_t p2;
+    struct micros_vfs_request req;
+    struct micros_vfs_result_action act;
+
+    CHECK(vfs_core_test_initialize_full(context));
+    p1 = context->application_endpoint;
+    p2 = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 23U;
+
+    /* 1. OFD record locks: same-process two-open conflict, dup sharing, fork inheritance,
+     *    l_pid == -1 on GETLK, interaction with process locks, and release-on-last-OFD-close wakeup. */
+    {
+        uint32_t fd1;
+        uint32_t fd2;
+        uint32_t fd1_dup;
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/ofdlk",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd1 = act.descriptor;
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/ofdlk",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd2 = act.descriptor;
+
+        /* fd1 sets OFD WRLCK [0, 19] */
+        req = flock_request(p1, 6001, fd1, MICROS_VFS_FLOCK_OFD_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 20);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+
+        /* Same process on fd2 (distinct OFD!) conflicts with fd1's OFD lock; GETLK reports l_pid == -1 */
+        req = flock_request(p1, 6002, fd2, MICROS_VFS_FLOCK_OFD_GETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 5, 10);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.descriptor == MICROS_VFS_LOCK_WR && act.position == 0 && act.transferred_count == 20
+              && act.uid == UINT32_MAX && act.gid == UINT32_MAX);
+        req = flock_request(p1, 6003, fd2, MICROS_VFS_FLOCK_OFD_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 5, 10);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_AGAIN);
+        /* Process-associated F_GETLK / F_SETLK on same process ALSO conflicts with OFD lock! */
+        req = flock_request(p1, 6004, fd2, MICROS_VFS_FLOCK_GETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 10);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.descriptor == MICROS_VFS_LOCK_WR && act.uid == UINT32_MAX && act.gid == UINT32_MAX);
+        req = flock_request(p1, 6005, fd2, MICROS_VFS_FLOCK_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 10);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_AGAIN);
+
+        /* dup(fd1) shares the same OFD: no conflict, and closing fd1 preserves the OFD lock! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_DUP);
+        req.source = p1;
+        req.reply_token = 6006;
+        req.descriptor = fd1;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        fd1_dup = act.descriptor;
+        req = flock_request(p1, 6007, fd1_dup, MICROS_VFS_FLOCK_OFD_GETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 20);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.descriptor == MICROS_VFS_LOCK_UN);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd1, MICROS_VFS_RESULT_OK));
+        req = flock_request(p1, 6008, fd2, MICROS_VFS_FLOCK_OFD_SETLK, MICROS_VFS_LOCK_RD, MICROS_VFS_SEEK_SET, 0, 20);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_AGAIN);
+
+        /* Fork p2: p2 inherits fd1_dup (same OFD) and fd2 (second OFD).
+         * Closing p1's fd1_dup still keeps the OFD lock alive via p2's fd1_dup! */
+        CHECK(fork_test_process(context, p1, p2, 20, 6009));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd1_dup, MICROS_VFS_RESULT_OK));
+        req = flock_request(p1, 6010, fd2, MICROS_VFS_FLOCK_OFD_SETLK, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 10);
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_AGAIN);
+
+        /* Park p1 in OFD_SETLKW on fd2; closing p2's fd1_dup drops OFD refcount to 0 -> wakes p1! */
+        req = flock_request(p1, 6011, fd2, MICROS_VFS_FLOCK_OFD_SETLKW, MICROS_VFS_LOCK_WR, MICROS_VFS_SEEK_SET, 0, 10);
+        CHECK(dispatch(context, &req, &act) && !act.active);
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+        context->fixture.async_reply_count = 0;
+        CHECK(fd_call(context, p2, MICROS_VFS_MESSAGE_CLOSE, fd1_dup, MICROS_VFS_RESULT_OK));
+        CHECK(context->fixture.async_reply_count == 1
+              && context->fixture.async_replies[0].reply_token == 6011
+              && context->fixture.async_replies[0].result == MICROS_VFS_RESULT_OK);
+
+        CHECK(exit_process(context, p2));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd2, MICROS_VFS_RESULT_OK));
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+    }
+
+    /* 2. AF_UNIX SCM_RIGHTS MSG_CMSG_CLOFORK (+ MSG_CMSG_CLOEXEC independence) */
+    {
+        uint32_t sp0;
+        uint32_t sp1;
+        uint32_t sent_fd;
+        uint32_t recv_fd;
+        struct micros_vfs_socket_wire w;
+        uint8_t page[MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 8];
+        micros_grant_t g;
+
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SOCKET);
+        req.source = p1;
+        req.reply_token = 6020;
+        req.descriptor = MICROS_VFS_AF_UNIX;
+        req.command = MICROS_VFS_SOCKET_PAIR;
+        req.argument = MICROS_VFS_SOCK_STREAM;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        sp0 = act.descriptor;
+        sp1 = act.mode;
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/ofdlk", MICROS_VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        sent_fd = act.descriptor;
+
+        memset(&w, 0, sizeof(w));
+        w.data_len = 1;
+        w.fd_count = 1;
+        w.fds[0] = (int32_t)sent_fd;
+        memset(page, 0, sizeof(page));
+        memcpy(page, &w, sizeof(w));
+        page[MICROS_VFS_SOCKET_WIRE_HEADER_SIZE] = 'X';
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 1U
+        );
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SOCKET);
+        req.source = p1;
+        req.reply_token = 6021;
+        req.descriptor = sp0;
+        req.command = MICROS_VFS_SOCKET_SEND;
+        req.grant = g;
+        req.count = MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 1U;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        memset(page, 0, sizeof(page));
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, page, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 4U
+        );
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_SOCKET);
+        req.source = p1;
+        req.reply_token = 6022;
+        req.descriptor = sp1;
+        req.command = MICROS_VFS_SOCKET_RECV;
+        req.argument = MICROS_VFS_MSG_CMSG_CLOFORK | (1U << 16);
+        req.grant = g;
+        req.count = MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + 4U;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        memcpy(&w, vfs_test_fixture_application_bytes(&context->fixture, g), sizeof(w));
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        CHECK(w.fd_count == 1U && w.fds[0] >= 0);
+        recv_fd = (uint32_t)w.fds[0];
+
+        /* Received fd must have FD_CLOFORK set and FD_CLOEXEC clear */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCNTL);
+        req.source = p1;
+        req.reply_token = 6023;
+        req.descriptor = recv_fd;
+        req.command = MICROS_VFS_FCNTL_GETFD;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.descriptor == MICROS_VFS_FD_CLOFORK);
+
+        /* Fork p2: recv_fd is closed in p2 because of FD_CLOFORK! */
+        CHECK(fork_test_process(context, p1, p2, 21, 6024));
+        CHECK(fd_call(context, p2, MICROS_VFS_MESSAGE_CLOSE, recv_fd, MICROS_VFS_RESULT_DESCRIPTOR));
+        CHECK(exit_process(context, p2));
+
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, recv_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, sent_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, sp0, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, sp1, MICROS_VFS_RESULT_OK));
+    }
+
+    /* 3. MICROS_VFS_GETDENTS_POSIX: packed posix_dent, real d_ino, small-buffer RANGE without cursor loss */
+    {
+        uint32_t dfd;
+        uint64_t dir_ino;
+        uint64_t file_ino;
+        uint8_t dbuf[512];
+        micros_grant_t g;
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_MKDIR, "/pdir", 0, 0755);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/pdir", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        dir_ino = act.position;
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/pdir/alpha_file",
+            MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/pdir/alpha_file", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        file_ino = act.position;
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/pdir",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        dfd = act.descriptor;
+
+        /* count == 0 when NOT at EOF -> RANGE without advancing cursor */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.source = p1;
+        req.reply_token = 6030;
+        req.flags = MICROS_VFS_GETDENTS_POSIX;
+        req.descriptor = dfd;
+        req.count = 0;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+
+        /* count == 16 gets "." (reclen 16, d_type == 4, d_ino == dir_ino) */
+        memset(dbuf, 0, sizeof(dbuf));
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 16
+        );
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.source = p1;
+        req.reply_token = 6031;
+        req.flags = MICROS_VFS_GETDENTS_POSIX;
+        req.descriptor = dfd;
+        req.grant = g;
+        req.count = 16;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == MICROS_VFS_GETDENTS_POSIX && act.transferred_count == 16);
+        memcpy(dbuf, vfs_test_fixture_application_bytes(&context->fixture, g), 16);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        {
+            uint64_t got_ino;
+            uint16_t got_reclen;
+
+            memcpy(&got_ino, dbuf, 8);
+            memcpy(&got_reclen, dbuf + 8, 2);
+            CHECK(got_ino == dir_ino && got_reclen == 16U && dbuf[10] == 4U
+                  && strcmp((const char *)(dbuf + 11), ".") == 0);
+        }
+
+        /* Next is ".." (16 bytes), then "alpha_file" (11+11=22 -> 24 bytes): count=16 gets "..",
+         * next count=16 fails RANGE without losing "alpha_file"! */
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 16
+        );
+        req.reply_token = 6032;
+        req.grant = g;
+        req.count = 16;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.transferred_count == 16);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 16
+        );
+        req.reply_token = 6033;
+        req.grant = g;
+        req.count = 16;
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_RANGE);
+
+        /* Now read with 256 bytes -> gets "alpha_file" with exact file_ino and DT_REG (8)! */
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 256
+        );
+        req.reply_token = 6034;
+        req.grant = g;
+        req.count = 256;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == MICROS_VFS_GETDENTS_POSIX && act.transferred_count == 24);
+        memcpy(dbuf, vfs_test_fixture_application_bytes(&context->fixture, g), 24);
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        {
+            uint64_t got_ino;
+            uint16_t got_reclen;
+
+            memcpy(&got_ino, dbuf, 8);
+            memcpy(&got_reclen, dbuf + 8, 2);
+            CHECK(got_ino == file_ino && got_reclen == 24U && dbuf[10] == 8U
+                  && strcmp((const char *)(dbuf + 11), "alpha_file") == 0);
+        }
+
+        /* At EOF, count == 0 succeeds returning 0! */
+        req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_GETDENTS);
+        req.source = p1;
+        req.reply_token = 6035;
+        req.flags = MICROS_VFS_GETDENTS_POSIX;
+        req.descriptor = dfd;
+        req.count = 0;
+        CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+              && act.mode == MICROS_VFS_GETDENTS_POSIX && act.transferred_count == 0);
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, dfd, MICROS_VFS_RESULT_OK));
+    }
+
+    /* 4. MICROS_VFS_PREPARE_IMAGE_BY_FD (for fexecve): O_EXEC, unlinked fd, O_WRONLY -> DESCRIPTOR, non-exec -> ACCESS */
+    {
+        uint32_t exec_fd;
+        uint32_t wo_fd;
+        uint32_t noexec_fd;
+        uint8_t sreq[MICROS_SPAWN_REQUEST_SIZE_MAX];
+        size_t sreq_size = 0;
+        const char *const argv[1] = {"fexecve"};
+        micros_grant_t g;
+        struct micros_vfs_control_request ctrl;
+        struct micros_vfs_control_result_action cact;
+
+        CHECK(micros_spawn_request_build(
+            sreq, sizeof(sreq), "/fexecve", argv, 1, NULL, 0, NULL, 0, &sreq_size
+        ) == MICROS_SPAWN_REQUEST_BUILD_OK);
+
+        req = vfs_core_test_path_request(
+            context, MICROS_VFS_MESSAGE_OPEN, "/fexec_bin",
+            MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0755
+        );
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        wo_fd = act.descriptor;
+        req = transfer(context, p1, wo_fd, 6040, (const uint8_t *)"ELFDATA", 7);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/fexec_bin", 0, 0755);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/fexec_bin", MICROS_VFS_OPEN_EXEC, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        exec_fd = act.descriptor;
+
+        /* Revoke execute bits AFTER open(O_EXEC): POSIX fexecve on O_EXEC fd must still succeed! */
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_CHMOD, "/fexec_bin", 0, 0644);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/ofdlk", MICROS_VFS_OPEN_READ, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+        noexec_fd = act.descriptor;
+
+        /* Unlink /fexec_bin before fexecve: open exec_fd still succeeds! */
+        req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_UNLINK, "/fexec_bin", 0, 0);
+        CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+        g = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->state.pm_endpoint, MICROS_GRANT_PERMISSION_READ, sreq, sreq_size
+        );
+        ctrl = (struct micros_vfs_control_request){
+            .version = MICROS_VFS_PROTOCOL_VERSION,
+            .command = MICROS_VFS_CONTROL_PREPARE_IMAGE,
+            .source = context->state.pm_endpoint,
+            .reply_token = 6041,
+            .lifecycle_token = 9001,
+            .semantic_pid = 1,
+            .parent_endpoint = p1,
+            .request_grant = g,
+            .request_size = (uint32_t)sreq_size,
+            .extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | 28U,
+        };
+        /* Invalid fd -> DESCRIPTOR */
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR);
+        /* O_WRONLY console fd 1 -> DESCRIPTOR (EBADF before non-RAMFS EACCES) */
+        ctrl.reply_token = 6046;
+        ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | 1U;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR);
+        /* O_WRONLY regular fd -> DESCRIPTOR */
+        ctrl.reply_token = 6042;
+        ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | wo_fd;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR);
+        /* Non-executable 0644 O_RDONLY fd -> ACCESS */
+        ctrl.reply_token = 6043;
+        ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | noexec_fd;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
+        /* Valid unlinked, chmod-0644 O_EXEC fd -> OK with exact bytes, followed by RELEASE_IMAGE! */
+        ctrl.reply_token = 6044;
+        ctrl.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | exec_fd;
+        CHECK(micros_vfs_handle_control(&context->state, &ctrl, &context->fixture.io, &cact)
+              == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK
+              && cact.executable_size == 7U
+              && memcmp(context->state.spawn_executable_bytes, "ELFDATA", 7) == 0);
+        CHECK(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+
+        {
+            struct micros_vfs_control_request rel = {
+                .version = MICROS_VFS_PROTOCOL_VERSION,
+                .command = MICROS_VFS_CONTROL_RELEASE_IMAGE,
+                .source = context->state.pm_endpoint,
+                .reply_token = 6045,
+                .lifecycle_token = 9001,
+                .image_token = cact.image_token,
+            };
+            CHECK(micros_vfs_handle_control(&context->state, &rel, &context->fixture.io, &cact)
+                  == MICROS_VFS_CORE_OK && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        }
+        CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, exec_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, wo_fd, MICROS_VFS_RESULT_OK));
+        CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, noexec_fd, MICROS_VFS_RESULT_OK));
+    }
+    return micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK;
+}
+
 bool vfs_core_posix_run(struct vfs_core_test_context *context)
 {
     return shared_offset_and_flags(context) && write_fifo_and_last_reader(context)
@@ -4953,5 +5345,6 @@ bool vfs_core_posix_run(struct vfs_core_test_context *context)
         && clofork_and_poll_test(context)
         && map_io_pins_and_pread_pwrite_test(context)
         && write_core_control_test(context)
-        && dirfd_at_utimens_fchdir_and_flags_test(context);
+        && dirfd_at_utimens_fchdir_and_flags_test(context)
+        && issue8_ofd_clofork_getdents_fexec_test(context);
 }

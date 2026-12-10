@@ -20,6 +20,9 @@ static bool find_first_matching_zombie(
     };
     uint16_t index;
 
+    if ((flags & MICROS_PM_WAIT_NOEXITED) != 0) {
+        return false;
+    }
     for (index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         const struct micros_pm_process_record *record
             = &table->records[index];
@@ -38,6 +41,7 @@ static bool find_first_matching_zombie(
 }
 
 static void stage_wait_outcome(
+    struct micros_pm_table *table,
     struct micros_pm_process_handle parent_handle,
     struct micros_pm_process_record *parent,
     struct micros_pm_process_record *child,
@@ -45,17 +49,29 @@ static void stage_wait_outcome(
     struct micros_pm_wait_outcome *outcome
 )
 {
-    child->reap_pending = true;
-    parent->wait.result_ready = true;
-    parent->wait.pending_child = child_handle;
+    bool nowait = (parent->wait.flags & MICROS_PM_WAIT_NOWAIT) != 0;
+    bool waitid_info = (parent->wait.flags & MICROS_PM_WAIT_WAITID) != 0;
+    uint64_t reply_token = parent->wait.reply_token;
+
     clear_wait_outcome(outcome);
     outcome->action = MICROS_PM_WAIT_ACTION_REPLY;
-    outcome->reply_token = parent->wait.reply_token;
+    outcome->reply_token = reply_token;
     outcome->child_pid = child->pid;
     outcome->exit_kind = child->exit_kind;
     outcome->exit_code = child->exit_code;
+    outcome->child_uid = child->ruid;
+    outcome->nowait = nowait;
+    outcome->waitid_info = waitid_info;
     outcome->parent = parent_handle;
     outcome->child = child_handle;
+    if (nowait) {
+        pm_common_clear_wait(&parent->wait);
+        table->ext[parent_handle.slot].wait_rusage_grant = 0;
+    } else {
+        child->reap_pending = true;
+        parent->wait.result_ready = true;
+        parent->wait.pending_child = child_handle;
+    }
 }
 
 bool pm_wait_stage_child(
@@ -69,10 +85,11 @@ bool pm_wait_stage_child(
     struct micros_pm_process_record *child = &table->records[child_handle.slot];
 
     if (!parent->wait.active || parent->wait.result_ready
+        || (parent->wait.flags & MICROS_PM_WAIT_NOEXITED) != 0
         || !pm_common_wait_matches_child(&parent->wait, child)) {
         return false;
     }
-    stage_wait_outcome(parent_handle, parent, child, child_handle, outcome);
+    stage_wait_outcome(table, parent_handle, parent, child, child_handle, outcome);
     return true;
 }
 
@@ -105,6 +122,7 @@ bool pm_wait_stage_result(
     child = &table->records[child_slot];
     child_handle = pm_common_record_handle(child_slot, child);
     stage_wait_outcome(
+        table,
         parent_handle,
         parent,
         child,
@@ -143,7 +161,9 @@ static bool find_first_matching_status_child(
             (flags & MICROS_PM_WAIT_UNTRACED) != 0
             && (record->signals.flags & MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED) != 0
         ) {
-            record->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED;
+            if ((flags & MICROS_PM_WAIT_NOWAIT) == 0) {
+                record->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED;
+            }
             *slot = index;
             *kind = MICROS_PM_EXIT_STOPPED;
             *code = (int32_t)record->signals.stop_signal;
@@ -153,7 +173,9 @@ static bool find_first_matching_status_child(
             (flags & MICROS_PM_WAIT_CONTINUED) != 0
             && (record->signals.flags & MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED) != 0
         ) {
-            record->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+            if ((flags & MICROS_PM_WAIT_NOWAIT) == 0) {
+                record->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+            }
             *slot = index;
             *kind = MICROS_PM_EXIT_CONTINUED;
             *code = MICROS_SIGCONT;
@@ -178,6 +200,9 @@ static bool find_first_matching_trace_stop(
         .selector = selector,
     };
 
+    if ((flags & MICROS_PM_WAIT_WAITID) != 0 && (flags & MICROS_PM_WAIT_UNTRACED) == 0) {
+        return false;
+    }
     for (uint16_t index = 0; index < MICROS_PM_PROCESS_CAPACITY; ++index) {
         struct micros_pm_process_record *record = &table->records[index];
         struct micros_pm_process_ext *ext = &table->ext[index];
@@ -190,7 +215,9 @@ static bool find_first_matching_trace_stop(
         ) {
             continue;
         }
-        ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_STOP_UNREPORTED;
+        if ((flags & MICROS_PM_WAIT_NOWAIT) == 0) {
+            ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_STOP_UNREPORTED;
+        }
         *slot = index;
         *kind = MICROS_PM_EXIT_STOPPED;
         *code = (int32_t)ext->trace_stop_signal;
@@ -210,16 +237,20 @@ bool pm_wait_notify_tracer_stop(
     struct micros_pm_process_ext *ext = &table->ext[tracee_handle.slot];
     struct micros_pm_process_handle tracer_handle = ext->tracer;
     struct micros_pm_process_record *tracer;
+    uint32_t wait_flags;
 
     if (pm_common_handle_is_none(tracer_handle)) {
         return false;
     }
     tracer = &table->records[tracer_handle.slot];
+    wait_flags = tracer->wait.flags;
     if (
         tracer->state != MICROS_PM_PROCESS_RUNNING
         || tracer->generation != tracer_handle.generation
         || !tracer->wait.active
         || tracer->wait.result_ready
+        || ((wait_flags & MICROS_PM_WAIT_WAITID) != 0
+            && (wait_flags & MICROS_PM_WAIT_UNTRACED) == 0)
         || !pm_common_wait_matches_child(&tracer->wait, tracee)
     ) {
         return false;
@@ -230,11 +261,17 @@ bool pm_wait_notify_tracer_stop(
     outcome->child_pid = tracee->pid;
     outcome->exit_kind = MICROS_PM_EXIT_STOPPED;
     outcome->exit_code = signal_code;
+    outcome->child_uid = tracee->ruid;
+    outcome->nowait = (wait_flags & MICROS_PM_WAIT_NOWAIT) != 0;
+    outcome->waitid_info = (wait_flags & MICROS_PM_WAIT_WAITID) != 0;
+    outcome->traced_stop = true;
     outcome->parent = tracer_handle;
     outcome->child = tracee_handle;
     pm_common_clear_wait(&tracer->wait);
     table->ext[tracer_handle.slot].wait_rusage_grant = 0;
-    ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_STOP_UNREPORTED;
+    if (!outcome->nowait) {
+        ext->trace_flags &= (uint8_t)~MICROS_PM_TRACE_FLAG_STOP_UNREPORTED;
+    }
     return true;
 }
 
@@ -251,16 +288,18 @@ bool pm_wait_notify_status_change(
     struct micros_pm_process_record *parent;
     uint32_t needed_flag = kind == MICROS_PM_EXIT_STOPPED
         ? MICROS_PM_WAIT_UNTRACED : MICROS_PM_WAIT_CONTINUED;
+    uint32_t wait_flags;
 
     if (pm_common_handle_is_none(parent_handle)) {
         return false;
     }
     parent = &table->records[parent_handle.slot];
+    wait_flags = parent->wait.flags;
     if (
         parent->state != MICROS_PM_PROCESS_RUNNING
         || !parent->wait.active
         || parent->wait.result_ready
-        || (parent->wait.flags & needed_flag) == 0
+        || (wait_flags & needed_flag) == 0
         || !pm_common_wait_matches_child(&parent->wait, child)
     ) {
         return false;
@@ -271,14 +310,19 @@ bool pm_wait_notify_status_change(
     outcome->child_pid = child->pid;
     outcome->exit_kind = kind;
     outcome->exit_code = signal_code;
+    outcome->child_uid = child->ruid;
+    outcome->nowait = (wait_flags & MICROS_PM_WAIT_NOWAIT) != 0;
+    outcome->waitid_info = (wait_flags & MICROS_PM_WAIT_WAITID) != 0;
     outcome->parent = parent_handle;
     outcome->child = child_handle;
     pm_common_clear_wait(&parent->wait);
     table->ext[parent_handle.slot].wait_rusage_grant = 0;
-    if (kind == MICROS_PM_EXIT_STOPPED) {
-        child->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED;
-    } else {
-        child->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+    if (!outcome->nowait) {
+        if (kind == MICROS_PM_EXIT_STOPPED) {
+            child->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_STOP_UNREPORTED;
+        } else {
+            child->signals.flags &= (uint8_t)~MICROS_PM_SIGNAL_FLAG_CONT_UNREPORTED;
+        }
     }
     return true;
 }
@@ -358,6 +402,7 @@ enum micros_pm_model_error micros_pm_wait_begin(
         parent_record->wait.selector = selector;
         parent_record->wait.reply_token = reply_token;
         stage_wait_outcome(
+            table,
             parent,
             parent_record,
             child_record,
@@ -373,6 +418,10 @@ enum micros_pm_model_error micros_pm_wait_begin(
         child_record = &table->records[child_slot];
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;
         committed.child_pid = child_record->pid;
+        committed.child_uid = child_record->ruid;
+        committed.nowait = (flags & MICROS_PM_WAIT_NOWAIT) != 0;
+        committed.waitid_info = (flags & MICROS_PM_WAIT_WAITID) != 0;
+        committed.traced_stop = true;
         committed.child = pm_common_record_handle(child_slot, child_record);
     } else if (
         (flags & (MICROS_PM_WAIT_UNTRACED | MICROS_PM_WAIT_CONTINUED)) != 0
@@ -384,6 +433,9 @@ enum micros_pm_model_error micros_pm_wait_begin(
         child_record = &table->records[child_slot];
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;
         committed.child_pid = child_record->pid;
+        committed.child_uid = child_record->ruid;
+        committed.nowait = (flags & MICROS_PM_WAIT_NOWAIT) != 0;
+        committed.waitid_info = (flags & MICROS_PM_WAIT_WAITID) != 0;
         committed.child = pm_common_record_handle(child_slot, child_record);
     } else if (!pm_common_has_matching_child(table, parent, selector, flags)) {
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;

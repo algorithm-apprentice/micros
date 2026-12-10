@@ -182,7 +182,7 @@ static bool check_exit_wait_failure_preservation(
             &context->table,
             context->init,
             0,
-            UINT32_C(0x20),
+            UINT32_C(0x100),
             803,
             &context->outcome
         ) == MICROS_PM_MODEL_ERROR_ARGUMENT

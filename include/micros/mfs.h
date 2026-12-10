@@ -25,6 +25,7 @@ enum {
     MICROS_MFS_FILE_SIZE_MAX =
         (MICROS_MFS_DIRECT_BLOCKS + MICROS_MFS_INDIRECT_ENTRIES) * MICROS_MFS_BLOCK_SIZE,
     MICROS_MFS_DIRENT_SIZE = 64,
+    MICROS_MFS_DIRENT_EXT_SIZE = 72,
     MICROS_MFS_DIRENTS_PER_BLOCK = 64,
     MICROS_MFS_DIRECTORY_BLOCKS_MAX = 32,
     MICROS_MFS_DIRECTORY_SLOTS_MAX = MICROS_MFS_DIRECTORY_BLOCKS_MAX * MICROS_MFS_DIRENTS_PER_BLOCK,
@@ -83,6 +84,7 @@ enum micros_mfs_lock_type {
 };
 
 #define MICROS_MFS_MOUNT_FLAG_RECOVERED UINT32_C(0x00000001)
+#define MICROS_MFS_GETDENTS_FLAG_EXT UINT32_C(0x00000001)
 
 /* On-disk superblock header (padded to 4096 bytes, checksum at [4088..4095]) */
 struct micros_mfs_superblock {
@@ -133,7 +135,7 @@ _Static_assert(
     "micros_mfs_disk_inode must be exactly 128 bytes"
 );
 
-/* On-disk 64-byte directory entry (also returned by GETDENTS) */
+/* On-disk 64-byte directory entry (also returned by GETDENTS when flags == 0) */
 struct micros_mfs_dirent {
     uint32_t inode;
     uint16_t name_len;
@@ -144,6 +146,21 @@ struct micros_mfs_dirent {
 _Static_assert(
     sizeof(struct micros_mfs_dirent) == MICROS_MFS_DIRENT_SIZE,
     "micros_mfs_dirent must be exactly 64 bytes"
+);
+
+/* Extended 72-byte directory entry returned by GETDENTS with MICROS_MFS_GETDENTS_FLAG_EXT */
+struct micros_mfs_dirent_ext {
+    uint32_t inode;
+    uint32_t generation;
+    uint16_t name_len;
+    uint16_t file_type;
+    uint32_t reserved;
+    char name[MICROS_MFS_NAME_MAX];
+};
+
+_Static_assert(
+    sizeof(struct micros_mfs_dirent_ext) == MICROS_MFS_DIRENT_EXT_SIZE,
+    "micros_mfs_dirent_ext must be exactly 72 bytes"
 );
 
 /* 80-byte POSIX stat payload returned by MICROS_MFS_MESSAGE_STAT */

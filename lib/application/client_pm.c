@@ -109,6 +109,8 @@ static enum micros_application_client_error
 application_client_pm_image_call(
     struct micros_application_client *client,
     uint32_t message_type,
+    uint32_t flags,
+    uint32_t extra_u32,
     size_t request_size,
     struct micros_application_pm_result *result
 )
@@ -141,11 +143,10 @@ application_client_pm_image_call(
         &message.payload[0],
         MICROS_PM_PROTOCOL_VERSION
     );
+    application_client_write_u32(&message.payload[4], flags);
     application_client_write_u32(&message.payload[8], grant);
-    application_client_write_u32(
-        &message.payload[12],
-        (uint32_t)request_size
-    );
+    application_client_write_u32(&message.payload[12], (uint32_t)request_size);
+    application_client_write_u32(&message.payload[16], extra_u32);
     error = application_client_pm_call(&message);
     revoked = micros_runtime_grant_revoke(grant)
         == MICROS_SYSCALL_ABI_OK;
@@ -210,6 +211,8 @@ enum micros_application_client_error micros_application_spawn(
     return application_client_pm_image_call(
         client,
         MICROS_PM_MESSAGE_SPAWN,
+        0,
+        0,
         request_size,
         result
     );
@@ -249,6 +252,49 @@ enum micros_application_client_error micros_application_exec(
     return application_client_pm_image_call(
         client,
         MICROS_PM_MESSAGE_EXEC,
+        0,
+        0,
+        request_size,
+        result
+    );
+}
+
+enum micros_application_client_error micros_application_fexec(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    const char *const arguments[],
+    size_t argument_count,
+    const char *const environment[],
+    size_t environment_count,
+    struct micros_application_pm_result *result
+)
+{
+    size_t request_size;
+    enum micros_spawn_request_build_error build_error;
+
+    if (client == NULL || result == NULL) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    build_error = micros_spawn_request_build(
+        client->page,
+        sizeof(client->page),
+        "/fexecve",
+        arguments,
+        argument_count,
+        environment,
+        environment_count,
+        NULL,
+        0,
+        &request_size
+    );
+    if (build_error != MICROS_SPAWN_REQUEST_BUILD_OK) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    return application_client_pm_image_call(
+        client,
+        MICROS_PM_MESSAGE_EXEC,
+        MICROS_PM_EXEC_FLAG_FD,
+        descriptor,
         request_size,
         result
     );
@@ -661,6 +707,65 @@ enum micros_application_client_error micros_application_wait_flags(
             && (flags & MICROS_PM_WAIT_NOHANG) == 0)
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    *result = candidate;
+    return MICROS_APPLICATION_CLIENT_OK;
+}
+
+enum micros_application_client_error micros_application_waitid(
+    uint64_t selector,
+    uint32_t flags,
+    uint32_t *child_uid_out,
+    bool *traced_stop_out,
+    struct micros_application_pm_result *result
+)
+{
+    struct micros_ipc_message message;
+    struct micros_application_pm_result candidate;
+    enum micros_application_client_error error;
+    uint32_t wire_flags = flags | MICROS_PM_WAIT_WAITID;
+    uint32_t uid = 0;
+    uint32_t traced = 0;
+
+    if (
+        result == NULL
+        || (wire_flags & ~MICROS_PM_WAIT_DEFINED_MASK) != 0
+        || (wire_flags & MICROS_PM_WAIT_RUSAGE) != 0
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
+    }
+    application_client_clear(&message, sizeof(message));
+    message.type = MICROS_PM_MESSAGE_WAIT;
+    application_client_write_u32(&message.payload[0], MICROS_PM_PROTOCOL_VERSION);
+    application_client_write_u32(&message.payload[4], wire_flags);
+    application_client_write_u64(&message.payload[8], selector);
+    error = application_client_pm_call(&message);
+    if (error != MICROS_APPLICATION_CLIENT_OK) {
+        return error;
+    }
+    uid = application_client_read_u32(&message.payload[32]);
+    traced = application_client_read_u32(&message.payload[36]);
+    if (traced > 1U || !application_client_bytes_zero(&message.payload[40], 8)) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    application_client_clear(&message.payload[32], 8);
+    if (
+        !application_client_pm_result_is_valid(
+            &message, MICROS_PM_MESSAGE_WAIT,
+            (wire_flags & MICROS_PM_WAIT_PGID) != 0 ? 0 : selector, &candidate
+        )
+        || (candidate.result == MICROS_PM_RESULT_OK && candidate.pid == 0
+            && (wire_flags & MICROS_PM_WAIT_NOHANG) == 0)
+        || ((candidate.result != MICROS_PM_RESULT_OK || candidate.pid == 0)
+            && (uid != 0 || traced != 0))
+    ) {
+        return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
+    }
+    if (child_uid_out != NULL) {
+        *child_uid_out = uid;
+    }
+    if (traced_stop_out != NULL) {
+        *traced_stop_out = traced != 0;
     }
     *result = candidate;
     return MICROS_APPLICATION_CLIENT_OK;

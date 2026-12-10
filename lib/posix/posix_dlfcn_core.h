@@ -153,6 +153,16 @@ bool micros_dl_lookup_symbol(
     uint8_t *bind_out
 );
 
+bool micros_dl_lookup_addr(
+    const uint8_t *mapped,
+    const struct micros_dl_image_plan *plan,
+    const struct micros_dl_dynamic_info *dyn,
+    uintptr_t load_bias,
+    uintptr_t target_addr,
+    const char **name_out,
+    uintptr_t *addr_out
+);
+
 bool micros_dl_apply_relocations(
     uint8_t *mapped,
     const struct micros_dl_image_plan *plan,

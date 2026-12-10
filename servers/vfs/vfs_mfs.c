@@ -519,12 +519,16 @@ static bool getdents(const struct micros_vfs_mfs *mount,
     struct micros_ipc_message message = make_request(MICROS_MFS_MESSAGE_GETDENTS, request->node);
     struct mfs_reply wire;
     uint32_t limit = request->count;
+    bool ext = (request->attr_mask & MICROS_MFS_GETDENTS_FLAG_EXT) != 0;
+    uint32_t rec_size = ext ? MICROS_MFS_DIRENT_EXT_SIZE : MICROS_MFS_DIRENT_SIZE;
 
     if (!node_is_valid(request->node) || request->grant_offset != 0 || request->grant == MICROS_GRANT_NONE
+        || (request->attr_mask & ~MICROS_MFS_GETDENTS_FLAG_EXT) != 0
         || request->cursor >= MICROS_MFS_DIRECTORY_SLOTS_MAX || limit > MICROS_MFS_TRANSFER_MAX
-        || limit < MICROS_MFS_DIRENT_SIZE || limit % MICROS_MFS_DIRENT_SIZE != 0) {
+        || limit < rec_size || limit % rec_size != 0) {
         return false;
     }
+    store32(message.payload + 4, request->attr_mask);
     store32(message.payload + 16, (uint32_t)request->cursor);
     store32(message.payload + 20, request->grant);
     store32(message.payload + 24, limit);
@@ -545,9 +549,9 @@ static bool getdents(const struct micros_vfs_mfs *mount,
         return true;
     }
     if (!zero_bytes(message.payload + 24, 24) || wire.mode > 1 || wire.count > limit
-        || wire.count % MICROS_MFS_DIRENT_SIZE != 0
+        || wire.count % rec_size != 0
         || wire.generation > MICROS_MFS_DIRECTORY_SLOTS_MAX || wire.generation <= request->cursor
-        || wire.count / MICROS_MFS_DIRENT_SIZE > wire.generation - request->cursor
+        || wire.count / rec_size > wire.generation - request->cursor
         || (!wire.mode && (wire.generation == MICROS_MFS_DIRECTORY_SLOTS_MAX || wire.count != limit))) {
         return false;
     }

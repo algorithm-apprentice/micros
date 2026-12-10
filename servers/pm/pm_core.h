@@ -159,6 +159,10 @@ struct micros_pm_wait_outcome {
     uint64_t child_pid;
     enum micros_pm_exit_kind exit_kind;
     int32_t exit_code;
+    uint32_t child_uid;
+    bool nowait;
+    bool waitid_info;
+    bool traced_stop;
     struct micros_pm_process_handle parent;
     struct micros_pm_process_handle child;
 };

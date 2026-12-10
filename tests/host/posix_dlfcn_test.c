@@ -323,6 +323,21 @@ static int test_valid_so(bool use_gnu_hash)
     EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "ext_fn", &addr, &sz, &bind));
     EXPECT_TRUE(!micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "nope", &addr, &sz, &bind));
 
+    /* dladdr reverse symbol lookup */
+    {
+        const char *sname = NULL;
+        uintptr_t saddr = 0;
+
+        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+        EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_func") == 0 && saddr == load_bias + 0x1010);
+        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x101c, &sname, &saddr));
+        EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_func") == 0 && saddr == load_bias + 0x1010);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1020, &sname, &saddr));
+        EXPECT_TRUE(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x3004, &sname, &saddr));
+        EXPECT_TRUE(sname != NULL && strcmp(sname, "exp_data") == 0 && saddr == load_bias + 0x3000);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x0000, &sname, &saddr));
+    }
+
     EXPECT_TRUE(micros_dl_apply_relocations(
         mapped, &plan, &dyn, load_bias, mock_resolver, NULL, err, sizeof(err)
     ));
@@ -490,6 +505,41 @@ static int test_negative_cases(void)
     EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
     EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
     EXPECT_TRUE(!micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+
+    /* 11. micros_dl_lookup_addr filters STT_TLS/STT_SECTION/STT_FILE/SHN_COMMON and out-of-range st_value */
+    {
+        const uintptr_t load_bias = (uintptr_t)0x40500000ULL;
+        const char *sname = NULL;
+        uintptr_t saddr = 0;
+
+        build_synthetic_so(file_buf, sizeof(file_buf), true, false);
+        EXPECT_TRUE(micros_dl_parse_elf(file_buf, fsz, &plan, err, sizeof(err)));
+        EXPECT_TRUE(micros_dl_load_segments(file_buf, fsz, &plan, mapped, sizeof(mapped), err, sizeof(err)));
+        EXPECT_TRUE(micros_dl_parse_dynamic(mapped, &plan, &dyn, err, sizeof(err)));
+
+        /* STT_TLS (type 6) with st_value == 0 must NOT match load_bias! */
+        mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 6U);
+        put_u64(mapped + 0x200 + 4 * 24 + 8, 0);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias, &sname, &saddr));
+
+        /* STT_SECTION (type 3) and STT_FILE (type 4) must NOT match! */
+        mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 3U);
+        put_u64(mapped + 0x200 + 4 * 24 + 8, 0x1010);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+        mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 4U);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+
+        /* SHN_COMMON (0xfff2 >= SHN_LORESERVE) must NOT match! */
+        mapped[0x200 + 4 * 24 + 4] = (uint8_t)((1U << 4) | 2U);
+        put_u16(mapped + 0x200 + 4 * 24 + 6, 0xfff2U);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x1010, &sname, &saddr));
+
+        /* Out-of-range wrapping st_value must NOT match! */
+        put_u16(mapped + 0x200 + 4 * 24 + 6, 2U);
+        put_u64(mapped + 0x200 + 4 * 24 + 8, UINT64_C(0xfffffffffffff000));
+        put_u64(mapped + 0x200 + 4 * 24 + 16, 0x2000);
+        EXPECT_TRUE(!micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, load_bias + 0x100, &sname, &saddr));
+    }
 
     /* p_memsz == 0 && p_filesz > 0 rejected */
     build_synthetic_so(file_buf, sizeof(file_buf), true, false);

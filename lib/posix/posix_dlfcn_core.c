@@ -1035,6 +1035,98 @@ bool micros_dl_lookup_symbol(
     return false;
 }
 
+bool micros_dl_lookup_addr(
+    const uint8_t *mapped,
+    const struct micros_dl_image_plan *plan,
+    const struct micros_dl_dynamic_info *dyn,
+    uintptr_t load_bias,
+    uintptr_t target_addr,
+    const char **name_out,
+    uintptr_t *addr_out
+)
+{
+    bool found = false;
+    const char *best_name = NULL;
+    uintptr_t best_addr = 0;
+    uint8_t best_bind = MICROS_DL_STB_WEAK;
+    uint64_t best_size = 0;
+
+    if (mapped == NULL || plan == NULL || dyn == NULL || !dyn->has_symtab || !dyn->has_strtab) {
+        return false;
+    }
+    for (uint32_t idx = 1U; idx < dyn->sym_count; ++idx) {
+        uint64_t sym_off = 0;
+        const uint8_t *sym;
+        uint32_t st_name;
+        uint8_t bind;
+        uint8_t vis;
+        uint16_t st_shndx;
+        uint64_t st_value;
+        uint64_t st_size;
+        uintptr_t saddr;
+        const char *sname;
+
+        if (!va_in_load_segment_with_prot(
+                plan, dyn->symtab_va + (uint64_t)idx * ELF_SYM_SIZE, ELF_SYM_SIZE,
+                MICROS_DL_PROT_READ, &sym_off
+            )) {
+            break;
+        }
+        sym = mapped + sym_off;
+        st_name = read_u32_le(sym + 0);
+        bind = (uint8_t)(sym[4] >> 4);
+        vis = (uint8_t)(sym[5] & 0x3U);
+        st_shndx = read_u16_le(sym + 6);
+        st_value = read_u64_le(sym + 8);
+        st_size = read_u64_le(sym + 16);
+        {
+            uint8_t type = (uint8_t)(sym[4] & 0xfU);
+
+            if (st_name == 0 || st_shndx == SHN_UNDEF || st_shndx >= 0xff00U
+                || type == 3U || type == 4U || type == 6U
+                || (bind != MICROS_DL_STB_GLOBAL && bind != MICROS_DL_STB_WEAK)
+                || vis == STV_HIDDEN || vis == STV_INTERNAL
+                || !va_range_valid(plan, st_value, st_size > 0 ? st_size : 1U, NULL)) {
+                continue;
+            }
+        }
+        saddr = sym_resolve_addr(load_bias, st_shndx, st_value);
+        if (target_addr < saddr) {
+            continue;
+        }
+        if (st_size > 0) {
+            if ((uint64_t)(target_addr - saddr) >= st_size) {
+                continue;
+            }
+        } else if (target_addr != saddr) {
+            continue;
+        }
+        sname = micros_dl_dyn_string(mapped, plan, dyn, st_name);
+        if (sname == NULL || sname[0] == '\0') {
+            continue;
+        }
+        if (!found || saddr > best_addr
+            || (saddr == best_addr && bind == MICROS_DL_STB_GLOBAL && best_bind != MICROS_DL_STB_GLOBAL)
+            || (saddr == best_addr && bind == best_bind && st_size > best_size)) {
+            found = true;
+            best_name = sname;
+            best_addr = saddr;
+            best_bind = bind;
+            best_size = st_size;
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    if (name_out != NULL) {
+        *name_out = best_name;
+    }
+    if (addr_out != NULL) {
+        *addr_out = best_addr;
+    }
+    return true;
+}
+
 static bool apply_rela_table(
     uint8_t *mapped,
     const struct micros_dl_image_plan *plan,

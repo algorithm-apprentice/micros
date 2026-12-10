@@ -1244,7 +1244,6 @@ static enum micros_vfs_core_error validate_spawn_image_ownership(
         || (
             vnode->mode & MICROS_RAMFS_MODE_TYPE_MASK
         ) != MICROS_RAMFS_MODE_REGULAR
-        || (vnode->mode & UINT32_C(0111)) == 0
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
