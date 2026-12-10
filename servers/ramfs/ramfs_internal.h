@@ -13,7 +13,11 @@ struct ramfs_result_fields {
 
 void ramfs_zero_bytes(void *storage, size_t size);
 
+void ramfs_copy_bytes(void *destination, const void *source, size_t size);
+
 bool ramfs_bytes_are_zero(const uint8_t *bytes, size_t size);
+
+bool ramfs_state_header_is_valid(const struct micros_ramfs_state *state);
 
 uint16_t ramfs_read_u16_le(const uint8_t *bytes);
 
@@ -38,6 +42,18 @@ bool ramfs_node_is_symlink(const struct micros_ramfs_node *node);
 bool ramfs_node_is_socket(const struct micros_ramfs_node *node);
 
 void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot);
+
+void ramfs_link_child(
+    struct micros_ramfs_state *state,
+    uint16_t parent_slot,
+    uint16_t child_slot
+);
+
+void ramfs_unlink_child(
+    struct micros_ramfs_state *state,
+    uint16_t parent_slot,
+    uint16_t child_slot
+);
 
 bool ramfs_decode_handle(
     uint64_t handle,

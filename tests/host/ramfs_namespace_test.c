@@ -178,7 +178,7 @@ static bool lookup_trailing_missing_bounds(
             work->root,
             work->missing_then_overlong,
             sizeof(work->missing_then_overlong),
-            MICROS_RAMFS_RESULT_RANGE,
+            MICROS_RAMFS_RESULT_NOT_FOUND,
             &work->action
         )
     );
@@ -583,7 +583,7 @@ static bool creation_name_and_copy_rejections(
         ramfs_test_failure_preserves_state(
             fixture,
             &work->message,
-            MICROS_RAMFS_RESULT_MALFORMED
+            MICROS_RAMFS_RESULT_EXISTS
         )
     );
     ramfs_test_reset_bus(fixture);
@@ -599,7 +599,7 @@ static bool creation_name_and_copy_rejections(
         ramfs_test_failure_preserves_state(
             fixture,
             &work->message,
-            MICROS_RAMFS_RESULT_MALFORMED
+            MICROS_RAMFS_RESULT_EXISTS
         )
     );
     ramfs_test_reset_bus(fixture);
@@ -649,6 +649,23 @@ static bool creation_node_capacity(
     EXPECT_TRUE(fixture->state.node_count == MICROS_RAMFS_NODE_CAPACITY);
     EXPECT_TRUE(fixture->state.nodes[0].link_count == 64);
     ramfs_test_reset_bus(fixture);
+    memcpy(fixture->bus.storage, "etc\0", 4);
+    work->message = ramfs_test_create_request(
+        MICROS_RAMFS_MESSAGE_CREATE,
+        work->root,
+        MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+        4,
+        0
+    );
+    EXPECT_TRUE(
+        ramfs_test_failure_preserves_state(
+            fixture,
+            &work->message,
+            MICROS_RAMFS_RESULT_EXISTS
+        )
+    );
+    EXPECT_TRUE(fixture->bus.calls == 1);
+    ramfs_test_reset_bus(fixture);
     memcpy(fixture->bus.storage, "full\0", 5);
     work->message = ramfs_test_create_request(
         MICROS_RAMFS_MESSAGE_CREATE,
@@ -664,7 +681,7 @@ static bool creation_node_capacity(
             MICROS_RAMFS_RESULT_NO_SPACE
         )
     );
-    EXPECT_TRUE(fixture->bus.calls == 0);
+    EXPECT_TRUE(fixture->bus.calls == 1);
     return true;
 }
 
@@ -1136,8 +1153,36 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
     EXPECT_TRUE(
         fixture->state.node_count == baseline_nodes
         && fixture->state.allocated_block_count == baseline_blocks
+        && fixture->state.node_search < MICROS_RAMFS_NODE_CAPACITY
+        && fixture->state.block_search < MICROS_RAMFS_BLOCK_CAPACITY
         && micros_ramfs_state_validate(&fixture->state) == MICROS_RAMFS_CORE_OK
     );
+    /* RAM03: symlink "." and ".." return EXISTS. */
+    {
+        struct micros_ipc_message smsg;
+
+        ramfs_test_reset_bus(fixture);
+        memcpy(fixture->bus.storage, ".\0/etc", 6);
+        smsg = ramfs_test_request(MICROS_RAMFS_MESSAGE_SYMLINK);
+        ramfs_test_write_u64_le(&smsg.payload[8], root);
+        ramfs_test_write_u32_le(&smsg.payload[16], 4);
+        ramfs_test_write_u32_le(&smsg.payload[20], 1);
+        ramfs_test_write_u64_le(&smsg.payload[24], 0);
+        ramfs_test_write_u32_le(&smsg.payload[32], 2);
+        EXPECT_TRUE(
+            ramfs_test_failure_preserves_state(
+                fixture, &smsg, MICROS_RAMFS_RESULT_EXISTS
+            )
+        );
+        ramfs_test_reset_bus(fixture);
+        memcpy(fixture->bus.storage, "..\0/etc", 7);
+        ramfs_test_write_u32_le(&smsg.payload[32], 3);
+        EXPECT_TRUE(
+            ramfs_test_failure_preserves_state(
+                fixture, &smsg, MICROS_RAMFS_RESULT_EXISTS
+            )
+        );
+    }
     return true;
 }
 

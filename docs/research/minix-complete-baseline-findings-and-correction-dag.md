@@ -23,11 +23,11 @@ Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md):
 - Production v0.1 (`Node Q`: `init`, `sh`, `echo`, `cat`, `ls`, `ps`) is
   unblocked immediately and fixes all seven B13 findings (`B13-F001` through
   `B13-F007`) directly.
-- Remaining unmerged B09-B12 baseline items (`TTY03`, `RAM01`-`RAM05`,
-  `VFS01`-`VFS05`, `LIFE01`-`LIFE02`) and the `BASE01`, `STACK13`, and
-  `RECERT01` acceptance-only barriers are reclassified from v0.1 blockers to
-  non-blocking backlog items. Future work follows ADR-0147's single-PR,
-  contract-first delivery model.
+- Remaining unmerged B11-B12 baseline items (`VFS01`-`VFS05`, `LIFE01`-`LIFE02`)
+  and the `BASE01`, `STACK13`, and `RECERT01` acceptance-only barriers are
+  reclassified from v0.1 blockers to non-blocking backlog items (`TTY03` and
+  `RAM01`-`RAM05` are closed under [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md)).
+  Future work follows ADR-0147's single-PR, contract-first delivery model.
 
 ## Current correction progress
 
@@ -72,6 +72,7 @@ its required evidence and independent review before merge.
 | PM04 | [Implementation and evidence](../architecture/pm-memory-transfers.md#current-implementation-and-evidence), following design #289 | B08-F006 | [Shared PM transfers](../architecture/pm-memory-transfers.md) |
 | TTY01 | [Implementation and evidence](../architecture/selected-tty-input.md#current-implementation-and-evidence), following design #291 | B09-F001/F002/F003 | [Selected TTY validation and raw input](../architecture/selected-tty-input.md) |
 | TTY02 | [Implementation and evidence](../architecture/tty-output-and-request-lifetimes.md#current-implementation-and-evidence), following design #293 | B09-F004/F005/F006 | [TTY output and request lifetimes](../architecture/tty-output-and-request-lifetimes.md) |
+| TTY03, RAM01-RAM05 | [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md) | B09-F007, B10-F001..F006 | Shared TTY/RAMFS runtime block transfers, O(1) RAMFS hot-path header checks, per-directory child lists, retained allocation origins, MINIX error precedence, and O(e log e) seed duplicate validation (`tty-core`, `tty-service-core`, `ramfs-seed`, `ramfs-core`, `ramfs-model`, `test-qemu-tty`, `test-qemu-ramfs`, `test-qemu-shell`) |
 
 Of the original 79 pre-node finding records, these outcomes close 57:
 three evidence-foundation records and fifty-four runtime records.

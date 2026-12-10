@@ -150,9 +150,7 @@ enum micros_ramfs_core_error micros_ramfs_handle_call(
     if (state == NULL || message == NULL || action == NULL) {
         return MICROS_RAMFS_CORE_ERROR_ARGUMENT;
     }
-    if (
-        micros_ramfs_state_validate(state) != MICROS_RAMFS_CORE_OK
-    ) {
+    if (!ramfs_state_header_is_valid(state)) {
         return MICROS_RAMFS_CORE_ERROR_INVARIANT;
     }
     protocol_status = micros_ramfs_decode_request(message, &request);
@@ -205,9 +203,7 @@ enum micros_ramfs_core_error micros_ramfs_handle_call(
     if (error != MICROS_RAMFS_CORE_OK) {
         return error;
     }
-    if (
-        micros_ramfs_state_validate(state) != MICROS_RAMFS_CORE_OK
-    ) {
+    if (!ramfs_state_header_is_valid(state)) {
         return MICROS_RAMFS_CORE_ERROR_INVARIANT;
     }
     return ramfs_prepare_reply(message, result, &fields, action);

@@ -12,67 +12,9 @@ static void write_directory_record(
     ramfs_write_u64_le(&record[0], handle);
     ramfs_write_u32_le(&record[8], mode);
     ramfs_write_u32_le(&record[12], name_length);
-    while (name_length != 0) {
-        --name_length;
-        record[16 + name_length] = name[name_length];
+    if (name_length != 0) {
+        ramfs_copy_bytes(&record[16], name, name_length);
     }
-}
-
-static bool directory_entry_for_cursor(
-    const struct micros_ramfs_state *state,
-    uint16_t directory_slot,
-    uint64_t cursor,
-    uint64_t *handle,
-    uint32_t *mode,
-    const uint8_t **name,
-    uint32_t *name_length
-)
-{
-    static const uint8_t dot[] = ".";
-    static const uint8_t dotdot[] = "..";
-    const struct micros_ramfs_node *directory =
-        &state->nodes[directory_slot];
-
-    if (directory->link_count == 0) {
-        return false;
-    }
-    if (cursor == 0) {
-        *handle = ramfs_node_handle(directory_slot, directory);
-        *mode = directory->mode;
-        *name = dot;
-        *name_length = 1;
-        return true;
-    }
-    if (cursor == 1) {
-        uint16_t parent_slot = (uint16_t)directory->parent;
-        const struct micros_ramfs_node *parent =
-            &state->nodes[parent_slot];
-
-        *handle = ramfs_node_handle(parent_slot, parent);
-        *mode = parent->mode;
-        *name = dotdot;
-        *name_length = 2;
-        return true;
-    }
-    if (cursor < MICROS_RAMFS_DIRECTORY_CURSOR_END) {
-        uint16_t slot = (uint16_t)(cursor - 2);
-        const struct micros_ramfs_node *candidate =
-            &state->nodes[slot];
-
-        if (
-            candidate->live
-            && candidate->parent
-                == ramfs_node_handle(directory_slot, directory)
-            && slot != directory_slot
-        ) {
-            *handle = ramfs_node_handle(slot, candidate);
-            *mode = candidate->mode;
-            *name = candidate->name;
-            *name_length = candidate->name_length;
-            return true;
-        }
-    }
-    return false;
 }
 
 static void build_directory_records(
@@ -83,42 +25,73 @@ static void build_directory_records(
     uint32_t *output_count
 )
 {
-    while (*cursor < MICROS_RAMFS_DIRECTORY_CURSOR_END) {
-        uint64_t handle;
-        uint32_t mode;
-        const uint8_t *name;
-        uint32_t name_length;
+    static const uint8_t dot[] = ".";
+    static const uint8_t dotdot[] = "..";
+    const struct micros_ramfs_node *directory = &state->nodes[directory_slot];
+    uint16_t child_slot;
 
-        if (
-            !directory_entry_for_cursor(
-                state,
-                directory_slot,
-                *cursor,
-                &handle,
-                &mode,
-                &name,
-                &name_length
-            )
-        ) {
-            ++*cursor;
-            continue;
-        }
-        if (
-            *output_count + MICROS_RAMFS_DIRECTORY_RECORD_SIZE
-            > request->count
-        ) {
-            break;
+    if (directory->link_count == 0) {
+        *cursor = MICROS_RAMFS_DIRECTORY_CURSOR_END;
+        return;
+    }
+    if (*cursor == 0) {
+        if (*output_count + MICROS_RAMFS_DIRECTORY_RECORD_SIZE > request->count) {
+            return;
         }
         write_directory_record(
             &state->scratch[*output_count],
-            handle,
-            mode,
-            name,
-            name_length
+            ramfs_node_handle(directory_slot, directory),
+            directory->mode,
+            dot,
+            1
         );
         *output_count += MICROS_RAMFS_DIRECTORY_RECORD_SIZE;
-        ++*cursor;
+        *cursor = 1;
     }
+    if (*cursor == 1) {
+        uint16_t parent_slot;
+        const struct micros_ramfs_node *parent;
+
+        if (*output_count + MICROS_RAMFS_DIRECTORY_RECORD_SIZE > request->count) {
+            return;
+        }
+        parent_slot = (uint16_t)directory->parent;
+        parent = &state->nodes[parent_slot];
+        write_directory_record(
+            &state->scratch[*output_count],
+            ramfs_node_handle(parent_slot, parent),
+            parent->mode,
+            dotdot,
+            2
+        );
+        *output_count += MICROS_RAMFS_DIRECTORY_RECORD_SIZE;
+        *cursor = 2;
+    }
+    child_slot = directory->first_child;
+    while (
+        child_slot != MICROS_RAMFS_NODE_NONE
+        && (uint64_t)child_slot + 2U < *cursor
+    ) {
+        child_slot = state->nodes[child_slot].next_sibling;
+    }
+    while (child_slot != MICROS_RAMFS_NODE_NONE) {
+        const struct micros_ramfs_node *candidate = &state->nodes[child_slot];
+
+        if (*output_count + MICROS_RAMFS_DIRECTORY_RECORD_SIZE > request->count) {
+            *cursor = (uint64_t)child_slot + 2U;
+            return;
+        }
+        write_directory_record(
+            &state->scratch[*output_count],
+            ramfs_node_handle(child_slot, candidate),
+            candidate->mode,
+            candidate->name,
+            candidate->name_length
+        );
+        *output_count += MICROS_RAMFS_DIRECTORY_RECORD_SIZE;
+        child_slot = candidate->next_sibling;
+    }
+    *cursor = MICROS_RAMFS_DIRECTORY_CURSOR_END;
 }
 
 enum micros_ramfs_core_error ramfs_handle_getdents(
@@ -178,7 +151,7 @@ enum micros_ramfs_core_error ramfs_handle_getdents(
             state->scratch,
             output_count
         );
-        ramfs_zero_bytes(state->scratch, sizeof(state->scratch));
+        ramfs_zero_bytes(state->scratch, output_count);
         if (copy_result == MICROS_RAMFS_COPY_INVARIANT) {
             return MICROS_RAMFS_CORE_ERROR_INVARIANT;
         }

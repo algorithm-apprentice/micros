@@ -16,7 +16,9 @@ static bool empty_node_is_canonical(
         || node->link_count != 0
         || node->reference_count != 0
         || node->name_length != 0
-        || node->reserved1 != 0
+        || node->first_child != MICROS_RAMFS_NODE_NONE
+        || node->next_sibling != MICROS_RAMFS_NODE_NONE
+        || node->prev_sibling != MICROS_RAMFS_NODE_NONE
         || node->parent != 0
         || node->size != 0
         || node->atime_ns != 0
@@ -332,6 +334,99 @@ static bool block_ownership_is_canonical(
     return true;
 }
 
+static bool child_lists_are_canonical(
+    const struct micros_ramfs_state *state
+)
+{
+    bool listed[MICROS_RAMFS_NODE_CAPACITY] = {false};
+    size_t index;
+
+    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+        const struct micros_ramfs_node *node = &state->nodes[index];
+
+        if (!node->live) {
+            continue;
+        }
+        if (index == 0 || node->link_count == 0) {
+            if (
+                node->prev_sibling != MICROS_RAMFS_NODE_NONE
+                || node->next_sibling != MICROS_RAMFS_NODE_NONE
+            ) {
+                return false;
+            }
+        }
+        if (!ramfs_node_is_directory(node) || node->link_count == 0) {
+            if (node->first_child != MICROS_RAMFS_NODE_NONE) {
+                return false;
+            }
+            continue;
+        }
+        {
+            uint64_t expected_parent = ramfs_node_handle((uint16_t)index, node);
+            uint16_t prev = MICROS_RAMFS_NODE_NONE;
+            uint16_t cur = node->first_child;
+            size_t steps = 0;
+
+            while (cur != MICROS_RAMFS_NODE_NONE) {
+                const struct micros_ramfs_node *child;
+
+                if (
+                    steps >= MICROS_RAMFS_NODE_CAPACITY
+                    || cur == 0
+                    || cur >= MICROS_RAMFS_NODE_CAPACITY
+                    || cur == index
+                    || listed[cur]
+                    || (prev != MICROS_RAMFS_NODE_NONE && cur <= prev)
+                ) {
+                    return false;
+                }
+                child = &state->nodes[cur];
+                if (
+                    !child->live
+                    || child->link_count == 0
+                    || child->parent != expected_parent
+                    || child->prev_sibling != prev
+                ) {
+                    return false;
+                }
+                listed[cur] = true;
+                prev = cur;
+                cur = child->next_sibling;
+                ++steps;
+            }
+        }
+    }
+    for (index = 1; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+        bool expect = state->nodes[index].live
+            && state->nodes[index].link_count != 0;
+
+        if (listed[index] != expect) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ramfs_state_header_is_valid(const struct micros_ramfs_state *state)
+{
+    return (
+        state != NULL
+        && state->initialization_magic == MICROS_RAMFS_INITIALIZATION_MAGIC
+        && ramfs_endpoint_is_valid(state->vfs_endpoint)
+        && (
+            state->phase == MICROS_RAMFS_PHASE_READY_UNMOUNTED
+            || state->phase == MICROS_RAMFS_PHASE_MOUNTED
+        )
+        && state->node_count != 0
+        && state->node_count <= MICROS_RAMFS_NODE_CAPACITY
+        && state->allocated_block_count <= MICROS_RAMFS_BLOCK_CAPACITY
+        && state->node_search < MICROS_RAMFS_NODE_CAPACITY
+        && state->block_search < MICROS_RAMFS_BLOCK_CAPACITY
+        && state->nodes[0].live
+        && state->nodes[0].generation == 1
+    );
+}
+
 enum micros_ramfs_core_error ramfs_validate_state(
     const struct micros_ramfs_state *state,
     bool require_clear_scratch
@@ -346,18 +441,7 @@ enum micros_ramfs_core_error ramfs_validate_state(
         return MICROS_RAMFS_CORE_ERROR_ARGUMENT;
     }
     if (
-        state->initialization_magic
-            != MICROS_RAMFS_INITIALIZATION_MAGIC
-        || !ramfs_endpoint_is_valid(state->vfs_endpoint)
-        || (
-            state->phase != MICROS_RAMFS_PHASE_READY_UNMOUNTED
-            && state->phase != MICROS_RAMFS_PHASE_MOUNTED
-        )
-        || state->node_count == 0
-        || state->node_count > MICROS_RAMFS_NODE_CAPACITY
-        || state->allocated_block_count
-            > MICROS_RAMFS_BLOCK_CAPACITY
-        || state->reserved != 0
+        !ramfs_state_header_is_valid(state)
         || (
             require_clear_scratch
             && !ramfs_bytes_are_zero(
@@ -384,7 +468,6 @@ enum micros_ramfs_core_error ramfs_validate_state(
         if (
             node->generation == 0
             || !ramfs_mode_is_canonical(node->mode)
-            || node->reserved1 != 0
             || !ramfs_bytes_are_zero(
                 node->reserved0,
                 sizeof(node->reserved0)
@@ -417,7 +500,10 @@ enum micros_ramfs_core_error ramfs_validate_state(
         return MICROS_RAMFS_CORE_ERROR_INVARIANT;
     }
 
-    if (!node_links_are_canonical(state)) {
+    if (
+        !node_links_are_canonical(state)
+        || !child_lists_are_canonical(state)
+    ) {
         return MICROS_RAMFS_CORE_ERROR_INVARIANT;
     }
 
@@ -452,6 +538,12 @@ static void initialize_from_seed_plan(
     state->phase = MICROS_RAMFS_PHASE_READY_UNMOUNTED;
     state->node_count = plan->entry_count;
     state->allocated_block_count = plan->allocated_block_count;
+    state->node_search = (uint16_t)(
+        plan->entry_count % MICROS_RAMFS_NODE_CAPACITY
+    );
+    state->block_search = (uint16_t)(
+        plan->allocated_block_count % MICROS_RAMFS_BLOCK_CAPACITY
+    );
     for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
         ramfs_initialize_empty_node(&state->nodes[index]);
     }
@@ -478,8 +570,11 @@ static void initialize_from_seed_plan(
         node->name_length = ramfs_read_u16_le(&entry[2]);
         node->parent = micros_ramfs_handle(parent, 1);
         node->size = data_size;
-        for (logical = 0; logical < node->name_length; ++logical) {
-            node->name[logical] = entry[16 + logical];
+        if (node->name_length != 0) {
+            ramfs_copy_bytes(node->name, &entry[16], node->name_length);
+        }
+        if (index != 0) {
+            ramfs_link_child(state, parent, (uint16_t)index);
         }
         for (
             logical = 0;
@@ -496,19 +591,19 @@ static void initialize_from_seed_plan(
             uint32_t chunk = remaining < MICROS_RAMFS_BLOCK_SIZE
                 ? remaining
                 : MICROS_RAMFS_BLOCK_SIZE;
-            size_t byte;
 
             node->blocks[logical] = block;
             state->block_owner[block] = (uint16_t)index;
             state->block_logical[block] = (uint16_t)logical;
-            for (byte = 0; byte < chunk; ++byte) {
-                state->data[block][byte] = seed_image[
+            ramfs_copy_bytes(
+                state->data[block],
+                &seed_image[
                     MICROS_RAMFS_SEED_DATA_OFFSET
                     + data_offset
                     + copied
-                    + byte
-                ];
-            }
+                ],
+                chunk
+            );
         }
     }
     for (index = 1; index < plan->entry_count; ++index) {

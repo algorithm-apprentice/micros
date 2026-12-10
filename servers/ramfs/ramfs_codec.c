@@ -1,13 +1,15 @@
 #include "servers/ramfs/ramfs_internal.h"
 
+#include "lib/runtime/memory.h"
+
 void ramfs_zero_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
+    micros_runtime_memset(storage, 0, size);
+}
 
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+void ramfs_copy_bytes(void *destination, const void *source, size_t size)
+{
+    micros_runtime_memcpy(destination, source, size);
 }
 
 bool ramfs_bytes_are_zero(const uint8_t *bytes, size_t size)

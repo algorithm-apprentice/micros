@@ -169,30 +169,6 @@ static bool reference_is_ancestor(
     return false;
 }
 
-static bool reference_path_components_are_bounded(
-    const uint8_t *path,
-    size_t path_size
-)
-{
-    size_t position = 0;
-
-    while (position < path_size) {
-        size_t component_start;
-
-        while (position < path_size && path[position] == '/') {
-            ++position;
-        }
-        component_start = position;
-        while (position < path_size && path[position] != '/') {
-            ++position;
-        }
-        if (position - component_start > MICROS_RAMFS_NAME_MAX) {
-            return false;
-        }
-    }
-    return true;
-}
-
 enum micros_ramfs_result ramfs_model_reference_mount(
     struct reference_state *reference,
     struct model_fields *fields
@@ -255,6 +231,9 @@ static enum micros_ramfs_result reference_walk_lookup(
             ++position;
         }
         component_length = position - component_start;
+        if (component_length > MICROS_RAMFS_NAME_MAX) {
+            return MICROS_RAMFS_RESULT_RANGE;
+        }
         if (!reference_is_directory(&reference->nodes[current])) {
             return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
         }
@@ -353,9 +332,6 @@ enum micros_ramfs_result ramfs_model_reference_lookup(
             return MICROS_RAMFS_RESULT_MALFORMED;
         }
     }
-    if (!reference_path_components_are_bounded(path, path_size)) {
-        return MICROS_RAMFS_RESULT_RANGE;
-    }
     return reference_walk_lookup(reference, start, root, path, path_size, fields);
 }
 
@@ -430,11 +406,10 @@ enum micros_ramfs_result ramfs_model_reference_create(
     ) {
         return MICROS_RAMFS_RESULT_RANGE;
     }
-    if (!reference_find_free_node(reference, &slot)) {
-        return MICROS_RAMFS_RESULT_NO_SPACE;
-    }
     if (
-        reference_find_child(
+        (length == 2 && name[0] == '.')
+        || (length == 3 && name[0] == '.' && name[1] == '.')
+        || reference_find_child(
             reference,
             parent,
             name,
@@ -443,6 +418,9 @@ enum micros_ramfs_result ramfs_model_reference_create(
         )
     ) {
         return MICROS_RAMFS_RESULT_EXISTS;
+    }
+    if (!reference_find_free_node(reference, &slot)) {
+        return MICROS_RAMFS_RESULT_NO_SPACE;
     }
     initialize_reference_node(&reference->nodes[slot]);
     reference->nodes[slot].live = true;

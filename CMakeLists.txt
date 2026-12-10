@@ -2024,12 +2024,16 @@ if(MICROS_BUILD_HOST_TESTS)
     endif()
     add_executable(
         ramfs_seed_test
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
         servers/ramfs/ramfs_seed.c
         ${MICROS_RAMFS_SEED_HOST_TEST_SOURCES}
     )
     add_dependencies(ramfs_seed_test ramfs_seed_image)
     add_executable(
         ramfs_test
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
         ${MICROS_RAMFS_CORE_SOURCES}
         servers/ramfs/ramfs_seed.c
         ${MICROS_RAMFS_HOST_TEST_SOURCES}
@@ -2037,6 +2041,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_dependencies(ramfs_test ramfs_seed_image)
     add_executable(
         ramfs_model_test
+        lib/runtime/memory.c
+        lib/algorithm/bounded_sort.c
         ${MICROS_RAMFS_CORE_SOURCES}
         servers/ramfs/ramfs_seed.c
         ${MICROS_RAMFS_MODEL_HOST_TEST_SOURCES}
@@ -5325,6 +5331,7 @@ if(
             micros_ramfs_service
             micros-ramfs-service
             "${MICROS_RAMFS_EMBEDDED_SEED_SOURCE}"
+            lib/algorithm/bounded_sort.c
             ${MICROS_RAMFS_CORE_SOURCES}
             servers/ramfs/ramfs_seed.c
             servers/ramfs/ramfs_service.c
