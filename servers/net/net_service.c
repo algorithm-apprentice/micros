@@ -515,19 +515,23 @@ void micros_service_main(void)
         uint64_t wait_ms = micros_net_next_timeout_ms(&net_state, now_ms);
         micros_runtime_result_t r;
 
-        if (wait_ms == 0U) {
-            wait_ms = (irq_hook != MICROS_IRQ_HOOK_NONE) ? 100U : 10U;
-        }
-        uint64_t ns = wait_ms * UINT64_C(1000000);
-
-        if (ns < UINT64_C(5000000)) {
-            ns = UINT64_C(5000000);
-        }
-        if (ns > UINT64_C(250000000)) {
-            ns = UINT64_C(250000000);
-        }
         net_zero(&msg, sizeof(msg));
-        r = micros_runtime_receive_timed(MICROS_ENDPOINT_ANY, 0U, false, ns, &msg);
+        if (wait_ms == 0U && irq_hook != MICROS_IRQ_HOOK_NONE) {
+            r = micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg);
+        } else {
+            if (wait_ms == 0U) {
+                wait_ms = 10U;
+            }
+            uint64_t ns = wait_ms * UINT64_C(1000000);
+
+            if (ns < UINT64_C(5000000)) {
+                ns = UINT64_C(5000000);
+            }
+            if (ns > UINT64_C(250000000)) {
+                ns = UINT64_C(250000000);
+            }
+            r = micros_runtime_receive_timed(MICROS_ENDPOINT_ANY, 0U, false, ns, &msg);
+        }
         if (r == MICROS_SYSCALL_ABI_TIMED_OUT) {
             continue;
         }

@@ -32,6 +32,7 @@ def _run_qemu_with_serial_input(
     timeout_seconds,
     serial_input_trigger,
     serial_input,
+    pass_fds=(),
 ):
     process = subprocess.Popen(
         command,
@@ -39,6 +40,7 @@ def _run_qemu_with_serial_input(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=False,
+        pass_fds=pass_fds,
     )
     if process.stdin is None or process.stdout is None:
         raise RuntimeError("failed to open QEMU serial pipes")
@@ -120,6 +122,7 @@ def _run_qemu_with_serial_input_steps(
     command,
     timeout_seconds,
     serial_input_steps,
+    pass_fds=(),
 ):
     process = subprocess.Popen(
         command,
@@ -127,6 +130,7 @@ def _run_qemu_with_serial_input_steps(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=False,
+        pass_fds=pass_fds,
     )
     if process.stdin is None or process.stdout is None:
         raise RuntimeError("failed to open QEMU serial pipes")
@@ -215,6 +219,7 @@ def run_qemu(
     serial_input_trigger=None,
     serial_input=None,
     serial_input_steps=None,
+    pass_fds=(),
 ):
     if (serial_input_trigger is None) != (serial_input is None):
         raise ValueError(
@@ -235,6 +240,7 @@ def run_qemu(
             timeout_seconds,
             serial_input_trigger,
             serial_input,
+            pass_fds=pass_fds,
         )
     if serial_input_steps:
         for trigger, payload in serial_input_steps:
@@ -250,6 +256,7 @@ def run_qemu(
             command,
             timeout_seconds,
             serial_input_steps,
+            pass_fds=pass_fds,
         )
 
     try:
@@ -261,6 +268,7 @@ def run_qemu(
             text=True,
             timeout=timeout_seconds,
             check=False,
+            pass_fds=pass_fds,
         )
     except subprocess.TimeoutExpired as error:
         return QemuResult(

@@ -35,7 +35,9 @@ def resolve_symbol_address(nm, kernel, symbol):
     return parse_nm_symbol_address(completed.stdout, symbol)
 
 
-def build_qemu_command(*, qemu, kernel, memory="128M", virtio_blk_drive=None, smp=1):
+def build_qemu_command(
+    *, qemu, kernel, memory="128M", virtio_blk_drive=None, virtio_net=None, smp=1
+):
     command = [
         qemu,
         "-machine",
@@ -52,23 +54,44 @@ def build_qemu_command(*, qemu, kernel, memory="128M", virtio_blk_drive=None, sm
         "none",
         "-serial",
         "stdio",
-        "-nic",
-        "none",
-        "-bios",
-        "default",
-        "-kernel",
-        kernel,
-        "-no-reboot",
     ]
+    if virtio_net is None:
+        command.extend(["-nic", "none"])
+    command.extend(
+        [
+            "-bios",
+            "default",
+            "-kernel",
+            kernel,
+            "-no-reboot",
+        ]
+    )
+    need_modern_mmio = virtio_blk_drive is not None or virtio_net is not None
+    if need_modern_mmio:
+        command.extend(["-global", "virtio-mmio.force-legacy=false"])
     if virtio_blk_drive is not None:
         command.extend(
             [
-                "-global",
-                "virtio-mmio.force-legacy=false",
                 "-drive",
                 f"file={virtio_blk_drive},if=none,format=raw,id=hd0",
                 "-device",
                 "virtio-blk-device,drive=hd0",
+            ]
+        )
+    if virtio_net is not None:
+        if virtio_net == "user":
+            netdev = "user,id=net0"
+        elif virtio_net.startswith("fd:"):
+            fd_str = virtio_net[3:]
+            netdev = f"dgram,id=net0,local.type=fd,local.str={fd_str}"
+        else:
+            raise ValueError(f"unsupported virtio_net spec: {virtio_net!r}")
+        command.extend(
+            [
+                "-netdev",
+                netdev,
+                "-device",
+                "virtio-net-device,netdev=net0,mac=52:54:00:12:34:56",
             ]
         )
     return command

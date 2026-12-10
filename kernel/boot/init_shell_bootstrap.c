@@ -1,5 +1,6 @@
 #include "kernel/boot/init_shell_bootstrap.h"
 
+#include "micros/net.h"
 #include "micros/tty.h"
 
 #define TARGET(profile) \
@@ -10,11 +11,19 @@
 #define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
 #define VM_FILE_OPERATION MICROS_KERNEL_OPERATION_VM_FILE
 #define VM_FILE_NOTIFY MICROS_PRIVILEGE_OPERATION_NOTIFY
+#define VFS_NET_TARGET UINT32_C(0)
+#elif defined(MICROS_BUILD_NET_TEST)
+#define ROOT_FS_TARGETS (TARGET(RAMFS) | TARGET(VM))
+#define ROOT_FS_PREREQUISITE UINT64_C(16)
+#define VM_FILE_OPERATION UINT64_C(0)
+#define VM_FILE_NOTIFY UINT32_C(0)
+#define VFS_NET_TARGET TARGET(NET)
 #else
 #define ROOT_FS_TARGETS (TARGET(RAMFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE UINT64_C(16)
 #define VM_FILE_OPERATION UINT64_C(0)
 #define VM_FILE_NOTIFY UINT32_C(0)
+#define VFS_NET_TARGET UINT32_C(0)
 #endif
 
 static const struct micros_privilege_profile profiles[] = {
@@ -102,9 +111,28 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
             | TARGET(TTY)
-            | ROOT_FS_TARGETS,
+            | ROOT_FS_TARGETS
+            | VFS_NET_TARGET,
         .notify_targets = TARGET(PM),
     },
+#ifdef MICROS_BUILD_NET_TEST
+    {
+        .id = MICROS_PRIVILEGE_PROFILE_NET,
+        .name = "NET",
+        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_NOTIFY
+            | MICROS_PRIVILEGE_OPERATION_IPC_FILTER,
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
+        .notify_targets = TARGET(VFS),
+        .kernel_operations =
+            MICROS_KERNEL_OPERATION_NET_CONTROL
+            | MICROS_KERNEL_OPERATION_IRQ_CONTROL,
+        .irq_mask = MICROS_IRQ_VIRTIO_MASK,
+    },
+#endif
     {
         .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
         .name = "APPLICATION",
@@ -189,7 +217,8 @@ static const struct micros_bootstrap_expected_service
             .prerequisites = ROOT_FS_PREREQUISITE,
             .call_targets = TARGET(BOOTSTRAP_LAUNCHER)
                 | TARGET(TTY)
-                | ROOT_FS_TARGETS,
+                | ROOT_FS_TARGETS
+                | VFS_NET_TARGET,
         },
 #ifdef MICROS_BUILD_MFS_ROOT
         {
@@ -201,6 +230,17 @@ static const struct micros_bootstrap_expected_service
             .profile_name = "MFS",
             .prerequisites = UINT64_C(16),
             .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(BLK),
+        },
+#elif defined(MICROS_BUILD_NET_TEST)
+        {
+            .service_id = MICROS_NET_SERVICE_ID,
+            .image_id = 107,
+            .process_slot = 6,
+            .profile_id = MICROS_PRIVILEGE_PROFILE_NET,
+            .service_name = "net",
+            .profile_name = "NET",
+            .prerequisites = UINT64_C(32),
+            .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         },
 #endif
     };
@@ -214,6 +254,8 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
     {6, 8, true, 0, UINT64_C(1000000)},
 #ifdef MICROS_BUILD_MFS_ROOT
     {MICROS_INIT_SHELL_MFS_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
+#elif defined(MICROS_BUILD_NET_TEST)
+    {MICROS_NET_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
 #endif
 };
 

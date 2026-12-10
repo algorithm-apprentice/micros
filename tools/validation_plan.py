@@ -78,6 +78,7 @@ QEMU_WORKFLOWS = (
     "test-qemu-shutdown",
     "test-qemu-sysinfo",
     "test-qemu-smp",
+    "test-qemu-net",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -1705,6 +1706,7 @@ BOOTSTRAP_CROSS_GATE_WORKFLOWS = (
     "test-qemu-shutdown",
     "test-qemu-sysinfo",
     "test-qemu-smp",
+    "test-qemu-net",
     "test-qemu-posix-libc",
     "test-qemu-posix-shell",
     "test-qemu-posix-utils",
@@ -2743,6 +2745,16 @@ GATE_INPUTS["test-qemu-smp"] = GATE_INPUTS["test-qemu-shell"] + (
     "kernel/thread/",
     "include/posix/",
     "lib/posix/",
+)
+GATE_INPUTS["test-qemu-net"] = GATE_INPUTS["test-qemu-shell"] + (
+    "tests/qemu/net_probe.c",
+    "include/micros/net.h",
+    "kernel/net/",
+    "servers/net/",
+    "servers/vfs/vfs_net.c",
+    "include/posix/",
+    "lib/posix/",
+    "tools/qemu_smoke_net_peer.py",
 )
 GATE_INPUTS["test-qemu-posix-libc"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/posix_libc_probe.c",

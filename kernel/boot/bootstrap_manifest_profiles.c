@@ -1058,6 +1058,17 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                     )
                     : 0
                 )
+                | (
+                    entry->profile_id
+                        == MICROS_PRIVILEGE_PROFILE_NET
+                    ? (
+                        MICROS_PRIVILEGE_OPERATION_REPLY
+                        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+                        | MICROS_PRIVILEGE_OPERATION_NOTIFY
+                        | MICROS_PRIVILEGE_OPERATION_IPC_FILTER
+                    )
+                    : 0
+                )
             )
         || (profile->call_targets & controller_target) == 0
         || (
@@ -1140,6 +1151,22 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                 ) != 0
             )
         )
+        || (
+            entry->profile_id == MICROS_PRIVILEGE_PROFILE_NET
+            && (
+                profile->call_targets
+                & ~(
+                    controller_target
+                    | (
+                        installed_profile_targets
+                        & (
+                            (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
+                            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+                        )
+                    )
+                )
+            ) != 0
+        )
         || profile->send_targets != 0
         || (
             (
@@ -1158,7 +1185,8 @@ static enum micros_bootstrap_error validate_service_profile_operations(
                 ) != 0
             )
              : profile->notify_targets != (
-                 file_vm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS)
+                 (file_vm || entry->profile_id == MICROS_PRIVILEGE_PROFILE_NET)
+                     ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS)
                  : (vfs_notifies_pm ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM) : 0)
              )
         )
