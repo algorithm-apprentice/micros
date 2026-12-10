@@ -252,8 +252,13 @@ static micros_runtime_result_t service_backend_reply(
     void *context, uint64_t token, const struct micros_ipc_message *message
 )
 {
+    micros_runtime_result_t res = micros_runtime_reply(token, message);
+
     (void)context;
-    return micros_runtime_reply(token, message);
+    if (res == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    return res;
 }
 
 const struct micros_pm_coordinator_backend *pm_service_backend_get(void)

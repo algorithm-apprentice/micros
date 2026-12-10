@@ -1803,6 +1803,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_IPC_CORE_SOURCES}
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_PM_CONTROL_CORE_SOURCES}
+        kernel/thread/thread_control_core.c
         ${MICROS_SCHEDULER_CORE_SOURCES}
         ${MICROS_VM_HANDOFF_CORE_SOURCES}
         ${MICROS_PM_CORE_SOURCES}
@@ -2097,6 +2098,7 @@ if(MICROS_BUILD_HOST_TESTS)
         kernel/memory/frame_allocator.c
         ${MICROS_FRAME_OWNERSHIP_SOURCES}
         kernel/tty/tty_handoff_core.c
+        kernel/thread/thread_control_core.c
         ${MICROS_VM_HANDOFF_CORE_SOURCES}
         ${MICROS_VM_HANDOFF_SYSCALL_SOURCES}
         ${MICROS_VM_HANDOFF_SYSCALL_HOST_TEST_SOURCES}
@@ -3620,11 +3622,20 @@ if(MICROS_BUILD_HOST_TESTS)
     )
     target_link_libraries(smp_core_test PRIVATE pthread)
     add_executable(
+        thread_control_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/thread/thread_control_core.c
+        tests/host/thread_control_test.c
+    )
+    add_executable(
         sched_control_test
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_ENDPOINT_CORE_SOURCES}
         ${MICROS_SCHEDULER_CORE_SOURCES}
         kernel/scheduler/sched_control_core.c
+        kernel/thread/thread_control_core.c
         tests/host/sched_control_test.c
     )
     add_executable(
@@ -3767,6 +3778,7 @@ if(MICROS_BUILD_HOST_TESTS)
             ds_model_test
             load_accounting_test
             smp_core_test
+            thread_control_test
             sched_control_test
             sched_core_test
             sched_model_test
@@ -3835,6 +3847,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME ds-model COMMAND ds_model_test)
     add_test(NAME load-accounting COMMAND load_accounting_test)
     add_test(NAME smp-core COMMAND smp_core_test)
+    add_test(NAME thread-control COMMAND thread_control_test)
     add_test(NAME sched-control COMMAND sched_control_test)
     add_test(NAME sched-core COMMAND sched_core_test)
     add_test(NAME sched-model COMMAND sched_model_test)
@@ -3883,6 +3896,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_model_test
         load_accounting_test
         smp_core_test
+        thread_control_test
         sched_control_test
         sched_core_test
         sched_model_test
@@ -3930,6 +3944,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ds_model_test
         load_accounting_test
         smp_core_test
+        thread_control_test
         sched_control_test
         sched_core_test
         sched_model_test
@@ -4071,12 +4086,21 @@ if(
                     TARGET "${target}"
                     POST_BUILD
                     COMMAND "${_MICROS_LLVM_OBJCOPY}"
-                        --discard-all
+                        --strip-all
                         --wildcard
-                        --strip-symbol=*
                         --keep-symbol=_start
-                        --keep-symbol=__micros_*
-                        --keep-symbol=micros_application_*
+                        --keep-symbol=__micros_user_*
+                        --keep-symbol=__micros_application_stack_top
+                        --keep-symbol=micros_application_start
+                        --keep-symbol=micros_application_main
+                        --keep-symbol=micros_application_start_returned
+                        --keep-symbol=micros_application_startup_failed
+                        --keep-symbol=micros_application_exit_returned
+                        --keep-symbol=micros_application_pm_endpoint
+                        --keep-symbol=micros_application_vfs_endpoint
+                        --keep-symbol=micros_application_vm_endpoint
+                        --keep-symbol=micros_application_pid
+                        --keep-symbol=micros_application_page_size
                         --keep-symbol=micros_runtime_raw_syscall
                         --keep-symbol=micros_init_shell_report
                         --keep-symbol=micros_bootstrap_service_config
@@ -4204,12 +4228,21 @@ if(
                     TARGET "${target}"
                     POST_BUILD
                     COMMAND "${_MICROS_LLVM_OBJCOPY}"
-                        --discard-all
+                        --strip-all
                         --wildcard
-                        --strip-symbol=*
                         --keep-symbol=_start
-                        --keep-symbol=__micros_*
-                        --keep-symbol=micros_application_*
+                        --keep-symbol=__micros_user_*
+                        --keep-symbol=__micros_application_stack_top
+                        --keep-symbol=micros_application_start
+                        --keep-symbol=micros_application_main
+                        --keep-symbol=micros_application_start_returned
+                        --keep-symbol=micros_application_startup_failed
+                        --keep-symbol=micros_application_exit_returned
+                        --keep-symbol=micros_application_pm_endpoint
+                        --keep-symbol=micros_application_vfs_endpoint
+                        --keep-symbol=micros_application_vm_endpoint
+                        --keep-symbol=micros_application_pid
+                        --keep-symbol=micros_application_page_size
                         --keep-symbol=micros_runtime_raw_syscall
                         --keep-symbol=micros_init_shell_report
                         --keep-symbol=micros_bootstrap_service_config
@@ -6602,6 +6635,8 @@ add_executable(
     ${MICROS_SCHEDULER_RUNTIME_SOURCES}
     kernel/smp/smp_core.c
     kernel/smp/smp_runtime.c
+    kernel/thread/thread_control_core.c
+    kernel/thread/thread_control_syscall.c
     ${MICROS_BLK_RUNTIME_SOURCES}
     ${MICROS_BOOT_FOUNDATION_SOURCES}
     kernel/diagnostic/panic.c

@@ -449,6 +449,7 @@ static void clear_thread_ipc_state_for_close(
     thread->ipc_reply_token = 0;
     thread->ipc_reply_callee = 0;
     thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    thread->ipc_call_type = 0;
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
 }
 

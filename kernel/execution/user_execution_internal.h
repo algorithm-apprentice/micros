@@ -47,4 +47,10 @@ micros_user_execution_validate_trap_capture(
     struct micros_thread_handle *thread
 );
 
+bool micros_user_execution_prepare_thread_stack(
+    struct micros_thread_handle thread,
+    uintptr_t *stack_bottom_out,
+    uintptr_t *stack_top_out
+);
+
 #endif

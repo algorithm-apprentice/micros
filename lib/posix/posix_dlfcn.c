@@ -150,41 +150,44 @@ static uint64_t dl_thread_key(void)
 static struct dl_err_slot *dl_get_err_slot(bool create)
 {
     uint64_t key = dl_thread_key();
-    struct dl_err_slot *free_slot = NULL;
-    struct dl_err_slot *reclaim_slot = NULL;
+    size_t idx = (size_t)(key & (uint64_t)(MICROS_DL_MAX_ERR_SLOTS - 1U));
+    struct dl_err_slot *slots = __atomic_load_n(&dl_err_slots, __ATOMIC_ACQUIRE);
+    struct dl_err_slot *entry;
 
-    if (dl_err_slots == NULL) {
+    if (slots == NULL) {
+        struct dl_err_slot *fresh;
+        struct dl_err_slot *expected = NULL;
+
         if (!create) {
             return NULL;
         }
-        dl_err_slots = (struct dl_err_slot *)calloc(
-            MICROS_DL_MAX_ERR_SLOTS, sizeof(*dl_err_slots)
+        fresh = (struct dl_err_slot *)calloc(
+            MICROS_DL_MAX_ERR_SLOTS, sizeof(*fresh)
         );
-        if (dl_err_slots == NULL) {
+        if (fresh == NULL) {
             return NULL;
         }
+        if (!__atomic_compare_exchange_n(
+                &dl_err_slots, &expected, fresh, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE
+            )) {
+            free(fresh);
+            slots = expected;
+        } else {
+            slots = fresh;
+        }
     }
-    for (size_t i = 0; i < MICROS_DL_MAX_ERR_SLOTS; ++i) {
-        if (dl_err_slots[i].used && dl_err_slots[i].thread_key == key) {
-            return &dl_err_slots[i];
-        }
-        if (!dl_err_slots[i].used && free_slot == NULL) {
-            free_slot = &dl_err_slots[i];
-        } else if (dl_err_slots[i].used && !dl_err_slots[i].pending && reclaim_slot == NULL) {
-            reclaim_slot = &dl_err_slots[i];
-        }
+    entry = &slots[idx];
+    if (entry->used && entry->thread_key == key) {
+        return entry;
     }
     if (!create) {
         return NULL;
     }
-    if (free_slot == NULL) {
-        free_slot = reclaim_slot != NULL ? reclaim_slot : &dl_err_slots[0];
-    }
-    free_slot->used = true;
-    free_slot->thread_key = key;
-    free_slot->pending = false;
-    free_slot->msg[0] = '\0';
-    return free_slot;
+    entry->used = true;
+    entry->thread_key = key;
+    entry->pending = false;
+    entry->msg[0] = '\0';
+    return entry;
 }
 
 static void dl_set_error(const char *msg)

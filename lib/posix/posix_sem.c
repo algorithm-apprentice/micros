@@ -26,6 +26,42 @@ struct sem_named_entry {
 };
 
 static struct sem_named_entry *sem_named_table;
+static uint32_t sem_named_lock;
+
+static void sem_table_lock(void)
+{
+    for (uint32_t spins = 0;;) {
+        uint32_t expected = 0U;
+
+        if (__atomic_compare_exchange_n(
+                &sem_named_lock, &expected, 1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+            )) {
+            return;
+        }
+        if (++spins >= 64U) {
+            spins = 0U;
+            (void)micros_runtime_thread_yield();
+        }
+    }
+}
+
+static void sem_table_unlock(void)
+{
+    __atomic_store_n(&sem_named_lock, 0U, __ATOMIC_RELEASE);
+}
+
+static void sem_leave_wait_and_forward(struct micros_posix_sem_state *s)
+{
+    __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+    if (
+        __atomic_load_n(&s->value, __ATOMIC_SEQ_CST) > 0
+        && __atomic_load_n(&s->waiters, __ATOMIC_SEQ_CST) > 0U
+    ) {
+        uint32_t flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+
+        (void)micros_runtime_futex_wake((const uint32_t *)&s->value, 1U, flags, NULL);
+    }
+}
 
 static struct sem_named_entry *sem_ensure_table(void)
 {
@@ -70,8 +106,14 @@ int sem_trywait(sem_t *sem)
 
 int sem_post(sem_t *sem)
 {
-    int rc = micros_posix_sem_post_state(sem_state_ptr(sem));
+    struct micros_posix_sem_state *s = sem_state_ptr(sem);
+    int rc = micros_posix_sem_post_state(s);
 
+    if (rc == 0 && __atomic_load_n(&s->waiters, __ATOMIC_SEQ_CST) > 0U) {
+        uint32_t flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+
+        (void)micros_runtime_futex_wake((const uint32_t *)&s->value, 1U, flags, NULL);
+    }
     return rc == 0 ? 0 : micros_posix_set_errno(rc);
 }
 
@@ -107,19 +149,86 @@ static int sem_wait_core(
     }
     __atomic_fetch_add(&s->waiters, 1U, __ATOMIC_ACQ_REL);
     for (;;) {
+        uint64_t timeout_ns = 0U;
+        uint32_t flags;
+        micros_runtime_result_t fres;
+
+        if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->cancel_pending()) {
+            sem_leave_wait_and_forward(s);
+            micros_posix_testcancel_if_active();
+        }
+        if (
+            micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->deliver_pending_signals != NULL
+        ) {
+            micros_posix_pthread_hooks->deliver_pending_signals();
+        }
         rc = micros_posix_sem_trywait_state(s);
         if (rc == 0) {
             __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
             return 0;
         }
         if (rc != MICROS_POSIX_EAGAIN) {
-            __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+            sem_leave_wait_and_forward(s);
             return micros_posix_set_errno(rc);
         }
-        int werr = micros_posix_timed_wait_step(clock_id, has_timeout, abstime, epoch);
-        if (werr != 0) {
-            __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
-            return micros_posix_fail_wait(werr);
+        if (micros_posix_signal_epoch != epoch) {
+            sem_leave_wait_and_forward(s);
+            return micros_posix_set_errno(EINTR);
+        }
+        if (has_timeout) {
+            struct timespec now;
+
+            if (clock_gettime(clock_id, &now) != 0) {
+                int err = errno;
+
+                sem_leave_wait_and_forward(s);
+                return micros_posix_set_errno(err);
+            }
+            if (now.tv_sec > abstime->tv_sec
+                || (now.tv_sec == abstime->tv_sec && now.tv_nsec >= abstime->tv_nsec)) {
+                sem_leave_wait_and_forward(s);
+                return micros_posix_set_errno(ETIMEDOUT);
+            }
+            uint64_t dsec = (uint64_t)abstime->tv_sec - (uint64_t)now.tv_sec;
+            int64_t dnsec = abstime->tv_nsec - now.tv_nsec;
+
+            if (dnsec < 0) {
+                --dsec;
+                dnsec += 1000000000L;
+            }
+            timeout_ns = dsec > (UINT64_MAX / UINT64_C(1000000000)) - 1U
+                ? UINT64_MAX
+                : dsec * UINT64_C(1000000000) + (uint64_t)dnsec;
+            if (timeout_ns == 0U) {
+                timeout_ns = 1U;
+            }
+        }
+        flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+        fres = micros_runtime_futex_wait((const uint32_t *)&s->value, 0U, timeout_ns, flags);
+        if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->cancel_pending()) {
+            sem_leave_wait_and_forward(s);
+            micros_posix_testcancel_if_active();
+        }
+        if (
+            micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->deliver_pending_signals != NULL
+        ) {
+            micros_posix_pthread_hooks->deliver_pending_signals();
+        }
+        if (micros_posix_signal_epoch != epoch) {
+            sem_leave_wait_and_forward(s);
+            return micros_posix_set_errno(EINTR);
+        }
+        if (fres == MICROS_SYSCALL_ABI_TIMED_OUT && has_timeout) {
+            struct timespec now;
+
+            if (clock_gettime(clock_id, &now) == 0
+                && (now.tv_sec > abstime->tv_sec
+                    || (now.tv_sec == abstime->tv_sec && now.tv_nsec >= abstime->tv_nsec))) {
+                sem_leave_wait_and_forward(s);
+                return micros_posix_set_errno(ETIMEDOUT);
+            }
         }
     }
 }
@@ -238,51 +347,62 @@ sem_t *sem_open(const char *name, int oflag, ...)
         err = EINVAL;
         goto fail;
     }
+    sem_table_lock();
     if (!created && sem_named_table != NULL) {
         /* POSIX idempotency: repeated sem_open on the same un-unlinked semaphore returns same pointer. */
         for (int i = 0; i < SEM_NSEMS_MAX; ++i) {
             if (sem_named_table[i].in_use && sem_named_table[i].ino == st.st_ino) {
                 if (sem_named_table[i].ref_count == UINT32_MAX) {
+                    sem_table_unlock();
                     err = EOVERFLOW;
                     goto fail;
                 }
                 ++sem_named_table[i].ref_count;
+                sem_t *existing = sem_named_table[i].mapped;
+                sem_table_unlock();
                 (void)close(fd);
-                return sem_named_table[i].mapped;
+                return existing;
             }
         }
     }
     if (sem_ensure_table() == NULL) {
+        sem_table_unlock();
         err = ENOMEM;
         goto fail;
     }
     slot = sem_find_free_slot();
     if (slot < 0) {
+        sem_table_unlock();
         err = EMFILE;
         goto fail;
     }
+    sem_named_table[slot].in_use = true;
+    sem_named_table[slot].ino = 0;
+    sem_named_table[slot].mapped = NULL;
+    sem_named_table[slot].ref_count = 0;
+    sem_table_unlock();
     if (created) {
         if (ftruncate(fd, 4096) != 0) {
             err = errno;
-            goto fail;
+            goto fail_slot;
         }
     } else {
         for (int tries = 0; st.st_size < 4096 && tries < 100; ++tries) {
             micros_posix_sleep_1ms();
             if (fstat(fd, &st) != 0) {
                 err = errno;
-                goto fail;
+                goto fail_slot;
             }
         }
         if (st.st_size < 4096) {
             err = EINVAL;
-            goto fail;
+            goto fail_slot;
         }
     }
     mapped = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (mapped == MAP_FAILED) {
         err = errno;
-        goto fail;
+        goto fail_slot;
     }
     (void)close(fd);
     fd = -1;
@@ -297,18 +417,27 @@ sem_t *sem_open(const char *name, int oflag, ...)
         if (__atomic_load_n(&s->ready, __ATOMIC_ACQUIRE) == 0
             || __atomic_load_n(&s->magic, __ATOMIC_ACQUIRE) != MICROS_POSIX_SEM_MAGIC) {
             (void)munmap(mapped, 4096);
+            sem_table_lock();
+            sem_named_table[slot].in_use = false;
+            sem_table_unlock();
             errno = EINVAL;
             return SEM_FAILED;
         }
     }
+    sem_table_lock();
     sem_named_table[slot] = (struct sem_named_entry){
         .ino = st.st_ino,
         .mapped = (sem_t *)mapped,
         .ref_count = 1,
         .in_use = true,
     };
+    sem_table_unlock();
     return (sem_t *)mapped;
 
+fail_slot:
+    sem_table_lock();
+    sem_named_table[slot].in_use = false;
+    sem_table_unlock();
 fail:
     if (fd >= 0) {
         (void)close(fd);
@@ -322,22 +451,33 @@ fail:
 
 int sem_close(sem_t *sem)
 {
-    if (sem == NULL || sem_named_table == NULL) {
+    void *unmap_addr = NULL;
+
+    if (sem == NULL) {
+        return micros_posix_set_errno(EINVAL);
+    }
+    sem_table_lock();
+    if (sem_named_table == NULL) {
+        sem_table_unlock();
         return micros_posix_set_errno(EINVAL);
     }
     for (int i = 0; i < SEM_NSEMS_MAX; ++i) {
         if (sem_named_table[i].in_use && sem_named_table[i].mapped == sem) {
             --sem_named_table[i].ref_count;
             if (sem_named_table[i].ref_count == 0) {
-                void *addr = sem_named_table[i].mapped;
+                unmap_addr = sem_named_table[i].mapped;
                 sem_named_table[i].in_use = false;
                 sem_named_table[i].mapped = NULL;
                 sem_named_table[i].ino = 0;
-                return munmap(addr, 4096);
+            }
+            sem_table_unlock();
+            if (unmap_addr != NULL) {
+                return munmap(unmap_addr, 4096);
             }
             return 0;
         }
     }
+    sem_table_unlock();
     return micros_posix_set_errno(EINVAL);
 }
 

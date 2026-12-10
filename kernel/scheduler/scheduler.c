@@ -290,13 +290,18 @@ enum micros_scheduler_error micros_scheduler_start(void)
         riscv_irq_restore(saved_status);
         return scheduler_error;
     }
-    scheduler_runtime_preflight_completion_or_panic(
+    if (!scheduler_runtime_preflight_completion(
         objects,
         plan.selected,
         &completion,
         hart,
         NULL
-    );
+    )) {
+        MICROS_PANIC(
+            hart->hardware_id,
+            "scheduler-start-completion"
+        );
+    }
     scheduler_error = scheduler_runtime_load_selected_context(runtime, hart, plan.selected);
     if (scheduler_error != MICROS_SCHEDULER_OK) {
         MICROS_OBJ02_RETURN_CANCEL();

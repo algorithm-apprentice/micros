@@ -1532,7 +1532,7 @@
   "option_groups": [
     { "code": "JOB", "macro": "_POSIX_JOB_CONTROL", "sysconf": "_SC_JOB_CONTROL", "conformance": "complete", "adrs": ["0161", "0188"], "headers": ["include/posix/unistd.h"], "required_symbols": ["setpgid", "tcgetpgrp", "tcsetpgrp"], "qemu_workflows": ["test-qemu-job-control", "test-qemu-posix-conformance"] },
     { "code": "SAVED_IDS", "macro": "_POSIX_SAVED_IDS", "sysconf": "_SC_SAVED_IDS", "conformance": "complete", "adrs": ["0162", "0188"], "headers": ["include/posix/unistd.h"], "required_symbols": ["setuid", "seteuid", "setgid", "setegid"], "qemu_workflows": ["test-qemu-credentials", "test-qemu-posix-conformance"] },
-    { "code": "THR", "macro": "_POSIX_THREADS", "sysconf": "_SC_THREADS", "conformance": "complete", "adrs": ["0177", "0188", "0191"], "headers": ["include/posix/pthread.h", "include/posix/signal.h"], "required_symbols": ["pthread_create", "pthread_join", "pthread_mutex_lock", "pthread_cond_wait", "sigwait", "PTHREAD_MUTEX_ROBUST", "pthread_mutex_consistent"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
+    { "code": "THR", "macro": "_POSIX_THREADS", "sysconf": "_SC_THREADS", "conformance": "complete", "adrs": ["0177", "0188", "0191", "0205"], "headers": ["include/posix/pthread.h", "include/posix/signal.h"], "required_symbols": ["pthread_create", "pthread_join", "pthread_mutex_lock", "pthread_cond_wait", "sigwait", "PTHREAD_MUTEX_ROBUST", "pthread_mutex_consistent"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-smp", "test-qemu-rt-signals", "test-qemu-posix-conformance"] },
     { "code": "TSA", "macro": "_POSIX_THREAD_ATTR_STACKADDR", "sysconf": "_SC_THREAD_ATTR_STACKADDR", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_attr_getstack", "pthread_attr_setstack"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "TSS", "macro": "_POSIX_THREAD_ATTR_STACKSIZE", "sysconf": "_SC_THREAD_ATTR_STACKSIZE", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_attr_getstacksize", "pthread_attr_setstacksize"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
     { "code": "TSH", "macro": "_POSIX_THREAD_PROCESS_SHARED", "sysconf": "_SC_THREAD_PROCESS_SHARED", "conformance": "complete", "adrs": ["0177", "0188"], "headers": ["include/posix/pthread.h"], "required_symbols": ["pthread_mutexattr_getpshared", "pthread_mutexattr_setpshared", "pthread_condattr_setpshared"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
@@ -1701,8 +1701,8 @@
     },
     {
       "id": "FUT-01",
-      "surface": "External Physical/VirtIO NIC Packet Driver Beyond Loopback and 1:1 Kernel-Scheduled Multi-Hart Threads",
-      "posix_condition": "Permanent non-prerequisites for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation complete (ADR-0204, test-qemu-smp) while M:1 POSIX threads (ADR-0177) and loopback networking remain the active baseline",
+      "surface": "External Physical/VirtIO NIC Packet Driver Beyond Loopback Networking",
+      "posix_condition": "Permanent non-prerequisite for POSIX source conformance per ADR-0081; multi-hart RV64IMAC SMP microkernel foundation (ADR-0204) and 1:1 preemptive kernel-scheduled multi-hart POSIX threads with kernel futexes (ADR-0205, test-qemu-pthread, test-qemu-smp) are complete while loopback networking remains the active baseline",
       "classification": "future_platform_extension"
     }
   ],
@@ -1714,7 +1714,7 @@
     { "som_id": "SOM-05", "status": "complete", "adrs": ["0151", "0152", "0153"], "native_tests": ["blk-core", "blk-model", "mfs-core", "mfs-model", "vfs-mfs"], "qemu_workflows": ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root"] },
     { "som_id": "SOM-06", "status": "complete", "adrs": ["0157", "0158", "0164", "0202"], "native_tests": ["pm-lifecycle", "pm-coordinator", "vm-core"], "qemu_workflows": ["test-qemu-exec", "test-qemu-fork", "test-qemu-rt-signals"] },
     { "som_id": "SOM-07", "status": "complete", "adrs": ["0161", "0165", "0186"], "native_tests": ["pm-lifecycle", "tty-core", "posix-shell"], "qemu_workflows": ["test-qemu-job-control", "test-qemu-posix-shell"] },
-    { "som_id": "SOM-08", "status": "complete", "adrs": ["0177"], "native_tests": ["posix-libc", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-posix-conformance"] },
+    { "som_id": "SOM-08", "status": "complete", "adrs": ["0177", "0205"], "native_tests": ["posix-libc", "thread-control", "posix-conformance-workload"], "qemu_workflows": ["test-qemu-pthread", "test-qemu-smp", "test-qemu-posix-conformance"] },
     { "som_id": "SOM-09", "status": "complete", "adrs": ["0160", "0170", "0186"], "native_tests": ["pm-lifecycle", "pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-signals", "test-qemu-job-control", "test-qemu-posix-shell"] },
     { "som_id": "SOM-10", "status": "complete", "adrs": ["0163", "0164", "0183"], "native_tests": ["pm-coordinator", "posix-libc"], "qemu_workflows": ["test-qemu-timers", "test-qemu-ptrace-coredump"] },
     { "som_id": "SOM-11", "status": "complete", "adrs": ["0162", "0167", "0202"], "native_tests": ["pm-coordinator", "vfs-core", "posix-sysdb"], "qemu_workflows": ["test-qemu-credentials", "test-qemu-rt-signals", "test-qemu-posix-libc"] },

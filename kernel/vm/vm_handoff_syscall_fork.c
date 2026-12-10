@@ -1,3 +1,4 @@
+#include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_syscall_internal.h"
 
 #include <stdbool.h>
@@ -71,6 +72,7 @@ static bool resolve_fork_parent(
 {
     const struct micros_endpoint_record *endpoint;
     const struct micros_process *process;
+    struct micros_thread_handle parent_thread_handle = {0, 0};
     const struct micros_thread *thread;
     uint32_t flags;
 
@@ -83,7 +85,10 @@ static bool resolve_fork_parent(
         || micros_process_resolve(objects, endpoint->owner, &process)
             != MICROS_KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-        || micros_thread_resolve(objects, process->sole_thread, &thread)
+        || !micros_process_find_ipc_reply_thread(
+               objects, endpoint->owner, pm->endpoint, &parent_thread_handle
+           )
+        || micros_thread_resolve(objects, parent_thread_handle, &thread)
             != MICROS_KERNEL_OBJECT_OK
         || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
     ) {

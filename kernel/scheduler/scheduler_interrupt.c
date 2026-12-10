@@ -7,6 +7,7 @@
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/scheduler/load_accounting.h"
 #include "kernel/scheduler/sched_control_syscall.h"
+#include "kernel/thread/thread_control_syscall.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/timer.h"
 
@@ -183,6 +184,9 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
         }
         micros_pm_control_runtime_check_timer(riscv_read_time());
         micros_ipc_filter_runtime_check_alarms(riscv_read_time());
+        micros_thread_control_check_futex_timeouts(
+            scheduler_runtime_authoritative_objects(), hart, riscv_read_time()
+        );
 #ifdef MICROS_BUILD_SCHEDULER_TEST
         if (
             hart->current_thread.generation == 0

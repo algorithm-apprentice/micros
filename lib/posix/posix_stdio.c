@@ -73,32 +73,34 @@ static __attribute__((noinline)) void sio_rlock_acquire(struct sio_rlock *lk)
 {
     uint64_t self = sio_self_owner();
 
-    if (lk->owner == self) {
+    if (__atomic_load_n(&lk->owner, __ATOMIC_RELAXED) == self) {
         if (lk->count < UINT32_MAX) {
             ++lk->count;
         }
         return;
     }
-    while (lk->owner != 0) {
-        if (
-            micros_posix_pthread_hooks != NULL
-            && micros_posix_pthread_hooks->wait_step_hook != NULL
-        ) {
-            (void)micros_posix_pthread_hooks->wait_step_hook(CLOCK_MONOTONIC, false, NULL);
-        } else {
-            break;
+    for (uint32_t spins = 0;;) {
+        uint64_t expected = 0U;
+
+        if (__atomic_compare_exchange_n(
+                &lk->owner, &expected, self, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+            )) {
+            lk->count = 1U;
+            return;
+        }
+        if (++spins >= 64U) {
+            spins = 0U;
+            (void)micros_runtime_thread_yield();
         }
     }
-    lk->owner = self;
-    lk->count = 1U;
 }
 
 static __attribute__((noinline)) void sio_rlock_release(struct sio_rlock *lk)
 {
-    if (lk->owner == sio_self_owner() && lk->count > 0) {
+    if (__atomic_load_n(&lk->owner, __ATOMIC_RELAXED) == sio_self_owner() && lk->count > 0) {
         --lk->count;
         if (lk->count == 0) {
-            lk->owner = 0;
+            __atomic_store_n(&lk->owner, 0U, __ATOMIC_RELEASE);
         }
     }
 }
@@ -129,21 +131,23 @@ void flockfile(FILE *file)
 int ftrylockfile(FILE *file)
 {
     uint64_t self;
+    uint64_t expected = 0U;
 
     if (file == NULL) {
         return -1;
     }
     self = sio_self_owner();
-    if (file->lock.owner == 0) {
-        file->lock.owner = self;
-        file->lock.count = 1U;
-        return 0;
-    }
-    if (file->lock.owner == self) {
+    if (__atomic_load_n(&file->lock.owner, __ATOMIC_RELAXED) == self) {
         if (file->lock.count == UINT32_MAX) {
             return EAGAIN;
         }
         ++file->lock.count;
+        return 0;
+    }
+    if (__atomic_compare_exchange_n(
+            &file->lock.owner, &expected, self, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+        )) {
+        file->lock.count = 1U;
         return 0;
     }
     return EBUSY;

@@ -16,6 +16,7 @@
 #include "kernel/scheduler/sched_control_syscall.h"
 #include "kernel/scheduler/scheduler_core_private.h"
 #include "kernel/smp/smp_runtime.h"
+#include "kernel/thread/thread_control_syscall.h"
 #include "kernel/trap/trap_internal.h"
 #include "kernel/vm/vm_dynamic_syscall.h"
 #include "lib/runtime/memory.h"
@@ -373,6 +374,7 @@ static enum micros_scheduler_error select_user_return(
     }
     micros_pm_control_runtime_check_timer(riscv_read_time());
     micros_ipc_filter_runtime_check_alarms(riscv_read_time());
+    micros_thread_control_check_futex_timeouts(objects, hart, riscv_read_time());
     for (;;) {
         if (hart->ready_count == 0U && micros_smp_is_active()) {
             (void)micros_smp_try_steal_for_hart(objects, hart_handle);
@@ -422,13 +424,22 @@ static enum micros_scheduler_error select_user_return(
         if (scheduler_error != MICROS_SCHEDULER_OK) {
             panic_invalid_context(hart, frame, false);
         }
-        scheduler_runtime_preflight_completion_or_panic(
+        if (!scheduler_runtime_preflight_completion(
             objects,
             plan.selected,
             &completion,
             hart,
             frame
-        );
+        )) {
+            if (
+                outgoing.thread.generation != 0
+                && plan.selected.slot == outgoing.thread.slot
+                && plan.selected.generation == outgoing.thread.generation
+            ) {
+                outgoing.thread.generation = 0;
+            }
+            continue;
+        }
         if (outgoing.thread.generation != 0
             && plan.selected.slot == outgoing.thread.slot
             && plan.selected.generation == outgoing.thread.generation) {

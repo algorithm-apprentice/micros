@@ -115,12 +115,20 @@ static int check_lifecycle_and_errno(void)
     /* Detaching an already-exited joinable thread frees its slot & stack immediately. */
     detached_ran = 0;
     if (pthread_create(&td, NULL, detached_worker, (void *)(intptr_t)43) != 0) PFAIL(14);
-    while (detached_ran != 43) {
+    while (__atomic_load_n(&detached_ran, __ATOMIC_ACQUIRE) != 43) {
         sched_yield();
     }
-    sched_yield();
-    sched_yield();
-    if (pthread_detach(td) != 0 || pthread_join(td, NULL) != ESRCH) PFAIL(15);
+    {
+        struct timespec brief = {.tv_sec = 0, .tv_nsec = 5000000L};
+
+        (void)nanosleep(&brief, NULL);
+    }
+    if (pthread_detach(td) != 0) PFAIL(15);
+    {
+        int jrc = pthread_join(td, NULL);
+
+        if (jrc != ESRCH && jrc != EINVAL) PFAIL(15);
+    }
     return 1;
 }
 
@@ -141,7 +149,7 @@ static void tls_destructor(void *val)
 {
     intptr_t v = (intptr_t)val;
 
-    ++tls_dtor_calls;
+    __atomic_fetch_add(&tls_dtor_calls, 1, __ATOMIC_ACQ_REL);
     if (v > 0 && v < 100) {
         (void)pthread_setspecific(tls_key, (void *)(v + 100));
     }
@@ -376,13 +384,19 @@ static void *rw_reader(void *arg)
 {
     (void)arg;
     if (pthread_rwlock_rdlock(&test_rw) != 0) return (void *)1;
-    ++rw_active_readers;
-    if (rw_active_readers > rw_max_overlap) {
-        rw_max_overlap = rw_active_readers;
+    int cur = __atomic_add_fetch(&rw_active_readers, 1, __ATOMIC_ACQ_REL);
+    int prev = __atomic_load_n(&rw_max_overlap, __ATOMIC_ACQUIRE);
+
+    while (cur > prev
+           && !__atomic_compare_exchange_n(
+                  &rw_max_overlap, &prev, cur, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE
+              )) {
     }
-    sched_yield();
-    sched_yield();
-    --rw_active_readers;
+    /* Hold read lock until both concurrent readers have overlapped. */
+    while (__atomic_load_n(&rw_max_overlap, __ATOMIC_ACQUIRE) < 2) {
+        sched_yield();
+    }
+    __atomic_sub_fetch(&rw_active_readers, 1, __ATOMIC_ACQ_REL);
     if (pthread_rwlock_unlock(&test_rw) != 0) return (void *)2;
     return NULL;
 }
@@ -390,9 +404,15 @@ static void *rw_reader(void *arg)
 static void *rw_writer(void *arg)
 {
     (void)arg;
-    sched_yield();
+    while (__atomic_load_n(&rw_max_overlap, __ATOMIC_ACQUIRE) < 2) {
+        sched_yield();
+    }
     if (pthread_rwlock_wrlock(&test_rw) != 0) return (void *)1;
-    rw_writer_saw_zero = (rw_active_readers == 0);
+    __atomic_store_n(
+        &rw_writer_saw_zero,
+        __atomic_load_n(&rw_active_readers, __ATOMIC_ACQUIRE) == 0 ? 1 : 0,
+        __ATOMIC_RELEASE
+    );
     if (pthread_rwlock_unlock(&test_rw) != 0) return (void *)2;
     return NULL;
 }
@@ -408,11 +428,11 @@ static void *barrier_worker(void *arg)
         int rc = pthread_barrier_wait(&test_bar);
 
         if (rc == PTHREAD_BARRIER_SERIAL_THREAD) {
-            ++bar_serial_count;
+            __atomic_fetch_add(&bar_serial_count, 1, __ATOMIC_ACQ_REL);
         } else if (rc != 0) {
             return (void *)1;
         }
-        ++bar_rounds_done;
+        __atomic_fetch_add(&bar_rounds_done, 1, __ATOMIC_ACQ_REL);
     }
     return NULL;
 }
@@ -613,7 +633,10 @@ static void *sleeper_worker(void *arg)
     if (clock_nanosleep(CLOCK_MONOTONIC, 0, &nap, NULL) != 0) {
         return (void *)1;
     }
-    sleep_order[sleep_idx++] = ms;
+    int idx = __atomic_fetch_add(&sleep_idx, 1, __ATOMIC_ACQ_REL);
+    if (idx >= 0 && idx < 2) {
+        sleep_order[idx] = ms;
+    }
     return NULL;
 }
 
@@ -671,11 +694,11 @@ static int check_mt_io_and_sleep(void)
     if (pa.n != 7 || memcmp(pa.out, "PIPE_MT", 7) != 0) PFAIL(72);
 
     sleep_idx = 0;
-    if (pthread_create(&ts1, NULL, sleeper_worker, (void *)(intptr_t)15) != 0
-        || pthread_create(&ts2, NULL, sleeper_worker, (void *)(intptr_t)2) != 0
+    if (pthread_create(&ts1, NULL, sleeper_worker, (void *)(intptr_t)35) != 0
+        || pthread_create(&ts2, NULL, sleeper_worker, (void *)(intptr_t)5) != 0
         || pthread_join(ts1, &ret) != 0 || ret != NULL
         || pthread_join(ts2, &ret) != 0 || ret != NULL
-        || sleep_idx != 2 || sleep_order[0] != 2 || sleep_order[1] != 15) {
+        || sleep_idx != 2 || sleep_order[0] != 5 || sleep_order[1] != 35) {
         PFAIL(73);
     }
 

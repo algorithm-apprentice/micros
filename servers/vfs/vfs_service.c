@@ -416,10 +416,14 @@ static enum micros_vfs_backend_status reply_application(
 )
 {
     struct micros_ipc_message message;
+    micros_runtime_result_t res;
 
     (void)context;
-    return micros_vfs_service_build_result(result, &message) == MICROS_VFS_SERVICE_OK
-        && micros_runtime_reply(result->reply_token, &message) == MICROS_SYSCALL_ABI_OK
+    if (micros_vfs_service_build_result(result, &message) != MICROS_VFS_SERVICE_OK) {
+        return MICROS_VFS_BACKEND_INVARIANT;
+    }
+    res = micros_runtime_reply(result->reply_token, &message);
+    return (res == MICROS_SYSCALL_ABI_OK || res == MICROS_SYSCALL_ABI_REPLY_TOKEN)
         ? MICROS_VFS_BACKEND_OK : MICROS_VFS_BACKEND_INVARIANT;
 }
 
@@ -632,6 +636,13 @@ void micros_service_main(void)
                 MICROS_ENDPOINT_ANY,
                 &next
             );
+            if (result == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
+                runtime_clear_bytes(&next, sizeof(next));
+                result = micros_runtime_receive(
+                    MICROS_ENDPOINT_ANY,
+                    &next
+                );
+            }
         } else {
             result = micros_runtime_receive(
                 MICROS_ENDPOINT_ANY,

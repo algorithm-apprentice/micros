@@ -354,6 +354,7 @@ static enum micros_syscall_return handle_trace_resume(
         ) != MICROS_PM_CONTROL_OK) {
         micros_pm_control_syscall_fail(runtime);
     }
+    micros_smp_kick_idle_hart(runtime->hart);
     return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
@@ -510,18 +511,20 @@ static enum micros_syscall_return handle_set_priority(
     const struct micros_pm_control_request *request
 )
 {
-    struct micros_thread_handle quiesced_thread = {0, 0};
+    struct micros_smp_quiesce_set qset;
     enum micros_smp_quiesce_result qres;
     enum micros_pm_control_error err;
     bool sealed = runtime->bootstrap != NULL
         && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
 
-    qres = micros_smp_quiesce_endpoint(
+    qset.count = 0U;
+
+    qres = micros_smp_quiesce_endpoint_all(
         runtime->objects,
         runtime->registry,
         request->endpoint,
         runtime->hart,
-        &quiesced_thread
+        &qset
     );
     if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
@@ -536,7 +539,7 @@ static enum micros_syscall_return handle_set_priority(
         (uint8_t)request->priority
     );
     if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-        micros_smp_unquiesce_thread(runtime->objects, quiesced_thread, runtime->hart);
+        micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
     if (err == MICROS_PM_CONTROL_ERROR_ARGUMENT) {
         return micros_pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);

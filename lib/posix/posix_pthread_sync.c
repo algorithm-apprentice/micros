@@ -194,6 +194,8 @@ static int mutex_lock_core(
     }
     micros_pthread_mutex_waiter_adjust(m, 1);
     for (;;) {
+        uint32_t obs_owner = __atomic_load_n((const uint32_t *)&m->owner_id, __ATOMIC_ACQUIRE);
+
         rc = micros_pthread_mutex_try_lock_robust(
             m, owner, true, micros_pthread_owner_is_dead, NULL
         );
@@ -206,7 +208,19 @@ static int mutex_lock_core(
             micros_pthread_mutex_waiter_adjust(m, -1);
             return rc;
         }
-        int wrc = micros_pthread_wait_step(clock_id, has_timeout, abstime);
+        if (obs_owner == 0U) {
+            micros_pthread_yield_now();
+            continue;
+        }
+        int wrc = micros_pthread_futex_wait_abs(
+            (const uint32_t *)&m->owner_id,
+            obs_owner,
+            m->pshared == MICROS_PTHREAD_PROCESS_SHARED,
+            clock_id,
+            has_timeout,
+            abstime,
+            m->robust == MICROS_PTHREAD_MUTEX_ROBUST
+        );
 
         if (wrc != 0) {
             micros_pthread_mutex_waiter_adjust(m, -1);
@@ -240,9 +254,16 @@ int pthread_mutex_clocklock(
 int pthread_mutex_unlock(pthread_mutex_t *mutex)
 {
     struct micros_pthread_mutex_state *m = m_ptr(mutex);
+    bool pshared = m != NULL && m->pshared == MICROS_PTHREAD_PROCESS_SHARED;
     int rc = micros_pthread_mutex_unlock_state(m, mutex_owner(m));
 
     if (rc == 0) {
+        if (
+            __atomic_load_n(&m->owner_id, __ATOMIC_SEQ_CST) == 0U
+            && __atomic_load_n(&m->waiters, __ATOMIC_SEQ_CST) > 0U
+        ) {
+            micros_pthread_futex_wake((const uint32_t *)&m->owner_id, 1U, pshared);
+        }
         micros_pthread_mark_progress();
     }
     return rc;
@@ -358,12 +379,21 @@ static int cond_wait_core(
     }
     for (;;) {
         bool woke = false;
+        bool pshared = c->pshared == MICROS_PTHREAD_PROCESS_SHARED;
+        uint32_t cur_seq;
 
         if (micros_pthread_cancel_is_pending()) {
             micros_pthread_cond_abort_wait(c);
+            if (
+                __atomic_load_n(&c->waiters, __ATOMIC_SEQ_CST) > 0U
+                && __atomic_load_n(&c->signal_credit, __ATOMIC_SEQ_CST) > 0U
+            ) {
+                micros_pthread_futex_wake(&c->seq, 1U, pshared);
+            }
             (void)pthread_mutex_lock(mutex);
             pthread_testcancel();
         }
+        cur_seq = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE);
         rc = micros_pthread_cond_try_consume_wake(c, seq, bcast, &woke);
         if (rc != 0) {
             micros_pthread_cond_abort_wait(c);
@@ -374,7 +404,9 @@ static int cond_wait_core(
             micros_pthread_mark_progress();
             return pthread_mutex_lock(mutex);
         }
-        int wrc = micros_pthread_wait_step(clock_id, has_timeout, abstime);
+        int wrc = micros_pthread_futex_wait_abs(
+            &c->seq, cur_seq, pshared, clock_id, has_timeout, abstime, false
+        );
 
         if (wrc != 0) {
             /* Re-check wake once in case signal raced with timeout. */
@@ -425,9 +457,14 @@ int pthread_cond_clockwait(
 
 int pthread_cond_signal(pthread_cond_t *cond)
 {
-    int rc = micros_pthread_cond_signal_state(c_ptr(cond));
+    struct micros_pthread_cond_state *c = c_ptr(cond);
+    bool pshared = c != NULL && c->pshared == MICROS_PTHREAD_PROCESS_SHARED;
+    int rc = micros_pthread_cond_signal_state(c);
 
     if (rc == 0) {
+        if (__atomic_load_n(&c->waiters, __ATOMIC_SEQ_CST) > 0U) {
+            micros_pthread_futex_wake(&c->seq, 1U, pshared);
+        }
         micros_pthread_mark_progress();
     }
     return rc;
@@ -435,9 +472,14 @@ int pthread_cond_signal(pthread_cond_t *cond)
 
 int pthread_cond_broadcast(pthread_cond_t *cond)
 {
-    int rc = micros_pthread_cond_broadcast_state(c_ptr(cond));
+    struct micros_pthread_cond_state *c = c_ptr(cond);
+    bool pshared = c != NULL && c->pshared == MICROS_PTHREAD_PROCESS_SHARED;
+    int rc = micros_pthread_cond_broadcast_state(c);
 
     if (rc == 0) {
+        if (__atomic_load_n(&c->waiters, __ATOMIC_SEQ_CST) > 0U) {
+            micros_pthread_futex_wake(&c->seq, UINT32_MAX, pshared);
+        }
         micros_pthread_mark_progress();
     }
     return rc;
@@ -545,6 +587,10 @@ static int rwlock_lock_core(
     }
     micros_pthread_rwlock_waiter_adjust(rw, is_writer, 1);
     for (;;) {
+        bool pshared = rw->pshared == MICROS_PTHREAD_PROCESS_SHARED;
+        int32_t obs_state = __atomic_load_n(&rw->state, __ATOMIC_ACQUIRE);
+        uint32_t obs_ww = __atomic_load_n(&rw->waiting_writers, __ATOMIC_ACQUIRE);
+
         rc = is_writer
             ? micros_pthread_rwlock_try_wrlock_state(rw, owner, true)
             : micros_pthread_rwlock_try_rdlock_state(rw, owner, true);
@@ -557,10 +603,27 @@ static int rwlock_lock_core(
             micros_pthread_rwlock_waiter_adjust(rw, is_writer, -1);
             return rc;
         }
-        int wrc = micros_pthread_wait_step(clock_id, has_timeout, abstime);
+        int wrc = 0;
 
+        if (obs_state != 0) {
+            wrc = micros_pthread_futex_wait_abs(
+                (const uint32_t *)&rw->state, (uint32_t)obs_state, pshared,
+                clock_id, has_timeout, abstime, false
+            );
+        } else if (!is_writer && obs_ww > 0U) {
+            wrc = micros_pthread_futex_wait_abs(
+                &rw->waiting_writers, obs_ww, pshared,
+                clock_id, has_timeout, abstime, false
+            );
+        } else {
+            micros_pthread_yield_now();
+        }
         if (wrc != 0) {
             micros_pthread_rwlock_waiter_adjust(rw, is_writer, -1);
+            if (is_writer) {
+                micros_pthread_futex_wake((const uint32_t *)&rw->state, UINT32_MAX, pshared);
+                micros_pthread_futex_wake(&rw->waiting_writers, UINT32_MAX, pshared);
+            }
             return wrc;
         }
     }
@@ -611,9 +674,19 @@ int pthread_rwlock_clockwrlock(
 int pthread_rwlock_unlock(pthread_rwlock_t *rwlock)
 {
     struct micros_pthread_rwlock_state *rw = rw_ptr(rwlock);
+    bool pshared = rw != NULL && rw->pshared == MICROS_PTHREAD_PROCESS_SHARED;
     int rc = micros_pthread_rwlock_unlock_state(rw, rwlock_owner(rw));
 
     if (rc == 0) {
+        if (__atomic_load_n(&rw->state, __ATOMIC_SEQ_CST) == 0) {
+            if (
+                __atomic_load_n(&rw->waiting_writers, __ATOMIC_SEQ_CST) > 0U
+                || __atomic_load_n(&rw->waiting_readers, __ATOMIC_SEQ_CST) > 0U
+            ) {
+                micros_pthread_futex_wake((const uint32_t *)&rw->state, UINT32_MAX, pshared);
+                micros_pthread_futex_wake(&rw->waiting_writers, UINT32_MAX, pshared);
+            }
+        }
         micros_pthread_mark_progress();
     }
     return rc;
@@ -675,6 +748,7 @@ int pthread_barrier_destroy(pthread_barrier_t *barrier)
 int pthread_barrier_wait(pthread_barrier_t *barrier)
 {
     struct micros_pthread_barrier_state *b = b_ptr(barrier);
+    bool pshared = b != NULL && b->pshared == MICROS_PTHREAD_PROCESS_SHARED;
     bool serial = false;
     uint32_t my_gen = 0;
     int rc = micros_pthread_barrier_arrive_state(b, &serial, &my_gen);
@@ -683,11 +757,14 @@ int pthread_barrier_wait(pthread_barrier_t *barrier)
         return rc;
     }
     if (serial) {
+        micros_pthread_futex_wake(&b->generation, UINT32_MAX, pshared);
         micros_pthread_mark_progress();
         return PTHREAD_BARRIER_SERIAL_THREAD;
     }
     while (!micros_pthread_barrier_poll_release_state(b, my_gen)) {
-        (void)micros_pthread_wait_step(CLOCK_MONOTONIC, false, NULL);
+        (void)micros_pthread_futex_wait_abs(
+            &b->generation, my_gen, pshared, CLOCK_MONOTONIC, false, NULL, false
+        );
     }
     micros_pthread_mark_progress();
     return 0;
@@ -720,7 +797,7 @@ int pthread_spin_trylock(pthread_spinlock_t *lock)
 
 int pthread_spin_lock(pthread_spinlock_t *lock)
 {
-    for (;;) {
+    for (uint32_t spins = 0;;) {
         int rc = micros_pthread_spin_trylock_state(sp_ptr(lock));
 
         if (rc == 0) {
@@ -730,7 +807,10 @@ int pthread_spin_lock(pthread_spinlock_t *lock)
         if (rc != EBUSY) {
             return rc;
         }
-        (void)micros_pthread_wait_step(CLOCK_MONOTONIC, false, NULL);
+        if (++spins >= 64U) {
+            spins = 0U;
+            micros_pthread_yield_now();
+        }
     }
 }
 

@@ -5,6 +5,7 @@
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/platform/plic.h"
 #include "kernel/smp/smp_runtime.h"
+#include "kernel/thread/thread_control_syscall.h"
 #include "micros/bootstrap_memory.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_address_space.h"
@@ -65,6 +66,7 @@ void boot_initialize_objects(struct boot_context *boot)
         MICROS_PANIC(boot->hart_id, "trap-install");
     }
     micros_blk_control_runtime_reset();
+    micros_thread_control_runtime_reset();
     boot->kernel_objects = micros_kernel_object_runtime_registry();
     boot->boot_hart = micros_kernel_object_runtime_boot_hart();
     if (boot->kernel_objects == NULL || boot->boot_hart == NULL) {

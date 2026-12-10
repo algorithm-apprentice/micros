@@ -15,6 +15,20 @@ int micros_pthread_wait_step(
     bool has_timeout,
     const struct timespec *abstime
 );
+int micros_pthread_futex_wait_abs(
+    const uint32_t *uaddr,
+    uint32_t expected,
+    bool pshared,
+    clockid_t clock_id,
+    bool has_timeout,
+    const struct timespec *abstime,
+    bool cap_robust_poll
+);
+void micros_pthread_futex_wake(
+    const uint32_t *uaddr,
+    uint32_t max_wake,
+    bool pshared
+);
 void micros_pthread_yield_now(void);
 
 #endif

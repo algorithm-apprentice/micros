@@ -14,6 +14,58 @@
 #include "lib/runtime/memory.h"
 
 struct micros_posix_allocator micros_posix_heap;
+static uint32_t sym_heap_lock_word;
+static uint32_t sym_env_lock_word;
+
+static void sym_spin_lock(uint32_t *lk)
+{
+    for (uint32_t spins = 0;;) {
+        uint32_t expected = 0U;
+
+        if (__atomic_compare_exchange_n(
+                lk, &expected, 1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+            )) {
+            return;
+        }
+        if (++spins >= 64U) {
+            spins = 0U;
+            (void)micros_runtime_thread_yield();
+        }
+    }
+}
+
+static void sym_spin_unlock(uint32_t *lk)
+{
+    __atomic_store_n(lk, 0U, __ATOMIC_RELEASE);
+}
+
+void micros_posix_heap_lock(void)
+{
+    sym_spin_lock(&sym_heap_lock_word);
+}
+
+void micros_posix_heap_unlock(void)
+{
+    sym_spin_unlock(&sym_heap_lock_word);
+}
+
+void micros_posix_libc_atfork_prepare(void)
+{
+    sym_spin_lock(&sym_env_lock_word);
+    sym_spin_lock(&sym_heap_lock_word);
+}
+
+void micros_posix_libc_atfork_parent(void)
+{
+    sym_spin_unlock(&sym_heap_lock_word);
+    sym_spin_unlock(&sym_env_lock_word);
+}
+
+void micros_posix_libc_atfork_child(void)
+{
+    __atomic_store_n(&sym_heap_lock_word, 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&sym_env_lock_word, 0U, __ATOMIC_RELAXED);
+}
 
 char *optarg;
 int optind = 1;
@@ -89,8 +141,11 @@ void micros_posix_env_init(char **envp)
 /* Allocator */
 void *malloc(size_t size)
 {
-    void *p = micros_posix_alloc_malloc(&micros_posix_heap, size);
+    void *p;
 
+    micros_posix_heap_lock();
+    p = micros_posix_alloc_malloc(&micros_posix_heap, size);
+    micros_posix_heap_unlock();
     if (p == NULL) {
         errno = ENOMEM;
     }
@@ -99,8 +154,11 @@ void *malloc(size_t size)
 
 void *calloc(size_t nmemb, size_t size)
 {
-    void *p = micros_posix_alloc_calloc(&micros_posix_heap, nmemb, size);
+    void *p;
 
+    micros_posix_heap_lock();
+    p = micros_posix_alloc_calloc(&micros_posix_heap, nmemb, size);
+    micros_posix_heap_unlock();
     if (p == NULL) {
         errno = ENOMEM;
     }
@@ -109,8 +167,11 @@ void *calloc(size_t nmemb, size_t size)
 
 void *realloc(void *ptr, size_t size)
 {
-    void *p = micros_posix_alloc_realloc(&micros_posix_heap, ptr, size);
+    void *p;
 
+    micros_posix_heap_lock();
+    p = micros_posix_alloc_realloc(&micros_posix_heap, ptr, size);
+    micros_posix_heap_unlock();
     if (p == NULL && size != 0) {
         errno = ENOMEM;
     }
@@ -119,7 +180,12 @@ void *realloc(void *ptr, size_t size)
 
 void free(void *ptr)
 {
+    if (ptr == NULL) {
+        return;
+    }
+    micros_posix_heap_lock();
     micros_posix_alloc_free(&micros_posix_heap, ptr);
+    micros_posix_heap_unlock();
 }
 
 /* ctype */
@@ -628,17 +694,23 @@ static bool sym_env_grow(void)
 char *getenv(const char *name)
 {
     size_t nlen;
+    char *found = NULL;
 
-    if (name == NULL || name[0] == '\0' || strchr(name, '=') != NULL || environ == NULL) {
+    if (name == NULL || name[0] == '\0' || strchr(name, '=') != NULL) {
         return NULL;
     }
     nlen = strlen(name);
-    for (size_t i = 0; environ[i] != NULL; ++i) {
-        if (strncmp(environ[i], name, nlen) == 0 && environ[i][nlen] == '=') {
-            return environ[i] + nlen + 1U;
+    sym_spin_lock(&sym_env_lock_word);
+    if (environ != NULL) {
+        for (size_t i = 0; environ[i] != NULL; ++i) {
+            if (strncmp(environ[i], name, nlen) == 0 && environ[i][nlen] == '=') {
+                found = environ[i] + nlen + 1U;
+                break;
+            }
         }
     }
-    return NULL;
+    sym_spin_unlock(&sym_env_lock_word);
+    return found;
 }
 
 int setenv(const char *name, const char *value, int overwrite)
@@ -650,18 +722,22 @@ int setenv(const char *name, const char *value, int overwrite)
     if (name == NULL || name[0] == '\0' || strchr(name, '=') != NULL || value == NULL) {
         return micros_posix_set_errno(EINVAL);
     }
-    if (!sym_env_ensure_owned()) {
-        return micros_posix_set_errno(ENOMEM);
-    }
     nlen = strlen(name);
     vlen = strlen(value);
+    sym_spin_lock(&sym_env_lock_word);
+    if (!sym_env_ensure_owned()) {
+        sym_spin_unlock(&sym_env_lock_word);
+        return micros_posix_set_errno(ENOMEM);
+    }
     for (size_t i = 0; i < sym_env_count; ++i) {
         if (strncmp(sym_env_storage[i], name, nlen) == 0 && sym_env_storage[i][nlen] == '=') {
             if (!overwrite) {
+                sym_spin_unlock(&sym_env_lock_word);
                 return 0;
             }
             entry = (char *)malloc(nlen + vlen + 2U);
             if (entry == NULL) {
+                sym_spin_unlock(&sym_env_lock_word);
                 return micros_posix_set_errno(ENOMEM);
             }
             (void)micros_runtime_memcpy(entry, name, nlen);
@@ -672,14 +748,17 @@ int setenv(const char *name, const char *value, int overwrite)
             }
             sym_env_storage[i] = entry;
             sym_env_entry_owned[i] = 1U;
+            sym_spin_unlock(&sym_env_lock_word);
             return 0;
         }
     }
     if (sym_env_count + 1U >= sym_env_cap && !sym_env_grow()) {
+        sym_spin_unlock(&sym_env_lock_word);
         return micros_posix_set_errno(ENOMEM);
     }
     entry = (char *)malloc(nlen + vlen + 2U);
     if (entry == NULL) {
+        sym_spin_unlock(&sym_env_lock_word);
         return micros_posix_set_errno(ENOMEM);
     }
     (void)micros_runtime_memcpy(entry, name, nlen);
@@ -690,6 +769,7 @@ int setenv(const char *name, const char *value, int overwrite)
     ++sym_env_count;
     sym_env_storage[sym_env_count] = NULL;
     sym_env_entry_owned[sym_env_count] = 0U;
+    sym_spin_unlock(&sym_env_lock_word);
     return 0;
 }
 
@@ -700,10 +780,12 @@ int unsetenv(const char *name)
     if (name == NULL || name[0] == '\0' || strchr(name, '=') != NULL) {
         return micros_posix_set_errno(EINVAL);
     }
+    nlen = strlen(name);
+    sym_spin_lock(&sym_env_lock_word);
     if (!sym_env_ensure_owned()) {
+        sym_spin_unlock(&sym_env_lock_word);
         return micros_posix_set_errno(ENOMEM);
     }
-    nlen = strlen(name);
     for (size_t i = 0; i < sym_env_count; ) {
         if (strncmp(sym_env_storage[i], name, nlen) == 0 && sym_env_storage[i][nlen] == '=') {
             if (sym_env_entry_owned[i] != 0) {
@@ -718,6 +800,7 @@ int unsetenv(const char *name)
             ++i;
         }
     }
+    sym_spin_unlock(&sym_env_lock_word);
     return 0;
 }
 
@@ -729,10 +812,12 @@ int putenv(char *string)
     if (string == NULL || (eq = strchr(string, '=')) == NULL || eq == string) {
         return micros_posix_set_errno(EINVAL);
     }
+    nlen = (size_t)(eq - string);
+    sym_spin_lock(&sym_env_lock_word);
     if (!sym_env_ensure_owned()) {
+        sym_spin_unlock(&sym_env_lock_word);
         return micros_posix_set_errno(ENOMEM);
     }
-    nlen = (size_t)(eq - string);
     for (size_t i = 0; i < sym_env_count; ++i) {
         if (strncmp(sym_env_storage[i], string, nlen) == 0 && sym_env_storage[i][nlen] == '=') {
             if (sym_env_entry_owned[i] != 0) {
@@ -740,10 +825,12 @@ int putenv(char *string)
             }
             sym_env_storage[i] = string;
             sym_env_entry_owned[i] = 0U;
+            sym_spin_unlock(&sym_env_lock_word);
             return 0;
         }
     }
     if (sym_env_count + 1U >= sym_env_cap && !sym_env_grow()) {
+        sym_spin_unlock(&sym_env_lock_word);
         return micros_posix_set_errno(ENOMEM);
     }
     sym_env_storage[sym_env_count] = string;
@@ -751,6 +838,7 @@ int putenv(char *string)
     ++sym_env_count;
     sym_env_storage[sym_env_count] = NULL;
     sym_env_entry_owned[sym_env_count] = 0U;
+    sym_spin_unlock(&sym_env_lock_word);
     return 0;
 }
 

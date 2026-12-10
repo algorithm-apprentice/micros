@@ -1083,7 +1083,11 @@ PATH_CLASSIFICATION_EQUIVALENTS = (('tools/run_qemu_smoke.py',
    'kernel/smp/smp_core.c',
    'kernel/smp/smp_core.h',
    'kernel/smp/smp_runtime.c',
-   'kernel/smp/smp_runtime.h')),
+   'kernel/smp/smp_runtime.h',
+   'kernel/thread/thread_control_core.c',
+   'kernel/thread/thread_control_core.h',
+   'kernel/thread/thread_control_syscall.c',
+   'kernel/thread/thread_control_syscall.h')),
  ('kernel/scheduler.c',
   ('kernel/scheduler_context.c',
    'kernel/scheduler_completion.c',
@@ -2708,6 +2712,7 @@ GATE_INPUTS["test-qemu-termios"] = GATE_INPUTS["test-qemu-shell"] + (
 )
 GATE_INPUTS["test-qemu-pthread"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/pthread_probe.c",
+    "kernel/thread/",
     "include/posix/",
     "lib/posix/",
 )
@@ -2735,6 +2740,7 @@ GATE_INPUTS["test-qemu-sysinfo"] = GATE_INPUTS["test-qemu-shell"] + (
 GATE_INPUTS["test-qemu-smp"] = GATE_INPUTS["test-qemu-shell"] + (
     "tests/qemu/smp_probe.c",
     "kernel/smp/",
+    "kernel/thread/",
     "include/posix/",
     "lib/posix/",
 )

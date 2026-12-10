@@ -7,8 +7,12 @@
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/pm/pm_control_runtime_core.h"
+#include "kernel/smp/smp_runtime.h"
+#include "kernel/thread/thread_control_core.h"
+#include "kernel/thread/thread_control_syscall.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
+#include "micros/pm.h"
 
 static enum micros_syscall_return handle_exit_begin(
     const struct micros_pm_control_syscall_runtime *runtime,
@@ -33,6 +37,127 @@ static enum micros_syscall_return handle_exit_begin(
     }
     if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
         micros_pm_control_syscall_fail(runtime);
+    }
+    {
+        const struct micros_endpoint_record *ep_rec;
+        const struct micros_process *proc;
+
+        if (
+            runtime->state->active_transaction == 0
+            && runtime->state->prepared.token == 0
+            && runtime->state->exit.phase == MICROS_PM_CONTROL_EXIT_NONE
+            && runtime->state->exec.phase == MICROS_PM_CONTROL_EXEC_NONE
+            && runtime->handoff->phase == MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+            && runtime->handoff->load.phase == MICROS_VM_LOAD_PHASE_IDLE
+            && micros_endpoint_resolve_active(
+                   runtime->registry, runtime->objects, request->endpoint, &ep_rec
+               ) == MICROS_ENDPOINT_OK
+            && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
+                == MICROS_KERNEL_OBJECT_OK
+            && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            && proc->live_thread_count > 1U
+        ) {
+            struct micros_thread_handle survivor = {0, 0};
+            struct micros_thread_handle all_threads[MICROS_PROCESS_MAX_THREADS];
+            struct micros_smp_quiesce_set qset;
+            enum micros_smp_quiesce_result qres;
+            size_t count = 0U;
+            bool vm_busy = false;
+            uint32_t fstate;
+
+            qset.count = 0U;
+            qset.process_locked = false;
+            if (ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY) {
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            qres = micros_smp_quiesce_process(
+                runtime->objects,
+                ep_rec->owner,
+                runtime->hart,
+                (struct micros_thread_handle){0, 0},
+                &qset
+            );
+            if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            fstate = runtime->handoff->faults[ep_rec->owner.slot].state;
+            if (
+                fstate == MICROS_VM_FAULT_STATE_PENDING
+                || fstate == MICROS_VM_FAULT_STATE_CLAIMED
+                || fstate == MICROS_VM_FAULT_STATE_KILLED
+            ) {
+                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                    micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+                }
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            if (
+                fstate == MICROS_VM_FAULT_STATE_PM_CLAIMED
+                && runtime->handoff->faults[ep_rec->owner.slot].fault_thread.generation != 0U
+            ) {
+                survivor = runtime->handoff->faults[ep_rec->owner.slot].fault_thread;
+            } else if (!micros_process_find_ipc_reply_thread_by_type(
+                           runtime->objects,
+                           ep_rec->owner,
+                           runtime->state->endpoint,
+                           MICROS_PM_MESSAGE_EXIT,
+                           &survivor
+                       )) {
+                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                    micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+                }
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            if (micros_process_collect_live_threads(
+                    runtime->objects,
+                    ep_rec->owner,
+                    all_threads,
+                    MICROS_PROCESS_MAX_THREADS,
+                    &count
+                )) {
+                for (size_t i = 0; i < count; ++i) {
+                    const struct micros_thread *t =
+                        &runtime->objects->threads[all_threads[i].slot];
+
+                    if (
+                        t->ipc_reply_token != 0U
+                        && t->ipc_reply_callee == runtime->handoff->endpoint
+                    ) {
+                        vm_busy = true;
+                        break;
+                    }
+                }
+            }
+            if (
+                vm_busy
+                || !micros_thread_control_terminate_other_threads(
+                       runtime->objects,
+                       runtime->registry,
+                       runtime->handoff,
+                       ep_rec->owner,
+                       survivor,
+                       runtime->hart
+                   )
+            ) {
+                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                    micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+                }
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+            if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
+                micros_smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
+            }
+        }
     }
     control_error = micros_pm_control_exit_begin_preflight(
         runtime->state,
