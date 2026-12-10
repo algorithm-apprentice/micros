@@ -164,5 +164,21 @@ bool vfs_core_state_corruption_run(
         micros_vfs_state_validate(&context->state)
             == MICROS_VFS_CORE_ERROR_INVARIANT
     );
+    /* O(1) runtime header guard catches pending/backend_page_owner mismatch and spawn header bounds. */
+    context->state = context->snapshot;
+    context->state.backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+    EXPECT_TRUE(
+        micros_vfs_handle_request(
+            &context->state, &selected, &context->fixture.io, &action
+        ) == MICROS_VFS_CORE_ERROR_ARGUMENT
+    );
+    context->state = context->snapshot;
+    context->state.spawn.phase = MICROS_VFS_SPAWN_IMAGE_PREPARED;
+    context->state.spawn.executable_size = MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1;
+    EXPECT_TRUE(
+        micros_vfs_handle_request(
+            &context->state, &selected, &context->fixture.io, &action
+        ) == MICROS_VFS_CORE_ERROR_ARGUMENT
+    );
     return true;
 }

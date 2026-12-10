@@ -257,9 +257,7 @@ static void splice_path_bytes(
             work_path[dst_tail + i] = work_path[tail_start + i];
         }
     }
-    for (size_t i = 0; i < insert_len; ++i) {
-        work_path[prefix_len + i] = insert[i];
-    }
+    vfs_copy_bytes(&work_path[prefix_len], insert, insert_len);
     work_path[dst_tail + tail_len] = 0;
 }
 
@@ -946,10 +944,7 @@ static enum extract_component_status extract_final_component(
     if (*name_length > MICROS_VFS_NAME_MAX) {
         return EXTRACT_COMPONENT_TOO_LONG;
     }
-    while (end != start) {
-        --end;
-        name[end - start] = state->client_page[end];
-    }
+    vfs_copy_bytes(name, &state->client_page[start], *name_length);
     name[*name_length] = 0;
     if (start == 0) {
         state->client_page[0] = '.';

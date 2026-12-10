@@ -23,10 +23,12 @@ Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md):
 - Production v0.1 (`Node Q`: `init`, `sh`, `echo`, `cat`, `ls`, `ps`) is
   unblocked immediately and fixes all seven B13 findings (`B13-F001` through
   `B13-F007`) directly.
-- Remaining unmerged B11-B12 baseline items (`VFS01`-`VFS05`, `LIFE01`-`LIFE02`)
-  and the `BASE01`, `STACK13`, and `RECERT01` acceptance-only barriers are
-  reclassified from v0.1 blockers to non-blocking backlog items (`TTY03` and
-  `RAM01`-`RAM05` are closed under [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md)).
+- Remaining unmerged B12 baseline items (`LIFE01`-`LIFE02`) and the `BASE01`,
+  `STACK13`, and `RECERT01` acceptance-only barriers are reclassified from
+  v0.1 blockers to non-blocking backlog items (`TTY03` and `RAM01`-`RAM05` are
+  closed under [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md),
+  and `VFS01`-`VFS05` are closed under
+  [ADR-0209](../adr/0209-vfs-hot-path-and-endpoint-indexing-closure.md)).
   Future work follows ADR-0147's single-PR, contract-first delivery model.
 
 ## Current correction progress

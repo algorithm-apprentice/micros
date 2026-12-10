@@ -184,6 +184,10 @@ static bool detach_processes_and_idempotence_are_exact(
     struct vfs_core_test_context *context
 )
 {
+    const size_t first_slot = first_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    const size_t second_slot = second_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
     enum micros_vfs_trusted_result result;
 
     EXPECT_TRUE(
@@ -194,7 +198,7 @@ static bool detach_processes_and_idempotence_are_exact(
             &result
         ) == MICROS_VFS_CORE_OK
         && result == MICROS_VFS_TRUSTED_OK
-        && context->state.processes[0].state
+        && context->state.processes[first_slot].state
             == MICROS_VFS_PROCESS_FREE
         && context->state.open_files[0].state
             == MICROS_VFS_OPEN_FILE_FREE
@@ -214,6 +218,8 @@ static bool detach_processes_and_idempotence_are_exact(
             &result
         ) == MICROS_VFS_CORE_OK
         && result == MICROS_VFS_TRUSTED_OK
+        && context->state.processes[second_slot].state
+            == MICROS_VFS_PROCESS_FREE
         && context->state.vnodes[0].local_reference_count == 1
         && micros_vfs_state_validate(&context->state)
             == MICROS_VFS_CORE_OK

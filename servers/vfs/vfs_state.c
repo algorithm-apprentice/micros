@@ -109,13 +109,61 @@ bool vfs_state_header_is_valid(const struct micros_vfs_state *state)
         if (
             state->vnodes[0].state != MICROS_VFS_VNODE_ACTIVE
             || !state->vnodes[0].mount_root
+            || !vfs_mode_is_directory(state->vnodes[0].mode)
             || state->vnodes[0].local_reference_count == 0
             || state->vnodes[0].backend_reference_count == 0
+            || (state->mfs_root && state->vnodes[0].backend_reference_count != 1)
+        ) {
+            return false;
+        }
+        switch (state->pending.state) {
+        case MICROS_VFS_PENDING_NONE:
+        case MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT:
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
+        case MICROS_VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE:
+#endif
+            if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
+                return false;
+            }
+            break;
+        case MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION:
+            if (state->backend_page_owner != MICROS_VFS_PAGE_TTY_READ) {
+                return false;
+            }
+            break;
+        case MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
+            if (state->backend_page_owner != MICROS_VFS_PAGE_TTY_WRITE) {
+                return false;
+            }
+            break;
+        default:
+            return false;
+        }
+        if (state->spawn.phase == MICROS_VFS_SPAWN_IDLE) {
+            if (
+                state->spawn.request_size != 0
+                || state->spawn.executable_size != 0
+                || state->spawn.executable_vnode != 0
+                || state->spawn.reserved1 != 0
+            ) {
+                return false;
+            }
+        } else if (
+            state->spawn.request_size < MICROS_SPAWN_REQUEST_SIZE_MIN
+            || state->spawn.request_size > MICROS_SPAWN_REQUEST_SIZE_MAX
+            || state->spawn.executable_size == 0
+            || state->spawn.executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
+            || !vfs_reference_is_valid(
+                state->spawn.executable_vnode,
+                MICROS_VFS_VNODE_CAPACITY
+            )
+            || state->spawn.reserved1 != 0
         ) {
             return false;
         }
     } else if (
-        state->backend_page_owner != MICROS_VFS_PAGE_FREE
+        state->vnodes[0].state != MICROS_VFS_VNODE_FREE
+        || state->backend_page_owner != MICROS_VFS_PAGE_FREE
         || state->pending.state != MICROS_VFS_PENDING_NONE
         || state->spawn.phase != MICROS_VFS_SPAWN_IDLE
     ) {
