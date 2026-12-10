@@ -1583,6 +1583,17 @@ set(
 )
 
 set(
+    MICROS_NET_CORE_SOURCES
+    servers/net/net_core.c
+    servers/net/net_eth_arp.c
+    servers/net/net_ipv4.c
+    servers/net/net_ipv6.c
+    servers/net/net_udp.c
+    servers/net/net_tcp.c
+    servers/net/net_dhcp.c
+)
+
+set(
     MICROS_SCHEDULER_QEMU_TEST_SOURCES
     kernel/tests/scheduler/scheduler_test.c
     kernel/tests/scheduler/scheduler_test_state.c
@@ -3715,6 +3726,16 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/net_control_test.c
     )
     add_executable(
+        net_core_test
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/net_core_test.c
+    )
+    add_executable(
+        net_model_test
+        ${MICROS_NET_CORE_SOURCES}
+        tests/host/net_model_test.c
+    )
+    add_executable(
         blk_core_test
         servers/blk/blk_core.c
         tests/host/blk_core_test.c
@@ -3802,6 +3823,8 @@ if(MICROS_BUILD_HOST_TESTS)
             grant_ext_test
             blk_control_test
             net_control_test
+            net_core_test
+            net_model_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -3872,6 +3895,8 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME grant-ext COMMAND grant_ext_test)
     add_test(NAME blk-control COMMAND blk_control_test)
     add_test(NAME net-control COMMAND net_control_test)
+    add_test(NAME net-core COMMAND net_core_test)
+    add_test(NAME net-model COMMAND net_model_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -3922,6 +3947,8 @@ if(MICROS_BUILD_HOST_TESTS)
         grant_ext_test
         blk_control_test
         net_control_test
+        net_core_test
+        net_model_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -3971,6 +3998,8 @@ if(MICROS_BUILD_HOST_TESTS)
         grant_ext_test
         blk_control_test
         net_control_test
+        net_core_test
+        net_model_test
         blk_core_test
         blk_model_test
         mfs_core_test
