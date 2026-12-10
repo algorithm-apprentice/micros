@@ -24,16 +24,17 @@ _Static_assert(ENOTSUP == MICROS_POSIX_ENOTSUP, "errno mismatch");
 _Static_assert(ATEXIT_MAX >= 32, "C17 requires ATEXIT_MAX >= 32");
 _Static_assert(sizeof(struct micros_application_client) == 4096, "client must be one page");
 
-/* Two dynamically mapped bounce clients: slot 0 for normal execution, slot 1 for signals. */
+/* Two dynamically mapped shared bounce clients (fallback & signals); worker threads get private pages. */
 static struct micros_application_client *crt_clients;
-static volatile sig_atomic_t crt_client_busy[2];
+static uint32_t crt_client_busy[2];
 char **environ;
 
 static int crt_errno_value;
 static volatile sig_atomic_t crt_signal_epoch;
-volatile sig_atomic_t *micros_posix_signal_epoch_slot = &crt_signal_epoch;
 static void (*crt_atexit_funcs[ATEXIT_MAX])(void);
 static size_t crt_atexit_count;
+static uint32_t crt_atexit_lock;
+static uint32_t crt_fork_stack_lock;
 void (*micros_posix_dlfcn_exit_hook)(void);
 void (*micros_posix_mman_exit_hook)(void);
 void (*micros_posix_time_atfork_child_hook)(void);
@@ -42,21 +43,76 @@ void (*micros_posix_aio_atfork_child_hook)(void);
 void (*micros_posix_stdio_atfork_child_hook)(void);
 const struct micros_posix_pthread_hooks *micros_posix_pthread_hooks;
 
+static void crt_spin_lock(uint32_t *lk)
+{
+    for (uint32_t spins = 0;;) {
+        uint32_t expected = 0U;
+
+        if (__atomic_compare_exchange_n(
+                lk, &expected, 1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+            )) {
+            return;
+        }
+        if (++spins >= 64U) {
+            spins = 0U;
+            (void)micros_runtime_thread_yield();
+        }
+    }
+}
+
+static void crt_spin_unlock(uint32_t *lk)
+{
+    __atomic_store_n(lk, 0U, __ATOMIC_RELEASE);
+}
+
+volatile sig_atomic_t *micros_posix_signal_epoch_location(void)
+{
+    if (
+        micros_posix_pthread_hooks != NULL
+        && micros_posix_pthread_hooks->signal_epoch_location != NULL
+    ) {
+        volatile sig_atomic_t *slot = micros_posix_pthread_hooks->signal_epoch_location();
+
+        if (slot != NULL) {
+            return slot;
+        }
+    }
+    return &crt_signal_epoch;
+}
+
 struct micros_application_client *micros_posix_acquire_client(int *slot_out)
 {
+    if (
+        micros_posix_pthread_hooks != NULL
+        && micros_posix_pthread_hooks->acquire_thread_client != NULL
+    ) {
+        struct micros_application_client *priv =
+            micros_posix_pthread_hooks->acquire_thread_client();
+
+        if (priv != NULL) {
+            *(volatile uint8_t *)&priv->page[0] = 0;
+            *slot_out = -2;
+            return priv;
+        }
+    }
     if (crt_clients == NULL) {
         *slot_out = -1;
         errno = ENOMEM;
         return NULL;
     }
-    for (int i = 0; i < 2; ++i) {
-        if (crt_client_busy[i] == 0) {
-            crt_client_busy[i] = 1;
-            __asm__ volatile("" ::: "memory");
-            *(volatile uint8_t *)&crt_clients[i].page[0] = 0;
-            *slot_out = i;
-            return &crt_clients[i];
+    for (uint32_t attempt = 0; attempt < 4096U; ++attempt) {
+        for (int i = 0; i < 2; ++i) {
+            uint32_t expected = 0U;
+
+            if (__atomic_compare_exchange_n(
+                    &crt_client_busy[i], &expected, 1U, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+                )) {
+                *(volatile uint8_t *)&crt_clients[i].page[0] = 0;
+                *slot_out = i;
+                return &crt_clients[i];
+            }
         }
+        (void)micros_runtime_thread_yield();
     }
     *slot_out = -1;
     errno = EBUSY;
@@ -65,10 +121,39 @@ struct micros_application_client *micros_posix_acquire_client(int *slot_out)
 
 void micros_posix_release_client(int slot)
 {
-    if (slot == 0 || slot == 1) {
-        __asm__ volatile("" ::: "memory");
-        crt_client_busy[slot] = 0;
+    if (slot == -2) {
+        if (
+            micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->release_thread_client != NULL
+        ) {
+            micros_posix_pthread_hooks->release_thread_client();
+        }
+        return;
     }
+    if (slot == 0 || slot == 1) {
+        __atomic_store_n(&crt_client_busy[slot], 0U, __ATOMIC_RELEASE);
+    }
+}
+
+void micros_posix_crt_atfork_prepare(void)
+{
+    crt_spin_lock(&crt_atexit_lock);
+    micros_posix_libc_atfork_prepare();
+}
+
+void micros_posix_crt_atfork_parent(void)
+{
+    micros_posix_libc_atfork_parent();
+    crt_spin_unlock(&crt_atexit_lock);
+}
+
+void micros_posix_crt_atfork_child(void)
+{
+    __atomic_store_n(&crt_client_busy[0], 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&crt_client_busy[1], 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&crt_atexit_lock, 0U, __ATOMIC_RELAXED);
+    __atomic_store_n(&crt_fork_stack_lock, 0U, __ATOMIC_RELAXED);
+    micros_posix_libc_atfork_child();
 }
 
 bool micros_posix_check_path(const char *path)
@@ -170,20 +255,30 @@ int micros_posix_fail_vm(
 
 int atexit(void (*func)(void))
 {
-    if (func == NULL || crt_atexit_count >= ATEXIT_MAX) {
+    int rc = 0;
+
+    if (func == NULL) {
         return -1;
     }
-    crt_atexit_funcs[crt_atexit_count++] = func;
-    return 0;
+    crt_spin_lock(&crt_atexit_lock);
+    if (crt_atexit_count >= ATEXIT_MAX) {
+        rc = -1;
+    } else {
+        crt_atexit_funcs[crt_atexit_count++] = func;
+    }
+    crt_spin_unlock(&crt_atexit_lock);
+    return rc;
 }
 
 _Noreturn void _exit(int status)
 {
+    (void)micros_runtime_thread_terminate_siblings();
     micros_application_exit((int32_t)status);
 }
 
 _Noreturn void _Exit(int status)
 {
+    (void)micros_runtime_thread_terminate_siblings();
     micros_application_exit((int32_t)status);
 }
 
@@ -265,9 +360,14 @@ enum micros_application_client_error micros_posix_fork_call(
         && (cur_sp < (uintptr_t)MICROS_APPLICATION_STACK_BASE
             || cur_sp > (uintptr_t)MICROS_APPLICATION_STACK_TOP)
     ) {
-        return (enum micros_application_client_error)micros_posix_call_on_stack(
+        enum micros_application_client_error err;
+
+        crt_spin_lock(&crt_fork_stack_lock);
+        err = (enum micros_application_client_error)micros_posix_call_on_stack(
             crt_static_fork_sp, crt_fork_trampoline, out
         );
+        crt_spin_unlock(&crt_fork_stack_lock);
+        return err;
     }
     return micros_application_fork(out);
 }

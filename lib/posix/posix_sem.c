@@ -70,8 +70,14 @@ int sem_trywait(sem_t *sem)
 
 int sem_post(sem_t *sem)
 {
-    int rc = micros_posix_sem_post_state(sem_state_ptr(sem));
+    struct micros_posix_sem_state *s = sem_state_ptr(sem);
+    int rc = micros_posix_sem_post_state(s);
 
+    if (rc == 0 && __atomic_load_n(&s->waiters, __ATOMIC_SEQ_CST) > 0U) {
+        uint32_t flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+
+        (void)micros_runtime_futex_wake((const uint32_t *)&s->value, 1U, flags, NULL);
+    }
     return rc == 0 ? 0 : micros_posix_set_errno(rc);
 }
 
@@ -107,6 +113,11 @@ static int sem_wait_core(
     }
     __atomic_fetch_add(&s->waiters, 1U, __ATOMIC_ACQ_REL);
     for (;;) {
+        uint64_t timeout_ns = 0U;
+        uint32_t flags;
+        micros_runtime_result_t fres;
+
+        micros_posix_testcancel_if_active();
         rc = micros_posix_sem_trywait_state(s);
         if (rc == 0) {
             __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
@@ -116,10 +127,57 @@ static int sem_wait_core(
             __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
             return micros_posix_set_errno(rc);
         }
-        int werr = micros_posix_timed_wait_step(clock_id, has_timeout, abstime, epoch);
-        if (werr != 0) {
+        if (micros_posix_signal_epoch != epoch) {
             __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
-            return micros_posix_fail_wait(werr);
+            return micros_posix_set_errno(EINTR);
+        }
+        if (has_timeout) {
+            struct timespec now;
+
+            if (clock_gettime(clock_id, &now) != 0) {
+                int err = errno;
+
+                __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+                return micros_posix_set_errno(err);
+            }
+            if (now.tv_sec > abstime->tv_sec
+                || (now.tv_sec == abstime->tv_sec && now.tv_nsec >= abstime->tv_nsec)) {
+                __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+                return micros_posix_set_errno(ETIMEDOUT);
+            }
+            uint64_t dsec = (uint64_t)abstime->tv_sec - (uint64_t)now.tv_sec;
+            int64_t dnsec = abstime->tv_nsec - now.tv_nsec;
+
+            if (dnsec < 0) {
+                --dsec;
+                dnsec += 1000000000L;
+            }
+            timeout_ns = dsec > (UINT64_MAX / UINT64_C(1000000000)) - 1U
+                ? UINT64_MAX
+                : dsec * UINT64_C(1000000000) + (uint64_t)dnsec;
+            if (timeout_ns == 0U) {
+                timeout_ns = 1U;
+            }
+        }
+        flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+        fres = micros_runtime_futex_wait((const uint32_t *)&s->value, 0U, timeout_ns, flags);
+        if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->cancel_pending()) {
+            __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+            micros_posix_testcancel_if_active();
+        }
+        if (micros_posix_signal_epoch != epoch) {
+            __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+            return micros_posix_set_errno(EINTR);
+        }
+        if (fres == MICROS_SYSCALL_ABI_TIMED_OUT && has_timeout) {
+            struct timespec now;
+
+            if (clock_gettime(clock_id, &now) == 0
+                && (now.tv_sec > abstime->tv_sec
+                    || (now.tv_sec == abstime->tv_sec && now.tv_nsec >= abstime->tv_nsec))) {
+                __atomic_fetch_sub(&s->waiters, 1U, __ATOMIC_ACQ_REL);
+                return micros_posix_set_errno(ETIMEDOUT);
+            }
         }
     }
 }

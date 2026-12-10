@@ -128,7 +128,7 @@ static uint8_t plc_cat_bit(int category)
 
 uint8_t micros_posix_locale_mask(void)
 {
-    struct plc_thread_slot *slots = plc_thread_slots;
+    struct plc_thread_slot *slots = __atomic_load_n(&plc_thread_slots, __ATOMIC_ACQUIRE);
 
     if (slots != NULL) {
         const struct micros_posix_pthread_hooks *h = micros_posix_pthread_hooks;
@@ -301,17 +301,29 @@ locale_t uselocale(locale_t newloc)
         errno = EINVAL;
         return (locale_t)0;
     }
-    if (plc_thread_slots == NULL) {
-        plc_thread_slots = (struct plc_thread_slot *)calloc(
-            PTHREAD_THREADS_MAX, sizeof(*plc_thread_slots)
+    struct plc_thread_slot *slots = __atomic_load_n(&plc_thread_slots, __ATOMIC_ACQUIRE);
+
+    if (slots == NULL) {
+        struct plc_thread_slot *fresh = (struct plc_thread_slot *)calloc(
+            PTHREAD_THREADS_MAX, sizeof(*fresh)
         );
-        if (plc_thread_slots == NULL) {
+        struct plc_thread_slot *expected = NULL;
+
+        if (fresh == NULL) {
             errno = ENOMEM;
             return (locale_t)0;
         }
+        if (!__atomic_compare_exchange_n(
+                &plc_thread_slots, &expected, fresh, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE
+            )) {
+            free(fresh);
+            slots = expected;
+        } else {
+            slots = fresh;
+        }
     }
-    plc_thread_slots[slot].key = key;
-    plc_thread_slots[slot].loc = newloc;
+    slots[slot].key = key;
+    slots[slot].loc = newloc;
     return prev;
 }
 

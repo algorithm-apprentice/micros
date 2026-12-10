@@ -11,11 +11,15 @@
 #include "lib/posix/posix_core.h"
 #include "micros/application_client.h"
 #include "micros/application_runtime.h"
+#include "micros/runtime.h"
 
 struct __micros_pthread_cleanup_node;
 
 struct micros_posix_pthread_hooks {
     int *(*errno_location)(void);
+    volatile sig_atomic_t *(*signal_epoch_location)(void);
+    struct micros_application_client *(*acquire_thread_client)(void);
+    void (*release_thread_client)(void);
     void (*testcancel)(void);
     int (*wait_step_hook)(
         clockid_t clock_id,
@@ -33,6 +37,7 @@ struct micros_posix_pthread_hooks {
     void (*atfork_parent)(void);
     void (*atfork_child)(bool run_handlers);
     int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
+    bool (*sig_accept_or_forward)(int signo);
     sigset_t (*sigpending_hook)(void);
     int (*sigwait_hook)(
         sigset_t wait_set,
@@ -51,8 +56,16 @@ struct micros_posix_pthread_hooks {
 };
 
 extern struct micros_posix_allocator micros_posix_heap;
-extern volatile sig_atomic_t *micros_posix_signal_epoch_slot;
-#define micros_posix_signal_epoch (*micros_posix_signal_epoch_slot)
+volatile sig_atomic_t *micros_posix_signal_epoch_location(void);
+#define micros_posix_signal_epoch (*micros_posix_signal_epoch_location())
+void micros_posix_heap_lock(void);
+void micros_posix_heap_unlock(void);
+void micros_posix_crt_atfork_prepare(void);
+void micros_posix_crt_atfork_parent(void);
+void micros_posix_crt_atfork_child(void);
+void micros_posix_libc_atfork_prepare(void);
+void micros_posix_libc_atfork_parent(void);
+void micros_posix_libc_atfork_child(void);
 extern void (*micros_posix_dlfcn_exit_hook)(void);
 extern void (*micros_posix_mman_exit_hook)(void);
 extern void (*micros_posix_time_atfork_child_hook)(void);

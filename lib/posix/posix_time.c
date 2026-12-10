@@ -855,22 +855,27 @@ static void tim_tz_lock(void)
     uint64_t self = tim_self_owner();
 
     micros_posix_time_atfork_child_hook = tim_atfork_child;
-    while (tim_tz_lock_owner != 0 && tim_tz_lock_owner != self) {
-        if (
-            micros_posix_pthread_hooks != NULL
-            && micros_posix_pthread_hooks->wait_step_hook != NULL
-        ) {
-            (void)micros_posix_pthread_hooks->wait_step_hook(CLOCK_MONOTONIC, false, NULL);
-        } else {
-            break;
+    if (__atomic_load_n(&tim_tz_lock_owner, __ATOMIC_RELAXED) == self) {
+        return;
+    }
+    for (uint32_t spins = 0;;) {
+        uint64_t expected = 0U;
+
+        if (__atomic_compare_exchange_n(
+                &tim_tz_lock_owner, &expected, self, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED
+            )) {
+            return;
+        }
+        if (++spins >= 64U) {
+            spins = 0U;
+            (void)micros_runtime_thread_yield();
         }
     }
-    tim_tz_lock_owner = self;
 }
 
 static void tim_tz_unlock(void)
 {
-    tim_tz_lock_owner = 0;
+    __atomic_store_n(&tim_tz_lock_owner, 0U, __ATOMIC_RELEASE);
 }
 
 static void tim_refresh_tz_locked(bool force)

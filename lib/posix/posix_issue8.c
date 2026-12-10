@@ -506,7 +506,9 @@ void *aligned_alloc(size_t alignment, size_t size)
         errno = EINVAL;
         return NULL;
     }
+    micros_posix_heap_lock();
     p = micros_posix_alloc_aligned(&micros_posix_heap, alignment, size);
+    micros_posix_heap_unlock();
     if (p == NULL) {
         errno = ENOMEM;
     }
@@ -520,7 +522,9 @@ int posix_memalign(void **memptr, size_t alignment, size_t size)
     if (memptr == NULL || alignment < sizeof(void *) || (alignment & (alignment - 1U)) != 0) {
         return EINVAL;
     }
+    micros_posix_heap_lock();
     p = micros_posix_alloc_aligned(&micros_posix_heap, alignment, size);
+    micros_posix_heap_unlock();
     if (p == NULL) {
         return ENOMEM;
     }

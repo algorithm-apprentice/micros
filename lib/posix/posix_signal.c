@@ -52,7 +52,7 @@ bool micros_posix_signal_dispatch_user(int signum)
         (void)micros_posix_pthread_hooks->sigmask_hook(SIG_BLOCK, &block_mask, &old_mask, false);
     }
     {
-        volatile sig_atomic_t *ep = micros_posix_signal_epoch_slot;
+        volatile sig_atomic_t *ep = micros_posix_signal_epoch_location();
         sig_atomic_t cur = *ep;
 
         *ep = cur == INT_MAX ? 0 : cur + 1;
@@ -77,10 +77,18 @@ static void sig_dispatch_trampoline(uint32_t signo, struct micros_signal_frame *
     int saved_errno = errno;
 
     if (signo >= 1U && signo < NSIG) {
+        if (
+            micros_posix_pthread_hooks != NULL
+            && micros_posix_pthread_hooks->sig_accept_or_forward != NULL
+            && !micros_posix_pthread_hooks->sig_accept_or_forward((int)signo)
+        ) {
+            errno = saved_errno;
+            return;
+        }
         struct sig_handler_slot slot = sig_table[signo];
 
         {
-        volatile sig_atomic_t *ep = micros_posix_signal_epoch_slot;
+        volatile sig_atomic_t *ep = micros_posix_signal_epoch_location();
         sig_atomic_t cur = *ep;
 
         *ep = cur == INT_MAX ? 0 : cur + 1;
