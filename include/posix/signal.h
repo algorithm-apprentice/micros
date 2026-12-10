@@ -36,6 +36,7 @@ typedef uint64_t sigset_t;
 #define SIGRTMIN 32
 #define SIGRTMAX 63
 #define NSIG 64
+#define SIG2STR_MAX 32
 
 #define SIG_DFL ((void (*)(int))0)
 #define SIG_IGN ((void (*)(int))1)
@@ -128,5 +129,7 @@ int killpg(pid_t pgrp, int sig);
 int raise(int sig);
 int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict oldset);
 int pthread_kill(pthread_t thread, int sig);
+int sig2str(int signum, char *str);
+int str2sig(const char *restrict str, int *restrict pnum);
 
 #endif

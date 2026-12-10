@@ -176,12 +176,13 @@ static void ps_swap_bytes(uint8_t *a, uint8_t *b, size_t size)
     }
 }
 
-static void ps_sift_down(
+static void ps_sift_down_r(
     uint8_t *arr,
     size_t start,
     size_t end,
     size_t size,
-    int (*compar)(const void *, const void *)
+    int (*compar)(const void *, const void *, void *),
+    void *arg
 )
 {
     size_t root = start;
@@ -190,10 +191,10 @@ static void ps_sift_down(
         size_t child = root * 2U + 1U;
         size_t swap_idx = root;
 
-        if (compar(arr + swap_idx * size, arr + child * size) < 0) {
+        if (compar(arr + swap_idx * size, arr + child * size, arg) < 0) {
             swap_idx = child;
         }
-        if (child + 1U <= end && compar(arr + swap_idx * size, arr + (child + 1U) * size) < 0) {
+        if (child + 1U <= end && compar(arr + swap_idx * size, arr + (child + 1U) * size, arg) < 0) {
             swap_idx = child + 1U;
         }
         if (swap_idx == root) {
@@ -204,12 +205,13 @@ static void ps_sift_down(
     }
 }
 
-/* Iterative O(n log n) heapsort with O(1) stack space. */
-void micros_posix_qsort(
+/* Iterative O(n log n) heapsort with O(1) stack space and user context. */
+void micros_posix_qsort_r(
     void *base,
     size_t nmemb,
     size_t size,
-    int (*compar)(const void *, const void *)
+    int (*compar)(const void *, const void *, void *),
+    void *arg
 )
 {
     uint8_t *arr = (uint8_t *)base;
@@ -218,12 +220,33 @@ void micros_posix_qsort(
         return;
     }
     for (size_t i = nmemb / 2U; i > 0; --i) {
-        ps_sift_down(arr, i - 1U, nmemb - 1U, size, compar);
+        ps_sift_down_r(arr, i - 1U, nmemb - 1U, size, compar, arg);
     }
     for (size_t end = nmemb - 1U; end > 0; --end) {
         ps_swap_bytes(arr, arr + end * size, size);
-        ps_sift_down(arr, 0, end - 1U, size, compar);
+        ps_sift_down_r(arr, 0, end - 1U, size, compar, arg);
     }
+}
+
+static int ps_qsort_adapt(const void *a, const void *b, void *ctx)
+{
+    int (*compar)(const void *, const void *) = *(int (**)(const void *, const void *))ctx;
+
+    return compar(a, b);
+}
+
+/* Iterative O(n log n) heapsort with O(1) stack space. */
+void micros_posix_qsort(
+    void *base,
+    size_t nmemb,
+    size_t size,
+    int (*compar)(const void *, const void *)
+)
+{
+    if (compar == NULL) {
+        return;
+    }
+    micros_posix_qsort_r(base, nmemb, size, ps_qsort_adapt, (void *)&compar);
 }
 
 void *micros_posix_bsearch(

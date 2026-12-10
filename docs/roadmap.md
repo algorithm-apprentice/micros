@@ -325,15 +325,29 @@ extended `STAT`/`FSTAT`, `fchdir()`, and atomic flag creation (`pipe2`,
 jumps (`<setjmp.h>`: `setjmp`, `longjmp`, `sigsetjmp`, `siglongjmp`) and shell
 word expansion (`<wordexp.h>`: `wordexp`, `wordfree`)
 ([ADR-0199](adr/0199-nonlocal-jumps-and-word-expansion.md), `posix-wordexp`,
-`test-qemu-rt-signals`); and closed `NYI-12` with the complete ISO C17 /
+`test-qemu-rt-signals`); closed `NYI-12` with the complete ISO C17 /
 POSIX.1-2024 `<stdio.h>` family (`scanf`/`fscanf`/`sscanf`/`v*scanf` with
 `%m`, wide conversions, and `%n$`, `getline`/`getdelim`, `asprintf`/`vasprintf`,
 `printf %n`, `freopen`, `tmpfile`/`tmpnam`, `ctermid`, `fgetpos`/`fsetpos`,
-`fmemopen`/`open_memstream`, and `L_ctermid`/`L_tmpnam`/`TMP_MAX`) while
-keeping `SOM-28: subprofile_verified` and tracking the sole remaining mandatory
-Base row `NYI-13`
+`fmemopen`/`open_memstream`, and `L_ctermid`/`L_tmpnam`/`TMP_MAX`)
 ([ADR-0200](adr/0200-complete-posix-stdio-scanf-memstreams.md), `posix-scanf`,
-`test-qemu-posix-libc`).
+`test-qemu-posix-libc`, `test-qemu-math`); and closed `NYI-13` with the
+remaining audited Issue 8 Base headers (`<endian.h>`, `<sys/endian.h>`,
+`<uchar.h>`, `<nl_types.h>`, `<monetary.h>`, `<net/if.h>`, `<tar.h>`,
+`<cpio.h>`, `<tgmath.h>`, complete `<inttypes.h>` `PRI*`/`SCN*` macros, and
+compile-time `-D__STDC_NO_COMPLEX__=1 -D__STDC_NO_THREADS__=1`) and libc
+utilities (`realpath`, `mkstemp`/`mkostemp`/`mkdtemp`, `confstr`, `getentropy`,
+`strlcpy`/`strlcat`, `memmem`, `stpcpy`/`stpncpy`, `strsignal`,
+`sig2str`/`str2sig`, `memccpy`, `strcoll`/`strxfrm`/`*_l`, `reallocarray`,
+`qsort_r`, `posix_memalign`/`aligned_alloc`, `lldiv`,
+`at_quick_exit`/`quick_exit`, `secure_getenv`,
+`imaxabs`/`imaxdiv`/`wcstoimax`/`wcstoumax`, `alphasort`/`scandir`,
+`<ctype.h>`/`<strings.h>` `*_l`), while honestly retaining
+`SOM-28: subprofile_verified` and tracking the final audited mandatory Issue 8
+Base gaps `NYI-14`..`NYI-16` per
+[ADR-0081](adr/0081-complete-posix-compatible-system-goal.md)
+([ADR-0201](adr/0201-posix-2024-issue8-headers-utilities-and-complete-conformance.md),
+`posix-issue8`, `test-qemu-math`).
 
 | Area | Current boundary | Detailed owner |
 | --- | --- | --- |
@@ -342,7 +356,7 @@ Base row `NYI-13`
 | Production init, shell and commands (v0.1) | Implemented and passing (`test-qemu-shell`), with all seven B13 findings fixed (`micros_bounded_sort`, alias-safe stage-once `write_all`, streaming `echo`, adjacent-dup `ls`, binary parent lookup `ps`, non-quadratic PM snapshot) | [Node-Q contract](architecture/init-shell.md) |
 | Contract-first verification | ADR-0147 retired brittle lexical-offset source rewriting, frozen file-list layout locks, and the custom Python stack prover; compiler-native `-Wframe-larger-than` protects target stack bounds | [ADR-0147](adr/0147-pragmatic-delivery-and-v0-1-unblocking.md) |
 | Remaining MINIX baseline items | Non-blocking post-v0.1 backlog under ADR-0147; addressed opportunistically when touching subsystems | [Correction register](research/minix-complete-baseline-findings-and-correction-dag.md#current-correction-progress) |
-| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 57 `include/posix/` headers, 23 System Interfaces families, 24 complete Option Groups (zero `subprofile_gaps`), 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)..[ADR-0200](adr/0200-complete-posix-stdio-scanf-memstreams.md)); full ADR-0081 complete-POSIX exit awaits closing `NYI-13` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
+| Resilient control plane, storage and POSIX | Milestones 7-10 (`SOM-01`..`SOM-27`) complete and Milestone 11 subprofile baseline verified (`SOM-28: subprofile_verified`): `DS`/`SCHED`/`RS`/`IRQ`, `BLK`/`MFS`/`MFS root`, all 66 `include/posix/` headers, 24 System Interfaces families, 24 complete Option Groups (zero `subprofile_gaps`), 5 pure-POSIX shell/utility suites (`/bin/sh`, `/bin/putils`, `/bin/xutils`, `/bin/butils`, `/bin/lutils`) plus `/bin/ps`, and the machine-audited [POSIX.1-2024 capability matrix](conformance/posix-2024-capability-matrix.md) with dual-target unchanged workload (`posix-conformance-workload`, `test-qemu-posix-conformance`, [ADR-0188](adr/0188-posix-2024-conformance-matrix-and-workload-gate.md)..[ADR-0201](adr/0201-posix-2024-issue8-headers-utilities-and-complete-conformance.md)); full ADR-0081 complete-POSIX exit awaits closing `NYI-14`..`NYI-16` | [Capability matrix](conformance/posix-2024-capability-matrix.md) and [Staged omissions](research/posix-staged-omission-manifest.md) |
 
 Milestone checklists below are acceptance requirements, not claims that a
 milestone is complete because code or a design exists. Exact historical

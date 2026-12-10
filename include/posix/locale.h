@@ -19,7 +19,10 @@
 #define LC_MESSAGES_MASK (1 << 5)
 #define LC_ALL_MASK (LC_COLLATE_MASK | LC_CTYPE_MASK | LC_MONETARY_MASK | LC_NUMERIC_MASK | LC_TIME_MASK | LC_MESSAGES_MASK)
 
+#ifndef _MICROS_LOCALE_T_DEFINED
+#define _MICROS_LOCALE_T_DEFINED
 typedef struct __micros_locale *locale_t;
+#endif
 #define LC_GLOBAL_LOCALE ((locale_t)-1)
 
 struct lconv {

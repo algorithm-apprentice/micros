@@ -225,9 +225,13 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _PC_CHOWN_RESTRICTED 7
 #define _PC_NO_TRUNC 8
 
+#define _CS_PATH 1
+
 long sysconf(int name);
 long pathconf(const char *path, int name);
 long fpathconf(int fd, int name);
+size_t confstr(int name, char *buf, size_t len);
 int gethostname(char *name, size_t namelen);
+int getentropy(void *buffer, size_t length);
 
 #endif

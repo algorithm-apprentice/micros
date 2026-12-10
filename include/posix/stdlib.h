@@ -20,15 +20,25 @@ typedef struct {
     long rem;
 } ldiv_t;
 
+typedef struct {
+    long long quot;
+    long long rem;
+} lldiv_t;
+
 void *malloc(size_t size);
 void *calloc(size_t nmemb, size_t size);
 void *realloc(void *ptr, size_t size);
+void *reallocarray(void *ptr, size_t nelem, size_t elsize);
+void *aligned_alloc(size_t alignment, size_t size);
+int posix_memalign(void **memptr, size_t alignment, size_t size);
 void free(void *ptr);
 
 _Noreturn void abort(void);
 _Noreturn void exit(int status);
 _Noreturn void _Exit(int status);
+_Noreturn void quick_exit(int status);
 int atexit(void (*func)(void));
+int at_quick_exit(void (*func)(void));
 
 int atoi(const char *nptr);
 long atol(const char *nptr);
@@ -47,12 +57,20 @@ long labs(long x);
 long long llabs(long long x);
 div_t div(int numer, int denom);
 ldiv_t ldiv(long numer, long denom);
+lldiv_t lldiv(long long numer, long long denom);
 
 void qsort(
     void *base,
     size_t nmemb,
     size_t size,
     int (*compar)(const void *, const void *)
+);
+void qsort_r(
+    void *base,
+    size_t nel,
+    size_t width,
+    int (*compar)(const void *, const void *, void *),
+    void *arg
 );
 void *bsearch(
     const void *key,
@@ -63,9 +81,15 @@ void *bsearch(
 );
 
 char *getenv(const char *name);
+char *secure_getenv(const char *name);
 int setenv(const char *name, const char *value, int overwrite);
 int unsetenv(const char *name);
 int putenv(char *string);
+
+char *realpath(const char *restrict file_name, char *restrict resolved_name);
+int mkstemp(char *template);
+int mkostemp(char *template, int flags);
+char *mkdtemp(char *template);
 
 int rand(void);
 int rand_r(unsigned int *seed);
