@@ -15,6 +15,10 @@
 
 #define MICROS_NET_SERVICE_DATA_MAGIC UINT64_C(0x4e45545352560001)
 
+#ifndef MICROS_NET_CONFIGURED_SERVICE_ID
+#define MICROS_NET_CONFIGURED_SERVICE_ID MICROS_NET_SERVICE_ID
+#endif
+
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
 static volatile uint64_t net_service_data = MICROS_NET_SERVICE_DATA_MAGIC;
@@ -81,10 +85,10 @@ static bool net_svc_validate_config(micros_endpoint_t *vfs_ep_out)
         net_service_data != MICROS_NET_SERVICE_DATA_MAGIC
         || micros_bootstrap_service_config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version != MICROS_BOOTSTRAP_MANIFEST_VERSION
-        || micros_bootstrap_service_config.service_id != MICROS_NET_SERVICE_ID
+        || micros_bootstrap_service_config.service_id != MICROS_NET_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.launcher_endpoint == 0U
         || micros_bootstrap_service_config.self_endpoint == 0U
-        || micros_bootstrap_service_config.service_count != MICROS_NET_SERVICE_ID
+        || micros_bootstrap_service_config.service_count != MICROS_NET_CONFIGURED_SERVICE_ID
     ) {
         return false;
     }
@@ -107,7 +111,7 @@ static bool net_svc_send_ready(void)
     net_zero(&msg, sizeof(msg));
     msg.type = MICROS_BOOTSTRAP_MESSAGE_READY;
     net_svc_wr32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
-    net_svc_wr32_le(&msg.payload[4], MICROS_NET_SERVICE_ID);
+    net_svc_wr32_le(&msg.payload[4], MICROS_NET_CONFIGURED_SERVICE_ID);
     net_svc_wr32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     net_svc_wr32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
@@ -116,7 +120,7 @@ static bool net_svc_send_ready(void)
         && msg.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
         && msg.reply_token == 0U
         && net_svc_rd32_le(&msg.payload[0]) == MICROS_BOOTSTRAP_MANIFEST_VERSION
-        && net_svc_rd32_le(&msg.payload[4]) == MICROS_NET_SERVICE_ID
+        && net_svc_rd32_le(&msg.payload[4]) == MICROS_NET_CONFIGURED_SERVICE_ID
         && net_svc_rd32_le(&msg.payload[8]) == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && net_svc_rd32_le(&msg.payload[12]) == 0U
         && net_svc_rd32_le(&msg.payload[16]) == micros_bootstrap_service_config.self_endpoint

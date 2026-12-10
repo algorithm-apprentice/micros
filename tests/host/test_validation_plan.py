@@ -370,6 +370,7 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-sysinfo",
                         "test-qemu-smp",
                         "test-qemu-net",
+                        "test-qemu-os-full",
                         "test-qemu-posix-libc",
                         "test-qemu-posix-shell",
                         "test-qemu-posix-utils",
@@ -1177,6 +1178,7 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-sysinfo": "tests/qemu/sysinfo_probe.c",
             "test-qemu-smp": "tests/qemu/smp_probe.c",
             "test-qemu-net": "tests/qemu/net_probe.c",
+            "test-qemu-os-full": "tests/qemu/os_full_probe.c",
             "test-qemu-posix-libc": "tests/qemu/posix_libc_probe.c",
             "test-qemu-posix-shell": "tests/qemu/posix_shell_unlink.c",
             "test-qemu-posix-utils": "user/posix_utils/pu_main.c",
@@ -1205,17 +1207,17 @@ class ValidationPlanTests(unittest.TestCase):
 
     def test_mfs_production_and_block_backend_select_recovery_gate(self):
         self.assertEqual(
-            ["test-qemu-mfs", "test-qemu-mfs-root"],
+            ["test-qemu-mfs", "test-qemu-mfs-root", "test-qemu-os-full"],
             validation_plan.affected_workflows(["servers/mfs/mfs_storage.c"]),
         )
         self.assertEqual(
-            ["build-mfs-service-image", "build-mfs-root-image"],
+            ["build-mfs-service-image", "build-mfs-root-image", "build-os-full-image"],
             validation_plan.affected_image_workflows(["servers/mfs/mfs_storage.c"]),
         )
         for path in ("servers/blk/blk_core.c", "tools/run_qemu_blk_reboot.py"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root"],
+                    ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root", "test-qemu-os-full"],
                     validation_plan.affected_workflows([path]),
                 )
 

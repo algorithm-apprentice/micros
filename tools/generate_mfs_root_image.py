@@ -12,7 +12,9 @@ import tempfile
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tools import check_application_elf
 from tools import generate_ramfs_seed as ramfs_seed
+from tools.user_elf_parse import load_elf
 
 
 BLOCK_SIZE = 4096
@@ -88,9 +90,62 @@ def seed_nodes(seed):
     return nodes
 
 
-def build_image(seed):
-    nodes = seed_nodes(seed)
-    disk = bytearray(DISK_BLOCKS * BLOCK_SIZE)
+def _merge_extra_nodes(nodes, extra_entries):
+    nodes = list(nodes)
+    paths = [""] * len(nodes)
+    path_to_index = {"": 0}
+    for index in range(1, len(nodes)):
+        parent, name, _, _, _ = nodes[index]
+        parent_path = paths[parent]
+        full = f"{parent_path}/{name.decode('ascii')}"
+        paths[index] = full
+        path_to_index[full] = index
+
+    def ensure_dir(dir_path):
+        if dir_path in path_to_index:
+            idx = path_to_index[dir_path]
+            if not nodes[idx][4]:
+                raise ValueError(f"path component is not a directory: {dir_path}")
+            return idx
+        parent_path, _, leaf = dir_path.rpartition("/")
+        parent_idx = ensure_dir(parent_path)
+        name_bytes = leaf.encode("ascii")
+        if not name_bytes or len(name_bytes) > NAME_MAX or name_bytes in (b".", b".."):
+            raise ValueError(f"invalid directory component: {dir_path}")
+        idx = len(nodes)
+        nodes.append((parent_idx, name_bytes, 0o40755, b"", True))
+        paths.append(dir_path)
+        path_to_index[dir_path] = idx
+        return idx
+
+    for guest_path, mode, data, is_dir in extra_entries:
+        if not guest_path.startswith("/") or "//" in guest_path or guest_path == "/":
+            raise ValueError(f"invalid guest path: {guest_path}")
+        clean = guest_path.rstrip("/")
+        if is_dir:
+            ensure_dir(clean)
+            continue
+        if clean in path_to_index:
+            raise ValueError(f"duplicate guest path: {clean}")
+        parent_path, _, leaf = clean.rpartition("/")
+        parent_idx = ensure_dir(parent_path)
+        name_bytes = leaf.encode("ascii")
+        if not name_bytes or len(name_bytes) > NAME_MAX or name_bytes in (b".", b".."):
+            raise ValueError(f"invalid file name: {clean}")
+        idx = len(nodes)
+        nodes.append((parent_idx, name_bytes, mode, data, False))
+        paths.append(clean)
+        path_to_index[clean] = idx
+    if len(nodes) >= INODE_COUNT:
+        raise ValueError("MFS root image exceeds inode capacity")
+    return nodes
+
+
+def build_image(seed, *, extra_entries=(), disk_blocks=DISK_BLOCKS):
+    if not 24 <= disk_blocks <= 32768:
+        raise ValueError("MFS disk blocks outside valid range")
+    nodes = _merge_extra_nodes(seed_nodes(seed), extra_entries)
+    disk = bytearray(disk_blocks * BLOCK_SIZE)
     next_block = FIRST_DATA
     children = [[] for _ in nodes]
 
@@ -99,7 +154,7 @@ def build_image(seed):
 
     def allocate(content):
         nonlocal next_block
-        if next_block >= DISK_BLOCKS - JOURNAL_BLOCKS:
+        if next_block >= disk_blocks - JOURNAL_BLOCKS:
             raise ValueError("root image exceeds its disk budget")
         block = next_block
         next_block += 1
@@ -111,7 +166,7 @@ def build_image(seed):
     for index, (parent, name, _, _, directory) in enumerate(nodes[1:], 2):
         children[parent].append((index, name, directory))
     mark(INODE_MAP, 0)
-    for block in (*range(FIRST_DATA), *range(DISK_BLOCKS - JOURNAL_BLOCKS, DISK_BLOCKS)):
+    for block in (*range(FIRST_DATA), *range(disk_blocks - JOURNAL_BLOCKS, disk_blocks)):
         mark(ZONE_MAP, block)
     for ino, (parent, _, mode, data, directory) in enumerate(nodes, 1):
         links = 1
@@ -128,19 +183,51 @@ def build_image(seed):
         mark(INODE_MAP, ino)
         INODE.pack_into(disk, INODE_TABLE * BLOCK_SIZE + ino * INODE.size,
                         mode, 1, 0, 0, links, 0, len(data), 0, 0, 0, *direct, indirect_block, *([0] * 9))
-    struct.pack_into("<10I2Q", disk, 0, 0x3153464D, 1, BLOCK_SIZE, DISK_BLOCKS,
+    struct.pack_into("<10I2Q", disk, 0, 0x3153464D, 1, BLOCK_SIZE, disk_blocks,
                      INODE_COUNT, INODE_MAP, ZONE_MAP, INODE_TABLE, FIRST_DATA, 1, 0, 1)
     struct.pack_into("<Q", disk, BLOCK_SIZE - 8, checksum(disk[:BLOCK_SIZE - 8]))
     return disk
+
+
+def _parse_extra_entries(args):
+    entries = []
+    for path in args.add_dir:
+        entries.append((path, 0o40755, b"", True))
+    for spec in args.add_elf:
+        guest_path, sep, host_str = spec.partition("=")
+        if not sep or not guest_path or not host_str:
+            raise ValueError(f"invalid --add-elf specification: {spec}")
+        host_path = Path(host_str)
+        image = load_elf(host_path)
+        errors = check_application_elf.validate_elf(image)
+        if errors:
+            raise ValueError(f"{guest_path}: " + "; ".join(errors))
+        entries.append((guest_path, 0o100755, host_path.read_bytes(), False))
+    for spec in args.add_text:
+        guest_path, sep, text = spec.partition("=")
+        if not sep or not guest_path:
+            raise ValueError(f"invalid --add-text specification: {spec}")
+        data = text.replace("\\n", "\n").encode("ascii")
+        entries.append((guest_path, 0o100644, data, False))
+    return entries
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--disk-blocks", type=int, default=DISK_BLOCKS)
+    parser.add_argument("--add-dir", action="append", default=[])
+    parser.add_argument("--add-elf", action="append", default=[])
+    parser.add_argument("--add-text", action="append", default=[])
     args = parser.parse_args()
     try:
-        disk = build_image(args.seed.read_bytes())
+        extra_entries = _parse_extra_entries(args)
+        disk = build_image(
+            args.seed.read_bytes(),
+            extra_entries=extra_entries,
+            disk_blocks=args.disk_blocks,
+        )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=args.output.parent) as temporary:
             image = Path(temporary) / "mfs.img"

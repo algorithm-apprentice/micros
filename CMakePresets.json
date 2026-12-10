@@ -269,6 +269,23 @@
       }
     },
     {
+      "name": "riscv64-os-full",
+      "displayName": "RISC-V 64 unified 8-service OS image (SMP + MFS + VirtIO-Net)",
+      "inherits": "riscv64-debug",
+      "binaryDir": "${sourceDir}/build/riscv64-os-full",
+      "cacheVariables": {
+        "MICROS_BUILD_FULL_OS": "ON"
+      }
+    },
+    {
+      "name": "riscv64-os-full-test",
+      "inherits": "riscv64-os-full",
+      "binaryDir": "${sourceDir}/build/riscv64-os-full-test",
+      "cacheVariables": {
+        "MICROS_BUILD_SHELL_TEST": "ON"
+      }
+    },
+    {
       "name": "riscv64-vm-fault-test",
       "displayName": "RISC-V 64 dynamic VM and user page-fault integration test",
       "inherits": "riscv64-debug",
@@ -1096,6 +1113,16 @@
       "name": "test-qemu-mfs-root",
       "configurePreset": "riscv64-mfs-root-test",
       "targets": ["test-qemu-mfs-root"]
+    },
+    {
+      "name": "build-os-full-image",
+      "configurePreset": "riscv64-os-full",
+      "targets": ["micros"]
+    },
+    {
+      "name": "test-qemu-os-full",
+      "configurePreset": "riscv64-os-full-test",
+      "targets": ["test-qemu-os-full"]
     },
     {
       "name": "test-qemu-vm-fault",
@@ -1994,6 +2021,20 @@
       "steps": [
         { "type": "configure", "name": "riscv64-mfs-root-test" },
         { "type": "build", "name": "test-qemu-mfs-root" }
+      ]
+    },
+    {
+      "name": "build-os-full-image",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full" },
+        { "type": "build", "name": "build-os-full-image" }
+      ]
+    },
+    {
+      "name": "test-qemu-os-full",
+      "steps": [
+        { "type": "configure", "name": "riscv64-os-full-test" },
+        { "type": "build", "name": "test-qemu-os-full" }
       ]
     },
     {

@@ -557,6 +557,10 @@ void micros_service_main(void)
             &runtime.endpoints,
             &application_endpoint
         );
+#elif defined(MICROS_BUILD_FULL_OS)
+    configuration_is_valid = micros_vfs_service_validate_full_os_configuration(
+        &micros_bootstrap_service_config, &runtime.endpoints
+    );
 #elif defined(MICROS_VFS_MFS_ROOT)
     configuration_is_valid = micros_vfs_service_validate_mfs_configuration(
         &micros_bootstrap_service_config, &runtime.endpoints

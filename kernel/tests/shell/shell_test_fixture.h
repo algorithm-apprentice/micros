@@ -30,7 +30,7 @@ struct micros_init_shell_service_object {
 extern const struct micros_init_shell_service_object
     micros_init_shell_test_objects[MICROS_INIT_SHELL_OBJECT_COUNT];
 extern const uint64_t micros_init_shell_report_address;
-#ifdef MICROS_BUILD_MFS_ROOT
+#if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
 extern const uint64_t micros_mfs_probe_report_address;
 #endif
 

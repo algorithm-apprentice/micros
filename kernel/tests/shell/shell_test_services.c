@@ -66,6 +66,7 @@ static bool init_shell_read_vm_boot_info(
 }
 
 #ifdef MICROS_BUILD_MFS_ROOT
+#ifndef MICROS_BUILD_FULL_OS
 static bool test_private_file_leaf(struct micros_process_handle process, uint64_t *physical)
 {
     const struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_state();
@@ -139,6 +140,7 @@ bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_t
     frame->sepc += 4;
     return true;
 }
+#endif
 
 static bool init_shell_mfs_refs_idle(void)
 {

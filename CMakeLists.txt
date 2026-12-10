@@ -180,6 +180,7 @@ option(
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
+option(MICROS_BUILD_FULL_OS "Boot the unified 8-service OS image (SMP + persistent MFS + VirtIO-Net)" OFF)
 option(MICROS_BUILD_NET_SERVICE_IMAGE "Build the standalone NET service ELF" OFF)
 option(MICROS_BUILD_NET_TEST "Build the VirtIO-Net, TCP/IP, IPv6, DNS, and raw sockets integration image" OFF)
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
@@ -352,6 +353,9 @@ foreach(option_name IN LISTS MICROS_TARGET_TEST_OPTIONS)
 endforeach()
 if(MICROS_TARGET_TEST_COUNT GREATER 1)
     message(FATAL_ERROR "Select at most one target test image")
+endif()
+if(MICROS_BUILD_FULL_OS)
+    set(MICROS_BUILD_MFS_ROOT ON)
 endif()
 if(MICROS_BUILD_MFS_ROOT AND MICROS_TARGET_TEST_COUNT GREATER 0 AND NOT MICROS_BUILD_SHELL_TEST)
     message(FATAL_ERROR "The MFS root may only be combined with the shell test")
@@ -4406,7 +4410,11 @@ if(
         )
         set(MICROS_USERLAND_SEED_OPTIONS)
         set(MICROS_USERLAND_SEED_DEPENDENCIES)
-        if(MICROS_BUILD_MFS_ROOT)
+        if(MICROS_BUILD_FULL_OS)
+            if(MICROS_BUILD_SHELL_TEST)
+                micros_add_posix_application(micros_os_full_probe osfulltest tests/qemu/os_full_probe.c)
+            endif()
+        elseif(MICROS_BUILD_MFS_ROOT)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --mfs-root)
             if(MICROS_BUILD_SHELL_TEST)
                 micros_add_application(
@@ -4824,14 +4832,32 @@ if(
         )
         if(MICROS_BUILD_MFS_ROOT)
             set(MICROS_MFS_ROOT_SEED_IMAGE "${CMAKE_BINARY_DIR}/mfs-root.seed.img")
+            set(MICROS_MFS_IMAGE_EXTRA_ARGS)
+            set(MICROS_MFS_IMAGE_EXTRA_DEPENDS)
+            if(MICROS_BUILD_FULL_OS)
+                list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
+                    --disk-blocks 1024
+                    --add-dir /persist
+                    --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
+                )
+                if(MICROS_BUILD_SHELL_TEST)
+                    list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
+                        --add-elf "/sbin/osfulltest=$<TARGET_FILE:micros_os_full_probe>"
+                    )
+                    list(APPEND MICROS_MFS_IMAGE_EXTRA_DEPENDS micros_os_full_probe)
+                endif()
+            endif()
             add_custom_command(
                 OUTPUT "${MICROS_MFS_ROOT_SEED_IMAGE}"
                 COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
                     --seed "${MICROS_USERLAND_SEED_IMAGE}"
+                    ${MICROS_MFS_IMAGE_EXTRA_ARGS}
                     --output "${MICROS_MFS_ROOT_SEED_IMAGE}"
                 DEPENDS
                     "${MICROS_USERLAND_SEED_IMAGE}"
+                    ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
+                    ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -5366,6 +5392,9 @@ if(
                 servers/vfs/vfs_mfs.c
             )
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_VFS_MFS_ROOT=1)
+            if(MICROS_BUILD_FULL_OS)
+                target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_FULL_OS=1)
+            endif()
         elseif(MICROS_BUILD_NET_TEST)
             target_compile_definitions(micros_vfs_service PRIVATE MICROS_BUILD_NET_TEST=1)
         endif()
@@ -5585,12 +5614,17 @@ if(
         )
     endif()
 
-    if(MICROS_BUILD_NET_SERVICE_IMAGE OR MICROS_BUILD_NET_TEST)
+    if(MICROS_BUILD_NET_SERVICE_IMAGE OR MICROS_BUILD_NET_TEST OR MICROS_BUILD_FULL_OS)
         micros_add_bootstrap_user(
             micros_net_service micros-net-service
             ${MICROS_NET_CORE_SOURCES} servers/net/net_service.c
         )
         target_compile_options(micros_net_service PRIVATE $<$<COMPILE_LANGUAGE:C>:-Os>)
+        if(MICROS_BUILD_FULL_OS)
+            target_compile_definitions(
+                micros_net_service PRIVATE MICROS_NET_CONFIGURED_SERVICE_ID=8
+            )
+        endif()
         add_custom_command(
             TARGET micros_net_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
@@ -5674,6 +5708,9 @@ if(
             )
             if(MICROS_BUILD_MFS_ROOT)
                 target_compile_definitions(micros_vm_server PRIVATE MICROS_BUILD_MFS_ROOT=1)
+                if(MICROS_BUILD_FULL_OS)
+                    target_compile_definitions(micros_vm_server PRIVATE MICROS_BUILD_FULL_OS=1)
+                endif()
                 target_sources(micros_vm_server PRIVATE
                     lib/vm/vm_file_protocol.c
                     servers/vm/vm_file.c
@@ -5962,7 +5999,16 @@ if(
                 MICROS_INIT_SHELL_FIXTURE_SOURCE
                 "${CMAKE_BINARY_DIR}/generated/init_shell_fixture.c"
             )
-            if(MICROS_BUILD_MFS_ROOT)
+            if(MICROS_BUILD_FULL_OS)
+                set(MICROS_INIT_SHELL_ROOT_ELFS
+                    --blk-elf "$<TARGET_FILE:micros_blk_service>"
+                    --mfs-elf "$<TARGET_FILE:micros_mfs_service>"
+                    --net-elf "$<TARGET_FILE:micros_net_service>"
+                )
+                set(MICROS_INIT_SHELL_ROOT_TARGETS
+                    micros_blk_service micros_mfs_service micros_net_service
+                )
+            elseif(MICROS_BUILD_MFS_ROOT)
                 set(MICROS_INIT_SHELL_ROOT_ELFS
                     --blk-elf "$<TARGET_FILE:micros_blk_service>"
                     --mfs-elf "$<TARGET_FILE:micros_mfs_service>"
@@ -5982,7 +6028,7 @@ if(
             set(MICROS_INIT_SHELL_REPORT_DEPENDENCIES)
             if(MICROS_BUILD_SHELL_TEST)
                 set(MICROS_INIT_SHELL_REPORT_ELF --init-elf "$<TARGET_FILE:micros_init>")
-                if(MICROS_BUILD_MFS_ROOT)
+                if(MICROS_BUILD_MFS_ROOT AND NOT MICROS_BUILD_FULL_OS)
                     list(APPEND MICROS_INIT_SHELL_REPORT_ELF --mfs-probe-elf "$<TARGET_FILE:micros_mfs_root_probe>")
                     list(APPEND MICROS_INIT_SHELL_REPORT_DEPENDENCIES micros_mfs_root_probe)
                 endif()
@@ -7228,6 +7274,9 @@ if(MICROS_BUILD_INIT_SHELL)
         target_sources(micros PRIVATE kernel/vm/vm_file_syscall.c)
         add_dependencies(micros micros_mfs_root_seed)
     endif()
+    if(MICROS_BUILD_FULL_OS)
+        target_compile_definitions(micros PRIVATE MICROS_BUILD_FULL_OS=1)
+    endif()
     if(MICROS_BUILD_VM_FAULT_TEST)
         target_compile_definitions(micros PRIVATE MICROS_BUILD_VM_FAULT_TEST=1)
     endif()
@@ -8262,7 +8311,20 @@ if(MICROS_BUILD_ELF_SPAWN_TEST)
     )
 endif()
 
-if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_MFS_ROOT)
+if(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_FULL_OS)
+    add_custom_target(
+        test-qemu-os-full
+        COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/run_qemu_os_full.py"
+            --qemu "${MICROS_QEMU}"
+            --kernel "$<TARGET_FILE:micros>"
+            --seed-image "${MICROS_MFS_ROOT_SEED_IMAGE}"
+            --marker "MICROS_BOOT ${PROJECT_VERSION}"
+        DEPENDS micros
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        USES_TERMINAL
+    )
+elseif(MICROS_BUILD_SHELL_TEST AND MICROS_BUILD_MFS_ROOT)
     add_custom_target(
         test-qemu-mfs-root
         COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}

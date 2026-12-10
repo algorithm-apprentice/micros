@@ -228,7 +228,7 @@ static _Noreturn void init_shell_finish(
         );
     }
     uart_write(MICROS_INIT_SHELL_PASS);
-#ifdef MICROS_BUILD_MFS_ROOT
+#if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
     uart_write(MICROS_INIT_SHELL_FILE_PAGES_PASS);
 #endif
     uart_flush();
@@ -295,7 +295,7 @@ bool init_shell_test_process_report(
     if (frame->a0 == MICROS_INIT_SHELL_REPORT_FINAL) {
         init_shell_wait_other_harts_idle(hart);
         if (!init_shell_final(context, process)
-#ifdef MICROS_BUILD_MFS_ROOT
+#if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
             || !context->file_leaves_checked
 #endif
         ) {

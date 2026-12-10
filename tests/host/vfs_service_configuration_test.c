@@ -94,7 +94,32 @@ static bool mfs_configuration_is_exact(void) {
     return true;
 }
 
+static bool full_os_configuration_is_exact(void) {
+    struct micros_bootstrap_service_config config = vfs_service_test_production_config();
+    struct micros_vfs_service_endpoints endpoints;
+
+    EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
+    config.service_count = MICROS_INIT_SHELL_MFS_SERVICE_ID;
+    config.services[6] = (struct micros_bootstrap_service_endpoint){
+        .service_id = MICROS_INIT_SHELL_MFS_SERVICE_ID, .endpoint = UINT32_C(0x00002006),
+    };
+    EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
+    config.service_count = MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID;
+    config.services[7] = (struct micros_bootstrap_service_endpoint){
+        .service_id = MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID, .endpoint = UINT32_C(0x00002007),
+    };
+    EXPECT_TRUE(micros_vfs_service_validate_full_os_configuration(&config, &endpoints) &&
+                endpoints.ramfs == UINT32_C(0x00002006) &&
+                endpoints.net == UINT32_C(0x00002007) &&
+                endpoints.self == config.self_endpoint);
+    config.services[7].endpoint = config.services[6].endpoint;
+    EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
+    config.services[7].endpoint = 7; /* Generation zero. */
+    EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
+    return true;
+}
+
 bool vfs_service_configuration_run(struct vfs_service_test_context *context) {
     return production_configuration_is_exact() && test_configuration_is_exact(context)
-        && mfs_configuration_is_exact();
+        && mfs_configuration_is_exact() && full_os_configuration_is_exact();
 }

@@ -17,7 +17,7 @@ bool micros_init_shell_test_handle_trap(
     if (hart == NULL || frame == NULL || frame->scause != 3) {
         return false;
     }
-#ifdef MICROS_BUILD_MFS_ROOT
+#if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
     if (frame->sepc == micros_mfs_probe_report_address && frame->a0 == MICROS_INIT_SHELL_REPORT_FILE_CHILD) {
         return init_shell_test_file_child_report(hart, frame);
     }
