@@ -373,15 +373,24 @@ int main(void)
         CHECK(state.device.rx_avail_idx == (uint16_t)(MICROS_VIRTIO_NET_RX_QUEUE_SIZE + round + 1U));
     }
 
-    /* Undersized caller buffer reports TOO_LARGE and still re-posts descriptor cleanly. */
+    /* Undersized caller buffer and runt wire frames report TOO_LARGE and keep draining cleanly. */
     {
         uint8_t pkt[64];
+        uint8_t runt[8];
 
         memset(pkt, 0x55, sizeof(pkt));
+        memset(runt, 0x22, sizeof(runt));
         fake_push_rx(&dev, pkt, sizeof(pkt));
         CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, 32U, &rx_len)
             == MICROS_VIRTIO_NET_RX_TOO_LARGE);
         CHECK(state.device.initialized);
+        fake_push_rx(&dev, runt, sizeof(runt));
+        fake_push_rx(&dev, pkt, sizeof(pkt));
+        CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, sizeof(frame_rx), &rx_len)
+            == MICROS_VIRTIO_NET_RX_TOO_LARGE);
+        CHECK(state.device.initialized);
+        CHECK(micros_virtio_net_receive(&state.device, &ops, frame_rx, sizeof(frame_rx), &rx_len)
+            == MICROS_VIRTIO_NET_RX_OK && rx_len == sizeof(pkt));
     }
 
     /* Malformed TX used descriptor ID fails closed and resets device. */

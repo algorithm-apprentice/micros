@@ -344,7 +344,7 @@ static bool net_eth0_present(void)
         ) == MICROS_APPLICATION_CLIENT_OK
         && res.result == MICROS_VFS_RESULT_OK
     ) {
-        (void)micros_application_close(NULL, res.descriptor, &res);
+        (void)micros_application_close(res.descriptor, &res);
         return true;
     }
     return false;

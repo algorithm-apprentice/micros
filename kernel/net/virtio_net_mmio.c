@@ -464,7 +464,8 @@ enum micros_virtio_net_rx_status micros_virtio_net_receive(
         total_len < MICROS_VIRTIO_NET_HDR_SIZE + MICROS_NET_ETH_FRAME_MIN
         || total_len > MICROS_VIRTIO_NET_HDR_SIZE + MICROS_NET_ETH_FRAME_MAX
     ) {
-        status = MICROS_VIRTIO_NET_RX_ERROR;
+        /* Non-fatal frame length out of [14, 1514]: re-post descriptor and report RANGE. */
+        status = MICROS_VIRTIO_NET_RX_TOO_LARGE;
     } else {
         payload_len = (size_t)(total_len - MICROS_VIRTIO_NET_HDR_SIZE);
         if (payload_len > capacity) {
