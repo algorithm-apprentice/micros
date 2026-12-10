@@ -1562,6 +1562,9 @@ set(
     kernel/blk/virtio_blk_mmio.c
     kernel/blk/blk_control_core.c
     kernel/blk/blk_control_syscall.c
+    kernel/net/virtio_net_mmio.c
+    kernel/net/net_control_core.c
+    kernel/net/net_control_syscall.c
     kernel/irq/irq_core.c
     kernel/irq/irq_runtime.c
     kernel/irq/irq_syscall.c
@@ -3703,6 +3706,15 @@ if(MICROS_BUILD_HOST_TESTS)
         tests/host/blk_control_test.c
     )
     add_executable(
+        net_control_test
+        ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
+        ${MICROS_ENDPOINT_CORE_SOURCES}
+        ${MICROS_SCHEDULER_CORE_SOURCES}
+        kernel/net/virtio_net_mmio.c
+        kernel/net/net_control_core.c
+        tests/host/net_control_test.c
+    )
+    add_executable(
         blk_core_test
         servers/blk/blk_core.c
         tests/host/blk_core_test.c
@@ -3789,6 +3801,7 @@ if(MICROS_BUILD_HOST_TESTS)
             ipc_filter_test
             grant_ext_test
             blk_control_test
+            net_control_test
             blk_core_test
             blk_model_test
             mfs_core_test
@@ -3858,6 +3871,7 @@ if(MICROS_BUILD_HOST_TESTS)
     add_test(NAME ipc-filter COMMAND ipc_filter_test)
     add_test(NAME grant-ext COMMAND grant_ext_test)
     add_test(NAME blk-control COMMAND blk_control_test)
+    add_test(NAME net-control COMMAND net_control_test)
     add_test(NAME blk-core COMMAND blk_core_test)
     add_test(NAME blk-model COMMAND blk_model_test)
     add_test(NAME mfs-core COMMAND mfs_core_test)
@@ -3907,6 +3921,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ipc_filter_test
         grant_ext_test
         blk_control_test
+        net_control_test
         blk_core_test
         blk_model_test
         mfs_core_test
@@ -3955,6 +3970,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ipc_filter_test
         grant_ext_test
         blk_control_test
+        net_control_test
         blk_core_test
         blk_model_test
         mfs_core_test
