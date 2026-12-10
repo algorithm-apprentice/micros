@@ -5,6 +5,7 @@
 
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
@@ -18,12 +19,14 @@ static bool user_pc_is_canonical(uint64_t pc)
         && (pc % 2U) == 0;
 }
 
-static enum micros_pm_control_error resolve_active_application(
+static enum micros_pm_control_error resolve_active_application_mode(
     const struct micros_pm_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     const struct micros_vm_handoff_state *vm,
     uint32_t endpoint_value,
+    bool require_sole_thread,
+    bool prefer_pm_reply,
     struct micros_process_handle *process_handle,
     struct micros_thread_handle *thread_handle,
     const struct micros_thread **thread_out,
@@ -33,8 +36,9 @@ static enum micros_pm_control_error resolve_active_application(
     const struct micros_endpoint_record *endpoint;
     const struct micros_process *process;
     const struct micros_vm_kernel_mapping_record *record;
-    const struct micros_thread *thread;
+    const struct micros_thread *thread = NULL;
     const struct micros_hart *hart;
+    struct micros_thread_handle selected = {0, 0};
     enum micros_endpoint_error endpoint_error;
 
     if (
@@ -59,7 +63,8 @@ static enum micros_pm_control_error resolve_active_application(
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
     if (
-        process->live_thread_count != 1
+        process->live_thread_count == 0
+        || (require_sole_thread && process->live_thread_count != 1)
         || process->address_space_root == 0
         || process->primary_endpoint != endpoint_value
         || !process->endpoint_lifecycle_consumed
@@ -78,11 +83,44 @@ static enum micros_pm_control_error resolve_active_application(
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
+    if (process->live_thread_count == 1) {
+        selected = process->sole_thread;
+    } else if (prefer_pm_reply) {
+        if (!micros_process_find_ipc_reply_thread(
+                objects, endpoint->owner, state->endpoint, &selected
+            )) {
+            return MICROS_PM_CONTROL_ERROR_STATE;
+        }
+    } else {
+        struct micros_thread_handle candidates[MICROS_PROCESS_MAX_THREADS];
+        size_t count = 0U;
+
+        if (!micros_process_collect_live_threads(
+                objects, endpoint->owner, candidates, MICROS_PROCESS_MAX_THREADS, &count
+            ) || count == 0U) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
+        selected = candidates[0];
+        for (size_t i = 0; i < count; ++i) {
+            const struct micros_thread *cand;
+
+            if (
+                micros_thread_resolve(objects, candidates[i], &cand) == MICROS_KERNEL_OBJECT_OK
+                && !cand->signal_frame_pending
+                && (cand->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) == 0
+                && !(cand->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+                     && cand->ipc_send_destination == state->endpoint)
+            ) {
+                selected = candidates[i];
+                break;
+            }
+        }
+    }
     if (
-        scheduler_core_preflight_thread(objects, process->sole_thread, &thread)
+        scheduler_core_preflight_thread(objects, selected, &thread)
             != MICROS_KERNEL_OBJECT_OK
         || !micros_pm_control_process_handles_equal(thread->owner, endpoint->owner)
-        || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, process->sole_thread)
+        || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, selected)
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
@@ -104,18 +142,36 @@ static enum micros_pm_control_error resolve_active_application(
         scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart)
             != MICROS_KERNEL_OBJECT_OK
         || objects->registered_hart_count == 0
-        || (hart->current_thread.slot == process->sole_thread.slot
-            && hart->current_thread.generation == process->sole_thread.generation)
+        || (hart->current_thread.slot == selected.slot
+            && hart->current_thread.generation == selected.generation)
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     *process_handle = endpoint->owner;
-    *thread_handle = process->sole_thread;
+    *thread_handle = selected;
     *thread_out = thread;
     if (record_out != NULL) {
         *record_out = record;
     }
     return MICROS_PM_CONTROL_OK;
+}
+
+static enum micros_pm_control_error resolve_active_application(
+    const struct micros_pm_control_state *state,
+    const struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_vm_handoff_state *vm,
+    uint32_t endpoint_value,
+    struct micros_process_handle *process_handle,
+    struct micros_thread_handle *thread_handle,
+    const struct micros_thread **thread_out,
+    const struct micros_vm_kernel_mapping_record **record_out
+)
+{
+    return resolve_active_application_mode(
+        state, objects, registry, vm, endpoint_value,
+        false, false, process_handle, thread_handle, thread_out, record_out
+    );
 }
 
 static bool pm_claimed_fault_matches(
@@ -279,18 +335,31 @@ void micros_pm_control_signal_stop_commit_prevalidated(
     const struct micros_pm_control_signal_stop_plan *plan
 )
 {
-    const struct micros_thread *thread = &objects->threads[plan->thread.slot];
+    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    size_t count = 0U;
 
-    if (plan->stop) {
-        if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) == 0) {
-            (void)micros_thread_runtime_flags_set(
-                objects, plan->thread, MICROS_THREAD_RTS_SIGNAL_STOP
+    if (
+        !micros_process_collect_live_threads(
+            objects, plan->process, threads, MICROS_PROCESS_MAX_THREADS, &count
+        )
+    ) {
+        threads[0] = plan->thread;
+        count = 1U;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const struct micros_thread *thread = &objects->threads[threads[i].slot];
+
+        if (plan->stop) {
+            if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) == 0) {
+                (void)micros_thread_runtime_flags_set(
+                    objects, threads[i], MICROS_THREAD_RTS_SIGNAL_STOP
+                );
+            }
+        } else if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) != 0) {
+            (void)micros_thread_runtime_flags_unset(
+                objects, threads[i], MICROS_THREAD_RTS_SIGNAL_STOP
             );
         }
-    } else if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) != 0) {
-        (void)micros_thread_runtime_flags_unset(
-            objects, plan->thread, MICROS_THREAD_RTS_SIGNAL_STOP
-        );
     }
 }
 
@@ -328,9 +397,9 @@ enum micros_pm_control_error micros_pm_control_signal_return_preflight(
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
     micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
-    error = resolve_active_application(
+    error = resolve_active_application_mode(
         state, objects, registry, vm, endpoint,
-        &candidate.process, &candidate.thread, &thread, NULL
+        false, true, &candidate.process, &candidate.thread, &thread, NULL
     );
     if (error != MICROS_PM_CONTROL_OK) {
         return error;
@@ -438,9 +507,9 @@ enum micros_pm_control_error micros_pm_control_kill_begin_preflight(
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
     micros_pm_control_clear_bytes(&candidate, sizeof(candidate));
-    error = resolve_active_application(
+    error = resolve_active_application_mode(
         state, objects, registry, vm, endpoint,
-        &candidate.process, &candidate.thread, &thread, &record
+        true, false, &candidate.process, &candidate.thread, &thread, &record
     );
     if (error != MICROS_PM_CONTROL_OK) {
         return error;
@@ -492,7 +561,8 @@ void micros_pm_control_kill_begin_commit_prevalidated(
     thread->runtime_flags =
         (thread->runtime_flags
          & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_PREEMPTED
-             | MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_SIGNAL_STOP))
+             | MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_SIGNAL_STOP
+             | MICROS_THREAD_RTS_FUTEX))
         | MICROS_THREAD_RTS_INACTIVE;
     thread->signal_frame_pending = false;
     micros_pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));

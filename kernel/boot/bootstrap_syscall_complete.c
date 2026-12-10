@@ -128,5 +128,6 @@ enum micros_syscall_return bootstrap_syscall_handle_complete(
         context->objects,
         &plan
     );
+    context->objects->max_threads_per_process = MICROS_PROCESS_MAX_THREADS;
     return MICROS_SYSCALL_RETURN_CAPTURED;
 }

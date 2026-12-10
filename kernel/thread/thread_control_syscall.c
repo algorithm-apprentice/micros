@@ -1,0 +1,986 @@
+#include "kernel/thread/thread_control_syscall.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "arch/riscv64/interrupt.h"
+#include "arch/riscv64/platform.h"
+#include "arch/riscv64/trap_context.h"
+#include "kernel/boot/bootstrap_runtime.h"
+#include "kernel/execution/user_execution_internal.h"
+#include "kernel/ipc/ipc_runtime_internal.h"
+#include "kernel/pm/pm_control_runtime.h"
+#include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/scheduler/scheduler_core_private.h"
+#include "kernel/smp/smp_runtime.h"
+#include "kernel/thread/thread_control_core.h"
+#include "kernel/tty/tty_handoff_runtime.h"
+#include "kernel/vm/vm_handoff_runtime.h"
+#include "lib/runtime/memory.h"
+#include "micros/endpoint.h"
+#include "micros/kernel_object_runtime.h"
+#include "micros/panic.h"
+#include "micros/scheduler_core.h"
+#include "micros/sv39.h"
+#include "micros/user_address_space.h"
+#include "micros/user_execution.h"
+
+static struct micros_futex_table futex_table;
+static bool futex_table_initialized;
+static struct micros_thread_handle sibling_term_winner[MICROS_PROCESS_CAPACITY];
+
+static void ensure_futex_initialized(void)
+{
+    if (!futex_table_initialized) {
+        micros_futex_table_init(&futex_table);
+        futex_table_initialized = true;
+    }
+}
+
+void micros_thread_control_runtime_reset(void)
+{
+    micros_futex_table_init(&futex_table);
+    futex_table_initialized = true;
+    for (size_t i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        sibling_term_winner[i] = (struct micros_thread_handle){0, 0};
+    }
+}
+
+static bool thread_handles_equal(
+    struct micros_thread_handle a,
+    struct micros_thread_handle b
+)
+{
+    return a.slot == b.slot && a.generation == b.generation;
+}
+
+static bool process_handles_equal(
+    struct micros_process_handle a,
+    struct micros_process_handle b
+)
+{
+    return a.slot == b.slot && a.generation == b.generation;
+}
+
+static enum micros_syscall_abi_result translate_user_span(
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle process,
+    uint64_t user_va,
+    size_t length,
+    uint32_t required_perm,
+    uintptr_t *pa_out
+)
+{
+    struct micros_tty_device_authority device_authority;
+    enum micros_tty_device_authority_status device_status;
+    uint64_t physical_address = 0;
+    uint32_t permissions = 0;
+    size_t contiguous = 0;
+    enum micros_user_address_space_error error;
+
+    if (
+        length == 0U
+        || user_va < MICROS_USER_VIRTUAL_BASE
+        || length > MICROS_USER_VIRTUAL_END
+        || user_va > MICROS_USER_VIRTUAL_END - length
+    ) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    device_status = micros_tty_handoff_runtime_inspect_device_binding(
+        objects, &device_authority
+    );
+    if (
+        device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        && micros_tty_device_range_intersects(
+            &device_authority, process, (uintptr_t)user_va, length
+        )
+    ) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    error = micros_user_address_space_translate(
+        process, user_va, &physical_address, &permissions, &contiguous
+    );
+    if (
+        error == MICROS_USER_ADDRESS_SPACE_ERROR_RANGE
+        || error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+        || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
+    ) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if ((permissions & required_perm) != required_perm || contiguous < length) {
+        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    }
+    *pa_out = (uintptr_t)physical_address;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static enum micros_syscall_abi_result copy_to_user_small(
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle process,
+    uint64_t user_va,
+    const void *src,
+    size_t length
+)
+{
+    uintptr_t pa1 = 0;
+    uintptr_t pa2 = 0;
+    size_t first_len = length;
+    size_t page_rem = MICROS_SV39_PAGE_SIZE - (size_t)(user_va & (MICROS_SV39_PAGE_SIZE - 1U));
+    enum micros_syscall_abi_result res;
+
+    if (page_rem < first_len) {
+        first_len = page_rem;
+    }
+    res = translate_user_span(
+        objects, process, user_va, first_len, MICROS_SV39_PERMISSION_WRITE, &pa1
+    );
+    if (res != MICROS_SYSCALL_ABI_OK) {
+        return res;
+    }
+    if (first_len < length) {
+        res = translate_user_span(
+            objects,
+            process,
+            user_va + first_len,
+            length - first_len,
+            MICROS_SV39_PERMISSION_WRITE,
+            &pa2
+        );
+        if (res != MICROS_SYSCALL_ABI_OK) {
+            return res;
+        }
+    }
+    (void)micros_runtime_memcpy((void *)pa1, src, first_len);
+    if (first_len < length) {
+        (void)micros_runtime_memcpy(
+            (void *)pa2, (const uint8_t *)src + first_len, length - first_len
+        );
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static void wake_futex_thread(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle handle,
+    enum micros_syscall_abi_result wake_result,
+    const struct micros_hart *current_hart
+)
+{
+    const struct micros_thread *resolved;
+
+    if (
+        objects == NULL
+        || micros_thread_resolve(objects, handle, &resolved) != MICROS_KERNEL_OBJECT_OK
+        || (resolved->runtime_flags & MICROS_THREAD_RTS_FUTEX) == 0U
+    ) {
+        return;
+    }
+    objects->threads[handle.slot].user_context.a0 = (uint64_t)(int64_t)wake_result;
+    if (
+        micros_thread_runtime_flags_unset(objects, handle, MICROS_THREAD_RTS_FUTEX)
+            == MICROS_KERNEL_OBJECT_OK
+    ) {
+        micros_smp_notify_runnable_thread(objects, handle, current_hart);
+    }
+}
+
+void micros_thread_control_check_futex_timeouts(
+    struct micros_kernel_objects *objects,
+    const struct micros_hart *current_hart,
+    uint64_t now_ticks
+)
+{
+    struct micros_thread_handle expired[MICROS_PROCESS_MAX_THREADS];
+    size_t count;
+
+    if (!futex_table_initialized || futex_table.active_count == 0U || objects == NULL) {
+        return;
+    }
+    for (;;) {
+        count = micros_futex_expire_timeouts(
+            &futex_table, now_ticks, expired, MICROS_PROCESS_MAX_THREADS
+        );
+        if (count == 0U) {
+            break;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            wake_futex_thread(
+                objects, expired[i], MICROS_SYSCALL_ABI_TIMED_OUT, current_hart
+            );
+        }
+        if (count < MICROS_PROCESS_MAX_THREADS) {
+            break;
+        }
+    }
+}
+
+bool micros_thread_control_cancel_futex_for_signal(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread,
+    const struct micros_hart *current_hart
+)
+{
+    if (!futex_table_initialized || objects == NULL) {
+        return false;
+    }
+    if (!micros_futex_cancel_thread(&futex_table, thread)) {
+        return false;
+    }
+    wake_futex_thread(objects, thread, MICROS_SYSCALL_ABI_INTERRUPTED, current_hart);
+    return true;
+}
+
+static void unlink_thread_from_ipc_queue(
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle handle
+)
+{
+    struct micros_thread *thread = &objects->threads[handle.slot];
+    struct micros_thread_handle *head = NULL;
+    struct micros_thread_handle *tail = NULL;
+    struct micros_thread_handle prev = {0, 0};
+    struct micros_thread_handle cursor;
+
+    if (registry == NULL || thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE) {
+        return;
+    }
+    if (thread->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER) {
+        struct micros_process_handle dest_process;
+
+        if (
+            micros_endpoint_unpack(thread->ipc_send_destination, &dest_process)
+                != MICROS_ENDPOINT_OK
+            || dest_process.slot >= MICROS_PROCESS_CAPACITY
+        ) {
+            return;
+        }
+        head = &registry->endpoints[dest_process.slot].sender_head;
+    } else if (thread->ipc_queue_kind == MICROS_IPC_QUEUE_RECEIVER) {
+        if (thread->owner.slot >= MICROS_PROCESS_CAPACITY) {
+            return;
+        }
+        head = &registry->endpoints[thread->owner.slot].receiver_head;
+        tail = &registry->endpoints[thread->owner.slot].receiver_tail;
+    } else {
+        return;
+    }
+    cursor = *head;
+    for (size_t step = 0; step < MICROS_THREAD_CAPACITY && cursor.generation != 0U; ++step) {
+        if (cursor.slot >= MICROS_THREAD_CAPACITY) {
+            break;
+        }
+        if (thread_handles_equal(cursor, handle)) {
+            struct micros_thread_handle next = thread->ipc_next;
+
+            if (prev.generation == 0U) {
+                *head = next;
+            } else {
+                objects->threads[prev.slot].ipc_next = next;
+            }
+            if (tail != NULL && thread_handles_equal(*tail, handle)) {
+                *tail = prev;
+            }
+            if (tail != NULL && head->generation == 0U) {
+                *tail = (struct micros_thread_handle){0, 0};
+            }
+            break;
+        }
+        prev = cursor;
+        cursor = objects->threads[cursor.slot].ipc_next;
+    }
+}
+
+static void clear_thread_ipc_fields(struct micros_thread *thread)
+{
+    thread->ipc_queue_kind = MICROS_IPC_QUEUE_NONE;
+    thread->ipc_next = (struct micros_thread_handle){0, 0};
+    (void)micros_runtime_memset(
+        &thread->ipc_outbound_message, 0, sizeof(thread->ipc_outbound_message)
+    );
+    thread->ipc_send_destination = 0U;
+    thread->ipc_receive_source = 0U;
+    thread->ipc_receive_buffer = 0U;
+    thread->ipc_delivery_pending = false;
+    (void)micros_runtime_memset(
+        &thread->ipc_inbound_message, 0, sizeof(thread->ipc_inbound_message)
+    );
+    thread->ipc_staged_result = MICROS_IPC_OK;
+    thread->ipc_reply_token = 0U;
+    thread->ipc_reply_callee = 0U;
+    thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+}
+
+static bool destroy_quiesced_sibling(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_vm_handoff_state *vm,
+    struct micros_process_handle process,
+    struct micros_thread_handle sibling
+)
+{
+    struct micros_thread *thread;
+
+    if (
+        sibling.slot >= MICROS_THREAD_CAPACITY
+        || sibling.generation == 0U
+        || objects->threads[sibling.slot].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || objects->threads[sibling.slot].generation != sibling.generation
+    ) {
+        return false;
+    }
+    if (scheduler_core_thread_is_current(objects, sibling)) {
+        return false;
+    }
+    thread = &objects->threads[sibling.slot];
+    if (futex_table_initialized) {
+        (void)micros_futex_cancel_thread(&futex_table, sibling);
+    }
+    unlink_thread_from_ipc_queue(registry, objects, sibling);
+    clear_thread_ipc_fields(thread);
+    if (
+        vm != NULL
+        && process.slot < MICROS_PROCESS_CAPACITY
+        && thread_handles_equal(vm->faults[process.slot].fault_thread, sibling)
+    ) {
+        vm->faults[process.slot].fault_thread = (struct micros_thread_handle){0, 0};
+    }
+    if (thread->ready_linked) {
+        if (
+            thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+            || scheduler_core_queue_dequeue(
+                   objects,
+                   &objects->harts[thread->scheduler_hart.slot],
+                   sibling
+               ) != MICROS_KERNEL_OBJECT_OK
+        ) {
+            return false;
+        }
+    }
+    thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
+    thread->signal_frame_pending = false;
+    (void)micros_runtime_memset(
+        &thread->signal_delivery, 0, sizeof(thread->signal_delivery)
+    );
+    thread->sched_managed = false;
+    thread->sched_event_queued = false;
+    if (
+        thread->scheduler_assigned
+        && micros_thread_scheduler_remove(objects, sibling) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return false;
+    }
+    if (
+        thread->context_attached
+        && micros_thread_detach_execution_context(objects, sibling)
+            != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return false;
+    }
+    micros_smp_clear_quiesced_thread(sibling);
+    return micros_thread_release(objects, sibling) == MICROS_KERNEL_OBJECT_OK;
+}
+
+bool micros_thread_control_terminate_other_threads(
+    struct micros_kernel_objects *objects,
+    struct micros_endpoint_registry *registry,
+    struct micros_vm_handoff_state *vm,
+    struct micros_process_handle process,
+    struct micros_thread_handle survivor,
+    const struct micros_hart *current_hart
+)
+{
+    const struct micros_process *proc;
+    struct micros_smp_quiesce_set qset;
+    struct micros_thread_handle siblings[MICROS_PROCESS_MAX_THREADS];
+    size_t count = 0U;
+    enum micros_smp_quiesce_result qres;
+
+    if (
+        objects == NULL
+        || micros_process_resolve(objects, process, &proc) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        return false;
+    }
+    if (proc->live_thread_count <= 1U) {
+        return proc->live_thread_count == 1U
+            && thread_handles_equal(proc->sole_thread, survivor);
+    }
+    qset.count = 0U;
+    qres = micros_smp_quiesce_process(
+        objects, process, current_hart, survivor, &qset
+    );
+    if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+        return false;
+    }
+    /* Re-collect after quiescing (another sibling might have exited during quiesce). */
+    if (
+        !micros_process_collect_live_threads(
+            objects, process, siblings, MICROS_PROCESS_MAX_THREADS, &count
+        )
+    ) {
+        micros_smp_unquiesce_set(objects, &qset, current_hart);
+        return false;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (thread_handles_equal(siblings[i], survivor)) {
+            continue;
+        }
+        if (!destroy_quiesced_sibling(objects, registry, vm, process, siblings[i])) {
+            micros_smp_unquiesce_set(objects, &qset, current_hart);
+            return false;
+        }
+    }
+    /* Clear qset entries (terminated threads already cleared their quiesce slots). */
+    qset.count = 0U;
+    if (process.slot < MICROS_PROCESS_CAPACITY) {
+        sibling_term_winner[process.slot] = (struct micros_thread_handle){0, 0};
+    }
+    return objects->processes[process.slot].live_thread_count == 1U
+        && thread_handles_equal(objects->processes[process.slot].sole_thread, survivor);
+}
+
+static bool caller_is_active_application(
+    const struct micros_kernel_objects *objects,
+    const struct micros_syscall_context *context,
+    const struct micros_process **process_out,
+    const struct micros_thread **thread_out
+)
+{
+    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_state();
+    const struct micros_pm_control_state *pm = micros_pm_control_runtime_state();
+    const struct micros_process *process;
+    const struct micros_thread *thread;
+
+    if (
+        bootstrap == NULL
+        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || vm == NULL
+        || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
+        || micros_process_resolve(objects, context->process, &process)
+            != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, context->current, &thread)
+            != MICROS_KERNEL_OBJECT_OK
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || context->process.slot >= MICROS_PROCESS_CAPACITY
+        || vm->mappings[context->process.slot].phase != MICROS_VM_KERNEL_MAPPING_ACTIVE
+        || !process_handles_equal(
+            vm->mappings[context->process.slot].process, context->process
+        )
+    ) {
+        return false;
+    }
+    if (
+        pm != NULL
+        && (
+            (pm->exit.phase != MICROS_PM_CONTROL_EXIT_NONE
+                && process_handles_equal(pm->exit.process, context->process))
+            || (pm->exec.phase != MICROS_PM_CONTROL_EXEC_NONE
+                && process_handles_equal(pm->exec.caller, context->process))
+        )
+    ) {
+        return false;
+    }
+    *process_out = process;
+    *thread_out = thread;
+    return true;
+}
+
+static enum micros_syscall_abi_result handle_thread_create(
+    struct micros_hart *hart,
+    const struct micros_syscall_context *context,
+    const struct micros_thread_control_request *req
+)
+{
+    const struct micros_process *process;
+    const struct micros_thread *caller_thread;
+    struct micros_thread_handle new_thread = {0, 0};
+    struct micros_hart_handle target_hart;
+    struct micros_user_context child_ctx;
+    uintptr_t exec_pa = 0;
+    uintptr_t kbot = 0;
+    uintptr_t ktop = 0;
+    uint64_t token;
+    enum micros_syscall_abi_result trans_res;
+    enum micros_kernel_object_error obj_err;
+
+    if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    if (
+        req->stack_top < MICROS_USER_VIRTUAL_BASE + 16U
+        || req->stack_top > MICROS_USER_VIRTUAL_END
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    trans_res = translate_user_span(
+        context->objects,
+        context->process,
+        req->entry_pc,
+        2U,
+        MICROS_SV39_PERMISSION_EXECUTE,
+        &exec_pa
+    );
+    if (trans_res != MICROS_SYSCALL_ABI_OK) {
+        return trans_res;
+    }
+    if (req->output_address != 0U) {
+        uintptr_t out_pa = 0;
+
+        trans_res = translate_user_span(
+            context->objects,
+            context->process,
+            req->output_address,
+            sizeof(uint64_t),
+            MICROS_SV39_PERMISSION_WRITE,
+            &out_pa
+        );
+        if (trans_res != MICROS_SYSCALL_ABI_OK) {
+            return trans_res;
+        }
+    }
+    if (
+        process->live_thread_count >= context->objects->max_threads_per_process
+        || context->objects->live_thread_count >= MICROS_THREAD_CAPACITY
+    ) {
+        return MICROS_SYSCALL_ABI_CAPACITY;
+    }
+    obj_err = micros_thread_create(context->objects, context->process, &new_thread);
+    if (obj_err == MICROS_KERNEL_OBJECT_ERROR_EXHAUSTED
+        || obj_err == MICROS_KERNEL_OBJECT_ERROR_THREAD_LIMIT) {
+        return MICROS_SYSCALL_ABI_CAPACITY;
+    }
+    if (obj_err != MICROS_KERNEL_OBJECT_OK) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (!micros_user_execution_prepare_thread_stack(new_thread, &kbot, &ktop)) {
+        (void)micros_thread_release(context->objects, new_thread);
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    (void)micros_runtime_memset(&child_ctx, 0, sizeof(child_ctx));
+    child_ctx.sepc = req->entry_pc;
+    child_ctx.sp = req->stack_top;
+    child_ctx.a0 = req->arg0;
+    child_ctx.tp = req->tp_value;
+    child_ctx.gp = caller_thread->user_context.gp;
+    child_ctx.sstatus =
+        (caller_thread->user_context.sstatus & ~(uint64_t)MICROS_RISCV_SSTATUS_SPP)
+        | MICROS_RISCV_SSTATUS_SPIE;
+    if (
+        micros_thread_attach_execution_context(
+            context->objects, new_thread, kbot, ktop, &child_ctx
+        ) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        (void)micros_thread_release(context->objects, new_thread);
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    target_hart = micros_smp_select_target_hart(context->objects, hart);
+    if (
+        micros_thread_scheduler_admit(
+            context->objects,
+            target_hart,
+            new_thread,
+            caller_thread->scheduler_priority,
+            caller_thread->quantum_counter_ticks,
+            true
+        ) != MICROS_KERNEL_OBJECT_OK
+    ) {
+        (void)micros_thread_detach_execution_context(context->objects, new_thread);
+        (void)micros_thread_release(context->objects, new_thread);
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    token = micros_thread_token_encode(new_thread.slot, new_thread.generation);
+    if (req->output_address != 0U) {
+        (void)copy_to_user_small(
+            context->objects, context->process, req->output_address, &token, sizeof(token)
+        );
+    }
+    micros_smp_notify_runnable_thread(context->objects, new_thread, hart);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+static void futex_wake_by_key(
+    struct micros_kernel_objects *objects,
+    struct micros_futex_key key,
+    uint32_t max_wake,
+    const struct micros_hart *current_hart,
+    uint32_t *woken_total_out
+)
+{
+    struct micros_thread_handle woken[MICROS_PROCESS_MAX_THREADS];
+    uint32_t remaining = max_wake;
+    uint32_t total = 0U;
+
+    while (remaining > 0U && futex_table.active_count > 0U) {
+        uint32_t chunk = remaining > MICROS_PROCESS_MAX_THREADS
+            ? (uint32_t)MICROS_PROCESS_MAX_THREADS
+            : remaining;
+        size_t n = micros_futex_wake(
+            &futex_table, key, chunk, woken, MICROS_PROCESS_MAX_THREADS
+        );
+
+        if (n == 0U) {
+            break;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            wake_futex_thread(objects, woken[i], MICROS_SYSCALL_ABI_OK, current_hart);
+        }
+        total += (uint32_t)n;
+        remaining -= (uint32_t)n;
+    }
+    if (woken_total_out != NULL) {
+        *woken_total_out = total;
+    }
+}
+
+static enum micros_syscall_return handle_thread_exit(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const struct micros_syscall_context *context,
+    const struct micros_thread_control_request *req
+)
+{
+    const struct micros_process *process;
+    const struct micros_thread *caller_thread;
+    struct micros_scheduler_current_ipc_guard guard = {0};
+    uintptr_t clear_pa = 0;
+    bool has_clear = false;
+
+    if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    if (
+        process->live_thread_count <= 1U
+        || !micros_thread_ipc_state_is_clear(caller_thread)
+    ) {
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    if (req->clear_tid_address != 0U) {
+        enum micros_syscall_abi_result tres = translate_user_span(
+            context->objects,
+            context->process,
+            req->clear_tid_address,
+            sizeof(uint32_t),
+            MICROS_SV39_PERMISSION_WRITE,
+            &clear_pa
+        );
+
+        if (tres != MICROS_SYSCALL_ABI_OK) {
+            frame->a0 = (uint64_t)(int64_t)tres;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        has_clear = true;
+    }
+    if (
+        micros_scheduler_begin_current_ipc(context->objects, context->hart, &guard)
+            != MICROS_KERNEL_OBJECT_OK
+    ) {
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    if (has_clear) {
+        __atomic_store_n((uint32_t *)clear_pa, 0U, __ATOMIC_RELEASE);
+        ensure_futex_initialized();
+        futex_wake_by_key(
+            context->objects,
+            micros_futex_key_private(context->process, req->clear_tid_address),
+            UINT32_MAX,
+            hart,
+            NULL
+        );
+    }
+    if (futex_table_initialized) {
+        (void)micros_futex_cancel_thread(&futex_table, context->current);
+    }
+    context->objects->threads[context->current.slot].signal_frame_pending = false;
+    (void)micros_runtime_memset(
+        &context->objects->threads[context->current.slot].signal_delivery,
+        0,
+        sizeof(context->objects->threads[context->current.slot].signal_delivery)
+    );
+    if (
+        micros_thread_scheduler_remove(context->objects, context->current)
+            != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_detach_execution_context(context->objects, context->current)
+            != MICROS_KERNEL_OBJECT_OK
+    ) {
+        MICROS_TRAP_PANIC(hart->hardware_id, "thread-exit-detach", frame);
+    }
+    micros_smp_clear_quiesced_thread(context->current);
+    if (micros_thread_release(context->objects, context->current) != MICROS_KERNEL_OBJECT_OK) {
+        MICROS_TRAP_PANIC(hart->hardware_id, "thread-exit-release", frame);
+    }
+    return MICROS_SYSCALL_RETURN_CAPTURED;
+}
+
+static enum micros_syscall_return handle_futex_wait(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const struct micros_syscall_context *context,
+    const struct micros_thread_control_request *req
+)
+{
+    const struct micros_process *process;
+    const struct micros_thread *caller_thread;
+    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct micros_futex_key key;
+    uintptr_t uaddr_pa = 0;
+    uint32_t current_val;
+    uint64_t deadline = 0U;
+    enum micros_syscall_abi_result tres;
+
+    if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    tres = translate_user_span(
+        context->objects,
+        context->process,
+        req->futex_uaddr,
+        sizeof(uint32_t),
+        MICROS_SV39_PERMISSION_READ,
+        &uaddr_pa
+    );
+    if (tres != MICROS_SYSCALL_ABI_OK) {
+        frame->a0 = (uint64_t)(int64_t)tres;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    current_val = __atomic_load_n((const uint32_t *)uaddr_pa, __ATOMIC_ACQUIRE);
+    if (current_val != req->futex_expected) {
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    if (req->futex_timeout_ns != 0U) {
+        uint64_t now = riscv_read_time();
+        uint64_t ticks = req->futex_timeout_ns / 100U;
+
+        if ((req->futex_timeout_ns % 100U) != 0U || ticks == 0U) {
+            ++ticks;
+        }
+        deadline = ticks > UINT64_MAX - now ? UINT64_MAX : now + ticks;
+    }
+    key = (req->futex_flags & MICROS_FUTEX_SHARED) != 0U
+        ? micros_futex_key_shared((uint64_t)uaddr_pa)
+        : micros_futex_key_private(context->process, req->futex_uaddr);
+    ensure_futex_initialized();
+    frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
+    if (
+        micros_user_execution_store_context(
+            context->current, (const struct micros_user_context *)frame
+        ) != MICROS_USER_EXECUTION_OK
+        || micros_scheduler_begin_current_ipc(context->objects, context->hart, &guard)
+            != MICROS_KERNEL_OBJECT_OK
+    ) {
+        MICROS_TRAP_PANIC(hart->hardware_id, "futex-wait-guard", frame);
+    }
+    if (
+        micros_thread_runtime_flags_set(
+            context->objects, context->current, MICROS_THREAD_RTS_FUTEX
+        ) != MICROS_KERNEL_OBJECT_OK
+        || micros_thread_runtime_flags_unset(
+               context->objects, context->current, MICROS_THREAD_RTS_INACTIVE
+           ) != MICROS_KERNEL_OBJECT_OK
+        || !micros_futex_wait_register(&futex_table, context->current, key, deadline)
+    ) {
+        MICROS_TRAP_PANIC(hart->hardware_id, "futex-wait-register", frame);
+    }
+    if (context->objects->threads[context->current.slot].voluntary_switches < UINT32_MAX) {
+        ++context->objects->threads[context->current.slot].voluntary_switches;
+    }
+    return MICROS_SYSCALL_RETURN_CAPTURED;
+}
+
+static enum micros_syscall_abi_result handle_futex_wake(
+    struct micros_hart *hart,
+    const struct micros_syscall_context *context,
+    const struct micros_thread_control_request *req
+)
+{
+    const struct micros_process *process;
+    const struct micros_thread *caller_thread;
+    struct micros_futex_key key;
+    uintptr_t uaddr_pa = 0;
+    uint32_t woken = 0U;
+    enum micros_syscall_abi_result tres;
+
+    if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    tres = translate_user_span(
+        context->objects,
+        context->process,
+        req->futex_uaddr,
+        sizeof(uint32_t),
+        MICROS_SV39_PERMISSION_READ,
+        &uaddr_pa
+    );
+    if (tres != MICROS_SYSCALL_ABI_OK) {
+        return tres;
+    }
+    if (req->output_address != 0U) {
+        uintptr_t out_pa = 0;
+
+        tres = translate_user_span(
+            context->objects,
+            context->process,
+            req->output_address,
+            sizeof(uint32_t),
+            MICROS_SV39_PERMISSION_WRITE,
+            &out_pa
+        );
+        if (tres != MICROS_SYSCALL_ABI_OK) {
+            return tres;
+        }
+    }
+    ensure_futex_initialized();
+    key = (req->futex_flags & MICROS_FUTEX_SHARED) != 0U
+        ? micros_futex_key_shared((uint64_t)uaddr_pa)
+        : micros_futex_key_private(context->process, req->futex_uaddr);
+    futex_wake_by_key(context->objects, key, req->futex_max_wake, hart, &woken);
+    if (req->output_address != 0U) {
+        (void)copy_to_user_small(
+            context->objects, context->process, req->output_address, &woken, sizeof(woken)
+        );
+    }
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const struct micros_syscall_context *context,
+    const struct micros_syscall_arguments *arguments
+)
+{
+    struct micros_thread_control_request req;
+    enum micros_syscall_abi_result result;
+
+    result = micros_thread_control_decode(arguments, &req);
+    if (result != MICROS_SYSCALL_ABI_OK) {
+        frame->a0 = (uint64_t)(int64_t)result;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    switch (req.command) {
+    case MICROS_THREAD_CONTROL_CREATE:
+        result = handle_thread_create(hart, context, &req);
+        frame->a0 = (uint64_t)(int64_t)result;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    case MICROS_THREAD_CONTROL_EXIT:
+        return handle_thread_exit(hart, frame, context, &req);
+    case MICROS_THREAD_CONTROL_YIELD: {
+        const struct micros_process *process;
+        const struct micros_thread *caller_thread;
+
+        if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        context->objects->threads[context->current.slot].remaining_counter_ticks = 0U;
+        if (context->objects->threads[context->current.slot].voluntary_switches < UINT32_MAX) {
+            ++context->objects->threads[context->current.slot].voluntary_switches;
+        }
+        hart->reschedule_pending = true;
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    case MICROS_THREAD_CONTROL_FUTEX_WAIT:
+        return handle_futex_wait(hart, frame, context, &req);
+    case MICROS_THREAD_CONTROL_FUTEX_WAKE:
+        result = handle_futex_wake(hart, context, &req);
+        frame->a0 = (uint64_t)(int64_t)result;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    case MICROS_THREAD_CONTROL_SELF: {
+        const struct micros_process *process;
+        const struct micros_thread *caller_thread;
+        struct micros_thread_self_info info;
+
+        if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        info.token = micros_thread_token_encode(
+            context->current.slot, context->current.generation
+        );
+        info.live_thread_count = (uint32_t)process->live_thread_count;
+        info.reserved = 0U;
+        result = copy_to_user_small(
+            context->objects, context->process, req.output_address, &info, sizeof(info)
+        );
+        frame->a0 = (uint64_t)(int64_t)result;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    case MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS: {
+        const struct micros_process *process;
+        const struct micros_thread *caller_thread;
+        struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+        struct micros_vm_handoff_state *vm = micros_vm_handoff_runtime_authoritative_state();
+
+        if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        if (process->live_thread_count <= 1U) {
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        if (
+            sibling_term_winner[context->process.slot].generation != 0U
+            && !thread_handles_equal(sibling_term_winner[context->process.slot], context->current)
+        ) {
+            /* Another sibling already claimed process termination; park so it can quiesce us. */
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_WOULD_BLOCK;
+            hart->reschedule_pending = true;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        sibling_term_winner[context->process.slot] = context->current;
+        if (
+            !micros_thread_control_terminate_other_threads(
+                context->objects, registry, vm, context->process, context->current, hart
+            )
+        ) {
+            sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    case MICROS_THREAD_CONTROL_INTERRUPT: {
+        const struct micros_process *process;
+        const struct micros_thread *caller_thread;
+        const struct micros_thread *target_thread;
+        struct micros_thread_handle target = {
+            .slot = micros_thread_token_slot(req.target_thread_token),
+            .generation = micros_thread_token_generation(req.target_thread_token),
+        };
+
+        if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        if (
+            micros_thread_resolve(context->objects, target, &target_thread)
+                != MICROS_KERNEL_OBJECT_OK
+            || !process_handles_equal(target_thread->owner, context->process)
+        ) {
+            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+            return MICROS_SYSCALL_RETURN_NORMAL;
+        }
+        (void)micros_thread_control_cancel_futex_for_signal(
+            context->objects, target, hart
+        );
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_OK;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+    default:
+        frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+        return MICROS_SYSCALL_RETURN_NORMAL;
+    }
+}

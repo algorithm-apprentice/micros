@@ -62,7 +62,13 @@ enum micros_smp_quiesce_result {
     MICROS_SMP_QUIESCE_TIMEOUT,
 };
 
+struct micros_smp_quiesce_set {
+    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    size_t count;
+};
+
 bool micros_smp_thread_is_quiesced(struct micros_thread_handle thread);
+void micros_smp_clear_quiesced_thread(struct micros_thread_handle thread);
 enum micros_smp_quiesce_result micros_smp_quiesce_thread(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
@@ -75,9 +81,33 @@ enum micros_smp_quiesce_result micros_smp_quiesce_endpoint(
     const struct micros_hart *current_hart,
     struct micros_thread_handle *quiesced_out
 );
+enum micros_smp_quiesce_result micros_smp_quiesce_process(
+    struct micros_kernel_objects *objects,
+    struct micros_process_handle process,
+    const struct micros_hart *current_hart,
+    struct micros_thread_handle skip_thread,
+    struct micros_smp_quiesce_set *set_out
+);
+enum micros_smp_quiesce_result micros_smp_quiesce_endpoint_all(
+    struct micros_kernel_objects *objects,
+    const struct micros_endpoint_registry *registry,
+    uint32_t endpoint,
+    const struct micros_hart *current_hart,
+    struct micros_smp_quiesce_set *set_out
+);
 void micros_smp_unquiesce_thread(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
+    const struct micros_hart *current_hart
+);
+void micros_smp_unquiesce_set(
+    const struct micros_kernel_objects *objects,
+    struct micros_smp_quiesce_set *set,
+    const struct micros_hart *current_hart
+);
+
+struct micros_hart_handle micros_smp_select_target_hart(
+    const struct micros_kernel_objects *objects,
     const struct micros_hart *current_hart
 );
 

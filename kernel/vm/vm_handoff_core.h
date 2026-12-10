@@ -246,6 +246,7 @@ struct micros_vm_fault_record {
     uint64_t fault_token;
     uint64_t fault_address;
     uint64_t fault_pc;
+    struct micros_thread_handle fault_thread;
 };
 
 struct micros_vm_handoff_state {

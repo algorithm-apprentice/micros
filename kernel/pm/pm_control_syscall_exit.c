@@ -7,6 +7,9 @@
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/pm/pm_control_runtime_core.h"
+#include "kernel/smp/smp_runtime.h"
+#include "kernel/thread/thread_control_core.h"
+#include "kernel/thread/thread_control_syscall.h"
 #include "micros/grant_runtime.h"
 #include "micros/ipc_core.h"
 
@@ -33,6 +36,55 @@ static enum micros_syscall_return handle_exit_begin(
     }
     if (output_error != MICROS_PM_CONTROL_OUTPUT_OK) {
         micros_pm_control_syscall_fail(runtime);
+    }
+    {
+        const struct micros_endpoint_record *ep_rec;
+        const struct micros_process *proc;
+
+        if (
+            micros_endpoint_resolve_active(
+                runtime->registry, runtime->objects, request->endpoint, &ep_rec
+            ) == MICROS_ENDPOINT_OK
+            && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
+                == MICROS_KERNEL_OBJECT_OK
+            && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            && proc->live_thread_count > 1U
+        ) {
+            struct micros_thread_handle survivor = {0, 0};
+
+            if (
+                ep_rec->owner.slot < MICROS_PROCESS_CAPACITY
+                && runtime->handoff->faults[ep_rec->owner.slot].state
+                    == MICROS_VM_FAULT_STATE_PM_CLAIMED
+                && runtime->handoff->faults[ep_rec->owner.slot].fault_thread.generation != 0U
+            ) {
+                survivor = runtime->handoff->faults[ep_rec->owner.slot].fault_thread;
+            } else if (!micros_process_find_ipc_reply_thread(
+                           runtime->objects,
+                           ep_rec->owner,
+                           runtime->state->endpoint,
+                           &survivor
+                       )) {
+                (void)micros_process_find_first_live_thread(
+                    runtime->objects, ep_rec->owner, &survivor
+                );
+            }
+            if (
+                survivor.generation != 0U
+                && !micros_thread_control_terminate_other_threads(
+                       runtime->objects,
+                       runtime->registry,
+                       runtime->handoff,
+                       ep_rec->owner,
+                       survivor,
+                       runtime->hart
+                   )
+            ) {
+                return micros_pm_control_syscall_return_result(
+                    runtime, MICROS_SYSCALL_ABI_STATE
+                );
+            }
+        }
     }
     control_error = micros_pm_control_exit_begin_preflight(
         runtime->state,

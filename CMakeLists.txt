@@ -1803,6 +1803,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_IPC_CORE_SOURCES}
         ${MICROS_KERNEL_OBJECT_CORE_SOURCES}
         ${MICROS_PM_CONTROL_CORE_SOURCES}
+        kernel/thread/thread_control_core.c
         ${MICROS_SCHEDULER_CORE_SOURCES}
         ${MICROS_VM_HANDOFF_CORE_SOURCES}
         ${MICROS_PM_CORE_SOURCES}
@@ -3633,6 +3634,7 @@ if(MICROS_BUILD_HOST_TESTS)
         ${MICROS_ENDPOINT_CORE_SOURCES}
         ${MICROS_SCHEDULER_CORE_SOURCES}
         kernel/scheduler/sched_control_core.c
+        kernel/thread/thread_control_core.c
         tests/host/sched_control_test.c
     )
     add_executable(
@@ -6614,6 +6616,8 @@ add_executable(
     ${MICROS_SCHEDULER_RUNTIME_SOURCES}
     kernel/smp/smp_core.c
     kernel/smp/smp_runtime.c
+    kernel/thread/thread_control_core.c
+    kernel/thread/thread_control_syscall.c
     ${MICROS_BLK_RUNTIME_SOURCES}
     ${MICROS_BOOT_FOUNDATION_SOURCES}
     kernel/diagnostic/panic.c

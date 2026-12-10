@@ -11,6 +11,16 @@ static void zero_bytes(void *ptr, size_t size)
     }
 }
 
+static void copy_bytes(void *dst, const void *src, size_t size)
+{
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+
+    for (size_t i = 0; i < size; ++i) {
+        d[i] = s[i];
+    }
+}
+
 enum micros_syscall_abi_result micros_thread_control_decode(
     const struct micros_syscall_arguments *arguments,
     struct micros_thread_control_request *request_out
@@ -152,7 +162,7 @@ enum micros_syscall_abi_result micros_thread_control_decode(
     default:
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
-    *request_out = req;
+    copy_bytes(request_out, &req, sizeof(req));
     return MICROS_SYSCALL_ABI_OK;
 }
 

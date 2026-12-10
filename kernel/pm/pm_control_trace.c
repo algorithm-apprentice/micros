@@ -6,6 +6,7 @@
 #include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/thread/thread_control_core.h"
 #include "kernel/scheduler/scheduler_core_private.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
@@ -145,7 +146,7 @@ static enum micros_pm_control_error trace_resolve_target(
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
     if (
-        process->live_thread_count != 1
+        process->live_thread_count == 0
         || process->address_space_root == 0
         || process->primary_endpoint != endpoint_value
         || !process->endpoint_lifecycle_consumed
@@ -164,21 +165,28 @@ static enum micros_pm_control_error trace_resolve_target(
     ) {
         return MICROS_PM_CONTROL_ERROR_INVARIANT;
     }
-    if (
-        scheduler_core_preflight_thread(objects, process->sole_thread, &thread)
-            != MICROS_KERNEL_OBJECT_OK
-        || !micros_pm_control_process_handles_equal(thread->owner, endpoint->owner)
-        || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, process->sole_thread)
-    ) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    {
+        struct micros_thread_handle selected = {0, 0};
+
+        if (!micros_process_find_first_live_thread(objects, endpoint->owner, &selected)) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
+        if (
+            scheduler_core_preflight_thread(objects, selected, &thread)
+                != MICROS_KERNEL_OBJECT_OK
+            || !micros_pm_control_process_handles_equal(thread->owner, endpoint->owner)
+            || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, selected)
+        ) {
+            return MICROS_PM_CONTROL_ERROR_INVARIANT;
+        }
+        if (!thread->context_attached || !thread->scheduler_assigned) {
+            return MICROS_PM_CONTROL_ERROR_STATE;
+        }
+        *process_handle = endpoint->owner;
+        *thread_handle = selected;
+        *thread_out = thread;
+        return MICROS_PM_CONTROL_OK;
     }
-    if (!thread->context_attached || !thread->scheduler_assigned) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
-    }
-    *process_handle = endpoint->owner;
-    *thread_handle = process->sole_thread;
-    *thread_out = thread;
-    return MICROS_PM_CONTROL_OK;
 }
 
 enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
@@ -233,16 +241,47 @@ enum micros_pm_control_error micros_pm_control_rusage_read_snapshot(
             mutable_thread->maxrss_kib = live_rss_kib;
         }
     }
-    micros_pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
-    snapshot_out->version = MICROS_PM_RUSAGE_SNAPSHOT_VERSION;
-    snapshot_out->size = MICROS_PM_RUSAGE_SNAPSHOT_SIZE;
-    snapshot_out->utime_ns = trace_ticks_to_ns(mutable_thread->cpu_counter_ticks);
-    snapshot_out->stime_ns = trace_ticks_to_ns(mutable_thread->sys_counter_ticks);
-    snapshot_out->maxrss_kib = mutable_thread->maxrss_kib;
-    snapshot_out->minflt = mutable_thread->page_faults;
-    snapshot_out->majflt = 0;
-    snapshot_out->nvcsw = mutable_thread->voluntary_switches;
-    snapshot_out->nivcsw = mutable_thread->involuntary_switches;
+    {
+        struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+        size_t count = 0U;
+        uint64_t total_cpu = 0U;
+        uint64_t total_sys = 0U;
+        uint32_t max_rss = live_rss_kib;
+        uint64_t total_flt = 0U;
+        uint64_t total_vcsw = 0U;
+        uint64_t total_ivcsw = 0U;
+
+        if (!micros_process_collect_live_threads(
+                objects, process_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+            ) || count == 0U) {
+            threads[0] = thread_handle;
+            count = 1U;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            const struct micros_thread *t = &objects->threads[threads[i].slot];
+
+            total_cpu = UINT64_MAX - total_cpu < t->cpu_counter_ticks
+                ? UINT64_MAX : total_cpu + t->cpu_counter_ticks;
+            total_sys = UINT64_MAX - total_sys < t->sys_counter_ticks
+                ? UINT64_MAX : total_sys + t->sys_counter_ticks;
+            if (t->maxrss_kib > max_rss) {
+                max_rss = t->maxrss_kib;
+            }
+            total_flt += t->page_faults;
+            total_vcsw += t->voluntary_switches;
+            total_ivcsw += t->involuntary_switches;
+        }
+        micros_pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
+        snapshot_out->version = MICROS_PM_RUSAGE_SNAPSHOT_VERSION;
+        snapshot_out->size = MICROS_PM_RUSAGE_SNAPSHOT_SIZE;
+        snapshot_out->utime_ns = trace_ticks_to_ns(total_cpu);
+        snapshot_out->stime_ns = trace_ticks_to_ns(total_sys);
+        snapshot_out->maxrss_kib = max_rss;
+        snapshot_out->minflt = total_flt;
+        snapshot_out->majflt = 0;
+        snapshot_out->nvcsw = total_vcsw;
+        snapshot_out->nivcsw = total_ivcsw;
+    }
     return MICROS_PM_CONTROL_OK;
 }
 
@@ -591,25 +630,50 @@ enum micros_pm_control_error micros_pm_control_system_snapshot_fill(
         dst->privilege_profile = proc->privilege_profile;
         dst->thread_count = proc->live_thread_count > UINT8_MAX
             ? UINT8_MAX : (uint8_t)proc->live_thread_count;
-        if (proc->live_thread_count > 0 && proc->sole_thread.slot < MICROS_THREAD_CAPACITY) {
-            const struct micros_thread *thread = &objects->threads[proc->sole_thread.slot];
-            if (
-                thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-                && thread->generation == proc->sole_thread.generation
-            ) {
-                uint64_t total_ticks =
-                    UINT64_MAX - thread->cpu_counter_ticks < thread->sys_counter_ticks
-                        ? UINT64_MAX
-                        : thread->cpu_counter_ticks + thread->sys_counter_ticks;
-                uint64_t ms = total_ticks / UINT64_C(10000);
+        if (proc->live_thread_count > 0) {
+            struct micros_process_handle ph = {(uint16_t)slot, proc->generation};
+            struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+            size_t tcount = 0U;
 
-                dst->runtime_flags = thread->runtime_flags;
-                dst->priority = thread->scheduler_priority;
-                dst->ready_linked = thread->ready_linked ? 1U : 0U;
-                dst->cpu_ms = ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
-                dst->rss_kib = thread->maxrss_kib;
-                dst->voluntary_switches = thread->voluntary_switches;
-                dst->involuntary_switches = thread->involuntary_switches;
+            if (micros_process_collect_live_threads(
+                    objects, ph, threads, MICROS_PROCESS_MAX_THREADS, &tcount
+                ) && tcount > 0U) {
+                const struct micros_thread *first = &objects->threads[threads[0].slot];
+                uint64_t total_ticks = 0U;
+                uint32_t max_rss = 0U;
+                uint64_t vcsw = 0U;
+                uint64_t ivcsw = 0U;
+                uint8_t ready_any = 0U;
+
+                dst->runtime_flags = first->runtime_flags;
+                dst->priority = first->scheduler_priority;
+                for (size_t ti = 0; ti < tcount; ++ti) {
+                    const struct micros_thread *t = &objects->threads[threads[ti].slot];
+                    uint64_t tt =
+                        UINT64_MAX - t->cpu_counter_ticks < t->sys_counter_ticks
+                            ? UINT64_MAX
+                            : t->cpu_counter_ticks + t->sys_counter_ticks;
+
+                    total_ticks = UINT64_MAX - total_ticks < tt
+                        ? UINT64_MAX : total_ticks + tt;
+                    if (t->maxrss_kib > max_rss) {
+                        max_rss = t->maxrss_kib;
+                    }
+                    if (t->ready_linked) {
+                        ready_any = 1U;
+                    }
+                    vcsw += t->voluntary_switches;
+                    ivcsw += t->involuntary_switches;
+                }
+                {
+                    uint64_t ms = total_ticks / UINT64_C(10000);
+
+                    dst->ready_linked = ready_any;
+                    dst->cpu_ms = ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
+                    dst->rss_kib = max_rss;
+                    dst->voluntary_switches = vcsw > UINT32_MAX ? UINT32_MAX : (uint32_t)vcsw;
+                    dst->involuntary_switches = ivcsw > UINT32_MAX ? UINT32_MAX : (uint32_t)ivcsw;
+                }
             }
         }
         if (ownership != NULL) {
@@ -698,16 +762,29 @@ enum micros_pm_control_error micros_pm_control_set_priority_apply(
     ) {
         return MICROS_PM_CONTROL_ERROR_STATE;
     }
-    sched_err = micros_thread_set_priority(objects, thread_handle, priority);
-    if (sched_err == MICROS_KERNEL_OBJECT_ERROR_STATE) {
-        return MICROS_PM_CONTROL_ERROR_STATE;
-    }
-    if (sched_err == MICROS_KERNEL_OBJECT_ERROR_POLICY
-        || sched_err == MICROS_KERNEL_OBJECT_ERROR_ARGUMENT) {
-        return MICROS_PM_CONTROL_ERROR_ARGUMENT;
-    }
-    if (sched_err != MICROS_KERNEL_OBJECT_OK) {
-        return MICROS_PM_CONTROL_ERROR_INVARIANT;
+    {
+        struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+        size_t count = 0U;
+
+        if (!micros_process_collect_live_threads(
+                objects, process_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+            ) || count == 0U) {
+            threads[0] = thread_handle;
+            count = 1U;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            sched_err = micros_thread_set_priority(objects, threads[i], priority);
+            if (sched_err == MICROS_KERNEL_OBJECT_ERROR_STATE) {
+                return MICROS_PM_CONTROL_ERROR_STATE;
+            }
+            if (sched_err == MICROS_KERNEL_OBJECT_ERROR_POLICY
+                || sched_err == MICROS_KERNEL_OBJECT_ERROR_ARGUMENT) {
+                return MICROS_PM_CONTROL_ERROR_ARGUMENT;
+            }
+            if (sched_err != MICROS_KERNEL_OBJECT_OK) {
+                return MICROS_PM_CONTROL_ERROR_INVARIANT;
+            }
+        }
     }
     return MICROS_PM_CONTROL_OK;
 }

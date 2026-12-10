@@ -1,5 +1,6 @@
 #include "kernel/scheduler/sched_control_core.h"
 
+#include "kernel/thread/thread_control_core.h"
 #include "micros/bootstrap.h"
 #include "micros/load_info.h"
 #include "micros/scheduler_core.h"
@@ -110,18 +111,31 @@ static bool event_endpoint_is_live_managed(
         proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
         || proc->generation != owner_handle.generation
         || proc->primary_endpoint != endpoint
-        || proc->live_thread_count != 1
-        || proc->sole_thread.generation == 0
-        || proc->sole_thread.slot >= MICROS_THREAD_CAPACITY
+        || proc->live_thread_count == 0
     ) {
         return false;
     }
-    thread = &objects->threads[proc->sole_thread.slot];
-    return thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-        && thread->generation == proc->sole_thread.generation
-        && thread->scheduler_assigned
-        && thread->sched_managed
-        && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0;
+    {
+        struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+        size_t count = 0U;
+
+        if (!micros_process_collect_live_threads(
+                objects, owner_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+            )) {
+            return false;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            thread = &objects->threads[threads[i].slot];
+            if (
+                thread->scheduler_assigned
+                && thread->sched_managed
+                && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 static void remove_queued_event_for_endpoint(
@@ -483,9 +497,7 @@ bool micros_sched_control_can_quiesce_target(
         target_process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
         || target_process->generation != target_handle.generation
         || target_process->primary_endpoint != target_endpoint
-        || target_process->live_thread_count != 1
-        || target_process->sole_thread.generation == 0
-        || target_process->sole_thread.slot >= MICROS_THREAD_CAPACITY
+        || target_process->live_thread_count == 0
     ) {
         return false;
     }
@@ -564,9 +576,7 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
         target_process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
         || target_process->generation != target_handle.generation
         || target_process->primary_endpoint != target_endpoint
-        || target_process->live_thread_count != 1
-        || target_process->sole_thread.generation == 0
-        || target_process->sole_thread.slot >= MICROS_THREAD_CAPACITY
+        || target_process->live_thread_count == 0
     ) {
         return MICROS_SYSCALL_ABI_DEAD_ENDPOINT;
     }
@@ -578,33 +588,52 @@ enum micros_syscall_abi_result micros_sched_control_set_policy(
         return MICROS_SYSCALL_ABI_UNAUTHORIZED;
     }
 
-    target_thread_handle = target_process->sole_thread;
-    target_thread = &objects->threads[target_thread_handle.slot];
-    if (
-        target_thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
-        || target_thread->generation != target_thread_handle.generation
-        || (target_thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
-    ) {
-        return MICROS_SYSCALL_ABI_STATE;
-    }
+    {
+        struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+        size_t count = 0U;
+        bool any_event = false;
 
-    error = micros_thread_install_policy(
-        objects,
-        target_thread_handle,
-        priority,
-        quantum_counter_ticks
-    );
-    if (error != MICROS_KERNEL_OBJECT_OK) {
-        return MICROS_SYSCALL_ABI_STATE;
-    }
-    if ((flags & MICROS_SCHED_CONTROL_FLAG_MANAGE) != 0) {
-        target_thread->sched_managed = true;
-    } else if ((flags & MICROS_SCHED_CONTROL_FLAG_UNMANAGE) != 0) {
-        target_thread->sched_managed = false;
-    }
-    if (target_thread->sched_event_queued) {
-        remove_queued_event_for_endpoint(state, target_endpoint);
-        target_thread->sched_event_queued = false;
+        if (!micros_process_collect_live_threads(
+                objects, target_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+            ) || count == 0U) {
+            return MICROS_SYSCALL_ABI_DEAD_ENDPOINT;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            target_thread_handle = threads[i];
+            target_thread = &objects->threads[target_thread_handle.slot];
+            if (
+                target_thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                || target_thread->generation != target_thread_handle.generation
+                || (target_thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
+            ) {
+                return MICROS_SYSCALL_ABI_STATE;
+            }
+        }
+        for (size_t i = 0; i < count; ++i) {
+            target_thread_handle = threads[i];
+            target_thread = &objects->threads[target_thread_handle.slot];
+            error = micros_thread_install_policy(
+                objects,
+                target_thread_handle,
+                priority,
+                quantum_counter_ticks
+            );
+            if (error != MICROS_KERNEL_OBJECT_OK) {
+                return MICROS_SYSCALL_ABI_STATE;
+            }
+            if ((flags & MICROS_SCHED_CONTROL_FLAG_MANAGE) != 0) {
+                target_thread->sched_managed = true;
+            } else if ((flags & MICROS_SCHED_CONTROL_FLAG_UNMANAGE) != 0) {
+                target_thread->sched_managed = false;
+            }
+            if (target_thread->sched_event_queued) {
+                any_event = true;
+                target_thread->sched_event_queued = false;
+            }
+        }
+        if (any_event) {
+            remove_queued_event_for_endpoint(state, target_endpoint);
+        }
     }
     return MICROS_SYSCALL_ABI_OK;
 }
@@ -805,15 +834,18 @@ enum micros_syscall_abi_result micros_sched_control_pop_event(
         if (
             proc->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
             && proc->generation == owner_handle.generation
-            && proc->live_thread_count == 1
-            && proc->sole_thread.generation != 0
-            && proc->sole_thread.slot < MICROS_THREAD_CAPACITY
-            && objects->threads[proc->sole_thread.slot].slot_state
-                == MICROS_KERNEL_OBJECT_SLOT_LIVE
-            && objects->threads[proc->sole_thread.slot].generation
-                == proc->sole_thread.generation
+            && proc->live_thread_count > 0
         ) {
-            objects->threads[proc->sole_thread.slot].sched_event_queued = false;
+            struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+            size_t count = 0U;
+
+            if (micros_process_collect_live_threads(
+                    objects, owner_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+                )) {
+                for (size_t i = 0; i < count; ++i) {
+                    objects->threads[threads[i].slot].sched_event_queued = false;
+                }
+            }
         }
     }
     sched_clear_bytes(head, sizeof(*head));
@@ -852,15 +884,18 @@ void micros_sched_control_cancel_thread_event(
         if (
             proc->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
             && proc->generation == owner_handle.generation
-            && proc->live_thread_count == 1
-            && proc->sole_thread.generation != 0
-            && proc->sole_thread.slot < MICROS_THREAD_CAPACITY
-            && objects->threads[proc->sole_thread.slot].slot_state
-                == MICROS_KERNEL_OBJECT_SLOT_LIVE
-            && objects->threads[proc->sole_thread.slot].generation
-                == proc->sole_thread.generation
+            && proc->live_thread_count > 0
         ) {
-            objects->threads[proc->sole_thread.slot].sched_event_queued = false;
+            struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+            size_t count = 0U;
+
+            if (micros_process_collect_live_threads(
+                    objects, owner_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+                )) {
+                for (size_t i = 0; i < count; ++i) {
+                    objects->threads[threads[i].slot].sched_event_queued = false;
+                }
+            }
         }
     }
 }

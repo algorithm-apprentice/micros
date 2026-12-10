@@ -6,6 +6,7 @@
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/objects/kernel_object_private.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/endpoint.h"
@@ -419,13 +420,24 @@ enum micros_pm_control_error micros_pm_control_prepare_fork_preflight(
         || micros_process_resolve(objects, parent_ep->owner, &parent_process)
             != MICROS_KERNEL_OBJECT_OK
         || parent_process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-        || parent_process->live_thread_count != 1
-        || micros_thread_resolve(objects, parent_process->sole_thread, &parent_thread)
-            != MICROS_KERNEL_OBJECT_OK
-        || !micros_pm_control_process_handles_equal(parent_thread->owner, parent_ep->owner)
-        || !parent_thread->context_attached
+        || parent_process->live_thread_count == 0
     ) {
         return MICROS_PM_CONTROL_ERROR_STATE;
+    }
+    {
+        struct micros_thread_handle parent_thread_handle = {0, 0};
+
+        if (
+            !micros_process_find_ipc_reply_thread(
+                objects, parent_ep->owner, state->endpoint, &parent_thread_handle
+            )
+            || micros_thread_resolve(objects, parent_thread_handle, &parent_thread)
+                != MICROS_KERNEL_OBJECT_OK
+            || !micros_pm_control_process_handles_equal(parent_thread->owner, parent_ep->owner)
+            || !parent_thread->context_attached
+        ) {
+            return MICROS_PM_CONTROL_ERROR_STATE;
+        }
     }
     flags = parent_thread->runtime_flags
         & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);

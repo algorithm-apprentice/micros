@@ -1,6 +1,7 @@
 #include "kernel/vm/vm_file_syscall.h"
 
 #include "arch/riscv64/mmu.h"
+#include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "kernel/vm/vm_handoff_syscall_internal.h"
 #include "micros/pm.h"
@@ -60,19 +61,33 @@ static enum micros_syscall_abi_result file_page_transition(
         && pm_control->exec.phase == MICROS_PM_CONTROL_EXEC_ACTIVE
         && pm_control->exec.caller_endpoint == (micros_endpoint_t)args->a1;
 
+    struct micros_thread_handle target_thread = {0, 0};
+
     if (micros_endpoint_resolve_internal(registry, context->objects, (micros_endpoint_t)args->a1, &endpoint)
             != MICROS_ENDPOINT_OK
         || endpoint->state
             != ((exiting && !exec_teardown)
                 ? MICROS_ENDPOINT_STATE_SOURCE_ONLY : MICROS_ENDPOINT_STATE_ACTIVE)
         || micros_process_resolve(context->objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-        || micros_thread_resolve(context->objects, process->sole_thread, &thread) != MICROS_KERNEL_OBJECT_OK
-        || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)) {
+        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
         return MICROS_SYSCALL_ABI_STATE;
     }
-    if (!file_page_target_is_stopped(thread, exiting ? pm : vfs, exiting)) {
-        return MICROS_SYSCALL_ABI_STATE;
+    if (exiting) {
+        target_thread = process->sole_thread;
+        if (micros_thread_resolve(context->objects, target_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+            || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
+            || !file_page_target_is_stopped(thread, pm, true)) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+    } else {
+        if (!micros_process_find_ipc_reply_thread(
+                context->objects, endpoint->owner, vfs, &target_thread
+            )
+            || micros_thread_resolve(context->objects, target_thread, &thread) != MICROS_KERNEL_OBJECT_OK
+            || !micros_vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
+            || !file_page_target_is_stopped(thread, vfs, false)) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
     }
     if (exec_teardown) {
         if (!micros_vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, endpoint->owner)

@@ -99,6 +99,24 @@ static void clear_stack(uintptr_t stack_bottom)
     }
 }
 
+bool micros_user_execution_prepare_thread_stack(
+    struct micros_thread_handle thread,
+    uintptr_t *stack_bottom_out,
+    uintptr_t *stack_top_out
+)
+{
+    uintptr_t bottom = 0;
+    uintptr_t top = 0;
+
+    if (!derive_stack_bounds(thread, &bottom, &top)) {
+        return false;
+    }
+    clear_stack(bottom);
+    *stack_bottom_out = bottom;
+    *stack_top_out = top;
+    return true;
+}
+
 static enum micros_user_execution_error
 validate_post_handoff_thread(
     struct micros_kernel_objects *objects,
