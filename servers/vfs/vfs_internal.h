@@ -519,6 +519,13 @@ enum micros_vfs_core_error vfs_flock_release_process_vnode(
     const struct micros_vfs_io *io
 );
 
+enum micros_vfs_core_error vfs_flock_release_ofd(
+    struct micros_vfs_state *state,
+    uint16_t open_file_ref,
+    uint16_t vnode,
+    const struct micros_vfs_io *io
+);
+
 enum micros_vfs_core_error vfs_flock_cancel_waiter(
     struct micros_vfs_state *state,
     size_t process_slot,

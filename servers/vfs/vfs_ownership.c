@@ -329,6 +329,10 @@ enum micros_vfs_core_error vfs_release_open_file_reference(
     vfs_zero_bytes(open_file, sizeof(*open_file));
     switch (closing.kind) {
     case MICROS_VFS_OBJECT_RAMFS:
+        if (vfs_flock_release_ofd(state, (uint16_t)(open_file_slot + 1U), closing.vnode, io)
+            != MICROS_VFS_CORE_OK) {
+            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        }
         return vfs_release_vnode_reference(state, closing.vnode - 1, io);
     case MICROS_VFS_OBJECT_PIPE:
         return vfs_pipe_release_end(state, closing.pipe - 1, closing.access, io);

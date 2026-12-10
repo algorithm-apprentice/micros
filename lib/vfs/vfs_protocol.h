@@ -30,6 +30,9 @@ static inline bool micros_vfs_request_flags_are_valid(uint32_t type, uint32_t fl
         return (flags & ~allowed) == 0
             && ((flags & MICROS_VFS_READ_FLAG_DEADLINE) == 0
                 || (flags & MICROS_VFS_READ_FLAG_NONBLOCK) != 0);
+    case MICROS_VFS_MESSAGE_GETDENTS:
+        allowed = MICROS_VFS_GETDENTS_POSIX;
+        break;
     case MICROS_VFS_MESSAGE_POLL:
         allowed = MICROS_VFS_POLL_BLOCK;
         break;
@@ -131,6 +134,10 @@ static inline bool micros_vfs_success_fields_are_valid(
     case MICROS_VFS_MESSAGE_TTY_IOCTL:
         return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX;
     case MICROS_VFS_MESSAGE_GETDENTS:
+        if (mode == MICROS_VFS_GETDENTS_POSIX) {
+            return descriptor == 0 && count <= MICROS_VFS_TRANSFER_MAX
+                && (count % MICROS_VFS_POSIX_DENT_ALIGN) == 0;
+        }
         return descriptor == 0 && mode == 0 && count <= MICROS_VFS_TRANSFER_MAX
             && count % MICROS_VFS_DIRECTORY_RECORD_SIZE == 0;
     case MICROS_VFS_MESSAGE_PIPE:

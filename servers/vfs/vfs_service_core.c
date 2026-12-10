@@ -1168,20 +1168,26 @@ micros_vfs_service_decode_pm_control(
     switch (command) {
     case MICROS_VFS_CONTROL_PREPARE_IMAGE:
         trusted_init = read_u64_le(&message->payload[40]);
-        if (
-            read_u32_le(&message->payload[28]) != 0
-            || trusted_init > 1
-        ) {
-            return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+        {
+            bool by_fd = (trusted_init & MICROS_VFS_PREPARE_IMAGE_BY_FD) != 0;
+
+            if (
+                read_u32_le(&message->payload[28]) != 0
+                || (!by_fd && trusted_init > 1)
+                || (by_fd && (trusted_init & ~MICROS_VFS_PREPARE_IMAGE_BY_FD) > UINT32_MAX)
+            ) {
+                return MICROS_VFS_CONTROL_PROTOCOL_MALFORMED;
+            }
+            decoded.semantic_pid = read_u64_le(&message->payload[16]);
+            decoded.parent_endpoint =
+                read_u32_le(&message->payload[24]);
+            decoded.request_grant =
+                read_u32_le(&message->payload[32]);
+            decoded.request_size =
+                read_u32_le(&message->payload[36]);
+            decoded.trusted_init = !by_fd && trusted_init != 0;
+            decoded.extra = by_fd ? trusted_init : 0;
         }
-        decoded.semantic_pid = read_u64_le(&message->payload[16]);
-        decoded.parent_endpoint =
-            read_u32_le(&message->payload[24]);
-        decoded.request_grant =
-            read_u32_le(&message->payload[32]);
-        decoded.request_size =
-            read_u32_le(&message->payload[36]);
-        decoded.trusted_init = trusted_init != 0;
         break;
     case MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS:
         if (!bytes_are_zero(&message->payload[32], 16)) {

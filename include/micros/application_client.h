@@ -377,6 +377,13 @@ enum micros_application_client_error micros_application_getdents(
     struct micros_application_vfs_result *result
 );
 
+enum micros_application_client_error micros_application_getdents_posix(
+    struct micros_application_client *client,
+    uint32_t descriptor,
+    size_t count,
+    struct micros_application_vfs_result *result
+);
+
 /* On success the page address is in result->position. */
 enum micros_application_client_error micros_application_map_file(
     uint32_t descriptor, uint64_t offset, struct micros_application_vfs_result *result
