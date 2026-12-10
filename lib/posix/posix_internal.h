@@ -161,6 +161,7 @@ struct micros_stdio_backend {
     off_t (*seek)(void *ctx, off_t offset, int whence);
     int (*flush)(void *ctx);
     int (*close)(void *ctx);
+    int (*putwc)(void *ctx, int32_t wc);
 };
 
 struct __micros_file *micros_posix_stdio_open_backend(
@@ -169,9 +170,13 @@ struct __micros_file *micros_posix_stdio_open_backend(
     const struct micros_stdio_backend *backend,
     void *backend_ctx
 );
+int micros_posix_stdio_backend_putwc_unlocked(struct __micros_file *stream, int32_t wc);
 bool micros_posix_stdio_is_readable_unlocked(struct __micros_file *stream);
 void micros_posix_stdio_set_err_unlocked(struct __micros_file *stream);
 void micros_posix_stdio_set_byte_orient_unlocked(struct __micros_file *stream);
 int micros_posix_stdio_ungetc_unlocked(int c, struct __micros_file *stream);
+uint32_t micros_posix_fgetwc_unlocked(struct __micros_file *stream);
+uint32_t micros_posix_fputwc_unlocked(int32_t wc, struct __micros_file *stream);
+uint32_t micros_posix_ungetwc_unlocked(uint32_t wc, struct __micros_file *stream);
 
 #endif

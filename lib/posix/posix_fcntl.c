@@ -19,11 +19,37 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     ) {
         return false;
     }
-    static const uint32_t acc_map[3] = {
+    static const uint8_t acc_map[3] = {
         MICROS_VFS_OPEN_READ,
         MICROS_VFS_OPEN_WRITE,
         MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
     };
+    static const uint8_t flag_bits[10][2] = {
+        {6U, 2U},   /* O_CREAT -> MICROS_VFS_OPEN_CREATE */
+        {7U, 3U},   /* O_EXCL -> MICROS_VFS_OPEN_EXCLUSIVE */
+        {8U, 9U},   /* O_NOCTTY -> MICROS_VFS_OPEN_NOCTTY */
+        {9U, 6U},   /* O_TRUNC -> MICROS_VFS_OPEN_TRUNC */
+        {10U, 7U},  /* O_APPEND -> MICROS_VFS_OPEN_APPEND */
+        {11U, 8U},  /* O_NONBLOCK -> MICROS_VFS_OPEN_NONBLOCK */
+        {16U, 4U},  /* O_DIRECTORY -> MICROS_VFS_OPEN_DIRECTORY */
+        {17U, 10U}, /* O_NOFOLLOW -> MICROS_VFS_OPEN_NOFOLLOW */
+        {18U, 11U}, /* O_CLOFORK -> MICROS_VFS_OPEN_CLOFORK */
+        {19U, 5U},  /* O_CLOEXEC -> MICROS_VFS_OPEN_CLOEXEC */
+    };
+
+    _Static_assert(
+        O_CREAT == (1 << 6) && MICROS_VFS_OPEN_CREATE == (1U << 2)
+            && O_EXCL == (1 << 7) && MICROS_VFS_OPEN_EXCLUSIVE == (1U << 3)
+            && O_NOCTTY == (1 << 8) && MICROS_VFS_OPEN_NOCTTY == (1U << 9)
+            && O_TRUNC == (1 << 9) && MICROS_VFS_OPEN_TRUNC == (1U << 6)
+            && O_APPEND == (1 << 10) && MICROS_VFS_OPEN_APPEND == (1U << 7)
+            && O_NONBLOCK == (1 << 11) && MICROS_VFS_OPEN_NONBLOCK == (1U << 8)
+            && O_DIRECTORY == (1 << 16) && MICROS_VFS_OPEN_DIRECTORY == (1U << 4)
+            && O_NOFOLLOW == (1 << 17) && MICROS_VFS_OPEN_NOFOLLOW == (1U << 10)
+            && O_CLOFORK == (1 << 18) && MICROS_VFS_OPEN_CLOFORK == (1U << 11)
+            && O_CLOEXEC == (1 << 19) && MICROS_VFS_OPEN_CLOEXEC == (1U << 5),
+        "open flag bit map mismatch"
+    );
     if (acc == O_EXEC) {
         out = MICROS_VFS_OPEN_EXEC;
     } else if ((unsigned int)acc < 3U) {
@@ -31,24 +57,9 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     } else {
         return false;
     }
-    static const struct {
-        int posix_bit;
-        uint32_t vfs_bit;
-    } flag_map[] = {
-        {O_CREAT, MICROS_VFS_OPEN_CREATE},
-        {O_EXCL, MICROS_VFS_OPEN_EXCLUSIVE},
-        {O_TRUNC, MICROS_VFS_OPEN_TRUNC},
-        {O_APPEND, MICROS_VFS_OPEN_APPEND},
-        {O_NONBLOCK, MICROS_VFS_OPEN_NONBLOCK},
-        {O_DIRECTORY, MICROS_VFS_OPEN_DIRECTORY},
-        {O_CLOEXEC, MICROS_VFS_OPEN_CLOEXEC},
-        {O_CLOFORK, MICROS_VFS_OPEN_CLOFORK},
-        {O_NOCTTY, MICROS_VFS_OPEN_NOCTTY},
-        {O_NOFOLLOW, MICROS_VFS_OPEN_NOFOLLOW},
-    };
-    for (size_t i = 0; i < sizeof(flag_map) / sizeof(flag_map[0]); ++i) {
-        if ((oflag & flag_map[i].posix_bit) != 0) {
-            out |= flag_map[i].vfs_bit;
+    for (size_t i = 0; i < sizeof(flag_bits) / sizeof(flag_bits[0]); ++i) {
+        if ((oflag & (1 << flag_bits[i][0])) != 0) {
+            out |= UINT32_C(1) << flag_bits[i][1];
         }
     }
     *vfs_flags_out = out;
@@ -57,27 +68,21 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
 
 static int fcn_reverse_fl(uint32_t vfs_flags)
 {
-    int out = 0;
-    bool r = (vfs_flags & MICROS_VFS_OPEN_READ) != 0;
-    bool w = (vfs_flags & MICROS_VFS_OPEN_WRITE) != 0;
-    bool x = (vfs_flags & MICROS_VFS_OPEN_EXEC) != 0;
+    int out;
 
-    if (x) {
+    _Static_assert(
+        O_APPEND == (MICROS_VFS_OPEN_APPEND << 3)
+            && O_NONBLOCK == (MICROS_VFS_OPEN_NONBLOCK << 3),
+        "O_APPEND/O_NONBLOCK shift mismatch"
+    );
+    if ((vfs_flags & MICROS_VFS_OPEN_EXEC) != 0) {
         out = O_EXEC;
-    } else if (r && w) {
-        out = O_RDWR;
-    } else if (w) {
-        out = O_WRONLY;
+    } else if ((vfs_flags & MICROS_VFS_OPEN_WRITE) != 0) {
+        out = (vfs_flags & MICROS_VFS_OPEN_READ) != 0 ? O_RDWR : O_WRONLY;
     } else {
         out = O_RDONLY;
     }
-    if ((vfs_flags & MICROS_VFS_OPEN_APPEND) != 0) {
-        out |= O_APPEND;
-    }
-    if ((vfs_flags & MICROS_VFS_OPEN_NONBLOCK) != 0) {
-        out |= O_NONBLOCK;
-    }
-    return out;
+    return out | (int)((vfs_flags & (MICROS_VFS_OPEN_APPEND | MICROS_VFS_OPEN_NONBLOCK)) << 3);
 }
 
 static int fcn_open_impl(int dirfd_arg, const char *path, int oflag, mode_t mode)
@@ -176,14 +181,13 @@ int fcntl(int fd, int cmd, ...)
         if (cmd == F_SETFD) {
             vfs_arg = (uint32_t)arg & (MICROS_VFS_FD_CLOEXEC | MICROS_VFS_FD_CLOFORK);
         } else if (cmd == F_SETFL) {
-            vfs_arg = ((arg & O_APPEND) != 0 ? MICROS_VFS_OPEN_APPEND : 0U)
-                | ((arg & O_NONBLOCK) != 0 ? MICROS_VFS_OPEN_NONBLOCK : 0U);
+            vfs_arg = (uint32_t)(arg & (O_APPEND | O_NONBLOCK)) >> 3;
         }
         err = micros_application_fcntl(
             (uint32_t)fd, (enum micros_vfs_fcntl_command)cmd, vfs_arg, &res
         );
         if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
-            return micros_posix_fail_vfs(err, res.result);
+            goto vfs_fail;
         }
         if (cmd == F_GETFD) {
             return (int)(res.descriptor & (MICROS_VFS_FD_CLOEXEC | MICROS_VFS_FD_CLOFORK));
@@ -227,7 +231,7 @@ int fcntl(int fd, int cmd, ...)
         if ((is_ofd && fl->l_pid != 0)
             || fl->l_type < F_RDLCK || fl->l_type > F_UNLCK
             || fl->l_whence < SEEK_SET || fl->l_whence > SEEK_END) {
-            return micros_posix_set_errno(EINVAL);
+            goto einval;
         }
         vcmd = (enum micros_vfs_flock_command)(is_ofd
             ? (MICROS_VFS_FLOCK_OFD_GETLK + (cmd - F_OFD_GETLK))
@@ -238,7 +242,7 @@ int fcntl(int fd, int cmd, ...)
             &res
         );
         if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
-            return micros_posix_fail_vfs(err, res.result);
+            goto vfs_fail;
         }
         if (cmd == F_GETLK || cmd == F_OFD_GETLK) {
             if (res.descriptor == MICROS_VFS_LOCK_UN) {
@@ -262,19 +266,22 @@ int fcntl(int fd, int cmd, ...)
             "F_DUPFD_CLO* mapping"
         );
         if (arg < 0 || arg >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
-            return micros_posix_set_errno(EINVAL);
+            goto einval;
         }
         err = micros_application_dup((uint32_t)fd, (uint32_t)arg, dup_flags, &res);
         if (err != MICROS_APPLICATION_CLIENT_OK) {
-            return micros_posix_fail_vfs(err, res.result);
+            goto vfs_fail;
         }
         if (res.result == MICROS_VFS_RESULT_NO_SPACE) {
             return micros_posix_set_errno(EMFILE);
         }
         if (res.result != MICROS_VFS_RESULT_OK) {
-            return micros_posix_fail_vfs(err, res.result);
+            goto vfs_fail;
         }
         return (int)res.descriptor;
     }
+einval:
     return micros_posix_set_errno(EINVAL);
+vfs_fail:
+    return micros_posix_fail_vfs(err, res.result);
 }

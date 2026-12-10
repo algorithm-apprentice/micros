@@ -236,6 +236,23 @@ bool micros_posix_stdio_wide_state(
     return true;
 }
 
+int micros_posix_stdio_backend_putwc_unlocked(struct __micros_file *stream, int32_t wc)
+{
+    if (stream != NULL && stream->backend != NULL && stream->backend->putwc != NULL) {
+        if ((stream->flags & SIO_FLAG_WRITE) == 0) {
+            stream->flags |= SIO_FLAG_ERR;
+            errno = EBADF;
+            return -1;
+        }
+        if (stream->backend->putwc(stream->backend_ctx, wc) != 0) {
+            stream->flags |= SIO_FLAG_ERR;
+            return -1;
+        }
+        return 1;
+    }
+    return 0;
+}
+
 bool micros_posix_stdio_is_readable_unlocked(struct __micros_file *stream)
 {
     return stream != NULL

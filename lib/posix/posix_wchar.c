@@ -382,6 +382,12 @@ int wcscoll(const wchar_t *ws1, const wchar_t *ws2)
     return wcscmp(ws1, ws2);
 }
 
+int wcscoll_l(const wchar_t *ws1, const wchar_t *ws2, locale_t locale)
+{
+    (void)locale;
+    return wcscmp(ws1, ws2);
+}
+
 size_t wcsxfrm(wchar_t *restrict ws1, const wchar_t *restrict ws2, size_t n)
 {
     size_t len = wcslen(ws2);
@@ -393,6 +399,17 @@ size_t wcsxfrm(wchar_t *restrict ws1, const wchar_t *restrict ws2, size_t n)
         ws1[copy] = L'\0';
     }
     return len;
+}
+
+size_t wcsxfrm_l(
+    wchar_t *restrict ws1,
+    const wchar_t *restrict ws2,
+    size_t n,
+    locale_t locale
+)
+{
+    (void)locale;
+    return wcsxfrm(ws1, ws2, n);
 }
 
 int wcscasecmp(const wchar_t *ws1, const wchar_t *ws2)
@@ -412,11 +429,44 @@ int wcscasecmp(const wchar_t *ws1, const wchar_t *ws2)
     }
 }
 
+int wcscasecmp_l(const wchar_t *ws1, const wchar_t *ws2, locale_t locale)
+{
+    for (;;) {
+        wint_t c1 = towlower_l((wint_t)*ws1, locale);
+        wint_t c2 = towlower_l((wint_t)*ws2, locale);
+
+        if (c1 != c2) {
+            return c1 < c2 ? -1 : 1;
+        }
+        if (c1 == 0) {
+            return 0;
+        }
+        ++ws1;
+        ++ws2;
+    }
+}
+
 int wcsncasecmp(const wchar_t *ws1, const wchar_t *ws2, size_t n)
 {
     for (size_t i = 0; i < n; ++i) {
         wint_t c1 = towlower((wint_t)ws1[i]);
         wint_t c2 = towlower((wint_t)ws2[i]);
+
+        if (c1 != c2) {
+            return c1 < c2 ? -1 : 1;
+        }
+        if (c1 == 0) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+int wcsncasecmp_l(const wchar_t *ws1, const wchar_t *ws2, size_t n, locale_t locale)
+{
+    for (size_t i = 0; i < n; ++i) {
+        wint_t c1 = towlower_l((wint_t)ws1[i], locale);
+        wint_t c2 = towlower_l((wint_t)ws2[i], locale);
 
         if (c1 != c2) {
             return c1 < c2 ? -1 : 1;
@@ -1300,7 +1350,7 @@ int fwide(FILE *stream, int mode)
     return res;
 }
 
-static wint_t pw_fgetwc_unlocked(FILE *stream)
+uint32_t micros_posix_fgetwc_unlocked(struct __micros_file *stream)
 {
     int8_t *orient = NULL;
     uint32_t *unget_wc = NULL;
@@ -1313,6 +1363,11 @@ static wint_t pw_fgetwc_unlocked(FILE *stream)
     if (!micros_posix_stdio_wide_state(
             stream, &orient, &unget_wc, &flags, &unget_flag, &err_flag, NULL, NULL
         )) {
+        return WEOF;
+    }
+    if (!micros_posix_stdio_is_readable_unlocked(stream)) {
+        *flags |= err_flag;
+        errno = EBADF;
         return WEOF;
     }
     if (*orient == 0) {
@@ -1358,7 +1413,7 @@ wint_t fgetwc(FILE *stream)
         return WEOF;
     }
     micros_posix_stdio_lock_enter(stream, &guard);
-    rc = pw_fgetwc_unlocked(stream);
+    rc = (wint_t)micros_posix_fgetwc_unlocked(stream);
     micros_posix_stdio_lock_leave(stream, &guard, true);
     return rc;
 }
@@ -1366,25 +1421,36 @@ wint_t fgetwc(FILE *stream)
 wint_t getwc(FILE *stream) { return fgetwc(stream); }
 wint_t getwchar(void) { return fgetwc(stdin); }
 
-static wint_t pw_fputwc_unlocked(wchar_t wc, FILE *stream)
+uint32_t micros_posix_fputwc_unlocked(int32_t wc, struct __micros_file *stream)
 {
     int8_t *orient = NULL;
     uint32_t *flags = NULL;
     uint32_t err_flag = 0;
+    uint32_t write_flag = 0;
     char mb[4];
     struct micros_mbstate st = {0};
     int err = 0;
     size_t len;
+    int direct;
 
     if (!micros_posix_stdio_wide_state(
-            stream, &orient, NULL, &flags, NULL, &err_flag, NULL, NULL
+            stream, &orient, NULL, &flags, NULL, &err_flag, NULL, &write_flag
         )) {
+        return WEOF;
+    }
+    if ((*flags & write_flag) == 0) {
+        *flags |= err_flag;
+        errno = EBADF;
         return WEOF;
     }
     if (*orient == 0) {
         *orient = 1;
     }
-    len = micros_wcrtomb_core(mb, (int32_t)wc, &st, micros_posix_locale_is_utf8(), &err);
+    direct = micros_posix_stdio_backend_putwc_unlocked(stream, wc);
+    if (direct != 0) {
+        return direct > 0 ? (uint32_t)(wint_t)wc : (uint32_t)WEOF;
+    }
+    len = micros_wcrtomb_core(mb, wc, &st, micros_posix_locale_is_utf8(), &err);
     if (len == (size_t)-1) {
         *flags |= err_flag;
         errno = err != 0 ? err : EILSEQ;
@@ -1395,7 +1461,7 @@ static wint_t pw_fputwc_unlocked(wchar_t wc, FILE *stream)
             return WEOF;
         }
     }
-    return (wint_t)wc;
+    return (uint32_t)(wint_t)wc;
 }
 
 wint_t fputwc(wchar_t wc, FILE *stream)
@@ -1407,7 +1473,7 @@ wint_t fputwc(wchar_t wc, FILE *stream)
         return WEOF;
     }
     micros_posix_stdio_lock_enter(stream, &guard);
-    rc = pw_fputwc_unlocked(wc, stream);
+    rc = (wint_t)micros_posix_fputwc_unlocked((int32_t)wc, stream);
     micros_posix_stdio_lock_leave(stream, &guard, true);
     return rc;
 }
@@ -1415,20 +1481,17 @@ wint_t fputwc(wchar_t wc, FILE *stream)
 wint_t putwc(wchar_t wc, FILE *stream) { return fputwc(wc, stream); }
 wint_t putwchar(wchar_t wc) { return fputwc(wc, stdout); }
 
-wint_t ungetwc(wint_t wc, FILE *stream)
+uint32_t micros_posix_ungetwc_unlocked(uint32_t wc, struct __micros_file *stream)
 {
-    struct __micros_pthread_cleanup_node guard;
     int8_t *orient = NULL;
     uint32_t *unget_wc = NULL;
     uint32_t *flags = NULL;
     uint32_t unget_flag = 0;
     uint32_t eof_flag = 0;
-    wint_t rc = WEOF;
 
-    if (stream == NULL || wc == WEOF) {
-        return WEOF;
+    if (stream == NULL || wc == (uint32_t)WEOF) {
+        return (uint32_t)WEOF;
     }
-    micros_posix_stdio_lock_enter(stream, &guard);
     if (micros_posix_stdio_wide_state(
             stream, &orient, &unget_wc, &flags, &unget_flag, NULL, &eof_flag, NULL
         )) {
@@ -1436,12 +1499,25 @@ wint_t ungetwc(wint_t wc, FILE *stream)
             *orient = 1;
         }
         if ((*flags & unget_flag) == 0) {
-            *unget_wc = (uint32_t)wc;
+            *unget_wc = wc;
             *flags |= unget_flag;
             *flags &= ~eof_flag;
-            rc = wc;
+            return wc;
         }
     }
+    return (uint32_t)WEOF;
+}
+
+wint_t ungetwc(wint_t wc, FILE *stream)
+{
+    struct __micros_pthread_cleanup_node guard;
+    wint_t rc;
+
+    if (stream == NULL || wc == WEOF) {
+        return WEOF;
+    }
+    micros_posix_stdio_lock_enter(stream, &guard);
+    rc = (wint_t)micros_posix_ungetwc_unlocked((uint32_t)wc, stream);
     micros_posix_stdio_lock_leave(stream, &guard, true);
     return rc;
 }
@@ -1456,7 +1532,7 @@ wchar_t *fgetws(wchar_t *restrict ws, int n, FILE *restrict stream)
     }
     micros_posix_stdio_lock_enter(stream, &guard);
     while (pos + 1 < n) {
-        wint_t wc = pw_fgetwc_unlocked(stream);
+        wint_t wc = (wint_t)micros_posix_fgetwc_unlocked(stream);
 
         if (wc == WEOF) {
             if (pos == 0 || ferror(stream)) {
@@ -1505,7 +1581,7 @@ int fputws(const wchar_t *restrict ws, FILE *restrict stream)
         *orient = 1;
     }
     for (size_t i = 0; ws[i] != L'\0'; ++i) {
-        if (pw_fputwc_unlocked(ws[i], stream) == WEOF) {
+        if (micros_posix_fputwc_unlocked((int32_t)ws[i], stream) == (uint32_t)WEOF) {
             micros_posix_stdio_lock_leave(stream, &guard, true);
             return -1;
         }
