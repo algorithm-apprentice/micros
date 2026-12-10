@@ -824,3 +824,134 @@ micros_runtime_result_t micros_runtime_thread_interrupt(
         MICROS_SYSCALL_ABI_THREAD_CONTROL
     );
 }
+
+micros_runtime_result_t micros_runtime_net_identify(
+    struct micros_net_device_info *info_out
+)
+{
+    if (info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_NET_CONTROL_IDENTIFY,
+        (uint64_t)(uintptr_t)info_out,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_NET_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_net_tx(
+    const void *frame,
+    size_t length
+)
+{
+    if (
+        frame == NULL
+        || length < MICROS_NET_ETH_FRAME_MIN
+        || length > MICROS_NET_ETH_FRAME_MAX
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return runtime_syscall(
+        MICROS_NET_CONTROL_TX,
+        (uint64_t)(uintptr_t)frame,
+        (uint64_t)length,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_NET_CONTROL
+    );
+}
+
+micros_runtime_result_t micros_runtime_net_rx(
+    void *frame_out,
+    size_t capacity,
+    size_t *length_out
+)
+{
+    micros_runtime_result_t res;
+
+    if (
+        frame_out == NULL
+        || length_out == NULL
+        || capacity < MICROS_NET_ETH_FRAME_MIN
+        || capacity > MICROS_NET_ETH_FRAME_MAX
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    *length_out = 0;
+    res = runtime_syscall(
+        MICROS_NET_CONTROL_RX,
+        (uint64_t)(uintptr_t)frame_out,
+        (uint64_t)capacity,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_NET_CONTROL
+    );
+    if (res > 0) {
+        *length_out = (size_t)res;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    return res;
+}
+
+micros_runtime_result_t micros_runtime_net_irq_info(
+    uint32_t *irq_source_out
+)
+{
+    micros_runtime_result_t res;
+
+    if (irq_source_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    *irq_source_out = 0;
+    res = runtime_syscall(
+        MICROS_NET_CONTROL_IRQ_INFO,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_NET_CONTROL
+    );
+    if (res > 0) {
+        *irq_source_out = (uint32_t)res;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    return res;
+}
+
+micros_runtime_result_t micros_runtime_net_link_status(
+    uint32_t *flags_out
+)
+{
+    micros_runtime_result_t res;
+
+    if (flags_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    *flags_out = 0;
+    res = runtime_syscall(
+        MICROS_NET_CONTROL_LINK_STATUS,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        MICROS_SYSCALL_ABI_NET_CONTROL
+    );
+    if (res >= 0) {
+        *flags_out = (uint32_t)res;
+        return MICROS_SYSCALL_ABI_OK;
+    }
+    return res;
+}

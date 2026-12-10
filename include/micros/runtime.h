@@ -12,6 +12,7 @@
 #include "micros/ipc_async.h"
 #include "micros/ipc_filter.h"
 #include "micros/irq.h"
+#include "micros/net.h"
 #include "micros/syscall_abi.h"
 #include "micros/thread_control.h"
 
@@ -249,6 +250,29 @@ micros_runtime_result_t micros_runtime_thread_terminate_siblings(void);
 
 micros_runtime_result_t micros_runtime_thread_interrupt(
     uint64_t target_thread_token
+);
+
+micros_runtime_result_t micros_runtime_net_identify(
+    struct micros_net_device_info *info_out
+);
+
+micros_runtime_result_t micros_runtime_net_tx(
+    const void *frame,
+    size_t length
+);
+
+micros_runtime_result_t micros_runtime_net_rx(
+    void *frame_out,
+    size_t capacity,
+    size_t *length_out
+);
+
+micros_runtime_result_t micros_runtime_net_irq_info(
+    uint32_t *irq_source_out
+);
+
+micros_runtime_result_t micros_runtime_net_link_status(
+    uint32_t *flags_out
 );
 
 #endif

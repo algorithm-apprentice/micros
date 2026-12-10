@@ -221,3 +221,4 @@ to make the project appear more consistent than it was.
 | [0203](0203-posix-2024-libintl-message-utilities-and-complete-conformance.md) | POSIX.1-2024 `<libintl.h>`, Base message utilities, final mandatory surfaces, and complete conformance promotion | Accepted |
 | [0204](0204-multi-hart-smp-microkernel-foundation.md) | Multi-hart SMP microkernel foundation (OpenSBI HSM/sIPI/RFENCE, kernel spinlock, remote TLB shootdown, and work-stealing) | Accepted |
 | [0205](0205-kernel-scheduled-threads-and-multi-hart-pthreads.md) | True 1:1 preemptive kernel-scheduled threads and multi-hart POSIX pthreads | Accepted |
+| [0206](0206-virtio-net-user-space-tcpip-ipv6-raw-sockets.md) | VirtIO-Net MMIO, isolated user-space NET TCP/IP server, IPv6, and raw sockets | Accepted |

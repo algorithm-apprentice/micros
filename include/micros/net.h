@@ -1,0 +1,94 @@
+#ifndef MICROS_NET_H
+#define MICROS_NET_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    MICROS_NET_PROTOCOL_VERSION = 1,
+    MICROS_NET_DEVICE_INFO_VERSION = 1,
+    MICROS_NET_ETH_HEADER_SIZE = 14,
+    MICROS_NET_ETH_FRAME_MIN = 14,
+    MICROS_NET_ETH_FRAME_MAX = 1514,
+    MICROS_NET_MTU_DEFAULT = 1500,
+    MICROS_NET_SERVICE_ID = 7,
+    MICROS_NET_PROCESS_SLOT = 6,
+    MICROS_NET_RESIDENT_PAGE_LIMIT = 128,
+    MICROS_NET_SOCKET_CAPACITY = 24,
+    MICROS_NET_POLL_CAPACITY = 24,
+};
+
+/* Kernel NET_CONTROL syscall (operation 26) commands */
+enum micros_net_control_command {
+    MICROS_NET_CONTROL_IDENTIFY = 1,
+    MICROS_NET_CONTROL_TX = 2,
+    MICROS_NET_CONTROL_RX = 3,
+    MICROS_NET_CONTROL_IRQ_INFO = 4,
+    MICROS_NET_CONTROL_LINK_STATUS = 5,
+};
+
+#define MICROS_NET_INFO_FLAG_LINK_UP UINT32_C(0x00000001)
+#define MICROS_NET_INFO_FLAG_HAS_MAC UINT32_C(0x00000002)
+
+struct micros_net_device_info {
+    uint32_t version;
+    uint32_t flags;
+    uint32_t mtu;
+    uint32_t irq_source;
+    uint8_t mac[6];
+    uint8_t reserved0[2];
+    uint64_t reserved1;
+};
+
+_Static_assert(
+    sizeof(struct micros_net_device_info) == 32,
+    "micros_net_device_info must be exactly 32 bytes"
+);
+
+/* User-space VFS <-> NET IPC protocol (0x000c0001..0x000c0010) */
+#define MICROS_NET_MESSAGE_SOCKET UINT32_C(0x000c0001)
+#define MICROS_NET_MESSAGE_CLOSE UINT32_C(0x000c0002)
+#define MICROS_NET_MESSAGE_POLL_MASKS UINT32_C(0x000c0003)
+#define MICROS_NET_MESSAGE_INFO UINT32_C(0x000c0004)
+#define MICROS_NET_MESSAGE_CONFIG UINT32_C(0x000c0005)
+#define MICROS_NET_MESSAGE_RESULT UINT32_C(0x000c0006)
+
+/* Notification bit sent from NET -> VFS when socket readiness changes */
+#define MICROS_VFS_NET_EVENT_READY UINT64_C(0x00000001)
+
+/* Socket subcommands carried in MICROS_NET_MESSAGE_SOCKET payload[4..7] */
+enum micros_net_socket_cmd {
+    MICROS_NET_SOCK_CREATE = 1,
+    MICROS_NET_SOCK_BIND = 2,
+    MICROS_NET_SOCK_LISTEN = 3,
+    MICROS_NET_SOCK_ACCEPT = 4,
+    MICROS_NET_SOCK_CONNECT = 5,
+    MICROS_NET_SOCK_SEND = 6,
+    MICROS_NET_SOCK_RECV = 7,
+    MICROS_NET_SOCK_SHUTDOWN = 8,
+    MICROS_NET_SOCK_GETSOCKNAME = 9,
+    MICROS_NET_SOCK_GETPEERNAME = 10,
+    MICROS_NET_SOCK_GETSOCKOPT = 11,
+    MICROS_NET_SOCK_SETSOCKOPT = 12,
+};
+
+/* Readiness bitmask returned per socket in POLL_MASKS */
+#define MICROS_NET_POLL_IN UINT16_C(0x0001)
+#define MICROS_NET_POLL_OUT UINT16_C(0x0002)
+#define MICROS_NET_POLL_ERR UINT16_C(0x0004)
+#define MICROS_NET_POLL_HUP UINT16_C(0x0008)
+#define MICROS_NET_POLL_RDHUP UINT16_C(0x0010)
+
+struct micros_net_poll_snapshot {
+    uint32_t version;
+    uint32_t count;
+    uint32_t handles[MICROS_NET_POLL_CAPACITY];
+    uint16_t events[MICROS_NET_POLL_CAPACITY];
+};
+
+_Static_assert(
+    sizeof(struct micros_net_poll_snapshot) <= 256,
+    "micros_net_poll_snapshot must stay compact"
+);
+
+#endif
