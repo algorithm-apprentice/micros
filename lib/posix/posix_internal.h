@@ -171,6 +171,7 @@ struct __micros_file *micros_posix_stdio_open_backend(
 );
 bool micros_posix_stdio_is_readable_unlocked(struct __micros_file *stream);
 void micros_posix_stdio_set_err_unlocked(struct __micros_file *stream);
+void micros_posix_stdio_set_byte_orient_unlocked(struct __micros_file *stream);
 int micros_posix_stdio_ungetc_unlocked(int c, struct __micros_file *stream);
 
 #endif

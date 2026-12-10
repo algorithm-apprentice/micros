@@ -78,5 +78,6 @@ int64_t micros_mstream_seek(
 );
 int micros_mstream_flush(struct micros_mstream_state *st);
 int micros_mstream_close(struct micros_mstream_state *st);
+void micros_mstream_destroy(struct micros_mstream_state *st);
 
 #endif

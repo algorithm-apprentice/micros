@@ -1,3 +1,4 @@
+#include "lib/posix/posix_fpfmt_core.h"
 #include "lib/posix/posix_memstream_core.h"
 #include "lib/posix/posix_scanf_core.h"
 #include "lib/posix/posix_softfp_core.h"
@@ -27,19 +28,18 @@ struct test_cursor {
     const char *src;
     size_t len;
     size_t pos;
-    int pushback;
-    bool double_unget_violation;
+    uint8_t pushback[4];
+    size_t pushback_len;
+    size_t max_pushback;
+    bool pushback_violation;
 };
 
 static int tc_getc(void *ctx)
 {
     struct test_cursor *c = (struct test_cursor *)ctx;
 
-    if (c->pushback >= 0) {
-        int ch = c->pushback;
-
-        c->pushback = -1;
-        return ch;
+    if (c->pushback_len > 0) {
+        return (int)c->pushback[--c->pushback_len];
     }
     if (c->pos >= c->len) {
         return -1;
@@ -54,18 +54,19 @@ static int tc_ungetc(void *ctx, int ch)
     if (ch < 0) {
         return -1;
     }
-    if (c->pushback >= 0) {
-        c->double_unget_violation = true;
+    if (c->pushback_len >= c->max_pushback || c->pushback_len >= sizeof(c->pushback)) {
+        c->pushback_violation = true;
         return -1;
     }
-    c->pushback = (unsigned char)ch;
-    return c->pushback;
+    c->pushback[c->pushback_len++] = (uint8_t)(unsigned char)ch;
+    return (unsigned char)ch;
 }
 
 static int run_scan_ex(
     const char *input,
     size_t input_len,
     bool utf8,
+    size_t max_pushback,
     struct test_cursor *cur_out,
     int *err_out,
     const char *fmt,
@@ -76,8 +77,9 @@ static int run_scan_ex(
         .src = input,
         .len = input_len,
         .pos = 0,
-        .pushback = -1,
-        .double_unget_violation = false,
+        .pushback_len = 0,
+        .max_pushback = max_pushback,
+        .pushback_violation = false,
     };
     struct micros_fenv_state fenv = {0};
     struct micros_scanf_ops ops = {
@@ -105,8 +107,9 @@ static int run_scan(const char *input, int *err_out, const char *fmt, ...)
         .src = input,
         .len = strlen(input),
         .pos = 0,
-        .pushback = -1,
-        .double_unget_violation = false,
+        .pushback_len = 0,
+        .max_pushback = 1U,
+        .pushback_violation = false,
     };
     struct micros_fenv_state fenv = {0};
     struct micros_scanf_ops ops = {
@@ -122,8 +125,8 @@ static int run_scan(const char *input, int *err_out, const char *fmt, ...)
     va_start(ap, fmt);
     rc = micros_scanf_run(&ops, fmt, ap, err_out);
     va_end(ap);
-    if (cur.double_unget_violation) {
-        fprintf(stderr, "FAIL: double ungetc violation on input='%s' fmt='%s'\n", input, fmt);
+    if (cur.pushback_violation) {
+        fprintf(stderr, "FAIL: pushback limit violation on input='%s' fmt='%s'\n", input, fmt);
         return -999;
     }
     return rc;
@@ -185,18 +188,18 @@ static bool test_scanf_integers_and_pointers(void)
         int a = 99;
         int b = 99;
 
-        CHECK(run_scan_ex("0x12", 4, true, &cur, &err, "%1x", &a) == 1
-              && a == 0 && !cur.double_unget_violation && tc_getc(&cur) == 'x');
-        CHECK(run_scan_ex("0x12", 4, true, &cur, &err, "%2x", &a) == 0
-              && !cur.double_unget_violation && tc_getc(&cur) == '1');
-        CHECK(run_scan_ex("0xZZ", 4, true, &cur, &err, "%i", &a) == 0
-              && !cur.double_unget_violation && tc_getc(&cur) == 'Z');
-        CHECK(run_scan_ex("08", 2, true, &cur, &err, "%i %d", &a, &b) == 2
-              && a == 0 && b == 8 && !cur.double_unget_violation);
-        CHECK(run_scan_ex("+abc", 4, true, &cur, &err, "%d", &a) == 0
-              && !cur.double_unget_violation && tc_getc(&cur) == 'a');
-        CHECK(run_scan_ex("+", 1, true, &cur, &err, "%d", &a) == 0
-              && !cur.double_unget_violation);
+        CHECK(run_scan_ex("0x12", 4, true, 1U, &cur, &err, "%1x", &a) == 1
+              && a == 0 && !cur.pushback_violation && tc_getc(&cur) == 'x');
+        CHECK(run_scan_ex("0x12", 4, true, 1U, &cur, &err, "%2x", &a) == 0
+              && !cur.pushback_violation && tc_getc(&cur) == '1');
+        CHECK(run_scan_ex("0xZZ", 4, true, 1U, &cur, &err, "%i", &a) == 0
+              && !cur.pushback_violation && tc_getc(&cur) == 'Z');
+        CHECK(run_scan_ex("08", 2, true, 1U, &cur, &err, "%i %d", &a, &b) == 2
+              && a == 0 && b == 8 && !cur.pushback_violation);
+        CHECK(run_scan_ex("+abc", 4, true, 1U, &cur, &err, "%d", &a) == 0
+              && !cur.pushback_violation && tc_getc(&cur) == 'a');
+        CHECK(run_scan_ex("+", 1, true, 1U, &cur, &err, "%d", &a) == 0
+              && !cur.pushback_violation);
     }
     return true;
 }
@@ -237,15 +240,15 @@ static bool test_scanf_floats(void)
         struct test_cursor cur;
         double x = 99.0;
 
-        CHECK(run_scan_ex("1e+Z", 4, true, &cur, &err, "%lf", &x) == 0
-              && !cur.double_unget_violation && tc_getc(&cur) == 'Z');
-        CHECK(run_scan_ex("0x.p1", 5, true, &cur, &err, "%lf", &x) == 0
-              && !cur.double_unget_violation && tc_getc(&cur) == 'p');
-        CHECK(run_scan_ex("infinX", 6, true, &cur, &err, "%lf", &x) == 0
-              && !cur.double_unget_violation && tc_getc(&cur) == 'X');
-        CHECK(run_scan_ex("nan(abc!", 8, true, &cur, &err, "%lf", &x) == 0
-              && !cur.double_unget_violation && tc_getc(&cur) == '!');
-        CHECK(run_scan_ex("12.345", 6, true, &cur, &err, "%4lf", &x) == 1
+        CHECK(run_scan_ex("1e+Z", 4, true, 1U, &cur, &err, "%lf", &x) == 0
+              && !cur.pushback_violation && tc_getc(&cur) == 'Z');
+        CHECK(run_scan_ex("0x.p1", 5, true, 1U, &cur, &err, "%lf", &x) == 0
+              && !cur.pushback_violation && tc_getc(&cur) == 'p');
+        CHECK(run_scan_ex("infinX", 6, true, 1U, &cur, &err, "%lf", &x) == 0
+              && !cur.pushback_violation && tc_getc(&cur) == 'X');
+        CHECK(run_scan_ex("nan(abc!", 8, true, 1U, &cur, &err, "%lf", &x) == 0
+              && !cur.pushback_violation && tc_getc(&cur) == '!');
+        CHECK(run_scan_ex("12.345", 6, true, 1U, &cur, &err, "%4lf", &x) == 1
               && fabs(x - 12.3) < 1e-9 && tc_getc(&cur) == '4');
     }
     return true;
@@ -438,15 +441,25 @@ static bool test_memstream_core(void)
         struct micros_mstream_state *ms;
 
         CHECK(micros_mstream_create(NULL, &msz, &err) == NULL && err == EINVAL);
+        /* Create does not mutate outputs until flush; destroy frees buffer without leak */
         ms = micros_mstream_create(&mbuf, &msz, &err);
-        CHECK(ms != NULL && mbuf != NULL && msz == 0);
+        CHECK(ms != NULL && mbuf == NULL && msz == 99);
+        micros_mstream_destroy(ms);
+        CHECK(mbuf == NULL && msz == 99);
+
+        ms = micros_mstream_create(&mbuf, &msz, &err);
+        CHECK(ms != NULL && micros_mstream_flush(ms) == 0 && mbuf != NULL && msz == 0);
 
         CHECK(micros_mstream_write(ms, (const uint8_t *)"hello world", 11, &err) == 11);
         CHECK(micros_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
 
-        /* Backward seek + flush NUL-terminates at pos without destroying tail */
+        /* Backward seek + flush NUL-terminates; ftell (seek CUR 0) & invalid seek preserve NUL */
         CHECK(micros_mstream_seek(ms, 5, MICROS_MEM_SEEK_SET, &err) == 5);
         CHECK(micros_mstream_flush(ms) == 0 && msz == 5 && strcmp(mbuf, "hello") == 0);
+        CHECK(micros_mstream_seek(ms, 0, MICROS_MEM_SEEK_CUR, &err) == 5
+              && mbuf[5] == '\0' && strcmp(mbuf, "hello") == 0);
+        CHECK(micros_mstream_seek(ms, -1, MICROS_MEM_SEEK_SET, &err) == -1 && err == EINVAL
+              && mbuf[5] == '\0' && strcmp(mbuf, "hello") == 0);
         CHECK(micros_mstream_seek(ms, 0, MICROS_MEM_SEEK_END, &err) == 11);
         CHECK(micros_mstream_flush(ms) == 0 && msz == 11 && strcmp(mbuf, "hello world") == 0);
 
@@ -477,12 +490,168 @@ static bool test_memstream_core(void)
     return true;
 }
 
+static bool test_review_regressions(void)
+{
+    int err = 0;
+
+    /* Finding 3: %% does not count as a completed conversion before subsequent EOF */
+    {
+        int x = 55;
+
+        CHECK(run_scan("%", &err, "%%%d", &x) == -1 && x == 55);
+        CHECK(run_scan("%", &err, "%%") == 0);
+        CHECK(run_scan("x", &err, "%%") == 0);
+    }
+
+    /* Finding 4: UTF-8 wide field widths (%4ls, %3ls) and non-ASCII %l[...] scansets */
+    {
+        struct test_cursor cur;
+        wchar_t ws[16] = {0};
+
+        CHECK(run_scan("caf\xc3\xa9", &err, "%4ls", ws) == 1 && err == 0
+              && wcscmp(ws, L"caf\x00e9") == 0);
+        CHECK(run_scan_ex("caf\xc3\xa9", 5, true, 1U, &cur, &err, "%3ls", ws) == 1 && err == 0
+              && wcscmp(ws, L"caf") == 0 && tc_getc(&cur) == 0xc3 && tc_getc(&cur) == 0xa9);
+
+        /* Non-ASCII positive scanset [café] must reject è (0xc3 0xa8) and leave both bytes unread */
+        CHECK(run_scan_ex("caf\xc3\xa8", 5, true, 4U, &cur, &err, "%l[caf\xc3\xa9]", ws) == 1
+              && err == 0 && !cur.pushback_violation && wcscmp(ws, L"caf") == 0
+              && tc_getc(&cur) == 0xc3 && tc_getc(&cur) == 0xa8);
+
+        /* Non-ASCII negated scanset [^é] must accept è and stop before é */
+        CHECK(run_scan_ex("\xc3\xa8\xc3\xa9", 4, true, 4U, &cur, &err, "%l[^\xc3\xa9]", ws) == 1
+              && err == 0 && !cur.pushback_violation && wcscmp(ws, L"\x00e8") == 0
+              && tc_getc(&cur) == 0xc3 && tc_getc(&cur) == 0xa9);
+    }
+
+    /* Finding 5: narrow signed/unsigned integer overflow clamping + ERANGE, float ERANGE */
+    {
+        signed char sc = 0;
+        short sh = 0;
+        int iv = 0;
+        unsigned char uc = 0;
+        unsigned short us = 0;
+        unsigned int uv = 0;
+        float fv = 0.0f;
+        double dv = 0.0;
+
+        CHECK(run_scan("999", &err, "%hhd", &sc) == 1 && err == ERANGE && sc == SCHAR_MAX);
+        CHECK(run_scan("-999", &err, "%hhd", &sc) == 1 && err == ERANGE && sc == SCHAR_MIN);
+        CHECK(run_scan("-128", &err, "%hhd", &sc) == 1 && err == 0 && sc == SCHAR_MIN);
+        CHECK(run_scan("99999", &err, "%hd", &sh) == 1 && err == ERANGE && sh == SHRT_MAX);
+        CHECK(run_scan("-99999", &err, "%hd", &sh) == 1 && err == ERANGE && sh == SHRT_MIN);
+        CHECK(run_scan("5000000000", &err, "%d", &iv) == 1 && err == ERANGE && iv == INT_MAX);
+        CHECK(run_scan("-5000000000", &err, "%d", &iv) == 1 && err == ERANGE && iv == INT_MIN);
+        CHECK(run_scan("99999999999999999999", &err, "%d", &iv) == 1 && err == ERANGE && iv == INT_MAX);
+        CHECK(run_scan("-99999999999999999999", &err, "%d", &iv) == 1 && err == ERANGE && iv == INT_MIN);
+        CHECK(run_scan("300", &err, "%hhu", &uc) == 1 && err == ERANGE && uc == UCHAR_MAX);
+        CHECK(run_scan("-1", &err, "%hhu", &uc) == 1 && err == 0 && uc == UCHAR_MAX);
+        CHECK(run_scan("70000", &err, "%hu", &us) == 1 && err == ERANGE && us == USHRT_MAX);
+        CHECK(run_scan("5000000000", &err, "%u", &uv) == 1 && err == ERANGE && uv == UINT_MAX);
+        CHECK(run_scan("1e50", &err, "%f", &fv) == 1 && err == ERANGE && isinf(fv));
+        CHECK(run_scan("1e500", &err, "%lf", &dv) == 1 && err == ERANGE && isinf(dv));
+    }
+
+    /* Finding 7: fmemopen forward seek + write zero-fill, non-update w NUL, a without NUL */
+    {
+        char buf[16];
+        uint8_t out[16];
+        struct micros_fmem_state *st;
+
+        memset(buf, 'Q', sizeof(buf));
+        st = micros_fmem_create(buf, sizeof(buf), "w+", &err);
+        CHECK(st != NULL);
+        CHECK(micros_fmem_seek(st, 5, MICROS_MEM_SEEK_SET, &err) == 5);
+        CHECK(micros_fmem_write(st, (const uint8_t *)"AB", 2, &err) == 2);
+        CHECK(micros_fmem_flush(st) == 0);
+        CHECK(micros_fmem_seek(st, 0, MICROS_MEM_SEEK_SET, &err) == 0);
+        CHECK(micros_fmem_read(st, out, 16) == 7);
+        CHECK(out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0 && out[4] == 0
+              && out[5] == 'A' && out[6] == 'B' && buf[7] == '\0');
+        CHECK(micros_fmem_close(st) == 0);
+
+        /* Non-update "w" writes NUL at pos on flush */
+        memset(buf, 'R', sizeof(buf));
+        st = micros_fmem_create(buf, sizeof(buf), "w", &err);
+        CHECK(st != NULL && micros_fmem_write(st, (const uint8_t *)"abc", 3, &err) == 3);
+        CHECK(micros_fmem_flush(st) == 0 && strcmp(buf, "abc") == 0);
+        CHECK(micros_fmem_close(st) == 0);
+
+        /* "a" with no NUL in buffer starts at cap -> write returns ENOSPC */
+        memset(buf, 'N', 4);
+        st = micros_fmem_create(buf, 4, "a", &err);
+        CHECK(st != NULL && micros_fmem_seek(st, 0, MICROS_MEM_SEEK_CUR, &err) == 4);
+        CHECK(micros_fmem_write(st, (const uint8_t *)"x", 1, &err) == -1 && err == ENOSPC);
+        CHECK(micros_fmem_close(st) == 0);
+    }
+
+    /* Finding 10a + Optional 2: reject %1$*d and %hhC / %lS */
+    {
+        int x = 0;
+
+        CHECK(run_scan("123", &err, "%1$*d", &x) == -1 && err == EINVAL);
+        CHECK(run_scan("a", &err, "%hhC", &x) == -1 && err == EINVAL);
+        CHECK(run_scan("a", &err, "%lS", &x) == -1 && err == EINVAL);
+    }
+
+    /* Dynamic heap growth: sc_tok_push > 64 bytes and %ms/%m[...]/%mls > 32 items */
+    {
+        char big_float[128];
+        char big_word[80];
+        double d = 0.0;
+        char *ms = NULL;
+        char *mb = NULL;
+        wchar_t *mw = NULL;
+
+        memset(big_float, '0', 80);
+        memcpy(big_float + 80, "1.5", 4);
+        CHECK(run_scan(big_float, &err, "%lf", &d) == 1 && err == 0 && d == 1.5);
+
+        memset(big_word, 'a', 60);
+        big_word[60] = '\0';
+        CHECK(run_scan(big_word, &err, "%ms", &ms) == 1 && ms != NULL && strlen(ms) == 60);
+        CHECK(run_scan(big_word, &err, "%m[a-z]", &mb) == 1 && mb != NULL && strlen(mb) == 60);
+        CHECK(run_scan(big_word, &err, "%mls", &mw) == 1 && mw != NULL && wcslen(mw) == 60);
+        free(ms);
+        free(mb);
+        free(mw);
+    }
+
+    /* Pure-integer IEEE binary64 -> binary128 -> binary64 round-trip for RV64 %Lf */
+    {
+        static const uint64_t samples[] = {
+            UINT64_C(0x0000000000000000), /* +0.0 */
+            UINT64_C(0x8000000000000000), /* -0.0 */
+            UINT64_C(0x0000000000000001), /* smallest subnormal 2^-1074 */
+            UINT64_C(0x800fffffffffffff), /* largest negative subnormal */
+            UINT64_C(0x3ff8000000000000), /* 1.5 */
+            UINT64_C(0x4008000000000000), /* 3.0 */
+            UINT64_C(0xc00921fb54442d18), /* -pi */
+            UINT64_C(0x7ff0000000000000), /* +inf */
+            UINT64_C(0xfff0000000000000), /* -inf */
+            UINT64_C(0x7ff8000000000000), /* qNaN */
+        };
+
+        for (size_t k = 0; k < sizeof(samples) / sizeof(samples[0]); ++k) {
+            uint64_t lo = 0;
+            uint64_t hi = 0;
+            uint64_t back;
+
+            micros_fpfmt_f64_to_f128_bits(samples[k], &lo, &hi);
+            back = micros_fpfmt_f128_to_f64_bits(lo, hi);
+            CHECK(back == samples[k]);
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     if (!test_scanf_integers_and_pointers()
         || !test_scanf_floats()
         || !test_scanf_strings_scansets_m_wide_and_pos()
-        || !test_memstream_core()) {
+        || !test_memstream_core()
+        || !test_review_regressions()) {
         return 1;
     }
     return 0;

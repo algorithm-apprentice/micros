@@ -159,8 +159,10 @@ FILE *open_memstream(char **bufp, size_t *sizep)
     if (fp == NULL) {
         int saved = errno;
 
-        (void)micros_mstream_close(st);
+        micros_mstream_destroy(st);
         errno = saved;
+        return NULL;
     }
+    (void)micros_mstream_flush(st);
     return fp;
 }

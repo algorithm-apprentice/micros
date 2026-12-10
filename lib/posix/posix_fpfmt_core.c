@@ -818,6 +818,43 @@ uint64_t micros_fpfmt_f128_to_f64_bits(uint64_t lo, uint64_t hi)
     return (sign << 63) | ((uint64_t)dexp << 52) | (mant & UINT64_C(0x000fffffffffffff));
 }
 
+void micros_fpfmt_f64_to_f128_bits(uint64_t bits, uint64_t *lo_out, uint64_t *hi_out)
+{
+    uint64_t sign = bits >> 63;
+    int exp = (int)((bits >> 52) & 0x7ffU);
+    uint64_t frac = bits & UINT64_C(0x000fffffffffffff);
+
+    if (exp == 0) {
+        int e = -1022;
+
+        if (frac == 0) {
+            *hi_out = sign << 63;
+            *lo_out = 0;
+            return;
+        }
+        while ((frac & (UINT64_C(1) << 52)) == 0) {
+            frac <<= 1;
+            --e;
+        }
+        frac &= UINT64_C(0x000fffffffffffff);
+        *hi_out = (sign << 63) | ((uint64_t)(e + 16383) << 48) | (frac >> 4);
+        *lo_out = frac << 60;
+        return;
+    }
+    if (exp == 0x7ff) {
+        if (frac == 0) {
+            *hi_out = (sign << 63) | UINT64_C(0x7fff000000000000);
+            *lo_out = 0;
+        } else {
+            *hi_out = (sign << 63) | UINT64_C(0x7fff800000000000) | (frac >> 4);
+            *lo_out = frac << 60;
+        }
+        return;
+    }
+    *hi_out = (sign << 63) | ((uint64_t)(exp - 1023 + 16383) << 48) | (frac >> 4);
+    *lo_out = frac << 60;
+}
+
 /* ---------- Pure-integer strtod / strtof ---------- */
 
 static bool ci_match(const char *p, const char *lit)

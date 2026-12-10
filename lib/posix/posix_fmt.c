@@ -1,6 +1,7 @@
 #include "lib/posix/posix_core.h"
 #include "lib/posix/posix_fpfmt_core.h"
 
+#include <limits.h>
 #include <string.h>
 
 struct pf_out {
@@ -48,11 +49,12 @@ static size_t pf_uint_to_buf(uint64_t val, unsigned int base, bool upper, char t
     return n;
 }
 
-int micros_posix_vsnprintf(
+int micros_posix_vsnprintf_ex(
     char *restrict dst,
     size_t size,
     const char *restrict fmt,
-    va_list ap
+    va_list ap,
+    bool write_n
 )
 {
     struct pf_out out = {.buf = dst, .cap = size, .pos = 0};
@@ -354,19 +356,26 @@ int micros_posix_vsnprintf(
             micros_fpfmt_format_f64(bits, spec, prec, fp_flags, width, pf_fp_emit, &out);
         } else if (spec == 'n') {
             if (len_mod == 5) {
-                *va_arg(ap, intmax_t *) = (intmax_t)out.pos;
+                intmax_t *np = va_arg(ap, intmax_t *);
+                if (write_n) *np = (intmax_t)out.pos;
             } else if (len_mod == 4 || len_mod == 3) {
-                *va_arg(ap, ptrdiff_t *) = (ptrdiff_t)out.pos;
+                ptrdiff_t *np = va_arg(ap, ptrdiff_t *);
+                if (write_n) *np = (ptrdiff_t)out.pos;
             } else if (len_mod == 2) {
-                *va_arg(ap, long long *) = (long long)out.pos;
+                long long *np = va_arg(ap, long long *);
+                if (write_n) *np = (long long)out.pos;
             } else if (len_mod == 1) {
-                *va_arg(ap, long *) = (long)out.pos;
+                long *np = va_arg(ap, long *);
+                if (write_n) *np = (long)out.pos;
             } else if (len_mod == -1) {
-                *va_arg(ap, short *) = (short)out.pos;
+                short *np = va_arg(ap, short *);
+                if (write_n) *np = (short)out.pos;
             } else if (len_mod == -2) {
-                *va_arg(ap, signed char *) = (signed char)out.pos;
+                signed char *np = va_arg(ap, signed char *);
+                if (write_n) *np = (signed char)out.pos;
             } else {
-                *va_arg(ap, int *) = (int)out.pos;
+                int *np = va_arg(ap, int *);
+                if (write_n) *np = (int)out.pos;
             }
         } else {
             pf_putc(&out, '%');
@@ -378,7 +387,20 @@ int micros_posix_vsnprintf(
 
         out.buf[nul] = '\0';
     }
+    if (out.pos > (size_t)INT_MAX) {
+        return -1;
+    }
     return (int)out.pos;
+}
+
+int micros_posix_vsnprintf(
+    char *restrict dst,
+    size_t size,
+    const char *restrict fmt,
+    va_list ap
+)
+{
+    return micros_posix_vsnprintf_ex(dst, size, fmt, ap, true);
 }
 
 int micros_posix_snprintf(char *restrict dst, size_t size, const char *restrict fmt, ...)

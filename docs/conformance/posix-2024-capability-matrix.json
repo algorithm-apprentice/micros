@@ -211,7 +211,7 @@
         "lib/posix/posix_str.c"
       ],
       "native_tests": ["posix-libc", "posix-scanf", "posix-conformance-workload"],
-      "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-posix-conformance"]
+      "qemu_workflows": ["test-qemu-posix-libc", "test-qemu-math", "test-qemu-posix-conformance"]
     },
     {
       "id": "POSIX-SI-03",

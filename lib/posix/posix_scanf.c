@@ -38,6 +38,7 @@ int vfscanf(FILE *restrict stream, const char *restrict fmt, va_list ap)
         errno = EBADF;
         return EOF;
     }
+    micros_posix_stdio_set_byte_orient_unlocked(stream);
     ops = (struct micros_scanf_ops){
         .ctx = stream,
         .getc_fn = ps_file_getc,

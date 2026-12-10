@@ -172,6 +172,9 @@ static bool sc_parse_spec(const char *p, struct sc_spec *out)
         }
     }
     if (*p == '*') {
+        if (out->pos_index != 0) {
+            return false;
+        }
         out->suppress = true;
         ++p;
     }
@@ -234,9 +237,15 @@ static bool sc_parse_spec(const char *p, struct sc_spec *out)
     out->conv = *p++;
 
     if (out->conv == 'C') {
+        if (out->len_mod != SC_LEN_NONE) {
+            return false;
+        }
         out->conv = 'c';
         out->len_mod = SC_LEN_L;
     } else if (out->conv == 'S') {
+        if (out->len_mod != SC_LEN_NONE) {
+            return false;
+        }
         out->conv = 's';
         out->len_mod = SC_LEN_L;
     }
@@ -489,6 +498,35 @@ static void sc_store_unsigned(enum sc_arg_kind kind, union sc_arg arg, uint64_t 
     }
 }
 
+static void sc_signed_bounds(enum sc_arg_kind kind, int64_t *min_out, int64_t *max_out)
+{
+    switch (kind) {
+    case SC_ARG_SCHAR: *min_out = SCHAR_MIN; *max_out = SCHAR_MAX; return;
+    case SC_ARG_SHORT: *min_out = SHRT_MIN; *max_out = SHRT_MAX; return;
+    case SC_ARG_INT: *min_out = INT_MIN; *max_out = INT_MAX; return;
+    case SC_ARG_LONG: *min_out = LONG_MIN; *max_out = LONG_MAX; return;
+    case SC_ARG_LLONG: *min_out = LLONG_MIN; *max_out = LLONG_MAX; return;
+    case SC_ARG_INTMAX: *min_out = INTMAX_MIN; *max_out = INTMAX_MAX; return;
+    case SC_ARG_SSIZE:
+    case SC_ARG_PTRDIFF: *min_out = PTRDIFF_MIN; *max_out = PTRDIFF_MAX; return;
+    default: *min_out = INT64_MIN; *max_out = INT64_MAX; return;
+    }
+}
+
+static uint64_t sc_unsigned_max(enum sc_arg_kind kind)
+{
+    switch (kind) {
+    case SC_ARG_UCHAR: return (uint64_t)UCHAR_MAX;
+    case SC_ARG_USHORT: return (uint64_t)USHRT_MAX;
+    case SC_ARG_UINT: return (uint64_t)UINT_MAX;
+    case SC_ARG_ULONG: return (uint64_t)ULONG_MAX;
+    case SC_ARG_ULLONG: return (uint64_t)ULLONG_MAX;
+    case SC_ARG_UINTMAX: return (uint64_t)UINTMAX_MAX;
+    case SC_ARG_SIZE: return (uint64_t)SIZE_MAX;
+    default: return UINT64_MAX;
+    }
+}
+
 /* Result codes for per-conversion helpers. */
 enum sc_status {
     SC_OK = 0,
@@ -496,6 +534,7 @@ enum sc_status {
     SC_INPUT_FAIL = 2,
     SC_MEM_FAIL = 3,
     SC_ILSEQ_FAIL = 4,
+    SC_FMT_FAIL = 5,
 };
 
 /* Dynamic byte accumulator with small stack buffer for numeric tokens. */
@@ -685,36 +724,40 @@ static enum sc_status sc_scan_int(
         return SC_OK;
     }
     if (is_signed) {
+        int64_t min_s = INT64_MIN;
+        int64_t max_s = INT64_MAX;
         int64_t sval;
 
+        sc_signed_bounds(kind, &min_s, &max_s);
         if (neg) {
-            uint64_t max_neg = (uint64_t)INT64_MAX + UINT64_C(1);
+            uint64_t max_neg = (uint64_t)(-(min_s + 1)) + UINT64_C(1);
 
             if (overflow || acc > max_neg) {
                 if (err_out != NULL) *err_out = ERANGE;
-                sval = INT64_MIN;
+                sval = min_s;
             } else if (acc == max_neg) {
-                sval = INT64_MIN;
+                sval = min_s;
             } else {
                 sval = -(int64_t)acc;
             }
         } else {
-            if (overflow || acc > (uint64_t)INT64_MAX) {
+            if (overflow || acc > (uint64_t)max_s) {
                 if (err_out != NULL) *err_out = ERANGE;
-                sval = INT64_MAX;
+                sval = max_s;
             } else {
                 sval = (int64_t)acc;
             }
         }
         sc_store_signed(kind, arg, sval);
     } else {
+        uint64_t max_u = sc_unsigned_max(kind);
         uint64_t uval;
 
-        if (overflow) {
+        if (overflow || acc > max_u) {
             if (err_out != NULL) *err_out = ERANGE;
-            uval = UINT64_MAX;
+            uval = max_u;
         } else {
-            uval = neg ? (UINT64_C(0) - acc) : acc;
+            uval = neg ? ((UINT64_C(0) - acc) & max_u) : acc;
         }
         sc_store_unsigned(kind, arg, uval);
     }
@@ -1023,13 +1066,21 @@ static enum sc_status sc_scan_float(
             *arg.p_float = fval;
         } else {
             uint64_t bits = micros_fpfmt_strtod_bits(tok.data, &end, &erange, in->ops->fenv);
-            double dval;
 
-            memcpy(&dval, &bits, sizeof(dval));
             if (kind == SC_ARG_LDOUBLE) {
+#if defined(__LDBL_MANT_DIG__) && __LDBL_MANT_DIG__ == 113
+                uint64_t raw128[2];
+
+                micros_fpfmt_f64_to_f128_bits(bits, &raw128[0], &raw128[1]);
+                memcpy(arg.p_ldouble, raw128, sizeof(raw128));
+#else
+                double dval;
+
+                memcpy(&dval, &bits, sizeof(dval));
                 *arg.p_ldouble = (long double)dval;
+#endif
             } else {
-                *arg.p_double = dval;
+                memcpy(arg.p_double, &bits, sizeof(bits));
             }
         }
         if (erange && err_out != NULL) {
@@ -1195,13 +1246,176 @@ static enum sc_status sc_scan_bytes_str(
     return SC_OK;
 }
 
+struct sc_wrange {
+    wchar_t lo;
+    wchar_t hi;
+};
+
+struct sc_wscanset {
+    bool invert;
+    bool ascii_only;
+    uint8_t ascii_bits[32];
+    struct sc_wrange *ranges;
+    size_t range_count;
+    size_t range_cap;
+};
+
+static void sc_wscanset_free(struct sc_wscanset *ws)
+{
+    free(ws->ranges);
+    ws->ranges = NULL;
+    ws->range_count = 0;
+    ws->range_cap = 0;
+}
+
+static bool sc_wscanset_push_range(struct sc_wscanset *ws, wchar_t lo, wchar_t hi)
+{
+    if (ws->range_count == ws->range_cap) {
+        size_t ncap = ws->range_cap == 0 ? 16U : ws->range_cap * 2U;
+        struct sc_wrange *grown;
+
+        if (ncap > SIZE_MAX / sizeof(*grown)) {
+            return false;
+        }
+        grown = (struct sc_wrange *)realloc(ws->ranges, ncap * sizeof(*grown));
+        if (grown == NULL) {
+            return false;
+        }
+        ws->ranges = grown;
+        ws->range_cap = ncap;
+    }
+    ws->ranges[ws->range_count++] = (struct sc_wrange){.lo = lo, .hi = hi};
+    return true;
+}
+
+static enum sc_status sc_build_wscanset(
+    const char *start,
+    bool utf8,
+    struct sc_wscanset *ws
+)
+{
+    const char *p = start;
+    bool has_non_ascii = false;
+
+    *ws = (struct sc_wscanset){0};
+    if (!utf8) {
+        ws->ascii_only = true;
+        sc_build_scanset(start, ws->ascii_bits);
+        return SC_OK;
+    }
+    if (*p == '^') {
+        ++p;
+    }
+    if (*p == ']') {
+        ++p;
+    }
+    while (*p != '\0' && *p != ']') {
+        if ((unsigned char)*p >= 0x80U) {
+            has_non_ascii = true;
+            break;
+        }
+        ++p;
+    }
+    if (!has_non_ascii) {
+        ws->ascii_only = true;
+        sc_build_scanset(start, ws->ascii_bits);
+        return SC_OK;
+    }
+
+    p = start;
+    if (*p == '^') {
+        ws->invert = true;
+        ++p;
+    }
+    /* Decode the scanset into a temporary wchar_t list, then extract ranges. */
+    {
+        wchar_t *wchars = NULL;
+        size_t wcount = 0;
+        size_t wcap = 0;
+        bool first = true;
+
+        while (*p != '\0') {
+            if (!first && *p == ']') {
+                break;
+            }
+            first = false;
+            {
+                struct micros_mbstate st = {0};
+                int32_t wc = 0;
+                int mb_err = 0;
+                size_t r = micros_mbrtowc_core(&wc, p, strlen(p), &st, true, &mb_err);
+
+                if (r == (size_t)-1 || r == (size_t)-2 || r == 0) {
+                    free(wchars);
+                    return SC_FMT_FAIL;
+                }
+                if (wcount == wcap) {
+                    size_t ncap = wcap == 0 ? 16U : wcap * 2U;
+                    wchar_t *grown = (wchar_t *)realloc(wchars, ncap * sizeof(*grown));
+
+                    if (grown == NULL) {
+                        free(wchars);
+                        return SC_MEM_FAIL;
+                    }
+                    wchars = grown;
+                    wcap = ncap;
+                }
+                wchars[wcount++] = (wchar_t)wc;
+                p += r;
+            }
+        }
+        for (size_t i = 0; i < wcount;) {
+            if (i + 2U < wcount && wchars[i + 1U] == L'-') {
+                if (wchars[i] <= wchars[i + 2U]) {
+                    if (!sc_wscanset_push_range(ws, wchars[i], wchars[i + 2U])) {
+                        free(wchars);
+                        sc_wscanset_free(ws);
+                        return SC_MEM_FAIL;
+                    }
+                } else {
+                    if (!sc_wscanset_push_range(ws, wchars[i], wchars[i])
+                        || !sc_wscanset_push_range(ws, L'-', L'-')
+                        || !sc_wscanset_push_range(ws, wchars[i + 2U], wchars[i + 2U])) {
+                        free(wchars);
+                        sc_wscanset_free(ws);
+                        return SC_MEM_FAIL;
+                    }
+                }
+                i += 3U;
+            } else {
+                if (!sc_wscanset_push_range(ws, wchars[i], wchars[i])) {
+                    free(wchars);
+                    sc_wscanset_free(ws);
+                    return SC_MEM_FAIL;
+                }
+                ++i;
+            }
+        }
+        free(wchars);
+    }
+    return SC_OK;
+}
+
+static bool sc_wscanset_has(const struct sc_wscanset *ws, wchar_t wc)
+{
+    bool found = false;
+
+    for (size_t i = 0; i < ws->range_count; ++i) {
+        if (wc >= ws->ranges[i].lo && wc <= ws->ranges[i].hi) {
+            found = true;
+            break;
+        }
+    }
+    return ws->invert ? !found : found;
+}
+
 static enum sc_status sc_scan_wide_str(
     struct sc_in *in,
     const struct sc_spec *sp,
     union sc_arg arg
 )
 {
-    uint8_t set[32];
+    struct sc_wscanset wset = {0};
     bool is_c = (sp->conv == 'c');
     bool is_set = (sp->conv == '[');
     size_t max_items = is_c ? (sp->has_width ? sp->width : 1U)
@@ -1211,12 +1425,15 @@ static enum sc_status sc_scan_wide_str(
     wchar_t *heap = NULL;
     size_t cap = 0;
     size_t wlen = 0;
-    size_t bytes_used = 0;
     bool hit_eof = false;
     struct micros_mbstate st = {0};
 
     if (is_set) {
-        sc_build_scanset(sp->scanset_start, set);
+        enum sc_status wst = sc_build_wscanset(sp->scanset_start, in->ops->utf8, &wset);
+
+        if (wst != SC_OK) {
+            return wst;
+        }
     }
     if (sp->conv == 's') {
         sc_skip_ws(in);
@@ -1228,57 +1445,107 @@ static enum sc_status sc_scan_wide_str(
             init_cap = 1U;
         }
         if (init_cap > SIZE_MAX / sizeof(wchar_t)) {
+            sc_wscanset_free(&wset);
             return SC_MEM_FAIL;
         }
         heap = (wchar_t *)malloc(init_cap * sizeof(wchar_t));
         if (heap == NULL) {
+            sc_wscanset_free(&wset);
             return SC_MEM_FAIL;
         }
         cap = init_cap;
     }
 
     for (;;) {
-        int ch;
-        char byte;
         int32_t wc = 0;
-        int mb_err = 0;
-        size_t mrc;
 
-        if (is_c ? (wlen >= max_items) : (bytes_used >= max_items)) {
+        if (wlen >= max_items) {
             break;
         }
-        ch = sc_getc(in);
-        if (ch == SC_EOF) {
-            hit_eof = true;
-            if (!micros_mbsinit_core(&st)) {
+        if (is_set && !wset.ascii_only) {
+            uint8_t raw[4];
+            size_t raw_len = 0;
+            bool got_char = false;
+
+            while (raw_len < sizeof(raw)) {
+                int ch = sc_getc(in);
+                char byte;
+                int mb_err = 0;
+                size_t mrc;
+
+                if (ch == SC_EOF) {
+                    hit_eof = true;
+                    if (raw_len > 0) {
+                        free(heap);
+                        sc_wscanset_free(&wset);
+                        return SC_ILSEQ_FAIL;
+                    }
+                    break;
+                }
+                raw[raw_len++] = (uint8_t)(unsigned char)ch;
+                byte = (char)(unsigned char)ch;
+                mrc = micros_mbrtowc_core(&wc, &byte, 1U, &st, in->ops->utf8, &mb_err);
+                if (mrc == (size_t)-2) {
+                    continue;
+                }
+                if (mrc == (size_t)-1) {
+                    free(heap);
+                    sc_wscanset_free(&wset);
+                    return SC_ILSEQ_FAIL;
+                }
+                got_char = true;
+                break;
+            }
+            if (!got_char) {
+                break;
+            }
+            if (!sc_wscanset_has(&wset, (wchar_t)wc)) {
+                for (size_t k = raw_len; k > 0; --k) {
+                    sc_ungetc(in, (int)raw[k - 1U]);
+                }
+                break;
+            }
+        } else {
+            int ch;
+            char byte;
+            int mb_err = 0;
+            size_t mrc;
+
+            ch = sc_getc(in);
+            if (ch == SC_EOF) {
+                hit_eof = true;
+                if (!micros_mbsinit_core(&st)) {
+                    free(heap);
+                    sc_wscanset_free(&wset);
+                    return SC_ILSEQ_FAIL;
+                }
+                if (is_c) {
+                    free(heap);
+                    sc_wscanset_free(&wset);
+                    return SC_INPUT_FAIL;
+                }
+                break;
+            }
+            if (micros_mbsinit_core(&st)) {
+                if (sp->conv == 's' && isspace((unsigned char)ch)) {
+                    sc_ungetc(in, ch);
+                    break;
+                }
+                if (is_set && !sc_scanset_has(wset.ascii_bits, (unsigned char)ch)) {
+                    sc_ungetc(in, ch);
+                    break;
+                }
+            }
+            byte = (char)(unsigned char)ch;
+            mrc = micros_mbrtowc_core(&wc, &byte, 1U, &st, in->ops->utf8, &mb_err);
+            if (mrc == (size_t)-2) {
+                continue;
+            }
+            if (mrc == (size_t)-1) {
                 free(heap);
+                sc_wscanset_free(&wset);
                 return SC_ILSEQ_FAIL;
             }
-            if (is_c) {
-                free(heap);
-                return SC_INPUT_FAIL;
-            }
-            break;
-        }
-        if (micros_mbsinit_core(&st)) {
-            if (sp->conv == 's' && isspace((unsigned char)ch)) {
-                sc_ungetc(in, ch);
-                break;
-            }
-            if (is_set && !sc_scanset_has(set, (unsigned char)ch)) {
-                sc_ungetc(in, ch);
-                break;
-            }
-        }
-        ++bytes_used;
-        byte = (char)(unsigned char)ch;
-        mrc = micros_mbrtowc_core(&wc, &byte, 1U, &st, in->ops->utf8, &mb_err);
-        if (mrc == (size_t)-2) {
-            continue;
-        }
-        if (mrc == (size_t)-1) {
-            free(heap);
-            return SC_ILSEQ_FAIL;
         }
         if (do_alloc) {
             size_t need = is_c ? (wlen + 1U) : (wlen + 2U);
@@ -1296,11 +1563,13 @@ static enum sc_status sc_scan_wide_str(
                 }
                 if (ncap > SIZE_MAX / sizeof(wchar_t)) {
                     free(heap);
+                    sc_wscanset_free(&wset);
                     return SC_MEM_FAIL;
                 }
                 grown = (wchar_t *)realloc(heap, ncap * sizeof(wchar_t));
                 if (grown == NULL) {
                     free(heap);
+                    sc_wscanset_free(&wset);
                     return SC_MEM_FAIL;
                 }
                 heap = grown;
@@ -1314,6 +1583,7 @@ static enum sc_status sc_scan_wide_str(
         }
     }
 
+    sc_wscanset_free(&wset);
     if (!micros_mbsinit_core(&st)) {
         free(heap);
         return SC_ILSEQ_FAIL;
@@ -1421,7 +1691,6 @@ int micros_scanf_run(
                     result = assigned;
                     goto done;
                 }
-                any_conversion = true;
                 continue;
             }
 
@@ -1500,6 +1769,13 @@ int micros_scanf_run(
             if (st == SC_ILSEQ_FAIL) {
                 if (err_out != NULL) {
                     *err_out = EILSEQ;
+                }
+                result = any_conversion ? assigned : SC_EOF;
+                goto done;
+            }
+            if (st == SC_FMT_FAIL) {
+                if (err_out != NULL) {
+                    *err_out = EINVAL;
                 }
                 result = any_conversion ? assigned : SC_EOF;
                 goto done;

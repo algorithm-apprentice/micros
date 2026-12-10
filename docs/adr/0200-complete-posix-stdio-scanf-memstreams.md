@@ -49,7 +49,9 @@ memory streams.
      assignment suppression (`*`), POSIX `%m` dynamic allocation, wide
      conversions (`%lc`, `%ls`, `%l[...]`) via `micros_mbrtowc_core()`,
      IEEE-754 float parsing via `micros_fpfmt_strto{f,d}_bits()`, POSIX `%n$`
-     numbered arguments, and strict single-character pushback (`<= 1` `ungetc`).
+     numbered arguments, single-character pushback (`<= 1` `ungetc`) for all
+     standard and ASCII-scanset conversions, and a 4-byte LIFO pushback stack
+     in `struct __micros_file` for non-ASCII UTF-8 `%l[...]` scansets.
    - Implement `fmemopen` and `open_memstream` buffer state machines in
      `lib/posix/posix_memstream_core.{h,c}`, including `size == 0`,
      caller-supplied and auto-allocated buffers, `open_memstream()` backward

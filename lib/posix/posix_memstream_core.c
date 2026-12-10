@@ -175,6 +175,9 @@ int64_t micros_fmem_write(
     if ((uint64_t)take > (uint64_t)INT64_MAX) {
         take = (size_t)INT64_MAX;
     }
+    if (st->pos > st->len) {
+        memset(st->buf + st->len, 0, st->pos - st->len);
+    }
     memcpy(st->buf + st->pos, src, take);
     st->pos += take;
     if (st->pos > st->len) {
@@ -317,8 +320,6 @@ struct micros_mstream_state *micros_mstream_create(
     st->cap = 64U;
     st->user_bufp = bufp;
     st->user_sizep = sizep;
-    *bufp = (char *)st->buf;
-    *sizep = 0;
     return st;
 }
 
@@ -400,7 +401,6 @@ int64_t micros_mstream_seek(
         }
         return -1;
     }
-    mstream_restore_saved(st);
     if (whence == MICROS_MEM_SEEK_SET) {
         base = 0;
     } else if (whence == MICROS_MEM_SEEK_CUR) {
@@ -432,7 +432,10 @@ int64_t micros_mstream_seek(
         }
         target = base + (size_t)offset;
     }
-    st->pos = target;
+    if (target != st->pos) {
+        mstream_restore_saved(st);
+        st->pos = target;
+    }
     return (int64_t)target;
 }
 
@@ -466,4 +469,13 @@ int micros_mstream_close(struct micros_mstream_state *st)
     (void)micros_mstream_flush(st);
     free(st);
     return 0;
+}
+
+void micros_mstream_destroy(struct micros_mstream_state *st)
+{
+    if (st == NULL) {
+        return;
+    }
+    free(st->buf);
+    free(st);
 }

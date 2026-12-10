@@ -111,6 +111,13 @@ void *micros_posix_alloc_realloc(struct micros_posix_allocator *alloc, void *ptr
 void micros_posix_alloc_free(struct micros_posix_allocator *alloc, void *ptr);
 bool micros_posix_alloc_validate(const struct micros_posix_allocator *alloc);
 
+int micros_posix_vsnprintf_ex(
+    char *restrict dst,
+    size_t size,
+    const char *restrict fmt,
+    va_list ap,
+    bool write_n
+);
 int micros_posix_vsnprintf(
     char *restrict dst,
     size_t size,
