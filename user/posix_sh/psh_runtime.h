@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/types.h>
 
 #include "user/posix_sh/psh_core.h"
@@ -12,6 +13,19 @@ enum {
     PSH_JOB_CAP = 16,
     PSH_REDIR_SAVE_CAP = 16,
     PSH_MAX_FUNC_DEPTH = 32,
+    PSH_HIST_CAP = 64,
+};
+
+struct psh_hist_entry {
+    int number;
+    char *line;
+};
+
+struct psh_edit_io {
+    void *ctx;
+    int (*read_byte)(void *ctx, uint8_t *out);
+    int (*read_chunk)(void *ctx, uint8_t *buf, size_t cap);
+    int (*write_bytes)(void *ctx, const void *buf, size_t len);
 };
 
 struct psh_var {
@@ -68,6 +82,14 @@ struct psh_shell {
     struct psh_exec_hdoc exec_hdocs[PSH_REDIR_SAVE_CAP];
     size_t exec_hdoc_count;
 
+    struct psh_hist_entry history[PSH_HIST_CAP];
+    size_t hist_count;
+    int hist_next_num;
+
+    uint8_t tty_rx_buf[128];
+    size_t tty_rx_pos;
+    size_t tty_rx_len;
+
     char *traps[NSIG];
     bool in_trap;
 
@@ -89,6 +111,7 @@ struct psh_shell {
     int loop_depth;
     int func_depth;
     int dot_depth;
+    int fc_depth;
     int break_count;
     int continue_count;
     long getopts_last_ind;
@@ -154,6 +177,21 @@ int psh_status_from_wait(int wstatus);
 bool psh_is_special_builtin(const char *name);
 bool psh_is_builtin(const char *name);
 int psh_run_builtin(struct psh_shell *sh, int argc, char **argv);
+
+/* Interactive line editing and command history (psh_edit.c) */
+void psh_hist_init(struct psh_shell *sh);
+void psh_hist_free(struct psh_shell *sh);
+void psh_hist_clear(struct psh_shell *sh);
+void psh_hist_add(struct psh_shell *sh, const char *line, bool persist);
+int psh_blt_history(struct psh_shell *sh, int argc, char **argv);
+int psh_blt_fc(struct psh_shell *sh, int argc, char **argv);
+int psh_edit_line(
+    struct psh_shell *sh,
+    const char *prompt,
+    char *buf,
+    size_t cap,
+    const struct psh_edit_io *io
+);
 
 /* Execution & I/O (psh_exec.c, psh_main.c) */
 int psh_exec_node(struct psh_shell *sh, const struct psh_node *node);

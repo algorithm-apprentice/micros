@@ -115,6 +115,7 @@ void psh_vars_free(struct psh_shell *sh)
     sh->func_count = 0;
     sh->func_cap = 0;
     psh_alias_clear(sh);
+    psh_hist_free(sh);
     psh_free_strv(sh->pos_argv, (size_t)sh->pos_argc);
     sh->pos_argv = NULL;
     sh->pos_argc = 0;

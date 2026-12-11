@@ -563,7 +563,7 @@ int main(int argc, char **argv)
 
     if (strcmp(prog, "tutils") == 0) {
         if (argc < 2) {
-            (void)fprintf(stderr, "usage: tutils <ar|nm|strings|strip> [args...]\n");
+            (void)fprintf(stderr, "usage: tutils <ar|nm|strings|strip|gzip|gunzip|zcat> [args...]\n");
             return 1;
         }
         prog = argv[1];
@@ -574,6 +574,9 @@ int main(int argc, char **argv)
     if (strcmp(prog, "nm") == 0) return tu_cmd_nm(argc, argv);
     if (strcmp(prog, "strings") == 0) return tu_cmd_strings(argc, argv);
     if (strcmp(prog, "strip") == 0) return tu_cmd_strip(argc, argv);
+    if (strcmp(prog, "gzip") == 0) return tu_cmd_gzip(argc, argv);
+    if (strcmp(prog, "gunzip") == 0) return tu_cmd_gunzip(argc, argv);
+    if (strcmp(prog, "zcat") == 0) return tu_cmd_zcat(argc, argv);
     (void)fprintf(stderr, "tutils: unknown applet '%s'\n", prog);
     return 1;
 }

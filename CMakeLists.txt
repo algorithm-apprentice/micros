@@ -3547,6 +3547,7 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_sh/psh_vars.c
         user/posix_sh/psh_jobs.c
         user/posix_sh/psh_builtins.c
+        user/posix_sh/psh_edit.c
         user/posix_sh/psh_exec.c
         user/posix_sh/psh_main.c
     )
@@ -3628,6 +3629,8 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_tool_utils/tu_main.c
         user/posix_tool_utils/tu_ar.c
         user/posix_tool_utils/tu_nm_str_strip.c
+        user/posix_tool_utils/tu_deflate.c
+        user/posix_tool_utils/tu_gzip.c
     )
     target_compile_definitions(posix_tool_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
     add_executable(
@@ -4524,12 +4527,13 @@ if(
                 user/posix_sh/psh_vars.c
                 user/posix_sh/psh_jobs.c
                 user/posix_sh/psh_builtins.c
+                user/posix_sh/psh_edit.c
                 user/posix_sh/psh_exec.c
                 user/posix_sh/psh_main.c
             )
             # Keep the statically linked parser compact within the application image budget.
             set_property(SOURCE user/posix_sh/psh_arith.c user/posix_sh/psh_lexer.c
-                user/posix_sh/psh_parse.c user/posix_sh/psh_expand.c
+                user/posix_sh/psh_parse.c user/posix_sh/psh_expand.c user/posix_sh/psh_edit.c
                 APPEND PROPERTY COMPILE_OPTIONS -Oz)
             if(MICROS_BUILD_POSIX_DEV_UTILS_TEST OR MICROS_BUILD_FULL_OS)
                 target_compile_options(micros_shell PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
@@ -4849,6 +4853,8 @@ if(
                 user/posix_tool_utils/tu_main.c
                 user/posix_tool_utils/tu_ar.c
                 user/posix_tool_utils/tu_nm_str_strip.c
+                user/posix_tool_utils/tu_deflate.c
+                user/posix_tool_utils/tu_gzip.c
             )
             target_compile_options(micros_posix_tool_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5110,7 +5116,7 @@ if(
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
                     --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind"
-                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip"
+                    --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip,/bin/gzip,/bin/gunzip,/bin/zcat"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --set-mode "/tmp=1777"
                     --set-mode "/var/tmp=1777"

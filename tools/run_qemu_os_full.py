@@ -207,9 +207,20 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "PROBE_RLOGIN 2323 alice secret2" | nc -w 20 10.0.2.2 8082', ("EXT_RLOGIN_OK",)),
             ("kill $(cat /tmp/httpd.pid) $(cat /tmp/rlogind.pid) && wait && echo DAEMONS_STOPPED", ("DAEMONS_STOPPED",)),
+            (
+                "gzip -k -9 /persist/out.txt && gzip -t /persist/out.txt.gz && zcat /persist/out.txt.gz",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "pax -w /persist/out.txt /persist/hello.c | gzip -c | gunzip -c | pax | grep -q hello.c && echo PAX_GZ_OK",
+                ("PAX_GZ_OK",),
+            ),
+            ('history | grep -q "uname -s" && echo HIST_OK', ("HIST_OK",)),
+            ("echo H4_ALPHA", ("H4_ALPHA",)),
+            ("fc -s ALPHA=BETA echo 2>/dev/null", ("H4_BETA",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("126",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "101 2 RUN ps")),
+            ("ls /bin | wc -l", ("129",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "111 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -294,9 +305,20 @@ def run_boot(args, disk, *, boot_number):
             ("/bin/[ -x /persist/hello ] && echo EXEC_OK", ("EXEC_OK",)),
             ("wc -l /etc/passwd", ("2 /etc/passwd",)),
             ("basename /persist/hello", ("hello",)),
+            (
+                "gzip -l /persist/out.txt.gz | grep -q out.txt && gunzip -f /persist/out.txt.gz && cat /persist/out.txt",
+                ("ALPHA PERSISTED",),
+            ),
+            (
+                "gzip -k /persist/hello.c && zcat /persist/hello.c.gz | grep -q C17_SELFHOST && rm /persist/hello.c.gz && echo GZ2_OK",
+                ("GZ2_OK",),
+            ),
+            ('history | grep -q "uname -s" && echo HIST2_OK', ("HIST2_OK",)),
+            ("echo H4_TWO", ("H4_TWO",)),
+            ("fc -s TWO=OK echo 2>/dev/null", ("H4_OK",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("126",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "101 2 RUN ps")),
+            ("ls /bin | wc -l", ("129",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "111 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

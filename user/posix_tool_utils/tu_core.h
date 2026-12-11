@@ -77,4 +77,34 @@ int tu_cmd_nm(int argc, char **argv);
 int tu_cmd_strings(int argc, char **argv);
 int tu_cmd_strip(int argc, char **argv);
 
+uint32_t tu_crc32(const uint8_t *data, size_t len);
+bool tu_deflate_compress(const uint8_t *in, size_t in_len, int level, struct tu_buf *out);
+bool tu_deflate_decompress(
+    const uint8_t *in,
+    size_t in_len,
+    size_t *in_consumed_out,
+    struct tu_buf *out,
+    size_t max_out
+);
+bool tu_gzip_compress(
+    const uint8_t *in,
+    size_t in_len,
+    int level,
+    const char *orig_name,
+    uint32_t mtime,
+    struct tu_buf *out
+);
+bool tu_gzip_decompress(
+    const uint8_t *in,
+    size_t in_len,
+    struct tu_buf *out,
+    size_t max_out,
+    char *err_buf,
+    size_t err_cap
+);
+
+int tu_cmd_gzip(int argc, char **argv);
+int tu_cmd_gunzip(int argc, char **argv);
+int tu_cmd_zcat(int argc, char **argv);
+
 #endif
