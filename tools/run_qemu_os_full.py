@@ -127,7 +127,7 @@ def run_boot(args, disk, *, boot_number):
                 ),
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
-            ("httpget http://peer.micros.test/chunked", ("chunk-ok",)),
+            ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",

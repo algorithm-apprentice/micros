@@ -63,7 +63,7 @@ size_t nu_icmp4_build_echo(
     size_t plen
 )
 {
-    if (buf == NULL || plen > cap || cap - plen < 8U) {
+    if (buf == NULL || (plen > 0U && payload == NULL) || plen > cap || cap - plen < 8U) {
         return 0U;
     }
     buf[0] = 8U; /* Echo Request */
@@ -95,7 +95,7 @@ bool nu_icmp4_parse_reply(
     if (pkt == NULL || len < 28U) {
         return false;
     }
-    if ((pkt[0] >> 4) != 4U) {
+    if ((pkt[0] >> 4) != 4U || pkt[9] != 1U) {
         return false;
     }
     size_t ihl = (size_t)(pkt[0] & 0x0fU) * 4U;
@@ -103,10 +103,10 @@ bool nu_icmp4_parse_reply(
         return false;
     }
     uint16_t ip_tot = (uint16_t)(((uint16_t)pkt[2] << 8) | pkt[3]);
-    size_t end = (ip_tot >= ihl && (size_t)ip_tot <= len) ? (size_t)ip_tot : len;
-    if (end - ihl < 8U) {
+    if (ip_tot < ihl || (size_t)ip_tot > len || (size_t)ip_tot - ihl < 8U) {
         return false;
     }
+    size_t end = (size_t)ip_tot;
     const uint8_t *icmp = pkt + ihl;
     size_t ilen = end - ihl;
     if (icmp[0] != 0U || icmp[1] != 0U) {
@@ -134,7 +134,7 @@ size_t nu_icmp6_build_echo(
     size_t plen
 )
 {
-    if (buf == NULL || plen > cap || cap - plen < 8U) {
+    if (buf == NULL || (plen > 0U && payload == NULL) || plen > cap || cap - plen < 8U) {
         return 0U;
     }
     buf[0] = 128U; /* ICMPv6 Echo Request */
@@ -211,6 +211,18 @@ bool nu_parse_url(const char *url, struct nu_url *out)
             return false;
         }
         hlen = (size_t)(rb - hstart);
+        bool saw_colon = false;
+        for (size_t i = 0U; i < hlen; ++i) {
+            unsigned char ch = (unsigned char)hstart[i];
+            if (ch == ':') {
+                saw_colon = true;
+            } else if (!isxdigit(ch) && ch != '.') {
+                return false;
+            }
+        }
+        if (!saw_colon) {
+            return false;
+        }
         p = rb + 1;
     } else {
         while (*p != '\0' && *p != ':' && *p != '/' && *p != '?' && *p != '#') {
@@ -235,12 +247,14 @@ bool nu_parse_url(const char *url, struct nu_url *out)
         if (plen == 0U || plen >= sizeof(out->port)) {
             return false;
         }
-        memcpy(out->port, pstart, plen);
-        out->port[plen] = '\0';
+        char raw_port[8];
+        memcpy(raw_port, pstart, plen);
+        raw_port[plen] = '\0';
         uint32_t port_num = 0U;
-        if (!nu_parse_u32_range(out->port, 1U, 65535U, &port_num)) {
+        if (!nu_parse_u32_range(raw_port, 1U, 65535U, &port_num)) {
             return false;
         }
+        (void)snprintf(out->port, sizeof(out->port), "%u", (unsigned int)port_num);
     } else {
         memcpy(out->port, "80", 3U);
     }
@@ -278,19 +292,39 @@ static bool ci_eq_n(const char *a, const char *b, size_t n)
     return true;
 }
 
-static bool ci_contains_token(const char *val, size_t vlen, const char *tok)
+static bool parse_te_header(const char *val, size_t vlen, bool *saw_chunked, bool *final_chunked)
 {
-    size_t tlen = strlen(tok);
     size_t i = 0U;
-    while (i < vlen) {
-        while (i < vlen && (val[i] == ' ' || val[i] == '\t' || val[i] == ',')) ++i;
+    bool any = false;
+    while (i <= vlen) {
         size_t s = i;
-        while (i < vlen && val[i] != ',' && val[i] != ' ' && val[i] != '\t') ++i;
-        if (i - s == tlen && ci_eq_n(val + s, tok, tlen)) {
-            return true;
+        while (i < vlen && val[i] != ',') ++i;
+        size_t e = i;
+        while (s < e && (val[s] == ' ' || val[s] == '\t')) ++s;
+        while (e > s && (val[e - 1U] == ' ' || val[e - 1U] == '\t')) --e;
+        size_t tlen = e - s;
+        if (tlen == 0U) {
+            return false;
         }
+        for (size_t k = s; k < e; ++k) {
+            if (val[k] == ' ' || val[k] == '\t') {
+                return false;
+            }
+        }
+        bool is_ch = (tlen == 7U && ci_eq_n(val + s, "chunked", 7U));
+        if (*saw_chunked) {
+            /* RFC 9112 §6.3: chunked must not be applied more than once or followed by another coding. */
+            return false;
+        }
+        if (is_ch) {
+            *saw_chunked = true;
+        }
+        *final_chunked = is_ch;
+        any = true;
+        if (i >= vlen) break;
+        ++i; /* skip ',' */
     }
-    return false;
+    return any;
 }
 
 bool nu_http_parse_headers(const char *hdr_block, size_t hdr_len, struct nu_http_resp_meta *meta_out)
@@ -322,6 +356,9 @@ bool nu_http_parse_headers(const char *hdr_block, size_t hdr_len, struct nu_http
         return false;
     }
 
+    bool has_te = false;
+    bool saw_chunked = false;
+    bool final_chunked = false;
     const char *p = nl != NULL ? (nl + 1) : end;
     while (p < end) {
         const char *lnl = (const char *)memchr(p, '\n', (size_t)(end - p));
@@ -358,13 +395,18 @@ bool nu_http_parse_headers(const char *hdr_block, size_t hdr_len, struct nu_http
                 meta_out->has_content_length = true;
                 meta_out->content_length = cl;
             } else if (klen == 17U && ci_eq_n(p, "transfer-encoding", 17U)) {
-                if (ci_contains_token(v, vlen, "chunked")) {
-                    meta_out->is_chunked = true;
+                if (!parse_te_header(v, vlen, &saw_chunked, &final_chunked)) {
+                    return false;
                 }
+                has_te = true;
             }
         }
         p = next_p;
     }
+    if (has_te && meta_out->has_content_length) {
+        return false;
+    }
+    meta_out->is_chunked = final_chunked;
     return true;
 }
 
@@ -404,7 +446,21 @@ bool nu_chunk_dec_feed(
             } else if (b == '\n' && dec->saw_hex) {
                 dec->state = (dec->remaining == 0U) ? NU_CH_TRAILER_START : NU_CH_DATA;
             } else if ((b == ' ' || b == '\t') && dec->saw_hex) {
+                dec->state = NU_CH_SIZE_WS;
+            } else {
+                dec->state = NU_CH_ERR;
+                return false;
+            }
+            break;
+        case NU_CH_SIZE_WS:
+            if (b == ' ' || b == '\t') {
+                /* trailing OWS before extension or CRLF */
+            } else if (b == ';') {
                 dec->state = NU_CH_SIZE_EXT;
+            } else if (b == '\r') {
+                dec->state = NU_CH_SIZE_LF;
+            } else if (b == '\n') {
+                dec->state = (dec->remaining == 0U) ? NU_CH_TRAILER_START : NU_CH_DATA;
             } else {
                 dec->state = NU_CH_ERR;
                 return false;

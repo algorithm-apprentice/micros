@@ -42,7 +42,13 @@ static bool nu_send_all_sock(int sock, const uint8_t *buf, size_t len)
     return true;
 }
 
-static int nu_connect_host_port(int family, int socktype, const char *host, const char *port)
+static int nu_connect_host_port(
+    int family,
+    int socktype,
+    const char *host,
+    const char *port,
+    const char *prog
+)
 {
     struct addrinfo hints;
     struct addrinfo *res = NULL;
@@ -52,22 +58,30 @@ static int nu_connect_host_port(int family, int socktype, const char *host, cons
 
     int gai = getaddrinfo(host, port, &hints, &res);
     if (gai != 0 || res == NULL) {
-        (void)fprintf(stderr, "resolve %s:%s failed: %s\n", host, port, gai_strerror(gai));
+        (void)fprintf(stderr, "%s: resolve %s:%s failed: %s\n", prog, host, port, gai_strerror(gai));
         return -1;
     }
 
     int sock = -1;
+    int last_err = EAFNOSUPPORT;
     for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
         if (ai->ai_family != AF_INET && ai->ai_family != AF_INET6) continue;
         int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
-        if (fd < 0) continue;
+        if (fd < 0) {
+            last_err = errno;
+            continue;
+        }
         if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) {
             sock = fd;
             break;
         }
+        last_err = errno;
         (void)close(fd);
     }
     freeaddrinfo(res);
+    if (sock < 0) {
+        (void)fprintf(stderr, "%s: connect %s:%s failed: %s\n", prog, host, port, strerror(last_err));
+    }
     return sock;
 }
 
@@ -77,10 +91,14 @@ static int nu_relay_tcp(int sock, uint32_t timeout_s)
     if (buf == NULL) {
         return 1;
     }
-    bool stdin_open = true;
+    bool stdin_open = (sock != STDIN_FILENO);
     bool sock_open = true;
     int poll_ms = timeout_s > 0U ? (int)(timeout_s * 1000U) : -1;
     int rc = 0;
+
+    if (!stdin_open) {
+        (void)shutdown(sock, SHUT_WR);
+    }
 
     while (sock_open) {
         struct pollfd pfds[2];
@@ -105,23 +123,46 @@ static int nu_relay_tcp(int sock, uint32_t timeout_s)
             break;
         }
 
-        if (idx_in >= 0 && (pfds[idx_in].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            ssize_t got = read(STDIN_FILENO, buf, 2048U);
-            if (got <= 0) {
+        if (idx_in >= 0) {
+            short ev = pfds[idx_in].revents;
+            if ((ev & POLLNVAL) != 0) {
                 stdin_open = false;
                 (void)shutdown(sock, SHUT_WR);
-            } else if (!nu_send_all_sock(sock, buf, (size_t)got)) {
+            } else if ((ev & (POLLIN | POLLHUP | POLLERR)) != 0) {
+                ssize_t got = read(STDIN_FILENO, buf, 2048U);
+                if (got < 0) {
+                    if (errno != EINTR) {
+                        rc = 1;
+                        break;
+                    }
+                } else if (got == 0) {
+                    stdin_open = false;
+                    (void)shutdown(sock, SHUT_WR);
+                } else if (!nu_send_all_sock(sock, buf, (size_t)got)) {
+                    rc = 1;
+                    break;
+                }
+            }
+        }
+        if (idx_sock >= 0) {
+            short ev = pfds[idx_sock].revents;
+            if ((ev & POLLNVAL) != 0) {
                 rc = 1;
                 break;
             }
-        }
-        if (idx_sock >= 0 && (pfds[idx_sock].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            ssize_t got = recv(sock, buf, 2048U, 0);
-            if (got <= 0) {
-                sock_open = false;
-            } else if (!nu_write_all_fd(STDOUT_FILENO, buf, (size_t)got)) {
-                rc = 1;
-                break;
+            if ((ev & (POLLIN | POLLHUP | POLLERR)) != 0) {
+                ssize_t got = recv(sock, buf, 2048U, 0);
+                if (got < 0) {
+                    if (errno != EINTR) {
+                        rc = 1;
+                        break;
+                    }
+                } else if (got == 0) {
+                    sock_open = false;
+                } else if (!nu_write_all_fd(STDOUT_FILENO, buf, (size_t)got)) {
+                    rc = 1;
+                    break;
+                }
             }
         }
     }
@@ -134,27 +175,31 @@ int nu_cmd_nc(int argc, char **argv)
     int family = AF_UNSPEC;
     bool opt_udp = false;
     bool opt_listen = false;
+    bool end_opts = false;
     uint32_t timeout_s = 3U;
     const char *pos[2] = {NULL, NULL};
     int pos_cnt = 0;
 
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
-        if (strcmp(a, "-4") == 0) family = AF_INET;
-        else if (strcmp(a, "-6") == 0) family = AF_INET6;
-        else if (strcmp(a, "-u") == 0) opt_udp = true;
-        else if (strcmp(a, "-l") == 0) opt_listen = true;
-        else if (strcmp(a, "-w") == 0) {
-            if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 300U, &timeout_s)) {
-                (void)fprintf(stderr, "nc: invalid -w timeout\n");
+        if (!end_opts && strcmp(a, "--") == 0) {
+            end_opts = true;
+            continue;
+        }
+        if (!end_opts && a[0] == '-' && a[1] != '\0') {
+            if (strcmp(a, "-4") == 0) family = AF_INET;
+            else if (strcmp(a, "-6") == 0) family = AF_INET6;
+            else if (strcmp(a, "-u") == 0) opt_udp = true;
+            else if (strcmp(a, "-l") == 0) opt_listen = true;
+            else if (strcmp(a, "-w") == 0) {
+                if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 300U, &timeout_s)) {
+                    (void)fprintf(stderr, "nc: invalid -w timeout\n");
+                    return 1;
+                }
+            } else {
+                (void)fprintf(stderr, "nc: unknown option '%s'\n", a);
                 return 1;
             }
-        } else if (strcmp(a, "--") == 0) {
-            while (++i < argc && pos_cnt < 2) pos[pos_cnt++] = argv[i];
-            break;
-        } else if (a[0] == '-' && a[1] != '\0') {
-            (void)fprintf(stderr, "nc: unknown option '%s'\n", a);
-            return 1;
         } else if (pos_cnt < 2) {
             pos[pos_cnt++] = a;
         } else {
@@ -195,7 +240,7 @@ int nu_cmd_nc(int argc, char **argv)
         struct addrinfo hints;
         struct addrinfo *res = NULL;
         memset(&hints, 0, sizeof(hints));
-        hints.ai_family = (family == AF_UNSPEC) ? AF_INET : family;
+        hints.ai_family = (family == AF_UNSPEC && host == NULL) ? AF_INET : family;
         hints.ai_socktype = socktype;
         hints.ai_flags = AI_PASSIVE;
 
@@ -204,17 +249,29 @@ int nu_cmd_nc(int argc, char **argv)
             (void)fprintf(stderr, "nc: bind resolve failed: %s\n", gai_strerror(gai));
             return 1;
         }
-        int lfd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+        int lfd = -1;
+        int last_err = EAFNOSUPPORT;
         int one = 1;
-        if (lfd < 0
-            || setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, (socklen_t)sizeof(one)) != 0
-            || bind(lfd, res->ai_addr, res->ai_addrlen) != 0) {
-            (void)fprintf(stderr, "nc: bind failed: %s\n", strerror(errno));
-            if (lfd >= 0) (void)close(lfd);
-            freeaddrinfo(res);
-            return 1;
+        for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+            if (ai->ai_family != AF_INET && ai->ai_family != AF_INET6) continue;
+            int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+            if (fd < 0) {
+                last_err = errno;
+                continue;
+            }
+            if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, (socklen_t)sizeof(one)) == 0
+                && bind(fd, ai->ai_addr, ai->ai_addrlen) == 0) {
+                lfd = fd;
+                break;
+            }
+            last_err = errno;
+            (void)close(fd);
         }
         freeaddrinfo(res);
+        if (lfd < 0) {
+            (void)fprintf(stderr, "nc: bind failed: %s\n", strerror(last_err));
+            return 1;
+        }
 
         if (!opt_udp) {
             if (listen(lfd, 4) != 0) {
@@ -222,8 +279,13 @@ int nu_cmd_nc(int argc, char **argv)
                 (void)close(lfd);
                 return 1;
             }
-            struct pollfd lpfd = {.fd = lfd, .events = POLLIN, .revents = 0};
-            if (poll(&lpfd, 1U, (int)(timeout_s * 1000U)) <= 0) {
+            int pr;
+            struct pollfd lpfd;
+            do {
+                lpfd = (struct pollfd){.fd = lfd, .events = POLLIN, .revents = 0};
+                pr = poll(&lpfd, 1U, (int)(timeout_s * 1000U));
+            } while (pr < 0 && errno == EINTR);
+            if (pr <= 0 || (lpfd.revents & POLLIN) == 0) {
                 (void)close(lfd);
                 return 1;
             }
@@ -242,12 +304,20 @@ int nu_cmd_nc(int argc, char **argv)
             (void)close(lfd);
             return 1;
         }
-        struct pollfd upfd = {.fd = lfd, .events = POLLIN, .revents = 0};
-        int rc = 0;
-        if (poll(&upfd, 1U, (int)(timeout_s * 1000U)) > 0) {
-            ssize_t got = recv(lfd, ubuf, 2048U, 0);
-            if (got > 0 && !nu_write_all_fd(STDOUT_FILENO, ubuf, (size_t)got)) {
-                rc = 1;
+        int pr;
+        struct pollfd upfd;
+        do {
+            upfd = (struct pollfd){.fd = lfd, .events = POLLIN, .revents = 0};
+            pr = poll(&upfd, 1U, (int)(timeout_s * 1000U));
+        } while (pr < 0 && errno == EINTR);
+        int rc = 1;
+        if (pr > 0 && (upfd.revents & POLLIN) != 0) {
+            ssize_t got;
+            do {
+                got = recv(lfd, ubuf, 2048U, 0);
+            } while (got < 0 && errno == EINTR);
+            if (got >= 0 && (got == 0 || nu_write_all_fd(STDOUT_FILENO, ubuf, (size_t)got))) {
+                rc = 0;
             }
         }
         free(ubuf);
@@ -255,9 +325,8 @@ int nu_cmd_nc(int argc, char **argv)
         return rc;
     }
 
-    int sock = nu_connect_host_port(family, socktype, host, port);
+    int sock = nu_connect_host_port(family, socktype, host, port, "nc");
     if (sock < 0) {
-        (void)fprintf(stderr, "nc: connect %s:%s failed: %s\n", host, port, strerror(errno));
         return 1;
     }
 
@@ -274,7 +343,7 @@ int nu_cmd_nc(int argc, char **argv)
         return 1;
     }
     int rc = 0;
-    for (;;) {
+    while (sock != STDIN_FILENO) {
         ssize_t n = read(STDIN_FILENO, ubuf, 1400U);
         if (n < 0) {
             if (errno == EINTR) continue;
@@ -320,32 +389,36 @@ int nu_cmd_httpget(int argc, char **argv)
 {
     int family = AF_UNSPEC;
     bool opt_headers = false;
+    bool end_opts = false;
     const char *out_path = NULL;
     uint32_t timeout_s = 5U;
     const char *url_str = NULL;
 
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
-        if (strcmp(a, "-4") == 0) family = AF_INET;
-        else if (strcmp(a, "-6") == 0) family = AF_INET6;
-        else if (strcmp(a, "-i") == 0) opt_headers = true;
-        else if (strcmp(a, "-o") == 0) {
-            if (i + 1 >= argc) {
-                (void)fprintf(stderr, "httpget: -o requires path\n");
+        if (!end_opts && strcmp(a, "--") == 0) {
+            end_opts = true;
+            continue;
+        }
+        if (!end_opts && a[0] == '-' && a[1] != '\0') {
+            if (strcmp(a, "-4") == 0) family = AF_INET;
+            else if (strcmp(a, "-6") == 0) family = AF_INET6;
+            else if (strcmp(a, "-i") == 0) opt_headers = true;
+            else if (strcmp(a, "-o") == 0) {
+                if (i + 1 >= argc) {
+                    (void)fprintf(stderr, "httpget: -o requires path\n");
+                    return 1;
+                }
+                out_path = argv[++i];
+            } else if (strcmp(a, "-w") == 0) {
+                if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 300U, &timeout_s)) {
+                    (void)fprintf(stderr, "httpget: invalid -w timeout\n");
+                    return 1;
+                }
+            } else {
+                (void)fprintf(stderr, "httpget: unknown option '%s'\n", a);
                 return 1;
             }
-            out_path = argv[++i];
-        } else if (strcmp(a, "-w") == 0) {
-            if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 300U, &timeout_s)) {
-                (void)fprintf(stderr, "httpget: invalid -w timeout\n");
-                return 1;
-            }
-        } else if (strcmp(a, "--") == 0) {
-            if (i + 1 < argc) url_str = argv[i + 1];
-            break;
-        } else if (a[0] == '-' && a[1] != '\0') {
-            (void)fprintf(stderr, "httpget: unknown option '%s'\n", a);
-            return 1;
         } else if (url_str == NULL) {
             url_str = a;
         } else {
@@ -370,9 +443,8 @@ int nu_cmd_httpget(int argc, char **argv)
         return 1;
     }
 
-    int sock = nu_connect_host_port(family, SOCK_STREAM, u->host, u->port);
+    int sock = nu_connect_host_port(family, SOCK_STREAM, u->host, u->port, "httpget");
     if (sock < 0) {
-        (void)fprintf(stderr, "httpget: connect %s:%s failed: %s\n", u->host, u->port, strerror(errno));
         free(u);
         return 1;
     }
@@ -427,6 +499,7 @@ int nu_cmd_httpget(int argc, char **argv)
 
     size_t hdr_len = 0U;
     bool headers_done = false;
+    bool no_body = false;
     struct nu_http_resp_meta meta;
     memset(&meta, 0, sizeof(meta));
     struct nu_chunk_dec cdec;
@@ -441,10 +514,10 @@ int nu_cmd_httpget(int argc, char **argv)
             goto cleanup;
         }
         if (pr == 0) {
-            if (headers_done && !meta.is_chunked && !meta.has_content_length) {
-                break;
-            }
             (void)fprintf(stderr, "httpget: timed out\n");
+            goto cleanup;
+        }
+        if ((pfd.revents & POLLNVAL) != 0) {
             goto cleanup;
         }
         ssize_t got = recv(sock, rx, 2048U, 0);
@@ -484,6 +557,10 @@ int nu_cmd_httpget(int argc, char **argv)
                 }
             }
             headers_done = true;
+            if (meta.status_code == 204 || meta.status_code == 304) {
+                no_body = true;
+                break;
+            }
             /* Process leftover bytes that arrived after header delimiter. */
             size_t h_total = pure_hdr + dlen;
             size_t extra_in_hdr = hdr_len - h_total;
@@ -542,11 +619,11 @@ int nu_cmd_httpget(int argc, char **argv)
         (void)fprintf(stderr, "httpget: incomplete HTTP response\n");
         goto cleanup;
     }
-    if (meta.is_chunked && cdec.state != NU_CH_DONE) {
+    if (!no_body && meta.is_chunked && cdec.state != NU_CH_DONE) {
         (void)fprintf(stderr, "httpget: truncated chunked body\n");
         goto cleanup;
     }
-    if (!meta.is_chunked && meta.has_content_length && body_received < meta.content_length) {
+    if (!no_body && !meta.is_chunked && meta.has_content_length && body_received < meta.content_length) {
         (void)fprintf(stderr, "httpget: truncated response body\n");
         goto cleanup;
     }

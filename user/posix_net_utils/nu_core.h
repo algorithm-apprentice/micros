@@ -21,6 +21,7 @@ struct nu_http_resp_meta {
 
 enum nu_chunk_state {
     NU_CH_SIZE = 0,
+    NU_CH_SIZE_WS,
     NU_CH_SIZE_EXT,
     NU_CH_SIZE_LF,
     NU_CH_DATA,

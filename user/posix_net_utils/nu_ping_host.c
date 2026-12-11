@@ -2,6 +2,7 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -24,24 +25,24 @@ static uint64_t nu_now_ms(void)
 int nu_cmd_host(int argc, char **argv)
 {
     int family = AF_UNSPEC;
+    bool end_opts = false;
     const char *target = NULL;
 
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
-        if (strcmp(a, "-4") == 0) {
-            family = AF_INET;
-        } else if (strcmp(a, "-6") == 0) {
-            family = AF_INET6;
-        } else if (strcmp(a, "--") == 0) {
-            if (i + 1 < argc) target = argv[i + 1];
-            if (i + 2 < argc) {
-                (void)fprintf(stderr, "host: too many arguments\n");
+        if (!end_opts && strcmp(a, "--") == 0) {
+            end_opts = true;
+            continue;
+        }
+        if (!end_opts && a[0] == '-' && a[1] != '\0') {
+            if (strcmp(a, "-4") == 0) {
+                family = AF_INET;
+            } else if (strcmp(a, "-6") == 0) {
+                family = AF_INET6;
+            } else {
+                (void)fprintf(stderr, "host: unknown option '%s'\n", a);
                 return 1;
             }
-            break;
-        } else if (a[0] == '-' && a[1] != '\0') {
-            (void)fprintf(stderr, "host: unknown option '%s'\n", a);
-            return 1;
         } else if (target == NULL) {
             target = a;
         } else {
@@ -110,38 +111,61 @@ int nu_cmd_host(int argc, char **argv)
     return printed > 0U ? 0 : 1;
 }
 
+static bool nu_same_peer_ip(int af, const struct sockaddr_storage *a, const struct sockaddr_storage *b)
+{
+    if (af == AF_INET) {
+        struct sockaddr_in sa4, sb4;
+        memcpy(&sa4, a, sizeof(sa4));
+        memcpy(&sb4, b, sizeof(sb4));
+        return sa4.sin_family == AF_INET && sb4.sin_family == AF_INET
+            && sa4.sin_addr.s_addr == sb4.sin_addr.s_addr;
+    }
+    if (af == AF_INET6) {
+        struct sockaddr_in6 sa6, sb6;
+        memcpy(&sa6, a, sizeof(sa6));
+        memcpy(&sb6, b, sizeof(sb6));
+        return sa6.sin6_family == AF_INET6 && sb6.sin6_family == AF_INET6
+            && memcmp(&sa6.sin6_addr, &sb6.sin6_addr, sizeof(sa6.sin6_addr)) == 0;
+    }
+    return false;
+}
+
 int nu_cmd_ping(int argc, char **argv)
 {
     int family = AF_UNSPEC;
     bool quiet = false;
+    bool end_opts = false;
     uint32_t count = 4U;
     uint32_t timeout_ms = 2000U;
     const char *target = NULL;
 
     for (int i = 1; i < argc; ++i) {
         const char *a = argv[i];
-        if (strcmp(a, "-4") == 0) {
-            family = AF_INET;
-        } else if (strcmp(a, "-6") == 0) {
-            family = AF_INET6;
-        } else if (strcmp(a, "-q") == 0) {
-            quiet = true;
-        } else if (strcmp(a, "-c") == 0) {
-            if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 10000U, &count)) {
-                (void)fprintf(stderr, "ping: invalid -c count\n");
+        if (!end_opts && strcmp(a, "--") == 0) {
+            end_opts = true;
+            continue;
+        }
+        if (!end_opts && a[0] == '-' && a[1] != '\0') {
+            if (strcmp(a, "-4") == 0) {
+                family = AF_INET;
+            } else if (strcmp(a, "-6") == 0) {
+                family = AF_INET6;
+            } else if (strcmp(a, "-q") == 0) {
+                quiet = true;
+            } else if (strcmp(a, "-c") == 0) {
+                if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 1U, 10000U, &count)) {
+                    (void)fprintf(stderr, "ping: invalid -c count\n");
+                    return 1;
+                }
+            } else if (strcmp(a, "-W") == 0) {
+                if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 100U, 60000U, &timeout_ms)) {
+                    (void)fprintf(stderr, "ping: invalid -W timeout_ms\n");
+                    return 1;
+                }
+            } else {
+                (void)fprintf(stderr, "ping: unknown option '%s'\n", a);
                 return 1;
             }
-        } else if (strcmp(a, "-W") == 0) {
-            if (i + 1 >= argc || !nu_parse_u32_range(argv[++i], 100U, 60000U, &timeout_ms)) {
-                (void)fprintf(stderr, "ping: invalid -W timeout_ms\n");
-                return 1;
-            }
-        } else if (strcmp(a, "--") == 0) {
-            if (i + 1 < argc) target = argv[i + 1];
-            break;
-        } else if (a[0] == '-' && a[1] != '\0') {
-            (void)fprintf(stderr, "ping: unknown option '%s'\n", a);
-            return 1;
         } else if (target == NULL) {
             target = a;
         } else {
@@ -187,6 +211,11 @@ int nu_cmd_ping(int argc, char **argv)
     int af = chosen->ai_family;
     struct sockaddr_storage dst;
     socklen_t dst_len = chosen->ai_addrlen;
+    if (chosen->ai_addr == NULL || dst_len > (socklen_t)sizeof(dst)) {
+        freeaddrinfo(res);
+        (void)fprintf(stderr, "ping: %s: invalid resolved address\n", target);
+        return 1;
+    }
     memset(&dst, 0, sizeof(dst));
     memcpy(&dst, chosen->ai_addr, dst_len);
 
@@ -207,13 +236,22 @@ int nu_cmd_ping(int argc, char **argv)
         (void)fprintf(stderr, "ping: raw socket failed: %s\n", strerror(errno));
         return 1;
     }
+    int fl = fcntl(sock, F_GETFL, 0);
+    if (fl >= 0) {
+        (void)fcntl(sock, F_SETFL, fl | O_NONBLOCK);
+    }
 
     uint16_t id = (uint16_t)((unsigned long)getpid() & 0xffffU);
     if (id == 0U) id = 0x4d55U;
 
     const uint8_t payload[16] = "micros-ping-v1!!";
     uint8_t tx[32];
-    uint8_t rx[256];
+    uint8_t *rx = (uint8_t *)malloc(256U);
+    if (rx == NULL) {
+        (void)close(sock);
+        (void)fprintf(stderr, "ping: out of memory\n");
+        return 1;
+    }
     uint32_t tx_cnt = 0U;
     uint32_t rx_cnt = 0U;
 
@@ -247,8 +285,17 @@ int nu_cmd_ping(int argc, char **argv)
             if ((pfd.revents & POLLIN) == 0) {
                 break;
             }
-            ssize_t got = recvfrom(sock, rx, sizeof(rx), MSG_DONTWAIT, NULL, NULL);
-            if (got <= 0) {
+            struct sockaddr_storage from;
+            socklen_t from_len = (socklen_t)sizeof(from);
+            memset(&from, 0, sizeof(from));
+            ssize_t got = recvfrom(sock, rx, 256U, 0, (struct sockaddr *)&from, &from_len);
+            if (got < 0) {
+                if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                    continue;
+                }
+                break;
+            }
+            if (got == 0 || !nu_same_peer_ip(af, &from, &dst)) {
                 continue;
             }
             int ttl = 64;
@@ -267,6 +314,7 @@ int nu_cmd_ping(int argc, char **argv)
             }
         }
     }
+    free(rx);
     (void)close(sock);
 
     unsigned int loss = tx_cnt > 0U ? (unsigned int)(((tx_cnt - rx_cnt) * 100U) / tx_cnt) : 100U;

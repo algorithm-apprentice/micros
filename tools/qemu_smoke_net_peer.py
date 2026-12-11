@@ -438,6 +438,18 @@ class VirtioNetPeer:
                             resp,
                         )
                         conn["snd_nxt"] = (conn["snd_nxt"] + len(resp) + 1) & 0xFFFFFFFF
+                    else:
+                        self._send_tcp(
+                            version,
+                            src_mac,
+                            dst_ip,
+                            src_ip,
+                            dport,
+                            sport,
+                            conn["snd_nxt"],
+                            conn["rcv_nxt"],
+                            0x10,
+                        )
                 else:
                     echo = data.upper()
                     self._send_tcp(
