@@ -4414,7 +4414,7 @@ if(
             user/init/init.c
             user/init/init_policy.c
         )
-        if(MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_POSIX_DEV_UTILS_TEST)
+        if(MICROS_BUILD_POSIX_SHELL_TEST OR MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_RT_SIGNALS_TEST OR MICROS_BUILD_POSIX_DEV_UTILS_TEST OR MICROS_BUILD_FULL_OS)
             micros_add_posix_application(
                 micros_shell
                 sh
@@ -4432,7 +4432,7 @@ if(
             set_property(SOURCE user/posix_sh/psh_arith.c user/posix_sh/psh_lexer.c
                 user/posix_sh/psh_parse.c user/posix_sh/psh_expand.c
                 APPEND PROPERTY COMPILE_OPTIONS -Oz)
-            if(MICROS_BUILD_POSIX_DEV_UTILS_TEST)
+            if(MICROS_BUILD_POSIX_DEV_UTILS_TEST OR MICROS_BUILD_FULL_OS)
                 target_compile_options(micros_shell PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             endif()
         else()
@@ -4472,6 +4472,7 @@ if(
         set(MICROS_USERLAND_SEED_OPTIONS)
         set(MICROS_USERLAND_SEED_DEPENDENCIES)
         if(MICROS_BUILD_FULL_OS)
+            list(APPEND MICROS_USERLAND_SEED_OPTIONS --full-os)
             if(MICROS_BUILD_SHELL_TEST)
                 micros_add_posix_application(micros_os_full_probe osfulltest tests/qemu/os_full_probe.c)
             endif()
@@ -4602,8 +4603,7 @@ if(
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-shell-unlink-elf "$<TARGET_FILE:micros_posix_shell_unlink>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_shell_unlink)
         endif()
-        if(MICROS_BUILD_POSIX_UTILS_TEST)
-            micros_discard_local_symbols(micros_init)
+        if(MICROS_BUILD_POSIX_UTILS_TEST OR MICROS_BUILD_FULL_OS)
             micros_add_posix_application(
                 micros_posix_utils
                 putils
@@ -4614,11 +4614,13 @@ if(
                 user/posix_utils/pu_main.c
             )
             target_compile_options(micros_posix_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+        endif()
+        if(MICROS_BUILD_POSIX_UTILS_TEST)
+            micros_discard_local_symbols(micros_init)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS --posix-utils-elf "$<TARGET_FILE:micros_posix_utils>")
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_utils)
         endif()
-        if(MICROS_BUILD_POSIX_EXT_UTILS_TEST)
-            micros_discard_local_symbols(micros_init)
+        if(MICROS_BUILD_POSIX_EXT_UTILS_TEST OR MICROS_BUILD_FULL_OS)
             micros_add_posix_application(
                 micros_posix_ext_utils
                 xutils
@@ -4631,6 +4633,12 @@ if(
                 user/posix_ext_utils/xu_pax.c
                 user/posix_ext_utils/xu_main.c
             )
+            if(MICROS_BUILD_FULL_OS)
+                target_compile_options(micros_posix_ext_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+            endif()
+        endif()
+        if(MICROS_BUILD_POSIX_EXT_UTILS_TEST)
+            micros_discard_local_symbols(micros_init)
             micros_add_posix_application(
                 micros_posix_ext_utils_probe
                 xutilstest
@@ -4642,8 +4650,7 @@ if(
             )
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_ext_utils micros_posix_ext_utils_probe)
         endif()
-        if(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
-            micros_discard_local_symbols(micros_init)
+        if(MICROS_BUILD_POSIX_LANG_UTILS_TEST OR MICROS_BUILD_FULL_OS)
             micros_add_posix_application(
                 micros_posix_lang_utils
                 lutils
@@ -4654,6 +4661,9 @@ if(
                 user/posix_lang_utils/lu_msg.c
             )
             target_compile_options(micros_posix_lang_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+        endif()
+        if(MICROS_BUILD_POSIX_LANG_UTILS_TEST)
+            micros_discard_local_symbols(micros_init)
             micros_add_posix_application(
                 micros_posix_lang_utils_probe
                 lutilstest
@@ -4665,8 +4675,7 @@ if(
             )
             list(APPEND MICROS_USERLAND_SEED_DEPENDENCIES micros_posix_lang_utils micros_posix_lang_utils_probe)
         endif()
-        if(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
-            micros_discard_local_symbols(micros_init)
+        if(MICROS_BUILD_POSIX_BASE_UTILS_TEST OR MICROS_BUILD_FULL_OS)
             micros_add_posix_application(
                 micros_posix_base_utils
                 butils
@@ -4676,6 +4685,9 @@ if(
                 user/posix_base_utils/bu_sys.c
             )
             target_compile_options(micros_posix_base_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
+        endif()
+        if(MICROS_BUILD_POSIX_BASE_UTILS_TEST)
+            micros_discard_local_symbols(micros_init)
             micros_add_posix_application(
                 micros_posix_base_utils_probe
                 butilstest
@@ -4877,8 +4889,8 @@ if(
             # Retain cat for exec/pipeline tests and leave room for writable fixtures.
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --cat-elf "$<TARGET_FILE:micros_cat>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_cat)
-        elseif(MICROS_BUILD_SYSINFO_TEST)
-            # Retain ps for system-wide process/service inspection tests.
+        elseif(MICROS_BUILD_SYSINFO_TEST OR MICROS_BUILD_FULL_OS)
+            # Retain ps (full OS gets echo/cat/ls and all 95 POSIX utilities via MFS hardlinks).
             list(APPEND MICROS_USERLAND_BASE_OPTIONS --ps-elf "$<TARGET_FILE:micros_ps>")
             list(APPEND MICROS_USERLAND_BASE_DEPENDENCIES micros_ps)
         elseif(NOT MICROS_BUILD_POSIX_LIBC_TEST AND NOT MICROS_BUILD_POSIX_UTILS_TEST AND NOT MICROS_BUILD_POSIX_EXT_UTILS_TEST AND NOT MICROS_BUILD_POSIX_LANG_UTILS_TEST AND NOT MICROS_BUILD_POSIX_BASE_UTILS_TEST AND NOT MICROS_BUILD_POSIX_DEV_UTILS_TEST AND NOT MICROS_BUILD_POSIX_CONFORMANCE_TEST AND NOT MICROS_BUILD_DLFCN_TEST AND NOT MICROS_BUILD_MATH_TEST AND NOT MICROS_BUILD_RT_SIGNALS_TEST AND NOT MICROS_BUILD_AIO_TEST AND NOT MICROS_BUILD_PTHREAD_TEST AND NOT MICROS_BUILD_SOCKETS_TEST AND NOT MICROS_BUILD_PTRACE_COREDUMP_TEST AND NOT MICROS_BUILD_SHUTDOWN_TEST AND NOT MICROS_BUILD_SMP_TEST AND NOT MICROS_BUILD_NET_TEST)
@@ -4915,33 +4927,73 @@ if(
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
                     --disk-blocks 1024
                     --add-dir /persist
+                    --add-dir /tmp
+                    --add-dir /usr/bin
+                    --add-dir /var/tmp
                     --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
+                    --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
+                    --add-text "/etc/group=root:x:0:root\\n"
+                    --add-text "/etc/hostname=micros\\n"
+                    --add-text "/etc/profile=export PATH=/bin:/sbin:/usr/bin\\nexport HOME=/\\nexport TERM=vt100\\n"
+                    --add-elf "/bin/putils=$<TARGET_FILE:micros_posix_utils>"
+                    --add-elf "/bin/xutils=$<TARGET_FILE:micros_posix_ext_utils>"
+                    --add-elf "/bin/butils=$<TARGET_FILE:micros_posix_base_utils>"
+                    --add-elf "/bin/lutils=$<TARGET_FILE:micros_posix_lang_utils>"
                     --add-elf "/bin/dutils=$<TARGET_FILE:micros_posix_dev_utils>"
+                    --add-hardlinks "/bin/putils=/bin/mkdir,/bin/rmdir,/bin/rm,/bin/cp,/bin/mv,/bin/ln,/bin/touch,/bin/chmod,/bin/ls,/bin/cat,/bin/wc,/bin/head,/bin/tail,/bin/grep,/bin/sort,/bin/uniq,/bin/cut,/bin/tr,/bin/tee,/bin/cmp,/bin/basename,/bin/dirname,/bin/id,/bin/env,/bin/sleep,/bin/echo,/bin/pwd,/bin/true,/bin/false,/bin/uptime"
+                    --add-hardlinks "/bin/xutils=/bin/sed,/bin/awk,/bin/find,/bin/xargs,/bin/diff,/bin/pax"
+                    --add-hardlinks "/bin/butils=/bin/comm,/bin/join,/bin/paste,/bin/fold,/bin/split,/bin/expand,/bin/unexpand,/bin/pr,/bin/tsort,/bin/patch,/bin/cksum,/bin/od,/bin/dd,/bin/iconv,/bin/printf,/bin/expr,/bin/date,/bin/test,/bin/chown,/bin/chgrp,/bin/uname,/bin/tty,/bin/stty,/bin/nohup,/bin/nice,/bin/renice,/bin/timeout,/bin/kill,/bin/df,/bin/du,/bin/getconf,/bin/realpath,/bin/readlink,/bin/file,/bin/locale,/bin/localedef,/bin/logname,/bin/logger,/bin/mkfifo,/bin/pathchk,/bin/tabs,/bin/tput,/bin/time,/bin/who,/bin/newgrp,/bin/lp,/bin/mailx"
+                    --add-hardlinks "/bin/lutils=/bin/ed,/bin/bc,/bin/m4,/bin/gencat,/bin/msgfmt,/bin/xgettext,/bin/gettext,/bin/ngettext"
+                    --add-hardlinks "/bin/dutils=/bin/make,/bin/vi,/bin/ex"
                 )
-                list(APPEND MICROS_MFS_IMAGE_EXTRA_DEPENDS micros_posix_dev_utils)
+                list(APPEND MICROS_MFS_IMAGE_EXTRA_DEPENDS
+                    micros_posix_utils
+                    micros_posix_ext_utils
+                    micros_posix_base_utils
+                    micros_posix_lang_utils
+                    micros_posix_dev_utils
+                )
                 if(MICROS_BUILD_SHELL_TEST)
                     list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
                         --add-elf "/sbin/osfulltest=$<TARGET_FILE:micros_os_full_probe>"
                     )
                     list(APPEND MICROS_MFS_IMAGE_EXTRA_DEPENDS micros_os_full_probe)
                 endif()
+                add_custom_command(
+                    OUTPUT "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
+                        --seed "${MICROS_USERLAND_SEED_IMAGE}"
+                        ${MICROS_MFS_IMAGE_EXTRA_ARGS}
+                        --add-hardlink "/bin/[=/bin/butils"
+                        --output "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                    DEPENDS
+                        "${MICROS_USERLAND_SEED_IMAGE}"
+                        ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
+                        ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                    VERBATIM
+                )
+            else()
+                add_custom_command(
+                    OUTPUT "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                    COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
+                        --seed "${MICROS_USERLAND_SEED_IMAGE}"
+                        ${MICROS_MFS_IMAGE_EXTRA_ARGS}
+                        --output "${MICROS_MFS_ROOT_SEED_IMAGE}"
+                    DEPENDS
+                        "${MICROS_USERLAND_SEED_IMAGE}"
+                        ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
+                        ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+                    VERBATIM
+                )
             endif()
-            add_custom_command(
-                OUTPUT "${MICROS_MFS_ROOT_SEED_IMAGE}"
-                COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
-                    --seed "${MICROS_USERLAND_SEED_IMAGE}"
-                    ${MICROS_MFS_IMAGE_EXTRA_ARGS}
-                    --output "${MICROS_MFS_ROOT_SEED_IMAGE}"
-                DEPENDS
-                    "${MICROS_USERLAND_SEED_IMAGE}"
-                    ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
-                    ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
-                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-                VERBATIM
-            )
             add_custom_target(micros_mfs_root_seed DEPENDS "${MICROS_MFS_ROOT_SEED_IMAGE}")
         endif()
     endif()

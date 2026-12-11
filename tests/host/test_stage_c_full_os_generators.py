@@ -115,6 +115,113 @@ class StageCFullOsGeneratorsTest(unittest.TestCase):
                 disk_blocks=2048,
             )
 
+    def test_mfs_root_image_supports_hardlinks_and_multiblock_directories(self):
+        seed = self._minimal_seed()
+        link_names = tuple(f"/bin/cmd{i:03d}" for i in range(95))
+        hardlinks = tuple((link, "/bin/suite") for link in link_names)
+        disk = generate_mfs_root_image.build_image(
+            seed,
+            extra_entries=(("/bin/suite", 0o100755, b"\x7fELF" + b"\0" * 60, False),),
+            extra_hardlinks=hardlinks,
+            disk_blocks=512,
+        )
+        # Verify superblock checksum and inode count stays tiny (only 4 inodes: /, /etc, /bin, /bin/suite).
+        stored_checksum = struct.unpack_from("<Q", disk, 4096 - 8)[0]
+        self.assertEqual(generate_mfs_root_image.checksum(disk[:4096 - 8]), stored_checksum)
+        # Find /bin (inode 3) and /bin/suite (inode 4) in inode table (block 3).
+        inode_table = 3 * 4096
+        bin_inode = generate_mfs_root_image.INODE.unpack_from(
+            disk, inode_table + 3 * generate_mfs_root_image.INODE.size
+        )
+        suite_inode = generate_mfs_root_image.INODE.unpack_from(
+            disk, inode_table + 4 * generate_mfs_root_image.INODE.size
+        )
+        # /bin has '.', '..', 'suite', plus 95 hardlinks = 98 entries -> 2 directory blocks (8192 bytes).
+        self.assertEqual(8192, bin_inode[6])
+        self.assertNotEqual(0, bin_inode[10])  # direct[0]
+        self.assertNotEqual(0, bin_inode[11])  # direct[1]
+        self.assertEqual(0, bin_inode[12])     # direct[2]
+        # /bin/suite inode has nlink == 1 + 95 == 96.
+        self.assertEqual(96, suite_inode[4])
+        # Verify all 95 hardlinks + 'suite' point to inode 4 across both directory blocks.
+        seen = {}
+        for blk in (bin_inode[10], bin_inode[11]):
+            for slot in range(64):
+                ino, nlen, dtype, raw_name = generate_mfs_root_image.DIRENT.unpack_from(
+                    disk, blk * 4096 + slot * 64
+                )
+                if ino != 0:
+                    seen[raw_name[:nlen].decode("ascii")] = (ino, dtype)
+        self.assertEqual(98, len(seen))
+        self.assertEqual((4, 1), seen["suite"])
+        for i in range(95):
+            self.assertEqual((4, 1), seen[f"cmd{i:03d}"])
+
+    def test_mfs_root_image_rejects_invalid_hardlinks(self):
+        seed = self._minimal_seed()
+        # Missing target
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_hardlinks=(("/bin/a", "/bin/missing"),),
+            )
+        # Hardlink to directory is forbidden
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_hardlinks=(("/bin/etc_link", "/etc"),),
+            )
+        # Duplicate hardlink path
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/bin/suite", 0o100755, b"x", False),),
+                extra_hardlinks=(("/bin/a", "/bin/suite"), ("/bin/a", "/bin/suite")),
+            )
+        # Hardlink colliding with existing regular file
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/bin/suite", 0o100755, b"x", False),),
+                extra_hardlinks=(("/bin/suite", "/bin/suite"),),
+            )
+        # Invalid hardlink path
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/bin/suite", 0o100755, b"x", False),),
+                extra_hardlinks=(("/bin/bad/", "/bin/suite"),),
+            )
+        # Hardlink whose parent component is an earlier hardlink
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image.build_image(
+                seed,
+                extra_entries=(("/bin/suite", 0o100755, b"x", False),),
+                extra_hardlinks=(("/bin/a", "/bin/suite"), ("/bin/a/sub", "/bin/suite")),
+            )
+
+    def test_parse_extra_hardlinks_cli_helpers(self):
+        class _Args:
+            add_hardlink = ["/bin/ls=/bin/putils"]
+            add_hardlinks = ["/bin/dutils=/bin/make,/bin/vi,/bin/ex"]
+
+        parsed = generate_mfs_root_image._parse_extra_hardlinks(_Args())
+        self.assertEqual(
+            [
+                ("/bin/ls", "/bin/putils"),
+                ("/bin/make", "/bin/dutils"),
+                ("/bin/vi", "/bin/dutils"),
+                ("/bin/ex", "/bin/dutils"),
+            ],
+            parsed,
+        )
+        _Args.add_hardlinks = ["/bin/dutils=/bin/make,"]
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image._parse_extra_hardlinks(_Args())
+        _Args.add_hardlinks = ["/bin/dutils=/bin/make;--add-elf"]
+        with self.assertRaises(ValueError):
+            generate_mfs_root_image._parse_extra_hardlinks(_Args())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S python3.15 -E -S -B
 
-"""Drive the unified 8-service full OS (4-hart SMP + MFS + VirtIO-Net) across two boots."""
+"""Drive the unified 8-service full-POSIX OS (4-hart SMP + MFS + VirtIO-Net) across two boots."""
 
 import argparse
 import os
@@ -26,8 +26,6 @@ def run_boot(args, disk, *, boot_number):
     probe_cmd = "/sbin/osfulltest boot1" if is_boot1 else "/sbin/osfulltest boot2"
     probe_pass = BOOT1_PASS if is_boot1 else BOOT2_PASS
     forbid_pass = BOOT2_PASS if is_boot1 else BOOT1_PASS
-    echo_cmd = "echo hello full os" if is_boot1 else "echo hello reboot"
-    echo_out = "hello full os" if is_boot1 else "hello reboot"
 
     argv = build_smoke_argv(args, disk, PASS)
     argv.extend((
@@ -37,15 +35,50 @@ def run_boot(args, disk, *, boot_number):
         "--forbid-marker", forbid_pass,
         "--report-transcript",
     ))
-    commands = (
-        (echo_cmd, (echo_out,)),
-        (probe_cmd, (probe_pass,)),
-        ("cat /etc/resolv.conf", ("nameserver 10.0.2.3",)),
-        ("ls /persist", ("osfull.dat",)),
-        ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "8 2 RUN ps")),
-        ("exit", (PASS,)),
-    )
-    for line in ("MICROS_INIT_TEST_READY pid=1", "micros shell 0.1.0"):
+    if is_boot1:
+        commands = (
+            ("uname -s", ("micros",)),
+            (probe_cmd, (probe_pass,)),
+            (
+                'echo "alpha foo" > /persist/src.in; '
+                '{ echo "out.txt: src.in"; '
+                'echo "\t@sed s/foo/bar/ src.in | awk \'{print toupper(\\$\\$1), \\$\\$2}\' > out.txt"; '
+                '} > /persist/Makefile && echo MF_OK',
+                ("MF_OK",),
+            ),
+            (
+                'make -C /persist out.txt && ex -s -c "%s/bar/PERSISTED/" -c wq /persist/out.txt && cat /persist/out.txt',
+                ("ALPHA PERSISTED",),
+            ),
+            ('echo "6*7" | bc', ("42",)),
+            ("ls /bin | wc -l", ("102",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "16 2 RUN ps")),
+            ("exit", (PASS,)),
+        )
+    else:
+        commands = (
+            ("uname -s", ("micros",)),
+            (probe_cmd, (probe_pass,)),
+            ("make -C /persist -q out.txt && cat /persist/out.txt", ("ALPHA PERSISTED",)),
+            (
+                "find /etc -type f | sort",
+                (
+                    "/etc/group",
+                    "/etc/hostname",
+                    "/etc/motd",
+                    "/etc/passwd",
+                    "/etc/profile",
+                    "/etc/resolv.conf",
+                ),
+            ),
+            ("cat /etc/resolv.conf | grep 10.0.2.3", ("nameserver 10.0.2.3",)),
+            ('echo "6*7" | bc', ("42",)),
+            ("ls /bin | wc -l", ("102",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "16 2 RUN ps")),
+            ("exit", (PASS,)),
+        )
+
+    for line in ("MICROS_INIT_TEST_READY pid=1", "micros posix shell 0.1.0"):
         argv.extend(("--exact-transcript-line", line))
     for command, lines in commands:
         argv.extend((
