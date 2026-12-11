@@ -1,6 +1,7 @@
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -228,6 +229,13 @@ static const struct c17_sym_entry c17_exports[] = {
     {"regcomp", (uintptr_t)regcomp},
     {"regexec", (uintptr_t)regexec},
     {"regfree", (uintptr_t)regfree},
+
+    /* dlfcn */
+    {"dlopen", (uintptr_t)dlopen},
+    {"dlsym", (uintptr_t)dlsym},
+    {"dlclose", (uintptr_t)dlclose},
+    {"dlerror", (uintptr_t)dlerror},
+    {"dladdr", (uintptr_t)dladdr},
 };
 
 static uint32_t rd_u32(const uint8_t *p)

@@ -327,6 +327,24 @@ bool c17_link_payload(
     size_t err_cap
 );
 
+bool c17_link_shared(
+    const struct c17_obj *objs,
+    size_t obj_count,
+    struct c17_buf *elf_out,
+    char *err_buf,
+    size_t err_cap
+);
+
+bool c17_ar_extract_needed(
+    const uint8_t *ar_bytes,
+    size_t ar_size,
+    struct c17_obj **objs_io,
+    size_t *obj_count_io,
+    size_t *obj_cap_io,
+    char *err_buf,
+    size_t err_cap
+);
+
 bool c17_package_elf(
     const uint8_t *crt0_bytes,
     size_t crt0_size,
