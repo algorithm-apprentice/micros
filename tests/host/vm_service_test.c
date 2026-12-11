@@ -35,6 +35,57 @@ bool test_vm_service_load_and_release(struct vm_core_test_context *context)
                                       sizeof(context->state.mapping_records[3]))
         && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
     );
+    /* LIFE02: Verify streaming a multi-page ELF with a pure-BSS data page (file_size==0)
+     * issues zero grant copies for the BSS page and zero-fills the mapped scratch page. */
+    {
+        struct micros_vm_load_page_action action;
+        struct micros_application_stack_values values = vm_core_test_stack_values(9);
+        size_t bss_elf_size;
+        size_t req_size;
+        uint32_t page_index;
+        size_t bss_pages_seen = 0;
+
+        VM_SERVICE_EXPECT(
+            vm_core_test_initialize_boot_info(context, TEST_MANAGED_FRAME_COUNT)
+            && vm_core_test_initialize_state(context) == MICROS_VM_CORE_OK
+        );
+        bss_elf_size = vm_core_test_build_elf(context, 1, 1, 2);
+        req_size = vm_core_test_build_request(context);
+        VM_SERVICE_EXPECT(
+            micros_vm_load_prepare(
+                &context->state, UINT64_C(0x1234), values.pid,
+                context->executable, MICROS_VM_ELF_HEADER_BYTES, bss_elf_size,
+                context->request, req_size, &values
+            ) == MICROS_VM_CORE_OK
+            && micros_vm_load_bind(
+                &context->state, (struct micros_process_handle){4, 1}, UINT64_C(0x4404)
+            ) == MICROS_VM_CORE_OK
+        );
+        for (page_index = 0; page_index < context->state.transaction.page_count; ++page_index) {
+            memset(context->scratch_page, 0xee, sizeof(context->scratch_page));
+            VM_SERVICE_EXPECT(
+                micros_vm_load_next_page(&context->state, &action) == MICROS_VM_CORE_OK
+                && micros_vm_load_scratch_mapped(&context->state, page_index) == MICROS_VM_CORE_OK
+                && micros_vm_load_fill_scratch(
+                    &context->state, page_index,
+                    action.file_size != 0 ? &context->executable[action.file_offset] : NULL,
+                    action.file_size, context->scratch_page, sizeof(context->scratch_page)
+                ) == MICROS_VM_CORE_OK
+                && micros_vm_load_scratch_committed(&context->state, page_index) == MICROS_VM_CORE_OK
+            );
+            if (action.kind == MICROS_VM_LOAD_PAGE_IMAGE && action.file_size == 0) {
+                ++bss_pages_seen;
+                VM_SERVICE_EXPECT(
+                    vm_core_test_bytes_are_zero(context->scratch_page, sizeof(context->scratch_page))
+                );
+            }
+        }
+        VM_SERVICE_EXPECT(
+            bss_pages_seen == 1
+            && micros_vm_load_aborted(&context->state, UINT64_C(0x4404), 0) == MICROS_VM_CORE_OK
+            && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
+        );
+    }
     return true;
 }
 
@@ -47,7 +98,8 @@ bool test_vm_service_abort_and_failure(struct vm_core_test_context *context)
     VM_SERVICE_EXPECT(release_message(&fixture, MICROS_VM_CONTROL_ABORT_LOAD, abort));
     VM_SERVICE_EXPECT(
         !fixture.frozen && !fixture.violation && context->state.phase == MICROS_VM_LOADER_IDLE
-        && vm_core_test_bytes_are_zero(context->state.executable_bytes, sizeof(context->state.executable_bytes))
+        && vm_core_test_bytes_are_zero(context->state.executable_header, sizeof(context->state.executable_header))
+        && vm_core_test_bytes_are_zero(context->state.executable_page, sizeof(context->state.executable_page))
         && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
     );
     return true;
@@ -89,9 +141,13 @@ bool test_vm_service_expected_load_rejection(struct vm_core_test_context *contex
             && vm_service_test_read_word(&reply.payload[8]) == expected[scenario]
             && vm_core_test_bytes_are_zero(&reply.payload[16], 32)
             && fixture.begins == 0 && fixture.maps == 0 && !fixture.violation
+            && (scenario == 2 ? fixture.copies == 0
+                              : (fixture.copies == 2
+                                 && fixture.copied_executable == MICROS_VM_ELF_HEADER_BYTES))
             && context->state.phase == MICROS_VM_LOADER_IDLE
             && vm_core_test_bytes_are_zero(&context->state.transaction, sizeof(context->state.transaction))
-            && vm_core_test_bytes_are_zero(context->state.executable_bytes, sizeof(context->state.executable_bytes))
+            && vm_core_test_bytes_are_zero(context->state.executable_header, sizeof(context->state.executable_header))
+            && vm_core_test_bytes_are_zero(context->state.executable_page, sizeof(context->state.executable_page))
             && vm_core_test_bytes_are_zero(context->state.request_bytes, sizeof(context->state.request_bytes))
             && micros_vm_state_validate(&context->state) == MICROS_VM_CORE_OK
         );

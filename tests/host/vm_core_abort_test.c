@@ -54,6 +54,8 @@ bool test_abort_paths(
         && micros_vm_load_fill_scratch(
             &context->state,
             0,
+            action.file_size != 0 ? &context->executable[action.file_offset] : NULL,
+            action.file_size,
             context->scratch_page,
             sizeof(context->scratch_page)
         ) == MICROS_VM_CORE_OK

@@ -11,6 +11,11 @@
 #define MICROS_VM_SCRATCH_VIRTUAL_ADDRESS \
     UINT64_C(0x000000007fffe000)
 
+enum {
+    MICROS_VM_ELF_HEADER_BYTES = 232,
+    MICROS_VM_ELF_HEADER_STORAGE_SIZE = 256,
+};
+
 enum micros_application_stack_error {
     MICROS_APPLICATION_STACK_OK = 0,
     MICROS_APPLICATION_STACK_ERROR_ARGUMENT,
@@ -84,10 +89,24 @@ enum micros_application_stack_error micros_application_stack_build(
     struct micros_application_stack_plan *plan
 );
 
+enum micros_vm_elf_error micros_vm_elf_plan_header(
+    const uint8_t *header_bytes,
+    size_t header_size,
+    size_t file_size,
+    struct micros_vm_elf_plan *plan
+);
+
 enum micros_vm_elf_error micros_vm_elf_plan(
     const uint8_t *file_bytes,
     size_t file_size,
     struct micros_vm_elf_plan *plan
+);
+
+bool micros_vm_elf_plan_matches_header(
+    const uint8_t *header_bytes,
+    size_t header_size,
+    size_t file_size,
+    const struct micros_vm_elf_plan *expected
 );
 
 bool micros_vm_elf_plan_matches(

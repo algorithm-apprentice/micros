@@ -23,19 +23,18 @@ Under [ADR-0147](../adr/0147-pragmatic-delivery-and-v0-1-unblocking.md):
 - Production v0.1 (`Node Q`: `init`, `sh`, `echo`, `cat`, `ls`, `ps`) is
   unblocked immediately and fixes all seven B13 findings (`B13-F001` through
   `B13-F007`) directly.
-- Remaining unmerged B12 baseline items (`LIFE01`-`LIFE02`) and the `BASE01`,
-  `STACK13`, and `RECERT01` acceptance-only barriers are reclassified from
-  v0.1 blockers to non-blocking backlog items (`TTY03` and `RAM01`-`RAM05` are
-  closed under [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md),
-  and `VFS01`-`VFS05` are closed under
-  [ADR-0209](../adr/0209-vfs-hot-path-and-endpoint-indexing-closure.md)).
-  Future work follows ADR-0147's single-PR, contract-first delivery model.
+- All 72 pre-node-Q B01-B12 baseline findings are now closed (`TTY03` and
+  `RAM01`-`RAM05` under [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md),
+  `VFS01`-`VFS05` under [ADR-0209](../adr/0209-vfs-hot-path-and-endpoint-indexing-closure.md),
+  and `LIFE01`-`LIFE02` under [ADR-0210](../adr/0210-lifecycle-plan-reuse-and-streaming-elf-loader.md));
+  the `BASE01`, `STACK13`, and `RECERT01` acceptance-only barriers remain
+  non-blocking backlog items under ADR-0147's single-PR delivery model.
 
 ## Current correction progress
 
 The counts in the fixed audit block above describe the original audit, not
-the remaining work. This table is the current closure record through VFS05
-(ADR-0209) and validation simplification #248. Each listed runtime outcome
+the remaining work. This table is the current closure record through LIFE02
+(ADR-0210) and validation simplification #248. Each listed runtime outcome
 completes its required evidence and independent review before merge.
 
 | Outcome | Accepted implementation/barrier | Finding closure | Contract or evidence |
@@ -76,38 +75,42 @@ completes its required evidence and independent review before merge.
 | TTY02 | [Implementation and evidence](../architecture/tty-output-and-request-lifetimes.md#current-implementation-and-evidence), following design #293 | B09-F004/F005/F006 | [TTY output and request lifetimes](../architecture/tty-output-and-request-lifetimes.md) |
 | TTY03, RAM01-RAM05 | [ADR-0208](../adr/0208-tty-and-ramfs-hot-path-baseline-closure.md) | B09-F007, B10-F001..F006 | Shared TTY/RAMFS runtime block transfers, O(1) RAMFS hot-path header checks, per-directory child lists, retained allocation origins, MINIX error precedence, and O(e log e) seed duplicate validation (`tty-core`, `tty-service-core`, `ramfs-seed`, `ramfs-core`, `ramfs-model`, `test-qemu-tty`, `test-qemu-ramfs`, `test-qemu-shell`) |
 | VFS01-VFS05 | [ADR-0209](../adr/0209-vfs-hot-path-and-endpoint-indexing-closure.md) | B11-F001..F006 | Diagnostic-only full VFS validation with O(1) runtime header checks, direct endpoint-slot process indexing, MINIX release-time `> 256` vnode ref cleanup, shared runtime block movement and exact spawn-buffer clears, linear O(A)/O(D+M) spawn/fork descriptor preparation, and release-before-publish `chdir`/`fchdir` order (`vfs-core`, `vfs-model`, `vfs-service-core`, `vfs-mfs`, `vfs-net`, `elf-spawn-model`, `test-qemu-vfs`, `test-qemu-shell`, `test-qemu-os-full`) |
+| LIFE01-LIFE02 | [ADR-0210](../adr/0210-lifecycle-plan-reuse-and-streaming-elf-loader.md) | B12-F001, B12-F002 | Retained VFS spawn descriptor-action plan without stage re-decoding, single-pass VM stack build, header-only 232-byte ELF planning, and reusable 4 KiB page-streaming VM ELF loader eliminating VM's 512 KiB duplicate executable buffer (`spawn-abi`, `vm-core`, `vfs-core`, `elf-spawn-model`, `test-qemu-elf-spawn`, `test-qemu-exec`, `test-qemu-fork`, `test-qemu-shell`, `test-qemu-os-full`) |
 
-Of the original 79 pre-node finding records, these outcomes close 70:
-three evidence-foundation records and sixty-seven runtime records.
-**9 remain: 2 foundation/runtime records before node Q (LIFE01-LIFE02)
-and seven B13 records (addressed in v0.1).** The separately staged B04-F005
-is not included in that remaining pre-node count.
+Of the original 79 pre-node finding records, these outcomes close 72:
+three evidence-foundation records and sixty-nine runtime records (**100% of
+all B01-B12 pre-node-Q foundation blocking findings**).
+**7 remain in the original pre-node table: the seven B13 records (addressed
+in production v0.1).** The separately staged post-node B04-F005 (SOM-24) is
+not included in that pre-node count.
 
 All nine B02 findings, the pre-node B04 findings, six B05, four B06,
-six B07, six B08, all seven B09, all six B10, and all six B11 runtime
-findings are closed; B04-F005 retains its post-node staged replacement point.
-VM06 removes the permanent kernel transport duplicate without changing the VM
-wire, memory policy or handoff authority. PM01 removes repeated ordinary PM
-audits and linear caller lookup, and rotates both independent reservation
-allocators without changing wait policy. PM02 restores first-slot wait scans
-and the direct original-parent exit offer before init, including shared-parent
-priority and independent reply restoration. PM03 removes repeated whole-system
-operation-13 admission while retaining selected slot resources, the complete
-child certificate and publication/teardown order. PM04 delegates PM request,
-state, context and plan movement to the shared word primitives while retaining
-complete zeroing, snapshot input shapes and output plans. TTY01 restores the
-raw receive ring and per-claim acknowledgment boundary, with selected terminal
-and kernel IRQ checks and retained complete diagnostics. TTY02 restores shared
-physical output, retained write grants/cancellation, full canonical admission
-and opaque request identity, including the dependent VFS lifetime. TTY03 and
+six B07, six B08, all seven B09, all six B10, all six B11, and both B12
+runtime findings are closed; B04-F005 retains its post-node staged
+replacement point. VM06 removes the permanent kernel transport duplicate
+without changing the VM wire, memory policy or handoff authority. PM01
+removes repeated ordinary PM audits and linear caller lookup, and rotates
+both independent reservation allocators without changing wait policy. PM02
+restores first-slot wait scans and the direct original-parent exit offer
+before init, including shared-parent priority and independent reply
+restoration. PM03 removes repeated whole-system operation-13 admission while
+retaining selected slot resources, the complete child certificate and
+publication/teardown order. PM04 delegates PM request, state, context and
+plan movement to the shared word primitives while retaining complete zeroing,
+snapshot input shapes and output plans. TTY01 restores the raw receive ring
+and per-claim acknowledgment boundary, with selected terminal and kernel IRQ
+checks and retained complete diagnostics. TTY02 restores shared physical
+output, retained write grants/cancellation, full canonical admission and
+opaque request identity, including the dependent VFS lifetime. TTY03 and
 RAM01-RAM05 (ADR-0208) close the remaining TTY byte-serial transfers and all
 six B10 RAMFS hot-path findings. VFS01-VFS05 (ADR-0209) close all six B11
-VFS hot-path findings (diagnostic-only complete validation, direct
-endpoint-slot process indexing, MINIX release-time `> 256` backend vnode ref
-cleanup, shared block movement with exact spawn-buffer clears, linear spawn
-and fork descriptor preparation, and release-before-publish `chdir`/`fchdir`
-mutation order). The next preferred runtime outcome is **LIFE01** (closing
-B12-F001 and B12-F002).
+VFS hot-path findings. LIFE01-LIFE02 (ADR-0210) close both B12 lifecycle
+findings by retaining VFS's validated descriptor-action plan across spawn
+stages, removing duplicate VM stack-plan re-decoding, validating ELF images
+from their 232-byte header prefix alone, and streaming exact non-BSS segment
+pages through a single reusable 4 KiB VM buffer (freeing ~508 KiB / 127
+resident pages in VM). All B01-B12 baseline runtime corrections are now
+complete.
 
 Validation simplification #248 follows separate design #247 / ADR-0123.
 It changes no runtime finding, node or edge. Current contracts replace the

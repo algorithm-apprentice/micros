@@ -45,6 +45,7 @@ bool test_capacity_and_invariants(
             UINT64_C(0x1111),
             values.pid,
             context->executable,
+            MICROS_VM_ELF_HEADER_BYTES,
             executable_size,
             context->request,
             request_size,
@@ -71,6 +72,7 @@ bool test_capacity_and_invariants(
             UINT64_C(0x1111),
             values.pid,
             context->executable,
+            MICROS_VM_ELF_HEADER_BYTES,
             executable_size,
             context->request,
             request_size,
@@ -294,14 +296,15 @@ bool test_staged_inputs_and_immutable_database(
     );
     executable_size = vm_core_test_build_elf(context, 1, 1, 1);
     request_size = vm_core_test_build_request(context);
-    memcpy(context->state.executable_bytes, context->executable, executable_size);
+    memcpy(context->state.executable_header, context->executable, MICROS_VM_ELF_HEADER_BYTES);
     memcpy(context->state.request_bytes, context->request, request_size);
     EXPECT_TRUE(
         micros_vm_load_prepare(
             &context->state,
             UINT64_C(0x1111),
             values.pid,
-            context->state.executable_bytes,
+            context->state.executable_header,
+            MICROS_VM_ELF_HEADER_BYTES,
             executable_size,
             context->state.request_bytes,
             request_size,
@@ -310,8 +313,12 @@ bool test_staged_inputs_and_immutable_database(
         && micros_vm_load_aborted(&context->state, 0, 0)
             == MICROS_VM_CORE_OK
         && vm_core_test_bytes_are_zero(
-            context->state.executable_bytes,
-            sizeof(context->state.executable_bytes)
+            context->state.executable_header,
+            sizeof(context->state.executable_header)
+        )
+        && vm_core_test_bytes_are_zero(
+            context->state.executable_page,
+            sizeof(context->state.executable_page)
         )
         && vm_core_test_bytes_are_zero(
             context->state.request_bytes,
@@ -322,14 +329,15 @@ bool test_staged_inputs_and_immutable_database(
     executable_size = vm_core_test_build_elf(context, 1, 1, 1);
     request_size = vm_core_test_build_request(context);
     context->executable[0] = 0;
-    memcpy(context->state.executable_bytes, context->executable, executable_size);
+    memcpy(context->state.executable_header, context->executable, MICROS_VM_ELF_HEADER_BYTES);
     memcpy(context->state.request_bytes, context->request, request_size);
     EXPECT_TRUE(
         micros_vm_load_prepare(
             &context->state,
             UINT64_C(0x1111),
             values.pid,
-            context->state.executable_bytes,
+            context->state.executable_header,
+            MICROS_VM_ELF_HEADER_BYTES,
             executable_size,
             context->state.request_bytes,
             request_size,
@@ -337,8 +345,12 @@ bool test_staged_inputs_and_immutable_database(
         ) == MICROS_VM_CORE_ERROR_EXECUTABLE
         && context->state.phase == MICROS_VM_LOADER_IDLE
         && vm_core_test_bytes_are_zero(
-            context->state.executable_bytes,
-            sizeof(context->state.executable_bytes)
+            context->state.executable_header,
+            sizeof(context->state.executable_header)
+        )
+        && vm_core_test_bytes_are_zero(
+            context->state.executable_page,
+            sizeof(context->state.executable_page)
         )
         && vm_core_test_bytes_are_zero(
             context->state.request_bytes,

@@ -459,7 +459,24 @@ static bool reject_elf_overlap_contiguity_and_scratch(struct spawn_abi_test_cont
 bool test_elf_segment_rejections(struct spawn_abi_test_context *context)
 {
     size_t file_size = spawn_abi_test_build_valid_elf(context, 1, 1, 1);
+    struct micros_vm_elf_plan full_plan;
+    struct micros_vm_elf_plan header_plan;
+    uint8_t header_only[MICROS_VM_ELF_HEADER_BYTES];
 
+    /* LIFE02: Header-only planning succeeds from the 232-byte header prefix alone
+     * and matches the full-file plan byte-for-byte. */
+    memcpy(header_only, context->elf_bytes, sizeof(header_only));
+    EXPECT_TRUE(
+        micros_vm_elf_plan(context->elf_bytes, file_size, &full_plan) == MICROS_VM_ELF_OK
+        && micros_vm_elf_plan_header(header_only, sizeof(header_only), file_size, &header_plan)
+            == MICROS_VM_ELF_OK
+        && memcmp(&full_plan, &header_plan, sizeof(full_plan)) == 0
+        && micros_vm_elf_plan_matches_header(header_only, sizeof(header_only), file_size, &full_plan)
+        && micros_vm_elf_plan_header(header_only, sizeof(header_only) - 1, file_size, &header_plan)
+            == MICROS_VM_ELF_ERROR_EXECUTABLE
+        && micros_vm_elf_plan_header(header_only, sizeof(header_only), sizeof(header_only) - 1, &header_plan)
+            == MICROS_VM_ELF_ERROR_ARGUMENT
+    );
     return (
         reject_elf_segment_type_permissions_and_geometry(context, file_size)
         && reject_elf_segment_sizes_and_overflow(context, file_size)

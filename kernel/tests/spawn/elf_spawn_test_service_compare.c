@@ -233,7 +233,7 @@ static bool same_vm(
     const struct micros_elf_spawn_service_resources *b
 )
 {
-    size_t suffix = offsetof(struct micros_vm_state, executable_bytes);
+    size_t suffix = offsetof(struct micros_vm_state, executable_header);
 
     return vm_allocator_hints_are_valid(a) && vm_allocator_hints_are_valid(b)
         && micros_elf_spawn_resource_bytes_equal(&a->vm, &b->vm,

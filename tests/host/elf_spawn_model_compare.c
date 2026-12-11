@@ -288,7 +288,8 @@ static bool compare_idle_resources(const struct elf_spawn_model_context *context
 
     if (context->vm->state.phase != MICROS_VM_LOADER_IDLE || context->kernel_slot != ELF_MODEL_NO_SLOT
         || !vm_core_test_bytes_are_zero(&context->vm->state.transaction, sizeof(context->vm->state.transaction))
-        || !vm_core_test_bytes_are_zero(context->vm->state.executable_bytes, sizeof(context->vm->state.executable_bytes))
+        || !vm_core_test_bytes_are_zero(context->vm->state.executable_header, sizeof(context->vm->state.executable_header))
+        || !vm_core_test_bytes_are_zero(context->vm->state.executable_page, sizeof(context->vm->state.executable_page))
         || !vm_core_test_bytes_are_zero(context->vm->state.request_bytes, sizeof(context->vm->state.request_bytes))
         || !vm_core_test_bytes_are_zero(context->vfs.spawn_request_bytes, sizeof(context->vfs.spawn_request_bytes))
         || !vm_core_test_bytes_are_zero(context->vfs.spawn_executable_bytes, sizeof(context->vfs.spawn_executable_bytes))

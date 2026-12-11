@@ -382,6 +382,8 @@ bool vm_core_test_prepare_minimal_load(
         UINT64_C(0x1111),
         values.pid,
         context->executable,
+        executable_size < MICROS_VM_ELF_HEADER_BYTES
+            ? executable_size : MICROS_VM_ELF_HEADER_BYTES,
         executable_size,
         context->request,
         request_size,
@@ -491,6 +493,8 @@ bool vm_core_test_run_to_frozen(
             || micros_vm_load_fill_scratch(
                 &context->state,
                 page_index,
+                action.file_size != 0 ? &context->executable[action.file_offset] : NULL,
+                action.file_size,
                 context->scratch_page,
                 sizeof(context->scratch_page)
             ) != MICROS_VM_CORE_OK

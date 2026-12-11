@@ -24,21 +24,44 @@ static micros_runtime_result_t service_test_copy(
     size_t limit;
 
     if (grant == 11) {
+        size_t expected_header = fixture->executable_size < MICROS_VM_ELF_HEADER_BYTES
+            ? fixture->executable_size : MICROS_VM_ELF_HEADER_BYTES;
+
         source = fixture->context->executable;
-        expected = fixture->context->state.executable_bytes;
         limit = fixture->executable_size;
+        if (fixture->context->state.phase == MICROS_VM_LOADER_IDLE) {
+            expected = fixture->context->state.executable_header;
+            if (offset != 0 || size != expected_header || destination != (uintptr_t)expected) {
+                fixture->violation = true;
+                return MICROS_SYSCALL_ABI_ARGUMENT;
+            }
+        } else if (fixture->context->state.phase == MICROS_VM_LOADER_LOADING) {
+            expected = fixture->context->state.executable_page;
+            if (destination != (uintptr_t)expected) {
+                fixture->violation = true;
+                return MICROS_SYSCALL_ABI_ARGUMENT;
+            }
+        } else {
+            fixture->violation = true;
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
     } else if (grant == 12) {
+        size_t expected_header = fixture->executable_size < MICROS_VM_ELF_HEADER_BYTES
+            ? fixture->executable_size : MICROS_VM_ELF_HEADER_BYTES;
+
         source = fixture->context->request;
         expected = fixture->context->state.request_bytes;
         limit = fixture->request_size;
+        if (offset != 0 || destination != (uintptr_t)expected
+            || fixture->copied_executable != expected_header) {
+            fixture->violation = true;
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
     } else {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
-    if (grantor != UINT32_C(0x1005) || size > 4096 || offset > limit || size > limit - offset
-        || destination != (uintptr_t)&expected[offset]
-        || (grant == 11 && offset != fixture->copied_executable)
-        || (grant == 12 && (offset != 0 || fixture->copied_executable != fixture->executable_size))) {
+    if (grantor != UINT32_C(0x1005) || size > 4096 || offset > limit || size > limit - offset) {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -61,8 +84,10 @@ static micros_runtime_result_t service_test_begin(
 
     if (reservation != 101 || fixture->context->state.phase != MICROS_VM_LOADER_INPUT_COPIED
         || fixture->context->state.transaction.semantic_pid != 2
-        || memcmp(fixture->context->state.executable_bytes, fixture->context->executable,
-                  fixture->executable_size) != 0
+        || memcmp(fixture->context->state.executable_header, fixture->context->executable,
+                  MICROS_VM_ELF_HEADER_BYTES) != 0
+        || !vm_core_test_bytes_are_zero(fixture->context->state.executable_page,
+                                        sizeof(fixture->context->state.executable_page))
         || memcmp(fixture->context->state.request_bytes, fixture->context->request,
                   fixture->request_size) != 0) {
         fixture->violation = true;
@@ -109,7 +134,8 @@ static micros_runtime_result_t service_test_map(
         || fixture->context->state.phase != MICROS_VM_LOADER_LOADING
         || page->virtual_address != expected_va || page->permissions != expected_permissions
         || page->physical_address != vm_core_test_frame_address(TEST_FIRST_LOAD_FRAME + 4 + fixture->maps)
-        || page->reserved != 0) {
+        || (page->kind == MICROS_VM_LOAD_PAGE_STACK && (page->file_size != 0 || page->file_offset != 0))
+        || page->file_size > MICROS_APPLICATION_STACK_PAGE_SIZE) {
         fixture->violation = true;
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -360,7 +386,7 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
                                          &request, &reply) == MICROS_VM_SERVICE_OK
         && !fixture->violation && reply.type == MICROS_VM_MESSAGE_PM_CONTROL_RESULT
         && reply.source == MICROS_ENDPOINT_NONE && reply.reply_token == 0
-        && fixture->maps == 4 && fixture->commits == 4 && fixture->copies == 4
+        && fixture->maps == 4 && fixture->commits == 4 && fixture->copies == 5
         && !fixture->mapped && fixture->frozen
         && fixture->context->state.phase == MICROS_VM_LOADER_FROZEN
     );

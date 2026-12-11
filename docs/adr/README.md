@@ -225,3 +225,4 @@ to make the project appear more consistent than it was.
 | [0207](0207-lifted-elf-spawn-limits-and-unified-os-image.md) | Lifted ELF/spawn limits (127 pages, 32 args/envs), 8-service bootstrap, and unified persistent-MFS + NET OS image | Accepted |
 | [0208](0208-tty-and-ramfs-hot-path-baseline-closure.md) | TTY and RAMFS hot-path baseline closure (`TTY03`, `RAM01`-`RAM05`) | Accepted |
 | [0209](0209-vfs-hot-path-and-endpoint-indexing-closure.md) | VFS hot-path, direct endpoint indexing, and mutation-order closure (`VFS01`-`VFS05`) | Accepted |
+| [0210](0210-lifecycle-plan-reuse-and-streaming-elf-loader.md) | Cross-owner lifecycle plan reuse and streaming VM ELF loader (`LIFE01`, `LIFE02`) | Accepted |

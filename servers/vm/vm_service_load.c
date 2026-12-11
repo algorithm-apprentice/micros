@@ -4,29 +4,23 @@
 
 static enum micros_vm_service_error service_copy_inputs(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
-    void *context, const struct vm_service_request *request
+    void *context, const struct vm_service_request *request, size_t *header_size_out
 )
 {
     struct micros_vm_state *state = service->state;
     size_t executable_size = (size_t)(request->arguments[2] >> 32);
     size_t request_size = (size_t)(request->arguments[3] >> 32);
-    size_t offset;
+    size_t header_size = executable_size < MICROS_VM_ELF_HEADER_BYTES
+        ? executable_size : MICROS_VM_ELF_HEADER_BYTES;
 
-    for (offset = 0; offset < executable_size;) {
-        size_t size = executable_size - offset;
-
-        if (size > MICROS_APPLICATION_STACK_PAGE_SIZE) {
-            size = MICROS_APPLICATION_STACK_PAGE_SIZE;
-        }
-        if (
-            backend->copy_from(context, service->bindings.vfs,
-                               (micros_grant_t)request->arguments[2], offset,
-                               (uintptr_t)&state->executable_bytes[offset], size)
-                != MICROS_SYSCALL_ABI_OK
-        ) {
-            return MICROS_VM_SERVICE_ERROR_INVARIANT;
-        }
-        offset += size;
+    if (
+        backend->copy_from(context, service->bindings.vfs,
+                           (micros_grant_t)request->arguments[2], 0,
+                           (uintptr_t)state->executable_header, header_size)
+            != MICROS_SYSCALL_ABI_OK
+    ) {
+        vm_service_clear_bytes(state->executable_header, sizeof(state->executable_header));
+        return MICROS_VM_SERVICE_ERROR_INVARIANT;
     }
     if (
         backend->copy_from(context, service->bindings.vfs,
@@ -34,8 +28,11 @@ static enum micros_vm_service_error service_copy_inputs(
                            (uintptr_t)state->request_bytes, request_size)
             != MICROS_SYSCALL_ABI_OK
     ) {
+        vm_service_clear_bytes(state->executable_header, sizeof(state->executable_header));
+        vm_service_clear_bytes(state->request_bytes, sizeof(state->request_bytes));
         return MICROS_VM_SERVICE_ERROR_INVARIANT;
     }
+    *header_size_out = header_size;
     return MICROS_VM_SERVICE_OK;
 }
 
@@ -63,28 +60,48 @@ static enum micros_vm_service_error service_bind_load(
 }
 
 static enum micros_vm_service_error service_fill_pages(
-    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
-    void *context
+    struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
+    void *context, micros_grant_t executable_grant
 )
 {
+    struct micros_vm_state *state = service->state;
     uint32_t index;
 
     for (index = 0; index < state->transaction.page_count; ++index) {
         struct micros_vm_load_page_action page;
+        const uint8_t *image_bytes = NULL;
         uint8_t *scratch;
 
+        if (micros_vm_load_next_page(state, &page) != MICROS_VM_CORE_OK) {
+            return MICROS_VM_SERVICE_ERROR_INVARIANT;
+        }
+        if (page.kind == MICROS_VM_LOAD_PAGE_IMAGE && page.file_size != 0) {
+            if (
+                backend->copy_from(
+                    context, service->bindings.vfs, executable_grant,
+                    (size_t)page.file_offset, (uintptr_t)state->executable_page,
+                    page.file_size
+                ) != MICROS_SYSCALL_ABI_OK
+            ) {
+                vm_service_clear_bytes(state->executable_page, sizeof(state->executable_page));
+                return MICROS_VM_SERVICE_ERROR_INVARIANT;
+            }
+            image_bytes = state->executable_page;
+        }
         if (
-            micros_vm_load_next_page(state, &page) != MICROS_VM_CORE_OK
-            || backend->scratch_map(context, state->transaction.load_token, &page)
+            backend->scratch_map(context, state->transaction.load_token, &page)
                 != MICROS_SYSCALL_ABI_OK
             || micros_vm_load_scratch_mapped(state, page.page_index) != MICROS_VM_CORE_OK
         ) {
+            if (image_bytes != NULL) {
+                vm_service_clear_bytes(state->executable_page, page.file_size);
+            }
             return MICROS_VM_SERVICE_ERROR_INVARIANT;
         }
         scratch = backend->scratch_page(context);
         if (
-            micros_vm_load_fill_scratch(state, page.page_index, scratch,
-                                       MICROS_APPLICATION_STACK_PAGE_SIZE)
+            micros_vm_load_fill_scratch(state, page.page_index, image_bytes, page.file_size,
+                                       scratch, MICROS_APPLICATION_STACK_PAGE_SIZE)
                 != MICROS_VM_CORE_OK
             || backend->scratch_commit(context, state->transaction.load_token, &page)
                 != MICROS_SYSCALL_ABI_OK
@@ -235,6 +252,7 @@ enum micros_vm_service_error vm_service_load(
     };
     size_t executable_size = (size_t)(request->arguments[2] >> 32);
     size_t request_size = (size_t)(request->arguments[3] >> 32);
+    size_t header_size = 0;
     enum micros_vm_service_error error;
 
     if (request->command == MICROS_VM_CONTROL_FORK_STATIC) {
@@ -246,7 +264,7 @@ enum micros_vm_service_error vm_service_load(
         return MICROS_VM_SERVICE_OK;
     }
     if (
-        executable_size > sizeof(state->executable_bytes)
+        executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
         || request_size > sizeof(state->request_bytes)
     ) {
         *result = MICROS_VM_CONTROL_RESULT_TOO_BIG;
@@ -255,7 +273,7 @@ enum micros_vm_service_error vm_service_load(
     if (!vm_core_record_headers_are_valid(state)) {
         return MICROS_VM_SERVICE_ERROR_INVARIANT;
     }
-    error = service_copy_inputs(service, backend, backend_context, request);
+    error = service_copy_inputs(service, backend, backend_context, request, &header_size);
     if (error != MICROS_VM_SERVICE_OK) {
         return error;
     }
@@ -263,10 +281,10 @@ enum micros_vm_service_error vm_service_load(
         request->command == MICROS_VM_CONTROL_EXEC_LOAD
             ? micros_vm_exec_load_prepare(state, request->arguments[0], request->arguments[1],
                                           request->arguments[4],
-                                          state->executable_bytes, executable_size,
+                                          state->executable_header, header_size, executable_size,
                                           state->request_bytes, request_size, &values)
             : micros_vm_load_prepare(state, request->arguments[0], request->arguments[1],
-                                     state->executable_bytes, executable_size,
+                                     state->executable_header, header_size, executable_size,
                                      state->request_bytes, request_size, &values),
         result
     );
@@ -275,7 +293,8 @@ enum micros_vm_service_error vm_service_load(
     }
     if (
         service_bind_load(state, backend, backend_context) != MICROS_VM_SERVICE_OK
-        || service_fill_pages(state, backend, backend_context) != MICROS_VM_SERVICE_OK
+        || service_fill_pages(service, backend, backend_context,
+                              (micros_grant_t)request->arguments[2]) != MICROS_VM_SERVICE_OK
         || service_freeze_load(state, backend, backend_context) != MICROS_VM_SERVICE_OK
     ) {
         return MICROS_VM_SERVICE_ERROR_INVARIANT;

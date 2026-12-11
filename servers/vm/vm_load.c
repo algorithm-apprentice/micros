@@ -7,8 +7,12 @@
 static void vm_core_clear_input_buffers(struct micros_vm_state *state)
 {
     vm_core_zero_bytes(
-        state->executable_bytes,
-        sizeof(state->executable_bytes)
+        state->executable_header,
+        sizeof(state->executable_header)
+    );
+    vm_core_zero_bytes(
+        state->executable_page,
+        sizeof(state->executable_page)
     );
     vm_core_zero_bytes(
         state->request_bytes,
@@ -35,14 +39,15 @@ static bool prepare_source_shape_is_valid(
     const struct micros_vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
-    const uint8_t *executable_bytes,
+    const uint8_t *executable_header,
+    size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
     const struct micros_application_stack_values *stack_values
 )
 {
-    bool executable_is_staged = executable_bytes == state->executable_bytes;
+    bool header_is_staged = executable_header == state->executable_header;
     bool request_is_staged = request_bytes == state->request_bytes;
 
     return (
@@ -52,14 +57,16 @@ static bool prepare_source_shape_is_valid(
         && vm_core_endpoint_is_canonical(stack_values->pm_endpoint)
         && vm_core_endpoint_is_canonical(stack_values->vfs_endpoint)
         && vm_core_endpoint_is_canonical(stack_values->vm_endpoint)
+        && executable_header_size != 0
         && executable_size != 0
+        && executable_header_size <= executable_size
         && request_size >= MICROS_SPAWN_REQUEST_SIZE_MIN
-        && (!executable_is_staged || executable_size <= sizeof(state->executable_bytes))
+        && (!header_is_staged || executable_header_size <= sizeof(state->executable_header))
         && (!request_is_staged || request_size <= sizeof(state->request_bytes))
         && (
-            executable_is_staged
+            header_is_staged
             || !vm_core_ranges_overlap(
-                executable_bytes, executable_size, state, sizeof(*state)
+                executable_header, executable_header_size, state, sizeof(*state)
             )
         )
         && (
@@ -67,14 +74,15 @@ static bool prepare_source_shape_is_valid(
             || !vm_core_ranges_overlap(request_bytes, request_size, state, sizeof(*state))
         )
         && !vm_core_ranges_overlap(
-            executable_bytes, executable_size, request_bytes, request_size
+            executable_header, executable_header_size, request_bytes, request_size
         )
     );
 }
 
 static enum micros_vm_core_error prepare_binary_plans(
     struct micros_vm_state *state,
-    const uint8_t *executable_bytes,
+    const uint8_t *executable_header,
+    size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
@@ -88,7 +96,9 @@ static enum micros_vm_core_error prepare_binary_plans(
     if (request_size > MICROS_SPAWN_REQUEST_SIZE_MAX) {
         return vm_core_prepare_failure(state, MICROS_VM_CORE_ERROR_REQUEST);
     }
-    switch (micros_vm_elf_plan(executable_bytes, executable_size, elf_plan)) {
+    switch (micros_vm_elf_plan_header(
+        executable_header, executable_header_size, executable_size, elf_plan
+    )) {
     case MICROS_VM_ELF_OK:
         break;
     case MICROS_VM_ELF_ERROR_TOO_BIG:
@@ -132,7 +142,8 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t exec_replace_load_token,
-    const uint8_t *executable_bytes,
+    const uint8_t *executable_header,
+    size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
@@ -147,7 +158,7 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
     vm_core_zero_bytes(&state->scratch_elf_plan, sizeof(state->scratch_elf_plan));
     vm_core_zero_bytes(state->scratch_data_frames, sizeof(state->scratch_data_frames));
     error = prepare_binary_plans(
-        state, executable_bytes, executable_size,
+        state, executable_header, executable_header_size, executable_size,
         request_bytes, request_size, &state->scratch_elf_plan, &stack_plan
     );
     if (error != MICROS_VM_CORE_OK) {
@@ -169,9 +180,10 @@ static enum micros_vm_core_error vm_load_prepare_transaction(
         return error;
     }
     publish_load_input(
-        state->executable_bytes, sizeof(state->executable_bytes),
-        executable_bytes, executable_size
+        state->executable_header, sizeof(state->executable_header),
+        executable_header, MICROS_VM_ELF_HEADER_BYTES
     );
+    vm_core_zero_bytes(state->executable_page, sizeof(state->executable_page));
     publish_load_input(
         state->request_bytes, sizeof(state->request_bytes), request_bytes, request_size
     );
@@ -203,7 +215,8 @@ enum micros_vm_core_error micros_vm_load_prepare(
     struct micros_vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
-    const uint8_t *executable_bytes,
+    const uint8_t *executable_header,
+    size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
@@ -213,7 +226,7 @@ enum micros_vm_core_error micros_vm_load_prepare(
     enum micros_vm_core_error error;
 
     if (
-        state == NULL || executable_bytes == NULL
+        state == NULL || executable_header == NULL
         || request_bytes == NULL || stack_values == NULL
     ) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
@@ -227,13 +240,15 @@ enum micros_vm_core_error micros_vm_load_prepare(
     }
     if (!prepare_source_shape_is_valid(
         state, process_reservation_token, semantic_pid,
-        executable_bytes, executable_size, request_bytes, request_size, stack_values
+        executable_header, executable_header_size, executable_size,
+        request_bytes, request_size, stack_values
     )) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
     error = vm_load_prepare_transaction(
         state, process_reservation_token, semantic_pid, 0,
-        executable_bytes, executable_size, request_bytes, request_size, stack_values
+        executable_header, executable_header_size, executable_size,
+        request_bytes, request_size, stack_values
     );
     if (error != MICROS_VM_CORE_OK) {
         return error;
@@ -246,7 +261,8 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t old_load_token,
-    const uint8_t *executable_bytes,
+    const uint8_t *executable_header,
+    size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
@@ -258,7 +274,7 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     size_t replaced_slot;
 
     if (
-        state == NULL || executable_bytes == NULL
+        state == NULL || executable_header == NULL
         || request_bytes == NULL || stack_values == NULL
     ) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
@@ -272,7 +288,8 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     }
     if (!prepare_source_shape_is_valid(
         state, process_reservation_token, semantic_pid,
-        executable_bytes, executable_size, request_bytes, request_size, stack_values
+        executable_header, executable_header_size, executable_size,
+        request_bytes, request_size, stack_values
     )) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
     }
@@ -293,7 +310,8 @@ enum micros_vm_core_error micros_vm_exec_load_prepare(
     }
     return vm_load_prepare_transaction(
         state, process_reservation_token, semantic_pid, old_load_token,
-        executable_bytes, executable_size, request_bytes, request_size, stack_values
+        executable_header, executable_header_size, executable_size,
+        request_bytes, request_size, stack_values
     );
 }
 
@@ -712,10 +730,16 @@ enum micros_vm_core_error micros_vm_load_next_page(
             | MICROS_SV39_PERMISSION_READ
             | MICROS_SV39_PERMISSION_WRITE;
     candidate.page_index = (uint32_t)page_index;
-    candidate.kind = page_index
-            < state->transaction.elf_plan.page_count
-        ? MICROS_VM_LOAD_PAGE_IMAGE
-        : MICROS_VM_LOAD_PAGE_STACK;
+    if (page_index < state->transaction.elf_plan.page_count) {
+        const struct micros_vm_image_page *image_page =
+            &state->transaction.elf_plan.pages[page_index];
+
+        candidate.kind = MICROS_VM_LOAD_PAGE_IMAGE;
+        candidate.file_offset = image_page->file_offset;
+        candidate.file_size = image_page->file_size;
+    } else {
+        candidate.kind = MICROS_VM_LOAD_PAGE_STACK;
+    }
     *action = candidate;
     return MICROS_VM_CORE_OK;
 }
@@ -756,6 +780,8 @@ enum micros_vm_core_error micros_vm_load_scratch_mapped(
 enum micros_vm_core_error micros_vm_load_fill_scratch(
     struct micros_vm_state *state,
     uint32_t page_index,
+    const uint8_t *image_bytes,
+    size_t image_bytes_size,
     uint8_t *page,
     size_t page_size
 )
@@ -767,12 +793,26 @@ enum micros_vm_core_error micros_vm_load_fill_scratch(
         state == NULL
         || page == NULL
         || page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
+        || image_bytes_size > page_size
+        || (image_bytes_size != 0 && image_bytes == NULL)
         || vm_core_ranges_overlap(page, page_size, state, sizeof(*state))
         || vm_core_ranges_overlap(
             page,
             page_size,
             state->boot_info,
             sizeof(*state->boot_info)
+        )
+        || (
+            image_bytes_size != 0
+            && (
+                vm_core_ranges_overlap(page, page_size, image_bytes, image_bytes_size)
+                || (
+                    image_bytes != state->executable_page
+                    && vm_core_ranges_overlap(
+                        image_bytes, image_bytes_size, state, sizeof(*state)
+                    )
+                )
+            )
         )
     ) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
@@ -803,13 +843,25 @@ enum micros_vm_core_error micros_vm_load_fill_scratch(
         ) {
             return MICROS_VM_CORE_ERROR_INVARIANT;
         }
-        vm_core_zero_bytes(page, page_size);
-        vm_core_copy_bytes(
-            page,
-            &state->executable_bytes[image_page->file_offset],
-            image_page->file_size
-        );
+        if (image_bytes_size != image_page->file_size) {
+            return MICROS_VM_CORE_ERROR_ARGUMENT;
+        }
+        if (image_bytes_size != 0) {
+            vm_core_copy_bytes(page, image_bytes, image_bytes_size);
+        }
+        if (image_bytes_size < page_size) {
+            vm_core_zero_bytes(
+                page + image_bytes_size,
+                page_size - image_bytes_size
+            );
+        }
+        if (image_bytes == state->executable_page && image_bytes_size != 0) {
+            vm_core_zero_bytes(state->executable_page, image_bytes_size);
+        }
     } else {
+        if (image_bytes_size != 0) {
+            return MICROS_VM_CORE_ERROR_ARGUMENT;
+        }
         if (
             micros_application_stack_build(
                 state->request_bytes,
