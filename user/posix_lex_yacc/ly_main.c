@@ -150,7 +150,7 @@ char *ly_strdup(const char *s)
 char *ly_read_stream(FILE *fp, size_t *len_out)
 {
     struct ly_buf b;
-    char chunk[4096];
+    char chunk[512];
 
     ly_buf_init(&b);
     if (!ly_buf_reserve(&b, 64U)) {

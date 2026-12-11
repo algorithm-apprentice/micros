@@ -61,9 +61,33 @@ def run_boot(args, disk, *, boot_number):
                 'make -C /persist -s out.txt hello && ex -s -c "%s/bar/PERSISTED/" -c wq /persist/out.txt && /persist/hello && cat /persist/out.txt',
                 ("C17_SELFHOST=37", "ALPHA PERSISTED"),
             ),
+            (
+                "{ echo '%{'; echo '#include <stdio.h>'; echo '%}'; echo '%token NUM NL'; "
+                'echo "%left \'+\' \'-\'"; echo "%left \'*\' \'/\'"; echo \'%%\'; } > /persist/calc.y && echo LY_Y1_OK',
+                ("LY_Y1_OK",),
+            ),
+            (
+                "{ echo 's: | s e NL { printf(\"LY_CALC=%d\\n\",$2); };'; "
+                'echo "e: NUM { \\$\\$=\\$1; } | e \'+\' e { \\$\\$=\\$1+\\$3; } | e \'-\' e { \\$\\$=\\$1-\\$3; } | e \'*\' e { \\$\\$=\\$1*\\$3; } | \'(\' e \')\' { \\$\\$=\\$2; };"; '
+                "echo '%%'; } >> /persist/calc.y && echo LY_Y2_OK",
+                ("LY_Y2_OK",),
+            ),
+            (
+                "{ echo '%{'; echo '#include <stdlib.h>'; echo '#include \"y.tab.h\"'; echo '%}'; echo '%%'; } > /persist/calc.l && echo LY_L1_OK",
+                ("LY_L1_OK",),
+            ),
+            (
+                "{ echo '[0-9]+ { yylval=atoi(yytext); return NUM; }'; echo '[ \\t]+ ;'; "
+                "echo '\\n { return NL; }'; echo '. { return yytext[0]; }'; echo '%%'; } >> /persist/calc.l && echo LY_L2_OK",
+                ("LY_L2_OK",),
+            ),
+            (
+                'cd /persist && yacc -d calc.y && lex calc.l && c17 y.tab.c lex.yy.c -ly -ll -o /persist/calc && cd / && echo "3+4*5" | /persist/calc',
+                ("LY_CALC=23",),
+            ),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("104",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "23 2 RUN ps")),
+            ("ls /bin | wc -l", ("107",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "28 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -71,6 +95,8 @@ def run_boot(args, disk, *, boot_number):
             ("uname -s", ("micros",)),
             (probe_cmd, (probe_pass,)),
             ("/persist/hello", ("C17_SELFHOST=37",)),
+            ('echo "(10+2)*3-5" | /persist/calc', ("LY_CALC=31",)),
+            ("yacc -v -b /tmp/chk /persist/calc.y && grep -q \"state 0\" /tmp/chk.output && rm /tmp/chk.tab.c /tmp/chk.output && echo YACC_V_OK", ("YACC_V_OK",)),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
@@ -93,8 +119,8 @@ def run_boot(args, disk, *, boot_number):
             ("wc -l /etc/passwd", ("1 /etc/passwd",)),
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("104",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "23 2 RUN ps")),
+            ("ls /bin | wc -l", ("107",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "28 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

@@ -891,7 +891,15 @@ static struct nfa_frag nfa_compile(struct lex_ctx *lx, const struct re_node *n)
 
 static void build_equiv_classes(struct lex_ctx *lx)
 {
-    int cls[256];
+    int *cls = (int *)malloc(256U * sizeof(int));
+    int *split_map = (int *)malloc(256U * sizeof(int));
+    bool *seen_in = (bool *)malloc(256U * sizeof(bool));
+    bool *seen_out = (bool *)malloc(256U * sizeof(bool));
+    if (cls == NULL || split_map == NULL || seen_in == NULL || seen_out == NULL) {
+        free(cls); free(split_map); free(seen_in); free(seen_out);
+        lex_err(lx, 0, "out of memory");
+        return;
+    }
     cls[0] = 0;
     for (int b = 1; b < 256; ++b) {
         cls[b] = 1;
@@ -903,12 +911,9 @@ static void build_equiv_classes(struct lex_ctx *lx)
             continue;
         }
         const struct lex_ccl *ccl = &lx->nfa[i].ccl;
-        int split_map[256];
         for (int c = 0; c < ncls; ++c) {
             split_map[c] = -1;
         }
-        bool seen_in[256];
-        bool seen_out[256];
         memset(seen_in, 0, (size_t)ncls * sizeof(bool));
         memset(seen_out, 0, (size_t)ncls * sizeof(bool));
         for (int b = 0; b < 256; ++b) {
@@ -936,6 +941,10 @@ static void build_equiv_classes(struct lex_ctx *lx)
         lx->byte_to_ec[b] = (uint8_t)cls[b];
         lx->ec_rep[cls[b]] = (uint8_t)b;
     }
+    free(cls);
+    free(split_map);
+    free(seen_in);
+    free(seen_out);
 }
 
 static uint64_t hash_bits(const uint64_t *bits, int nwords)
@@ -1095,6 +1104,9 @@ static bool build_dfa(struct lex_ctx *lx, const int *rule_nfa_starts, const int 
         lx->nfa_words = 1;
     }
     build_equiv_classes(lx);
+    if (lx->has_error) {
+        return false;
+    }
 
     lx->dfa_bucket_count = 4096;
     lx->dfa_buckets = (int *)malloc((size_t)lx->dfa_bucket_count * sizeof(int));
@@ -2396,30 +2408,36 @@ int ly_cmd_lex(int argc, char **argv)
         return 1;
     }
 
-    struct lex_ctx lx;
-    memset(&lx, 0, sizeof(lx));
-    ly_buf_init(&lx.top_code);
-    ly_buf_init(&lx.prolog_code);
-    ly_buf_init(&lx.user_code);
+    struct lex_ctx *lx = (struct lex_ctx *)calloc(1U, sizeof(*lx));
+    if (lx == NULL) {
+        (void)fprintf(stderr, "lex: out of memory\n");
+        ly_buf_free(&input);
+        return 1;
+    }
+    ly_buf_init(&lx->top_code);
+    ly_buf_init(&lx->prolog_code);
+    ly_buf_init(&lx->user_code);
 
-    bool ok = parse_lex_input(&lx, input.data != NULL ? input.data : "", input.len);
+    bool ok = parse_lex_input(lx, input.data != NULL ? input.data : "", input.len);
     ly_buf_free(&input);
     if (ok) {
-        ok = compile_lex_rules(&lx);
+        ok = compile_lex_rules(lx);
     }
     if (!ok) {
-        (void)fprintf(stderr, "%s\n", lx.err_msg[0] != '\0' ? lx.err_msg : "lex: compilation failed");
-        lex_ctx_free(&lx);
+        (void)fprintf(stderr, "%s\n", lx->err_msg[0] != '\0' ? lx->err_msg : "lex: compilation failed");
+        lex_ctx_free(lx);
+        free(lx);
         return 1;
     }
 
     struct ly_buf out;
     ly_buf_init(&out);
-    emit_lex_c(&lx, &out);
+    emit_lex_c(lx, &out);
     if (out.oom) {
         (void)fprintf(stderr, "lex: out of memory generating output\n");
         ly_buf_free(&out);
-        lex_ctx_free(&lx);
+        lex_ctx_free(lx);
+        free(lx);
         return 1;
     }
 
@@ -2439,10 +2457,11 @@ int ly_cmd_lex(int argc, char **argv)
     if (rc == 0 && opt_verbose) {
         (void)fprintf(stderr,
             "lex: %zu rules, %d NFA states, %d DFA states, %d equivalence classes, %zu start conditions\n",
-            lx.rule_count, lx.nfa_count, lx.dfa_count, lx.num_ec, lx.sc_count);
+            lx->rule_count, lx->nfa_count, lx->dfa_count, lx->num_ec, lx->sc_count);
     }
 
     ly_buf_free(&out);
-    lex_ctx_free(&lx);
+    lex_ctx_free(lx);
+    free(lx);
     return rc;
 }

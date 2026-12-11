@@ -1757,7 +1757,7 @@ static bool emit_yacc_c(struct yacc_ctx *yc, struct ly_buf *out)
         "int yynerrs = 0;\n"
         "int yydebug = 0;\n\n"
         "#ifndef YYINITDEPTH\n"
-        "#define YYINITDEPTH 200\n"
+        "#define YYINITDEPTH 64\n"
         "#endif\n"
         "#ifndef YYMAXDEPTH\n"
         "#define YYMAXDEPTH 10000\n"
@@ -2191,12 +2191,15 @@ static void yacc_ctx_free(struct yacc_ctx *yc)
 
 int ly_cmd_yacc(int argc, char **argv)
 {
-    struct yacc_ctx yc;
-    memset(&yc, 0, sizeof(yc));
-    ly_buf_init(&yc.top_code);
-    ly_buf_init(&yc.user_code);
-    yc.file_prefix = "y";
-    yc.sym_prefix = "yy";
+    struct yacc_ctx *yc = (struct yacc_ctx *)calloc(1U, sizeof(*yc));
+    if (yc == NULL) {
+        (void)fprintf(stderr, "yacc: out of memory\n");
+        return 1;
+    }
+    ly_buf_init(&yc->top_code);
+    ly_buf_init(&yc->user_code);
+    yc->file_prefix = "y";
+    yc->sym_prefix = "yy";
 
     int file_idx = -1;
     for (int i = 1; i < argc; ++i) {
@@ -2212,13 +2215,13 @@ int ly_cmd_yacc(int argc, char **argv)
         for (size_t j = 1U; a[j] != '\0'; ++j) {
             char opt = a[j];
             if (opt == 'd') {
-                yc.opt_d = true;
+                yc->opt_d = true;
             } else if (opt == 'l') {
-                yc.opt_l = true;
+                yc->opt_l = true;
             } else if (opt == 't') {
-                yc.opt_t = true;
+                yc->opt_t = true;
             } else if (opt == 'v') {
-                yc.opt_v = true;
+                yc->opt_v = true;
             } else if (opt == 'b' || opt == 'p') {
                 const char *val = NULL;
                 if (a[j + 1U] != '\0') {
@@ -2228,12 +2231,14 @@ int ly_cmd_yacc(int argc, char **argv)
                     val = argv[++i];
                 } else {
                     (void)fprintf(stderr, "yacc: option '-%c' requires an argument\n", opt);
+                    free(yc);
                     return 1;
                 }
-                if (opt == 'b') yc.file_prefix = val;
-                else yc.sym_prefix = val;
+                if (opt == 'b') yc->file_prefix = val;
+                else yc->sym_prefix = val;
             } else {
                 (void)fprintf(stderr, "yacc: invalid option -- '%c'\n", opt);
+                free(yc);
                 return 1;
             }
         }
@@ -2241,77 +2246,84 @@ int ly_cmd_yacc(int argc, char **argv)
 
     if (file_idx < 0 || file_idx + 1 < argc) {
         (void)fprintf(stderr, "yacc: usage: yacc [-dltv] [-b file_prefix] [-p sym_prefix] grammar\n");
+        free(yc);
         return 1;
     }
 
-    yc.in_file = argv[file_idx];
+    yc->in_file = argv[file_idx];
     size_t len = 0U;
-    char *src = ly_read_file(yc.in_file, &len);
+    char *src = ly_read_file(yc->in_file, &len);
     if (src == NULL) {
-        (void)fprintf(stderr, "yacc: cannot open '%s'\n", yc.in_file);
+        (void)fprintf(stderr, "yacc: cannot open '%s'\n", yc->in_file);
+        free(yc);
         return 1;
     }
 
-    bool ok = parse_yacc_grammar(&yc, src, len);
+    bool ok = parse_yacc_grammar(yc, src, len);
     free(src);
-    if (ok) ok = finalize_symbols_and_first(&yc);
-    if (ok) ok = build_lr0_automaton(&yc);
-    if (ok) ok = compute_lalr1_lookaheads(&yc);
-    if (ok) ok = build_action_goto_tables(&yc);
+    if (ok) ok = finalize_symbols_and_first(yc);
+    if (ok) ok = build_lr0_automaton(yc);
+    if (ok) ok = compute_lalr1_lookaheads(yc);
+    if (ok) ok = build_action_goto_tables(yc);
 
     if (!ok) {
-        (void)fprintf(stderr, "%s\n", yc.err_msg[0] != '\0' ? yc.err_msg : "yacc: failed");
-        yacc_ctx_free(&yc);
+        (void)fprintf(stderr, "%s\n", yc->err_msg[0] != '\0' ? yc->err_msg : "yacc: failed");
+        yacc_ctx_free(yc);
+        free(yc);
         return 1;
     }
 
-    if (yc.sr_conflicts > 0 || yc.rr_conflicts > 0) {
+    if (yc->sr_conflicts > 0 || yc->rr_conflicts > 0) {
         (void)fprintf(stderr, "yacc: %d shift/reduce, %d reduce/reduce conflicts\n",
-            yc.sr_conflicts, yc.rr_conflicts);
+            yc->sr_conflicts, yc->rr_conflicts);
     }
 
     int rc = 0;
+    struct ly_buf path_b;
+    ly_buf_init(&path_b);
     struct ly_buf c_out;
     ly_buf_init(&c_out);
-    if (!emit_yacc_c(&yc, &c_out) || c_out.oom) {
-        (void)fprintf(stderr, "%s\n", yc.err_msg[0] != '\0' ? yc.err_msg : "yacc: code generation failed");
+    if (!emit_yacc_c(yc, &c_out) || c_out.oom) {
+        (void)fprintf(stderr, "%s\n", yc->err_msg[0] != '\0' ? yc->err_msg : "yacc: code generation failed");
         rc = 1;
     } else {
-        char path[512];
-        int pn = snprintf(path, sizeof(path), "%s.tab.c", yc.file_prefix);
-        if (pn < 0 || (size_t)pn >= sizeof(path) || !ly_write_file(path, c_out.data, c_out.len)) {
-            (void)fprintf(stderr, "yacc: cannot write '%s.tab.c'\n", yc.file_prefix);
+        path_b.len = 0U;
+        if (!ly_buf_printf(&path_b, "%s.tab.c", yc->file_prefix)
+            || !ly_write_file(path_b.data, c_out.data, c_out.len)) {
+            (void)fprintf(stderr, "yacc: cannot write '%s.tab.c'\n", yc->file_prefix);
             rc = 1;
         }
     }
     ly_buf_free(&c_out);
 
-    if (rc == 0 && yc.opt_d) {
+    if (rc == 0 && yc->opt_d) {
         struct ly_buf h_out;
         ly_buf_init(&h_out);
-        emit_yacc_h(&yc, &h_out);
-        char path[512];
-        int pn = snprintf(path, sizeof(path), "%s.tab.h", yc.file_prefix);
-        if (h_out.oom || pn < 0 || (size_t)pn >= sizeof(path) || !ly_write_file(path, h_out.data, h_out.len)) {
-            (void)fprintf(stderr, "yacc: cannot write '%s.tab.h'\n", yc.file_prefix);
+        emit_yacc_h(yc, &h_out);
+        path_b.len = 0U;
+        if (h_out.oom || !ly_buf_printf(&path_b, "%s.tab.h", yc->file_prefix)
+            || !ly_write_file(path_b.data, h_out.data, h_out.len)) {
+            (void)fprintf(stderr, "yacc: cannot write '%s.tab.h'\n", yc->file_prefix);
             rc = 1;
         }
         ly_buf_free(&h_out);
     }
 
-    if (rc == 0 && yc.opt_v) {
+    if (rc == 0 && yc->opt_v) {
         struct ly_buf v_out;
         ly_buf_init(&v_out);
-        emit_yacc_output(&yc, &v_out);
-        char path[512];
-        int pn = snprintf(path, sizeof(path), "%s.output", yc.file_prefix);
-        if (v_out.oom || pn < 0 || (size_t)pn >= sizeof(path) || !ly_write_file(path, v_out.data, v_out.len)) {
-            (void)fprintf(stderr, "yacc: cannot write '%s.output'\n", yc.file_prefix);
+        emit_yacc_output(yc, &v_out);
+        path_b.len = 0U;
+        if (v_out.oom || !ly_buf_printf(&path_b, "%s.output", yc->file_prefix)
+            || !ly_write_file(path_b.data, v_out.data, v_out.len)) {
+            (void)fprintf(stderr, "yacc: cannot write '%s.output'\n", yc->file_prefix);
             rc = 1;
         }
         ly_buf_free(&v_out);
     }
 
-    yacc_ctx_free(&yc);
+    ly_buf_free(&path_b);
+    yacc_ctx_free(yc);
+    free(yc);
     return rc;
 }
