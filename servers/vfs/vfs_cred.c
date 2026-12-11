@@ -508,6 +508,11 @@ enum micros_vfs_core_error vfs_cred_handle_access(
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         return MICROS_VFS_CORE_OK;
     }
+    if (vfs_virtual_path_is_selected(state->client_page, request->path_length)) {
+        vfs_virtual_path_metadata(state, process_slot, request, io, action);
+        state->client_page_owner = MICROS_VFS_PAGE_FREE;
+        return MICROS_VFS_CORE_OK;
+    }
     if (state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
         vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
@@ -756,6 +761,16 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             target_uid = proc->euid;
             target_gid = proc->egid;
             break;
+        case MICROS_VFS_OBJECT_CHARDEV:
+        case MICROS_VFS_OBJECT_VIRTUAL: {
+            struct micros_vfs_result_action meta = {0};
+
+            vfs_virtual_fstat(state, open_file, io, &meta);
+            target_mode = meta.mode;
+            target_uid = meta.uid;
+            target_gid = meta.gid;
+            break;
+        }
         case MICROS_VFS_OBJECT_NONE:
         default:
             vfs_prepare_result(request, MICROS_VFS_RESULT_STATE, action);
@@ -825,6 +840,18 @@ enum micros_vfs_core_error vfs_cred_handle_utimens(
             target_mode = MICROS_VFS_MODE_CHAR | 0600;
             target_uid = 0;
             target_gid = 0;
+        } else if (vfs_virtual_path_is_selected(state->client_page, request->path_length)) {
+            struct micros_vfs_result_action probe = {0};
+
+            vfs_virtual_path_metadata(state, process_slot, request, io, &probe);
+            state->client_page_owner = MICROS_VFS_PAGE_FREE;
+            if (probe.result != MICROS_VFS_RESULT_OK) {
+                vfs_prepare_result(request, probe.result, action);
+                return MICROS_VFS_CORE_OK;
+            }
+            target_mode = probe.mode;
+            target_uid = probe.uid;
+            target_gid = probe.gid;
         } else {
             error = vfs_namespace_lookup_path_at(
                 state, proc, state->client_page, request->path_length,

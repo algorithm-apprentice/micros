@@ -229,7 +229,8 @@ static enum micros_vfs_result fcntl_descriptor(
 
 static enum micros_vfs_result seek_file(
     const struct micros_vfs_state *state, struct micros_vfs_open_file *file,
-    const struct micros_vfs_request *request, struct micros_vfs_result_action *action
+    const struct micros_vfs_request *request, const struct micros_vfs_io *io,
+    struct micros_vfs_result_action *action
 )
 {
     int64_t base;
@@ -242,6 +243,9 @@ static enum micros_vfs_result seek_file(
     case MICROS_VFS_OBJECT_PTY_SLAVE:
     case MICROS_VFS_OBJECT_SOCKET:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
+        return vfs_virtual_seek(state, file, request, io, action);
     case MICROS_VFS_OBJECT_RAMFS:
         node = &state->vnodes[file->vnode - 1];
         break;
@@ -336,6 +340,10 @@ static enum micros_vfs_result stat_file(
             ? sock->bound_node : (uint64_t)file->socket + 1024U;
         break;
     }
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
+        vfs_virtual_fstat(state, file, io, action);
+        break;
     case MICROS_VFS_OBJECT_NONE:
     default:
         return MICROS_VFS_RESULT_STATE;
@@ -431,6 +439,8 @@ static enum micros_vfs_result ftruncate_file(
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
     case MICROS_VFS_OBJECT_SOCKET:
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         node = &state->vnodes[file->vnode - 1];
@@ -468,6 +478,8 @@ static enum micros_vfs_result fsync_file(
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
     case MICROS_VFS_OBJECT_SOCKET:
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
         return MICROS_VFS_RESULT_NOT_SEEKABLE;
     case MICROS_VFS_OBJECT_RAMFS:
         break;
@@ -533,6 +545,8 @@ static enum micros_vfs_result fstatvfs_file(
     case MICROS_VFS_OBJECT_CONSOLE:
     case MICROS_VFS_OBJECT_PTY_MASTER:
     case MICROS_VFS_OBJECT_PTY_SLAVE:
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
         synthetic_dev = true;
         break;
     case MICROS_VFS_OBJECT_NONE:
@@ -595,7 +609,7 @@ enum micros_vfs_core_error vfs_descriptor_handle_request(
         result = fcntl_descriptor(&state->processes[process_slot], file, request, action);
         break;
     case MICROS_VFS_MESSAGE_LSEEK:
-        result = seek_file(state, file, request, action);
+        result = seek_file(state, file, request, io, action);
         break;
     case MICROS_VFS_MESSAGE_FSTAT:
         result = stat_file(state, file, request, io, action, &error);

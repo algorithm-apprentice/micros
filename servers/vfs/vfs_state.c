@@ -566,6 +566,10 @@ static enum micros_vfs_core_error validate_open_file_shape(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         return MICROS_VFS_CORE_OK;
+    case MICROS_VFS_OBJECT_CHARDEV:
+    case MICROS_VFS_OBJECT_VIRTUAL:
+        return vfs_virtual_file_is_valid(open_file)
+            ? MICROS_VFS_CORE_OK : MICROS_VFS_CORE_ERROR_INVARIANT;
     case MICROS_VFS_OBJECT_NONE:
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     case MICROS_VFS_OBJECT_RAMFS:
@@ -1546,6 +1550,7 @@ static enum micros_vfs_core_error validate_state_core(
         if (
             state->console_tostop
             || state->poll_waiter_count != 0
+            || state->prng_state != 0
             || !vfs_bytes_are_zero(
                 state->waiters,
                 sizeof(state->waiters)
