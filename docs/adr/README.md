@@ -227,3 +227,4 @@ to make the project appear more consistent than it was.
 | [0209](0209-vfs-hot-path-and-endpoint-indexing-closure.md) | VFS hot-path, direct endpoint indexing, and mutation-order closure (`VFS01`-`VFS05`) | Accepted |
 | [0210](0210-lifecycle-plan-reuse-and-streaming-elf-loader.md) | Cross-owner lifecycle plan reuse and streaming VM ELF loader (`LIFE01`, `LIFE02`) | Accepted |
 | [0211](0211-posix-2024-optional-system-option-groups.md) | POSIX.1-2024 optional system option groups (`CPT`, `TCT`, `SIO`, `ML`, `MLR`, `SPN`) | Accepted |
+| [0212](0212-xsi-core-system-interfaces.md) | XSI core system interfaces (SysV IPC, `<ftw.h>`, `<syslog.h>`, `<utmpx.h>`) | Accepted |
