@@ -107,6 +107,9 @@ static enum micros_vm_service_error service_fill_pages(
                 != MICROS_SYSCALL_ABI_OK
             || micros_vm_load_scratch_committed(state, page.page_index) != MICROS_VM_CORE_OK
         ) {
+            if (image_bytes != NULL) {
+                vm_service_clear_bytes(state->executable_page, page.file_size);
+            }
             return MICROS_VM_SERVICE_ERROR_INVARIANT;
         }
     }
