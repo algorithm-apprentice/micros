@@ -572,10 +572,23 @@ static int run_vi_pty_session(const char *path, const char *keys, size_t klen)
     size_t off = 0U;
 
     while (off < klen) {
-        ssize_t nw = write(master_fd, keys + off, 1U);
+        size_t chunk = 1U;
 
-        CHECK(nw == 1);
-        off += 1U;
+        /* Write CSI sequences (\033[...) atomically so host jitter cannot split ESC timeout. */
+        if (keys[off] == '\033' && off + 1U < klen && keys[off + 1U] == '[') {
+            chunk = 2U;
+            while (off + chunk < klen && (unsigned char)keys[off + chunk] >= 0x20U
+                   && (unsigned char)keys[off + chunk] <= 0x3FU) {
+                ++chunk;
+            }
+            if (off + chunk < klen) {
+                ++chunk;
+            }
+        }
+        ssize_t nw = write(master_fd, keys + off, chunk);
+
+        CHECK(nw == (ssize_t)chunk);
+        off += chunk;
         struct pollfd pfd = {.fd = master_fd, .events = POLLIN, .revents = 0};
 
         while (poll(&pfd, 1U, 10) > 0 && (pfd.revents & POLLIN) != 0) {
@@ -691,6 +704,33 @@ static int test_make_edge_cases(const char *dir)
     while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
     CHECK(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
     CHECK(stat(out_f, &st) != 0);
+
+    /* 3b. MAKEFLAGS long options (--no-print-directory) & '--' + spaces must NOT set -n/-e/-r. */
+    pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        (void)setenv("MAKEFLAGS", "--no-print-directory", 1);
+        char *argv_child[] = {"make", "-C", (char *)dir, "-f", "rec.mk", "real", NULL};
+        int r = du_cmd_make(6, argv_child);
+        _exit(r);
+    }
+    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+    CHECK(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
+    CHECK(stat(out_f, &st) == 0);
+    (void)unlink(out_f);
+
+    pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        (void)setenv("MAKEFLAGS", "-s -- CFLAGS=-O2 -Werror -no-exec", 1);
+        char *argv_child[] = {"make", "-C", (char *)dir, "-f", "rec.mk", "real", NULL};
+        int r = du_cmd_make(6, argv_child);
+        _exit(r);
+    }
+    while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
+    CHECK(WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0);
+    CHECK(stat(out_f, &st) == 0);
+    (void)unlink(out_f);
 
     /* 4. Non-.PRECIOUS target deleted on failed recipe vs bare .PRECIOUS: preserving it. */
     snprintf(mf, sizeof(mf), "%s/prec.mk", dir);
@@ -816,7 +856,14 @@ static int test_ex_edge_cases(const char *dir)
     CHECK(txt != NULL && strcmp(txt, "one\ntwo\n") == 0);
     free(txt);
 
-    /* 4. ex -s write failure returns non-zero exit code. */
+    /* 4. Standalone nested g/v and failing g subcommand must propagate non-zero exit code. */
+    CHECK(write_text_file(path, "one\ntwo\n"));
+    rc = run_applet_capture(du_cmd_ex, argv_g, 3, "g/one/g/two/d\nq!\n", out, sizeof(out));
+    CHECK(rc == 1);
+    rc = run_applet_capture(du_cmd_ex, argv_g, 3, "g/one/nosuchcmd\nq!\n", out, sizeof(out));
+    CHECK(rc == 1);
+
+    /* 5. ex -s write failure returns non-zero exit code. */
     char *argv_badw[] = {
         "ex", "-s", "-c", "w /nonexistent_micros_dir/out.txt", "-c", "q!", path, NULL
     };
@@ -866,6 +913,59 @@ static int test_vi_pty_edge_cases(const char *dir)
     CHECK(txt != NULL);
     if (strcmp(txt, "abZ\n") != 0) {
         fprintf(stderr, "vi edge2 mismatch: got:\n%s---\n", txt);
+        free(txt);
+        return 1;
+    }
+    free(txt);
+
+    /* 3. Visual '~' past EOL must NOT double-toggle last char, and must exit cleanly. */
+    CHECK(write_text_file(path, "abc\n"));
+    const char keys3[] =
+        "l"                       /* col 1 ('b') */
+        "3~"                      /* toggles 'b','c' once each -> "aBC" */
+        ":wq\r";
+    CHECK(run_vi_pty_session(path, keys3, sizeof(keys3) - 1U) == 0);
+    txt = read_text_file(path);
+    CHECK(txt != NULL);
+    if (strcmp(txt, "aBC\n") != 0) {
+        fprintf(stderr, "vi edge3 mismatch: got:\n%s---\n", txt);
+        free(txt);
+        return 1;
+    }
+    free(txt);
+
+    /* 4. Visual yw and dw on the last word of the last line (plus 3dw on 1-line "a b c"). */
+    CHECK(write_text_file(path, "hello world\n"));
+    const char keys4a[] = "wyw$p:wq\r";
+    CHECK(run_vi_pty_session(path, keys4a, sizeof(keys4a) - 1U) == 0);
+    txt = read_text_file(path);
+    CHECK(txt != NULL);
+    if (strcmp(txt, "hello worldworld\n") != 0) {
+        fprintf(stderr, "vi edge4a mismatch: got:\n%s---\n", txt);
+        free(txt);
+        return 1;
+    }
+    free(txt);
+
+    CHECK(write_text_file(path, "hello world\n"));
+    const char keys4b[] = "wdw:wq\r";
+    CHECK(run_vi_pty_session(path, keys4b, sizeof(keys4b) - 1U) == 0);
+    txt = read_text_file(path);
+    CHECK(txt != NULL);
+    if (strcmp(txt, "hello \n") != 0) {
+        fprintf(stderr, "vi edge4b mismatch: got:\n%s---\n", txt);
+        free(txt);
+        return 1;
+    }
+    free(txt);
+
+    CHECK(write_text_file(path, "a b c\n"));
+    const char keys5[] = "3dw:wq\r";
+    CHECK(run_vi_pty_session(path, keys5, sizeof(keys5) - 1U) == 0);
+    txt = read_text_file(path);
+    CHECK(txt != NULL);
+    if (strcmp(txt, "\n") != 0) {
+        fprintf(stderr, "vi edge5 mismatch: got:\n%s---\n", txt);
         free(txt);
         return 1;
     }

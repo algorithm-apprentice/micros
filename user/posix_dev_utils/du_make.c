@@ -1693,7 +1693,11 @@ static bool mk_cmd_contains_make_ref(const char *raw_recipe)
 static int mk_run_shell_cmd(struct mk_state *mk, const char *cmd)
 {
     char *exp_shell = mk_expand_str(mk, "$(SHELL)", NULL);
-    const char *shell = (exp_shell != NULL && exp_shell[0] != '\0') ? exp_shell : "/bin/sh";
+
+    if (exp_shell == NULL) {
+        return 127;
+    }
+    const char *shell = exp_shell[0] != '\0' ? exp_shell : "/bin/sh";
     pid_t pid;
     int status = 0;
 
@@ -2417,6 +2421,8 @@ static void mk_parse_makeflags_env(struct mk_state *mk)
         return;
     }
     const char *p = mk_skip_ws(mf);
+    bool first_tok = true;
+    bool skip_next_arg = false;
 
     while (*p != '\0') {
         const char *start = p;
@@ -2426,23 +2432,50 @@ static void mk_parse_makeflags_env(struct mk_state *mk)
         }
         size_t len = (size_t)(p - start);
 
-        if (len > 0U && memchr(start, '=', len) == NULL) {
-            size_t k = (start[0] == '-') ? 1U : 0U;
-
-            for (; k < len; ++k) {
-                char opt = start[k];
-
-                if (opt == 'n') mk->opt_dry_run = true;
-                else if (opt == 's') mk->opt_silent = true;
-                else if (opt == 'i') mk->opt_ignore = true;
-                else if (opt == 'k') mk->opt_keep_going = true;
-                else if (opt == 'q') mk->opt_question = true;
-                else if (opt == 't') mk->opt_touch = true;
-                else if (opt == 'e') mk->opt_env_override = true;
-                else if (opt == 'r') mk->opt_no_builtin = true;
-            }
-        }
         p = mk_skip_ws(p);
+        if (len == 0U) {
+            continue;
+        }
+        if (skip_next_arg) {
+            skip_next_arg = false;
+            first_tok = false;
+            continue;
+        }
+        /* Stop flag parsing at '--', macro assignments, or non-option words after first token. */
+        if (len == 2U && start[0] == '-' && start[1] == '-') {
+            break;
+        }
+        if (memchr(start, '=', len) != NULL) {
+            break;
+        }
+        if (len > 2U && start[0] == '-' && start[1] == '-') {
+            first_tok = false;
+            continue;
+        }
+        if (!first_tok && start[0] != '-') {
+            break;
+        }
+        size_t k = (start[0] == '-') ? 1U : 0U;
+
+        for (; k < len; ++k) {
+            char opt = start[k];
+
+            if (opt == 'f' || opt == 'C') {
+                if (k + 1U == len) {
+                    skip_next_arg = true;
+                }
+                break;
+            }
+            if (opt == 'n') mk->opt_dry_run = true;
+            else if (opt == 's') mk->opt_silent = true;
+            else if (opt == 'i') mk->opt_ignore = true;
+            else if (opt == 'k') mk->opt_keep_going = true;
+            else if (opt == 'q') mk->opt_question = true;
+            else if (opt == 't') mk->opt_touch = true;
+            else if (opt == 'e') mk->opt_env_override = true;
+            else if (opt == 'r') mk->opt_no_builtin = true;
+        }
+        first_tok = false;
     }
 }
 
@@ -2585,15 +2618,15 @@ int du_cmd_make(int argc, char **argv)
             exit_code = 2;
             goto cleanup;
         }
-        /* Export command-line macro overrides (except SHELL) for recursive $(MAKE). */
-        if (!(nlen == 5U && memcmp(ns, "SHELL", 5U) == 0)) {
+        /* Export command-line macro overrides (except expanded SHELL) for recursive $(MAKE). */
+        {
             struct mk_sbuf exp_n = {0};
 
             if (mk_expand_into(mk, ns, nlen, NULL, 0, &exp_n)
                 && exp_n.data != NULL && exp_n.len > 0U) {
                 struct mk_macro *m = mk_find_macro(mk, exp_n.data, exp_n.len);
 
-                if (m != NULL) {
+                if (m != NULL && strcmp(m->name, "SHELL") != 0) {
                     (void)mk_save_and_setenv(
                         &saved_env, &saved_env_count, &saved_env_cap, m->name, m->value
                     );

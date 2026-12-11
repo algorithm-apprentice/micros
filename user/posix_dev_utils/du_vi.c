@@ -1802,6 +1802,8 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
         vi_save_undo(v);
         v->in_global = true;
         v->gmark_scan_from = g1;
+        bool g_ok = true;
+
         for (;;) {
             size_t next_idx = v->count;
 
@@ -1817,13 +1819,16 @@ static bool vi_exec_ex_cmd(struct vi_state *v, const char *cmdline, FILE *in_fp)
             v->lines[next_idx].gmark = false;
             v->gmark_scan_from = next_idx + 1U;
             v->cur_line = next_idx;
-            (void)vi_exec_ex_cmd(v, subcmd, in_fp);
+            if (!vi_exec_ex_cmd(v, subcmd, in_fp)) {
+                g_ok = false;
+                break;
+            }
             if (v->quit) {
                 break;
             }
         }
         v->in_global = false;
-        return true;
+        return g_ok;
     }
     if (strcmp(cmd, "u") == 0 || strcmp(cmd, "undo") == 0) {
         return vi_do_undo(v);
@@ -1897,6 +1902,24 @@ static int vi_char_class(unsigned char c)
     if (isspace(c)) return 0;
     if (isalnum(c) || c == '_') return 1;
     return 2;
+}
+
+static size_t vi_word_forward_col(const char *s, size_t start_col, int count)
+{
+    size_t len = strlen(s);
+    size_t c = start_col;
+
+    for (int k = 0; k < count && c < len; ++k) {
+        int cls = vi_char_class((unsigned char)s[c]);
+
+        while (c < len && vi_char_class((unsigned char)s[c]) == cls) {
+            ++c;
+        }
+        while (c < len && isspace((unsigned char)s[c])) {
+            ++c;
+        }
+    }
+    return c;
 }
 
 static void vi_move_word_next(struct vi_state *v)
@@ -2279,7 +2302,8 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
 
             if (islower(ch)) v->lines[v->cur_line].text[v->cur_col] = (char)toupper(ch);
             else if (isupper(ch)) v->lines[v->cur_line].text[v->cur_col] = (char)tolower(ch);
-            if (v->cur_col + 1U < len) ++v->cur_col;
+            if (v->cur_col + 1U >= len) break;
+            ++v->cur_col;
         }
         v->dirty = true;
     } else if (cmd == 'J') {
@@ -2312,21 +2336,8 @@ static void vi_exec_simple_edit(struct vi_state *v, int cmd, int arg, int count)
     } else if (cmd == 'd' && arg == 'w') {
         size_t start_line = v->cur_line;
         size_t start_col = v->cur_col;
+        size_t end_col = vi_word_forward_col(v->lines[start_line].text, start_col, count);
 
-        for (int k = 0; k < count; ++k) {
-            size_t pl = v->cur_line;
-            size_t pc = v->cur_col;
-
-            vi_move_word_next(v);
-            if (v->cur_line != start_line || (v->cur_line == pl && v->cur_col == pc)) {
-                break;
-            }
-        }
-        size_t end_col = (v->cur_line == start_line)
-            ? v->cur_col : strlen(v->lines[start_line].text);
-
-        v->cur_line = start_line;
-        v->cur_col = start_col;
         if (end_col > start_col) {
             vi_save_undo(v);
             vi_set_yank_str(v, v->lines[start_line].text + start_col, end_col - start_col, false);
@@ -2812,12 +2823,8 @@ static void vi_run_visual(struct vi_state *v)
             } else if (m == 'w') {
                 size_t sl = v->cur_line;
                 size_t sc = v->cur_col;
+                size_t ec = vi_word_forward_col(v->lines[sl].text, sc, n);
 
-                vi_move_word_next(v);
-                size_t ec = (v->cur_line == sl) ? v->cur_col : strlen(v->lines[sl].text);
-
-                v->cur_line = sl;
-                v->cur_col = sc;
                 if (ec > sc) {
                     vi_set_yank_str(v, v->lines[sl].text + sc, ec - sc, false);
                 }
