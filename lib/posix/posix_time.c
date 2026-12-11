@@ -453,13 +453,18 @@ static struct tim_thread_slot *tim_thread_lookup(timer_t timerid)
     return s->in_use ? s : NULL;
 }
 
+static clockid_t tim_effective_clock_for(clockid_t clockid, bool abstime)
+{
+    if (tim_clock_is_cpu_clock(clockid)) {
+        return clockid;
+    }
+    return (clockid == CLOCK_REALTIME && abstime)
+        ? CLOCK_REALTIME : CLOCK_MONOTONIC;
+}
+
 static clockid_t tim_slot_effective_clock(const struct tim_thread_slot *s)
 {
-    if (tim_clock_is_cpu_clock(s->clockid)) {
-        return s->clockid;
-    }
-    return (s->clockid == CLOCK_REALTIME && s->abstime)
-        ? CLOCK_REALTIME : CLOCK_MONOTONIC;
+    return tim_effective_clock_for(s->clockid, s->abstime);
 }
 
 static bool tim_now_ns_checked(clockid_t clk, uint64_t *ns_out)
@@ -471,14 +476,6 @@ static bool tim_now_ns_checked(clockid_t clk, uint64_t *ns_out)
     }
     *ns_out = (uint64_t)ts.tv_sec * MICROS_CLOCK_NS_PER_SEC + (uint64_t)ts.tv_nsec;
     return true;
-}
-
-static uint64_t tim_now_ns(clockid_t clk)
-{
-    uint64_t ns = 0U;
-
-    (void)tim_now_ns_checked(clk, &ns);
-    return ns;
 }
 
 static void *tim_notify_trampoline(void *arg)
@@ -564,9 +561,26 @@ static void *tim_thread_watcher(void *arg)
         }
         gen = s->generation;
         clockid_t eff_clk = tim_slot_effective_clock(s);
-        uint64_t now = 0U;
+        tim_slots_release();
 
-        if (!tim_now_ns_checked(eff_clk, &now)) {
+        uint64_t now = 0U;
+        bool now_ok = tim_now_ns_checked(eff_clk, &now);
+
+        tim_slots_acquire();
+        if (
+            !s->in_use
+            || s->slot_gen != my_slot_gen
+            || s->watcher_gen != my_watcher_gen
+            || !s->armed
+        ) {
+            tim_slots_release();
+            break;
+        }
+        if (s->generation != gen) {
+            tim_slots_release();
+            continue;
+        }
+        if (!now_ok) {
             s->armed = false;
             s->deadline_ns = 0;
             tim_slots_release();
@@ -586,12 +600,13 @@ static void *tim_thread_watcher(void *arg)
             if (s->interval_ns == 0) {
                 s->armed = false;
                 s->deadline_ns = 0;
-                s->overruns = 0;
+                __atomic_store_n(&s->overruns, 0, __ATOMIC_RELAXED);
             } else {
                 uint64_t missed = overdue / s->interval_ns;
                 uint64_t periods = missed + 1U;
+                int ov = missed > (uint64_t)INT32_MAX ? (int)INT32_MAX : (int)missed;
 
-                s->overruns = missed > (uint64_t)INT32_MAX ? (int)INT32_MAX : (int)missed;
+                __atomic_store_n(&s->overruns, ov, __ATOMIC_RELAXED);
                 if (
                     periods == 0
                     || periods > UINT64_MAX / s->interval_ns
@@ -719,7 +734,7 @@ int timer_create(
             }
             tim_slots_acquire();
             if (tim_thread_slots == NULL) {
-                tim_thread_slots = fresh;
+                __atomic_store_n(&tim_thread_slots, fresh, __ATOMIC_RELEASE);
                 micros_posix_time_atfork_child_hook = tim_atfork_child;
             } else {
                 free(fresh);
@@ -747,13 +762,15 @@ int timer_create(
         uint32_t next_watcher_gen = s->watcher_gen + 1U;
 
         memset(s, 0, sizeof(*s));
-        s->in_use = true;
         s->slot_gen = next_slot_gen;
         s->watcher_gen = next_watcher_gen;
         s->clockid = bound_clk;
         s->notify_kind = notify_kind;
         s->notify_signo = notify_signo;
         s->notify_val = notify_val;
+        if (sevp == NULL) {
+            s->notify_val.sival_int = (int)(TIM_THREAD_ID_BASE + slot_idx);
+        }
         if (notify_kind == SIGEV_THREAD && sevp != NULL) {
             s->notify_fn = sevp->sigev_notify_function;
             if (sevp->sigev_notify_attributes != NULL) {
@@ -761,6 +778,7 @@ int timer_create(
                 s->notify_attr = *sevp->sigev_notify_attributes;
             }
         }
+        __atomic_store_n(&s->in_use, true, __ATOMIC_RELEASE);
         tim_slots_release();
         *timerid = (timer_t)(TIM_THREAD_ID_BASE + slot_idx);
         return 0;
@@ -795,6 +813,17 @@ int timer_settime(
         return micros_posix_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
+        bool new_abstime = (flags & TIMER_ABSTIME) != 0;
+        uint32_t saved_slot_gen = 0U;
+        clockid_t base_clk = CLOCK_MONOTONIC;
+        bool was_armed = false;
+        bool old_abstime = false;
+        uint64_t old_deadline = 0U;
+        uint64_t old_interval = 0U;
+        uint64_t new_now = 0U;
+        uint64_t old_now = 0U;
+        bool old_now_ok = false;
+
         tim_slots_acquire();
         struct tim_thread_slot *s = tim_thread_lookup(timerid);
 
@@ -802,21 +831,48 @@ int timer_settime(
             tim_slots_release();
             return micros_posix_set_errno(EINVAL);
         }
+        saved_slot_gen = s->slot_gen;
+        base_clk = s->clockid;
+        was_armed = s->armed;
+        old_abstime = s->abstime;
+        old_deadline = s->deadline_ns;
+        old_interval = s->interval_ns;
+        tim_slots_release();
+
+        clockid_t new_eff = tim_effective_clock_for(base_clk, new_abstime);
+        clockid_t old_eff = tim_effective_clock_for(base_clk, old_abstime);
+
+        if (val_ns != 0 && !tim_now_ns_checked(new_eff, &new_now)) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        if (old_value != NULL && was_armed) {
+            if (val_ns != 0 && old_eff == new_eff) {
+                old_now = new_now;
+                old_now_ok = true;
+            } else {
+                old_now_ok = tim_now_ns_checked(old_eff, &old_now);
+            }
+        }
+
+        tim_slots_acquire();
+        s = tim_thread_lookup(timerid);
+        if (s == NULL || s->slot_gen != saved_slot_gen) {
+            tim_slots_release();
+            return micros_posix_set_errno(EINVAL);
+        }
         if (old_value != NULL) {
-            if (s->armed) {
-                clockid_t eff = tim_slot_effective_clock(s);
-                uint64_t now = tim_now_ns(eff);
-                uint64_t rem = s->deadline_ns > now ? s->deadline_ns - now : 0;
+            if (was_armed && old_now_ok) {
+                uint64_t rem = old_deadline > old_now ? old_deadline - old_now : 0U;
 
                 tim_ns_to_ts(rem, &old_value->it_value);
-                tim_ns_to_ts(s->interval_ns, &old_value->it_interval);
+                tim_ns_to_ts(old_interval, &old_value->it_interval);
             } else {
                 old_value->it_value = (struct timespec){0, 0};
                 old_value->it_interval = (struct timespec){0, 0};
             }
         }
         ++s->generation;
-        s->overruns = 0;
+        __atomic_store_n(&s->overruns, 0, __ATOMIC_RELAXED);
         if (val_ns == 0) {
             s->armed = false;
             s->deadline_ns = 0;
@@ -824,20 +880,11 @@ int timer_settime(
             tim_slots_release();
             return 0;
         }
-        s->abstime = (flags & TIMER_ABSTIME) != 0;
+        s->abstime = new_abstime;
         s->interval_ns = int_ns;
-        if (s->abstime) {
-            s->deadline_ns = val_ns;
-        } else {
-            uint64_t now = 0U;
-
-            if (!tim_now_ns_checked(tim_slot_effective_clock(s), &now)) {
-                s->armed = false;
-                tim_slots_release();
-                return micros_posix_set_errno(EINVAL);
-            }
-            s->deadline_ns = UINT64_MAX - now < val_ns ? UINT64_MAX : now + val_ns;
-        }
+        s->deadline_ns = new_abstime
+            ? val_ns
+            : (UINT64_MAX - new_now < val_ns ? UINT64_MAX : new_now + val_ns);
         s->armed = true;
         if (!s->watcher_running) {
             struct tim_watcher_args *wa = (struct tim_watcher_args *)malloc(sizeof(*wa));
@@ -898,6 +945,11 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
         return micros_posix_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
+        bool armed = false;
+        clockid_t eff = CLOCK_MONOTONIC;
+        uint64_t deadline = 0U;
+        uint64_t interval = 0U;
+
         tim_slots_acquire();
         struct tim_thread_slot *s = tim_thread_lookup(timerid);
 
@@ -905,18 +957,25 @@ int timer_gettime(timer_t timerid, struct itimerspec *curr_value)
             tim_slots_release();
             return micros_posix_set_errno(EINVAL);
         }
-        if (s->armed) {
-            clockid_t eff = tim_slot_effective_clock(s);
-            uint64_t now = tim_now_ns(eff);
-            uint64_t rem = s->deadline_ns > now ? s->deadline_ns - now : 0;
+        armed = s->armed;
+        eff = tim_slot_effective_clock(s);
+        deadline = s->deadline_ns;
+        interval = s->interval_ns;
+        tim_slots_release();
+        if (armed) {
+            uint64_t now = 0U;
+
+            if (!tim_now_ns_checked(eff, &now)) {
+                return micros_posix_set_errno(EINVAL);
+            }
+            uint64_t rem = deadline > now ? deadline - now : 0U;
 
             tim_ns_to_ts(rem, &curr_value->it_value);
-            tim_ns_to_ts(s->interval_ns, &curr_value->it_interval);
+            tim_ns_to_ts(interval, &curr_value->it_interval);
         } else {
             curr_value->it_value = (struct timespec){0, 0};
             curr_value->it_interval = (struct timespec){0, 0};
         }
-        tim_slots_release();
         return 0;
     }
     err = micros_application_timer_gettime((uint32_t)timerid, &tr);
@@ -942,16 +1001,17 @@ int timer_getoverrun(timer_t timerid)
         return micros_posix_set_errno(EINVAL);
     }
     if (timerid >= TIM_THREAD_ID_BASE) {
-        tim_slots_acquire();
-        struct tim_thread_slot *s = tim_thread_lookup(timerid);
+        struct tim_thread_slot *slots = __atomic_load_n(&tim_thread_slots, __ATOMIC_ACQUIRE);
 
-        if (s == NULL) {
-            tim_slots_release();
+        if (slots == NULL || timerid >= TIM_THREAD_ID_BASE + TIM_THREAD_MAX) {
             return micros_posix_set_errno(EINVAL);
         }
-        int ov = s->overruns;
-        tim_slots_release();
-        return ov;
+        struct tim_thread_slot *s = &slots[timerid - TIM_THREAD_ID_BASE];
+
+        if (!__atomic_load_n(&s->in_use, __ATOMIC_ACQUIRE)) {
+            return micros_posix_set_errno(EINVAL);
+        }
+        return __atomic_load_n(&s->overruns, __ATOMIC_RELAXED);
     }
     err = micros_application_timer_getoverrun((uint32_t)timerid, &tr);
     if (err != MICROS_APPLICATION_CLIENT_OK) {
@@ -984,7 +1044,7 @@ int timer_delete(timer_t timerid)
             tim_slots_release();
             return micros_posix_set_errno(EINVAL);
         }
-        s->in_use = false;
+        __atomic_store_n(&s->in_use, false, __ATOMIC_RELEASE);
         s->armed = false;
         ++s->slot_gen;
         ++s->watcher_gen;

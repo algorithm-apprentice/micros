@@ -344,30 +344,52 @@ static void spn_child_run(
     bool search_path
 )
 {
+    sigset_t child_block_all;
+
+    /* Ensure PM's process signal mask is genuinely all-blocked in the single-threaded child,
+     * even when the parent was multi-threaded and had signals unblocked on sibling threads. */
+    (void)sigfillset(&child_block_all);
+    (void)sigprocmask(SIG_SETMASK, &child_block_all, NULL);
+
     /* Move err_wfd away from any descriptor referenced by file_actions upfront. */
     if (fa != NULL && micros_spawn_actions_references_fd(fa, err_wfd)) {
         if (!spn_relocate_errfd(&err_wfd, fa, -1)) {
             spn_child_fail(err_wfd, EMFILE);
         }
     }
-    /* 1. Apply spawn attributes in POSIX.1-2024 order. */
-    if (attr != NULL) {
-        if ((attr->flags & MICROS_SPAWN_FLAG_SETSIGDEF) != 0) {
-            struct sigaction dfl;
+    /* 1. Apply spawn attributes in POSIX.1-2024 order.
+     * Always reset caught parent handlers to SIG_DFL (and honor POSIX_SPAWN_SETSIGDEF)
+     * before signals can be unmasked prior to execve(). */
+    {
+        struct sigaction dfl;
 
-            memset(&dfl, 0, sizeof(dfl));
-            dfl.sa_handler = SIG_DFL;
-            for (int sig = 1; sig < NSIG; ++sig) {
-                if (sig == SIGKILL || sig == SIGSTOP) {
+        memset(&dfl, 0, sizeof(dfl));
+        dfl.sa_handler = SIG_DFL;
+        for (int sig = 1; sig < NSIG; ++sig) {
+            bool force_dfl;
+
+            if (sig == SIGKILL || sig == SIGSTOP) {
+                continue;
+            }
+            force_dfl = attr != NULL
+                && (attr->flags & MICROS_SPAWN_FLAG_SETSIGDEF) != 0
+                && sigismember(&attr->sigdefault, sig) == 1;
+            if (!force_dfl) {
+                struct sigaction old_sa;
+
+                if (sigaction(sig, NULL, &old_sa) != 0) {
+                    spn_child_fail(err_wfd, errno);
+                }
+                if (old_sa.sa_handler == SIG_DFL || old_sa.sa_handler == SIG_IGN) {
                     continue;
                 }
-                if (sigismember(&attr->sigdefault, sig) == 1) {
-                    if (sigaction(sig, &dfl, NULL) != 0) {
-                        spn_child_fail(err_wfd, errno);
-                    }
-                }
+            }
+            if (sigaction(sig, &dfl, NULL) != 0) {
+                spn_child_fail(err_wfd, errno);
             }
         }
+    }
+    if (attr != NULL) {
         if ((attr->flags & MICROS_SPAWN_FLAG_SETSID) != 0) {
             if (setsid() < 0) {
                 spn_child_fail(err_wfd, errno);
@@ -391,14 +413,17 @@ static void spn_child_run(
 
             switch (a->kind) {
             case MICROS_SPAWN_ACT_CLOSE:
-                if (a->fd == err_wfd && !spn_relocate_errfd(&err_wfd, fa, a->fd)) {
-                    spn_child_fail(err_wfd, EMFILE);
+                if (a->fd == err_wfd) {
+                    spn_child_fail(err_wfd, EBADF);
                 }
                 if (close(a->fd) != 0) {
                     spn_child_fail(err_wfd, errno);
                 }
                 break;
             case MICROS_SPAWN_ACT_DUP2:
+                if (a->fd == err_wfd) {
+                    spn_child_fail(err_wfd, EBADF);
+                }
                 if (a->newfd == err_wfd && !spn_relocate_errfd(&err_wfd, fa, a->newfd)) {
                     spn_child_fail(err_wfd, EMFILE);
                 }
@@ -423,6 +448,8 @@ static void spn_child_run(
                 if (a->fd == err_wfd && !spn_relocate_errfd(&err_wfd, fa, a->fd)) {
                     spn_child_fail(err_wfd, EMFILE);
                 }
+                /* POSIX.1-2024: close any existing descriptor at fildes BEFORE opening path. */
+                (void)close(a->fd);
                 opened = open(a->path, a->oflag, (mode_t)a->mode);
                 if (opened < 0) {
                     spn_child_fail(err_wfd, errno);
@@ -456,6 +483,9 @@ static void spn_child_run(
                 }
                 break;
             case MICROS_SPAWN_ACT_FCHDIR:
+                if (a->fd == err_wfd) {
+                    spn_child_fail(err_wfd, EBADF);
+                }
                 if (fchdir(a->fd) != 0) {
                     spn_child_fail(err_wfd, errno);
                 }

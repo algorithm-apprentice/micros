@@ -1420,6 +1420,7 @@ static enum micros_vfs_core_error map_io_pwrite(
     struct micros_vfs_vnode *vnode,
     const struct micros_vfs_request *request,
     const struct micros_vfs_io *io,
+    bool force_sync,
     struct micros_vfs_result_action *action
 )
 {
@@ -1502,23 +1503,14 @@ static enum micros_vfs_core_error map_io_pwrite(
         }
         vnode->size = response.file_size;
     }
-    if ((request->argument & MICROS_VFS_MAP_IO_FSYNC) != 0 && state->mfs_root) {
-        struct micros_vfs_ramfs_request sync_req = {
-            .operation = MICROS_VFS_RAMFS_FSYNC,
-            .node = vnode->node,
-        };
-        struct micros_vfs_ramfs_response sync_resp = {0};
+    if (force_sync && state->mfs_root) {
+        enum micros_vfs_result sres = MICROS_VFS_RESULT_OK;
+        enum micros_vfs_core_error serr = sync_regular_vnode(state, vnode, io, &sres);
 
-        if (io == NULL || io->ramfs_call == NULL
-            || io->ramfs_call(io->context, &sync_req, &sync_resp) != MICROS_VFS_BACKEND_OK
-            || !vfs_ramfs_response_fields_are_zero(&sync_resp)) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (serr != MICROS_VFS_CORE_OK) {
+            return serr;
         }
-        if (sync_resp.result != MICROS_RAMFS_RESULT_OK) {
-            enum micros_vfs_result sres = sync_resp.failure == MICROS_VFS_RESULT_IO
-                ? MICROS_VFS_RESULT_IO
-                : (sync_resp.result == MICROS_RAMFS_RESULT_NO_SPACE
-                    ? MICROS_VFS_RESULT_NO_SPACE : MICROS_VFS_RESULT_RANGE);
+        if (sres != MICROS_VFS_RESULT_OK) {
             vfs_prepare_result(request, sres, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -1687,8 +1679,32 @@ enum micros_vfs_core_error vfs_io_handle_map_io(
             }
             vnode = &state->vnodes[(raw & MICROS_VFS_MAP_PIN_VNODE_MASK) - 1];
         }
+        if (
+            !is_write
+            && open_file != NULL
+            && (open_file->open_flags & MICROS_VFS_OPEN_RSYNC) != 0
+            && (open_file->open_flags & (MICROS_VFS_OPEN_SYNC | MICROS_VFS_OPEN_DSYNC)) != 0
+        ) {
+            enum micros_vfs_result sres = MICROS_VFS_RESULT_OK;
+            enum micros_vfs_core_error serr = sync_regular_vnode(state, vnode, io, &sres);
+
+            if (serr != MICROS_VFS_CORE_OK) {
+                return serr;
+            }
+            if (sres != MICROS_VFS_RESULT_OK) {
+                vfs_prepare_result(request, sres, action);
+                return MICROS_VFS_CORE_OK;
+            }
+        }
         return is_write
-            ? map_io_pwrite(state, vnode, request, io, action)
+            ? map_io_pwrite(
+                state, vnode, request, io,
+                (request->argument & MICROS_VFS_MAP_IO_FSYNC) != 0
+                    || (open_file != NULL
+                        && (open_file->open_flags
+                            & (MICROS_VFS_OPEN_SYNC | MICROS_VFS_OPEN_DSYNC)) != 0),
+                action
+            )
             : map_io_pread(state, vnode, request, io, action);
     }
     if (request->command == MICROS_VFS_MAP_IO_POPULATE) {

@@ -589,7 +589,8 @@ static enum micros_vm_user_result handle_mmap(
 
     if (
         ((req->flags & MICROS_VM_MAP_POPULATE) != 0
-            || (store->processes[slot].mcl_flags & MICROS_VM_MCL_FUTURE) != 0)
+            || ((store->processes[slot].mcl_flags & MICROS_VM_MCL_FUTURE) != 0
+                && (req->flags & MICROS_VM_MAP_ANONYMOUS) != 0))
         && req->prot != MICROS_VM_PROT_NONE
     ) {
         for (uint32_t i = 0; i < pages; ++i) {
@@ -1229,7 +1230,7 @@ static enum micros_vm_user_result handle_mlock_or_munlock(
             ? lock_dynamic_range(store, backend, context, endpoint, slot, req->address, end)
             : MICROS_VM_USER_RESULT_OK;
     }
-    if (end <= MICROS_VM_DYNAMIC_BASE) {
+    if (end <= MICROS_VM_DYNAMIC_BASE || req->address >= MICROS_VM_DYNAMIC_LIMIT) {
         if (
             backend->static_range_is_mapped != NULL
             && backend->static_range_is_mapped(context, slot, req->address, end)

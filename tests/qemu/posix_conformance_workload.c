@@ -2005,6 +2005,12 @@ static bool workload_sio_sub(const char *scratch_dir)
         (void)unlink(path);
         return false;
     }
+    if (pwrite(fd, "pwr-sync", 8, 0) != 8 || pread(fd, rbuf, 8, 0) != 8
+        || memcmp(rbuf, "pwr-sync", 8) != 0) {
+        (void)close(fd);
+        (void)unlink(path);
+        return false;
+    }
     /* aio_fsync(O_DSYNC) */
     memset(&cb, 0, sizeof(cb));
     cb.aio_fildes = fd;
@@ -2051,8 +2057,9 @@ static bool workload_sio_sub(const char *scratch_dir)
     return true;
 }
 
-static bool workload_mlock_sub(void)
+static bool workload_mlock_sub(const char *self_path, const char *scratch_dir)
 {
+    static char mf_path[128];
     unsigned char *buf;
     unsigned char stack_buf[64];
     struct rusage ru0;
@@ -2089,10 +2096,17 @@ static bool workload_mlock_sub(void)
         return false;
     }
 
-    /* Stack range mlock/munlock + zero-length no-op + unmapped NULL ENOMEM + invalid mlockall. */
+    /* Stack range (dynamic stack + initial argv static stack 0x7ffff000) mlock/munlock. */
     memset(stack_buf, 0x33, sizeof(stack_buf));
     if (mlock(stack_buf, sizeof(stack_buf)) != 0 || munlock(stack_buf, sizeof(stack_buf)) != 0) {
         return false;
+    }
+    if (self_path != NULL && self_path[0] != '\0') {
+        size_t slen = strlen(self_path);
+
+        if (mlock(self_path, slen) != 0 || munlock(self_path, slen) != 0) {
+            return false;
+        }
     }
     if (mlock(stack_buf, 0U) != 0 || munlock(stack_buf, 0U) != 0) {
         return false;
@@ -2112,11 +2126,14 @@ static bool workload_mlock_sub(void)
     }
 #endif
 
-    /* mlockall(MCL_CURRENT | MCL_FUTURE) + future mmap auto-residency + munlockall(). */
+    /* mlockall(MCL_CURRENT | MCL_FUTURE) + anonymous & file-backed (MAP_PRIVATE + MAP_SHARED)
+     * mmaps preserve real file bytes while locking both file and tail pages! */
     if (mlockall(MCL_CURRENT | MCL_FUTURE) == 0) {
         unsigned char *fut = (unsigned char *)mmap(
             NULL, 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0
         );
+        int mfd;
+        char verify[16];
 
         if (fut == MAP_FAILED) {
             (void)munlockall();
@@ -2132,7 +2149,77 @@ static bool workload_mlock_sub(void)
             return false;
         }
 #endif
-        if (munmap(fut, 4096U) != 0 || munlockall() != 0) {
+        if (munmap(fut, 4096U) != 0) {
+            (void)munlockall();
+            return false;
+        }
+        if (snprintf(mf_path, sizeof(mf_path), "%s/conformance_mcl.dat", scratch_dir) <= 0) {
+            (void)munlockall();
+            return false;
+        }
+        (void)unlink(mf_path);
+        mfd = open(mf_path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+        if (mfd < 0 || write_full_fd(mfd, "mcl-file10", 10) != 0
+            || ftruncate(mfd, 4096 + 10) != 0) {
+            if (mfd >= 0) (void)close(mfd);
+            (void)unlink(mf_path);
+            (void)munlockall();
+            return false;
+        }
+        {
+            unsigned char *fp = (unsigned char *)mmap(
+                NULL, 2U * 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE, mfd, 0
+            );
+            unsigned char *fs = (unsigned char *)mmap(
+                NULL, 4096U, PROT_READ | PROT_WRITE, MAP_SHARED, mfd, 0
+            );
+
+            if (fp == MAP_FAILED || fs == MAP_FAILED) {
+                if (fp != MAP_FAILED) (void)munmap(fp, 2U * 4096U);
+                if (fs != MAP_FAILED) (void)munmap(fs, 4096U);
+                (void)close(mfd);
+                (void)unlink(mf_path);
+                (void)munlockall();
+                return false;
+            }
+            if (memcmp(fp, "mcl-file10", 10) != 0 || memcmp(fs, "mcl-file10", 10) != 0) {
+                (void)munmap(fp, 2U * 4096U);
+                (void)munmap(fs, 4096U);
+                (void)close(mfd);
+                (void)unlink(mf_path);
+                (void)munlockall();
+                return false;
+            }
+            (void)getrusage(RUSAGE_SELF, &ru0);
+            fp[4096] = 0x42; /* Tail page beyond file_size must already be resident! */
+            (void)getrusage(RUSAGE_SELF, &ru1);
+#if defined(_POSIX_VERSION) && (_POSIX_VERSION >= 202405L)
+            if (ru1.ru_minflt != ru0.ru_minflt) {
+                (void)munmap(fp, 2U * 4096U);
+                (void)munmap(fs, 4096U);
+                (void)close(mfd);
+                (void)unlink(mf_path);
+                (void)munlockall();
+                return false;
+            }
+#endif
+            if (munmap(fp, 2U * 4096U) != 0 || munmap(fs, 4096U) != 0) {
+                (void)close(mfd);
+                (void)unlink(mf_path);
+                (void)munlockall();
+                return false;
+            }
+        }
+        /* Ensure MAP_SHARED unmap did not corrupt backing file with zeroes. */
+        if (pread(mfd, verify, 10, 0) != 10 || memcmp(verify, "mcl-file10", 10) != 0) {
+            (void)close(mfd);
+            (void)unlink(mf_path);
+            (void)munlockall();
+            return false;
+        }
+        (void)close(mfd);
+        (void)unlink(mf_path);
+        if (munlockall() != 0) {
             return false;
         }
     } else {
@@ -2289,15 +2376,25 @@ static bool workload_cpt_tct_sub(void)
             return false;
         }
         if (timer_settime(tid, 0, &its, NULL) != 0 || timer_gettime(tid, &cur) != 0
-            || cur.it_value.tv_sec == 0) {
+            || cur.it_value.tv_sec == 0 || timer_getoverrun(tid) != 0) {
             (void)timer_delete(tid);
             return false;
         }
         if (timer_delete(tid) != 0) {
             return false;
         }
+        /* Default sevp == NULL on CLOCK_PROCESS_CPUTIME_ID also succeeds cleanly. */
+        if (timer_create(CLOCK_PROCESS_CPUTIME_ID, NULL, &tid) != 0
+            || timer_delete(tid) != 0) {
+            return false;
+        }
     }
     return true;
+}
+
+static void spn_dummy_handler(int sig)
+{
+    (void)sig;
 }
 
 static int run_spawn_child_helper(int argc, char **argv)
@@ -2330,6 +2427,9 @@ static int run_spawn_child_helper(int argc, char **argv)
         }
         if (sigaction(SIGUSR1, NULL, &sa) != 0 || sa.sa_handler != SIG_DFL) {
             return 14;
+        }
+        if (sigaction(SIGALRM, NULL, &sa) != 0 || sa.sa_handler != SIG_DFL) {
+            return 18;
         }
         if (sigprocmask(SIG_SETMASK, NULL, &mask) != 0 || sigismember(&mask, SIGUSR2) != 1) {
             return 15;
@@ -2376,6 +2476,8 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
     sigset_t sm;
     struct sigaction ign;
     struct sigaction old_usr1;
+    struct sigaction caught;
+    struct sigaction old_alrm;
     char *child_env[2] = {"SPAWN_ENV_KEY=spn_ok", NULL};
 
     if (self_path == NULL || self_path[0] != '/') {
@@ -2424,7 +2526,10 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
     memset(&ign, 0, sizeof(ign));
     ign.sa_handler = SIG_IGN;
     (void)sigemptyset(&ign.sa_mask);
-    if (sigaction(SIGUSR1, &ign, &old_usr1) != 0) {
+    memset(&caught, 0, sizeof(caught));
+    caught.sa_handler = spn_dummy_handler;
+    (void)sigemptyset(&caught.sa_mask);
+    if (sigaction(SIGUSR1, &ign, &old_usr1) != 0 || sigaction(SIGALRM, &caught, &old_alrm) != 0) {
         (void)close(close_fd);
         (void)close(outpipe[0]);
         (void)close(outpipe[1]);
@@ -2449,6 +2554,7 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
         || posix_spawnattr_setsigmask(&attr, &sm) != 0
     ) {
         (void)sigaction(SIGUSR1, &old_usr1, NULL);
+        (void)sigaction(SIGALRM, &old_alrm, NULL);
         (void)close(close_fd);
         (void)close(outpipe[0]);
         (void)close(outpipe[1]);
@@ -2471,6 +2577,7 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
         (void)posix_spawn_file_actions_destroy(&fa);
         (void)posix_spawnattr_destroy(&attr);
         (void)sigaction(SIGUSR1, &old_usr1, NULL);
+        (void)sigaction(SIGALRM, &old_alrm, NULL);
         (void)close(close_fd);
         (void)close(outpipe[0]);
         (void)close(outpipe[1]);
@@ -2489,6 +2596,7 @@ static bool workload_spawn_sub(const char *self_path, const char *scratch_dir)
         (void)posix_spawn_file_actions_destroy(&fa);
         (void)posix_spawnattr_destroy(&attr);
         (void)sigaction(SIGUSR1, &old_usr1, NULL);
+        (void)sigaction(SIGALRM, &old_alrm, NULL);
         (void)close(close_fd);
         (void)close(outpipe[1]);
         if (rc != 0 || child <= 0) {
@@ -2698,7 +2806,7 @@ int main(int argc, char **argv)
         (void)fprintf(stderr, "workload_sio_sub failed\n");
         return 1;
     }
-    if (!workload_mlock_sub()) {
+    if (!workload_mlock_sub(self_path, scratch_dir)) {
         (void)fprintf(stderr, "workload_mlock_sub failed\n");
         return 1;
     }
