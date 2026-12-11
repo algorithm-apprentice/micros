@@ -3657,10 +3657,15 @@ if(MICROS_BUILD_HOST_TESTS)
         user/posix_net_utils/nu_main.c
         user/posix_net_utils/nu_ping_host.c
         user/posix_net_utils/nu_nc_http.c
+        user/posix_net_utils/nu_httpd.c
+        user/posix_net_utils/nu_rlogind.c
     )
-    target_compile_definitions(posix_net_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
+    target_compile_definitions(posix_net_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700 _DEFAULT_SOURCE=1)
     target_compile_options(posix_net_utils_test PRIVATE -pthread)
     target_link_options(posix_net_utils_test PRIVATE -pthread)
+    if(MICROS_HOST_HAVE_LIBCRYPT)
+        target_link_libraries(posix_net_utils_test PRIVATE crypt)
+    endif()
     add_executable(
         posix_conformance_workload_test
         tests/qemu/posix_conformance_workload.c
@@ -4827,6 +4832,8 @@ if(
                 user/posix_net_utils/nu_main.c
                 user/posix_net_utils/nu_ping_host.c
                 user/posix_net_utils/nu_nc_http.c
+                user/posix_net_utils/nu_httpd.c
+                user/posix_net_utils/nu_rlogind.c
             )
             target_compile_options(micros_posix_net_utils PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             micros_add_posix_application(
@@ -5095,7 +5102,7 @@ if(
                     --add-elf "/lib/crt0.elf=$<TARGET_FILE:micros_c17_crt0>"
                     --add-hardlink "/bin/cc=/bin/c17"
                     --add-hardlinks "/bin/lyutils=/bin/lex,/bin/yacc"
-                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget"
+                    --add-hardlinks "/bin/nutils=/bin/ping,/bin/host,/bin/nc,/bin/httpget,/bin/httpd,/bin/rlogind"
                     --add-hardlinks "/bin/tutils=/bin/ar,/bin/nm,/bin/strings,/bin/strip"
                     --add-hardlinks "/bin/autils=/bin/login,/bin/passwd,/bin/su,/bin/useradd,/bin/userdel,/bin/groupadd"
                     --set-mode "/tmp=1777"

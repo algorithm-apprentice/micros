@@ -530,6 +530,34 @@ bool nu_chunk_dec_feed(
     return dec->state != NU_CH_ERR;
 }
 
+void nu_zero_mem(void *p, size_t n)
+{
+    volatile uint8_t *vp = (volatile uint8_t *)p;
+
+    while (n > 0U) {
+        *vp++ = 0U;
+        --n;
+    }
+}
+
+bool nu_ct_eq(const char *a, const char *b)
+{
+    if (a == NULL || b == NULL) {
+        return false;
+    }
+    size_t la = strlen(a);
+    size_t lb = strlen(b);
+    size_t max_len = la > lb ? la : lb;
+    uint8_t diff = (uint8_t)(la != lb);
+
+    for (size_t i = 0U; i < max_len; ++i) {
+        uint8_t ca = i < la ? (uint8_t)a[i] : 0U;
+        uint8_t cb = i < lb ? (uint8_t)b[i] : 0U;
+        diff |= (uint8_t)(ca ^ cb);
+    }
+    return diff == 0U;
+}
+
 #ifndef MICROS_HOST_TEST
 int main(int argc, char **argv)
 {
@@ -539,7 +567,10 @@ int main(int argc, char **argv)
     const char *name = nu_basename_ptr(argv[0]);
     if (strcmp(name, "nutils") == 0) {
         if (argc < 2 || argv[1] == NULL) {
-            (void)fprintf(stderr, "nutils: usage: nutils <ping|host|nc|httpget> [args...]\n");
+            (void)fprintf(
+                stderr,
+                "nutils: usage: nutils <ping|host|nc|httpget|httpd|rlogind> [args...]\n"
+            );
             return 1;
         }
         ++argv;
@@ -550,6 +581,8 @@ int main(int argc, char **argv)
     if (strcmp(name, "host") == 0) return nu_cmd_host(argc, argv);
     if (strcmp(name, "nc") == 0) return nu_cmd_nc(argc, argv);
     if (strcmp(name, "httpget") == 0) return nu_cmd_httpget(argc, argv);
+    if (strcmp(name, "httpd") == 0) return nu_cmd_httpd(argc, argv);
+    if (strcmp(name, "rlogind") == 0) return nu_cmd_rlogind(argc, argv);
     (void)fprintf(stderr, "nutils: unknown applet '%s'\n", name);
     return 1;
 }

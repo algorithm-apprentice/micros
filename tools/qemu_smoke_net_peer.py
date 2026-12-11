@@ -66,7 +66,9 @@ class VirtioNetPeer:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._tcp: dict[tuple, dict] = {}
+        self._client_tcp: dict[tuple, dict] = {}
         self._next_iss = 0x30405060
+        self._next_cli_port = 55000
         self.stats = {
             "rx_frames": 0,
             "tx_frames": 0,
@@ -342,6 +344,174 @@ class VirtioNetPeer:
         self._send_udp4(src_mac, DNS_IPV4, src_ip, 53, sport, hdr + question + answer)
         self.stats["dns_replies"] += 1
 
+    def _finish_ctrl_probe(self, ctrl_key: tuple, msg: bytes) -> None:
+        ctrl = self._tcp.pop(ctrl_key, None)
+        if ctrl is None:
+            return
+        version, guest_ip, guest_port, peer_ip, ctrl_port = ctrl_key
+        self._send_tcp(
+            version,
+            ctrl["src_mac"],
+            peer_ip,
+            guest_ip,
+            ctrl_port,
+            guest_port,
+            ctrl["snd_nxt"],
+            ctrl["rcv_nxt"],
+            0x19,  # PSH | ACK | FIN
+            msg,
+        )
+
+    def _start_client_probe(
+        self, ctrl_key: tuple, guest_mac: bytes, guest_ip: bytes, line: str
+    ) -> None:
+        parts = line.strip().split()
+        if len(parts) == 2 and parts[0] == "PROBE_HTTP":
+            mode = "http"
+            target_port = int(parts[1])
+            user = ""
+            pw = ""
+        elif len(parts) == 4 and parts[0] == "PROBE_RLOGIN":
+            mode = "rlogin"
+            target_port = int(parts[1])
+            user = parts[2]
+            pw = parts[3]
+        else:
+            self._finish_ctrl_probe(ctrl_key, b"EXT_BAD_CMD\n")
+            return
+        cli_port = self._next_cli_port
+        self._next_cli_port += 1
+        iss = self._next_iss
+        self._next_iss = (self._next_iss + 0x10000) & 0xFFFFFFFF
+        cli_key = (4, guest_ip, target_port, PEER_IPV4, cli_port)
+        self._client_tcp[cli_key] = {
+            "ctrl_key": ctrl_key,
+            "src_mac": guest_mac,
+            "mode": mode,
+            "user": user,
+            "pw": pw,
+            "state": "SYN_SENT",
+            "step": 0,
+            "snd_nxt": (iss + 1) & 0xFFFFFFFF,
+            "rcv_nxt": 0,
+            "rx": bytearray(),
+            "fin_sent": False,
+        }
+        self._send_tcp(
+            4, guest_mac, PEER_IPV4, guest_ip, cli_port, target_port, iss, 0, 0x02
+        )
+
+    def _client_send(self, cli_key: tuple, c: dict, payload: bytes, fin: bool = False) -> None:
+        _, guest_ip, target_port, peer_ip, cli_port = cli_key
+        flags = 0x18 if payload else 0x10
+        if fin:
+            flags |= 0x01
+            c["fin_sent"] = True
+        self._send_tcp(
+            4,
+            c["src_mac"],
+            peer_ip,
+            guest_ip,
+            cli_port,
+            target_port,
+            c["snd_nxt"],
+            c["rcv_nxt"],
+            flags,
+            payload,
+        )
+        c["snd_nxt"] = (c["snd_nxt"] + len(payload) + (1 if fin else 0)) & 0xFFFFFFFF
+
+    def _handle_client_tcp(
+        self,
+        cli_key: tuple,
+        seq: int,
+        ack: int,
+        flags: int,
+        data: bytes,
+    ) -> None:
+        c = self._client_tcp.get(cli_key)
+        if c is None:
+            return
+        if (flags & 0x04) != 0:
+            self._client_tcp.pop(cli_key, None)
+            self._finish_ctrl_probe(c["ctrl_key"], b"EXT_RST\n")
+            return
+        if c["state"] == "SYN_SENT":
+            if (flags & 0x12) == 0x12 and ack == c["snd_nxt"]:
+                c["rcv_nxt"] = (seq + 1) & 0xFFFFFFFF
+                c["state"] = "ESTAB"
+                if c["mode"] == "http":
+                    req1 = (
+                        b"GET /out.txt HTTP/1.1\r\n"
+                        b"Host: 10.0.2.16\r\n"
+                        b"Connection: keep-alive\r\n\r\n"
+                    )
+                    self._client_send(cli_key, c, req1)
+                else:
+                    self._client_send(cli_key, c, b"")
+            return
+        if data:
+            if seq == c["rcv_nxt"]:
+                c["rcv_nxt"] = (c["rcv_nxt"] + len(data)) & 0xFFFFFFFF
+                c["rx"].extend(data)
+            self._client_send(cli_key, c, b"")
+
+        rx_bytes = bytes(c["rx"])
+        if c["mode"] == "http":
+            if c["step"] == 0 and b"HTTP/1.1 200 OK" in rx_bytes and b"ALPHA PERSISTED" in rx_bytes:
+                c["rx"].clear()
+                c["step"] = 1
+                req2 = (
+                    b"GET /../etc/shadow HTTP/1.1\r\n"
+                    b"Host: 10.0.2.16\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+                self._client_send(cli_key, c, req2)
+            elif c["step"] == 1 and b"HTTP/1.1 403 Forbidden" in rx_bytes:
+                c["step"] = 2
+        elif c["mode"] == "rlogin":
+            if c["step"] == 0 and b"login: " in rx_bytes:
+                c["rx"].clear()
+                c["step"] = 1
+                self._client_send(cli_key, c, (c["user"] + "\r\n").encode("ascii"))
+            elif c["step"] == 1 and b"Password: " in rx_bytes:
+                c["rx"].clear()
+                c["step"] = 2
+                self._client_send(cli_key, c, b"wrongpw\r\n")
+            elif c["step"] == 2 and b"Login incorrect" in rx_bytes and b"login: " in rx_bytes:
+                c["rx"].clear()
+                c["step"] = 3
+                self._client_send(
+                    cli_key, c, b"\xff\xfb\x01" + (c["user"] + "\r\n").encode("ascii")
+                )
+            elif c["step"] == 3 and b"Password: " in rx_bytes:
+                c["rx"].clear()
+                c["step"] = 4
+                self._client_send(cli_key, c, (c["pw"] + "\r\n").encode("ascii"))
+            elif c["step"] == 4 and b"$ " in rx_bytes:
+                c["rx"].clear()
+                c["step"] = 5
+                self._client_send(cli_key, c, b"id -un; tty; uname -s; exit\r\n")
+
+        if (flags & 0x01) != 0:
+            c["rcv_nxt"] = (c["rcv_nxt"] + 1) & 0xFFFFFFFF
+            self._client_send(cli_key, c, b"", fin=not c["fin_sent"])
+            self._client_tcp.pop(cli_key, None)
+            if c["mode"] == "http" and c["step"] == 2:
+                self._finish_ctrl_probe(c["ctrl_key"], b"EXT_HTTP_OK\n")
+            elif (
+                c["mode"] == "rlogin"
+                and c["step"] == 5
+                and c["user"].encode("ascii") in rx_bytes
+                and b"/dev/pts/" in rx_bytes
+                and b"micros" in rx_bytes
+            ):
+                self._finish_ctrl_probe(c["ctrl_key"], b"EXT_RLOGIN_OK\n")
+            else:
+                self._finish_ctrl_probe(
+                    c["ctrl_key"], f"EXT_FAIL step={c['step']}\n".encode("ascii")
+                )
+
     def _handle_tcp(
         self,
         version: int,
@@ -362,7 +532,12 @@ class VirtioNetPeer:
         listen_port = 8080 if version == 4 else 8081
         key = (version, src_ip, sport, dst_ip, dport)
 
-        if dport not in (listen_port, 80):
+        if key in self._client_tcp:
+            self._handle_client_tcp(key, seq, ack, flags, data)
+            return
+
+        allowed_ports = (listen_port, 80, 8082) if version == 4 else (listen_port, 80)
+        if dport not in allowed_ports:
             if (flags & 0x04) == 0:
                 rst_ack = (seq + len(data) + (1 if (flags & 0x03) else 0)) & 0xFFFFFFFF
                 self._send_tcp(
@@ -379,10 +554,12 @@ class VirtioNetPeer:
             self._next_iss = (self._next_iss + 0x10000) & 0xFFFFFFFF
             rcv_nxt = (seq + 1) & 0xFFFFFFFF
             self._tcp[key] = {
+                "src_mac": src_mac,
                 "snd_nxt": (iss + 1) & 0xFFFFFFFF,
                 "rcv_nxt": rcv_nxt,
                 "http_buf": bytearray(),
                 "http_sent": False,
+                "probe_started": False,
             }
             self._send_tcp(
                 version, src_mac, dst_ip, src_ip, dport, sport, iss, rcv_nxt, 0x12
@@ -396,7 +573,24 @@ class VirtioNetPeer:
         if data:
             if seq == conn["rcv_nxt"]:
                 conn["rcv_nxt"] = (conn["rcv_nxt"] + len(data)) & 0xFFFFFFFF
-                if dport == 80:
+                if dport == 8082:
+                    conn["http_buf"].extend(data)
+                    self._send_tcp(
+                        version,
+                        src_mac,
+                        dst_ip,
+                        src_ip,
+                        dport,
+                        sport,
+                        conn["snd_nxt"],
+                        conn["rcv_nxt"],
+                        0x10,
+                    )
+                    if not conn["probe_started"] and b"\n" in conn["http_buf"]:
+                        conn["probe_started"] = True
+                        line = bytes(conn["http_buf"]).decode("ascii", errors="replace")
+                        self._start_client_probe(key, src_mac, src_ip, line)
+                elif dport == 80:
                     conn["http_buf"].extend(data)
                     if not conn["http_sent"] and (
                         b"\r\n\r\n" in conn["http_buf"] or b"\n\n" in conn["http_buf"]
@@ -479,6 +673,19 @@ class VirtioNetPeer:
                 )
         if (flags & 0x01) != 0:
             conn["rcv_nxt"] = (conn["rcv_nxt"] + 1) & 0xFFFFFFFF
+            if dport == 8082:
+                self._send_tcp(
+                    version,
+                    src_mac,
+                    dst_ip,
+                    src_ip,
+                    dport,
+                    sport,
+                    conn["snd_nxt"],
+                    conn["rcv_nxt"],
+                    0x10,
+                )
+                return
             fin_flags = 0x10 if conn.get("http_sent") else 0x11
             self._send_tcp(
                 version,

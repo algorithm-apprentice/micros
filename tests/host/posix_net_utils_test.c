@@ -8,14 +8,23 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#if defined(__has_include)
+#if __has_include(<crypt.h>)
+#include <crypt.h>
+#endif
+#endif
 
 #define CHECK(cond)                                                                      \
     do {                                                                                 \
@@ -574,6 +583,501 @@ static int test_live_loopback_applets(const char *dir)
     return 0;
 }
 
+static int test_daemon_cores(void)
+{
+    char clean[512];
+    CHECK(nu_httpd_decode_clean_path("/a/b/c.txt?x=1#top", clean, sizeof(clean)) == 0
+          && strcmp(clean, "/a/b/c.txt") == 0);
+    CHECK(nu_httpd_decode_clean_path("/hello%20world//./sub/", clean, sizeof(clean)) == 0
+          && strcmp(clean, "/hello world/sub") == 0);
+    CHECK(nu_httpd_decode_clean_path("/", clean, sizeof(clean)) == 0 && strcmp(clean, "/") == 0);
+    CHECK(nu_httpd_decode_clean_path("/../etc/shadow", clean, sizeof(clean)) == 403);
+    CHECK(nu_httpd_decode_clean_path("/a/%2e%2e/b", clean, sizeof(clean)) == 403);
+    CHECK(nu_httpd_decode_clean_path("/a\\b", clean, sizeof(clean)) == 403);
+    CHECK(nu_httpd_decode_clean_path("/a%00b", clean, sizeof(clean)) == 400);
+    CHECK(nu_httpd_decode_clean_path("/a%ZZ", clean, sizeof(clean)) == 400);
+    CHECK(nu_httpd_decode_clean_path("relative", clean, sizeof(clean)) == 400);
+
+    struct nu_httpd_req req;
+    const char *r1 = "GET /index.html HTTP/1.1\r\nHost: example\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r1, strlen(r1), &req) == 0
+          && strcmp(req.method, "GET") == 0 && strcmp(req.path, "/index.html") == 0
+          && req.keep_alive && req.has_host && !req.has_range);
+
+    const char *r_nohost = "GET / HTTP/1.1\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_nohost, strlen(r_nohost), &req) == 400);
+
+    const char *r_10 = "HEAD /f.txt HTTP/1.0\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_10, strlen(r_10), &req) == 0
+          && strcmp(req.method, "HEAD") == 0 && !req.keep_alive);
+
+    const char *r_post = "POST /f.txt HTTP/1.1\r\nHost: x\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_post, strlen(r_post), &req) == 405);
+
+    const char *r_unk = "FOOBAR / HTTP/1.1\r\nHost: x\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_unk, strlen(r_unk), &req) == 501);
+
+    const char *r_rng = "GET /f.txt HTTP/1.1\r\nHost: x\r\nRange: bytes=2-5\r\nIf-None-Match: \"abc\"\r\nConnection: close\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_rng, strlen(r_rng), &req) == 0
+          && !req.keep_alive && req.has_range && req.range_start == 2U && req.range_end == 5U
+          && strcmp(req.if_none_match, "\"abc\"") == 0);
+    uint64_t roff = 0U, rlen = 0U;
+    CHECK(nu_httpd_resolve_range(&req, 10U, &roff, &rlen) == 206 && roff == 2U && rlen == 4U);
+    CHECK(nu_httpd_resolve_range(&req, 2U, &roff, &rlen) == 416);
+
+    const char *r_suf = "GET /f.txt HTTP/1.1\r\nHost: x\r\nRange: bytes=-4\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_suf, strlen(r_suf), &req) == 0 && req.range_suffix);
+    CHECK(nu_httpd_resolve_range(&req, 10U, &roff, &rlen) == 206 && roff == 6U && rlen == 4U);
+
+    /* UINT64_MAX explicit start must NOT collide with suffix range sentinel */
+    const char *r_u64max = "GET /f.txt HTTP/1.1\r\nHost: x\r\nRange: bytes=18446744073709551615-\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_u64max, strlen(r_u64max), &req) == 0 && !req.range_suffix);
+    CHECK(nu_httpd_resolve_range(&req, 16U, &roff, &rlen) == 416);
+    const char *r_u64eq = "GET /f.txt HTTP/1.1\r\nHost: x\r\nRange: bytes=18446744073709551615-18446744073709551615\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_u64eq, strlen(r_u64eq), &req) == 0 && !req.range_suffix);
+    CHECK(nu_httpd_resolve_range(&req, 16U, &roff, &rlen) == 416);
+
+    /* Request smuggling / framing hardening on GET/HEAD */
+    const char *r_cl = "GET /f.txt HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_cl, strlen(r_cl), &req) == 400);
+    const char *r_cl0 = "GET /f.txt HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_cl0, strlen(r_cl0), &req) == 0);
+    const char *r_te = "GET /f.txt HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_te, strlen(r_te), &req) == 400);
+    const char *r_badhdr = "GET /f.txt HTTP/1.1\r\nBad Name: x\r\nHost: x\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_badhdr, strlen(r_badhdr), &req) == 400);
+    const char r_nul[] = "GET /f.txt\0/bad HTTP/1.1\r\nHost: x\r\n\r\n";
+    CHECK(nu_httpd_parse_request(r_nul, sizeof(r_nul) - 1U, &req) == 400);
+
+    CHECK(strstr(nu_httpd_mime_type("/a/b.html"), "text/html") != NULL);
+    CHECK(strstr(nu_httpd_mime_type("/a/b.json"), "application/json") != NULL);
+    CHECK(strstr(nu_httpd_mime_type("/a/b.c"), "text/plain") != NULL);
+    CHECK(strstr(nu_httpd_mime_type("/a/bin"), "application/octet-stream") != NULL);
+
+    /* Telnet RFC 854 IAC + CRLF / CR-NUL / split-packet / escaped IAC-IAC inside SB filtering */
+    struct nu_telnet_filter tf;
+    nu_telnet_filter_init(&tf);
+    uint8_t raw1[] = {0xff, 0xfb, 0x01, 'a', 'l', 'i', 'c', 'e', '\r'};
+    uint8_t raw2[] = {'\n', 0xff, 0xfa, 0x18, 0xff, 0xff, 0xf0, 'X', 0xff, 0xf0, 'p', 'w', '\r', 0x00, 0xff, 0xff, 'Z'};
+    uint8_t out[64];
+    size_t n1 = nu_telnet_filter_feed(&tf, raw1, sizeof(raw1), out, sizeof(out));
+    size_t n2 = nu_telnet_filter_feed(&tf, raw2, sizeof(raw2), out + n1, sizeof(out) - n1);
+    CHECK(tf.saw_iac && n1 == 6U && memcmp(out, "alice\n", 6U) == 0);
+    CHECK(n2 == 5U && out[6] == 'p' && out[7] == 'w' && out[8] == '\n'
+          && out[9] == 0xffU && out[10] == 'Z');
+
+    CHECK(nu_ct_eq("abc", "abc") && !nu_ct_eq("abc", "abd") && !nu_ct_eq("abc", "ab"));
+    char sec[16] = "secret";
+    nu_zero_mem(sec, sizeof(sec));
+    CHECK(sec[0] == 0 && sec[5] == 0);
+    return 0;
+}
+
+static int tcp_connect_loopback(int port)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = htons((uint16_t)port);
+    if (connect(fd, (const struct sockaddr *)&sa, sizeof(sa)) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static bool tcp_send_all(int fd, const void *buf, size_t len)
+{
+    size_t sent = 0U;
+    while (sent < len) {
+        ssize_t w = send(fd, (const uint8_t *)buf + sent, len - sent, 0);
+        if (w <= 0) {
+            if (w < 0 && errno == EINTR) continue;
+            return false;
+        }
+        sent += (size_t)w;
+    }
+    return true;
+}
+
+static ssize_t tcp_recv_until(int fd, char *buf, size_t cap, const char *needle, int timeout_ms)
+{
+    size_t pos = 0U;
+    uint64_t deadline = monotonic_ms() + (uint64_t)timeout_ms;
+
+    buf[0] = '\0';
+    while (pos + 1U < cap) {
+        if (needle != NULL && strstr(buf, needle) != NULL) {
+            return (ssize_t)pos;
+        }
+        uint64_t now = monotonic_ms();
+        if (now >= deadline) break;
+        struct pollfd pfd = {.fd = fd, .events = POLLIN, .revents = 0};
+        int pr = poll(&pfd, 1U, (int)(deadline - now));
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (pr == 0) break;
+        ssize_t n = recv(fd, buf + pos, cap - 1U - pos, 0);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (n == 0) break;
+        pos += (size_t)n;
+        buf[pos] = '\0';
+    }
+    return (ssize_t)pos;
+}
+
+static pid_t spawn_daemon_and_get_port(
+    int (*fn)(int, char **),
+    int argc,
+    char **argv,
+    int *port_out
+)
+{
+    int pfd[2];
+    if (pipe(pfd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(pfd[0]);
+        close(pfd[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        close(pfd[0]);
+        (void)dup2(pfd[1], STDOUT_FILENO);
+        close(pfd[1]);
+        _exit(fn(argc, argv));
+    }
+    close(pfd[1]);
+    char line[256];
+    size_t pos = 0U;
+    while (pos + 1U < sizeof(line)) {
+        ssize_t r = read(pfd[0], line + pos, 1U);
+        if (r <= 0) break;
+        if (line[pos] == '\n') {
+            line[pos] = '\0';
+            break;
+        }
+        ++pos;
+    }
+    line[pos] = '\0';
+    close(pfd[0]);
+    const char *lp = strstr(line, "listening ");
+    if (lp == NULL) return -1;
+    const char *col = strrchr(lp, ':');
+    if (col == NULL) return -1;
+    *port_out = atoi(col + 1);
+    return *port_out > 0 ? pid : -1;
+}
+
+static bool write_text_file(const char *path, const char *text)
+{
+    FILE *fp = fopen(path, "wb");
+    if (fp == NULL) return false;
+    bool ok = fwrite(text, 1U, strlen(text), fp) == strlen(text);
+    if (fclose(fp) != 0) ok = false;
+    return ok;
+}
+
+static int test_live_httpd(const char *dir)
+{
+    char docroot[256], sub[300], listdir[300], f1[300], f2[300], f3[300], f4[300], sym[300], pidf[300];
+    snprintf(docroot, sizeof(docroot), "%s/www", dir);
+    snprintf(sub, sizeof(sub), "%s/sub", docroot);
+    snprintf(listdir, sizeof(listdir), "%s/list", docroot);
+    snprintf(f1, sizeof(f1), "%s/hello.txt", docroot);
+    snprintf(f2, sizeof(f2), "%s/index.html", sub);
+    snprintf(f3, sizeof(f3), "%s/a.txt", listdir);
+    snprintf(f4, sizeof(f4), "%s/b<1>.txt", listdir);
+    snprintf(sym, sizeof(sym), "%s/escape", docroot);
+    snprintf(pidf, sizeof(pidf), "%s/httpd.pid", dir);
+
+    CHECK(mkdir(docroot, 0755) == 0 && mkdir(sub, 0755) == 0 && mkdir(listdir, 0755) == 0);
+    CHECK(write_text_file(f1, "0123456789ABCDEF"));
+    CHECK(write_text_file(f2, "<h1>sub-index</h1>"));
+    CHECK(write_text_file(f3, "a"));
+    CHECK(write_text_file(f4, "b"));
+    CHECK(symlink("/etc/passwd", sym) == 0);
+
+    char *hargs[] = {"httpd", "-b", "127.0.0.1", "-p", "0", "-d", docroot, "-P", pidf, NULL};
+    int port = 0;
+    pid_t pid = spawn_daemon_and_get_port(nu_cmd_httpd, 9, hargs, &port);
+    CHECK(pid > 0 && port > 0);
+    struct stat pst;
+    CHECK(stat(pidf, &pst) == 0);
+
+    /* Open two concurrent clients to prove non-blocking multiplexing */
+    int c1 = tcp_connect_loopback(port);
+    int c2 = tcp_connect_loopback(port);
+    CHECK(c1 >= 0 && c2 >= 0);
+
+    /* Conn 1: keep-alive GET /hello.txt */
+    const char *req1 = "GET /hello.txt HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    CHECK(tcp_send_all(c1, req1, strlen(req1)));
+    char buf[2048];
+    CHECK(tcp_recv_until(c1, buf, sizeof(buf), "0123456789ABCDEF", 3000) > 0);
+    CHECK(strstr(buf, "HTTP/1.1 200 OK") != NULL && strstr(buf, "ETag: \"") != NULL);
+    const char *etp = strstr(buf, "ETag: ");
+    const char *ete = etp != NULL ? strstr(etp, "\r\n") : NULL;
+    CHECK(etp != NULL && ete != NULL);
+    char etag[64];
+    size_t elen = (size_t)(ete - (etp + 6));
+    CHECK(elen < sizeof(etag));
+    memcpy(etag, etp + 6, elen);
+    etag[elen] = '\0';
+
+    /* Conn 2 interleaved while Conn 1 stays open: HEAD /hello.txt + Connection: close */
+    const char *req2 = "HEAD /hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    CHECK(tcp_send_all(c2, req2, strlen(req2)));
+    CHECK(tcp_recv_until(c2, buf, sizeof(buf), NULL, 3000) > 0);
+    CHECK(strstr(buf, "HTTP/1.1 200 OK") != NULL
+          && strstr(buf, "Content-Length: 16\r\n") != NULL
+          && strstr(buf, "0123456789ABCDEF") == NULL);
+    close(c2);
+
+    /* Conn 1 reused: If-None-Match -> 304, Range -> 206, bad Range -> 416 */
+    char req_inm[256];
+    snprintf(req_inm, sizeof(req_inm),
+             "GET /hello.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: %s\r\n\r\n", etag);
+    CHECK(tcp_send_all(c1, req_inm, strlen(req_inm)));
+    CHECK(tcp_recv_until(c1, buf, sizeof(buf), "\r\n\r\n", 3000) > 0);
+    CHECK(strstr(buf, "HTTP/1.1 304 Not Modified") != NULL);
+
+    const char *req_rng = "GET /hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=4-9\r\n\r\n";
+    CHECK(tcp_send_all(c1, req_rng, strlen(req_rng)));
+    CHECK(tcp_recv_until(c1, buf, sizeof(buf), "456789", 3000) > 0);
+    CHECK(strstr(buf, "HTTP/1.1 206 Partial Content") != NULL
+          && strstr(buf, "Content-Range: bytes 4-9/16") != NULL);
+
+    const char *req_416 = "GET /hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=99-\r\nConnection: close\r\n\r\n";
+    CHECK(tcp_send_all(c1, req_416, strlen(req_416)));
+    CHECK(tcp_recv_until(c1, buf, sizeof(buf), NULL, 3000) > 0);
+    CHECK(strstr(buf, "HTTP/1.1 416 Range Not Satisfiable") != NULL);
+    close(c1);
+
+    /* Subdirectory index, HTML-escaped listing, traversal 403, symlink escape 403, 404, 405 */
+    const struct {
+        const char *req;
+        const char *expect1;
+        const char *expect2;
+    } cases[] = {
+        {"GET /sub HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "200 OK", "<h1>sub-index</h1>"},
+        {"GET /list HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "200 OK", "b&lt;1&gt;.txt"},
+        {"GET /../etc/passwd HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "403 Forbidden", NULL},
+        {"GET /escape HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "403 Forbidden", NULL},
+        {"GET /missing HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "404 Not Found", NULL},
+        {"POST /hello.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "405 Method Not Allowed", "Allow: GET, HEAD"},
+    };
+    for (size_t i = 0U; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        int fd = tcp_connect_loopback(port);
+        CHECK(fd >= 0);
+        CHECK(tcp_send_all(fd, cases[i].req, strlen(cases[i].req)));
+        CHECK(tcp_recv_until(fd, buf, sizeof(buf), NULL, 3000) > 0);
+        CHECK(strstr(buf, cases[i].expect1) != NULL);
+        if (cases[i].expect2 != NULL) {
+            CHECK(strstr(buf, cases[i].expect2) != NULL);
+        }
+        close(fd);
+    }
+
+    /* HEAD error response on keep-alive MUST transmit zero body, preserving framing for next request */
+    {
+        int hka = tcp_connect_loopback(port);
+        CHECK(hka >= 0);
+        const char *pipe_req =
+            "HEAD /missing HTTP/1.1\r\nHost: localhost\r\n\r\n"
+            "GET /hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        CHECK(tcp_send_all(hka, pipe_req, strlen(pipe_req)));
+        CHECK(tcp_recv_until(hka, buf, sizeof(buf), NULL, 3000) > 0);
+        const char *p404 = strstr(buf, "HTTP/1.1 404 Not Found");
+        const char *p200 = strstr(buf, "HTTP/1.1 200 OK");
+        CHECK(p404 != NULL && p200 != NULL && p200 > p404
+              && strstr(buf, "\r\n\r\nHTTP/1.1 200 OK") != NULL
+              && strstr(p200, "0123456789ABCDEF") != NULL);
+        close(hka);
+    }
+
+    /* Mixed \n\n followed by \r\n\r\n pipelined requests must both be served */
+    {
+        int pmix = tcp_connect_loopback(port);
+        CHECK(pmix >= 0);
+        const char *mix_req =
+            "GET /sub HTTP/1.1\nHost: localhost\n\n"
+            "GET /hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        CHECK(tcp_send_all(pmix, mix_req, strlen(mix_req)));
+        CHECK(tcp_recv_until(pmix, buf, sizeof(buf), NULL, 3000) > 0);
+        CHECK(strstr(buf, "<h1>sub-index</h1>") != NULL
+              && strstr(buf, "0123456789ABCDEF") != NULL);
+        close(pmix);
+    }
+
+    /* End-to-end httpget client -> our httpd */
+    char url[128], out[256];
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/hello.txt", port);
+    char *hg[] = {"httpget", url, NULL};
+    CHECK(run_applet_io(nu_cmd_httpget, 2, hg, NULL, out, sizeof(out)) == 0);
+    CHECK(strcmp(out, "0123456789ABCDEF") == 0);
+
+    CHECK(kill(pid, SIGTERM) == 0);
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    CHECK(stat(pidf, &pst) != 0);
+
+    (void)unlink(sym);
+    (void)unlink(f4);
+    (void)unlink(f3);
+    (void)unlink(f2);
+    (void)unlink(f1);
+    (void)rmdir(listdir);
+    (void)rmdir(sub);
+    (void)rmdir(docroot);
+    return 0;
+}
+
+static int test_live_rlogind(const char *dir)
+{
+    char adir[256], pwf[300], spf[300], grf[300], pidf[300];
+    snprintf(adir, sizeof(adir), "%s/etc", dir);
+    snprintf(pwf, sizeof(pwf), "%s/passwd", adir);
+    snprintf(spf, sizeof(spf), "%s/shadow", adir);
+    snprintf(grf, sizeof(grf), "%s/group", adir);
+    snprintf(pidf, sizeof(pidf), "%s/rlogind.pid", dir);
+    CHECK(mkdir(adir, 0755) == 0);
+
+    char *h = crypt("s3cr3t!", "$5$testsalt$");
+    CHECK(h != NULL && h[0] == '$');
+    char hash_copy[128];
+    snprintf(hash_copy, sizeof(hash_copy), "%s", h);
+
+    char content[512];
+    snprintf(
+        content, sizeof(content),
+        "tester:x:%u:%u:Test:%s:/bin/sh\n"
+        "locked:x:%u:%u:Locked:%s:/bin/sh\n",
+        (unsigned)geteuid(), (unsigned)getegid(), dir,
+        (unsigned)geteuid(), (unsigned)getegid(), dir
+    );
+    CHECK(write_text_file(pwf, content));
+    snprintf(content, sizeof(content), "tester:%s:::::::\nlocked:!%s:::::::\n", hash_copy, hash_copy);
+    CHECK(write_text_file(spf, content));
+    snprintf(content, sizeof(content), "grp:x:%u:tester\n", (unsigned)getegid());
+    CHECK(write_text_file(grf, content));
+
+    char *rargs[] = {"rlogind", "-b", "127.0.0.1", "-p", "0", "-A", adir, "-P", pidf, NULL};
+    int port = 0;
+    pid_t pid = spawn_daemon_and_get_port(nu_cmd_rlogind, 9, rargs, &port);
+    CHECK(pid > 0 && port > 0);
+    struct stat pst;
+    CHECK(stat(pidf, &pst) == 0);
+
+    /* A. Interactive: locked user rejected, Telnet IAC + bad pw rejected, valid login -> real PTY shell */
+    int fd = tcp_connect_loopback(port);
+    CHECK(fd >= 0);
+    char buf[2048];
+    CHECK(tcp_recv_until(fd, buf, sizeof(buf), "login: ", 3000) > 0);
+
+    CHECK(tcp_send_all(fd, "locked\r\n", 8U));
+    CHECK(tcp_recv_until(fd, buf, sizeof(buf), "Password: ", 3000) > 0);
+    CHECK(tcp_send_all(fd, "s3cr3t!\r\n", 9U));
+    CHECK(tcp_recv_until(fd, buf, sizeof(buf), "login: ", 3000) > 0);
+    CHECK(strstr(buf, "Login incorrect") != NULL);
+
+    uint8_t iac_user[] = {0xff, 0xfb, 0x01, 't', 'e', 's', 't', 'e', 'r', '\r', '\n'};
+    CHECK(tcp_send_all(fd, iac_user, sizeof(iac_user)));
+    CHECK(tcp_recv_until(fd, buf, sizeof(buf), "Password: ", 3000) > 0);
+    CHECK(tcp_send_all(fd, "wrongpw\r\n", 9U));
+    CHECK(tcp_recv_until(fd, buf, sizeof(buf), "login: ", 3000) > 0);
+    CHECK(strstr(buf, "Login incorrect") != NULL);
+
+    CHECK(tcp_send_all(fd, "tester\r\n", 8U));
+    CHECK(tcp_recv_until(fd, buf, sizeof(buf), "Password: ", 3000) > 0);
+    CHECK(tcp_send_all(fd, "s3cr3t!\r\n", 9U));
+    const char *cmds = "echo RLOG_PTY_OK; tty; pwd; exit\n";
+    CHECK(tcp_send_all(fd, cmds, strlen(cmds)));
+    CHECK(tcp_recv_until(fd, buf, sizeof(buf), NULL, 4000) > 0);
+    CHECK(strstr(buf, "RLOG_PTY_OK") != NULL
+          && strstr(buf, "/dev/pts/") != NULL
+          && strstr(buf, dir) != NULL);
+    close(fd);
+
+    /* B. Concurrent pipelined nc-style sessions over two simultaneous PTYs */
+    int s1 = tcp_connect_loopback(port);
+    int s2 = tcp_connect_loopback(port);
+    CHECK(s1 >= 0 && s2 >= 0);
+    const char *p1 = "tester\ns3cr3t!\necho SESS_ONE; exit\n";
+    const char *p2 = "tester\ns3cr3t!\necho SESS_TWO; exit\n";
+    CHECK(tcp_send_all(s1, p1, strlen(p1)));
+    CHECK(tcp_send_all(s2, p2, strlen(p2)));
+    (void)shutdown(s1, SHUT_WR);
+    (void)shutdown(s2, SHUT_WR);
+    CHECK(tcp_recv_until(s1, buf, sizeof(buf), NULL, 4000) > 0 && strstr(buf, "SESS_ONE") != NULL);
+    CHECK(tcp_recv_until(s2, buf, sizeof(buf), NULL, 4000) > 0 && strstr(buf, "SESS_TWO") != NULL);
+    close(s1);
+    close(s2);
+
+    /* C. Overlong username rejected (not silently truncated) */
+    {
+        int ofd = tcp_connect_loopback(port);
+        CHECK(ofd >= 0);
+        CHECK(tcp_recv_until(ofd, buf, sizeof(buf), "login: ", 3000) > 0);
+        char over[80];
+        memcpy(over, "tester", 6U);
+        memset(over + 6U, 'x', 66U);
+        over[72] = '\r';
+        over[73] = '\n';
+        CHECK(tcp_send_all(ofd, over, 74U));
+        CHECK(tcp_recv_until(ofd, buf, sizeof(buf), "Password: ", 3000) > 0);
+        CHECK(tcp_send_all(ofd, "s3cr3t!\r\n", 9U));
+        CHECK(tcp_recv_until(ofd, buf, sizeof(buf), "login: ", 3000) > 0);
+        CHECK(strstr(buf, "Login incorrect") != NULL);
+        close(ofd);
+    }
+
+    /* D. Five sequential abrupt client disconnects in RLOG_RELAY must not leak the 4 session slots */
+    for (int i = 0; i < 5; ++i) {
+        int afd = tcp_connect_loopback(port);
+        CHECK(afd >= 0);
+        CHECK(tcp_recv_until(afd, buf, sizeof(buf), "login: ", 3000) > 0);
+        CHECK(tcp_send_all(afd, "tester\ns3cr3t!\necho ABRUPT_READY\n", 33U));
+        CHECK(tcp_recv_until(afd, buf, sizeof(buf), "ABRUPT_READY", 3000) > 0);
+        close(afd); /* Abrupt disconnect without typing exit */
+    }
+    {
+        int okfd = tcp_connect_loopback(port);
+        CHECK(okfd >= 0);
+        CHECK(tcp_send_all(okfd, "tester\ns3cr3t!\necho AFTER_ABRUPT_OK; exit\n", 42U));
+        (void)shutdown(okfd, SHUT_WR);
+        CHECK(tcp_recv_until(okfd, buf, sizeof(buf), NULL, 4000) > 0
+              && strstr(buf, "AFTER_ABRUPT_OK") != NULL);
+        close(okfd);
+    }
+
+    /* E. SIGHUP-ignoring child must not wedge daemon SIGTERM shutdown */
+    int hupfd = tcp_connect_loopback(port);
+    CHECK(hupfd >= 0);
+    CHECK(tcp_send_all(hupfd, "tester\ns3cr3t!\ntrap '' HUP; echo HUP_ARMED; sleep 30\n", 52U));
+    CHECK(tcp_recv_until(hupfd, buf, sizeof(buf), "HUP_ARMED", 3000) > 0);
+
+    CHECK(kill(pid, SIGTERM) == 0);
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    close(hupfd);
+    CHECK(stat(pidf, &pst) != 0);
+
+    (void)unlink(grf);
+    (void)unlink(spf);
+    (void)unlink(pwf);
+    (void)rmdir(adir);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_nu_XXXXXX";
@@ -582,7 +1086,10 @@ int main(void)
 
     CHECK(dir != NULL);
     if (test_protocol_cores() != 0) rc = 1;
+    else if (test_daemon_cores() != 0) rc = 1;
     else if (test_live_loopback_applets(dir) != 0) rc = 1;
+    else if (test_live_httpd(dir) != 0) rc = 1;
+    else if (test_live_rlogind(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) return 1;
     printf("posix_net_utils_test: PASS\n");

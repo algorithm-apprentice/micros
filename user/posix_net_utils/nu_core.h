@@ -79,5 +79,62 @@ int nu_cmd_ping(int argc, char **argv);
 int nu_cmd_host(int argc, char **argv);
 int nu_cmd_nc(int argc, char **argv);
 int nu_cmd_httpget(int argc, char **argv);
+int nu_cmd_httpd(int argc, char **argv);
+int nu_cmd_rlogind(int argc, char **argv);
+
+/* Shared constant-time comparison and secure buffer wipe */
+bool nu_ct_eq(const char *a, const char *b);
+void nu_zero_mem(void *p, size_t n);
+
+/* Pure testable httpd helpers */
+struct nu_httpd_req {
+    char method[16];
+    char raw_target[512];
+    char path[512];
+    char if_none_match[64];
+    int http_minor;
+    bool has_host;
+    bool keep_alive;
+    bool has_range;
+    bool has_range_end;
+    bool range_suffix;
+    bool range_invalid;
+    uint64_t range_start;
+    uint64_t range_end;
+};
+
+int nu_httpd_decode_clean_path(const char *raw_target, char *out, size_t out_cap);
+int nu_httpd_parse_request(const char *hdr, size_t len, struct nu_httpd_req *out);
+const char *nu_httpd_mime_type(const char *path);
+int nu_httpd_resolve_range(
+    const struct nu_httpd_req *req,
+    uint64_t file_size,
+    uint64_t *off_out,
+    uint64_t *len_out
+);
+
+/* Pure testable Telnet RFC 854 IAC + CRLF filter */
+enum nu_telnet_state {
+    NU_TEL_DATA = 0,
+    NU_TEL_IAC,
+    NU_TEL_OPT,
+    NU_TEL_SB,
+    NU_TEL_SB_IAC
+};
+
+struct nu_telnet_filter {
+    enum nu_telnet_state state;
+    bool saw_cr;
+    bool saw_iac;
+};
+
+void nu_telnet_filter_init(struct nu_telnet_filter *f);
+size_t nu_telnet_filter_feed(
+    struct nu_telnet_filter *f,
+    const uint8_t *in,
+    size_t in_len,
+    uint8_t *out,
+    size_t out_cap
+);
 
 #endif

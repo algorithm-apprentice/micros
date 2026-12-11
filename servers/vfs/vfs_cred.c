@@ -388,8 +388,36 @@ enum micros_vfs_core_error vfs_cred_handle_chown(
         return MICROS_VFS_CORE_OK;
     }
     if (by_fd) {
+        size_t open_slot;
+        struct micros_vfs_open_file *open_file = NULL;
         const struct micros_vfs_vnode *vnode = NULL;
 
+        result = vfs_resolve_descriptor(
+            state, process_slot, request->descriptor, &open_slot, &open_file
+        );
+        if (result != MICROS_VFS_RESULT_OK) {
+            vfs_prepare_result(request, result, action);
+            return MICROS_VFS_CORE_OK;
+        }
+        if (open_file->kind == MICROS_VFS_OBJECT_PTY_SLAVE) {
+            struct micros_vfs_pty *pty = &state->ptys[open_file->pty - 1];
+            uint32_t pnew_uid = req_uid == MICROS_CRED_NO_CHANGE ? pty->uid : req_uid;
+            uint32_t pnew_gid = req_gid == MICROS_CRED_NO_CHANGE ? pty->gid : req_gid;
+
+            if (
+                proc->euid != MICROS_CRED_UID_ROOT
+                && (proc->euid != pty->uid
+                    || pnew_uid != pty->uid
+                    || (pnew_gid != pty->gid && !vfs_cred_in_group(proc, pnew_gid, false)))
+            ) {
+                vfs_prepare_result(request, MICROS_VFS_RESULT_ACCESS, action);
+                return MICROS_VFS_CORE_OK;
+            }
+            pty->uid = pnew_uid;
+            pty->gid = pnew_gid;
+            vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+            return MICROS_VFS_CORE_OK;
+        }
         if (!cred_resolve_fd_vnode(state, process_slot, request->descriptor, &vnode, &result)) {
             vfs_prepare_result(request, result, action);
             return MICROS_VFS_CORE_OK;

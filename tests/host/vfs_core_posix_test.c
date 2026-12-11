@@ -5971,6 +5971,76 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
             }
         }
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pts_fd, MICROS_VFS_RESULT_OK));
+
+        /* Grant + unlock PTY 0, open /dev/pts/0, test root fchown(1000, 2000) and non-root rejection */
+        {
+            uint32_t slave_fd;
+            size_t p1_slot = p1 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_TTY_IOCTL);
+            req.descriptor = ptmx_fd;
+            req.command = MICROS_VFS_TTY_IOCTL_GRANTPT;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            req.command = MICROS_VFS_TTY_IOCTL_UNLOCKPT;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+            req = vfs_core_test_path_request(
+                context, MICROS_VFS_MESSAGE_OPEN, "/dev/pts/0", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0
+            );
+            CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            slave_fd = act.descriptor;
+
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHOWN);
+            req.descriptor = slave_fd;
+            req.command = 1000U;
+            req.argument = 2000U;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+            req.descriptor = slave_fd;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+                  && act.uid == 1000U && act.gid == 2000U);
+
+            context->state.processes[p1_slot].euid = 1000U;
+            context->state.processes[p1_slot].egid = 2000U;
+            context->state.processes[p1_slot].ngroups = 1U;
+            context->state.processes[p1_slot].groups[0] = 2500U;
+            /* Non-root owner UID change rejected */
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHOWN);
+            req.descriptor = slave_fd;
+            req.command = 1001U;
+            req.argument = 2000U;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+            /* Non-root owner GID change to foreign group rejected */
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHOWN);
+            req.descriptor = slave_fd;
+            req.command = MICROS_CRED_NO_CHANGE;
+            req.argument = 9999U;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+            /* Non-root owner GID change to supplementary member group succeeds with NO_CHANGE UID */
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHOWN);
+            req.descriptor = slave_fd;
+            req.command = MICROS_CRED_NO_CHANGE;
+            req.argument = 2500U;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
+            req.descriptor = slave_fd;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+                  && act.uid == 1000U && act.gid == 2500U);
+            /* Non-root non-owner rejected */
+            context->state.processes[p1_slot].euid = 1002U;
+            req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FCHOWN);
+            req.descriptor = slave_fd;
+            req.command = MICROS_CRED_NO_CHANGE;
+            req.argument = 2500U;
+            CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+            context->state.processes[p1_slot].euid = 0U;
+            context->state.processes[p1_slot].egid = 0U;
+            context->state.processes[p1_slot].ngroups = 0U;
+            context->state.processes[p1_slot].groups[0] = 0U;
+
+            CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, slave_fd, MICROS_VFS_RESULT_OK));
+        }
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, ptmx_fd, MICROS_VFS_RESULT_OK));
 
         /* Check /dev d_ino parity for ".." and "ptmx" */
