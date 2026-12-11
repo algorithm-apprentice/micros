@@ -440,6 +440,12 @@ bool vfs_spawn_descriptor_state_corruption_run(struct vfs_spawn_test_context *co
     context->state.spawn.child_endpoint = UINT32_C(0x00003008);
     EXPECT_TRUE(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
     context->state = context->snapshot;
+    context->state.spawn.descriptor_action_count ^= 1;
+    EXPECT_TRUE(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+    context->state = context->snapshot;
+    context->state.spawn.descriptor_actions[0].destination ^= 1;
+    EXPECT_TRUE(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+    context->state = context->snapshot;
     return true;
 }
 

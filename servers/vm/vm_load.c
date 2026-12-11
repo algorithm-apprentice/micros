@@ -811,19 +811,6 @@ enum micros_vm_core_error micros_vm_load_fill_scratch(
         );
     } else {
         if (
-            micros_application_stack_plan(
-                state->request_bytes,
-                state->transaction.request_size,
-                &stack_plan
-            ) != MICROS_APPLICATION_STACK_OK
-            || !vm_core_stack_plan_equal(
-                &stack_plan,
-                &state->transaction.stack_plan
-            )
-        ) {
-            return MICROS_VM_CORE_ERROR_INVARIANT;
-        }
-        if (
             micros_application_stack_build(
                 state->request_bytes,
                 state->transaction.request_size,

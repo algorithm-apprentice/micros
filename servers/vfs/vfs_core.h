@@ -276,7 +276,8 @@ struct micros_vfs_pending_operation {
 struct micros_vfs_spawn_transaction {
     enum micros_vfs_spawn_phase phase;
     bool trusted_init;
-    uint8_t reserved0[3];
+    uint8_t descriptor_action_count;
+    uint8_t reserved0[2];
     micros_endpoint_t parent_endpoint;
     uint32_t request_size;
     uint32_t executable_size;
@@ -292,6 +293,8 @@ struct micros_vfs_spawn_transaction {
     uint16_t child_working_directory_vnode;
     uint16_t child_descriptors[MICROS_VFS_DESCRIPTOR_CAPACITY];
     micros_endpoint_t child_endpoint;
+    struct micros_spawn_descriptor_action
+        descriptor_actions[MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY];
 };
 
 struct micros_vfs_pipe {
