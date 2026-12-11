@@ -38,12 +38,7 @@ static uint32_t sock_ipv4_resolve_dest(uint32_t ipv4_nbo)
 
 static void sock_copy_bytes(void *dst, const void *src, size_t n)
 {
-    uint8_t *d = dst;
-    const uint8_t *s = src;
-
-    for (size_t i = 0; i < n; ++i) {
-        d[i] = s[i];
-    }
+    vfs_copy_bytes(dst, src, n);
 }
 
 static bool sock_find_free(const struct micros_vfs_state *state, size_t *slot_out)

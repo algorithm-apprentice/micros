@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/runtime/memory.h"
 #include "lib/vfs/vfs_protocol.h"
 #include "micros/init_shell_bootstrap.h"
 
@@ -16,12 +17,7 @@ enum {
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static bool bytes_are_zero(const uint8_t *bytes, size_t size)

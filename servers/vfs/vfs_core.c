@@ -66,7 +66,7 @@ enum micros_vfs_core_error micros_vfs_mount(
         state == NULL
         || io == NULL
         || io->ramfs_call == NULL
-        || micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
         || state->phase != MICROS_VFS_PHASE_READY_UNMOUNTED
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
@@ -75,7 +75,10 @@ enum micros_vfs_core_error micros_vfs_mount(
     if (error != MICROS_VFS_CORE_OK) {
         return error;
     }
-    if (micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK) {
+    if (
+        !vfs_state_header_is_valid(state)
+        || state->phase != MICROS_VFS_PHASE_MOUNTED
+    ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     return MICROS_VFS_CORE_OK;
@@ -101,7 +104,7 @@ enum micros_vfs_core_error micros_vfs_attach_console(
         || endpoint == state->ramfs_endpoint
         || endpoint == state->tty_endpoint
         || root_vnode >= MICROS_VFS_VNODE_CAPACITY
-        || micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
         || state->phase != MICROS_VFS_PHASE_MOUNTED
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
@@ -115,7 +118,7 @@ enum micros_vfs_core_error micros_vfs_attach_console(
     if (error != MICROS_VFS_CORE_OK) {
         return error;
     }
-    if (micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK) {
+    if (!vfs_state_header_is_valid(state)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     *result = transition_result;
@@ -141,7 +144,7 @@ enum micros_vfs_core_error micros_vfs_share_descriptor(
         || !vfs_endpoint_is_canonical(destination_endpoint)
         || source_descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY
         || destination_descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY
-        || micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
         || state->phase != MICROS_VFS_PHASE_MOUNTED
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
@@ -157,7 +160,7 @@ enum micros_vfs_core_error micros_vfs_share_descriptor(
     if (error != MICROS_VFS_CORE_OK) {
         return error;
     }
-    if (micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK) {
+    if (!vfs_state_header_is_valid(state)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     *result = transition_result;
@@ -180,7 +183,7 @@ enum micros_vfs_core_error micros_vfs_detach(
         || io->ramfs_call == NULL
         || result == NULL
         || !vfs_endpoint_is_canonical(endpoint)
-        || micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
         || state->phase != MICROS_VFS_PHASE_MOUNTED
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
@@ -194,7 +197,7 @@ enum micros_vfs_core_error micros_vfs_detach(
     if (error != MICROS_VFS_CORE_OK) {
         return error;
     }
-    if (micros_vfs_state_validate(state) != MICROS_VFS_CORE_OK) {
+    if (!vfs_state_header_is_valid(state)) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
     *result = transition_result;
@@ -223,8 +226,7 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
                     | MICROS_TTY_EVENT_SIGNAL_MASK
                 )
         ) != 0
-        || vfs_state_validate_runtime(state)
-            != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
@@ -236,8 +238,7 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
     );
     if (
         error == MICROS_VFS_CORE_OK
-        && vfs_state_validate_runtime(state)
-            != MICROS_VFS_CORE_OK
+        && !vfs_state_header_is_valid(state)
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -262,8 +263,7 @@ enum micros_vfs_core_error micros_vfs_begin_test_drain(
         || action == NULL
         || reply_token == 0
         || !vfs_endpoint_is_canonical(endpoint)
-        || micros_vfs_state_validate(state)
-            != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
         || !vfs_find_process(state, endpoint, &process_slot)
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
@@ -278,8 +278,7 @@ enum micros_vfs_core_error micros_vfs_begin_test_drain(
     );
     if (
         error == MICROS_VFS_CORE_OK
-        && micros_vfs_state_validate(state)
-            != MICROS_VFS_CORE_OK
+        && !vfs_state_header_is_valid(state)
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -300,7 +299,7 @@ enum micros_vfs_core_error micros_vfs_handle_control(
         state == NULL
         || request == NULL
         || action == NULL
-        || vfs_state_validate_runtime(state) != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
@@ -448,8 +447,7 @@ enum micros_vfs_core_error micros_vfs_handle_control(
     }
     if (
         error == MICROS_VFS_CORE_OK
-        && vfs_state_validate_runtime(state)
-        != MICROS_VFS_CORE_OK
+        && !vfs_state_header_is_valid(state)
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
@@ -684,7 +682,7 @@ enum micros_vfs_core_error micros_vfs_handle_request(
         state == NULL
         || request == NULL
         || action == NULL
-        || vfs_state_validate_runtime(state) != MICROS_VFS_CORE_OK
+        || !vfs_state_header_is_valid(state)
     ) {
         return MICROS_VFS_CORE_ERROR_ARGUMENT;
     }
@@ -710,8 +708,7 @@ enum micros_vfs_core_error micros_vfs_handle_request(
     );
     if (
         error == MICROS_VFS_CORE_OK
-        && vfs_state_validate_runtime(state)
-            != MICROS_VFS_CORE_OK
+        && !vfs_state_header_is_valid(state)
     ) {
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }

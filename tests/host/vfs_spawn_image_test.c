@@ -637,9 +637,11 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
     uint32_t pipe_w_cloexec;
     uint32_t pipe_w_keep;
     size_t request_size;
-    size_t parent_slot = 0;
+    size_t parent_slot;
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
+    parent_slot = context->parent_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
         &context->fixture, "child", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
@@ -1333,6 +1335,16 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
                     && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
                 );
             }
+            /* Conflicting generation occupying an active endpoint slot is rejected atomically. */
+            fork_req.child_endpoint = child_ep + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+            context->snapshot = context->state;
+            EXPECT_TRUE(
+                micros_vfs_handle_control(
+                    &context->state, &fork_req, &context->fixture.io, &action
+                ) == MICROS_VFS_CORE_OK
+                && action.result == MICROS_VFS_CONTROL_RESULT_STATE
+                && memcmp(&context->state, &context->snapshot, sizeof(context->state)) == 0
+            );
             fork_req.child_endpoint = child_ep;
         }
 
@@ -1355,6 +1367,54 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
             ].reference_count == 1
             && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
         );
+
+        /* VFS04: Linear fork_rollback atomically restores root/cwd/open_files/vnodes on
+         * open-file and map-pin UINT32_MAX overflow. */
+        {
+            uint16_t file_ref = context->state.processes[parent_slot].descriptors[file_fd];
+            uint16_t file_vnode = context->state.open_files[file_ref - 1].vnode;
+            uint32_t saved_file_refs = context->state.open_files[file_ref - 1].reference_count;
+            uint32_t saved_vnode_refs = context->state.vnodes[file_vnode - 1].local_reference_count;
+            struct micros_vfs_control_request overflow_fork = {
+                .version = MICROS_VFS_PROTOCOL_VERSION,
+                .command = MICROS_VFS_CONTROL_FORK_PROCESS,
+                .source = context->fixture.pm_endpoint,
+                .reply_token = UINT64_C(0x818),
+                .lifecycle_token = UINT64_C(0x819),
+                .parent_endpoint = context->parent_endpoint,
+                .child_endpoint = child_ep,
+                .semantic_pid = 43,
+            };
+
+            /* 1. Open-file refcount overflow on file_fd rolls back earlier fds + root/cwd. */
+            context->state.open_files[file_ref - 1].reference_count = UINT32_MAX;
+            context->snapshot = context->state;
+            EXPECT_TRUE(
+                micros_vfs_handle_control(
+                    &context->state, &overflow_fork, &context->fixture.io, &action
+                ) == MICROS_VFS_CORE_OK
+                && action.result == MICROS_VFS_CONTROL_RESULT_NO_SPACE
+                && memcmp(&context->state, &context->snapshot, sizeof(context->state)) == 0
+            );
+            context->state.open_files[file_ref - 1].reference_count = saved_file_refs;
+
+            /* 2. Map-pin vnode refcount overflow on second pin rolls back first pin + all fds + root/cwd. */
+            context->state.processes[parent_slot].map_pins[0] = file_vnode;
+            context->state.processes[parent_slot].map_pins[1] = file_vnode;
+            context->state.vnodes[file_vnode - 1].local_reference_count = UINT32_MAX - 1;
+            context->snapshot = context->state;
+            EXPECT_TRUE(
+                micros_vfs_handle_control(
+                    &context->state, &overflow_fork, &context->fixture.io, &action
+                ) == MICROS_VFS_CORE_OK
+                && action.result == MICROS_VFS_CONTROL_RESULT_NO_SPACE
+                && memcmp(&context->state, &context->snapshot, sizeof(context->state)) == 0
+            );
+            context->state.processes[parent_slot].map_pins[0] = 0;
+            context->state.processes[parent_slot].map_pins[1] = 0;
+            context->state.vnodes[file_vnode - 1].local_reference_count = saved_vnode_refs;
+            EXPECT_TRUE(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
+        }
     }
     return true;
 }

@@ -135,10 +135,10 @@ bool reference_path_metadata(const struct vfs_model *model, const char *path, ui
 const char *absolute_model_path(const char *path);
 bool reference_find_process(const struct reference_state *reference, micros_endpoint_t endpoint,
                             size_t *slot);
-bool reference_close(struct reference_state *reference, micros_endpoint_t endpoint,
+bool reference_close(struct vfs_model *model, micros_endpoint_t endpoint,
                      uint32_t descriptor);
 bool reference_attach(struct reference_state *reference, micros_endpoint_t endpoint);
-bool reference_detach(struct reference_state *reference, micros_endpoint_t endpoint);
+bool reference_detach(struct vfs_model *model, micros_endpoint_t endpoint);
 bool reference_open(struct vfs_model *model, micros_endpoint_t endpoint, uint64_t node,
                     uint32_t mode, uint64_t size, uint32_t open_flags,
                     uint32_t expected_descriptor);

@@ -600,9 +600,7 @@ static bool translate_directory_record(
     vfs_write_u32_le(destination, MICROS_VFS_DIRECTORY_RECORD_SIZE);
     vfs_write_u32_le(destination + 4, mode);
     vfs_write_u32_le(destination + 8, name_length);
-    for (size_t i = 0; i < name_length; ++i) {
-        destination[16 + i] = name[i];
-    }
+    vfs_copy_bytes(destination + 16, name, name_length);
     return true;
 }
 
@@ -691,9 +689,7 @@ static enum micros_vfs_core_error translate_posix_directory_records(
         vfs_write_u64_le(dst, ino);
         vfs_write_u16_le(dst + 8, (uint16_t)reclen);
         dst[10] = vfs_mode_to_dtype(mode);
-        for (size_t i = 0; i < name_length; ++i) {
-            dst[11 + i] = name[i];
-        }
+        vfs_copy_bytes(dst + 11, name, name_length);
         dst[11 + name_length] = 0;
         application_offset += reclen;
     }

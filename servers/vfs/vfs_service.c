@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/runtime/memory.h"
 #include "micros/bootstrap.h"
 #include "micros/bootstrap_control.h"
 #include "micros/vm_dynamic.h"
@@ -58,12 +59,7 @@ static bool file_pending(void *context, micros_endpoint_t application)
 
 static void runtime_clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static bool runtime_bytes_are_zero(

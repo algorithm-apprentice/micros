@@ -47,6 +47,9 @@ static bool prepare_descriptor_image(struct vfs_spawn_test_context *context,
     struct micros_vfs_control_request request;
     size_t request_size;
 
+    const size_t parent_slot = context->parent_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
@@ -59,8 +62,8 @@ static bool prepare_descriptor_image(struct vfs_spawn_test_context *context,
                                           &test_case->action) == MICROS_VFS_CORE_OK &&
                 test_case->action.result == MICROS_VFS_CONTROL_RESULT_OK);
     test_case->image_token = test_case->action.image_token;
-    test_case->parent_read = context->state.processes[0].descriptors[0];
-    test_case->parent_write = context->state.processes[0].descriptors[1];
+    test_case->parent_read = context->state.processes[parent_slot].descriptors[0];
+    test_case->parent_write = context->state.processes[parent_slot].descriptors[1];
     test_case->root_references = context->state.vnodes[0].local_reference_count;
     test_case->descriptors = vfs_spawn_test_prepare_descriptors_request(context, UINT64_C(0x111),
                                                                         test_case->image_token);
@@ -180,6 +183,8 @@ prepare_capacity_image_and_fill_public_processes(struct vfs_spawn_test_context *
     enum micros_vfs_trusted_result trusted_result;
     size_t request_size;
     size_t index;
+    const size_t parent_slot = context->parent_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
@@ -192,7 +197,11 @@ prepare_capacity_image_and_fill_public_processes(struct vfs_spawn_test_context *
                                           &test_case->action) == MICROS_VFS_CORE_OK &&
                 test_case->action.result == MICROS_VFS_CONTROL_RESULT_OK);
     test_case->image_token = test_case->action.image_token;
-    for (index = 0; index < 62; ++index) {
+    /* Fill every remaining endpoint slot except slot 63 (reserved for final attach) and parent_slot. */
+    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY - 1; ++index) {
+        if (index == parent_slot) {
+            continue;
+        }
         EXPECT_TRUE(micros_vfs_attach_console(&context->state,
                                               UINT32_C(0x00003000) + (uint32_t)index, 0,
                                               &trusted_result) == MICROS_VFS_CORE_OK &&
@@ -208,21 +217,34 @@ static bool
 reserve_hidden_process_and_prove_public_capacity(struct vfs_spawn_test_context *context,
                                                  struct descriptor_capacity_case *test_case) {
     enum micros_vfs_trusted_result trusted_result;
-    const micros_endpoint_t final_endpoint = UINT32_C(0x0000303e);
+    const micros_endpoint_t final_endpoint = UINT32_C(0x0000303f);
+    struct micros_vfs_control_request commit;
 
+    /* VFS01: PREPARE_DESCRIPTORS retains only the descriptor/root/cwd plan without
+     * reserving a process slot ahead of COMMIT_HIDDEN. */
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &test_case->descriptors,
                                           &context->fixture.io,
                                           &test_case->action) == MICROS_VFS_CORE_OK &&
                 test_case->action.result == MICROS_VFS_CONTROL_RESULT_OK &&
-                context->state.processes[context->state.spawn.child_process_reference - 1].state ==
-                    MICROS_VFS_PROCESS_FREE &&
+                context->state.spawn.reserved1 == 0 &&
                 vfs_spawn_test_active_process_count(context) == 63);
     test_case->abort = vfs_spawn_test_abort_descriptors_request(
         context, UINT64_C(0x114), test_case->image_token, test_case->action.descriptor_token);
-    context->snapshot = context->state;
+    /* Fill the last free endpoint slot (63) so all 64 slots are active. */
     EXPECT_TRUE(micros_vfs_attach_console(&context->state, final_endpoint, 0, &trusted_result) ==
                     MICROS_VFS_CORE_OK &&
-                trusted_result == MICROS_VFS_TRUSTED_NO_SPACE &&
+                trusted_result == MICROS_VFS_TRUSTED_OK &&
+                vfs_spawn_test_active_process_count(context) == 64);
+    /* COMMIT_HIDDEN targeting an occupied slot (conflicting generation) is rejected atomically. */
+    commit = vfs_spawn_test_hidden_request(
+        context, MICROS_VFS_CONTROL_COMMIT_HIDDEN, UINT64_C(0x114),
+        test_case->image_token, test_case->action.descriptor_token,
+        final_endpoint + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS)
+    );
+    context->snapshot = context->state;
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &commit, &context->fixture.io,
+                                          &test_case->action) == MICROS_VFS_CORE_OK &&
+                test_case->action.result == MICROS_VFS_CONTROL_RESULT_STATE &&
                 memcmp(&context->state, &context->snapshot, sizeof(context->state)) == 0);
     return true;
 }
@@ -230,35 +252,86 @@ reserve_hidden_process_and_prove_public_capacity(struct vfs_spawn_test_context *
 static bool
 abort_reservation_and_fill_final_process_slot(struct vfs_spawn_test_context *context,
                                               struct descriptor_capacity_case *test_case) {
-    enum micros_vfs_trusted_result trusted_result;
-    const micros_endpoint_t final_endpoint = UINT32_C(0x0000303e);
+    struct micros_vfs_control_request release;
 
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &test_case->abort, &context->fixture.io,
                                           &test_case->action) == MICROS_VFS_CORE_OK &&
                 test_case->action.result == MICROS_VFS_CONTROL_RESULT_OK);
-    EXPECT_TRUE(micros_vfs_attach_console(&context->state, final_endpoint, 0, &trusted_result) ==
-                    MICROS_VFS_CORE_OK &&
-                trusted_result == MICROS_VFS_TRUSTED_OK &&
-                vfs_spawn_test_active_process_count(context) == 64);
+    release = vfs_spawn_test_release_request(context, UINT64_C(0x114), test_case->image_token);
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &release, &context->fixture.io,
+                                          &test_case->action) == MICROS_VFS_CORE_OK &&
+                test_case->action.result == MICROS_VFS_CONTROL_RESULT_OK);
     return true;
 }
 
 static bool
 descriptor_capacity_failure_is_atomic_and_releasable(struct vfs_spawn_test_context *context,
                                                      struct descriptor_capacity_case *test_case) {
+    static const struct micros_spawn_descriptor_action alias_actions[] = {
+        { .source = 0, .destination = 0, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
+        { .source = 1, .destination = 1, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
+        { .source = 1, .destination = 2, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
+        { .source = 1, .destination = 3, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
+    };
+    struct micros_vfs_control_request request;
+    struct micros_vfs_control_request descriptors;
+    struct micros_vfs_control_request abort;
     struct micros_vfs_control_request release;
+    struct micros_vfs_control_result_action action;
+    size_t request_size;
+    uint64_t image_token;
+    const size_t parent_slot = context->parent_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    uint16_t write_ref;
 
+    (void)test_case;
+    /* VFS04: Verify linear O(A) descriptor preparation with repeated open-file references:
+     * exact overflow rollback at UINT32_MAX - 2 (3 references needed) and exact success at UINT32_MAX - 3. */
+    EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
+    vfs_spawn_test_fill_executable(context, 64);
+    EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
+                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         context->executable_bytes, 64));
+    request_size = vfs_spawn_test_build_request(context, "/child");
+    vfs_spawn_test_set_descriptor_actions(
+        context, alias_actions, sizeof(alias_actions) / sizeof(alias_actions[0])
+    );
+    request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x119));
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK);
+    image_token = action.image_token;
+    write_ref = context->state.processes[parent_slot].descriptors[1];
+    descriptors = vfs_spawn_test_prepare_descriptors_request(context, UINT64_C(0x119), image_token);
+
+    /* Overflow on the 3rd reference to write_ref rolls back earlier increments atomically. */
+    context->state.open_files[write_ref - 1].reference_count = UINT32_MAX - 2;
     context->snapshot = context->state;
-    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &test_case->descriptors,
-                                          &context->fixture.io,
-                                          &test_case->action) == MICROS_VFS_CORE_OK &&
-                test_case->action.result == MICROS_VFS_CONTROL_RESULT_NO_SPACE &&
-                test_case->action.descriptor_token == 0 &&
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &descriptors, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_NO_SPACE &&
+                action.descriptor_token == 0 &&
                 memcmp(&context->state, &context->snapshot, sizeof(context->state)) == 0);
-    release = vfs_spawn_test_release_request(context, UINT64_C(0x114), test_case->image_token);
+
+    /* Exact boundary UINT32_MAX - 3 succeeds and reaches UINT32_MAX cleanly. */
+    context->state.open_files[write_ref - 1].reference_count = UINT32_MAX - 3;
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &descriptors, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK &&
+                context->state.open_files[write_ref - 1].reference_count == UINT32_MAX);
+    abort = vfs_spawn_test_abort_descriptors_request(
+        context, UINT64_C(0x119), image_token, action.descriptor_token
+    );
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &abort, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK &&
+                context->state.open_files[write_ref - 1].reference_count == UINT32_MAX - 3);
+    context->state.open_files[write_ref - 1].reference_count = 1;
+    release = vfs_spawn_test_release_request(context, UINT64_C(0x119), image_token);
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &release, &context->fixture.io,
-                                          &test_case->action) == MICROS_VFS_CORE_OK &&
-                test_case->action.result == MICROS_VFS_CONTROL_RESULT_OK);
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_OK &&
+                micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK);
     return true;
 }
 
@@ -361,8 +434,10 @@ bool vfs_spawn_descriptor_state_corruption_run(struct vfs_spawn_test_context *co
     context->state.spawn.child_descriptors[3] = context->state.spawn.child_descriptors[4];
     EXPECT_TRUE(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
     context->state = context->snapshot;
-    context->state.processes[context->state.spawn.child_process_reference - 1].state =
-        MICROS_VFS_PROCESS_ACTIVE;
+    context->state.spawn.reserved1 = 1;
+    EXPECT_TRUE(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
+    context->state = context->snapshot;
+    context->state.spawn.child_endpoint = UINT32_C(0x00003008);
     EXPECT_TRUE(micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_ERROR_INVARIANT);
     context->state = context->snapshot;
     return true;

@@ -874,7 +874,7 @@ static void test_fsync_errors_and_map_file_truncate(void)
         .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
         .reference_count = 1, .vnode = 2,
     };
-    state.processes[0].descriptors[3] = 4;
+    state.processes[app & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)].descriptors[3] = 4;
     CHECK(micros_vfs_state_validate(&state) == MICROS_VFS_CORE_OK);
 
     /* Finding 2: fsync propagates recoverable NO_SPACE and RANGE cleanly without trapping VFS. */
@@ -1080,7 +1080,9 @@ static void test_mfs_sync_and_quiesce_unmount(void)
     enum micros_vfs_trusted_result attached;
     const micros_endpoint_t pm_ep = (micros_endpoint_t)0x20001U;
     const micros_endpoint_t app = (micros_endpoint_t)0x50001U;
-    const micros_endpoint_t app2 = (micros_endpoint_t)0x60001U;
+    const micros_endpoint_t app2 = (micros_endpoint_t)0x60002U;
+    const size_t app_slot = app & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    const size_t app2_slot = app2 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
     const uint64_t reg_node = (UINT64_C(2) << 32) | 4U;
 
     /* 1. Pre-mount QUIESCE rejected cleanly with CONTROL_RESULT_STATE. */
@@ -1115,7 +1117,7 @@ static void test_mfs_sync_and_quiesce_unmount(void)
         .open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
         .reference_count = 1, .vnode = 2,
     };
-    vstate.processes[0].descriptors[3] = 4;
+    vstate.processes[app_slot].descriptors[3] = 4;
 
     quiesce_putnodes = 0;
     quiesce_fsyncs = 0;
@@ -1210,7 +1212,7 @@ static void test_mfs_sync_and_quiesce_unmount(void)
                 .source = app2, .reply_token = 23, .descriptor = rfd, .grant = 1, .count = 4,
             };
             CHECK(micros_vfs_handle_request(&vstate, &req, &real_vfs_io, &action) == MICROS_VFS_CORE_OK
-                  && !action.active && vstate.processes[1].waiter_kind == MICROS_VFS_WAITER_PIPE);
+                  && !action.active && vstate.processes[app2_slot].waiter_kind == MICROS_VFS_WAITER_PIPE);
         }
         /* SYNC against real MFS. */
         {
@@ -1234,8 +1236,8 @@ static void test_mfs_sync_and_quiesce_unmount(void)
                   && real_tty_drain_calls == 3
                   && (vstate.shutdown_flags & MICROS_VFS_SHUTDOWN_UNMOUNTED) != 0
                   && !real_mfs_state.mounted
-                  && vstate.processes[0].descriptors[3] == 0
-                  && vstate.processes[1].waiter_kind == MICROS_VFS_WAITER_NONE
+                  && vstate.processes[app_slot].descriptors[3] == 0
+                  && vstate.processes[app2_slot].waiter_kind == MICROS_VFS_WAITER_NONE
                   && micros_vfs_state_validate(&vstate) == MICROS_VFS_CORE_OK);
             /* Idempotent second QUIESCE succeeds without calling unmounted MFS. */
             qctrl.reply_token = 26;

@@ -49,7 +49,9 @@ static bool open_seeded_file(
         ) == MICROS_RAMFS_MODE_REGULAR
         && action.transferred_count == 0
         && action.position == 0
-        && context->state.processes[0].descriptors[3] != 0
+        && context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] != 0
         && context->fixture.backend_grant_count == 0
         && micros_vfs_state_validate(&context->state)
             == MICROS_VFS_CORE_OK
@@ -82,7 +84,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
     selected.grant = destination;
     selected.count = 6;
     position = context->state.open_files[
-        context->state.processes[0].descriptors[3] - 1
+        context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] - 1
     ].position;
     ramfs_calls = context->fixture.ramfs_calls;
     context->fixture.force_backend_grant_capacity = true;
@@ -95,7 +99,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_NO_SPACE
         && context->state.open_files[
-            context->state.processes[0].descriptors[3] - 1
+            context->state.processes[
+                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            ].descriptors[3] - 1
         ].position == position
         && context->fixture.ramfs_calls == ramfs_calls
         && context->fixture.backend_grant_count == 0
@@ -123,7 +129,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         && context->fixture.backend_grant_count == 0
     );
     position = context->state.open_files[
-        context->state.processes[0].descriptors[3] - 1
+        context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] - 1
     ].position;
     EXPECT_TRUE(
         vfs_test_fixture_revoke_application_grant(
@@ -138,7 +146,9 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_GRANT
         && context->state.open_files[
-            context->state.processes[0].descriptors[3] - 1
+            context->state.processes[
+                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            ].descriptors[3] - 1
         ].position == position
     );
     selected = vfs_core_test_request(
@@ -263,7 +273,9 @@ static bool close_releases_backend_reference(
             &action
         ) == MICROS_VFS_CORE_OK
         && action.result == MICROS_VFS_RESULT_OK
-        && context->state.processes[0].descriptors[3] == 0
+        && context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] == 0
         && context->fixture.putnode_calls == putnode_calls + 1
         && context->fixture.last_putnode
             == UINT64_C(0x0000000100000002)
@@ -623,7 +635,9 @@ bool vfs_core_io_namespace_mutation_write(
         && context->fixture.backend_grant_count == 0
     );
     open_file_slot =
-        context->state.processes[0].descriptors[3] - 1;
+        context->state.processes[
+            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        ].descriptors[3] - 1;
     original_position =
         context->state.open_files[open_file_slot].position;
     original_size = context->state.vnodes[
@@ -733,6 +747,8 @@ bool vfs_core_io_backend_reference_cleanup_run(
     size_t index;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
+    /* VFS02 (MINIX parity): 255 same-vnode CHDIRs raise backend_reference_count
+     * from 1 to 256 (threshold) without eager acquisition-time PUTNODE. */
     for (
         index = 0;
         index < MICROS_VFS_BACKEND_REFERENCE_THRESHOLD - 1;
@@ -761,17 +777,123 @@ bool vfs_core_io_backend_reference_cleanup_run(
         );
     }
     EXPECT_TRUE(
+        context->fixture.putnode_calls == 0
+        && context->fixture.nodes[0].backend_references
+            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
+        && context->state.vnodes[0].backend_reference_count
+            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
+        && micros_vfs_state_validate(&context->state)
+            == MICROS_VFS_CORE_OK
+    );
+    /* The 256th CHDIR pushes backend_reference_count past 256 (> 256), triggering
+     * release-time PUTNODE(256) and resetting backend_reference_count to 1. */
+    selected = vfs_core_test_path_request(
+        context,
+        MICROS_VFS_MESSAGE_CHDIR,
+        "/",
+        0,
+        0
+    );
+    EXPECT_TRUE(
+        selected.grant != MICROS_GRANT_NONE
+        && micros_vfs_handle_request(
+            &context->state,
+            &selected,
+            &context->fixture.io,
+            &action
+        ) == MICROS_VFS_CORE_OK
+        && action.result == MICROS_VFS_RESULT_OK
+        && vfs_test_fixture_revoke_application_grant(
+            &context->fixture,
+            selected.grant
+        )
+    );
+    EXPECT_TRUE(
         context->fixture.putnode_calls == 1
         && context->fixture.putnode_count
-            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD - 1
+            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
         && context->fixture.last_putnode
             == UINT64_C(0x0000000100000000)
         && context->fixture.last_putnode_count
-            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD - 1
+            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
         && context->fixture.nodes[0].backend_references == 1
         && context->state.vnodes[0].backend_reference_count == 1
         && micros_vfs_state_validate(&context->state)
             == MICROS_VFS_CORE_OK
+    );
+
+    /* Verify acquisitions past 256 emit zero PUTNODEs until a local release runs. */
+    EXPECT_TRUE(vfs_core_test_initialize_full(context));
+    context->state.vnodes[0].backend_reference_count =
+        MICROS_VFS_BACKEND_REFERENCE_THRESHOLD - 1;
+    context->fixture.nodes[0].backend_references =
+        MICROS_VFS_BACKEND_REFERENCE_THRESHOLD - 1;
+    for (index = 0; index < 3; ++index) {
+        selected = vfs_core_test_path_request(
+            context,
+            MICROS_VFS_MESSAGE_OPEN,
+            "/",
+            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY,
+            0
+        );
+        EXPECT_TRUE(
+            selected.grant != MICROS_GRANT_NONE
+            && micros_vfs_handle_request(
+                &context->state,
+                &selected,
+                &context->fixture.io,
+                &action
+            ) == MICROS_VFS_CORE_OK
+            && action.result == MICROS_VFS_RESULT_OK
+            && vfs_test_fixture_revoke_application_grant(
+                &context->fixture,
+                selected.grant
+            )
+        );
+    }
+    EXPECT_TRUE(
+        context->fixture.putnode_calls == 0
+        && context->state.vnodes[0].backend_reference_count
+            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD + 2
+        && context->fixture.nodes[0].backend_references
+            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD + 2
+        && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
+    );
+    selected = vfs_core_test_request(context, MICROS_VFS_MESSAGE_CLOSE);
+    selected.descriptor = 3;
+    EXPECT_TRUE(
+        micros_vfs_handle_request(
+            &context->state,
+            &selected,
+            &context->fixture.io,
+            &action
+        ) == MICROS_VFS_CORE_OK
+        && action.result == MICROS_VFS_RESULT_OK
+        && context->fixture.putnode_calls == 1
+        && context->fixture.last_putnode_count
+            == MICROS_VFS_BACKEND_REFERENCE_THRESHOLD + 1
+        && context->state.vnodes[0].backend_reference_count == 1
+        && context->fixture.nodes[0].backend_references == 1
+        && micros_vfs_state_validate(&context->state) == MICROS_VFS_CORE_OK
+    );
+
+    /* Verify failed release-time threshold PUTNODE fails closed with INVARIANT. */
+    context->state.vnodes[0].backend_reference_count =
+        MICROS_VFS_BACKEND_REFERENCE_THRESHOLD + 1;
+    context->fixture.nodes[0].backend_references =
+        MICROS_VFS_BACKEND_REFERENCE_THRESHOLD + 1;
+    context->fixture.inject_ramfs_result = true;
+    context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_PUTNODE;
+    context->fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_STATE;
+    selected = vfs_core_test_request(context, MICROS_VFS_MESSAGE_CLOSE);
+    selected.descriptor = 4;
+    EXPECT_TRUE(
+        micros_vfs_handle_request(
+            &context->state,
+            &selected,
+            &context->fixture.io,
+            &action
+        ) == MICROS_VFS_CORE_ERROR_INVARIANT
     );
     return true;
 }

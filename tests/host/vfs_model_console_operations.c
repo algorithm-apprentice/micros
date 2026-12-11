@@ -73,7 +73,7 @@ bool model_console_read_finish(struct vfs_model *selected, uint32_t variant) {
                                        &selected->fixture.io, &result) == MICROS_VFS_CORE_OK &&
                          result == MICROS_VFS_TRUSTED_OK && revoke_retained_grant(selected));
         reference_clear_pending(&selected->reference);
-        MODEL_EXPECT(selected, reference_detach(&selected->reference, VFS_MODEL_SECOND_ENDPOINT));
+        MODEL_EXPECT(selected, reference_detach(selected, VFS_MODEL_SECOND_ENDPOINT));
         ++selected->coverage.tty_cancel;
         ++selected->coverage.detach;
         return compare_transition(selected);
@@ -85,7 +85,7 @@ bool model_console_read_finish(struct vfs_model *selected, uint32_t variant) {
                      result == MICROS_VFS_TRUSTED_PENDING && revoke_retained_grant(selected));
     reference_clear_pending(&selected->reference);
     selected->reference.pending.state = MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT;
-    MODEL_EXPECT(selected, reference_detach(&selected->reference, VFS_MODEL_SECOND_ENDPOINT));
+    MODEL_EXPECT(selected, reference_detach(selected, VFS_MODEL_SECOND_ENDPOINT));
     ++selected->coverage.tty_cancel;
     ++selected->coverage.tty_collect;
     ++selected->coverage.detach;

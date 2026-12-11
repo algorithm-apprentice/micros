@@ -20,20 +20,30 @@ static uint32_t sock_loopback_nbo(void)
 
 static void ring_push(struct micros_vfs_socket *dst, const uint8_t *src, size_t len)
 {
-    for (size_t i = 0; i < len; ++i) {
-        size_t pos = ((size_t)dst->rx_head + (size_t)dst->rx_count) % MICROS_VFS_SOCKET_BUF_SIZE;
+    size_t tail = ((size_t)dst->rx_head + (size_t)dst->rx_count) % MICROS_VFS_SOCKET_BUF_SIZE;
+    size_t first = MICROS_VFS_SOCKET_BUF_SIZE - tail;
 
-        dst->rx_buf[pos] = src[i];
-        ++dst->rx_count;
+    if (first > len) {
+        first = len;
     }
+    vfs_copy_bytes(&dst->rx_buf[tail], src, first);
+    if (len > first) {
+        vfs_copy_bytes(dst->rx_buf, src + first, len - first);
+    }
+    dst->rx_count = (uint16_t)((size_t)dst->rx_count + len);
 }
 
 static void ring_peek(const struct micros_vfs_socket *src, uint8_t *dst, size_t len)
 {
-    for (size_t i = 0; i < len; ++i) {
-        size_t pos = ((size_t)src->rx_head + i) % MICROS_VFS_SOCKET_BUF_SIZE;
+    size_t head = src->rx_head;
+    size_t first = MICROS_VFS_SOCKET_BUF_SIZE - head;
 
-        dst[i] = src->rx_buf[pos];
+    if (first > len) {
+        first = len;
+    }
+    vfs_copy_bytes(dst, &src->rx_buf[head], first);
+    if (len > first) {
+        vfs_copy_bytes(dst + first, src->rx_buf, len - first);
     }
 }
 
@@ -594,9 +604,7 @@ static enum micros_vfs_core_error deliver_dgram_payload(
         dg->port = sock->local_port;
     } else {
         dg->path_len = sock->local_path_len;
-        for (uint16_t i = 0; i < sock->local_path_len; ++i) {
-            dg->path[i] = sock->local_path[i];
-        }
+        vfs_copy_bytes(dg->path, sock->local_path, sock->local_path_len);
     }
     ++dst->dgram_count;
     if (payload_len > 0) {
@@ -749,9 +757,7 @@ static enum micros_vfs_core_error plan_recv_now(
             wire_out->addr.port = dg.port;
         } else if (dg.family == MICROS_VFS_AF_UNIX && dg.path_len > 0) {
             wire_out->addr.path_len = dg.path_len;
-            for (uint16_t i = 0; i < dg.path_len; ++i) {
-                wire_out->addr.path[i] = dg.path[i];
-            }
+            vfs_copy_bytes(wire_out->addr.path, dg.path, dg.path_len);
         }
         if (truncated) {
             wire_out->flags |= MICROS_VFS_MSG_TRUNC;
@@ -1033,9 +1039,7 @@ enum micros_vfs_core_error vfs_socket_handle_recv(
         vfs_prepare_result(request, res, action);
         return MICROS_VFS_CORE_OK;
     }
-    for (size_t i = 0; i < sizeof(wire); ++i) {
-        state->client_page[i] = ((const uint8_t *)&wire)[i];
-    }
+    vfs_copy_bytes(state->client_page, &wire, sizeof(wire));
     enum micros_vfs_client_result cr = io->client_copy(
         io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
         request->source, request->grant, request->grant_offset,

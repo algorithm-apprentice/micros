@@ -159,49 +159,18 @@ bool vfs_find_process(
     size_t *process_slot
 )
 {
-    size_t index;
+    size_t slot;
 
-    for (
-        index = 0;
-        index < MICROS_VFS_PROCESS_CAPACITY;
-        ++index
-    ) {
-        if (
-            state->processes[index].state
-                == MICROS_VFS_PROCESS_ACTIVE
-            && state->processes[index].endpoint == endpoint
-        ) {
-            *process_slot = index;
-            return true;
-        }
+    if (!vfs_endpoint_is_canonical(endpoint)) {
+        return false;
     }
-    return false;
-}
-
-bool vfs_find_free_process(
-    const struct micros_vfs_state *state,
-    size_t *process_slot
-)
-{
-    size_t index;
-
-    for (
-        index = 0;
-        index < MICROS_VFS_PROCESS_CAPACITY;
-        ++index
+    slot = vfs_endpoint_slot(endpoint);
+    if (
+        state->processes[slot].state == MICROS_VFS_PROCESS_ACTIVE
+        && state->processes[slot].endpoint == endpoint
     ) {
-        if (
-            state->processes[index].state
-                == MICROS_VFS_PROCESS_FREE
-            && (
-                state->spawn.child_process_reference == 0
-                || state->spawn.child_process_reference
-                    != index + 1
-            )
-        ) {
-            *process_slot = index;
-            return true;
-        }
+        *process_slot = slot;
+        return true;
     }
     return false;
 }
@@ -285,6 +254,18 @@ enum micros_vfs_core_error vfs_release_vnode_reference(
     vnode = &state->vnodes[vnode_slot];
     --vnode->local_reference_count;
     if (vnode->local_reference_count != 0) {
+        if (
+            !state->mfs_root
+            && vnode->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD
+        ) {
+            if (
+                vfs_putnode(io, vnode->node, vnode->backend_reference_count - 1)
+                    != MICROS_VFS_CORE_OK
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            vnode->backend_reference_count = 1;
+        }
         return MICROS_VFS_CORE_OK;
     }
     if (

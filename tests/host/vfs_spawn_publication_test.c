@@ -95,16 +95,20 @@ static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
                                           &action) == MICROS_VFS_CORE_OK &&
                 action.result == MICROS_VFS_CONTROL_RESULT_OK);
+    const size_t parent_slot = context->parent_endpoint
+        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
     image_token = action.image_token;
-    selected->parent_read = context->state.processes[0].descriptors[0];
-    selected->parent_write = context->state.processes[0].descriptors[1];
+    selected->parent_read = context->state.processes[parent_slot].descriptors[0];
+    selected->parent_write = context->state.processes[parent_slot].descriptors[1];
     selected->root_references = context->state.vnodes[0].local_reference_count;
     descriptors = vfs_spawn_test_prepare_descriptors_request(context, UINT64_C(0x117), image_token);
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &descriptors, &context->fixture.io,
                                           &action) == MICROS_VFS_CORE_OK &&
                 action.result == MICROS_VFS_CONTROL_RESULT_OK);
     selected->descriptor_token = action.descriptor_token;
-    selected->process_reference = context->state.spawn.child_process_reference;
+    selected->process_reference = (uint16_t)(
+        (child_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)) + 1U
+    );
     selected->expected.state = MICROS_VFS_PROCESS_ACTIVE;
     selected->expected.endpoint = child_endpoint;
     selected->expected.semantic_pid = context->state.spawn.semantic_pid;
@@ -135,6 +139,12 @@ static bool hidden_commit_rejections_are_atomic(struct vfs_spawn_test_context *c
 
     context->snapshot = context->state;
     request.child_endpoint = context->parent_endpoint;
+    EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
+                                          &action) == MICROS_VFS_CORE_OK &&
+                action.result == MICROS_VFS_CONTROL_RESULT_STATE &&
+                memcmp(&context->state, &context->snapshot, sizeof(context->state)) == 0);
+    /* Conflicting generation occupying the parent's kernel endpoint slot is also rejected. */
+    request.child_endpoint = context->parent_endpoint + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
     EXPECT_TRUE(micros_vfs_handle_control(&context->state, &request, &context->fixture.io,
                                           &action) == MICROS_VFS_CORE_OK &&
                 action.result == MICROS_VFS_CONTROL_RESULT_STATE &&
@@ -335,7 +345,9 @@ bool vfs_spawn_publication_trusted_init_release_run(struct vfs_spawn_test_contex
                                           &action) == MICROS_VFS_CORE_OK &&
                 action.result == MICROS_VFS_CONTROL_RESULT_OK);
     descriptor_token = action.descriptor_token;
-    process_reference = context->state.spawn.child_process_reference;
+    process_reference = (uint16_t)(
+        (child_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)) + 1U
+    );
     commit =
         vfs_spawn_test_hidden_request(context, MICROS_VFS_CONTROL_COMMIT_HIDDEN, UINT64_C(0x118),
                                       release.image_token, descriptor_token, child_endpoint);

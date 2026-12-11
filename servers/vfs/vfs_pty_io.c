@@ -168,10 +168,16 @@ static size_t pty_read_eligible_prefix(
 
 static void pty_append_output(struct micros_vfs_pty *pair, const uint8_t *bytes, size_t count)
 {
-    size_t tail = (pair->output_head + pair->output_count) % MICROS_VFS_PTY_OUTPUT_CAPACITY;
+    size_t tail = ((size_t)pair->output_head + (size_t)pair->output_count)
+        % MICROS_VFS_PTY_OUTPUT_CAPACITY;
+    size_t first = MICROS_VFS_PTY_OUTPUT_CAPACITY - tail;
 
-    for (size_t i = 0; i < count; ++i) {
-        pair->output[(tail + i) % MICROS_VFS_PTY_OUTPUT_CAPACITY] = bytes[i];
+    if (first > count) {
+        first = count;
+    }
+    vfs_copy_bytes(&pair->output[tail], bytes, first);
+    if (count > first) {
+        vfs_copy_bytes(pair->output, bytes + first, count - first);
     }
     pair->output_count += (uint16_t)count;
 }
@@ -189,9 +195,15 @@ static enum micros_vfs_core_error pty_perform_read(
     uint64_t timing_position = 0;
 
     if (queue == MICROS_VFS_PTY_MASTER_READ) {
+        size_t first = MICROS_VFS_PTY_OUTPUT_CAPACITY - (size_t)pair->output_head;
+
         bytes = pair->output_count < request->count ? pair->output_count : request->count;
-        for (size_t i = 0; i < bytes; ++i) {
-            buffer[i] = pair->output[(pair->output_head + i) % MICROS_VFS_PTY_OUTPUT_CAPACITY];
+        if (first > bytes) {
+            first = bytes;
+        }
+        vfs_copy_bytes(buffer, &pair->output[pair->output_head], first);
+        if (bytes > first) {
+            vfs_copy_bytes(buffer + first, pair->output, bytes - first);
         }
     } else {
         const struct micros_termios_wire *attrs = &pair->line.termios;
