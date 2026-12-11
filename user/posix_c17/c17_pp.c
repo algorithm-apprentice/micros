@@ -433,7 +433,8 @@ static const struct c17_builtin_hdr c17_builtin_headers[] = {
      "#include <stddef.h>\n"
      "typedef long ssize_t;\n"
      "typedef long off_t;\n"
-     "typedef int pid_t;\n"
+     "typedef long pid_t;\n"
+     "typedef unsigned long ino_t;\n"
      "typedef unsigned int uid_t;\n"
      "typedef unsigned int gid_t;\n"
      "typedef unsigned int mode_t;\n"
@@ -511,6 +512,16 @@ static const struct c17_builtin_hdr c17_builtin_headers[] = {
      "typedef unsigned long pthread_t;\n"
      "extern int pthread_create(pthread_t *t, const void *attr, void *(*fn)(void *), void *arg);\n"
      "extern int pthread_join(pthread_t t, void **ret);\n"
+     "#endif\n"},
+    {"dirent.h",
+     "#ifndef _C17_DIRENT_H\n#define _C17_DIRENT_H\n"
+     "#include <sys/types.h>\n"
+     "#define DT_UNKNOWN 0\n#define DT_DIR 4\n#define DT_REG 8\n#define DT_LNK 10\n"
+     "struct dirent { ino_t d_ino; unsigned char d_type; char d_name[65]; };\n"
+     "typedef struct _c17_dir DIR;\n"
+     "extern DIR *opendir(const char *name);\n"
+     "extern struct dirent *readdir(DIR *d);\n"
+     "extern int closedir(DIR *d);\n"
      "#endif\n"},
     {"assert.h",
      "#ifndef _C17_ASSERT_H\n#define _C17_ASSERT_H\n"
@@ -617,6 +628,16 @@ static bool pp_define_macro(
     const char *body
 )
 {
+    char *ncopy = c17_strndup(name, nlen);
+    char *bcopy = c17_strdup(body != NULL ? body : "");
+
+    if (ncopy == NULL || bcopy == NULL) {
+        free(ncopy);
+        free(bcopy);
+        for (size_t i = 0U; i < param_count; ++i) free(params[i]);
+        free(params);
+        return false;
+    }
     struct pp_macro *m = pp_find_macro(pp, name, nlen);
 
     if (m != NULL) {
@@ -627,6 +648,10 @@ static bool pp_define_macro(
             struct pp_macro *nm = (struct pp_macro *)realloc(pp->macros, ncap * sizeof(*nm));
 
             if (nm == NULL) {
+                free(ncopy);
+                free(bcopy);
+                for (size_t i = 0U; i < param_count; ++i) free(params[i]);
+                free(params);
                 return false;
             }
             pp->macros = nm;
@@ -635,13 +660,13 @@ static bool pp_define_macro(
         m = &pp->macros[pp->macro_count++];
         memset(m, 0, sizeof(*m));
     }
-    m->name = c17_strndup(name, nlen);
-    m->body = c17_strdup(body != NULL ? body : "");
+    m->name = ncopy;
+    m->body = bcopy;
     m->params = params;
     m->param_count = param_count;
     m->is_func = is_func;
     m->is_variadic = is_variadic;
-    return m->name != NULL && m->body != NULL;
+    return true;
 }
 
 static void pp_undef_macro(struct pp_state *pp, const char *name, size_t nlen)
@@ -1017,14 +1042,27 @@ static bool pp_expand_line(
                             }
                             (void)c17_buf_putc(&cur, (uint8_t)*q++);
                         } else if (*q == ',' && paren == 1) {
+                            char *acopy = c17_strdup(cur.data != NULL ? (const char *)cur.data : "");
+                            if (acopy == NULL) {
+                                c17_buf_free(&cur);
+                                for (size_t i = 0U; i < ac; ++i) free(args[i]);
+                                free(args);
+                                return false;
+                            }
                             if (ac >= acap) {
                                 size_t nc = acap == 0U ? 8U : acap * 2U;
                                 char **na = (char **)realloc(args, nc * sizeof(*na));
-                                if (na == NULL) break;
+                                if (na == NULL) {
+                                    free(acopy);
+                                    c17_buf_free(&cur);
+                                    for (size_t i = 0U; i < ac; ++i) free(args[i]);
+                                    free(args);
+                                    return false;
+                                }
                                 args = na;
                                 acap = nc;
                             }
-                            args[ac++] = c17_strdup(cur.data != NULL ? (const char *)cur.data : "");
+                            args[ac++] = acopy;
                             cur.len = 0U;
                             if (cur.data != NULL) cur.data[0] = 0U;
                             ++q;
@@ -1032,18 +1070,35 @@ static bool pp_expand_line(
                             (void)c17_buf_putc(&cur, (uint8_t)*q++);
                         }
                     }
+                    if (paren > 0) {
+                        c17_buf_free(&cur);
+                        for (size_t i = 0U; i < ac; ++i) free(args[i]);
+                        free(args);
+                        pp_error(pp, file, line, "unterminated macro invocation");
+                        return false;
+                    }
                     if (m->param_count > 0U || m->is_variadic || cur.len > 0U || ac > 0U) {
+                        char *acopy = c17_strdup(cur.data != NULL ? (const char *)cur.data : "");
+                        if (acopy == NULL) {
+                            c17_buf_free(&cur);
+                            for (size_t i = 0U; i < ac; ++i) free(args[i]);
+                            free(args);
+                            return false;
+                        }
                         if (ac >= acap) {
                             size_t nc = acap == 0U ? 8U : acap * 2U;
                             char **na = (char **)realloc(args, nc * sizeof(*na));
-                            if (na != NULL) {
-                                args = na;
-                                acap = nc;
+                            if (na == NULL) {
+                                free(acopy);
+                                c17_buf_free(&cur);
+                                for (size_t i = 0U; i < ac; ++i) free(args[i]);
+                                free(args);
+                                return false;
                             }
+                            args = na;
+                            acap = nc;
                         }
-                        if (ac < acap) {
-                            args[ac++] = c17_strdup(cur.data != NULL ? (const char *)cur.data : "");
-                        }
+                        args[ac++] = acopy;
                     }
                     c17_buf_free(&cur);
                     bool ok = pp_substitute_func_macro(pp, m, args, ac, file, line, depth, out);
@@ -1120,8 +1175,8 @@ static int64_t ppe_unary(struct pp_expr *e)
 {
     ppe_ws(e);
     if (*e->p == '+') { ++e->p; return ppe_unary(e); }
-    if (*e->p == '-') { ++e->p; return -(int64_t)(uint64_t)ppe_unary(e); }
-    if (*e->p == '~') { ++e->p; return ~(int64_t)(uint64_t)ppe_unary(e); }
+    if (*e->p == '-') { ++e->p; return (int64_t)(0ULL - (uint64_t)ppe_unary(e)); }
+    if (*e->p == '~') { ++e->p; return (int64_t)(~(uint64_t)ppe_unary(e)); }
     if (*e->p == '!') { ++e->p; return !ppe_unary(e); }
     return ppe_primary(e);
 }
@@ -1132,9 +1187,18 @@ static int64_t ppe_mul(struct pp_expr *e)
     for (;;) {
         ppe_ws(e);
         if (*e->p == '*') { ++e->p; v = (int64_t)((uint64_t)v * (uint64_t)ppe_unary(e)); }
-        else if (*e->p == '/') { ++e->p; int64_t r = ppe_unary(e); v = (r != 0) ? (v / r) : 0; }
-        else if (*e->p == '%') { ++e->p; int64_t r = ppe_unary(e); v = (r != 0) ? (v % r) : 0; }
-        else break;
+        else if (*e->p == '/') {
+            ++e->p;
+            int64_t r = ppe_unary(e);
+            if (r == 0) v = 0;
+            else if (v == INT64_MIN && r == -1) v = INT64_MIN;
+            else v = v / r;
+        } else if (*e->p == '%') {
+            ++e->p;
+            int64_t r = ppe_unary(e);
+            if (r == 0 || (v == INT64_MIN && r == -1)) v = 0;
+            else v = v % r;
+        } else break;
     }
     return v;
 }
@@ -1163,7 +1227,11 @@ static int64_t ppe_shift(struct pp_expr *e)
         } else if (e->p[0] == '>' && e->p[1] == '>') {
             e->p += 2;
             uint64_t sh = (uint64_t)ppe_add(e) & 63U;
-            v = (int64_t)((uint64_t)v >> sh);
+            if (v < 0) {
+                v = (int64_t)(~((~(uint64_t)v) >> sh));
+            } else {
+                v = (int64_t)((uint64_t)v >> sh);
+            }
         } else break;
     }
     return v;
@@ -1462,14 +1530,25 @@ static bool pp_handle_define(struct pp_state *pp, const char *file, int line, co
                 }
                 const char *ps = p;
                 while (pp_is_ident_char(*p)) ++p;
+                char *pcopy = c17_strndup(ps, (size_t)(p - ps));
+                if (pcopy == NULL) {
+                    for (size_t i = 0U; i < pc; ++i) free(params[i]);
+                    free(params);
+                    return false;
+                }
                 if (pc >= pcap) {
                     size_t nc = pcap == 0U ? 8U : pcap * 2U;
                     char **np = (char **)realloc(params, nc * sizeof(*np));
-                    if (np == NULL) return false;
+                    if (np == NULL) {
+                        free(pcopy);
+                        for (size_t i = 0U; i < pc; ++i) free(params[i]);
+                        free(params);
+                        return false;
+                    }
                     params = np;
                     pcap = nc;
                 }
-                params[pc++] = c17_strndup(ps, (size_t)(p - ps));
+                params[pc++] = pcopy;
                 while (*p == ' ' || *p == '\t') ++p;
                 if (*p == ',') {
                     ++p;
@@ -1663,18 +1742,20 @@ char *c17_preprocess(
     (void)pp_define_macro(pp, "__LP64__", 8U, false, false, NULL, 0U, "1");
 
     if (opt != NULL) {
-        for (size_t i = 0U; i < opt->def_count; ++i) {
-            const char *d = opt->defines[i];
-            const char *eq = strchr(d, '=');
+        for (size_t i = 0U; i < opt->op_count; ++i) {
+            const char *arg = opt->ops[i].arg;
 
-            if (eq != NULL) {
-                (void)pp_define_macro(pp, d, (size_t)(eq - d), false, false, NULL, 0U, eq + 1);
+            if (opt->ops[i].is_undef) {
+                pp_undef_macro(pp, arg, strlen(arg));
             } else {
-                (void)pp_define_macro(pp, d, strlen(d), false, false, NULL, 0U, "1");
+                const char *eq = strchr(arg, '=');
+
+                if (eq != NULL) {
+                    (void)pp_define_macro(pp, arg, (size_t)(eq - arg), false, false, NULL, 0U, eq + 1);
+                } else {
+                    (void)pp_define_macro(pp, arg, strlen(arg), false, false, NULL, 0U, "1");
+                }
             }
-        }
-        for (size_t i = 0U; i < opt->undef_count; ++i) {
-            pp_undef_macro(pp, opt->undefs[i], strlen(opt->undefs[i]));
         }
     }
 

@@ -118,13 +118,32 @@ bool c17_obj_deserialize(
     uint32_t str_sz = c17_read_u32(bytes + 32U);
 
     uint64_t off = 40U;
+
+    if (
+        text_sz > size - off
+        || ro_sz > size - off - text_sz
+        || data_sz > size - off - text_sz - ro_sz
+    ) {
+        lnk_err(err_buf, err_cap, "truncated or corrupt C17O object file");
+        return false;
+    }
     uint64_t off_ro = off + text_sz;
     uint64_t off_data = off_ro + ro_sz;
     uint64_t off_sym = off_data + data_sz;
+
+    if ((uint64_t)sym_cnt > (size - off_sym) / 16U) {
+        lnk_err(err_buf, err_cap, "truncated or corrupt C17O object file");
+        return false;
+    }
     uint64_t off_rel = off_sym + (uint64_t)sym_cnt * 16U;
+
+    if ((uint64_t)rel_cnt > (size - off_rel) / 24U) {
+        lnk_err(err_buf, err_cap, "truncated or corrupt C17O object file");
+        return false;
+    }
     uint64_t off_str = off_rel + (uint64_t)rel_cnt * 24U;
 
-    if (off_str + str_sz > size || str_sz == 0U || bytes[off_str + str_sz - 1U] != 0U) {
+    if (str_sz == 0U || str_sz > size - off_str || bytes[off_str + str_sz - 1U] != 0U) {
         lnk_err(err_buf, err_cap, "truncated or corrupt C17O object file");
         return false;
     }
@@ -150,15 +169,21 @@ bool c17_obj_deserialize(
         for (uint32_t i = 0U; i < sym_cnt; ++i) {
             const uint8_t *sp = bytes + off_sym + (uint64_t)i * 16U;
             uint32_t noff = c17_read_u32(sp);
+            uint8_t sec = sp[4];
+            uint8_t bind = sp[5];
 
-            if (noff >= str_sz) {
+            if (
+                noff >= str_sz
+                || (sec > C17_SEC_BSS && sec != C17_SEC_UNDEF)
+                || (bind != C17_BIND_LOCAL && bind != C17_BIND_GLOBAL)
+            ) {
                 c17_obj_free(out);
-                lnk_err(err_buf, err_cap, "bad symbol name offset in object");
+                lnk_err(err_buf, err_cap, "bad symbol entry in object");
                 return false;
             }
             out->syms[i].name = c17_strdup(strtab + noff);
-            out->syms[i].section = sp[4];
-            out->syms[i].binding = sp[5];
+            out->syms[i].section = sec;
+            out->syms[i].binding = bind;
             out->syms[i].value = c17_read_u64(sp + 8U);
             out->sym_count = i + 1U;
             if (out->syms[i].name == NULL) {
@@ -177,16 +202,31 @@ bool c17_obj_deserialize(
         out->reloc_count = rel_cnt;
         for (uint32_t i = 0U; i < rel_cnt; ++i) {
             const uint8_t *rp = bytes + off_rel + (uint64_t)i * 24U;
-            out->relocs[i].section = rp[0];
-            out->relocs[i].kind = rp[1];
-            out->relocs[i].sym_idx = c17_read_u32(rp + 4U);
-            out->relocs[i].offset = c17_read_u64(rp + 8U);
-            out->relocs[i].addend = (int64_t)c17_read_u64(rp + 16U);
-            if (out->relocs[i].sym_idx >= out->sym_count) {
+            uint8_t rsec = rp[0];
+            uint8_t rkind = rp[1];
+            uint32_t sidx = c17_read_u32(rp + 4U);
+            uint64_t roff = c17_read_u64(rp + 8U);
+            uint64_t slen = rsec == C17_SEC_TEXT ? text_sz
+                : (rsec == C17_SEC_RODATA ? ro_sz : data_sz);
+
+            if (
+                sidx >= out->sym_count
+                || rsec > C17_SEC_DATA
+                || (rkind != C17_REL_ADDR_PAIR && rkind != C17_REL_CALL_PAIR && rkind != C17_REL_ABS64)
+                || ((rkind == C17_REL_ADDR_PAIR || rkind == C17_REL_CALL_PAIR)
+                    && (rsec != C17_SEC_TEXT || (roff & 3U) != 0U))
+                || (rkind == C17_REL_ABS64 && rsec == C17_SEC_TEXT)
+                || roff > slen || slen - roff < 8U
+            ) {
                 c17_obj_free(out);
-                lnk_err(err_buf, err_cap, "bad relocation symbol index");
+                lnk_err(err_buf, err_cap, "bad relocation entry in object");
                 return false;
             }
+            out->relocs[i].section = rsec;
+            out->relocs[i].kind = rkind;
+            out->relocs[i].sym_idx = sidx;
+            out->relocs[i].offset = roff;
+            out->relocs[i].addend = (int64_t)c17_read_u64(rp + 16U);
         }
     }
     return true;
@@ -263,6 +303,10 @@ bool c17_link_payload(
     size_t err_cap
 )
 {
+    if (obj_count == 0U || objs == NULL) {
+        lnk_err(err_buf, err_cap, "no input objects");
+        return false;
+    }
     struct c17_buf m_text = {0};
     struct c17_buf m_rodata = {0};
     struct c17_buf m_data = {0};
@@ -325,15 +369,17 @@ bool c17_link_payload(
                 g->section = s->section;
                 g->offset = sec_base + s->value;
             } else {
+                char *ncopy = c17_strdup(s->name);
+                if (ncopy == NULL) goto cleanup;
                 if (gcount >= gcap) {
                     size_t nc = gcap == 0U ? 32U : gcap * 2U;
                     struct lnk_global *ng = (struct lnk_global *)realloc(globs, nc * sizeof(*ng));
-                    if (ng == NULL) goto cleanup;
+                    if (ng == NULL) { free(ncopy); goto cleanup; }
                     globs = ng;
                     gcap = nc;
                 }
                 globs[gcount++] = (struct lnk_global){
-                    .name = c17_strdup(s->name),
+                    .name = ncopy,
                     .defined = true,
                     .section = s->section,
                     .offset = sec_base + s->value,
@@ -364,15 +410,17 @@ bool c17_link_payload(
                 continue;
             }
             if (g == NULL) {
+                char *ncopy = c17_strdup(s->name);
+                if (ncopy == NULL) goto cleanup;
                 if (gcount >= gcap) {
                     size_t nc = gcap == 0U ? 32U : gcap * 2U;
                     struct lnk_global *ng = (struct lnk_global *)realloc(globs, nc * sizeof(*ng));
-                    if (ng == NULL) goto cleanup;
+                    if (ng == NULL) { free(ncopy); goto cleanup; }
                     globs = ng;
                     gcap = nc;
                 }
                 globs[gcount] = (struct lnk_global){
-                    .name = c17_strdup(s->name),
+                    .name = ncopy,
                     .defined = false,
                     .section = C17_SEC_UNDEF,
                 };
@@ -418,16 +466,18 @@ bool c17_link_payload(
             continue;
         }
         if (g->has_got) {
+            char *ename = c17_strdup(g->name);
+            if (ename == NULL) goto cleanup;
             if (efix_cnt >= efix_cap) {
                 size_t nc = efix_cap == 0U ? 32U : efix_cap * 2U;
                 struct lnk_ext_fixup *ne = (struct lnk_ext_fixup *)realloc(efix, nc * sizeof(*ne));
-                if (ne == NULL) goto cleanup;
+                if (ne == NULL) { free(ename); goto cleanup; }
                 efix = ne;
                 efix_cap = nc;
             }
             efix[efix_cnt++] = (struct lnk_ext_fixup){
                 .patch_off = data_va + g->got_off,
-                .name = c17_strdup(g->name),
+                .name = ename,
                 .addend = 0,
             };
         }
@@ -472,11 +522,16 @@ bool c17_link_payload(
             }
 
             if (r->kind == C17_REL_ADDR_PAIR) {
-                uint64_t pc = o_text_base[oi] + r->offset;
-                if (pc + 8U > m_text.len) {
+                if (
+                    r->section != C17_SEC_TEXT
+                    || (r->offset & 3U) != 0U
+                    || r->offset > objs[oi].text.len
+                    || objs[oi].text.len - r->offset < 8U
+                ) {
                     lnk_err(err_buf, err_cap, "relocation out of .text bounds");
                     goto cleanup;
                 }
+                uint64_t pc = o_text_base[oi] + r->offset;
                 uint32_t insn0 = c17_read_u32(m_text.data + pc);
                 uint32_t rd = (insn0 >> 7) & 31U;
                 int32_t hi20 = 0;
@@ -495,11 +550,16 @@ bool c17_link_payload(
                     c17_write_u32(m_text.data + pc + 4U, rv_i_type(0x03U, rd, 3U, rd, lo12));
                 }
             } else if (r->kind == C17_REL_CALL_PAIR) {
-                uint64_t pc = o_text_base[oi] + r->offset;
-                if (pc + 8U > m_text.len) {
+                if (
+                    r->section != C17_SEC_TEXT
+                    || (r->offset & 3U) != 0U
+                    || r->offset > objs[oi].text.len
+                    || objs[oi].text.len - r->offset < 8U
+                ) {
                     lnk_err(err_buf, err_cap, "call relocation out of .text bounds");
                     goto cleanup;
                 }
+                uint64_t pc = o_text_base[oi] + r->offset;
                 uint64_t dest = is_ext ? ext_g->plt_off : (target_va + (uint64_t)r->addend);
                 int64_t delta = (int64_t)dest - (int64_t)pc;
                 int32_t hi20 = 0;
@@ -510,6 +570,15 @@ bool c17_link_payload(
                 c17_write_u32(m_text.data + pc, rv_auipc(6U, hi20));
                 c17_write_u32(m_text.data + pc + 4U, rv_i_type(0x67U, 1U, 0U, 6U, lo12));
             } else if (r->kind == C17_REL_ABS64) {
+                if (r->section != C17_SEC_RODATA && r->section != C17_SEC_DATA) {
+                    lnk_err(err_buf, err_cap, "invalid ABS64 relocation section");
+                    goto cleanup;
+                }
+                uint64_t slen = r->section == C17_SEC_RODATA ? objs[oi].rodata.len : objs[oi].data.len;
+                if (r->offset > slen || slen - r->offset < 8U) {
+                    lnk_err(err_buf, err_cap, "ABS64 relocation out of bounds");
+                    goto cleanup;
+                }
                 uint64_t patch_off = (r->section == C17_SEC_RODATA ? ro_va + o_ro_base[oi]
                     : data_va + o_data_base[oi]) + r->offset;
 
@@ -526,16 +595,18 @@ bool c17_link_payload(
                         .target_off = target_va + (uint64_t)r->addend,
                     };
                 } else {
+                    char *ename = c17_strdup(ext_g->name);
+                    if (ename == NULL) goto cleanup;
                     if (efix_cnt >= efix_cap) {
                         size_t nc = efix_cap == 0U ? 32U : efix_cap * 2U;
                         struct lnk_ext_fixup *ne = (struct lnk_ext_fixup *)realloc(efix, nc * sizeof(*ne));
-                        if (ne == NULL) goto cleanup;
+                        if (ne == NULL) { free(ename); goto cleanup; }
                         efix = ne;
                         efix_cap = nc;
                     }
                     efix[efix_cnt++] = (struct lnk_ext_fixup){
                         .patch_off = patch_off,
-                        .name = c17_strdup(ext_g->name),
+                        .name = ename,
                         .addend = r->addend,
                     };
                 }
@@ -651,11 +722,19 @@ bool c17_package_elf(
     uint64_t seg2_memsz = c17_read_u64(crt0_bytes + ph2_off + 40U);
 
     if (
-        seg2_off + seg2_filesz > crt0_size
-        || seg2_filesz > seg2_memsz
+        payload_size == 0U
+        || payload_size > 512U * 1024U
+        || seg0_memsz > 512U * 1024U
+        || seg1_memsz > 512U * 1024U
+        || seg2_memsz > 512U * 1024U
+        || (seg0_memsz % C17_PAGE_SIZE) != 0U
+        || (seg1_memsz % C17_PAGE_SIZE) != 0U
         || (seg2_memsz % C17_PAGE_SIZE) != 0U
+        || seg2_off > crt0_size
+        || seg2_filesz > crt0_size - seg2_off
+        || seg2_filesz > seg2_memsz
     ) {
-        lnk_err(err_buf, err_cap, "malformed segment 2 in crt0.elf");
+        lnk_err(err_buf, err_cap, "malformed segment 2 or oversized payload in crt0.elf");
         return false;
     }
 

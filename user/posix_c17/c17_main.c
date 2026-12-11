@@ -36,10 +36,8 @@ int c17_cmd_main(int argc, char **argv)
     size_t in_count = 0U;
     const char **inc_dirs = NULL;
     size_t inc_count = 0U;
-    const char **defines = NULL;
-    size_t def_count = 0U;
-    const char **undefs = NULL;
-    size_t undef_count = 0U;
+    struct c17_pp_defop *pp_ops = NULL;
+    size_t op_count = 0U;
     int rc = 0;
     char err[256];
 
@@ -49,11 +47,10 @@ int c17_cmd_main(int argc, char **argv)
 
     inputs = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
     inc_dirs = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
-    defines = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
-    undefs = (const char **)calloc((size_t)(argc > 0 ? argc : 1), sizeof(char *));
-    if (inputs == NULL || inc_dirs == NULL || defines == NULL || undefs == NULL) {
+    pp_ops = (struct c17_pp_defop *)calloc((size_t)(argc > 0 ? argc : 1), sizeof(*pp_ops));
+    if (inputs == NULL || inc_dirs == NULL || pp_ops == NULL) {
         (void)fprintf(stderr, "c17: out of memory\n");
-        free(inputs); free(inc_dirs); free(defines); free(undefs);
+        free(inputs); free(inc_dirs); free(pp_ops);
         return 1;
     }
 
@@ -77,16 +74,22 @@ int c17_cmd_main(int argc, char **argv)
         if (strncmp(a, "-I", 2) == 0 && a[2] != '\0') { inc_dirs[inc_count++] = a + 2; continue; }
         if (strcmp(a, "-D") == 0) {
             if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -D requires argument\n"); rc = 1; goto done; }
-            defines[def_count++] = argv[++i];
+            pp_ops[op_count++] = (struct c17_pp_defop){.is_undef = false, .arg = argv[++i]};
             continue;
         }
-        if (strncmp(a, "-D", 2) == 0 && a[2] != '\0') { defines[def_count++] = a + 2; continue; }
+        if (strncmp(a, "-D", 2) == 0 && a[2] != '\0') {
+            pp_ops[op_count++] = (struct c17_pp_defop){.is_undef = false, .arg = a + 2};
+            continue;
+        }
         if (strcmp(a, "-U") == 0) {
             if (i + 1 >= argc) { (void)fprintf(stderr, "c17: -U requires argument\n"); rc = 1; goto done; }
-            undefs[undef_count++] = argv[++i];
+            pp_ops[op_count++] = (struct c17_pp_defop){.is_undef = true, .arg = argv[++i]};
             continue;
         }
-        if (strncmp(a, "-U", 2) == 0 && a[2] != '\0') { undefs[undef_count++] = a + 2; continue; }
+        if (strncmp(a, "-U", 2) == 0 && a[2] != '\0') {
+            pp_ops[op_count++] = (struct c17_pp_defop){.is_undef = true, .arg = a + 2};
+            continue;
+        }
         if (strcmp(a, "--crt0") == 0) {
             if (i + 1 >= argc) { (void)fprintf(stderr, "c17: --crt0 requires argument\n"); rc = 1; goto done; }
             crt0_path = argv[++i];
@@ -117,8 +120,7 @@ int c17_cmd_main(int argc, char **argv)
 
     struct c17_pp_opt pp_opt = {
         .inc_dirs = inc_dirs, .inc_count = inc_count,
-        .defines = defines, .def_count = def_count,
-        .undefs = undefs, .undef_count = undef_count,
+        .ops = pp_ops, .op_count = op_count,
     };
 
     if (mode_E) {
@@ -289,8 +291,7 @@ int c17_cmd_main(int argc, char **argv)
 done:
     free(inputs);
     free(inc_dirs);
-    free(defines);
-    free(undefs);
+    free(pp_ops);
     return rc;
 }
 

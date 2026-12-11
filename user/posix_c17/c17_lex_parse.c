@@ -138,11 +138,17 @@ static struct c17_type *new_type(
     bool is_unsigned
 )
 {
+    static struct c17_type oom_fallback = {
+        .kind = TY_INT, .size = 4U, .align = 4U, .is_complete = true,
+    };
     struct c17_type *t = (struct c17_type *)calloc(1U, sizeof(*t));
 
     if (t == NULL) {
         p_err(ps, "out of memory");
-        return ps->ty_int;
+        oom_fallback = (struct c17_type){
+            .kind = TY_INT, .size = 4U, .align = 4U, .is_complete = true,
+        };
+        return &oom_fallback;
     }
     t->kind = kind;
     t->size = size;
@@ -409,19 +415,21 @@ static int lex_escape(const char **pp)
     else if (ch == '\'') ch = '\'';
     else if (ch == '"') ch = '"';
     else if (ch == 'x') {
-        int v = 0;
+        unsigned int v = 0U;
         while (isxdigit((unsigned char)*p)) {
-            int d = isdigit((unsigned char)*p) ? (*p - '0') : (tolower((unsigned char)*p) - 'a' + 10);
-            v = (v << 4) | d;
+            unsigned int d = (unsigned int)(
+                isdigit((unsigned char)*p) ? (*p - '0') : (tolower((unsigned char)*p) - 'a' + 10)
+            );
+            v = ((v & 0x0fffffffU) << 4) | d;
             ++p;
         }
-        ch = v & 0xff;
+        ch = (int)(v & 0xffU);
     } else if (ch >= '0' && ch <= '7') {
-        int v = ch - '0';
+        unsigned int v = (unsigned int)(ch - '0');
         for (int i = 0; i < 2 && *p >= '0' && *p <= '7'; ++i) {
-            v = (v << 3) | (*p++ - '0');
+            v = (v << 3) | (unsigned int)(*p++ - '0');
         }
-        ch = v & 0xff;
+        ch = (int)(v & 0xffU);
     }
     *pp = p;
     return ch;
@@ -512,6 +520,9 @@ static struct c17_tok *tokenize(const char *src, char *err_buf, size_t err_cap)
         if (isdigit((unsigned char)*p)) {
             char *end = NULL;
             unsigned long long uv = 0ULL;
+            bool is_dec = !(p[0] == '0' && (p[1] == 'x' || p[1] == 'X'
+                            || p[1] == 'b' || p[1] == 'B'
+                            || (p[1] >= '0' && p[1] <= '7')));
             if (p[0] == '0' && (p[1] == 'b' || p[1] == 'B')) {
                 p += 2;
                 while (*p == '0' || *p == '1') {
@@ -528,8 +539,24 @@ static struct c17_tok *tokenize(const char *src, char *err_buf, size_t err_cap)
                 else is_l = true;
                 ++p;
             }
-            if (!is_l && !is_u && uv > 0x7fffffffULL) is_l = true;
-            if (!is_l && is_u && uv > 0xffffffffULL) is_l = true;
+            /* C17 6.4.4.1 integer constant typing on LP64. */
+            if (is_dec) {
+                if (!is_l && !is_u && uv > 0x7fffffffULL) is_l = true;
+                if (!is_l && is_u && uv > 0xffffffffULL) is_l = true;
+                if (uv > 0x7fffffffffffffffULL) {
+                    is_l = true;
+                    is_u = true;
+                }
+            } else {
+                if (uv > 0x7fffffffffffffffULL) {
+                    is_l = true;
+                    is_u = true;
+                } else if (uv > 0xffffffffULL) {
+                    is_l = true;
+                } else if (!is_l && uv > 0x7fffffffULL) {
+                    is_u = true;
+                }
+            }
             t->kind = TK_NUM;
             t->ival = (int64_t)uv;
             t->is_unsigned = is_u;
@@ -650,6 +677,38 @@ static struct c17_type *parse_typename(struct c17_parser *ps);
 
 /* ---------- Constant Expression Evaluator ---------- */
 
+static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **sym_out);
+
+static bool eval_const_addr(struct c17_node *n, int64_t *val_out, const char **sym_out)
+{
+    if (n == NULL) return false;
+    if (n->kind == ND_VAR && n->var != NULL && n->var->is_global) {
+        if (sym_out == NULL) return false;
+        *sym_out = n->var->name;
+        *val_out = 0;
+        return true;
+    }
+    if (n->kind == ND_DEREF) {
+        const char *sym = NULL;
+        int64_t v = 0;
+        if (!eval_const_expr(n->lhs, &v, &sym)) return false;
+        if (sym != NULL && sym_out == NULL) return false;
+        if (sym_out != NULL) *sym_out = sym;
+        *val_out = v;
+        return true;
+    }
+    if (n->kind == ND_MEMBER && n->member != NULL) {
+        const char *sym = NULL;
+        int64_t bv = 0;
+        if (!eval_const_addr(n->lhs, &bv, &sym)) return false;
+        if (sym != NULL && sym_out == NULL) return false;
+        if (sym_out != NULL) *sym_out = sym;
+        *val_out = (int64_t)((uint64_t)bv + (uint64_t)n->member->offset);
+        return true;
+    }
+    return false;
+}
+
 static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **sym_out)
 {
     if (n == NULL) return false;
@@ -675,21 +734,7 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
         }
         return false;
     case ND_ADDR:
-        if (sym_out != NULL && n->lhs != NULL && n->lhs->kind == ND_VAR
-            && n->lhs->var != NULL && n->lhs->var->is_global) {
-            *sym_out = n->lhs->var->name;
-            *val_out = 0;
-            return true;
-        }
-        if (sym_out != NULL && n->lhs != NULL && n->lhs->kind == ND_MEMBER
-            && n->lhs->member != NULL) {
-            int64_t bv = 0;
-            if (eval_const_expr(n->lhs->lhs, &bv, sym_out)) {
-                *val_out = bv + (int64_t)n->lhs->member->offset;
-                return true;
-            }
-        }
-        return false;
+        return eval_const_addr(n->lhs, val_out, sym_out);
     case ND_CAST: {
         int64_t v = 0;
         const char *s = NULL;
@@ -712,13 +757,13 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
     case ND_NEG: {
         int64_t v = 0;
         if (!eval_const_expr(n->lhs, &v, NULL)) return false;
-        *val_out = -(int64_t)(uint64_t)v;
+        *val_out = (int64_t)(0ULL - (uint64_t)v);
         return true;
     }
     case ND_BITNOT: {
         int64_t v = 0;
         if (!eval_const_expr(n->lhs, &v, NULL)) return false;
-        *val_out = ~(int64_t)(uint64_t)v;
+        *val_out = (int64_t)(~(uint64_t)v);
         return true;
     }
     case ND_LOGNOT: {
@@ -730,15 +775,15 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
     case ND_ADD:
     case ND_SUB: {
         int64_t l = 0, r = 0;
-        const char *ls = NULL, *rs = NULL;
+        const char *ls = NULL;
         if (!eval_const_expr(n->lhs, &l, sym_out != NULL ? &ls : NULL)) return false;
         if (!eval_const_expr(n->rhs, &r, NULL)) return false;
         if (ls != NULL && sym_out != NULL) {
             *sym_out = ls;
-            *val_out = n->kind == ND_ADD ? (l + r) : (l - r);
+            *val_out = n->kind == ND_ADD ? (int64_t)((uint64_t)l + (uint64_t)r)
+                                         : (int64_t)((uint64_t)l - (uint64_t)r);
             return true;
         }
-        (void)rs;
         *val_out = n->kind == ND_ADD ? (int64_t)((uint64_t)l + (uint64_t)r)
                                      : (int64_t)((uint64_t)l - (uint64_t)r);
         return true;
@@ -750,10 +795,25 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
         if (!eval_const_expr(n->lhs, &l, NULL) || !eval_const_expr(n->rhs, &r, NULL)) return false;
         switch (n->kind) {
         case ND_MUL: *val_out = (int64_t)((uint64_t)l * (uint64_t)r); return true;
-        case ND_DIV: if (r == 0) return false; *val_out = n->type->is_unsigned ? (int64_t)((uint64_t)l / (uint64_t)r) : (l / r); return true;
-        case ND_MOD: if (r == 0) return false; *val_out = n->type->is_unsigned ? (int64_t)((uint64_t)l % (uint64_t)r) : (l % r); return true;
+        case ND_DIV:
+            if (r == 0) return false;
+            if (n->type->is_unsigned) *val_out = (int64_t)((uint64_t)l / (uint64_t)r);
+            else if (l == INT64_MIN && r == -1) *val_out = INT64_MIN;
+            else *val_out = l / r;
+            return true;
+        case ND_MOD:
+            if (r == 0) return false;
+            if (n->type->is_unsigned) *val_out = (int64_t)((uint64_t)l % (uint64_t)r);
+            else if (l == INT64_MIN && r == -1) *val_out = 0;
+            else *val_out = l % r;
+            return true;
         case ND_SHL: *val_out = (int64_t)((uint64_t)l << ((uint64_t)r & 63U)); return true;
-        case ND_SHR: *val_out = n->type->is_unsigned ? (int64_t)((uint64_t)l >> ((uint64_t)r & 63U)) : (l >> ((uint64_t)r & 63U)); return true;
+        case ND_SHR: {
+            uint64_t sh = (uint64_t)r & 63U;
+            if (n->type->is_unsigned || l >= 0) *val_out = (int64_t)((uint64_t)l >> sh);
+            else *val_out = (int64_t)(~((~(uint64_t)l) >> sh));
+            return true;
+        }
         case ND_LT: *val_out = n->lhs->type->is_unsigned ? ((uint64_t)l < (uint64_t)r) : (l < r); return true;
         case ND_LE: *val_out = n->lhs->type->is_unsigned ? ((uint64_t)l <= (uint64_t)r) : (l <= r); return true;
         case ND_EQ: *val_out = (l == r); return true;
@@ -1207,6 +1267,10 @@ static struct c17_node *make_sub(struct c17_parser *ps, struct c17_node *l, stru
 
 static struct c17_var *add_local_var(struct c17_parser *ps, const char *name, struct c17_type *ty)
 {
+    if (ps->cur_func == NULL) {
+        p_err(ps, "local variable outside function");
+        return NULL;
+    }
     struct c17_var *v = new_var(ps, name, ty);
     if (v == NULL) return NULL;
     v->is_local = true;
@@ -1230,6 +1294,10 @@ static struct c17_node *make_compound_assign(
     struct c17_node *rhs
 )
 {
+    if (ps->cur_func == NULL) {
+        /* File-scope expression (e.g., unevaluated sizeof(a += 1)): keep type, non-const. */
+        return new_bin(ps, ND_ASSIGN, lhs, rhs, lhs->type);
+    }
     struct c17_type *pt = ptr_to(ps, lhs->type);
     struct c17_var *tv = new_temp_local(ps, pt);
     struct c17_node *tvar1 = new_node(ps, ND_VAR, pt);
@@ -1247,7 +1315,10 @@ static struct c17_node *make_compound_assign(
 
     if (op == ND_ADD) calc = make_add(ps, cur_val, rhs);
     else if (op == ND_SUB) calc = make_sub(ps, cur_val, rhs);
-    else {
+    else if (op == ND_SHL || op == ND_SHR) {
+        struct c17_type *lt = cur_val->type->size < 4U ? ps->ty_int : cur_val->type;
+        calc = new_bin(ps, op, cur_val, rhs, lt);
+    } else {
         struct c17_type *ct = ty_common(ps, cur_val->type, rhs->type);
         calc = new_bin(ps, op, cur_val, rhs, ct);
     }
@@ -1263,6 +1334,9 @@ static struct c17_node *make_compound_assign(
 
 static struct c17_node *make_post_incdec(struct c17_parser *ps, struct c17_node *lhs, bool is_inc)
 {
+    if (ps->cur_func == NULL) {
+        return new_unary(ps, is_inc ? ND_POST_INC : ND_POST_DEC, lhs, lhs->type);
+    }
     struct c17_type *pt = ptr_to(ps, lhs->type);
     struct c17_var *pv = new_temp_local(ps, pt);
     struct c17_var *ov = new_temp_local(ps, lhs->type);
@@ -1391,12 +1465,32 @@ static struct c17_node *parse_postfix(struct c17_parser *ps)
                 ft = ft->base;
             }
             struct c17_type *ret_ty = (ft->kind == TY_FUNC && ft->base != NULL) ? ft->base : ps->ty_int;
+            if (ret_ty->kind == TY_STRUCT || ret_ty->kind == TY_UNION) {
+                p_err(ps, "returning struct/union by value is not supported");
+                return new_num(ps, 0, ps->ty_int);
+            }
             struct c17_node ahead = {0};
             struct c17_node *acur = &ahead;
+            struct c17_param *pm = (ft->kind == TY_FUNC) ? ft->params : NULL;
 
             if (!consume(ps, ")")) {
                 for (;;) {
                     struct c17_node *arg = parse_assign(ps);
+                    if (arg != NULL && arg->type != NULL) {
+                        if (arg->type->kind == TY_STRUCT || arg->type->kind == TY_UNION) {
+                            p_err(ps, "passing struct/union by value is not supported");
+                        } else if (pm != NULL && pm->type != NULL) {
+                            if (pm->type->kind == TY_STRUCT || pm->type->kind == TY_UNION) {
+                                p_err(ps, "passing struct/union by value is not supported");
+                            } else if (ty_is_int(pm->type) || pm->type->kind == TY_PTR) {
+                                arg = new_cast(ps, arg, pm->type);
+                            }
+                        } else if (ty_is_int(arg->type) && arg->type->size < 4U) {
+                            /* Default argument promotion for variadic/unprototyped calls. */
+                            arg = new_cast(ps, arg, ps->ty_int);
+                        }
+                    }
+                    if (pm != NULL) pm = pm->next;
                     acur->next = arg;
                     acur = arg;
                     if (consume(ps, ")")) break;
@@ -2179,7 +2273,9 @@ static void parse_top_level(struct c17_parser *ps)
         struct c17_type *ty = parse_declarator(ps, base, &nm);
 
         if (nm == NULL) {
-            (void)consume(ps, ";");
+            if (!consume(ps, ";")) {
+                p_err(ps, "expected declaration");
+            }
             return;
         }
         if (is_typedef) {
@@ -2206,6 +2302,11 @@ static void parse_top_level(struct c17_parser *ps)
                 fv->type = ty;
             }
             if (tok_eq(ps->tok, "{")) {
+                if (ty->base != NULL && (ty->base->kind == TY_STRUCT || ty->base->kind == TY_UNION)) {
+                    free(nm);
+                    p_err(ps, "returning struct/union by value is not supported");
+                    return;
+                }
                 fv->is_defined = true;
                 struct c17_func *fn = (struct c17_func *)calloc(1U, sizeof(*fn));
                 if (fn == NULL) {
@@ -2221,6 +2322,10 @@ static void parse_top_level(struct c17_parser *ps)
                 enter_scope(ps);
                 size_t pi = 0U;
                 for (struct c17_param *pm = ty->params; pm != NULL; pm = pm->next) {
+                    if (pm->type != NULL && (pm->type->kind == TY_STRUCT || pm->type->kind == TY_UNION)) {
+                        p_err(ps, "struct/union parameter by value is not supported");
+                        break;
+                    }
                     if (pi >= 16U) {
                         p_err(ps, "too many function parameters (max 16)");
                         break;
@@ -2238,9 +2343,10 @@ static void parse_top_level(struct c17_parser *ps)
                 leave_scope(ps);
                 ps->cur_func = NULL;
 
-                /* Compute stack offsets for locals (below ra/s0 and optional 64-byte va save area). */
-                int off = fn->is_variadic ? 80 : 16; /* 16 for saved ra/s0, +64 for a0..a7 */
-                fn->va_area_off = -80;
+                /* Variadic layout: [s0-64..s0-8] = a0..a7 contiguous with [s0+0..] stack args,
+                 * [s0-72] = saved ra, [s0-80] = saved s0; locals start below -80 (or -16). */
+                int off = fn->is_variadic ? 80 : 16;
+                fn->va_area_off = -64;
                 for (struct c17_var *lv = fn->locals; lv != NULL; lv = lv->next) {
                     size_t sz = lv->type->size > 0U ? lv->type->size : 8U;
                     size_t al = lv->type->align > 0U ? lv->type->align : 8U;
@@ -2336,7 +2442,13 @@ struct c17_tu *c17_parse(const char *pp_text, char *err_buf, size_t err_cap)
 
     enter_scope(ps);
     while (!ps->failed && ps->tok->kind != TK_EOF) {
+        struct c17_tok *before = ps->tok;
+
         parse_top_level(ps);
+        if (!ps->failed && ps->tok == before) {
+            p_err(ps, "unexpected token at file scope");
+            break;
+        }
     }
     while (ps->scope != NULL) {
         leave_scope(ps);

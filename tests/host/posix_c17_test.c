@@ -658,6 +658,140 @@ static int test_c17_multifile_cli_asm_and_elf_package(const char *dir)
     return 0;
 }
 
+static int test_c17_review_regressions(const char *dir)
+{
+    int64_t rv = 0;
+    char err[256] = {0};
+
+    /* 1. Variadic > 8 args (a0..a7 contiguous with stack args) + 8 fixed params + varargs. */
+    CHECK(compile_and_run(
+        "#include <stdarg.h>\n"
+        "int vsum(int n, ...) {\n"
+        "  va_list ap; va_start(ap, n);\n"
+        "  int s = 0;\n"
+        "  for (int i = 0; i < n; ++i) s += va_arg(ap, int);\n"
+        "  va_end(ap); return s;\n"
+        "}\n"
+        "int vsum8(int a, int b, int c, int d, int e, int f, int g, int h, ...) {\n"
+        "  va_list ap; va_start(ap, h);\n"
+        "  int x = va_arg(ap, int); int y = va_arg(ap, int);\n"
+        "  va_end(ap); return a+b+c+d+e+f+g+h+x+y;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  int s1 = vsum(10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);\n"
+        "  int s2 = vsum8(1, 2, 3, 4, 5, 6, 7, 8, 100, 200);\n"
+        "  if (s1 != 55 || s2 != 336) return 1;\n"
+        "  return 0;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 0);
+
+    /* 2. Signed long vs uint comparison, bitwise/ternary 32-bit normalization, compound shift,
+     *    hex > INT64_MAX, call arg _Bool conversion, pid_t == 8, offsetof & &g_arr[2] & &g_pair.a
+     *    in constant expressions, file-scope sizeof(a++), #if signed >> and \x long escape. */
+    CHECK(compile_and_run(
+        "#include <stdint.h>\n"
+        "#include <stdbool.h>\n"
+        "#include <stddef.h>\n"
+        "#include <sys/types.h>\n"
+        "#include <dirent.h>\n"
+        "#if ((-4) >> 1) != -2\n#error bad signed shift in #if\n#endif\n"
+        "struct Pair { char tag; int a; long b; };\n"
+        "enum { OFF_B = offsetof(struct Pair, b) };\n"
+        "char pad_arr[offsetof(struct Pair, b)];\n"
+        "int g_arr[3] = { 1, 2, 11 };\n"
+        "struct Pair g_pair = { 'Z', 42, 99 };\n"
+        "int *gp1 = &g_arr[2];\n"
+        "int *gp2 = &g_pair.a;\n"
+        "int g_inc_dummy;\n"
+        "int g_sz_arr[sizeof(g_inc_dummy++)];\n"
+        "int take_bool(_Bool b) { return b; }\n"
+        "int main(void) {\n"
+        "  long s = -1L; unsigned int u = 1U;\n"
+        "  if (!(s < u)) return 1;\n"
+        "  int neg1 = -1;\n"
+        "  if ((long)(neg1 | u) != 4294967295L) return 2;\n"
+        "  if ((neg1 | u) != 0xffffffffUL) return 3;\n"
+        "  if ((long)(1 ? neg1 : u) != 4294967295L) return 4;\n"
+        "  unsigned int shv = 0x80000000u;\n"
+        "  shv >>= 1L;\n"
+        "  if (shv != 0x40000000u) return 5;\n"
+        "  if ((0xffffffffffffffff >> 1) != 0x7fffffffffffffffUL) return 6;\n"
+        "  if (take_bool(42) != 1 || take_bool(0) != 0) return 7;\n"
+        "  if (sizeof(pid_t) != 8) return 8;\n"
+        "  if (OFF_B != 8 || sizeof(pad_arr) != 8 || sizeof(g_sz_arr) != 16) return 9;\n"
+        "  if (*gp1 != 11 || *gp2 != 42) return 10;\n"
+        "  int esc = '\\x123456789ab';\n"
+        "  if ((esc & 0xff) != 0xab) return 11;\n"
+        "  return 0;\n"
+        "}\n",
+        &rv, NULL, 0U
+    ) == 0);
+    CHECK(rv == 0);
+
+    /* 3. Negative parser & preprocessor tests: must fail cleanly (no hang, no crash). */
+    CHECK(c17_parse("} int main(void){return 0;}\n", err, sizeof(err)) == NULL);
+    CHECK(c17_parse("123;\n", err, sizeof(err)) == NULL);
+    CHECK(c17_parse("int a; int b = a++;\n", err, sizeof(err)) == NULL);
+    CHECK(c17_parse("struct S { int x; }; struct S f(void) { struct S s; return s; }\n", err, sizeof(err)) == NULL);
+    CHECK(c17_parse("struct S { int x; }; int f(struct S s) { return s.x; }\n", err, sizeof(err)) == NULL);
+    CHECK(c17_preprocess("t.c", "#define ADD(a,b) ((a)+(b))\nint x = ADD(1, 2\n", NULL, err, sizeof(err)) == NULL);
+
+    /* 4. CLI -U / -D ordering (-U FOO -D FOO=7 defines 7; -D FOO=7 -U FOO leaves FOO undefined). */
+    char cpath[256], eout[256];
+    snprintf(cpath, sizeof(cpath), "%s/du_order.c", dir);
+    snprintf(eout, sizeof(eout), "%s/du_order.i", dir);
+    const char *du_src = "#ifdef FOO\nint v = FOO;\n#else\nint v = -1;\n#endif\n";
+    CHECK(c17_write_file(cpath, (const uint8_t *)du_src, strlen(du_src), 0644));
+    char *argv_ud[] = {"c17", "-E", "-U", "FOO", "-D", "FOO=7", cpath, "-o", eout, NULL};
+    CHECK(c17_cmd_main(9, argv_ud) == 0);
+    size_t esz = 0U;
+    uint8_t *eb = c17_read_file(eout, &esz);
+    CHECK(eb != NULL && strstr((const char *)eb, "int v = 7;") != NULL);
+    free(eb);
+
+    char *argv_du[] = {"c17", "-E", "-D", "FOO=7", "-U", "FOO", cpath, "-o", eout, NULL};
+    CHECK(c17_cmd_main(9, argv_du) == 0);
+    eb = c17_read_file(eout, &esz);
+    CHECK(eb != NULL && strstr((const char *)eb, "int v = -1;") != NULL);
+    free(eb);
+    (void)unlink(cpath);
+    (void)unlink(eout);
+
+    /* 5. Untrusted C17O relocation offset wraparound must be rejected cleanly. */
+    struct c17_buf bad_obj = {0};
+    CHECK(c17_buf_put_u32(&bad_obj, C17_OBJ_MAGIC));
+    CHECK(c17_buf_put_u32(&bad_obj, C17_OBJ_VERSION));
+    CHECK(c17_buf_put_u32(&bad_obj, 8U));  /* text_size = 8 */
+    CHECK(c17_buf_put_u32(&bad_obj, 0U));  /* rodata_size */
+    CHECK(c17_buf_put_u32(&bad_obj, 0U));  /* data_size */
+    CHECK(c17_buf_put_u32(&bad_obj, 0U));  /* bss_size */
+    CHECK(c17_buf_put_u32(&bad_obj, 1U));  /* sym_count = 1 */
+    CHECK(c17_buf_put_u32(&bad_obj, 1U));  /* reloc_count = 1 */
+    CHECK(c17_buf_put_u32(&bad_obj, 6U));  /* strtab_size = "\0main\0" */
+    CHECK(c17_buf_put_u32(&bad_obj, 0U));
+    CHECK(c17_buf_put_u64(&bad_obj, 0U));  /* 8 bytes text */
+    /* 1 symbol: "main" in TEXT */
+    CHECK(c17_buf_put_u32(&bad_obj, 1U));
+    CHECK(c17_buf_putc(&bad_obj, C17_SEC_TEXT));
+    CHECK(c17_buf_putc(&bad_obj, C17_BIND_GLOBAL));
+    CHECK(c17_buf_put_u16(&bad_obj, 0U));
+    CHECK(c17_buf_put_u64(&bad_obj, 0U));
+    /* 1 bad reloc with offset = UINT64_MAX - 3 (would wrap offset + 8!) */
+    CHECK(c17_buf_putc(&bad_obj, C17_SEC_TEXT));
+    CHECK(c17_buf_putc(&bad_obj, C17_REL_ADDR_PAIR));
+    CHECK(c17_buf_put_u16(&bad_obj, 0U));
+    CHECK(c17_buf_put_u32(&bad_obj, 0U));
+    CHECK(c17_buf_put_u64(&bad_obj, UINT64_MAX - 3U));
+    CHECK(c17_buf_put_u64(&bad_obj, 0U));
+    CHECK(c17_buf_append(&bad_obj, "\0main", 6U));
+    struct c17_obj parsed_bad = {0};
+    CHECK(!c17_obj_deserialize(bad_obj.data, bad_obj.len, &parsed_bad, err, sizeof(err)));
+    c17_buf_free(&bad_obj);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -670,6 +804,7 @@ int main(void)
     else if (test_c17_structs_pointers_arrays_and_compound() != 0) rc = 1;
     else if (test_c17_fnptr_varargs_stack_args_and_libc() != 0) rc = 1;
     else if (test_c17_multifile_cli_asm_and_elf_package(dir) != 0) rc = 1;
+    else if (test_c17_review_regressions(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

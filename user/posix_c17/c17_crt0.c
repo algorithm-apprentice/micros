@@ -3,7 +3,6 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <math.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -293,19 +292,39 @@ int main(int argc, char **argv)
     uint64_t ext_cnt = rd_u32(p + 48U);
     uint64_t str_size = rd_u32(p + 52U);
 
-    uint64_t off_text = 64U;
-    uint64_t off_rodata = off_text + text_size;
-    uint64_t off_data = off_rodata + rodata_size;
-    uint64_t off_int = off_data + data_size;
-    uint64_t off_ext = off_int + int_cnt * 16U;
-    uint64_t off_str = off_ext + ext_cnt * 24U;
-
     if (
         text_size == 0U
         || entry_off >= text_size
         || (entry_off & 3U) != 0U
-        || off_str + str_size > payload_size
+        || text_size > payload_size - 64U
+        || rodata_size > payload_size - 64U - text_size
+        || data_size > payload_size - 64U - text_size - rodata_size
+        || bss_size > UINT64_C(64) * 1024U * 1024U
     ) {
+        (void)fprintf(stderr, "c17 crt0: corrupt payload bounds\n");
+        return 126;
+    }
+
+    uint64_t off_text = 64U;
+    uint64_t off_rodata = off_text + text_size;
+    uint64_t off_data = off_rodata + rodata_size;
+    uint64_t off_int = off_data + data_size;
+    uint64_t rem = payload_size - off_int;
+
+    if (int_cnt > rem / 16U) {
+        (void)fprintf(stderr, "c17 crt0: corrupt payload bounds\n");
+        return 126;
+    }
+    uint64_t off_ext = off_int + int_cnt * 16U;
+
+    rem = payload_size - off_ext;
+    if (ext_cnt > rem / 24U) {
+        (void)fprintf(stderr, "c17 crt0: corrupt payload bounds\n");
+        return 126;
+    }
+    uint64_t off_str = off_ext + ext_cnt * 24U;
+
+    if (str_size > payload_size - off_str) {
         (void)fprintf(stderr, "c17 crt0: corrupt payload bounds\n");
         return 126;
     }
@@ -346,7 +365,7 @@ int main(int argc, char **argv)
         uint64_t patch_off = rd_u64(rec);
         uint64_t target_off = rd_u64(rec + 8U);
 
-        if (patch_off < text_pages || patch_off + 8U > total_pages || target_off >= total_pages) {
+        if (patch_off < text_pages || patch_off > total_pages - 8U || target_off >= total_pages) {
             (void)fprintf(stderr, "c17 crt0: invalid internal fixup\n");
             (void)munmap(mem, (size_t)total_pages);
             return 126;
@@ -366,7 +385,7 @@ int main(int argc, char **argv)
 
         if (
             patch_off < text_pages
-            || patch_off + 8U > total_pages
+            || patch_off > total_pages - 8U
             || name_off >= str_size
             || memchr(strtab + name_off, '\0', (size_t)(str_size - name_off)) == NULL
         ) {

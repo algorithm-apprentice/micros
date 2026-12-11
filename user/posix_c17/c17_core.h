@@ -61,13 +61,16 @@ bool c17_write_file(const char *path, const uint8_t *data, size_t size, int mode
 
 /* ---------- Preprocessor ---------- */
 
+struct c17_pp_defop {
+    bool is_undef;
+    const char *arg;
+};
+
 struct c17_pp_opt {
     const char **inc_dirs;
     size_t inc_count;
-    const char **defines;
-    size_t def_count;
-    const char **undefs;
-    size_t undef_count;
+    const struct c17_pp_defop *ops;
+    size_t op_count;
 };
 
 char *c17_preprocess(

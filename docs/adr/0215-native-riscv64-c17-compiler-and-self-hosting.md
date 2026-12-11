@@ -43,13 +43,15 @@ runtime loader **`/lib/crt0.elf`**:
      `<string.h>`, `<stdint.h>`, `<stdbool.h>`, `<stddef.h>`, `<stdarg.h>`,
      `<ctype.h>`, `<errno.h>`, `<limits.h>`, `<unistd.h>`, `<fcntl.h>`,
      `<sys/types.h>`, `<sys/stat.h>`, `<sys/wait.h>`, `<time.h>`, `<signal.h>`,
-     `<math.h>`, `<pthread.h>`, `<dirent.h>`, `<assert.h>`), and `-E`.
-   - **Lexer, Type System, and Parser (`c17_lex_parse.c`)**: RV64 LP64 integer
-     types (`_Bool`, signed/unsigned 8/16/32/64-bit), pointers, function
-     pointers, multi-dimensional arrays, `struct`/`union` with exact natural
-     alignment and padding, `enum`, `typedef`, `static`/`extern`/`const`,
-     complete C17 expression grammar (including pointer arithmetic, `sizeof`,
-     casts, short-circuit `&&`/`||`, ternary, compound assignments,
+     `<pthread.h>`, `<dirent.h>`, `<assert.h>`), and `-E`.
+   - **Lexer, Type System, and Parser (`c17_lex_parse.c`)**: integer and
+     pointer C17 subset on RV64 LP64 (floating-point types and struct/union
+     by-value argument passing/returning are rejected with explicit
+     diagnostics): `_Bool`, signed/unsigned 8/16/32/64-bit integers, pointers,
+     function pointers, multi-dimensional arrays, `struct`/`union` with exact
+     natural alignment and padding, `enum`, `typedef`, `static`/`extern`/
+     `const`, complete C17 expression grammar (including pointer arithmetic,
+     `sizeof`, casts, short-circuit `&&`/`||`, ternary, compound assignments,
      variadic calls), global/local initializers, and full C17 control flow
      (`if`/`else`, `while`, `do`/`while`, `for`, `switch`/`case`/`default`,
      `break`, `continue`, `goto`/labels, `return`, block-scoped declarations).
@@ -68,7 +70,7 @@ runtime loader **`/lib/crt0.elf`**:
      `.bss` initialization and strict 3-segment W^X ELF64 invariants.
 
 2. **Compact W^X Target Runtime (`/lib/crt0.elf`, `user/posix_c17/c17_crt0.c`)**:
-   - Compiled as a standard `micros` POSIX application (~65 KiB, 1 MFS inode)
+   - Compiled as a standard `micros` POSIX application (~102 KiB, 1 MFS inode)
      containing a `.data` anchor (`MICROS_C17_ANCH`) and a ~120-entry table
      of live POSIX libc symbols (`stdio`, `stdlib`, `string`, `ctype`,
      `unistd`, `fcntl`, `stat`, `wait`, `dirent`, `time`, `signal`, `mman`,

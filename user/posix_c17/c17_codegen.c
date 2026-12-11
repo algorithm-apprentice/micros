@@ -118,10 +118,16 @@ static uint32_t cg_get_or_add_sym(
             return (uint32_t)i;
         }
     }
+    char *ncopy = c17_strdup(name);
+    if (ncopy == NULL) {
+        cg_err(cg, "out of memory");
+        return 0U;
+    }
     if (o->sym_count >= o->sym_cap) {
         size_t nc = o->sym_cap == 0U ? 64U : o->sym_cap * 2U;
         struct c17_obj_sym *ns = (struct c17_obj_sym *)realloc(o->syms, nc * sizeof(*ns));
         if (ns == NULL) {
+            free(ncopy);
             cg_err(cg, "out of memory");
             return 0U;
         }
@@ -130,7 +136,7 @@ static uint32_t cg_get_or_add_sym(
     }
     uint32_t idx = (uint32_t)o->sym_count++;
     o->syms[idx] = (struct c17_obj_sym){
-        .name = c17_strdup(name),
+        .name = ncopy,
         .section = section,
         .binding = binding,
         .value = value,
@@ -185,10 +191,16 @@ static size_t cg_new_label(struct cg_state *cg, const char *name_opt)
             }
         }
     }
+    char *ncopy = c17_strdup(name_opt);
+    if (ncopy == NULL) {
+        cg_err(cg, "out of memory");
+        return 0U;
+    }
     if (cg->lbl_count >= cg->lbl_cap) {
         size_t nc = cg->lbl_cap == 0U ? 64U : cg->lbl_cap * 2U;
         struct cg_label *nl = (struct cg_label *)realloc(cg->labels, nc * sizeof(*nl));
         if (nl == NULL) {
+            free(ncopy);
             cg_err(cg, "out of memory");
             return 0U;
         }
@@ -196,7 +208,7 @@ static size_t cg_new_label(struct cg_state *cg, const char *name_opt)
         cg->lbl_cap = nc;
     }
     size_t idx = cg->lbl_count++;
-    cg->labels[idx] = (struct cg_label){.name = c17_strdup(name_opt), .defined = false, .offset = 0U};
+    cg->labels[idx] = (struct cg_label){.name = ncopy, .defined = false, .offset = 0U};
     return idx;
 }
 
@@ -697,9 +709,15 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         cg_expr(cg, n->cond);
         emit_jz(cg, R_A0, l_else);
         cg_expr(cg, n->then_b);
+        if (n->type != NULL && n->type->kind != TY_VOID && n->type->kind != TY_STRUCT && n->type->kind != TY_UNION) {
+            cg_cast_a0(cg, n->type);
+        }
         emit_j(cg, l_end);
         cg_define_label(cg, l_else);
         cg_expr(cg, n->else_b);
+        if (n->type != NULL && n->type->kind != TY_VOID && n->type->kind != TY_STRUCT && n->type->kind != TY_UNION) {
+            cg_cast_a0(cg, n->type);
+        }
         cg_define_label(cg, l_end);
         return;
     }
@@ -817,16 +835,17 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
 
     bool is32 = (n->type != NULL && n->type->size == 4U);
     bool is_u = (n->type != NULL && n->type->is_unsigned);
-    bool cmp_u = (n->lhs->type != NULL && n->rhs->type != NULL)
-        && ((n->lhs->type->kind == TY_PTR || n->lhs->type->kind == TY_ARRAY)
-            || (n->rhs->type->kind == TY_PTR || n->rhs->type->kind == TY_ARRAY)
-            || (n->lhs->type->size >= 4U && n->lhs->type->is_unsigned)
-            || (n->rhs->type->size >= 4U && n->rhs->type->is_unsigned));
-    bool cmp_u32 = cmp_u
+    bool lhs_ptr = n->lhs->type != NULL && (n->lhs->type->kind == TY_PTR || n->lhs->type->kind == TY_ARRAY);
+    bool rhs_ptr = n->rhs->type != NULL && (n->rhs->type->kind == TY_PTR || n->rhs->type->kind == TY_ARRAY);
+    bool lhs_u64 = n->lhs->type != NULL && n->lhs->type->size == 8U && n->lhs->type->is_unsigned;
+    bool rhs_u64 = n->rhs->type != NULL && n->rhs->type->size == 8U && n->rhs->type->is_unsigned;
+    bool both_le32 = !lhs_ptr && !rhs_ptr
         && n->lhs->type != NULL && n->rhs->type != NULL
-        && n->lhs->type->size <= 4U && n->rhs->type->size <= 4U
-        && n->lhs->type->kind != TY_PTR && n->lhs->type->kind != TY_ARRAY
-        && n->rhs->type->kind != TY_PTR && n->rhs->type->kind != TY_ARRAY;
+        && n->lhs->type->size <= 4U && n->rhs->type->size <= 4U;
+    bool cmp_u32 = both_le32
+        && ((n->lhs->type->size == 4U && n->lhs->type->is_unsigned)
+            || (n->rhs->type->size == 4U && n->rhs->type->is_unsigned));
+    bool cmp_u = lhs_ptr || rhs_ptr || lhs_u64 || rhs_u64 || cmp_u32;
 
     if (cmp_u32 && (n->kind == ND_EQ || n->kind == ND_NE || n->kind == ND_LT || n->kind == ND_LE)) {
         emit_slli(cg, R_T0, R_T0, 32);
@@ -894,12 +913,15 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         return;
     case ND_BITAND:
         emit_op(cg, "and", 0x33U, R_A0, 7U, R_T0, R_T1, 0x00U);
+        if (is32) cg_cast_a0(cg, n->type);
         return;
     case ND_BITXOR:
         emit_op(cg, "xor", 0x33U, R_A0, 4U, R_T0, R_T1, 0x00U);
+        if (is32) cg_cast_a0(cg, n->type);
         return;
     case ND_BITOR:
         emit_op(cg, "or", 0x33U, R_A0, 6U, R_T0, R_T1, 0x00U);
+        if (is32) cg_cast_a0(cg, n->type);
         return;
     case ND_EQ:
         emit_op(cg, "xor", 0x33U, R_A0, 4U, R_T0, R_T1, 0x00U);
@@ -1149,16 +1171,20 @@ bool c17_codegen(
         cg->cur_func = fn;
         cg->ret_lbl = cg_new_label(cg, NULL);
 
-        /* Prologue: save ra & s0, set s0 = caller sp, allocate frame. */
-        emit_addi(cg, R_SP, R_SP, -16);
+        /* Prologue: save ra & s0, set s0 = caller sp, allocate frame.
+         * For variadic functions, reserve an 80-byte initial block so a0..a7 sit at
+         * [s0-64 .. s0-8] contiguously below caller stack args [s0+0 ..], matching RV64 psABI,
+         * while saved ra/s0 sit at [s0-72]/[s0-80]. */
+        int init_frame = fn->is_variadic ? 80 : 16;
+        emit_addi(cg, R_SP, R_SP, -init_frame);
         emit_st_off(cg, 3U, R_SP, R_RA, 8);
         emit_st_off(cg, 3U, R_SP, R_S0, 0);
-        emit_addi(cg, R_S0, R_SP, 16);
-        int extra_frame = fn->stack_size - 16;
+        emit_addi(cg, R_S0, R_SP, init_frame);
+        int extra_frame = fn->stack_size - init_frame;
         if (extra_frame > 0) {
             emit_add_imm(cg, R_SP, R_SP, -(int64_t)extra_frame, R_T0);
         }
-        /* Variadic register save area: spill a0..a7 at [s0-80 .. s0-24]. */
+        /* Variadic register save area: spill a0..a7 at [s0-64 .. s0-8]. */
         if (fn->is_variadic) {
             for (int r = 0; r < 8; ++r) {
                 emit_st_off(cg, 3U, R_S0, (uint32_t)(R_A0 + r), fn->va_area_off + r * 8);
@@ -1189,10 +1215,10 @@ bool c17_codegen(
             emit_addi(cg, R_A0, R_ZERO, 0);
         }
         cg_define_label(cg, cg->ret_lbl);
-        emit_addi(cg, R_SP, R_S0, -16);
+        emit_addi(cg, R_SP, R_S0, -init_frame);
         emit_ld_off(cg, R_RA, 3U, R_SP, 8);
         emit_ld_off(cg, R_S0, 3U, R_SP, 0);
-        emit_addi(cg, R_SP, R_SP, 16);
+        emit_addi(cg, R_SP, R_SP, init_frame);
         cg_emit_u32(cg, enc_i(0x67U, R_ZERO, 0U, R_RA, 0)); /* ret */
         cg_asm(cg, "  ret\n");
     }
