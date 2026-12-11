@@ -499,6 +499,18 @@ static bool test_applet_regressions(void)
         if (pu_cmd_cmp(3, av_cmp) != 0) goto fail_log;
         reset_getopt();
         if (pu_cmd_id(2, av_id) == 0) goto fail_log;
+        {
+            char *av_id_n[] = {"id", "-n", NULL};
+            char *av_id_un[] = {"id", "-un", NULL};
+            char *av_id_gn[] = {"id", "-gn", NULL};
+
+            reset_getopt();
+            if (pu_cmd_id(2, av_id_n) == 0) goto fail_log;
+            reset_getopt();
+            if (pu_cmd_id(2, av_id_un) != 0) goto fail_log;
+            reset_getopt();
+            if (pu_cmd_id(2, av_id_gn) != 0) goto fail_log;
+        }
         reset_getopt();
         if (pu_cmd_env(2, av_env_bad) != 125) goto fail_log;
         reset_getopt();

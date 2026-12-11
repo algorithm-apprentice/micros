@@ -2,7 +2,9 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <grp.h>
 #include <limits.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,14 +82,16 @@ int pu_cmd_id(int argc, char **argv)
     bool opt_u = false;
     bool opt_g = false;
     bool opt_r = false;
+    bool opt_n = false;
     int opt;
 
     optind = 1;
     opterr = 0;
-    while ((opt = getopt(argc, argv, "ugr")) != -1) {
+    while ((opt = getopt(argc, argv, "ugrn")) != -1) {
         if (opt == 'u') opt_u = true;
         else if (opt == 'g') opt_g = true;
         else if (opt == 'r') opt_r = true;
+        else if (opt == 'n') opt_n = true;
         else {
             (void)fprintf(stderr, "id: invalid option -%c\n", optopt);
             return 1;
@@ -97,8 +101,8 @@ int pu_cmd_id(int argc, char **argv)
         (void)fprintf(stderr, "id: cannot specify both -u and -g\n");
         return 1;
     }
-    if (opt_r && !opt_u && !opt_g) {
-        (void)fprintf(stderr, "id: -r requires -u or -g\n");
+    if ((opt_r || opt_n) && !opt_u && !opt_g) {
+        (void)fprintf(stderr, "id: -r and -n require -u or -g\n");
         return 1;
     }
     if (optind < argc) {
@@ -106,9 +110,29 @@ int pu_cmd_id(int argc, char **argv)
         return 1;
     }
     if (opt_u) {
-        (void)printf("%u\n", (unsigned int)(opt_r ? getuid() : geteuid()));
+        uid_t u = opt_r ? getuid() : geteuid();
+        if (opt_n) {
+            struct passwd *pw = getpwuid(u);
+            if (pw != NULL && pw->pw_name != NULL) {
+                (void)printf("%s\n", pw->pw_name);
+            } else {
+                (void)printf("%u\n", (unsigned int)u);
+            }
+        } else {
+            (void)printf("%u\n", (unsigned int)u);
+        }
     } else if (opt_g) {
-        (void)printf("%u\n", (unsigned int)(opt_r ? getgid() : getegid()));
+        gid_t g = opt_r ? getgid() : getegid();
+        if (opt_n) {
+            struct group *gr = getgrgid(g);
+            if (gr != NULL && gr->gr_name != NULL) {
+                (void)printf("%s\n", gr->gr_name);
+            } else {
+                (void)printf("%u\n", (unsigned int)g);
+            }
+        } else {
+            (void)printf("%u\n", (unsigned int)g);
+        }
     } else {
         (void)printf("uid=%u gid=%u\n", (unsigned int)getuid(), (unsigned int)getgid());
     }
