@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -77,6 +78,49 @@ static struct dl_err_slot *dl_err_slots;
 static uint32_t dl_init_seq = 0;
 static uint32_t dl_search_seq = 0;
 
+extern double __adddf3(double, double);
+extern double __subdf3(double, double);
+extern double __muldf3(double, double);
+extern double __divdf3(double, double);
+extern double __negdf2(double);
+extern int __eqdf2(double, double);
+extern int __nedf2(double, double);
+extern int __ltdf2(double, double);
+extern int __ledf2(double, double);
+extern int __gtdf2(double, double);
+extern int __gedf2(double, double);
+extern int __unorddf2(double, double);
+extern int32_t __fixdfsi(double);
+extern int64_t __fixdfdi(double);
+extern uint32_t __fixunsdfsi(double);
+extern uint64_t __fixunsdfdi(double);
+extern double __floatsidf(int32_t);
+extern double __floatdidf(int64_t);
+extern double __floatunsidf(uint32_t);
+extern double __floatundidf(uint64_t);
+extern float __addsf3(float, float);
+extern float __subsf3(float, float);
+extern float __mulsf3(float, float);
+extern float __divsf3(float, float);
+extern float __negsf2(float);
+extern int __eqsf2(float, float);
+extern int __nesf2(float, float);
+extern int __ltsf2(float, float);
+extern int __lesf2(float, float);
+extern int __gtsf2(float, float);
+extern int __gesf2(float, float);
+extern int __unordsf2(float, float);
+extern int32_t __fixsfsi(float);
+extern int64_t __fixsfdi(float);
+extern uint32_t __fixunssfsi(float);
+extern uint64_t __fixunssfdi(float);
+extern float __floatsisf(int32_t);
+extern float __floatdisf(int64_t);
+extern float __floatunsisf(uint32_t);
+extern float __floatundisf(uint64_t);
+extern double __extendsfdf2(float);
+extern float __truncdfsf2(double);
+
 struct dl_export_entry {
     const char *name;
     uintptr_t addr;
@@ -125,6 +169,131 @@ static const struct dl_export_entry dl_libc_exports[] = {
     {"dlclose", (uintptr_t)dlclose},
     {"dlerror", (uintptr_t)dlerror},
     {"dladdr", (uintptr_t)dladdr},
+    {"__adddf3", (uintptr_t)__adddf3},
+    {"__subdf3", (uintptr_t)__subdf3},
+    {"__muldf3", (uintptr_t)__muldf3},
+    {"__divdf3", (uintptr_t)__divdf3},
+    {"__negdf2", (uintptr_t)__negdf2},
+    {"__eqdf2", (uintptr_t)__eqdf2},
+    {"__nedf2", (uintptr_t)__nedf2},
+    {"__ltdf2", (uintptr_t)__ltdf2},
+    {"__ledf2", (uintptr_t)__ledf2},
+    {"__gtdf2", (uintptr_t)__gtdf2},
+    {"__gedf2", (uintptr_t)__gedf2},
+    {"__unorddf2", (uintptr_t)__unorddf2},
+    {"__fixdfsi", (uintptr_t)__fixdfsi},
+    {"__fixdfdi", (uintptr_t)__fixdfdi},
+    {"__fixunsdfsi", (uintptr_t)__fixunsdfsi},
+    {"__fixunsdfdi", (uintptr_t)__fixunsdfdi},
+    {"__floatsidf", (uintptr_t)__floatsidf},
+    {"__floatdidf", (uintptr_t)__floatdidf},
+    {"__floatunsidf", (uintptr_t)__floatunsidf},
+    {"__floatundidf", (uintptr_t)__floatundidf},
+    {"__addsf3", (uintptr_t)__addsf3},
+    {"__subsf3", (uintptr_t)__subsf3},
+    {"__mulsf3", (uintptr_t)__mulsf3},
+    {"__divsf3", (uintptr_t)__divsf3},
+    {"__negsf2", (uintptr_t)__negsf2},
+    {"__eqsf2", (uintptr_t)__eqsf2},
+    {"__nesf2", (uintptr_t)__nesf2},
+    {"__ltsf2", (uintptr_t)__ltsf2},
+    {"__lesf2", (uintptr_t)__lesf2},
+    {"__gtsf2", (uintptr_t)__gtsf2},
+    {"__gesf2", (uintptr_t)__gesf2},
+    {"__unordsf2", (uintptr_t)__unordsf2},
+    {"__fixsfsi", (uintptr_t)__fixsfsi},
+    {"__fixsfdi", (uintptr_t)__fixsfdi},
+    {"__fixunssfsi", (uintptr_t)__fixunssfsi},
+    {"__fixunssfdi", (uintptr_t)__fixunssfdi},
+    {"__floatsisf", (uintptr_t)__floatsisf},
+    {"__floatdisf", (uintptr_t)__floatdisf},
+    {"__floatunsisf", (uintptr_t)__floatunsisf},
+    {"__floatundisf", (uintptr_t)__floatundisf},
+    {"__extendsfdf2", (uintptr_t)__extendsfdf2},
+    {"__truncdfsf2", (uintptr_t)__truncdfsf2},
+    {"strtod", (uintptr_t)strtod},
+    {"strtof", (uintptr_t)strtof},
+    {"atof", (uintptr_t)atof},
+    {"__micros_fpclassifyf", (uintptr_t)__micros_fpclassifyf},
+    {"__micros_fpclassifyd", (uintptr_t)__micros_fpclassifyd},
+    {"__micros_signbitf", (uintptr_t)__micros_signbitf},
+    {"__micros_signbitd", (uintptr_t)__micros_signbitd},
+    {"fabs", (uintptr_t)fabs},
+    {"fabsf", (uintptr_t)fabsf},
+    {"copysign", (uintptr_t)copysign},
+    {"copysignf", (uintptr_t)copysignf},
+    {"ceil", (uintptr_t)ceil},
+    {"ceilf", (uintptr_t)ceilf},
+    {"floor", (uintptr_t)floor},
+    {"floorf", (uintptr_t)floorf},
+    {"trunc", (uintptr_t)trunc},
+    {"truncf", (uintptr_t)truncf},
+    {"round", (uintptr_t)round},
+    {"roundf", (uintptr_t)roundf},
+    {"fmod", (uintptr_t)fmod},
+    {"fmodf", (uintptr_t)fmodf},
+    {"fmin", (uintptr_t)fmin},
+    {"fminf", (uintptr_t)fminf},
+    {"fmax", (uintptr_t)fmax},
+    {"fmaxf", (uintptr_t)fmaxf},
+    {"fma", (uintptr_t)fma},
+    {"fmaf", (uintptr_t)fmaf},
+    {"sqrt", (uintptr_t)sqrt},
+    {"sqrtf", (uintptr_t)sqrtf},
+    {"cbrt", (uintptr_t)cbrt},
+    {"cbrtf", (uintptr_t)cbrtf},
+    {"hypot", (uintptr_t)hypot},
+    {"hypotf", (uintptr_t)hypotf},
+    {"pow", (uintptr_t)pow},
+    {"powf", (uintptr_t)powf},
+    {"exp", (uintptr_t)exp},
+    {"expf", (uintptr_t)expf},
+    {"exp2", (uintptr_t)exp2},
+    {"exp2f", (uintptr_t)exp2f},
+    {"expm1", (uintptr_t)expm1},
+    {"expm1f", (uintptr_t)expm1f},
+    {"log", (uintptr_t)log},
+    {"logf", (uintptr_t)logf},
+    {"log2", (uintptr_t)log2},
+    {"log2f", (uintptr_t)log2f},
+    {"log10", (uintptr_t)log10},
+    {"log10f", (uintptr_t)log10f},
+    {"log1p", (uintptr_t)log1p},
+    {"log1pf", (uintptr_t)log1pf},
+    {"sin", (uintptr_t)sin},
+    {"sinf", (uintptr_t)sinf},
+    {"cos", (uintptr_t)cos},
+    {"cosf", (uintptr_t)cosf},
+    {"tan", (uintptr_t)tan},
+    {"tanf", (uintptr_t)tanf},
+    {"asin", (uintptr_t)asin},
+    {"asinf", (uintptr_t)asinf},
+    {"acos", (uintptr_t)acos},
+    {"acosf", (uintptr_t)acosf},
+    {"atan", (uintptr_t)atan},
+    {"atanf", (uintptr_t)atanf},
+    {"atan2", (uintptr_t)atan2},
+    {"atan2f", (uintptr_t)atan2f},
+    {"sinh", (uintptr_t)sinh},
+    {"sinhf", (uintptr_t)sinhf},
+    {"cosh", (uintptr_t)cosh},
+    {"coshf", (uintptr_t)coshf},
+    {"tanh", (uintptr_t)tanh},
+    {"tanhf", (uintptr_t)tanhf},
+    {"ldexp", (uintptr_t)ldexp},
+    {"ldexpf", (uintptr_t)ldexpf},
+    {"frexp", (uintptr_t)frexp},
+    {"frexpf", (uintptr_t)frexpf},
+    {"modf", (uintptr_t)modf},
+    {"modff", (uintptr_t)modff},
+    {"scalbn", (uintptr_t)scalbn},
+    {"scalbnf", (uintptr_t)scalbnf},
+    {"ilogb", (uintptr_t)ilogb},
+    {"ilogbf", (uintptr_t)ilogbf},
+    {"logb", (uintptr_t)logb},
+    {"logbf", (uintptr_t)logbf},
+    {"nan", (uintptr_t)nan},
+    {"nanf", (uintptr_t)nanf},
 };
 
 static uintptr_t dl_lookup_libc_export(const char *name, bool *found_out)

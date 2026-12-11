@@ -20,8 +20,11 @@ enum c17_tok_kind {
     KW_SHORT,
     KW_INT,
     KW_LONG,
+    KW_FLOAT,
+    KW_DOUBLE,
     KW_SIGNED,
     KW_UNSIGNED,
+    KW_GENERIC,
     KW_STRUCT,
     KW_UNION,
     KW_ENUM,
@@ -60,6 +63,8 @@ struct c17_tok {
     int64_t ival;
     bool is_unsigned;
     bool is_long;
+    bool is_float;
+    bool is_double;
     char *str_val;
     size_t str_len;
     struct c17_tok *next;
@@ -112,6 +117,8 @@ struct c17_parser {
     struct c17_type *ty_uint;
     struct c17_type *ty_long;
     struct c17_type *ty_ulong;
+    struct c17_type *ty_float;
+    struct c17_type *ty_double;
 };
 
 static void p_err(struct c17_parser *ps, const char *msg)
@@ -190,6 +197,16 @@ static bool ty_is_int(const struct c17_type *t)
                          || t->kind == TY_INT || t->kind == TY_LONG);
 }
 
+static bool ty_is_fp(const struct c17_type *t)
+{
+    return t != NULL && (t->kind == TY_FLOAT || t->kind == TY_DOUBLE);
+}
+
+static bool ty_is_arith(const struct c17_type *t)
+{
+    return ty_is_int(t) || ty_is_fp(t);
+}
+
 static bool ty_is_ptr_like(const struct c17_type *t)
 {
     return t != NULL && (t->kind == TY_PTR || t->kind == TY_ARRAY || t->kind == TY_FUNC);
@@ -201,6 +218,8 @@ static struct c17_type *ty_common(struct c17_parser *ps, struct c17_type *a, str
     if (b == NULL) return a;
     if (a->kind == TY_PTR || a->kind == TY_ARRAY) return a;
     if (b->kind == TY_PTR || b->kind == TY_ARRAY) return b;
+    if (a->kind == TY_DOUBLE || b->kind == TY_DOUBLE) return ps->ty_double;
+    if (a->kind == TY_FLOAT || b->kind == TY_FLOAT) return ps->ty_float;
     if (a->size < 4U) a = ps->ty_int;
     if (b->size < 4U) b = ps->ty_int;
     if (a->size == 8U || b->size == 8U) {
@@ -213,6 +232,16 @@ static struct c17_type *ty_common(struct c17_parser *ps, struct c17_type *a, str
         return ps->ty_uint;
     }
     return ps->ty_int;
+}
+
+static bool ty_same_generic(const struct c17_type *a, const struct c17_type *b)
+{
+    if (a == NULL || b == NULL) return a == b;
+    if (a->kind != b->kind) return false;
+    if (ty_is_int(a)) return a->is_unsigned == b->is_unsigned;
+    if (a->kind == TY_PTR) return ty_same_generic(a->base, b->base);
+    if (a->kind == TY_STRUCT || a->kind == TY_UNION) return a == b;
+    return true;
 }
 
 /* ---------- AST & Var Constructors ---------- */
@@ -376,10 +405,11 @@ static void scope_add_tag(struct c17_parser *ps, const char *name, struct c17_ty
 
 static enum c17_tok_kind keyword_kind(const char *s, size_t len)
 {
-    struct { const char *w; enum c17_tok_kind k; } kws[] = {
+    static const struct { const char *w; enum c17_tok_kind k; } kws[] = {
         {"void", KW_VOID}, {"_Bool", KW_BOOL}, {"char", KW_CHAR},
         {"short", KW_SHORT}, {"int", KW_INT}, {"long", KW_LONG},
-        {"signed", KW_SIGNED}, {"unsigned", KW_UNSIGNED},
+        {"float", KW_FLOAT}, {"double", KW_DOUBLE},
+        {"signed", KW_SIGNED}, {"unsigned", KW_UNSIGNED}, {"_Generic", KW_GENERIC},
         {"struct", KW_STRUCT}, {"union", KW_UNION}, {"enum", KW_ENUM},
         {"typedef", KW_TYPEDEF}, {"static", KW_STATIC}, {"extern", KW_EXTERN},
         {"const", KW_CONST}, {"volatile", KW_VOLATILE}, {"restrict", KW_RESTRICT},
@@ -517,7 +547,61 @@ static struct c17_tok *tokenize(const char *src, char *err_buf, size_t err_cap)
             cur = t;
             continue;
         }
-        if (isdigit((unsigned char)*p)) {
+        if (isdigit((unsigned char)*p) || (*p == '.' && isdigit((unsigned char)p[1]))) {
+            bool is_fp_lit = (*p == '.');
+            const char *q = p;
+            if (!is_fp_lit) {
+                if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X')) {
+                    q += 2;
+                    while (isxdigit((unsigned char)*q)) ++q;
+                    if (*q == '.') {
+                        is_fp_lit = true;
+                    } else if (*q == 'p' || *q == 'P') {
+                        is_fp_lit = true;
+                    }
+                } else if (!(q[0] == '0' && (q[1] == 'b' || q[1] == 'B'))) {
+                    while (isdigit((unsigned char)*q)) ++q;
+                    if (*q == '.' || *q == 'e' || *q == 'E') {
+                        is_fp_lit = true;
+                    }
+                }
+            }
+            if (is_fp_lit) {
+                char *end = NULL;
+                double dv = strtod(p, &end);
+                if (end == p) {
+                    free(t);
+                    if (err_buf != NULL && err_cap > 0U) {
+                        (void)snprintf(err_buf, err_cap, "line %d: invalid floating constant", line);
+                    }
+                    goto fail;
+                }
+                p = end;
+                bool is_f = false;
+                if (*p == 'f' || *p == 'F') {
+                    is_f = true;
+                    ++p;
+                } else if (*p == 'l' || *p == 'L') {
+                    ++p;
+                }
+                t->kind = TK_NUM;
+                if (is_f) {
+                    float fv = strtof(t->pos, NULL);
+                    uint32_t fb = 0U;
+                    memcpy(&fb, &fv, sizeof(fb));
+                    t->ival = (int64_t)(uint64_t)fb;
+                    t->is_float = true;
+                } else {
+                    uint64_t db = 0U;
+                    memcpy(&db, &dv, sizeof(db));
+                    t->ival = (int64_t)db;
+                    t->is_double = true;
+                }
+                t->len = (size_t)(p - t->pos);
+                cur->next = t;
+                cur = t;
+                continue;
+            }
             char *end = NULL;
             unsigned long long uv = 0ULL;
             bool is_dec = !(p[0] == '0' && (p[1] == 'x' || p[1] == 'X'
@@ -647,7 +731,8 @@ static bool is_typename_tok(struct c17_parser *ps, const struct c17_tok *t)
     if (t == NULL) return false;
     switch (t->kind) {
     case KW_VOID: case KW_BOOL: case KW_CHAR: case KW_SHORT: case KW_INT:
-    case KW_LONG: case KW_SIGNED: case KW_UNSIGNED: case KW_STRUCT: case KW_UNION:
+    case KW_LONG: case KW_FLOAT: case KW_DOUBLE: case KW_SIGNED: case KW_UNSIGNED:
+    case KW_STRUCT: case KW_UNION:
     case KW_ENUM: case KW_TYPEDEF: case KW_STATIC: case KW_EXTERN:
     case KW_CONST: case KW_VOLATILE: case KW_RESTRICT: case KW_INLINE:
     case KW_REGISTER: case KW_AUTO:
@@ -709,6 +794,81 @@ static bool eval_const_addr(struct c17_node *n, int64_t *val_out, const char **s
     return false;
 }
 
+static double fp_bits_to_double(const struct c17_type *ty, int64_t raw)
+{
+    if (ty != NULL && ty->kind == TY_FLOAT) {
+        uint32_t fb = (uint32_t)(uint64_t)raw;
+        float fv = 0.0f;
+        memcpy(&fv, &fb, sizeof(fv));
+        return (double)fv;
+    }
+    uint64_t db = (uint64_t)raw;
+    double dv = 0.0;
+    memcpy(&dv, &db, sizeof(dv));
+    return dv;
+}
+
+static double int_val_to_double(const struct c17_type *ty, int64_t iv)
+{
+    if (ty == NULL) return (double)iv;
+    if (ty->kind == TY_BOOL) return iv != 0 ? 1.0 : 0.0;
+    if (ty->kind == TY_CHAR) return ty->is_unsigned ? (double)(uint8_t)iv : (double)(int8_t)iv;
+    if (ty->kind == TY_SHORT) return ty->is_unsigned ? (double)(uint16_t)iv : (double)(int16_t)iv;
+    if (ty->kind == TY_INT) return ty->is_unsigned ? (double)(uint32_t)iv : (double)(int32_t)iv;
+    return ty->is_unsigned ? (double)(uint64_t)iv : (double)iv;
+}
+
+static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **sym_out);
+
+static bool eval_const_fp(struct c17_node *n, double *out)
+{
+    if (n == NULL) return false;
+    if (!ty_is_fp(n->type)) {
+        int64_t iv = 0;
+        if (!ty_is_int(n->type) || !eval_const_expr(n, &iv, NULL)) return false;
+        *out = int_val_to_double(n->type, iv);
+        return true;
+    }
+    if (n->kind == ND_NUM) {
+        *out = fp_bits_to_double(n->type, n->val);
+        return true;
+    }
+    if (n->kind == ND_NEG) {
+        double v = 0.0;
+        if (!eval_const_fp(n->lhs, &v)) return false;
+        *out = -v;
+        return true;
+    }
+    if (n->kind == ND_CAST) {
+        double v = 0.0;
+        if (!eval_const_fp(n->lhs, &v)) return false;
+        *out = n->type->kind == TY_FLOAT ? (double)(float)v : v;
+        return true;
+    }
+    if (n->kind == ND_ADD || n->kind == ND_SUB || n->kind == ND_MUL || n->kind == ND_DIV) {
+        double l = 0.0, r = 0.0;
+        if (!eval_const_fp(n->lhs, &l) || !eval_const_fp(n->rhs, &r)) return false;
+        if (n->kind == ND_ADD) *out = l + r;
+        else if (n->kind == ND_SUB) *out = l - r;
+        else if (n->kind == ND_MUL) *out = l * r;
+        else *out = l / r;
+        if (n->type->kind == TY_FLOAT) *out = (double)(float)*out;
+        return true;
+    }
+    if (n->kind == ND_TERNARY) {
+        int64_t c = 0;
+        if (ty_is_fp(n->cond->type)) {
+            double cv = 0.0;
+            if (!eval_const_fp(n->cond, &cv)) return false;
+            c = (cv != 0.0) ? 1 : 0;
+        } else if (!eval_const_expr(n->cond, &c, NULL)) {
+            return false;
+        }
+        return eval_const_fp(c ? n->then_b : n->else_b, out);
+    }
+    return false;
+}
+
 static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **sym_out)
 {
     if (n == NULL) return false;
@@ -716,6 +876,7 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
 
     switch (n->kind) {
     case ND_NUM:
+        if (ty_is_fp(n->type)) return false;
         *val_out = n->val;
         return true;
     case ND_STR:
@@ -736,6 +897,28 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
     case ND_ADDR:
         return eval_const_addr(n->lhs, val_out, sym_out);
     case ND_CAST: {
+        if (ty_is_fp(n->type)) return false;
+        if (ty_is_fp(n->lhs->type)) {
+            if (!ty_is_int(n->type)) return false;
+            double dv = 0.0;
+            if (!eval_const_fp(n->lhs, &dv)) return false;
+            if (n->type->kind == TY_BOOL) {
+                *val_out = (dv != 0.0) ? 1 : 0;
+                return true;
+            }
+            if (!(dv == dv && (dv - dv) == 0.0)) return false;
+            if (n->type->is_unsigned) {
+                if (dv <= -1.0 || dv >= 18446744073709551616.0) return false;
+                *val_out = dv < 0.0 ? 0 : (int64_t)(uint64_t)dv;
+            } else {
+                if (dv < -9223372036854775808.0 || dv >= 9223372036854775808.0) return false;
+                *val_out = (int64_t)dv;
+            }
+            if (n->type->kind == TY_CHAR) *val_out = n->type->is_unsigned ? (int64_t)(uint8_t)*val_out : (int64_t)(int8_t)*val_out;
+            else if (n->type->kind == TY_SHORT) *val_out = n->type->is_unsigned ? (int64_t)(uint16_t)*val_out : (int64_t)(int16_t)*val_out;
+            else if (n->type->kind == TY_INT) *val_out = n->type->is_unsigned ? (int64_t)(uint32_t)*val_out : (int64_t)(int32_t)*val_out;
+            return true;
+        }
         int64_t v = 0;
         const char *s = NULL;
         if (!eval_const_expr(n->lhs, &v, &s)) return false;
@@ -767,6 +950,12 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
         return true;
     }
     case ND_LOGNOT: {
+        if (ty_is_fp(n->lhs->type)) {
+            double dv = 0.0;
+            if (!eval_const_fp(n->lhs, &dv)) return false;
+            *val_out = (dv == 0.0) ? 1 : 0;
+            return true;
+        }
         int64_t v = 0;
         if (!eval_const_expr(n->lhs, &v, NULL)) return false;
         *val_out = v == 0 ? 1 : 0;
@@ -791,6 +980,36 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
     case ND_MUL: case ND_DIV: case ND_MOD: case ND_SHL: case ND_SHR:
     case ND_LT: case ND_LE: case ND_EQ: case ND_NE:
     case ND_BITAND: case ND_BITXOR: case ND_BITOR: case ND_LOGAND: case ND_LOGOR: {
+        if ((n->kind == ND_LT || n->kind == ND_LE || n->kind == ND_EQ || n->kind == ND_NE)
+            && (ty_is_fp(n->lhs->type) || ty_is_fp(n->rhs->type))) {
+            double dl = 0.0, dr = 0.0;
+            if (!eval_const_fp(n->lhs, &dl) || !eval_const_fp(n->rhs, &dr)) return false;
+            if (n->kind == ND_LT) *val_out = (dl < dr) ? 1 : 0;
+            else if (n->kind == ND_LE) *val_out = (dl <= dr) ? 1 : 0;
+            else if (n->kind == ND_EQ) *val_out = (dl == dr) ? 1 : 0;
+            else *val_out = (dl != dr) ? 1 : 0;
+            return true;
+        }
+        if ((n->kind == ND_LOGAND || n->kind == ND_LOGOR)
+            && (ty_is_fp(n->lhs->type) || ty_is_fp(n->rhs->type))) {
+            int64_t bl = 0, br = 0;
+            if (ty_is_fp(n->lhs->type)) {
+                double dl = 0.0;
+                if (!eval_const_fp(n->lhs, &dl)) return false;
+                bl = (dl != 0.0) ? 1 : 0;
+            } else if (!eval_const_expr(n->lhs, &bl, NULL)) {
+                return false;
+            }
+            if (ty_is_fp(n->rhs->type)) {
+                double dr = 0.0;
+                if (!eval_const_fp(n->rhs, &dr)) return false;
+                br = (dr != 0.0) ? 1 : 0;
+            } else if (!eval_const_expr(n->rhs, &br, NULL)) {
+                return false;
+            }
+            *val_out = n->kind == ND_LOGAND ? ((bl && br) ? 1 : 0) : ((bl || br) ? 1 : 0);
+            return true;
+        }
         int64_t l = 0, r = 0;
         if (!eval_const_expr(n->lhs, &l, NULL) || !eval_const_expr(n->rhs, &r, NULL)) return false;
         switch (n->kind) {
@@ -828,7 +1047,13 @@ static bool eval_const_expr(struct c17_node *n, int64_t *val_out, const char **s
     }
     case ND_TERNARY: {
         int64_t c = 0;
-        if (!eval_const_expr(n->cond, &c, NULL)) return false;
+        if (ty_is_fp(n->cond->type)) {
+            double cv = 0.0;
+            if (!eval_const_fp(n->cond, &cv)) return false;
+            c = (cv != 0.0) ? 1 : 0;
+        } else if (!eval_const_expr(n->cond, &c, NULL)) {
+            return false;
+        }
         return eval_const_expr(c ? n->then_b : n->else_b, val_out, sym_out);
     }
     default:
@@ -1019,6 +1244,8 @@ static struct c17_type *parse_declspec(
         SPEC_LONG = 1 << 10,
         SPEC_SIGNED = 1 << 14,
         SPEC_UNSIGNED = 1 << 16,
+        SPEC_FLOAT = 1 << 18,
+        SPEC_DOUBLE = 1 << 20,
     };
     int counter = 0;
     struct c17_type *ty = ps->ty_int;
@@ -1063,6 +1290,8 @@ static struct c17_type *parse_declspec(
         else if (k == KW_SHORT) counter += SPEC_SHORT;
         else if (k == KW_INT) counter += SPEC_INT;
         else if (k == KW_LONG) counter += SPEC_LONG;
+        else if (k == KW_FLOAT) counter += SPEC_FLOAT;
+        else if (k == KW_DOUBLE) counter += SPEC_DOUBLE;
         else if (k == KW_SIGNED) counter += SPEC_SIGNED;
         else if (k == KW_UNSIGNED) counter += SPEC_UNSIGNED;
         ps->tok = ps->tok->next;
@@ -1071,6 +1300,8 @@ static struct c17_type *parse_declspec(
     if (!got_user_ty) {
         if (counter == SPEC_VOID) ty = ps->ty_void;
         else if (counter == SPEC_BOOL) ty = ps->ty_bool;
+        else if (counter == SPEC_FLOAT) ty = ps->ty_float;
+        else if (counter == SPEC_DOUBLE || counter == (SPEC_LONG + SPEC_DOUBLE)) ty = ps->ty_double;
         else if (counter == SPEC_CHAR || counter == (SPEC_SIGNED + SPEC_CHAR)) ty = ps->ty_char;
         else if (counter == (SPEC_UNSIGNED + SPEC_CHAR)) ty = ps->ty_uchar;
         else if (counter == SPEC_SHORT || counter == (SPEC_SHORT + SPEC_INT)
@@ -1213,10 +1444,23 @@ static struct c17_type *parse_typename(struct c17_parser *ps)
 
 /* ---------- Expression Construction Helpers ---------- */
 
+static struct c17_node *cast_if_diff(struct c17_parser *ps, struct c17_node *e, struct c17_type *to)
+{
+    if (e == NULL || to == NULL || e->type == NULL) return e;
+    if (e->type->kind == to->kind && (!ty_is_int(to) || e->type->is_unsigned == to->is_unsigned)) {
+        return e;
+    }
+    return new_cast(ps, e, to);
+}
+
 static struct c17_node *make_add(struct c17_parser *ps, struct c17_node *l, struct c17_node *r)
 {
-    if (ty_is_int(l->type) && ty_is_int(r->type)) {
+    if (ty_is_arith(l->type) && ty_is_arith(r->type)) {
         struct c17_type *ct = ty_common(ps, l->type, r->type);
+        if (ty_is_fp(ct)) {
+            l = cast_if_diff(ps, l, ct);
+            r = cast_if_diff(ps, r, ct);
+        }
         return new_bin(ps, ND_ADD, l, r, ct);
     }
     if (ty_is_int(l->type) && (r->type->kind == TY_PTR || r->type->kind == TY_ARRAY)) {
@@ -1224,7 +1468,7 @@ static struct c17_node *make_add(struct c17_parser *ps, struct c17_node *l, stru
         l = r;
         r = tmp;
     }
-    if (l->type->kind == TY_PTR || l->type->kind == TY_ARRAY) {
+    if ((l->type->kind == TY_PTR || l->type->kind == TY_ARRAY) && ty_is_int(r->type)) {
         struct c17_type *pt = ptr_to(ps, l->type->base);
         size_t sz = l->type->base->size > 0U ? l->type->base->size : 1U;
         struct c17_node *idx = new_cast(ps, r, ps->ty_long);
@@ -1239,8 +1483,12 @@ static struct c17_node *make_add(struct c17_parser *ps, struct c17_node *l, stru
 
 static struct c17_node *make_sub(struct c17_parser *ps, struct c17_node *l, struct c17_node *r)
 {
-    if (ty_is_int(l->type) && ty_is_int(r->type)) {
+    if (ty_is_arith(l->type) && ty_is_arith(r->type)) {
         struct c17_type *ct = ty_common(ps, l->type, r->type);
+        if (ty_is_fp(ct)) {
+            l = cast_if_diff(ps, l, ct);
+            r = cast_if_diff(ps, r, ct);
+        }
         return new_bin(ps, ND_SUB, l, r, ct);
     }
     if ((l->type->kind == TY_PTR || l->type->kind == TY_ARRAY) && ty_is_int(r->type)) {
@@ -1316,11 +1564,29 @@ static struct c17_node *make_compound_assign(
     if (op == ND_ADD) calc = make_add(ps, cur_val, rhs);
     else if (op == ND_SUB) calc = make_sub(ps, cur_val, rhs);
     else if (op == ND_SHL || op == ND_SHR) {
+        if (ty_is_fp(cur_val->type) || ty_is_fp(rhs->type)) {
+            p_err(ps, "invalid floating-point operand to shift");
+        }
         struct c17_type *lt = cur_val->type->size < 4U ? ps->ty_int : cur_val->type;
         calc = new_bin(ps, op, cur_val, rhs, lt);
     } else {
+        if ((op == ND_MOD || op == ND_BITAND || op == ND_BITXOR || op == ND_BITOR)
+            && (ty_is_fp(cur_val->type) || ty_is_fp(rhs->type))) {
+            p_err(ps, "invalid floating-point operand to integer operator");
+        }
+        if ((ty_is_fp(cur_val->type) || ty_is_fp(rhs->type))
+            && (!ty_is_arith(cur_val->type) || !ty_is_arith(rhs->type))) {
+            p_err(ps, "invalid operands to compound assignment");
+        }
         struct c17_type *ct = ty_common(ps, cur_val->type, rhs->type);
+        if (ty_is_fp(ct)) {
+            cur_val = cast_if_diff(ps, cur_val, ct);
+            rhs = cast_if_diff(ps, rhs, ct);
+        }
         calc = new_bin(ps, op, cur_val, rhs, ct);
+    }
+    if (ty_is_fp(lhs->type) || ty_is_fp(calc->type)) {
+        calc = cast_if_diff(ps, calc, lhs->type);
     }
     struct c17_node *dst = new_unary(ps, ND_DEREF, tvar3, lhs->type);
     struct c17_node *s2 = new_unary(
@@ -1411,10 +1677,46 @@ static struct c17_node *parse_primary(struct c17_parser *ps)
         n->lhs = ap;
         return n;
     }
+    if (ps->tok->kind == KW_GENERIC) {
+        ps->tok = ps->tok->next;
+        expect(ps, "(");
+        struct c17_node *ctrl = parse_assign(ps);
+        struct c17_type *cty = ctrl != NULL ? ctrl->type : ps->ty_int;
+        if (cty->kind == TY_ARRAY) cty = ptr_to(ps, cty->base);
+        else if (cty->kind == TY_FUNC) cty = ptr_to(ps, cty);
+        expect(ps, ",");
+        struct c17_node *matched = NULL;
+        struct c17_node *def_expr = NULL;
+        for (;;) {
+            if (ps->tok->kind == KW_DEFAULT) {
+                ps->tok = ps->tok->next;
+                expect(ps, ":");
+                def_expr = parse_assign(ps);
+            } else {
+                struct c17_type *aty = parse_typename(ps);
+                expect(ps, ":");
+                struct c17_node *ae = parse_assign(ps);
+                if (matched == NULL && ty_same_generic(cty, aty)) {
+                    matched = ae;
+                }
+            }
+            if (consume(ps, ")")) break;
+            expect(ps, ",");
+            if (ps->failed || ps->tok->kind == TK_EOF) break;
+        }
+        if (matched != NULL) return matched;
+        if (def_expr != NULL) return def_expr;
+        p_err(ps, "no matching type in _Generic");
+        return new_num(ps, 0, ps->ty_int);
+    }
     if (ps->tok->kind == TK_NUM) {
-        struct c17_type *ty = ps->tok->is_long
-            ? (ps->tok->is_unsigned ? ps->ty_ulong : ps->ty_long)
-            : (ps->tok->is_unsigned ? ps->ty_uint : ps->ty_int);
+        struct c17_type *ty = ps->tok->is_float
+            ? ps->ty_float
+            : (ps->tok->is_double
+                ? ps->ty_double
+                : (ps->tok->is_long
+                    ? (ps->tok->is_unsigned ? ps->ty_ulong : ps->ty_long)
+                    : (ps->tok->is_unsigned ? ps->ty_uint : ps->ty_int)));
         struct c17_node *n = new_num(ps, ps->tok->ival, ty);
         ps->tok = ps->tok->next;
         return n;
@@ -1431,6 +1733,34 @@ static struct c17_node *parse_primary(struct c17_parser *ps)
     if (ps->tok->kind == TK_IDENT) {
         char *nm = tok_ident_dup(ps->tok);
         ps->tok = ps->tok->next;
+        if (tok_eq(ps->tok, "(")) {
+            if (strcmp(nm, "__builtin_huge_val") == 0
+                || strcmp(nm, "__builtin_huge_vall") == 0
+                || strcmp(nm, "__builtin_inf") == 0) {
+                free(nm);
+                ps->tok = ps->tok->next;
+                expect(ps, ")");
+                return new_num(ps, (int64_t)UINT64_C(0x7ff0000000000000), ps->ty_double);
+            }
+            if (strcmp(nm, "__builtin_huge_valf") == 0 || strcmp(nm, "__builtin_inff") == 0) {
+                free(nm);
+                ps->tok = ps->tok->next;
+                expect(ps, ")");
+                return new_num(ps, (int64_t)UINT64_C(0x7f800000), ps->ty_float);
+            }
+            if (strcmp(nm, "__builtin_nanf") == 0 || strcmp(nm, "__builtin_nan") == 0) {
+                bool is_f = (nm[13] == 'f');
+                free(nm);
+                ps->tok = ps->tok->next;
+                if (!tok_eq(ps->tok, ")")) {
+                    (void)parse_assign(ps);
+                }
+                expect(ps, ")");
+                return is_f
+                    ? new_num(ps, (int64_t)UINT64_C(0x7fc00000), ps->ty_float)
+                    : new_num(ps, (int64_t)UINT64_C(0x7ff8000000000000), ps->ty_double);
+            }
+        }
         struct c17_sym_bind *sb = scope_find_sym(ps, nm, false);
 
         if (sb != NULL && sb->is_enum_const) {
@@ -1482,12 +1812,15 @@ static struct c17_node *parse_postfix(struct c17_parser *ps)
                         } else if (pm != NULL && pm->type != NULL) {
                             if (pm->type->kind == TY_STRUCT || pm->type->kind == TY_UNION) {
                                 p_err(ps, "passing struct/union by value is not supported");
-                            } else if (ty_is_int(pm->type) || pm->type->kind == TY_PTR) {
-                                arg = new_cast(ps, arg, pm->type);
+                            } else if (ty_is_arith(pm->type) || pm->type->kind == TY_PTR) {
+                                arg = cast_if_diff(ps, arg, pm->type);
                             }
                         } else if (ty_is_int(arg->type) && arg->type->size < 4U) {
                             /* Default argument promotion for variadic/unprototyped calls. */
                             arg = new_cast(ps, arg, ps->ty_int);
+                        } else if (arg->type->kind == TY_FLOAT) {
+                            /* C17 6.5.2.2p6: float promotes to double in variadic/unprototyped calls. */
+                            arg = new_cast(ps, arg, ps->ty_double);
                         }
                     }
                     if (pm != NULL) pm = pm->next;
@@ -1569,11 +1902,12 @@ static struct c17_node *parse_unary(struct c17_parser *ps)
     if (consume(ps, "+")) return parse_cast(ps);
     if (consume(ps, "-")) {
         struct c17_node *x = parse_cast(ps);
-        struct c17_type *t = x->type->size < 4U ? ps->ty_int : x->type;
+        struct c17_type *t = (ty_is_int(x->type) && x->type->size < 4U) ? ps->ty_int : x->type;
         return new_unary(ps, ND_NEG, x, t);
     }
     if (consume(ps, "~")) {
         struct c17_node *x = parse_cast(ps);
+        if (ty_is_fp(x->type)) p_err(ps, "invalid floating-point operand to '~'");
         struct c17_type *t = x->type->size < 4U ? ps->ty_int : x->type;
         return new_unary(ps, ND_BITNOT, x, t);
     }
@@ -1628,7 +1962,12 @@ static struct c17_node *parse_cast(struct c17_parser *ps)
         ps->tok = ps->tok->next;
         struct c17_type *ty = parse_typename(ps);
         expect(ps, ")");
-        return new_cast(ps, parse_cast(ps), ty);
+        struct c17_node *op = parse_cast(ps);
+        if ((ty_is_fp(ty) && ty_is_ptr_like(op->type))
+            || (ty->kind == TY_PTR && ty_is_fp(op->type))) {
+            p_err(ps, "invalid cast between pointer and floating-point type");
+        }
+        return new_cast(ps, op, ty);
     }
     return parse_unary(ps);
 }
@@ -1639,12 +1978,35 @@ static struct c17_node *parse_mul(struct c17_parser *ps)
     for (;;) {
         if (consume(ps, "*")) {
             struct c17_node *r = parse_cast(ps);
-            n = new_bin(ps, ND_MUL, n, r, ty_common(ps, n->type, r->type));
+            if ((ty_is_fp(n->type) || ty_is_fp(r->type))
+                && (!ty_is_arith(n->type) || !ty_is_arith(r->type))) {
+                p_err(ps, "invalid operands to '*'");
+                return new_num(ps, 0, ps->ty_int);
+            }
+            struct c17_type *ct = ty_common(ps, n->type, r->type);
+            if (ty_is_fp(ct)) {
+                n = cast_if_diff(ps, n, ct);
+                r = cast_if_diff(ps, r, ct);
+            }
+            n = new_bin(ps, ND_MUL, n, r, ct);
         } else if (consume(ps, "/")) {
             struct c17_node *r = parse_cast(ps);
-            n = new_bin(ps, ND_DIV, n, r, ty_common(ps, n->type, r->type));
+            if ((ty_is_fp(n->type) || ty_is_fp(r->type))
+                && (!ty_is_arith(n->type) || !ty_is_arith(r->type))) {
+                p_err(ps, "invalid operands to '/'");
+                return new_num(ps, 0, ps->ty_int);
+            }
+            struct c17_type *ct = ty_common(ps, n->type, r->type);
+            if (ty_is_fp(ct)) {
+                n = cast_if_diff(ps, n, ct);
+                r = cast_if_diff(ps, r, ct);
+            }
+            n = new_bin(ps, ND_DIV, n, r, ct);
         } else if (consume(ps, "%")) {
             struct c17_node *r = parse_cast(ps);
+            if (ty_is_fp(n->type) || ty_is_fp(r->type)) {
+                p_err(ps, "invalid floating-point operand to '%'");
+            }
             n = new_bin(ps, ND_MOD, n, r, ty_common(ps, n->type, r->type));
         } else {
             break;
@@ -1669,24 +2031,47 @@ static struct c17_node *parse_shift(struct c17_parser *ps)
     struct c17_node *n = parse_add(ps);
     for (;;) {
         if (consume(ps, "<<")) {
+            struct c17_node *r = parse_add(ps);
+            if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '<<'");
             struct c17_type *lt = n->type->size < 4U ? ps->ty_int : n->type;
-            n = new_bin(ps, ND_SHL, n, parse_add(ps), lt);
+            n = new_bin(ps, ND_SHL, n, r, lt);
         } else if (consume(ps, ">>")) {
+            struct c17_node *r = parse_add(ps);
+            if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '>>'");
             struct c17_type *lt = n->type->size < 4U ? ps->ty_int : n->type;
-            n = new_bin(ps, ND_SHR, n, parse_add(ps), lt);
+            n = new_bin(ps, ND_SHR, n, r, lt);
         } else break;
     }
     return n;
+}
+
+static struct c17_node *make_cmp(
+    struct c17_parser *ps,
+    enum c17_node_kind kind,
+    struct c17_node *l,
+    struct c17_node *r
+)
+{
+    if (ty_is_fp(l->type) || ty_is_fp(r->type)) {
+        if (!ty_is_arith(l->type) || !ty_is_arith(r->type)) {
+            p_err(ps, "invalid operands to comparison");
+            return new_num(ps, 0, ps->ty_int);
+        }
+        struct c17_type *ct = ty_common(ps, l->type, r->type);
+        l = cast_if_diff(ps, l, ct);
+        r = cast_if_diff(ps, r, ct);
+    }
+    return new_bin(ps, kind, l, r, ps->ty_int);
 }
 
 static struct c17_node *parse_rel(struct c17_parser *ps)
 {
     struct c17_node *n = parse_shift(ps);
     for (;;) {
-        if (consume(ps, "<")) n = new_bin(ps, ND_LT, n, parse_shift(ps), ps->ty_int);
-        else if (consume(ps, "<=")) n = new_bin(ps, ND_LE, n, parse_shift(ps), ps->ty_int);
-        else if (consume(ps, ">")) n = new_bin(ps, ND_LT, parse_shift(ps), n, ps->ty_int);
-        else if (consume(ps, ">=")) n = new_bin(ps, ND_LE, parse_shift(ps), n, ps->ty_int);
+        if (consume(ps, "<")) n = make_cmp(ps, ND_LT, n, parse_shift(ps));
+        else if (consume(ps, "<=")) n = make_cmp(ps, ND_LE, n, parse_shift(ps));
+        else if (consume(ps, ">")) n = make_cmp(ps, ND_LT, parse_shift(ps), n);
+        else if (consume(ps, ">=")) n = make_cmp(ps, ND_LE, parse_shift(ps), n);
         else break;
     }
     return n;
@@ -1696,8 +2081,8 @@ static struct c17_node *parse_eq(struct c17_parser *ps)
 {
     struct c17_node *n = parse_rel(ps);
     for (;;) {
-        if (consume(ps, "==")) n = new_bin(ps, ND_EQ, n, parse_rel(ps), ps->ty_int);
-        else if (consume(ps, "!=")) n = new_bin(ps, ND_NE, n, parse_rel(ps), ps->ty_int);
+        if (consume(ps, "==")) n = make_cmp(ps, ND_EQ, n, parse_rel(ps));
+        else if (consume(ps, "!=")) n = make_cmp(ps, ND_NE, n, parse_rel(ps));
         else break;
     }
     return n;
@@ -1708,6 +2093,7 @@ static struct c17_node *parse_bitand(struct c17_parser *ps)
     struct c17_node *n = parse_eq(ps);
     while (consume(ps, "&")) {
         struct c17_node *r = parse_eq(ps);
+        if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '&'");
         n = new_bin(ps, ND_BITAND, n, r, ty_common(ps, n->type, r->type));
     }
     return n;
@@ -1718,6 +2104,7 @@ static struct c17_node *parse_bitxor(struct c17_parser *ps)
     struct c17_node *n = parse_bitand(ps);
     while (consume(ps, "^")) {
         struct c17_node *r = parse_bitand(ps);
+        if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '^'");
         n = new_bin(ps, ND_BITXOR, n, r, ty_common(ps, n->type, r->type));
     }
     return n;
@@ -1728,6 +2115,7 @@ static struct c17_node *parse_bitor(struct c17_parser *ps)
     struct c17_node *n = parse_bitxor(ps);
     while (consume(ps, "|")) {
         struct c17_node *r = parse_bitxor(ps);
+        if (ty_is_fp(n->type) || ty_is_fp(r->type)) p_err(ps, "invalid floating-point operand to '|'");
         n = new_bin(ps, ND_BITOR, n, r, ty_common(ps, n->type, r->type));
     }
     return n;
@@ -1758,9 +2146,18 @@ static struct c17_node *parse_ternary(struct c17_parser *ps)
         struct c17_node *t = parse_expr(ps);
         expect(ps, ":");
         struct c17_node *f = parse_ternary(ps);
+        if ((ty_is_fp(t->type) || ty_is_fp(f->type))
+            && (!ty_is_arith(t->type) || !ty_is_arith(f->type))) {
+            p_err(ps, "incompatible operand types in '?:'");
+            return new_num(ps, 0, ps->ty_int);
+        }
         struct c17_type *rt = (t->type->kind == TY_VOID || f->type->kind == TY_VOID)
             ? ps->ty_void
             : (ty_is_ptr_like(t->type) ? t->type : (ty_is_ptr_like(f->type) ? f->type : ty_common(ps, t->type, f->type)));
+        if (ty_is_fp(rt)) {
+            t = cast_if_diff(ps, t, rt);
+            f = cast_if_diff(ps, f, rt);
+        }
         struct c17_node *n = new_node(ps, ND_TERNARY, rt);
         n->cond = c;
         n->then_b = t;
@@ -1773,7 +2170,17 @@ static struct c17_node *parse_ternary(struct c17_parser *ps)
 static struct c17_node *parse_assign(struct c17_parser *ps)
 {
     struct c17_node *n = parse_ternary(ps);
-    if (consume(ps, "=")) return new_bin(ps, ND_ASSIGN, n, parse_assign(ps), n->type);
+    if (consume(ps, "=")) {
+        struct c17_node *rhs = parse_assign(ps);
+        if (ty_is_fp(n->type) || ty_is_fp(rhs->type)) {
+            if (!ty_is_arith(n->type) || !ty_is_arith(rhs->type)) {
+                p_err(ps, "incompatible floating-point assignment");
+                return new_num(ps, 0, ps->ty_int);
+            }
+            rhs = cast_if_diff(ps, rhs, n->type);
+        }
+        return new_bin(ps, ND_ASSIGN, n, rhs, n->type);
+    }
     if (consume(ps, "+=")) return make_compound_assign(ps, ND_ADD, n, parse_assign(ps));
     if (consume(ps, "-=")) return make_compound_assign(ps, ND_SUB, n, parse_assign(ps));
     if (consume(ps, "*=")) return make_compound_assign(ps, ND_MUL, n, parse_assign(ps));
@@ -1878,6 +2285,13 @@ static void parse_local_init_rec(
         return;
     }
     struct c17_node *val = parse_assign(ps);
+    if (ty_is_fp(ty) || ty_is_fp(val->type)) {
+        if (!ty_is_arith(ty) || !ty_is_arith(val->type)) {
+            p_err(ps, "incompatible floating-point initializer");
+        } else {
+            val = cast_if_diff(ps, val, ty);
+        }
+    }
     append_stmt(head, tail, new_unary(ps, ND_EXPR_STMT, new_bin(ps, ND_ASSIGN, target_expr, val, ty), ps->ty_void));
 }
 
@@ -1889,6 +2303,28 @@ static void write_ginit_scalar(
     struct c17_node *expr
 )
 {
+    if (off + ty->size > gvar->init_size) return;
+    if (ty_is_fp(ty)) {
+        double dv = 0.0;
+        if (!eval_const_fp(expr, &dv)) {
+            p_err(ps, "non-constant floating-point global initializer");
+            return;
+        }
+        if (ty->kind == TY_FLOAT) {
+            float fv = (float)dv;
+            uint32_t fb = 0U;
+            memcpy(&fb, &fv, sizeof(fb));
+            c17_write_u32(gvar->init_data + off, fb);
+        } else {
+            uint64_t db = 0U;
+            memcpy(&db, &dv, sizeof(db));
+            c17_write_u64(gvar->init_data + off, db);
+        }
+        return;
+    }
+    if (ty_is_int(ty) && expr != NULL && ty_is_fp(expr->type)) {
+        expr = cast_if_diff(ps, expr, ty);
+    }
     int64_t v = 0;
     const char *sym = NULL;
 
@@ -1896,7 +2332,6 @@ static void write_ginit_scalar(
         p_err(ps, "non-constant global initializer");
         return;
     }
-    if (off + ty->size > gvar->init_size) return;
     if (sym != NULL) {
         if (ty->size != 8U) {
             p_err(ps, "pointer relocation in non-64-bit global");
@@ -2181,6 +2616,9 @@ static struct c17_node *parse_stmt(struct c17_parser *ps)
         struct c17_node *n = new_node(ps, ND_SWITCH, ps->ty_void);
         expect(ps, "(");
         n->cond = parse_expr(ps);
+        if (ty_is_fp(n->cond->type)) {
+            p_err(ps, "switch quantity not an integer");
+        }
         expect(ps, ")");
         struct c17_node *prev_sw = ps->cur_switch;
         ps->cur_switch = n;
@@ -2439,6 +2877,8 @@ struct c17_tu *c17_parse(const char *pp_text, char *err_buf, size_t err_cap)
     ps->ty_uint = new_type(ps, TY_INT, 4U, 4U, true);
     ps->ty_long = new_type(ps, TY_LONG, 8U, 8U, false);
     ps->ty_ulong = new_type(ps, TY_LONG, 8U, 8U, true);
+    ps->ty_float = new_type(ps, TY_FLOAT, 4U, 4U, false);
+    ps->ty_double = new_type(ps, TY_DOUBLE, 8U, 8U, false);
 
     enter_scope(ps);
     while (!ps->failed && ps->tok->kind != TK_EOF) {

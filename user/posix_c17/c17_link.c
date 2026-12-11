@@ -616,13 +616,14 @@ static bool c17_link_core(
         }
     }
 
-    struct lnk_global *main_g = NULL;
+    uint64_t main_off = 0U;
     if (!is_shared) {
-        main_g = lnk_find_global(globs, gcount, "main");
+        struct lnk_global *main_g = lnk_find_global(globs, gcount, "main");
         if (main_g == NULL || !main_g->defined || main_g->section != C17_SEC_TEXT) {
             lnk_err(err_buf, err_cap, "undefined entry symbol 'main'");
             goto cleanup;
         }
+        main_off = main_g->offset;
     }
 
     /* Pass 2: collect external symbols needing GOT slots / PLT trampolines. */
@@ -922,7 +923,7 @@ static bool c17_link_core(
             && c17_buf_put_u32(payload_out, (uint32_t)m_rodata.len)
             && c17_buf_put_u32(payload_out, (uint32_t)m_data.len)
             && c17_buf_put_u32(payload_out, (uint32_t)m_bss)
-            && c17_buf_put_u32(payload_out, (uint32_t)main_g->offset)
+            && c17_buf_put_u32(payload_out, (uint32_t)main_off)
             && c17_buf_put_u32(payload_out, (uint32_t)ifix_cnt)
             && c17_buf_put_u32(payload_out, (uint32_t)efix_cnt)
             && c17_buf_put_u32(payload_out, (uint32_t)strtab.len)

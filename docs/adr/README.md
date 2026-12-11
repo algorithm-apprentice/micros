@@ -240,3 +240,4 @@ to make the project appear more consistent than it was.
 | [0222](0222-multi-user-authentication-and-account-admin-utilities.md) | Multi-user authentication, `/etc/shadow` separation, and account administration utilities (`/bin/autils`: `login`, `passwd`, `su`, `useradd`, `userdel`, `groupadd`) | Accepted |
 | [0223](0223-unified-11-service-resilient-control-plane.md) | Unified 11-service resilient microkernel OS (`DS` + `SCHED` + `RS` integrated into production OS and live `/proc/services`) | Accepted |
 | [0224](0224-network-daemons-httpd-and-rlogind.md) | Pure-POSIX multi-client HTTP/1.1 server (`httpd`) and authenticated TCP-to-PTY remote login daemon (`rlogind`) | Accepted |
+| [0225](0225-c17-ieee754-floating-point-and-math-exports.md) | Native `/bin/c17` IEEE-754 `float`/`double` code generation and `<math.h>` exports in `/lib/crt0.elf` and `dlopen()` | Accepted |

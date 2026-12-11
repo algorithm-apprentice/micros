@@ -5,6 +5,7 @@
 #include "user/posix_tool_utils/tu_core.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -54,13 +55,26 @@ static uint8_t *emu_ptr(struct emu_state *e, uint64_t addr, size_t sz)
     return e->mem + (addr - EMU_BASE);
 }
 
+static double emu_u64_to_d(uint64_t u) { double d = 0.0; memcpy(&d, &u, sizeof(d)); return d; }
+static uint64_t emu_d_to_u64(double d) { uint64_t u = 0U; memcpy(&u, &d, sizeof(u)); return u; }
+static float emu_u32_to_f(uint64_t u) { uint32_t w = (uint32_t)u; float f = 0.0f; memcpy(&f, &w, sizeof(f)); return f; }
+static uint64_t emu_f_to_u64(float f) { uint32_t w = 0U; memcpy(&w, &f, sizeof(w)); return (uint64_t)w; }
+
 static const char *const emu_traps[] = {
-    "strlen",
-    "strcmp",
-    "printf",
-    "malloc",
-    "free",
-    "memcpy",
+    "strlen", "strcmp", "printf", "malloc", "free", "memcpy",
+    "__adddf3", "__subdf3", "__muldf3", "__divdf3", "__negdf2",
+    "__eqdf2", "__nedf2", "__ltdf2", "__ledf2", "__gtdf2", "__gedf2", "__unorddf2",
+    "__fixdfsi", "__fixdfdi", "__fixunsdfsi", "__fixunsdfdi",
+    "__floatsidf", "__floatdidf", "__floatunsidf", "__floatundidf",
+    "__addsf3", "__subsf3", "__mulsf3", "__divsf3", "__negsf2",
+    "__eqsf2", "__nesf2", "__ltsf2", "__lesf2", "__gtsf2", "__gesf2", "__unordsf2",
+    "__fixsfsi", "__fixsfdi", "__fixunssfsi", "__fixunssfdi",
+    "__floatsisf", "__floatdisf", "__floatunsisf", "__floatundisf",
+    "__extendsfdf2", "__truncdfsf2",
+    "sqrt", "sin", "cos", "pow", "fabs",
+    "__micros_fpclassifyf", "__micros_fpclassifyd",
+    "__micros_signbitf", "__micros_signbitd",
+    "strtod",
 };
 
 static bool emu_lookup_trap(const char *name, uint64_t *addr_out)
@@ -77,6 +91,8 @@ static bool emu_lookup_trap(const char *name, uint64_t *addr_out)
 static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
 {
     size_t idx = (size_t)((addr - EMU_TRAP_BASE) / 4U);
+    if (idx >= sizeof(emu_traps) / sizeof(emu_traps[0])) return false;
+    const char *tn = emu_traps[idx];
 
     if (idx == 0U) { /* strlen */
         const char *s = (const char *)emu_ptr(e, e->x[10], 1U);
@@ -87,7 +103,7 @@ static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
         const char *b = (const char *)emu_ptr(e, e->x[11], 1U);
         if (a == NULL || b == NULL) return false;
         e->x[10] = (uint64_t)(int64_t)strcmp(a, b);
-    } else if (idx == 2U) { /* printf (supports %d, %u, %ld, %s, %x) */
+    } else if (idx == 2U) { /* printf (supports %d, %u, %ld, %s, %x, %f, %.Nf) */
         const char *fmt = (const char *)emu_ptr(e, e->x[10], 1U);
         if (fmt == NULL) return false;
         size_t ai = 1U;
@@ -95,7 +111,13 @@ static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
 
         for (const char *p = fmt; *p != '\0'; ++p) {
             if (*p == '%' && p[1] != '\0') {
+                const char *spec = p;
                 ++p;
+                int prec = -1;
+                if (*p == '.' && p[1] >= '0' && p[1] <= '9') {
+                    prec = p[1] - '0';
+                    p += 2;
+                }
                 uint64_t av = ai < 8U ? e->x[10U + ai] : 0U;
                 ++ai;
                 int n = 0;
@@ -109,10 +131,15 @@ static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
                 } else if (*p == 'l' && p[1] == 'd') {
                     ++p;
                     n = snprintf(tmp, sizeof(tmp), "%lld", (long long)(int64_t)av);
+                } else if (*p == 'f') {
+                    double dv = emu_u64_to_d(av);
+                    n = prec >= 0 ? snprintf(tmp, sizeof(tmp), "%.*f", prec, dv)
+                                  : snprintf(tmp, sizeof(tmp), "%f", dv);
                 } else if (*p == 's') {
                     const char *s = (const char *)emu_ptr(e, av, 1U);
                     n = snprintf(tmp, sizeof(tmp), "%s", s != NULL ? s : "(null)");
                 } else {
+                    (void)spec;
                     tmp[0] = *p;
                     n = 1;
                 }
@@ -143,6 +170,110 @@ static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
         uint8_t *s = emu_ptr(e, e->x[11], (size_t)e->x[12]);
         if (d == NULL || s == NULL) return false;
         memcpy(d, s, (size_t)e->x[12]);
+    } else if (strcmp(tn, "__adddf3") == 0) {
+        e->x[10] = emu_d_to_u64(emu_u64_to_d(e->x[10]) + emu_u64_to_d(e->x[11]));
+    } else if (strcmp(tn, "__subdf3") == 0) {
+        e->x[10] = emu_d_to_u64(emu_u64_to_d(e->x[10]) - emu_u64_to_d(e->x[11]));
+    } else if (strcmp(tn, "__muldf3") == 0) {
+        e->x[10] = emu_d_to_u64(emu_u64_to_d(e->x[10]) * emu_u64_to_d(e->x[11]));
+    } else if (strcmp(tn, "__divdf3") == 0) {
+        e->x[10] = emu_d_to_u64(emu_u64_to_d(e->x[10]) / emu_u64_to_d(e->x[11]));
+    } else if (strcmp(tn, "__negdf2") == 0) {
+        e->x[10] ^= UINT64_C(0x8000000000000000);
+    } else if (strcmp(tn, "__eqdf2") == 0 || strcmp(tn, "__nedf2") == 0) {
+        double a = emu_u64_to_d(e->x[10]), b = emu_u64_to_d(e->x[11]);
+        e->x[10] = (a == b) ? 0U : 1U;
+    } else if (strcmp(tn, "__ltdf2") == 0 || strcmp(tn, "__ledf2") == 0) {
+        double a = emu_u64_to_d(e->x[10]), b = emu_u64_to_d(e->x[11]);
+        e->x[10] = (uint64_t)(int64_t)(a < b ? -1 : (a == b ? 0 : 1));
+    } else if (strcmp(tn, "__gtdf2") == 0 || strcmp(tn, "__gedf2") == 0) {
+        double a = emu_u64_to_d(e->x[10]), b = emu_u64_to_d(e->x[11]);
+        e->x[10] = (uint64_t)(int64_t)(a > b ? 1 : (a == b ? 0 : -1));
+    } else if (strcmp(tn, "__unorddf2") == 0) {
+        double a = emu_u64_to_d(e->x[10]), b = emu_u64_to_d(e->x[11]);
+        e->x[10] = (isnan(a) || isnan(b)) ? 1U : 0U;
+    } else if (strcmp(tn, "__fixdfsi") == 0) {
+        e->x[10] = (uint64_t)(int64_t)(int32_t)emu_u64_to_d(e->x[10]);
+    } else if (strcmp(tn, "__fixdfdi") == 0) {
+        e->x[10] = (uint64_t)(int64_t)emu_u64_to_d(e->x[10]);
+    } else if (strcmp(tn, "__fixunsdfsi") == 0) {
+        e->x[10] = (uint64_t)(uint32_t)emu_u64_to_d(e->x[10]);
+    } else if (strcmp(tn, "__fixunsdfdi") == 0) {
+        e->x[10] = (uint64_t)emu_u64_to_d(e->x[10]);
+    } else if (strcmp(tn, "__floatsidf") == 0) {
+        e->x[10] = emu_d_to_u64((double)(int32_t)e->x[10]);
+    } else if (strcmp(tn, "__floatdidf") == 0) {
+        e->x[10] = emu_d_to_u64((double)(int64_t)e->x[10]);
+    } else if (strcmp(tn, "__floatunsidf") == 0) {
+        e->x[10] = emu_d_to_u64((double)(uint32_t)e->x[10]);
+    } else if (strcmp(tn, "__floatundidf") == 0) {
+        e->x[10] = emu_d_to_u64((double)(uint64_t)e->x[10]);
+    } else if (strcmp(tn, "__addsf3") == 0) {
+        e->x[10] = emu_f_to_u64(emu_u32_to_f(e->x[10]) + emu_u32_to_f(e->x[11]));
+    } else if (strcmp(tn, "__subsf3") == 0) {
+        e->x[10] = emu_f_to_u64(emu_u32_to_f(e->x[10]) - emu_u32_to_f(e->x[11]));
+    } else if (strcmp(tn, "__mulsf3") == 0) {
+        e->x[10] = emu_f_to_u64(emu_u32_to_f(e->x[10]) * emu_u32_to_f(e->x[11]));
+    } else if (strcmp(tn, "__divsf3") == 0) {
+        e->x[10] = emu_f_to_u64(emu_u32_to_f(e->x[10]) / emu_u32_to_f(e->x[11]));
+    } else if (strcmp(tn, "__negsf2") == 0) {
+        e->x[10] = (e->x[10] ^ UINT64_C(0x80000000)) & UINT64_C(0xffffffff);
+    } else if (strcmp(tn, "__eqsf2") == 0 || strcmp(tn, "__nesf2") == 0) {
+        float a = emu_u32_to_f(e->x[10]), b = emu_u32_to_f(e->x[11]);
+        e->x[10] = (a == b) ? 0U : 1U;
+    } else if (strcmp(tn, "__ltsf2") == 0 || strcmp(tn, "__lesf2") == 0) {
+        float a = emu_u32_to_f(e->x[10]), b = emu_u32_to_f(e->x[11]);
+        e->x[10] = (uint64_t)(int64_t)(a < b ? -1 : (a == b ? 0 : 1));
+    } else if (strcmp(tn, "__gtsf2") == 0 || strcmp(tn, "__gesf2") == 0) {
+        float a = emu_u32_to_f(e->x[10]), b = emu_u32_to_f(e->x[11]);
+        e->x[10] = (uint64_t)(int64_t)(a > b ? 1 : (a == b ? 0 : -1));
+    } else if (strcmp(tn, "__unordsf2") == 0) {
+        float a = emu_u32_to_f(e->x[10]), b = emu_u32_to_f(e->x[11]);
+        e->x[10] = (isnan(a) || isnan(b)) ? 1U : 0U;
+    } else if (strcmp(tn, "__fixsfsi") == 0) {
+        e->x[10] = (uint64_t)(int64_t)(int32_t)emu_u32_to_f(e->x[10]);
+    } else if (strcmp(tn, "__fixsfdi") == 0) {
+        e->x[10] = (uint64_t)(int64_t)emu_u32_to_f(e->x[10]);
+    } else if (strcmp(tn, "__fixunssfsi") == 0) {
+        e->x[10] = (uint64_t)(uint32_t)emu_u32_to_f(e->x[10]);
+    } else if (strcmp(tn, "__fixunssfdi") == 0) {
+        e->x[10] = (uint64_t)emu_u32_to_f(e->x[10]);
+    } else if (strcmp(tn, "__floatsisf") == 0) {
+        e->x[10] = emu_f_to_u64((float)(int32_t)e->x[10]);
+    } else if (strcmp(tn, "__floatdisf") == 0) {
+        e->x[10] = emu_f_to_u64((float)(int64_t)e->x[10]);
+    } else if (strcmp(tn, "__floatunsisf") == 0) {
+        e->x[10] = emu_f_to_u64((float)(uint32_t)e->x[10]);
+    } else if (strcmp(tn, "__floatundisf") == 0) {
+        e->x[10] = emu_f_to_u64((float)(uint64_t)e->x[10]);
+    } else if (strcmp(tn, "__extendsfdf2") == 0) {
+        e->x[10] = emu_d_to_u64((double)emu_u32_to_f(e->x[10]));
+    } else if (strcmp(tn, "__truncdfsf2") == 0) {
+        e->x[10] = emu_f_to_u64((float)emu_u64_to_d(e->x[10]));
+    } else if (strcmp(tn, "sqrt") == 0) {
+        e->x[10] = emu_d_to_u64(sqrt(emu_u64_to_d(e->x[10])));
+    } else if (strcmp(tn, "sin") == 0) {
+        e->x[10] = emu_d_to_u64(sin(emu_u64_to_d(e->x[10])));
+    } else if (strcmp(tn, "cos") == 0) {
+        e->x[10] = emu_d_to_u64(cos(emu_u64_to_d(e->x[10])));
+    } else if (strcmp(tn, "pow") == 0) {
+        e->x[10] = emu_d_to_u64(pow(emu_u64_to_d(e->x[10]), emu_u64_to_d(e->x[11])));
+    } else if (strcmp(tn, "fabs") == 0) {
+        e->x[10] = emu_d_to_u64(fabs(emu_u64_to_d(e->x[10])));
+    } else if (strcmp(tn, "__micros_fpclassifyf") == 0) {
+        float v = emu_u32_to_f(e->x[10]);
+        e->x[10] = isnan(v) ? 0U : (isinf(v) ? 1U : (v == 0.0f ? 2U : (fpclassify(v) == FP_SUBNORMAL ? 3U : 4U)));
+    } else if (strcmp(tn, "__micros_fpclassifyd") == 0) {
+        double v = emu_u64_to_d(e->x[10]);
+        e->x[10] = isnan(v) ? 0U : (isinf(v) ? 1U : (v == 0.0 ? 2U : (fpclassify(v) == FP_SUBNORMAL ? 3U : 4U)));
+    } else if (strcmp(tn, "__micros_signbitf") == 0) {
+        e->x[10] = (e->x[10] & UINT64_C(0x80000000)) != 0U ? 1U : 0U;
+    } else if (strcmp(tn, "__micros_signbitd") == 0) {
+        e->x[10] = (e->x[10] & UINT64_C(0x8000000000000000)) != 0U ? 1U : 0U;
+    } else if (strcmp(tn, "strtod") == 0) {
+        const char *s = (const char *)emu_ptr(e, e->x[10], 1U);
+        if (s == NULL) return false;
+        e->x[10] = emu_d_to_u64(strtod(s, NULL));
     } else {
         return false;
     }
@@ -944,6 +1075,186 @@ static int test_c17_archive_linking_and_shared_elf(const char *dir)
     return 0;
 }
 
+static int test_c17_floating_point_and_math(const char *dir)
+{
+    int64_t rv = 0;
+    char out[256] = {0};
+
+    /* 1. Core float/double arithmetic, literals (.5, 1e2, hex float 0x1.8p+1), casts, compound ops */
+    CHECK(compile_and_run(
+        "#include <stdio.h>\n"
+        "double g_pi = 3.5;\n"
+        "double g_neg = -2.25;\n"
+        "float g_arr[2] = { .5f, 0x1.8p+1f };\n"
+        "struct pt { float x; double y; } g_pt = { 1.5f, 2.0 * 3.0 + 0.25 };\n"
+        "int g_trunc = (int)7.9;\n"
+        "int g_cmp = (1.5 > 1.0) + (!-0.0) + (0.0 ? 10 : 1);\n"
+        "double mix_fn(float a, int b, double c) { return a + b * c; }\n"
+        "int main(void) {\n"
+        "  float f = g_arr[0] + g_arr[1]; /* 0.5 + 3.0 = 3.5f */\n"
+        "  f *= 2.0f; /* 7.0f */\n"
+        "  f++; /* 8.0f */\n"
+        "  double d = mix_fn(f, 3, g_pi); /* 8 + 10.5 = 18.5 */\n"
+        "  d += g_neg; /* 16.25 */\n"
+        "  d -= g_pt.y; /* 10.0 */\n"
+        "  double q = 1.0e2 / d; /* 10.0 */\n"
+        "  unsigned long ul = (unsigned long)q;\n"
+        "  double back = (double)ul + (double)g_pt.x; /* 11.5 */\n"
+        "  printf(\"%.2f %.2f %d %d\", f, back, g_trunc, g_cmp);\n"
+        "  return (int)(back * 2.0) + g_trunc + g_cmp; /* 23 + 7 + 3 = 33 */\n"
+        "}\n",
+        &rv, out, sizeof(out)
+    ) == 0);
+    CHECK(rv == 33 && strcmp(out, "8.00 11.50 7 3") == 0);
+
+    /* 2. IEEE-754 -0.0, NaN, Inf comparisons, truthiness, _Generic, and <math.h> */
+    memset(out, 0, sizeof(out));
+    CHECK(compile_and_run(
+        "#include <math.h>\n"
+        "#include <stdio.h>\n"
+        "int main(void) {\n"
+        "  double nz = -0.0;\n"
+        "  double pz = 0.0;\n"
+        "  double n = NAN;\n"
+        "  double inf = INFINITY;\n"
+        "  int ok = 1;\n"
+        "  if (!(nz == pz)) ok = 0;\n"
+        "  if (nz != pz) ok = 0;\n"
+        "  if (nz) ok = 0;         /* -0.0 MUST be false */\n"
+        "  if (!(!nz)) ok = 0;\n"
+        "  if (!n) ok = 0;         /* NaN MUST be true */\n"
+        "  if (n == n) ok = 0;     /* NaN == NaN is false */\n"
+        "  if (!(n != n)) ok = 0;\n"
+        "  if (n < 1.0 || n <= 1.0 || n > 1.0 || n >= 1.0) ok = 0;\n"
+        "  if (!(inf > 1e100)) ok = 0;\n"
+        "  if (!isnan(n) || !isinf(inf) || !isfinite(pz) || !signbit(nz) || signbit(pz)) ok = 0;\n"
+        "  float fn = NAN;\n"
+        "  if (!isnan(fn)) ok = 0;\n"
+        "  double s = sqrt(2.0) * sqrt(2.0);\n"
+        "  double trig = sin(0.5) * sin(0.5) + cos(0.5) * cos(0.5);\n"
+        "  double pw = pow(2.0, 5.0);\n"
+        "  printf(\"%.2f %.2f %.1f\", s, trig, pw);\n"
+        "  return ok && fabs(s - 2.0) < 1e-9 && fabs(trig - 1.0) < 1e-9 && pw == 32.0 ? 77 : 1;\n"
+        "}\n",
+        &rv, out, sizeof(out)
+    ) == 0);
+    CHECK(rv == 77 && strcmp(out, "2.00 1.00 32.0") == 0);
+
+    /* 3. Compile against REAL include/posix/math.h via -I include/posix */
+    char cpath[256], bpath[256];
+    snprintf(cpath, sizeof(cpath), "%s/real_math.c", dir);
+    snprintf(bpath, sizeof(bpath), "%s/real_math.bin", dir);
+    const char *rm_src =
+        "#include <math.h>\n"
+        "int main(void) {\n"
+        "  double x = sqrt(81.0) + fabs(-3.0);\n"
+        "  return isgreater(x, 11.5) && !isless(x, 12.0) ? (int)x : 1;\n"
+        "}\n";
+    CHECK(c17_write_file(cpath, (const uint8_t *)rm_src, strlen(rm_src), 0644));
+    char *av_rm[] = {"c17", "--crt0", "none", "-I", MICROS_TEST_INCLUDE_DIR, cpath, "-lm", "-o", bpath, NULL};
+    CHECK(c17_cmd_main(9, av_rm) == 0);
+    size_t bsz = 0U;
+    uint8_t *braw = c17_read_file(bpath, &bsz);
+    CHECK(braw != NULL);
+    CHECK(run_c17b_in_emu(braw, bsz, &rv, NULL, 0U) == 0 && rv == 12);
+    free(braw);
+    (void)unlink(cpath);
+    (void)unlink(bpath);
+
+    /* 4. Review regressions: const FP/int eval, implicit global FP->int, float comparisons/truthiness,
+     *    large unsigned/negative signed int<->FP casts, int-LHS compound assign, single-eval isgreater,
+     *    va_arg(ap, double) with promoted float, and single-rounded float literals. */
+    memset(out, 0, sizeof(out));
+    CHECK(compile_and_run(
+        "#include <math.h>\n"
+        "#include <stdarg.h>\n"
+        "#include <stdint.h>\n"
+        "#include <stdio.h>\n"
+        "#include <string.h>\n"
+        "double g_idiv = 1 / 2;\n"
+        "double g_mix_idiv = 1.0 + (3 / 2);\n"
+        "double g_neg_u32 = -1U;\n"
+        "double g_not_u32 = ~0U;\n"
+        "int g_imp_trunc = 7.9;\n"
+        "_Bool g_imp_nz = -0.0;\n"
+        "_Bool g_imp_pos = 0.5;\n"
+        "unsigned int g_neg_half = -0.5;\n"
+        "int g_side_cnt = 0;\n"
+        "double side_fn(double v) { g_side_cnt++; return v; }\n"
+        "double sum_va(int n, ...) {\n"
+        "  va_list ap; double s = 0.0;\n"
+        "  va_start(ap, n);\n"
+        "  for (int i = 0; i < n; ++i) s += va_arg(ap, double);\n"
+        "  va_end(ap);\n"
+        "  return s;\n"
+        "}\n"
+        "int main(void) {\n"
+        "  int ok = 1;\n"
+        "  if (g_idiv != 0.0 || g_mix_idiv != 2.0) ok = 0;\n"
+        "  if (g_neg_u32 != 4294967295.0 || g_not_u32 != 4294967295.0) ok = 0;\n"
+        "  if (g_imp_trunc != 7 || g_imp_nz != 0 || g_imp_pos != 1 || g_neg_half != 0U) ok = 0;\n"
+        "  /* Float comparisons, unary negation, -0.0f / NaN control flow and logical ops */\n"
+        "  float fnz = -0.0f, fpz = 0.0f, fnan = NAN, fa = 1.5f, fb = -fa;\n"
+        "  if (!(fnz == fpz) || (fnz != fpz) || !(fb < fa) || !(fa >= fb) || !(fb == -1.5f)) ok = 0;\n"
+        "  if (fnan < 1.0f || fnan <= 1.0f || fnan > 1.0f || fnan >= 1.0f || fnan == fnan) ok = 0;\n"
+        "  if (fnz || !fnan || (fnz && 1) || !(fnz || fnan)) ok = 0;\n"
+        "  int wc = 0; while (fnz) { wc++; break; }\n"
+        "  int fc = 0; for (; fnz; ) { fc++; break; }\n"
+        "  int dc = 0; do { dc++; } while (fnz);\n"
+        "  if (wc != 0 || fc != 0 || dc != 1) ok = 0;\n"
+        "  if ((_Bool)fnz != 0 || (_Bool)fnan != 1) ok = 0;\n"
+        "  /* High-bit uint32/uint64 and negative int32/int64 <-> float/double */\n"
+        "  uint32_t u32 = 0x80000001U;\n"
+        "  uint64_t u64 = 9223372036854775808ULL;\n"
+        "  int32_t i32 = -12345;\n"
+        "  int64_t i64 = -1000000000000LL;\n"
+        "  if ((uint32_t)(double)u32 != u32 || (uint64_t)(double)u64 != u64) ok = 0;\n"
+        "  if ((int32_t)(float)i32 != i32 || (int64_t)(double)i64 != i64) ok = 0;\n"
+        "  /* Integer LHS compound assignment and promoted float in va_arg */\n"
+        "  int ic = 5; ic += 1.5; /* 6 */\n"
+        "  float vf1 = 1.25f, vf2 = 2.75f;\n"
+        "  double vs = sum_va(2, vf1, vf2); /* 4.0 */\n"
+        "  if (ic != 6 || vs != 4.0) ok = 0;\n"
+        "  /* Single evaluation in built-in <math.h> isgreater */\n"
+        "  int gt = isgreater(side_fn(3.0), side_fn(2.0));\n"
+        "  if (!gt || g_side_cnt != 2) ok = 0;\n"
+        "  /* Single-rounded binary32 literal (avoid double rounding through double) */\n"
+        "  float sr = 1.0000000596046447753906250000001f;\n"
+        "  uint32_t srb = 0U;\n"
+        "  memcpy(&srb, &sr, 4U);\n"
+        "  if (srb != 0x3f800001U) ok = 0;\n"
+        "  return ok ? 88 : 1;\n"
+        "}\n",
+        &rv, out, sizeof(out)
+    ) == 0);
+    CHECK(rv == 88);
+
+    /* 5. Reject invalid integer-only operators, pointer/FP mixes, non-finite const casts, and switch on FP */
+    const char *bad_srcs[] = {
+        "int main(void) { double a = 1.0; return (int)(a % 2.0); }\n",
+        "int main(void) { double a = 1.0; return (int)(a << 1); }\n",
+        "int main(void) { double a = 1.0; return (int)(a & 1); }\n",
+        "int main(void) { float a = 1.0f; return (int)(~a); }\n",
+        "int main(void) { double a = 1.0; a %= 2.0; return 0; }\n",
+        "int main(void) { double a = 1.0; a <<= 1; return 0; }\n",
+        "int main(void) { double a = 1.0; a &= 1; return 0; }\n",
+        "int main(void) { double a = 1.0; switch (a) { default: return 0; } }\n",
+        "int main(void) { int x = 0; int *p = &x; return (int)(p * 2.0); }\n",
+        "int main(void) { int x = 0; int *p = &x; return p == 0.0; }\n",
+        "int main(void) { int x = 0; int *p = &x; return (int)(1 ? p : 1.0); }\n",
+        "int main(void) { int *p = 1.0; return p != 0; }\n",
+        "int g_bad = (int)__builtin_nan(\"\");\n",
+        "void *g_badp = (void *)1.0;\n",
+        "double g_div0 = 1 / 0;\n",
+    };
+    for (size_t i = 0U; i < sizeof(bad_srcs) / sizeof(bad_srcs[0]); ++i) {
+        char err[128] = {0};
+        struct c17_tu *tu = c17_parse(bad_srcs[i], err, sizeof(err));
+        CHECK(tu == NULL);
+    }
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -958,6 +1269,7 @@ int main(void)
     else if (test_c17_multifile_cli_asm_and_elf_package(dir) != 0) rc = 1;
     else if (test_c17_review_regressions(dir) != 0) rc = 1;
     else if (test_c17_archive_linking_and_shared_elf(dir) != 0) rc = 1;
+    else if (test_c17_floating_point_and_math(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

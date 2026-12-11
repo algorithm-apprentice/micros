@@ -486,6 +486,18 @@ static void emit_direct_call(struct cg_state *cg, const char *sym_name)
 
 /* ---------- Load / Store / Cast Helpers ---------- */
 
+static bool cg_is_fp(const struct c17_type *ty)
+{
+    return ty != NULL && (ty->kind == TY_FLOAT || ty->kind == TY_DOUBLE);
+}
+
+static void cg_fp_to_bool_a0(struct cg_state *cg, const struct c17_type *ty)
+{
+    emit_addi(cg, R_A1, R_ZERO, 0);
+    emit_direct_call(cg, (ty != NULL && ty->kind == TY_FLOAT) ? "__nesf2" : "__nedf2");
+    emit_op(cg, "sltu", 0x33U, R_A0, 3U, R_ZERO, R_A0, 0x00U);
+}
+
 static void cg_load_from_a0(struct cg_state *cg, const struct c17_type *ty)
 {
     if (ty == NULL || ty->kind == TY_ARRAY || ty->kind == TY_FUNC
@@ -500,7 +512,7 @@ static void cg_load_from_a0(struct cg_state *cg, const struct c17_type *ty)
         emit_ld_off(cg, R_A0, 5U, R_A0, 0); /* lhu */
     } else if (ty->kind == TY_SHORT) {
         emit_ld_off(cg, R_A0, 1U, R_A0, 0); /* lh */
-    } else if (ty->kind == TY_INT && ty->is_unsigned) {
+    } else if (ty->kind == TY_FLOAT || (ty->kind == TY_INT && ty->is_unsigned)) {
         emit_ld_off(cg, R_A0, 6U, R_A0, 0); /* lwu */
     } else if (ty->kind == TY_INT) {
         emit_ld_off(cg, R_A0, 2U, R_A0, 0); /* lw */
@@ -548,9 +560,65 @@ static void cg_store_a0_to_t0(struct cg_state *cg, const struct c17_type *ty)
     }
 }
 
-static void cg_cast_a0(struct cg_state *cg, const struct c17_type *to)
+static void cg_cast_a0(
+    struct cg_state *cg,
+    const struct c17_type *from,
+    const struct c17_type *to
+)
 {
     if (to == NULL || to->kind == TY_VOID) return;
+    bool from_fp = cg_is_fp(from);
+    bool to_fp = cg_is_fp(to);
+
+    if (from_fp && to_fp) {
+        if (from->kind == TY_FLOAT && to->kind == TY_DOUBLE) {
+            emit_direct_call(cg, "__extendsfdf2");
+        } else if (from->kind == TY_DOUBLE && to->kind == TY_FLOAT) {
+            emit_direct_call(cg, "__truncdfsf2");
+        }
+        return;
+    }
+    if (!from_fp && to_fp) {
+        bool u64 = (from != NULL && from->size == 8U && from->is_unsigned);
+        bool s64 = (from != NULL && from->size == 8U && !from->is_unsigned);
+        bool u32 = (from != NULL && from->size == 4U && from->is_unsigned);
+        if (to->kind == TY_DOUBLE) {
+            if (u64) emit_direct_call(cg, "__floatundidf");
+            else if (s64) emit_direct_call(cg, "__floatdidf");
+            else if (u32) emit_direct_call(cg, "__floatunsidf");
+            else emit_direct_call(cg, "__floatsidf");
+        } else {
+            if (u64) emit_direct_call(cg, "__floatundisf");
+            else if (s64) emit_direct_call(cg, "__floatdisf");
+            else if (u32) emit_direct_call(cg, "__floatunsisf");
+            else emit_direct_call(cg, "__floatsisf");
+        }
+        return;
+    }
+    if (from_fp && !to_fp) {
+        if (to->kind == TY_BOOL) {
+            cg_fp_to_bool_a0(cg, from);
+            return;
+        }
+        if (from->kind == TY_DOUBLE) {
+            if (to->size == 8U) {
+                emit_direct_call(cg, to->is_unsigned ? "__fixunsdfdi" : "__fixdfdi");
+            } else if (to->size == 4U && to->is_unsigned) {
+                emit_direct_call(cg, "__fixunsdfsi");
+            } else {
+                emit_direct_call(cg, "__fixdfsi");
+            }
+        } else {
+            if (to->size == 8U) {
+                emit_direct_call(cg, to->is_unsigned ? "__fixunssfdi" : "__fixsfdi");
+            } else if (to->size == 4U && to->is_unsigned) {
+                emit_direct_call(cg, "__fixunssfsi");
+            } else {
+                emit_direct_call(cg, "__fixsfsi");
+            }
+        }
+        /* Fall through to mask/sign-extend sub-word integers (char/short/uint). */
+    }
     if (to->kind == TY_BOOL) {
         emit_sltiu(cg, R_A0, R_A0, 1);
         emit_xori(cg, R_A0, R_A0, 1);
@@ -579,6 +647,14 @@ static void cg_cast_a0(struct cg_state *cg, const struct c17_type *to)
 
 static void cg_expr(struct cg_state *cg, const struct c17_node *n);
 static void cg_stmt(struct cg_state *cg, const struct c17_node *n);
+
+static void cg_cond_to_bool(struct cg_state *cg, const struct c17_node *cond)
+{
+    cg_expr(cg, cond);
+    if (cond != NULL && cg_is_fp(cond->type)) {
+        cg_fp_to_bool_a0(cg, cond->type);
+    }
+}
 
 static void cg_addr(struct cg_state *cg, const struct c17_node *n)
 {
@@ -641,13 +717,19 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         return;
     case ND_CAST:
         cg_expr(cg, n->lhs);
-        cg_cast_a0(cg, n->type);
+        cg_cast_a0(cg, n->lhs->type, n->type);
         return;
     case ND_NEG:
         cg_expr(cg, n->lhs);
-        if (n->type->size == 4U) {
+        if (n->type->kind == TY_DOUBLE) {
+            emit_li(cg, R_T0, (int64_t)UINT64_C(0x8000000000000000));
+            emit_op(cg, "xor", 0x33U, R_A0, 4U, R_A0, R_T0, 0x00U);
+        } else if (n->type->kind == TY_FLOAT) {
+            emit_li(cg, R_T0, (int64_t)UINT64_C(0x80000000));
+            emit_op(cg, "xor", 0x33U, R_A0, 4U, R_A0, R_T0, 0x00U);
+        } else if (n->type->size == 4U) {
             emit_op(cg, "subw", 0x3bU, R_A0, 0U, R_ZERO, R_A0, 0x20U);
-            if (n->type->is_unsigned) cg_cast_a0(cg, n->type);
+            if (n->type->is_unsigned) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, "sub", 0x33U, R_A0, 0U, R_ZERO, R_A0, 0x20U);
         }
@@ -655,10 +737,10 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_BITNOT:
         cg_expr(cg, n->lhs);
         emit_xori(cg, R_A0, R_A0, -1);
-        if (n->type->size <= 4U) cg_cast_a0(cg, n->type);
+        if (n->type->size <= 4U) cg_cast_a0(cg, n->type, n->type);
         return;
     case ND_LOGNOT:
-        cg_expr(cg, n->lhs);
+        cg_cond_to_bool(cg, n->lhs);
         emit_sltiu(cg, R_A0, R_A0, 1);
         return;
     case ND_ASSIGN:
@@ -668,7 +750,7 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
         emit_pop(cg, R_T0);
         cg_store_a0_to_t0(cg, n->lhs->type);
         if (n->lhs->type->kind != TY_STRUCT && n->lhs->type->kind != TY_UNION) {
-            cg_cast_a0(cg, n->lhs->type);
+            cg_cast_a0(cg, n->lhs->type, n->lhs->type);
         }
         return;
     case ND_COMMA:
@@ -678,9 +760,9 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_LOGAND: {
         size_t l_false = cg_new_label(cg, NULL);
         size_t l_end = cg_new_label(cg, NULL);
-        cg_expr(cg, n->lhs);
+        cg_cond_to_bool(cg, n->lhs);
         emit_jz(cg, R_A0, l_false);
-        cg_expr(cg, n->rhs);
+        cg_cond_to_bool(cg, n->rhs);
         emit_jz(cg, R_A0, l_false);
         emit_addi(cg, R_A0, R_ZERO, 1);
         emit_j(cg, l_end);
@@ -692,9 +774,9 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_LOGOR: {
         size_t l_true = cg_new_label(cg, NULL);
         size_t l_end = cg_new_label(cg, NULL);
-        cg_expr(cg, n->lhs);
+        cg_cond_to_bool(cg, n->lhs);
         emit_jnz(cg, R_A0, l_true);
-        cg_expr(cg, n->rhs);
+        cg_cond_to_bool(cg, n->rhs);
         emit_jnz(cg, R_A0, l_true);
         emit_addi(cg, R_A0, R_ZERO, 0);
         emit_j(cg, l_end);
@@ -706,17 +788,17 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_TERNARY: {
         size_t l_else = cg_new_label(cg, NULL);
         size_t l_end = cg_new_label(cg, NULL);
-        cg_expr(cg, n->cond);
+        cg_cond_to_bool(cg, n->cond);
         emit_jz(cg, R_A0, l_else);
         cg_expr(cg, n->then_b);
         if (n->type != NULL && n->type->kind != TY_VOID && n->type->kind != TY_STRUCT && n->type->kind != TY_UNION) {
-            cg_cast_a0(cg, n->type);
+            cg_cast_a0(cg, n->then_b->type, n->type);
         }
         emit_j(cg, l_end);
         cg_define_label(cg, l_else);
         cg_expr(cg, n->else_b);
         if (n->type != NULL && n->type->kind != TY_VOID && n->type->kind != TY_STRUCT && n->type->kind != TY_UNION) {
-            cg_cast_a0(cg, n->type);
+            cg_cast_a0(cg, n->else_b->type, n->type);
         }
         cg_define_label(cg, l_end);
         return;
@@ -833,6 +915,39 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     emit_addi(cg, R_T1, R_A0, 0);
     emit_pop(cg, R_T0);
 
+    if (cg_is_fp(n->lhs->type) || cg_is_fp(n->rhs->type)) {
+        bool is_f32 = (n->lhs->type != NULL && n->lhs->type->kind == TY_FLOAT
+                       && n->rhs->type != NULL && n->rhs->type->kind == TY_FLOAT);
+        emit_addi(cg, R_A0, R_T0, 0);
+        emit_addi(cg, R_A1, R_T1, 0);
+        switch (n->kind) {
+        case ND_ADD: emit_direct_call(cg, is_f32 ? "__addsf3" : "__adddf3"); return;
+        case ND_SUB: emit_direct_call(cg, is_f32 ? "__subsf3" : "__subdf3"); return;
+        case ND_MUL: emit_direct_call(cg, is_f32 ? "__mulsf3" : "__muldf3"); return;
+        case ND_DIV: emit_direct_call(cg, is_f32 ? "__divsf3" : "__divdf3"); return;
+        case ND_EQ:
+            emit_direct_call(cg, is_f32 ? "__eqsf2" : "__eqdf2");
+            emit_sltiu(cg, R_A0, R_A0, 1);
+            return;
+        case ND_NE:
+            emit_direct_call(cg, is_f32 ? "__nesf2" : "__nedf2");
+            emit_op(cg, "sltu", 0x33U, R_A0, 3U, R_ZERO, R_A0, 0x00U);
+            return;
+        case ND_LT:
+            emit_direct_call(cg, is_f32 ? "__ltsf2" : "__ltdf2");
+            emit_op(cg, "slt", 0x33U, R_A0, 2U, R_A0, R_ZERO, 0x00U);
+            return;
+        case ND_LE:
+            emit_direct_call(cg, is_f32 ? "__lesf2" : "__ledf2");
+            emit_op(cg, "slt", 0x33U, R_A0, 2U, R_ZERO, R_A0, 0x00U);
+            emit_xori(cg, R_A0, R_A0, 1);
+            return;
+        default:
+            cg_err(cg, "unsupported floating-point operator");
+            return;
+        }
+    }
+
     bool is32 = (n->type != NULL && n->type->size == 4U);
     bool is_u = (n->type != NULL && n->type->is_unsigned);
     bool lhs_ptr = n->lhs->type != NULL && (n->lhs->type->kind == TY_PTR || n->lhs->type->kind == TY_ARRAY);
@@ -858,7 +973,7 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_ADD:
         if (is32) {
             emit_op(cg, "addw", 0x3bU, R_A0, 0U, R_T0, R_T1, 0x00U);
-            if (is_u) cg_cast_a0(cg, n->type);
+            if (is_u) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, "add", 0x33U, R_A0, 0U, R_T0, R_T1, 0x00U);
         }
@@ -866,7 +981,7 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_SUB:
         if (is32) {
             emit_op(cg, "subw", 0x3bU, R_A0, 0U, R_T0, R_T1, 0x20U);
-            if (is_u) cg_cast_a0(cg, n->type);
+            if (is_u) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, "sub", 0x33U, R_A0, 0U, R_T0, R_T1, 0x20U);
         }
@@ -874,7 +989,7 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_MUL:
         if (is32) {
             emit_op(cg, "mulw", 0x3bU, R_A0, 0U, R_T0, R_T1, 0x01U);
-            if (is_u) cg_cast_a0(cg, n->type);
+            if (is_u) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, "mul", 0x33U, R_A0, 0U, R_T0, R_T1, 0x01U);
         }
@@ -882,7 +997,7 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_DIV:
         if (is32) {
             emit_op(cg, is_u ? "divuw" : "divw", 0x3bU, R_A0, is_u ? 5U : 4U, R_T0, R_T1, 0x01U);
-            if (is_u) cg_cast_a0(cg, n->type);
+            if (is_u) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, is_u ? "divu" : "div", 0x33U, R_A0, is_u ? 5U : 4U, R_T0, R_T1, 0x01U);
         }
@@ -890,7 +1005,7 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_MOD:
         if (is32) {
             emit_op(cg, is_u ? "remuw" : "remw", 0x3bU, R_A0, is_u ? 7U : 6U, R_T0, R_T1, 0x01U);
-            if (is_u) cg_cast_a0(cg, n->type);
+            if (is_u) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, is_u ? "remu" : "rem", 0x33U, R_A0, is_u ? 7U : 6U, R_T0, R_T1, 0x01U);
         }
@@ -898,7 +1013,7 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_SHL:
         if (is32) {
             emit_op(cg, "sllw", 0x3bU, R_A0, 1U, R_T0, R_T1, 0x00U);
-            if (is_u) cg_cast_a0(cg, n->type);
+            if (is_u) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, "sll", 0x33U, R_A0, 1U, R_T0, R_T1, 0x00U);
         }
@@ -906,22 +1021,22 @@ static void cg_expr(struct cg_state *cg, const struct c17_node *n)
     case ND_SHR:
         if (is32) {
             emit_op(cg, is_u ? "srlw" : "sraw", 0x3bU, R_A0, 5U, R_T0, R_T1, is_u ? 0x00U : 0x20U);
-            if (is_u) cg_cast_a0(cg, n->type);
+            if (is_u) cg_cast_a0(cg, n->type, n->type);
         } else {
             emit_op(cg, is_u ? "srl" : "sra", 0x33U, R_A0, 5U, R_T0, R_T1, is_u ? 0x00U : 0x20U);
         }
         return;
     case ND_BITAND:
         emit_op(cg, "and", 0x33U, R_A0, 7U, R_T0, R_T1, 0x00U);
-        if (is32) cg_cast_a0(cg, n->type);
+        if (is32) cg_cast_a0(cg, n->type, n->type);
         return;
     case ND_BITXOR:
         emit_op(cg, "xor", 0x33U, R_A0, 4U, R_T0, R_T1, 0x00U);
-        if (is32) cg_cast_a0(cg, n->type);
+        if (is32) cg_cast_a0(cg, n->type, n->type);
         return;
     case ND_BITOR:
         emit_op(cg, "or", 0x33U, R_A0, 6U, R_T0, R_T1, 0x00U);
-        if (is32) cg_cast_a0(cg, n->type);
+        if (is32) cg_cast_a0(cg, n->type, n->type);
         return;
     case ND_EQ:
         emit_op(cg, "xor", 0x33U, R_A0, 4U, R_T0, R_T1, 0x00U);
@@ -977,7 +1092,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         if (n->lhs != NULL) {
             cg_expr(cg, n->lhs);
             if (cg->cur_func->type != NULL && cg->cur_func->type->base != NULL) {
-                cg_cast_a0(cg, cg->cur_func->type->base);
+                cg_cast_a0(cg, n->lhs->type, cg->cur_func->type->base);
             }
         }
         emit_j(cg, cg->ret_lbl);
@@ -985,7 +1100,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
     case ND_IF: {
         size_t l_else = cg_new_label(cg, NULL);
         size_t l_end = cg_new_label(cg, NULL);
-        cg_expr(cg, n->cond);
+        cg_cond_to_bool(cg, n->cond);
         emit_jz(cg, R_A0, l_else);
         cg_stmt(cg, n->then_b);
         emit_j(cg, l_end);
@@ -1002,7 +1117,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         if (cg->loop_depth >= 64U) { cg_err(cg, "loop nesting too deep"); return; }
         cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = l_cond, .has_cont = true};
         cg_define_label(cg, l_cond);
-        cg_expr(cg, n->cond);
+        cg_cond_to_bool(cg, n->cond);
         emit_jz(cg, R_A0, l_end);
         cg_stmt(cg, n->body);
         emit_j(cg, l_cond);
@@ -1019,7 +1134,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         cg_define_label(cg, l_body);
         cg_stmt(cg, n->body);
         cg_define_label(cg, l_cond);
-        cg_expr(cg, n->cond);
+        cg_cond_to_bool(cg, n->cond);
         emit_jnz(cg, R_A0, l_body);
         cg_define_label(cg, l_end);
         --cg->loop_depth;
@@ -1034,7 +1149,7 @@ static void cg_stmt(struct cg_state *cg, const struct c17_node *n)
         cg->loops[cg->loop_depth++] = (struct cg_loop){.break_lbl = l_end, .cont_lbl = l_cont, .has_cont = true};
         cg_define_label(cg, l_cond);
         if (n->cond != NULL) {
-            cg_expr(cg, n->cond);
+            cg_cond_to_bool(cg, n->cond);
             emit_jz(cg, R_A0, l_end);
         }
         cg_stmt(cg, n->body);
