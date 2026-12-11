@@ -10,6 +10,7 @@
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/pm/pm_control_internal.h"
+#include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/ipc_core.h"

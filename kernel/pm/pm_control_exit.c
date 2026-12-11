@@ -546,6 +546,7 @@ void micros_pm_control_release_exited_commit_prevalidated(
     process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0;
     process->endpoint_lifecycle_consumed = false;
+    process->exited_thread_cpu_ticks = 0;
     --objects->live_process_count;
     micros_pm_control_clear_bytes(&state->exit, sizeof(state->exit));
 }
