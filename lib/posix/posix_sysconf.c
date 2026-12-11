@@ -204,6 +204,12 @@ long sysconf(int name)
         return _POSIX_V8_LP64_OFF64;
     case _SC_V8_LPBIG_OFFBIG:
         return _POSIX_V8_LPBIG_OFFBIG;
+    case _SC_XOPEN_VERSION:
+        return _XOPEN_VERSION;
+    case _SC_XOPEN_UNIX:
+        return _XOPEN_UNIX;
+    case _SC_XOPEN_CRYPT:
+        return _XOPEN_CRYPT;
     case _SC_PRIORITIZED_IO:
     case _SC_RAW_SOCKETS:
     case _SC_IPV6:

@@ -152,6 +152,11 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _POSIX_V8_LP64_OFF64 1
 #define _POSIX_V8_LPBIG_OFFBIG 1
 
+/* IEEE Std 1003.1-2024 X/Open System Interfaces (XSI, ADR-0217). */
+#define _XOPEN_VERSION 800
+#define _XOPEN_UNIX 1
+#define _XOPEN_CRYPT 1
+
 /* Explicitly unclaimed optional groups (ADR-0188, ADR-0211). */
 #define _POSIX_PRIORITIZED_IO (-1)
 #define _POSIX_RAW_SOCKETS (-1)
@@ -234,6 +239,14 @@ int getopt(int argc, char *const argv[], const char *optstring);
 #define _SC_V8_LP64_OFF64 71
 #define _SC_V8_LPBIG_OFFBIG 72
 #define _SC_MEMLOCK_RANGE 73
+#define _SC_XOPEN_VERSION 74
+#define _SC_XOPEN_UNIX 75
+#define _SC_XOPEN_CRYPT 76
+
+#define F_ULOCK 0
+#define F_LOCK  1
+#define F_TLOCK 2
+#define F_TEST  3
 
 #define _PC_LINK_MAX 1
 #define _PC_MAX_CANON 2
@@ -268,5 +281,10 @@ long fpathconf(int fd, int name);
 size_t confstr(int name, char *buf, size_t len);
 int gethostname(char *name, size_t namelen);
 int getentropy(void *buffer, size_t length);
+long gethostid(void);
+pid_t setpgrp(void);
+int lockf(int fildes, int function, off_t size);
+void swab(const void *restrict src, void *restrict dest, ssize_t nbytes);
+char *crypt(const char *key, const char *salt);
 
 #endif

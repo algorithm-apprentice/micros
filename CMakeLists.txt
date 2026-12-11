@@ -3526,8 +3526,11 @@ if(MICROS_BUILD_HOST_TESTS)
         posix_xsi_test
         tests/host/posix_xsi_test.c
         lib/posix/posix_sysv_core.c
+        lib/posix/posix_ndbm_core.c
+        lib/posix/posix_xsi_ext_core.c
     )
     target_compile_definitions(posix_xsi_test PRIVATE MICROS_HOST_TEST=1)
+    target_link_libraries(posix_xsi_test PRIVATE m)
     add_executable(
         tty_ldisc_test
         tests/host/tty_ldisc_test.c
@@ -4373,6 +4376,10 @@ if(
             lib/posix/posix_ftw.c
             lib/posix/posix_syslog.c
             lib/posix/posix_utmpx.c
+            lib/posix/posix_ndbm_core.c
+            lib/posix/posix_ndbm.c
+            lib/posix/posix_xsi_ext_core.c
+            lib/posix/posix_xsi_ext.c
             lib/posix/posix_libintl_core.c
             lib/posix/posix_libintl.c
             lib/posix/posix_regex.c
@@ -4779,6 +4786,7 @@ if(
                 conftest
                 tests/qemu/posix_conformance_workload.c
             )
+            target_compile_options(micros_posix_conformance_workload PRIVATE $<$<COMPILE_LANGUAGE:C>:-Oz;-mno-outline>)
             list(APPEND MICROS_USERLAND_SEED_OPTIONS
                 --posix-conformance-elf "$<TARGET_FILE:micros_posix_conformance_workload>"
             )
