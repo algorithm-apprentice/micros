@@ -764,8 +764,39 @@ static enum micros_vfs_core_error validate_vnodes(
     const struct micros_vfs_state *state
 )
 {
+    uint8_t seen_hash[MICROS_VFS_VNODE_CAPACITY / 8];
+    size_t bucket;
     size_t vnode_slot;
 
+    vfs_zero_bytes(seen_hash, sizeof(seen_hash));
+    for (bucket = 0; bucket < MICROS_VFS_VNODE_HASH_BUCKETS; ++bucket) {
+        uint16_t ref = state->vnode_hash_head[bucket];
+
+        while (ref != 0) {
+            size_t slot = (size_t)ref - 1U;
+            uint16_t prev;
+
+            if (
+                slot >= MICROS_VFS_VNODE_CAPACITY
+                || (seen_hash[slot / 8U] & (UINT8_C(1) << (slot % 8U))) != 0
+                || state->vnodes[slot].state != MICROS_VFS_VNODE_ACTIVE
+                || vfs_vnode_hash_bucket(state->vnodes[slot].node) != bucket
+            ) {
+                return MICROS_VFS_CORE_ERROR_INVARIANT;
+            }
+            seen_hash[slot / 8U] |= (uint8_t)(UINT8_C(1) << (slot % 8U));
+            for (
+                prev = state->vnode_hash_head[bucket];
+                prev != ref;
+                prev = state->vnode_hash_next[prev - 1U]
+            ) {
+                if (state->vnodes[prev - 1U].node == state->vnodes[slot].node) {
+                    return MICROS_VFS_CORE_ERROR_INVARIANT;
+                }
+            }
+            ref = state->vnode_hash_next[slot];
+        }
+    }
     for (
         vnode_slot = 0;
         vnode_slot < MICROS_VFS_VNODE_CAPACITY;
@@ -773,16 +804,22 @@ static enum micros_vfs_core_error validate_vnodes(
     ) {
         const struct micros_vfs_vnode *vnode =
             &state->vnodes[vnode_slot];
-        size_t other_slot;
+        bool in_hash =
+            (seen_hash[vnode_slot / 8U] & (UINT8_C(1) << (vnode_slot % 8U))) != 0;
 
         if (vnode->state == MICROS_VFS_VNODE_FREE) {
-            if (!free_vnode_is_canonical(vnode)) {
+            if (
+                !free_vnode_is_canonical(vnode)
+                || in_hash
+                || state->vnode_hash_next[vnode_slot] != 0
+            ) {
                 return MICROS_VFS_CORE_ERROR_INVARIANT;
             }
             continue;
         }
         if (
             vnode->state != MICROS_VFS_VNODE_ACTIVE
+            || !in_hash
             || vnode->mount_root != (vnode_slot == 0)
             || !vfs_filesystem_node_is_valid(state, vnode->node)
             || (
@@ -801,19 +838,6 @@ static enum micros_vfs_core_error validate_vnodes(
             || vnode->size > vfs_file_size_limit(state)
         ) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
-        }
-        for (
-            other_slot = vnode_slot + 1;
-            other_slot < MICROS_VFS_VNODE_CAPACITY;
-            ++other_slot
-        ) {
-            if (
-                state->vnodes[other_slot].state
-                    == MICROS_VFS_VNODE_ACTIVE
-                && state->vnodes[other_slot].node == vnode->node
-            ) {
-                return MICROS_VFS_CORE_ERROR_INVARIANT;
-            }
         }
     }
     if (
@@ -1537,6 +1561,14 @@ static enum micros_vfs_core_error validate_state_core(
             || !vfs_bytes_are_zero(
                 state->vnodes,
                 sizeof(state->vnodes)
+            )
+            || !vfs_bytes_are_zero(
+                state->vnode_hash_head,
+                sizeof(state->vnode_hash_head)
+            )
+            || !vfs_bytes_are_zero(
+                state->vnode_hash_next,
+                sizeof(state->vnode_hash_next)
             )
             || !vfs_bytes_are_zero(
                 state->locks,

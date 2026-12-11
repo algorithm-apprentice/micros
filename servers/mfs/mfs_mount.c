@@ -67,10 +67,19 @@ enum micros_mfs_result mfs_mkfs(struct mfs_request *request)
     state->sb.mount_state = MICROS_MFS_STATE_CLEAN;
     state->sb.commit_seq = 1;
     state->block_alloc_hint = MICROS_MFS_FIRST_DATA_BLOCK;
-    for (uint32_t block = 1; block < MICROS_MFS_FIRST_DATA_BLOCK; ++block) {
-        if (mfs_zero_block(request, block) == NULL) {
+    micros_mfs_invalidate_cache(state);
+    micros_runtime_memset(state->metadata, 0, sizeof(state->metadata));
+    micros_runtime_memset(state->scratch.bytes, 0, MICROS_MFS_BLOCK_SIZE);
+    /* Zero remaining empty inode-table blocks directly while block 0 is still zero. */
+    for (uint32_t block = MICROS_MFS_INODE_TABLE_BLOCK + 1; block < MICROS_MFS_FIRST_DATA_BLOCK; ++block) {
+        if (!backend->write_block(backend->context, block, state->scratch.bytes, false)) {
             return MICROS_MFS_RESULT_IO;
         }
+    }
+    if (mfs_zero_block(request, MICROS_MFS_IMAP_BLOCK) == NULL
+        || mfs_zero_block(request, MICROS_MFS_ZMAP_BLOCK) == NULL
+        || mfs_zero_block(request, MICROS_MFS_INODE_TABLE_BLOCK) == NULL) {
+        return MICROS_MFS_RESULT_IO;
     }
     imap = mfs_edit_block(request, MICROS_MFS_IMAP_BLOCK);
     zmap = mfs_edit_block(request, MICROS_MFS_ZMAP_BLOCK);
@@ -138,6 +147,7 @@ enum micros_mfs_result mfs_mount(struct mfs_request *request)
         return MICROS_MFS_RESULT_RANGE;
     }
     dirty = state->sb.mount_state == MICROS_MFS_STATE_DIRTY;
+    micros_mfs_invalidate_cache(state);
     if (!mfs_load_metadata(request)) {
         return MICROS_MFS_RESULT_IO;
     }
@@ -211,6 +221,7 @@ enum micros_mfs_result mfs_unmount(struct mfs_request *request)
     if (result == MICROS_MFS_RESULT_OK) {
         state->open_refs[MICROS_MFS_ROOT_INODE] = 0;
         state->mounted = false;
+        micros_mfs_invalidate_cache(state);
     }
     return result;
 }

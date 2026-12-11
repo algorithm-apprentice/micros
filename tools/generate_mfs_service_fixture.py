@@ -17,7 +17,7 @@ SERVICES = (
     ("client", "pm", "PM", 24, "PM", (2,), "BOOTSTRAP_LAUNCHER VM VFS DS MFS"),
     ("ds", "ds", "DS", 64, None, (3,), "BOOTSTRAP_LAUNCHER"),
     ("blk", "blk", "BLK", 48, None, (4,), "BOOTSTRAP_LAUNCHER DS"),
-    ("mfs", "mfs", "MFS", 64, None, (5,), "BOOTSTRAP_LAUNCHER BLK DS"),
+    ("mfs", "mfs", "MFS", 128, None, (5,), "BOOTSTRAP_LAUNCHER BLK DS"),
 )
 
 SERVICE_OPS = "RECEIVE CALL REPLY REPLY_RECEIVE"

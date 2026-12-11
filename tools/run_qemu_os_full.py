@@ -105,9 +105,11 @@ def run_boot(args, disk, *, boot_number):
                 "httpget http://peer.micros.test/hello",
                 ("hello from micros",),
             ),
+            ("find /usr/include -type f | wc -l", ("79",)),
+            ("grep -q _XOPEN_UNIX /usr/include/unistd.h && echo SDK_OK", ("SDK_OK",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("112",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "33 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "36 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -128,6 +130,8 @@ def run_boot(args, disk, *, boot_number):
             ),
             ('echo "v6-net" | nc -6 fd00::2 8081', ("V6-NET",)),
             ("httpget -6 http://peer.micros.test/chunked", ("chunk-ok",)),
+            ("find /usr/include/sys -type f | wc -l", ("22",)),
+            ("grep -q pthread_create /usr/include/pthread.h && echo SDK2_OK", ("SDK2_OK",)),
             ("make -C /persist -q out.txt hello && cat /persist/out.txt", ("ALPHA PERSISTED",)),
             (
                 "find /etc -type f | sort",
@@ -151,7 +155,7 @@ def run_boot(args, disk, *, boot_number):
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
             ("ls /bin | wc -l", ("112",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "33 2 RUN ps")),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "36 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

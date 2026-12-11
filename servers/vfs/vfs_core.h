@@ -23,7 +23,8 @@ enum {
     MICROS_VFS_DESCRIPTOR_CAPACITY = 32,
     MICROS_VFS_OPEN_FILE_CAPACITY =
         MICROS_VFS_PROCESS_CAPACITY * MICROS_VFS_DESCRIPTOR_CAPACITY,
-    MICROS_VFS_VNODE_CAPACITY = MICROS_RAMFS_NODE_CAPACITY,
+    MICROS_VFS_VNODE_CAPACITY = 256,
+    MICROS_VFS_VNODE_HASH_BUCKETS = 512,
     MICROS_VFS_BACKEND_REFERENCE_THRESHOLD = 256,
     MICROS_VFS_PENDING_OPERATION_CAPACITY = 1,
     MICROS_VFS_PIPE_CAPACITY = 8,
@@ -578,6 +579,8 @@ struct micros_vfs_state {
     struct micros_vfs_open_file
         open_files[MICROS_VFS_OPEN_FILE_CAPACITY];
     struct micros_vfs_vnode vnodes[MICROS_VFS_VNODE_CAPACITY];
+    uint16_t vnode_hash_head[MICROS_VFS_VNODE_HASH_BUCKETS]; /* 0 = empty; 1..VNODE_CAPACITY = slot+1 */
+    uint16_t vnode_hash_next[MICROS_VFS_VNODE_CAPACITY]; /* 0 = end; 1..VNODE_CAPACITY = slot+1 */
     union micros_vfs_waiter
         waiters[MICROS_VFS_PROCESS_CAPACITY];
     struct micros_vfs_pipe pipes[MICROS_VFS_PIPE_CAPACITY];

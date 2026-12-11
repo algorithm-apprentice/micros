@@ -125,8 +125,10 @@ static void test_orphan_recovery_and_sparse_io(void)
         uint8_t *root_block = disk.live[MICROS_MFS_FIRST_DATA_BLOCK];
 
         mfs_test_put32(root_block + dirent, UINT32_MAX);
+        micros_mfs_invalidate_cache(&state);
         CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "data") == MICROS_MFS_RESULT_CORRUPT);
         mfs_test_put32(root_block + dirent, file.ino);
+        micros_mfs_invalidate_cache(&state);
     }
     CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, start, pattern, sizeof(pattern),
         MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_GRANT);
@@ -142,11 +144,13 @@ static void test_orphan_recovery_and_sparse_io(void)
         uint32_t previous = mfs_test_get32(disk.live[indirect]);
 
         mfs_test_put32(disk.live[indirect], MICROS_MFS_ZMAP_BLOCK);
+        micros_mfs_invalidate_cache(&state);
         request = mfs_test_request(MICROS_MFS_MESSAGE_TRUNCATE, file);
         CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_CORRUPT);
         CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, start, bytes, sizeof(bytes),
             MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_CORRUPT);
         mfs_test_put32(disk.live[indirect], previous);
+        micros_mfs_invalidate_cache(&state);
         CHECK(stat_node(file).size == start + sizeof(pattern));
     }
 
@@ -536,6 +540,191 @@ static void test_statvfs_live_accounting(void)
     CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
 }
 
+static void test_double_indirect_sparse_truncate_and_recovery(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node file;
+    struct micros_ipc_message request;
+    uint32_t free_before;
+    uint8_t p0[8] = "DIRECT0!";
+    uint8_t p1[8] = "SINGLE1!";
+    uint8_t p2[8] = "DIND_L0!";
+    uint8_t p3[8] = "DIND_L1!";
+    uint8_t buf[16];
+    const uint64_t off0 = 0;
+    const uint64_t off1 = (uint64_t)MICROS_MFS_DIRECT_BLOCKS * MICROS_MFS_BLOCK_SIZE;
+    const uint64_t off2 = (uint64_t)MICROS_MFS_SINGLE_INDIRECT_END * MICROS_MFS_BLOCK_SIZE;
+    const uint64_t off3 = (uint64_t)(MICROS_MFS_SINGLE_INDIRECT_END + MICROS_MFS_INDIRECT_ENTRIES + 5U)
+        * MICROS_MFS_BLOCK_SIZE;
+
+    memset(&disk, 0, sizeof(disk));
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+    CHECK(simple(MICROS_MFS_MESSAGE_STATVFS, no_node) == MICROS_MFS_RESULT_OK);
+    free_before = (uint32_t)(mfs_test_get64(&reply.payload[24]) >> 32);
+
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "huge") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, off0, p0, sizeof(p0), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, off1, p1, sizeof(p1), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, off2, p2, sizeof(p2), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, off3, p3, sizeof(p3), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    /* 4 data + 1 single-indirect + 1 dindirect + 2 L2 indirect = 8 blocks = 64 sectors. */
+    CHECK(stat_node(file).blocks == 8U * (MICROS_MFS_BLOCK_SIZE / MICROS_BLK_SECTOR_SIZE));
+    CHECK(stat_node(file).size == off3 + sizeof(p3));
+
+    /* Dirty reboot: recovery must walk dindirect + both L2 indirect blocks cleanly. */
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(&reply.payload[20]) == MICROS_MFS_MOUNT_FLAG_RECOVERED);
+    root = mfs_test_reply_node(&reply);
+    CHECK(name_call(MICROS_MFS_MESSAGE_LOOKUP, root, "huge") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, off0, buf, sizeof(p0), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(memcmp(buf, p0, sizeof(p0)) == 0);
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, off1, buf, sizeof(p1), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(memcmp(buf, p1, sizeof(p1)) == 0);
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, off2, buf, sizeof(p2), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(memcmp(buf, p2, sizeof(p2)) == 0);
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, off3, buf, sizeof(p3), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(memcmp(buf, p3, sizeof(p3)) == 0);
+    /* Sparse hole inside double-indirect reads as zero. */
+    memset(buf, 0xaa, sizeof(buf));
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, off2 + MICROS_MFS_BLOCK_SIZE, buf, 8, MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    for (size_t i = 0; i < 8; ++i) CHECK(buf[i] == 0);
+
+    /* Partial truncate: drops L1[1] + data block at off3, keeps L1[0] + off2. */
+    request = mfs_test_request(MICROS_MFS_MESSAGE_TRUNCATE, file);
+    mfs_test_put64(request.payload + 16, off2 + sizeof(p2));
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(stat_node(file).blocks == 6U * (MICROS_MFS_BLOCK_SIZE / MICROS_BLK_SECTOR_SIZE));
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, off2, buf, sizeof(p2), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(memcmp(buf, p2, sizeof(p2)) == 0);
+
+    /* Full truncate to 0: releases dindirect, L1[0], indirect, and all data blocks. */
+    mfs_test_put64(request.payload + 16, 0);
+    CHECK(mfs_test_call(&state, &backend, &request, &reply) == MICROS_MFS_RESULT_OK);
+    CHECK(stat_node(file).blocks == 0);
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, "huge") == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_STATVFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK((uint32_t)(mfs_test_get64(&reply.payload[24]) >> 32) == free_before);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+}
+
+static void test_lru_data_block_cache_coherency(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node file;
+    uint8_t page[MICROS_MFS_BLOCK_SIZE];
+    uint8_t out[MICROS_MFS_BLOCK_SIZE];
+    uint64_t hits_before;
+    uint64_t misses_before;
+
+    memset(&disk, 0, sizeof(disk));
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+
+    CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, "cached") == MICROS_MFS_RESULT_OK);
+    file = mfs_test_reply_node(&reply);
+    /* Write 20 distinct blocks (> 16 cache slots) to exercise LRU eviction and commit refresh. */
+    for (uint32_t b = 0; b < 20U; ++b) {
+        memset(page, (int)(0x30U + b), sizeof(page));
+        CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, (uint64_t)b * MICROS_MFS_BLOCK_SIZE,
+                       page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    }
+    /* Hot blocks 16..19 are resident from install_edits; repeated reads must hit cache! */
+    hits_before = state.cache_hits;
+    misses_before = state.cache_misses;
+    for (uint32_t b = 16U; b < 20U; ++b) {
+        CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, (uint64_t)b * MICROS_MFS_BLOCK_SIZE,
+                       out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+        CHECK(out[0] == (uint8_t)(0x30U + b) && out[MICROS_MFS_BLOCK_SIZE - 1] == (uint8_t)(0x30U + b));
+    }
+    CHECK(state.cache_hits > hits_before && state.cache_misses == misses_before);
+
+    /* Cold block 0 was evicted by blocks 16..19; reading it causes a miss, then a second read hits! */
+    misses_before = state.cache_misses;
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, 0, out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(out[0] == 0x30U && state.cache_misses > misses_before);
+    hits_before = state.cache_hits;
+    misses_before = state.cache_misses;
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, 0, out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(state.cache_hits > hits_before && state.cache_misses == misses_before);
+
+    /* Overwriting a cached block must immediately refresh cached bytes. */
+    memset(page, 0xee, sizeof(page));
+    CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, file, 0, page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+    CHECK(transfer(MICROS_MFS_MESSAGE_READ, file, 0, out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+    CHECK(out[0] == 0xee && out[MICROS_MFS_BLOCK_SIZE - 1] == 0xee);
+
+    CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, file) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    for (size_t i = 0; i < MICROS_MFS_DATA_CACHE_SLOTS; ++i) {
+        CHECK(!state.data_cache[i].valid);
+    }
+}
+
+static void test_scaled_inodes_and_batched_recovery(void)
+{
+    struct mfs_test_node root;
+    struct mfs_test_node pinned[15];
+    uint8_t b = 'A';
+    uint8_t out = 0;
+
+    memset(&disk, 0, sizeof(disk));
+    backend = mfs_test_backend(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MKFS, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    root = mfs_test_reply_node(&reply);
+
+    /* Create 450 files (> 128 old inode cap, spanning 15 distinct inode-table blocks > 12 journal slots). */
+    for (unsigned i = 0; i < 450U; ++i) {
+        char name[16];
+        struct mfs_test_node node;
+
+        (void)snprintf(name, sizeof(name), "f%03u", i);
+        CHECK(name_call(MICROS_MFS_MESSAGE_CREATE, root, name) == MICROS_MFS_RESULT_OK);
+        node = mfs_test_reply_node(&reply);
+        if (i % 32U == 0U && i / 32U < 15U) {
+            pinned[i / 32U] = node;
+            CHECK(transfer(MICROS_MFS_MESSAGE_WRITE, node, 0, &b, 1, MICROS_GRANT_PERMISSION_READ) == MICROS_MFS_RESULT_OK);
+        } else {
+            CHECK(simple(MICROS_MFS_MESSAGE_PUTNODE, node) == MICROS_MFS_RESULT_OK);
+        }
+    }
+    /* Dirty pending_atime across 15 distinct inode-table blocks (> MICROS_MFS_JOURNAL_SLOTS=12). */
+    for (unsigned k = 0; k < 15U; ++k) {
+        CHECK(transfer(MICROS_MFS_MESSAGE_READ, pinned[k], 0, &out, 1, MICROS_GRANT_PERMISSION_WRITE) == MICROS_MFS_RESULT_OK);
+        CHECK(out == 'A');
+    }
+    CHECK(simple(MICROS_MFS_MESSAGE_FSYNC, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(state.pending_atime == 0);
+
+    /* Unlink 15 open files across 15 distinct inode-table blocks, then cut power to test batched reconcile! */
+    for (unsigned k = 0; k < 15U; ++k) {
+        char name[16];
+        (void)snprintf(name, sizeof(name), "f%03u", k * 32U);
+        CHECK(name_call(MICROS_MFS_MESSAGE_UNLINK, root, name) == MICROS_MFS_RESULT_OK);
+    }
+    mfs_test_reboot(&disk);
+    CHECK(micros_mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    CHECK(simple(MICROS_MFS_MESSAGE_MOUNT, no_node) == MICROS_MFS_RESULT_OK);
+    CHECK(mfs_test_get32(&reply.payload[20]) == MICROS_MFS_MOUNT_FLAG_RECOVERED);
+    CHECK(mfs_test_get64(&reply.payload[24]) == 15U); /* All 15 orphans reclaimed across >12 inode blocks! */
+    CHECK(mfs_test_get64(&reply.payload[32]) == 15U); /* All 15 data blocks reclaimed! */
+    CHECK(simple(MICROS_MFS_MESSAGE_UNMOUNT, no_node) == MICROS_MFS_RESULT_OK);
+}
+
 int main(void)
 {
     test_orphan_recovery_and_sparse_io();
@@ -546,5 +735,8 @@ int main(void)
     test_sparse_growth_clears_imported_tail(2 * MICROS_MFS_BLOCK_SIZE + 200);
     test_fifo_persistence_and_rejection();
     test_statvfs_live_accounting();
+    test_double_indirect_sparse_truncate_and_recovery();
+    test_lru_data_block_cache_coherency();
+    test_scaled_inodes_and_batched_recovery();
     return EXIT_SUCCESS;
 }

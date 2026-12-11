@@ -5011,12 +5011,16 @@ if(
             set(MICROS_MFS_IMAGE_EXTRA_ARGS)
             set(MICROS_MFS_IMAGE_EXTRA_DEPENDS)
             if(MICROS_BUILD_FULL_OS)
+                file(GLOB_RECURSE MICROS_POSIX_SDK_HEADERS CONFIGURE_DEPENDS
+                    "${CMAKE_CURRENT_SOURCE_DIR}/include/posix/*.h"
+                )
                 list(APPEND MICROS_MFS_IMAGE_EXTRA_ARGS
-                    --disk-blocks 1024
+                    --disk-blocks 2048
                     --add-dir /persist
                     --add-dir /tmp
                     --add-dir /usr/bin
                     --add-dir /var/tmp
+                    --add-tree "/usr/include=${CMAKE_CURRENT_SOURCE_DIR}/include/posix"
                     --add-text "/etc/resolv.conf=nameserver 10.0.2.3\\n"
                     --add-text "/etc/passwd=root:x:0:0:root:/:/bin/sh\\n"
                     --add-text "/etc/group=root:x:0:root\\n"
@@ -5068,6 +5072,7 @@ if(
                     DEPENDS
                         "${MICROS_USERLAND_SEED_IMAGE}"
                         ${MICROS_MFS_IMAGE_EXTRA_DEPENDS}
+                        ${MICROS_POSIX_SDK_HEADERS}
                         ${MICROS_APPLICATION_ELF_CHECKER_SOURCES}
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_mfs_root_image.py"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_ramfs_seed.py"
@@ -5838,7 +5843,7 @@ if(
             TARGET micros_mfs_service POST_BUILD
             COMMAND "${MICROS_PYTHON}" ${MICROS_PYTHON_ARGS}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_user_elf.py"
-                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 64 --stack-page-count 1
+                --elf "$<TARGET_FILE:micros_mfs_service>" --resident-page-limit 128 --stack-page-count 1
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             VERBATIM
         )

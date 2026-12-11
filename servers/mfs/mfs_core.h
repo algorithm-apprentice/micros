@@ -31,6 +31,21 @@ struct micros_mfs_edit {
     union micros_mfs_block image;
 };
 
+struct micros_mfs_cache_slot {
+    bool valid;
+    uint32_t block;
+    uint64_t stamp;
+    union micros_mfs_block data;
+};
+
+/* Recovery volume walk stored in state BSS to keep the 4 KiB service stack bounded. */
+struct micros_mfs_volume_walk {
+    uint32_t links[MICROS_MFS_INODE_CAPACITY];
+    uint16_t parent[MICROS_MFS_INODE_CAPACITY];
+    uint16_t queue[MICROS_MFS_INODE_CAPACITY];
+    size_t count;
+};
+
 struct micros_mfs_state {
     bool initialized;
     bool mounted;
@@ -45,11 +60,17 @@ struct micros_mfs_state {
     uint32_t open_refs[MICROS_MFS_INODE_CAPACITY];
     uint32_t inode_alloc_hint;
     uint32_t block_alloc_hint;
+    uint64_t cache_clock;
+    uint64_t cache_hits;
+    uint64_t cache_misses;
+    struct micros_mfs_cache_slot data_cache[MICROS_MFS_DATA_CACHE_SLOTS];
     size_t lock_count;
     struct micros_mfs_lock locks[MICROS_MFS_LOCK_CAPACITY];
     struct micros_mfs_lock lock_plan[MICROS_MFS_LOCK_CAPACITY];
     union micros_mfs_block scratch;
     union micros_mfs_block indirect_scratch;
+    union micros_mfs_block dindirect_scratch;
+    struct micros_mfs_volume_walk recover_walk;
     uint8_t recover_zmap[MICROS_MFS_BLOCK_SIZE];
     char recover_names[MICROS_MFS_DIRECTORY_SLOTS_MAX][MICROS_MFS_NAME_MAX];
     uint8_t bounce[MICROS_MFS_TRANSFER_MAX];
@@ -90,6 +111,8 @@ bool micros_mfs_state_initialize(
     uint32_t device_blocks,
     micros_endpoint_t client
 );
+
+void micros_mfs_invalidate_cache(struct micros_mfs_state *state);
 
 void micros_mfs_handle_request(
     struct micros_mfs_state *state,

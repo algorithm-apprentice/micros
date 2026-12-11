@@ -39,7 +39,7 @@ FULL_OS_SERVICES = MFS_SERVICES + (
     ("net", 8, "NET", 32, None, 1),
 )
 FIXED_LIMITS = {
-    "vm": 384, "pm": 40, "ramfs": 192, "vfs": 240, "blk": 48, "mfs": 64, "net": 96,
+    "vm": 384, "pm": 40, "ramfs": 192, "vfs": 240, "blk": 48, "mfs": 128, "net": 96,
 }
 OBJECTS = (
     ("vm", "service_context", "VM_CONTEXT"),

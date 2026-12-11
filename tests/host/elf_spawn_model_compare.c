@@ -274,8 +274,12 @@ static bool compare_vfs_ownership(const struct elf_spawn_model_context *context)
             expected = context->root_vnode;
             expected.local_reference_count = 1 + (uint32_t)running * 2;
         }
-        if (memcmp(&expected, &context->vfs.vnodes[slot], sizeof(expected)) != 0
-            || context->filesystem.nodes[slot].backend_references != (uint32_t)(slot == 0)) {
+        if (memcmp(&expected, &context->vfs.vnodes[slot], sizeof(expected)) != 0) {
+            return false;
+        }
+    }
+    for (slot = 0; slot < MICROS_RAMFS_NODE_CAPACITY; ++slot) {
+        if (context->filesystem.nodes[slot].backend_references != (uint32_t)(slot == 0)) {
             return false;
         }
     }

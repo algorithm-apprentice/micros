@@ -8,6 +8,7 @@
 #include "micros/mfs.h"
 #include "micros/runtime.h"
 #include "servers/vfs/vfs_file.h"
+#include "servers/vfs/vfs_internal.h"
 #include "servers/vfs/vfs_service_core.h"
 #include "tests/host/mfs_test.h"
 
@@ -868,6 +869,7 @@ static void test_fsync_errors_and_map_file_truncate(void)
         .state = MICROS_VFS_VNODE_ACTIVE, .node = reg_node, .mode = MICROS_RAMFS_MODE_REGULAR | 0644U,
         .local_reference_count = 1, .backend_reference_count = 1, .size = 8192,
     };
+    vfs_vnode_hash_insert(&state, 1);
     state.open_files[3] = (struct micros_vfs_open_file){
         .state = MICROS_VFS_OPEN_FILE_ACTIVE, .kind = MICROS_VFS_OBJECT_RAMFS,
         .access = MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE,
@@ -1111,6 +1113,7 @@ static void test_mfs_sync_and_quiesce_unmount(void)
         .state = MICROS_VFS_VNODE_ACTIVE, .node = reg_node, .mode = MICROS_RAMFS_MODE_REGULAR | 0644U,
         .local_reference_count = 1, .backend_reference_count = 1, .size = 64,
     };
+    vfs_vnode_hash_insert(&vstate, 1);
     vstate.open_files[3] = (struct micros_vfs_open_file){
         .state = MICROS_VFS_OPEN_FILE_ACTIVE, .kind = MICROS_VFS_OBJECT_RAMFS,
         .access = MICROS_VFS_ACCESS_READ | MICROS_VFS_ACCESS_WRITE,

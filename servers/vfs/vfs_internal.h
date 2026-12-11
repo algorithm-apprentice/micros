@@ -473,6 +473,10 @@ enum micros_vfs_core_error vfs_namespace_mount(
     const struct micros_vfs_io *io
 );
 
+size_t vfs_vnode_hash_bucket(uint64_t node);
+void vfs_vnode_hash_insert(struct micros_vfs_state *state, size_t vnode_slot);
+void vfs_vnode_hash_remove(struct micros_vfs_state *state, size_t vnode_slot);
+
 enum micros_vfs_core_error vfs_io_handle_close(
     struct micros_vfs_state *state,
     size_t process_slot,
