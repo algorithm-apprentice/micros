@@ -113,9 +113,36 @@ def run_boot(args, disk, *, boot_number):
             ("readlink /proc/self >/dev/null && echo RL_OK", ("RL_OK",)),
             ("cat /proc/version", ("micros 0.1.0 riscv64 (POSIX.1-2024 + XSI)",)),
             ("grep -q 'mfs / mfs' /proc/mounts && echo PROC_MNT_OK", ("PROC_MNT_OK",)),
+            (
+                'ar rcs /persist/libcalc.a /persist/calc.o && ar t /persist/libcalc.a && nm -g /persist/libcalc.a | grep -q " T calc" && echo AR_NM_OK',
+                ("calc.o", "AR_NM_OK"),
+            ),
+            (
+                '{ echo "#include <string.h>"; echo "const char *ptag=\\"SO_V1\\";"; '
+                'echo "int pfn(int a){return a*3+(int)strlen(ptag);}"; } > /persist/plug.c '
+                '&& c17 -shared -fPIC /persist/plug.c -o /persist/libplug.so && echo SO_BUILD_OK',
+                ("SO_BUILD_OK",),
+            ),
+            (
+                'nm -g /persist/libplug.so | grep -q " T pfn" && strings /persist/libplug.so | grep -q SO_V1 && echo SO_INSP_OK',
+                ("SO_INSP_OK",),
+            ),
+            (
+                '{ echo "#include <stdio.h>"; echo "#include <dlfcn.h>"; echo "extern int calc(int);"; } > /persist/dlhost.c && echo DLH1_OK',
+                ("DLH1_OK",),
+            ),
+            (
+                'echo "int main(void){void *h=dlopen(\\"/persist/libplug.so\\",RTLD_NOW);'
+                'int (*f)(int)=dlsym(h,\\"pfn\\");printf(\\"DL_SO=%d\\\\n\\",calc(4)+f(10));dlclose(h);return 0;}" >> /persist/dlhost.c && echo DLH2_OK',
+                ("DLH2_OK",),
+            ),
+            (
+                "c17 /persist/dlhost.c -L/persist -lcalc -o /persist/dlhost && /persist/dlhost",
+                ("DL_SO=66",),
+            ),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("112",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "43 2 RUN ps")),
+            ("ls /bin | wc -l", ("117",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "54 2 RUN ps")),
             ("exit", (PASS,)),
         )
     else:
@@ -123,6 +150,11 @@ def run_boot(args, disk, *, boot_number):
             ("uname -s", ("micros",)),
             (probe_cmd, (probe_pass,)),
             ("/persist/hello", ("C17_SELFHOST=37",)),
+            ("/persist/dlhost", ("DL_SO=66",)),
+            ("ar t /persist/libcalc.a", ("calc.o",)),
+            ("strip -o /tmp/tutils /bin/tutils && /tmp/tutils strings /persist/libplug.so | grep -q SO_V1 && echo STRIP_OK", ("STRIP_OK",)),
+            ('nm /bin/tutils | grep -q " T _start" && echo NM_ELF_OK', ("NM_ELF_OK",)),
+            ('cd /tmp && ar x /persist/libcalc.a calc.o && nm -g calc.o | grep -q " T calc" && rm calc.o /tmp/tutils && cd / && echo ARX_OK', ("ARX_OK",)),
             ('echo "(10+2)*3-5" | /persist/calc', ("LY_CALC=31",)),
             ("yacc -v -b /tmp/chk /persist/calc.y && grep -q \"state 0\" /tmp/chk.output && rm /tmp/chk.tab.c /tmp/chk.output && echo YACC_V_OK", ("YACC_V_OK",)),
             ("host -6 peer.micros.test", ("peer.micros.test has IPv6 address fd00::2",)),
@@ -166,8 +198,8 @@ def run_boot(args, disk, *, boot_number):
             ("wc -l /etc/passwd", ("1 /etc/passwd",)),
             ("basename /persist/hello", ("hello",)),
             ('echo "6*7" | bc', ("42",)),
-            ("ls /bin | wc -l", ("112",)),
-            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "43 2 RUN ps")),
+            ("ls /bin | wc -l", ("117",)),
+            ("ps", ("PID PPID STATE COMMAND", "1 0 RUN init", "2 1 RUN sh", "54 2 RUN ps")),
             ("exit", (PASS,)),
         )
 

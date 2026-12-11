@@ -67,6 +67,7 @@
     "user/posix_c17",
     "user/posix_lex_yacc",
     "user/posix_net_utils",
+    "user/posix_tool_utils",
     "tests/qemu/posix_conformance_workload.c",
     "tests/qemu/posix_libc_probe.c",
     "tests/qemu/posix_sysdb_probe.c",
@@ -1977,6 +1978,17 @@
       "applets": ["ping", "host", "nc", "httpget"],
       "implementations": ["user/posix_net_utils/"],
       "native_tests": ["posix-net-utils"],
+      "qemu_workflows": ["test-qemu-os-full"]
+    },
+    {
+      "id": "POSIX-UT-10",
+      "binary": "/bin/tutils",
+      "description": "Pure-POSIX binary/archive utilities multi-call suite (/bin/ar, /bin/nm, /bin/strings, /bin/strip) paired with static archive linking and native c17 -shared ELF64 shared libraries",
+      "som_ids": ["SOM-19"],
+      "adrs": ["0221"],
+      "applets": ["ar", "nm", "strings", "strip"],
+      "implementations": ["user/posix_tool_utils/"],
+      "native_tests": ["posix-tool-utils"],
       "qemu_workflows": ["test-qemu-os-full"]
     }
   ],

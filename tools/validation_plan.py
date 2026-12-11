@@ -2783,6 +2783,7 @@ GATE_INPUTS["test-qemu-os-full"] = GATE_INPUTS["test-qemu-shell"] + MFS_ROOT_INP
     "user/posix_c17/",
     "user/posix_lex_yacc/",
     "user/posix_net_utils/",
+    "user/posix_tool_utils/",
     "tools/qemu_smoke_net_peer.py",
     "tools/run_qemu_blk_reboot.py",
     "tools/run_qemu_os_full.py",

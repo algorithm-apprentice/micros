@@ -153,6 +153,7 @@ and verified automatically by `tools/check_posix_conformance.py` and
 | `POSIX-UT-07` | `/bin/c17` | `SOM-19` | ADR-0215 | `c17` | `posix-c17` | `test-qemu-os-full` |
 | `POSIX-UT-08` | `/bin/lyutils` | `SOM-19` | ADR-0216 | `lex`, `yacc` | `posix-lex-yacc` | `test-qemu-os-full` |
 | `POSIX-UT-09` | `/bin/nutils` | `SOM-19` | ADR-0218 | `ping`, `host`, `nc`, `httpget` | `posix-net-utils` | `test-qemu-os-full` |
+| `POSIX-UT-10` | `/bin/tutils` | `SOM-19` | ADR-0221 | `ar`, `nm`, `strings`, `strip` | `posix-tool-utils` | `test-qemu-os-full` |
 
 ## Not-Yet-Implemented Base, Unclaimed Optional, XSI, Conditional, and Future Surfaces
 
@@ -181,6 +182,7 @@ zero project-private `#include` directives and zero `__micros__` target branches
 - `user/posix_c17`
 - `user/posix_lex_yacc`
 - `user/posix_net_utils`
+- `user/posix_tool_utils`
 - `tests/qemu/posix_conformance_workload.c`
 - `tests/qemu/posix_libc_probe.c`
 - `tests/qemu/posix_sysdb_probe.c`
