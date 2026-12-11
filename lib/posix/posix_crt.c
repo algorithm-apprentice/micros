@@ -39,6 +39,15 @@ static uint32_t crt_fork_stack_lock;
 void (*micros_posix_dlfcn_exit_hook)(void);
 void (*micros_posix_mman_exit_hook)(void);
 void (*micros_posix_mman_atfork_child_hook)(void);
+void (*micros_posix_sysv_exit_hook)(void);
+void (*micros_posix_sysv_atfork_prepare_hook)(void);
+void (*micros_posix_sysv_atfork_parent_hook)(void);
+void (*micros_posix_sysv_atfork_child_hook)(void);
+void (*micros_posix_sysv_pre_exec_hook)(void);
+void (*micros_posix_sysv_exec_failed_hook)(void);
+void (*micros_posix_syslog_atfork_prepare_hook)(void);
+void (*micros_posix_syslog_atfork_parent_hook)(void);
+void (*micros_posix_syslog_atfork_child_hook)(void);
 void (*micros_posix_time_atfork_child_hook)(void);
 void (*micros_posix_mq_atfork_child_hook)(void);
 void (*micros_posix_aio_atfork_child_hook)(void);
@@ -275,16 +284,28 @@ int atexit(void (*func)(void))
 
 _Noreturn void _exit(int status)
 {
+    void (*sysv_exit)(void);
+
     while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
+    }
+    sysv_exit = __atomic_load_n(&micros_posix_sysv_exit_hook, __ATOMIC_ACQUIRE);
+    if (sysv_exit != NULL) {
+        sysv_exit();
     }
     micros_application_exit((int32_t)status);
 }
 
 _Noreturn void _Exit(int status)
 {
+    void (*sysv_exit)(void);
+
     while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
+    }
+    sysv_exit = __atomic_load_n(&micros_posix_sysv_exit_hook, __ATOMIC_ACQUIRE);
+    if (sysv_exit != NULL) {
+        sysv_exit();
     }
     micros_application_exit((int32_t)status);
 }

@@ -10,6 +10,7 @@ typedef int64_t pid_t;
 typedef uint32_t uid_t;
 typedef uint32_t gid_t;
 typedef uint32_t id_t;
+typedef int32_t key_t;
 typedef uint32_t mode_t;
 typedef uint64_t ino_t;
 typedef uint16_t reclen_t;
