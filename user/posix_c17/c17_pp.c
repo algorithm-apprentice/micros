@@ -528,6 +528,19 @@ static const struct c17_builtin_hdr c17_builtin_headers[] = {
      "#include <stdio.h>\n#include <stdlib.h>\n"
      "#define assert(expr) ((expr) ? (void)0 : (fprintf(stderr, \"assertion failed: %s\\n\", #expr), abort()))\n"
      "#endif\n"},
+    {"dlfcn.h",
+     "#ifndef _C17_DLFCN_H\n#define _C17_DLFCN_H\n"
+     "#define RTLD_LAZY 1\n#define RTLD_NOW 2\n"
+     "#define RTLD_LOCAL 0\n#define RTLD_GLOBAL 256\n"
+     "#define RTLD_DEFAULT ((void *)0)\n#define RTLD_NEXT ((void *)-1)\n"
+     "typedef struct { const char *dli_fname; void *dli_fbase; const char *dli_sname; void *dli_saddr; } Dl_info;\n"
+     "typedef Dl_info Dl_info_t;\n"
+     "extern void *dlopen(const char *file, int mode);\n"
+     "extern void *dlsym(void *handle, const char *name);\n"
+     "extern int dlclose(void *handle);\n"
+     "extern char *dlerror(void);\n"
+     "extern int dladdr(const void *addr, Dl_info *info);\n"
+     "#endif\n"},
 };
 
 static const char *pp_find_builtin_header(const char *name)
@@ -1475,6 +1488,23 @@ static bool pp_handle_include(
             bool ok = pp_process_text(pp, iname, vh, depth + 1, out);
             free(iname);
             return ok;
+        }
+    }
+    /* 4. Try default on-disk system include directory /usr/include. */
+    if (loaded == NULL) {
+        struct c17_buf pathb = {0};
+
+        (void)c17_buf_puts(&pathb, "/usr/include/");
+        (void)c17_buf_puts(&pathb, iname);
+        if (pathb.data != NULL) {
+            size_t sz = 0U;
+
+            loaded = (char *)c17_read_file((const char *)pathb.data, &sz);
+            if (loaded != NULL) {
+                resolved = (char *)pathb.data;
+            } else {
+                c17_buf_free(&pathb);
+            }
         }
     }
     if (loaded == NULL) {

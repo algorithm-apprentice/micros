@@ -1,6 +1,8 @@
 #define _XOPEN_SOURCE 700
 
+#include "lib/posix/posix_dlfcn_core.h"
 #include "user/posix_c17/c17_core.h"
+#include "user/posix_tool_utils/tu_core.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -148,6 +150,150 @@ static bool emu_handle_trap(struct emu_state *e, uint64_t addr)
     return true;
 }
 
+static int emu_exec(struct emu_state *e, int64_t *ret_out, char *stdout_out, size_t stdout_cap)
+{
+    for (size_t steps = 0U; steps < 2000000U; ++steps) {
+        e->x[0] = 0U;
+        if (e->pc == EMU_HALT_RA) {
+            *ret_out = (int64_t)e->x[10];
+            if (stdout_out != NULL && stdout_cap > 0U) {
+                (void)snprintf(stdout_out, stdout_cap, "%s", e->stdout_buf);
+            }
+            return 0;
+        }
+        if (e->pc >= EMU_TRAP_BASE && e->pc < EMU_TRAP_BASE + 1024U) {
+            if (!emu_handle_trap(e, e->pc)) {
+                return 1;
+            }
+            continue;
+        }
+        uint8_t *ip = emu_ptr(e, e->pc, 4U);
+        if (ip == NULL) {
+            fprintf(stderr, "emu: bad pc 0x%llx\n", (unsigned long long)e->pc);
+            return 1;
+        }
+        uint32_t insn = c17_read_u32(ip);
+        uint32_t op = insn & 0x7fU;
+        uint32_t rd = (insn >> 7) & 31U;
+        uint32_t f3 = (insn >> 12) & 7U;
+        uint32_t rs1 = (insn >> 15) & 31U;
+        uint32_t rs2 = (insn >> 20) & 31U;
+        uint32_t f7 = (insn >> 25) & 0x7fU;
+        uint64_t next_pc = e->pc + 4U;
+
+        if (op == 0x37U) { /* lui */
+            e->x[rd] = (uint64_t)(int64_t)(int32_t)(insn & 0xfffff000U);
+        } else if (op == 0x17U) { /* auipc */
+            e->x[rd] = e->pc + (uint64_t)(int64_t)(int32_t)(insn & 0xfffff000U);
+        } else if (op == 0x6fU) { /* jal */
+            uint64_t imm = (((insn >> 31) & 1U) << 20)
+                | (((insn >> 12) & 0xffU) << 12)
+                | (((insn >> 20) & 1U) << 11)
+                | (((insn >> 21) & 0x3ffU) << 1);
+            e->x[rd] = next_pc;
+            next_pc = e->pc + emu_sext(imm, 21U);
+        } else if (op == 0x67U) { /* jalr */
+            uint64_t imm = emu_sext(insn >> 20, 12U);
+            uint64_t tgt = (e->x[rs1] + imm) & ~UINT64_C(1);
+            e->x[rd] = next_pc;
+            next_pc = tgt;
+        } else if (op == 0x63U) { /* branch */
+            uint64_t imm = (((insn >> 31) & 1U) << 12)
+                | (((insn >> 7) & 1U) << 11)
+                | (((insn >> 25) & 0x3fU) << 5)
+                | (((insn >> 8) & 0xfU) << 1);
+            bool take = false;
+            if (f3 == 0U) take = e->x[rs1] == e->x[rs2];
+            else if (f3 == 1U) take = e->x[rs1] != e->x[rs2];
+            else if (f3 == 4U) take = (int64_t)e->x[rs1] < (int64_t)e->x[rs2];
+            else if (f3 == 5U) take = (int64_t)e->x[rs1] >= (int64_t)e->x[rs2];
+            else if (f3 == 6U) take = e->x[rs1] < e->x[rs2];
+            else if (f3 == 7U) take = e->x[rs1] >= e->x[rs2];
+            if (take) next_pc = e->pc + emu_sext(imm, 13U);
+        } else if (op == 0x03U) { /* load */
+            uint64_t addr = e->x[rs1] + emu_sext(insn >> 20, 12U);
+            size_t sz = (f3 & 3U) == 0U ? 1U : ((f3 & 3U) == 1U ? 2U : ((f3 & 3U) == 2U ? 4U : 8U));
+            uint8_t *mp = emu_ptr(e, addr, sz);
+            if (mp == NULL) { fprintf(stderr, "emu: bad load 0x%llx\n", (unsigned long long)addr); return 1; }
+            if (f3 == 0U) e->x[rd] = (uint64_t)(int64_t)(int8_t)mp[0];
+            else if (f3 == 1U) e->x[rd] = (uint64_t)(int64_t)(int16_t)c17_read_u16(mp);
+            else if (f3 == 2U) e->x[rd] = (uint64_t)(int64_t)(int32_t)c17_read_u32(mp);
+            else if (f3 == 3U) e->x[rd] = c17_read_u64(mp);
+            else if (f3 == 4U) e->x[rd] = (uint64_t)mp[0];
+            else if (f3 == 5U) e->x[rd] = (uint64_t)c17_read_u16(mp);
+            else if (f3 == 6U) e->x[rd] = (uint64_t)c17_read_u32(mp);
+        } else if (op == 0x23U) { /* store */
+            uint64_t imm = (((insn >> 25) & 0x7fU) << 5) | ((insn >> 7) & 0x1fU);
+            uint64_t addr = e->x[rs1] + emu_sext(imm, 12U);
+            size_t sz = f3 == 0U ? 1U : (f3 == 1U ? 2U : (f3 == 2U ? 4U : 8U));
+            uint8_t *mp = emu_ptr(e, addr, sz);
+            if (mp == NULL) { fprintf(stderr, "emu: bad store 0x%llx\n", (unsigned long long)addr); return 1; }
+            if (f3 == 0U) mp[0] = (uint8_t)e->x[rs2];
+            else if (f3 == 1U) c17_write_u16(mp, (uint16_t)e->x[rs2]);
+            else if (f3 == 2U) c17_write_u32(mp, (uint32_t)e->x[rs2]);
+            else if (f3 == 3U) c17_write_u64(mp, e->x[rs2]);
+        } else if (op == 0x13U) { /* OP-IMM */
+            uint64_t imm = emu_sext(insn >> 20, 12U);
+            uint32_t sh = (insn >> 20) & 63U;
+            if (f3 == 0U) e->x[rd] = e->x[rs1] + imm;
+            else if (f3 == 2U) e->x[rd] = (int64_t)e->x[rs1] < (int64_t)imm ? 1U : 0U;
+            else if (f3 == 3U) e->x[rd] = e->x[rs1] < imm ? 1U : 0U;
+            else if (f3 == 4U) e->x[rd] = e->x[rs1] ^ imm;
+            else if (f3 == 6U) e->x[rd] = e->x[rs1] | imm;
+            else if (f3 == 7U) e->x[rd] = e->x[rs1] & imm;
+            else if (f3 == 1U) e->x[rd] = e->x[rs1] << sh;
+            else if (f3 == 5U) e->x[rd] = ((insn >> 30) & 1U) ? (uint64_t)((int64_t)e->x[rs1] >> sh) : (e->x[rs1] >> sh);
+        } else if (op == 0x1bU) { /* OP-IMM-32 */
+            uint32_t v = (uint32_t)e->x[rs1];
+            uint32_t imm = (uint32_t)emu_sext(insn >> 20, 12U);
+            uint32_t sh = (insn >> 20) & 31U;
+            uint32_t r = 0U;
+            if (f3 == 0U) r = v + imm;
+            else if (f3 == 1U) r = v << sh;
+            else if (f3 == 5U) r = ((insn >> 30) & 1U) ? (uint32_t)((int32_t)v >> sh) : (v >> sh);
+            e->x[rd] = (uint64_t)(int64_t)(int32_t)r;
+        } else if (op == 0x33U) { /* OP */
+            uint64_t a = e->x[rs1], b = e->x[rs2];
+            if (f7 == 0x01U) {
+                if (f3 == 0U) e->x[rd] = a * b;
+                else if (f3 == 4U) e->x[rd] = b == 0U ? UINT64_MAX : (uint64_t)((int64_t)a / (int64_t)b);
+                else if (f3 == 5U) e->x[rd] = b == 0U ? UINT64_MAX : (a / b);
+                else if (f3 == 6U) e->x[rd] = b == 0U ? a : (uint64_t)((int64_t)a % (int64_t)b);
+                else if (f3 == 7U) e->x[rd] = b == 0U ? a : (a % b);
+            } else {
+                if (f3 == 0U) e->x[rd] = f7 == 0x20U ? (a - b) : (a + b);
+                else if (f3 == 1U) e->x[rd] = a << (b & 63U);
+                else if (f3 == 2U) e->x[rd] = (int64_t)a < (int64_t)b ? 1U : 0U;
+                else if (f3 == 3U) e->x[rd] = a < b ? 1U : 0U;
+                else if (f3 == 4U) e->x[rd] = a ^ b;
+                else if (f3 == 5U) e->x[rd] = f7 == 0x20U ? (uint64_t)((int64_t)a >> (b & 63U)) : (a >> (b & 63U));
+                else if (f3 == 6U) e->x[rd] = a | b;
+                else if (f3 == 7U) e->x[rd] = a & b;
+            }
+        } else if (op == 0x3bU) { /* OP-32 */
+            uint32_t a = (uint32_t)e->x[rs1], b = (uint32_t)e->x[rs2], r = 0U;
+            if (f7 == 0x01U) {
+                if (f3 == 0U) r = a * b;
+                else if (f3 == 4U) r = b == 0U ? UINT32_MAX : (uint32_t)((int32_t)a / (int32_t)b);
+                else if (f3 == 5U) r = b == 0U ? UINT32_MAX : (a / b);
+                else if (f3 == 6U) r = b == 0U ? a : (uint32_t)((int32_t)a % (int32_t)b);
+                else if (f3 == 7U) r = b == 0U ? a : (a % b);
+            } else {
+                if (f3 == 0U) r = f7 == 0x20U ? (a - b) : (a + b);
+                else if (f3 == 1U) r = a << (b & 31U);
+                else if (f3 == 5U) r = f7 == 0x20U ? (uint32_t)((int32_t)a >> (b & 31U)) : (a >> (b & 31U));
+            }
+            e->x[rd] = (uint64_t)(int64_t)(int32_t)r;
+        } else {
+            fprintf(stderr, "emu: illegal insn 0x%08x at 0x%llx\n", insn, (unsigned long long)e->pc);
+            return 1;
+        }
+        e->pc = next_pc;
+    }
+    fprintf(stderr, "emu: step limit exceeded\n");
+    return 1;
+}
+
 static int run_c17b_in_emu(
     const uint8_t *payload,
     size_t payload_sz,
@@ -218,156 +364,10 @@ static int run_c17b_in_emu(
     e->x[11] = 0U;                           /* argv */
     e->pc = EMU_BASE + entry_off;
 
-    for (size_t steps = 0U; steps < 2000000U; ++steps) {
-        e->x[0] = 0U;
-        if (e->pc == EMU_HALT_RA) {
-            *ret_out = (int64_t)e->x[10];
-            if (stdout_out != NULL && stdout_cap > 0U) {
-                (void)snprintf(stdout_out, stdout_cap, "%s", e->stdout_buf);
-            }
-            free(e->mem);
-            free(e);
-            return 0;
-        }
-        if (e->pc >= EMU_TRAP_BASE && e->pc < EMU_TRAP_BASE + 1024U) {
-            if (!emu_handle_trap(e, e->pc)) {
-                free(e->mem);
-                free(e);
-                return 1;
-            }
-            continue;
-        }
-        uint8_t *ip = emu_ptr(e, e->pc, 4U);
-        if (ip == NULL) {
-            fprintf(stderr, "emu: bad pc 0x%llx\n", (unsigned long long)e->pc);
-            free(e->mem);
-            free(e);
-            return 1;
-        }
-        uint32_t insn = c17_read_u32(ip);
-        uint32_t op = insn & 0x7fU;
-        uint32_t rd = (insn >> 7) & 31U;
-        uint32_t f3 = (insn >> 12) & 7U;
-        uint32_t rs1 = (insn >> 15) & 31U;
-        uint32_t rs2 = (insn >> 20) & 31U;
-        uint32_t f7 = (insn >> 25) & 0x7fU;
-        uint64_t next_pc = e->pc + 4U;
-
-        if (op == 0x37U) { /* lui */
-            e->x[rd] = (uint64_t)(int64_t)(int32_t)(insn & 0xfffff000U);
-        } else if (op == 0x17U) { /* auipc */
-            e->x[rd] = e->pc + (uint64_t)(int64_t)(int32_t)(insn & 0xfffff000U);
-        } else if (op == 0x6fU) { /* jal */
-            uint64_t imm = (((insn >> 31) & 1U) << 20)
-                | (((insn >> 12) & 0xffU) << 12)
-                | (((insn >> 20) & 1U) << 11)
-                | (((insn >> 21) & 0x3ffU) << 1);
-            e->x[rd] = next_pc;
-            next_pc = e->pc + emu_sext(imm, 21U);
-        } else if (op == 0x67U) { /* jalr */
-            uint64_t imm = emu_sext(insn >> 20, 12U);
-            uint64_t tgt = (e->x[rs1] + imm) & ~UINT64_C(1);
-            e->x[rd] = next_pc;
-            next_pc = tgt;
-        } else if (op == 0x63U) { /* branch */
-            uint64_t imm = (((insn >> 31) & 1U) << 12)
-                | (((insn >> 7) & 1U) << 11)
-                | (((insn >> 25) & 0x3fU) << 5)
-                | (((insn >> 8) & 0xfU) << 1);
-            bool take = false;
-            if (f3 == 0U) take = e->x[rs1] == e->x[rs2];
-            else if (f3 == 1U) take = e->x[rs1] != e->x[rs2];
-            else if (f3 == 4U) take = (int64_t)e->x[rs1] < (int64_t)e->x[rs2];
-            else if (f3 == 5U) take = (int64_t)e->x[rs1] >= (int64_t)e->x[rs2];
-            else if (f3 == 6U) take = e->x[rs1] < e->x[rs2];
-            else if (f3 == 7U) take = e->x[rs1] >= e->x[rs2];
-            if (take) next_pc = e->pc + emu_sext(imm, 13U);
-        } else if (op == 0x03U) { /* load */
-            uint64_t addr = e->x[rs1] + emu_sext(insn >> 20, 12U);
-            size_t sz = (f3 & 3U) == 0U ? 1U : ((f3 & 3U) == 1U ? 2U : ((f3 & 3U) == 2U ? 4U : 8U));
-            uint8_t *mp = emu_ptr(e, addr, sz);
-            if (mp == NULL) { fprintf(stderr, "emu: bad load 0x%llx\n", (unsigned long long)addr); free(e->mem); free(e); return 1; }
-            if (f3 == 0U) e->x[rd] = (uint64_t)(int64_t)(int8_t)mp[0];
-            else if (f3 == 1U) e->x[rd] = (uint64_t)(int64_t)(int16_t)c17_read_u16(mp);
-            else if (f3 == 2U) e->x[rd] = (uint64_t)(int64_t)(int32_t)c17_read_u32(mp);
-            else if (f3 == 3U) e->x[rd] = c17_read_u64(mp);
-            else if (f3 == 4U) e->x[rd] = (uint64_t)mp[0];
-            else if (f3 == 5U) e->x[rd] = (uint64_t)c17_read_u16(mp);
-            else if (f3 == 6U) e->x[rd] = (uint64_t)c17_read_u32(mp);
-        } else if (op == 0x23U) { /* store */
-            uint64_t imm = (((insn >> 25) & 0x7fU) << 5) | ((insn >> 7) & 0x1fU);
-            uint64_t addr = e->x[rs1] + emu_sext(imm, 12U);
-            size_t sz = f3 == 0U ? 1U : (f3 == 1U ? 2U : (f3 == 2U ? 4U : 8U));
-            uint8_t *mp = emu_ptr(e, addr, sz);
-            if (mp == NULL) { fprintf(stderr, "emu: bad store 0x%llx\n", (unsigned long long)addr); free(e->mem); free(e); return 1; }
-            if (f3 == 0U) mp[0] = (uint8_t)e->x[rs2];
-            else if (f3 == 1U) c17_write_u16(mp, (uint16_t)e->x[rs2]);
-            else if (f3 == 2U) c17_write_u32(mp, (uint32_t)e->x[rs2]);
-            else if (f3 == 3U) c17_write_u64(mp, e->x[rs2]);
-        } else if (op == 0x13U) { /* OP-IMM */
-            uint64_t imm = emu_sext(insn >> 20, 12U);
-            uint32_t sh = (insn >> 20) & 63U;
-            if (f3 == 0U) e->x[rd] = e->x[rs1] + imm;
-            else if (f3 == 2U) e->x[rd] = (int64_t)e->x[rs1] < (int64_t)imm ? 1U : 0U;
-            else if (f3 == 3U) e->x[rd] = e->x[rs1] < imm ? 1U : 0U;
-            else if (f3 == 4U) e->x[rd] = e->x[rs1] ^ imm;
-            else if (f3 == 6U) e->x[rd] = e->x[rs1] | imm;
-            else if (f3 == 7U) e->x[rd] = e->x[rs1] & imm;
-            else if (f3 == 1U) e->x[rd] = e->x[rs1] << sh;
-            else if (f3 == 5U) e->x[rd] = ((insn >> 30) & 1U) ? (uint64_t)((int64_t)e->x[rs1] >> sh) : (e->x[rs1] >> sh);
-        } else if (op == 0x1bU) { /* OP-IMM-32 */
-            uint32_t v = (uint32_t)e->x[rs1];
-            uint32_t imm = (uint32_t)emu_sext(insn >> 20, 12U);
-            uint32_t sh = (insn >> 20) & 31U;
-            uint32_t r = 0U;
-            if (f3 == 0U) r = v + imm;
-            else if (f3 == 1U) r = v << sh;
-            else if (f3 == 5U) r = ((insn >> 30) & 1U) ? (uint32_t)((int32_t)v >> sh) : (v >> sh);
-            e->x[rd] = (uint64_t)(int64_t)(int32_t)r;
-        } else if (op == 0x33U) { /* OP */
-            uint64_t a = e->x[rs1], b = e->x[rs2];
-            if (f7 == 0x01U) {
-                if (f3 == 0U) e->x[rd] = a * b;
-                else if (f3 == 4U) e->x[rd] = b == 0U ? UINT64_MAX : (uint64_t)((int64_t)a / (int64_t)b);
-                else if (f3 == 5U) e->x[rd] = b == 0U ? UINT64_MAX : (a / b);
-                else if (f3 == 6U) e->x[rd] = b == 0U ? a : (uint64_t)((int64_t)a % (int64_t)b);
-                else if (f3 == 7U) e->x[rd] = b == 0U ? a : (a % b);
-            } else {
-                if (f3 == 0U) e->x[rd] = f7 == 0x20U ? (a - b) : (a + b);
-                else if (f3 == 1U) e->x[rd] = a << (b & 63U);
-                else if (f3 == 2U) e->x[rd] = (int64_t)a < (int64_t)b ? 1U : 0U;
-                else if (f3 == 3U) e->x[rd] = a < b ? 1U : 0U;
-                else if (f3 == 4U) e->x[rd] = a ^ b;
-                else if (f3 == 5U) e->x[rd] = f7 == 0x20U ? (uint64_t)((int64_t)a >> (b & 63U)) : (a >> (b & 63U));
-                else if (f3 == 6U) e->x[rd] = a | b;
-                else if (f3 == 7U) e->x[rd] = a & b;
-            }
-        } else if (op == 0x3bU) { /* OP-32 */
-            uint32_t a = (uint32_t)e->x[rs1], b = (uint32_t)e->x[rs2], r = 0U;
-            if (f7 == 0x01U) {
-                if (f3 == 0U) r = a * b;
-                else if (f3 == 4U) r = b == 0U ? UINT32_MAX : (uint32_t)((int32_t)a / (int32_t)b);
-                else if (f3 == 5U) r = b == 0U ? UINT32_MAX : (a / b);
-                else if (f3 == 6U) r = b == 0U ? a : (uint32_t)((int32_t)a % (int32_t)b);
-                else if (f3 == 7U) r = b == 0U ? a : (a % b);
-            } else {
-                if (f3 == 0U) r = f7 == 0x20U ? (a - b) : (a + b);
-                else if (f3 == 1U) r = a << (b & 31U);
-                else if (f3 == 5U) r = f7 == 0x20U ? (uint32_t)((int32_t)a >> (b & 31U)) : (a >> (b & 31U));
-            }
-            e->x[rd] = (uint64_t)(int64_t)(int32_t)r;
-        } else {
-            fprintf(stderr, "emu: illegal insn 0x%08x at 0x%llx\n", insn, (unsigned long long)e->pc);
-            free(e->mem);
-            free(e);
-            return 1;
-        }
-        e->pc = next_pc;
-    }
-    fprintf(stderr, "emu: step limit exceeded\n");
+    int rc = emu_exec(e, ret_out, stdout_out, stdout_cap);
     free(e->mem);
     free(e);
-    return 1;
+    return rc;
 }
 
 static int compile_and_run(const char *src, int64_t *ret_out, char *stdout_out, size_t stdout_cap)
@@ -792,6 +792,153 @@ static int test_c17_review_regressions(const char *dir)
     return 0;
 }
 
+static bool emu_dl_resolver(
+    void *ctx,
+    const char *name,
+    bool skip_self,
+    uintptr_t *addr_out,
+    uint64_t *size_out
+)
+{
+    (void)ctx;
+    (void)skip_self;
+    uint64_t addr = 0U;
+    if (!emu_lookup_trap(name, &addr)) {
+        return false;
+    }
+    *addr_out = (uintptr_t)addr;
+    if (size_out != NULL) *size_out = 0U;
+    return true;
+}
+
+static int test_c17_archive_linking_and_shared_elf(const char *dir)
+{
+    char c_add[256], c_mul[256], c_unused[256], c_app[256], c_plug[256];
+    char o_add[256], o_mul[256], o_unused[256], ar_path[256], b_app[256], so_path[256];
+
+    snprintf(c_add, sizeof(c_add), "%s/m_add.c", dir);
+    snprintf(c_mul, sizeof(c_mul), "%s/m_mul.c", dir);
+    snprintf(c_unused, sizeof(c_unused), "%s/m_unused.c", dir);
+    snprintf(c_app, sizeof(c_app), "%s/app.c", dir);
+    snprintf(c_plug, sizeof(c_plug), "%s/plug.c", dir);
+    snprintf(o_add, sizeof(o_add), "%s/m_add.o", dir);
+    snprintf(o_mul, sizeof(o_mul), "%s/m_mul.o", dir);
+    snprintf(o_unused, sizeof(o_unused), "%s/m_unused.o", dir);
+    snprintf(ar_path, sizeof(ar_path), "%s/libcalc.a", dir);
+    snprintf(b_app, sizeof(b_app), "%s/app.c17b", dir);
+    snprintf(so_path, sizeof(so_path), "%s/libplug.so", dir);
+
+    const char *s_add = "int lib_add(int a, int b) { return a + b; }\n";
+    /* Transitive archive dependency: lib_calc calls lib_add. */
+    const char *s_mul = "extern int lib_add(int, int);\nint lib_calc(int x, int y) { return lib_add(x * y, 5); }\n";
+    /* Unused member that ALSO defines main: selective archive extraction MUST NOT pull it! */
+    const char *s_unused = "int main(void) { return 999; }\nint unused_fn(void) { return 1; }\n";
+    const char *s_app = "extern int lib_calc(int, int);\nint main(void) { return lib_calc(6, 7); }\n";
+
+    CHECK(c17_write_file(c_add, (const uint8_t *)s_add, strlen(s_add), 0644));
+    CHECK(c17_write_file(c_mul, (const uint8_t *)s_mul, strlen(s_mul), 0644));
+    CHECK(c17_write_file(c_unused, (const uint8_t *)s_unused, strlen(s_unused), 0644));
+    CHECK(c17_write_file(c_app, (const uint8_t *)s_app, strlen(s_app), 0644));
+
+    char *av_c1[] = {"c17", "-c", c_add, "-o", o_add, NULL};
+    char *av_c2[] = {"c17", "-c", c_mul, "-o", o_mul, NULL};
+    char *av_c3[] = {"c17", "-c", c_unused, "-o", o_unused, NULL};
+    CHECK(c17_cmd_main(5, av_c1) == 0);
+    CHECK(c17_cmd_main(5, av_c2) == 0);
+    CHECK(c17_cmd_main(5, av_c3) == 0);
+
+    /* Archive with m_add BEFORE m_mul (tests fixed-point pass) + conflicting unused member. */
+    char *av_ar[] = {"ar", "rcs", ar_path, o_add, o_mul, o_unused, NULL};
+    CHECK(tu_cmd_ar(6, av_ar) == 0);
+
+    /* Link via -L <dir> -lcalc and execute on RV64IM emulator. */
+    char *av_lk[] = {"c17", "--crt0", "none", c_app, "-L", (char *)dir, "-lcalc", "-lm", "-o", b_app, NULL};
+    CHECK(c17_cmd_main(10, av_lk) == 0);
+    size_t bsz = 0U;
+    uint8_t *braw = c17_read_file(b_app, &bsz);
+    CHECK(braw != NULL);
+    int64_t rv = 0;
+    CHECK(run_c17b_in_emu(braw, bsz, &rv, NULL, 0U) == 0);
+    CHECK(rv == 47);
+    free(braw);
+
+    /* Unknown library name must fail cleanly. */
+    char *av_badl[] = {"c17", "--crt0", "none", c_app, "-L", (char *)dir, "-lnosuchlib", "-o", b_app, NULL};
+    CHECK(c17_cmd_main(9, av_badl) != 0);
+
+    /* Compile a shared library with c17 -shared -fPIC:
+     * exercises internal helper, R_RISCV_RELATIVE global string pointer, and R_RISCV_64 external strlen! */
+    const char *s_plug =
+        "#include <string.h>\n"
+        "const char *plug_tag = \"micros_so\";\n"
+        "static int mul_plus(int a, int b) { return a * b + 1; }\n"
+        "int plug_compute(int x, int y) { return mul_plus(x, y) + (int)strlen(plug_tag); }\n";
+    CHECK(c17_write_file(c_plug, (const uint8_t *)s_plug, strlen(s_plug), 0644));
+
+    char *av_so[] = {"c17", "-shared", "-fPIC", c_plug, "-o", so_path, NULL};
+    CHECK(c17_cmd_main(6, av_so) == 0);
+
+    size_t so_sz = 0U;
+    uint8_t *so_bytes = c17_read_file(so_path, &so_sz);
+    CHECK(so_bytes != NULL && so_sz > 4096U);
+
+    /* Validate ET_DYN shared library through the real micros dynamic loader core! */
+    struct micros_dl_image_plan plan = {0};
+    struct micros_dl_dynamic_info dyn = {0};
+    char dl_err[128] = {0};
+
+    CHECK(micros_dl_parse_elf(so_bytes, so_sz, &plan, dl_err, sizeof(dl_err)));
+    CHECK(plan.load_count == 3U && plan.has_dynamic);
+    CHECK(plan.map_size <= EMU_MEM_SIZE - 0x20000U);
+
+    struct emu_state *e = (struct emu_state *)calloc(1U, sizeof(*e));
+    CHECK(e != NULL);
+    e->mem = (uint8_t *)calloc(1U, EMU_MEM_SIZE);
+    CHECK(e->mem != NULL);
+
+    const uint64_t so_off = 0x10000U; /* Non-zero relocation bias inside EMU_BASE! */
+    const uintptr_t load_bias = (uintptr_t)(EMU_BASE + so_off);
+    uint8_t *mapped = e->mem + so_off;
+
+    CHECK(micros_dl_load_segments(so_bytes, so_sz, &plan, mapped, (size_t)plan.map_size, dl_err, sizeof(dl_err)));
+    CHECK(micros_dl_parse_dynamic(mapped, &plan, &dyn, dl_err, sizeof(dl_err)));
+    CHECK(dyn.has_symtab && dyn.has_strtab && dyn.has_hash && dyn.has_rela);
+    CHECK(micros_dl_apply_relocations(mapped, &plan, &dyn, load_bias, emu_dl_resolver, NULL, dl_err, sizeof(dl_err)));
+
+    uintptr_t fn_addr = 0U;
+    uint64_t fn_sz = 0U;
+    uint8_t fn_bind = 0U;
+    CHECK(micros_dl_lookup_symbol(mapped, &plan, &dyn, load_bias, "plug_compute", &fn_addr, &fn_sz, &fn_bind));
+    CHECK(fn_addr > load_bias && fn_bind == MICROS_DL_STB_GLOBAL);
+
+    /* Verify dladdr reverse lookup resolves plug_compute accurately. */
+    const char *rev_name = NULL;
+    uintptr_t rev_addr = 0U;
+    CHECK(micros_dl_lookup_addr(mapped, &plan, &dyn, load_bias, fn_addr, &rev_name, &rev_addr));
+    CHECK(rev_name != NULL && strcmp(rev_name, "plug_compute") == 0 && rev_addr == fn_addr);
+
+    /* Execute plug_compute(6, 7) on RV64IM emulator at load_bias: 6*7 + 1 + strlen("micros_so")(9) = 52! */
+    e->heap_bump = (size_t)(so_off + plan.map_size + 4096U);
+    e->x[2] = EMU_BASE + EMU_MEM_SIZE - 16U;
+    e->x[1] = EMU_HALT_RA;
+    e->x[10] = 6U;
+    e->x[11] = 7U;
+    e->pc = (uint64_t)fn_addr;
+    rv = 0;
+    CHECK(emu_exec(e, &rv, NULL, 0U) == 0);
+    CHECK(rv == 52);
+
+    free(e->mem);
+    free(e);
+    free(so_bytes);
+
+    (void)unlink(c_add); (void)unlink(c_mul); (void)unlink(c_unused);
+    (void)unlink(c_app); (void)unlink(c_plug);
+    (void)unlink(o_add); (void)unlink(o_mul); (void)unlink(o_unused);
+    (void)unlink(ar_path); (void)unlink(b_app); (void)unlink(so_path);
+    return 0;
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/micros_c17_XXXXXX";
@@ -805,6 +952,7 @@ int main(void)
     else if (test_c17_fnptr_varargs_stack_args_and_libc() != 0) rc = 1;
     else if (test_c17_multifile_cli_asm_and_elf_package(dir) != 0) rc = 1;
     else if (test_c17_review_regressions(dir) != 0) rc = 1;
+    else if (test_c17_archive_linking_and_shared_elf(dir) != 0) rc = 1;
     (void)rmdir(dir);
     if (rc != 0) {
         return 1;

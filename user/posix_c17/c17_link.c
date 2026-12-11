@@ -279,6 +279,7 @@ struct lnk_ext_fixup {
     uint64_t patch_off;
     char *name;
     int64_t addend;
+    size_t glob_idx;
 };
 
 static struct lnk_global *lnk_find_global(
@@ -295,9 +296,225 @@ static struct lnk_global *lnk_find_global(
     return NULL;
 }
 
-bool c17_link_payload(
+static uint32_t lnk_elf_hash(const char *name)
+{
+    uint32_t h = 0U;
+
+    while (*name != '\0') {
+        h = (h << 4) + (uint8_t)*name++;
+        uint32_t g = h & UINT32_C(0xf0000000);
+
+        if (g != 0U) {
+            h ^= g >> 24;
+        }
+        h &= ~g;
+    }
+    return h;
+}
+
+static bool lnk_pad_to(struct c17_buf *b, size_t target_len)
+{
+    if (b->len >= target_len) {
+        return true;
+    }
+    size_t need = target_len - b->len;
+
+    if (!c17_buf_reserve(b, need)) {
+        return false;
+    }
+    memset(b->data + b->len, 0, need);
+    b->len += need;
+    b->data[b->len] = 0U;
+    return true;
+}
+
+static bool lnk_emit_phdr(
+    struct c17_buf *b,
+    uint32_t type,
+    uint32_t flags,
+    uint64_t offset,
+    uint64_t vaddr,
+    uint64_t filesz,
+    uint64_t memsz,
+    uint64_t align
+)
+{
+    return c17_buf_put_u32(b, type)
+        && c17_buf_put_u32(b, flags)
+        && c17_buf_put_u64(b, offset)
+        && c17_buf_put_u64(b, vaddr)
+        && c17_buf_put_u64(b, vaddr)
+        && c17_buf_put_u64(b, filesz)
+        && c17_buf_put_u64(b, memsz)
+        && c17_buf_put_u64(b, align);
+}
+
+static bool lnk_emit_dyn(struct c17_buf *b, uint64_t tag, uint64_t val)
+{
+    return c17_buf_put_u64(b, tag) && c17_buf_put_u64(b, val);
+}
+
+static bool lnk_emit_shared_elf(
+    struct c17_buf *out,
+    const struct c17_buf *m_text,
+    const struct c17_buf *m_rodata,
+    const struct c17_buf *m_data,
+    uint64_t m_bss,
+    uint64_t text_base_va,
+    uint64_t text_pages,
+    uint64_t ro_va,
+    uint64_t ro_pages,
+    uint64_t data_va,
+    uint64_t bss_va,
+    const struct lnk_global *globs,
+    size_t gcount,
+    const struct c17_buf *dynstr,
+    const uint32_t *dyn_noffs,
+    uint64_t dynsym_off,
+    uint64_t hash_off,
+    uint64_t rela_off,
+    uint64_t dyn_off,
+    uint64_t nbucket,
+    uint64_t nchain,
+    uint64_t rela_est,
+    uint64_t dyn_sz,
+    const struct lnk_int_fixup *ifix,
+    size_t ifix_cnt,
+    const struct lnk_ext_fixup *efix,
+    size_t efix_cnt
+)
+{
+    uint64_t rw_filesz = m_data->len;
+    uint64_t rw_memsz = lnk_align_up(m_data->len + m_bss, 8U);
+
+    if (rw_memsz == 0U) {
+        rw_memsz = 8U;
+    }
+    static const uint8_t e_ident[16] = {
+        0x7fU, 'E', 'L', 'F', 2U, 1U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U
+    };
+    bool ok = c17_buf_append(out, e_ident, 16U)
+        && c17_buf_put_u16(out, 3U)      /* ET_DYN */
+        && c17_buf_put_u16(out, 243U)    /* EM_RISCV */
+        && c17_buf_put_u32(out, 1U)      /* EV_CURRENT */
+        && c17_buf_put_u64(out, 0U)      /* e_entry */
+        && c17_buf_put_u64(out, 64U)     /* e_phoff */
+        && c17_buf_put_u64(out, 0U)      /* e_shoff */
+        && c17_buf_put_u32(out, 0U)      /* e_flags */
+        && c17_buf_put_u16(out, 64U)     /* e_ehsize */
+        && c17_buf_put_u16(out, 56U)     /* e_phentsize */
+        && c17_buf_put_u16(out, 4U)      /* e_phnum */
+        && c17_buf_put_u16(out, 64U)     /* e_shentsize */
+        && c17_buf_put_u16(out, 0U)      /* e_shnum */
+        && c17_buf_put_u16(out, 0U)      /* e_shstrndx */
+        && lnk_emit_phdr(out, 1U, 5U, 0U, 0U, text_pages, text_pages, C17_PAGE_SIZE)
+        && lnk_emit_phdr(out, 1U, 4U, ro_va, ro_va, ro_pages, ro_pages, C17_PAGE_SIZE)
+        && lnk_emit_phdr(out, 1U, 6U, data_va, data_va, rw_filesz, rw_memsz, C17_PAGE_SIZE)
+        && lnk_emit_phdr(out, 2U, 4U, ro_va + dyn_off, ro_va + dyn_off, dyn_sz, dyn_sz, 8U);
+
+    if (ok && m_text->len > 0U) ok = c17_buf_append(out, m_text->data, m_text->len);
+    if (ok) ok = lnk_pad_to(out, (size_t)ro_va);
+    if (ok && m_rodata->len > 0U) ok = c17_buf_append(out, m_rodata->data, m_rodata->len);
+    if (ok) ok = lnk_pad_to(out, (size_t)(ro_va + dynsym_off));
+
+    if (ok) {
+        uint8_t zsym[24] = {0};
+        ok = c17_buf_append(out, zsym, 24U);
+    }
+    for (size_t gi = 0U; ok && gi < gcount; ++gi) {
+        const struct lnk_global *g = &globs[gi];
+        uint8_t st_type = !g->defined ? 0U : (g->section == C17_SEC_TEXT ? 2U : 1U);
+        uint8_t st_info = (uint8_t)((1U << 4) | st_type); /* STB_GLOBAL */
+        uint16_t st_shndx = 0U;
+        uint64_t st_val = 0U;
+        uint64_t st_sz = 0U;
+
+        if (g->defined) {
+            if (g->section == C17_SEC_TEXT) {
+                st_shndx = 1U; st_val = text_base_va + g->offset; st_sz = 4U;
+            } else if (g->section == C17_SEC_RODATA) {
+                st_shndx = 2U; st_val = ro_va + g->offset; st_sz = 0U;
+            } else if (g->section == C17_SEC_DATA) {
+                st_shndx = 3U; st_val = data_va + g->offset; st_sz = 0U;
+            } else {
+                st_shndx = 3U; st_val = bss_va + g->offset; st_sz = 0U;
+            }
+        }
+        ok = c17_buf_put_u32(out, dyn_noffs[gi])
+            && c17_buf_putc(out, st_info)
+            && c17_buf_putc(out, 0U)
+            && c17_buf_put_u16(out, st_shndx)
+            && c17_buf_put_u64(out, st_val)
+            && c17_buf_put_u64(out, st_sz);
+    }
+    if (ok) ok = c17_buf_append(out, dynstr->data, dynstr->len);
+    if (ok) ok = lnk_pad_to(out, (size_t)(ro_va + hash_off));
+
+    if (ok) {
+        uint32_t *buckets = (uint32_t *)calloc((size_t)nbucket, sizeof(uint32_t));
+        uint32_t *chains = (uint32_t *)calloc((size_t)nchain, sizeof(uint32_t));
+
+        if (buckets == NULL || chains == NULL) {
+            free(buckets);
+            free(chains);
+            return false;
+        }
+        for (size_t gi = 0U; gi < gcount; ++gi) {
+            uint32_t sym_idx = (uint32_t)(gi + 1U);
+            uint32_t b = lnk_elf_hash(globs[gi].name) % (uint32_t)nbucket;
+            chains[sym_idx] = buckets[b];
+            buckets[b] = sym_idx;
+        }
+        ok = c17_buf_put_u32(out, (uint32_t)nbucket)
+            && c17_buf_put_u32(out, (uint32_t)nchain);
+        for (uint64_t b = 0U; ok && b < nbucket; ++b) {
+            ok = c17_buf_put_u32(out, buckets[b]);
+        }
+        for (uint64_t c = 0U; ok && c < nchain; ++c) {
+            ok = c17_buf_put_u32(out, chains[c]);
+        }
+        free(buckets);
+        free(chains);
+    }
+    if (ok) ok = lnk_pad_to(out, (size_t)(ro_va + rela_off));
+
+    for (size_t i = 0U; ok && i < ifix_cnt; ++i) {
+        ok = c17_buf_put_u64(out, ifix[i].patch_off)
+            && c17_buf_put_u64(out, UINT64_C(3))
+            && c17_buf_put_u64(out, ifix[i].target_off);
+    }
+    for (size_t i = 0U; ok && i < efix_cnt; ++i) {
+        uint64_t r_info = (((uint64_t)(efix[i].glob_idx + 1U)) << 32) | UINT64_C(2);
+        ok = c17_buf_put_u64(out, efix[i].patch_off)
+            && c17_buf_put_u64(out, r_info)
+            && c17_buf_put_u64(out, (uint64_t)efix[i].addend);
+    }
+    if (ok) ok = lnk_pad_to(out, (size_t)(ro_va + dyn_off));
+
+    if (ok) {
+        uint64_t actual_rela_sz = (uint64_t)(ifix_cnt + efix_cnt) * 24U;
+        uint64_t dynstr_off = dynsym_off + nchain * 24U;
+        ok = lnk_emit_dyn(out, 4U, ro_va + hash_off)     /* DT_HASH */
+            && lnk_emit_dyn(out, 5U, ro_va + dynstr_off) /* DT_STRTAB */
+            && lnk_emit_dyn(out, 6U, ro_va + dynsym_off) /* DT_SYMTAB */
+            && lnk_emit_dyn(out, 10U, dynstr->len)       /* DT_STRSZ */
+            && lnk_emit_dyn(out, 11U, 24U);              /* DT_SYMENT */
+        if (ok && rela_est > 0U) {
+            ok = lnk_emit_dyn(out, 7U, ro_va + rela_off) /* DT_RELA */
+                && lnk_emit_dyn(out, 8U, actual_rela_sz) /* DT_RELASZ */
+                && lnk_emit_dyn(out, 9U, 24U);           /* DT_RELAENT */
+        }
+        if (ok) ok = lnk_emit_dyn(out, 0U, 0U);          /* DT_NULL */
+    }
+    if (ok) ok = lnk_pad_to(out, (size_t)data_va);
+    if (ok && m_data->len > 0U) ok = c17_buf_append(out, m_data->data, m_data->len);
+    return ok;
+}
+
+static bool c17_link_core(
     const struct c17_obj *objs,
     size_t obj_count,
+    bool is_shared,
     struct c17_buf *payload_out,
     char *err_buf,
     size_t err_cap
@@ -324,6 +541,8 @@ bool c17_link_payload(
     struct lnk_ext_fixup *efix = NULL;
     size_t efix_cnt = 0U;
     size_t efix_cap = 0U;
+    struct c17_buf dynstr = {0};
+    uint32_t *dyn_noffs = NULL;
     bool ok = false;
 
     if (o_text_base == NULL || o_ro_base == NULL || o_data_base == NULL || o_bss_base == NULL) {
@@ -360,7 +579,7 @@ bool c17_link_payload(
 
             if (g != NULL) {
                 if (g->defined) {
-                    char msg[192];
+                    char msg[128];
                     (void)snprintf(msg, sizeof(msg), "duplicate global symbol '%s'", s->name);
                     lnk_err(err_buf, err_cap, msg);
                     goto cleanup;
@@ -388,19 +607,25 @@ bool c17_link_payload(
         }
     }
 
-    struct lnk_global *main_g = lnk_find_global(globs, gcount, "main");
-
-    if (main_g == NULL || !main_g->defined || main_g->section != C17_SEC_TEXT) {
-        lnk_err(err_buf, err_cap, "undefined entry symbol 'main'");
-        goto cleanup;
+    struct lnk_global *main_g = NULL;
+    if (!is_shared) {
+        main_g = lnk_find_global(globs, gcount, "main");
+        if (main_g == NULL || !main_g->defined || main_g->section != C17_SEC_TEXT) {
+            lnk_err(err_buf, err_cap, "undefined entry symbol 'main'");
+            goto cleanup;
+        }
     }
 
     /* Pass 2: collect external symbols needing GOT slots / PLT trampolines. */
+    size_t abs64_total = 0U;
     for (size_t oi = 0U; oi < obj_count; ++oi) {
         for (size_t ri = 0U; ri < objs[oi].reloc_count; ++ri) {
             const struct c17_obj_reloc *r = &objs[oi].relocs[ri];
             const struct c17_obj_sym *s = &objs[oi].syms[r->sym_idx];
 
+            if (r->kind == C17_REL_ABS64) {
+                ++abs64_total;
+            }
             if (s->section != C17_SEC_UNDEF) {
                 continue;
             }
@@ -448,15 +673,45 @@ bool c17_link_payload(
         }
     }
 
-    /* Compute runtime layout offsets inside the single mmap region. */
-    uint64_t text_pages = lnk_align_up(m_text.len > 0U ? m_text.len : 4U, C17_PAGE_SIZE);
-    uint64_t ro_pages = m_rodata.len > 0U ? lnk_align_up(m_rodata.len, C17_PAGE_SIZE) : 0U;
+    const uint64_t text_base_va = is_shared ? UINT64_C(0x120) : UINT64_C(0);
+    uint64_t text_pages = lnk_align_up(text_base_va + (m_text.len > 0U ? m_text.len : 4U), C17_PAGE_SIZE);
     uint64_t ro_va = text_pages;
-    uint64_t data_va = text_pages + ro_pages;
-    uint64_t bss_va = data_va + lnk_align_up(m_data.len, 8U);
+    uint64_t ro_pages = m_rodata.len > 0U ? lnk_align_up(m_rodata.len, C17_PAGE_SIZE) : 0U;
 
-    /* Ensure .data is 8-byte aligned before .bss in runtime layout. */
+    uint64_t dynsym_off = 0U, hash_off = 0U, rela_off = 0U, dyn_off = 0U;
+    uint64_t nbucket = 1U, nchain = 1U, rela_est = 0U, dyn_sz = 0U;
+
+    if (is_shared) {
+        size_t got_cnt = 0U;
+        for (size_t gi = 0U; gi < gcount; ++gi) {
+            if (!globs[gi].defined && globs[gi].has_got) {
+                ++got_cnt;
+            }
+        }
+        rela_est = (uint64_t)(got_cnt + abs64_total);
+        if (!c17_buf_putc(&dynstr, 0U)) goto cleanup;
+        if (gcount > 0U) {
+            dyn_noffs = (uint32_t *)calloc(gcount, sizeof(*dyn_noffs));
+            if (dyn_noffs == NULL) goto cleanup;
+            for (size_t gi = 0U; gi < gcount; ++gi) {
+                dyn_noffs[gi] = (uint32_t)dynstr.len;
+                if (!c17_buf_append(&dynstr, globs[gi].name, strlen(globs[gi].name) + 1U)) goto cleanup;
+            }
+        }
+        nchain = (uint64_t)gcount + 1U;
+        nbucket = gcount > 0U ? (uint64_t)gcount : 1U;
+        dynsym_off = lnk_align_up(m_rodata.len, 8U);
+        uint64_t dynstr_off = dynsym_off + nchain * 24U;
+        hash_off = lnk_align_up(dynstr_off + dynstr.len, 8U);
+        rela_off = lnk_align_up(hash_off + (2U + nbucket + nchain) * 4U, 8U);
+        dyn_off = rela_off + rela_est * 24U;
+        dyn_sz = (rela_est > 0U ? 9U : 6U) * 16U;
+        ro_pages = lnk_align_up(dyn_off + dyn_sz, C17_PAGE_SIZE);
+    }
+
+    uint64_t data_va = ro_va + ro_pages;
     if (!c17_buf_align(&m_data, 8U)) goto cleanup;
+    uint64_t bss_va = data_va + m_data.len;
 
     /* Emit PLT stubs and GOT external fixups. */
     for (size_t gi = 0U; gi < gcount; ++gi) {
@@ -479,10 +734,11 @@ bool c17_link_payload(
                 .patch_off = data_va + g->got_off,
                 .name = ename,
                 .addend = 0,
+                .glob_idx = gi,
             };
         }
         if (g->has_plt) {
-            int64_t delta = (int64_t)(data_va + g->got_off) - (int64_t)g->plt_off;
+            int64_t delta = (int64_t)(data_va + g->got_off) - (int64_t)(text_base_va + g->plt_off);
             int32_t hi20 = 0;
             int32_t lo12 = 0;
 
@@ -502,22 +758,24 @@ bool c17_link_payload(
             bool is_ext = false;
             uint64_t target_va = 0U;
             struct lnk_global *ext_g = NULL;
+            size_t ext_gi = 0U;
 
             if (s->section != C17_SEC_UNDEF) {
-                uint64_t sb = s->section == C17_SEC_TEXT ? o_text_base[oi]
-                    : (s->section == C17_SEC_RODATA ? ro_va + o_ro_base[oi]
-                    : (s->section == C17_SEC_DATA ? data_va + o_data_base[oi] : bss_va + o_bss_base[oi]));
+                uint64_t sb = s->section == C17_SEC_TEXT ? (text_base_va + o_text_base[oi])
+                    : (s->section == C17_SEC_RODATA ? (ro_va + o_ro_base[oi])
+                    : (s->section == C17_SEC_DATA ? (data_va + o_data_base[oi]) : (bss_va + o_bss_base[oi])));
                 target_va = sb + s->value;
             } else {
                 struct lnk_global *g = lnk_find_global(globs, gcount, s->name);
                 if (g != NULL && g->defined) {
-                    uint64_t sb = g->section == C17_SEC_TEXT ? 0U
+                    uint64_t sb = g->section == C17_SEC_TEXT ? text_base_va
                         : (g->section == C17_SEC_RODATA ? ro_va
                         : (g->section == C17_SEC_DATA ? data_va : bss_va));
                     target_va = sb + g->offset;
                 } else {
                     is_ext = true;
                     ext_g = g;
+                    ext_gi = (size_t)(g - globs);
                 }
             }
 
@@ -531,8 +789,9 @@ bool c17_link_payload(
                     lnk_err(err_buf, err_cap, "relocation out of .text bounds");
                     goto cleanup;
                 }
-                uint64_t pc = o_text_base[oi] + r->offset;
-                uint32_t insn0 = c17_read_u32(m_text.data + pc);
+                uint64_t text_off = o_text_base[oi] + r->offset;
+                uint64_t pc = text_base_va + text_off;
+                uint32_t insn0 = c17_read_u32(m_text.data + text_off);
                 uint32_t rd = (insn0 >> 7) & 31U;
                 int32_t hi20 = 0;
                 int32_t lo12 = 0;
@@ -540,14 +799,14 @@ bool c17_link_payload(
                 if (!is_ext) {
                     int64_t delta = (int64_t)(target_va + (uint64_t)r->addend) - (int64_t)pc;
                     rv_split_pcrel(delta, &hi20, &lo12);
-                    c17_write_u32(m_text.data + pc, rv_auipc(rd, hi20));
-                    c17_write_u32(m_text.data + pc + 4U, rv_i_type(0x13U, rd, 0U, rd, lo12));
+                    c17_write_u32(m_text.data + text_off, rv_auipc(rd, hi20));
+                    c17_write_u32(m_text.data + text_off + 4U, rv_i_type(0x13U, rd, 0U, rd, lo12));
                 } else {
                     int64_t delta = (int64_t)(data_va + ext_g->got_off) - (int64_t)pc;
                     rv_split_pcrel(delta, &hi20, &lo12);
-                    c17_write_u32(m_text.data + pc, rv_auipc(rd, hi20));
+                    c17_write_u32(m_text.data + text_off, rv_auipc(rd, hi20));
                     /* Load 64-bit runtime pointer from GOT slot: ld rd, lo12(rd). */
-                    c17_write_u32(m_text.data + pc + 4U, rv_i_type(0x03U, rd, 3U, rd, lo12));
+                    c17_write_u32(m_text.data + text_off + 4U, rv_i_type(0x03U, rd, 3U, rd, lo12));
                 }
             } else if (r->kind == C17_REL_CALL_PAIR) {
                 if (
@@ -559,19 +818,24 @@ bool c17_link_payload(
                     lnk_err(err_buf, err_cap, "call relocation out of .text bounds");
                     goto cleanup;
                 }
-                uint64_t pc = o_text_base[oi] + r->offset;
-                uint64_t dest = is_ext ? ext_g->plt_off : (target_va + (uint64_t)r->addend);
+                uint64_t text_off = o_text_base[oi] + r->offset;
+                uint64_t pc = text_base_va + text_off;
+                uint64_t dest = is_ext ? (text_base_va + ext_g->plt_off) : (target_va + (uint64_t)r->addend);
                 int64_t delta = (int64_t)dest - (int64_t)pc;
                 int32_t hi20 = 0;
                 int32_t lo12 = 0;
 
                 rv_split_pcrel(delta, &hi20, &lo12);
                 /* auipc t1(x6), hi20; jalr ra(x1), lo12(t1) */
-                c17_write_u32(m_text.data + pc, rv_auipc(6U, hi20));
-                c17_write_u32(m_text.data + pc + 4U, rv_i_type(0x67U, 1U, 0U, 6U, lo12));
+                c17_write_u32(m_text.data + text_off, rv_auipc(6U, hi20));
+                c17_write_u32(m_text.data + text_off + 4U, rv_i_type(0x67U, 1U, 0U, 6U, lo12));
             } else if (r->kind == C17_REL_ABS64) {
                 if (r->section != C17_SEC_RODATA && r->section != C17_SEC_DATA) {
                     lnk_err(err_buf, err_cap, "invalid ABS64 relocation section");
+                    goto cleanup;
+                }
+                if (is_shared && r->section != C17_SEC_DATA) {
+                    lnk_err(err_buf, err_cap, "shared library relocation in read-only section");
                     goto cleanup;
                 }
                 uint64_t slen = r->section == C17_SEC_RODATA ? objs[oi].rodata.len : objs[oi].data.len;
@@ -608,72 +872,85 @@ bool c17_link_payload(
                         .patch_off = patch_off,
                         .name = ename,
                         .addend = r->addend,
+                        .glob_idx = ext_gi,
                     };
                 }
             }
         }
     }
 
-    /* Build C17B string table for external fixups. */
-    struct c17_buf strtab = {0};
-    uint32_t *ext_noffs = NULL;
+    if (!is_shared) {
+        /* Build C17B string table for external fixups. */
+        struct c17_buf strtab = {0};
+        uint32_t *ext_noffs = NULL;
 
-    if (!c17_buf_putc(&strtab, 0U)) goto cleanup;
-    if (efix_cnt > 0U) {
-        ext_noffs = (uint32_t *)calloc(efix_cnt, sizeof(*ext_noffs));
-        if (ext_noffs == NULL) {
-            c17_buf_free(&strtab);
-            goto cleanup;
-        }
-        for (size_t i = 0U; i < efix_cnt; ++i) {
-            ext_noffs[i] = (uint32_t)strtab.len;
-            const char *nm = efix[i].name != NULL ? efix[i].name : "";
-            if (!c17_buf_append(&strtab, nm, strlen(nm) + 1U)) {
-                free(ext_noffs);
+        if (!c17_buf_putc(&strtab, 0U)) goto cleanup;
+        if (efix_cnt > 0U) {
+            ext_noffs = (uint32_t *)calloc(efix_cnt, sizeof(*ext_noffs));
+            if (ext_noffs == NULL) {
                 c17_buf_free(&strtab);
                 goto cleanup;
             }
+            for (size_t i = 0U; i < efix_cnt; ++i) {
+                ext_noffs[i] = (uint32_t)strtab.len;
+                const char *nm = efix[i].name != NULL ? efix[i].name : "";
+                if (!c17_buf_append(&strtab, nm, strlen(nm) + 1U)) {
+                    free(ext_noffs);
+                    c17_buf_free(&strtab);
+                    goto cleanup;
+                }
+            }
         }
-    }
 
-    ok = c17_buf_append(payload_out, C17_BIN_MAGIC, 16U)
-        && c17_buf_put_u32(payload_out, C17_BIN_VERSION)
-        && c17_buf_put_u32(payload_out, 0U)
-        && c17_buf_put_u32(payload_out, (uint32_t)m_text.len)
-        && c17_buf_put_u32(payload_out, (uint32_t)m_rodata.len)
-        && c17_buf_put_u32(payload_out, (uint32_t)m_data.len)
-        && c17_buf_put_u32(payload_out, (uint32_t)m_bss)
-        && c17_buf_put_u32(payload_out, (uint32_t)main_g->offset)
-        && c17_buf_put_u32(payload_out, (uint32_t)ifix_cnt)
-        && c17_buf_put_u32(payload_out, (uint32_t)efix_cnt)
-        && c17_buf_put_u32(payload_out, (uint32_t)strtab.len)
-        && c17_buf_put_u32(payload_out, 0U)
-        && c17_buf_put_u32(payload_out, 0U);
-
-    if (ok && m_text.len > 0U) ok = c17_buf_append(payload_out, m_text.data, m_text.len);
-    if (ok && m_rodata.len > 0U) ok = c17_buf_append(payload_out, m_rodata.data, m_rodata.len);
-    if (ok && m_data.len > 0U) ok = c17_buf_append(payload_out, m_data.data, m_data.len);
-
-    for (size_t i = 0U; ok && i < ifix_cnt; ++i) {
-        ok = c17_buf_put_u64(payload_out, ifix[i].patch_off)
-            && c17_buf_put_u64(payload_out, ifix[i].target_off);
-    }
-    for (size_t i = 0U; ok && i < efix_cnt; ++i) {
-        ok = c17_buf_put_u64(payload_out, efix[i].patch_off)
-            && c17_buf_put_u32(payload_out, ext_noffs[i])
+        ok = c17_buf_append(payload_out, C17_BIN_MAGIC, 16U)
+            && c17_buf_put_u32(payload_out, C17_BIN_VERSION)
             && c17_buf_put_u32(payload_out, 0U)
-            && c17_buf_put_u64(payload_out, (uint64_t)efix[i].addend);
+            && c17_buf_put_u32(payload_out, (uint32_t)m_text.len)
+            && c17_buf_put_u32(payload_out, (uint32_t)m_rodata.len)
+            && c17_buf_put_u32(payload_out, (uint32_t)m_data.len)
+            && c17_buf_put_u32(payload_out, (uint32_t)m_bss)
+            && c17_buf_put_u32(payload_out, (uint32_t)main_g->offset)
+            && c17_buf_put_u32(payload_out, (uint32_t)ifix_cnt)
+            && c17_buf_put_u32(payload_out, (uint32_t)efix_cnt)
+            && c17_buf_put_u32(payload_out, (uint32_t)strtab.len)
+            && c17_buf_put_u32(payload_out, 0U)
+            && c17_buf_put_u32(payload_out, 0U);
+
+        if (ok && m_text.len > 0U) ok = c17_buf_append(payload_out, m_text.data, m_text.len);
+        if (ok && m_rodata.len > 0U) ok = c17_buf_append(payload_out, m_rodata.data, m_rodata.len);
+        if (ok && m_data.len > 0U) ok = c17_buf_append(payload_out, m_data.data, m_data.len);
+
+        for (size_t i = 0U; ok && i < ifix_cnt; ++i) {
+            ok = c17_buf_put_u64(payload_out, ifix[i].patch_off)
+                && c17_buf_put_u64(payload_out, ifix[i].target_off);
+        }
+        for (size_t i = 0U; ok && i < efix_cnt; ++i) {
+            ok = c17_buf_put_u64(payload_out, efix[i].patch_off)
+                && c17_buf_put_u32(payload_out, ext_noffs[i])
+                && c17_buf_put_u32(payload_out, 0U)
+                && c17_buf_put_u64(payload_out, (uint64_t)efix[i].addend);
+        }
+        if (ok) {
+            ok = c17_buf_append(payload_out, strtab.data, strtab.len);
+        }
+        free(ext_noffs);
+        c17_buf_free(&strtab);
+    } else {
+        ok = lnk_emit_shared_elf(
+            payload_out, &m_text, &m_rodata, &m_data, m_bss,
+            text_base_va, text_pages, ro_va, ro_pages, data_va, bss_va,
+            globs, gcount, &dynstr, dyn_noffs,
+            dynsym_off, hash_off, rela_off, dyn_off, nbucket, nchain, rela_est, dyn_sz,
+            ifix, ifix_cnt, efix, efix_cnt
+        );
     }
-    if (ok) {
-        ok = c17_buf_append(payload_out, strtab.data, strtab.len);
-    }
-    free(ext_noffs);
-    c17_buf_free(&strtab);
 
 cleanup:
     c17_buf_free(&m_text);
     c17_buf_free(&m_rodata);
     c17_buf_free(&m_data);
+    c17_buf_free(&dynstr);
+    free(dyn_noffs);
     free(o_text_base);
     free(o_ro_base);
     free(o_data_base);
@@ -683,6 +960,191 @@ cleanup:
     free(ifix);
     for (size_t i = 0U; i < efix_cnt; ++i) free(efix[i].name);
     free(efix);
+    return ok;
+}
+
+bool c17_link_payload(
+    const struct c17_obj *objs,
+    size_t obj_count,
+    struct c17_buf *payload_out,
+    char *err_buf,
+    size_t err_cap
+)
+{
+    return c17_link_core(objs, obj_count, false, payload_out, err_buf, err_cap);
+}
+
+bool c17_link_shared(
+    const struct c17_obj *objs,
+    size_t obj_count,
+    struct c17_buf *elf_out,
+    char *err_buf,
+    size_t err_cap
+)
+{
+    return c17_link_core(objs, obj_count, true, elf_out, err_buf, err_cap);
+}
+
+/* ---------- Static Archive (.a) Fixed-Point Selective Extraction ---------- */
+
+static bool ar_parse_dec(const uint8_t *f, size_t n, uint64_t *out)
+{
+    uint64_t v = 0U;
+    bool saw = false;
+
+    for (size_t i = 0U; i < n; ++i) {
+        if (f[i] == ' ' || f[i] == '\0') {
+            if (saw) break;
+            continue;
+        }
+        if (f[i] < '0' || f[i] > '9') return false;
+        uint64_t d = (uint64_t)(f[i] - '0');
+        if (v > (UINT64_MAX - d) / 10U) return false;
+        v = v * 10U + d;
+        saw = true;
+    }
+    *out = v;
+    return saw;
+}
+
+static bool objs_have_defined_global(const struct c17_obj *objs, size_t cnt, const char *name)
+{
+    for (size_t i = 0U; i < cnt; ++i) {
+        for (size_t s = 0U; s < objs[i].sym_count; ++s) {
+            if (objs[i].syms[s].binding == C17_BIND_GLOBAL
+                && objs[i].syms[s].section != C17_SEC_UNDEF
+                && strcmp(objs[i].syms[s].name, name) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool objs_need_symbol(const struct c17_obj *objs, size_t cnt, const char *name)
+{
+    if (objs_have_defined_global(objs, cnt, name)) {
+        return false;
+    }
+    for (size_t i = 0U; i < cnt; ++i) {
+        for (size_t s = 0U; s < objs[i].sym_count; ++s) {
+            if (objs[i].syms[s].section == C17_SEC_UNDEF
+                && strcmp(objs[i].syms[s].name, name) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool c17_ar_extract_needed(
+    const uint8_t *ar_bytes,
+    size_t ar_size,
+    struct c17_obj **objs_io,
+    size_t *obj_count_io,
+    size_t *obj_cap_io,
+    char *err_buf,
+    size_t err_cap
+)
+{
+    if (ar_size < 8U || memcmp(ar_bytes, "!<arch>\n", 8U) != 0) {
+        lnk_err(err_buf, err_cap, "invalid static archive (.a)");
+        return false;
+    }
+    struct c17_obj *members = NULL;
+    bool *pulled = NULL;
+    size_t mcnt = 0U;
+    size_t mcap = 0U;
+    size_t off = 8U;
+    bool ok = false;
+
+    while (off < ar_size) {
+        if (ar_size - off < 60U) {
+            lnk_err(err_buf, err_cap, "truncated archive header");
+            goto done;
+        }
+        const uint8_t *h = ar_bytes + off;
+        if (h[58] != '`' || h[59] != '\n') {
+            lnk_err(err_buf, err_cap, "corrupt archive header magic");
+            goto done;
+        }
+        uint64_t msz = 0U;
+        if (!ar_parse_dec(h + 48U, 10U, &msz) || msz > ar_size - (off + 60U)) {
+            lnk_err(err_buf, err_cap, "corrupt archive member size");
+            goto done;
+        }
+        const uint8_t *body = ar_bytes + off + 60U;
+        size_t next_off = off + 60U + (size_t)msz + ((size_t)msz & 1U);
+        size_t nlen = 16U;
+        while (nlen > 0U && h[nlen - 1U] == ' ') --nlen;
+
+        if ((nlen == 1U && h[0] == '/') || (nlen == 2U && h[0] == '/' && h[1] == '/')) {
+            off = next_off;
+            continue;
+        }
+        if (msz >= 40U && c17_read_u32(body) == C17_OBJ_MAGIC) {
+            if (mcnt >= mcap) {
+                size_t nc = mcap == 0U ? 16U : mcap * 2U;
+                struct c17_obj *nm = (struct c17_obj *)realloc(members, nc * sizeof(*nm));
+                bool *np = (bool *)realloc(pulled, nc * sizeof(*np));
+                if (nm == NULL || np == NULL) {
+                    if (nm != NULL) members = nm;
+                    if (np != NULL) pulled = np;
+                    lnk_err(err_buf, err_cap, "out of memory reading archive");
+                    goto done;
+                }
+                members = nm;
+                pulled = np;
+                mcap = nc;
+            }
+            if (!c17_obj_deserialize(body, (size_t)msz, &members[mcnt], err_buf, err_cap)) {
+                goto done;
+            }
+            pulled[mcnt] = false;
+            ++mcnt;
+        }
+        off = next_off;
+    }
+
+    bool progress = true;
+    while (progress) {
+        progress = false;
+        for (size_t m = 0U; m < mcnt; ++m) {
+            if (pulled[m]) continue;
+            bool needed = false;
+            for (size_t s = 0U; s < members[m].sym_count; ++s) {
+                if (members[m].syms[s].binding == C17_BIND_GLOBAL
+                    && members[m].syms[s].section != C17_SEC_UNDEF
+                    && objs_need_symbol(*objs_io, *obj_count_io, members[m].syms[s].name)) {
+                    needed = true;
+                    break;
+                }
+            }
+            if (!needed) continue;
+            if (*obj_count_io >= *obj_cap_io) {
+                size_t nc = *obj_cap_io == 0U ? 16U : (*obj_cap_io * 2U);
+                struct c17_obj *no = (struct c17_obj *)realloc(*objs_io, nc * sizeof(*no));
+                if (no == NULL) {
+                    lnk_err(err_buf, err_cap, "out of memory linking archive");
+                    goto done;
+                }
+                *objs_io = no;
+                *obj_cap_io = nc;
+            }
+            (*objs_io)[(*obj_count_io)++] = members[m];
+            memset(&members[m], 0, sizeof(members[m]));
+            pulled[m] = true;
+            progress = true;
+        }
+    }
+    ok = true;
+
+done:
+    for (size_t m = 0U; m < mcnt; ++m) {
+        if (!pulled[m]) c17_obj_free(&members[m]);
+    }
+    free(members);
+    free(pulled);
     return ok;
 }
 
