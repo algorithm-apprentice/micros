@@ -32,7 +32,7 @@ bool vm_bootstrap_test_test_abi_contract(
         && sizeof(struct micros_vm_managed_range) == 24
         && sizeof(struct micros_vm_address_space) == 32
         && sizeof(struct micros_vm_mapping) == 24
-        && sizeof(struct micros_vm_boot_info) == 364736
+        && sizeof(struct micros_vm_boot_info) == 364864
         && offsetof(struct micros_vm_boot_header, managed_frame_count)
             == 64
         && offsetof(struct micros_vm_boot_header, digest) == 112
@@ -61,8 +61,8 @@ bool vm_bootstrap_test_test_abi_contract(
         && offsetof(struct micros_vm_boot_info, reserved_ranges) == 448
         && offsetof(struct micros_vm_boot_info, managed_ranges) == 1728
         && offsetof(struct micros_vm_boot_info, address_spaces) == 4032
-        && offsetof(struct micros_vm_boot_info, mappings) == 4288
-        && offsetof(struct micros_vm_boot_info, frame_states) == 102592
+        && offsetof(struct micros_vm_boot_info, mappings) == 4416
+        && offsetof(struct micros_vm_boot_info, frame_states) == 102720
         && sizeof(struct micros_vm_boot_info)
             <= 90 * MICROS_FRAME_SIZE
     );

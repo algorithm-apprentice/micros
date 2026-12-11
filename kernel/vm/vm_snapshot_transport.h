@@ -37,8 +37,8 @@ struct vm_snapshot_stream {
 
 _Static_assert(
     sizeof(struct vm_snapshot_plan) + sizeof(struct vm_snapshot_stream) - MICROS_FRAME_SIZE
-        + sizeof(struct vm_snapshot_destination) + sizeof(uint64_t) <= 576,
-    "snapshot plan, stream metadata and destination binding must stay within 576 bytes"
+        + sizeof(struct vm_snapshot_destination) + sizeof(uint64_t) <= 704,
+    "snapshot plan, stream metadata and destination binding must stay within 704 bytes"
 );
 
 bool vm_snapshot_stream_begin(

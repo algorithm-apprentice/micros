@@ -180,7 +180,7 @@ option(
 option(MICROS_BUILD_MFS_SERVICE_IMAGE "Build the standalone MFS service ELF" OFF)
 option(MICROS_BUILD_MFS_SERVICE_TEST "Build the MFS dirty-recovery integration image" OFF)
 option(MICROS_BUILD_MFS_ROOT "Boot init and shell from a persistent MFS root" OFF)
-option(MICROS_BUILD_FULL_OS "Boot the unified 8-service OS image (SMP + persistent MFS + VirtIO-Net)" OFF)
+option(MICROS_BUILD_FULL_OS "Boot the unified 11-service OS image (SMP + persistent MFS + VirtIO-Net + DS/SCHED/RS)" OFF)
 option(MICROS_BUILD_NET_SERVICE_IMAGE "Build the standalone NET service ELF" OFF)
 option(MICROS_BUILD_NET_TEST "Build the VirtIO-Net, TCP/IP, IPv6, DNS, and raw sockets integration image" OFF)
 option(MICROS_BUILD_VM_FAULT_TEST "Build the dynamic VM and user page-fault integration image" OFF)
@@ -5708,6 +5708,7 @@ if(
         OR MICROS_BUILD_RS_SERVICE_TEST
         OR MICROS_BUILD_BLK_SERVICE_TEST
         OR MICROS_BUILD_MFS_SERVICE_TEST
+        OR MICROS_BUILD_FULL_OS
     )
         micros_add_bootstrap_user(
             micros_ds_service
@@ -5745,6 +5746,13 @@ if(
                     MICROS_DS_CONFIGURED_SERVICE_ID=4
                     MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=3
             )
+        elseif(MICROS_BUILD_FULL_OS)
+            target_compile_definitions(
+                micros_ds_service
+                PRIVATE
+                    MICROS_DS_CONFIGURED_SERVICE_ID=9
+                    MICROS_DS_CONFIGURED_CONTROLLER_SERVICE_ID=11
+            )
         endif()
         add_custom_command(
             TARGET micros_ds_service
@@ -5768,6 +5776,7 @@ if(
         MICROS_BUILD_SCHED_SERVICE_IMAGE
         OR MICROS_BUILD_SCHED_SERVICE_TEST
         OR MICROS_BUILD_RS_SERVICE_TEST
+        OR MICROS_BUILD_FULL_OS
     )
         micros_add_bootstrap_user(
             micros_sched_service
@@ -5795,6 +5804,15 @@ if(
                     MICROS_SCHED_CONFIGURED_DS_SERVICE_ID=4
                     MICROS_SCHED_CONFIGURED_BALANCE_TICKS=16
             )
+        elseif(MICROS_BUILD_FULL_OS)
+            target_compile_definitions(
+                micros_sched_service
+                PRIVATE
+                    MICROS_SCHED_CONFIGURED_SERVICE_ID=10
+                    MICROS_SCHED_CONFIGURED_CONTROLLER_SERVICE_ID=11
+                    MICROS_SCHED_CONFIGURED_DS_SERVICE_ID=9
+                    MICROS_SCHED_CONFIGURED_BALANCE_TICKS=16
+            )
         endif()
         add_custom_command(
             TARGET micros_sched_service
@@ -5814,7 +5832,7 @@ if(
         )
     endif()
 
-    if(MICROS_BUILD_RS_SERVICE_IMAGE OR MICROS_BUILD_RS_SERVICE_TEST)
+    if(MICROS_BUILD_RS_SERVICE_IMAGE OR MICROS_BUILD_RS_SERVICE_TEST OR MICROS_BUILD_FULL_OS)
         micros_add_bootstrap_user(
             micros_rs_service
             micros-rs-service
@@ -5829,6 +5847,15 @@ if(
                     MICROS_RS_CONFIGURED_ADMIN_SERVICE_ID=3
                     MICROS_RS_CONFIGURED_DS_SERVICE_ID=4
                     MICROS_RS_CONFIGURED_SCHED_SERVICE_ID=5
+            )
+        elseif(MICROS_BUILD_FULL_OS)
+            target_compile_definitions(
+                micros_rs_service
+                PRIVATE
+                    MICROS_RS_CONFIGURED_SERVICE_ID=11
+                    MICROS_RS_CONFIGURED_ADMIN_SERVICE_ID=3
+                    MICROS_RS_CONFIGURED_DS_SERVICE_ID=9
+                    MICROS_RS_CONFIGURED_SCHED_SERVICE_ID=10
             )
         endif()
         add_custom_command(
@@ -6305,9 +6332,13 @@ if(
                     --blk-elf "$<TARGET_FILE:micros_blk_service>"
                     --mfs-elf "$<TARGET_FILE:micros_mfs_service>"
                     --net-elf "$<TARGET_FILE:micros_net_service>"
+                    --ds-elf "$<TARGET_FILE:micros_ds_service>"
+                    --sched-elf "$<TARGET_FILE:micros_sched_service>"
+                    --rs-elf "$<TARGET_FILE:micros_rs_service>"
                 )
                 set(MICROS_INIT_SHELL_ROOT_TARGETS
                     micros_blk_service micros_mfs_service micros_net_service
+                    micros_ds_service micros_sched_service micros_rs_service
                 )
             elseif(MICROS_BUILD_MFS_ROOT)
                 set(MICROS_INIT_SHELL_ROOT_ELFS

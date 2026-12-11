@@ -51,7 +51,7 @@ def vm_image():
             symbol_type=1,
             section_index=4,
             value=check_user_elf.USER_BASE + 3 * 4096,
-            size=364736,
+            size=364864,
         )
     )
     return replace(
@@ -84,7 +84,7 @@ class VmHandoffFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "bd59cd3932c46f9ab08c222b4c339ac087360fc261467e94aa16143ac4eefb78",
+            "087e3115cc38a9e0a51a19400eb4a5d774fe8957fa1389063b7c2f57a838952f",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
         self.assertIn("micros_vm_handoff_test_images", output)
@@ -94,7 +94,7 @@ class VmHandoffFixtureGeneratorTest(unittest.TestCase):
             output,
         )
         self.assertIn(
-            ".vm_boot_info_size = UINT32_C(0x000590c0)",
+            ".vm_boot_info_size = UINT32_C(0x00059140)",
             output,
         )
         self.assertIn(".total_user_page_limit = 103", output)

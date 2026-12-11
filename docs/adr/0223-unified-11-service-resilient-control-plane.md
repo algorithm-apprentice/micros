@@ -26,7 +26,9 @@ reincarnation supervision.
 1. **Lift Bootstrap Service Capacity to 12**:
    - Raise `MICROS_BOOTSTRAP_SERVICE_CAPACITY` in `include/micros/bootstrap.h`
      from `8` to `12` (`64 + 12 * 192 = 2368 <= 4096` bytes, keeping the
-     bootstrap manifest within one 4 KiB page) and update
+     bootstrap manifest within one 4 KiB page; `struct micros_bootstrap_service_config`
+     grows from `128` to `160` bytes with `manifest_view_address` at offset `120`
+     and `reserved[4]` at offset `128`) and update
      `MICROS_VM_BOOT_INFO_SIZE` in `include/micros/vm_bootstrap.h` and
      `tools/generate_bootstrap_fixture.py` from `364736` to `364864`
      (`+4 * 32` bytes for 4 additional static address-space slots).
@@ -40,9 +42,9 @@ reincarnation supervision.
    - Preserve services `1..8` unchanged (`1=bootstrap-launcher`, `2=vm`,
      `3=pm`, `4=tty`, `5=blk`, `6=vfs`, `7=mfs`, `8=net`) and append:
      - `9`: `ds` (`MICROS_PRIVILEGE_PROFILE_DS`, prerequisite `net`,
-       controller `pm`, resident page limit `64`);
+       controller `rs`, resident page limit `64`);
      - `10`: `sched` (`MICROS_PRIVILEGE_PROFILE_SCHED`, prerequisite `ds`,
-       controller `pm`, `DS` peer `9`, priority `4`, attaches live to kernel
+       controller `rs`, `DS` peer `9`, priority `4`, attaches live to kernel
        `sched_control`, publishes `service.sched`, `sched.load.runnable`, and
        `sched.load.samples` into `DS`, resident page limit `32`);
      - `11`: `rs` (`MICROS_PRIVILEGE_PROFILE_RS`, prerequisites `ds | sched`,
@@ -56,7 +58,7 @@ reincarnation supervision.
 3. **Live Control-Plane Introspection via `/proc/services`**:
    - Extend `micros_vfs_service_validate_full_os_configuration()` to bind
      optional `ds` (service 9) and `rs` (service 11) endpoints on
-     `struct micros_vfs_state`.
+     `struct micros_vfs_service_endpoints`.
    - Add `/proc/services` (mode `0444`, listed in `/proc`) in
      `servers/vfs/vfs_virtual.c` backed by an optional `query_control_plane`
      callback on `struct micros_vfs_io`. On read, `VFS` performs live IPC

@@ -108,13 +108,29 @@ static bool full_os_configuration_is_exact(void) {
     config.services[7] = (struct micros_bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID, .endpoint = UINT32_C(0x00002007),
     };
+    EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
+    config.service_count = MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID;
+    config.services[8] = (struct micros_bootstrap_service_endpoint){
+        .service_id = MICROS_INIT_SHELL_FULL_OS_DS_SERVICE_ID, .endpoint = UINT32_C(0x00002008),
+    };
+    config.services[9] = (struct micros_bootstrap_service_endpoint){
+        .service_id = MICROS_INIT_SHELL_FULL_OS_SCHED_SERVICE_ID, .endpoint = UINT32_C(0x00002009),
+    };
+    config.services[10] = (struct micros_bootstrap_service_endpoint){
+        .service_id = MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID, .endpoint = UINT32_C(0x0000200a),
+    };
     EXPECT_TRUE(micros_vfs_service_validate_full_os_configuration(&config, &endpoints) &&
                 endpoints.ramfs == UINT32_C(0x00002006) &&
                 endpoints.net == UINT32_C(0x00002007) &&
+                endpoints.ds == UINT32_C(0x00002008) &&
+                endpoints.rs == UINT32_C(0x0000200a) &&
                 endpoints.self == config.self_endpoint);
-    config.services[7].endpoint = config.services[6].endpoint;
+    config.services[10].endpoint = config.services[8].endpoint;
     EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
-    config.services[7].endpoint = 7; /* Generation zero. */
+    config.services[10].endpoint = 10; /* Generation zero. */
+    EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
+    config.services[10].endpoint = UINT32_C(0x0000200a);
+    config.services[11].service_id = 12; /* Non-zero trailing slot. */
     EXPECT_TRUE(!micros_vfs_service_validate_full_os_configuration(&config, &endpoints));
     return true;
 }

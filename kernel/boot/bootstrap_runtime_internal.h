@@ -45,7 +45,7 @@ struct bootstrap_runtime_context {
     bool failure_record_emitted;
 };
 
-_Static_assert(sizeof(struct bootstrap_runtime_context) <= 4352,
+_Static_assert(sizeof(struct bootstrap_runtime_context) <= 6144,
                "Bootstrap context exceeds its storage bound");
 
 struct bootstrap_runtime_context *bootstrap_runtime_context(void);

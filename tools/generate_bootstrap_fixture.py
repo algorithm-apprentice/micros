@@ -16,7 +16,7 @@ VM_BOOT_INFO_SYMBOL = "micros_vm_boot_info"
 IMAGE_END_SYMBOL = "__micros_user_image_end"
 IMAGE_SEGMENT_COUNT = 3
 PAGE_SIZE = 4096
-VM_BOOT_INFO_SIZE = 364736
+VM_BOOT_INFO_SIZE = 364864
 
 
 def _format_bytes(data):
@@ -62,7 +62,7 @@ def _validated_loads_and_symbols(image):
 
 def _validated_configuration(image, symbols, loads):
     config = symbols[CONFIG_SYMBOL]
-    if config.size != 128 or config.value % 8 != 0:
+    if config.size != 160 or config.value % 8 != 0:
         raise check_user_elf.ElfFormatError(
             "bootstrap configuration has wrong size or alignment"
         )

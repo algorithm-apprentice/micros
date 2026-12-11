@@ -37,9 +37,13 @@ MFS_SERVICES = CORE_SERVICES + (
 )
 FULL_OS_SERVICES = MFS_SERVICES + (
     ("net", 8, "NET", 32, None, 1),
+    ("ds", 9, "DS", 128, None, 1),
+    ("sched", 10, "SCHED", 256, None, 1),
+    ("rs", 11, "RS", 768, None, 1),
 )
 FIXED_LIMITS = {
     "vm": 384, "pm": 40, "ramfs": 192, "vfs": 240, "blk": 48, "mfs": 128, "net": 96,
+    "ds": 64, "sched": 32, "rs": 48,
 }
 OBJECTS = (
     ("vm", "service_context", "VM_CONTEXT"),
@@ -277,7 +281,7 @@ def main(argv=None):
         description="Generate the checked init and shell boot images and manifest.",
     )
     common = (*[service[0] for service in CORE_SERVICES], "vfs")
-    optional = ("ramfs", "blk", "mfs", "net", "init", "mfs_probe")
+    optional = ("ramfs", "blk", "mfs", "net", "ds", "sched", "rs", "init", "mfs_probe")
     for role in (*common, *optional):
         parser.add_argument(f"--{role.replace('_', '-')}-elf", required=role in common, type=Path)
     parser.add_argument("--output", required=True, type=Path)

@@ -11,7 +11,7 @@
 #define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
 #define VM_FILE_OPERATION MICROS_KERNEL_OPERATION_VM_FILE
 #define VM_FILE_NOTIFY MICROS_PRIVILEGE_OPERATION_NOTIFY
-#define VFS_NET_TARGET TARGET(NET)
+#define VFS_NET_TARGET (TARGET(NET) | TARGET(DS) | TARGET(RS))
 #elif defined(MICROS_BUILD_MFS_ROOT)
 #define ROOT_FS_TARGETS (TARGET(MFS) | TARGET(VM))
 #define ROOT_FS_PREREQUISITE (UINT64_C(1) << (MICROS_INIT_SHELL_MFS_SERVICE_ID - 1))
@@ -139,6 +139,40 @@ static const struct micros_privilege_profile profiles[] = {
         .irq_mask = MICROS_IRQ_VIRTIO_MASK,
     },
 #endif
+#ifdef MICROS_BUILD_FULL_OS
+    {
+        .id = MICROS_PRIVILEGE_PROFILE_DS,
+        .name = "DS",
+        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
+        .notify_targets = TARGET(PM) | TARGET(VFS) | TARGET(SCHED) | TARGET(RS),
+    },
+    {
+        .id = MICROS_PRIVILEGE_PROFILE_SCHED,
+        .name = "SCHED",
+        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS),
+        .kernel_operations = MICROS_KERNEL_OPERATION_SCHED_CONTROL,
+    },
+    {
+        .id = MICROS_PRIVILEGE_PROFILE_RS,
+        .name = "RS",
+        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_CALL
+            | MICROS_PRIVILEGE_OPERATION_REPLY
+            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS) | TARGET(SCHED),
+        .notify_targets = TARGET(PM) | TARGET(VFS),
+    },
+#endif
     {
         .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
         .name = "APPLICATION",
@@ -249,6 +283,36 @@ static const struct micros_bootstrap_expected_service
             .prerequisites = UINT64_C(32),
             .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         },
+        {
+            .service_id = MICROS_INIT_SHELL_FULL_OS_DS_SERVICE_ID,
+            .image_id = 109,
+            .process_slot = 8,
+            .profile_id = MICROS_PRIVILEGE_PROFILE_DS,
+            .service_name = "ds",
+            .profile_name = "DS",
+            .prerequisites = UINT64_C(128),
+            .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
+        },
+        {
+            .service_id = MICROS_INIT_SHELL_FULL_OS_SCHED_SERVICE_ID,
+            .image_id = 110,
+            .process_slot = 9,
+            .profile_id = MICROS_PRIVILEGE_PROFILE_SCHED,
+            .service_name = "sched",
+            .profile_name = "SCHED",
+            .prerequisites = UINT64_C(256),
+            .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS),
+        },
+        {
+            .service_id = MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID,
+            .image_id = 111,
+            .process_slot = 10,
+            .profile_id = MICROS_PRIVILEGE_PROFILE_RS,
+            .service_name = "rs",
+            .profile_name = "RS",
+            .prerequisites = UINT64_C(256) | UINT64_C(512),
+            .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(DS) | TARGET(SCHED),
+        },
 #elif defined(MICROS_BUILD_NET_TEST)
         {
             .service_id = MICROS_NET_SERVICE_ID,
@@ -275,6 +339,9 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
 #endif
 #ifdef MICROS_BUILD_FULL_OS
     {MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
+    {MICROS_INIT_SHELL_FULL_OS_DS_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
+    {MICROS_INIT_SHELL_FULL_OS_SCHED_SERVICE_ID, 4, true, 0, UINT64_C(1000000)},
+    {MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
 #elif defined(MICROS_BUILD_NET_TEST)
     {MICROS_NET_SERVICE_ID, 8, true, 0, UINT64_C(1000000)},
 #endif

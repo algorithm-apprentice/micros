@@ -32,7 +32,7 @@ class PmServiceFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "00a195df043fe919d2e2d86ada44f398445d88991257c18ec9c56fb953015c59",
+            "833044bae6389a3b49a0763db5ea0ae4ff61708427f1f1937feb5aa5c15fc2ea",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
         self.assertIn("micros_pm_service_test_images", output)

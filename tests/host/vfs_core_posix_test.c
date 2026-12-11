@@ -5373,6 +5373,30 @@ static bool virtual_read_all(
     return true;
 }
 
+static uint64_t mock_cp_samples = 9U;
+static bool mock_cp_partial_only = false;
+
+static bool mock_query_control_plane(
+    void *ctx,
+    struct micros_vfs_control_plane_status *out
+)
+{
+    (void)ctx;
+    out->ds_online = true;
+    if (mock_cp_partial_only) {
+        return true;
+    }
+    out->sched_online = true;
+    out->rs_online = true;
+    out->sched_endpoint = UINT32_C(0x00001009);
+    out->rs_endpoint = UINT32_C(0x0000100a);
+    out->sched_load_samples = mock_cp_samples;
+    out->sched_load_runnable = 2U;
+    out->rs_managed_count = 3U;
+    mock_cp_samples = 1000U; /* Grow formatted length across calls to verify EOF stability. */
+    return true;
+}
+
 static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
 {
     micros_endpoint_t p1;
@@ -5584,6 +5608,57 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(strstr(text, "VfsVnodesTotal:\t256\n") != NULL);
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
 
+    /* /proc/services: offline when callback absent, partial-online, live telemetry + EOF/lseek + read-only checks */
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/services", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strcmp(text, "ds offline\nsched offline\nrs offline\n") == 0);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    context->fixture.io.query_control_plane = mock_query_control_plane;
+    mock_cp_partial_only = true;
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/services", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strcmp(text, "ds online\nsched offline\nrs offline\n") == 0);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    mock_cp_partial_only = false;
+    mock_cp_samples = 9U;
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/services", MICROS_VFS_OPEN_READ, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
+    fd = act.descriptor;
+    /* virtual_read_all reads full snapshot (load_samples=9), then verifies EOF=0 even though mock bumps to 1000 */
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strcmp(text,
+                 "ds online\n"
+                 "sched online endpoint=0x00001009 load_samples=9 load_runnable=2\n"
+                 "rs online endpoint=0x0000100a managed=3\n") == 0);
+    /* lseek(0, SEEK_SET) clears EOF and exposes updated telemetry */
+    req = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
+    req.descriptor = fd;
+    req.command = MICROS_VFS_SEEK_SET;
+    req.seek_offset = 0;
+    CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK && act.position == 0);
+    CHECK(virtual_read_all(context, p1, fd, text, sizeof(text), &text_len));
+    CHECK(strstr(text, "load_samples=1000 ") != NULL);
+    CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
+
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/services", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
+          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0444U) && act.transferred_count > 0);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/services", MICROS_VFS_OPEN_WRITE, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = vfs_core_test_path_request(
+        context, MICROS_VFS_MESSAGE_OPEN, "/proc/services", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_TRUNC, 0
+    );
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
+    req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_UNLINK, "/proc/services", 0, 0);
+    CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_ACCESS);
+    context->fixture.io.query_control_plane = NULL;
+
     /* /proc/self: lstat -> symlink (and protocol wire-valid!), readlink -> "42", O_NOFOLLOW -> LOOP */
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/self", 0, 0);
     req.flags = MICROS_VFS_STAT_NOFOLLOW;
@@ -5651,7 +5726,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     memcpy(buf, vfs_test_fixture_application_bytes(&context->fixture, g), (size_t)act.transferred_count);
     CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
     {
-        bool saw_ver = false, saw_self = false, saw_pid42 = false;
+        bool saw_ver = false, saw_self = false, saw_svc = false, saw_pid42 = false;
         size_t off = 0;
         while (off < (size_t)act.transferred_count) {
             uint16_t reclen;
@@ -5659,10 +5734,11 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
             const char *nm = (const char *)(buf + off + 11);
             if (strcmp(nm, "version") == 0) saw_ver = true;
             if (strcmp(nm, "self") == 0) saw_self = true;
+            if (strcmp(nm, "services") == 0) saw_svc = true;
             if (strcmp(nm, "42") == 0) saw_pid42 = true;
             off += reclen;
         }
-        CHECK(saw_ver && saw_self && saw_pid42);
+        CHECK(saw_ver && saw_self && saw_svc && saw_pid42);
     }
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
 
